@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn test_parser_with_token() {
-        use axle_lexer::{Token, Span as LexSpan};
+        use axle_lexer::{Span as LexSpan, Token};
         let spanned = SpannedToken {
             token: Token::IntLiteral(42),
             span: LexSpan::new(0, 2),
@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn test_parse_int_literal() {
-        use axle_lexer::{Token, Span as LexSpan};
+        use axle_lexer::{Span as LexSpan, Token};
 
         let tokens = vec![
             SpannedToken::new(Token::IntLiteral(42), LexSpan::new(0, 2)),
@@ -380,7 +380,10 @@ mod tests {
         let mut parser = Parser::new(tokens);
         match parser.parse_expression() {
             Ok(expr) => {
-                assert!(matches!(expr.kind, axle_ast::ExpressionKind::IntLiteral(42)));
+                assert!(matches!(
+                    expr.kind,
+                    axle_ast::ExpressionKind::IntLiteral(42)
+                ));
             }
             Err(e) => {
                 panic!("Parse error: {:?}", e);

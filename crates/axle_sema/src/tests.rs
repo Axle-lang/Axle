@@ -1,8 +1,8 @@
 #[cfg(test)]
 mod comprehensive_tests {
+    use crate::{analyze, SemanticResult, TypedProgram};
     use axle_lexer::tokenize;
     use axle_parser::parse;
-    use crate::{analyze, SemanticResult, TypedProgram};
 
     fn analyze_code(source: &str) -> SemanticResult<TypedProgram> {
         let tokens = tokenize(source).map_err(|_| vec![])?;
@@ -86,7 +86,10 @@ mod comprehensive_tests {
 
     #[test]
     fn test_binary_logical_operators() {
-        assert!(analyze_code("function main(): void { var a = true && false; var b = true || false; }").is_ok());
+        assert!(analyze_code(
+            "function main(): void { var a = true && false; var b = true || false; }"
+        )
+        .is_ok());
     }
 
     #[test]
@@ -118,7 +121,10 @@ mod comprehensive_tests {
 
     #[test]
     fn test_function_call_existing() {
-        assert!(analyze_code("function foo(): i32 { return 42; } function main(): void { var x = foo(); }").is_ok());
+        assert!(analyze_code(
+            "function foo(): i32 { return 42; } function main(): void { var x = foo(); }"
+        )
+        .is_ok());
     }
 
     #[test]
@@ -150,7 +156,10 @@ mod comprehensive_tests {
 
     #[test]
     fn test_break_in_loop() {
-        assert!(analyze_code("function main(): void { for (var i = 0; i < 10; i++) { break; } }").is_ok());
+        assert!(
+            analyze_code("function main(): void { for (var i = 0; i < 10; i++) { break; } }")
+                .is_ok()
+        );
     }
 
     #[test]
@@ -161,7 +170,10 @@ mod comprehensive_tests {
 
     #[test]
     fn test_continue_in_loop() {
-        assert!(analyze_code("function main(): void { for (var i = 0; i < 10; i++) { continue; } }").is_ok());
+        assert!(analyze_code(
+            "function main(): void { for (var i = 0; i < 10; i++) { continue; } }"
+        )
+        .is_ok());
     }
 
     #[test]
@@ -224,7 +236,10 @@ mod comprehensive_tests {
 
     #[test]
     fn test_forward_reference_to_function() {
-        assert!(analyze_code("function main(): void { var x = foo(); } function foo(): i32 { return 42; }").is_ok());
+        assert!(analyze_code(
+            "function main(): void { var x = foo(); } function foo(): i32 { return 42; }"
+        )
+        .is_ok());
     }
 
     #[test]
@@ -246,7 +261,10 @@ mod comprehensive_tests {
 
     #[test]
     fn test_global_variable() {
-        assert!(analyze_code("var global_x: i32 = 10; function main(): void { var local = global_x; }").is_ok());
+        assert!(analyze_code(
+            "var global_x: i32 = 10; function main(): void { var local = global_x; }"
+        )
+        .is_ok());
     }
 
     #[test]

@@ -506,18 +506,16 @@ mod tests {
         let mut parser = Parser::new(tokens);
 
         match parser.parse_declaration() {
-            Ok(decl) => {
-                match decl.kind {
-                    DeclarationKind::Function(func) => {
-                        assert_eq!(func.name, "add");
-                        assert_eq!(func.params.len(), 2);
-                        assert_eq!(func.params[0].name, "a");
-                        assert_eq!(func.params[1].name, "b");
-                        assert!(!func.body.statements.is_empty());
-                    }
-                    _ => panic!("Expected function declaration"),
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Function(func) => {
+                    assert_eq!(func.name, "add");
+                    assert_eq!(func.params.len(), 2);
+                    assert_eq!(func.params[0].name, "a");
+                    assert_eq!(func.params[1].name, "b");
+                    assert!(!func.body.statements.is_empty());
                 }
-            }
+                _ => panic!("Expected function declaration"),
+            },
             Err(e) => panic!("Parse error: {:?}", e),
         }
     }
@@ -529,17 +527,15 @@ mod tests {
         let mut parser = Parser::new(tokens);
 
         match parser.parse_declaration() {
-            Ok(decl) => {
-                match decl.kind {
-                    DeclarationKind::Struct(s) => {
-                        assert_eq!(s.name, "Point");
-                        assert_eq!(s.fields.len(), 2);
-                        assert_eq!(s.fields[0].name, "x");
-                        assert_eq!(s.fields[1].name, "y");
-                    }
-                    _ => panic!("Expected struct declaration"),
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Struct(s) => {
+                    assert_eq!(s.name, "Point");
+                    assert_eq!(s.fields.len(), 2);
+                    assert_eq!(s.fields[0].name, "x");
+                    assert_eq!(s.fields[1].name, "y");
                 }
-            }
+                _ => panic!("Expected struct declaration"),
+            },
             Err(e) => panic!("Parse error: {:?}", e),
         }
     }
@@ -551,15 +547,13 @@ mod tests {
         let mut parser = Parser::new(tokens);
 
         match parser.parse_declaration() {
-            Ok(decl) => {
-                match decl.kind {
-                    DeclarationKind::Class(c) => {
-                        assert_eq!(c.name, "Counter");
-                        assert_eq!(c.members.len(), 1);
-                    }
-                    _ => panic!("Expected class declaration"),
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Class(c) => {
+                    assert_eq!(c.name, "Counter");
+                    assert_eq!(c.members.len(), 1);
                 }
-            }
+                _ => panic!("Expected class declaration"),
+            },
             Err(e) => panic!("Parse error: {:?}", e),
         }
     }
@@ -571,16 +565,14 @@ mod tests {
         let mut parser = Parser::new(tokens);
 
         match parser.parse_declaration() {
-            Ok(decl) => {
-                match decl.kind {
-                    DeclarationKind::Enum(e) => {
-                        assert_eq!(e.name, "Color");
-                        assert_eq!(e.variants.len(), 3);
-                        assert_eq!(e.variants[0].name, "Red");
-                    }
-                    _ => panic!("Expected enum declaration"),
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Enum(e) => {
+                    assert_eq!(e.name, "Color");
+                    assert_eq!(e.variants.len(), 3);
+                    assert_eq!(e.variants[0].name, "Red");
                 }
-            }
+                _ => panic!("Expected enum declaration"),
+            },
             Err(e) => panic!("Parse error: {:?}", e),
         }
     }
@@ -592,15 +584,13 @@ mod tests {
         let mut parser = Parser::new(tokens);
 
         match parser.parse_declaration() {
-            Ok(decl) => {
-                match decl.kind {
-                    DeclarationKind::Interface(i) => {
-                        assert_eq!(i.name, "Drawable");
-                        assert_eq!(i.methods.len(), 1);
-                    }
-                    _ => panic!("Expected interface declaration"),
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Interface(i) => {
+                    assert_eq!(i.name, "Drawable");
+                    assert_eq!(i.methods.len(), 1);
                 }
-            }
+                _ => panic!("Expected interface declaration"),
+            },
             Err(e) => panic!("Parse error: {:?}", e),
         }
     }
@@ -612,15 +602,13 @@ mod tests {
         let mut parser = Parser::new(tokens);
 
         match parser.parse_declaration() {
-            Ok(decl) => {
-                match decl.kind {
-                    DeclarationKind::Import(imp) => {
-                        assert_eq!(imp.source, "std/collections");
-                        assert_eq!(imp.items.len(), 1);
-                    }
-                    _ => panic!("Expected import declaration"),
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Import(imp) => {
+                    assert_eq!(imp.source, "std/collections");
+                    assert_eq!(imp.items.len(), 1);
                 }
-            }
+                _ => panic!("Expected import declaration"),
+            },
             Err(e) => panic!("Parse error: {:?}", e),
         }
     }
@@ -632,15 +620,13 @@ mod tests {
         let mut parser = Parser::new(tokens);
 
         match parser.parse_declaration() {
-            Ok(decl) => {
-                match decl.kind {
-                    DeclarationKind::Variable(var) => {
-                        assert_eq!(var.name, "x");
-                        assert!(var.initializer.is_some());
-                    }
-                    _ => panic!("Expected variable declaration"),
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Variable(var) => {
+                    assert_eq!(var.name, "x");
+                    assert!(var.initializer.is_some());
                 }
-            }
+                _ => panic!("Expected variable declaration"),
+            },
             Err(e) => panic!("Parse error: {:?}", e),
         }
     }
