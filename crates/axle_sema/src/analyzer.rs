@@ -432,7 +432,7 @@ impl Analyzer {
                         if symbol.mutability == Mutability::Immut {
                             return Err(vec![SemanticError::new(
                                 crate::error::ErrorCode::E0004,
-                                &format!("Cannot assign to immutable variable '{}'", name),
+                                format!("Cannot assign to immutable variable '{}'", name).as_str(),
                                 expr.span,
                             )]);
                         }
