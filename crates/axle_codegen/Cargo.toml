@@ -1,0 +1,9 @@
+[package]
+name = "axle_codegen"
+version.workspace = true
+edition = "2021"
+
+[dependencies]
+axle_ast = { path = "../axle_ast" }
+inkwell.workspace = true
+ariadne.workspace = true

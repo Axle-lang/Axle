@@ -1,0 +1,3 @@
+function main() : void {
+    var x: i32 = "hello";  // ❌ Type mismatch
+}

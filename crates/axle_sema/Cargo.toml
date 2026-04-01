@@ -1,0 +1,8 @@
+[package]
+name = "axle_sema"
+version.workspace = true
+edition = "2021"
+
+[dependencies]
+axle_ast = { path = "../axle_ast" }
+ariadne.workspace = true

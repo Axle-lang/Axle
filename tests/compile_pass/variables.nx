@@ -1,0 +1,5 @@
+function main() : void {
+    var x: i32 = 42;
+    var name: string = "test";
+    immut PI: f64 = 3.14;
+}
