@@ -46,7 +46,9 @@ mod tests {
         let function = module.add_function("main", fn_type, None);
         let entry = context.append_basic_block(function, "entry");
         builder.position_at_end(entry);
-        builder.build_return(Some(&i32_type.const_int(0, false))).unwrap();
+        builder
+            .build_return(Some(&i32_type.const_int(0, false)))
+            .unwrap();
 
         // Verify the module is valid
         assert!(module.verify().is_ok());

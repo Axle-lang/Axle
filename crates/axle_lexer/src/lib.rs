@@ -14,13 +14,13 @@ pub enum Token {
     Return,
     Var,
     Immut,
-    
+
     // Literals
     Integer(i64),
     Float(String),
     String(String),
     Identifier(String),
-    
+
     // Operators
     Plus,
     Minus,
@@ -33,7 +33,7 @@ pub enum Token {
     LessEqual,
     Greater,
     GreaterEqual,
-    
+
     // Delimiters
     LeftParen,
     RightParen,
@@ -45,12 +45,13 @@ pub enum Token {
     Colon,
     Semicolon,
     Arrow,
-    
+
     // Special
     Eof,
 }
 
 /// Lexer for tokenizing Axle source code.
+#[allow(dead_code)]
 pub struct Lexer {
     input: String,
     position: usize,
@@ -64,7 +65,7 @@ impl Lexer {
             position: 0,
         }
     }
-    
+
     /// Lex the entire input into tokens.
     pub fn lex(&mut self) -> Result<Vec<Token>, String> {
         Ok(vec![])
@@ -74,7 +75,7 @@ impl Lexer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_lexer_creation() {
         let lexer = Lexer::new("function main() { }");

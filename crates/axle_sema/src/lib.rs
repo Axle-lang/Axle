@@ -12,7 +12,7 @@ impl SemanticAnalyzer {
     pub fn new() -> Self {
         Self
     }
-    
+
     /// Analyze a program for semantic errors.
     pub fn analyze(&self, _program: &Program) -> Result<(), Vec<String>> {
         Ok(())
@@ -28,7 +28,7 @@ impl Default for SemanticAnalyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_analyzer_creation() {
         let _analyzer = SemanticAnalyzer::new();

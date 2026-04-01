@@ -2,10 +2,11 @@
 //!
 //! Parses a stream of tokens into an Abstract Syntax Tree.
 
-use axle_lexer::Token;
 use axle_ast::Program;
+use axle_lexer::Token;
 
 /// Parser for converting tokens into AST.
+#[allow(dead_code)]
 pub struct Parser {
     tokens: Vec<Token>,
     position: usize,
@@ -19,7 +20,7 @@ impl Parser {
             position: 0,
         }
     }
-    
+
     /// Parse tokens into a program.
     pub fn parse(&mut self) -> Result<Program, String> {
         Ok(Program {
@@ -31,7 +32,7 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_parser_creation() {
         let parser = Parser::new(vec![]);

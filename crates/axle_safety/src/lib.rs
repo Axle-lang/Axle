@@ -12,7 +12,7 @@ impl SafetyAnalyzer {
     pub fn new() -> Self {
         Self
     }
-    
+
     /// Analyze a program for safety violations.
     pub fn analyze(&self, _program: &Program) -> Result<(), Vec<String>> {
         Ok(())
@@ -28,7 +28,7 @@ impl Default for SafetyAnalyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_analyzer_creation() {
         let _analyzer = SafetyAnalyzer::new();

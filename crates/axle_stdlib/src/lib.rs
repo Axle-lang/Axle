@@ -10,7 +10,7 @@ pub fn print(value: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_print_function() {
         print("test");
