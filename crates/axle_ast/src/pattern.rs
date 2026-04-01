@@ -1,0 +1,54 @@
+use crate::expression::Expression;
+
+/// Patterns for match expressions.
+#[derive(Debug, Clone)]
+pub enum Pattern {
+    /// Ok(value) or Err(error)
+    Variant { name: String, bindings: Vec<String> },
+
+    /// Literal: 42, "hello", true
+    Literal(Expression),
+
+    /// Variable binding: x (matches all, binds to x)
+    Binding(String),
+
+    /// Wildcard: _ (matches all, no binding)
+    Wildcard,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::span::Span;
+
+    #[test]
+    fn test_pattern_binding() {
+        let pattern = Pattern::Binding("x".to_string());
+        assert!(matches!(pattern, Pattern::Binding(_)));
+    }
+
+    #[test]
+    fn test_pattern_wildcard() {
+        let pattern = Pattern::Wildcard;
+        assert!(matches!(pattern, Pattern::Wildcard));
+    }
+
+    #[test]
+    fn test_pattern_variant() {
+        let pattern = Pattern::Variant {
+            name: "Some".to_string(),
+            bindings: vec!["value".to_string()],
+        };
+        assert!(matches!(pattern, Pattern::Variant { .. }));
+    }
+
+    #[test]
+    fn test_pattern_literal() {
+        let expr = Expression::new(
+            crate::expression::ExpressionKind::IntLiteral(42),
+            Span::new(0, 2),
+        );
+        let pattern = Pattern::Literal(expr);
+        assert!(matches!(pattern, Pattern::Literal(_)));
+    }
+}

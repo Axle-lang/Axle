@@ -1,0 +1,369 @@
+use crate::expression::Expression;
+use crate::node_id::NodeId;
+use crate::span::Span;
+use crate::statement::Block;
+use crate::types::AxleType;
+
+/// Root of the AST: a program is a list of top-level declarations.
+#[derive(Debug, Clone)]
+pub struct Program {
+    pub declarations: Vec<Declaration>,
+    pub span: Span,
+}
+
+impl Program {
+    pub fn new(declarations: Vec<Declaration>, span: Span) -> Self {
+        Self { declarations, span }
+    }
+
+    pub fn empty(span: Span) -> Self {
+        Self {
+            declarations: vec![],
+            span,
+        }
+    }
+}
+
+/// Top-level or block-scoped declaration.
+#[derive(Debug, Clone)]
+pub struct Declaration {
+    pub kind: DeclarationKind,
+    pub span: Span,
+    pub id: NodeId,
+    pub annotations: Vec<Annotation>,
+    pub is_export: bool,
+}
+
+impl Declaration {
+    pub fn new(kind: DeclarationKind, span: Span, id: NodeId) -> Self {
+        Self {
+            kind,
+            span,
+            id,
+            annotations: vec![],
+            is_export: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum DeclarationKind {
+    /// function name(params) : ReturnType throws Exception1, Exception2 { body }
+    Function(FunctionDecl),
+
+    /// var name: Type = value;
+    Variable(VariableDecl),
+
+    /// struct Name { fields }
+    Struct(StructDecl),
+
+    /// class Name extends Base implements I1, I2 { members }
+    Class(ClassDecl),
+
+    /// interface Name { methods }
+    Interface(InterfaceDecl),
+
+    /// enum Name { variants }
+    Enum(EnumDecl),
+
+    /// type Alias = ExistingType;
+    TypeAlias(TypeAliasDecl),
+
+    /// import { X, Y } from "module";
+    Import(ImportDecl),
+
+    /// export { X, Y };
+    ExportList(Vec<String>),
+}
+
+#[derive(Debug, Clone)]
+pub struct FunctionDecl {
+    pub name: String,
+    pub params: Vec<Parameter>,
+    pub return_type: AxleType,
+    pub body: Block,
+    pub throws: Vec<String>,
+    pub is_synchronized: bool,
+    pub generic_params: Vec<GenericParam>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Parameter {
+    pub name: String,
+    pub param_type: AxleType,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct GenericParam {
+    pub name: String,
+    pub constraints: Vec<String>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct VariableDecl {
+    pub name: String,
+    pub var_type: Option<AxleType>,
+    pub initializer: Option<Expression>,
+    pub mutability: Mutability,
+    pub is_shared: bool,
+    pub is_atomic: bool,
+    pub is_volatile: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mutability {
+    Var,   // var (mutable by default)
+    Immut, // immut (constant)
+    Mut,   // mut (explicitly mutable)
+}
+
+#[derive(Debug, Clone)]
+pub struct StructDecl {
+    pub name: String,
+    pub fields: Vec<StructField>,
+    pub generic_params: Vec<GenericParam>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StructField {
+    pub name: String,
+    pub field_type: AxleType,
+    pub annotations: Vec<Annotation>,
+    pub is_shared: bool,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct ClassDecl {
+    pub name: String,
+    pub base_class: Option<String>,
+    pub interfaces: Vec<String>,
+    pub members: Vec<ClassMember>,
+    pub generic_params: Vec<GenericParam>,
+}
+
+#[derive(Debug, Clone)]
+pub enum ClassMember {
+    Field(StructField),
+    Method(FunctionDecl),
+    Constructor(ConstructorDecl),
+    Destructor(Block),
+}
+
+#[derive(Debug, Clone)]
+pub struct ConstructorDecl {
+    pub params: Vec<Parameter>,
+    pub body: Block,
+    pub super_args: Option<Vec<Expression>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct InterfaceDecl {
+    pub name: String,
+    pub methods: Vec<InterfaceMethod>,
+    pub generic_params: Vec<GenericParam>,
+}
+
+#[derive(Debug, Clone)]
+pub struct InterfaceMethod {
+    pub name: String,
+    pub params: Vec<Parameter>,
+    pub return_type: AxleType,
+    pub throws: Vec<String>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct EnumDecl {
+    pub name: String,
+    pub variants: Vec<EnumVariant>,
+}
+
+#[derive(Debug, Clone)]
+pub struct EnumVariant {
+    pub name: String,
+    pub fields: Vec<AxleType>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct TypeAliasDecl {
+    pub name: String,
+    pub target: AxleType,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportDecl {
+    pub items: Vec<ImportItem>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportItem {
+    pub name: String,
+    pub alias: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Annotation {
+    pub name: String,
+    pub args: Vec<AnnotationArg>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum AnnotationArg {
+    /// @GPU(backend="cuda")
+    Named { name: String, value: Expression },
+    /// @GPU("cuda")
+    Positional(Expression),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_program_creation() {
+        let program = Program::empty(Span::new(0, 0));
+        assert!(program.declarations.is_empty());
+    }
+
+    #[test]
+    fn test_declaration_creation() {
+        let func = FunctionDecl {
+            name: "foo".to_string(),
+            params: vec![],
+            return_type: AxleType::Void,
+            body: Block::empty(Span::new(0, 0)),
+            throws: vec![],
+            is_synchronized: false,
+            generic_params: vec![],
+        };
+        let decl = Declaration::new(
+            DeclarationKind::Function(func),
+            Span::new(0, 10),
+            NodeId::new(0),
+        );
+        assert_eq!(decl.id, NodeId::new(0));
+        assert!(!decl.is_export);
+    }
+
+    #[test]
+    fn test_variable_decl() {
+        let var = VariableDecl {
+            name: "x".to_string(),
+            var_type: Some(AxleType::I32),
+            initializer: None,
+            mutability: Mutability::Var,
+            is_shared: false,
+            is_atomic: false,
+            is_volatile: false,
+        };
+        assert_eq!(var.name, "x");
+        assert_eq!(var.mutability, Mutability::Var);
+    }
+
+    #[test]
+    fn test_struct_decl() {
+        let strct = StructDecl {
+            name: "Point".to_string(),
+            fields: vec![],
+            generic_params: vec![],
+        };
+        assert_eq!(strct.name, "Point");
+    }
+
+    #[test]
+    fn test_function_decl() {
+        let func = FunctionDecl {
+            name: "add".to_string(),
+            params: vec![
+                Parameter {
+                    name: "a".to_string(),
+                    param_type: AxleType::I32,
+                    span: Span::new(0, 1),
+                },
+                Parameter {
+                    name: "b".to_string(),
+                    param_type: AxleType::I32,
+                    span: Span::new(2, 3),
+                },
+            ],
+            return_type: AxleType::I32,
+            body: Block::empty(Span::new(0, 0)),
+            throws: vec![],
+            is_synchronized: false,
+            generic_params: vec![],
+        };
+        assert_eq!(func.name, "add");
+        assert_eq!(func.params.len(), 2);
+        assert_eq!(func.return_type, AxleType::I32);
+    }
+
+    #[test]
+    fn test_class_decl() {
+        let class = ClassDecl {
+            name: "Animal".to_string(),
+            base_class: None,
+            interfaces: vec![],
+            members: vec![],
+            generic_params: vec![],
+        };
+        assert_eq!(class.name, "Animal");
+    }
+
+    #[test]
+    fn test_import_decl() {
+        let import = ImportDecl {
+            items: vec![ImportItem {
+                name: "sqrt".to_string(),
+                alias: None,
+            }],
+            source: "math".to_string(),
+        };
+        assert_eq!(import.items.len(), 1);
+        assert_eq!(import.source, "math");
+    }
+
+    #[test]
+    fn test_enum_decl() {
+        let enm = EnumDecl {
+            name: "Status".to_string(),
+            variants: vec![
+                EnumVariant {
+                    name: "Active".to_string(),
+                    fields: vec![],
+                    span: Span::new(0, 6),
+                },
+                EnumVariant {
+                    name: "Inactive".to_string(),
+                    fields: vec![],
+                    span: Span::new(8, 16),
+                },
+            ],
+        };
+        assert_eq!(enm.name, "Status");
+        assert_eq!(enm.variants.len(), 2);
+    }
+
+    #[test]
+    fn test_mutability_variants() {
+        assert_eq!(Mutability::Var, Mutability::Var);
+        assert_ne!(Mutability::Var, Mutability::Mut);
+        assert_ne!(Mutability::Immut, Mutability::Mut);
+    }
+
+    #[test]
+    fn test_generic_param() {
+        let param = GenericParam {
+            name: "T".to_string(),
+            constraints: vec!["Serializable".to_string()],
+            span: Span::new(0, 1),
+        };
+        assert_eq!(param.name, "T");
+        assert_eq!(param.constraints.len(), 1);
+    }
+}
