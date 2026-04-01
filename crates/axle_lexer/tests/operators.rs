@@ -1,0 +1,130 @@
+use axle_lexer::{tokenize, Token};
+
+fn assert_lex(input: &str, expected_token: Token) {
+    let tokens = tokenize(input).unwrap();
+    assert_eq!(
+        tokens[0].token, expected_token,
+        "Input '{}' produced {:?}, expected {:?}",
+        input, tokens[0].token, expected_token
+    );
+}
+
+#[test]
+fn test_arithmetic_operators() {
+    assert_lex("+", Token::Plus);
+    assert_lex("-", Token::Minus);
+    assert_lex("*", Token::Star);
+    assert_lex("/", Token::Slash);
+    assert_lex("%", Token::Percent);
+}
+
+#[test]
+fn test_assignment_operators() {
+    assert_lex("=", Token::Assign);
+    assert_lex("+=", Token::PlusAssign);
+    assert_lex("-=", Token::MinusAssign);
+    assert_lex("*=", Token::StarAssign);
+    assert_lex("/=", Token::SlashAssign);
+    assert_lex("%=", Token::PercentAssign);
+}
+
+#[test]
+fn test_comparison_operators() {
+    assert_lex("==", Token::EqEq);
+    assert_lex("!=", Token::NotEq);
+    assert_lex("<", Token::Less);
+    assert_lex("<=", Token::LessEq);
+    assert_lex(">", Token::Greater);
+    assert_lex(">=", Token::GreaterEq);
+}
+
+#[test]
+fn test_logical_operators() {
+    assert_lex("!", Token::Not);
+    assert_lex("&&", Token::And);
+    assert_lex("||", Token::Or);
+}
+
+#[test]
+fn test_bitwise_operators() {
+    assert_lex("&", Token::Ampersand);
+    assert_lex("|", Token::Pipe);
+    assert_lex("^", Token::Caret);
+    assert_lex("~", Token::Tilde);
+    assert_lex("<<", Token::ShiftLeft);
+    assert_lex(">>", Token::ShiftRight);
+}
+
+#[test]
+fn test_increment_operators() {
+    assert_lex("++", Token::PlusPlus);
+    assert_lex("--", Token::MinusMinus);
+}
+
+#[test]
+fn test_delimiters() {
+    assert_lex("(", Token::LParen);
+    assert_lex(")", Token::RParen);
+    assert_lex("{", Token::LBrace);
+    assert_lex("}", Token::RBrace);
+    assert_lex("[", Token::LBracket);
+    assert_lex("]", Token::RBracket);
+}
+
+#[test]
+fn test_punctuation() {
+    assert_lex(";", Token::Semicolon);
+    assert_lex(":", Token::Colon);
+    assert_lex(",", Token::Comma);
+    assert_lex(".", Token::Dot);
+}
+
+#[test]
+fn test_special_operators() {
+    assert_lex("?.", Token::SafeNav);
+    assert_lex("=>", Token::FatArrow);
+    assert_lex("->", Token::Arrow);
+    assert_lex("?", Token::Question);
+    assert_lex("@", Token::At);
+}
+
+#[test]
+fn test_operator_priority() {
+    // Test that multi-char operators have priority over single-char
+    let tokens = tokenize("==").unwrap();
+    assert_eq!(tokens[0].token, Token::EqEq);
+    assert_eq!(tokens.len(), 2); // EqEq + EOF, not Assign + Assign
+
+    let tokens = tokenize("!=").unwrap();
+    assert_eq!(tokens[0].token, Token::NotEq);
+    assert_eq!(tokens.len(), 2);
+
+    let tokens = tokenize("&&").unwrap();
+    assert_eq!(tokens[0].token, Token::And);
+    assert_eq!(tokens.len(), 2);
+
+    let tokens = tokenize("||").unwrap();
+    assert_eq!(tokens[0].token, Token::Or);
+    assert_eq!(tokens.len(), 2);
+}
+
+#[test]
+fn test_operators_with_spaces() {
+    let tokens = tokenize("a + b").unwrap();
+    assert_eq!(tokens[0].token, Token::Identifier("a".to_string()));
+    assert_eq!(tokens[1].token, Token::Plus);
+    assert_eq!(tokens[2].token, Token::Identifier("b".to_string()));
+}
+
+#[test]
+fn test_complex_expression() {
+    let tokens = tokenize("x = a + b * c;").unwrap();
+    assert_eq!(tokens[0].token, Token::Identifier("x".to_string()));
+    assert_eq!(tokens[1].token, Token::Assign);
+    assert_eq!(tokens[2].token, Token::Identifier("a".to_string()));
+    assert_eq!(tokens[3].token, Token::Plus);
+    assert_eq!(tokens[4].token, Token::Identifier("b".to_string()));
+    assert_eq!(tokens[5].token, Token::Star);
+    assert_eq!(tokens[6].token, Token::Identifier("c".to_string()));
+    assert_eq!(tokens[7].token, Token::Semicolon);
+}

@@ -1,0 +1,20 @@
+class Animal {
+    var name: string,
+    var age: i32,
+
+    function speak() : void {
+        print("Some sound");
+    }
+}
+
+class Dog extends Animal {
+    function speak() : void {
+        print("Woof!");
+    }
+}
+
+function main() : void {
+    var dog = new Dog();
+    dog.name = "Buddy";
+    dog.speak();
+}

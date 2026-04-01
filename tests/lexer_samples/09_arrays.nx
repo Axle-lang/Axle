@@ -1,0 +1,10 @@
+function main() : void {
+    var numbers: i32[] = [1, 2, 3, 4, 5];
+    var first = numbers[0];
+    var last = numbers[4];
+
+    var strings: string[] = ["hello", "world"];
+    for i in 0..strings.len() {
+        print(strings[i]);
+    }
+}

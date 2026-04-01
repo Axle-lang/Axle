@@ -1,0 +1,10 @@
+function main() : void {
+    var simple: string = "hello";
+    var escaped: string = "hello\nworld\ttab";
+    var quoted: string = "She said \"hi\"";
+    var backslash: string = "path\\to\\file";
+
+    var name: string = "Alice";
+    var age: i32 = 30;
+    var message: string = "Hello ${name}, age ${age}";
+}

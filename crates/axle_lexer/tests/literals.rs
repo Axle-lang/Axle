@@ -1,0 +1,145 @@
+use axle_lexer::{tokenize, Token};
+
+fn assert_lex(input: &str, expected_token: Token) {
+    let tokens = tokenize(input).unwrap();
+    assert_eq!(
+        tokens[0].token, expected_token,
+        "Input '{}' produced {:?}, expected {:?}",
+        input, tokens[0].token, expected_token
+    );
+}
+
+#[test]
+fn test_decimal_integers() {
+    assert_lex("42", Token::IntLiteral(42));
+    assert_lex("0", Token::IntLiteral(0));
+    assert_lex("999999", Token::IntLiteral(999999));
+}
+
+#[test]
+fn test_decimal_with_underscores() {
+    assert_lex("1_000_000", Token::IntLiteral(1000000));
+    assert_lex("100_200_300", Token::IntLiteral(100200300));
+    assert_lex("1_2_3", Token::IntLiteral(123));
+}
+
+#[test]
+fn test_hexadecimal_integers() {
+    assert_lex("0xFF", Token::IntLiteral(255));
+    assert_lex("0x00", Token::IntLiteral(0));
+    assert_lex("0x10", Token::IntLiteral(16));
+    assert_lex("0xAB_CD", Token::IntLiteral(0xABCD));
+    assert_lex("0xff", Token::IntLiteral(255));
+}
+
+#[test]
+fn test_binary_integers() {
+    assert_lex("0b1010", Token::IntLiteral(10));
+    assert_lex("0b0000", Token::IntLiteral(0));
+    assert_lex("0b1111_1111", Token::IntLiteral(255));
+    assert_lex("0b10101010", Token::IntLiteral(170));
+}
+
+#[test]
+fn test_octal_integers() {
+    assert_lex("0o77", Token::IntLiteral(63));
+    assert_lex("0o10", Token::IntLiteral(8));
+    assert_lex("0o00", Token::IntLiteral(0));
+    assert_lex("0o7_7", Token::IntLiteral(63));
+}
+
+#[test]
+fn test_float_literals() {
+    assert_lex("3.14", Token::FloatLiteral(3.14));
+    assert_lex("0.0", Token::FloatLiteral(0.0));
+    assert_lex("1.0", Token::FloatLiteral(1.0));
+    assert_lex("999.999", Token::FloatLiteral(999.999));
+}
+
+#[test]
+fn test_float_scientific_notation() {
+    assert_lex("1.0e10", Token::FloatLiteral(1.0e10));
+    assert_lex("2.5E-3", Token::FloatLiteral(2.5e-3));
+    assert_lex("1.0e5", Token::FloatLiteral(1.0e5));
+    assert_lex("1.0e+10", Token::FloatLiteral(1.0e10));
+}
+
+#[test]
+fn test_float_with_underscores() {
+    assert_lex("1_000.5", Token::FloatLiteral(1000.5));
+    assert_lex("3.14_15", Token::FloatLiteral(3.1415));
+}
+
+#[test]
+fn test_string_empty() {
+    assert_lex(r#""""#, Token::StringLiteral("".to_string()));
+}
+
+#[test]
+fn test_string_simple() {
+    assert_lex(r#""hello""#, Token::StringLiteral("hello".to_string()));
+    assert_lex(r#""world""#, Token::StringLiteral("world".to_string()));
+}
+
+#[test]
+fn test_string_with_spaces() {
+    assert_lex(
+        r#""hello world""#,
+        Token::StringLiteral("hello world".to_string()),
+    );
+}
+
+#[test]
+fn test_string_with_escape_newline() {
+    assert_lex(
+        r#""hello\nworld""#,
+        Token::StringLiteral("hello\nworld".to_string()),
+    );
+}
+
+#[test]
+fn test_string_with_escape_tab() {
+    assert_lex(
+        r#""hello\tworld""#,
+        Token::StringLiteral("hello\tworld".to_string()),
+    );
+}
+
+#[test]
+fn test_string_with_escape_quote() {
+    assert_lex(
+        r#""escaped \"quote\"""#,
+        Token::StringLiteral("escaped \"quote\"".to_string()),
+    );
+}
+
+#[test]
+fn test_string_with_backslash() {
+    assert_lex(
+        r#""back\\slash""#,
+        Token::StringLiteral("back\\slash".to_string()),
+    );
+}
+
+#[test]
+fn test_char_simple() {
+    assert_lex("'a'", Token::CharLiteral('a'));
+    assert_lex("'z'", Token::CharLiteral('z'));
+    assert_lex("'0'", Token::CharLiteral('0'));
+}
+
+#[test]
+fn test_char_with_escape() {
+    assert_lex("'\\n'", Token::CharLiteral('\n'));
+    assert_lex("'\\t'", Token::CharLiteral('\t'));
+    assert_lex("'\\r'", Token::CharLiteral('\r'));
+    assert_lex("'\\\\'", Token::CharLiteral('\\'));
+}
+
+#[test]
+fn test_negative_numbers_are_tokens() {
+    // Note: -42 is a minus operator followed by an integer, not a single token
+    let tokens = tokenize("-42").unwrap();
+    assert_eq!(tokens[0].token, Token::Minus);
+    assert_eq!(tokens[1].token, Token::IntLiteral(42));
+}

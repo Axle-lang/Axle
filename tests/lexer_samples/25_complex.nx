@@ -1,0 +1,38 @@
+struct FibCache {
+    values: i64[],
+    max_n: i32
+}
+
+class Calculator {
+    var cache: FibCache,
+
+    function fibonacci(n: i32) : i64 throws {
+        if (n < 0) {
+            throw "Negative index";
+        }
+
+        if (n == 0) {
+            return 0;
+        } else if (n == 1) {
+            return 1;
+        }
+
+        return fibonacci(n - 1) + fibonacci(n - 2);
+    }
+
+    function main_calc() : void {
+        try {
+            for i in 1..20 {
+                var fib = fibonacci(i);
+                print(fib);
+            }
+        } catch (e) {
+            print("Error: " + e);
+        }
+    }
+}
+
+function main() : void {
+    var calc = new Calculator();
+    calc.main_calc();
+}

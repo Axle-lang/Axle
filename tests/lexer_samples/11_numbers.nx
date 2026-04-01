@@ -1,0 +1,10 @@
+function main() : void {
+    var decimal: i32 = 1_000_000;
+    var hex: i32 = 0xFF_FF;
+    var binary: i32 = 0b1010_1010;
+    var octal: i32 = 0o777;
+
+    var pi: f64 = 3.14159;
+    var scientific: f64 = 1.5e10;
+    var small: f64 = 2.5e-3;
+}

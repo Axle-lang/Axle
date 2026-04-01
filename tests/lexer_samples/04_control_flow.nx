@@ -1,0 +1,14 @@
+function main() : void {
+    var x: i32 = 10;
+
+    if (x > 5) {
+        print("x is greater than 5");
+    } else {
+        print("x is less than or equal to 5");
+    }
+
+    while (x > 0) {
+        print(x);
+        x = x - 1;
+    }
+}

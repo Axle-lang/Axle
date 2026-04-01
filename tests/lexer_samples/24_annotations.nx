@@ -1,0 +1,19 @@
+@deprecated
+function oldFunction() : void {
+    print("This is old");
+}
+
+@optimize
+function fastFunction() : i32 {
+    return 42;
+}
+
+@inline
+function small() : i32 {
+    return 1;
+}
+
+function main() : void {
+    oldFunction();
+    fastFunction();
+}

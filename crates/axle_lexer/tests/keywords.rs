@@ -1,0 +1,143 @@
+use axle_lexer::{tokenize, Token};
+
+#[test]
+fn test_var_keyword() {
+    let tokens = tokenize("var").unwrap();
+    assert_eq!(tokens[0].token, Token::Var);
+}
+
+#[test]
+fn test_immut_keyword() {
+    let tokens = tokenize("immut").unwrap();
+    assert_eq!(tokens[0].token, Token::Immut);
+}
+
+#[test]
+fn test_mut_keyword() {
+    let tokens = tokenize("mut").unwrap();
+    assert_eq!(tokens[0].token, Token::Mut);
+}
+
+#[test]
+fn test_function_keyword() {
+    let tokens = tokenize("function").unwrap();
+    assert_eq!(tokens[0].token, Token::Function);
+}
+
+#[test]
+fn test_class_keyword() {
+    let tokens = tokenize("class").unwrap();
+    assert_eq!(tokens[0].token, Token::Class);
+}
+
+#[test]
+fn test_struct_keyword() {
+    let tokens = tokenize("struct").unwrap();
+    assert_eq!(tokens[0].token, Token::Struct);
+}
+
+#[test]
+fn test_interface_keyword() {
+    let tokens = tokenize("interface").unwrap();
+    assert_eq!(tokens[0].token, Token::Interface);
+}
+
+#[test]
+fn test_control_flow_keywords() {
+    let tokens = tokenize("if else for while do switch case return break continue").unwrap();
+    assert_eq!(tokens[0].token, Token::If);
+    assert_eq!(tokens[1].token, Token::Else);
+    assert_eq!(tokens[2].token, Token::For);
+    assert_eq!(tokens[3].token, Token::While);
+    assert_eq!(tokens[4].token, Token::Do);
+    assert_eq!(tokens[5].token, Token::Switch);
+    assert_eq!(tokens[6].token, Token::Case);
+    assert_eq!(tokens[7].token, Token::Return);
+    assert_eq!(tokens[8].token, Token::Break);
+    assert_eq!(tokens[9].token, Token::Continue);
+}
+
+#[test]
+fn test_literal_keywords() {
+    let tokens = tokenize("true false null void").unwrap();
+    assert_eq!(tokens[0].token, Token::True);
+    assert_eq!(tokens[1].token, Token::False);
+    assert_eq!(tokens[2].token, Token::Null);
+    assert_eq!(tokens[3].token, Token::Void);
+}
+
+#[test]
+fn test_type_keywords() {
+    let tokens = tokenize("i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool char string").unwrap();
+    assert_eq!(tokens[0].token, Token::TypeI8);
+    assert_eq!(tokens[1].token, Token::TypeI16);
+    assert_eq!(tokens[2].token, Token::TypeI32);
+    assert_eq!(tokens[3].token, Token::TypeI64);
+    assert_eq!(tokens[4].token, Token::TypeU8);
+    assert_eq!(tokens[5].token, Token::TypeU16);
+    assert_eq!(tokens[6].token, Token::TypeU32);
+    assert_eq!(tokens[7].token, Token::TypeU64);
+    assert_eq!(tokens[8].token, Token::TypeF32);
+    assert_eq!(tokens[9].token, Token::TypeF64);
+    assert_eq!(tokens[10].token, Token::TypeBool);
+    assert_eq!(tokens[11].token, Token::TypeChar);
+    assert_eq!(tokens[12].token, Token::TypeString);
+}
+
+#[test]
+fn test_memory_keywords() {
+    let tokens = tokenize("malloc free defer unset ptr").unwrap();
+    assert_eq!(tokens[0].token, Token::Malloc);
+    assert_eq!(tokens[1].token, Token::Free);
+    assert_eq!(tokens[2].token, Token::Defer);
+    assert_eq!(tokens[3].token, Token::Unset);
+    assert_eq!(tokens[4].token, Token::Ptr);
+}
+
+#[test]
+fn test_concurrency_keywords() {
+    let tokens = tokenize("spawn shared atomic volatile synchronized").unwrap();
+    assert_eq!(tokens[0].token, Token::Spawn);
+    assert_eq!(tokens[1].token, Token::Shared);
+    assert_eq!(tokens[2].token, Token::Atomic);
+    assert_eq!(tokens[3].token, Token::Volatile);
+    assert_eq!(tokens[4].token, Token::Synchronized);
+}
+
+#[test]
+fn test_exception_keywords() {
+    let tokens = tokenize("try catch throw throws").unwrap();
+    assert_eq!(tokens[0].token, Token::Try);
+    assert_eq!(tokens[1].token, Token::Catch);
+    assert_eq!(tokens[2].token, Token::Throw);
+    assert_eq!(tokens[3].token, Token::Throws);
+}
+
+#[test]
+fn test_module_keywords() {
+    let tokens = tokenize("import export from").unwrap();
+    assert_eq!(tokens[0].token, Token::Import);
+    assert_eq!(tokens[1].token, Token::Export);
+    assert_eq!(tokens[2].token, Token::From);
+}
+
+#[test]
+fn test_oop_keywords() {
+    let tokens = tokenize("new this super extends implements constructor").unwrap();
+    assert_eq!(tokens[0].token, Token::New);
+    assert_eq!(tokens[1].token, Token::This);
+    assert_eq!(tokens[2].token, Token::Super);
+    assert_eq!(tokens[3].token, Token::Extends);
+    assert_eq!(tokens[4].token, Token::Implements);
+    assert_eq!(tokens[5].token, Token::Constructor);
+}
+
+#[test]
+fn test_misc_keywords() {
+    let tokens = tokenize("as is of in match").unwrap();
+    assert_eq!(tokens[0].token, Token::As);
+    assert_eq!(tokens[1].token, Token::Is);
+    assert_eq!(tokens[2].token, Token::Of);
+    assert_eq!(tokens[3].token, Token::In);
+    assert_eq!(tokens[4].token, Token::Match);
+}
