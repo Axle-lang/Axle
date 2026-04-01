@@ -1,0 +1,178 @@
+use axle_ast::Span;
+use std::fmt;
+
+/// Semantic error code for classification
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorCode {
+    E0001, // Type mismatch
+    E0002, // Undefined variable
+    E0003, // Duplicate declaration
+    E0004, // Cannot assign to immutable
+    E0005, // Unhandled exception
+    E0006, // Wrong number of arguments
+    E0007, // Cannot infer type
+    E0008, // Break outside loop
+    E0009, // Return type mismatch
+    E0010, // Non-nullable used without check
+    E0011, // Cannot dereference non-pointer
+    E0012, // Shared without lock
+}
+
+impl fmt::Display for ErrorCode {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{:?}", self)
+    }
+}
+
+/// Semantic error with optional hint
+#[derive(Debug, Clone)]
+pub struct SemanticError {
+    pub code: ErrorCode,
+    pub message: String,
+    pub span: Span,
+    pub hint: Option<String>,
+}
+
+impl SemanticError {
+    pub fn new(code: ErrorCode, message: impl Into<String>, span: Span) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            span,
+            hint: None,
+        }
+    }
+
+    pub fn with_hint(
+        code: ErrorCode,
+        message: impl Into<String>,
+        span: Span,
+        hint: impl Into<String>,
+    ) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            span,
+            hint: Some(hint.into()),
+        }
+    }
+
+    // Specific error constructors
+    pub fn type_mismatch(message: impl Into<String>, span: Span) -> Self {
+        Self::new(ErrorCode::E0001, message, span)
+    }
+
+    pub fn undefined_variable(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0002,
+            format!("Undefined variable: {}", name),
+            span,
+        )
+    }
+
+    pub fn duplicate_declaration(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0003,
+            format!("Duplicate declaration: {}", name),
+            span,
+        )
+    }
+
+    pub fn cannot_assign_immutable(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0004,
+            format!("Cannot assign to immutable variable: {}", name),
+            span,
+        )
+    }
+
+    pub fn unhandled_exception(exception: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0005,
+            format!(
+                "Unhandled exception: {}. Must catch or declare 'throws {}'",
+                exception, exception
+            ),
+            span,
+            format!(
+                "Add try/catch or declare 'throws {}' in function signature",
+                exception
+            ),
+        )
+    }
+
+    pub fn wrong_argument_count(expected: usize, found: usize, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0006,
+            format!(
+                "Wrong number of arguments: expected {}, found {}",
+                expected, found
+            ),
+            span,
+        )
+    }
+
+    pub fn cannot_infer_type(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0007,
+            "Cannot infer type: variable must have initializer or explicit type",
+            span,
+            "Add explicit type annotation: var x: i32",
+        )
+    }
+
+    pub fn break_outside_loop(span: Span) -> Self {
+        Self::new(ErrorCode::E0008, "break outside loop", span)
+    }
+
+    pub fn return_type_mismatch(
+        expected: impl fmt::Display,
+        found: impl fmt::Display,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0009,
+            format!(
+                "Return type mismatch: expected {}, found {}",
+                expected, found
+            ),
+            span,
+        )
+    }
+
+    pub fn non_nullable_without_check(name: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0010,
+            format!("Non-nullable check required for: {}", name),
+            span,
+            "Add null check: if (x != null) { ... }",
+        )
+    }
+
+    pub fn cannot_dereference_non_pointer(span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0011,
+            "Cannot dereference non-pointer type",
+            span,
+        )
+    }
+
+    pub fn shared_without_lock(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0012,
+            "Cannot access shared variable without synchronized block",
+            span,
+            "Wrap access in: synchronized { ... }",
+        )
+    }
+}
+
+impl fmt::Display for SemanticError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "error[{}]: {}", self.code, self.message)?;
+        if let Some(hint) = &self.hint {
+            write!(f, "\nhelp: {}", hint)?;
+        }
+        Ok(())
+    }
+}
