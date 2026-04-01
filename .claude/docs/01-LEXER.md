@@ -1,9 +1,9 @@
-# 01 — LEXER (nexus_lexer)
+# 01 — LEXER (axle_lexer)
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Implémenter le tokenizer complet du langage Nexus.
+> **Objectif** : Implémenter le tokenizer complet du langage Axle.
 > **Prérequis** : Phase 00 complétée (workspace Rust, LLVM vérifié)
-> **Crate** : `crates/nexus_lexer/`
+> **Crate** : `crates/axle_lexer/`
 > **Dépendance** : `logos = "0.14"`
 > **Estimation** : 1-2 semaines
 
@@ -27,7 +27,7 @@
 ### Entrée / Sortie
 
 ```
-Entrée : &str (code source Nexus)
+Entrée : &str (code source Axle)
 Sortie : Vec<SpannedToken>
 
 SpannedToken = (Token, Span)
@@ -336,7 +336,7 @@ Les underscores sont simplement retirés avant le parsing du nombre.
 ## 4. Structure des Fichiers
 
 ```
-crates/nexus_lexer/
+crates/axle_lexer/
 ├── Cargo.toml
 ├── src/
 │   ├── lib.rs          # Re-exports publics
@@ -634,7 +634,7 @@ pub struct SpannedToken {
     pub span: Span,
 }
 
-/// Tokenise un code source Nexus complet.
+/// Tokenise un code source Axle complet.
 /// Retourne Vec<SpannedToken> terminé par un Token::Eof.
 pub fn tokenize(source: &str) -> Result<Vec<SpannedToken>, Vec<LexError>> {
     let mut lexer = Token::lexer(source);
@@ -848,7 +848,7 @@ fn test_doc_comment() {
 fn test_hello_world() {
     let source = r#"
         function main() : void {
-            print("Hello, Nexus!");
+            print("Hello, Axle!");
         }
     "#;
     let tokens = tokenize(source).unwrap();
@@ -893,8 +893,8 @@ fn assert_lex(input: &str, expected: Token) {
 
 ### Cette phase est terminée quand :
 
-- [ ] `cargo test -p nexus_lexer` — tous les tests passent
-- [ ] Tous les mots-clés de Nexus sont reconnus (80+ tokens)
+- [ ] `cargo test -p axle_lexer` — tous les tests passent
+- [ ] Tous les mots-clés de Axle sont reconnus (80+ tokens)
 - [ ] Les littéraux (int, float, string, char) sont correctement parsés
 - [ ] Les opérateurs multi-caractères ont la bonne priorité
 - [ ] Les commentaires (ligne, bloc, doc) sont correctement traités

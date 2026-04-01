@@ -1,10 +1,10 @@
-# 03 — PARSER (nexus_parser)
+# 03 — PARSER (axle_parser)
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Implémenter le parser recursive descent complet pour Nexus.
+> **Objectif** : Implémenter le parser recursive descent complet pour Axle.
 > **Prérequis** : Lexer (01) + AST (02) complétés
-> **Crate** : `crates/nexus_parser/`
-> **Dépendances** : `nexus_lexer`, `nexus_ast`
+> **Crate** : `crates/axle_parser/`
+> **Dépendances** : `axle_lexer`, `axle_ast`
 > **Estimation** : 2-3 semaines
 
 ---
@@ -140,7 +140,7 @@ fn postfix_binding_power(op: &Token) -> Option<u8> {
 ## 3. Structure du Code
 
 ```
-crates/nexus_parser/
+crates/axle_parser/
 ├── Cargo.toml
 ├── src/
 │   ├── lib.rs              # pub fn parse() + re-exports
@@ -960,7 +960,7 @@ fn parse_paren_or_tuple(&mut self) -> Result<Expression, ParseError> {
 ## 7. Parsing des Types
 
 ```rust
-fn parse_type(&mut self) -> Result<NexusType, ParseError> {
+fn parse_type(&mut self) -> Result<AxleType, ParseError> {
     let base = self.parse_base_type()?;
     let mut ty = base;
 
@@ -970,40 +970,40 @@ fn parse_type(&mut self) -> Result<NexusType, ParseError> {
             let n = *n; self.advance(); Some(n as u64)
         } else { None };
         self.expect(Token::RBracket)?;
-        ty = NexusType::Array { element_type: Box::new(ty), size };
+        ty = AxleType::Array { element_type: Box::new(ty), size };
     }
 
     // Suffixe nullable : T | null
     if self.match_token(&Token::Pipe) {
         self.expect(Token::Null)?;
-        ty = NexusType::Nullable(Box::new(ty));
+        ty = AxleType::Nullable(Box::new(ty));
     }
 
     Ok(ty)
 }
 
-fn parse_base_type(&mut self) -> Result<NexusType, ParseError> {
+fn parse_base_type(&mut self) -> Result<AxleType, ParseError> {
     match self.peek().clone() {
-        Token::TypeI8     => { self.advance(); Ok(NexusType::I8) }
-        Token::TypeI16    => { self.advance(); Ok(NexusType::I16) }
-        Token::TypeI32    => { self.advance(); Ok(NexusType::I32) }
-        Token::TypeI64    => { self.advance(); Ok(NexusType::I64) }
-        Token::TypeU8     => { self.advance(); Ok(NexusType::U8) }
-        Token::TypeU16    => { self.advance(); Ok(NexusType::U16) }
-        Token::TypeU32    => { self.advance(); Ok(NexusType::U32) }
-        Token::TypeU64    => { self.advance(); Ok(NexusType::U64) }
-        Token::TypeF32    => { self.advance(); Ok(NexusType::F32) }
-        Token::TypeF64    => { self.advance(); Ok(NexusType::F64) }
-        Token::TypeBool   => { self.advance(); Ok(NexusType::Bool) }
-        Token::TypeChar   => { self.advance(); Ok(NexusType::Char) }
-        Token::TypeString => { self.advance(); Ok(NexusType::StringType) }
-        Token::Void       => { self.advance(); Ok(NexusType::Void) }
+        Token::TypeI8     => { self.advance(); Ok(AxleType::I8) }
+        Token::TypeI16    => { self.advance(); Ok(AxleType::I16) }
+        Token::TypeI32    => { self.advance(); Ok(AxleType::I32) }
+        Token::TypeI64    => { self.advance(); Ok(AxleType::I64) }
+        Token::TypeU8     => { self.advance(); Ok(AxleType::U8) }
+        Token::TypeU16    => { self.advance(); Ok(AxleType::U16) }
+        Token::TypeU32    => { self.advance(); Ok(AxleType::U32) }
+        Token::TypeU64    => { self.advance(); Ok(AxleType::U64) }
+        Token::TypeF32    => { self.advance(); Ok(AxleType::F32) }
+        Token::TypeF64    => { self.advance(); Ok(AxleType::F64) }
+        Token::TypeBool   => { self.advance(); Ok(AxleType::Bool) }
+        Token::TypeChar   => { self.advance(); Ok(AxleType::Char) }
+        Token::TypeString => { self.advance(); Ok(AxleType::StringType) }
+        Token::Void       => { self.advance(); Ok(AxleType::Void) }
         Token::Ptr => {
             self.advance();
             self.expect(Token::Less)?;
             let inner = self.parse_type()?;
             self.expect(Token::Greater)?;
-            Ok(NexusType::Pointer(Box::new(inner)))
+            Ok(AxleType::Pointer(Box::new(inner)))
         }
         Token::LParen => {
             // Tuple type : (i32, f64)
@@ -1013,19 +1013,19 @@ fn parse_base_type(&mut self) -> Result<NexusType, ParseError> {
                 types.push(self.parse_type()?);
             }
             self.expect(Token::RParen)?;
-            Ok(NexusType::Tuple(types))
+            Ok(AxleType::Tuple(types))
         }
         Token::Identifier(name) => {
             let name = name.clone();
             self.advance();
             let generic_args = self.maybe_parse_type_args()?;
-            Ok(NexusType::Named { name, generic_args })
+            Ok(AxleType::Named { name, generic_args })
         }
         _ => Err(self.error("Expected type")),
     }
 }
 
-fn maybe_parse_type_args(&mut self) -> Result<Vec<NexusType>, ParseError> {
+fn maybe_parse_type_args(&mut self) -> Result<Vec<AxleType>, ParseError> {
     if !self.match_token(&Token::Less) { return Ok(vec![]); }
     let mut args = vec![];
     loop {
@@ -1233,13 +1233,13 @@ fn test_full_program() {
 
 ```rust
 fn parse_ok(source: &str) {
-    let tokens = nexus_lexer::tokenize(source).expect("Lexer failed");
+    let tokens = axle_lexer::tokenize(source).expect("Lexer failed");
     let result = crate::parse(tokens, source);
     assert!(result.is_ok(), "Parse failed: {:?}", result.err());
 }
 
 fn parse_fail(source: &str) {
-    let tokens = nexus_lexer::tokenize(source).expect("Lexer failed");
+    let tokens = axle_lexer::tokenize(source).expect("Lexer failed");
     let result = crate::parse(tokens, source);
     assert!(result.is_err(), "Expected parse error but got success");
 }
@@ -1249,7 +1249,7 @@ fn parse_fail(source: &str) {
 
 ## 11. Critères de Validation
 
-- [ ] `cargo test -p nexus_parser` — tous les tests passent
+- [ ] `cargo test -p axle_parser` — tous les tests passent
 - [ ] Parse toutes les déclarations : function, var, struct, class, interface, enum, import
 - [ ] Parse tous les statements : if, for, for-each, while, do-while, try/catch, defer, unset, synchronized, throw
 - [ ] Parse toutes les expressions avec la bonne précédence

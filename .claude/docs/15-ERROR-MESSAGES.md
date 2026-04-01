@@ -1,7 +1,7 @@
 # 15 — MESSAGES D'ERREUR & UX DÉVELOPPEUR
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Garantir que CHAQUE erreur du compilateur Nexus est claire, utile et propose un fix. L'UX développeur est un différenciateur clé.
+> **Objectif** : Garantir que CHAQUE erreur du compilateur Axle est claire, utile et propose un fix. L'UX développeur est un différenciateur clé.
 > **Prérequis** : Tous les modules d'analyse (04, 05)
 > **Dépendance** : `ariadne = "0.4"` pour le rendu
 > **Estimation** : En continu (à faire pour chaque module)
@@ -23,7 +23,7 @@
 
 ## 1. Philosophie
 
-### Les 5 règles des erreurs Nexus
+### Les 5 règles des erreurs Axle
 
 1. **Jamais de message technique brut** — pas de "expected Token::Semicolon, found Token::RBrace"
 2. **Toujours un hint** — chaque erreur DOIT proposer une solution ou une direction
@@ -371,4 +371,4 @@ Error[E0300]: Use after free
 - [ ] Les erreurs sont désactivables par code (`--lint W0003=off`)
 - [ ] Le mode `--no-color` produit un output lisible sans couleurs
 - [ ] 0 message d'erreur contient du jargon interne du compilateur
-- [ ] Les erreurs de type affichent les types de manière lisible (`i32` pas `NexusType::I32`)
+- [ ] Les erreurs de type affichent les types de manière lisible (`i32` pas `AxleType::I32`)

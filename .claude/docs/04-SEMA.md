@@ -1,9 +1,9 @@
-# 04 — ANALYSE SÉMANTIQUE (nexus_sema)
+# 04 — ANALYSE SÉMANTIQUE (axle_sema)
 
 > **Destinataire** : Agent Claude Code
 > **Objectif** : Implémenter la résolution de noms, le type checking, l'inférence de types, et la vérification des exceptions checked.
 > **Prérequis** : Parser (03) + AST (02) complétés
-> **Crate** : `crates/nexus_sema/`
+> **Crate** : `crates/axle_sema/`
 > **Estimation** : 3-4 semaines
 
 ---
@@ -133,7 +133,7 @@ pub enum ScopeKind {
 pub struct Symbol {
     pub name: String,
     pub kind: SymbolKind,
-    pub symbol_type: NexusType,
+    pub symbol_type: AxleType,
     pub span: Span,
     pub mutability: Mutability,
     pub is_shared: bool,
@@ -143,12 +143,12 @@ pub struct Symbol {
 pub enum SymbolKind {
     Variable,
     Parameter,
-    Function { params: Vec<NexusType>, return_type: NexusType, throws: Vec<String> },
-    Struct { fields: Vec<(String, NexusType)> },
-    Class { fields: Vec<(String, NexusType)>, methods: Vec<String>, base: Option<String> },
-    Interface { methods: Vec<(String, Vec<NexusType>, NexusType)> },
+    Function { params: Vec<AxleType>, return_type: AxleType, throws: Vec<String> },
+    Struct { fields: Vec<(String, AxleType)> },
+    Class { fields: Vec<(String, AxleType)>, methods: Vec<String>, base: Option<String> },
+    Interface { methods: Vec<(String, Vec<AxleType>, AxleType)> },
     Enum { variants: Vec<String> },
-    TypeAlias { target: NexusType },
+    TypeAlias { target: AxleType },
     Import { source: String },
 }
 ```
@@ -164,14 +164,14 @@ Vérifier que chaque expression a un type cohérent. Annoter chaque nœud `Expre
 ### Règles principales
 
 ```rust
-fn check_expression(expr: &Expression, expected: Option<&NexusType>) -> Result<NexusType, SemanticError> {
+fn check_expression(expr: &Expression, expected: Option<&AxleType>) -> Result<AxleType, SemanticError> {
     match &expr.kind {
         // Littéraux → type évident
-        ExpressionKind::IntLiteral(_) => Ok(NexusType::I32),  // Par défaut i32
-        ExpressionKind::FloatLiteral(_) => Ok(NexusType::F64), // Par défaut f64
-        ExpressionKind::StringLiteral(_) => Ok(NexusType::StringType),
-        ExpressionKind::BoolLiteral(_) => Ok(NexusType::Bool),
-        ExpressionKind::NullLiteral => Ok(NexusType::Nullable(Box::new(NexusType::Inferred))),
+        ExpressionKind::IntLiteral(_) => Ok(AxleType::I32),  // Par défaut i32
+        ExpressionKind::FloatLiteral(_) => Ok(AxleType::F64), // Par défaut f64
+        ExpressionKind::StringLiteral(_) => Ok(AxleType::StringType),
+        ExpressionKind::BoolLiteral(_) => Ok(AxleType::Bool),
+        ExpressionKind::NullLiteral => Ok(AxleType::Nullable(Box::new(AxleType::Inferred))),
 
         // Identifiant → lookup dans la table des symboles
         ExpressionKind::Identifier(name) => {
@@ -197,26 +197,26 @@ fn check_expression(expr: &Expression, expected: Option<&NexusType>) -> Result<N
         // spawn expr → Future<T>
         ExpressionKind::Spawn(inner) => {
             let inner_type = self.check_expression(inner, None)?;
-            Ok(NexusType::Future(Box::new(inner_type)))
+            Ok(AxleType::Future(Box::new(inner_type)))
         }
 
         // malloc<T>(n) → ptr<T> | null
         ExpressionKind::Malloc { target_type, count } => {
-            self.check_expression(count, Some(&NexusType::I64))?;
-            Ok(NexusType::Nullable(Box::new(NexusType::Pointer(Box::new(target_type.clone())))))
+            self.check_expression(count, Some(&AxleType::I64))?;
+            Ok(AxleType::Nullable(Box::new(AxleType::Pointer(Box::new(target_type.clone())))))
         }
 
         // &expr → ptr<T>
         ExpressionKind::AddressOf(inner) => {
             let inner_type = self.check_expression(inner, None)?;
-            Ok(NexusType::Pointer(Box::new(inner_type)))
+            Ok(AxleType::Pointer(Box::new(inner_type)))
         }
 
         // *expr → T (si expr est ptr<T>)
         ExpressionKind::Dereference(inner) => {
             let inner_type = self.check_expression(inner, None)?;
             match inner_type {
-                NexusType::Pointer(inner) => Ok(*inner),
+                AxleType::Pointer(inner) => Ok(*inner),
                 _ => Err(SemanticError::new("Cannot dereference non-pointer type", expr.span)),
             }
         }
@@ -229,8 +229,8 @@ fn check_expression(expr: &Expression, expected: Option<&NexusType>) -> Result<N
 ### Opérateurs binaires — Table de compatibilité
 
 ```rust
-fn check_binary_op(&self, left: &NexusType, op: &BinaryOp, right: &NexusType, span: Span)
-    -> Result<NexusType, SemanticError>
+fn check_binary_op(&self, left: &AxleType, op: &BinaryOp, right: &AxleType, span: Span)
+    -> Result<AxleType, SemanticError>
 {
     match op {
         // Arithmétique : les deux côtés doivent être numériques
@@ -239,8 +239,8 @@ fn check_binary_op(&self, left: &NexusType, op: &BinaryOp, right: &NexusType, sp
                 return Err(error("Arithmetic operator requires numeric types", span));
             }
             // String + String = concaténation
-            if matches!((left, right, op), (NexusType::StringType, NexusType::StringType, BinaryOp::Add)) {
-                return Ok(NexusType::StringType);
+            if matches!((left, right, op), (AxleType::StringType, AxleType::StringType, BinaryOp::Add)) {
+                return Ok(AxleType::StringType);
             }
             // Promotion : si un côté est f64 et l'autre i32, résultat f64
             Ok(promote_numeric(left, right))
@@ -251,21 +251,21 @@ fn check_binary_op(&self, left: &NexusType, op: &BinaryOp, right: &NexusType, sp
             if !types_compatible(left, right) {
                 return Err(error("Cannot compare incompatible types", span));
             }
-            Ok(NexusType::Bool)
+            Ok(AxleType::Bool)
         }
 
         BinaryOp::Less | BinaryOp::LessEq | BinaryOp::Greater | BinaryOp::GreaterEq => {
             if !is_ordered(left) || !is_ordered(right) {
                 return Err(error("Comparison requires ordered types", span));
             }
-            Ok(NexusType::Bool)
+            Ok(AxleType::Bool)
         }
 
         // Logique : les deux côtés doivent être bool
         BinaryOp::And | BinaryOp::Or => {
-            expect_type(left, &NexusType::Bool, span)?;
-            expect_type(right, &NexusType::Bool, span)?;
-            Ok(NexusType::Bool)
+            expect_type(left, &AxleType::Bool, span)?;
+            expect_type(right, &AxleType::Bool, span)?;
+            Ok(AxleType::Bool)
         }
 
         // Bit : les deux côtés doivent être des entiers
@@ -279,21 +279,21 @@ fn check_binary_op(&self, left: &NexusType, op: &BinaryOp, right: &NexusType, sp
     }
 }
 
-fn is_numeric(ty: &NexusType) -> bool {
-    matches!(ty, NexusType::I8 | NexusType::I16 | NexusType::I32 | NexusType::I64 |
-                 NexusType::U8 | NexusType::U16 | NexusType::U32 | NexusType::U64 |
-                 NexusType::F32 | NexusType::F64)
+fn is_numeric(ty: &AxleType) -> bool {
+    matches!(ty, AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64 |
+                 AxleType::U8 | AxleType::U16 | AxleType::U32 | AxleType::U64 |
+                 AxleType::F32 | AxleType::F64)
 }
 
-fn is_integer(ty: &NexusType) -> bool {
-    matches!(ty, NexusType::I8 | NexusType::I16 | NexusType::I32 | NexusType::I64 |
-                 NexusType::U8 | NexusType::U16 | NexusType::U32 | NexusType::U64)
+fn is_integer(ty: &AxleType) -> bool {
+    matches!(ty, AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64 |
+                 AxleType::U8 | AxleType::U16 | AxleType::U32 | AxleType::U64)
 }
 
 /// Promotion numérique : le type le plus large gagne.
 /// i32 + i64 → i64
 /// i32 + f64 → f64
-fn promote_numeric(a: &NexusType, b: &NexusType) -> NexusType {
+fn promote_numeric(a: &AxleType, b: &AxleType) -> AxleType {
     // Ordre de promotion : i8 < i16 < i32 < i64 < f32 < f64
     let rank_a = type_rank(a);
     let rank_b = type_rank(b);
@@ -304,7 +304,7 @@ fn promote_numeric(a: &NexusType, b: &NexusType) -> NexusType {
 ### Vérifications de statements
 
 ```rust
-fn check_statement(&mut self, stmt: &Statement, return_type: &NexusType) -> Result<(), SemanticError> {
+fn check_statement(&mut self, stmt: &Statement, return_type: &AxleType) -> Result<(), SemanticError> {
     match &stmt.kind {
         StatementKind::VariableDecl(v) => {
             // Vérifier que le type de l'initializer matche le type déclaré
@@ -331,7 +331,7 @@ fn check_statement(&mut self, stmt: &Statement, return_type: &NexusType) -> Resu
                     }
                 }
                 None => {
-                    if *return_type != NexusType::Void {
+                    if *return_type != AxleType::Void {
                         return Err(error("Missing return value", stmt.span));
                     }
                 }
@@ -339,8 +339,8 @@ fn check_statement(&mut self, stmt: &Statement, return_type: &NexusType) -> Resu
         }
 
         StatementKind::If { condition, then_block, .. } => {
-            let cond_type = self.check_expression(condition, Some(&NexusType::Bool))?;
-            if cond_type != NexusType::Bool {
+            let cond_type = self.check_expression(condition, Some(&AxleType::Bool))?;
+            if cond_type != AxleType::Bool {
                 return Err(error("If condition must be bool", condition.span));
             }
             // Null narrowing : si condition est `x != null`, dans then_block x est non-null
@@ -370,14 +370,14 @@ fn check_statement(&mut self, stmt: &Statement, return_type: &NexusType) -> Resu
 Pour les déclarations `var x = expr;` sans type explicite :
 
 ```rust
-fn infer_variable_type(v: &VariableDecl) -> Result<NexusType, SemanticError> {
+fn infer_variable_type(v: &VariableDecl) -> Result<AxleType, SemanticError> {
     if let Some(explicit) = &v.var_type {
         return Ok(explicit.clone());
     }
 
     if let Some(init) = &v.initializer {
         let inferred = self.check_expression(init, None)?;
-        if inferred == NexusType::Inferred {
+        if inferred == AxleType::Inferred {
             return Err(error("Cannot infer type", v.span));
         }
         return Ok(inferred);
@@ -504,9 +504,9 @@ Parent as Child                       → OK (downcast, runtime check optionnel)
 
 ### Principe
 
-Nexus utilise la **monomorphisation** (comme C++ templates, Rust generics) : chaque utilisation concrète d'un type générique génère une version spécialisée.
+Axle utilise la **monomorphisation** (comme C++ templates, Rust generics) : chaque utilisation concrète d'un type générique génère une version spécialisée.
 
-```nexus
+```axle
 class ArrayList<T> {
     data: ptr<T>;
     // ...
@@ -519,7 +519,7 @@ var list2 = ArrayList<string>(); // Génère ArrayList_string
 ### Implémentation
 
 ```rust
-fn monomorphize_type(generic_type: &ClassDecl, concrete_args: &[NexusType]) -> ClassDecl {
+fn monomorphize_type(generic_type: &ClassDecl, concrete_args: &[AxleType]) -> ClassDecl {
     // 1. Créer une copie de la classe
     // 2. Remplacer chaque occurrence du paramètre générique par le type concret
     // 3. Donner un nom unique : "ArrayList_i32"

@@ -1,9 +1,9 @@
-# 09 — TOOLING & LSP (nexus_lsp)
+# 09 — TOOLING & LSP (axle_lsp)
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Implémenter le Language Server Protocol pour Nexus, les plugins IDE, le formatter et le linter.
+> **Objectif** : Implémenter le Language Server Protocol pour Axle, les plugins IDE, le formatter et le linter.
 > **Prérequis** : Compilateur fonctionnel (phases 01-08)
-> **Crate** : `crates/nexus_lsp/`, `crates/nexus_fmt/`, `crates/nexus_lint/`
+> **Crate** : `crates/axle_lsp/`, `crates/axle_fmt/`, `crates/axle_lint/`
 > **Estimation** : 1-1.5 mois
 
 ---
@@ -17,8 +17,8 @@
 5. [Auto-complétion](#5-auto-complétion)
 6. [Go to Definition / References](#6-go-to-definition)
 7. [Hover information](#7-hover-information)
-8. [Formatter (nexus fmt)](#8-formatter)
-9. [Linter (nexus lint)](#9-linter)
+8. [Formatter (axle fmt)](#8-formatter)
+9. [Linter (axle lint)](#9-linter)
 10. [Plugin VSCode](#10-plugin-vscode)
 11. [Plugin JetBrains](#11-plugin-jetbrains)
 12. [Critères de validation](#12-critères-de-validation)
@@ -29,17 +29,17 @@
 
 ### Principe
 
-Un seul binaire `nexus-lsp` qui communique avec n'importe quel IDE via le protocole LSP standard (JSON-RPC sur stdio).
+Un seul binaire `axle-lsp` qui communique avec n'importe quel IDE via le protocole LSP standard (JSON-RPC sur stdio).
 
 ```
 ┌─────────────┐   JSON-RPC/stdio   ┌──────────────────┐
-│   VSCode    │ ◄─────────────────► │   nexus-lsp      │
+│   VSCode    │ ◄─────────────────► │   axle-lsp      │
 │   Neovim    │                     │                  │
 │   JetBrains │                     │  ┌────────────┐  │
-└─────────────┘                     │  │ nexus_lexer│  │
-                                    │  │ nexus_parser│ │
-                                    │  │ nexus_sema │  │
-                                    │  │ nexus_safety│ │
+└─────────────┘                     │  │ axle_lexer│  │
+                                    │  │ axle_parser│ │
+                                    │  │ axle_sema │  │
+                                    │  │ axle_safety│ │
                                     │  └────────────┘  │
                                     └──────────────────┘
 ```
@@ -47,13 +47,13 @@ Un seul binaire `nexus-lsp` qui communique avec n'importe quel IDE via le protoc
 ### Crate Rust
 
 ```toml
-# crates/nexus_lsp/Cargo.toml
+# crates/axle_lsp/Cargo.toml
 [dependencies]
-nexus_lexer = { path = "../nexus_lexer" }
-nexus_parser = { path = "../nexus_parser" }
-nexus_ast = { path = "../nexus_ast" }
-nexus_sema = { path = "../nexus_sema" }
-nexus_safety = { path = "../nexus_safety" }
+axle_lexer = { path = "../axle_lexer" }
+axle_parser = { path = "../axle_parser" }
+axle_ast = { path = "../axle_ast" }
+axle_sema = { path = "../axle_sema" }
+axle_safety = { path = "../axle_safety" }
 tower-lsp = "0.20"          # Framework LSP pour Rust
 tokio = { version = "1", features = ["full"] }
 serde_json = "1"
@@ -67,7 +67,7 @@ ropey = "1"                 # Rope data structure pour les documents
 use dashmap::DashMap;
 use ropey::Rope;
 
-pub struct NexusLanguageServer {
+pub struct AxleLanguageServer {
     /// Documents ouverts : URI → contenu
     documents: DashMap<String, DocumentState>,
     /// Cache des analyses par fichier
@@ -102,7 +102,7 @@ use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::*;
 
 #[tower_lsp::async_trait]
-impl LanguageServer for NexusLanguageServer {
+impl LanguageServer for AxleLanguageServer {
     async fn initialize(&self, _: InitializeParams) -> Result<InitializeResult> {
         Ok(InitializeResult {
             capabilities: ServerCapabilities {
@@ -138,7 +138,7 @@ impl LanguageServer for NexusLanguageServer {
 async fn main() {
     let stdin = tokio::io::stdin();
     let stdout = tokio::io::stdout();
-    let (service, socket) = LspService::new(|client| NexusLanguageServer::new(client));
+    let (service, socket) = LspService::new(|client| AxleLanguageServer::new(client));
     Server::new(stdin, stdout, socket).serve(service).await;
 }
 ```
@@ -174,7 +174,7 @@ async fn on_change(&self, uri: &str) {
     let source = doc.content.to_string();
 
     // 1. Lex
-    let tokens = match nexus_lexer::tokenize(&source) {
+    let tokens = match axle_lexer::tokenize(&source) {
         Ok(t) => t,
         Err(lex_errors) => {
             self.publish_lex_errors(uri, &lex_errors).await;
@@ -183,7 +183,7 @@ async fn on_change(&self, uri: &str) {
     };
 
     // 2. Parse
-    let ast = match nexus_parser::parse(tokens.clone(), &source) {
+    let ast = match axle_parser::parse(tokens.clone(), &source) {
         Ok(a) => a,
         Err(parse_errors) => {
             self.publish_parse_errors(uri, &parse_errors).await;
@@ -192,10 +192,10 @@ async fn on_change(&self, uri: &str) {
     };
 
     // 3. Semantic analysis (type check, exception check)
-    let (typed_ast, sema_errors) = nexus_sema::analyze(&ast);
+    let (typed_ast, sema_errors) = axle_sema::analyze(&ast);
 
     // 4. Safety analysis
-    let safety_warnings = nexus_safety::analyze(&typed_ast);
+    let safety_warnings = axle_safety::analyze(&typed_ast);
 
     // 5. Combiner et publier
     let mut diagnostics = Vec::new();
@@ -318,7 +318,7 @@ fn complete_in_scope(&self, uri: &str, offset: usize, prefix: &str) -> Vec<Compl
     }
 
     // Mots-clés
-    for kw in NEXUS_KEYWORDS {
+    for kw in axle_KEYWORDS {
         if kw.starts_with(prefix) {
             items.push(CompletionItem {
                 label: kw.to_string(),
@@ -331,10 +331,10 @@ fn complete_in_scope(&self, uri: &str, offset: usize, prefix: &str) -> Vec<Compl
     items
 }
 
-fn complete_fields_and_methods(&self, expr_type: &NexusType) -> Vec<CompletionItem> {
+fn complete_fields_and_methods(&self, expr_type: &AxleType) -> Vec<CompletionItem> {
     let mut items = vec![];
     match expr_type {
-        NexusType::Named { name, .. } => {
+        AxleType::Named { name, .. } => {
             // Chercher la struct/class correspondante
             if let Some(decl) = self.find_type_declaration(name) {
                 match decl {
@@ -371,7 +371,7 @@ fn complete_fields_and_methods(&self, expr_type: &NexusType) -> Vec<CompletionIt
             }
         }
         // Complétion pour Future<T>
-        NexusType::Future(_) => {
+        AxleType::Future(_) => {
             items.push(CompletionItem { label: "await".into(), kind: Some(CompletionItemKind::METHOD), .. });
             items.push(CompletionItem { label: "then".into(), .. });
             items.push(CompletionItem { label: "catch".into(), .. });
@@ -432,7 +432,7 @@ async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
         if let Some(analysis) = self.analysis_cache.get(&uri) {
             if let Some(symbol) = analysis.symbols.find_at(&name, offset) {
                 let markdown = format!(
-                    "```nexus\n{}\n```\n\n{}",
+                    "```axle\n{}\n```\n\n{}",
                     symbol.signature_string(),
                     symbol.doc_comment.unwrap_or_default()
                 );
@@ -453,12 +453,12 @@ async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
 
 ---
 
-## 8. Formatter (nexus fmt)
+## 8. Formatter (axle fmt)
 
-### Crate séparé : `nexus_fmt`
+### Crate séparé : `axle_fmt`
 
 ```
-crates/nexus_fmt/
+crates/axle_fmt/
 ├── Cargo.toml
 ├── src/
 │   ├── lib.rs
@@ -504,8 +504,8 @@ Le formatter travaille sur l'AST, pas sur le texte brut :
 
 ```rust
 pub fn format(source: &str, config: &FormatConfig) -> Result<String, Vec<FormatError>> {
-    let tokens = nexus_lexer::tokenize(source)?;
-    let ast = nexus_parser::parse(tokens, source)?;
+    let tokens = axle_lexer::tokenize(source)?;
+    let ast = axle_parser::parse(tokens, source)?;
     let mut formatter = Formatter::new(config);
     formatter.format_program(&ast);
     Ok(formatter.output())
@@ -515,16 +515,16 @@ pub fn format(source: &str, config: &FormatConfig) -> Result<String, Vec<FormatE
 ### CLI
 
 ```bash
-nexus fmt main.nx              # Formate un fichier (écrit en place)
-nexus fmt --check main.nx      # Vérifie sans modifier (retourne erreur si pas formaté)
-nexus fmt src/                  # Formate récursivement
+axle fmt main.nx              # Formate un fichier (écrit en place)
+axle fmt --check main.nx      # Vérifie sans modifier (retourne erreur si pas formaté)
+axle fmt src/                  # Formate récursivement
 ```
 
 ---
 
-## 9. Linter (nexus lint)
+## 9. Linter (axle lint)
 
-### Crate : `nexus_lint`
+### Crate : `axle_lint`
 
 Analyse statique au-delà du type checking — bonnes pratiques et style.
 
@@ -566,9 +566,9 @@ pub fn lint(ast: &TypedProgram) -> Vec<LintWarning> {
 ### CLI
 
 ```bash
-nexus lint main.nx             # Lint un fichier
-nexus lint src/                # Lint récursivement
-nexus lint --fix main.nx       # Auto-fix les warnings fixables
+axle lint main.nx             # Lint un fichier
+axle lint src/                # Lint récursivement
+axle lint --fix main.nx       # Auto-fix les warnings fixables
 ```
 
 ---
@@ -578,20 +578,20 @@ nexus lint --fix main.nx       # Auto-fix les warnings fixables
 ### Structure
 
 ```
-nexus-vscode/
+axle-vscode/
 ├── package.json
 ├── syntaxes/
-│   └── nexus.tmLanguage.json    # Syntax highlighting
+│   └── axle.tmLanguage.json    # Syntax highlighting
 ├── language-configuration.json   # Brackets, comments, auto-close
 └── src/
     └── extension.ts              # Point d'entrée, lance le LSP
 ```
 
-### TextMate Grammar (syntaxes/nexus.tmLanguage.json)
+### TextMate Grammar (syntaxes/axle.tmLanguage.json)
 
 ```json
 {
-    "scopeName": "source.nexus",
+    "scopeName": "source.axle",
     "fileTypes": ["nx", "nex"],
     "patterns": [
         { "include": "#comments" },
@@ -605,34 +605,34 @@ nexus-vscode/
     "repository": {
         "keywords": {
             "match": "\\b(function|var|immut|mut|class|struct|interface|enum|if|else|for|while|do|switch|case|default|match|return|break|continue|import|export|from|spawn|shared|atomic|volatile|synchronized|try|catch|throw|throws|defer|unset|malloc|free|new|as|is|of|in|true|false|null|void|this|super|extends|implements|constructor|ptr)\\b",
-            "name": "keyword.control.nexus"
+            "name": "keyword.control.axle"
         },
         "types": {
             "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|char|string|void)\\b",
-            "name": "support.type.nexus"
+            "name": "support.type.axle"
         },
         "strings": {
             "begin": "\"",
             "end": "\"",
-            "name": "string.quoted.double.nexus",
+            "name": "string.quoted.double.axle",
             "patterns": [
-                { "match": "\\\\.", "name": "constant.character.escape.nexus" },
-                { "begin": "\\$\\{", "end": "\\}", "name": "meta.interpolation.nexus" }
+                { "match": "\\\\.", "name": "constant.character.escape.axle" },
+                { "begin": "\\$\\{", "end": "\\}", "name": "meta.interpolation.axle" }
             ]
         },
         "numbers": {
             "match": "\\b(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(\\.[0-9_]+)?([eE][+-]?[0-9]+)?)\\b",
-            "name": "constant.numeric.nexus"
+            "name": "constant.numeric.axle"
         },
         "annotations": {
             "match": "@[a-zA-Z_][a-zA-Z0-9_]*",
-            "name": "entity.name.function.decorator.nexus"
+            "name": "entity.name.function.decorator.axle"
         },
         "comments": {
             "patterns": [
-                { "match": "///.*$", "name": "comment.line.documentation.nexus" },
-                { "match": "//.*$", "name": "comment.line.double-slash.nexus" },
-                { "begin": "/\\*", "end": "\\*/", "name": "comment.block.nexus" }
+                { "match": "///.*$", "name": "comment.line.documentation.axle" },
+                { "match": "//.*$", "name": "comment.line.double-slash.axle" },
+                { "begin": "/\\*", "end": "\\*/", "name": "comment.block.axle" }
             ]
         }
     }
@@ -681,7 +681,7 @@ import { LanguageClient, LanguageClientOptions, ServerOptions } from 'vscode-lan
 let client: LanguageClient;
 
 export function activate(context: vscode.ExtensionContext) {
-    const serverPath = context.asAbsolutePath('nexus-lsp');
+    const serverPath = context.asAbsolutePath('axle-lsp');
 
     const serverOptions: ServerOptions = {
         command: serverPath,
@@ -690,11 +690,11 @@ export function activate(context: vscode.ExtensionContext) {
 
     const clientOptions: LanguageClientOptions = {
         documentSelector: [
-            { scheme: 'file', language: 'nexus' },
+            { scheme: 'file', language: 'axle' },
         ],
     };
 
-    client = new LanguageClient('nexus', 'Nexus Language Server', serverOptions, clientOptions);
+    client = new LanguageClient('axle', 'Axle Language Server', serverOptions, clientOptions);
     client.start();
 }
 
@@ -708,25 +708,25 @@ export function deactivate(): Thenable<void> | undefined {
 
 ```json
 {
-    "name": "nexus-lang",
-    "displayName": "Nexus Language",
-    "description": "Nexus programming language support",
+    "name": "axle-lang",
+    "displayName": "Axle Language",
+    "description": "Axle programming language support",
     "version": "0.1.0",
     "engines": { "vscode": "^1.85.0" },
     "categories": ["Programming Languages"],
-    "activationEvents": ["onLanguage:nexus"],
+    "activationEvents": ["onLanguage:axle"],
     "main": "./out/extension.js",
     "contributes": {
         "languages": [{
-            "id": "nexus",
-            "aliases": ["Nexus", "nexus"],
+            "id": "axle",
+            "aliases": ["Axle", "axle"],
             "extensions": [".nx", ".nex"],
             "configuration": "./language-configuration.json"
         }],
         "grammars": [{
-            "language": "nexus",
-            "scopeName": "source.nexus",
-            "path": "./syntaxes/nexus.tmLanguage.json"
+            "language": "axle",
+            "scopeName": "source.axle",
+            "path": "./syntaxes/axle.tmLanguage.json"
         }]
     }
 }
@@ -739,20 +739,20 @@ export function deactivate(): Thenable<void> | undefined {
 Architecture plus simple : TextMate bundle + LSP bridge.
 
 ```
-nexus-jetbrains/
+axle-jetbrains/
 ├── plugin.xml
 ├── src/
-│   └── NexusLspServerDescriptor.kt
+│   └── AxleLspServerDescriptor.kt
 └── resources/
     └── textmate/
-        └── nexus.tmLanguage.json   # Même fichier que VSCode
+        └── axle.tmLanguage.json   # Même fichier que VSCode
 ```
 
 ```kotlin
-// NexusLspServerDescriptor.kt
-class NexusLspServerDescriptor : ProjectWideLspServerDescriptor("Nexus") {
+// AxleLspServerDescriptor.kt
+class AxleLspServerDescriptor : ProjectWideLspServerDescriptor("Axle") {
     override fun createCommandLine(): GeneralCommandLine {
-        return GeneralCommandLine("nexus-lsp")
+        return GeneralCommandLine("axle-lsp")
     }
     override fun isSupportedFile(file: VirtualFile): Boolean {
         return file.extension == "nx" || file.extension == "nex"
@@ -764,12 +764,12 @@ class NexusLspServerDescriptor : ProjectWideLspServerDescriptor("Nexus") {
 
 ## 12. Critères de Validation
 
-- [ ] `nexus-lsp` démarre et se connecte via stdio (JSON-RPC)
+- [ ] `axle-lsp` démarre et se connecte via stdio (JSON-RPC)
 - [ ] Diagnostics en temps réel : erreurs de type affichées dans l'IDE < 500ms
 - [ ] Auto-complétion : champs de struct après `.`, variables in-scope
 - [ ] Go to Definition : Ctrl+Click sur une fonction/variable → saute à la déclaration
 - [ ] Hover : survol affiche le type et la doc
-- [ ] Formatter : `nexus fmt` produit un output déterministe
+- [ ] Formatter : `axle fmt` produit un output déterministe
 - [ ] Linter : détecte les variables non utilisées et le dead code
 - [ ] Plugin VSCode : syntax highlighting correct pour tous les tokens
 - [ ] Plugin VSCode : auto-fermeture des brackets, indentation automatique

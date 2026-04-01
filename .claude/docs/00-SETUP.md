@@ -1,7 +1,7 @@
 # 00 — SETUP PROJET & ARCHITECTURE GLOBALE
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Initialiser le projet Nexus compiler, choisir les technos, structurer le repository, configurer le build system.
+> **Objectif** : Initialiser le projet Axle compiler, choisir les technos, structurer le repository, configurer le build system.
 > **Prérequis** : Aucun. C'est le point de départ.
 
 ---
@@ -23,7 +23,7 @@
 
 ### Décision : Rust
 
-**Pourquoi Rust pour écrire le compilateur Nexus :**
+**Pourquoi Rust pour écrire le compilateur Axle :**
 
 | Critère | Rust | C++ | Go | Raison |
 |---------|------|-----|----|--------|
@@ -101,7 +101,7 @@ export LLVM_SYS_180_PREFIX=$(brew --prefix llvm@18)
 ## 3. Structure du Repository
 
 ```
-nexus/
+axle/
 ├── Cargo.toml                    # Workspace root
 ├── Cargo.lock
 ├── README.md
@@ -115,7 +115,7 @@ nexus/
 │   └── ...
 │
 ├── crates/                       # Modules du compilateur
-│   ├── nexus_lexer/              # Tokenizer
+│   ├── axle_lexer/              # Tokenizer
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs
@@ -123,7 +123,7 @@ nexus/
 │   │   │   └── lexer.rs          # Logique de lexing
 │   │   └── tests/
 │   │
-│   ├── nexus_parser/             # Parser → AST
+│   ├── axle_parser/             # Parser → AST
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs
@@ -132,7 +132,7 @@ nexus/
 │   │   │   └── error.rs          # Parse errors
 │   │   └── tests/
 │   │
-│   ├── nexus_ast/                # Définitions AST partagées
+│   ├── axle_ast/                # Définitions AST partagées
 │   │   ├── Cargo.toml
 │   │   └── src/
 │   │       ├── lib.rs
@@ -141,7 +141,7 @@ nexus/
 │   │       ├── span.rs           # Position dans le source
 │   │       └── visitor.rs        # Pattern visitor pour traverser l'AST
 │   │
-│   ├── nexus_sema/               # Analyse sémantique
+│   ├── axle_sema/               # Analyse sémantique
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs
@@ -152,7 +152,7 @@ nexus/
 │   │   │   └── resolver.rs       # Résolution des noms
 │   │   └── tests/
 │   │
-│   ├── nexus_safety/             # Analyses de memory safety
+│   ├── axle_safety/             # Analyses de memory safety
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs
@@ -165,12 +165,12 @@ nexus/
 │   │   │   └── data_race.rs      # Détection data races (shared sans lock)
 │   │   └── tests/
 │   │
-│   ├── nexus_codegen/            # Génération LLVM IR
+│   ├── axle_codegen/            # Génération LLVM IR
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs
 │   │   │   ├── codegen.rs        # Codegen principal
-│   │   │   ├── types.rs          # Mapping types Nexus → LLVM
+│   │   │   ├── types.rs          # Mapping types Axle → LLVM
 │   │   │   ├── functions.rs      # Codegen fonctions
 │   │   │   ├── expressions.rs    # Codegen expressions
 │   │   │   ├── statements.rs     # Codegen statements
@@ -179,7 +179,7 @@ nexus/
 │   │   │   └── intrinsics.rs     # Fonctions built-in
 │   │   └── tests/
 │   │
-│   ├── nexus_runtime/            # Runtime library (linked au binaire)
+│   ├── axle_runtime/            # Runtime library (linked au binaire)
 │   │   ├── Cargo.toml
 │   │   ├── src/
 │   │   │   ├── lib.rs
@@ -190,7 +190,7 @@ nexus/
 │   │   │   └── allocator.rs      # Allocateur mémoire (optionnel)
 │   │   └── tests/
 │   │
-│   ├── nexus_stdlib/             # Bibliothèque standard
+│   ├── axle_stdlib/             # Bibliothèque standard
 │   │   ├── Cargo.toml
 │   │   └── src/
 │   │       ├── collections/      # ArrayList, HashMap
@@ -201,12 +201,12 @@ nexus/
 │   │       ├── json/             # JSON parse/stringify
 │   │       └── crypto/           # Hash, random
 │   │
-│   └── nexus_cli/                # Binary principal (nexus build/run)
+│   └── axle_cli/                # Binary principal (axle build/run)
 │       ├── Cargo.toml
 │       └── src/
 │           └── main.rs
 │
-├── stdlib/                       # Fichiers .nx de la stdlib (écrits en Nexus)
+├── stdlib/                       # Fichiers .nx de la stdlib (écrits en Axle)
 │   ├── std/
 │   │   ├── collections.nx
 │   │   ├── io.nx
@@ -218,7 +218,7 @@ nexus/
 │   ├── run_pass/                 # Programmes qui doivent s'exécuter correctement
 │   └── benchmarks/               # Programmes de benchmark
 │
-└── examples/                     # Exemples de programmes Nexus
+└── examples/                     # Exemples de programmes Axle
     ├── hello.nx
     ├── fibonacci.nx
     └── http_server.nx
@@ -238,15 +238,15 @@ Chaque composant du compilateur est un crate Rust séparé. Cela permet :
 [workspace]
 resolver = "2"
 members = [
-    "crates/nexus_lexer",
-    "crates/nexus_parser",
-    "crates/nexus_ast",
-    "crates/nexus_sema",
-    "crates/nexus_safety",
-    "crates/nexus_codegen",
-    "crates/nexus_runtime",
-    "crates/nexus_stdlib",
-    "crates/nexus_cli",
+    "crates/axle_lexer",
+    "crates/axle_parser",
+    "crates/axle_ast",
+    "crates/axle_sema",
+    "crates/axle_safety",
+    "crates/axle_codegen",
+    "crates/axle_runtime",
+    "crates/axle_stdlib",
+    "crates/axle_cli",
 ]
 
 [workspace.dependencies]
@@ -271,7 +271,7 @@ ariadne = "0.4"
 │  ┌─────────┐   tokens    ┌──────────┐   AST brut    │
 │  │  Lexer  │ ──────────► │  Parser  │ ────────────►  │
 │  └─────────┘             └──────────┘                │
-│      nexus_lexer             nexus_parser            │
+│      axle_lexer             axle_parser            │
 │                                                      │
 │      ▼                                               │
 │  ┌──────────────────┐   AST annoté                   │
@@ -280,7 +280,7 @@ ariadne = "0.4"
 │  │  - Résolution    │                                │
 │  │  - Exceptions    │                                │
 │  └──────────────────┘                                │
-│      nexus_sema                                      │
+│      axle_sema                                      │
 │                                                      │
 │      ▼                                               │
 │  ┌──────────────────┐   AST vérifié                  │
@@ -290,13 +290,13 @@ ariadne = "0.4"
 │  │  - Null safety   │                                │
 │  │  - Data races    │                                │
 │  └──────────────────┘                                │
-│      nexus_safety                                    │
+│      axle_safety                                    │
 │                                                      │
 │      ▼                                               │
 │  ┌──────────────────┐                                │
 │  │  Codegen LLVM IR │                                │
 │  └──────────────────┘                                │
-│      nexus_codegen                                   │
+│      axle_codegen                                   │
 │                                                      │
 └──────────────────────�────────────────────────────────┘
                     │
@@ -314,11 +314,11 @@ ariadne = "0.4"
 ### Flux de données entre modules
 
 ```
-nexus_lexer     → Vec<Token>         → nexus_parser
-nexus_parser    → ast::Program       → nexus_sema
-nexus_sema      → typed::Program     → nexus_safety
-nexus_safety    → safe::Program      → nexus_codegen
-nexus_codegen   → LLVM Module        → LLVM (compile)
+axle_lexer     → Vec<Token>         → axle_parser
+axle_parser    → ast::Program       → axle_sema
+axle_sema      → typed::Program     → axle_safety
+axle_safety    → safe::Program      → axle_codegen
+axle_codegen   → LLVM Module        → LLVM (compile)
 ```
 
 Chaque passage d'un module au suivant produit une **nouvelle structure de données**. On ne mute jamais l'AST en place — on transforme.
@@ -424,11 +424,11 @@ pub fn check_types(program: &Program) -> Result<TypedProgram, Vec<CompileError>>
 ### Étape 1 : Créer le workspace
 
 ```bash
-mkdir nexus && cd nexus
-cargo init --name nexus_cli crates/nexus_cli
+mkdir axle && cd axle
+cargo init --name axle_cli crates/axle_cli
 
 # Créer chaque crate
-for crate in nexus_lexer nexus_parser nexus_ast nexus_sema nexus_safety nexus_codegen nexus_runtime nexus_stdlib; do
+for crate in axle_lexer axle_parser axle_ast axle_sema axle_safety axle_codegen axle_runtime axle_stdlib; do
     cargo init --lib "crates/$crate"
 done
 ```
@@ -439,15 +439,15 @@ done
 [workspace]
 resolver = "2"
 members = [
-    "crates/nexus_lexer",
-    "crates/nexus_parser",
-    "crates/nexus_ast",
-    "crates/nexus_sema",
-    "crates/nexus_safety",
-    "crates/nexus_codegen",
-    "crates/nexus_runtime",
-    "crates/nexus_stdlib",
-    "crates/nexus_cli",
+    "crates/axle_lexer",
+    "crates/axle_parser",
+    "crates/axle_ast",
+    "crates/axle_sema",
+    "crates/axle_safety",
+    "crates/axle_codegen",
+    "crates/axle_runtime",
+    "crates/axle_stdlib",
+    "crates/axle_cli",
 ]
 
 [workspace.dependencies]
@@ -464,32 +464,32 @@ thiserror = "2"
 ### Étape 3 : Configurer les dépendances inter-crates
 
 ```toml
-# crates/nexus_parser/Cargo.toml
+# crates/axle_parser/Cargo.toml
 [dependencies]
-nexus_lexer = { path = "../nexus_lexer" }
-nexus_ast = { path = "../nexus_ast" }
+axle_lexer = { path = "../axle_lexer" }
+axle_ast = { path = "../axle_ast" }
 
-# crates/nexus_sema/Cargo.toml
+# crates/axle_sema/Cargo.toml
 [dependencies]
-nexus_ast = { path = "../nexus_ast" }
+axle_ast = { path = "../axle_ast" }
 
-# crates/nexus_safety/Cargo.toml
+# crates/axle_safety/Cargo.toml
 [dependencies]
-nexus_ast = { path = "../nexus_ast" }
+axle_ast = { path = "../axle_ast" }
 
-# crates/nexus_codegen/Cargo.toml
+# crates/axle_codegen/Cargo.toml
 [dependencies]
-nexus_ast = { path = "../nexus_ast" }
+axle_ast = { path = "../axle_ast" }
 inkwell.workspace = true
 
-# crates/nexus_cli/Cargo.toml
+# crates/axle_cli/Cargo.toml
 [dependencies]
-nexus_lexer = { path = "../nexus_lexer" }
-nexus_parser = { path = "../nexus_parser" }
-nexus_ast = { path = "../nexus_ast" }
-nexus_sema = { path = "../nexus_sema" }
-nexus_safety = { path = "../nexus_safety" }
-nexus_codegen = { path = "../nexus_codegen" }
+axle_lexer = { path = "../axle_lexer" }
+axle_parser = { path = "../axle_parser" }
+axle_ast = { path = "../axle_ast" }
+axle_sema = { path = "../axle_sema" }
+axle_safety = { path = "../axle_safety" }
+axle_codegen = { path = "../axle_codegen" }
 clap.workspace = true
 colored.workspace = true
 ```
@@ -497,7 +497,7 @@ colored.workspace = true
 ### Étape 4 : Vérifier que LLVM fonctionne
 
 ```rust
-// crates/nexus_codegen/src/lib.rs — test initial
+// crates/axle_codegen/src/lib.rs — test initial
 #[cfg(test)]
 mod tests {
     use inkwell::context::Context;
@@ -523,19 +523,19 @@ mod tests {
 ```
 
 ```bash
-cargo test -p nexus_codegen
+cargo test -p axle_codegen
 # Doit passer. Si ça échoue → problème LLVM.
 ```
 
 ### Étape 5 : Créer le squelette CLI
 
 ```rust
-// crates/nexus_cli/src/main.rs
+// crates/axle_cli/src/main.rs
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "nexus")]
-#[command(about = "The Nexus programming language compiler")]
+#[command(name = "axle")]
+#[command(about = "The Axle programming language compiler")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -543,7 +543,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Compile a Nexus source file
+    /// Compile a Axle source file
     Build {
         /// Input source file
         input: String,
@@ -554,7 +554,7 @@ enum Commands {
         #[arg(long)]
         optimize: bool,
     },
-    /// Compile and run a Nexus source file
+    /// Compile and run a Axle source file
     Run {
         /// Input source file
         input: String,
@@ -584,7 +584,7 @@ mkdir -p tests/compile_pass tests/compile_fail tests/run_pass examples
 # Premier programme de test
 cat > examples/hello.nx << 'EOF'
 function main() : void {
-    print("Hello, Nexus!");
+    print("Hello, Axle!");
 }
 EOF
 
@@ -646,7 +646,7 @@ jobs:
 
 - [ ] `cargo build --workspace` compile sans erreur
 - [ ] `cargo test --workspace` passe (test LLVM basique)
-- [ ] `nexus build examples/hello.nx` affiche le message placeholder
+- [ ] `axle build examples/hello.nx` affiche le message placeholder
 - [ ] Chaque crate a son `lib.rs` avec au moins un type/fonction publique
 - [ ] Le test LLVM basique (créer un module, une fonction, vérifier) passe
 - [ ] La structure de dossiers est complète

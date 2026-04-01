@@ -1,9 +1,9 @@
-# 08 — BIBLIOTHÈQUE STANDARD (nexus_stdlib)
+# 08 — BIBLIOTHÈQUE STANDARD (axle_stdlib)
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Implémenter la stdlib de Nexus — les modules fournis avec le langage.
+> **Objectif** : Implémenter la stdlib de Axle — les modules fournis avec le langage.
 > **Prérequis** : Compilateur fonctionnel (phases 01-07 complétées)
-> **Crate** : `crates/nexus_stdlib/` + fichiers `.nx` dans `stdlib/`
+> **Crate** : `crates/axle_stdlib/` + fichiers `.nx` dans `stdlib/`
 > **Estimation** : 1.5-2 mois
 
 ---
@@ -32,19 +32,19 @@
 ### Deux couches
 
 ```
-Couche 1 : Runtime Rust (crates/nexus_runtime/)
-  → Code Rust compilé et linké au binaire Nexus
+Couche 1 : Runtime Rust (crates/axle_runtime/)
+  → Code Rust compilé et linké au binaire Axle
   → Thread pool, allocateur, FFI bridge, OS wrappers
 
-Couche 2 : Code Nexus (stdlib/std/*.nx)
-  → Écrit en Nexus, utilise les builtins de la couche 1
+Couche 2 : Code Axle (stdlib/std/*.nx)
+  → Écrit en Axle, utilise les builtins de la couche 1
   → Collections, HTTP, JSON, etc.
   → Compilé et distribué avec le compilateur
 ```
 
 ### Builtins (fonctions intrinsèques)
 
-Ces fonctions sont codées en dur dans le codegen LLVM. Elles n'existent pas en source Nexus.
+Ces fonctions sont codées en dur dans le codegen LLVM. Elles n'existent pas en source Axle.
 
 ```
 print(msg: string) : void          → appel printf / write(stdout)
@@ -56,7 +56,7 @@ memcmp(a, b, n) : i32              → llvm.memcmp
 
 ### Convention d'import
 
-```nexus
+```axle
 import { ArrayList, HashMap } from "std/collections";
 import { Thread, Mutex, Channel } from "std/thread";
 import { malloc, free } from "std/memory";
@@ -72,7 +72,7 @@ Le compilateur résout `"std/collections"` vers `stdlib/std/collections.nx` (ou 
 
 ### API publique
 
-```nexus
+```axle
 /// Alloue sizeof(T) * count bytes sur le heap.
 /// Retourne ptr<T> ou null si échec.
 export function malloc<T>(count: i64) : ptr<T> | null;
@@ -93,11 +93,11 @@ export function memcmp(a: ptr<u8>, b: ptr<u8>, n: i64) : i32;
 ### Implémentation Rust (runtime)
 
 ```rust
-// crates/nexus_runtime/src/allocator.rs
+// crates/axle_runtime/src/allocator.rs
 use std::alloc::{alloc, dealloc, Layout};
 
 #[no_mangle]
-pub extern "C" fn nexus_malloc(size: i64, align: i64) -> *mut u8 {
+pub extern "C" fn axle_malloc(size: i64, align: i64) -> *mut u8 {
     if size <= 0 { return std::ptr::null_mut(); }
     unsafe {
         let layout = Layout::from_size_align(size as usize, align as usize).unwrap();
@@ -108,7 +108,7 @@ pub extern "C" fn nexus_malloc(size: i64, align: i64) -> *mut u8 {
 }
 
 #[no_mangle]
-pub extern "C" fn nexus_free(ptr: *mut u8, size: i64, align: i64) {
+pub extern "C" fn axle_free(ptr: *mut u8, size: i64, align: i64) {
     if ptr.is_null() { return; }
     unsafe {
         let layout = Layout::from_size_align(size as usize, align as usize).unwrap();
@@ -123,7 +123,7 @@ Dans le codegen, `malloc<T>(n)` est traduit en :
 
 ```llvm
 %size = mul i64 %n, sizeof(T)
-%ptr = call ptr @nexus_malloc(i64 %size, i64 alignof(T))
+%ptr = call ptr @axle_malloc(i64 %size, i64 alignof(T))
 ```
 
 ---
@@ -134,7 +134,7 @@ Dans le codegen, `malloc<T>(n)` est traduit en :
 
 ### ArrayList<T>
 
-```nexus
+```axle
 export class ArrayList<T> {
     data: ptr<T>;
     size: i64;
@@ -205,7 +205,7 @@ export class ArrayList<T> {
 
 Implémentation : open addressing avec linear probing (simple, cache-friendly).
 
-```nexus
+```axle
 export class HashMap<K, V> {
     keys: ptr<K>;
     values: ptr<V>;
@@ -245,7 +245,7 @@ export class HashMap<K, V> {
 
 **Priorité : P0**
 
-```nexus
+```axle
 /// Ouvre un fichier. Retourne un FileHandle.
 export function openFile(path: string, mode: string) : FileHandle throws IOException;
 
@@ -280,23 +280,23 @@ export function listDir(path: string) : ArrayList<string> throws IOException;
 ### Implémentation Rust (wrappers OS)
 
 ```rust
-// crates/nexus_runtime/src/io.rs
+// crates/axle_runtime/src/io.rs
 #[no_mangle]
-pub extern "C" fn nexus_open_file(path: *const u8, path_len: i64, mode: *const u8, mode_len: i64) -> i32 {
+pub extern "C" fn axle_open_file(path: *const u8, path_len: i64, mode: *const u8, mode_len: i64) -> i32 {
     // Convertir les pointeurs en &str Rust, puis std::fs::File::open()
     // Retourner un file descriptor (i32)
 }
 
 #[no_mangle]
-pub extern "C" fn nexus_read_file(fd: i32, buffer: *mut u8, n: i64) -> i64 {
+pub extern "C" fn axle_read_file(fd: i32, buffer: *mut u8, n: i64) -> i64 {
     // std::io::Read, retourner le nombre de bytes lus
 }
 
 #[no_mangle]
-pub extern "C" fn nexus_write_file(fd: i32, data: *const u8, n: i64) -> i64 { }
+pub extern "C" fn axle_write_file(fd: i32, data: *const u8, n: i64) -> i64 { }
 
 #[no_mangle]
-pub extern "C" fn nexus_close_file(fd: i32) { }
+pub extern "C" fn axle_close_file(fd: i32) { }
 ```
 
 ---
@@ -305,7 +305,7 @@ pub extern "C" fn nexus_close_file(fd: i32) { }
 
 **Priorité : P0 (lié à la phase concurrence)**
 
-```nexus
+```axle
 export class Thread {
     /// Lance une fonction dans un nouveau thread OS.
     static spawn(func: fn() : void) : Thread;
@@ -346,7 +346,7 @@ export class Channel<T> {
 
 ```rust
 // Thread pool pour spawn
-// crates/nexus_runtime/src/thread_pool.rs
+// crates/axle_runtime/src/thread_pool.rs
 use std::sync::{Arc, Mutex};
 use std::collections::VecDeque;
 
@@ -361,16 +361,16 @@ impl ThreadPool {
 }
 
 // Future<T> implementation
-// crates/nexus_runtime/src/future.rs
-pub struct NexusFuture<T> {
+// crates/axle_runtime/src/future.rs
+pub struct AxleFuture<T> {
     result: Arc<Mutex<Option<Result<T, String>>>>,
     completed: Arc<std::sync::atomic::AtomicBool>,
     condvar: Arc<std::sync::Condvar>,
 }
 
-impl<T> NexusFuture<T> {
+impl<T> AxleFuture<T> {
     pub fn await_result(&self, timeout_ms: Option<i64>) -> Result<T, String> { }
-    pub fn then<U>(&self, callback: impl FnOnce(T) -> U) -> NexusFuture<U> { }
+    pub fn then<U>(&self, callback: impl FnOnce(T) -> U) -> AxleFuture<U> { }
 }
 ```
 
@@ -380,7 +380,7 @@ impl<T> NexusFuture<T> {
 
 **Priorité : P0 (cas d'usage principal)**
 
-```nexus
+```axle
 export class HttpServer {
     constructor(port: i32);
 
@@ -416,10 +416,10 @@ export class Response {
 Le serveur HTTP est implémenté en Rust (epoll/kqueue pour l'I/O multiplexing) et exposé via FFI.
 
 ```rust
-// crates/nexus_runtime/src/http.rs
+// crates/axle_runtime/src/http.rs
 // Utilise soit un serveur custom minimal, soit hyper
 // Chaque requête est dispatchée dans le thread pool
-// Le handler Nexus est un pointeur de fonction appelé via FFI
+// Le handler Axle est un pointeur de fonction appelé via FFI
 ```
 
 ### Routing
@@ -438,7 +438,7 @@ Pattern matching simple sur les paths :
 
 **Priorité : P1**
 
-```nexus
+```axle
 export class JSON {
     /// Parse un string JSON en valeur dynamique.
     static parse(input: string) : JsonValue throws JsonParseException;
@@ -468,7 +468,7 @@ export function JsonValue.asBool() : bool | null;
 
 ### Implémentation
 
-Parser JSON recursive descent (simple, ~300 lignes Nexus). Pas besoin de dépendance externe.
+Parser JSON recursive descent (simple, ~300 lignes Axle). Pas besoin de dépendance externe.
 
 ---
 
@@ -476,7 +476,7 @@ Parser JSON recursive descent (simple, ~300 lignes Nexus). Pas besoin de dépend
 
 **Priorité : P1**
 
-```nexus
+```axle
 export class Hash {
     static sha256(data: string) : string;      // Retourne hex
     static sha256(data: ptr<u8>, n: i64) : string;
@@ -502,7 +502,7 @@ export class Base64 {
 
 **Priorité : P1**
 
-```nexus
+```axle
 export class DateTime {
     year: i32;
     month: i32;
@@ -529,7 +529,7 @@ export function sleep(ms: i64) : void;          // Déjà dans std/thread mais r
 
 **Priorité : P1**
 
-```nexus
+```axle
 export class Database {
     static connect(connectionString: string) : Connection throws DatabaseException;
 }
@@ -563,7 +563,7 @@ Driver initial : PostgreSQL via libpq (FFI C).
 
 **Priorité : P1**
 
-```nexus
+```axle
 export function loadLibrary(path: string) : DynamicLibrary throws FFIException;
 
 export class DynamicLibrary {
@@ -580,7 +580,7 @@ Implémentation via `dlopen`/`LoadLibrary` en Rust.
 
 **Priorité : P1**
 
-```nexus
+```axle
 export function assert(condition: bool) : void throws AssertionException;
 export function assert(condition: bool, message: string) : void throws AssertionException;
 export function assertEqual<T>(expected: T, actual: T) : void throws AssertionException;

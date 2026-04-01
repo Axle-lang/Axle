@@ -1,10 +1,10 @@
-# 06 — CODEGEN LLVM IR (nexus_codegen)
+# 06 — CODEGEN LLVM IR (axle_codegen)
 
 > **Destinataire** : Agent Claude Code
 > **Objectif** : Traduire l'AST annoté en LLVM IR via inkwell, puis compiler en binaire natif.
 > **Prérequis** : Safety analysis (05) complétée
-> **Crate** : `crates/nexus_codegen/`
-> **Dépendances** : `inkwell`, `nexus_ast`
+> **Crate** : `crates/axle_codegen/`
+> **Dépendances** : `inkwell`, `axle_ast`
 > **Estimation** : 4-6 semaines
 
 ---
@@ -12,7 +12,7 @@
 ## SOMMAIRE
 
 1. [Architecture du codegen](#1-architecture-du-codegen)
-2. [Mapping types Nexus → LLVM](#2-mapping-types-nexus--llvm)
+2. [Mapping types Axle → LLVM](#2-mapping-types-axle--llvm)
 3. [Codegen des fonctions](#3-codegen-des-fonctions)
 4. [Codegen des expressions](#4-codegen-des-expressions)
 5. [Codegen des statements](#5-codegen-des-statements)
@@ -43,7 +43,7 @@ pub struct Codegen<'ctx> {
     // Tables de lookup
     variables: HashMap<String, PointerValue<'ctx>>,    // Variable → alloca
     functions: HashMap<String, FunctionValue<'ctx>>,    // Nom → LLVM function
-    types: HashMap<String, StructType<'ctx>>,           // Type Nexus → LLVM struct
+    types: HashMap<String, StructType<'ctx>>,           // Type Axle → LLVM struct
     string_constants: HashMap<String, GlobalValue<'ctx>>,
 
     // Contexte courant
@@ -112,25 +112,25 @@ impl<'ctx> Codegen<'ctx> {
 
 ---
 
-## 2. Mapping Types Nexus → LLVM
+## 2. Mapping Types Axle → LLVM
 
 ```rust
-fn nexus_type_to_llvm(&self, ty: &NexusType) -> BasicTypeEnum<'ctx> {
+fn axle_type_to_llvm(&self, ty: &AxleType) -> BasicTypeEnum<'ctx> {
     match ty {
-        NexusType::I8  => self.context.i8_type().into(),
-        NexusType::I16 => self.context.i16_type().into(),
-        NexusType::I32 => self.context.i32_type().into(),
-        NexusType::I64 => self.context.i64_type().into(),
-        NexusType::U8  => self.context.i8_type().into(),   // LLVM ne distingue pas signé/non-signé
-        NexusType::U16 => self.context.i16_type().into(),
-        NexusType::U32 => self.context.i32_type().into(),
-        NexusType::U64 => self.context.i64_type().into(),
-        NexusType::F32 => self.context.f32_type().into(),
-        NexusType::F64 => self.context.f64_type().into(),
-        NexusType::Bool => self.context.bool_type().into(),
-        NexusType::Char => self.context.i32_type().into(),  // Unicode codepoint = i32
+        AxleType::I8  => self.context.i8_type().into(),
+        AxleType::I16 => self.context.i16_type().into(),
+        AxleType::I32 => self.context.i32_type().into(),
+        AxleType::I64 => self.context.i64_type().into(),
+        AxleType::U8  => self.context.i8_type().into(),   // LLVM ne distingue pas signé/non-signé
+        AxleType::U16 => self.context.i16_type().into(),
+        AxleType::U32 => self.context.i32_type().into(),
+        AxleType::U64 => self.context.i64_type().into(),
+        AxleType::F32 => self.context.f32_type().into(),
+        AxleType::F64 => self.context.f64_type().into(),
+        AxleType::Bool => self.context.bool_type().into(),
+        AxleType::Char => self.context.i32_type().into(),  // Unicode codepoint = i32
 
-        NexusType::StringType => {
+        AxleType::StringType => {
             // String = { ptr<i8>, i64 length }
             self.context.struct_type(&[
                 self.context.ptr_type(AddressSpace::default()).into(),
@@ -138,22 +138,22 @@ fn nexus_type_to_llvm(&self, ty: &NexusType) -> BasicTypeEnum<'ctx> {
             ], false).into()
         }
 
-        NexusType::Pointer(_) => {
+        AxleType::Pointer(_) => {
             self.context.ptr_type(AddressSpace::default()).into()  // Opaque pointer (LLVM 15+)
         }
 
-        NexusType::Array { element_type, size: Some(n) } => {
-            let elem = self.nexus_type_to_llvm(element_type);
+        AxleType::Array { element_type, size: Some(n) } => {
+            let elem = self.axle_type_to_llvm(element_type);
             elem.array_type(*n as u32).into()
         }
 
-        NexusType::Nullable(inner) => {
+        AxleType::Nullable(inner) => {
             // Nullable = { bool has_value, T value }
             // Ou pour les pointeurs : juste le pointeur (null = pas de valeur)
-            if matches!(inner.as_ref(), NexusType::Pointer(_)) {
+            if matches!(inner.as_ref(), AxleType::Pointer(_)) {
                 self.context.ptr_type(AddressSpace::default()).into()
             } else {
-                let inner_llvm = self.nexus_type_to_llvm(inner);
+                let inner_llvm = self.axle_type_to_llvm(inner);
                 self.context.struct_type(&[
                     self.context.bool_type().into(),
                     inner_llvm,
@@ -161,32 +161,32 @@ fn nexus_type_to_llvm(&self, ty: &NexusType) -> BasicTypeEnum<'ctx> {
             }
         }
 
-        NexusType::Named { name, .. } => {
+        AxleType::Named { name, .. } => {
             self.types.get(name)
                 .expect(&format!("Unknown type: {}", name))
                 .clone()
                 .into()
         }
 
-        NexusType::Future(inner) => {
+        AxleType::Future(inner) => {
             // Future<T> est un handle opaque (implémenté dans le runtime)
             self.context.ptr_type(AddressSpace::default()).into()
         }
 
-        NexusType::Void => unreachable!("Void n'est pas un BasicType"),
+        AxleType::Void => unreachable!("Void n'est pas un BasicType"),
         _ => panic!("Unsupported type for LLVM codegen: {:?}", ty),
     }
 }
 
-fn nexus_type_to_fn_type(&self, ret: &NexusType, params: &[NexusType]) -> FunctionType<'ctx> {
+fn axle_type_to_fn_type(&self, ret: &AxleType, params: &[AxleType]) -> FunctionType<'ctx> {
     let param_types: Vec<BasicMetadataTypeEnum> = params.iter()
-        .map(|p| self.nexus_type_to_llvm(p).into())
+        .map(|p| self.axle_type_to_llvm(p).into())
         .collect();
 
-    if *ret == NexusType::Void {
+    if *ret == AxleType::Void {
         self.context.void_type().fn_type(&param_types, false)
     } else {
-        self.nexus_type_to_llvm(ret).fn_type(&param_types, false)
+        self.axle_type_to_llvm(ret).fn_type(&param_types, false)
     }
 }
 ```
@@ -197,7 +197,7 @@ fn nexus_type_to_fn_type(&self, ret: &NexusType, params: &[NexusType]) -> Functi
 
 ```rust
 fn declare_function(&mut self, func: &FunctionDecl) {
-    let fn_type = self.nexus_type_to_fn_type(&func.return_type, 
+    let fn_type = self.axle_type_to_fn_type(&func.return_type, 
         &func.params.iter().map(|p| p.param_type.clone()).collect::<Vec<_>>());
     let function = self.module.add_function(&func.name, fn_type, None);
     self.functions.insert(func.name.clone(), function);
@@ -227,7 +227,7 @@ fn codegen_function(&mut self, func: &FunctionDecl) {
     self.codegen_block(&func.body);
 
     // Si la fonction est void et le dernier bloc n'a pas de terminateur → ajouter ret void
-    if func.return_type == NexusType::Void {
+    if func.return_type == AxleType::Void {
         let current_block = self.builder.get_insert_block().unwrap();
         if current_block.get_terminator().is_none() {
             // Exécuter les defers avant le return
@@ -243,7 +243,7 @@ fn codegen_function(&mut self, func: &FunctionDecl) {
 }
 
 /// Crée une alloca dans le bloc d'entrée (convention LLVM pour les variables locales)
-fn create_entry_block_alloca(&self, name: &str, ty: &NexusType) -> PointerValue<'ctx> {
+fn create_entry_block_alloca(&self, name: &str, ty: &AxleType) -> PointerValue<'ctx> {
     let function = self.current_function.unwrap();
     let entry = function.get_first_basic_block().unwrap();
 
@@ -253,7 +253,7 @@ fn create_entry_block_alloca(&self, name: &str, ty: &NexusType) -> PointerValue<
         None => builder.position_at_end(entry),
     }
 
-    let llvm_type = self.nexus_type_to_llvm(ty);
+    let llvm_type = self.axle_type_to_llvm(ty);
     builder.build_alloca(llvm_type, name).unwrap()
 }
 ```
@@ -277,7 +277,7 @@ fn codegen_expression(&mut self, expr: &Expression) -> BasicValueEnum<'ctx> {
 
         ExpressionKind::Identifier(name) => {
             let ptr = self.variables.get(name).expect("Undefined variable in codegen");
-            self.builder.build_load(self.nexus_type_to_llvm(&expr.resolved_type.as_ref().unwrap()), *ptr, name).unwrap()
+            self.builder.build_load(self.axle_type_to_llvm(&expr.resolved_type.as_ref().unwrap()), *ptr, name).unwrap()
         }
 
         ExpressionKind::Binary { left, op, right } => {
@@ -331,7 +331,7 @@ fn codegen_expression(&mut self, expr: &Expression) -> BasicValueEnum<'ctx> {
         ExpressionKind::Dereference(inner) => {
             let ptr = self.codegen_expression(inner);
             let inner_type = match &expr.resolved_type {
-                Some(t) => self.nexus_type_to_llvm(t),
+                Some(t) => self.axle_type_to_llvm(t),
                 None => panic!("Dereference without resolved type"),
             };
             self.builder.build_load(inner_type, ptr.into_pointer_value(), "deref").unwrap()
@@ -340,10 +340,10 @@ fn codegen_expression(&mut self, expr: &Expression) -> BasicValueEnum<'ctx> {
         ExpressionKind::Spawn(inner) => {
             // spawn expr → appel au runtime thread pool
             // 1. Créer une closure (function pointer + captured vars)
-            // 2. Appeler nexus_runtime_spawn(closure)
+            // 2. Appeler axle_runtime_spawn(closure)
             // 3. Retourner un Future handle
             let inner_fn = self.codegen_spawn_closure(inner);
-            let spawn_fn = self.module.get_function("__nexus_spawn").unwrap();
+            let spawn_fn = self.module.get_function("__axle_spawn").unwrap();
             self.builder.build_call(spawn_fn, &[inner_fn.into()], "future")
                 .unwrap()
                 .try_as_basic_value()
@@ -355,7 +355,7 @@ fn codegen_expression(&mut self, expr: &Expression) -> BasicValueEnum<'ctx> {
     }
 }
 
-fn codegen_binary_op(&self, lhs: BasicValueEnum<'ctx>, op: &BinaryOp, rhs: BasicValueEnum<'ctx>, result_type: &NexusType) -> BasicValueEnum<'ctx> {
+fn codegen_binary_op(&self, lhs: BasicValueEnum<'ctx>, op: &BinaryOp, rhs: BasicValueEnum<'ctx>, result_type: &AxleType) -> BasicValueEnum<'ctx> {
     if is_integer_type(result_type) {
         let l = lhs.into_int_value();
         let r = rhs.into_int_value();
@@ -406,7 +406,7 @@ fn codegen_statement(&mut self, stmt: &Statement) {
     match &stmt.kind {
         StatementKind::VariableDecl(v) => {
             let alloca = self.create_entry_block_alloca(&v.name, 
-                v.var_type.as_ref().unwrap_or(&NexusType::Inferred));
+                v.var_type.as_ref().unwrap_or(&AxleType::Inferred));
             if let Some(init) = &v.initializer {
                 let value = self.codegen_expression(init);
                 self.builder.build_store(alloca, value).unwrap();
@@ -537,13 +537,13 @@ fn declare_runtime_functions(&mut self) {
     let memset_type = ptr_type.fn_type(&[ptr_type.into(), self.context.i32_type().into(), i64_type.into()], false);
     self.module.add_function("memset", memset_type, Some(Linkage::External));
 
-    // print (runtime Nexus)
+    // print (runtime Axle)
     let print_type = void_type.fn_type(&[ptr_type.into()], false);
-    self.module.add_function("__nexus_print", print_type, Some(Linkage::External));
+    self.module.add_function("__axle_print", print_type, Some(Linkage::External));
 
-    // spawn (runtime Nexus)
+    // spawn (runtime Axle)
     let spawn_type = ptr_type.fn_type(&[ptr_type.into()], false);
-    self.module.add_function("__nexus_spawn", spawn_type, Some(Linkage::External));
+    self.module.add_function("__axle_spawn", spawn_type, Some(Linkage::External));
 }
 ```
 
@@ -622,7 +622,7 @@ fn declare_class_type(&mut self, class: &ClassDecl) {
     // Champs de la classe
     for member in &class.members {
         if let ClassMember::Field(f) = member {
-            field_types.push(self.nexus_type_to_llvm(&f.field_type));
+            field_types.push(self.axle_type_to_llvm(&f.field_type));
         }
     }
 
@@ -696,7 +696,7 @@ pub fn compile_to_binary(module: &Module, output_path: &str, optimize: bool) -> 
 
 ### Cette phase est terminée quand :
 
-- [ ] `nexus build hello.nx -o hello && ./hello` affiche "Hello, Nexus!"
+- [ ] `axle build hello.nx -o hello && ./hello` affiche "Hello, Axle!"
 - [ ] Variables i32, i64, f64, bool, string fonctionnent
 - [ ] Fonctions avec paramètres et retour fonctionnent
 - [ ] if/else génère le bon branching
@@ -704,6 +704,6 @@ pub fn compile_to_binary(module: &Module, output_path: &str, optimize: bool) -> 
 - [ ] malloc/free génèrent les bons appels
 - [ ] defer free() s'exécute en fin de scope (LIFO)
 - [ ] Les optimisations LLVM sont appliquées avec --optimize
-- [ ] Le binaire est standalone (pas de dépendance Nexus runtime pour le MVP)
+- [ ] Le binaire est standalone (pas de dépendance Axle runtime pour le MVP)
 
 ### Prochaine étape → `07-CONCURRENCY.md`

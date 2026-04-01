@@ -1,9 +1,9 @@
-# 05 — MEMORY SAFETY (nexus_safety)
+# 05 — MEMORY SAFETY (axle_safety)
 
 > **Destinataire** : Agent Claude Code
 > **Objectif** : Implémenter toutes les analyses de sûreté mémoire à la compilation.
 > **Prérequis** : Analyse sémantique (04) complétée
-> **Crate** : `crates/nexus_safety/`
+> **Crate** : `crates/axle_safety/`
 > **Estimation** : 6-10 semaines (phase la plus critique)
 
 ---
@@ -27,7 +27,7 @@
 
 ### Toutes les analyses sont statiques (compile-time)
 
-Nexus ne fait PAS d'analyse à l'exécution (pas de sanitizer runtime). Tout est détecté par le compilateur. Cela signifie :
+Axle ne fait PAS d'analyse à l'exécution (pas de sanitizer runtime). Tout est détecté par le compilateur. Cela signifie :
 - **Faux positifs possibles** — le compilateur peut rejeter du code correct (conservatif)
 - **Pas de faux négatifs** — si le compilateur accepte, c'est garanti safe (objectif 95%)
 - **Pas de coût runtime** — zéro overhead en performance
@@ -279,7 +279,7 @@ fn check_use_after_free(func: &FunctionDecl) -> Vec<SafetyError> {
 
 ### Exemples
 
-```nexus
+```axle
 var p = malloc<i32>(1);
 free(p);
 print(*p);  // ❌ E1001: Use of 'p' after free at line 2

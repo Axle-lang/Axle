@@ -27,8 +27,8 @@
 
 ```
 Niveau 1 : Tests unitaires (par crate)
-  → cargo test -p nexus_lexer
-  → cargo test -p nexus_parser
+  → cargo test -p axle_lexer
+  → cargo test -p axle_parser
   → etc.
   → Exécutés à chaque commit
 
@@ -51,10 +51,10 @@ use std::process::Command;
 
 /// Compile un fichier et vérifie le succès
 fn compile_pass(source_path: &str) {
-    let output = Command::new("target/debug/nexus")
-        .args(["build", source_path, "-o", "/tmp/nexus_test_out"])
+    let output = Command::new("target/debug/axle")
+        .args(["build", source_path, "-o", "/tmp/axle_test_out"])
         .output()
-        .expect("Failed to execute nexus");
+        .expect("Failed to execute axle");
     
     assert!(output.status.success(),
         "Expected compilation success for {}\nStderr: {}",
@@ -63,10 +63,10 @@ fn compile_pass(source_path: &str) {
 
 /// Compile un fichier et vérifie l'échec avec un message spécifique
 fn compile_fail(source_path: &str, expected_error: &str) {
-    let output = Command::new("target/debug/nexus")
-        .args(["build", source_path, "-o", "/tmp/nexus_test_out"])
+    let output = Command::new("target/debug/axle")
+        .args(["build", source_path, "-o", "/tmp/axle_test_out"])
         .output()
-        .expect("Failed to execute nexus");
+        .expect("Failed to execute axle");
     
     assert!(!output.status.success(),
         "Expected compilation failure for {}", source_path);
@@ -79,13 +79,13 @@ fn compile_fail(source_path: &str, expected_error: &str) {
 /// Compile et exécute, vérifie la sortie stdout
 fn run_pass(source_path: &str, expected_output: &str) {
     // Build
-    let build = Command::new("target/debug/nexus")
-        .args(["build", source_path, "-o", "/tmp/nexus_test_out"])
+    let build = Command::new("target/debug/axle")
+        .args(["build", source_path, "-o", "/tmp/axle_test_out"])
         .output().expect("Build failed");
     assert!(build.status.success(), "Build failed for {}", source_path);
 
     // Run
-    let run = Command::new("/tmp/nexus_test_out")
+    let run = Command::new("/tmp/axle_test_out")
         .output().expect("Run failed");
     assert!(run.status.success(), "Execution failed for {}", source_path);
 
@@ -103,7 +103,7 @@ Chaque fichier doit **compiler sans erreur**. Organisés par feature.
 
 ### Variables et types
 
-```nexus
+```axle
 // tests/compile_pass/variables_basic.nx
 function main() : void {
     var x: i32 = 42;
@@ -117,7 +117,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_pass/type_inference.nx
 function main() : void {
     var x = 42;            // i32
@@ -127,7 +127,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_pass/arrays.nx
 function main() : void {
     var numbers: i32[5] = [1, 2, 3, 4, 5];
@@ -136,7 +136,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_pass/nullable.nx
 function main() : void {
     var x: i32 | null = null;
@@ -149,7 +149,7 @@ function main() : void {
 
 ### Fonctions
 
-```nexus
+```axle
 // tests/compile_pass/functions.nx
 function add(a: i32, b: i32) : i32 {
     return a + b;
@@ -159,7 +159,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_pass/function_pointers.nx
 function apply(f: fn(i32) : i32, x: i32) : i32 {
     return f(x);
@@ -172,7 +172,7 @@ function main() : void {
 
 ### Structures et classes
 
-```nexus
+```axle
 // tests/compile_pass/struct_basic.nx
 struct Point { x: f64, y: f64, }
 function main() : void {
@@ -181,7 +181,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_pass/class_raii.nx
 class Buffer {
     data: ptr<u8>;
@@ -199,7 +199,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_pass/inheritance.nx
 class Animal {
     name: string;
@@ -218,7 +218,7 @@ function main() : void {
 
 ### Mémoire
 
-```nexus
+```axle
 // tests/compile_pass/malloc_free.nx
 import { malloc, free } from "std/memory";
 function main() : void {
@@ -230,7 +230,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_pass/defer_basic.nx
 import { malloc, free } from "std/memory";
 function main() : void {
@@ -240,7 +240,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_pass/auto_defer.nx
 import { malloc } from "std/memory";
 function process() : void {
@@ -253,7 +253,7 @@ function main() : void { process(); }
 
 ### Concurrence
 
-```nexus
+```axle
 // tests/compile_pass/spawn_basic.nx
 function compute(x: i32) : i32 { return x * x; }
 function main() : void {
@@ -262,7 +262,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_pass/spawn_then.nx
 function fetchData(id: i64) : string { return "data"; }
 function main() : void {
@@ -274,7 +274,7 @@ function main() : void {
 
 ### Exceptions
 
-```nexus
+```axle
 // tests/compile_pass/exceptions.nx
 function divide(a: i32, b: i32) : f64 throws DivisionByZeroException {
     if (b == 0) { throw DivisionByZeroException {}; }
@@ -295,7 +295,7 @@ function main() : void {
 
 Chaque fichier doit **échouer à la compilation** avec une erreur spécifique.
 
-```nexus
+```axle
 // tests/compile_fail/type_mismatch.nx
 // EXPECTED_ERROR: Type mismatch
 function main() : void {
@@ -303,7 +303,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_fail/undefined_variable.nx
 // EXPECTED_ERROR: Undefined variable
 function main() : void {
@@ -311,7 +311,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_fail/unhandled_exception.nx
 // EXPECTED_ERROR: Unhandled exception
 function risky() : void throws IOException { }
@@ -320,7 +320,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_fail/use_after_free.nx
 // EXPECTED_ERROR: Use after free
 import { malloc, free } from "std/memory";
@@ -331,7 +331,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_fail/double_free.nx
 // EXPECTED_ERROR: Double free
 import { malloc, free } from "std/memory";
@@ -342,7 +342,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_fail/null_deref.nx
 // EXPECTED_ERROR: Possible null
 function main() : void {
@@ -351,7 +351,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_fail/data_race.nx
 // EXPECTED_ERROR: Shared variable accessed without lock
 shared var counter: i64 = 0;
@@ -360,7 +360,7 @@ function increment() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_fail/immut_assign.nx
 // EXPECTED_ERROR: Cannot assign to immutable
 function main() : void {
@@ -369,7 +369,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/compile_fail/bounds_check.nx
 // EXPECTED_ERROR: Index out of bounds
 function main() : void {
@@ -384,15 +384,15 @@ function main() : void {
 
 Chaque fichier doit compiler ET produire la sortie attendue.
 
-```nexus
+```axle
 // tests/run_pass/hello.nx
-// EXPECTED_OUTPUT: Hello, Nexus!
+// EXPECTED_OUTPUT: Hello, Axle!
 function main() : void {
-    print("Hello, Nexus!");
+    print("Hello, Axle!");
 }
 ```
 
-```nexus
+```axle
 // tests/run_pass/fibonacci.nx
 // EXPECTED_OUTPUT: 55
 function fib(n: i32) : i32 {
@@ -404,7 +404,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/run_pass/string_interpolation.nx
 // EXPECTED_OUTPUT: Hello Alice, age 25!
 function main() : void {
@@ -414,7 +414,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/run_pass/struct_usage.nx
 // EXPECTED_OUTPUT: Point(3.0, 7.0)
 struct Point { x: f64, y: f64, }
@@ -429,7 +429,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/run_pass/class_raii.nx
 // EXPECTED_OUTPUT: Created\nDestroyed
 class Tracker {
@@ -441,7 +441,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/run_pass/defer_order.nx
 // EXPECTED_OUTPUT: 3\n2\n1
 function main() : void {
@@ -451,7 +451,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/run_pass/spawn_parallel.nx
 // EXPECTED_OUTPUT: 42
 function compute(x: i32) : i32 { return x; }
@@ -462,7 +462,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/run_pass/exception_catch.nx
 // EXPECTED_OUTPUT: caught
 function fail() : void throws IOException {
@@ -474,7 +474,7 @@ function main() : void {
 }
 ```
 
-```nexus
+```axle
 // tests/run_pass/arraylist.nx
 // EXPECTED_OUTPUT: 3
 import { ArrayList } from "std/collections";
@@ -495,7 +495,7 @@ Programmes plus complexes qui testent l'intégration de multiples features.
 
 ### API REST minimal
 
-```nexus
+```axle
 // tests/reference/api_server.nx
 import { HttpServer, Request, Response } from "std/http";
 import { ArrayList } from "std/collections";
@@ -523,7 +523,7 @@ function main() : void {
 
 ### Producer-Consumer avec Channels
 
-```nexus
+```axle
 // tests/reference/producer_consumer.nx
 import { Channel, Thread } from "std/thread";
 
@@ -559,7 +559,7 @@ function main() : void {
 
 ### File processing avec RAII et defer
 
-```nexus
+```axle
 // tests/reference/file_processor.nx
 import { readFile, writeFile } from "std/io";
 import { ArrayList } from "std/collections";
@@ -597,7 +597,7 @@ function main() : void {
 
 ### Fibonacci CPU
 
-```nexus
+```axle
 // tests/benchmarks/fib45.nx
 function fib(n: i64) : i64 {
     if (n <= 1) { return n; }
@@ -614,7 +614,7 @@ function main() : void {
 
 ### Allocation stress
 
-```nexus
+```axle
 // tests/benchmarks/alloc_stress.nx
 import { malloc, free } from "std/memory";
 function main() : void {
@@ -630,7 +630,7 @@ function main() : void {
 
 ### Spawn stress
 
-```nexus
+```axle
 // tests/benchmarks/spawn_stress.nx
 function noop() : i32 { return 42; }
 function main() : void {
@@ -660,8 +660,8 @@ use libfuzzer_sys::fuzz_target;
 fuzz_target!(|data: &[u8]| {
     if let Ok(source) = std::str::from_utf8(data) {
         // Le parser ne doit JAMAIS panic, même avec du garbage
-        if let Ok(tokens) = nexus_lexer::tokenize(source) {
-            let _ = nexus_parser::parse(tokens, source);
+        if let Ok(tokens) = axle_lexer::tokenize(source) {
+            let _ = axle_parser::parse(tokens, source);
         }
     }
 });
@@ -672,10 +672,10 @@ fuzz_target!(|data: &[u8]| {
 ```rust
 fuzz_target!(|data: &[u8]| {
     if let Ok(source) = std::str::from_utf8(data) {
-        if let Ok(tokens) = nexus_lexer::tokenize(source) {
-            if let Ok(ast) = nexus_parser::parse(tokens, source) {
+        if let Ok(tokens) = axle_lexer::tokenize(source) {
+            if let Ok(ast) = axle_parser::parse(tokens, source) {
                 // Le type checker ne doit JAMAIS panic
-                let _ = nexus_sema::analyze(&ast);
+                let _ = axle_sema::analyze(&ast);
             }
         }
     }
@@ -715,7 +715,7 @@ jobs:
         run: |
           for f in tests/compile_pass/*.nx; do
             echo "Testing $f..."
-            ./target/release/nexus build "$f" -o /tmp/test_out
+            ./target/release/axle build "$f" -o /tmp/test_out
           done
       - name: compile_fail tests
         run: python3 scripts/run_compile_fail_tests.py
@@ -769,4 +769,4 @@ jobs:
 
 - [ ] README avec installation et getting started
 - [ ] 5+ exemples dans examples/
-- [ ] Commande `nexus --help` complète
+- [ ] Commande `axle --help` complète

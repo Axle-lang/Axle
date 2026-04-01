@@ -3,7 +3,7 @@
 > **Destinataire** : Agent Claude Code
 > **Objectif** : Implémenter un système d'annotations lisibles au runtime (style Java), la réflexion sur les classes/structs (introspection des champs, méthodes, annotations), et les références de fonctions first-class.
 > **Prérequis** : Codegen (06), AST (02), Sema (04)
-> **Crates** : `crates/nexus_codegen/` (modules `metadata.rs`, `reflection.rs`), `crates/nexus_runtime/` (module `reflect.rs`)
+> **Crates** : `crates/axle_codegen/` (modules `metadata.rs`, `reflection.rs`), `crates/axle_runtime/` (module `reflect.rs`)
 > **Estimation** : 3-4 semaines
 
 ---
@@ -14,7 +14,7 @@
 2. [Annotations : modèle complet](#2-annotations)
 3. [Table de métadonnées dans le binaire](#3-table-de-métadonnées)
 4. [Réflexion : scanner classes, méthodes, fields](#4-réflexion)
-5. [API de réflexion Nexus](#5-api-réflexion)
+5. [API de réflexion Axle](#5-api-réflexion)
 6. [Références de fonctions (first-class)](#6-références-de-fonctions)
 7. [Cas d'usage concrets](#7-cas-dusage)
 8. [Codegen LLVM](#8-codegen)
@@ -38,19 +38,19 @@ Un binaire natif (x86/ARM) ne contient **aucune métadonnée** sur les types, cl
 | Go | Binaire natif | ⚠️ Partielle (interfaces, reflect) |
 | Rust | Binaire natif | ❌ Non (pas de reflect) |
 | C++ | Binaire natif | ❌ Non (RTTI très limité) |
-| **Nexus** | **Binaire natif (LLVM)** | **✅ Oui — on le construit** |
+| **Axle** | **Binaire natif (LLVM)** | **✅ Oui — on le construit** |
 
-### La solution Nexus
+### La solution Axle
 
 Générer une **table de métadonnées** dans la section `.rodata` du binaire. Cette table contient les informations sur les types, champs, méthodes et annotations, indexées et accessibles via des fonctions runtime.
 
 ```
 ┌─────────────────────────────────────────┐
-│           Binaire Nexus compilé          │
+│           Binaire Axle compilé          │
 ├─────────────────────────────────────────┤
 │  .text    → Code machine (fonctions)    │
 │  .rodata  → Constantes, strings         │
-│  .nxmeta  → Table de métadonnées Nexus  │ ← NOUVEAU
+│  .nxmeta  → Table de métadonnées Axle  │ ← NOUVEAU
 │            ├── Types registry           │
 │            ├── Fields descriptors       │
 │            ├── Methods descriptors      │
@@ -65,7 +65,7 @@ Générer une **table de métadonnées** dans la section `.rodata` du binaire. C
 
 ### Déclaration d'annotations
 
-```nexus
+```axle
 // Définir une annotation custom (comme @interface en Java)
 annotation Entity {
     table: string;
@@ -89,7 +89,7 @@ annotation Deprecated { reason: string = ""; }
 
 ### Utilisation
 
-```nexus
+```axle
 @Entity(table = "users")
 class User {
     @Column(name = "id", primaryKey = true)
@@ -121,9 +121,9 @@ class UserService {
 
 ### Rétention (quand l'annotation est disponible)
 
-En Java, il y a `@Retention(SOURCE | CLASS | RUNTIME)`. En Nexus :
+En Java, il y a `@Retention(SOURCE | CLASS | RUNTIME)`. En Axle :
 
-```nexus
+```axle
 // Par défaut : RUNTIME (toujours disponible au runtime)
 // Ça simplifie beaucoup — pas de @Retention à gérer
 
@@ -139,7 +139,7 @@ annotation NoReturn {}
 
 ### Cibles d'annotation
 
-```nexus
+```axle
 // Les annotations peuvent être placées sur :
 // - Classes
 // - Structs
@@ -152,7 +152,7 @@ annotation NoReturn {}
 ### AST — Mise à jour
 
 ```rust
-// Dans nexus_ast/src/nodes.rs
+// Dans axle_ast/src/nodes.rs
 
 /// Déclaration d'une annotation custom
 #[derive(Debug, Clone)]
@@ -166,7 +166,7 @@ pub struct AnnotationDecl {
 #[derive(Debug, Clone)]
 pub struct AnnotationFieldDecl {
     pub name: String,
-    pub field_type: NexusType,
+    pub field_type: AxleType,
     pub default_value: Option<Expression>,  // Valeur par défaut
     pub span: Span,
 }
@@ -297,13 +297,13 @@ pub struct AnnotationFieldValue {
 ```rust
 /// Table globale dans le binaire — accessible via un symbole global
 #[repr(C)]
-pub struct NexusTypeRegistry {
+pub struct AxleTypeRegistry {
     pub types_count: u32,
     pub types: *const TypeDescriptor,
 }
 
 // Le compilateur génère cette variable globale :
-// @__nexus_type_registry = global %NexusTypeRegistry { ... }
+// @__axle_type_registry = global %AxleTypeRegistry { ... }
 ```
 
 ---
@@ -323,7 +323,7 @@ pub struct NexusTypeRegistry {
 ### Codegen — Génération des métadonnées
 
 ```rust
-// crates/nexus_codegen/src/metadata.rs
+// crates/axle_codegen/src/metadata.rs
 
 impl<'ctx> CodeGenerator<'ctx> {
     /// Génère les métadonnées pour tous les types du programme.
@@ -467,11 +467,11 @@ impl<'ctx> CodeGenerator<'ctx> {
 
 ---
 
-## 5. API de Réflexion Nexus
+## 5. API de Réflexion Axle
 
 ### Module std/reflect
 
-```nexus
+```axle
 import { TypeInfo, FieldInfo, MethodInfo, AnnotationInfo } from "std/reflect";
 
 /// Obtenir les infos d'un type par nom
@@ -558,7 +558,7 @@ export class AnnotationInfo {
 
 ### Exemple d'utilisation — ORM simple
 
-```nexus
+```axle
 import { TypeInfo, FieldInfo } from "std/reflect";
 import { Database, Connection } from "std/database";
 
@@ -617,7 +617,7 @@ function registerRoutes(server: HttpServer, controller: any) : void {
 
 ### Exemple d'utilisation — Dependency Injection
 
-```nexus
+```axle
 import { TypeInfo, getTypesWithAnnotation } from "std/reflect";
 
 class Container {
@@ -661,7 +661,7 @@ class Container {
 
 ### Syntaxe
 
-```nexus
+```axle
 // Déclarer un type de fonction
 type Mapper = fn(i32) : i32;
 
@@ -709,7 +709,7 @@ function later(callback: fn() : void) : void {
 
 ### Représentation LLVM
 
-Un pointeur de fonction Nexus est un **fat pointer** (2 mots) :
+Un pointeur de fonction Axle est un **fat pointer** (2 mots) :
 
 ```llvm
 ; Fonction standalone (pas de capture)
@@ -774,7 +774,7 @@ fn codegen_indirect_call(
     &mut self,
     fn_ref: BasicValueEnum,
     args: &[BasicValueEnum],
-    return_type: &NexusType,
+    return_type: &AxleType,
 ) -> Result<BasicValueEnum, CodegenError> {
     // Extraire fn_ptr et context
     let fn_ref_val = self.builder.build_load(
@@ -814,7 +814,7 @@ fn codegen_indirect_call(
 
     // Merge avec phi
     self.builder.position_at_end(merge_bb);
-    let phi = self.builder.build_phi(self.nexus_type_to_llvm(return_type), "call_result")?;
+    let phi = self.builder.build_phi(self.axle_type_to_llvm(return_type), "call_result")?;
     phi.add_incoming(&[
         (&result_with_ctx.try_as_basic_value().left().unwrap(), then_bb),
         (&result_no_ctx.try_as_basic_value().left().unwrap(), else_bb),
@@ -825,7 +825,7 @@ fn codegen_indirect_call(
 
 ### Closures (lambdas avec capture)
 
-```nexus
+```axle
 var multiplier = 3;
 var scale: fn(i32) : i32 = (x) => x * multiplier;  // Capture multiplier
 ```
@@ -861,7 +861,7 @@ fn find_captures(lambda: &Lambda, scope: &Scope) -> Vec<CapturedVar> {
 
 ### Pattern : Event listener
 
-```nexus
+```axle
 class EventEmitter {
     listeners: HashMap<string, ArrayList<fn(any) : void>>;
 
@@ -891,7 +891,7 @@ emitter.emit("message", "Hello!");
 
 ### Pattern : Plugin system
 
-```nexus
+```axle
 import { getTypesWithAnnotation, TypeInfo } from "std/reflect";
 
 annotation Plugin { name: string; version: string; }
@@ -921,7 +921,7 @@ function loadPlugins() : ArrayList<PluginInterface> {
 
 ### Pattern : Serialization/Deserialization automatique
 
-```nexus
+```axle
 import { TypeInfo, FieldInfo } from "std/reflect";
 import { JSON, JsonValue } from "std/json";
 
@@ -969,10 +969,10 @@ Pour chaque class/struct avec des annotations ou qui pourrait être réfléchie 
   → AnnotationInstance[] dans .rodata
 
 Pour le registre global :
-  → @__nexus_type_registry dans .rodata (array de pointeurs vers les TypeDescriptors)
+  → @__axle_type_registry dans .rodata (array de pointeurs vers les TypeDescriptors)
 
 Pour l'accès runtime :
-  → Fonctions runtime (en Rust) : nexus_reflect_get_type(), nexus_reflect_get_field_value(), etc.
+  → Fonctions runtime (en Rust) : axle_reflect_get_type(), axle_reflect_get_field_value(), etc.
 ```
 
 ### Taille overhead estimée
@@ -1016,13 +1016,13 @@ Pour un programme avec 20 classes de 5 champs et 5 méthodes chacune :
 
 Pour la réflexion, on a besoin d'un type `any` qui peut contenir n'importe quelle valeur :
 
-```nexus
+```axle
 // any est implémenté comme un tagged union : {type_id: u32, data: ptr}
 // Le type_id permet de vérifier le type au runtime avant un cast
 ```
 
 ```llvm
-%NexusAny = type { i32, ptr }
+%AxleAny = type { i32, ptr }
 ; Champ 0 : type_id (même IDs que le type registry)
 ; Champ 1 : pointeur vers la donnée (boxed)
 ```
@@ -1030,12 +1030,12 @@ Pour la réflexion, on a besoin d'un type `any` qui peut contenir n'importe quel
 ```rust
 // Runtime
 #[no_mangle]
-pub extern "C" fn nexus_any_get_type_id(any: *const NexusAny) -> u32 {
+pub extern "C" fn axle_any_get_type_id(any: *const AxleAny) -> u32 {
     unsafe { (*any).type_id }
 }
 
 #[no_mangle]
-pub extern "C" fn nexus_any_cast(any: *const NexusAny, target_type_id: u32) -> *const u8 {
+pub extern "C" fn axle_any_cast(any: *const AxleAny, target_type_id: u32) -> *const u8 {
     unsafe {
         if (*any).type_id != target_type_id {
             std::ptr::null() // Cast échoué → retourne null ou throw CastException
@@ -1052,7 +1052,7 @@ pub extern "C" fn nexus_any_cast(any: *const NexusAny, target_type_id: u32) -> *
 
 ### Annotations basiques
 
-```nexus
+```axle
 // test: annotation lisible au runtime
 annotation Tag { value: string; }
 
@@ -1069,7 +1069,7 @@ function main() : void {
 
 ### Réflexion champs
 
-```nexus
+```axle
 // test: lister et accéder aux champs
 struct Point { x: f64, y: f64, }
 
@@ -1088,7 +1088,7 @@ function main() : void {
 
 ### Réflexion méthodes
 
-```nexus
+```axle
 // test: invoquer une méthode par réflexion
 class Calculator {
     add(a: i32, b: i32) : i32 { return a + b; }
@@ -1109,7 +1109,7 @@ function main() : void {
 
 ### Scanner par annotation
 
-```nexus
+```axle
 // test: trouver tous les types annotés
 annotation Service {}
 
@@ -1129,7 +1129,7 @@ function main() : void {
 
 ### Références de fonctions
 
-```nexus
+```axle
 // test: passer et appeler des fn references
 function double(x: i32) : i32 { return x * 2; }
 function apply(f: fn(i32) : i32, x: i32) : i32 { return f(x); }
@@ -1153,7 +1153,7 @@ function main() : void {
 
 ### Method reference
 
-```nexus
+```axle
 // test: bind d'une méthode à un objet
 class Greeter {
     prefix: string;

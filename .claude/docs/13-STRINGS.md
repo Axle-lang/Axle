@@ -1,9 +1,9 @@
 # 13 — STRINGS (représentation interne & codegen)
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Implémenter le type `string` de Nexus : représentation mémoire, opérations, interpolation, conversion, et codegen LLVM.
+> **Objectif** : Implémenter le type `string` de Axle : représentation mémoire, opérations, interpolation, conversion, et codegen LLVM.
 > **Prérequis** : Codegen basique (06), Runtime (07)
-> **Crate** : `crates/nexus_codegen/` (module `strings.rs`) + `crates/nexus_runtime/` (module `string.rs`)
+> **Crate** : `crates/axle_codegen/` (module `strings.rs`) + `crates/axle_runtime/` (module `string.rs`)
 > **Estimation** : 1-2 semaines
 
 ---
@@ -11,7 +11,7 @@
 ## SOMMAIRE
 
 1. [Représentation mémoire](#1-représentation)
-2. [Runtime : NexusString](#2-runtime)
+2. [Runtime : AxleString](#2-runtime)
 3. [Opérations sur les strings](#3-opérations)
 4. [String interpolation (codegen)](#4-interpolation)
 5. [Conversion types → string](#5-conversions)
@@ -28,7 +28,7 @@
 
 ```c
 // Layout en mémoire
-struct NexusString {
+struct AxleString {
     uint8_t* data;     // Pointeur vers les bytes UTF-8
     int64_t  length;   // Nombre de bytes
     int64_t  capacity; // Capacité allouée
@@ -39,7 +39,7 @@ struct NexusString {
 ### En LLVM IR
 
 ```llvm
-%NexusString = type { ptr, i64, i64, i1 }
+%AxleString = type { ptr, i64, i64, i1 }
 ; Champ 0 : data pointer
 ; Champ 1 : length (bytes)
 ; Champ 2 : capacity
@@ -48,7 +48,7 @@ struct NexusString {
 
 ### Encoding : UTF-8
 
-Toutes les strings Nexus sont en UTF-8. `length` est le nombre de **bytes**, pas de caractères. Pour le nombre de caractères Unicode, il faut une fonction `charCount()`.
+Toutes les strings Axle sont en UTF-8. `length` est le nombre de **bytes**, pas de caractères. Pour le nombre de caractères Unicode, il faut une fonction `charCount()`.
 
 ### Deux catégories de strings
 
@@ -59,13 +59,13 @@ Toutes les strings Nexus sont en UTF-8. `length` est le nombre de **bytes**, pas
 
 ---
 
-## 2. Runtime : NexusString
+## 2. Runtime : AxleString
 
 ```rust
-// crates/nexus_runtime/src/string.rs
+// crates/axle_runtime/src/string.rs
 
 #[repr(C)]
-pub struct NexusString {
+pub struct AxleString {
     pub data: *mut u8,
     pub length: i64,
     pub capacity: i64,
@@ -74,8 +74,8 @@ pub struct NexusString {
 
 /// Crée une string depuis un littéral statique (pas d'allocation)
 #[no_mangle]
-pub extern "C" fn nexus_string_from_literal(data: *const u8, len: i64) -> NexusString {
-    NexusString {
+pub extern "C" fn axle_string_from_literal(data: *const u8, len: i64) -> AxleString {
+    AxleString {
         data: data as *mut u8,
         length: len,
         capacity: len,
@@ -85,12 +85,12 @@ pub extern "C" fn nexus_string_from_literal(data: *const u8, len: i64) -> NexusS
 
 /// Crée une string vide avec capacité
 #[no_mangle]
-pub extern "C" fn nexus_string_new(capacity: i64) -> NexusString {
+pub extern "C" fn axle_string_new(capacity: i64) -> AxleString {
     let cap = capacity.max(16) as usize;
     let data = unsafe {
         std::alloc::alloc(std::alloc::Layout::from_size_align(cap, 1).unwrap())
     };
-    NexusString {
+    AxleString {
         data,
         length: 0,
         capacity: cap as i64,
@@ -100,12 +100,12 @@ pub extern "C" fn nexus_string_new(capacity: i64) -> NexusString {
 
 /// Concatène deux strings → nouvelle string owned
 #[no_mangle]
-pub extern "C" fn nexus_string_concat(a: *const NexusString, b: *const NexusString) -> NexusString {
+pub extern "C" fn axle_string_concat(a: *const AxleString, b: *const AxleString) -> AxleString {
     unsafe {
         let a = &*a;
         let b = &*b;
         let new_len = a.length + b.length;
-        let mut result = nexus_string_new(new_len);
+        let mut result = axle_string_new(new_len);
         std::ptr::copy_nonoverlapping(a.data, result.data, a.length as usize);
         std::ptr::copy_nonoverlapping(b.data, result.data.add(a.length as usize), b.length as usize);
         result.length = new_len;
@@ -115,7 +115,7 @@ pub extern "C" fn nexus_string_concat(a: *const NexusString, b: *const NexusStri
 
 /// Libère une string owned
 #[no_mangle]
-pub extern "C" fn nexus_string_free(s: *mut NexusString) {
+pub extern "C" fn axle_string_free(s: *mut AxleString) {
     unsafe {
         let s = &mut *s;
         if s.is_owned && !s.data.is_null() {
@@ -130,7 +130,7 @@ pub extern "C" fn nexus_string_free(s: *mut NexusString) {
 
 /// Compare deux strings
 #[no_mangle]
-pub extern "C" fn nexus_string_eq(a: *const NexusString, b: *const NexusString) -> bool {
+pub extern "C" fn axle_string_eq(a: *const AxleString, b: *const AxleString) -> bool {
     unsafe {
         let a = &*a;
         let b = &*b;
@@ -142,19 +142,19 @@ pub extern "C" fn nexus_string_eq(a: *const NexusString, b: *const NexusString) 
 
 /// Longueur en bytes
 #[no_mangle]
-pub extern "C" fn nexus_string_length(s: *const NexusString) -> i64 {
+pub extern "C" fn axle_string_length(s: *const AxleString) -> i64 {
     unsafe { (*s).length }
 }
 
 /// Substring
 #[no_mangle]
-pub extern "C" fn nexus_string_substring(s: *const NexusString, start: i64, end: i64) -> NexusString {
+pub extern "C" fn axle_string_substring(s: *const AxleString, start: i64, end: i64) -> AxleString {
     unsafe {
         let s = &*s;
         let start = start.max(0).min(s.length) as usize;
         let end = end.max(0).min(s.length) as usize;
         let len = end.saturating_sub(start);
-        let mut result = nexus_string_new(len as i64);
+        let mut result = axle_string_new(len as i64);
         std::ptr::copy_nonoverlapping(s.data.add(start), result.data, len);
         result.length = len as i64;
         result
@@ -163,7 +163,7 @@ pub extern "C" fn nexus_string_substring(s: *const NexusString, start: i64, end:
 
 /// Index d'un caractère
 #[no_mangle]
-pub extern "C" fn nexus_string_index_of(s: *const NexusString, needle: *const NexusString) -> i64 {
+pub extern "C" fn axle_string_index_of(s: *const AxleString, needle: *const AxleString) -> i64 {
     unsafe {
         let s = &*s;
         let n = &*needle;
@@ -178,10 +178,10 @@ pub extern "C" fn nexus_string_index_of(s: *const NexusString, needle: *const Ne
 
 /// Split
 #[no_mangle]
-pub extern "C" fn nexus_string_split(
-    s: *const NexusString, 
-    delimiter: *const NexusString,
-    out_array: *mut NexusString,
+pub extern "C" fn axle_string_split(
+    s: *const AxleString, 
+    delimiter: *const AxleString,
+    out_array: *mut AxleString,
     max_parts: i64,
 ) -> i64 {
     // Retourne le nombre de parts écrites dans out_array
@@ -198,10 +198,10 @@ pub extern "C" fn nexus_string_split(
 
 /// Conversion : i64 → string
 #[no_mangle]
-pub extern "C" fn nexus_i64_to_string(value: i64) -> NexusString {
+pub extern "C" fn axle_i64_to_string(value: i64) -> AxleString {
     let s = value.to_string();
     let bytes = s.as_bytes();
-    let mut result = nexus_string_new(bytes.len() as i64);
+    let mut result = axle_string_new(bytes.len() as i64);
     unsafe {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), result.data, bytes.len());
     }
@@ -211,10 +211,10 @@ pub extern "C" fn nexus_i64_to_string(value: i64) -> NexusString {
 
 /// Conversion : f64 → string
 #[no_mangle]
-pub extern "C" fn nexus_f64_to_string(value: f64) -> NexusString {
+pub extern "C" fn axle_f64_to_string(value: f64) -> AxleString {
     let s = format!("{}", value);
     let bytes = s.as_bytes();
-    let mut result = nexus_string_new(bytes.len() as i64);
+    let mut result = axle_string_new(bytes.len() as i64);
     unsafe {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), result.data, bytes.len());
     }
@@ -224,9 +224,9 @@ pub extern "C" fn nexus_f64_to_string(value: f64) -> NexusString {
 
 /// Conversion : bool → string
 #[no_mangle]
-pub extern "C" fn nexus_bool_to_string(value: bool) -> NexusString {
+pub extern "C" fn axle_bool_to_string(value: bool) -> AxleString {
     let s = if value { "true" } else { "false" };
-    nexus_string_from_literal(s.as_ptr(), s.len() as i64)
+    axle_string_from_literal(s.as_ptr(), s.len() as i64)
 }
 ```
 
@@ -234,9 +234,9 @@ pub extern "C" fn nexus_bool_to_string(value: bool) -> NexusString {
 
 ## 3. Opérations sur les Strings
 
-### API Nexus exposée
+### API Axle exposée
 
-```nexus
+```axle
 // Opérateur + : concaténation
 var s = "hello" + " " + "world";
 
@@ -275,28 +275,28 @@ fn codegen_string_method_call(
     match method_name {
         "length" => {
             self.builder.build_call(
-                self.get_runtime_fn("nexus_string_length"),
+                self.get_runtime_fn("axle_string_length"),
                 &[string_ptr.into()],
                 "len",
             )
         }
         "substring" => {
             self.builder.build_call(
-                self.get_runtime_fn("nexus_string_substring"),
+                self.get_runtime_fn("axle_string_substring"),
                 &[string_ptr.into(), args[0], args[1]],
                 "substr",
             )
         }
         "indexOf" => {
             self.builder.build_call(
-                self.get_runtime_fn("nexus_string_index_of"),
+                self.get_runtime_fn("axle_string_index_of"),
                 &[string_ptr.into(), args[0]],
                 "idx",
             )
         }
         "toUpperCase" => {
             self.builder.build_call(
-                self.get_runtime_fn("nexus_string_to_upper"),
+                self.get_runtime_fn("axle_string_to_upper"),
                 &[string_ptr.into()],
                 "upper",
             )
@@ -313,7 +313,7 @@ fn codegen_string_method_call(
 
 ### Source
 
-```nexus
+```axle
 var name = "Alice";
 var age = 25;
 var msg = "Hello ${name}, age ${age}!";
@@ -339,7 +339,7 @@ La string interpolation est compilée en une série de concaténations :
 fn codegen_string_interpolation(&mut self, parts: &[StringPart]) -> Result<BasicValueEnum, CodegenError> {
     // Stratégie : calculer la taille totale, allouer une fois, copier les morceaux
 
-    // 1. Convertir chaque part en NexusString
+    // 1. Convertir chaque part en AxleString
     let mut string_parts: Vec<BasicValueEnum> = vec![];
     for part in parts {
         match part {
@@ -358,21 +358,21 @@ fn codegen_string_interpolation(&mut self, parts: &[StringPart]) -> Result<Basic
     // 2. Concaténer en chaîne
     // Optimisation : utiliser un builder plutôt que des concat 2-à-2
     let builder_ptr = self.builder.build_call(
-        self.get_runtime_fn("nexus_string_builder_new"),
+        self.get_runtime_fn("axle_string_builder_new"),
         &[],
         "sb",
     )?.try_as_basic_value().left().unwrap();
 
     for part in &string_parts {
         self.builder.build_call(
-            self.get_runtime_fn("nexus_string_builder_append"),
+            self.get_runtime_fn("axle_string_builder_append"),
             &[builder_ptr.into(), (*part).into()],
             "",
         )?;
     }
 
     let result = self.builder.build_call(
-        self.get_runtime_fn("nexus_string_builder_finish"),
+        self.get_runtime_fn("axle_string_builder_finish"),
         &[builder_ptr.into()],
         "interpolated",
     )?.try_as_basic_value().left().unwrap();
@@ -384,24 +384,24 @@ fn codegen_string_interpolation(&mut self, parts: &[StringPart]) -> Result<Basic
 ### StringBuilder Runtime
 
 ```rust
-// crates/nexus_runtime/src/string_builder.rs
+// crates/axle_runtime/src/string_builder.rs
 
 #[repr(C)]
-pub struct NexusStringBuilder {
+pub struct AxleStringBuilder {
     parts: Vec<(*const u8, i64)>,  // (data_ptr, length) de chaque part
     total_len: i64,
 }
 
 #[no_mangle]
-pub extern "C" fn nexus_string_builder_new() -> *mut NexusStringBuilder {
-    Box::into_raw(Box::new(NexusStringBuilder {
+pub extern "C" fn axle_string_builder_new() -> *mut AxleStringBuilder {
+    Box::into_raw(Box::new(AxleStringBuilder {
         parts: Vec::new(),
         total_len: 0,
     }))
 }
 
 #[no_mangle]
-pub extern "C" fn nexus_string_builder_append(sb: *mut NexusStringBuilder, s: *const NexusString) {
+pub extern "C" fn axle_string_builder_append(sb: *mut AxleStringBuilder, s: *const AxleString) {
     unsafe {
         let sb = &mut *sb;
         let s = &*s;
@@ -411,10 +411,10 @@ pub extern "C" fn nexus_string_builder_append(sb: *mut NexusStringBuilder, s: *c
 }
 
 #[no_mangle]
-pub extern "C" fn nexus_string_builder_finish(sb: *mut NexusStringBuilder) -> NexusString {
+pub extern "C" fn axle_string_builder_finish(sb: *mut AxleStringBuilder) -> AxleString {
     unsafe {
         let sb = Box::from_raw(sb);
-        let mut result = nexus_string_new(sb.total_len);
+        let mut result = axle_string_new(sb.total_len);
         let mut offset = 0usize;
         for (data, len) in &sb.parts {
             std::ptr::copy_nonoverlapping(*data, result.data.add(offset), *len as usize);
@@ -433,34 +433,34 @@ pub extern "C" fn nexus_string_builder_finish(sb: *mut NexusStringBuilder) -> Ne
 ### toString() implicite dans l'interpolation
 
 ```rust
-fn codegen_to_string(&mut self, value: BasicValueEnum, nexus_type: &Option<NexusType>) -> Result<BasicValueEnum, CodegenError> {
-    let ty = nexus_type.as_ref().ok_or(CodegenError::UnresolvedType)?;
+fn codegen_to_string(&mut self, value: BasicValueEnum, axle_type: &Option<AxleType>) -> Result<BasicValueEnum, CodegenError> {
+    let ty = axle_type.as_ref().ok_or(CodegenError::UnresolvedType)?;
     match ty {
-        NexusType::StringType => Ok(value), // Déjà une string
-        NexusType::I8 | NexusType::I16 | NexusType::I32 | NexusType::I64 => {
-            // Extend to i64, puis appeler nexus_i64_to_string
+        AxleType::StringType => Ok(value), // Déjà une string
+        AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64 => {
+            // Extend to i64, puis appeler axle_i64_to_string
             let i64_val = self.builder.build_int_s_extend(value.into_int_value(), self.i64_type, "ext")?;
-            self.builder.build_call(self.get_runtime_fn("nexus_i64_to_string"), &[i64_val.into()], "str")
+            self.builder.build_call(self.get_runtime_fn("axle_i64_to_string"), &[i64_val.into()], "str")
         }
-        NexusType::U8 | NexusType::U16 | NexusType::U32 | NexusType::U64 => {
+        AxleType::U8 | AxleType::U16 | AxleType::U32 | AxleType::U64 => {
             let i64_val = self.builder.build_int_z_extend(value.into_int_value(), self.i64_type, "ext")?;
-            self.builder.build_call(self.get_runtime_fn("nexus_u64_to_string"), &[i64_val.into()], "str")
+            self.builder.build_call(self.get_runtime_fn("axle_u64_to_string"), &[i64_val.into()], "str")
         }
-        NexusType::F32 | NexusType::F64 => {
-            let f64_val = if matches!(ty, NexusType::F32) {
+        AxleType::F32 | AxleType::F64 => {
+            let f64_val = if matches!(ty, AxleType::F32) {
                 self.builder.build_float_ext(value.into_float_value(), self.f64_type, "ext")?
             } else {
                 value.into_float_value()
             };
-            self.builder.build_call(self.get_runtime_fn("nexus_f64_to_string"), &[f64_val.into()], "str")
+            self.builder.build_call(self.get_runtime_fn("axle_f64_to_string"), &[f64_val.into()], "str")
         }
-        NexusType::Bool => {
-            self.builder.build_call(self.get_runtime_fn("nexus_bool_to_string"), &[value], "str")
+        AxleType::Bool => {
+            self.builder.build_call(self.get_runtime_fn("axle_bool_to_string"), &[value], "str")
         }
-        NexusType::Char => {
-            self.builder.build_call(self.get_runtime_fn("nexus_char_to_string"), &[value], "str")
+        AxleType::Char => {
+            self.builder.build_call(self.get_runtime_fn("axle_char_to_string"), &[value], "str")
         }
-        NexusType::Nullable(inner) => {
+        AxleType::Nullable(inner) => {
             // Si null → "null", sinon toString() du inner
             // TODO: branch on null check
             todo!()
@@ -492,8 +492,8 @@ fn codegen_string_literal(&mut self, value: &str) -> Result<BasicValueEnum, Code
     global.set_constant(true);
     global.set_linkage(inkwell::module::Linkage::Private);
 
-    // Construire le NexusString struct {ptr, len, cap, is_owned=false}
-    let string_type = self.nexus_string_llvm_type();
+    // Construire le AxleString struct {ptr, len, cap, is_owned=false}
+    let string_type = self.axle_string_llvm_type();
     let ptr = self.builder.build_pointer_cast(
         global.as_pointer_value(),
         self.context.ptr_type(inkwell::AddressSpace::default()),
@@ -518,7 +518,7 @@ fn codegen_string_literal(&mut self, value: &str) -> Result<BasicValueEnum, Code
 ```rust
 fn codegen_string_concat(&mut self, left: BasicValueEnum, right: BasicValueEnum) -> Result<BasicValueEnum, CodegenError> {
     let result = self.builder.build_call(
-        self.get_runtime_fn("nexus_string_concat"),
+        self.get_runtime_fn("axle_string_concat"),
         &[left.into(), right.into()],
         "concat",
     )?.try_as_basic_value().left().unwrap();
@@ -542,7 +542,7 @@ fn track_owned_string(&mut self, string_ptr: BasicValueEnum) {
     // Ajouter un defer free implicite pour cette string
     self.defer_stack.add_defer(DeferredAction {
         kind: DeferKind::Call {
-            function: self.get_runtime_fn("nexus_string_free"),
+            function: self.get_runtime_fn("axle_string_free"),
             args: vec![string_ptr],
         },
     });
@@ -566,20 +566,20 @@ fn track_owned_string(&mut self, string_ptr: BasicValueEnum) {
 
 ```rust
 fn codegen_print(&mut self, arg: BasicValueEnum) -> Result<(), CodegenError> {
-    // arg est un NexusString*
+    // arg est un AxleString*
     let data_ptr = self.builder.build_struct_gep(
-        self.nexus_string_llvm_type(), arg.into_pointer_value(), 0, "data"
+        self.axle_string_llvm_type(), arg.into_pointer_value(), 0, "data"
     )?;
     let data = self.builder.build_load(self.ptr_type, data_ptr, "data_val")?;
     
     let length_ptr = self.builder.build_struct_gep(
-        self.nexus_string_llvm_type(), arg.into_pointer_value(), 1, "len"
+        self.axle_string_llvm_type(), arg.into_pointer_value(), 1, "len"
     )?;
     let length = self.builder.build_load(self.i64_type, length_ptr, "len_val")?;
 
     // Appeler write(1, data, length) + write(1, "\n", 1)
     self.builder.build_call(
-        self.get_runtime_fn("nexus_print"),
+        self.get_runtime_fn("axle_print"),
         &[data.into(), length.into()],
         "",
     )?;
@@ -591,7 +591,7 @@ fn codegen_print(&mut self, arg: BasicValueEnum) -> Result<(), CodegenError> {
 
 ## 8. Tests Requis
 
-```nexus
+```axle
 // Littéral et longueur
 var s = "hello";
 assert(s.length() == 5);

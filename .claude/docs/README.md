@@ -1,4 +1,4 @@
-# Nexus Compiler — Documentation Technique
+# Axle Compiler — Documentation Technique
 
 > **Ces documents s'adressent aux agents Claude Code.**
 > Chaque fichier contient TOUT ce qu'il faut pour implémenter le module correspondant.
@@ -10,16 +10,16 @@
 | # | Fichier | Module | Estimation |
 |---|---------|--------|------------|
 | 0 | `00-SETUP.md` | Workspace, techno, structure repo | 2-3 jours |
-| 1 | `01-LEXER.md` | `nexus_lexer` — 80+ tokens, logos | 1-2 semaines |
-| 2 | `02-AST.md` | `nexus_ast` — Tous les nœuds, visitor | 3-5 jours |
-| 3 | `03-PARSER.md` | `nexus_parser` — Pratt parser, grammaire | 2-3 semaines |
-| 4 | `04-SEMA.md` | `nexus_sema` — Types, noms, exceptions | 3-4 semaines |
-| 5 | `05-SAFETY.md` | `nexus_safety` — Auto-defer, UAF, races | 2-3 mois |
-| 6 | `06-CODEGEN.md` | `nexus_codegen` — AST → LLVM IR | 3-4 semaines |
-| 7 | `07-CONCURRENCY.md` | `nexus_runtime` — spawn, Future, channels | 3-4 semaines |
-| 8 | `08-STDLIB.md` | `nexus_stdlib` — collections, io, http, json | 1.5-2 mois |
-| 9 | `09-TOOLING-LSP.md` | `nexus_lsp` — LSP, VSCode, JetBrains | 1-1.5 mois |
-| 10 | `10-CLI-BUILD.md` | `nexus_cli` — CLI, build pipeline, imports | 1-2 semaines |
+| 1 | `01-LEXER.md` | `axle_lexer` — 80+ tokens, logos | 1-2 semaines |
+| 2 | `02-AST.md` | `axle_ast` — Tous les nœuds, visitor | 3-5 jours |
+| 3 | `03-PARSER.md` | `axle_parser` — Pratt parser, grammaire | 2-3 semaines |
+| 4 | `04-SEMA.md` | `axle_sema` — Types, noms, exceptions | 3-4 semaines |
+| 5 | `05-SAFETY.md` | `axle_safety` — Auto-defer, UAF, races | 2-3 mois |
+| 6 | `06-CODEGEN.md` | `axle_codegen` — AST → LLVM IR | 3-4 semaines |
+| 7 | `07-CONCURRENCY.md` | `axle_runtime` — spawn, Future, channels | 3-4 semaines |
+| 8 | `08-STDLIB.md` | `axle_stdlib` — collections, io, http, json | 1.5-2 mois |
+| 9 | `09-TOOLING-LSP.md` | `axle_lsp` — LSP, VSCode, JetBrains | 1-1.5 mois |
+| 10 | `10-CLI-BUILD.md` | `axle_cli` — CLI, build pipeline, imports | 1-2 semaines |
 | 11 | `11-TESTS.md` | Tests E2E, programmes référence, CI | En continu |
 | 12 | `12-EXCEPTIONS-CODEGEN.md` | Détail codegen throw/catch, propagation | 2-3 semaines |
 | 13 | `13-STRINGS.md` | String runtime, interpolation, codegen | 1-2 semaines |

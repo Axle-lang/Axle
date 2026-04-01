@@ -1,9 +1,9 @@
-# 10 — CLI & SYSTÈME DE BUILD (nexus_cli)
+# 10 — CLI & SYSTÈME DE BUILD (axle_cli)
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Implémenter le binaire principal `nexus` avec toutes les sous-commandes, la gestion des erreurs utilisateur, et le pipeline de build end-to-end.
+> **Objectif** : Implémenter le binaire principal `axle` avec toutes les sous-commandes, la gestion des erreurs utilisateur, et le pipeline de build end-to-end.
 > **Prérequis** : Tous les modules compilateur (01-08)
-> **Crate** : `crates/nexus_cli/`
+> **Crate** : `crates/axle_cli/`
 > **Estimation** : 1-2 semaines
 
 ---
@@ -13,7 +13,7 @@
 1. [Commandes CLI](#1-commandes-cli)
 2. [Pipeline de build end-to-end](#2-pipeline-de-build)
 3. [Messages d'erreur](#3-messages-derreur)
-4. [Configuration (nexus.config.json)](#4-configuration)
+4. [Configuration (axle.config.json)](#4-configuration)
 5. [Gestion des modules et imports](#5-gestion-des-modules)
 6. [Compilation multi-fichiers](#6-compilation-multi-fichiers)
 7. [Critères de validation](#7-critères-de-validation)
@@ -23,14 +23,14 @@
 ## 1. Commandes CLI
 
 ```bash
-nexus build <input.nx> [options]     # Compiler vers un binaire
-nexus run <input.nx> [options]       # Compiler et exécuter
-nexus fmt <path> [options]           # Formater le code
-nexus lint <path> [options]          # Linter
-nexus check <input.nx>               # Vérifier sans compiler (type check + safety)
-nexus init <project-name>            # Initialiser un nouveau projet
-nexus version                        # Afficher la version
-nexus help                           # Aide
+axle build <input.nx> [options]     # Compiler vers un binaire
+axle run <input.nx> [options]       # Compiler et exécuter
+axle fmt <path> [options]           # Formater le code
+axle lint <path> [options]          # Linter
+axle check <input.nx>               # Vérifier sans compiler (type check + safety)
+axle init <project-name>            # Initialiser un nouveau projet
+axle version                        # Afficher la version
+axle help                           # Aide
 ```
 
 ### Clap definition
@@ -39,7 +39,7 @@ nexus help                           # Aide
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "nexus", version, about = "The Nexus programming language")]
+#[command(name = "axle", version, about = "The Axle programming language")]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Commands,
@@ -55,7 +55,7 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Commands {
-    /// Compile a Nexus source file to a native binary
+    /// Compile a Axle source file to a native binary
     Build {
         /// Input source file (.nx)
         input: String,
@@ -117,7 +117,7 @@ pub enum Commands {
         fix: bool,
     },
 
-    /// Initialize a new Nexus project
+    /// Initialize a new Axle project
     Init {
         /// Project name
         name: String,
@@ -145,7 +145,7 @@ pub fn build(input: &str, output: &str, options: &BuildOptions) -> Result<(), Ve
     // 3. Lex chaque fichier
     let mut all_tokens = Vec::new();
     for (path, src) in &sources {
-        let tokens = nexus_lexer::tokenize(src)
+        let tokens = axle_lexer::tokenize(src)
             .map_err(|errs| errs.into_iter().map(|e| e.with_file(path)).collect::<Vec<_>>())?;
         all_tokens.push((path.clone(), tokens));
     }
@@ -153,7 +153,7 @@ pub fn build(input: &str, output: &str, options: &BuildOptions) -> Result<(), Ve
     // 4. Parse chaque fichier
     let mut all_asts = Vec::new();
     for (path, tokens) in &all_tokens {
-        let ast = nexus_parser::parse(tokens.clone(), &sources[path])
+        let ast = axle_parser::parse(tokens.clone(), &sources[path])
             .map_err(|errs| errs.into_iter().map(|e| e.with_file(path)).collect::<Vec<_>>())?;
         all_asts.push((path.clone(), ast));
     }
@@ -162,13 +162,13 @@ pub fn build(input: &str, output: &str, options: &BuildOptions) -> Result<(), Ve
     let program = merge_programs(all_asts)?;
 
     // 6. Analyse sémantique
-    let (typed_program, sema_errors) = nexus_sema::analyze(&program);
+    let (typed_program, sema_errors) = axle_sema::analyze(&program);
     if !sema_errors.is_empty() {
         return Err(sema_errors);
     }
 
     // 7. Safety analysis
-    let safety_errors = nexus_safety::analyze(&typed_program);
+    let safety_errors = axle_safety::analyze(&typed_program);
     let (errors, warnings): (Vec<_>, Vec<_>) = safety_errors.into_iter()
         .partition(|e| e.severity == Severity::Error);
     
@@ -182,15 +182,15 @@ pub fn build(input: &str, output: &str, options: &BuildOptions) -> Result<(), Ve
     }
 
     // 8. Codegen LLVM IR
-    let llvm_module = nexus_codegen::generate(&typed_program, options)?;
+    let llvm_module = axle_codegen::generate(&typed_program, options)?;
 
     // 9. Optimisation LLVM
     if options.optimize {
-        nexus_codegen::optimize(&llvm_module, OptLevel::O2)?;
+        axle_codegen::optimize(&llvm_module, OptLevel::O2)?;
     }
 
     // 10. Écriture du binaire
-    nexus_codegen::emit_binary(&llvm_module, output, options)?;
+    axle_codegen::emit_binary(&llvm_module, output, options)?;
 
     // 11. Linker (lier le runtime)
     link_binary(output, options)?;
@@ -211,7 +211,7 @@ pub fn build(input: &str, output: &str, options: &BuildOptions) -> Result<(), Ve
 ```rust
 pub fn run(input: &str, args: &[String]) -> Result<i32, Vec<CompileError>> {
     let tmp_dir = std::env::temp_dir();
-    let tmp_binary = tmp_dir.join("nexus_run_tmp");
+    let tmp_binary = tmp_dir.join("axle_run_tmp");
     let tmp_path = tmp_binary.to_str().unwrap();
 
     // Build
@@ -344,7 +344,7 @@ pub enum ErrorKind {
 
 ## 4. Configuration
 
-### nexus.config.json
+### axle.config.json
 
 ```json
 {
@@ -374,8 +374,8 @@ pub enum ErrorKind {
 ### Chargement
 
 ```rust
-pub fn load_config() -> Option<NexusConfig> {
-    let path = std::path::Path::new("nexus.config.json");
+pub fn load_config() -> Option<AxleConfig> {
+    let path = std::path::Path::new("axle.config.json");
     if !path.exists() { return None; }
     let content = std::fs::read_to_string(path).ok()?;
     serde_json::from_str(&content).ok()
@@ -391,7 +391,7 @@ pub fn load_config() -> Option<NexusConfig> {
 ```rust
 pub fn resolve_import_path(current_file: &str, import_source: &str) -> String {
     match import_source {
-        // Stdlib : "std/collections" → <nexus_install>/stdlib/std/collections.nx
+        // Stdlib : "std/collections" → <axle_install>/stdlib/std/collections.nx
         s if s.starts_with("std/") => {
             let stdlib_dir = get_stdlib_dir();
             format!("{}/{}.nx", stdlib_dir, s)
@@ -446,7 +446,7 @@ pub fn resolve_imports(entry: &str, source: &str) -> Result<HashMap<String, Stri
 /// Extraction rapide des imports sans parser l'AST complet.
 /// Juste lex + cherche les patterns import { } from "...";
 fn extract_imports(source: &str) -> Vec<RawImport> {
-    let tokens = nexus_lexer::tokenize(source).unwrap_or_default();
+    let tokens = axle_lexer::tokenize(source).unwrap_or_default();
     let mut imports = vec![];
     let mut i = 0;
     while i < tokens.len() {
@@ -510,7 +510,7 @@ pub fn link_binary(output: &str, options: &BuildOptions) -> Result<(), CompileEr
     let mut cmd = std::process::Command::new("cc");
     cmd.arg(format!("{}.o", output))  // Object file from LLVM
        .arg("-o").arg(output)
-       .arg(&runtime_lib)             // Nexus runtime (thread pool, allocator, etc.)
+       .arg(&runtime_lib)             // Axle runtime (thread pool, allocator, etc.)
        .arg("-lpthread")              // Threads
        .arg("-lm")                    // Math
        .arg("-ldl");                  // Dynamic loading
@@ -537,16 +537,16 @@ pub fn link_binary(output: &str, options: &BuildOptions) -> Result<(), CompileEr
 
 ## 7. Critères de Validation
 
-- [ ] `nexus build hello.nx -o hello` produit un binaire exécutable
-- [ ] `nexus run hello.nx` compile et exécute immédiatement
-- [ ] `nexus check main.nx` vérifie sans produire de binaire
-- [ ] `nexus fmt main.nx` formate le fichier en place
-- [ ] `nexus lint main.nx` détecte les variables non utilisées
-- [ ] `nexus init my-project` crée un dossier avec main.nx + nexus.config.json
+- [ ] `axle build hello.nx -o hello` produit un binaire exécutable
+- [ ] `axle run hello.nx` compile et exécute immédiatement
+- [ ] `axle check main.nx` vérifie sans produire de binaire
+- [ ] `axle fmt main.nx` formate le fichier en place
+- [ ] `axle lint main.nx` détecte les variables non utilisées
+- [ ] `axle init my-project` crée un dossier avec main.nx + axle.config.json
 - [ ] Les messages d'erreur affichent le contexte source avec des flèches colorées
 - [ ] Les imports relatifs (`./module`) sont résolus correctement
 - [ ] Les imports stdlib (`"std/collections"`) sont résolus correctement
 - [ ] La compilation multi-fichiers fonctionne (imports croisés)
-- [ ] Le binaire produit est standalone (pas de dépendance Nexus à l'exécution)
-- [ ] `nexus build --optimize` produit un binaire plus rapide
+- [ ] Le binaire produit est standalone (pas de dépendance Axle à l'exécution)
+- [ ] `axle build --optimize` produit un binaire plus rapide
 - [ ] Temps de compilation : hello world < 500ms, programme 1000 lignes < 2s

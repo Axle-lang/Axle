@@ -1,18 +1,18 @@
 # 14 — GENERICS & MONOMORPHISATION
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Implémenter les generics de Nexus par monomorphisation (code dupliqué pour chaque type concret).
+> **Objectif** : Implémenter les generics de Axle par monomorphisation (code dupliqué pour chaque type concret).
 > **Prérequis** : Sema (04), Codegen (06)
-> **Crate** : `crates/nexus_sema/` (module `generics.rs`) + `crates/nexus_codegen/`
+> **Crate** : `crates/axle_sema/` (module `generics.rs`) + `crates/axle_codegen/`
 > **Estimation** : 2-3 semaines
 
 ---
 
 ## SOMMAIRE
 
-1. [Modèle de generics Nexus](#1-modèle)
+1. [Modèle de generics Axle](#1-modèle)
 2. [Monomorphisation vs Erasure](#2-monomorphisation)
-3. [Résolution dans nexus_sema](#3-résolution)
+3. [Résolution dans axle_sema](#3-résolution)
 4. [Algorithme de monomorphisation](#4-algorithme)
 5. [Codegen des types monomorphisés](#5-codegen)
 6. [Contraintes generics](#6-contraintes)
@@ -22,11 +22,11 @@
 
 ---
 
-## 1. Modèle de Generics Nexus
+## 1. Modèle de Generics Axle
 
 ### Syntaxe
 
-```nexus
+```axle
 // Fonction generic
 function identity<T>(x: T) : T {
     return x;
@@ -62,7 +62,7 @@ var pair = Pair<string, i32> { first: "hello", second: 42 };
 var list = ArrayList<f64>();
 ```
 
-### Ce que Nexus NE supporte PAS (v1.0)
+### Ce que Axle NE supporte PAS (v1.0)
 
 - Pas de higher-kinded types (`T<U>`)
 - Pas de variance (covariance/contravariance)
@@ -81,11 +81,11 @@ var list = ArrayList<f64>();
 | Performance | ✅ Zero-cost, code spécialisé | ❌ Overhead boxing/unboxing |
 | Taille binaire | ⚠️ Plus gros (duplication) | ✅ Plus petit |
 | Complexité compilo | Moyenne | Faible |
-| **Choix Nexus** | **✅ Oui** | Non |
+| **Choix Axle** | **✅ Oui** | Non |
 
 ### Exemple concret
 
-```nexus
+```axle
 var a = identity<i32>(42);
 var b = identity<string>("hello");
 ```
@@ -99,20 +99,20 @@ function identity_string(x: string) : string { return x; }
 
 ---
 
-## 3. Résolution dans nexus_sema
+## 3. Résolution dans axle_sema
 
 ### Phase 1 : Collecte des usages
 
 Pendant le type checking, collecter TOUS les usages concrets de types generics :
 
 ```rust
-// crates/nexus_sema/src/generics.rs
+// crates/axle_sema/src/generics.rs
 
 /// Un usage concret d'un type/fonction generic.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Instantiation {
     pub template_name: String,       // "identity", "ArrayList", "Pair"
-    pub type_args: Vec<NexusType>,   // [I32], [F64], [StringType, I32]
+    pub type_args: Vec<AxleType>,   // [I32], [F64], [StringType, I32]
 }
 
 pub struct GenericCollector {
@@ -122,7 +122,7 @@ pub struct GenericCollector {
 
 impl GenericCollector {
     /// Appelé quand on rencontre `identity<i32>(42)`
-    pub fn record_function_call(&mut self, name: &str, type_args: &[NexusType]) {
+    pub fn record_function_call(&mut self, name: &str, type_args: &[AxleType]) {
         self.instantiations.insert(Instantiation {
             template_name: name.to_string(),
             type_args: type_args.to_vec(),
@@ -130,7 +130,7 @@ impl GenericCollector {
     }
 
     /// Appelé quand on rencontre `ArrayList<f64>()`
-    pub fn record_type_usage(&mut self, name: &str, type_args: &[NexusType]) {
+    pub fn record_type_usage(&mut self, name: &str, type_args: &[AxleType]) {
         self.instantiations.insert(Instantiation {
             template_name: name.to_string(),
             type_args: type_args.to_vec(),
@@ -143,7 +143,7 @@ impl GenericCollector {
 
 Souvent les type args ne sont pas explicites :
 
-```nexus
+```axle
 var x = identity(42);  // T inféré comme i32
 var list = ArrayList();  // ❌ Erreur : impossible d'inférer T sans contexte
 list.add(42);            // Avec ça, T = i32
@@ -154,10 +154,10 @@ list.add(42);            // Avec ça, T = i32
 /// identity(42) → T = i32 (déduit du type de l'argument)
 pub fn infer_type_args(
     generic_params: &[GenericParam],  // [T]
-    param_types: &[NexusType],        // [T] (types des paramètres de la fonction)
-    arg_types: &[NexusType],          // [I32] (types des arguments fournis)
-) -> Result<Vec<NexusType>, TypeError> {
-    let mut substitution: HashMap<String, NexusType> = HashMap::new();
+    param_types: &[AxleType],        // [T] (types des paramètres de la fonction)
+    arg_types: &[AxleType],          // [I32] (types des arguments fournis)
+) -> Result<Vec<AxleType>, TypeError> {
+    let mut substitution: HashMap<String, AxleType> = HashMap::new();
 
     for (param_type, arg_type) in param_types.iter().zip(arg_types.iter()) {
         unify(param_type, arg_type, &mut substitution)?;
@@ -177,12 +177,12 @@ pub fn infer_type_args(
 
 /// Unification simple : matche un type template avec un type concret.
 fn unify(
-    template: &NexusType,
-    concrete: &NexusType,
-    subst: &mut HashMap<String, NexusType>,
+    template: &AxleType,
+    concrete: &AxleType,
+    subst: &mut HashMap<String, AxleType>,
 ) -> Result<(), TypeError> {
     match template {
-        NexusType::Named { name, generic_args } if generic_args.is_empty() => {
+        AxleType::Named { name, generic_args } if generic_args.is_empty() => {
             // C'est peut-être un type parameter (T)
             if is_type_parameter(name) {
                 if let Some(existing) = subst.get(name) {
@@ -195,15 +195,15 @@ fn unify(
             }
             Ok(())
         }
-        NexusType::Pointer(inner) => {
-            if let NexusType::Pointer(concrete_inner) = concrete {
+        AxleType::Pointer(inner) => {
+            if let AxleType::Pointer(concrete_inner) = concrete {
                 unify(inner, concrete_inner, subst)
             } else {
                 Err(TypeError::Mismatch(template.clone(), concrete.clone()))
             }
         }
-        NexusType::Array { element_type, .. } => {
-            if let NexusType::Array { element_type: concrete_elem, .. } = concrete {
+        AxleType::Array { element_type, .. } => {
+            if let AxleType::Array { element_type: concrete_elem, .. } = concrete {
                 unify(element_type, concrete_elem, subst)
             } else {
                 Err(TypeError::Mismatch(template.clone(), concrete.clone()))
@@ -230,10 +230,10 @@ Remplacer chaque occurrence du type parameter par le type concret dans l'AST :
 /// Crée une copie de la fonction avec les types substitués.
 pub fn monomorphize_function(
     template: &FunctionDecl,
-    type_args: &[NexusType],
+    type_args: &[AxleType],
     generic_params: &[GenericParam],
 ) -> FunctionDecl {
-    let substitution: HashMap<String, NexusType> = generic_params.iter()
+    let substitution: HashMap<String, AxleType> = generic_params.iter()
         .zip(type_args.iter())
         .map(|(gp, ty)| (gp.name.clone(), ty.clone()))
         .collect();
@@ -260,37 +260,37 @@ pub fn monomorphize_function(
     mono
 }
 
-fn substitute_type(ty: &NexusType, subst: &HashMap<String, NexusType>) -> NexusType {
+fn substitute_type(ty: &AxleType, subst: &HashMap<String, AxleType>) -> AxleType {
     match ty {
-        NexusType::Named { name, generic_args } if generic_args.is_empty() => {
+        AxleType::Named { name, generic_args } if generic_args.is_empty() => {
             if let Some(replacement) = subst.get(name) {
                 replacement.clone()
             } else {
                 ty.clone()
             }
         }
-        NexusType::Named { name, generic_args } => {
-            NexusType::Named {
+        AxleType::Named { name, generic_args } => {
+            AxleType::Named {
                 name: name.clone(),
                 generic_args: generic_args.iter()
                     .map(|t| substitute_type(t, subst))
                     .collect(),
             }
         }
-        NexusType::Pointer(inner) => {
-            NexusType::Pointer(Box::new(substitute_type(inner, subst)))
+        AxleType::Pointer(inner) => {
+            AxleType::Pointer(Box::new(substitute_type(inner, subst)))
         }
-        NexusType::Array { element_type, size } => {
-            NexusType::Array {
+        AxleType::Array { element_type, size } => {
+            AxleType::Array {
                 element_type: Box::new(substitute_type(element_type, subst)),
                 size: *size,
             }
         }
-        NexusType::Nullable(inner) => {
-            NexusType::Nullable(Box::new(substitute_type(inner, subst)))
+        AxleType::Nullable(inner) => {
+            AxleType::Nullable(Box::new(substitute_type(inner, subst)))
         }
-        NexusType::Future(inner) => {
-            NexusType::Future(Box::new(substitute_type(inner, subst)))
+        AxleType::Future(inner) => {
+            AxleType::Future(Box::new(substitute_type(inner, subst)))
         }
         _ => ty.clone(),
     }
@@ -303,7 +303,7 @@ fn substitute_type(ty: &NexusType, subst: &HashMap<String, NexusType>) -> NexusT
 /// ArrayList<i32> → "ArrayList_i32"
 /// Pair<string, f64> → "Pair_string_f64"
 /// identity<i32> → "identity_i32"
-fn mangled_name(base: &str, type_args: &[NexusType]) -> String {
+fn mangled_name(base: &str, type_args: &[AxleType]) -> String {
     if type_args.is_empty() { return base.to_string(); }
     let args_str = type_args.iter()
         .map(|t| mangle_type(t))
@@ -312,22 +312,22 @@ fn mangled_name(base: &str, type_args: &[NexusType]) -> String {
     format!("{}_{}", base, args_str)
 }
 
-fn mangle_type(ty: &NexusType) -> String {
+fn mangle_type(ty: &AxleType) -> String {
     match ty {
-        NexusType::I8 => "i8".into(),
-        NexusType::I16 => "i16".into(),
-        NexusType::I32 => "i32".into(),
-        NexusType::I64 => "i64".into(),
-        NexusType::U8 => "u8".into(),
-        NexusType::U16 => "u16".into(),
-        NexusType::U32 => "u32".into(),
-        NexusType::U64 => "u64".into(),
-        NexusType::F32 => "f32".into(),
-        NexusType::F64 => "f64".into(),
-        NexusType::Bool => "bool".into(),
-        NexusType::StringType => "string".into(),
-        NexusType::Pointer(inner) => format!("ptr_{}", mangle_type(inner)),
-        NexusType::Named { name, generic_args } => {
+        AxleType::I8 => "i8".into(),
+        AxleType::I16 => "i16".into(),
+        AxleType::I32 => "i32".into(),
+        AxleType::I64 => "i64".into(),
+        AxleType::U8 => "u8".into(),
+        AxleType::U16 => "u16".into(),
+        AxleType::U32 => "u32".into(),
+        AxleType::U64 => "u64".into(),
+        AxleType::F32 => "f32".into(),
+        AxleType::F64 => "f64".into(),
+        AxleType::Bool => "bool".into(),
+        AxleType::StringType => "string".into(),
+        AxleType::Pointer(inner) => format!("ptr_{}", mangle_type(inner)),
+        AxleType::Named { name, generic_args } => {
             if generic_args.is_empty() { name.clone() }
             else { mangled_name(name, generic_args) }
         }
@@ -412,7 +412,7 @@ fn get_struct_llvm_type(&mut self, name: &str, fields: &[StructField]) -> Struct
     }
 
     let field_types: Vec<BasicTypeEnum> = fields.iter()
-        .map(|f| self.nexus_type_to_llvm(&f.field_type))
+        .map(|f| self.axle_type_to_llvm(&f.field_type))
         .collect();
 
     let struct_type = self.context.opaque_struct_type(name);
@@ -429,7 +429,7 @@ fn get_struct_llvm_type(&mut self, name: &str, fields: &[StructField]) -> Struct
 
 ### Syntaxe
 
-```nexus
+```axle
 class SortedList<T: Comparable<T>> { ... }
 
 function max<T: Comparable<T>>(a: T, b: T) : T {
@@ -444,14 +444,14 @@ Pendant le type checking, quand `SortedList<User>` est utilisé, vérifier que `
 
 ```rust
 fn check_generic_constraints(
-    type_arg: &NexusType,
+    type_arg: &AxleType,
     constraint: &str,        // "Comparable"
-    generic_args: &[NexusType],
+    generic_args: &[AxleType],
     symbol_table: &SymbolTable,
 ) -> Result<(), TypeError> {
     // Résoudre le type concret
     let type_name = match type_arg {
-        NexusType::Named { name, .. } => name,
+        AxleType::Named { name, .. } => name,
         _ => return Err(TypeError::PrimitiveCannotImplement(type_arg.clone(), constraint.into())),
     };
 
@@ -482,7 +482,7 @@ fn check_generic_constraints(
 
 ### Generics récursifs
 
-```nexus
+```axle
 class TreeNode<T> {
     value: T;
     left: TreeNode<T> | null;
@@ -494,7 +494,7 @@ Fonctionne naturellement : `TreeNode<i32>` a des champs `left: TreeNode_i32 | nu
 
 ### Generics imbriqués
 
-```nexus
+```axle
 var map = HashMap<string, ArrayList<i32>>();
 ```
 
@@ -504,7 +504,7 @@ Instanciations générées :
 
 ### Fonctions génériques dans classes génériques
 
-```nexus
+```axle
 class Container<T> {
     transform<U>(f: fn(T) : U) : Container<U> { ... }
 }
@@ -522,7 +522,7 @@ Instanciations :
 
 ## 8. Tests Requis
 
-```nexus
+```axle
 // Fonction generic basique
 function identity<T>(x: T) : T { return x; }
 assert(identity<i32>(42) == 42);
@@ -562,7 +562,7 @@ function printItem<T: Printable>(item: T) : void { print(item.toString()); }
 
 ### Compile-fail
 
-```nexus
+```axle
 // ❌ Contrainte non satisfaite
 interface Sortable { sort() : void; }
 function needsSortable<T: Sortable>(x: T) : void {}
@@ -570,7 +570,7 @@ needsSortable<i32>(42);  // i32 n'implémente pas Sortable
 // EXPECTED_ERROR: Missing constraint
 ```
 
-```nexus
+```axle
 // ❌ Type arg manquant, non inférable
 function twoTypes<A, B>(x: A) : B { ... }
 twoTypes(42);  // B non inférable

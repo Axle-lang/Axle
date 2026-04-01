@@ -1,9 +1,9 @@
-# 02 — AST (nexus_ast)
+# 02 — AST (axle_ast)
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Définir toutes les structures de données de l'AST (Abstract Syntax Tree) du langage Nexus.
+> **Objectif** : Définir toutes les structures de données de l'AST (Abstract Syntax Tree) du langage Axle.
 > **Prérequis** : Lexer fonctionnel (01-LEXER)
-> **Crate** : `crates/nexus_ast/`
+> **Crate** : `crates/axle_ast/`
 > **Dépendances** : Aucune externe (types purs)
 > **Estimation** : 3-5 jours
 
@@ -12,7 +12,7 @@
 ## SOMMAIRE
 
 1. [Principes](#1-principes)
-2. [Types Nexus (représentation interne)](#2-types-nexus-représentation-interne)
+2. [Types Axle (représentation interne)](#2-types-axle-représentation-interne)
 3. [Nœuds AST — Programme](#3-nœuds-ast--programme)
 4. [Nœuds AST — Déclarations](#4-nœuds-ast--déclarations)
 5. [Nœuds AST — Statements](#5-nœuds-ast--statements)
@@ -31,7 +31,7 @@
 1. **Chaque nœud porte un `Span`** — pour les messages d'erreur
 2. **Les enums sont exhaustifs** — tout construct du langage a un variant
 3. **Pas de mutation** — l'AST est construit par le parser, jamais modifié ensuite
-4. **Types séparés** — `NexusType` est sa propre hiérarchie, pas mélangé aux expressions
+4. **Types séparés** — `AxleType` est sa propre hiérarchie, pas mélangé aux expressions
 5. **Box pour la récursion** — les expressions récursives utilisent `Box<Expression>`
 6. **IDs uniques** — chaque nœud de déclaration a un `NodeId` unique pour le cross-référencement
 
@@ -54,13 +54,13 @@ impl NodeId {
 
 ---
 
-## 2. Types Nexus (représentation interne)
+## 2. Types Axle (représentation interne)
 
 ```rust
-/// Représentation d'un type Nexus dans l'AST.
+/// Représentation d'un type Axle dans l'AST.
 /// À ce stade, les types ne sont PAS encore résolus (pas de type-checking).
 #[derive(Debug, Clone, PartialEq)]
-pub enum NexusType {
+pub enum AxleType {
     // === Primitifs ===
     I8, I16, I32, I64,
     U8, U16, U32, U64,
@@ -72,34 +72,34 @@ pub enum NexusType {
 
     // === Composés ===
     /// Pointeur : ptr<T>
-    Pointer(Box<NexusType>),
+    Pointer(Box<AxleType>),
 
     /// Tableau : T[size]  (ex: i32[10])
     Array {
-        element_type: Box<NexusType>,
+        element_type: Box<AxleType>,
         size: Option<u64>,  // None = taille dynamique
     },
 
     /// Nullable : T | null
-    Nullable(Box<NexusType>),
+    Nullable(Box<AxleType>),
 
     /// Tuple : (T1, T2, ...)
-    Tuple(Vec<NexusType>),
+    Tuple(Vec<AxleType>),
 
     /// Type nommé (struct, class, interface, enum, type alias)
-    /// Résolu plus tard par nexus_sema
+    /// Résolu plus tard par axle_sema
     Named {
         name: String,
-        generic_args: Vec<NexusType>,  // ex: ArrayList<i32> → generic_args = [I32]
+        generic_args: Vec<AxleType>,  // ex: ArrayList<i32> → generic_args = [I32]
     },
 
     /// Future<T> — retour de spawn
-    Future(Box<NexusType>),
+    Future(Box<AxleType>),
 
     /// Type de fonction : fn(T1, T2) : R
     Function {
-        params: Vec<NexusType>,
-        return_type: Box<NexusType>,
+        params: Vec<AxleType>,
+        return_type: Box<AxleType>,
     },
 
     /// Type inconnu (à inférer) — utilisé quand var sans type explicite
@@ -174,7 +174,7 @@ pub enum DeclarationKind {
 pub struct FunctionDecl {
     pub name: String,
     pub params: Vec<Parameter>,
-    pub return_type: NexusType,
+    pub return_type: AxleType,
     pub body: Block,
     pub throws: Vec<String>,           // Noms des exceptions
     pub is_synchronized: bool,          // synchronized method
@@ -184,7 +184,7 @@ pub struct FunctionDecl {
 #[derive(Debug, Clone)]
 pub struct Parameter {
     pub name: String,
-    pub param_type: NexusType,
+    pub param_type: AxleType,
     pub span: Span,
 }
 
@@ -198,7 +198,7 @@ pub struct GenericParam {
 #[derive(Debug, Clone)]
 pub struct VariableDecl {
     pub name: String,
-    pub var_type: Option<NexusType>,    // None = inférence
+    pub var_type: Option<AxleType>,    // None = inférence
     pub initializer: Option<Expression>,
     pub mutability: Mutability,
     pub is_shared: bool,                // shared var
@@ -223,7 +223,7 @@ pub struct StructDecl {
 #[derive(Debug, Clone)]
 pub struct StructField {
     pub name: String,
-    pub field_type: NexusType,
+    pub field_type: AxleType,
     pub annotations: Vec<Annotation>,
     pub is_shared: bool,
     pub span: Span,
@@ -264,7 +264,7 @@ pub struct InterfaceDecl {
 pub struct InterfaceMethod {
     pub name: String,
     pub params: Vec<Parameter>,
-    pub return_type: NexusType,
+    pub return_type: AxleType,
     pub throws: Vec<String>,
     pub span: Span,
 }
@@ -278,14 +278,14 @@ pub struct EnumDecl {
 #[derive(Debug, Clone)]
 pub struct EnumVariant {
     pub name: String,
-    pub fields: Vec<NexusType>,  // Pour les enums algébriques : Ok(value), Err(error)
+    pub fields: Vec<AxleType>,  // Pour les enums algébriques : Ok(value), Err(error)
     pub span: Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct TypeAliasDecl {
     pub name: String,
-    pub target: NexusType,
+    pub target: AxleType,
 }
 
 #[derive(Debug, Clone)]
@@ -458,7 +458,7 @@ pub struct CatchClause {
 #[derive(Debug, Clone)]
 pub struct ResourceDecl {
     pub name: String,
-    pub resource_type: NexusType,
+    pub resource_type: AxleType,
     pub initializer: Expression,
     pub span: Span,
 }
@@ -473,8 +473,8 @@ pub struct ResourceDecl {
 pub struct Expression {
     pub kind: ExpressionKind,
     pub span: Span,
-    /// Type résolu — rempli par nexus_sema, None avant.
-    pub resolved_type: Option<NexusType>,
+    /// Type résolu — rempli par axle_sema, None avant.
+    pub resolved_type: Option<AxleType>,
 }
 
 #[derive(Debug, Clone)]
@@ -534,7 +534,7 @@ pub enum ExpressionKind {
     FunctionCall {
         callee: Box<Expression>,
         args: Vec<Expression>,
-        generic_args: Vec<NexusType>,  // func<i32>(args)
+        generic_args: Vec<AxleType>,  // func<i32>(args)
     },
 
     /// object.method(args)
@@ -542,13 +542,13 @@ pub enum ExpressionKind {
         object: Box<Expression>,
         method: String,
         args: Vec<Expression>,
-        generic_args: Vec<NexusType>,
+        generic_args: Vec<AxleType>,
     },
 
     // === Allocation ===
     /// malloc<T>(count)
     Malloc {
-        target_type: NexusType,
+        target_type: AxleType,
         count: Box<Expression>,
     },
 
@@ -556,7 +556,7 @@ pub enum ExpressionKind {
     New {
         class_name: String,
         args: Vec<Expression>,
-        generic_args: Vec<NexusType>,
+        generic_args: Vec<AxleType>,
     },
 
     // === Concurrence ===
@@ -587,19 +587,19 @@ pub enum ExpressionKind {
     /// expr as Type
     Cast {
         expr: Box<Expression>,
-        target_type: NexusType,
+        target_type: AxleType,
     },
 
     /// expr is Type
     TypeCheck {
         expr: Box<Expression>,
-        check_type: NexusType,
+        check_type: AxleType,
     },
 
     /// expr !is Type  (ou expr !is null)
     TypeCheckNot {
         expr: Box<Expression>,
-        check_type: NexusType,
+        check_type: AxleType,
     },
 
     // === Ternaire ===
@@ -689,7 +689,7 @@ pub enum StringPart {
 #[derive(Debug, Clone)]
 pub struct LambdaParam {
     pub name: String,
-    pub param_type: Option<NexusType>,  // Souvent inféré
+    pub param_type: Option<AxleType>,  // Souvent inféré
 }
 
 #[derive(Debug, Clone)]
@@ -774,7 +774,7 @@ pub trait AstVisitor {
     fn visit_interface(&mut self, iface: &InterfaceDecl);
     fn visit_statement(&mut self, stmt: &Statement);
     fn visit_expression(&mut self, expr: &Expression);
-    fn visit_type(&mut self, ty: &NexusType);
+    fn visit_type(&mut self, ty: &AxleType);
     fn visit_block(&mut self, block: &Block);
 }
 
@@ -819,7 +819,7 @@ pub fn walk_block(visitor: &mut dyn AstVisitor, block: &Block) {
 
 - [ ] Tous les nœuds AST sont définis et compilent
 - [ ] Le trait `AstVisitor` est implémentable
-- [ ] `NexusType` couvre tous les types du langage
+- [ ] `AxleType` couvre tous les types du langage
 - [ ] Chaque nœud porte un `Span`
 - [ ] Les nœuds récursifs utilisent `Box<>`
 - [ ] Les tests vérifient la construction manuelle de quelques AST

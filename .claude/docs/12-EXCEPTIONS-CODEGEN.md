@@ -1,16 +1,16 @@
 # 12 — SYSTÈME D'EXCEPTIONS (détail codegen)
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Implémenter les exceptions checked de Nexus dans le codegen LLVM : throw, try/catch, propagation, stack unwinding, try-resources.
+> **Objectif** : Implémenter les exceptions checked de Axle dans le codegen LLVM : throw, try/catch, propagation, stack unwinding, try-resources.
 > **Prérequis** : Codegen basique (06), AST (02), Sema (04)
-> **Crate** : `crates/nexus_codegen/` (module `exceptions.rs`)
+> **Crate** : `crates/axle_codegen/` (module `exceptions.rs`)
 > **Estimation** : 2-3 semaines
 
 ---
 
 ## SOMMAIRE
 
-1. [Modèle d'exceptions Nexus](#1-modèle)
+1. [Modèle d'exceptions Axle](#1-modèle)
 2. [Stratégie d'implémentation](#2-stratégie)
 3. [Représentation LLVM des exceptions](#3-représentation-llvm)
 4. [Codegen throw](#4-codegen-throw)
@@ -24,11 +24,11 @@
 
 ---
 
-## 1. Modèle d'Exceptions Nexus
+## 1. Modèle d'Exceptions Axle
 
 ### Rappel des règles du langage
 
-```nexus
+```axle
 // 1. Les fonctions DÉCLARENT les exceptions qu'elles peuvent lancer
 function readFile(path: string) : string throws IOException { ... }
 
@@ -53,7 +53,7 @@ function bad() : void {
 
 ### Différence avec les autres langages
 
-| Aspect | Nexus | Java | Rust | Go |
+| Aspect | Axle | Java | Rust | Go |
 |--------|-------|------|------|----|
 | Checked | ✅ Oui | ✅ Oui | N/A (Result) | N/A (error) |
 | Syntaxe | throw/try/catch | throw/try/catch | ? / match | if err != nil |
@@ -114,7 +114,7 @@ define %FooResult @foo() {
 ### Représentation Rust dans le codegen
 
 ```rust
-// crates/nexus_codegen/src/exceptions.rs
+// crates/axle_codegen/src/exceptions.rs
 
 /// Identifiant unique pour chaque type d'exception dans le programme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -158,9 +158,9 @@ impl ExceptionRegistry {
 
 ## 4. Codegen throw
 
-### Source Nexus
+### Source Axle
 
-```nexus
+```axle
 function divide(a: i32, b: i32) : f64 throws DivisionByZeroException {
     if (b == 0) {
         throw DivisionByZeroException { message: "Division by zero" };
@@ -182,7 +182,7 @@ entry:
 
 throw_block:
     ; Allouer l'exception sur le heap
-    %exc_ptr = call ptr @nexus_alloc_exception(i32 2, ptr @.str.divbyzero)
+    %exc_ptr = call ptr @axle_alloc_exception(i32 2, ptr @.str.divbyzero)
     ; 2 = type_id de DivisionByZeroException
     ; Retourner avec is_error = true
     %err_result = insertvalue %DivideResult undef, i1 true, 0
@@ -205,10 +205,10 @@ happy_path:
 ### Runtime helper
 
 ```rust
-// crates/nexus_runtime/src/exceptions.rs
+// crates/axle_runtime/src/exceptions.rs
 
 #[repr(C)]
-pub struct NexusException {
+pub struct AxleException {
     pub type_id: u32,
     pub message: *const u8,
     pub message_len: u64,
@@ -216,13 +216,13 @@ pub struct NexusException {
 }
 
 #[no_mangle]
-pub extern "C" fn nexus_alloc_exception(type_id: u32, message: *const u8, msg_len: u64) -> *mut NexusException {
-    let exc = Box::new(NexusException { type_id, message, message_len: msg_len });
+pub extern "C" fn axle_alloc_exception(type_id: u32, message: *const u8, msg_len: u64) -> *mut AxleException {
+    let exc = Box::new(AxleException { type_id, message, message_len: msg_len });
     Box::into_raw(exc)
 }
 
 #[no_mangle]
-pub extern "C" fn nexus_free_exception(exc: *mut NexusException) {
+pub extern "C" fn axle_free_exception(exc: *mut AxleException) {
     if !exc.is_null() {
         unsafe { let _ = Box::from_raw(exc); }
     }
@@ -241,7 +241,7 @@ fn codegen_throw(&mut self, exception_expr: &Expression) -> Result<(), CodegenEr
         .ok_or(CodegenError::UnknownException(exception_type_name.clone()))?;
 
     let exc_ptr = self.builder.build_call(
-        self.get_runtime_fn("nexus_alloc_exception"),
+        self.get_runtime_fn("axle_alloc_exception"),
         &[
             self.i32_type.const_int(type_id.0 as u64, false).into(),
             message_val.into(),
@@ -267,9 +267,9 @@ fn codegen_throw(&mut self, exception_expr: &Expression) -> Result<(), CodegenEr
 
 ## 5. Codegen try/catch
 
-### Source Nexus
+### Source Axle
 
-```nexus
+```axle
 try {
     var content = readFile("data.txt");
     print(content);
@@ -300,7 +300,7 @@ try_continue:
 catch_dispatch:
     ; Extraire le pointeur d'exception
     %exc_ptr = extractvalue %ReadFileResult %result, 2
-    %exc_type_id = call i32 @nexus_get_exception_type(ptr %exc_ptr)
+    %exc_type_id = call i32 @axle_get_exception_type(ptr %exc_ptr)
     
     ; Switch sur le type
     switch i32 %exc_type_id, label %catch_exception [
@@ -310,14 +310,14 @@ catch_dispatch:
 catch_ioexception:
     ; Bind e = exception
     ; Accéder à e.message
-    %msg = call ptr @nexus_get_exception_message(ptr %exc_ptr)
+    %msg = call ptr @axle_get_exception_message(ptr %exc_ptr)
     ; ... print("IO error: ...")
-    call void @nexus_free_exception(ptr %exc_ptr)
+    call void @axle_free_exception(ptr %exc_ptr)
     br label %try_end
 
 catch_exception:
     ; Catch-all pour Exception
-    call void @nexus_free_exception(ptr %exc_ptr)
+    call void @axle_free_exception(ptr %exc_ptr)
     br label %try_end
 
 try_end:
@@ -346,7 +346,7 @@ fn codegen_try_catch(&mut self, try_block: &Block, catches: &[CatchClause]) -> R
     self.builder.position_at_end(catch_dispatch_bb);
     let exc_ptr = self.current_exception_ptr(); // Sauvegardé lors du check is_error
     let type_id = self.builder.build_call(
-        self.get_runtime_fn("nexus_get_exception_type"),
+        self.get_runtime_fn("axle_get_exception_type"),
         &[exc_ptr.into()],
         "exc_type_id",
     )?.try_as_basic_value().left().unwrap();
@@ -392,7 +392,7 @@ fn codegen_try_catch(&mut self, try_block: &Block, catches: &[CatchClause]) -> R
         
         // Free l'exception
         self.builder.build_call(
-            self.get_runtime_fn("nexus_free_exception"),
+            self.get_runtime_fn("axle_free_exception"),
             &[exc_ptr.into()],
             "",
         )?;
@@ -413,7 +413,7 @@ Quand une fonction `throws` est appelée SANS try/catch, et que la fonction appe
 
 ### Source
 
-```nexus
+```axle
 function process() : void throws IOException {
     var content = readFile("data.txt");  // readFile throws IOException
     // Pas de try/catch → propagation automatique
@@ -504,7 +504,7 @@ impl DeferStack {
             for action in scope.iter().rev() { // LIFO !
                 match &action.kind {
                     DeferKind::FreePtr { ptr } => {
-                        builder.build_call(nexus_free, &[(*ptr).into()], "");
+                        builder.build_call(axle_free, &[(*ptr).into()], "");
                     }
                     DeferKind::Call { function, args } => {
                         builder.build_call(*function, args, "");
@@ -528,7 +528,7 @@ impl DeferStack {
 
 ### Flux : throw dans un scope avec defers
 
-```nexus
+```axle
 function process() : void throws IOException {
     var buf = malloc<u8>(1024);
     defer free(buf);
@@ -551,9 +551,9 @@ function process() : void throws IOException {
 
 ## 8. Try-Resources
 
-### Source Nexus
+### Source Axle
 
-```nexus
+```axle
 try (f: FileHandle = openFile("data.txt", "r"),
      out: FileHandle = openFile("output.txt", "w")) {
     var content = f.read();
@@ -567,7 +567,7 @@ try (f: FileHandle = openFile("data.txt", "r"),
 
 Équivalent à :
 
-```nexus
+```axle
 var f = openFile("data.txt", "r");
 var out = openFile("output.txt", "w");
 try {
@@ -678,7 +678,7 @@ switch i32 %exc_type_id, label %catch_all [
 
 ### Throw et catch basique
 
-```nexus
+```axle
 // test: exception lancée et catchée, output = "caught"
 function fail() : void throws IOException {
     throw IOException { message: "test" };
@@ -690,7 +690,7 @@ function main() : void {
 
 ### Propagation
 
-```nexus
+```axle
 // test: exception propagée à travers 3 niveaux
 function level3() : void throws IOException { throw IOException { message: "deep" }; }
 function level2() : void throws IOException { level3(); }
@@ -703,7 +703,7 @@ function main() : void {
 
 ### Defer + exception
 
-```nexus
+```axle
 // test: defer s'exécute même si exception
 var log = "";
 function risky() : void throws IOException {
@@ -719,7 +719,7 @@ function main() : void {
 
 ### Try-resources
 
-```nexus
+```axle
 // test: ressource fermée automatiquement
 class FakeFile implements Closable {
     constructor() { print("opened"); }
@@ -735,7 +735,7 @@ function main() : void {
 
 ### Exception hierarchy
 
-```nexus
+```axle
 // test: FileNotFoundException catchée par catch (IOException e)
 function openMissing() : void throws FileNotFoundException {
     throw FileNotFoundException { message: "not found" };
@@ -749,7 +749,7 @@ function main() : void {
 
 ### Compile-fail : exception non gérée
 
-```nexus
+```axle
 // test: DOIT échouer à la compilation
 function risky() : void throws IOException { }
 function main() : void {

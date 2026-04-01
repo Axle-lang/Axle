@@ -1,10 +1,10 @@
-# 07 — CONCURRENCY RUNTIME (nexus_runtime)
+# 07 — CONCURRENCY RUNTIME (axle_runtime)
 
 > **Destinataire** : Agent Claude Code
 > **Objectif** : Implémenter le runtime de concurrence : thread pool, spawn/Future, channels, mutex.
 > **Prérequis** : Codegen basique (06) fonctionnel
-> **Crate** : `crates/nexus_runtime/`
-> **Note** : Ce crate est compilé en bibliothèque statique et linké à chaque programme Nexus.
+> **Crate** : `crates/axle_runtime/`
+> **Note** : Ce crate est compilé en bibliothèque statique et linké à chaque programme Axle.
 > **Estimation** : 3-4 semaines
 
 ---
@@ -25,14 +25,14 @@
 
 ## 1. Architecture du Runtime
 
-Le runtime Nexus est **minimal** — pas d'event loop, pas de scheduler complexe. C'est un wrapper autour des primitives OS (pthreads/Windows threads).
+Le runtime Axle est **minimal** — pas d'event loop, pas de scheduler complexe. C'est un wrapper autour des primitives OS (pthreads/Windows threads).
 
 ```
-Programme Nexus compilé
+Programme Axle compilé
     │
-    ├── Code utilisateur (généré par nexus_codegen)
+    ├── Code utilisateur (généré par axle_codegen)
     │
-    └── nexus_runtime (linké statiquement)
+    └── axle_runtime (linké statiquement)
         ├── Thread Pool (N workers = nombre de CPU cores)
         ├── Future<T> (handle + état + résultat)
         ├── Channel<T> (queue thread-safe)
@@ -46,7 +46,7 @@ Le runtime est écrit en Rust mais expose une ABI C pour être appelé par le co
 ```rust
 // Chaque fonction publique du runtime a #[no_mangle] et extern "C"
 #[no_mangle]
-pub extern "C" fn __nexus_spawn(task_fn: extern "C" fn() -> *mut u8) -> *mut NexusFuture {
+pub extern "C" fn __axle_spawn(task_fn: extern "C" fn() -> *mut u8) -> *mut AxleFuture {
     // ...
 }
 ```
@@ -126,7 +126,7 @@ lazy_static! {
 use std::sync::{Arc, Mutex, Condvar};
 
 #[repr(C)]
-pub struct NexusFuture {
+pub struct AxleFuture {
     state: Arc<FutureState>,
 }
 
@@ -143,11 +143,11 @@ struct FutureState {
 /// Appelé par le code généré : `spawn fetchUser(123)`
 /// Le codegen transforme `spawn expr` en :
 /// 1. Créer une closure qui exécute expr
-/// 2. Appeler __nexus_spawn(closure)
+/// 2. Appeler __axle_spawn(closure)
 #[no_mangle]
-pub extern "C" fn __nexus_spawn(
+pub extern "C" fn __axle_spawn(
     task_fn: extern "C" fn() -> *mut u8,
-) -> *mut NexusFuture {
+) -> *mut AxleFuture {
     let state = Arc::new(FutureState {
         result: Mutex::new(None),
         error: Mutex::new(None),
@@ -184,12 +184,12 @@ pub extern "C" fn __nexus_spawn(
         state_clone.condvar.notify_all();
     }));
 
-    Box::into_raw(Box::new(NexusFuture { state }))
+    Box::into_raw(Box::new(AxleFuture { state }))
 }
 
 /// future.await() — bloque jusqu'au résultat
 #[no_mangle]
-pub extern "C" fn __nexus_future_await(future: *mut NexusFuture) -> *mut u8 {
+pub extern "C" fn __axle_future_await(future: *mut AxleFuture) -> *mut u8 {
     let future = unsafe { &*future };
     let state = &future.state;
 
@@ -204,8 +204,8 @@ pub extern "C" fn __nexus_future_await(future: *mut NexusFuture) -> *mut u8 {
 
 /// future.await(timeout_ms) — bloque avec timeout
 #[no_mangle]
-pub extern "C" fn __nexus_future_await_timeout(
-    future: *mut NexusFuture,
+pub extern "C" fn __axle_future_await_timeout(
+    future: *mut AxleFuture,
     timeout_ms: u64,
 ) -> *mut u8 {
     let future = unsafe { &*future };
@@ -229,7 +229,7 @@ pub extern "C" fn __nexus_future_await_timeout(
 
 /// Libérer un Future
 #[no_mangle]
-pub extern "C" fn __nexus_future_free(future: *mut NexusFuture) {
+pub extern "C" fn __axle_future_free(future: *mut AxleFuture) {
     unsafe { drop(Box::from_raw(future)); }
 }
 ```
@@ -240,10 +240,10 @@ pub extern "C" fn __nexus_future_free(future: *mut NexusFuture) {
 
 ```rust
 #[no_mangle]
-pub extern "C" fn __nexus_future_then(
-    future: *mut NexusFuture,
+pub extern "C" fn __axle_future_then(
+    future: *mut AxleFuture,
     callback: extern "C" fn(*mut u8),
-) -> *mut NexusFuture {
+) -> *mut AxleFuture {
     let future = unsafe { &*future };
     let state = &future.state;
 
@@ -261,10 +261,10 @@ pub extern "C" fn __nexus_future_then(
 }
 
 #[no_mangle]
-pub extern "C" fn __nexus_future_catch(
-    future: *mut NexusFuture,
+pub extern "C" fn __axle_future_catch(
+    future: *mut AxleFuture,
     callback: extern "C" fn(*mut u8),
-) -> *mut NexusFuture {
+) -> *mut AxleFuture {
     let future = unsafe { &*future };
     *future.state.catch_callback.lock().unwrap() = Some(callback);
     future as *const _ as *mut _
@@ -275,16 +275,16 @@ pub extern "C" fn __nexus_future_catch(
 
 ## 5. await(timeout)
 
-Déjà implémenté dans `__nexus_future_await_timeout` ci-dessus. Le codegen transforme :
+Déjà implémenté dans `__axle_future_await_timeout` ci-dessus. Le codegen transforme :
 
-```nexus
+```axle
 var user = result.await(timeout: 2000);
 ```
 
 En :
 
 ```llvm
-%result = call ptr @__nexus_future_await_timeout(ptr %future, i64 2000)
+%result = call ptr @__axle_future_await_timeout(ptr %future, i64 2000)
 ```
 
 ---
@@ -296,7 +296,7 @@ use std::sync::{Arc, Mutex, Condvar};
 use std::collections::VecDeque;
 
 #[repr(C)]
-pub struct NexusChannel {
+pub struct AxleChannel {
     inner: Arc<ChannelInner>,
 }
 
@@ -309,7 +309,7 @@ struct ChannelInner {
 }
 
 #[no_mangle]
-pub extern "C" fn __nexus_channel_new(capacity: u64) -> *mut NexusChannel {
+pub extern "C" fn __axle_channel_new(capacity: u64) -> *mut AxleChannel {
     let inner = Arc::new(ChannelInner {
         buffer: Mutex::new(VecDeque::with_capacity(capacity as usize)),
         capacity: capacity as usize,
@@ -317,11 +317,11 @@ pub extern "C" fn __nexus_channel_new(capacity: u64) -> *mut NexusChannel {
         not_empty: Condvar::new(),
         not_full: Condvar::new(),
     });
-    Box::into_raw(Box::new(NexusChannel { inner }))
+    Box::into_raw(Box::new(AxleChannel { inner }))
 }
 
 #[no_mangle]
-pub extern "C" fn __nexus_channel_send(ch: *mut NexusChannel, value: *mut u8) -> i32 {
+pub extern "C" fn __axle_channel_send(ch: *mut AxleChannel, value: *mut u8) -> i32 {
     let ch = unsafe { &*ch };
     let inner = &ch.inner;
 
@@ -339,7 +339,7 @@ pub extern "C" fn __nexus_channel_send(ch: *mut NexusChannel, value: *mut u8) ->
 }
 
 #[no_mangle]
-pub extern "C" fn __nexus_channel_receive(ch: *mut NexusChannel) -> *mut u8 {
+pub extern "C" fn __axle_channel_receive(ch: *mut AxleChannel) -> *mut u8 {
     let ch = unsafe { &*ch };
     let inner = &ch.inner;
 
@@ -358,7 +358,7 @@ pub extern "C" fn __nexus_channel_receive(ch: *mut NexusChannel) -> *mut u8 {
 }
 
 #[no_mangle]
-pub extern "C" fn __nexus_channel_close(ch: *mut NexusChannel) {
+pub extern "C" fn __axle_channel_close(ch: *mut AxleChannel) {
     let ch = unsafe { &*ch };
     *ch.inner.closed.lock().unwrap() = true;
     ch.inner.not_empty.notify_all();
@@ -366,7 +366,7 @@ pub extern "C" fn __nexus_channel_close(ch: *mut NexusChannel) {
 }
 
 #[no_mangle]
-pub extern "C" fn __nexus_channel_free(ch: *mut NexusChannel) {
+pub extern "C" fn __axle_channel_free(ch: *mut AxleChannel) {
     unsafe { drop(Box::from_raw(ch)); }
 }
 ```
@@ -379,19 +379,19 @@ Wrappers simples autour de `std::sync` :
 
 ```rust
 #[no_mangle]
-pub extern "C" fn __nexus_mutex_new() -> *mut std::sync::Mutex<()> {
+pub extern "C" fn __axle_mutex_new() -> *mut std::sync::Mutex<()> {
     Box::into_raw(Box::new(std::sync::Mutex::new(())))
 }
 
 #[no_mangle]
-pub extern "C" fn __nexus_mutex_lock(m: *mut std::sync::Mutex<()>) {
+pub extern "C" fn __axle_mutex_lock(m: *mut std::sync::Mutex<()>) {
     let m = unsafe { &*m };
     let _guard = m.lock().unwrap();
     std::mem::forget(_guard); // Ne pas drop le guard — unlock explicite
 }
 
 #[no_mangle]
-pub extern "C" fn __nexus_mutex_unlock(m: *mut std::sync::Mutex<()>) {
+pub extern "C" fn __axle_mutex_unlock(m: *mut std::sync::Mutex<()>) {
     // Note: cette implémentation est simplifiée
     // En pratique, il faut stocker le MutexGuard et le drop ici
     // → utiliser une structure custom
@@ -408,26 +408,26 @@ Toutes les fonctions du runtime sont exposées avec `extern "C"` et `#[no_mangle
 
 | Fonction | Signature C | Usage |
 |----------|------------|-------|
-| `__nexus_spawn` | `void* (void* (*fn)())` | spawn expr |
-| `__nexus_future_await` | `void* (void* future)` | future.await() |
-| `__nexus_future_await_timeout` | `void* (void*, u64)` | future.await(timeout) |
-| `__nexus_future_then` | `void* (void*, void (*cb)(void*))` | .then(cb) |
-| `__nexus_future_catch` | `void* (void*, void (*cb)(void*))` | .catch(cb) |
-| `__nexus_future_free` | `void (void*)` | Libérer un future |
-| `__nexus_channel_new` | `void* (u64)` | Channel(capacity) |
-| `__nexus_channel_send` | `i32 (void*, void*)` | ch.send(val) |
-| `__nexus_channel_receive` | `void* (void*)` | ch.receive() |
-| `__nexus_channel_close` | `void (void*)` | ch.close() |
-| `__nexus_mutex_new` | `void* ()` | Mutex() |
-| `__nexus_mutex_lock` | `void (void*)` | lock.lock() |
-| `__nexus_mutex_unlock` | `void (void*)` | lock.unlock() |
-| `__nexus_print` | `void (void*)` | print(string) |
+| `__axle_spawn` | `void* (void* (*fn)())` | spawn expr |
+| `__axle_future_await` | `void* (void* future)` | future.await() |
+| `__axle_future_await_timeout` | `void* (void*, u64)` | future.await(timeout) |
+| `__axle_future_then` | `void* (void*, void (*cb)(void*))` | .then(cb) |
+| `__axle_future_catch` | `void* (void*, void (*cb)(void*))` | .catch(cb) |
+| `__axle_future_free` | `void (void*)` | Libérer un future |
+| `__axle_channel_new` | `void* (u64)` | Channel(capacity) |
+| `__axle_channel_send` | `i32 (void*, void*)` | ch.send(val) |
+| `__axle_channel_receive` | `void* (void*)` | ch.receive() |
+| `__axle_channel_close` | `void (void*)` | ch.close() |
+| `__axle_mutex_new` | `void* ()` | Mutex() |
+| `__axle_mutex_lock` | `void (void*)` | lock.lock() |
+| `__axle_mutex_unlock` | `void (void*)` | lock.unlock() |
+| `__axle_print` | `void (void*)` | print(string) |
 
-Le runtime est compilé en `libnexus_runtime.a` et linké à chaque programme Nexus.
+Le runtime est compilé en `libaxle_runtime.a` et linké à chaque programme Axle.
 
 ```bash
-cargo build --release -p nexus_runtime
-# Produit target/release/libnexus_runtime.a
+cargo build --release -p axle_runtime
+# Produit target/release/libaxle_runtime.a
 ```
 
 ---
@@ -436,7 +436,7 @@ cargo build --release -p nexus_runtime
 
 ### Cette phase est terminée quand :
 
-- [ ] Un programme Nexus avec `spawn` + `.await()` fonctionne
+- [ ] Un programme Axle avec `spawn` + `.await()` fonctionne
 - [ ] Le thread pool utilise tous les cores CPU
 - [ ] Les Channels send/receive fonctionnent entre threads
 - [ ] `.await(timeout: X)` timeout correctement
