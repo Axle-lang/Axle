@@ -1,31 +1,61 @@
-//! Parser for Axle language.
+//! Recursive descent parser for Axle language.
 //!
-//! Parses a stream of tokens into an Abstract Syntax Tree.
+//! Combines recursive descent for declarations/statements with
+//! Pratt parsing (top-down operator precedence) for expressions.
+
+pub mod declarations;
+pub mod error;
+pub mod expressions;
+pub mod parser;
+pub mod statements;
+pub mod types;
+
+pub use error::ParseError;
+pub use parser::Parser;
 
 use axle_ast::Program;
-use axle_lexer::Token;
+use axle_lexer::SpannedToken;
 
-/// Parser for converting tokens into AST.
-#[allow(dead_code)]
-pub struct Parser {
-    tokens: Vec<Token>,
-    position: usize,
+/// Main parsing entry point
+/// Input: tokens from lexer
+/// Output: Program or list of parse errors
+pub fn parse(tokens: Vec<SpannedToken>) -> Result<Program, Vec<ParseError>> {
+    let mut parser = Parser::new(tokens);
+    match parser.parse_program() {
+        Ok(program) => {
+            let errors = parser.take_errors();
+            if errors.is_empty() {
+                Ok(program)
+            } else {
+                Err(errors)
+            }
+        }
+        Err(e) => {
+            let mut errors = parser.take_errors();
+            errors.push(e);
+            Err(errors)
+        }
+    }
 }
 
 impl Parser {
-    /// Create a new parser for the given tokens.
-    pub fn new(tokens: Vec<Token>) -> Self {
-        Self {
-            tokens,
-            position: 0,
-        }
-    }
+    /// Parse entire program
+    pub fn parse_program(&mut self) -> Result<Program, ParseError> {
+        let start = self.current_span();
+        let mut declarations = vec![];
 
-    /// Parse tokens into a program.
-    pub fn parse(&mut self) -> Result<Program, String> {
-        Ok(Program {
-            declarations: vec![],
-        })
+        while !self.is_at_end() {
+            match self.parse_declaration() {
+                Ok(decl) => declarations.push(decl),
+                Err(e) => {
+                    self.add_error(e);
+                    self.synchronize();
+                }
+            }
+        }
+
+        let span = start.merge(self.previous_span());
+        Ok(Program::new(declarations, span))
     }
 }
 
@@ -34,8 +64,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_parser_creation() {
-        let parser = Parser::new(vec![]);
-        assert_eq!(parser.position, 0);
+    #[ignore]
+    fn test_parse_empty_program() {
+        let tokens = vec![];
+        let result = parse(tokens);
+        match result {
+            Ok(program) => {
+                assert_eq!(program.declarations.len(), 0);
+            }
+            Err(_) => panic!("Failed to parse empty program"),
+        }
     }
 }

@@ -202,7 +202,7 @@ pub enum ExpressionKind {
     Error,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BinaryOp {
     // Arithmetic
     Add,
@@ -228,7 +228,7 @@ pub enum BinaryOp {
     ShiftRight,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnaryOp {
     Negate,     // -x
     LogicalNot, // !x

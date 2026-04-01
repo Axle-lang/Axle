@@ -1,0 +1,354 @@
+use crate::error::ParseError;
+use axle_ast::{BinaryOp, NodeId, Span as AstSpan};
+use axle_lexer::{SpannedToken, Token};
+
+/// Core parser structure
+pub struct Parser {
+    tokens: Vec<SpannedToken>,
+    pos: usize,
+    errors: Vec<ParseError>,
+    next_node_id: u32,
+}
+
+impl Parser {
+    pub fn new(tokens: Vec<SpannedToken>) -> Self {
+        Self {
+            tokens,
+            pos: 0,
+            errors: vec![],
+            next_node_id: 0,
+        }
+    }
+
+    // === Token Navigation ===
+
+    /// Current token without consuming
+    pub fn peek(&self) -> Token {
+        if self.is_at_end() {
+            Token::Eof
+        } else {
+            self.tokens[self.pos].token.clone()
+        }
+    }
+
+    /// Lookahead at offset
+    pub fn peek_ahead(&self, offset: usize) -> Token {
+        let idx = self.pos + offset;
+        if idx >= self.tokens.len() {
+            Token::Eof
+        } else {
+            self.tokens[idx].token.clone()
+        }
+    }
+
+    /// Consume and return current token
+    pub fn advance(&mut self) -> SpannedToken {
+        let token = self.tokens[self.pos].clone();
+        if !self.is_at_end() {
+            self.pos += 1;
+        }
+        token
+    }
+
+    /// Check if current token matches without consuming
+    pub fn check(&self, expected: &Token) -> bool {
+        std::mem::discriminant(&self.peek()) == std::mem::discriminant(expected)
+    }
+
+    /// Match token and consume if matches
+    pub fn match_token(&mut self, expected: &Token) -> bool {
+        if self.check(expected) {
+            self.advance();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Expect specific token or error
+    pub fn expect(&mut self, expected: Token) -> Result<SpannedToken, ParseError> {
+        if self.check(&expected) {
+            Ok(self.advance())
+        } else {
+            Err(ParseError::new(
+                format!("Expected {:?}, got {:?}", expected, self.peek()),
+                self.current_span(),
+            ))
+        }
+    }
+
+    /// Expect identifier token
+    pub fn expect_identifier(&mut self) -> Result<String, ParseError> {
+        match &self.peek() {
+            Token::Identifier(name) => {
+                let name = name.clone();
+                self.advance();
+                Ok(name)
+            }
+            _ => Err(ParseError::new(
+                format!("Expected identifier, got {:?}", self.peek()),
+                self.current_span(),
+            )),
+        }
+    }
+
+    /// Expect specific identifier value
+    pub fn expect_identifier_value(&mut self, expected: &str) -> Result<String, ParseError> {
+        match &self.peek() {
+            Token::Identifier(name) if name == expected => {
+                let name = name.clone();
+                self.advance();
+                Ok(name)
+            }
+            Token::Identifier(name) => Err(ParseError::new(
+                format!("Expected identifier '{}', got '{}'", expected, name),
+                self.current_span(),
+            )),
+            _ => Err(ParseError::new(
+                format!("Expected identifier '{}', got {:?}", expected, self.peek()),
+                self.current_span(),
+            )),
+        }
+    }
+
+    // === Utilities ===
+
+    /// Generate next NodeId
+    pub fn next_id(&mut self) -> NodeId {
+        let id = NodeId::new(self.next_node_id);
+        self.next_node_id += 1;
+        id
+    }
+
+    /// Current token span
+    pub fn current_span(&self) -> AstSpan {
+        if self.is_at_end() {
+            self.tokens
+                .last()
+                .map(|t| {
+                    AstSpan::new(
+                        t.span.start.try_into().unwrap_or(0),
+                        t.span.end.try_into().unwrap_or(0),
+                    )
+                })
+                .unwrap_or(AstSpan::dummy())
+        } else {
+            let span = self.tokens[self.pos].span;
+            AstSpan::new(
+                span.start.try_into().unwrap_or(0),
+                span.end.try_into().unwrap_or(0),
+            )
+        }
+    }
+
+    /// Previous token span
+    pub fn previous_span(&self) -> AstSpan {
+        if self.pos == 0 {
+            AstSpan::dummy()
+        } else {
+            let span = self.tokens[self.pos - 1].span;
+            AstSpan::new(
+                span.start.try_into().unwrap_or(0),
+                span.end.try_into().unwrap_or(0),
+            )
+        }
+    }
+
+    /// Check if at end of tokens
+    pub fn is_at_end(&self) -> bool {
+        self.peek() == Token::Eof
+    }
+
+    /// Error helper
+    pub fn error(&self, message: &str) -> ParseError {
+        ParseError::new(message, self.current_span())
+    }
+
+    /// Error with hint
+    pub fn error_hint(&self, message: &str, hint: &str) -> ParseError {
+        ParseError::with_hint(message, self.current_span(), hint)
+    }
+
+    /// Collect errors
+    pub fn add_error(&mut self, error: ParseError) {
+        self.errors.push(error);
+    }
+
+    /// Get collected errors
+    pub fn take_errors(&mut self) -> Vec<ParseError> {
+        std::mem::take(&mut self.errors)
+    }
+
+    /// Synchronize after error (skip to statement boundary)
+    pub fn synchronize(&mut self) {
+        self.advance();
+
+        while !self.is_at_end() {
+            if matches!(
+                self.peek(),
+                Token::Function
+                    | Token::Var
+                    | Token::Struct
+                    | Token::Class
+                    | Token::If
+                    | Token::For
+                    | Token::While
+                    | Token::Return
+            ) {
+                return;
+            }
+            self.advance();
+        }
+    }
+
+    /// Synchronize to closing brace
+    pub fn synchronize_to_rbrace(&mut self) {
+        while !self.is_at_end() && !self.check(&Token::RBrace) {
+            self.advance();
+        }
+    }
+}
+
+// === Operator Binding Powers ===
+
+/// Get infix operator binding power (left_bp, right_bp)
+pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
+    match op {
+        Token::Assign
+        | Token::PlusAssign
+        | Token::MinusAssign
+        | Token::StarAssign
+        | Token::SlashAssign
+        | Token::PercentAssign => Some((2, 1)),
+        Token::Question => Some((4, 3)),
+        Token::Or => Some((5, 6)),
+        Token::And => Some((7, 8)),
+        Token::Pipe => Some((9, 10)),
+        Token::Caret => Some((11, 12)),
+        Token::Ampersand => Some((13, 14)),
+        Token::EqEq | Token::NotEq => Some((15, 16)),
+        Token::Less | Token::LessEq | Token::Greater | Token::GreaterEq | Token::Is => {
+            Some((17, 18))
+        }
+        Token::ShiftLeft | Token::ShiftRight => Some((19, 20)),
+        Token::Plus | Token::Minus => Some((21, 22)),
+        Token::Star | Token::Slash | Token::Percent => Some((23, 24)),
+        Token::As => Some((25, 26)),
+        _ => None,
+    }
+}
+
+/// Get prefix operator binding power
+pub fn prefix_binding_power(op: &Token) -> Option<u8> {
+    match op {
+        Token::Minus | Token::Not | Token::Tilde | Token::Star | Token::Ampersand => Some(27),
+        Token::PlusPlus | Token::MinusMinus => Some(27),
+        _ => None,
+    }
+}
+
+/// Get postfix operator binding power
+pub fn postfix_binding_power(op: &Token) -> Option<u8> {
+    match op {
+        Token::PlusPlus | Token::MinusMinus => Some(28),
+        Token::Dot | Token::SafeNav | Token::LBracket | Token::LParen => Some(29),
+        _ => None,
+    }
+}
+
+// === Token to Operator Conversion ===
+
+/// Convert token to BinaryOp
+pub fn token_to_binary_op(token: &Token) -> Result<BinaryOp, String> {
+    match token {
+        Token::Plus => Ok(BinaryOp::Add),
+        Token::Minus => Ok(BinaryOp::Sub),
+        Token::Star => Ok(BinaryOp::Mul),
+        Token::Slash => Ok(BinaryOp::Div),
+        Token::Percent => Ok(BinaryOp::Mod),
+        Token::EqEq => Ok(BinaryOp::Eq),
+        Token::NotEq => Ok(BinaryOp::NotEq),
+        Token::Less => Ok(BinaryOp::Less),
+        Token::LessEq => Ok(BinaryOp::LessEq),
+        Token::Greater => Ok(BinaryOp::Greater),
+        Token::GreaterEq => Ok(BinaryOp::GreaterEq),
+        Token::And => Ok(BinaryOp::And),
+        Token::Or => Ok(BinaryOp::Or),
+        Token::Ampersand => Ok(BinaryOp::BitAnd),
+        Token::Pipe => Ok(BinaryOp::BitOr),
+        Token::Caret => Ok(BinaryOp::BitXor),
+        Token::ShiftLeft => Ok(BinaryOp::ShiftLeft),
+        Token::ShiftRight => Ok(BinaryOp::ShiftRight),
+        _ => Err(format!("Not a binary operator: {:?}", token)),
+    }
+}
+
+/// Convert compound assignment token to BinaryOp
+pub fn compound_to_binary_op(token: &Token) -> BinaryOp {
+    match token {
+        Token::PlusAssign => BinaryOp::Add,
+        Token::MinusAssign => BinaryOp::Sub,
+        Token::StarAssign => BinaryOp::Mul,
+        Token::SlashAssign => BinaryOp::Div,
+        Token::PercentAssign => BinaryOp::Mod,
+        _ => panic!("Not a compound assignment operator: {:?}", token),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parser_creation() {
+        let tokens = vec![];
+        let parser = Parser::new(tokens);
+        assert_eq!(parser.pos, 0);
+        assert_eq!(parser.errors.len(), 0);
+    }
+
+    #[test]
+    fn test_binding_power_assignment() {
+        assert_eq!(infix_binding_power(&Token::Assign), Some((2, 1)));
+    }
+
+    #[test]
+    fn test_binding_power_add() {
+        assert_eq!(infix_binding_power(&Token::Plus), Some((21, 22)));
+    }
+
+    #[test]
+    fn test_binding_power_multiply() {
+        assert_eq!(infix_binding_power(&Token::Star), Some((23, 24)));
+    }
+
+    #[test]
+    fn test_binding_power_or() {
+        assert_eq!(infix_binding_power(&Token::Or), Some((5, 6)));
+    }
+
+    #[test]
+    fn test_prefix_binding_power() {
+        assert_eq!(prefix_binding_power(&Token::Minus), Some(27));
+        assert_eq!(prefix_binding_power(&Token::Not), Some(27));
+    }
+
+    #[test]
+    fn test_postfix_binding_power() {
+        assert_eq!(postfix_binding_power(&Token::PlusPlus), Some(28));
+        assert_eq!(postfix_binding_power(&Token::Dot), Some(29));
+    }
+
+    #[test]
+    fn test_token_to_binary_op() {
+        assert_eq!(token_to_binary_op(&Token::Plus).unwrap(), BinaryOp::Add);
+        assert_eq!(token_to_binary_op(&Token::Star).unwrap(), BinaryOp::Mul);
+        assert_eq!(token_to_binary_op(&Token::EqEq).unwrap(), BinaryOp::Eq);
+    }
+
+    #[test]
+    fn test_compound_to_binary_op() {
+        assert_eq!(compound_to_binary_op(&Token::PlusAssign), BinaryOp::Add);
+        assert_eq!(compound_to_binary_op(&Token::StarAssign), BinaryOp::Mul);
+    }
+}
