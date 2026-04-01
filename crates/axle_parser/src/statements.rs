@@ -584,7 +584,6 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     #[test]
-    #[ignore]
     fn test_parse_if_statement() {
         // TODO: Implement test
     }

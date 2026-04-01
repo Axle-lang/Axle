@@ -24,7 +24,7 @@ impl Parser {
 
     /// Current token without consuming
     pub fn peek(&self) -> Token {
-        if self.is_at_end() {
+        if self.pos >= self.tokens.len() {
             Token::Eof
         } else {
             self.tokens[self.pos].token.clone()
@@ -349,6 +349,43 @@ mod tests {
         let parser = Parser::new(tokens);
         assert_eq!(parser.pos, 0);
         assert_eq!(parser.errors.len(), 0);
+    }
+
+    #[test]
+    fn test_simple_parser() {
+        let parser = Parser::new(vec![]);
+        assert_eq!(parser.pos(), 0);
+    }
+
+    #[test]
+    fn test_parser_with_token() {
+        use axle_lexer::{Token, Span as LexSpan};
+        let spanned = SpannedToken {
+            token: Token::IntLiteral(42),
+            span: LexSpan::new(0, 2),
+        };
+        let parser = Parser::new(vec![spanned]);
+        assert_eq!(parser.pos(), 0);
+    }
+
+    #[test]
+    fn test_parse_int_literal() {
+        use axle_lexer::{Token, Span as LexSpan};
+
+        let tokens = vec![
+            SpannedToken::new(Token::IntLiteral(42), LexSpan::new(0, 2)),
+            SpannedToken::new(Token::Eof, LexSpan::new(2, 2)),
+        ];
+
+        let mut parser = Parser::new(tokens);
+        match parser.parse_expression() {
+            Ok(expr) => {
+                assert!(matches!(expr.kind, axle_ast::ExpressionKind::IntLiteral(42)));
+            }
+            Err(e) => {
+                panic!("Parse error: {:?}", e);
+            }
+        }
     }
 
     #[test]

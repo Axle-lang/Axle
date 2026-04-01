@@ -566,49 +566,42 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
     fn test_integer_literal() {
         let expr = parse_expr_ok("42");
         assert!(matches!(expr.kind, ExpressionKind::IntLiteral(42)));
     }
 
     #[test]
-    #[ignore]
     fn test_binary_add() {
         let expr = parse_expr_ok("1 + 2");
         assert!(matches!(expr.kind, ExpressionKind::Binary { .. }));
     }
 
     #[test]
-    #[ignore]
     fn test_ternary() {
         let expr = parse_expr_ok("a > b ? 1 : 2");
         assert!(matches!(expr.kind, ExpressionKind::Ternary { .. }));
     }
 
     #[test]
-    #[ignore]
     fn test_function_call() {
         let expr = parse_expr_ok("foo(1, 2)");
         assert!(matches!(expr.kind, ExpressionKind::FunctionCall { .. }));
     }
 
     #[test]
-    #[ignore]
     fn test_field_access() {
         let expr = parse_expr_ok("x.y");
         assert!(matches!(expr.kind, ExpressionKind::FieldAccess { .. }));
     }
 
     #[test]
-    #[ignore]
     fn test_method_call() {
         let expr = parse_expr_ok("x.foo(42)");
         assert!(matches!(expr.kind, ExpressionKind::MethodCall { .. }));
     }
 
     #[test]
-    #[ignore]
     fn test_array_init() {
         let expr = parse_expr_ok("[1, 2, 3]");
         assert!(matches!(expr.kind, ExpressionKind::ArrayInit(_)));

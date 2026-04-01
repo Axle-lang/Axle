@@ -64,7 +64,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore]
     fn test_parse_empty_program() {
         let tokens = vec![];
         let result = parse(tokens);

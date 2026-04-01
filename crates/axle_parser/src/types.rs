@@ -187,35 +187,30 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
     fn test_parse_i32() {
         let ty = parse_type_ok("i32");
         assert_eq!(ty, AxleType::I32);
     }
 
     #[test]
-    #[ignore]
     fn test_parse_array() {
         let ty = parse_type_ok("i32[10]");
         assert!(matches!(ty, AxleType::Array { size: Some(10), .. }));
     }
 
     #[test]
-    #[ignore]
     fn test_parse_pointer() {
         let ty = parse_type_ok("ptr<i32>");
         assert!(matches!(ty, AxleType::Pointer(_)));
     }
 
     #[test]
-    #[ignore]
     fn test_parse_named_type() {
         let ty = parse_type_ok("ArrayList");
         assert!(matches!(ty, AxleType::Named { .. }));
     }
 
     #[test]
-    #[ignore]
     fn test_parse_generic_type() {
         let ty = parse_type_ok("ArrayList<i32>");
         match ty {

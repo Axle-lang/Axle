@@ -497,7 +497,6 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     #[test]
-    #[ignore]
     fn test_parse_function_decl() {
         // TODO: Implement test
     }
