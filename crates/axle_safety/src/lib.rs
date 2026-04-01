@@ -20,6 +20,15 @@ mod analysis;
 #[cfg(test)]
 mod integration_tests;
 
+#[cfg(test)]
+mod cfg_advanced_tests;
+
+#[cfg(test)]
+mod error_comprehensive_tests;
+
+#[cfg(test)]
+mod escape_auto_defer_advanced_tests;
+
 pub use error::{SafetyError, SafetyResult};
 pub use cfg::{CFG, BasicBlock, BlockId, CfgBuilder};
 

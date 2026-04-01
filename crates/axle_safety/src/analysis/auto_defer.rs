@@ -161,7 +161,7 @@ fn find_defers_in_statement(stmt: &Statement, func: &FunctionDecl) -> Option<Vec
 }
 
 /// Check if an expression is a malloc call.
-fn is_malloc_expression(expr: &axle_ast::Expression) -> bool {
+pub fn is_malloc_expression(expr: &axle_ast::Expression) -> bool {
     match &expr.kind {
         ExpressionKind::FunctionCall { callee, .. } => {
             // Check if calling malloc
@@ -282,7 +282,7 @@ fn escape_check_in_statement(stmt: &Statement, var_name: &str) -> bool {
 }
 
 /// Check if a variable is referenced in an expression.
-fn variable_referenced_in_expr(expr: &axle_ast::Expression, var_name: &str) -> bool {
+pub fn variable_referenced_in_expr(expr: &axle_ast::Expression, var_name: &str) -> bool {
     match &expr.kind {
         ExpressionKind::Identifier(name) => name == var_name,
 
