@@ -25,8 +25,9 @@
 | 13 | `13-STRINGS.md` | String runtime, interpolation, codegen | 1-2 semaines |
 | 14 | `14-GENERICS.md` | Monomorphisation, inférence, contraintes | 2-3 semaines |
 | 15 | `15-ERROR-MESSAGES.md` | Catalogue erreurs, UX développeur | En continu |
+| 16 | `16-ANNOTATIONS-REFLECT-FNREF.md` | Annotations runtime, réflexion, références de fonctions | 3-4 semaines |
 
-**Total : 16 documents, ~350 KB de spécification technique.**
+**Total : 17 documents, ~380 KB de spécification technique.**
 
 ---
 
@@ -55,6 +56,10 @@
    │                05-SAFETY
    │                    │
    │                06-CODEGEN ─── 12-EXCEPTIONS ─── 13-STRINGS
+   │                    │                              │
+   │                    ├──────────┬───────────────────┘
+   │                    │          │
+   │                    ├─ 16-ANNOTATIONS (réflexion, metadata)
    │                    │
    │                07-CONCURRENCY
    │                    │
