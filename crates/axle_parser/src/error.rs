@@ -1,4 +1,5 @@
 use axle_ast::Span as AstSpan;
+use axle_lexer::LexError;
 use std::fmt;
 
 /// Parse error with position information
@@ -42,6 +43,23 @@ impl fmt::Display for ParseError {
 }
 
 impl std::error::Error for ParseError {}
+
+impl From<String> for ParseError {
+    fn from(msg: String) -> Self {
+        Self::new(msg, AstSpan::dummy())
+    }
+}
+
+impl From<Vec<LexError>> for ParseError {
+    fn from(errors: Vec<LexError>) -> Self {
+        let message = if errors.is_empty() {
+            "Unknown lexer error".to_string()
+        } else {
+            format!("Lexer error: {}", errors[0].message)
+        };
+        Self::new(message, AstSpan::dummy())
+    }
+}
 
 #[cfg(test)]
 mod tests {

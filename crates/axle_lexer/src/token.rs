@@ -220,6 +220,8 @@ pub enum Token {
     SlashAssign,
     #[token("%=")]
     PercentAssign,
+    #[token("..")]
+    DotDot,
 
     // === SINGLE-CHAR OPERATORS ===
     #[token("+")]

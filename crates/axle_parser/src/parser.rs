@@ -203,9 +203,53 @@ impl Parser {
 
     /// Synchronize to closing brace
     pub fn synchronize_to_rbrace(&mut self) {
-        while !self.is_at_end() && !self.check(&Token::RBrace) {
+        let mut depth = 1;
+        while !self.is_at_end() && depth > 0 {
+            match self.peek() {
+                Token::LBrace => depth += 1,
+                Token::RBrace => depth -= 1,
+                _ => {}
+            }
+            if depth > 0 {
+                self.advance();
+            }
+        }
+        if self.check(&Token::RBrace) {
             self.advance();
         }
+    }
+
+    /// Create expression helper
+    pub fn make_expr(
+        &self,
+        kind: axle_ast::ExpressionKind,
+        span: axle_ast::Span,
+    ) -> axle_ast::Expression {
+        axle_ast::Expression::new(kind, span)
+    }
+
+    /// Get current position (for lookahead backtracking)
+    pub fn pos(&self) -> usize {
+        self.pos
+    }
+
+    /// Set position (for lookahead backtracking)
+    pub fn set_pos(&mut self, pos: usize) {
+        self.pos = pos;
+    }
+
+    /// Get token at position
+    pub fn token_at(&self, pos: usize) -> Token {
+        if pos >= self.tokens.len() {
+            Token::Eof
+        } else {
+            self.tokens[pos].token.clone()
+        }
+    }
+
+    /// Get token count
+    pub fn token_count(&self) -> usize {
+        self.tokens.len()
     }
 }
 

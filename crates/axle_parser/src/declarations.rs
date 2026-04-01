@@ -1,18 +1,501 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Declaration;
+use axle_ast::{
+    Annotation, AnnotationArg, ClassDecl, ClassMember, ConstructorDecl, Declaration,
+    DeclarationKind, EnumDecl, EnumVariant, FunctionDecl, ImportDecl, ImportItem, InterfaceDecl,
+    InterfaceMethod, Parameter, StructDecl, StructField, TypeAliasDecl,
+};
+use axle_lexer::Token;
 
 impl Parser {
     /// Parse top-level declaration
     pub fn parse_declaration(&mut self) -> Result<Declaration, ParseError> {
-        Err(self.error("Not yet implemented"))
+        let start = self.current_span();
+        let id = self.next_id();
+
+        // Parse annotations
+        let annotations = self.parse_annotations()?;
+
+        // Parse export modifier
+        let is_export = self.match_token(&Token::Export);
+
+        let kind = match self.peek() {
+            Token::Function => self.parse_function_decl()?,
+            Token::Struct => self.parse_struct_decl()?,
+            Token::Class => self.parse_class_decl()?,
+            Token::Interface => self.parse_interface_decl()?,
+            Token::Enum => self.parse_enum_decl()?,
+            Token::TypeAlias => self.parse_type_alias()?,
+            Token::Import => self.parse_import()?,
+            Token::Var | Token::Mut | Token::Immut => {
+                let var_decl = self.parse_variable_decl()?;
+                DeclarationKind::Variable(var_decl)
+            }
+            _ => return Err(self.error(&format!("Expected declaration, got {:?}", self.peek()))),
+        };
+
+        let mut decl = Declaration::new(kind, start, id);
+        decl.annotations = annotations;
+        decl.is_export = is_export;
+        Ok(decl)
+    }
+
+    /// Parse function declaration
+    fn parse_function_decl(&mut self) -> Result<DeclarationKind, ParseError> {
+        self.expect(Token::Function)?;
+        let name = self.expect_identifier()?;
+
+        // Generic parameters
+        let generic_params = self.maybe_parse_generic_params()?;
+
+        // Parameters
+        self.expect(Token::LParen)?;
+        let params = self.parse_parameter_list()?;
+        self.expect(Token::RParen)?;
+
+        // Return type
+        self.expect(Token::Colon)?;
+        let return_type = self.parse_type()?;
+
+        // Exception list
+        let throws = if self.match_token(&Token::Throws) {
+            self.parse_exception_list()?
+        } else {
+            vec![]
+        };
+
+        // Body
+        let body = self.parse_block()?;
+
+        Ok(DeclarationKind::Function(FunctionDecl {
+            name,
+            params,
+            return_type,
+            body,
+            throws,
+            is_synchronized: false,
+            generic_params,
+        }))
+    }
+
+    /// Parse struct declaration
+    fn parse_struct_decl(&mut self) -> Result<DeclarationKind, ParseError> {
+        self.expect(Token::Struct)?;
+        let name = self.expect_identifier()?;
+
+        let generic_params = self.maybe_parse_generic_params()?;
+
+        self.expect(Token::LBrace)?;
+        let mut fields = vec![];
+
+        while !self.check(&Token::RBrace) && !self.is_at_end() {
+            let field_start = self.current_span();
+            let field_name = self.expect_identifier()?;
+            self.expect(Token::Colon)?;
+            let field_type = self.parse_type()?;
+
+            // Optional semicolon
+            self.match_token(&Token::Semicolon);
+
+            fields.push(StructField {
+                name: field_name,
+                field_type,
+                annotations: vec![],
+                is_shared: false,
+                span: field_start,
+            });
+        }
+
+        self.expect(Token::RBrace)?;
+
+        Ok(DeclarationKind::Struct(StructDecl {
+            name,
+            fields,
+            generic_params,
+        }))
+    }
+
+    /// Parse class declaration
+    fn parse_class_decl(&mut self) -> Result<DeclarationKind, ParseError> {
+        self.expect(Token::Class)?;
+        let name = self.expect_identifier()?;
+
+        let generic_params = self.maybe_parse_generic_params()?;
+
+        // Base class
+        let base_class = if self.match_token(&Token::Extends) {
+            Some(self.expect_identifier()?)
+        } else {
+            None
+        };
+
+        // Interfaces
+        let mut interfaces = vec![];
+        if self.match_token(&Token::Implements) {
+            loop {
+                interfaces.push(self.expect_identifier()?);
+                if !self.match_token(&Token::Comma) {
+                    break;
+                }
+            }
+        }
+
+        self.expect(Token::LBrace)?;
+        let mut members = vec![];
+
+        while !self.check(&Token::RBrace) && !self.is_at_end() {
+            if self.check(&Token::Constructor) {
+                let ctor = self.parse_constructor()?;
+                members.push(ClassMember::Constructor(ctor));
+            } else if self.check(&Token::Function) {
+                let _method_start = self.current_span();
+                self.advance(); // consume 'function'
+                let method_name = self.expect_identifier()?;
+
+                self.expect(Token::LParen)?;
+                let params = self.parse_parameter_list()?;
+                self.expect(Token::RParen)?;
+
+                self.expect(Token::Colon)?;
+                let return_type = self.parse_type()?;
+
+                let throws = if self.match_token(&Token::Throws) {
+                    self.parse_exception_list()?
+                } else {
+                    vec![]
+                };
+
+                let body = self.parse_block()?;
+
+                members.push(ClassMember::Method(FunctionDecl {
+                    name: method_name,
+                    params,
+                    return_type,
+                    body,
+                    throws,
+                    is_synchronized: false,
+                    generic_params: vec![],
+                }));
+            } else {
+                // Field
+                let field_start = self.current_span();
+                let field_name = self.expect_identifier()?;
+                self.expect(Token::Colon)?;
+                let field_type = self.parse_type()?;
+
+                // Optional initializer
+                let _initializer = if self.match_token(&Token::Assign) {
+                    Some(self.parse_expression()?)
+                } else {
+                    None
+                };
+
+                self.match_token(&Token::Semicolon);
+
+                members.push(ClassMember::Field(StructField {
+                    name: field_name,
+                    field_type,
+                    annotations: vec![],
+                    is_shared: false,
+                    span: field_start,
+                }));
+            }
+        }
+
+        self.expect(Token::RBrace)?;
+
+        Ok(DeclarationKind::Class(ClassDecl {
+            name,
+            base_class,
+            interfaces,
+            members,
+            generic_params,
+        }))
+    }
+
+    /// Parse constructor
+    fn parse_constructor(&mut self) -> Result<ConstructorDecl, ParseError> {
+        self.expect(Token::Constructor)?;
+        self.expect(Token::LParen)?;
+        let params = self.parse_parameter_list()?;
+        self.expect(Token::RParen)?;
+
+        // Optional super() call
+        let super_args = if self.match_token(&Token::Colon) {
+            self.expect_identifier_value("super")?;
+            self.expect(Token::LParen)?;
+            let mut args = vec![];
+            if !self.check(&Token::RParen) {
+                loop {
+                    args.push(self.parse_expression()?);
+                    if !self.match_token(&Token::Comma) {
+                        break;
+                    }
+                }
+            }
+            self.expect(Token::RParen)?;
+            Some(args)
+        } else {
+            None
+        };
+
+        let body = self.parse_block()?;
+
+        Ok(ConstructorDecl {
+            params,
+            body,
+            super_args,
+        })
+    }
+
+    /// Parse interface declaration
+    fn parse_interface_decl(&mut self) -> Result<DeclarationKind, ParseError> {
+        self.expect(Token::Interface)?;
+        let name = self.expect_identifier()?;
+
+        let generic_params = self.maybe_parse_generic_params()?;
+
+        self.expect(Token::LBrace)?;
+        let mut methods = vec![];
+
+        while !self.check(&Token::RBrace) && !self.is_at_end() {
+            let method_start = self.current_span();
+            let method_name = self.expect_identifier()?;
+
+            self.expect(Token::LParen)?;
+            let params = self.parse_parameter_list()?;
+            self.expect(Token::RParen)?;
+
+            self.expect(Token::Colon)?;
+            let return_type = self.parse_type()?;
+
+            let throws = if self.match_token(&Token::Throws) {
+                self.parse_exception_list()?
+            } else {
+                vec![]
+            };
+
+            self.expect(Token::Semicolon)?;
+
+            methods.push(InterfaceMethod {
+                name: method_name,
+                params,
+                return_type,
+                throws,
+                span: method_start,
+            });
+        }
+
+        self.expect(Token::RBrace)?;
+
+        Ok(DeclarationKind::Interface(InterfaceDecl {
+            name,
+            methods,
+            generic_params,
+        }))
+    }
+
+    /// Parse enum declaration
+    fn parse_enum_decl(&mut self) -> Result<DeclarationKind, ParseError> {
+        self.expect(Token::Enum)?;
+        let name = self.expect_identifier()?;
+
+        self.expect(Token::LBrace)?;
+        let mut variants = vec![];
+
+        while !self.check(&Token::RBrace) && !self.is_at_end() {
+            let variant_start = self.current_span();
+            let variant_name = self.expect_identifier()?;
+
+            let fields = if self.check(&Token::LParen) {
+                self.advance();
+                let mut field_types = vec![];
+                if !self.check(&Token::RParen) {
+                    loop {
+                        field_types.push(self.parse_type()?);
+                        if !self.match_token(&Token::Comma) {
+                            break;
+                        }
+                    }
+                }
+                self.expect(Token::RParen)?;
+                field_types
+            } else {
+                vec![]
+            };
+
+            // Optional comma
+            self.match_token(&Token::Comma);
+
+            variants.push(EnumVariant {
+                name: variant_name,
+                fields,
+                span: variant_start,
+            });
+        }
+
+        self.expect(Token::RBrace)?;
+
+        Ok(DeclarationKind::Enum(EnumDecl { name, variants }))
+    }
+
+    /// Parse type alias declaration
+    fn parse_type_alias(&mut self) -> Result<DeclarationKind, ParseError> {
+        self.expect(Token::TypeAlias)?;
+        let name = self.expect_identifier()?;
+        self.expect(Token::Assign)?;
+        let target = self.parse_type()?;
+        self.expect(Token::Semicolon)?;
+
+        Ok(DeclarationKind::TypeAlias(TypeAliasDecl { name, target }))
+    }
+
+    /// Parse import declaration
+    fn parse_import(&mut self) -> Result<DeclarationKind, ParseError> {
+        self.expect(Token::Import)?;
+
+        let items = if self.match_token(&Token::LBrace) {
+            let mut import_items = vec![];
+            loop {
+                let name = self.expect_identifier()?;
+                let alias = if self.match_token(&Token::As) {
+                    Some(self.expect_identifier()?)
+                } else {
+                    None
+                };
+                import_items.push(ImportItem { name, alias });
+
+                if !self.match_token(&Token::Comma) {
+                    break;
+                }
+            }
+            self.expect(Token::RBrace)?;
+            import_items
+        } else {
+            // import "module"
+            if let Token::StringLiteral(module) = self.peek() {
+                let module = module.clone();
+                self.advance();
+                vec![ImportItem {
+                    name: module,
+                    alias: None,
+                }]
+            } else {
+                return Err(self.error("Expected module name or import list"));
+            }
+        };
+
+        self.expect(Token::From)?;
+        let source = if let Token::StringLiteral(s) = self.peek() {
+            let s = s.clone();
+            self.advance();
+            s
+        } else {
+            return Err(self.error("Expected module source string"));
+        };
+
+        self.expect(Token::Semicolon)?;
+
+        Ok(DeclarationKind::Import(ImportDecl { items, source }))
+    }
+
+    /// Parse annotations
+    fn parse_annotations(&mut self) -> Result<Vec<Annotation>, ParseError> {
+        let mut annotations = vec![];
+
+        while self.check(&Token::At) {
+            self.advance();
+            let start = self.current_span();
+            let name = self.expect_identifier()?;
+
+            let args = if self.match_token(&Token::LParen) {
+                let mut annotation_args = vec![];
+                if !self.check(&Token::RParen) {
+                    loop {
+                        // Try named argument first
+                        if let Token::Identifier(key) = &self.peek() {
+                            let key = key.clone();
+                            let saved_pos = self.pos();
+                            self.advance();
+                            if self.check(&Token::Assign) {
+                                self.advance();
+                                let value = self.parse_expression()?;
+                                annotation_args.push(AnnotationArg::Named { name: key, value });
+                            } else {
+                                // Not a named arg, backtrack and parse as positional
+                                self.set_pos(saved_pos);
+                                let value = self.parse_expression()?;
+                                annotation_args.push(AnnotationArg::Positional(value));
+                            }
+                        } else {
+                            let value = self.parse_expression()?;
+                            annotation_args.push(AnnotationArg::Positional(value));
+                        }
+
+                        if !self.match_token(&Token::Comma) {
+                            break;
+                        }
+                    }
+                }
+                self.expect(Token::RParen)?;
+                annotation_args
+            } else {
+                vec![]
+            };
+
+            annotations.push(Annotation {
+                name,
+                args,
+                span: start,
+            });
+        }
+
+        Ok(annotations)
+    }
+
+    /// Parse parameter list
+    fn parse_parameter_list(&mut self) -> Result<Vec<Parameter>, ParseError> {
+        let mut params = vec![];
+
+        if !self.check(&Token::RParen) {
+            loop {
+                let param_start = self.current_span();
+                let name = self.expect_identifier()?;
+                self.expect(Token::Colon)?;
+                let param_type = self.parse_type()?;
+
+                params.push(Parameter {
+                    name,
+                    param_type,
+                    span: param_start,
+                });
+
+                if !self.match_token(&Token::Comma) {
+                    break;
+                }
+            }
+        }
+
+        Ok(params)
+    }
+
+    /// Parse exception list (for throws)
+    fn parse_exception_list(&mut self) -> Result<Vec<axle_ast::AxleType>, ParseError> {
+        let mut exceptions = vec![];
+
+        loop {
+            exceptions.push(self.parse_type()?);
+            if !self.match_token(&Token::Comma) {
+                break;
+            }
+        }
+
+        Ok(exceptions)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     #[ignore]
     fn test_parse_function_decl() {
