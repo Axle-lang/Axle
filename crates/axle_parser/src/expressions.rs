@@ -368,7 +368,7 @@ impl Parser {
             Token::LParen => {
                 self.advance(); // consume LParen
                 let args = self.parse_call_args_content()?;
-                self.expect(Token::RParen)?;
+                // parse_call_args_content already expects and consumes RParen
                 Ok(self.make_expr(
                     ExpressionKind::FunctionCall {
                         callee: Box::new(left),

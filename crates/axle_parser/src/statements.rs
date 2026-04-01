@@ -200,7 +200,46 @@ impl Parser {
     fn parse_for_init(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
         if self.check(&Token::Var) || self.check(&Token::Mut) || self.check(&Token::Immut) {
-            let decl = self.parse_variable_decl()?;
+            // Parse variable decl WITHOUT consuming trailing semicolon (for loop context)
+            let mutability = match self.peek() {
+                Token::Var => {
+                    self.advance();
+                    axle_ast::Mutability::Var
+                }
+                Token::Mut => {
+                    self.advance();
+                    axle_ast::Mutability::Mut
+                }
+                Token::Immut => {
+                    self.advance();
+                    axle_ast::Mutability::Immut
+                }
+                _ => return Err(self.error("Expected var, mut, or immut")),
+            };
+
+            let name = self.expect_identifier()?;
+
+            let var_type = if self.match_token(&Token::Colon) {
+                Some(self.parse_type()?)
+            } else {
+                None
+            };
+
+            let initializer = if self.match_token(&Token::Assign) {
+                Some(self.parse_expression()?)
+            } else {
+                None
+            };
+
+            let decl = axle_ast::VariableDecl {
+                name,
+                var_type,
+                mutability,
+                initializer,
+                is_shared: false,
+                is_atomic: false,
+                is_volatile: false,
+            };
             Ok(Statement::new(StatementKind::VariableDecl(decl), start))
         } else {
             let expr = self.parse_expression()?;
@@ -421,8 +460,9 @@ impl Parser {
         while self.match_token(&Token::Catch) {
             let catch_start = self.current_span();
             self.expect(Token::LParen)?;
-            let exception_type = self.parse_type()?;
             let variable_name = self.expect_identifier()?;
+            self.expect(Token::Colon)?;
+            let exception_type = self.parse_type()?;
             self.expect(Token::RParen)?;
             let body = self.parse_block()?;
 
@@ -585,6 +625,181 @@ impl Parser {
 mod tests {
     #[test]
     fn test_parse_if_statement() {
-        // TODO: Implement test
+        use axle_lexer::tokenize;
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        let source = "if (x > 0) { var y = 1; } else { var y = 2; }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                match stmt.kind {
+                    StatementKind::If {
+                        then_block,
+                        else_block,
+                        ..
+                    } => {
+                        assert!(!then_block.statements.is_empty());
+                        assert!(else_block.is_some());
+                    }
+                    _ => panic!("Expected if statement"),
+                }
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_for_loop() {
+        use axle_lexer::tokenize;
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        let source = "for (var i = 0; i < 10; i++) { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForLoop { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_foreach_loop() {
+        use axle_lexer::tokenize;
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        let source = "for (var item in items) { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForEach { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_while_loop() {
+        use axle_lexer::tokenize;
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        let source = "while (condition) { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::While { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_return_statement() {
+        use axle_lexer::tokenize;
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        let source = "return 42;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::Return { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_break_statement() {
+        use axle_lexer::tokenize;
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        let source = "break;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::Break));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_continue_statement() {
+        use axle_lexer::tokenize;
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        let source = "continue;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::Continue));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_defer_statement() {
+        use axle_lexer::tokenize;
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        let source = "defer cleanup();";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::Defer { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_try_catch() {
+        use axle_lexer::tokenize;
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        let source = "try { risky(); } catch (e: IOException) { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::TryCatch { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_throw_statement() {
+        use axle_lexer::tokenize;
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        let source = "throw IOException();";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::Throw { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
     }
 }

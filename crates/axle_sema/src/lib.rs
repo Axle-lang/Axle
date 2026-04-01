@@ -8,6 +8,7 @@
 pub mod analyzer;
 pub mod error;
 pub mod symbol_table;
+pub mod tests;
 pub mod types;
 
 pub use analyzer::Analyzer;
@@ -66,7 +67,7 @@ mod semantic_tests {
 
     #[test]
         fn test_enum_decl() {
-        assert!(analyze_source("enum Color { Red; Green; Blue; }").is_ok());
+        assert!(analyze_source("enum Color { Red, Green, Blue }").is_ok());
     }
 
     // PASS 2: Type Checking Tests - marked ignore

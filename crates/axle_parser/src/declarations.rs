@@ -496,8 +496,152 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use axle_lexer::tokenize;
+
     #[test]
     fn test_parse_function_decl() {
-        // TODO: Implement test
+        let source = "function add(a: i32, b: i32): i32 { return a + b; }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => {
+                match decl.kind {
+                    DeclarationKind::Function(func) => {
+                        assert_eq!(func.name, "add");
+                        assert_eq!(func.params.len(), 2);
+                        assert_eq!(func.params[0].name, "a");
+                        assert_eq!(func.params[1].name, "b");
+                        assert!(!func.body.statements.is_empty());
+                    }
+                    _ => panic!("Expected function declaration"),
+                }
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_struct_decl() {
+        let source = "struct Point { x: i32; y: i32; }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => {
+                match decl.kind {
+                    DeclarationKind::Struct(s) => {
+                        assert_eq!(s.name, "Point");
+                        assert_eq!(s.fields.len(), 2);
+                        assert_eq!(s.fields[0].name, "x");
+                        assert_eq!(s.fields[1].name, "y");
+                    }
+                    _ => panic!("Expected struct declaration"),
+                }
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_class_decl() {
+        let source = "class Counter { value: i32; }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => {
+                match decl.kind {
+                    DeclarationKind::Class(c) => {
+                        assert_eq!(c.name, "Counter");
+                        assert_eq!(c.members.len(), 1);
+                    }
+                    _ => panic!("Expected class declaration"),
+                }
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_enum_decl() {
+        let source = "enum Color { Red, Green, Blue }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => {
+                match decl.kind {
+                    DeclarationKind::Enum(e) => {
+                        assert_eq!(e.name, "Color");
+                        assert_eq!(e.variants.len(), 3);
+                        assert_eq!(e.variants[0].name, "Red");
+                    }
+                    _ => panic!("Expected enum declaration"),
+                }
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_interface_decl() {
+        let source = "interface Drawable { draw(): void; }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => {
+                match decl.kind {
+                    DeclarationKind::Interface(i) => {
+                        assert_eq!(i.name, "Drawable");
+                        assert_eq!(i.methods.len(), 1);
+                    }
+                    _ => panic!("Expected interface declaration"),
+                }
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_import_decl() {
+        let source = "import { ArrayList } from \"std/collections\";";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => {
+                match decl.kind {
+                    DeclarationKind::Import(imp) => {
+                        assert_eq!(imp.source, "std/collections");
+                        assert_eq!(imp.items.len(), 1);
+                    }
+                    _ => panic!("Expected import declaration"),
+                }
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_variable_decl() {
+        let source = "var x: i32 = 42;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => {
+                match decl.kind {
+                    DeclarationKind::Variable(var) => {
+                        assert_eq!(var.name, "x");
+                        assert!(var.initializer.is_some());
+                    }
+                    _ => panic!("Expected variable declaration"),
+                }
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
     }
 }

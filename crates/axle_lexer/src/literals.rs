@@ -60,7 +60,7 @@ pub fn parse_doc_comment(lex: &mut Lexer<Token>) -> String {
 /// Process escape sequences in strings
 fn unescape_string(s: &str) -> String {
     let mut result = String::new();
-    let mut chars = s.chars();
+    let mut chars = s.chars().peekable();
 
     while let Some(c) = chars.next() {
         if c == '\\' {
@@ -73,8 +73,28 @@ fn unescape_string(s: &str) -> String {
                 Some('0') => result.push('\0'),
                 Some('u') => {
                     // \u{XXXXXX} unicode escape
-                    // TODO: proper unicode escape parsing
-                    result.push('?');
+                    if chars.peek() == Some(&'{') {
+                        chars.next(); // consume '{'
+                        let mut hex = String::new();
+                        while let Some(&ch) = chars.peek() {
+                            if ch == '}' {
+                                chars.next();
+                                break;
+                            }
+                            hex.push(chars.next().unwrap());
+                        }
+                        if let Ok(code) = u32::from_str_radix(&hex, 16) {
+                            if let Some(unicode_char) = char::from_u32(code) {
+                                result.push(unicode_char);
+                            } else {
+                                result.push('?');
+                            }
+                        } else {
+                            result.push('?');
+                        }
+                    } else {
+                        result.push('?');
+                    }
                 }
                 Some(other) => {
                     result.push('\\');
@@ -91,7 +111,7 @@ fn unescape_string(s: &str) -> String {
 
 /// Process escape sequences in character literals
 fn unescape_char(s: &str) -> char {
-    let mut chars = s.chars();
+    let mut chars = s.chars().peekable();
     match chars.next() {
         Some('\\') => match chars.next() {
             Some('n') => '\n',
@@ -100,7 +120,27 @@ fn unescape_char(s: &str) -> char {
             Some('\\') => '\\',
             Some('\'') => '\'',
             Some('0') => '\0',
-            Some('u') => '?', // TODO: unicode escape
+            Some('u') => {
+                // \u{XXXXXX} unicode escape
+                if chars.peek() == Some(&'{') {
+                    chars.next(); // consume '{'
+                    let mut hex = String::new();
+                    while let Some(&ch) = chars.peek() {
+                        if ch == '}' {
+                            chars.next();
+                            break;
+                        }
+                        hex.push(chars.next().unwrap());
+                    }
+                    if let Ok(code) = u32::from_str_radix(&hex, 16) {
+                        char::from_u32(code).unwrap_or('?')
+                    } else {
+                        '?'
+                    }
+                } else {
+                    '?'
+                }
+            }
             _ => '?',
         },
         Some(c) => c,
@@ -117,6 +157,16 @@ mod tests {
         assert_eq!(unescape_string("hello"), "hello");
         assert_eq!(unescape_string("hello\\nworld"), "hello\nworld");
         assert_eq!(unescape_string("tab\\there"), "tab\there");
+        assert_eq!(unescape_string("quote\\\"here"), "quote\"here");
+        assert_eq!(unescape_string("backslash\\\\here"), "backslash\\here");
+    }
+
+    #[test]
+    fn test_unescape_string_unicode() {
+        // Unicode escape \u{...}
+        assert_eq!(unescape_string("emoji\\u{1F600}"), "emoji😀");
+        assert_eq!(unescape_string("\\u{41}BC"), "ABC");
+        assert_eq!(unescape_string("\\u{0041}"), "A");
     }
 
     #[test]
@@ -124,5 +174,22 @@ mod tests {
         assert_eq!(unescape_char("a"), 'a');
         assert_eq!(unescape_char("\\n"), '\n');
         assert_eq!(unescape_char("\\t"), '\t');
+        assert_eq!(unescape_char("\\'"), '\'');
+        assert_eq!(unescape_char("\\\\"), '\\');
+    }
+
+    #[test]
+    fn test_unescape_char_unicode() {
+        // Unicode escape in char
+        assert_eq!(unescape_char("\\u{41}"), 'A');
+        assert_eq!(unescape_char("\\u{0041}"), 'A');
+        assert_eq!(unescape_char("\\u{1F600}"), '😀');
+    }
+
+    #[test]
+    fn test_unescape_string_escape_sequences() {
+        assert_eq!(unescape_string("\\0"), "\0");
+        assert_eq!(unescape_string("\\r"), "\r");
+        assert_eq!(unescape_string("hello\\r\\nworld"), "hello\r\nworld");
     }
 }
