@@ -406,14 +406,23 @@ impl Analyzer {
                     if let Some(symbol) = self.symbol_table.lookup(func_name) {
                         if let crate::SymbolKind::Function { return_type, .. } = symbol.kind {
                             // Validate arguments count matches
-                            let _ = args.iter().map(|arg| self.infer_expr_type(arg)).collect::<Result<Vec<_>, _>>()?;
+                            let _ = args
+                                .iter()
+                                .map(|arg| self.infer_expr_type(arg))
+                                .collect::<Result<Vec<_>, _>>()?;
                             return Ok(*return_type);
                         }
                     }
-                    return Err(vec![SemanticError::undefined_variable(func_name, callee.span)]);
+                    return Err(vec![SemanticError::undefined_variable(
+                        func_name,
+                        callee.span,
+                    )]);
                 }
                 // For complex callees (e.g., method calls), just infer args
-                let _ = args.iter().map(|arg| self.infer_expr_type(arg)).collect::<Result<Vec<_>, _>>()?;
+                let _ = args
+                    .iter()
+                    .map(|arg| self.infer_expr_type(arg))
+                    .collect::<Result<Vec<_>, _>>()?;
                 Ok(AxleType::Inferred)
             }
             ExpressionKind::Assignment { target, value } => {

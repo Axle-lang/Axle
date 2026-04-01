@@ -220,4 +220,579 @@ mod integration_tests {
 
         assert!(matches!(stmt.kind, StatementKind::Expression(_)));
     }
+
+    // ============ EXPRESSION VARIANTS ============
+
+    #[test]
+    fn test_expression_literals() {
+        let int_lit = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2));
+        assert!(matches!(int_lit.kind, ExpressionKind::IntLiteral(42)));
+
+        let float_lit = Expression::new(ExpressionKind::FloatLiteral(3.14), Span::new(0, 4));
+        assert!(matches!(float_lit.kind, ExpressionKind::FloatLiteral(_)));
+
+        let string_lit = Expression::new(
+            ExpressionKind::StringLiteral("hello".to_string()),
+            Span::new(0, 7),
+        );
+        assert!(matches!(string_lit.kind, ExpressionKind::StringLiteral(_)));
+
+        let bool_lit = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4));
+        assert!(matches!(bool_lit.kind, ExpressionKind::BoolLiteral(true)));
+
+        let char_lit = Expression::new(ExpressionKind::CharLiteral('a'), Span::new(0, 3));
+        assert!(matches!(char_lit.kind, ExpressionKind::CharLiteral('a')));
+
+        let null_lit = Expression::new(ExpressionKind::NullLiteral, Span::new(0, 4));
+        assert!(matches!(null_lit.kind, ExpressionKind::NullLiteral));
+    }
+
+    #[test]
+    fn test_expression_unary_operations() {
+        let expr = Expression::new(ExpressionKind::IntLiteral(5), Span::new(0, 1));
+        let negate = Expression::new(
+            ExpressionKind::Unary {
+                op: UnaryOp::Negate,
+                operand: Box::new(expr),
+            },
+            Span::new(0, 2),
+        );
+        assert!(matches!(
+            negate.kind,
+            ExpressionKind::Unary {
+                op: UnaryOp::Negate,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn test_expression_ternary() {
+        let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4));
+        let then_expr = Expression::new(ExpressionKind::IntLiteral(1), Span::new(7, 8));
+        let else_expr = Expression::new(ExpressionKind::IntLiteral(2), Span::new(11, 12));
+
+        let ternary = Expression::new(
+            ExpressionKind::Ternary {
+                condition: Box::new(cond),
+                then_expr: Box::new(then_expr),
+                else_expr: Box::new(else_expr),
+            },
+            Span::new(0, 12),
+        );
+
+        assert!(matches!(ternary.kind, ExpressionKind::Ternary { .. }));
+    }
+
+    #[test]
+    fn test_expression_function_call() {
+        let callee = Expression::new(
+            ExpressionKind::Identifier("foo".to_string()),
+            Span::new(0, 3),
+        );
+        let arg1 = Expression::new(ExpressionKind::IntLiteral(1), Span::new(4, 5));
+        let arg2 = Expression::new(ExpressionKind::IntLiteral(2), Span::new(7, 8));
+
+        let call = Expression::new(
+            ExpressionKind::FunctionCall {
+                callee: Box::new(callee),
+                args: vec![arg1, arg2],
+                generic_args: vec![],
+            },
+            Span::new(0, 9),
+        );
+
+        assert!(matches!(call.kind, ExpressionKind::FunctionCall { .. }));
+    }
+
+    #[test]
+    fn test_expression_array_init() {
+        let elem1 = Expression::new(ExpressionKind::IntLiteral(1), Span::new(1, 2));
+        let elem2 = Expression::new(ExpressionKind::IntLiteral(2), Span::new(4, 5));
+
+        let array = Expression::new(
+            ExpressionKind::ArrayInit(vec![elem1, elem2]),
+            Span::new(0, 6),
+        );
+
+        assert!(matches!(array.kind, ExpressionKind::ArrayInit(_)));
+    }
+
+    #[test]
+    fn test_expression_struct_init() {
+        let field_init = FieldInit {
+            name: "x".to_string(),
+            value: Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2)),
+            span: Span::new(0, 2),
+        };
+
+        let struct_init = Expression::new(
+            ExpressionKind::StructInit {
+                name: "Point".to_string(),
+                fields: vec![field_init],
+            },
+            Span::new(0, 10),
+        );
+
+        assert!(matches!(
+            struct_init.kind,
+            ExpressionKind::StructInit { .. }
+        ));
+    }
+
+    // ============ STATEMENT VARIANTS ============
+
+    #[test]
+    fn test_statement_variable_decl() {
+        let var_decl = VariableDecl {
+            name: "x".to_string(),
+            var_type: Some(AxleType::I32),
+            mutability: Mutability::Var,
+            initializer: Some(Expression::new(
+                ExpressionKind::IntLiteral(42),
+                Span::new(0, 2),
+            )),
+            is_shared: false,
+            is_atomic: false,
+            is_volatile: false,
+        };
+
+        let stmt = Statement::new(StatementKind::VariableDecl(var_decl), Span::new(0, 10));
+        assert!(matches!(stmt.kind, StatementKind::VariableDecl(_)));
+    }
+
+    #[test]
+    fn test_statement_if_else() {
+        let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4));
+        let then_block = Block::empty(Span::new(5, 7));
+        let else_block = Block::empty(Span::new(10, 12));
+
+        let if_stmt = Statement::new(
+            StatementKind::If {
+                condition: cond,
+                then_block,
+                else_block: Some(else_block),
+                else_if: None,
+            },
+            Span::new(0, 12),
+        );
+
+        assert!(matches!(if_stmt.kind, StatementKind::If { .. }));
+    }
+
+    #[test]
+    fn test_statement_for_loop() {
+        let init = Statement::new(
+            StatementKind::Expression(Expression::new(
+                ExpressionKind::IntLiteral(0),
+                Span::new(0, 1),
+            )),
+            Span::new(0, 1),
+        );
+        let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4));
+        let body = Block::empty(Span::new(0, 2));
+
+        let for_stmt = Statement::new(
+            StatementKind::ForLoop {
+                init: Some(Box::new(init)),
+                condition: Some(cond),
+                update: None,
+                body,
+            },
+            Span::new(0, 10),
+        );
+
+        assert!(matches!(for_stmt.kind, StatementKind::ForLoop { .. }));
+    }
+
+    #[test]
+    fn test_statement_foreach_loop() {
+        let iterable = Expression::new(
+            ExpressionKind::Identifier("items".to_string()),
+            Span::new(0, 5),
+        );
+        let body = Block::empty(Span::new(0, 2));
+
+        let foreach_stmt = Statement::new(
+            StatementKind::ForEach {
+                variable: "item".to_string(),
+                iterable,
+                body,
+            },
+            Span::new(0, 10),
+        );
+
+        assert!(matches!(foreach_stmt.kind, StatementKind::ForEach { .. }));
+    }
+
+    #[test]
+    fn test_statement_while_loop() {
+        let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4));
+        let body = Block::empty(Span::new(0, 2));
+
+        let while_stmt = Statement::new(
+            StatementKind::While {
+                condition: cond,
+                body,
+            },
+            Span::new(0, 10),
+        );
+
+        assert!(matches!(while_stmt.kind, StatementKind::While { .. }));
+    }
+
+    #[test]
+    fn test_statement_return() {
+        let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2));
+        let return_stmt = Statement::new(StatementKind::Return(Some(expr)), Span::new(0, 8));
+
+        assert!(matches!(return_stmt.kind, StatementKind::Return(Some(_))));
+    }
+
+    #[test]
+    fn test_statement_break_continue() {
+        let break_stmt = Statement::new(StatementKind::Break, Span::new(0, 5));
+        assert!(matches!(break_stmt.kind, StatementKind::Break));
+
+        let continue_stmt = Statement::new(StatementKind::Continue, Span::new(0, 8));
+        assert!(matches!(continue_stmt.kind, StatementKind::Continue));
+    }
+
+    #[test]
+    fn test_statement_defer() {
+        let expr = Expression::new(
+            ExpressionKind::FunctionCall {
+                callee: Box::new(Expression::new(
+                    ExpressionKind::Identifier("cleanup".to_string()),
+                    Span::new(0, 7),
+                )),
+                args: vec![],
+                generic_args: vec![],
+            },
+            Span::new(0, 9),
+        );
+        let defer_stmt = Statement::new(
+            StatementKind::Defer(Box::new(Statement::new(
+                StatementKind::Expression(expr),
+                Span::new(0, 9),
+            ))),
+            Span::new(0, 9),
+        );
+
+        assert!(matches!(defer_stmt.kind, StatementKind::Defer(_)));
+    }
+
+    #[test]
+    fn test_statement_throw() {
+        let expr = Expression::new(
+            ExpressionKind::Identifier("error".to_string()),
+            Span::new(0, 5),
+        );
+        let throw_stmt = Statement::new(StatementKind::Throw(expr), Span::new(0, 10));
+
+        assert!(matches!(throw_stmt.kind, StatementKind::Throw(_)));
+    }
+
+    #[test]
+    fn test_statement_try_catch() {
+        let try_block = Block::empty(Span::new(0, 2));
+        let catch_block = Block::empty(Span::new(5, 7));
+
+        let catch_clause = CatchClause {
+            exception_type: AxleType::Named {
+                name: "IOException".to_string(),
+                generic_args: vec![],
+            },
+            variable_name: "e".to_string(),
+            body: catch_block,
+            span: Span::new(5, 7),
+        };
+
+        let try_catch_stmt = Statement::new(
+            StatementKind::TryCatch {
+                try_block,
+                catches: vec![catch_clause],
+            },
+            Span::new(0, 10),
+        );
+
+        assert!(matches!(
+            try_catch_stmt.kind,
+            StatementKind::TryCatch { .. }
+        ));
+    }
+
+    #[test]
+    fn test_statement_block() {
+        let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2));
+        let stmt = Statement::new(StatementKind::Expression(expr), Span::new(0, 2));
+        let block = Block::new(vec![stmt], Span::new(0, 4));
+
+        let block_stmt = Statement::new(StatementKind::Block(Box::new(block)), Span::new(0, 4));
+
+        assert!(matches!(block_stmt.kind, StatementKind::Block(_)));
+    }
+
+    // ============ DECLARATION VARIANTS ============
+
+    #[test]
+    fn test_declaration_function() {
+        let func = FunctionDecl {
+            name: "test".to_string(),
+            params: vec![],
+            return_type: AxleType::Void,
+            body: Block::empty(Span::new(0, 2)),
+            throws: vec![],
+            is_synchronized: false,
+            generic_params: vec![],
+        };
+
+        let decl = Declaration::new(
+            DeclarationKind::Function(func),
+            Span::new(0, 10),
+            NodeId::new(0),
+        );
+        assert!(matches!(decl.kind, DeclarationKind::Function(_)));
+    }
+
+    #[test]
+    fn test_declaration_struct() {
+        let field = StructField {
+            name: "x".to_string(),
+            field_type: AxleType::I32,
+            annotations: vec![],
+            is_shared: false,
+            span: Span::new(0, 1),
+        };
+
+        let strct = StructDecl {
+            name: "Point".to_string(),
+            fields: vec![field],
+            generic_params: vec![],
+        };
+
+        let decl = Declaration::new(
+            DeclarationKind::Struct(strct),
+            Span::new(0, 10),
+            NodeId::new(0),
+        );
+        assert!(matches!(decl.kind, DeclarationKind::Struct(_)));
+    }
+
+    #[test]
+    fn test_declaration_class() {
+        let class = ClassDecl {
+            name: "MyClass".to_string(),
+            base_class: None,
+            interfaces: vec![],
+            members: vec![],
+            generic_params: vec![],
+        };
+
+        let decl = Declaration::new(
+            DeclarationKind::Class(class),
+            Span::new(0, 10),
+            NodeId::new(0),
+        );
+        assert!(matches!(decl.kind, DeclarationKind::Class(_)));
+    }
+
+    #[test]
+    fn test_declaration_enum() {
+        let variant = EnumVariant {
+            name: "Red".to_string(),
+            fields: vec![],
+            span: Span::new(0, 3),
+        };
+
+        let enm = EnumDecl {
+            name: "Color".to_string(),
+            variants: vec![variant],
+        };
+
+        let decl = Declaration::new(DeclarationKind::Enum(enm), Span::new(0, 10), NodeId::new(0));
+        assert!(matches!(decl.kind, DeclarationKind::Enum(_)));
+    }
+
+    #[test]
+    fn test_declaration_interface() {
+        let method = InterfaceMethod {
+            name: "draw".to_string(),
+            params: vec![],
+            return_type: AxleType::Void,
+            throws: vec![],
+            span: Span::new(0, 4),
+        };
+
+        let interface = InterfaceDecl {
+            name: "Drawable".to_string(),
+            methods: vec![method],
+            generic_params: vec![],
+        };
+
+        let decl = Declaration::new(
+            DeclarationKind::Interface(interface),
+            Span::new(0, 10),
+            NodeId::new(0),
+        );
+        assert!(matches!(decl.kind, DeclarationKind::Interface(_)));
+    }
+
+    #[test]
+    fn test_declaration_import() {
+        let import_item = ImportItem {
+            name: "ArrayList".to_string(),
+            alias: None,
+        };
+
+        let import = ImportDecl {
+            items: vec![import_item],
+            source: "std/collections".to_string(),
+        };
+
+        let decl = Declaration::new(
+            DeclarationKind::Import(import),
+            Span::new(0, 10),
+            NodeId::new(0),
+        );
+        assert!(matches!(decl.kind, DeclarationKind::Import(_)));
+    }
+
+    #[test]
+    fn test_declaration_variable() {
+        let var = VariableDecl {
+            name: "x".to_string(),
+            var_type: Some(AxleType::I32),
+            mutability: Mutability::Var,
+            initializer: Some(Expression::new(
+                ExpressionKind::IntLiteral(42),
+                Span::new(0, 2),
+            )),
+            is_shared: false,
+            is_atomic: false,
+            is_volatile: false,
+        };
+
+        let decl = Declaration::new(
+            DeclarationKind::Variable(var),
+            Span::new(0, 10),
+            NodeId::new(0),
+        );
+        assert!(matches!(decl.kind, DeclarationKind::Variable(_)));
+    }
+
+    // ============ TYPE VARIANTS ============
+
+    #[test]
+    fn test_type_primitives() {
+        assert_eq!(AxleType::Void, AxleType::Void);
+        assert_eq!(AxleType::Bool, AxleType::Bool);
+        assert_eq!(AxleType::I32, AxleType::I32);
+        assert_eq!(AxleType::F64, AxleType::F64);
+        assert_eq!(AxleType::StringType, AxleType::StringType);
+        assert_eq!(AxleType::Char, AxleType::Char);
+    }
+
+    #[test]
+    fn test_type_array() {
+        let array_type = AxleType::Array {
+            element_type: Box::new(AxleType::I32),
+            size: Some(10),
+        };
+
+        assert!(matches!(array_type, AxleType::Array { .. }));
+    }
+
+    #[test]
+    fn test_type_pointer() {
+        let ptr_type = AxleType::Pointer(Box::new(AxleType::I32));
+        assert!(matches!(ptr_type, AxleType::Pointer(_)));
+    }
+
+    #[test]
+    fn test_type_nullable() {
+        let nullable = AxleType::Nullable(Box::new(AxleType::StringType));
+        assert!(matches!(nullable, AxleType::Nullable(_)));
+    }
+
+    #[test]
+    fn test_type_named() {
+        let named = AxleType::Named {
+            name: "Point".to_string(),
+            generic_args: vec![],
+        };
+
+        assert!(matches!(named, AxleType::Named { .. }));
+    }
+
+    #[test]
+    fn test_type_function() {
+        let func_type = AxleType::Function {
+            params: vec![AxleType::I32, AxleType::I32],
+            return_type: Box::new(AxleType::I32),
+        };
+
+        assert!(matches!(func_type, AxleType::Function { .. }));
+    }
+
+    // ============ CLONING AND COMPARISON ============
+
+    #[test]
+    fn test_clone_expression() {
+        let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2));
+        let cloned = expr.clone();
+
+        assert_eq!(expr.span, cloned.span);
+        assert!(matches!(cloned.kind, ExpressionKind::IntLiteral(42)));
+    }
+
+    #[test]
+    fn test_clone_statement() {
+        let stmt = Statement::new(StatementKind::Break, Span::new(0, 5));
+        let cloned = stmt.clone();
+
+        assert_eq!(stmt.span, cloned.span);
+        assert!(matches!(cloned.kind, StatementKind::Break));
+    }
+
+    #[test]
+    fn test_clone_declaration() {
+        let var = VariableDecl {
+            name: "x".to_string(),
+            var_type: Some(AxleType::I32),
+            mutability: Mutability::Var,
+            initializer: None,
+            is_shared: false,
+            is_atomic: false,
+            is_volatile: false,
+        };
+
+        let decl = Declaration::new(
+            DeclarationKind::Variable(var),
+            Span::new(0, 5),
+            NodeId::new(0),
+        );
+        let cloned = decl.clone();
+
+        assert_eq!(decl.span, cloned.span);
+    }
+
+    #[test]
+    fn test_type_equality() {
+        let type1 = AxleType::I32;
+        let type2 = AxleType::I32;
+
+        assert_eq!(type1, type2);
+    }
+
+    #[test]
+    fn test_mutability_variants() {
+        let var_mut = Mutability::Var;
+        let mut_mut = Mutability::Mut;
+        let immut_mut = Mutability::Immut;
+
+        assert_ne!(var_mut, mut_mut);
+        assert_ne!(mut_mut, immut_mut);
+        assert_ne!(var_mut, immut_mut);
+    }
 }
