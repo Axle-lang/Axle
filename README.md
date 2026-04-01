@@ -4,9 +4,12 @@ A modern, statically-typed programming language compiler written in Rust with LL
 
 ## Project Status
 
-**Phase**: Initial Setup ✅  
-**Phase**: Lexer → Parser → Semantic Analysis → Codegen (In Progress)
+**Phases Complete**: 00-05 (Setup, Lexer, AST, Parser, Semantic, Safety) ✅  
+**Tests Passing**: 381/381 (100%) ✅  
+**Lines of Code**: ~7,300 LOC across 6 phases  
+**Next Phase**: 06-CODEGEN (LLVM IR generation) — Ready to start  
 
+See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for detailed phase status.  
 See [.claude/docs/README.md](.claude/docs/README.md) for the implementation roadmap.
 
 ## Quick Start
@@ -52,24 +55,27 @@ cargo build -p axle_lexer
 
 ```
 axle/
-├── .claude/docs/           Technical specifications (16 modules)
+├── .claude/docs/           Technical specifications (17 modules, 00-16)
 ├── agents/                 Code review agents (@reviewer, @coherence)
 ├── rules/                  Code quality guidelines
-├── crates/                 Compiler implementation
-│   ├── axle_lexer/        Tokenizer
-│   ├── axle_parser/       Parser
-│   ├── axle_ast/          AST definitions
-│   ├── axle_sema/         Semantic analysis
-│   ├── axle_safety/       Memory safety checks
-│   ├── axle_codegen/      LLVM IR generation
-│   ├── axle_runtime/      Runtime library
-│   ├── axle_stdlib/       Standard library
-│   └── axle_cli/          Main CLI binary
-├── tests/                  End-to-end tests
+├── crates/                 Compiler implementation (6 complete, 9 pending)
+│   ├── axle_lexer/        ✅ Phase 01 — Tokenizer (13 tests)
+│   ├── axle_ast/          ✅ Phase 02 — AST definitions (97 tests)
+│   ├── axle_parser/       ✅ Phase 03 — Parser (44 tests)
+│   ├── axle_sema/         ✅ Phase 04 — Semantic analysis (90 tests)
+│   ├── axle_safety/       ✅ Phase 05 — Memory safety (137 tests)
+│   ├── axle_codegen/      ⏳ Phase 06 — LLVM IR generation
+│   ├── axle_runtime/      ⏳ Phase 07 — Runtime library
+│   ├── axle_stdlib/       ⏳ Phase 08 — Standard library
+│   └── axle_cli/          ⏳ Phase 10 — Main CLI binary
+├── tests/                  End-to-end tests (Phase 11)
 │   ├── compile_pass/      Programs that should compile
 │   ├── compile_fail/      Programs that should fail
 │   └── run_pass/          Programs that should run correctly
 ├── examples/              Example programs
+├── IMPLEMENTATION_STATUS.md        Current phase status
+├── DOCUMENTATION_VERIFICATION.md   Verification checklist
+├── PHASE_05_SUMMARY.md            Phase 05 completion summary
 └── Cargo.toml             Workspace configuration
 ```
 
@@ -185,58 +191,80 @@ See `agents/reviewer.md` and `agents/coherence.md` for details.
 
 ## Implementation Phases
 
+### ✅ Completed (6 phases, 381 tests passing)
 1. ✅ **SETUP** — Workspace, Rust/LLVM config, project structure
-2. ⏳ **LEXER** — Tokenizer (logos-based)
-3. ⏳ **AST** — Syntax tree nodes + visitor pattern
-4. ⏳ **PARSER** — Recursive descent parser
-5. ⏳ **SEMANTIC** — Type checking, name resolution
-6. ⏳ **SAFETY** — Memory safety analysis
-7. ⏳ **CODEGEN** — LLVM IR generation
+2. ✅ **LEXER** — Tokenizer (logos-based, 13 tests)
+3. ✅ **AST** — Syntax tree nodes + visitor pattern (97 tests)
+4. ✅ **PARSER** — Recursive descent parser (44 tests)
+5. ✅ **SEMANTIC** — Type checking, name resolution (90 tests)
+6. ✅ **SAFETY** — Memory safety analysis (137 tests)
+
+### ⏳ Pending (11 phases, dependencies satisfied)
+7. ⏳ **CODEGEN** — LLVM IR generation (3-4 weeks) — READY TO START
 8. ⏳ **CONCURRENCY** — spawn, Future, channels
 9. ⏳ **STDLIB** — Standard library
 10. ⏳ **TOOLING** — LSP, IDE integration
 11. ⏳ **CLI** — Build system, imports
-12. ⏳ **TESTS** — E2E tests, CI/CD
-13. ⏳ **EXCEPTIONS** — Throw/catch codegen
-14. ⏳ **STRINGS** — String runtime
-15. ⏳ **GENERICS** — Monomorphization
-16. ⏳ **ERROR-UX** — Error messages catalog
+12. ⏳ **EXCEPTIONS** — Throw/catch codegen
+13. ⏳ **STRINGS** — String runtime
+14. ⏳ **GENERICS** — Monomorphization
+15. ⏳ **ERROR-UX** — Error messages catalog
+16. ⏳ **ANNOTATIONS** — Runtime annotations, reflection, function refs
+17. 🟡 **TESTS** — E2E tests, CI/CD (continuous)
 
-Estimated total: **6-12 months** with full-time development.
+**Total**: 17 phases, ~6-12 months estimated with full-time development.
 
 ## Language Features (Roadmap)
 
-### Core
-- [x] Variables (var/immut)
-- [x] Functions
-- [x] Structs
-- [ ] Interfaces/traits
+### Core (Phases 1-5)
+- [x] Lexical analysis (80+ tokens, logos-based)
+- [x] Full AST with visitor pattern
+- [x] Recursive descent parser with Pratt parsing
+- [x] Variables (var/immut/mut)
+- [x] Functions with signatures
+- [x] Structs, interfaces, classes, enums
+- [x] If/else, loops, try-catch
+- [x] Exception type validation
 - [ ] Pattern matching
 
-### Type System
-- [ ] Generic types
-- [ ] Nullable types (?)
-- [ ] Union types
-- [ ] Type inference
+### Type System (Phase 4-5, 14)
+- [x] Primitive types (i32, f64, bool, char, string, null)
+- [x] Pointers and dereferences
+- [x] Arrays
+- [x] Type inference (basic)
+- [x] Exception types
+- [ ] Generic types (Phase 14)
+- [ ] Nullable types (?) (Phase 5)
+- [ ] Union types (Phase 14)
 
-### Memory Safety
-- [ ] Automatic reference counting (Axle smart pointers)
-- [ ] Borrow checker (optional, for unsafe code)
-- [ ] Auto-defer cleanup
-- [ ] Null safety
+### Memory Safety (Phase 5) ✅
+- [x] Control flow graph (CFG) analysis
+- [x] Auto-defer cleanup for non-escaping allocations
+- [x] Escape analysis
+- [x] Use-after-free detection
+- [x] Double-free prevention
+- [x] Null safety with flow-sensitive narrowing
+- [x] Static bounds checking
+- [x] Data race detection framework
 
-### Concurrency
+### Concurrency (Phase 7)
 - [ ] Goroutine-like `spawn()`
 - [ ] Channels for communication
 - [ ] Future/async-await
 - [ ] Mutex/locks
 
-### Standard Library
+### Standard Library (Phase 8)
 - [ ] Collections (ArrayList, HashMap, Set)
 - [ ] File I/O
 - [ ] JSON parsing
 - [ ] HTTP client/server
 - [ ] Crypto utilities
+
+### Runtime & Reflection (Phase 6, 16)
+- [ ] LLVM IR generation (Phase 6)
+- [ ] Annotations & runtime metadata (Phase 16)
+- [ ] Reflection API (Phase 16)
+- [ ] Function references (Phase 16)
 
 ## Contributing
 
@@ -296,10 +324,13 @@ Use `cargo check` instead of `cargo build` for quick validation.
 
 ## Documentation
 
-- **Language Syntax**: See docs/
-- **Technical Specs**: See .claude/docs/
-- **Code Quality**: See rules/
-- **Code Review**: See agents/
+- **Implementation Status**: See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)
+- **Verification Checklist**: See [DOCUMENTATION_VERIFICATION.md](DOCUMENTATION_VERIFICATION.md)
+- **Phase 05 Summary**: See [PHASE_05_SUMMARY.md](PHASE_05_SUMMARY.md)
+- **Technical Specs**: See [.claude/docs/README.md](.claude/docs/README.md) (17 specs)
+- **Project Instructions**: See [CLAUDE.md](CLAUDE.md)
+- **Code Quality**: See [rules/core.md](rules/core.md)
+- **Code Review**: See [agents/reviewer.md](agents/reviewer.md) and [agents/coherence.md](agents/coherence.md)
 
 ## License
 
