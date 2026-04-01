@@ -1,15 +1,68 @@
-function divide(a: i32, b: i32) : i32 throws {
+/// Base exception types that extend Exception class
+class DivisionByZeroException extends Exception {
+    value: i32;
+    message: string;
+
+    constructor(val: i32) {
+        this.value = val;
+        this.message = "Cannot divide by zero";
+    }
+}
+
+class FileNotFoundException extends Exception {
+    path: string;
+    message: string;
+
+    constructor(p: string) {
+        this.path = p;
+        this.message = "File not found: " + p;
+    }
+}
+
+class IOException extends Exception {
+    code: i32;
+    message: string;
+
+    constructor(msg: string, code: i32) {
+        this.message = msg;
+        this.code = code;
+    }
+}
+
+/// Function explicitly declares thrown exception types
+function divide(a: i32, b: i32) : i32 throws DivisionByZeroException {
     if (b == 0) {
-        throw "Division by zero";
+        throw DivisionByZeroException(b);
     }
     return a / b;
 }
 
+/// Function that throws multiple exception types
+function readFile(path: string) : string throws IOException, FileNotFoundException {
+    if (path == "") {
+        throw FileNotFoundException(path);
+    }
+    var content = open(path);
+    return content;
+}
+
+/// Main with typed exception catching
 function main() : void {
     try {
         var result = divide(10, 0);
         print(result);
-    } catch (e) {
-        print("Error: " + e);
+    } catch (e: DivisionByZeroException) {
+        print("Math error: " + e.message);
+    }
+
+    try {
+        var text = readFile("data.txt");
+        print(text);
+    } catch (e: FileNotFoundException) {
+        print("File error: " + e.message);
+    } catch (e: IOException) {
+        print("IO error: " + e.message);
+    } catch (e: Exception) {
+        print("Generic error");
     }
 }

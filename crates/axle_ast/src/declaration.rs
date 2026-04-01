@@ -82,7 +82,8 @@ pub struct FunctionDecl {
     pub params: Vec<Parameter>,
     pub return_type: AxleType,
     pub body: Block,
-    pub throws: Vec<String>,
+    /// Exception types that can be thrown (must be classes extending Exception)
+    pub throws: Vec<AxleType>,
     pub is_synchronized: bool,
     pub generic_params: Vec<GenericParam>,
 }
@@ -171,7 +172,8 @@ pub struct InterfaceMethod {
     pub name: String,
     pub params: Vec<Parameter>,
     pub return_type: AxleType,
-    pub throws: Vec<String>,
+    /// Exception types that can be thrown (must be classes extending Exception)
+    pub throws: Vec<AxleType>,
     pub span: Span,
 }
 

@@ -140,7 +140,8 @@ pub struct MatchArm {
 
 #[derive(Debug, Clone)]
 pub struct CatchClause {
-    pub exception_type: String,
+    /// Type of exception to catch (must be a class extending Exception)
+    pub exception_type: AxleType,
     pub variable_name: String,
     pub body: Block,
     pub span: Span,
