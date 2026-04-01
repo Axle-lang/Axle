@@ -12,22 +12,8 @@ impl Parser {
             Token::LBrace => {
                 // Block of statements (not an expression)
                 let block = self.parse_block()?;
-                // Return the first statement or an empty block as expression
-                if block.statements.is_empty() {
-                    Ok(Statement::new(
-                        StatementKind::Expression(
-                            self.make_expr(axle_ast::ExpressionKind::NullLiteral, start),
-                        ),
-                        start,
-                    ))
-                } else if block.statements.len() == 1 {
-                    Ok(block.statements.into_iter().next().unwrap())
-                } else {
-                    // Multiple statements - return first one and add rest? No, return block of statements
-                    // We need a different approach - just parse as multiple statements
-                    // For now, treat entire block as one statement by returning the first
-                    Ok(block.statements.into_iter().next().unwrap())
-                }
+                // Return block as a statement
+                Ok(Statement::new(StatementKind::Block(Box::new(block)), start))
             }
             Token::If => self.parse_if(),
             Token::For => self.parse_for_or_foreach(),

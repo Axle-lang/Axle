@@ -120,6 +120,9 @@ pub enum StatementKind {
     /// synchronized (lock) { body }
     Synchronized { lock: Expression, body: Block },
 
+    /// A block of statements { ... }
+    Block(Box<Block>),
+
     /// A block of declaration (class, function, etc.)
     Declaration(Declaration),
 }

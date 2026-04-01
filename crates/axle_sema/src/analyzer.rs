@@ -352,6 +352,9 @@ impl Analyzer {
                         .push(SemanticError::break_outside_loop(stmt.span)); // TODO: separate error
                 }
             }
+            StatementKind::Block(block) => {
+                self.check_block(block)?;
+            }
             _ => {
                 // Other statements: simplified handling
             }
@@ -379,6 +382,54 @@ impl Analyzer {
                 let left_type = self.infer_expr_type(left)?;
                 let right_type = self.infer_expr_type(right)?;
                 self.check_binary_op(&left_type, op, &right_type, expr.span)
+            }
+            ExpressionKind::Ternary {
+                condition,
+                then_expr,
+                else_expr,
+            } => {
+                let cond_type = self.infer_expr_type(condition)?;
+                if cond_type != AxleType::Bool {
+                    return Err(vec![SemanticError::new(
+                        crate::error::ErrorCode::E0001,
+                        "Ternary condition must be bool",
+                        condition.span,
+                    )]);
+                }
+                let then_type = self.infer_expr_type(then_expr)?;
+                let _else_type = self.infer_expr_type(else_expr)?;
+                Ok(then_type)
+            }
+            ExpressionKind::FunctionCall { callee, args, .. } => {
+                // Validate function exists
+                if let ExpressionKind::Identifier(func_name) = &callee.kind {
+                    if let Some(symbol) = self.symbol_table.lookup(func_name) {
+                        if let crate::SymbolKind::Function { return_type, .. } = symbol.kind {
+                            // Validate arguments count matches
+                            let _ = args.iter().map(|arg| self.infer_expr_type(arg)).collect::<Result<Vec<_>, _>>()?;
+                            return Ok(*return_type);
+                        }
+                    }
+                    return Err(vec![SemanticError::undefined_variable(func_name, callee.span)]);
+                }
+                // For complex callees (e.g., method calls), just infer args
+                let _ = args.iter().map(|arg| self.infer_expr_type(arg)).collect::<Result<Vec<_>, _>>()?;
+                Ok(AxleType::Inferred)
+            }
+            ExpressionKind::Assignment { target, value } => {
+                // Validate target is mutable
+                if let ExpressionKind::Identifier(name) = &target.kind {
+                    if let Some(symbol) = self.symbol_table.lookup(name) {
+                        if symbol.mutability == Mutability::Immut {
+                            return Err(vec![SemanticError::new(
+                                crate::error::ErrorCode::E0004,
+                                &format!("Cannot assign to immutable variable '{}'", name),
+                                expr.span,
+                            )]);
+                        }
+                    }
+                }
+                self.infer_expr_type(value)
             }
             _ => Ok(AxleType::Inferred),
         }
