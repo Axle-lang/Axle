@@ -1,0 +1,133 @@
+//! Runtime function declarations.
+//!
+//! Declares external C runtime functions that Axle programs link against:
+//! - malloc, free for memory management
+//! - memcpy, memset for memory operations
+//! - printf-like functions for output
+//! - Axle-specific runtime functions
+
+use inkwell::context::Context;
+use inkwell::module::Module;
+use inkwell::types::FunctionType;
+use std::collections::HashMap;
+
+/// Declares all runtime functions needed by compiled Axle programs.
+pub fn declare_runtime_functions<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+) -> HashMap<String, inkwell::values::FunctionValue<'ctx>> {
+    let mut functions = HashMap::new();
+
+    // malloc(i64) -> ptr
+    let malloc_fn = {
+        let i64_type = context.i64_type();
+        let ptr_type = context.ptr_type(Default::default());
+        let fn_type = ptr_type.fn_type(&[i64_type.into()], false);
+        module.add_function("malloc", fn_type, None)
+    };
+    functions.insert("malloc".to_string(), malloc_fn);
+
+    // free(ptr) -> void
+    let free_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let void_type = context.void_type();
+        let fn_type = void_type.fn_type(&[ptr_type.into()], false);
+        module.add_function("free", fn_type, None)
+    };
+    functions.insert("free".to_string(), free_fn);
+
+    // memcpy(ptr, ptr, i64) -> ptr
+    let memcpy_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let i64_type = context.i64_type();
+        let fn_type = ptr_type.fn_type(&[ptr_type.into(), ptr_type.into(), i64_type.into()], false);
+        module.add_function("memcpy", fn_type, None)
+    };
+    functions.insert("memcpy".to_string(), memcpy_fn);
+
+    // memset(ptr, i32, i64) -> ptr
+    let memset_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let i32_type = context.i32_type();
+        let i64_type = context.i64_type();
+        let fn_type = ptr_type.fn_type(&[ptr_type.into(), i32_type.into(), i64_type.into()], false);
+        module.add_function("memset", fn_type, None)
+    };
+    functions.insert("memset".to_string(), memset_fn);
+
+    // printf(ptr, ...) -> i32 (C printf)
+    let printf_fn = {
+        let i32_type = context.i32_type();
+        let ptr_type = context.ptr_type(Default::default());
+        let fn_type = i32_type.fn_type(&[ptr_type.into()], true); // variadic
+        module.add_function("printf", fn_type, None)
+    };
+    functions.insert("printf".to_string(), printf_fn);
+
+    // Axle runtime functions
+    // __axle_print(ptr) -> void (Axle print function)
+    let print_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let void_type = context.void_type();
+        let fn_type = void_type.fn_type(&[ptr_type.into()], false);
+        module.add_function("__axle_print", fn_type, None)
+    };
+    functions.insert("__axle_print".to_string(), print_fn);
+
+    // __axle_spawn(ptr) -> ptr (Axle spawn function, returns Future handle)
+    let spawn_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let fn_type = ptr_type.fn_type(&[ptr_type.into()], false);
+        module.add_function("__axle_spawn", fn_type, None)
+    };
+    functions.insert("__axle_spawn".to_string(), spawn_fn);
+
+    functions
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_declare_runtime_functions() {
+        let context = Context::create();
+        let module = context.create_module("test");
+        let funcs = declare_runtime_functions(&context, &module);
+
+        assert!(funcs.contains_key("malloc"));
+        assert!(funcs.contains_key("free"));
+        assert!(funcs.contains_key("memcpy"));
+        assert!(funcs.contains_key("memset"));
+        assert!(funcs.contains_key("printf"));
+        assert!(funcs.contains_key("__axle_print"));
+        assert!(funcs.contains_key("__axle_spawn"));
+
+        assert_eq!(funcs.len(), 7);
+    }
+
+    #[test]
+    fn test_malloc_signature() {
+        let context = Context::create();
+        let module = context.create_module("test");
+        let funcs = declare_runtime_functions(&context, &module);
+
+        let malloc = funcs.get("malloc").unwrap();
+        let fn_type = malloc.get_type();
+
+        assert_eq!(fn_type.count_params(), 1);
+        assert_eq!(fn_type.count_return_types(), 1);
+    }
+
+    #[test]
+    fn test_printf_is_variadic() {
+        let context = Context::create();
+        let module = context.create_module("test");
+        let funcs = declare_runtime_functions(&context, &module);
+
+        let printf = funcs.get("printf").unwrap();
+        let fn_type = printf.get_type();
+
+        assert!(fn_type.is_var_arg());
+    }
+}
