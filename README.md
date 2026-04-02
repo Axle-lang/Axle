@@ -329,8 +329,8 @@ Use `cargo check` instead of `cargo build` for quick validation.
 - **Phase 05 Summary**: See [PHASE_05_SUMMARY.md](PHASE_05_SUMMARY.md)
 - **Technical Specs**: See [.claude/docs/README.md](.claude/docs/README.md) (17 specs)
 - **Project Instructions**: See [CLAUDE.md](CLAUDE.md)
-- **Code Quality**: See [rules/core.md](rules/core.md)
-- **Code Review**: See [agents/reviewer.md](agents/reviewer.md) and [agents/coherence.md](agents/coherence.md)
+- **Code Quality**: See [rules/core.md](.claude/rules/core.md)
+- **Code Review**: See [agents/reviewer.md](.claude/agents/reviewer.md) and [agents/coherence.md](.claude/agents/coherence.md)
 
 ## License
 
