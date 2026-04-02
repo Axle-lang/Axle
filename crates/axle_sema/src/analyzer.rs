@@ -73,7 +73,7 @@ impl Analyzer {
                     },
                     symbol_type: AxleType::Void,
                     span: decl.span,
-                    mutability: Mutability::Immut,
+                    mutability: Mutability::Const,
                     is_shared: false,
                     is_initialized: true,
                 };
@@ -93,7 +93,7 @@ impl Analyzer {
                         generic_args: vec![],
                     },
                     span: decl.span,
-                    mutability: Mutability::Immut,
+                    mutability: Mutability::Const,
                     is_shared: false,
                     is_initialized: true,
                 };
@@ -134,7 +134,7 @@ impl Analyzer {
                         generic_args: vec![],
                     },
                     span: decl.span,
-                    mutability: Mutability::Immut,
+                    mutability: Mutability::Const,
                     is_shared: false,
                     is_initialized: true,
                 };
@@ -160,7 +160,7 @@ impl Analyzer {
                         generic_args: vec![],
                     },
                     span: decl.span,
-                    mutability: Mutability::Immut,
+                    mutability: Mutability::Const,
                     is_shared: false,
                     is_initialized: true,
                 };
@@ -176,7 +176,7 @@ impl Analyzer {
                         generic_args: vec![],
                     },
                     span: decl.span,
-                    mutability: Mutability::Immut,
+                    mutability: Mutability::Const,
                     is_shared: false,
                     is_initialized: true,
                 };
@@ -190,7 +190,7 @@ impl Analyzer {
                     },
                     symbol_type: ta.target.clone(),
                     span: decl.span,
-                    mutability: Mutability::Immut,
+                    mutability: Mutability::Const,
                     is_shared: false,
                     is_initialized: true,
                 };
@@ -206,7 +206,7 @@ impl Analyzer {
                         },
                         symbol_type: AxleType::Inferred,
                         span: decl.span,
-                        mutability: Mutability::Immut,
+                        mutability: Mutability::Const,
                         is_shared: false,
                         is_initialized: true,
                     };
@@ -429,7 +429,7 @@ impl Analyzer {
                 // Validate target is mutable
                 if let ExpressionKind::Identifier(name) = &target.kind {
                     if let Some(symbol) = self.symbol_table.lookup(name) {
-                        if symbol.mutability == Mutability::Immut {
+                        if symbol.mutability == Mutability::Const {
                             return Err(vec![SemanticError::new(
                                 crate::error::ErrorCode::E0004,
                                 format!("Cannot assign to immutable variable '{}'", name).as_str(),

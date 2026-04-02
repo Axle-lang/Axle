@@ -212,7 +212,7 @@ mod tests {
             kind: SymbolKind::Variable,
             symbol_type: AxleType::I32,
             span: Span::dummy(),
-            mutability: Mutability::Mut,
+            mutability: Mutability::Mutable,
             is_shared: false,
             is_initialized: false,
         };
@@ -231,7 +231,7 @@ mod tests {
             kind: SymbolKind::Variable,
             symbol_type: AxleType::I32,
             span: Span::dummy(),
-            mutability: Mutability::Mut,
+            mutability: Mutability::Mutable,
             is_shared: false,
             is_initialized: false,
         };
@@ -249,7 +249,7 @@ mod tests {
             kind: SymbolKind::Variable,
             symbol_type: AxleType::I32,
             span: Span::dummy(),
-            mutability: Mutability::Mut,
+            mutability: Mutability::Mutable,
             is_shared: false,
             is_initialized: false,
         };

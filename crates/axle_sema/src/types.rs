@@ -7,6 +7,10 @@ impl TypeChecker {
         if target == source {
             return true;
         }
+        // Inferred type accepts anything (type inference)
+        if matches!(target, AxleType::Inferred) {
+            return true;
+        }
         match (target, source) {
             (AxleType::I16, AxleType::I8) => true,
             (AxleType::I32, AxleType::I8) => true,

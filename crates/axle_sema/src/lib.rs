@@ -57,12 +57,12 @@ mod semantic_tests {
 
     #[test]
     fn test_struct_decl() {
-        assert!(analyze_source("struct Point { x: i32; y: i32; }").is_ok());
+        assert!(analyze_source("struct Point { int x, int y }").is_ok());
     }
 
     #[test]
     fn test_class_decl() {
-        assert!(analyze_source("class Counter { value: i32; }").is_ok());
+        assert!(analyze_source("class Counter { int value, }").is_ok());
     }
 
     #[test]
@@ -73,90 +73,90 @@ mod semantic_tests {
     // PASS 2: Type Checking Tests - marked ignore
     #[test]
     fn test_int_literal() {
-        assert!(analyze_source("function main(): void { var x = 42; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 42; }").is_ok());
     }
 
     #[test]
     fn test_float_literal() {
-        assert!(analyze_source("function main(): void { var x = 3.14; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 3.14; }").is_ok());
     }
 
     #[test]
     fn test_bool_literal() {
-        assert!(analyze_source("function main(): void { var x = true; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = true; }").is_ok());
     }
 
     #[test]
     fn test_var_annotation() {
-        assert!(analyze_source("function main(): void { var x: i32 = 42; }").is_ok());
+        assert!(analyze_source("function main(): void { int x = 42; }").is_ok());
     }
 
     // Binary operators - marked ignore
     #[test]
     fn test_addition() {
-        assert!(analyze_source("function main(): void { var x = 1 + 2; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 1 + 2; }").is_ok());
     }
 
     #[test]
     fn test_multiplication() {
-        assert!(analyze_source("function main(): void { var x = 3 * 4; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 3 * 4; }").is_ok());
     }
 
     #[test]
     fn test_subtraction() {
-        assert!(analyze_source("function main(): void { var x = 5 - 3; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 5 - 3; }").is_ok());
     }
 
     #[test]
     fn test_division() {
-        assert!(analyze_source("function main(): void { var x = 10 / 2; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 10 / 2; }").is_ok());
     }
 
     #[test]
     fn test_modulo() {
-        assert!(analyze_source("function main(): void { var x = 10 % 3; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 10 % 3; }").is_ok());
     }
 
     // Comparisons - marked ignore
     #[test]
     fn test_equality() {
-        assert!(analyze_source("function main(): void { var x = 1 == 1; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 1 == 1; }").is_ok());
     }
 
     #[test]
     fn test_inequality() {
-        assert!(analyze_source("function main(): void { var x = 1 != 2; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 1 != 2; }").is_ok());
     }
 
     #[test]
     fn test_less_than() {
-        assert!(analyze_source("function main(): void { var x = 1 < 2; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 1 < 2; }").is_ok());
     }
 
     #[test]
     fn test_greater_than() {
-        assert!(analyze_source("function main(): void { var x = 2 > 1; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 2 > 1; }").is_ok());
     }
 
     #[test]
     fn test_less_equal() {
-        assert!(analyze_source("function main(): void { var x = 1 <= 2; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 1 <= 2; }").is_ok());
     }
 
     #[test]
     fn test_greater_equal() {
-        assert!(analyze_source("function main(): void { var x = 2 >= 1; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 2 >= 1; }").is_ok());
     }
 
     // Logical operators - marked ignore
     #[test]
     fn test_logical_and() {
-        assert!(analyze_source("function main(): void { var x = true && false; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = true && false; }").is_ok());
     }
 
     #[test]
     fn test_logical_or() {
-        assert!(analyze_source("function main(): void { var x = true || false; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = true || false; }").is_ok());
     }
 
     // Control flow - marked ignore
@@ -173,7 +173,7 @@ mod semantic_tests {
     // Error cases - marked ignore
     #[test]
     fn test_undefined_variable_error() {
-        assert!(analyze_source("function main(): void { var x = y; }").is_err());
+        assert!(analyze_source("function main(): void { auto x = y; }").is_err());
     }
 
     #[test]
@@ -183,7 +183,7 @@ mod semantic_tests {
 
     #[test]
     fn test_duplicate_variable_error() {
-        let src = "function main(): void { var x = 1; var x = 2; }";
+        let src = "function main(): void { auto x = 1; auto x = 2; }";
         assert!(analyze_source(src).is_err());
     }
 
@@ -200,19 +200,19 @@ mod semantic_tests {
     // Variable scoping - marked ignore
     #[test]
     fn test_variable_shadowing() {
-        let src = "function main(): void { var x = 1; if (true) { var x = 2; } }";
+        let src = "function main(): void { auto x = 1; if (true) { auto x = 2; } }";
         assert!(analyze_source(src).is_ok());
     }
 
     // Immutability - marked ignore
     #[test]
     fn test_immut_variable() {
-        assert!(analyze_source("function main(): void { immut x = 42; }").is_ok());
+        assert!(analyze_source("function main(): void { const auto x = 42; }").is_ok());
     }
 
     #[test]
     fn test_mutable_variable() {
-        assert!(analyze_source("function main(): void { mut x = 42; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = 42; }").is_ok());
     }
 
     // Return types - marked ignore
@@ -235,19 +235,19 @@ mod semantic_tests {
 
     #[test]
     fn test_global_and_local_vars() {
-        let src = "var global = 10; function main(): void { var local = 20; }";
+        let src = "auto global = 10; function main(): void { auto local = 20; }";
         assert!(analyze_source(src).is_ok());
     }
 
     // Complex expressions - marked ignore
     #[test]
     fn test_nested_arithmetic() {
-        assert!(analyze_source("function main(): void { var x = (1 + 2) * 3; }").is_ok());
+        assert!(analyze_source("function main(): void { auto x = (1 + 2) * 3; }").is_ok());
     }
 
     #[test]
     fn test_comparison_chain() {
-        let src = "function main(): void { var x = 1 < 2; var y = 2 > 1; }";
+        let src = "function main(): void { auto x = 1 < 2; auto y = 2 > 1; }";
         assert!(analyze_source(src).is_ok());
     }
 
@@ -262,17 +262,17 @@ mod semantic_tests {
     // Arithmetic errors - marked ignore
     #[test]
     fn test_arithmetic_on_string_error() {
-        let src = "function main(): void { var x = \"hello\" + 5; }";
+        let src = "function main(): void { auto x = \"hello\" + 5; }";
         assert!(analyze_source(src).is_err());
     }
 
     #[test]
     fn test_logical_and_non_bool_error() {
-        assert!(analyze_source("function main(): void { var x = 1 && 2; }").is_err());
+        assert!(analyze_source("function main(): void { auto x = 1 && 2; }").is_err());
     }
 
     #[test]
     fn test_logical_or_non_bool_error() {
-        assert!(analyze_source("function main(): void { var x = 1 || 2; }").is_err());
+        assert!(analyze_source("function main(): void { auto x = 1 || 2; }").is_err());
     }
 }
