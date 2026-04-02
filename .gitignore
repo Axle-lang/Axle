@@ -224,6 +224,17 @@ __pycache__/
 node_modules/
 
 ################################################################################
+# Build Scripts & Locks
+################################################################################
+
+# Local build scripts (LLVM configuration)
+build.rs
+crates/*/build.rs
+
+# Session locks
+*.lock
+
+################################################################################
 # Misc
 ################################################################################
 
@@ -241,3 +252,6 @@ node_modules/
 # Vagrant
 .vagrant/
 Vagrantfile.local
+
+# Claude
+.claude/settings.local.json
