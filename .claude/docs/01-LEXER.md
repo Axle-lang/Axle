@@ -56,9 +56,8 @@ pub enum Token {
 
 ```rust
 // Déclarations
-#[token("var")]         Var,
-#[token("immut")]       Immut,
-#[token("mut")]         Mut,
+#[token("const")]       Const,      // Immutable constant
+#[token("auto")]        Auto,       // Type inference
 #[token("function")]    Function,
 #[token("class")]       Class,
 #[token("struct")]      Struct,
@@ -124,10 +123,12 @@ pub enum Token {
 #[token("is")]          Is,
 #[token("of")]          Of,
 #[token("in")]          In,
+#[token("auto")]        Auto,       // Type inference (already in declarations)
 ```
 
 ### 2.2 Types primitifs (aussi mots-clés)
 
+**Types Rust-style (exacts):**
 ```rust
 #[token("i8")]          TypeI8,
 #[token("i16")]         TypeI16,
@@ -142,6 +143,15 @@ pub enum Token {
 #[token("bool")]        TypeBool,
 #[token("char")]        TypeChar,
 #[token("string")]      TypeString,
+```
+
+**Types Java-style (aliases pour compatibilité):**
+```rust
+#[token("int")]         TypeInt,    // alias pour i32
+#[token("short")]       TypeShort,  // alias pour i16
+#[token("long")]        TypeLong,   // alias pour i64
+#[token("float")]       TypeFloat,  // alias pour f32
+#[token("double")]      TypeDouble, // alias pour f64
 ```
 
 ### 2.3 Symboles et opérateurs
@@ -366,9 +376,8 @@ use logos::Logos;
 #[logos(skip r"/\*([^*]|\*[^/])*\*/")]  // Skip block comments
 pub enum Token {
     // === KEYWORDS ===
-    #[token("var")]         Var,
-    #[token("immut")]       Immut,
-    #[token("mut")]         Mut,
+    #[token("const")]       Const,      // Immutable constant
+    #[token("auto")]        Auto,       // Type inference
     #[token("function")]    Function,
     #[token("class")]       Class,
     #[token("struct")]      Struct,
@@ -741,14 +750,13 @@ Le lexer ne panic jamais. Les caractères invalides sont collectés dans `Vec<Le
 ```rust
 #[test]
 fn test_all_keywords() {
-    let tokens = tokenize("var immut mut function class struct interface").unwrap();
-    assert_eq!(tokens[0].token, Token::Var);
-    assert_eq!(tokens[1].token, Token::Immut);
-    assert_eq!(tokens[2].token, Token::Mut);
-    assert_eq!(tokens[3].token, Token::Function);
-    assert_eq!(tokens[4].token, Token::Class);
-    assert_eq!(tokens[5].token, Token::Struct);
-    assert_eq!(tokens[6].token, Token::Interface);
+    let tokens = tokenize("const auto function class struct interface").unwrap();
+    assert_eq!(tokens[0].token, Token::Const);
+    assert_eq!(tokens[1].token, Token::Auto);
+    assert_eq!(tokens[2].token, Token::Function);
+    assert_eq!(tokens[3].token, Token::Class);
+    assert_eq!(tokens[4].token, Token::Struct);
+    assert_eq!(tokens[5].token, Token::Interface);
 }
 ```
 
@@ -823,15 +831,15 @@ fn test_operator_priority() {
 ```rust
 #[test]
 fn test_line_comment() {
-    let tokens = tokenize("var x // this is a comment\nvar y").unwrap();
+    let tokens = tokenize("int x // this is a comment\nint y").unwrap();
     // Le commentaire doit être ignoré
-    assert_eq!(tokens.len(), 5); // var x var y EOF
+    assert_eq!(tokens.len(), 5); // int x int y EOF
 }
 
 #[test]
 fn test_block_comment() {
-    let tokens = tokenize("var /* skip */ x").unwrap();
-    assert_eq!(tokens.len(), 3); // var x EOF
+    let tokens = tokenize("int /* skip */ x").unwrap();
+    assert_eq!(tokens.len(), 3); // int x EOF
 }
 
 #[test]
@@ -872,7 +880,7 @@ fn test_function_with_types() {
 
 #[test]
 fn test_spawn_expression() {
-    let source = "var result = spawn fetchUser(123);";
+    let source = "auto result = spawn fetchUser(123);";
     let tokens = tokenize(source).unwrap();
     assert!(tokens.iter().any(|t| t.token == Token::Spawn));
 }

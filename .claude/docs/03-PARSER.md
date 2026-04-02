@@ -191,8 +191,6 @@ fn parse_declaration(&mut self) -> Result<Declaration, ParseError> {
 
     let kind = match self.peek() {
         Token::Function  => DeclarationKind::Function(self.parse_function_decl()?),
-        Token::Var | Token::Immut | Token::Mut
-                         => DeclarationKind::Variable(self.parse_variable_decl()?),
         Token::Struct    => DeclarationKind::Struct(self.parse_struct_decl()?),
         Token::Class     => DeclarationKind::Class(self.parse_class_decl()?),
         Token::Interface => DeclarationKind::Interface(self.parse_interface_decl()?),
@@ -208,8 +206,10 @@ fn parse_declaration(&mut self) -> Result<Declaration, ParseError> {
 ### Function
 
 ```
-function NAME<T>(param: Type, ...) : ReturnType throws Ex1, Ex2 { body }
+function NAME<T>(Type param, ...) : ReturnType throws Ex1, Ex2 { body }
 ```
+
+**Syntaxe C++-style : type avant le paramètre.**
 
 ```rust
 fn parse_function_decl(&mut self) -> Result<FunctionDecl, ParseError> {
@@ -231,29 +231,59 @@ fn parse_function_decl(&mut self) -> Result<FunctionDecl, ParseError> {
 
 ### Variable
 
+**Syntaxe C++/Java-style avec types Java et type inference:**
+
 ```
-var x: i32 = 42;
-immut PI: f64 = 3.14;
-shared var counter: i64 = 0;
-atomic var count: i64 = 0;
+int x = 42;                           // mutable
+const double PI = 3.14;               // immutable constant
+shared long counter = 0;              // thread-safe shared
+atomic boolean flag = false;          // atomic
+volatile int sensor = 0;              // volatile
+auto result = computeValue();         // type inference
+String name = "Alice";                // custom type
 ```
+
+**Implementation:**
 
 ```rust
 fn parse_variable_decl(&mut self) -> Result<VariableDecl, ParseError> {
-    let mutability = match self.peek() {
-        Token::Var   => { self.advance(); Mutability::Var }
-        Token::Immut => { self.advance(); Mutability::Immut }
-        Token::Mut   => { self.advance(); Mutability::Mut }
-        _ => return Err(self.error("Expected var/immut/mut")),
-    };
+    // Parse optional modifiers
+    let is_const = self.match_token(&Token::Const);
     let is_shared = self.match_token(&Token::Shared);
     let is_atomic = self.match_token(&Token::Atomic);
     let is_volatile = self.match_token(&Token::Volatile);
+
+    // Parse type (must come first in C++ style)
+    let var_type = self.parse_type()?;
+
+    // Parse variable name
     let name = self.expect_identifier()?;
-    let var_type = if self.match_token(&Token::Colon) { Some(self.parse_type()?) } else { None };
-    let initializer = if self.match_token(&Token::Assign) { Some(self.parse_expression()?) } else { None };
+
+    // Parse optional initializer
+    let initializer = if self.match_token(&Token::Assign) {
+        Some(self.parse_expression()?)
+    } else {
+        None
+    };
+
     self.expect(Token::Semicolon)?;
-    Ok(VariableDecl { name, var_type, initializer, mutability, is_shared, is_atomic, is_volatile })
+
+    // Determine mutability: const = immutable, otherwise mutable
+    let mutability = if is_const {
+        Mutability::Const
+    } else {
+        Mutability::Mutable
+    };
+
+    Ok(VariableDecl {
+        name,
+        var_type: Some(var_type),
+        initializer,
+        mutability,
+        is_shared,
+        is_atomic,
+        is_volatile,
+    })
 }
 ```
 
@@ -288,8 +318,8 @@ fn parse_struct_decl(&mut self) -> Result<StructDecl, ParseError> {
 
 ```
 class Dog extends Animal implements Serializable {
-    breed: string;
-    constructor(name: string, breed: string) { super(name); this.breed = breed; }
+    String breed;
+    constructor(String name, String breed) { super(name); this.breed = breed; }
     speak() : void { print("Woof!"); }
     ~destructor() { cleanup(); }
 }
@@ -1153,35 +1183,35 @@ fn error(&self, message: &str) -> ParseError {
 
 ```rust
 #[test] fn test_parse_function_no_params() { parse_ok("function foo() : void {}"); }
-#[test] fn test_parse_function_with_params() { parse_ok("function add(a: i32, b: i32) : i32 { return a + b; }"); }
+#[test] fn test_parse_function_with_params() { parse_ok("function add(int a, int b) : int { return a + b; }"); }
 #[test] fn test_parse_function_throws() { parse_ok("function f() : void throws IOException {}"); }
 #[test] fn test_parse_struct() { parse_ok("struct User { id: i64, name: string, }"); }
 #[test] fn test_parse_class_full() { parse_ok("class Dog extends Animal implements Serializable { breed: string; constructor(b: string) { this.breed = b; } speak() : void { } ~destructor() { } }"); }
 #[test] fn test_parse_interface() { parse_ok("interface Closable { close() : void; }"); }
 #[test] fn test_parse_import() { parse_ok(r#"import { ArrayList } from "std/collections";"#); }
-#[test] fn test_parse_variable() { parse_ok("var x: i32 = 42;"); }
-#[test] fn test_parse_immut() { parse_ok("immut PI: f64 = 3.14;"); }
-#[test] fn test_parse_shared_var() { parse_ok("shared var counter: i64 = 0;"); }
+#[test] fn test_parse_variable() { parse_ok("int x = 42;"); }
+#[test] fn test_parse_const() { parse_ok("const double PI = 3.14;"); }
+#[test] fn test_parse_shared_var() { parse_ok("shared long counter = 0;"); }
 ```
 
 ### Expressions
 
 ```rust
 #[test] fn test_arithmetic_precedence() { /* 1 + 2 * 3 → Add(1, Mul(2, 3)) */ }
-#[test] fn test_comparison() { parse_ok("var x = a > b;"); }
-#[test] fn test_ternary() { parse_ok("var x = a > b ? 1 : 2;"); }
-#[test] fn test_spawn() { parse_ok("var f = spawn fetchUser(123);"); }
-#[test] fn test_malloc() { parse_ok("var p = malloc<i32>(10);"); }
+#[test] fn test_comparison() { parse_ok("auto x = a > b;"); }
+#[test] fn test_ternary() { parse_ok("auto x = a > b ? 1 : 2;"); }
+#[test] fn test_spawn() { parse_ok("auto f = spawn fetchUser(123);"); }
+#[test] fn test_malloc() { parse_ok("auto p = malloc<i32>(10);"); }
 #[test] fn test_method_call() { parse_ok("list.add(42);"); }
-#[test] fn test_field_access() { parse_ok("var x = user.name;"); }
-#[test] fn test_index_access() { parse_ok("var x = arr[0];"); }
-#[test] fn test_cast() { parse_ok("var x = y as f64;"); }
+#[test] fn test_field_access() { parse_ok("auto x = user.name;"); }
+#[test] fn test_index_access() { parse_ok("auto x = arr[0];"); }
+#[test] fn test_cast() { parse_ok("auto x = y as f64;"); }
 #[test] fn test_type_check() { parse_ok("if (x is string) {}"); }
-#[test] fn test_safe_nav() { parse_ok("var x = user?.name;"); }
+#[test] fn test_safe_nav() { parse_ok("auto x = user?.name;"); }
 #[test] fn test_lambda() { parse_ok("list.map(x => x * 2);"); }
-#[test] fn test_struct_init() { parse_ok(r#"var u = User { id: 1, name: "Alice" };"#); }
-#[test] fn test_string_interpolation() { parse_ok(r#"var s = "Hello ${name}!";"#); }
-#[test] fn test_address_of_deref() { parse_ok("var p = &x; var v = *p;"); }
+#[test] fn test_struct_init() { parse_ok(r#"auto u = User { id: 1, name: "Alice" };"#); }
+#[test] fn test_string_interpolation() { parse_ok(r#"auto s = "Hello ${name}!";"#); }
+#[test] fn test_address_of_deref() { parse_ok("auto p = &x; auto v = *p;"); }
 ```
 
 ### Statements
@@ -1189,8 +1219,8 @@ fn error(&self, message: &str) -> ParseError {
 ```rust
 #[test] fn test_if_else() { parse_ok("if (x > 0) { } else { }"); }
 #[test] fn test_if_else_if() { parse_ok("if (x > 0) { } else if (x < 0) { } else { }"); }
-#[test] fn test_for_classic() { parse_ok("for (mut i = 0; i < 10; i++) { }"); }
-#[test] fn test_for_each() { parse_ok("for (var item of list) { }"); }
+#[test] fn test_for_classic() { parse_ok("for (int i = 0; i < 10; i++) { }"); }
+#[test] fn test_for_each() { parse_ok("for (auto item of list) { }"); }
 #[test] fn test_while() { parse_ok("while (running) { }"); }
 #[test] fn test_do_while() { parse_ok("do { } while (running);"); }
 #[test] fn test_try_catch() { parse_ok("try { f(); } catch (IOException e) { }"); }
@@ -1250,7 +1280,7 @@ fn parse_fail(source: &str) {
 ## 11. Critères de Validation
 
 - [ ] `cargo test -p axle_parser` — tous les tests passent
-- [ ] Parse toutes les déclarations : function, var, struct, class, interface, enum, import
+- [ ] Parse toutes les déclarations : function, variables (type name = val), struct, class, interface, enum, import
 - [ ] Parse tous les statements : if, for, for-each, while, do-while, try/catch, defer, unset, synchronized, throw
 - [ ] Parse toutes les expressions avec la bonne précédence
 - [ ] String interpolation fonctionne

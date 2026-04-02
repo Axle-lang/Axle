@@ -208,9 +208,8 @@ pub struct VariableDecl {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mutability {
-    Var,     // var (mutable par défaut)
-    Immut,   // immut (constant)
-    Mut,     // mut (explicitement mutable)
+    Mutable, // mutable by default (no const keyword)
+    Const,   // immutable (const keyword)
 }
 
 #[derive(Debug, Clone)]
