@@ -187,7 +187,7 @@ impl Parser {
             if matches!(
                 self.peek(),
                 Token::Function
-                    | Token::Var
+                    | Token::Const
                     | Token::Struct
                     | Token::Class
                     | Token::If
@@ -336,6 +336,51 @@ pub fn compound_to_binary_op(token: &Token) -> BinaryOp {
         Token::SlashAssign => BinaryOp::Div,
         Token::PercentAssign => BinaryOp::Mod,
         _ => panic!("Not a compound assignment operator: {:?}", token),
+    }
+}
+
+impl Parser {
+    /// Check if current token can start a variable declaration.
+    /// Rule: const/shared/atomic/volatile keyword, OR type_token followed by identifier
+    pub fn is_variable_decl_start(&self) -> bool {
+        match self.peek() {
+            Token::Const | Token::Shared | Token::Atomic | Token::Volatile => true,
+            ref t if Self::is_type_token(t) => {
+                matches!(self.peek_ahead(1), Token::Identifier(_))
+            }
+            Token::Identifier(_) => {
+                matches!(self.peek_ahead(1), Token::Identifier(_))
+            }
+            _ => false,
+        }
+    }
+
+    /// Check if token is a primitive type keyword
+    pub fn is_type_token(t: &Token) -> bool {
+        matches!(
+            t,
+            Token::TypeI8
+                | Token::TypeI16
+                | Token::TypeI32
+                | Token::TypeI64
+                | Token::TypeU8
+                | Token::TypeU16
+                | Token::TypeU32
+                | Token::TypeU64
+                | Token::TypeF32
+                | Token::TypeF64
+                | Token::TypeBool
+                | Token::TypeChar
+                | Token::TypeString
+                | Token::Void
+                | Token::Auto
+                // Java-style aliases
+                | Token::TypeInt
+                | Token::TypeShort
+                | Token::TypeLong
+                | Token::TypeFloat
+                | Token::TypeDouble
+        )
     }
 }
 
