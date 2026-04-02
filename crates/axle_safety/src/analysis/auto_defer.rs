@@ -12,8 +12,8 @@
 //! - Manually freed
 //! - Already has defer
 
-use axle_ast::{FunctionDecl, Statement, StatementKind, ExpressionKind};
 use crate::cfg::CFG;
+use axle_ast::{ExpressionKind, FunctionDecl, Statement, StatementKind};
 
 /// Instruction to defer a free() call for a variable.
 #[derive(Debug, Clone)]
@@ -42,7 +42,10 @@ pub fn analyze(_cfg: &CFG, func: &FunctionDecl) -> Vec<DeferInstruction> {
     defers
 }
 
-fn find_defers_in_statement(stmt: &Statement, func: &FunctionDecl) -> Option<Vec<DeferInstruction>> {
+fn find_defers_in_statement(
+    stmt: &Statement,
+    func: &FunctionDecl,
+) -> Option<Vec<DeferInstruction>> {
     match &stmt.kind {
         StatementKind::VariableDecl(var) => {
             // Check if initialized with malloc
@@ -192,9 +195,7 @@ fn escape_check_in_block(block: &axle_ast::Block, var_name: &str) -> bool {
 fn escape_check_in_statement(stmt: &Statement, var_name: &str) -> bool {
     match &stmt.kind {
         // Case 1: Variable is returned
-        StatementKind::Return(Some(expr)) => {
-            variable_referenced_in_expr(expr, var_name)
-        }
+        StatementKind::Return(Some(expr)) => variable_referenced_in_expr(expr, var_name),
 
         // Case 2: Variable is assigned to something that escapes
         StatementKind::VariableDecl(var) => {
@@ -208,14 +209,10 @@ fn escape_check_in_statement(stmt: &Statement, var_name: &str) -> bool {
         }
 
         // Case 3: Variable is explicitly freed (not auto-deferred)
-        StatementKind::Free(expr) => {
-            variable_referenced_in_expr(expr, var_name)
-        }
+        StatementKind::Free(expr) => variable_referenced_in_expr(expr, var_name),
 
         // Case 4: Recursive cases in nested blocks
-        StatementKind::Block(block) => {
-            escape_check_in_block(block, var_name)
-        }
+        StatementKind::Block(block) => escape_check_in_block(block, var_name),
 
         StatementKind::If {
             then_block,
@@ -287,33 +284,29 @@ pub fn variable_referenced_in_expr(expr: &axle_ast::Expression, var_name: &str) 
         ExpressionKind::Identifier(name) => name == var_name,
 
         ExpressionKind::Binary { left, right, .. } => {
-            variable_referenced_in_expr(left, var_name) || variable_referenced_in_expr(right, var_name)
+            variable_referenced_in_expr(left, var_name)
+                || variable_referenced_in_expr(right, var_name)
         }
 
-        ExpressionKind::Unary { operand, .. } => {
-            variable_referenced_in_expr(operand, var_name)
-        }
+        ExpressionKind::Unary { operand, .. } => variable_referenced_in_expr(operand, var_name),
 
         ExpressionKind::FunctionCall { callee, args, .. } => {
             variable_referenced_in_expr(callee, var_name)
-                || args.iter().any(|arg| variable_referenced_in_expr(arg, var_name))
+                || args
+                    .iter()
+                    .any(|arg| variable_referenced_in_expr(arg, var_name))
         }
 
-        ExpressionKind::FieldAccess { object, .. } => {
-            variable_referenced_in_expr(object, var_name)
-        }
+        ExpressionKind::FieldAccess { object, .. } => variable_referenced_in_expr(object, var_name),
 
         ExpressionKind::IndexAccess { object, index } => {
-            variable_referenced_in_expr(object, var_name) || variable_referenced_in_expr(index, var_name)
+            variable_referenced_in_expr(object, var_name)
+                || variable_referenced_in_expr(index, var_name)
         }
 
-        ExpressionKind::Dereference(operand) => {
-            variable_referenced_in_expr(operand, var_name)
-        }
+        ExpressionKind::Dereference(operand) => variable_referenced_in_expr(operand, var_name),
 
-        ExpressionKind::AddressOf(operand) => {
-            variable_referenced_in_expr(operand, var_name)
-        }
+        ExpressionKind::AddressOf(operand) => variable_referenced_in_expr(operand, var_name),
 
         ExpressionKind::Ternary {
             condition,
@@ -326,18 +319,17 @@ pub fn variable_referenced_in_expr(expr: &axle_ast::Expression, var_name: &str) 
         }
 
         ExpressionKind::Assignment { target, value } => {
-            variable_referenced_in_expr(target, var_name) || variable_referenced_in_expr(value, var_name)
+            variable_referenced_in_expr(target, var_name)
+                || variable_referenced_in_expr(value, var_name)
         }
 
-        ExpressionKind::ArrayInit(exprs) => {
-            exprs.iter().any(|e| variable_referenced_in_expr(e, var_name))
-        }
+        ExpressionKind::ArrayInit(exprs) => exprs
+            .iter()
+            .any(|e| variable_referenced_in_expr(e, var_name)),
 
-        ExpressionKind::StructInit { fields, .. } => {
-            fields
-                .iter()
-                .any(|field| variable_referenced_in_expr(&field.value, var_name))
-        }
+        ExpressionKind::StructInit { fields, .. } => fields
+            .iter()
+            .any(|field| variable_referenced_in_expr(&field.value, var_name)),
 
         _ => false,
     }
@@ -366,10 +358,8 @@ mod tests {
 
     #[test]
     fn test_variable_referenced_in_identifier() {
-        let expr = axle_ast::Expression::new(
-            ExpressionKind::Identifier("x".to_string()),
-            Span::new(0, 1),
-        );
+        let expr =
+            axle_ast::Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1));
         assert!(variable_referenced_in_expr(&expr, "x"));
         assert!(!variable_referenced_in_expr(&expr, "y"));
     }

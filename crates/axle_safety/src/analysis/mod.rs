@@ -10,12 +10,12 @@
 //! - data_race: Detect shared variable races
 
 pub mod auto_defer;
-pub mod escape;
-pub mod use_after_free;
-pub mod double_free;
-pub mod null_safety;
 pub mod bounds_checking;
 pub mod data_race;
+pub mod double_free;
+pub mod escape;
+pub mod null_safety;
+pub mod use_after_free;
 
 // Re-export for convenience
 pub use self::escape::EscapeAnalysis;

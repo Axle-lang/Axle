@@ -169,12 +169,10 @@ mod tests {
     #[test]
     fn test_var_ref_in_array_init_single() {
         let expr = Expression::new(
-            ExpressionKind::ArrayInit(vec![
-                Expression::new(
-                    ExpressionKind::Identifier("x".to_string()),
-                    Span::new(0, 1),
-                ),
-            ]),
+            ExpressionKind::ArrayInit(vec![Expression::new(
+                ExpressionKind::Identifier("x".to_string()),
+                Span::new(0, 1),
+            )]),
             Span::new(0, 3),
         );
 
@@ -186,18 +184,9 @@ mod tests {
     fn test_var_ref_in_array_init_multiple() {
         let expr = Expression::new(
             ExpressionKind::ArrayInit(vec![
-                Expression::new(
-                    ExpressionKind::Identifier("x".to_string()),
-                    Span::new(0, 1),
-                ),
-                Expression::new(
-                    ExpressionKind::Identifier("y".to_string()),
-                    Span::new(3, 4),
-                ),
-                Expression::new(
-                    ExpressionKind::Identifier("z".to_string()),
-                    Span::new(6, 7),
-                ),
+                Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1)),
+                Expression::new(ExpressionKind::Identifier("y".to_string()), Span::new(3, 4)),
+                Expression::new(ExpressionKind::Identifier("z".to_string()), Span::new(6, 7)),
             ]),
             Span::new(0, 8),
         );
@@ -331,9 +320,10 @@ mod tests {
                     ExpressionKind::Identifier("malloc".to_string()),
                     Span::new(0, 6),
                 )),
-                args: vec![
-                    Expression::new(ExpressionKind::IntLiteral(10), Span::new(7, 9)),
-                ],
+                args: vec![Expression::new(
+                    ExpressionKind::IntLiteral(10),
+                    Span::new(7, 9),
+                )],
                 generic_args: vec![],
             },
             Span::new(0, 10),
@@ -413,10 +403,7 @@ mod tests {
 
     #[test]
     fn test_var_ref_with_empty_string_name() {
-        let expr = Expression::new(
-            ExpressionKind::Identifier("x".to_string()),
-            Span::new(0, 1),
-        );
+        let expr = Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1));
 
         // Should not match empty string
         assert!(!variable_referenced_in_expr(&expr, ""));
@@ -424,10 +411,7 @@ mod tests {
 
     #[test]
     fn test_var_ref_case_sensitive() {
-        let expr = Expression::new(
-            ExpressionKind::Identifier("X".to_string()),
-            Span::new(0, 1),
-        );
+        let expr = Expression::new(ExpressionKind::Identifier("X".to_string()), Span::new(0, 1));
 
         // Should be case-sensitive
         assert!(variable_referenced_in_expr(&expr, "X"));
@@ -437,26 +421,14 @@ mod tests {
     #[test]
     fn test_var_ref_in_literal_expressions() {
         // Literals should never contain variable references
-        let int_lit = Expression::new(
-            ExpressionKind::IntLiteral(42),
-            Span::new(0, 2),
-        );
-        let float_lit = Expression::new(
-            ExpressionKind::FloatLiteral(3.14),
-            Span::new(0, 4),
-        );
+        let int_lit = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2));
+        let float_lit = Expression::new(ExpressionKind::FloatLiteral(3.14), Span::new(0, 4));
         let string_lit = Expression::new(
             ExpressionKind::StringLiteral("hello".to_string()),
             Span::new(0, 7),
         );
-        let bool_lit = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 4),
-        );
-        let null_lit = Expression::new(
-            ExpressionKind::NullLiteral,
-            Span::new(0, 4),
-        );
+        let bool_lit = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4));
+        let null_lit = Expression::new(ExpressionKind::NullLiteral, Span::new(0, 4));
 
         for lit in [&int_lit, &float_lit, &string_lit, &bool_lit, &null_lit] {
             assert!(!variable_referenced_in_expr(lit, "x"));
@@ -467,10 +439,8 @@ mod tests {
     #[test]
     fn test_var_ref_deeply_nested_structure() {
         // Build a deeply nested expression: (((x)))
-        let mut expr = Expression::new(
-            ExpressionKind::Identifier("x".to_string()),
-            Span::new(0, 1),
-        );
+        let mut expr =
+            Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1));
 
         for _ in 0..10 {
             expr = Expression::new(

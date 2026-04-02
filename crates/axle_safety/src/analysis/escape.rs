@@ -5,8 +5,8 @@
 //! - MayEscape: might escape (conservative estimate)
 //! - Escaped: definitely escapes
 
-use axle_ast::FunctionDecl;
 use crate::cfg::CFG;
+use axle_ast::FunctionDecl;
 use std::collections::HashMap;
 
 /// Escape state of a pointer allocation.
@@ -90,7 +90,7 @@ impl EscapeAnalyzer {
     }
 
     fn analyze_statement(&mut self, stmt: &axle_ast::Statement) {
-        use axle_ast::{StatementKind, ExpressionKind};
+        use axle_ast::{ExpressionKind, StatementKind};
 
         match &stmt.kind {
             StatementKind::VariableDecl(var) => {

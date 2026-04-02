@@ -47,7 +47,11 @@ impl PointerState {
 }
 
 /// Check for use-after-free violations in a function.
-pub fn check(_cfg: &CFG, _func: &FunctionDecl, _escape_results: &crate::analysis::EscapeAnalysis) -> Vec<SafetyError> {
+pub fn check(
+    _cfg: &CFG,
+    _func: &FunctionDecl,
+    _escape_results: &crate::analysis::EscapeAnalysis,
+) -> Vec<SafetyError> {
     // Skip analysis for now - placeholder for future implementation
     // This would require full data flow analysis on the CFG
     // For now, we'll do a simple pass through the function body

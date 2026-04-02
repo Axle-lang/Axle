@@ -51,35 +51,22 @@ pub enum SafetyError {
     /// Null dereference: nullable pointer used without null check.
     ///
     /// Example: `var x: i32|null; x.field;`
-    NullDereference {
-        variable: String,
-        span: Span,
-    },
+    NullDereference { variable: String, span: Span },
 
     /// Conditional null dereference: pointer may be null.
     ///
     /// Example: `if (x == null) { /* ... */ } x.field;`
-    ConditionalNullDereference {
-        variable: String,
-        span: Span,
-    },
+    ConditionalNullDereference { variable: String, span: Span },
 
     /// Array bounds violation: constant index out of bounds.
     ///
     /// Example: `var a: i32[5]; a[10];`
-    OutOfBounds {
-        index: i64,
-        size: usize,
-        span: Span,
-    },
+    OutOfBounds { index: i64, size: usize, span: Span },
 
     /// Negative array index.
     ///
     /// Example: `var a: i32[5]; a[-1];`
-    NegativeIndex {
-        index: i64,
-        span: Span,
-    },
+    NegativeIndex { index: i64, span: Span },
 
     /// Data race: shared variable accessed without lock.
     ///
@@ -91,10 +78,7 @@ pub enum SafetyError {
     },
 
     /// Invalid memory model: pointer used in incompatible way.
-    InvalidMemoryModel {
-        message: String,
-        span: Span,
-    },
+    InvalidMemoryModel { message: String, span: Span },
 }
 
 impl SafetyError {
@@ -125,7 +109,11 @@ impl SafetyError {
             SafetyError::NegativeIndex { index, .. } => {
                 format!("Negative array index {}", index)
             }
-            SafetyError::DataRace { variable, access_type, .. } => {
+            SafetyError::DataRace {
+                variable,
+                access_type,
+                ..
+            } => {
                 format!(
                     "Data race: shared variable '{}' accessed for {} without lock",
                     variable, access_type
@@ -140,8 +128,12 @@ impl SafetyError {
         match self {
             SafetyError::UseAfterFree { use_span, .. } => *use_span,
             SafetyError::ConditionalUseAfterFree { use_span, .. } => *use_span,
-            SafetyError::DoubleFree { second_free_span, .. } => *second_free_span,
-            SafetyError::ConditionalDoubleFree { second_free_span, .. } => *second_free_span,
+            SafetyError::DoubleFree {
+                second_free_span, ..
+            } => *second_free_span,
+            SafetyError::ConditionalDoubleFree {
+                second_free_span, ..
+            } => *second_free_span,
             SafetyError::NullDereference { span, .. } => *span,
             SafetyError::ConditionalNullDereference { span, .. } => *span,
             SafetyError::OutOfBounds { span, .. } => *span,

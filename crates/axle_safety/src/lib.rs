@@ -13,9 +13,9 @@
 //! 7. Run bounds checking (static array index validation)
 //! 8. Run data race detection (shared variable access)
 
-mod error;
-mod cfg;
 mod analysis;
+mod cfg;
+mod error;
 
 #[cfg(test)]
 mod integration_tests;
@@ -29,10 +29,10 @@ mod error_comprehensive_tests;
 #[cfg(test)]
 mod escape_auto_defer_advanced_tests;
 
+pub use cfg::{BasicBlock, BlockId, CfgBuilder, CFG};
 pub use error::{SafetyError, SafetyResult};
-pub use cfg::{CFG, BasicBlock, BlockId, CfgBuilder};
 
-use axle_ast::{Program, FunctionDecl};
+use axle_ast::{FunctionDecl, Program};
 
 /// Memory safety analyzer.
 pub struct SafetyAnalyzer {
@@ -42,9 +42,7 @@ pub struct SafetyAnalyzer {
 impl SafetyAnalyzer {
     /// Create a new safety analyzer.
     pub fn new() -> Self {
-        Self {
-            errors: Vec::new(),
-        }
+        Self { errors: Vec::new() }
     }
 
     /// Analyze a program for safety violations.

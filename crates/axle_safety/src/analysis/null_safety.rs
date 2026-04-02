@@ -14,9 +14,9 @@ use axle_ast::FunctionDecl;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
 pub enum NullState {
-    NotNull,    // Guaranteed not null
-    MaybeNull,  // Might be null
-    Null,       // Definitely null
+    NotNull,   // Guaranteed not null
+    MaybeNull, // Might be null
+    Null,      // Definitely null
 }
 
 impl NullState {

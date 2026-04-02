@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod tests {
-    use crate::error::{SafetyError, AccessType};
+    use crate::error::{AccessType, SafetyError};
     use axle_ast::span::Span;
 
     // ============ USE-AFTER-FREE ERROR TESTS ============
