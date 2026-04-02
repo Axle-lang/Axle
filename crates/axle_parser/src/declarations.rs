@@ -27,7 +27,7 @@ impl Parser {
             Token::Enum => self.parse_enum_decl()?,
             Token::TypeAlias => self.parse_type_alias()?,
             Token::Import => self.parse_import()?,
-            Token::Var | Token::Mut | Token::Immut => {
+            _ if self.is_variable_decl_start() => {
                 let var_decl = self.parse_variable_decl()?;
                 DeclarationKind::Variable(var_decl)
             }
@@ -78,7 +78,7 @@ impl Parser {
         }))
     }
 
-    /// Parse struct declaration
+    /// Parse struct declaration (C++ style: type name, type name)
     fn parse_struct_decl(&mut self) -> Result<DeclarationKind, ParseError> {
         self.expect(Token::Struct)?;
         let name = self.expect_identifier()?;
@@ -90,12 +90,18 @@ impl Parser {
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
             let field_start = self.current_span();
-            let field_name = self.expect_identifier()?;
-            self.expect(Token::Colon)?;
-            let field_type = self.parse_type()?;
 
-            // Optional semicolon
-            self.match_token(&Token::Semicolon);
+            // Parse type first (C++ style: type field_name)
+            let field_type = self.parse_type()?;
+            let field_name = self.expect_identifier()?;
+
+            // Expect comma or semicolon as separator (optional before closing brace)
+            if !self.check(&Token::RBrace)
+                && !self.match_token(&Token::Comma)
+                && !self.match_token(&Token::Semicolon)
+            {
+                return Err(self.error("Expected ',' or ';' after struct field"));
+            }
 
             fields.push(StructField {
                 name: field_name,
@@ -177,11 +183,10 @@ impl Parser {
                     generic_params: vec![],
                 }));
             } else {
-                // Field
+                // Field (C++ style: type name)
                 let field_start = self.current_span();
-                let field_name = self.expect_identifier()?;
-                self.expect(Token::Colon)?;
                 let field_type = self.parse_type()?;
+                let field_name = self.expect_identifier()?;
 
                 // Optional initializer
                 let _initializer = if self.match_token(&Token::Assign) {
@@ -190,7 +195,13 @@ impl Parser {
                     None
                 };
 
-                self.match_token(&Token::Semicolon);
+                // Expect comma or semicolon as separator (optional before closing brace)
+                if !self.check(&Token::RBrace)
+                    && !self.match_token(&Token::Comma)
+                    && !self.match_token(&Token::Semicolon)
+                {
+                    return Err(self.error("Expected ',' or ';' after class field"));
+                }
 
                 members.push(ClassMember::Field(StructField {
                     name: field_name,
@@ -522,7 +533,7 @@ mod tests {
 
     #[test]
     fn test_parse_struct_decl() {
-        let source = "struct Point { x: i32; y: i32; }";
+        let source = "struct Point { i32 x, i32 y }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -542,7 +553,7 @@ mod tests {
 
     #[test]
     fn test_parse_class_decl() {
-        let source = "class Counter { value: i32; }";
+        let source = "class Counter { i32 value, }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -615,7 +626,7 @@ mod tests {
 
     #[test]
     fn test_parse_variable_decl() {
-        let source = "var x: i32 = 42;";
+        let source = "i32 x = 42;";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
