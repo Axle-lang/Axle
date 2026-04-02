@@ -480,6 +480,7 @@ impl Parser {
                             param_type: None,
                         }],
                         body: axle_ast::LambdaBody::Expression(Box::new(body_expr)),
+                        is_async: false,
                     },
                     start,
                 ));

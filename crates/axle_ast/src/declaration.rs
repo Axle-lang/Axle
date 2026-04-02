@@ -85,6 +85,7 @@ pub struct FunctionDecl {
     /// Exception types that can be thrown (must be classes extending Exception)
     pub throws: Vec<AxleType>,
     pub is_synchronized: bool,
+    pub is_async: bool,
     pub generic_params: Vec<GenericParam>,
 }
 
@@ -241,6 +242,7 @@ mod tests {
             body: Block::empty(Span::new(0, 0)),
             throws: vec![],
             is_synchronized: false,
+            is_async: false,
             generic_params: vec![],
         };
         let decl = Declaration::new(
@@ -297,6 +299,7 @@ mod tests {
             body: Block::empty(Span::new(0, 0)),
             throws: vec![],
             is_synchronized: false,
+            is_async: false,
             generic_params: vec![],
         };
         assert_eq!(func.name, "add");

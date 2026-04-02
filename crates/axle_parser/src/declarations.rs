@@ -19,15 +19,51 @@ impl Parser {
         // Parse export modifier
         let is_export = self.match_token(&Token::Export);
 
+        // Check for async keyword (only before function)
+        let is_async = self.match_token(&Token::Async);
+
         let kind = match self.peek() {
-            Token::Function => self.parse_function_decl()?,
-            Token::Struct => self.parse_struct_decl()?,
-            Token::Class => self.parse_class_decl()?,
-            Token::Interface => self.parse_interface_decl()?,
-            Token::Enum => self.parse_enum_decl()?,
-            Token::TypeAlias => self.parse_type_alias()?,
-            Token::Import => self.parse_import()?,
+            Token::Function => self.parse_function_decl(is_async)?,
+            Token::Struct => {
+                if is_async {
+                    return Err(self.error("async cannot be applied to struct"));
+                }
+                self.parse_struct_decl()?
+            }
+            Token::Class => {
+                if is_async {
+                    return Err(self.error("async cannot be applied to class"));
+                }
+                self.parse_class_decl()?
+            }
+            Token::Interface => {
+                if is_async {
+                    return Err(self.error("async cannot be applied to interface"));
+                }
+                self.parse_interface_decl()?
+            }
+            Token::Enum => {
+                if is_async {
+                    return Err(self.error("async cannot be applied to enum"));
+                }
+                self.parse_enum_decl()?
+            }
+            Token::TypeAlias => {
+                if is_async {
+                    return Err(self.error("async cannot be applied to type alias"));
+                }
+                self.parse_type_alias()?
+            }
+            Token::Import => {
+                if is_async {
+                    return Err(self.error("async cannot be applied to import"));
+                }
+                self.parse_import()?
+            }
             _ if self.is_variable_decl_start() => {
+                if is_async {
+                    return Err(self.error("async cannot be applied to variable declaration"));
+                }
                 let var_decl = self.parse_variable_decl()?;
                 DeclarationKind::Variable(var_decl)
             }
@@ -40,8 +76,8 @@ impl Parser {
         Ok(decl)
     }
 
-    /// Parse function declaration
-    fn parse_function_decl(&mut self) -> Result<DeclarationKind, ParseError> {
+    /// Parse function declaration (with optional async flag)
+    fn parse_function_decl(&mut self, is_async: bool) -> Result<DeclarationKind, ParseError> {
         self.expect(Token::Function)?;
         let name = self.expect_identifier()?;
 
@@ -74,6 +110,7 @@ impl Parser {
             body,
             throws,
             is_synchronized: false,
+            is_async,
             generic_params,
         }))
     }
@@ -180,6 +217,7 @@ impl Parser {
                     body,
                     throws,
                     is_synchronized: false,
+                    is_async: false,
                     generic_params: vec![],
                 }));
             } else {
@@ -637,6 +675,44 @@ mod tests {
                     assert!(var.initializer.is_some());
                 }
                 _ => panic!("Expected variable declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_async_function_decl() {
+        let source = "async function fetchUrl(url: string): string { return url; }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Function(func) => {
+                    assert_eq!(func.name, "fetchUrl");
+                    assert!(func.is_async);
+                    assert_eq!(func.params.len(), 1);
+                    assert_eq!(func.params[0].name, "url");
+                }
+                _ => panic!("Expected function declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_sync_function_not_async() {
+        let source = "function compute(x: i32): i32 { return x * x; }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Function(func) => {
+                    assert_eq!(func.name, "compute");
+                    assert!(!func.is_async);
+                }
+                _ => panic!("Expected function declaration"),
             },
             Err(e) => panic!("Parse error: {:?}", e),
         }

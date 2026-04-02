@@ -3,8 +3,10 @@
 #[cfg(test)]
 mod tests {
     use crate::cfg::CfgBuilder;
-    use axle_ast::{FunctionDecl, Statement, StatementKind, Block, Expression, ExpressionKind, Span};
     use axle_ast::types::AxleType;
+    use axle_ast::{
+        Block, Expression, ExpressionKind, FunctionDecl, Span, Statement, StatementKind,
+    };
 
     fn create_function_with_body(statements: Vec<Statement>) -> FunctionDecl {
         FunctionDecl {
@@ -14,15 +16,13 @@ mod tests {
             body: Block::new(statements, Span::new(0, 1)),
             throws: vec![],
             is_synchronized: false,
+            is_async: false,
             generic_params: vec![],
         }
     }
 
     fn create_return_statement() -> Statement {
-        Statement::new(
-            StatementKind::Return(None),
-            Span::new(0, 1),
-        )
+        Statement::new(StatementKind::Return(None), Span::new(0, 1))
     }
 
     fn create_break_statement() -> Statement {
@@ -48,10 +48,8 @@ mod tests {
 
     #[test]
     fn test_cfg_multiple_statements_linear() {
-        let func = create_function_with_body(vec![
-            create_break_statement(),
-            create_continue_statement(),
-        ]);
+        let func =
+            create_function_with_body(vec![create_break_statement(), create_continue_statement()]);
         let cfg = CfgBuilder::build_from_function(&func);
 
         // Linear flow should have entry → exit
@@ -61,23 +59,18 @@ mod tests {
 
     #[test]
     fn test_cfg_if_without_else() {
-        let condition = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 1),
-        );
+        let condition = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1));
         let then_block = Block::empty(Span::new(0, 1));
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::If {
-                    condition,
-                    then_block,
-                    else_block: None,
-                    else_if: None,
-                },
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::If {
+                condition,
+                then_block,
+                else_block: None,
+                else_if: None,
+            },
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 
@@ -88,24 +81,19 @@ mod tests {
 
     #[test]
     fn test_cfg_if_with_else() {
-        let condition = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 1),
-        );
+        let condition = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1));
         let then_block = Block::empty(Span::new(0, 1));
         let else_block = Block::empty(Span::new(0, 1));
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::If {
-                    condition,
-                    then_block,
-                    else_block: Some(else_block),
-                    else_if: None,
-                },
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::If {
+                condition,
+                then_block,
+                else_block: Some(else_block),
+                else_if: None,
+            },
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 
@@ -116,18 +104,12 @@ mod tests {
 
     #[test]
     fn test_cfg_nested_if() {
-        let inner_cond = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 1),
-        );
+        let inner_cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1));
         let inner_then = Block::empty(Span::new(0, 1));
 
-        let outer_cond = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 1),
-        );
-        let outer_then = Block::new(vec![
-            Statement::new(
+        let outer_cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1));
+        let outer_then = Block::new(
+            vec![Statement::new(
                 StatementKind::If {
                     condition: inner_cond,
                     then_block: inner_then,
@@ -135,20 +117,19 @@ mod tests {
                     else_if: None,
                 },
                 Span::new(0, 1),
-            ),
-        ], Span::new(0, 1));
+            )],
+            Span::new(0, 1),
+        );
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::If {
-                    condition: outer_cond,
-                    then_block: outer_then,
-                    else_block: None,
-                    else_if: None,
-                },
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::If {
+                condition: outer_cond,
+                then_block: outer_then,
+                else_block: None,
+                else_if: None,
+            },
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 
@@ -158,18 +139,13 @@ mod tests {
 
     #[test]
     fn test_cfg_while_loop() {
-        let condition = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 1),
-        );
+        let condition = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1));
         let body = Block::empty(Span::new(0, 1));
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::While { condition, body },
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::While { condition, body },
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 
@@ -177,7 +153,9 @@ mod tests {
         let blocks: Vec<_> = cfg.blocks.values().collect();
         let has_back_edge = blocks.iter().any(|b| {
             b.successors.iter().any(|succ| {
-                cfg.block(*succ).map(|sb| sb.successors.contains(&b.id)).unwrap_or(false)
+                cfg.block(*succ)
+                    .map(|sb| sb.successors.contains(&b.id))
+                    .unwrap_or(false)
             })
         });
         assert!(has_back_edge || blocks.len() > 2); // Back edge or multiple blocks
@@ -191,17 +169,15 @@ mod tests {
         ));
         let body = Block::empty(Span::new(0, 1));
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::ForLoop {
-                    init: None,
-                    condition,
-                    update: None,
-                    body,
-                },
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::ForLoop {
+                init: None,
+                condition,
+                update: None,
+                body,
+            },
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 
@@ -217,16 +193,14 @@ mod tests {
         );
         let body = Block::empty(Span::new(0, 1));
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::ForEach {
-                    variable: "item".to_string(),
-                    iterable,
-                    body,
-                },
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::ForEach {
+                variable: "item".to_string(),
+                iterable,
+                body,
+            },
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 
@@ -236,36 +210,29 @@ mod tests {
 
     #[test]
     fn test_cfg_nested_loops() {
-        let outer_cond = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 1),
-        );
+        let outer_cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1));
 
-        let inner_cond = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 1),
-        );
+        let inner_cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1));
         let inner_body = Block::empty(Span::new(0, 1));
 
-        let outer_body = Block::new(vec![
-            Statement::new(
+        let outer_body = Block::new(
+            vec![Statement::new(
                 StatementKind::While {
                     condition: inner_cond,
                     body: inner_body,
                 },
                 Span::new(0, 1),
-            ),
-        ], Span::new(0, 1));
+            )],
+            Span::new(0, 1),
+        );
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::While {
-                    condition: outer_cond,
-                    body: outer_body,
-                },
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::While {
+                condition: outer_cond,
+                body: outer_body,
+            },
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 
@@ -275,16 +242,10 @@ mod tests {
 
     #[test]
     fn test_cfg_if_with_else_if() {
-        let cond1 = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 1),
-        );
+        let cond1 = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1));
         let then1 = Block::empty(Span::new(0, 1));
 
-        let cond2 = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 1),
-        );
+        let cond2 = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1));
         let then2 = Block::empty(Span::new(0, 1));
 
         let else_if_stmt = Box::new(Statement::new(
@@ -297,17 +258,15 @@ mod tests {
             Span::new(0, 1),
         ));
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::If {
-                    condition: cond1,
-                    then_block: then1,
-                    else_block: None,
-                    else_if: Some(else_if_stmt),
-                },
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::If {
+                condition: cond1,
+                then_block: then1,
+                else_block: None,
+                else_if: Some(else_if_stmt),
+            },
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 
@@ -319,15 +278,13 @@ mod tests {
     fn test_cfg_try_catch() {
         let try_block = Block::empty(Span::new(0, 1));
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::TryCatch {
-                    try_block,
-                    catches: vec![],
-                },
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::TryCatch {
+                try_block,
+                catches: vec![],
+            },
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 
@@ -339,12 +296,10 @@ mod tests {
     fn test_cfg_block_statement() {
         let inner_block = Block::empty(Span::new(0, 1));
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::Block(Box::new(inner_block)),
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::Block(Box::new(inner_block)),
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 
@@ -356,38 +311,31 @@ mod tests {
 
     #[test]
     fn test_cfg_if_loop_combination() {
-        let if_cond = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 1),
-        );
+        let if_cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1));
 
-        let loop_cond = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 1),
-        );
+        let loop_cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1));
         let loop_body = Block::empty(Span::new(0, 1));
 
-        let if_then = Block::new(vec![
-            Statement::new(
+        let if_then = Block::new(
+            vec![Statement::new(
                 StatementKind::While {
                     condition: loop_cond,
                     body: loop_body,
                 },
                 Span::new(0, 1),
-            ),
-        ], Span::new(0, 1));
+            )],
+            Span::new(0, 1),
+        );
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::If {
-                    condition: if_cond,
-                    then_block: if_then,
-                    else_block: None,
-                    else_if: None,
-                },
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::If {
+                condition: if_cond,
+                then_block: if_then,
+                else_block: None,
+                else_if: None,
+            },
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 
@@ -410,24 +358,19 @@ mod tests {
 
     #[test]
     fn test_cfg_multiple_early_returns() {
-        let cond = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 1),
-        );
+        let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1));
         let then_block = Block::new(vec![create_return_statement()], Span::new(0, 1));
         let else_block = Block::new(vec![create_return_statement()], Span::new(0, 1));
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::If {
-                    condition: cond,
-                    then_block,
-                    else_block: Some(else_block),
-                    else_if: None,
-                },
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::If {
+                condition: cond,
+                then_block,
+                else_block: Some(else_block),
+                else_if: None,
+            },
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 
@@ -438,20 +381,15 @@ mod tests {
 
     #[test]
     fn test_cfg_topological_order_contains_all_blocks() {
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::If {
-                    condition: Expression::new(
-                        ExpressionKind::BoolLiteral(true),
-                        Span::new(0, 1),
-                    ),
-                    then_block: Block::empty(Span::new(0, 1)),
-                    else_block: None,
-                    else_if: None,
-                },
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::If {
+                condition: Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1)),
+                then_block: Block::empty(Span::new(0, 1)),
+                else_block: None,
+                else_if: None,
+            },
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
         let topo_order = cfg.topological_order();
@@ -468,9 +406,7 @@ mod tests {
 
     #[test]
     fn test_cfg_reverse_topological_order() {
-        let func = create_function_with_body(vec![
-            create_return_statement(),
-        ]);
+        let func = create_function_with_body(vec![create_return_statement()]);
 
         let cfg = CfgBuilder::build_from_function(&func);
         let rev_order = cfg.reverse_topological_order();
@@ -500,8 +436,8 @@ mod tests {
         let mut body = Block::empty(Span::new(0, 1));
 
         for _ in 0..5 {
-            body = Block::new(vec![
-                Statement::new(
+            body = Block::new(
+                vec![Statement::new(
                     StatementKind::If {
                         condition: Expression::new(
                             ExpressionKind::BoolLiteral(true),
@@ -512,16 +448,15 @@ mod tests {
                         else_if: None,
                     },
                     Span::new(0, 1),
-                ),
-            ], Span::new(0, 1));
+                )],
+                Span::new(0, 1),
+            );
         }
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::Block(Box::new(body)),
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::Block(Box::new(body)),
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 
@@ -536,10 +471,7 @@ mod tests {
         for _ in 0..10 {
             stmts.push(Statement::new(
                 StatementKind::If {
-                    condition: Expression::new(
-                        ExpressionKind::BoolLiteral(true),
-                        Span::new(0, 1),
-                    ),
+                    condition: Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1)),
                     then_block: Block::empty(Span::new(0, 1)),
                     else_block: None,
                     else_if: None,
@@ -557,23 +489,18 @@ mod tests {
 
     #[test]
     fn test_cfg_successors_predecessors_bidirectional() {
-        let cond = Expression::new(
-            ExpressionKind::BoolLiteral(true),
-            Span::new(0, 1),
-        );
+        let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1));
         let then_block = Block::empty(Span::new(0, 1));
 
-        let func = create_function_with_body(vec![
-            Statement::new(
-                StatementKind::If {
-                    condition: cond,
-                    then_block,
-                    else_block: None,
-                    else_if: None,
-                },
-                Span::new(0, 1),
-            ),
-        ]);
+        let func = create_function_with_body(vec![Statement::new(
+            StatementKind::If {
+                condition: cond,
+                then_block,
+                else_block: None,
+                else_if: None,
+            },
+            Span::new(0, 1),
+        )]);
 
         let cfg = CfgBuilder::build_from_function(&func);
 

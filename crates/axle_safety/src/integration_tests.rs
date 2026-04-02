@@ -6,17 +6,19 @@
 #[cfg(test)]
 mod tests {
     use crate::{SafetyAnalyzer, SafetyError};
-    use axle_ast::{Program, Declaration, DeclarationKind, FunctionDecl, Block, Span};
     use axle_ast::types::AxleType;
+    use axle_ast::{Block, Declaration, DeclarationKind, FunctionDecl, Program, Span};
 
     fn create_test_program(functions: Vec<FunctionDecl>) -> Program {
         let declarations: Vec<Declaration> = functions
             .into_iter()
-            .map(|func| Declaration::new(
-                DeclarationKind::Function(func),
-                Span::new(0, 1),
-                axle_ast::NodeId(0),
-            ))
+            .map(|func| {
+                Declaration::new(
+                    DeclarationKind::Function(func),
+                    Span::new(0, 1),
+                    axle_ast::NodeId(0),
+                )
+            })
             .collect();
 
         Program::new(declarations, Span::new(0, 1))
@@ -30,6 +32,7 @@ mod tests {
             body: Block::empty(Span::new(0, 1)),
             throws: vec![],
             is_synchronized: false,
+            is_async: false,
             generic_params: vec![],
         }
     }

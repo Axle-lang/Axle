@@ -3,7 +3,7 @@
 //! The CFG is the foundation for all safety analyses. Each node is a basic block
 //! (sequence of statements with no branches). Edges represent control flow between blocks.
 
-use axle_ast::{FunctionDecl, Statement, StatementKind, Block};
+use axle_ast::{Block, FunctionDecl, Statement, StatementKind};
 use std::collections::HashMap;
 
 /// Unique identifier for a basic block within a CFG.
@@ -105,7 +105,12 @@ impl CFG {
         order
     }
 
-    fn topo_dfs(&self, block: BlockId, visited: &mut std::collections::HashSet<BlockId>, order: &mut Vec<BlockId>) {
+    fn topo_dfs(
+        &self,
+        block: BlockId,
+        visited: &mut std::collections::HashSet<BlockId>,
+        order: &mut Vec<BlockId>,
+    ) {
         if visited.insert(block) {
             if let Some(b) = self.block(block) {
                 for &succ in &b.successors {
@@ -141,8 +146,10 @@ impl CfgBuilder {
         };
 
         // Create entry and exit blocks
-        cfg.blocks.insert(BlockId::new(0), BasicBlock::new(BlockId::new(0)));
-        cfg.blocks.insert(BlockId::new(1), BasicBlock::new(BlockId::new(1)));
+        cfg.blocks
+            .insert(BlockId::new(0), BasicBlock::new(BlockId::new(0)));
+        cfg.blocks
+            .insert(BlockId::new(1), BasicBlock::new(BlockId::new(1)));
 
         let current_block = cfg.entry;
 
@@ -344,10 +351,7 @@ impl CfgBuilder {
                 self.set_current(unreachable);
             }
 
-            StatementKind::TryCatch {
-                try_block,
-                catches,
-            } => {
+            StatementKind::TryCatch { try_block, catches } => {
                 // Try block
                 let try_block_id = self.new_block();
                 let catch_blocks: Vec<_> = catches.iter().map(|_| self.new_block()).collect();
@@ -420,7 +424,7 @@ impl Default for CfgBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::{Span, AxleType};
+    use axle_ast::{AxleType, Span};
 
     fn create_simple_function() -> FunctionDecl {
         FunctionDecl {
@@ -430,6 +434,7 @@ mod tests {
             body: Block::empty(Span::new(0, 1)),
             throws: vec![],
             is_synchronized: false,
+            is_async: false,
             generic_params: vec![],
         }
     }

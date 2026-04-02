@@ -88,6 +88,10 @@ pub enum Token {
     // === KEYWORDS: CONCURRENCY ===
     #[token("spawn")]
     Spawn,
+    #[token("async")]
+    Async,
+    #[token("await")]
+    Await,
     #[token("shared")]
     Shared,
     #[token("atomic")]

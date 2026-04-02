@@ -113,6 +113,9 @@ pub enum ExpressionKind {
     /// spawn expression
     Spawn(Box<Expression>),
 
+    /// async { block } — creates a Future without explicit function
+    AsyncBlock(crate::statement::Block),
+
     // === Struct/class initialization ===
     /// StructName { field1: val1, field2: val2 }
     StructInit {
@@ -162,9 +165,11 @@ pub enum ExpressionKind {
 
     // === Lambda ===
     /// (params) => expr or (params) => { block }
+    /// Optional async keyword: async (params) => expr
     Lambda {
         params: Vec<LambdaParam>,
         body: LambdaBody,
+        is_async: bool,
     },
 
     // === Assignment ===

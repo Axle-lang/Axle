@@ -114,6 +114,17 @@ impl AxleType {
     pub fn is_float(&self) -> bool {
         matches!(self, AxleType::F32 | AxleType::F64)
     }
+
+    pub fn is_future(&self) -> bool {
+        matches!(self, AxleType::Future(_))
+    }
+
+    pub fn unwrap_future(&self) -> Option<&AxleType> {
+        match self {
+            AxleType::Future(inner) => Some(inner),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]

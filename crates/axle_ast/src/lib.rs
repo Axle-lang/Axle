@@ -47,6 +47,7 @@ mod integration_tests {
             body: Block::empty(Span::new(0, 2)),
             throws: vec![],
             is_synchronized: false,
+            is_async: false,
             generic_params: vec![],
         };
 
@@ -104,6 +105,7 @@ mod integration_tests {
             body: Block::empty(Span::new(20, 22)),
             throws: vec![],
             is_synchronized: false,
+            is_async: false,
             generic_params: vec![],
         };
 
@@ -544,6 +546,7 @@ mod integration_tests {
             body: Block::empty(Span::new(0, 2)),
             throws: vec![],
             is_synchronized: false,
+            is_async: false,
             generic_params: vec![],
         };
 

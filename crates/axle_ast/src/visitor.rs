@@ -412,6 +412,7 @@ mod tests {
             body: Block::empty(Span::new(0, 0)),
             throws: vec![],
             is_synchronized: false,
+            is_async: false,
             generic_params: vec![],
         };
         let decl = Declaration::new(
