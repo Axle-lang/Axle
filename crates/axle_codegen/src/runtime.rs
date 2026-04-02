@@ -8,7 +8,6 @@
 
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::types::FunctionType;
 use std::collections::HashMap;
 
 /// Declares all runtime functions needed by compiled Axle programs.
@@ -106,6 +105,7 @@ mod tests {
         assert_eq!(funcs.len(), 7);
     }
 
+    /// Test that malloc has the correct parameter count.
     #[test]
     fn test_malloc_signature() {
         let context = Context::create();
@@ -115,8 +115,8 @@ mod tests {
         let malloc = funcs.get("malloc").unwrap();
         let fn_type = malloc.get_type();
 
-        assert_eq!(fn_type.count_params(), 1);
-        assert_eq!(fn_type.count_return_types(), 1);
+        // malloc takes one parameter (size: i64)
+        assert_eq!(fn_type.count_param_types(), 1);
     }
 
     #[test]

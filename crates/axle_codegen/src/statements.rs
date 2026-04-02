@@ -1,6 +1,12 @@
 //! Statement code generation.
+//!
+//! Converts AST statements to LLVM IR, including:
+//! - Variable declarations (alloca + optional initialization)
+//! - Control flow (if, while, for, break, continue)
+//! - Deferred cleanup (defer)
+//! - Block scoping with proper scope frame management
 
-use crate::codegen::Codegen;
+use crate::codegen::{Codegen, DeferAction, LoopContext};
 use crate::error::CodegenError;
 use axle_ast::{Statement, StatementKind};
 
@@ -8,102 +14,106 @@ impl<'ctx> Codegen<'ctx> {
     /// Generate LLVM code for a statement.
     pub fn codegen_statement(&mut self, stmt: &Statement) -> Result<(), CodegenError> {
         match &stmt.kind {
-            StatementKind::VariableDecl(v) => {
-                self.codegen_variable_decl(v, stmt)?;
-                Ok(())
-            }
+            StatementKind::VariableDecl(v) => self.codegen_variable_decl(v),
 
             StatementKind::Expression(expr) => {
                 self.codegen_expression(expr)?;
                 Ok(())
             }
 
-            StatementKind::Return(expr) => {
-                if let Some(e) = expr {
-                    let val = self.codegen_expression(e)?;
-                    self.builder.build_return(Some(&val)).map_err(|_| {
-                        CodegenError::LlvmError {
-                            message: "Failed to build return".to_string(),
-                        }
-                    })?;
-                } else {
-                    self.builder.build_return(None).map_err(|_| {
-                        CodegenError::LlvmError {
-                            message: "Failed to build return".to_string(),
-                        }
-                    })?;
-                }
-                Ok(())
-            }
+            StatementKind::Return(expr) => self.codegen_return(expr),
 
             StatementKind::If {
                 condition,
                 then_block,
                 else_block,
                 else_if,
-            } => {
-                self.codegen_if_statement(condition, then_block, else_block, else_if, stmt)
-            }
+            } => self.codegen_if_statement(condition, then_block, else_block, else_if),
 
             StatementKind::While { condition, body } => {
-                self.codegen_while_loop(condition, body, stmt)
+                self.codegen_while_loop(condition, body)
             }
 
             StatementKind::ForLoop {
-                initializer,
+                init,
                 condition,
                 update,
                 body,
-            } => {
-                self.codegen_for_loop(initializer, condition, update, body, stmt)
+            } => self.codegen_for_loop(init, condition, update, body),
+
+            StatementKind::ForEach {
+                variable,
+                iterable,
+                body,
+            } => self.codegen_for_each(variable, iterable, body),
+
+            StatementKind::DoWhile { body, condition } => {
+                self.codegen_do_while(body, condition)
             }
 
-            StatementKind::Block(block) => {
-                for stmt in &block.statements {
-                    self.codegen_statement(stmt)?;
-                }
-                Ok(())
-            }
+            StatementKind::Block(block) => self.codegen_block(block),
 
-            StatementKind::Free(expr) => {
-                let ptr = self.codegen_expression(expr)?;
-                let free_fn = self.runtime_functions.get("free").copied().ok_or(
-                    CodegenError::FunctionNotFound {
-                        name: "free".to_string(),
-                        span: stmt.span,
-                    },
-                )?;
-                self.builder.build_call(free_fn, &[ptr.into()], "").map_err(|_| {
-                    CodegenError::LlvmError {
-                        message: "Failed to call free".to_string(),
-                    }
-                })?;
-                Ok(())
-            }
+            StatementKind::Break => self.codegen_break(),
 
-            StatementKind::Defer(_) => {
-                // Defer is handled at the safety analysis level
-                // Here we just skip it (would need stack tracking for runtime defers)
-                Ok(())
-            }
+            StatementKind::Continue => self.codegen_continue(),
 
-            _ => Err(CodegenError::Internal {
-                message: format!("Unimplemented statement type: {:?}", stmt.kind),
+            StatementKind::Defer(deferred_stmt) => self.codegen_defer(deferred_stmt),
+
+            StatementKind::Free(expr) => self.codegen_free(expr),
+
+            // Out of MVP scope
+            StatementKind::Switch { .. } => Err(CodegenError::Internal {
+                message: "Switch statements not yet implemented".to_string(),
+            }),
+            StatementKind::Match { .. } => Err(CodegenError::Internal {
+                message: "Match expressions not yet implemented".to_string(),
+            }),
+            StatementKind::Throw(_) => Err(CodegenError::Internal {
+                message: "Throw statements not yet implemented".to_string(),
+            }),
+            StatementKind::TryCatch { .. } => Err(CodegenError::Internal {
+                message: "Try-catch not yet implemented".to_string(),
+            }),
+            StatementKind::TryResources { .. } => Err(CodegenError::Internal {
+                message: "Try-resources not yet implemented".to_string(),
+            }),
+            StatementKind::Synchronized { .. } => Err(CodegenError::Internal {
+                message: "Synchronized blocks not yet implemented".to_string(),
+            }),
+            StatementKind::Unset(_) => Err(CodegenError::Internal {
+                message: "Unset statements not yet implemented".to_string(),
+            }),
+            StatementKind::Declaration(_) => Err(CodegenError::Internal {
+                message: "Nested declarations not yet implemented".to_string(),
             }),
         }
     }
 
+    /// Generate code for a return statement.
+    fn codegen_return(&mut self, expr: &Option<axle_ast::Expression>) -> Result<(), CodegenError> {
+        if let Some(e) = expr {
+            let val = self.codegen_expression(e)?;
+            self.builder.build_return(Some(&val)).map_err(|_| {
+                CodegenError::LlvmError {
+                    message: "Failed to build return with value".to_string(),
+                }
+            })?;
+        } else {
+            self.builder.build_return(None).map_err(|_| CodegenError::LlvmError {
+                message: "Failed to build void return".to_string(),
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Codegen for variable declarations with optional initialization.
     fn codegen_variable_decl(
         &mut self,
         var: &axle_ast::declaration::VariableDecl,
-        stmt: &Statement,
     ) -> Result<(), CodegenError> {
-        let var_type = var
-            .var_type
-            .as_ref()
-            .ok_or(CodegenError::Internal {
-                message: "Variable without type".to_string(),
-            })?;
+        let var_type = var.var_type.as_ref().ok_or(CodegenError::Internal {
+            message: "Variable declaration missing type".to_string(),
+        })?;
 
         let alloca = self.create_entry_block_alloca(&var.name, var_type)?;
 
@@ -111,52 +121,59 @@ impl<'ctx> Codegen<'ctx> {
             let value = self.codegen_expression(init)?;
             self.builder.build_store(alloca, value).map_err(|_| {
                 CodegenError::LlvmError {
-                    message: "Failed to store initial value".to_string(),
+                    message: "Failed to store variable initializer".to_string(),
                 }
             })?;
         }
 
-        self.variables.insert(var.name.clone(), alloca);
+        self.scope.define(var.name.clone(), alloca);
         Ok(())
     }
 
+    /// Codegen for if-else statements with optional else-if chain.
     fn codegen_if_statement(
         &mut self,
         condition: &axle_ast::Expression,
         then_block: &axle_ast::Block,
-        else_block: &Option<Box<axle_ast::Block>>,
-        else_if: &Option<Box<axle_ast::Statement>>,
-        stmt: &Statement,
+        else_block: &Option<axle_ast::Block>,
+        else_if: &Option<Box<Statement>>,
     ) -> Result<(), CodegenError> {
         let cond = self.codegen_expression(condition)?;
         let cond_bool = cond.into_int_value();
 
         let function = self.current_function.ok_or(CodegenError::Internal {
-            message: "If statement outside function".to_string(),
+            message: "If statement outside function context".to_string(),
         })?;
 
         let then_bb = self.context.append_basic_block(function, "then");
         let else_bb = self.context.append_basic_block(function, "else");
         let merge_bb = self.context.append_basic_block(function, "merge");
 
-        self.builder.build_conditional_branch(cond_bool, then_bb, else_bb).map_err(|_| {
-            CodegenError::LlvmError {
-                message: "Failed to build conditional branch".to_string(),
-            }
-        })?;
+        self.builder
+            .build_conditional_branch(cond_bool, then_bb, else_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to emit conditional branch".to_string(),
+            })?;
 
         // Then block
         self.builder.position_at_end(then_bb);
         for s in &then_block.statements {
             self.codegen_statement(s)?;
         }
-        let then_terminator = self.builder.get_insert_block().unwrap().get_terminator();
-        if then_terminator.is_none() {
-            self.builder.build_unconditional_branch(merge_bb).map_err(|_| {
-                CodegenError::LlvmError {
-                    message: "Failed to build branch".to_string(),
-                }
-            })?;
+        if self
+            .builder
+            .get_insert_block()
+            .ok_or(CodegenError::Internal {
+                message: "No insert block".to_string(),
+            })?
+            .get_terminator()
+            .is_none()
+        {
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to emit then-to-merge branch".to_string(),
+                })?;
         }
 
         // Else block
@@ -168,133 +185,361 @@ impl<'ctx> Codegen<'ctx> {
         } else if let Some(else_if_stmt) = else_if {
             self.codegen_statement(else_if_stmt)?;
         }
-        let else_terminator = self.builder.get_insert_block().unwrap().get_terminator();
-        if else_terminator.is_none() {
-            self.builder.build_unconditional_branch(merge_bb).map_err(|_| {
-                CodegenError::LlvmError {
-                    message: "Failed to build branch".to_string(),
-                }
-            })?;
+        if self
+            .builder
+            .get_insert_block()
+            .ok_or(CodegenError::Internal {
+                message: "No insert block".to_string(),
+            })?
+            .get_terminator()
+            .is_none()
+        {
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to emit else-to-merge branch".to_string(),
+                })?;
         }
 
         self.builder.position_at_end(merge_bb);
         Ok(())
     }
 
+    /// Codegen for while loops with break/continue support.
     fn codegen_while_loop(
         &mut self,
         condition: &axle_ast::Expression,
         body: &axle_ast::Block,
-        stmt: &Statement,
     ) -> Result<(), CodegenError> {
         let function = self.current_function.ok_or(CodegenError::Internal {
-            message: "While loop outside function".to_string(),
+            message: "While loop outside function context".to_string(),
         })?;
 
-        let loop_bb = self.context.append_basic_block(function, "loop");
-        let body_bb = self.context.append_basic_block(function, "body");
-        let exit_bb = self.context.append_basic_block(function, "exit");
+        let cond_bb = self.context.append_basic_block(function, "while_cond");
+        let body_bb = self.context.append_basic_block(function, "while_body");
+        let exit_bb = self.context.append_basic_block(function, "while_exit");
 
-        self.builder.build_unconditional_branch(loop_bb).map_err(|_| {
-            CodegenError::LlvmError {
-                message: "Failed to build branch".to_string(),
-            }
-        })?;
+        self.builder
+            .build_unconditional_branch(cond_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to branch to loop condition".to_string(),
+            })?;
 
-        // Loop condition
-        self.builder.position_at_end(loop_bb);
+        // Condition block
+        self.builder.position_at_end(cond_bb);
         let cond = self.codegen_expression(condition)?;
         let cond_bool = cond.into_int_value();
-        self.builder.build_conditional_branch(cond_bool, body_bb, exit_bb).map_err(|_| {
-            CodegenError::LlvmError {
-                message: "Failed to build conditional branch".to_string(),
-            }
-        })?;
+        self.builder
+            .build_conditional_branch(cond_bool, body_bb, exit_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to emit loop condition branch".to_string(),
+            })?;
 
-        // Loop body
+        // Body block with break/continue context
         self.builder.position_at_end(body_bb);
+        self.loop_context.push(LoopContext {
+            continue_block: cond_bb,
+            break_block: exit_bb,
+        });
+
         for s in &body.statements {
             self.codegen_statement(s)?;
         }
-        self.builder.build_unconditional_branch(loop_bb).map_err(|_| {
-            CodegenError::LlvmError {
-                message: "Failed to build branch".to_string(),
-            }
-        })?;
+
+        self.loop_context.pop();
+
+        if self
+            .builder
+            .get_insert_block()
+            .ok_or(CodegenError::Internal {
+                message: "No insert block".to_string(),
+            })?
+            .get_terminator()
+            .is_none()
+        {
+            self.builder
+                .build_unconditional_branch(cond_bb)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to branch back to condition".to_string(),
+                })?;
+        }
 
         self.builder.position_at_end(exit_bb);
         Ok(())
     }
 
+    /// Codegen for C-style for loops (init; condition; update).
     fn codegen_for_loop(
         &mut self,
-        initializer: &Option<Box<axle_ast::Statement>>,
-        condition: &Option<Box<axle_ast::Expression>>,
-        update: &Option<Box<axle_ast::Statement>>,
+        init: &Option<Box<Statement>>,
+        condition: &Option<axle_ast::Expression>,
+        update: &Option<axle_ast::Expression>,
         body: &axle_ast::Block,
-        stmt: &Statement,
     ) -> Result<(), CodegenError> {
-        // Initialize
-        if let Some(init) = initializer {
-            self.codegen_statement(init)?;
+        if let Some(init_stmt) = init {
+            self.codegen_statement(init_stmt)?;
         }
 
         let function = self.current_function.ok_or(CodegenError::Internal {
-            message: "For loop outside function".to_string(),
+            message: "For loop outside function context".to_string(),
         })?;
 
-        let loop_bb = self.context.append_basic_block(function, "loop");
-        let body_bb = self.context.append_basic_block(function, "body");
-        let update_bb = self.context.append_basic_block(function, "update");
-        let exit_bb = self.context.append_basic_block(function, "exit");
+        let cond_bb = self.context.append_basic_block(function, "for_cond");
+        let body_bb = self.context.append_basic_block(function, "for_body");
+        let update_bb = self.context.append_basic_block(function, "for_update");
+        let exit_bb = self.context.append_basic_block(function, "for_exit");
 
-        self.builder.build_unconditional_branch(loop_bb).map_err(|_| {
-            CodegenError::LlvmError {
-                message: "Failed to build branch".to_string(),
-            }
-        })?;
+        self.builder
+            .build_unconditional_branch(cond_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to branch to loop condition".to_string(),
+            })?;
 
-        // Loop condition
-        self.builder.position_at_end(loop_bb);
+        // Condition block
+        self.builder.position_at_end(cond_bb);
         if let Some(cond) = condition {
             let cond_val = self.codegen_expression(cond)?;
             let cond_bool = cond_val.into_int_value();
-            self.builder.build_conditional_branch(cond_bool, body_bb, exit_bb).map_err(|_| {
-                CodegenError::LlvmError {
-                    message: "Failed to build conditional branch".to_string(),
-                }
-            })?;
+            self.builder
+                .build_conditional_branch(cond_bool, body_bb, exit_bb)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to emit loop condition branch".to_string(),
+                })?;
         } else {
-            self.builder.build_unconditional_branch(body_bb).map_err(|_| {
-                CodegenError::LlvmError {
-                    message: "Failed to build branch".to_string(),
-                }
-            })?;
+            self.builder
+                .build_unconditional_branch(body_bb)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to branch to loop body".to_string(),
+                })?;
         }
 
-        // Loop body
+        // Body block with break/continue context
         self.builder.position_at_end(body_bb);
+        self.loop_context.push(LoopContext {
+            continue_block: update_bb,
+            break_block: exit_bb,
+        });
+
         for s in &body.statements {
             self.codegen_statement(s)?;
         }
-        self.builder.build_unconditional_branch(update_bb).map_err(|_| {
-            CodegenError::LlvmError {
-                message: "Failed to build branch".to_string(),
-            }
-        })?;
 
-        // Update
+        self.loop_context.pop();
+
+        if self
+            .builder
+            .get_insert_block()
+            .ok_or(CodegenError::Internal {
+                message: "No insert block".to_string(),
+            })?
+            .get_terminator()
+            .is_none()
+        {
+            self.builder
+                .build_unconditional_branch(update_bb)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to branch to update".to_string(),
+                })?;
+        }
+
+        // Update block
         self.builder.position_at_end(update_bb);
         if let Some(upd) = update {
-            self.codegen_statement(upd)?;
+            self.codegen_expression(upd)?;
         }
-        self.builder.build_unconditional_branch(loop_bb).map_err(|_| {
-            CodegenError::LlvmError {
-                message: "Failed to build branch".to_string(),
-            }
-        })?;
+        self.builder
+            .build_unconditional_branch(cond_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to branch back to condition".to_string(),
+            })?;
 
         self.builder.position_at_end(exit_bb);
+        Ok(())
+    }
+
+    /// Codegen for for-each loops (for (var item in collection)).
+    fn codegen_for_each(
+        &mut self,
+        _variable: &str,
+        _iterable: &axle_ast::Expression,
+        _body: &axle_ast::Block,
+    ) -> Result<(), CodegenError> {
+        Err(CodegenError::Internal {
+            message: "For-each loops not yet implemented".to_string(),
+        })
+    }
+
+    /// Codegen for do-while loops.
+    fn codegen_do_while(
+        &mut self,
+        body: &axle_ast::Block,
+        condition: &axle_ast::Expression,
+    ) -> Result<(), CodegenError> {
+        let function = self.current_function.ok_or(CodegenError::Internal {
+            message: "Do-while loop outside function context".to_string(),
+        })?;
+
+        let body_bb = self.context.append_basic_block(function, "do_body");
+        let cond_bb = self.context.append_basic_block(function, "do_cond");
+        let exit_bb = self.context.append_basic_block(function, "do_exit");
+
+        self.builder
+            .build_unconditional_branch(body_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to branch to do-while body".to_string(),
+            })?;
+
+        // Body block with break/continue context
+        self.builder.position_at_end(body_bb);
+        self.loop_context.push(LoopContext {
+            continue_block: cond_bb,
+            break_block: exit_bb,
+        });
+
+        for s in &body.statements {
+            self.codegen_statement(s)?;
+        }
+
+        self.loop_context.pop();
+
+        if self
+            .builder
+            .get_insert_block()
+            .ok_or(CodegenError::Internal {
+                message: "No insert block".to_string(),
+            })?
+            .get_terminator()
+            .is_none()
+        {
+            self.builder
+                .build_unconditional_branch(cond_bb)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to branch to do-while condition".to_string(),
+                })?;
+        }
+
+        // Condition block
+        self.builder.position_at_end(cond_bb);
+        let cond = self.codegen_expression(condition)?;
+        let cond_bool = cond.into_int_value();
+        self.builder
+            .build_conditional_branch(cond_bool, body_bb, exit_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to emit do-while condition branch".to_string(),
+            })?;
+
+        self.builder.position_at_end(exit_bb);
+        Ok(())
+    }
+
+    /// Codegen for nested blocks with scope management.
+    fn codegen_block(&mut self, block: &axle_ast::Block) -> Result<(), CodegenError> {
+        self.scope.push();
+        self.defer_stack.push(Vec::new());
+
+        for s in &block.statements {
+            self.codegen_statement(s)?;
+        }
+
+        self.emit_defers()?;
+
+        self.defer_stack.pop();
+        self.scope.pop();
+
+        Ok(())
+    }
+
+    /// Codegen for break statements.
+    fn codegen_break(&mut self) -> Result<(), CodegenError> {
+        let break_target = self
+            .loop_context
+            .last()
+            .ok_or(CodegenError::Internal {
+                message: "Break outside loop".to_string(),
+            })?
+            .break_block;
+
+        self.builder
+            .build_unconditional_branch(break_target)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to emit break branch".to_string(),
+            })?;
+
+        Ok(())
+    }
+
+    /// Codegen for continue statements.
+    fn codegen_continue(&mut self) -> Result<(), CodegenError> {
+        let continue_target = self
+            .loop_context
+            .last()
+            .ok_or(CodegenError::Internal {
+                message: "Continue outside loop".to_string(),
+            })?
+            .continue_block;
+
+        self.builder
+            .build_unconditional_branch(continue_target)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to emit continue branch".to_string(),
+            })?;
+
+        Ok(())
+    }
+
+    /// Codegen for defer statements (push to defer stack for LIFO cleanup).
+    fn codegen_defer(&mut self, deferred: &Box<Statement>) -> Result<(), CodegenError> {
+        // Defer handling: evaluate any initialization now, store cleanup action.
+        // For MVP, we defer Free statements by extracting the pointer.
+        match &deferred.kind {
+            StatementKind::Free(expr) => {
+                let ptr = self.codegen_expression(expr)?;
+                if let Some(defer_frame) = self.defer_stack.last_mut() {
+                    defer_frame.push(DeferAction {
+                        ptr: ptr.into_pointer_value(),
+                    });
+                }
+                Ok(())
+            }
+            _ => {
+                Err(CodegenError::Internal {
+                    message: "Only defer free() is supported".to_string(),
+                })
+            }
+        }
+    }
+
+    /// Codegen for free statements.
+    fn codegen_free(&mut self, expr: &axle_ast::Expression) -> Result<(), CodegenError> {
+        let ptr = self.codegen_expression(expr)?;
+        let free_fn = self.runtime_fns.get("free").ok_or(CodegenError::Internal {
+            message: "Free function not available".to_string(),
+        })?;
+
+        self.builder
+            .build_call(*free_fn, &[ptr.into()], "")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to emit free call".to_string(),
+            })?;
+
+        Ok(())
+    }
+
+    /// Emit deferred cleanup operations in LIFO order.
+    fn emit_defers(&mut self) -> Result<(), CodegenError> {
+        if let Some(defer_frame) = self.defer_stack.last() {
+            for defer in defer_frame.iter().rev() {
+                let free_fn = self.runtime_fns.get("free").ok_or(CodegenError::Internal {
+                    message: "Free function not available".to_string(),
+                })?;
+
+                self.builder
+                    .build_call(*free_fn, &[defer.ptr.into()], "")
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to emit deferred free call".to_string(),
+                    })?;
+            }
+        }
         Ok(())
     }
 }
@@ -302,4 +547,81 @@ impl<'ctx> Codegen<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_ast::declaration::VariableDecl;
+    use axle_ast::span::Span;
+    use axle_ast::types::AxleType;
+    use axle_ast::{Block, Expression, ExpressionKind};
+    use inkwell::context::Context;
+
+    fn create_i32_literal(value: i32) -> Expression {
+        Expression::new(
+            ExpressionKind::IntLiteral(value as i64),
+            Span::dummy(),
+        )
+    }
+
+    /// Test that variable declarations are properly defined in scope.
+    #[test]
+    fn test_variable_decl_defines_in_scope() {
+        let context = Box::leak(Box::new(Context::create()));
+        let mut codegen = Codegen::new(context, "test");
+
+        let var = VariableDecl {
+            name: "x".to_string(),
+            var_type: Some(AxleType::I32),
+            initializer: Some(create_i32_literal(42)),
+            mutability: axle_ast::declaration::Mutability::Mutable,
+            is_shared: false,
+            is_atomic: false,
+            is_volatile: false,
+        };
+
+        assert!(codegen.codegen_variable_decl(&var).is_ok());
+    }
+
+    /// Test that break outside a loop returns an error.
+    #[test]
+    fn test_break_outside_loop_errors() {
+        let context = Box::leak(Box::new(Context::create()));
+        let mut codegen = Codegen::new(context, "test");
+        let result = codegen.codegen_break();
+        assert!(result.is_err());
+    }
+
+    /// Test that continue outside a loop returns an error.
+    #[test]
+    fn test_continue_outside_loop_errors() {
+        let context = Box::leak(Box::new(Context::create()));
+        let mut codegen = Codegen::new(context, "test");
+        let result = codegen.codegen_continue();
+        assert!(result.is_err());
+    }
+
+    /// Test that empty blocks can be codegenned.
+    #[test]
+    fn test_empty_block() {
+        let context = Box::leak(Box::new(Context::create()));
+        let mut codegen = Codegen::new(context, "test");
+        codegen.scope.push();
+
+        let block = Block::empty(Span::dummy());
+        let result = codegen.codegen_block(&block);
+
+        assert!(result.is_ok());
+        assert_eq!(codegen.scope.depth(), 2); // pushed but not popped by codegen
+    }
+
+    /// Test that defer stack is managed properly.
+    #[test]
+    fn test_defer_stack_management() {
+        let context = Box::leak(Box::new(Context::create()));
+        let mut codegen = Codegen::new(context, "test");
+
+        // Initial state: one global defer frame
+        assert_eq!(codegen.defer_stack.len(), 1);
+
+        // Push a new frame
+        codegen.defer_stack.push(Vec::new());
+        assert_eq!(codegen.defer_stack.len(), 2);
+    }
 }

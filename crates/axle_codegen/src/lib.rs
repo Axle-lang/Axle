@@ -17,18 +17,18 @@
 //! and expressions are compiled recursively to LLVM instructions.
 
 pub mod codegen;
-pub mod types;
+pub mod error;
 pub mod expressions;
-pub mod statements;
 pub mod functions;
 pub mod runtime;
-pub mod error;
-pub mod integration_tests;
+pub mod scope;
+pub mod statements;
+pub mod types;
 
 pub use codegen::Codegen;
 pub use error::CodegenError;
-pub use types::TypeMapper;
 pub use runtime::declare_runtime_functions;
+pub use types::TypeMapper;
 
 use axle_ast::Program;
 use inkwell::context::Context;
@@ -48,20 +48,31 @@ pub fn compile_program(program: &Program, module_name: &str) -> Result<String, V
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::{Program, Declaration, DeclarationKind, FunctionDecl, Block};
+    use axle_ast::{Program, Span};
 
+    /// Test that we can compile an empty program without errors.
     #[test]
     fn test_codegen_empty_program() {
-        let program = Program {
-            declarations: vec![],
-        };
+        let program = Program::empty(Span::dummy());
         let result = compile_program(&program, "test_empty");
         assert!(result.is_ok());
     }
 
+    /// Test that Codegen can be instantiated and is correctly initialized.
     #[test]
     fn test_codegen_creation() {
         let context = Context::create();
-        let _codegen = Codegen::new(&context, "test");
+        let codegen = Codegen::new(&context, "test");
+        assert_eq!(codegen.scope.depth(), 1, "Codegen should start with global scope");
+    }
+
+    /// Test that an empty program verifies as valid LLVM IR.
+    #[test]
+    fn test_empty_program_verifies() {
+        let context = Context::create();
+        let mut codegen = Codegen::new(&context, "test");
+        let program = Program::empty(Span::dummy());
+        assert!(codegen.compile(&program).is_ok());
+        assert!(codegen.verify().is_ok());
     }
 }

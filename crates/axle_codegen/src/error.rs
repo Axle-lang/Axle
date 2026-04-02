@@ -6,22 +6,13 @@ use axle_ast::span::Span;
 #[derive(Debug, Clone)]
 pub enum CodegenError {
     /// Unknown type encountered during code generation.
-    UnknownType {
-        type_name: String,
-        span: Span,
-    },
+    UnknownType { type_name: String, span: Span },
 
     /// Undefined variable reference during code generation.
-    UndefinedVariable {
-        variable_name: String,
-        span: Span,
-    },
+    UndefinedVariable { variable_name: String, span: Span },
 
     /// Undefined function call during code generation.
-    UndefinedFunction {
-        function_name: String,
-        span: Span,
-    },
+    UndefinedFunction { function_name: String, span: Span },
 
     /// Type mismatch in code generation.
     TypeMismatch {
@@ -31,38 +22,22 @@ pub enum CodegenError {
     },
 
     /// Invalid memory operation.
-    InvalidMemoryOperation {
-        message: String,
-        span: Span,
-    },
+    InvalidMemoryOperation { message: String, span: Span },
 
     /// LLVM IR generation failed.
-    LlvmError {
-        message: String,
-    },
+    LlvmError { message: String },
 
     /// Type mapping failed.
-    TypeMappingError {
-        message: String,
-        span: Option<Span>,
-    },
+    TypeMappingError { message: String, span: Option<Span> },
 
     /// Function not found.
-    FunctionNotFound {
-        name: String,
-        span: Span,
-    },
+    FunctionNotFound { name: String, span: Span },
 
     /// Invalid dereference operation.
-    InvalidDereference {
-        message: String,
-        span: Span,
-    },
+    InvalidDereference { message: String, span: Span },
 
     /// Internal codegen error.
-    Internal {
-        message: String,
-    },
+    Internal { message: String },
 }
 
 impl CodegenError {
@@ -78,7 +53,9 @@ impl CodegenError {
             CodegenError::UndefinedFunction { function_name, .. } => {
                 format!("Undefined function: '{}'", function_name)
             }
-            CodegenError::TypeMismatch { expected, found, .. } => {
+            CodegenError::TypeMismatch {
+                expected, found, ..
+            } => {
                 format!("Type mismatch: expected '{}', found '{}'", expected, found)
             }
             CodegenError::InvalidMemoryOperation { message, .. } => {
@@ -120,21 +97,18 @@ impl CodegenError {
     /// Get an optional hint for fixing the error.
     pub fn hint(&self) -> Option<String> {
         match self {
-            CodegenError::UndefinedVariable { variable_name, .. } => {
-                Some(format!(
-                    "Make sure '{}' is declared before use",
-                    variable_name
-                ))
-            }
-            CodegenError::UndefinedFunction { function_name, .. } => {
-                Some(format!(
-                    "Define function '{}' or import it from a module",
-                    function_name
-                ))
-            }
-            CodegenError::InvalidMemoryOperation { message, .. } => {
-                Some(format!("Memory safety issue: {}. Use proper allocation/deallocation patterns", message))
-            }
+            CodegenError::UndefinedVariable { variable_name, .. } => Some(format!(
+                "Make sure '{}' is declared before use",
+                variable_name
+            )),
+            CodegenError::UndefinedFunction { function_name, .. } => Some(format!(
+                "Define function '{}' or import it from a module",
+                function_name
+            )),
+            CodegenError::InvalidMemoryOperation { message, .. } => Some(format!(
+                "Memory safety issue: {}. Use proper allocation/deallocation patterns",
+                message
+            )),
             _ => None,
         }
     }

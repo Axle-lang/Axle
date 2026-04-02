@@ -8,10 +8,10 @@
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::span::Span;
+    use axle_ast::types::AxleType;
     use axle_codegen::error::CodegenError;
     use axle_codegen::types::TypeMapper;
-    use axle_ast::types::AxleType;
-    use axle_ast::span::Span;
 
     // ============ TYPE MAPPING TESTS ============
 
@@ -98,9 +98,7 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let nullable_ptr = AxleType::Nullable(Box::new(
-            AxleType::Pointer(Box::new(AxleType::I32))
-        ));
+        let nullable_ptr = AxleType::Nullable(Box::new(AxleType::Pointer(Box::new(AxleType::I32))));
         assert!(mapper.map_type(&nullable_ptr).is_ok());
     }
 
@@ -354,9 +352,7 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let ptr_ptr_i32 = AxleType::Pointer(Box::new(
-            AxleType::Pointer(Box::new(AxleType::I32))
-        ));
+        let ptr_ptr_i32 = AxleType::Pointer(Box::new(AxleType::Pointer(Box::new(AxleType::I32))));
         assert!(mapper.map_type(&ptr_ptr_i32).is_ok());
     }
 
@@ -377,12 +373,10 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let ptr_to_array = AxleType::Pointer(Box::new(
-            AxleType::Array {
-                element_type: Box::new(AxleType::I32),
-                size: Some(10),
-            }
-        ));
+        let ptr_to_array = AxleType::Pointer(Box::new(AxleType::Array {
+            element_type: Box::new(AxleType::I32),
+            size: Some(10),
+        }));
         assert!(mapper.map_type(&ptr_to_array).is_ok());
     }
 

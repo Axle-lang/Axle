@@ -3,7 +3,8 @@
 use crate::error::CodegenError;
 use axle_ast::types::AxleType;
 use inkwell::context::Context;
-use inkwell::types::{BasicTypeEnum, FunctionType};
+use inkwell::types::{BasicType, BasicTypeEnum, FunctionType};
+use inkwell::values::BasicValueEnum;
 use std::collections::HashMap;
 
 /// Maps Axle types to LLVM types.
@@ -58,13 +59,23 @@ impl<'ctx> TypeMapper<'ctx> {
             // Pointer types (all map to opaque pointer in LLVM 15+)
             AxleType::Pointer(_) => Ok(self.context.ptr_type(Default::default()).into()),
 
-            // Array types
+            // Array types (fixed size)
             AxleType::Array {
                 element_type,
                 size: Some(n),
             } => {
                 let elem = self.map_type(element_type)?;
                 Ok(elem.array_type(*n as u32).into())
+            }
+
+            // Dynamic arrays (size unknown at compile time) - represented as pointers
+            AxleType::Array {
+                element_type: _,
+                size: None,
+            } => {
+                // Dynamic arrays are represented as pointers; actual length tracking
+                // is handled at the runtime/semantic level
+                Ok(self.context.ptr_type(Default::default()).into())
             }
 
             // String type: { ptr<i8>, i64 length }
@@ -114,6 +125,18 @@ impl<'ctx> TypeMapper<'ctx> {
                 message: "Inferred types must be resolved before codegen".to_string(),
                 span: None,
             }),
+            AxleType::Tuple(_) => Err(CodegenError::TypeMappingError {
+                message: "Tuple types not yet implemented".to_string(),
+                span: None,
+            }),
+            AxleType::Function { .. } => Err(CodegenError::TypeMappingError {
+                message: "Function types not yet implemented".to_string(),
+                span: None,
+            }),
+            AxleType::Error => Err(CodegenError::TypeMappingError {
+                message: "Error type should not reach codegen".to_string(),
+                span: None,
+            }),
         }
     }
 
@@ -155,7 +178,36 @@ impl<'ctx> TypeMapper<'ctx> {
             AxleType::Char => 4,
             AxleType::Pointer(_) => 8,
             AxleType::StringType => 16, // 8 bytes ptr + 8 bytes len
-            _ => 0, // Should not happen after semantic analysis
+            _ => 0,                     // Should not happen after semantic analysis
+        }
+    }
+
+    /// Create a default value for a given type (zero/null/false).
+    pub fn default_value(&self, ty: &AxleType) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        match ty {
+            AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64 | AxleType::U8
+            | AxleType::U16 | AxleType::U32 | AxleType::U64 => {
+                Ok(self.context.i32_type().const_zero().into())
+            }
+            AxleType::F32 => Ok(self.context.f32_type().const_zero().into()),
+            AxleType::F64 => Ok(self.context.f64_type().const_zero().into()),
+            AxleType::Bool => Ok(self.context.bool_type().const_zero().into()),
+            AxleType::Char => Ok(self.context.i32_type().const_zero().into()),
+            AxleType::Pointer(_) | AxleType::Nullable(_) | AxleType::Future(_) => {
+                Ok(self.context.ptr_type(Default::default()).const_null().into())
+            }
+            AxleType::Void
+            | AxleType::Inferred
+            | AxleType::Tuple(_)
+            | AxleType::Function { .. }
+            | AxleType::Error => Err(CodegenError::TypeMappingError {
+                message: format!("Cannot create default value for type: {:?}", ty),
+                span: None,
+            }),
+            _ => Err(CodegenError::TypeMappingError {
+                message: format!("Unhandled type in default_value: {:?}", ty),
+                span: None,
+            }),
         }
     }
 
@@ -168,16 +220,12 @@ impl<'ctx> TypeMapper<'ctx> {
         let params: Result<Vec<_>, _> = param_types.iter().map(|p| self.map_type(p)).collect();
         let params = params?;
 
-        let param_metadata: Vec<_> = params
-            .iter()
-            .map(|p| (*p).into())
-            .collect();
+        let param_metadata: Vec<_> = params.iter().map(|p| (*p).into()).collect();
 
         Ok(if *return_type == AxleType::Void {
             self.context.void_type().fn_type(&param_metadata, false)
         } else {
-            self.map_type(return_type)?
-                .fn_type(&param_metadata, false)
+            self.map_type(return_type)?.fn_type(&param_metadata, false)
         })
     }
 }
@@ -227,7 +275,10 @@ mod tests {
         assert_eq!(mapper.size_of_type(&AxleType::I32), 4);
         assert_eq!(mapper.size_of_type(&AxleType::I64), 8);
         assert_eq!(mapper.size_of_type(&AxleType::F64), 8);
-        assert_eq!(mapper.size_of_type(&AxleType::Pointer(Box::new(AxleType::I32))), 8);
+        assert_eq!(
+            mapper.size_of_type(&AxleType::Pointer(Box::new(AxleType::I32))),
+            8
+        );
     }
 
     #[test]
@@ -235,7 +286,9 @@ mod tests {
         let context = Context::create();
         let mapper = TypeMapper::new(&context);
 
-        assert!(mapper.map_type(&AxleType::Pointer(Box::new(AxleType::I32))).is_ok());
+        assert!(mapper
+            .map_type(&AxleType::Pointer(Box::new(AxleType::I32)))
+            .is_ok());
         assert!(mapper.is_pointer_type(&AxleType::Pointer(Box::new(AxleType::I32))));
     }
 

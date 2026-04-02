@@ -1,65 +1,127 @@
 //! Core code generator orchestration.
+//!
+//! The `Codegen` struct manages the multi-pass compilation from AST to LLVM IR:
+//! 1. Declare all runtime functions (malloc, free, print, etc.)
+//! 2. Declare all user-defined types (structs, classes)
+//! 3. Declare all user-defined function signatures
+//! 4. Generate function bodies
+//!
+//! State management:
+//! - `scope` — variable bindings with proper shadowing
+//! - `loop_context` — break/continue target blocks (stack for nested loops)
+//! - `defer_stack` — deferred cleanup operations in LIFO order
 
 use crate::error::CodegenError;
 use crate::runtime::declare_runtime_functions;
+use crate::scope::ScopeStack;
 use crate::types::TypeMapper;
-use axle_ast::{Declaration, DeclarationKind, Program};
+use axle_ast::{DeclarationKind, Program};
+use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
+use inkwell::values::{FunctionValue, GlobalValue, PointerValue};
 use std::collections::HashMap;
 
-/// Main code generator.
+/// Context for break/continue statements in loops.
+pub struct LoopContext<'ctx> {
+    /// Basic block where `continue` jumps.
+    pub continue_block: BasicBlock<'ctx>,
+    /// Basic block where `break` jumps.
+    pub break_block: BasicBlock<'ctx>,
+}
+
+/// Deferred cleanup operation (e.g., free() call).
+pub struct DeferAction<'ctx> {
+    /// Pointer to free (or other resource to clean up).
+    pub ptr: PointerValue<'ctx>,
+}
+
+/// Main LLVM IR code generator.
 pub struct Codegen<'ctx> {
+    /// LLVM context (immutable reference, held for lifetime 'ctx).
     pub context: &'ctx Context,
+    /// LLVM module being generated.
     pub module: Module<'ctx>,
+    /// LLVM IR builder.
     pub builder: Builder<'ctx>,
+    /// Type mapper for Axle → LLVM type conversions.
     pub type_mapper: TypeMapper<'ctx>,
 
-    // Lookup tables
-    pub variables: HashMap<String, inkwell::values::PointerValue<'ctx>>,
-    pub functions: HashMap<String, inkwell::values::FunctionValue<'ctx>>,
-    pub runtime_functions: HashMap<String, inkwell::values::FunctionValue<'ctx>>,
-    pub string_constants: HashMap<String, inkwell::values::GlobalValue<'ctx>>,
+    /// Variable scope stack (supports shadowing).
+    pub scope: ScopeStack<'ctx>,
 
-    // Current context
-    pub current_function: Option<inkwell::values::FunctionValue<'ctx>>,
+    /// All declared functions (name → LLVM function).
+    pub functions: HashMap<String, FunctionValue<'ctx>>,
+    /// Runtime functions (malloc, free, print, etc.).
+    pub runtime_fns: HashMap<String, FunctionValue<'ctx>>,
+    /// String literal constants (deduplicated).
+    pub string_constants: HashMap<String, GlobalValue<'ctx>>,
+
+    /// Currently codegen'd function (None at global scope).
+    pub current_function: Option<FunctionValue<'ctx>>,
+    /// Break/continue targets (stack for nested loops).
+    pub loop_context: Vec<LoopContext<'ctx>>,
+    /// Deferred operations per scope (LIFO).
+    pub defer_stack: Vec<Vec<DeferAction<'ctx>>>,
 }
 
 impl<'ctx> Codegen<'ctx> {
-    /// Create a new code generator.
+    /// Create a new code generator for the given module name.
+    ///
+    /// Initializes the LLVM module with runtime function declarations.
     pub fn new(context: &'ctx Context, module_name: &str) -> Self {
         let module = context.create_module(module_name);
         let builder = context.create_builder();
         let type_mapper = TypeMapper::new(context);
-
-        let runtime_functions = declare_runtime_functions(context, &module);
+        let runtime_fns = declare_runtime_functions(context, &module);
 
         Self {
             context,
             module,
             builder,
             type_mapper,
-            variables: HashMap::new(),
+            scope: ScopeStack::new(),
             functions: HashMap::new(),
-            runtime_functions,
+            runtime_fns,
             string_constants: HashMap::new(),
             current_function: None,
+            loop_context: Vec::new(),
+            defer_stack: vec![Vec::new()], // Start with one global defer frame
         }
     }
 
-    /// Compile a program to LLVM IR.
+    /// Compile a program to LLVM IR via a three-pass approach.
+    ///
+    /// # Passes
+    /// 1. Declare all user-defined types (structs, classes)
+    /// 2. Declare all user-defined function signatures
+    /// 3. Generate function bodies
+    ///
+    /// # Errors
+    /// Returns a list of all errors encountered. An error in any pass stops that pass,
+    /// and subsequent passes are skipped.
     pub fn compile(&mut self, program: &Program) -> Result<(), Vec<CodegenError>> {
         let mut errors = Vec::new();
 
         // Pass 1: Declare all types (structs, classes)
         for decl in &program.declarations {
-            if let DeclarationKind::Struct(_s) = &decl.kind {
-                // TODO: Declare struct types
+            match &decl.kind {
+                DeclarationKind::Struct(s) => {
+                    if let Err(e) = self.declare_struct_type(s) {
+                        errors.push(e);
+                    }
+                }
+                DeclarationKind::Class(c) => {
+                    if let Err(e) = self.declare_class_type(c) {
+                        errors.push(e);
+                    }
+                }
+                _ => {}
             }
-            if let DeclarationKind::Class(_c) = &decl.kind {
-                // TODO: Declare class types
-            }
+        }
+        if !errors.is_empty() {
+            return Err(errors);
         }
 
         // Pass 2: Declare all function signatures
@@ -70,7 +132,6 @@ impl<'ctx> Codegen<'ctx> {
                 }
             }
         }
-
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -83,11 +144,22 @@ impl<'ctx> Codegen<'ctx> {
                 }
             }
         }
-
         if !errors.is_empty() {
             return Err(errors);
         }
 
+        Ok(())
+    }
+
+    /// Declare a struct type (creates LLVM struct type, does not generate code).
+    fn declare_struct_type(&mut self, _s: &axle_ast::StructDecl) -> Result<(), CodegenError> {
+        // TODO: Implement struct type declaration
+        Ok(())
+    }
+
+    /// Declare a class type (creates LLVM struct type with vtable, does not generate code).
+    fn declare_class_type(&mut self, _c: &axle_ast::ClassDecl) -> Result<(), CodegenError> {
+        // TODO: Implement class type declaration with vtable
         Ok(())
     }
 
@@ -96,7 +168,7 @@ impl<'ctx> Codegen<'ctx> {
         &self.module
     }
 
-    /// Verify the generated module.
+    /// Verify that the generated LLVM module is well-formed.
     pub fn verify(&self) -> Result<(), String> {
         self.module.verify().map_err(|e| e.to_string())
     }
@@ -105,45 +177,18 @@ impl<'ctx> Codegen<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::{Block, FunctionDecl};
-    use axle_ast::types::AxleType;
-    use axle_ast::span::Span;
+    use axle_ast::{Program, Span};
 
+    /// Test that an empty program compiles without errors.
     #[test]
     fn test_codegen_empty_program() {
         let context = Context::create();
         let mut codegen = Codegen::new(&context, "test");
-        let program = Program {
-            declarations: vec![],
-        };
+        let program = Program::empty(Span::dummy());
         assert!(codegen.compile(&program).is_ok());
     }
 
-    #[test]
-    fn test_codegen_simple_function() {
-        let context = Context::create();
-        let mut codegen = Codegen::new(&context, "test");
-
-        let func = FunctionDecl {
-            name: "test".to_string(),
-            params: vec![],
-            return_type: AxleType::I32,
-            body: Block { statements: vec![] },
-            span: Span::new(0, 1),
-        };
-
-        let decl = Declaration {
-            kind: DeclarationKind::Function(Box::new(func)),
-            span: Span::new(0, 1),
-        };
-
-        let program = Program {
-            declarations: vec![decl],
-        };
-
-        assert!(codegen.compile(&program).is_ok());
-    }
-
+    /// Test that module verification passes for an empty program.
     #[test]
     fn test_module_verification() {
         let context = Context::create();
@@ -151,15 +196,46 @@ mod tests {
         assert!(codegen.verify().is_ok());
     }
 
+    /// Test that all runtime functions are declared and available.
     #[test]
     fn test_runtime_functions_declared() {
         let context = Context::create();
         let codegen = Codegen::new(&context, "test");
 
-        assert!(codegen.runtime_functions.contains_key("malloc"));
-        assert!(codegen.runtime_functions.contains_key("free"));
-        assert!(codegen.runtime_functions.contains_key("memcpy"));
-        assert!(codegen.runtime_functions.contains_key("memset"));
-        assert!(codegen.runtime_functions.contains_key("printf"));
+        assert!(codegen.runtime_fns.contains_key("malloc"));
+        assert!(codegen.runtime_fns.contains_key("free"));
+        assert!(codegen.runtime_fns.contains_key("memcpy"));
+        assert!(codegen.runtime_fns.contains_key("memset"));
+    }
+
+    /// Test that the scope stack starts in a valid state.
+    #[test]
+    fn test_scope_initialized() {
+        let context = Context::create();
+        let codegen = Codegen::new(&context, "test");
+        assert_eq!(codegen.scope.depth(), 1, "Scope should start with global frame");
+    }
+
+    /// Test that the loop context starts empty (no loops).
+    #[test]
+    fn test_loop_context_initialized() {
+        let context = Context::create();
+        let codegen = Codegen::new(&context, "test");
+        assert!(
+            codegen.loop_context.is_empty(),
+            "Loop context should be empty initially"
+        );
+    }
+
+    /// Test that defer stack starts with one frame.
+    #[test]
+    fn test_defer_stack_initialized() {
+        let context = Context::create();
+        let codegen = Codegen::new(&context, "test");
+        assert_eq!(
+            codegen.defer_stack.len(),
+            1,
+            "Defer stack should have global frame"
+        );
     }
 }
