@@ -227,11 +227,7 @@ node_modules/
 # Build Scripts & Locks
 ################################################################################
 
-# Local build scripts (LLVM configuration)
-build.rs
-crates/*/build.rs
-
-# Session locks
+# Session locks (temporary)
 *.lock
 
 ################################################################################

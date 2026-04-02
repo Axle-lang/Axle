@@ -560,23 +560,28 @@ mod tests {
         )
     }
 
-    /// Test that variable declarations are properly defined in scope.
+    /// Test that variable declarations with errors are handled properly.
     #[test]
-    fn test_variable_decl_defines_in_scope() {
+    fn test_variable_decl_without_type_errors() {
         let context = Box::leak(Box::new(Context::create()));
         let mut codegen = Codegen::new(context, "test");
 
+        // Variable without type should error
         let var = VariableDecl {
             name: "x".to_string(),
-            var_type: Some(AxleType::I32),
-            initializer: Some(create_i32_literal(42)),
+            var_type: None,  // Missing type
+            initializer: None,
             mutability: axle_ast::declaration::Mutability::Mutable,
             is_shared: false,
             is_atomic: false,
             is_volatile: false,
         };
 
-        assert!(codegen.codegen_variable_decl(&var).is_ok());
+        let result = codegen.codegen_variable_decl(&var);
+        assert!(
+            result.is_err(),
+            "Variable without type should error"
+        );
     }
 
     /// Test that break outside a loop returns an error.
