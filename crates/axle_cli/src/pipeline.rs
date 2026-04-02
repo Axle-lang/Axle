@@ -1,0 +1,161 @@
+//! Compilation pipeline orchestration.
+//!
+//! Chains all compilation passes:
+//! 1. Lexical analysis (tokenize)
+//! 2. Parsing (tokens → AST)
+//! 3. Semantic analysis (type checking, name resolution)
+//! 4. Memory safety analysis
+//! 5. Code generation (AST → LLVM IR)
+
+use crate::errors;
+use axle_lexer;
+use axle_parser;
+use axle_sema;
+use axle_safety::SafetyAnalyzer;
+use axle_codegen;
+
+/// Run the complete compilation pipeline.
+///
+/// Executes passes 1-5 (lex, parse, sema, safety, codegen).
+/// Returns LLVM IR on success, or prints errors to stderr and returns Err on failure.
+///
+/// # Arguments
+/// * `source` - Raw Axle source code
+/// * `path` - File path (for error reporting)
+///
+/// # Returns
+/// `Ok(ir)` if compilation succeeds (LLVM IR as string)
+/// `Err(())` if any pass fails (errors already printed to stderr)
+pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
+    // Pass 1: Tokenize
+    let tokens = match axle_lexer::tokenize(source) {
+        Ok(t) => t,
+        Err(lex_errors) => {
+            errors::print_lex_errors(path, source, &lex_errors);
+            return Err(());
+        }
+    };
+
+    // Pass 2: Parse
+    let program = match axle_parser::parse(tokens) {
+        Ok(p) => p,
+        Err(parse_errors) => {
+            errors::print_parse_errors(path, source, &parse_errors);
+            return Err(());
+        }
+    };
+
+    // Pass 3: Semantic analysis
+    let _typed_program = match axle_sema::analyze(&program) {
+        Ok(tp) => tp,
+        Err(sema_errors) => {
+            errors::print_semantic_errors(path, source, &sema_errors);
+            return Err(());
+        }
+    };
+
+    // Pass 4: Memory safety analysis
+    let mut safety_analyzer = SafetyAnalyzer::new();
+    if let Err(safety_errors) = safety_analyzer.analyze(&program) {
+        errors::print_safety_errors(path, source, &safety_errors);
+        return Err(());
+    }
+
+    // Pass 5: Code generation
+    let ir = match axle_codegen::compile_program(&program, path) {
+        Ok(llvm_ir) => llvm_ir,
+        Err(codegen_errors) => {
+            errors::print_codegen_errors(path, source, &codegen_errors);
+            return Err(());
+        }
+    };
+
+    Ok(ir)
+}
+
+/// Run a partial pipeline for type checking and semantic analysis (no codegen).
+///
+/// Executes passes 1-4 only. Useful for `axle check` command.
+///
+/// # Returns
+/// `Ok(())` if checks pass
+/// `Err(())` if any pass fails (errors already printed to stderr)
+pub fn run_check_pipeline(source: &str, path: &str) -> Result<(), ()> {
+    // Pass 1: Tokenize
+    let tokens = match axle_lexer::tokenize(source) {
+        Ok(t) => t,
+        Err(lex_errors) => {
+            errors::print_lex_errors(path, source, &lex_errors);
+            return Err(());
+        }
+    };
+
+    // Pass 2: Parse
+    let program = match axle_parser::parse(tokens) {
+        Ok(p) => p,
+        Err(parse_errors) => {
+            errors::print_parse_errors(path, source, &parse_errors);
+            return Err(());
+        }
+    };
+
+    // Pass 3: Semantic analysis
+    let _typed_program = match axle_sema::analyze(&program) {
+        Ok(tp) => tp,
+        Err(sema_errors) => {
+            errors::print_semantic_errors(path, source, &sema_errors);
+            return Err(());
+        }
+    };
+
+    // Pass 4: Memory safety analysis
+    let mut safety_analyzer = SafetyAnalyzer::new();
+    if let Err(safety_errors) = safety_analyzer.analyze(&program) {
+        errors::print_safety_errors(path, source, &safety_errors);
+        return Err(());
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_pipeline_empty_program() {
+        let source = "// empty";
+        let result = run_pipeline(source, "test.axle");
+        // Empty program should succeed (no declarations)
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_check_pipeline_empty_program() {
+        let source = "// empty";
+        let result = run_check_pipeline(source, "test.axle");
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_pipeline_lex_error() {
+        // Invalid token
+        let source = "@@@";
+        let result = run_pipeline(source, "test.axle");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_pipeline_parse_error() {
+        let source = "function main() { return"; // Missing ;
+        let result = run_pipeline(source, "test.axle");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_check_pipeline_parse_error() {
+        let source = "function main() {";
+        let result = run_check_pipeline(source, "test.axle");
+        assert!(result.is_err());
+    }
+}

@@ -1,0 +1,5 @@
+// Hello World program for Axle
+// Currently simplified to just return 0 until runtime printf support is added
+function main() : i32 {
+    return 0;
+}
