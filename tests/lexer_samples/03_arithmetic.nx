@@ -1,12 +1,12 @@
-function add(a: i32, b: i32) : i32 {
+function add(int a, int b) : int {
     return a + b;
 }
 
-function multiply(x: f64, y: f64) : f64 {
+function multiply(double x, double y) : double {
     return x * y;
 }
 
 function main() : void {
-    var sum = add(10, 20);
-    var product = multiply(3.14, 2.0);
+    auto sum = add(10, 20);
+    auto product = multiply(3.14, 2.0);
 }

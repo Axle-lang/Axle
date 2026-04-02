@@ -2,7 +2,7 @@ import { sqrt, pow, abs } from "math";
 import { read_file, write_file } from "io";
 
 function main() : void {
-    var root = sqrt(16.0);
-    var squared = pow(2.0, 10.0);
-    var absolute = abs(-42);
+    auto root = sqrt(16.0);
+    auto squared = pow(2.0, 10.0);
+    auto absolute = abs(-42);
 }

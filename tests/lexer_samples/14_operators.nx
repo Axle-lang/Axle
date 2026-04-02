@@ -1,19 +1,19 @@
 function main() : void {
-    var a: i32 = 10;
-    var b: i32 = 3;
+    int a = 10;
+    int b = 3;
 
-    var add = a + b;
-    var sub = a - b;
-    var mul = a * b;
-    var div = a / b;
-    var mod = a % b;
+    auto add = a + b;
+    auto sub = a - b;
+    auto mul = a * b;
+    auto div = a / b;
+    auto mod = a % b;
 
-    var eq = (a == b);
-    var ne = (a != b);
-    var lt = (a < b);
-    var le = (a <= b);
-    var gt = (a > b);
-    var ge = (a >= b);
+    auto eq = (a == b);
+    auto ne = (a != b);
+    auto lt = (a < b);
+    auto le = (a <= b);
+    auto gt = (a > b);
+    auto ge = (a >= b);
 
     a += 5;
     b -= 2;

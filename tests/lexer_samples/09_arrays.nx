@@ -1,9 +1,9 @@
 function main() : void {
-    var numbers: i32[] = [1, 2, 3, 4, 5];
-    var first = numbers[0];
-    var last = numbers[4];
+    int numbers[] = [1, 2, 3, 4, 5];
+    auto first = numbers[0];
+    auto last = numbers[4];
 
-    var strings: string[] = ["hello", "world"];
+    String strings[] = ["hello", "world"];
     for i in 0..strings.len() {
         print(strings[i]);
     }

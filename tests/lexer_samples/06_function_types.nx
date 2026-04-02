@@ -1,13 +1,13 @@
-function strlen(s: string) : i32 {
+function strlen(String s) : int {
     return 0;
 }
 
-function concat(a: string, b: string) : string {
+function concat(String a, String b) : String {
     return a + b;
 }
 
 function main() : void {
-    var greeting: string = "Hello";
-    var name: string = "World";
-    var message = concat(greeting, " " + name);
+    String greeting = "Hello";
+    String name = "World";
+    auto message = concat(greeting, " " + name);
 }

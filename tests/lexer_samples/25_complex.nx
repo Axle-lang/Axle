@@ -1,23 +1,23 @@
 /// Custom exception for negative indices
 class NegativeIndexException extends Exception {
-    index: i32;
-    message: string;
-    constructor(idx: i32) {
+    int index;
+    String message;
+    constructor(int idx) {
         this.index = idx;
         this.message = "Negative index: " + idx;
     }
 }
 
 struct FibCache {
-    values: i64[],
-    max_n: i32
+    long values[],
+    int max_n
 }
 
 class Calculator {
-    var cache: FibCache,
+    cache FibCache,
 
     /// Throws NegativeIndexException if n < 0
-    function fibonacci(n: i32) : i64 throws NegativeIndexException {
+    function fibonacci(int n) : long throws NegativeIndexException {
         if (n < 0) {
             throw NegativeIndexException(n);
         }
@@ -34,18 +34,18 @@ class Calculator {
     function main_calc() : void {
         try {
             for i in 1..20 {
-                var fib = fibonacci(i);
+                auto fib = fibonacci(i);
                 print(fib);
             }
-        } catch (e: NegativeIndexException) {
+        } catch (NegativeIndexException e) {
             print("Error: " + e.message);
-        } catch (e: Exception) {
+        } catch (Exception e) {
             print("Unknown error");
         }
     }
 }
 
 function main() : void {
-    var calc = new Calculator();
+    auto calc = new Calculator();
     calc.main_calc();
 }

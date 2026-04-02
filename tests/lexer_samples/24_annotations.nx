@@ -4,12 +4,12 @@ function oldFunction() : void {
 }
 
 @optimize
-function fastFunction() : i32 {
+function fastFunction() : int {
     return 42;
 }
 
 @inline
-function small() : i32 {
+function small() : int {
     return 1;
 }
 

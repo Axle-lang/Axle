@@ -1,36 +1,36 @@
 /// Base exception types that extend Exception class
 class DivisionByZeroException extends Exception {
-    value: i32;
-    message: string;
+    int value;
+    String message;
 
-    constructor(val: i32) {
+    constructor(int val) {
         this.value = val;
         this.message = "Cannot divide by zero";
     }
 }
 
 class FileNotFoundException extends Exception {
-    path: string;
-    message: string;
+    String path;
+    String message;
 
-    constructor(p: string) {
+    constructor(String p) {
         this.path = p;
         this.message = "File not found: " + p;
     }
 }
 
 class IOException extends Exception {
-    code: i32;
-    message: string;
+    int code;
+    String message;
 
-    constructor(msg: string, code: i32) {
+    constructor(String msg, int code) {
         this.message = msg;
         this.code = code;
     }
 }
 
 /// Function explicitly declares thrown exception types
-function divide(a: i32, b: i32) : i32 throws DivisionByZeroException {
+function divide(int a, int b) : int throws DivisionByZeroException {
     if (b == 0) {
         throw DivisionByZeroException(b);
     }
@@ -38,31 +38,31 @@ function divide(a: i32, b: i32) : i32 throws DivisionByZeroException {
 }
 
 /// Function that throws multiple exception types
-function readFile(path: string) : string throws IOException, FileNotFoundException {
+function readFile(String path) : String throws IOException, FileNotFoundException {
     if (path == "") {
         throw FileNotFoundException(path);
     }
-    var content = open(path);
+    auto content = open(path);
     return content;
 }
 
 /// Main with typed exception catching
 function main() : void {
     try {
-        var result = divide(10, 0);
+        auto result = divide(10, 0);
         print(result);
-    } catch (e: DivisionByZeroException) {
+    } catch (DivisionByZeroException e) {
         print("Math error: " + e.message);
     }
 
     try {
-        var text = readFile("data.txt");
+        auto text = readFile("data.txt");
         print(text);
-    } catch (e: FileNotFoundException) {
+    } catch (FileNotFoundException e) {
         print("File error: " + e.message);
-    } catch (e: IOException) {
+    } catch (IOException e) {
         print("IO error: " + e.message);
-    } catch (e: Exception) {
+    } catch (Exception e) {
         print("Generic error");
     }
 }

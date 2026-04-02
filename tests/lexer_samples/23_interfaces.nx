@@ -1,22 +1,22 @@
 interface Shape {
-    function area() : f64;
-    function perimeter() : f64;
+    function area() : double;
+    function perimeter() : double;
 }
 
 struct Square implements Shape {
-    side: f64,
+    double side,
 
-    function area() : f64 {
+    function area() : double {
         return side * side;
     }
 
-    function perimeter() : f64 {
+    function perimeter() : double {
         return 4.0 * side;
     }
 }
 
 function main() : void {
-    var sq: Square;
-    var a = sq.area();
-    var p = sq.perimeter();
+    sq Square;
+    auto a = sq.area();
+    auto p = sq.perimeter();
 }

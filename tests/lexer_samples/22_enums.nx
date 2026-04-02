@@ -8,7 +8,7 @@ enum Color {
 }
 
 function main() : void {
-    var c: Color = Color::Red;
+    c Color = Color::Red;
 
     match c {
         Color::Red => print("Red"),

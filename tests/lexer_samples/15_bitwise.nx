@@ -1,14 +1,14 @@
 function main() : void {
-    var a: i32 = 0xFF;
-    var b: i32 = 0x0F;
+    int a = 0xFF;
+    int b = 0x0F;
 
-    var and = a & b;
-    var or = a | b;
-    var xor = a ^ b;
-    var not = ~a;
+    auto and = a & b;
+    auto or = a | b;
+    auto xor = a ^ b;
+    auto not = ~a;
 
-    var left = a << 4;
-    var right = a >> 2;
+    auto left = a << 4;
+    auto right = a >> 2;
 
     a++;
     b--;

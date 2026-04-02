@@ -1,11 +1,11 @@
 function main() : void {
-    var ptr: ptr<i32> = malloc(10);
+    ptr<int> ptr = malloc(10);
 
     defer {
         free(ptr);
     }
 
-    var array: i32[] = [1, 2, 3, 4, 5];
-    var addr = &array[0];
-    var value = *addr;
+    int array[] = [1, 2, 3, 4, 5];
+    auto addr = &array[0];
+    auto value = *addr;
 }

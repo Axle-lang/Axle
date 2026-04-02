@@ -1,6 +1,6 @@
 function main() : void {
-    var yes: bool = true;
-    var no: bool = false;
+    boolean yes = true;
+    boolean no = false;
 
     if (yes && !no) {
         print("Both conditions met");

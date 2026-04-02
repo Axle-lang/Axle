@@ -1,6 +1,6 @@
 class Animal {
-    var name: string,
-    var age: i32,
+    String name,
+    int age,
 
     function speak() : void {
         print("Some sound");
@@ -14,7 +14,7 @@ class Dog extends Animal {
 }
 
 function main() : void {
-    var dog = new Dog();
+    auto dog = new Dog();
     dog.name = "Buddy";
     dog.speak();
 }

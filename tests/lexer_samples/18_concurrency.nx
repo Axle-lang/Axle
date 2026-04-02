@@ -1,15 +1,15 @@
-function fetch_user(id: i32) : string {
+function fetch_user(int id) : String {
     return "User";
 }
 
 function main() : void {
-    var result1 = spawn fetch_user(1);
-    var result2 = spawn fetch_user(2);
+    auto result1 = spawn fetch_user(1);
+    auto result2 = spawn fetch_user(2);
 
-    var user1 = result1;
-    var user2 = result2;
+    auto user1 = result1;
+    auto user2 = result2;
 
-    var shared_data: shared<i32>;
+    shared_data<int> shared;
     synchronized {
         shared_data = 42;
     }

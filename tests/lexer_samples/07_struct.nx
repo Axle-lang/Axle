@@ -1,16 +1,16 @@
 struct Point {
-    x: f64,
-    y: f64
+    double x,
+    double y
 }
 
 struct Rectangle {
-    topleft: Point,
-    width: f64,
-    height: f64
+    Point topleft,
+    double width,
+    double height
 }
 
 function main() : void {
-    var p: Point;
+    Point p;
     p.x = 10.0;
     p.y = 20.0;
 }

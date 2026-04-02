@@ -1,13 +1,13 @@
 struct Pair<T> {
-    first: T,
-    second: T
+    T first,
+    T second
 }
 
-function swap<T>(a: T, b: T) : (T, T) {
+function swap<T>(T a, T b) : (T, T) {
     return (b, a);
 }
 
 function main() : void {
-    var pair: Pair<i32>;
-    var strings: Pair<string>;
+    pair<int> Pair;
+    strings<String> Pair;
 }
