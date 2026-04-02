@@ -38,7 +38,7 @@ impl Parser {
             Token::Try => self.parse_try(),
             Token::Synchronized => self.parse_synchronized(),
             Token::Free => self.parse_free(),
-            Token::Var | Token::Mut | Token::Immut => {
+            _ if self.is_variable_decl_start() => {
                 let decl = self.parse_variable_decl()?;
                 Ok(Statement::new(StatementKind::VariableDecl(decl), start))
             }
@@ -115,12 +115,14 @@ impl Parser {
         self.expect(Token::LParen)?;
 
         // Look ahead to distinguish for vs foreach
-        // for (var x in iterable) or for (init; cond; update)
+        // for (type name in iterable) or for (init; cond; update)
         let saved_pos = self.pos();
 
-        // Try foreach first: var/mut identifier in expression
-        if self.check(&Token::Var) || self.check(&Token::Mut) {
-            self.advance();
+        // Try foreach first: type identifier in expression
+        // In C++ style: type name in expression
+        if self.is_variable_decl_start() {
+            // Try to parse type and name
+            let _ = self.parse_type(); // consume type
             if let Token::Identifier(name) = &self.peek() {
                 let name = name.clone();
                 self.advance();
@@ -183,33 +185,18 @@ impl Parser {
     }
 
     /// Parse for loop initialization
+    /// Note: WITHOUT consuming trailing semicolon (for loop context handles it)
     fn parse_for_init(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
-        if self.check(&Token::Var) || self.check(&Token::Mut) || self.check(&Token::Immut) {
-            // Parse variable decl WITHOUT consuming trailing semicolon (for loop context)
-            let mutability = match self.peek() {
-                Token::Var => {
-                    self.advance();
-                    axle_ast::Mutability::Var
-                }
-                Token::Mut => {
-                    self.advance();
-                    axle_ast::Mutability::Mut
-                }
-                Token::Immut => {
-                    self.advance();
-                    axle_ast::Mutability::Immut
-                }
-                _ => return Err(self.error("Expected var, mut, or immut")),
-            };
+        if self.is_variable_decl_start() {
+            // Parse variable decl in C++ style: [const] [shared|atomic|volatile] type name [= expr]
+            let is_const = self.match_token(&Token::Const);
+            let is_shared = self.match_token(&Token::Shared);
+            let is_atomic = self.match_token(&Token::Atomic);
+            let is_volatile = self.match_token(&Token::Volatile);
 
+            let var_type = self.parse_type()?;
             let name = self.expect_identifier()?;
-
-            let var_type = if self.match_token(&Token::Colon) {
-                Some(self.parse_type()?)
-            } else {
-                None
-            };
 
             let initializer = if self.match_token(&Token::Assign) {
                 Some(self.parse_expression()?)
@@ -217,14 +204,20 @@ impl Parser {
                 None
             };
 
+            let mutability = if is_const {
+                axle_ast::Mutability::Const
+            } else {
+                axle_ast::Mutability::Mutable
+            };
+
             let decl = axle_ast::VariableDecl {
                 name,
-                var_type,
+                var_type: Some(var_type),
                 mutability,
                 initializer,
-                is_shared: false,
-                is_atomic: false,
-                is_volatile: false,
+                is_shared,
+                is_atomic,
+                is_volatile,
             };
             Ok(Statement::new(StatementKind::VariableDecl(decl), start))
         } else {
@@ -561,32 +554,19 @@ impl Parser {
     pub fn parse_variable_decl(&mut self) -> Result<axle_ast::VariableDecl, ParseError> {
         let _start = self.current_span();
 
-        let mutability = match self.peek() {
-            Token::Var => {
-                self.advance();
-                axle_ast::Mutability::Var
-            }
-            Token::Mut => {
-                self.advance();
-                axle_ast::Mutability::Mut
-            }
-            Token::Immut => {
-                self.advance();
-                axle_ast::Mutability::Immut
-            }
-            _ => {
-                return Err(self.error("Expected var, mut, or immut"));
-            }
-        };
+        // Parse optional modifiers
+        let is_const = self.match_token(&Token::Const);
+        let is_shared = self.match_token(&Token::Shared);
+        let is_atomic = self.match_token(&Token::Atomic);
+        let is_volatile = self.match_token(&Token::Volatile);
 
+        // Parse type (must come first in C++ style)
+        let var_type = self.parse_type()?;
+
+        // Parse variable name
         let name = self.expect_identifier()?;
 
-        let var_type = if self.match_token(&Token::Colon) {
-            Some(self.parse_type()?)
-        } else {
-            None
-        };
-
+        // Parse optional initializer
         let initializer = if self.match_token(&Token::Assign) {
             Some(self.parse_expression()?)
         } else {
@@ -595,14 +575,21 @@ impl Parser {
 
         self.expect(Token::Semicolon)?;
 
+        // Determine mutability: const = immutable, otherwise mutable
+        let mutability = if is_const {
+            axle_ast::Mutability::Const
+        } else {
+            axle_ast::Mutability::Mutable
+        };
+
         Ok(axle_ast::VariableDecl {
             name,
-            var_type,
-            mutability,
+            var_type: Some(var_type),
             initializer,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
+            mutability,
+            is_shared,
+            is_atomic,
+            is_volatile,
         })
     }
 }
@@ -614,7 +601,7 @@ mod tests {
         use crate::Parser;
         use axle_ast::StatementKind;
         use axle_lexer::tokenize;
-        let source = "if (x > 0) { var y = 1; } else { var y = 2; }";
+        let source = "if (x > 0) { i32 y = 1; } else { i32 y = 2; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -639,7 +626,7 @@ mod tests {
         use crate::Parser;
         use axle_ast::StatementKind;
         use axle_lexer::tokenize;
-        let source = "for (var i = 0; i < 10; i++) { }";
+        let source = "for (i32 i = 0; i < 10; i++) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
