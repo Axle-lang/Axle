@@ -115,9 +115,8 @@ pub struct VariableDecl {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mutability {
-    Var,   // var (mutable by default)
-    Immut, // immut (constant)
-    Mut,   // mut (explicitly mutable)
+    Mutable, // mutable by default
+    Const,   // immutable with const keyword
 }
 
 #[derive(Debug, Clone)]
@@ -259,13 +258,13 @@ mod tests {
             name: "x".to_string(),
             var_type: Some(AxleType::I32),
             initializer: None,
-            mutability: Mutability::Var,
+            mutability: Mutability::Mutable,
             is_shared: false,
             is_atomic: false,
             is_volatile: false,
         };
         assert_eq!(var.name, "x");
-        assert_eq!(var.mutability, Mutability::Var);
+        assert_eq!(var.mutability, Mutability::Mutable);
     }
 
     #[test]
@@ -353,9 +352,9 @@ mod tests {
 
     #[test]
     fn test_mutability_variants() {
-        assert_eq!(Mutability::Var, Mutability::Var);
-        assert_ne!(Mutability::Var, Mutability::Mut);
-        assert_ne!(Mutability::Immut, Mutability::Mut);
+        assert_eq!(Mutability::Mutable, Mutability::Mutable);
+        assert_eq!(Mutability::Const, Mutability::Const);
+        assert_ne!(Mutability::Const, Mutability::Mutable);
     }
 
     #[test]

@@ -347,7 +347,7 @@ mod integration_tests {
         let var_decl = VariableDecl {
             name: "x".to_string(),
             var_type: Some(AxleType::I32),
-            mutability: Mutability::Var,
+            mutability: Mutability::Mutable,
             initializer: Some(Expression::new(
                 ExpressionKind::IntLiteral(42),
                 Span::new(0, 2),
@@ -663,7 +663,7 @@ mod integration_tests {
         let var = VariableDecl {
             name: "x".to_string(),
             var_type: Some(AxleType::I32),
-            mutability: Mutability::Var,
+            mutability: Mutability::Mutable,
             initializer: Some(Expression::new(
                 ExpressionKind::IntLiteral(42),
                 Span::new(0, 2),
@@ -760,7 +760,7 @@ mod integration_tests {
         let var = VariableDecl {
             name: "x".to_string(),
             var_type: Some(AxleType::I32),
-            mutability: Mutability::Var,
+            mutability: Mutability::Mutable,
             initializer: None,
             is_shared: false,
             is_atomic: false,
@@ -787,12 +787,11 @@ mod integration_tests {
 
     #[test]
     fn test_mutability_variants() {
-        let var_mut = Mutability::Var;
-        let mut_mut = Mutability::Mut;
-        let immut_mut = Mutability::Immut;
+        let mutable_mut = Mutability::Mutable;
+        let const_mut = Mutability::Const;
 
-        assert_ne!(var_mut, mut_mut);
-        assert_ne!(mut_mut, immut_mut);
-        assert_ne!(var_mut, immut_mut);
+        assert_eq!(mutable_mut, Mutability::Mutable);
+        assert_eq!(const_mut, Mutability::Const);
+        assert_ne!(mutable_mut, const_mut);
     }
 }
