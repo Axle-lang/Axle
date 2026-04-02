@@ -110,23 +110,23 @@ function main() : void {
 fn test_sample_with_all_types() {
     let source = r#"
 function demo() : void {
-    var i8_val: i8 = 127;
-    var i16_val: i16 = 32767;
-    var i32_val: i32 = 2147483647;
-    var i64_val: i64 = 9223372036854775807;
+    i8 i8_val = 127;
+    i16 i16_val = 32767;
+    i32 i32_val = 2147483647;
+    i64 i64_val = 9223372036854775807;
 
-    var u8_val: u8 = 255;
-    var u16_val: u16 = 65535;
-    var u32_val: u32 = 4294967295;
-    var u64_val: u64 = 18446744073709551615;
+    u8 u8_val = 255;
+    u16 u16_val = 65535;
+    u32 u32_val = 4294967295;
+    u64 u64_val = 18446744073709551615;
 
-    var f32_val: f32 = 3.14;
-    var f64_val: f64 = 2.718;
+    f32 f32_val = 3.14;
+    f64 f64_val = 2.718;
 
-    var bool_val: bool = true;
-    var char_val: char = 'A';
-    var string_val: string = "Hello";
-    var void_val: void;
+    bool bool_val = true;
+    char char_val = 'A';
+    string string_val = "Hello";
+    void void_val;
 }
 "#;
 
@@ -168,7 +168,7 @@ class Calculator {
     function main() : void {
         try {
             for i in 0..20 {
-                var result = fibonacci(i);
+                i64 result = fibonacci(i);
                 print(result);
             }
         } catch (e) {

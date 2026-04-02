@@ -1,21 +1,9 @@
 use axle_lexer::{tokenize, Token};
 
 #[test]
-fn test_var_keyword() {
-    let tokens = tokenize("var").unwrap();
-    assert_eq!(tokens[0].token, Token::Var);
-}
-
-#[test]
-fn test_immut_keyword() {
-    let tokens = tokenize("immut").unwrap();
-    assert_eq!(tokens[0].token, Token::Immut);
-}
-
-#[test]
-fn test_mut_keyword() {
-    let tokens = tokenize("mut").unwrap();
-    assert_eq!(tokens[0].token, Token::Mut);
+fn test_const_keyword() {
+    let tokens = tokenize("const").unwrap();
+    assert_eq!(tokens[0].token, Token::Const);
 }
 
 #[test]

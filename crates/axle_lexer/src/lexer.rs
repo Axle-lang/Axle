@@ -186,29 +186,29 @@ mod tests {
 
     #[test]
     fn test_tokenize_single_keyword() {
-        let tokens = tokenize("var").unwrap();
-        assert_eq!(tokens[0].token, Token::Var);
+        let tokens = tokenize("const").unwrap();
+        assert_eq!(tokens[0].token, Token::Const);
         assert_eq!(tokens[1].token, Token::Eof);
     }
 
     #[test]
     fn test_tokenize_ignores_comments() {
-        let tokens = tokenize("var x // comment\nvar y").unwrap();
-        // Should skip comment and parse both vars
-        let has_two_vars = tokens.iter().filter(|t| t.token == Token::Var).count() == 2;
-        assert!(has_two_vars);
+        let tokens = tokenize("const x // comment\nconst y").unwrap();
+        // Should skip comment and parse both consts
+        let has_two_consts = tokens.iter().filter(|t| t.token == Token::Const).count() == 2;
+        assert!(has_two_consts);
     }
 
     #[test]
     fn test_tokenize_block_comment() {
-        let tokens = tokenize("var /* skip */ x").unwrap();
-        assert_eq!(tokens[0].token, Token::Var);
+        let tokens = tokenize("const /* skip */ x").unwrap();
+        assert_eq!(tokens[0].token, Token::Const);
         assert_eq!(tokens[1].token, Token::Identifier("x".to_string()));
     }
 
     #[test]
     fn test_error_on_invalid_char() {
-        let result = tokenize("var x $ 42");
+        let result = tokenize("const x $ 42");
         assert!(result.is_err());
     }
 }

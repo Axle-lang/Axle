@@ -15,14 +15,12 @@ fn test_simple_function() {
 
 #[test]
 fn test_variable_declaration() {
-    let source = "var x: i32 = 42;";
+    let source = "i32 x = 42;";
     let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[0].token, Token::Var);
+    assert_eq!(tokens[0].token, Token::TypeI32);
     assert_eq!(tokens[1].token, Token::Identifier("x".to_string()));
-    assert_eq!(tokens[2].token, Token::Colon);
-    assert_eq!(tokens[3].token, Token::TypeI32);
-    assert_eq!(tokens[4].token, Token::Assign);
-    assert_eq!(tokens[5].token, Token::IntLiteral(42));
+    assert_eq!(tokens[2].token, Token::Assign);
+    assert_eq!(tokens[3].token, Token::IntLiteral(42));
 }
 
 #[test]
@@ -66,7 +64,7 @@ fn test_struct_declaration() {
 
 #[test]
 fn test_class_declaration() {
-    let source = "class Animal { var name: string }";
+    let source = "class Animal { string name }";
     let tokens = tokenize(source).unwrap();
     assert_eq!(tokens[0].token, Token::Class);
     assert_eq!(tokens[1].token, Token::Identifier("Animal".to_string()));
@@ -82,7 +80,7 @@ fn test_try_catch() {
 
 #[test]
 fn test_spawn_expression() {
-    let source = "var result = spawn fetchUser(123);";
+    let source = "spawn fetchUser(123);";
     let tokens = tokenize(source).unwrap();
     assert!(tokens.iter().any(|t| t.token == Token::Spawn));
     assert!(tokens
@@ -148,7 +146,7 @@ fn test_match_expression() {
 
 #[test]
 fn test_null_pointer() {
-    let source = "var ptr: ptr<i32> = null;";
+    let source = "ptr<i32> ptr = null;";
     let tokens = tokenize(source).unwrap();
     assert!(tokens.iter().any(|t| t.token == Token::Ptr));
     assert!(tokens.iter().any(|t| t.token == Token::Null));
@@ -156,7 +154,7 @@ fn test_null_pointer() {
 
 #[test]
 fn test_new_instance() {
-    let source = "var obj = new MyClass();";
+    let source = "MyClass obj = new MyClass();";
     let tokens = tokenize(source).unwrap();
     assert!(tokens.iter().any(|t| t.token == Token::New));
     assert!(tokens
@@ -166,7 +164,7 @@ fn test_new_instance() {
 
 #[test]
 fn test_array_indexing() {
-    let source = "var item = array[5];";
+    let source = "array[5];";
     let tokens = tokenize(source).unwrap();
     assert!(tokens
         .iter()
@@ -178,7 +176,7 @@ fn test_array_indexing() {
 
 #[test]
 fn test_generic_type() {
-    let source = "var list: ArrayList<i32>;";
+    let source = "ArrayList<i32> list;";
     let tokens = tokenize(source).unwrap();
     assert!(tokens
         .iter()
@@ -198,17 +196,17 @@ fn test_annotation() {
 
 #[test]
 fn test_type_annotation() {
-    let source = "var x: bool = true;";
+    let source = "bool x = true;";
     let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[2].token, Token::Colon);
-    assert_eq!(tokens[3].token, Token::TypeBool);
-    assert_eq!(tokens[4].token, Token::Assign);
-    assert_eq!(tokens[5].token, Token::True);
+    assert_eq!(tokens[0].token, Token::TypeBool);
+    assert_eq!(tokens[1].token, Token::Identifier("x".to_string()));
+    assert_eq!(tokens[2].token, Token::Assign);
+    assert_eq!(tokens[3].token, Token::True);
 }
 
 #[test]
 fn test_complex_expression_with_all_ops() {
-    let source = "var result = (a + b) * (c - d) / (e % f);";
+    let source = "(a + b) * (c - d) / (e % f);";
     let tokens = tokenize(source).unwrap();
     let has_parens = tokens.iter().any(|t| t.token == Token::LParen);
     let has_ops = tokens.iter().any(|t| t.token == Token::Plus)
@@ -230,25 +228,27 @@ fn test_string_interpolation_basic() {
 
 #[test]
 fn test_character_literal() {
-    let source = "var ch: char = 'A';";
+    let source = "char ch = 'A';";
     let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[2].token, Token::Colon);
-    assert_eq!(tokens[3].token, Token::TypeChar);
-    assert_eq!(tokens[5].token, Token::CharLiteral('A'));
+    assert_eq!(tokens[0].token, Token::TypeChar);
+    assert_eq!(tokens[1].token, Token::Identifier("ch".to_string()));
+    assert_eq!(tokens[2].token, Token::Assign);
+    assert_eq!(tokens[3].token, Token::CharLiteral('A'));
 }
 
 #[test]
 fn test_float_type_operations() {
-    let source = "var pi: f64 = 3.14159;";
+    let source = "f64 pi = 3.14159;";
     let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[2].token, Token::Colon);
-    assert_eq!(tokens[3].token, Token::TypeF64);
-    assert_eq!(tokens[5].token, Token::FloatLiteral(3.14159));
+    assert_eq!(tokens[0].token, Token::TypeF64);
+    assert_eq!(tokens[1].token, Token::Identifier("pi".to_string()));
+    assert_eq!(tokens[2].token, Token::Assign);
+    assert_eq!(tokens[3].token, Token::FloatLiteral(3.14159));
 }
 
 #[test]
 fn test_all_int_types() {
-    let source = "var a: i8; var b: i16; var c: i32; var d: i64; var e: u8; var f: u16; var g: u32; var h: u64;";
+    let source = "i8 a; i16 b; i32 c; i64 d; u8 e; u16 f; u32 g; u64 h;";
     let tokens = tokenize(source).unwrap();
     let has_all = tokens.iter().any(|t| t.token == Token::TypeI8)
         && tokens.iter().any(|t| t.token == Token::TypeI16)

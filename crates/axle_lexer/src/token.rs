@@ -8,12 +8,8 @@ use logos::Logos;
 #[logos(skip r"/\*([^*]|\*[^/])*\*/")]
 pub enum Token {
     // === KEYWORDS: DECLARATIONS ===
-    #[token("var")]
-    Var,
-    #[token("immut")]
-    Immut,
-    #[token("mut")]
-    Mut,
+    #[token("const")]
+    Const,
     #[token("function")]
     Function,
     #[token("class")]
@@ -124,6 +120,8 @@ pub enum Token {
     As,
     #[token("is")]
     Is,
+    #[token("auto")]
+    Auto,
     #[token("of")]
     Of,
     #[token("in")]
@@ -156,6 +154,18 @@ pub enum Token {
     TypeChar,
     #[token("string")]
     TypeString,
+
+    // === JAVA-STYLE TYPE ALIASES ===
+    #[token("int")]
+    TypeInt, // alias for i32
+    #[token("short")]
+    TypeShort, // alias for i16
+    #[token("long")]
+    TypeLong, // alias for i64
+    #[token("float")]
+    TypeFloat, // alias for f32
+    #[token("double")]
+    TypeDouble, // alias for f64
 
     // === DELIMITERS ===
     #[token("(")]
@@ -287,9 +297,7 @@ pub enum Token {
 impl std::fmt::Display for Token {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Token::Var => write!(f, "var"),
-            Token::Immut => write!(f, "immut"),
-            Token::Mut => write!(f, "mut"),
+            Token::Const => write!(f, "const"),
             Token::Function => write!(f, "function"),
             Token::Identifier(s) => write!(f, "identifier({})", s),
             Token::IntLiteral(n) => write!(f, "int({})", n),
