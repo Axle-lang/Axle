@@ -91,6 +91,32 @@ impl Parser {
                 self.advance();
                 Ok(AxleType::Void)
             }
+            // Java-style type aliases
+            Token::TypeInt => {
+                self.advance();
+                Ok(AxleType::I32)
+            }
+            Token::TypeShort => {
+                self.advance();
+                Ok(AxleType::I16)
+            }
+            Token::TypeLong => {
+                self.advance();
+                Ok(AxleType::I64)
+            }
+            Token::TypeFloat => {
+                self.advance();
+                Ok(AxleType::F32)
+            }
+            Token::TypeDouble => {
+                self.advance();
+                Ok(AxleType::F64)
+            }
+            Token::Auto => {
+                self.advance();
+                // Type inference: use Inferred to indicate type should be inferred from initializer
+                Ok(AxleType::Inferred)
+            }
             Token::Ptr => {
                 self.advance();
                 self.expect(Token::Less)?;
