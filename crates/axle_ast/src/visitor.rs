@@ -219,6 +219,11 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
         StatementKind::Declaration(decl) => {
             walk_declaration(visitor, decl);
         }
+        StatementKind::SuperCall { args } => {
+            for arg in args {
+                walk_expression(visitor, arg);
+            }
+        }
         _ => {}
     }
 }

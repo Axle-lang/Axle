@@ -105,6 +105,9 @@ pub enum StatementKind {
     /// throw ExceptionType { fields };
     Throw(Expression),
 
+    /// super(args);
+    SuperCall { args: Vec<Expression> },
+
     /// try { ... } catch (Type name) { ... }
     TryCatch {
         try_block: Block,

@@ -86,6 +86,9 @@ impl<'ctx> Codegen<'ctx> {
             StatementKind::Declaration(_) => Err(CodegenError::Internal {
                 message: "Nested declarations not yet implemented".to_string(),
             }),
+            StatementKind::SuperCall { .. } => Err(CodegenError::Internal {
+                message: "Super calls not yet implemented".to_string(),
+            }),
         }
     }
 

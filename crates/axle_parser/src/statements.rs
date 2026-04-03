@@ -38,6 +38,12 @@ impl Parser {
             Token::Try => self.parse_try(),
             Token::Synchronized => self.parse_synchronized(),
             Token::Free => self.parse_free(),
+            Token::Super => {
+                self.advance();
+                let args = self.parse_call_args()?;
+                self.expect(Token::Semicolon)?;
+                Ok(Statement::new(StatementKind::SuperCall { args }, start))
+            }
             _ if self.is_variable_decl_start() => {
                 let decl = self.parse_variable_decl()?;
                 Ok(Statement::new(StatementKind::VariableDecl(decl), start))
@@ -398,7 +404,16 @@ impl Parser {
     fn parse_defer(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
         self.expect(Token::Defer)?;
-        let stmt = Box::new(self.parse_statement()?);
+
+        // Can be either a single statement or a block
+        let stmt = if self.check(&Token::LBrace) {
+            let block = self.parse_block()?;
+            // Wrap block in a Block statement
+            Box::new(Statement::new(StatementKind::Block(Box::new(block)), start))
+        } else {
+            Box::new(self.parse_statement()?)
+        };
+
         Ok(Statement::new(StatementKind::Defer(stmt), start))
     }
 
@@ -595,10 +610,25 @@ impl Parser {
         let is_volatile = self.match_token(&Token::Volatile);
 
         // Parse type (must come first in C++ style)
-        let var_type = self.parse_type()?;
+        let mut var_type = self.parse_type()?;
 
         // Parse variable name
         let name = self.expect_identifier()?;
+
+        // Handle C-style array declaration: int name[]
+        while self.check(&Token::LBracket) {
+            self.advance(); // consume [
+            let _size = if !self.check(&Token::RBracket) {
+                Some(self.parse_expression()?)
+            } else {
+                None
+            };
+            self.expect(Token::RBracket)?;
+            var_type = axle_ast::AxleType::Array {
+                element_type: Box::new(var_type),
+                size: None,
+            };
+        }
 
         // Parse optional initializer
         let initializer = if self.match_token(&Token::Assign) {

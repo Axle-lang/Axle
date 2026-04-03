@@ -125,6 +125,7 @@ pub struct StructDecl {
     pub name: String,
     pub fields: Vec<StructField>,
     pub generic_params: Vec<GenericParam>,
+    pub implements: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -275,6 +276,7 @@ mod tests {
             name: "Point".to_string(),
             fields: vec![],
             generic_params: vec![],
+            implements: vec![],
         };
         assert_eq!(strct.name, "Point");
     }

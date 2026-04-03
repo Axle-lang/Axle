@@ -358,8 +358,14 @@ impl Parser {
                 matches!(self.peek_ahead(1), Token::Identifier(_))
             }
             Token::Identifier(_) => {
-                matches!(self.peek_ahead(1), Token::Identifier(_))
+                // Could be plain identifier (var name) or generic type (Type<T> name)
+                match self.peek_ahead(1) {
+                    Token::Identifier(_) => true, // Type Name
+                    Token::Less => true, // Type<...> Name (generic)
+                    _ => false,
+                }
             }
+            Token::Ptr => true, // ptr<T> name
             _ => false,
         }
     }

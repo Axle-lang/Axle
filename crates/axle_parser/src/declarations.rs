@@ -122,6 +122,17 @@ impl Parser {
 
         let generic_params = self.maybe_parse_generic_params()?;
 
+        // Interfaces
+        let mut implements = vec![];
+        if self.match_token(&Token::Implements) {
+            loop {
+                implements.push(self.expect_identifier()?);
+                if !self.match_token(&Token::Comma) {
+                    break;
+                }
+            }
+        }
+
         self.expect(Token::LBrace)?;
         let mut fields = vec![];
 
@@ -155,6 +166,7 @@ impl Parser {
             name,
             fields,
             generic_params,
+            implements,
         }))
     }
 
@@ -309,6 +321,10 @@ impl Parser {
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
             let method_start = self.current_span();
+
+            // Optional 'function' keyword
+            let _ = self.match_token(&Token::Function);
+
             let method_name = self.expect_identifier()?;
 
             self.expect(Token::LParen)?;

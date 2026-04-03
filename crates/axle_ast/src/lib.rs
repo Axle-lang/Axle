@@ -157,6 +157,7 @@ mod integration_tests {
             name: "Point".to_string(),
             fields: vec![field1, field2],
             generic_params: vec![],
+            implements: vec![],
         };
 
         assert_eq!(strct.fields.len(), 2);
@@ -572,6 +573,7 @@ mod integration_tests {
             name: "Point".to_string(),
             fields: vec![field],
             generic_params: vec![],
+            implements: vec![],
         };
 
         let decl = Declaration::new(
