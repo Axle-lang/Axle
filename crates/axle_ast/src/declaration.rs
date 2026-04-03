@@ -124,6 +124,7 @@ pub enum Mutability {
 pub struct StructDecl {
     pub name: String,
     pub fields: Vec<StructField>,
+    pub methods: Vec<FunctionDecl>,
     pub generic_params: Vec<GenericParam>,
     pub implements: Vec<String>,
 }

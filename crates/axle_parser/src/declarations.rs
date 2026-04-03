@@ -135,29 +135,59 @@ impl Parser {
 
         self.expect(Token::LBrace)?;
         let mut fields = vec![];
+        let mut methods = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            let field_start = self.current_span();
+            // Check if this is a method declaration
+            if self.check(&Token::Function) {
+                // Parse method as a FunctionDecl
+                match self.parse_function_decl(false)? {
+                    DeclarationKind::Function(method) => {
+                        methods.push(method);
+                    }
+                    _ => {
+                        return Err(self.error("Expected function in struct method"));
+                    }
+                }
+            } else {
+                // Parse as a struct field
+                let field_start = self.current_span();
 
-            // Parse type first (C++ style: type field_name)
-            let field_type = self.parse_type()?;
-            let field_name = self.expect_identifier()?;
+                // Parse type first (C++ style: type field_name)
+                let mut field_type = self.parse_type()?;
+                let field_name = self.expect_identifier()?;
 
-            // Expect comma or semicolon as separator (optional before closing brace)
-            if !self.check(&Token::RBrace)
-                && !self.match_token(&Token::Comma)
-                && !self.match_token(&Token::Semicolon)
-            {
-                return Err(self.error("Expected ',' or ';' after struct field"));
+                // Handle C-style array declaration: type name[]
+                while self.check(&Token::LBracket) {
+                    self.advance();
+                    let _size = if !self.check(&Token::RBracket) {
+                        Some(self.parse_expression()?)
+                    } else {
+                        None
+                    };
+                    self.expect(Token::RBracket)?;
+                    field_type = axle_ast::AxleType::Array {
+                        element_type: Box::new(field_type),
+                        size: None,
+                    };
+                }
+
+                // Expect comma or semicolon as separator (optional before closing brace)
+                if !self.check(&Token::RBrace)
+                    && !self.match_token(&Token::Comma)
+                    && !self.match_token(&Token::Semicolon)
+                {
+                    return Err(self.error("Expected ',' or ';' after struct field"));
+                }
+
+                fields.push(StructField {
+                    name: field_name,
+                    field_type,
+                    annotations: vec![],
+                    is_shared: false,
+                    span: field_start,
+                });
             }
-
-            fields.push(StructField {
-                name: field_name,
-                field_type,
-                annotations: vec![],
-                is_shared: false,
-                span: field_start,
-            });
         }
 
         self.expect(Token::RBrace)?;
@@ -165,6 +195,7 @@ impl Parser {
         Ok(DeclarationKind::Struct(StructDecl {
             name,
             fields,
+            methods,
             generic_params,
             implements,
         }))
@@ -233,10 +264,40 @@ impl Parser {
                     generic_params: vec![],
                 }));
             } else {
-                // Field (C++ style: type name)
+                // Field: support both "Type name" and "name Type" orders
                 let field_start = self.current_span();
-                let field_type = self.parse_type()?;
-                let field_name = self.expect_identifier()?;
+
+                // Support both declaration orders:
+                // 1. "Type name = value"  (standard C++ style)
+                // 2. "name Type = value"  (alternative, for cases like "cache FibCache")
+                let (field_name, mut field_type) = if matches!(self.peek(), Token::Identifier(_))
+                    && self.is_type_token_at(1)
+                {
+                    // "name Type" order: variable name comes before type
+                    let var_name = self.expect_identifier()?;
+                    let ty = self.parse_type()?;
+                    (var_name, ty)
+                } else {
+                    // "Type name" order: type comes before variable name
+                    let ty = self.parse_type()?;
+                    let var_name = self.expect_identifier()?;
+                    (var_name, ty)
+                };
+
+                // Handle C-style array declaration: type name[]
+                while self.check(&Token::LBracket) {
+                    self.advance();
+                    let _size = if !self.check(&Token::RBracket) {
+                        Some(self.parse_expression()?)
+                    } else {
+                        None
+                    };
+                    self.expect(Token::RBracket)?;
+                    field_type = axle_ast::AxleType::Array {
+                        element_type: Box::new(field_type),
+                        size: None,
+                    };
+                }
 
                 // Optional initializer
                 let _initializer = if self.match_token(&Token::Assign) {
