@@ -42,6 +42,11 @@ impl TypeChecker {
             (AxleType::U64, AxleType::U32) => true,
             (AxleType::F64, AxleType::F32) => true,
             (AxleType::Nullable(t), s) => t.as_ref() == s,
+            // Array types: ignore size difference
+            (
+                AxleType::Array { element_type: target_elem, .. },
+                AxleType::Array { element_type: source_elem, .. },
+            ) => Self::is_assignable(target_elem, source_elem),
             _ => false,
         }
     }
