@@ -414,6 +414,11 @@ impl Parser {
                 | Token::TypeDouble
         )
     }
+
+    /// Check if the token at offset positions ahead is a type token
+    pub fn is_type_token_at(&self, offset: usize) -> bool {
+        Self::is_type_token(&self.peek_ahead(offset))
+    }
 }
 
 #[cfg(test)]

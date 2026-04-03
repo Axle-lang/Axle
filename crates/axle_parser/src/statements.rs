@@ -355,9 +355,14 @@ impl Parser {
     fn parse_match(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
         self.expect(Token::Match)?;
-        self.expect(Token::LParen)?;
+
+        // Parentheses are optional: match (expr) or match expr
+        let has_parens = self.match_token(&Token::LParen);
         let value = self.parse_expression()?;
-        self.expect(Token::RParen)?;
+        if has_parens {
+            self.expect(Token::RParen)?;
+        }
+
         self.expect(Token::LBrace)?;
 
         let mut arms = vec![];
@@ -543,7 +548,14 @@ impl Parser {
         let start = self.current_span();
         match self.peek() {
             Token::Identifier(_) => {
-                let name = self.expect_identifier()?;
+                let mut name = self.expect_identifier()?;
+
+                // Handle scoped paths: Color::Red
+                if self.match_token(&Token::ColonColon) {
+                    let variant_name = self.expect_identifier()?;
+                    name = format!("{}::{}", name, variant_name);
+                }
+
                 // Could be a binding or a variant
                 if self.check(&Token::LParen) {
                     // Variant pattern: Some(x)
@@ -608,11 +620,22 @@ impl Parser {
         let is_atomic = self.match_token(&Token::Atomic);
         let is_volatile = self.match_token(&Token::Volatile);
 
-        // Parse type (must come first in C++ style)
-        let mut var_type = self.parse_type()?;
-
-        // Parse variable name
-        let name = self.expect_identifier()?;
+        // Support both declaration orders:
+        // 1. "Type name = value"  (standard C++ style)
+        // 2. "name Type = value"  (alternative, for cases like "c Color = ...")
+        let (name, mut var_type) = if matches!(self.peek(), Token::Identifier(_))
+            && self.is_type_token_at(1)
+        {
+            // "name Type" order: variable name comes before type
+            let var_name = self.expect_identifier()?;
+            let ty = self.parse_type()?;
+            (var_name, ty)
+        } else {
+            // "Type name" order: type comes before variable name
+            let ty = self.parse_type()?;
+            let var_name = self.expect_identifier()?;
+            (var_name, ty)
+        };
 
         // Handle C-style array declaration: int name[]
         while self.check(&Token::LBracket) {
