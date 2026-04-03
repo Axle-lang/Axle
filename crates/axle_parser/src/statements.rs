@@ -481,9 +481,8 @@ impl Parser {
         while self.match_token(&Token::Catch) {
             let catch_start = self.current_span();
             self.expect(Token::LParen)?;
-            let variable_name = self.expect_identifier()?;
-            self.expect(Token::Colon)?;
             let exception_type = self.parse_type()?;
+            let variable_name = self.expect_identifier()?;
             self.expect(Token::RParen)?;
             let body = self.parse_block()?;
 

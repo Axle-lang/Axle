@@ -118,11 +118,18 @@ impl Parser {
                 Ok(AxleType::Inferred)
             }
             Token::Ptr => {
-                self.advance();
-                self.expect(Token::Less)?;
-                let inner = self.parse_type()?;
-                self.expect(Token::Greater)?;
-                Ok(AxleType::Pointer(Box::new(inner)))
+                // Only parse as ptr<T> type if actually followed by <
+                // Otherwise, it's not a type (maybe a variable name)
+                if matches!(self.peek_ahead(1), Token::Less) {
+                    self.advance();
+                    self.expect(Token::Less)?;
+                    let inner = self.parse_type()?;
+                    self.expect(Token::Greater)?;
+                    Ok(AxleType::Pointer(Box::new(inner)))
+                } else {
+                    // Ptr is not followed by <, so it's not a valid type here
+                    Err(self.error("Expected type"))
+                }
             }
             Token::LParen => {
                 // Tuple type: (i32, f64)

@@ -85,6 +85,23 @@ impl Parser {
                 self.advance();
                 Ok(name)
             }
+            // Allow certain keywords to be used as identifiers
+            Token::Shared => {
+                self.advance();
+                Ok("shared".to_string())
+            }
+            Token::Ptr => {
+                self.advance();
+                Ok("ptr".to_string())
+            }
+            Token::Atomic => {
+                self.advance();
+                Ok("atomic".to_string())
+            }
+            Token::Volatile => {
+                self.advance();
+                Ok("volatile".to_string())
+            }
             _ => Err(ParseError::new(
                 format!("Expected identifier, got {:?}", self.peek()),
                 self.current_span(),

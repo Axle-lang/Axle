@@ -2,7 +2,7 @@ use crate::error::ParseError;
 use crate::parser::{
     compound_to_binary_op, infix_binding_power, postfix_binding_power, token_to_binary_op, Parser,
 };
-use axle_ast::{Expression, ExpressionKind, StringPart, UnaryOp};
+use axle_ast::{AxleType, Expression, ExpressionKind, StringPart, UnaryOp};
 use axle_lexer::Token;
 
 impl Parser {
@@ -165,8 +165,30 @@ impl Parser {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::This, start))
             }
-            // Identifier
+            // Identifier (including keywords used as identifiers like 'ptr', 'shared')
             Token::Identifier(_) => self.parse_identifier_expr(),
+            Token::Ptr | Token::Shared | Token::Atomic | Token::Volatile => {
+                let name = match self.peek() {
+                    Token::Ptr => {
+                        self.advance();
+                        "ptr".to_string()
+                    }
+                    Token::Shared => {
+                        self.advance();
+                        "shared".to_string()
+                    }
+                    Token::Atomic => {
+                        self.advance();
+                        "atomic".to_string()
+                    }
+                    Token::Volatile => {
+                        self.advance();
+                        "volatile".to_string()
+                    }
+                    _ => unreachable!(),
+                };
+                Ok(self.make_expr(ExpressionKind::Identifier(name), start))
+            }
             // Parenthesis or tuple or lambda
             Token::LParen => self.parse_paren_or_tuple_or_lambda(),
             // Array literal
@@ -424,13 +446,21 @@ impl Parser {
         Ok(args)
     }
 
-    /// Parse malloc<T>(count)
+    /// Parse malloc<T>(count) or malloc(count)
     fn parse_malloc(&mut self) -> Result<Expression, ParseError> {
         let start = self.current_span();
         self.expect(Token::Malloc)?;
-        self.expect(Token::Less)?;
-        let target_type = self.parse_type()?;
-        self.expect(Token::Greater)?;
+
+        // Parse optional type parameter <T>
+        let target_type = if self.match_token(&Token::Less) {
+            let ty = self.parse_type()?;
+            self.expect(Token::Greater)?;
+            ty
+        } else {
+            // If no type specified, use inferred type
+            AxleType::Inferred
+        };
+
         self.expect(Token::LParen)?;
         let count = self.parse_expression()?;
         self.expect(Token::RParen)?;
