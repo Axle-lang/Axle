@@ -276,6 +276,7 @@ mod tests {
         let strct = StructDecl {
             name: "Point".to_string(),
             fields: vec![],
+            methods: vec![],
             generic_params: vec![],
             implements: vec![],
         };

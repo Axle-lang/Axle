@@ -19,54 +19,12 @@ impl Analyzer {
     pub fn new() -> Self {
         let mut symbol_table = SymbolTable::new();
 
-        // Register built-in functions
+        // Register only the true built-in from the runtime
         let _ = symbol_table.define(Symbol {
             name: "print".to_string(),
             kind: SymbolKind::Function {
                 params: vec![AxleType::StringType],
                 return_type: Box::new(AxleType::Void),
-                throws: vec![],
-            },
-            symbol_type: AxleType::Void,
-            span: axle_ast::Span::new(0, 0),
-            mutability: Mutability::Const,
-            is_shared: false,
-            is_initialized: true,
-        });
-
-        let _ = symbol_table.define(Symbol {
-            name: "sqrt".to_string(),
-            kind: SymbolKind::Function {
-                params: vec![AxleType::F64],
-                return_type: Box::new(AxleType::F64),
-                throws: vec![],
-            },
-            symbol_type: AxleType::Void,
-            span: axle_ast::Span::new(0, 0),
-            mutability: Mutability::Const,
-            is_shared: false,
-            is_initialized: true,
-        });
-
-        let _ = symbol_table.define(Symbol {
-            name: "pow".to_string(),
-            kind: SymbolKind::Function {
-                params: vec![AxleType::F64, AxleType::F64],
-                return_type: Box::new(AxleType::F64),
-                throws: vec![],
-            },
-            symbol_type: AxleType::Void,
-            span: axle_ast::Span::new(0, 0),
-            mutability: Mutability::Const,
-            is_shared: false,
-            is_initialized: true,
-        });
-
-        let _ = symbol_table.define(Symbol {
-            name: "abs".to_string(),
-            kind: SymbolKind::Function {
-                params: vec![AxleType::I64],
-                return_type: Box::new(AxleType::I64),
                 throws: vec![],
             },
             symbol_type: AxleType::Void,
@@ -609,6 +567,18 @@ impl Analyzer {
                     element_type: Box::new(elem_type),
                     size: Some(elements.len() as u64),
                 })
+            }
+            ExpressionKind::Malloc { target_type, count } => {
+                // Validate count is numeric
+                let count_type = self.infer_expr_type(count)?;
+                if !TypeChecker::is_numeric(&count_type) {
+                    return Err(vec![SemanticError::type_mismatch(
+                        "Malloc count must be numeric",
+                        count.span,
+                    )]);
+                }
+                // Return pointer to target type (or pointer to inferred if type not specified)
+                Ok(AxleType::Pointer(Box::new(target_type.clone())))
             }
             _ => Ok(AxleType::Inferred),
         }

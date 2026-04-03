@@ -156,6 +156,7 @@ mod integration_tests {
         let strct = StructDecl {
             name: "Point".to_string(),
             fields: vec![field1, field2],
+            methods: vec![],
             generic_params: vec![],
             implements: vec![],
         };
@@ -572,6 +573,7 @@ mod integration_tests {
         let strct = StructDecl {
             name: "Point".to_string(),
             fields: vec![field],
+            methods: vec![],
             generic_params: vec![],
             implements: vec![],
         };

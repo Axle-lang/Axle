@@ -27,6 +27,10 @@ impl TypeChecker {
         if matches!(target, AxleType::Inferred) {
             return true;
         }
+        // Anything can be assigned to an inferred target (bidirectional inference)
+        if matches!(source, AxleType::Inferred) {
+            return true;
+        }
         match (&target, &source) {
             (AxleType::I16, AxleType::I8) => true,
             (AxleType::I32, AxleType::I8) => true,
@@ -42,6 +46,10 @@ impl TypeChecker {
             (AxleType::U64, AxleType::U32) => true,
             (AxleType::F64, AxleType::F32) => true,
             (AxleType::Nullable(t), s) => t.as_ref() == s,
+            // Pointer types: recursively check inner types
+            (AxleType::Pointer(target_inner), AxleType::Pointer(source_inner)) => {
+                Self::is_assignable(target_inner, source_inner)
+            }
             // Array types: ignore size difference
             (
                 AxleType::Array { element_type: target_elem, .. },
@@ -86,10 +94,17 @@ impl TypeChecker {
     }
 
     pub fn are_comparable(left: &AxleType, right: &AxleType) -> bool {
+        let left = Self::normalize(left);
+        let right = Self::normalize(right);
+
         if left == right {
             return true;
         }
-        if Self::is_numeric(left) && Self::is_numeric(right) {
+        if Self::is_numeric(&left) && Self::is_numeric(&right) {
+            return true;
+        }
+        // Strings are comparable with strings
+        if matches!(left, AxleType::StringType) && matches!(right, AxleType::StringType) {
             return true;
         }
         false
