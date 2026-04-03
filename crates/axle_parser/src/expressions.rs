@@ -208,6 +208,8 @@ impl Parser {
             Token::Malloc => self.parse_malloc(),
             // New
             Token::New => self.parse_new(),
+            // Match expression
+            Token::Match => self.parse_match_expr(),
             _ => Err(self.error(&format!(
                 "Unexpected token in expression: {:?}",
                 self.peek()
@@ -386,6 +388,17 @@ impl Parser {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::PostDecrement(Box::new(left)), start))
             }
+            Token::ColonColon => {
+                self.advance();
+                let name = self.expect_identifier()?;
+                Ok(self.make_expr(
+                    ExpressionKind::ScopedPath {
+                        namespace: Box::new(left),
+                        name,
+                    },
+                    start,
+                ))
+            }
             _ => Err(self.error("Unexpected postfix")),
         }
     }
@@ -552,6 +565,40 @@ impl Parser {
         }
 
         Ok(self.make_expr(ExpressionKind::StringInterpolation(parts), start))
+    }
+
+    /// Parse match expression (no parens around value, unlike match statement)
+    fn parse_match_expr(&mut self) -> Result<Expression, ParseError> {
+        use axle_ast::{MatchArm, Pattern};
+
+        let start = self.current_span();
+        self.expect(Token::Match)?;
+        let value = Box::new(self.parse_expression()?);
+        self.expect(Token::LBrace)?;
+
+        let mut arms = vec![];
+
+        while !self.check(&Token::RBrace) && !self.is_at_end() {
+            let arm_start = self.current_span();
+            let pattern = self.parse_pattern()?;
+            self.expect(Token::FatArrow)?;
+            let body = self.parse_expression()?;
+
+            // Optional comma or semicolon between match arms
+            if !self.check(&Token::RBrace) {
+                let _ = self.match_token(&Token::Comma) || self.match_token(&Token::Semicolon);
+            }
+
+            arms.push(MatchArm {
+                pattern,
+                body,
+                span: arm_start,
+            });
+        }
+
+        self.expect(Token::RBrace)?;
+
+        Ok(self.make_expr(ExpressionKind::Match { value, arms }, start))
     }
 }
 

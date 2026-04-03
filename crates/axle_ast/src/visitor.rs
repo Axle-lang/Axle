@@ -211,7 +211,9 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
             walk_block(visitor, body);
         }
         StatementKind::Synchronized { lock, body } => {
-            walk_expression(visitor, lock);
+            if let Some(lock_expr) = lock {
+                walk_expression(visitor, lock_expr);
+            }
             walk_block(visitor, body);
         }
         StatementKind::Declaration(decl) => {

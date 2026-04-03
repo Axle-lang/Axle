@@ -219,6 +219,13 @@ impl Parser {
         }
     }
 
+    /// Skip all leading doc comments
+    pub fn skip_doc_comments(&mut self) {
+        while matches!(self.peek(), Token::DocComment(_)) {
+            self.advance();
+        }
+    }
+
     /// Create expression helper
     pub fn make_expr(
         &self,
@@ -275,6 +282,7 @@ pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
             Some((17, 18))
         }
         Token::ShiftLeft | Token::ShiftRight => Some((19, 20)),
+        Token::DotDot => Some((19, 20)),  // Range operator (same precedence as shifts)
         Token::Plus | Token::Minus => Some((21, 22)),
         Token::Star | Token::Slash | Token::Percent => Some((23, 24)),
         Token::As => Some((25, 26)),
@@ -295,7 +303,7 @@ pub fn prefix_binding_power(op: &Token) -> Option<u8> {
 pub fn postfix_binding_power(op: &Token) -> Option<u8> {
     match op {
         Token::PlusPlus | Token::MinusMinus => Some(28),
-        Token::Dot | Token::SafeNav | Token::LBracket | Token::LParen => Some(29),
+        Token::Dot | Token::SafeNav | Token::LBracket | Token::LParen | Token::ColonColon => Some(29),
         _ => None,
     }
 }
@@ -323,6 +331,7 @@ pub fn token_to_binary_op(token: &Token) -> Result<BinaryOp, String> {
         Token::Caret => Ok(BinaryOp::BitXor),
         Token::ShiftLeft => Ok(BinaryOp::ShiftLeft),
         Token::ShiftRight => Ok(BinaryOp::ShiftRight),
+        Token::DotDot => Ok(BinaryOp::Range),
         _ => Err(format!("Not a binary operator: {:?}", token)),
     }
 }

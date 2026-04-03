@@ -79,6 +79,12 @@ pub enum ExpressionKind {
         index: Box<Expression>,
     },
 
+    /// Namespace::name (scoped path access like Color::Red)
+    ScopedPath {
+        namespace: Box<Expression>,
+        name: String,
+    },
+
     // === Calls ===
     /// func(args)
     FunctionCall {
@@ -203,6 +209,13 @@ pub enum ExpressionKind {
         timeout: Option<Box<Expression>>,
     },
 
+    // === Match expression ===
+    /// match value { arm1, arm2, ... }
+    Match {
+        value: Box<Expression>,
+        arms: Vec<crate::statement::MatchArm>,
+    },
+
     /// Parsing error — placeholder
     Error,
 }
@@ -231,6 +244,8 @@ pub enum BinaryOp {
     BitXor,
     ShiftLeft,
     ShiftRight,
+    // Range
+    Range,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -117,8 +117,11 @@ pub enum StatementKind {
         body: Block,
     },
 
-    /// synchronized (lock) { body }
-    Synchronized { lock: Expression, body: Block },
+    /// synchronized (lock) { body } or synchronized { body }
+    Synchronized {
+        lock: Option<Box<Expression>>,
+        body: Block,
+    },
 
     /// A block of statements { ... }
     Block(Box<Block>),

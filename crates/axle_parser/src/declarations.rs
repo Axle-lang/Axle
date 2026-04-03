@@ -509,9 +509,9 @@ impl Parser {
         if !self.check(&Token::RParen) {
             loop {
                 let param_start = self.current_span();
-                let name = self.expect_identifier()?;
-                self.expect(Token::Colon)?;
+                // C++-style: Type name
                 let param_type = self.parse_type()?;
+                let name = self.expect_identifier()?;
 
                 params.push(Parameter {
                     name,
@@ -550,7 +550,7 @@ mod tests {
 
     #[test]
     fn test_parse_function_decl() {
-        let source = "function add(a: i32, b: i32): i32 { return a + b; }";
+        let source = "function add(int a, int b) : long { return a + b; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -682,7 +682,7 @@ mod tests {
 
     #[test]
     fn test_parse_async_function_decl() {
-        let source = "async function fetchUrl(url: string): string { return url; }";
+        let source = "async function fetchUrl(string url) : string { return url; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -702,7 +702,7 @@ mod tests {
 
     #[test]
     fn test_parse_sync_function_not_async() {
-        let source = "function compute(x: i32): i32 { return x * x; }";
+        let source = "function compute(i32 x) : i32 { return x * x; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 

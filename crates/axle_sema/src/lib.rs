@@ -8,8 +8,10 @@
 pub mod analyzer;
 pub mod error;
 pub mod symbol_table;
-pub mod tests;
 pub mod types;
+
+#[cfg(test)]
+mod tests;
 
 pub use analyzer::Analyzer;
 pub use error::SemanticError;

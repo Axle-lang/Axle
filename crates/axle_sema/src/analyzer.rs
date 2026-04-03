@@ -17,8 +17,67 @@ pub struct Analyzer {
 
 impl Analyzer {
     pub fn new() -> Self {
+        let mut symbol_table = SymbolTable::new();
+
+        // Register built-in functions
+        let _ = symbol_table.define(Symbol {
+            name: "print".to_string(),
+            kind: SymbolKind::Function {
+                params: vec![AxleType::StringType],
+                return_type: Box::new(AxleType::Void),
+                throws: vec![],
+            },
+            symbol_type: AxleType::Void,
+            span: axle_ast::Span::new(0, 0),
+            mutability: Mutability::Const,
+            is_shared: false,
+            is_initialized: true,
+        });
+
+        let _ = symbol_table.define(Symbol {
+            name: "sqrt".to_string(),
+            kind: SymbolKind::Function {
+                params: vec![AxleType::F64],
+                return_type: Box::new(AxleType::F64),
+                throws: vec![],
+            },
+            symbol_type: AxleType::Void,
+            span: axle_ast::Span::new(0, 0),
+            mutability: Mutability::Const,
+            is_shared: false,
+            is_initialized: true,
+        });
+
+        let _ = symbol_table.define(Symbol {
+            name: "pow".to_string(),
+            kind: SymbolKind::Function {
+                params: vec![AxleType::F64, AxleType::F64],
+                return_type: Box::new(AxleType::F64),
+                throws: vec![],
+            },
+            symbol_type: AxleType::Void,
+            span: axle_ast::Span::new(0, 0),
+            mutability: Mutability::Const,
+            is_shared: false,
+            is_initialized: true,
+        });
+
+        let _ = symbol_table.define(Symbol {
+            name: "abs".to_string(),
+            kind: SymbolKind::Function {
+                params: vec![AxleType::I64],
+                return_type: Box::new(AxleType::I64),
+                throws: vec![],
+            },
+            symbol_type: AxleType::Void,
+            span: axle_ast::Span::new(0, 0),
+            mutability: Mutability::Const,
+            is_shared: false,
+            is_initialized: true,
+        });
+
         Self {
-            symbol_table: SymbolTable::new(),
+            symbol_table,
             type_map: HashMap::new(),
             errors: Vec::new(),
             current_function_return_type: None,
@@ -199,6 +258,16 @@ impl Analyzer {
             DeclarationKind::Import(imp) => {
                 for item in &imp.items {
                     let name = item.alias.clone().unwrap_or_else(|| item.name.clone());
+
+                    // Check if symbol already exists (e.g., built-in function)
+                    if let Some(existing) = self.symbol_table.lookup_in_current_scope(&name) {
+                        // If it's a built-in function, allow the import to override it silently
+                        if matches!(existing.kind, SymbolKind::Function { .. }) {
+                            // Built-in override is allowed, skip defining
+                            continue;
+                        }
+                    }
+
                     let symbol = Symbol {
                         name,
                         kind: SymbolKind::Import {
@@ -237,7 +306,28 @@ impl Analyzer {
         for decl in &program.declarations {
             if let DeclarationKind::Function(func) = &decl.kind {
                 self.current_function_return_type = Some(func.return_type.clone());
+
+                // Create a new scope for the function and add parameters
+                self.symbol_table.enter_scope(ScopeKind::Function);
+
+                // Add function parameters to the scope
+                for param in &func.params {
+                    let param_symbol = Symbol {
+                        name: param.name.clone(),
+                        kind: SymbolKind::Variable,
+                        symbol_type: param.param_type.clone(),
+                        span: param.span,
+                        mutability: Mutability::Const,
+                        is_shared: false,
+                        is_initialized: true,
+                    };
+                    self.symbol_table.define(param_symbol)?;
+                }
+
+                // Check the function body
                 self.check_block(&func.body)?;
+
+                self.symbol_table.exit_scope();
                 self.current_function_return_type = None;
             }
         }
@@ -440,6 +530,40 @@ impl Analyzer {
                 }
                 self.infer_expr_type(value)
             }
+            ExpressionKind::Unary { op, operand } => {
+                let operand_type = self.infer_expr_type(operand)?;
+                use axle_ast::UnaryOp;
+                match op {
+                    UnaryOp::LogicalNot => {
+                        let norm_type = TypeChecker::normalize(&operand_type);
+                        if norm_type != AxleType::Bool {
+                            return Err(vec![SemanticError::type_mismatch(
+                                "Logical not requires bool type",
+                                expr.span,
+                            )]);
+                        }
+                        Ok(AxleType::Bool)
+                    }
+                    UnaryOp::Negate => {
+                        if !TypeChecker::is_numeric(&operand_type) {
+                            return Err(vec![SemanticError::type_mismatch(
+                                "Negation requires numeric type",
+                                expr.span,
+                            )]);
+                        }
+                        Ok(operand_type)
+                    }
+                    UnaryOp::BitNot => {
+                        if !TypeChecker::is_integer(&operand_type) {
+                            return Err(vec![SemanticError::type_mismatch(
+                                "Bitwise not requires integer type",
+                                expr.span,
+                            )]);
+                        }
+                        Ok(operand_type)
+                    }
+                }
+            }
             _ => Ok(AxleType::Inferred),
         }
     }
@@ -451,8 +575,26 @@ impl Analyzer {
         right: &AxleType,
         span: axle_ast::Span,
     ) -> SemanticResult<AxleType> {
+        // Normalize types (String → StringType, boolean → Bool)
+        let left_norm = TypeChecker::normalize(left);
+        let right_norm = TypeChecker::normalize(right);
+
         match op {
-            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
+            BinaryOp::Add => {
+                // String + String = concatenation
+                if left_norm == AxleType::StringType && right_norm == AxleType::StringType {
+                    return Ok(AxleType::StringType);
+                }
+                // Numeric addition
+                if TypeChecker::is_numeric(&left_norm) && TypeChecker::is_numeric(&right_norm) {
+                    return Ok(TypeChecker::promote_numeric(&left_norm, &right_norm));
+                }
+                Err(vec![SemanticError::type_mismatch(
+                    "Arithmetic operator requires numeric or string types",
+                    span,
+                )])
+            }
+            BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
                 if !TypeChecker::is_numeric(left) || !TypeChecker::is_numeric(right) {
                     return Err(vec![SemanticError::type_mismatch(
                         "Arithmetic operator requires numeric types",
@@ -480,7 +622,7 @@ impl Analyzer {
                 Ok(AxleType::Bool)
             }
             BinaryOp::And | BinaryOp::Or => {
-                if *left != AxleType::Bool || *right != AxleType::Bool {
+                if left_norm != AxleType::Bool || right_norm != AxleType::Bool {
                     return Err(vec![SemanticError::type_mismatch(
                         "Logical operator requires bool types",
                         span,

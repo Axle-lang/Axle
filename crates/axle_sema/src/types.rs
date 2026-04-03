@@ -3,7 +3,23 @@ use axle_ast::AxleType;
 pub struct TypeChecker;
 
 impl TypeChecker {
+    /// Normalize type aliases (e.g., String -> StringType, boolean -> Bool)
+    pub fn normalize(ty: &AxleType) -> AxleType {
+        match ty {
+            AxleType::Named { name, generic_args } if name == "String" && generic_args.is_empty() => {
+                AxleType::StringType
+            }
+            AxleType::Named { name, generic_args } if name == "boolean" && generic_args.is_empty() => {
+                AxleType::Bool
+            }
+            other => other.clone(),
+        }
+    }
+
     pub fn is_assignable(target: &AxleType, source: &AxleType) -> bool {
+        let target = Self::normalize(target);
+        let source = Self::normalize(source);
+
         if target == source {
             return true;
         }
@@ -11,7 +27,7 @@ impl TypeChecker {
         if matches!(target, AxleType::Inferred) {
             return true;
         }
-        match (target, source) {
+        match (&target, &source) {
             (AxleType::I16, AxleType::I8) => true,
             (AxleType::I32, AxleType::I8) => true,
             (AxleType::I32, AxleType::I16) => true,

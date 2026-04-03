@@ -333,8 +333,8 @@ mod tests {
         let context = inkwell::context::Context::create();
         let codegen = axle_codegen::Codegen::new(&context, "test");
 
-        assert!(!codegen.runtime_functions.is_empty());
-        assert!(codegen.runtime_functions.contains_key("malloc"));
+        assert!(!codegen.runtime_fns.is_empty());
+        assert!(codegen.runtime_fns.contains_key("malloc"));
     }
 
     #[test]

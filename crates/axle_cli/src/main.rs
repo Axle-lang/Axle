@@ -1,7 +1,4 @@
-mod errors;
-mod emit;
-mod pipeline;
-
+use axle_cli::{errors, emit, pipeline};
 use clap::{Parser, Subcommand};
 use colored::*;
 use std::fs;

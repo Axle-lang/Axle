@@ -236,6 +236,8 @@ pub enum Token {
     PercentAssign,
     #[token("..")]
     DotDot,
+    #[token("::")]
+    ColonColon,
 
     // === SINGLE-CHAR OPERATORS ===
     #[token("+")]

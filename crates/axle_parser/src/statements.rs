@@ -112,6 +112,33 @@ impl Parser {
     fn parse_for_or_foreach(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
         self.expect(Token::For)?;
+
+        // Check if this is a simple foreach without parens: for identifier in expression
+        if let Token::Identifier(var_name) = &self.peek() {
+            let var_name = var_name.clone();
+            let saved_pos = self.pos();
+            self.advance(); // consume identifier
+
+            if self.check(&Token::In) {
+                // It's a simple foreach: for x in range
+                self.advance(); // consume 'in'
+                let iterable = self.parse_expression()?;
+                let body = self.parse_block()?;
+                return Ok(Statement::new(
+                    StatementKind::ForEach {
+                        variable: var_name,
+                        iterable,
+                        body,
+                    },
+                    start,
+                ));
+            }
+
+            // Not a foreach, backtrack
+            self.set_pos(saved_pos);
+        }
+
+        // Classic for loop with parens: for (...)
         self.expect(Token::LParen)?;
 
         // Look ahead to distinguish for vs foreach
@@ -467,9 +494,16 @@ impl Parser {
     fn parse_synchronized(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
         self.expect(Token::Synchronized)?;
-        self.expect(Token::LParen)?;
-        let lock = self.parse_expression()?;
-        self.expect(Token::RParen)?;
+
+        let lock = if self.check(&Token::LParen) {
+            self.advance(); // consume LParen
+            let expr = self.parse_expression()?;
+            self.expect(Token::RParen)?;
+            Some(Box::new(expr))
+        } else {
+            None
+        };
+
         let body = self.parse_block()?;
 
         Ok(Statement::new(
@@ -491,7 +525,7 @@ impl Parser {
     }
 
     /// Parse pattern (for match)
-    fn parse_pattern(&mut self) -> Result<axle_ast::Pattern, ParseError> {
+    pub fn parse_pattern(&mut self) -> Result<axle_ast::Pattern, ParseError> {
         let start = self.current_span();
         match self.peek() {
             Token::Identifier(_) => {
