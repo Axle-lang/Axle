@@ -353,7 +353,9 @@ mod comprehensive_tests {
 
     #[test]
     fn test_assignment_same_type() {
-        assert!(analyze_code("function main(): void { string x = \"hello\"; x = \"world\"; }").is_ok());
+        assert!(
+            analyze_code("function main(): void { string x = \"hello\"; x = \"world\"; }").is_ok()
+        );
     }
 
     #[test]
@@ -388,7 +390,10 @@ mod comprehensive_tests {
 
     #[test]
     fn test_array_all_string_elements_ok() {
-        assert!(analyze_code("function main(): void { auto arr = [\"one\", \"two\", \"three\"]; }").is_ok());
+        assert!(analyze_code(
+            "function main(): void { auto arr = [\"one\", \"two\", \"three\"]; }"
+        )
+        .is_ok());
     }
 
     #[test]
@@ -447,7 +452,8 @@ mod comprehensive_tests {
 
     #[test]
     fn test_for_condition_non_bool() {
-        let result = analyze_code("function main(): void { for (int i = 0; \"not bool\"; i++) { } }");
+        let result =
+            analyze_code("function main(): void { for (int i = 0; \"not bool\"; i++) { } }");
         assert!(result.is_err());
     }
 
@@ -459,7 +465,8 @@ mod comprehensive_tests {
 
     #[test]
     fn test_const_variable_immutable() {
-        let result = analyze_code("function main(): void { const auto x = \"hello\"; x = \"world\"; }");
+        let result =
+            analyze_code("function main(): void { const auto x = \"hello\"; x = \"world\"; }");
         assert!(result.is_err());
     }
 
@@ -470,7 +477,8 @@ mod comprehensive_tests {
 
     #[test]
     fn test_incompatible_pointer_types() {
-        let result = analyze_code("function main(): void { ptr<int> p = null; ptr<string> s = p; }");
+        let result =
+            analyze_code("function main(): void { ptr<int> p = null; ptr<string> s = p; }");
         assert!(result.is_err());
     }
 
@@ -482,9 +490,8 @@ mod comprehensive_tests {
 
     #[test]
     fn test_multiple_errors_accumulated() {
-        let result = analyze_code(
-            "function main(): void { auto x = 1 + \"str\"; auto y = \"hello\" - 5; }"
-        );
+        let result =
+            analyze_code("function main(): void { auto x = 1 + \"str\"; auto y = \"hello\" - 5; }");
         // Should accumulate both errors
         assert!(result.is_err());
     }

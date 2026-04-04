@@ -1,9 +1,9 @@
 /// Semantic Analysis (Phase 04)
 ///
 /// Performs four passes on the AST:
-/// 1. Name resolution: link identifiers to declarations
-/// 2. Type checking: verify type consistency
-/// 3. Type inference: infer types for `var x = expr` without explicit types
+/// 1. Declaration collection: gather all function/struct/class/etc declarations
+/// 2. Type checking: verify type consistency for statements and expressions
+/// 3. Type inference: infer types for `auto x = expr` without explicit annotations
 /// 4. Exception checking: validate throws are caught or declared
 pub mod analyzer;
 pub mod error;
@@ -18,21 +18,38 @@ pub use error::SemanticError;
 pub use symbol_table::{Scope, ScopeKind, Symbol, SymbolKind, SymbolTable};
 pub use types::TypeChecker;
 
-use axle_ast::Program;
+use axle_ast::{AxleType, Program};
 use std::collections::HashMap;
 
-/// Result type for semantic analysis
-/// Contains error vector to allow accumulation of multiple errors
+/// Result type for semantic analysis.
+///
+/// Uses `Vec<SemanticError>` as the error type to allow accumulation of
+/// multiple independent errors in a single analysis pass, rather than
+/// aborting at the first failure.
 pub type SemanticResult<T> = Result<T, Vec<SemanticError>>;
 
-/// A type-annotated program after semantic analysis
-/// Contains both the original AST and inferred type information
+/// A span byte-offset used as a key into the type map.
+///
+/// This is the `span.start` field from [`axle_ast::Span`], which uniquely
+/// identifies an expression node within a single source file.
+/// Using a newtype prevents accidental confusion with raw numeric values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct NodeKey(pub u32);
+
+/// A type-annotated program after semantic analysis.
+///
+/// Contains the original AST unchanged alongside a map of inferred type
+/// information. Produced by a successful call to [`analyze`].
 #[derive(Debug, Clone)]
 pub struct TypedProgram {
-    /// Original AST with resolved types
+    /// Original AST with all declarations intact.
     pub program: Program,
-    /// Type information for each expression (NodeId -> AxleType)
-    pub type_map: HashMap<u32, axle_ast::AxleType>,
+    /// Type information for each expression node, keyed by span start offset.
+    ///
+    /// Only expressions that were explicitly visited by the type-inference pass
+    /// are present. Absence of a key means the expression type was not resolved
+    /// (e.g., method calls pending full method resolution in a later phase).
+    pub type_map: HashMap<NodeKey, AxleType>,
 }
 
 /// Main entry point for semantic analysis
@@ -56,10 +73,8 @@ mod semantic_tests {
     /// Helper to analyze source code in tests
     /// Panics if lexing or parsing fails (only for testing)
     fn analyze_source(source: &str) -> SemanticResult<TypedProgram> {
-        let tokens = tokenize(source)
-            .expect("Test source must be valid Axle code (lexer failed)");
-        let program = parse(tokens)
-            .expect("Test source must be valid Axle code (parser failed)");
+        let tokens = tokenize(source).expect("Test source must be valid Axle code (lexer failed)");
+        let program = parse(tokens).expect("Test source must be valid Axle code (parser failed)");
         analyze(&program)
     }
 

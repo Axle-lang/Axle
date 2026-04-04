@@ -34,7 +34,7 @@ impl fmt::Display for ErrorCode {
             ErrorCode::E0011 => "E0011",
             ErrorCode::E0012 => "E0012",
         };
-        write!(f, "{}", code_str)
+        f.write_str(code_str)
     }
 }
 

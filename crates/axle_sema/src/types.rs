@@ -146,9 +146,18 @@ impl TypeChecker {
         }
     }
 
-    /// Get numeric rank for promotion (called only after is_numeric check)
-    /// Used internally by promote_numeric
-    /// SAFETY: Must only be called with numeric types; returns 0 for non-numeric
+    /// Get numeric rank for promotion (called only after is_numeric check).
+    ///
+    /// Used internally by [`promote_numeric`].
+    ///
+    /// # Precondition
+    /// Callers must guard with [`is_numeric`] before calling this function.
+    /// Non-numeric types return rank 0, which causes `promote_numeric` to
+    /// prefer the other operand — this is a defined fallback, not undefined
+    /// behaviour, but callers must not rely on it for correctness.
+    ///
+    /// [`promote_numeric`]: TypeChecker::promote_numeric
+    /// [`is_numeric`]: TypeChecker::is_numeric
     fn type_rank(ty: &AxleType) -> u8 {
         match ty {
             AxleType::I8 => 1,

@@ -142,18 +142,6 @@ impl SymbolTable {
             .cloned()
     }
 
-    /// Get reference to current scope (private helper, reduces duplication)
-    #[allow(dead_code)]
-    fn current_scope(&self) -> &Scope {
-        &self.scopes[self.current_scope_idx]
-    }
-
-    /// Get mutable reference to current scope (private helper, reduces duplication)
-    #[allow(dead_code)]
-    fn current_scope_mut(&mut self) -> &mut Scope {
-        &mut self.scopes[self.current_scope_idx]
-    }
-
     /// Enter a new scope with the given kind
     pub fn enter_scope(&mut self, kind: ScopeKind) {
         let parent = Some(self.current_scope_idx);
