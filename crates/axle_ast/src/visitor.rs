@@ -1,7 +1,8 @@
 use crate::declaration::{
-    ClassDecl, Declaration, DeclarationKind, FunctionDecl, InterfaceDecl, Program, StructDecl,
+    ClassDecl, Declaration, DeclarationKind, EnumDecl, FunctionDecl, InterfaceDecl, Program, StructDecl,
 };
-use crate::expression::{Expression, ExpressionKind};
+use crate::expression::{Expression, ExpressionKind, LambdaBody, StringPart};
+use crate::pattern::Pattern;
 use crate::statement::{Block, Statement, StatementKind};
 use crate::types::AxleType;
 
@@ -18,6 +19,7 @@ pub trait AstVisitor {
     fn visit_expression(&mut self, expr: &Expression);
     fn visit_type(&mut self, ty: &AxleType);
     fn visit_block(&mut self, block: &Block);
+    fn visit_pattern(&mut self, _pattern: &Pattern) {}
 }
 
 /// Default visitor implementation that traverses recursively.
@@ -36,6 +38,7 @@ pub fn walk_declaration(visitor: &mut dyn AstVisitor, decl: &Declaration) {
         DeclarationKind::Class(c) => walk_class(visitor, c),
         DeclarationKind::Struct(s) => walk_struct(visitor, s),
         DeclarationKind::Interface(i) => walk_interface(visitor, i),
+        DeclarationKind::Enum(e) => walk_enum(visitor, e),
         DeclarationKind::Variable(v) => {
             if let Some(ty) = &v.var_type {
                 walk_type(visitor, ty);
@@ -85,6 +88,9 @@ pub fn walk_class(visitor: &mut dyn AstVisitor, class: &ClassDecl) {
 
 pub fn walk_struct(visitor: &mut dyn AstVisitor, strct: &StructDecl) {
     visitor.visit_struct(strct);
+    for method in &strct.methods {
+        walk_function(visitor, method);
+    }
     for field in &strct.fields {
         walk_type(visitor, &field.field_type);
     }
@@ -97,6 +103,14 @@ pub fn walk_interface(visitor: &mut dyn AstVisitor, iface: &InterfaceDecl) {
             walk_type(visitor, &param.param_type);
         }
         walk_type(visitor, &method.return_type);
+    }
+}
+
+pub fn walk_enum(visitor: &mut dyn AstVisitor, enum_decl: &EnumDecl) {
+    for variant in &enum_decl.variants {
+        for field in &variant.fields {
+            walk_type(visitor, field);
+        }
     }
 }
 
@@ -189,6 +203,7 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
         StatementKind::Match { value, arms } => {
             walk_expression(visitor, value);
             for arm in arms {
+                walk_pattern(visitor, &arm.pattern);
                 walk_expression(visitor, &arm.body);
             }
         }
@@ -228,7 +243,21 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
                 walk_expression(visitor, arg);
             }
         }
+        StatementKind::Block(block) => {
+            walk_block(visitor, block);
+        }
         _ => {}
+    }
+}
+
+pub fn walk_pattern(visitor: &mut dyn AstVisitor, pattern: &Pattern) {
+    visitor.visit_pattern(pattern);
+    match pattern {
+        Pattern::Variant { name: _, bindings: _ } => {},
+        Pattern::Literal(expr) => {
+            walk_expression(visitor, expr);
+        }
+        Pattern::Binding(_) | Pattern::Wildcard => {},
     }
 }
 
@@ -325,6 +354,29 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
             walk_expression(visitor, future);
             if let Some(t) = timeout {
                 walk_expression(visitor, t);
+            }
+        }
+        ExpressionKind::StringInterpolation(parts) => {
+            for part in parts {
+                if let StringPart::Expression(expr) = part {
+                    walk_expression(visitor, expr);
+                }
+            }
+        }
+        ExpressionKind::ScopedPath { namespace, name: _ } => {
+            walk_expression(visitor, namespace);
+        }
+        ExpressionKind::AsyncBlock(block) => {
+            walk_block(visitor, block);
+        }
+        ExpressionKind::Lambda { params: _, body, is_async: _ } => {
+            match body {
+                LambdaBody::Expression(expr) => walk_expression(visitor, expr),
+                LambdaBody::Block(stmts) => {
+                    for stmt in stmts {
+                        walk_statement(visitor, stmt);
+                    }
+                }
             }
         }
         _ => {}
