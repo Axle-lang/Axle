@@ -119,65 +119,64 @@ impl Parser {
         let start = self.current_span();
         self.expect(Token::For)?;
 
-        // Check if this is a simple foreach without parens: for identifier in expression
-        if let Token::Identifier(var_name) = &self.peek() {
-            let var_name = var_name.clone();
+        // Check if this is a simple for without parens: for item of/in expression { body }
+        // This covers:
+        //   - for item of items { }
+        //   - for i in items { }
+        //   - for [x, y] of entries { }
+        if self.check_identifier() || self.check(&Token::LBracket) {
             let saved_pos = self.pos();
-            self.advance(); // consume identifier
-
-            if self.check(&Token::In) {
-                // It's a simple foreach: for x in range
-                self.advance(); // consume 'in'
-                let iterable = self.parse_expression()?;
-                let body = self.parse_block()?;
-                return Ok(Statement::new(
-                    StatementKind::ForEach {
-                        variable: var_name,
-                        iterable,
-                        body,
-                    },
-                    start,
-                ));
+            if let Ok(pattern) = self.try_parse_for_pattern() {
+                if self.check(&Token::Of) || self.check(&Token::In) {
+                    let is_of = self.match_token(&Token::Of);
+                    if !is_of {
+                        self.expect(Token::In)?;
+                    }
+                    let iterable = self.parse_expression()?;
+                    let body = self.parse_block()?;
+                    let kind = if is_of {
+                        StatementKind::ForOf { pattern, iterable, body }
+                    } else {
+                        StatementKind::ForIn { pattern, iterable, body }
+                    };
+                    return Ok(Statement::new(kind, start));
+                }
             }
-
-            // Not a foreach, backtrack
+            // Backtrack if it wasn't a for-of/for-in
             self.set_pos(saved_pos);
         }
 
         // Classic for loop with parens: for (...)
         self.expect(Token::LParen)?;
 
-        // Look ahead to distinguish for vs foreach
-        // for (type name in iterable) or for (init; cond; update)
+        // Look ahead to distinguish for vs for-of/for-in
         let saved_pos = self.pos();
 
-        // Try foreach first: type identifier in expression
-        // In C++ style: type name in expression
+        // Try for-of/for-in first with type annotation: for (type name of/in iterable)
+        // Example: for (i32 item of items)
         if self.is_variable_decl_start() {
-            // Try to parse type and name
-            let _ = self.parse_type(); // consume type
-            if let Token::Identifier(name) = &self.peek() {
-                let name = name.clone();
-                self.advance();
-                if self.check(&Token::In) {
-                    // It's a foreach
-                    self.advance(); // consume 'in'
-                    let iterable = self.parse_expression()?;
-                    self.expect(Token::RParen)?;
-                    let body = self.parse_block()?;
-                    return Ok(Statement::new(
-                        StatementKind::ForEach {
-                            variable: name,
-                            iterable,
-                            body,
-                        },
-                        start,
-                    ));
+            if let Ok(_) = self.parse_type() {
+                if let Ok(pattern) = self.try_parse_for_pattern() {
+                    if self.check(&Token::Of) || self.check(&Token::In) {
+                        let is_of = self.match_token(&Token::Of);
+                        if !is_of {
+                            self.expect(Token::In)?;
+                        }
+                        let iterable = self.parse_expression()?;
+                        self.expect(Token::RParen)?;
+                        let body = self.parse_block()?;
+                        let kind = if is_of {
+                            StatementKind::ForOf { pattern, iterable, body }
+                        } else {
+                            StatementKind::ForIn { pattern, iterable, body }
+                        };
+                        return Ok(Statement::new(kind, start));
+                    }
                 }
             }
         }
 
-        // Not foreach, backtrack and parse traditional for loop
+        // Not for-of/for-in, backtrack and parse traditional for loop
         self.set_pos(saved_pos);
 
         // Parse init (optional statement)
@@ -215,6 +214,36 @@ impl Parser {
             },
             start,
         ))
+    }
+
+    /// Try to parse a for pattern (identifier or destructured list)
+    /// Does not consume on failure
+    fn try_parse_for_pattern(&mut self) -> Result<axle_ast::ForPattern, ParseError> {
+        if self.check(&Token::LBracket) {
+            // Destructuring: [x, y, z]
+            self.advance(); // consume '['
+            let mut names = vec![];
+            loop {
+                if let Token::Identifier(name) = &self.peek() {
+                    names.push(name.clone());
+                    self.advance();
+                } else {
+                    return Err(self.error("Expected identifier in destructuring pattern"));
+                }
+                if !self.match_token(&Token::Comma) {
+                    break;
+                }
+            }
+            self.expect(Token::RBracket)?;
+            Ok(axle_ast::ForPattern::Destructure(names))
+        } else if let Token::Identifier(name) = &self.peek() {
+            // Simple identifier: x or item
+            let name = name.clone();
+            self.advance();
+            Ok(axle_ast::ForPattern::Identifier(name))
+        } else {
+            Err(self.error("Expected identifier or destructuring pattern in for loop"))
+        }
     }
 
     /// Parse for loop initialization
@@ -373,9 +402,18 @@ impl Parser {
             self.expect(Token::FatArrow)?;
             let body = self.parse_expression()?;
 
-            // Optional comma or semicolon between match arms
+            // Match arms are normally separated by comma or semicolon
+            // But before closing brace, no separator is needed
             if !self.check(&Token::RBrace) {
-                let _ = self.match_token(&Token::Comma) || self.match_token(&Token::Semicolon);
+                // Try to consume a separator; missing separator will be caught later
+                // if the next token is invalid
+                self.match_token(&Token::Comma);
+                if !self.match_token(&Token::Semicolon) && !self.check(&Token::RBrace) {
+                    // If no separator and not at close, this is a parse error
+                    return Err(self.error(
+                        "Expected ',' or ';' between match arms"
+                    ));
+                }
             }
 
             arms.push(MatchArm {
@@ -486,8 +524,9 @@ impl Parser {
         while self.match_token(&Token::Catch) {
             let catch_start = self.current_span();
             self.expect(Token::LParen)?;
-            let exception_type = self.parse_type()?;
             let variable_name = self.expect_identifier()?;
+            self.expect(Token::Colon)?;
+            let exception_type = self.parse_type()?;
             self.expect(Token::RParen)?;
             let body = self.parse_block()?;
 
@@ -725,19 +764,87 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_foreach_loop() {
+    fn test_parse_for_in_simple() {
         use crate::Parser;
         use axle_ast::StatementKind;
         use axle_lexer::tokenize;
-        let source = "for (var item in items) { }";
+        let source = "for i in items { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
         match parser.parse_statement() {
             Ok(stmt) => {
-                assert!(matches!(stmt.kind, StatementKind::ForEach { .. }));
+                assert!(matches!(stmt.kind, StatementKind::ForIn { .. }));
             }
             Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_for_of_simple() {
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        use axle_lexer::tokenize;
+        let source = "for item of items { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForOf { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_for_of_destructure() {
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        use axle_lexer::tokenize;
+        let source = "for [key, value] of entries { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForOf { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_for_loops_integration() {
+        use crate::Parser;
+        use axle_ast::StatementKind;
+        use axle_lexer::tokenize;
+
+        // Test 1: for i in array
+        let source1 = "for i in items { x = x + 1; }";
+        let tokens1 = tokenize(source1).expect("Tokenize failed");
+        let mut parser1 = Parser::new(tokens1);
+        match parser1.parse_statement() {
+            Ok(stmt) => assert!(matches!(stmt.kind, StatementKind::ForIn { .. })),
+            Err(e) => panic!("Parse error for-in: {:?}", e),
+        }
+
+        // Test 2: for item of items
+        let source2 = "for item of items { print(item); }";
+        let tokens2 = tokenize(source2).expect("Tokenize failed");
+        let mut parser2 = Parser::new(tokens2);
+        match parser2.parse_statement() {
+            Ok(stmt) => assert!(matches!(stmt.kind, StatementKind::ForOf { .. })),
+            Err(e) => panic!("Parse error for-of: {:?}", e),
+        }
+
+        // Test 3: for [x, y] of pairs
+        let source3 = "for [x, y] of pairs { sum = x + y; }";
+        let tokens3 = tokenize(source3).expect("Tokenize failed");
+        let mut parser3 = Parser::new(tokens3);
+        match parser3.parse_statement() {
+            Ok(stmt) => assert!(matches!(stmt.kind, StatementKind::ForOf { .. })),
+            Err(e) => panic!("Parse error for-of destructure: {:?}", e),
         }
     }
 

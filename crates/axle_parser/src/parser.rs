@@ -11,6 +11,33 @@ pub struct Parser {
 }
 
 impl Parser {
+    /// Convert token to binary operator with proper error handling (with span).
+    /// Internal method called from expressions.rs to ensure error spans are preserved.
+    pub fn token_to_binary_op_with_span(&self, token: &Token) -> Result<BinaryOp, ParseError> {
+        match token {
+            Token::Plus => Ok(BinaryOp::Add),
+            Token::Minus => Ok(BinaryOp::Sub),
+            Token::Star => Ok(BinaryOp::Mul),
+            Token::Slash => Ok(BinaryOp::Div),
+            Token::Percent => Ok(BinaryOp::Mod),
+            Token::EqEq => Ok(BinaryOp::Eq),
+            Token::NotEq => Ok(BinaryOp::NotEq),
+            Token::Less => Ok(BinaryOp::Less),
+            Token::LessEq => Ok(BinaryOp::LessEq),
+            Token::Greater => Ok(BinaryOp::Greater),
+            Token::GreaterEq => Ok(BinaryOp::GreaterEq),
+            Token::And => Ok(BinaryOp::And),
+            Token::Or => Ok(BinaryOp::Or),
+            Token::Ampersand => Ok(BinaryOp::BitAnd),
+            Token::Pipe => Ok(BinaryOp::BitOr),
+            Token::Caret => Ok(BinaryOp::BitXor),
+            Token::ShiftLeft => Ok(BinaryOp::ShiftLeft),
+            Token::ShiftRight => Ok(BinaryOp::ShiftRight),
+            Token::DotDot => Ok(BinaryOp::Range),
+            _ => Err(self.error(&format!("Not a binary operator: {:?}", token))),
+        }
+    }
+
     pub fn new(tokens: Vec<SpannedToken>) -> Self {
         Self {
             tokens,
@@ -43,16 +70,28 @@ impl Parser {
 
     /// Consume and return current token
     pub fn advance(&mut self) -> SpannedToken {
-        let token = self.tokens[self.pos].clone();
-        if !self.is_at_end() {
+        // Explicit bounds check before accessing array to prevent panic
+        if self.pos < self.tokens.len() {
+            let token = self.tokens[self.pos].clone();
             self.pos += 1;
+            token
+        } else {
+            // If we've exhausted the token stream, return synthetic EOF
+            SpannedToken {
+                token: Token::Eof,
+                span: axle_lexer::Span { start: u32::MAX, end: u32::MAX },
+            }
         }
-        token
     }
 
     /// Check if current token matches without consuming
     pub fn check(&self, expected: &Token) -> bool {
         std::mem::discriminant(&self.peek()) == std::mem::discriminant(expected)
+    }
+
+    /// Check if current token is any identifier (without consuming)
+    pub fn check_identifier(&self) -> bool {
+        matches!(self.peek(), Token::Identifier(_))
     }
 
     /// Match token and consume if matches
@@ -142,19 +181,11 @@ impl Parser {
         if self.is_at_end() {
             self.tokens
                 .last()
-                .map(|t| {
-                    AstSpan::new(
-                        t.span.start.try_into().unwrap_or(0),
-                        t.span.end.try_into().unwrap_or(0),
-                    )
-                })
+                .map(|t| AstSpan::new(t.span.start, t.span.end))
                 .unwrap_or(AstSpan::dummy())
         } else {
             let span = self.tokens[self.pos].span;
-            AstSpan::new(
-                span.start.try_into().unwrap_or(0),
-                span.end.try_into().unwrap_or(0),
-            )
+            AstSpan::new(span.start, span.end)
         }
     }
 
@@ -164,10 +195,7 @@ impl Parser {
             AstSpan::dummy()
         } else {
             let span = self.tokens[self.pos - 1].span;
-            AstSpan::new(
-                span.start.try_into().unwrap_or(0),
-                span.end.try_into().unwrap_or(0),
-            )
+            AstSpan::new(span.start, span.end)
         }
     }
 
@@ -353,15 +381,18 @@ pub fn token_to_binary_op(token: &Token) -> Result<BinaryOp, String> {
     }
 }
 
-/// Convert compound assignment token to BinaryOp
-pub fn compound_to_binary_op(token: &Token) -> BinaryOp {
+/// Convert compound assignment token to BinaryOp, or error if not a compound op
+pub fn compound_to_binary_op(token: &Token) -> Result<BinaryOp, ParseError> {
     match token {
-        Token::PlusAssign => BinaryOp::Add,
-        Token::MinusAssign => BinaryOp::Sub,
-        Token::StarAssign => BinaryOp::Mul,
-        Token::SlashAssign => BinaryOp::Div,
-        Token::PercentAssign => BinaryOp::Mod,
-        _ => panic!("Not a compound assignment operator: {:?}", token),
+        Token::PlusAssign => Ok(BinaryOp::Add),
+        Token::MinusAssign => Ok(BinaryOp::Sub),
+        Token::StarAssign => Ok(BinaryOp::Mul),
+        Token::SlashAssign => Ok(BinaryOp::Div),
+        Token::PercentAssign => Ok(BinaryOp::Mod),
+        _ => Err(ParseError::new(
+            format!("Not a compound assignment operator: {:?}", token),
+            AstSpan::dummy(),
+        )),
     }
 }
 
@@ -514,7 +545,7 @@ mod tests {
 
     #[test]
     fn test_compound_to_binary_op() {
-        assert_eq!(compound_to_binary_op(&Token::PlusAssign), BinaryOp::Add);
-        assert_eq!(compound_to_binary_op(&Token::StarAssign), BinaryOp::Mul);
+        assert_eq!(compound_to_binary_op(&Token::PlusAssign).unwrap(), BinaryOp::Add);
+        assert_eq!(compound_to_binary_op(&Token::StarAssign).unwrap(), BinaryOp::Mul);
     }
 }

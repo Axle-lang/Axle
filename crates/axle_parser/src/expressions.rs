@@ -1,6 +1,6 @@
 use crate::error::ParseError;
 use crate::parser::{
-    compound_to_binary_op, infix_binding_power, postfix_binding_power, token_to_binary_op, Parser,
+    compound_to_binary_op, infix_binding_power, postfix_binding_power, Parser,
 };
 use axle_ast::{AxleType, Expression, ExpressionKind, StringPart, UnaryOp};
 use axle_lexer::Token;
@@ -91,7 +91,7 @@ impl Parser {
                     | Token::StarAssign
                     | Token::SlashAssign
                     | Token::PercentAssign => {
-                        let op = compound_to_binary_op(&token);
+                        let op = compound_to_binary_op(&token)?;
                         self.advance();
                         let right = self.parse_expression_bp(r_bp)?;
                         left = self.make_expr(
@@ -109,7 +109,7 @@ impl Parser {
 
                 // Standard binary
                 self.advance();
-                let op = token_to_binary_op(&token)?;
+                let op = self.token_to_binary_op_with_span(&token)?;
                 let right = self.parse_expression_bp(r_bp)?;
                 left = self.make_expr(
                     ExpressionKind::Binary {
@@ -584,9 +584,19 @@ impl Parser {
             remaining = &remaining[end + 1..];
 
             // Parse interpolated expression
+            // Calculate offset from string start to this expression
+            let expr_offset = s.len() - remaining.len();
             let expr_tokens = axle_lexer::tokenize(expr_str)?;
             let mut sub_parser = Parser::new(expr_tokens);
-            let expr = sub_parser.parse_expression()?;
+            let expr = sub_parser.parse_expression()
+                .map_err(|mut err| {
+                    // Map error span from expr_str coordinates back to source coordinates
+                    // offset = start.start (quote pos) + 1 (past quote) + expr_offset (position in string)
+                    let base_offset = start.start + 1 + expr_offset as u32;
+                    err.span.start = err.span.start.saturating_add(base_offset);
+                    err.span.end = err.span.end.saturating_add(base_offset);
+                    err
+                })?;
             parts.push(StringPart::Expression(Box::new(expr)));
         }
 
@@ -599,7 +609,7 @@ impl Parser {
 
     /// Parse match expression (no parens around value, unlike match statement)
     fn parse_match_expr(&mut self) -> Result<Expression, ParseError> {
-        use axle_ast::{MatchArm, Pattern};
+        use axle_ast::MatchArm;
 
         let start = self.current_span();
         self.expect(Token::Match)?;
