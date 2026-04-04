@@ -157,18 +157,26 @@ impl Parser {
                 let mut field_type = self.parse_type()?;
                 let field_name = self.expect_identifier()?;
 
-                // Handle C-style array declaration: type name[]
+                // Handle C-style array declaration: type name[] or type name[size]
                 while self.check(&Token::LBracket) {
                     self.advance();
-                    let _size = if !self.check(&Token::RBracket) {
-                        Some(self.parse_expression()?)
+                    let size = if !self.check(&Token::RBracket) {
+                        let size_expr = self.parse_expression()?;
+                        // Convert Expression to u64 size if it's an integer literal
+                        match &size_expr.kind {
+                            axle_ast::ExpressionKind::IntLiteral(n) => u64::try_from(*n)
+                                .map_err(|_| self.error("Array size must be non-negative"))?,
+                            _ => {
+                                return Err(self.error("Array size must be an integer literal, not a computed expression"));
+                            }
+                        }
                     } else {
-                        None
+                        0 // Unsized array [] has size 0 as marker
                     };
                     self.expect(Token::RBracket)?;
                     field_type = axle_ast::AxleType::Array {
                         element_type: Box::new(field_type),
-                        size: None,
+                        size: if size > 0 { Some(size) } else { None },
                     };
                 }
 
@@ -234,35 +242,15 @@ impl Parser {
                 let ctor = self.parse_constructor()?;
                 members.push(ClassMember::Constructor(ctor));
             } else if self.check(&Token::Function) {
-                let _method_start = self.current_span();
-                self.advance(); // consume 'function'
-                let method_name = self.expect_identifier()?;
-
-                self.expect(Token::LParen)?;
-                let params = self.parse_parameter_list()?;
-                self.expect(Token::RParen)?;
-
-                self.expect(Token::Colon)?;
-                let return_type = self.parse_type()?;
-
-                let throws = if self.match_token(&Token::Throws) {
-                    self.parse_exception_list()?
-                } else {
-                    vec![]
-                };
-
-                let body = self.parse_block()?;
-
-                members.push(ClassMember::Method(FunctionDecl {
-                    name: method_name,
-                    params,
-                    return_type,
-                    body,
-                    throws,
-                    is_synchronized: false,
-                    is_async: false,
-                    generic_params: vec![],
-                }));
+                // Parse method as a FunctionDecl (reuses the same logic as struct methods)
+                match self.parse_function_decl(false)? {
+                    DeclarationKind::Function(method) => {
+                        members.push(ClassMember::Method(method));
+                    }
+                    _ => {
+                        return Err(self.error("Expected function in class method"));
+                    }
+                }
             } else {
                 // Field: support both "Type name" and "name Type" orders
                 let field_start = self.current_span();
@@ -270,41 +258,48 @@ impl Parser {
                 // Support both declaration orders:
                 // 1. "Type name = value"  (standard C++ style)
                 // 2. "name Type = value"  (alternative, for cases like "cache FibCache")
-                let (field_name, mut field_type) = if matches!(self.peek(), Token::Identifier(_))
-                    && self.is_type_token_at(1)
-                {
-                    // "name Type" order: variable name comes before type
-                    let var_name = self.expect_identifier()?;
-                    let ty = self.parse_type()?;
-                    (var_name, ty)
-                } else {
-                    // "Type name" order: type comes before variable name
-                    let ty = self.parse_type()?;
-                    let var_name = self.expect_identifier()?;
-                    (var_name, ty)
-                };
+                let (field_name, mut field_type) =
+                    if matches!(self.peek(), Token::Identifier(_)) && self.is_type_token_at(1) {
+                        // "name Type" order: variable name comes before type
+                        let var_name = self.expect_identifier()?;
+                        let ty = self.parse_type()?;
+                        (var_name, ty)
+                    } else {
+                        // "Type name" order: type comes before variable name
+                        let ty = self.parse_type()?;
+                        let var_name = self.expect_identifier()?;
+                        (var_name, ty)
+                    };
 
-                // Handle C-style array declaration: type name[]
+                // Handle C-style array declaration: type name[] or type name[size]
                 while self.check(&Token::LBracket) {
                     self.advance();
-                    let _size = if !self.check(&Token::RBracket) {
-                        Some(self.parse_expression()?)
+                    let size = if !self.check(&Token::RBracket) {
+                        let size_expr = self.parse_expression()?;
+                        // Convert Expression to u64 size if it's an integer literal
+                        match &size_expr.kind {
+                            axle_ast::ExpressionKind::IntLiteral(n) => u64::try_from(*n)
+                                .map_err(|_| self.error("Array size must be non-negative"))?,
+                            _ => {
+                                return Err(self.error("Array size must be an integer literal, not a computed expression"));
+                            }
+                        }
                     } else {
-                        None
+                        0 // Unsized array [] has size 0 as marker
                     };
                     self.expect(Token::RBracket)?;
                     field_type = axle_ast::AxleType::Array {
                         element_type: Box::new(field_type),
-                        size: None,
+                        size: if size > 0 { Some(size) } else { None },
                     };
                 }
 
-                // Optional initializer
-                let _initializer = if self.match_token(&Token::Assign) {
-                    Some(self.parse_expression()?)
-                } else {
-                    None
-                };
+                // Initializers not yet supported for class fields
+                if self.check(&Token::Assign) {
+                    return Err(self.error(
+                        "Field initializers are not yet supported. Use constructor instead.",
+                    ));
+                }
 
                 // Expect comma or semicolon as separator (optional before closing brace)
                 if !self.check(&Token::RBrace)

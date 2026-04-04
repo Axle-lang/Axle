@@ -1,7 +1,5 @@
 use crate::error::ParseError;
-use crate::parser::{
-    compound_to_binary_op, infix_binding_power, postfix_binding_power, Parser,
-};
+use crate::parser::{compound_to_binary_op, infix_binding_power, postfix_binding_power, Parser};
 use axle_ast::{AxleType, Expression, ExpressionKind, StringPart, UnaryOp};
 use axle_lexer::Token;
 
@@ -167,27 +165,21 @@ impl Parser {
             }
             // Identifier (including keywords used as identifiers like 'ptr', 'shared')
             Token::Identifier(_) => self.parse_identifier_expr(),
-            Token::Ptr | Token::Shared | Token::Atomic | Token::Volatile => {
-                let name = match self.peek() {
-                    Token::Ptr => {
-                        self.advance();
-                        "ptr".to_string()
-                    }
-                    Token::Shared => {
-                        self.advance();
-                        "shared".to_string()
-                    }
-                    Token::Atomic => {
-                        self.advance();
-                        "atomic".to_string()
-                    }
-                    Token::Volatile => {
-                        self.advance();
-                        "volatile".to_string()
-                    }
-                    _ => unreachable!(),
-                };
-                Ok(self.make_expr(ExpressionKind::Identifier(name), start))
+            Token::Ptr => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::Identifier("ptr".to_string()), start))
+            }
+            Token::Shared => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::Identifier("shared".to_string()), start))
+            }
+            Token::Atomic => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::Identifier("atomic".to_string()), start))
+            }
+            Token::Volatile => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::Identifier("volatile".to_string()), start))
             }
             // Parenthesis or tuple or lambda
             Token::LParen => self.parse_paren_or_tuple_or_lambda(),
@@ -586,17 +578,26 @@ impl Parser {
             // Parse interpolated expression
             // Calculate offset from string start to this expression
             let expr_offset = s.len() - remaining.len();
-            let expr_tokens = axle_lexer::tokenize(expr_str)?;
+            let expr_tokens = axle_lexer::tokenize(expr_str).map_err(|lex_errors| {
+                use crate::error::lex_errors_to_parse_error;
+                lex_errors_to_parse_error(lex_errors)
+            })?;
             let mut sub_parser = Parser::new(expr_tokens);
-            let expr = sub_parser.parse_expression()
-                .map_err(|mut err| {
-                    // Map error span from expr_str coordinates back to source coordinates
-                    // offset = start.start (quote pos) + 1 (past quote) + expr_offset (position in string)
-                    let base_offset = start.start + 1 + expr_offset as u32;
-                    err.span.start = err.span.start.saturating_add(base_offset);
-                    err.span.end = err.span.end.saturating_add(base_offset);
-                    err
-                })?;
+            let expr = sub_parser.parse_expression().map_err(|mut err| {
+                // Map error span from expr_str coordinates back to source coordinates
+                // offset = start.start (quote pos) + 1 (past quote) + expr_offset (position in string)
+                // SAFETY: String content size never exceeds u32::MAX in practice.
+                // Axle enforces a 4 GiB file size limit via Span using u32.
+                let expr_offset_u32 = u32::try_from(expr_offset)
+                    .unwrap_or_else(|_| u32::MAX);
+                let base_offset = start
+                    .start
+                    .saturating_add(1)
+                    .saturating_add(expr_offset_u32);
+                err.span.start = err.span.start.saturating_add(base_offset);
+                err.span.end = err.span.end.saturating_add(base_offset);
+                err
+            })?;
             parts.push(StringPart::Expression(Box::new(expr)));
         }
 

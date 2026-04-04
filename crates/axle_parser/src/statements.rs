@@ -135,9 +135,17 @@ impl Parser {
                     let iterable = self.parse_expression()?;
                     let body = self.parse_block()?;
                     let kind = if is_of {
-                        StatementKind::ForOf { pattern, iterable, body }
+                        StatementKind::ForOf {
+                            pattern,
+                            iterable,
+                            body,
+                        }
                     } else {
-                        StatementKind::ForIn { pattern, iterable, body }
+                        StatementKind::ForIn {
+                            pattern,
+                            iterable,
+                            body,
+                        }
                     };
                     return Ok(Statement::new(kind, start));
                 }
@@ -151,6 +159,7 @@ impl Parser {
 
         // Look ahead to distinguish for vs for-of/for-in
         let saved_pos = self.pos();
+        let saved_errors = self.take_errors(); // Snapshot error list before speculation
 
         // Try for-of/for-in first with type annotation: for (type name of/in iterable)
         // Example: for (i32 item of items)
@@ -166,9 +175,17 @@ impl Parser {
                         self.expect(Token::RParen)?;
                         let body = self.parse_block()?;
                         let kind = if is_of {
-                            StatementKind::ForOf { pattern, iterable, body }
+                            StatementKind::ForOf {
+                                pattern,
+                                iterable,
+                                body,
+                            }
                         } else {
-                            StatementKind::ForIn { pattern, iterable, body }
+                            StatementKind::ForIn {
+                                pattern,
+                                iterable,
+                                body,
+                            }
                         };
                         return Ok(Statement::new(kind, start));
                     }
@@ -178,6 +195,12 @@ impl Parser {
 
         // Not for-of/for-in, backtrack and parse traditional for loop
         self.set_pos(saved_pos);
+        // Discard any errors from the failed speculation, restore original error list
+        let speculation_errors = self.take_errors();
+        for err in saved_errors {
+            self.add_error(err);
+        }
+        drop(speculation_errors); // Explicitly discard speculation errors
 
         // Parse init (optional statement)
         let init = if self.check(&Token::Semicolon) {
@@ -405,14 +428,9 @@ impl Parser {
             // Match arms are normally separated by comma or semicolon
             // But before closing brace, no separator is needed
             if !self.check(&Token::RBrace) {
-                // Try to consume a separator; missing separator will be caught later
-                // if the next token is invalid
-                self.match_token(&Token::Comma);
-                if !self.match_token(&Token::Semicolon) && !self.check(&Token::RBrace) {
-                    // If no separator and not at close, this is a parse error
-                    return Err(self.error(
-                        "Expected ',' or ';' between match arms"
-                    ));
+                // Must consume either a comma or semicolon
+                if !self.match_token(&Token::Comma) && !self.match_token(&Token::Semicolon) {
+                    return Err(self.error("Expected ',' or ';' between match arms"));
                 }
             }
 
@@ -524,9 +542,8 @@ impl Parser {
         while self.match_token(&Token::Catch) {
             let catch_start = self.current_span();
             self.expect(Token::LParen)?;
-            let variable_name = self.expect_identifier()?;
-            self.expect(Token::Colon)?;
             let exception_type = self.parse_type()?;
+            let variable_name = self.expect_identifier()?;
             self.expect(Token::RParen)?;
             let body = self.parse_block()?;
 
@@ -662,32 +679,41 @@ impl Parser {
         // Support both declaration orders:
         // 1. "Type name = value"  (standard C++ style)
         // 2. "name Type = value"  (alternative, for cases like "c Color = ...")
-        let (name, mut var_type) = if matches!(self.peek(), Token::Identifier(_))
-            && self.is_type_token_at(1)
-        {
-            // "name Type" order: variable name comes before type
-            let var_name = self.expect_identifier()?;
-            let ty = self.parse_type()?;
-            (var_name, ty)
-        } else {
-            // "Type name" order: type comes before variable name
-            let ty = self.parse_type()?;
-            let var_name = self.expect_identifier()?;
-            (var_name, ty)
-        };
+        let (name, mut var_type) =
+            if matches!(self.peek(), Token::Identifier(_)) && self.is_type_token_at(1) {
+                // "name Type" order: variable name comes before type
+                let var_name = self.expect_identifier()?;
+                let ty = self.parse_type()?;
+                (var_name, ty)
+            } else {
+                // "Type name" order: type comes before variable name
+                let ty = self.parse_type()?;
+                let var_name = self.expect_identifier()?;
+                (var_name, ty)
+            };
 
-        // Handle C-style array declaration: int name[]
+        // Handle C-style array declaration: int name[] or int name[size]
         while self.check(&Token::LBracket) {
             self.advance(); // consume [
-            let _size = if !self.check(&Token::RBracket) {
-                Some(self.parse_expression()?)
+            let size = if !self.check(&Token::RBracket) {
+                let size_expr = self.parse_expression()?;
+                // Convert Expression to u64 size if it's an integer literal
+                match &size_expr.kind {
+                    axle_ast::ExpressionKind::IntLiteral(n) => u64::try_from(*n)
+                        .map_err(|_| self.error("Array size must be non-negative"))?,
+                    _ => {
+                        return Err(self.error(
+                            "Array size must be an integer literal, not a computed expression",
+                        ));
+                    }
+                }
             } else {
-                None
+                0 // Unsized array [] has size 0 as marker
             };
             self.expect(Token::RBracket)?;
             var_type = axle_ast::AxleType::Array {
                 element_type: Box::new(var_type),
-                size: None,
+                size: if size > 0 { Some(size) } else { None },
             };
         }
 
@@ -938,7 +964,7 @@ mod tests {
         use crate::Parser;
         use axle_ast::StatementKind;
         use axle_lexer::tokenize;
-        let source = "try { risky(); } catch (e: IOException) { }";
+        let source = "try { risky(); } catch (IOException e) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
