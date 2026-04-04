@@ -7,10 +7,10 @@ license.workspace = true
 
 [dependencies]
 axle_ast = { path = "../axle_ast" }
-axle_parser = { path = "../axle_parser" }
-axle_lexer = { path = "../axle_lexer" }
 ariadne.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+axle_parser = { path = "../axle_parser" }
+axle_lexer = { path = "../axle_lexer" }
 insta.workspace = true

@@ -22,9 +22,11 @@ use axle_ast::Program;
 use std::collections::HashMap;
 
 /// Result type for semantic analysis
+/// Contains error vector to allow accumulation of multiple errors
 pub type SemanticResult<T> = Result<T, Vec<SemanticError>>;
 
 /// A type-annotated program after semantic analysis
+/// Contains both the original AST and inferred type information
 #[derive(Debug, Clone)]
 pub struct TypedProgram {
     /// Original AST with resolved types
@@ -34,6 +36,12 @@ pub struct TypedProgram {
 }
 
 /// Main entry point for semantic analysis
+///
+/// Performs four passes on the AST:
+/// 1. Declaration collection: gather all function/struct/class/etc declarations
+/// 2. Type checking: verify type consistency for statements and expressions
+/// 3. Type inference: infer types for untyped variable declarations
+/// 4. Exception checking: validate throws are caught or declared
 pub fn analyze(program: &Program) -> SemanticResult<TypedProgram> {
     let mut analyzer = Analyzer::new();
     analyzer.analyze(program)
@@ -45,9 +53,13 @@ mod semantic_tests {
     use axle_lexer::tokenize;
     use axle_parser::parse;
 
+    /// Helper to analyze source code in tests
+    /// Panics if lexing or parsing fails (only for testing)
     fn analyze_source(source: &str) -> SemanticResult<TypedProgram> {
-        let tokens = tokenize(source).map_err(|_| vec![])?;
-        let program = parse(tokens).map_err(|_| vec![])?;
+        let tokens = tokenize(source)
+            .expect("Test source must be valid Axle code (lexer failed)");
+        let program = parse(tokens)
+            .expect("Test source must be valid Axle code (parser failed)");
         analyze(&program)
     }
 
@@ -256,9 +268,10 @@ mod semantic_tests {
     // Type promotion - marked ignore
     #[test]
     fn test_numeric_type_promotion() {
-        let src = "function main(): void { var x = 1 + 2.5; }";
+        let src = "function main(): void { auto x = 1 + 2.5; }";
         let result = analyze_source(src);
-        assert!(result.is_ok() || result.is_err());
+        // Should promote i32 + f64 to f64
+        assert!(result.is_ok());
     }
 
     // Arithmetic errors - marked ignore

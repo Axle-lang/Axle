@@ -11,7 +11,7 @@ pub enum ErrorCode {
     E0005, // Unhandled exception
     E0006, // Wrong number of arguments
     E0007, // Cannot infer type
-    E0008, // Break outside loop
+    E0008, // Break/Continue outside loop
     E0009, // Return type mismatch
     E0010, // Non-nullable used without check
     E0011, // Cannot dereference non-pointer
@@ -20,7 +20,21 @@ pub enum ErrorCode {
 
 impl fmt::Display for ErrorCode {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{:?}", self)
+        let code_str = match self {
+            ErrorCode::E0001 => "E0001",
+            ErrorCode::E0002 => "E0002",
+            ErrorCode::E0003 => "E0003",
+            ErrorCode::E0004 => "E0004",
+            ErrorCode::E0005 => "E0005",
+            ErrorCode::E0006 => "E0006",
+            ErrorCode::E0007 => "E0007",
+            ErrorCode::E0008 => "E0008",
+            ErrorCode::E0009 => "E0009",
+            ErrorCode::E0010 => "E0010",
+            ErrorCode::E0011 => "E0011",
+            ErrorCode::E0012 => "E0012",
+        };
+        write!(f, "{}", code_str)
     }
 }
 
@@ -34,6 +48,7 @@ pub struct SemanticError {
 }
 
 impl SemanticError {
+    /// Create a new semantic error with given code, message, and source location
     pub fn new(code: ErrorCode, message: impl Into<String>, span: Span) -> Self {
         Self {
             code,
@@ -43,6 +58,7 @@ impl SemanticError {
         }
     }
 
+    /// Create a new semantic error with code, message, source location, and helpful hint
     pub fn with_hint(
         code: ErrorCode,
         message: impl Into<String>,
@@ -57,11 +73,12 @@ impl SemanticError {
         }
     }
 
-    // Specific error constructors
+    /// Create a type mismatch error
     pub fn type_mismatch(message: impl Into<String>, span: Span) -> Self {
         Self::new(ErrorCode::E0001, message, span)
     }
 
+    /// Create an undefined variable error
     pub fn undefined_variable(name: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0002,
@@ -70,6 +87,7 @@ impl SemanticError {
         )
     }
 
+    /// Create a duplicate declaration error
     pub fn duplicate_declaration(name: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0003,
@@ -78,6 +96,7 @@ impl SemanticError {
         )
     }
 
+    /// Create an immutable assignment error
     pub fn cannot_assign_immutable(name: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0004,
@@ -86,6 +105,7 @@ impl SemanticError {
         )
     }
 
+    /// Create an unhandled exception error with recovery hint
     pub fn unhandled_exception(exception: &str, span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0005,
@@ -101,6 +121,7 @@ impl SemanticError {
         )
     }
 
+    /// Create a wrong argument count error
     pub fn wrong_argument_count(expected: usize, found: usize, span: Span) -> Self {
         Self::new(
             ErrorCode::E0006,
@@ -112,6 +133,7 @@ impl SemanticError {
         )
     }
 
+    /// Create a type inference error with hint
     pub fn cannot_infer_type(span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0007,
@@ -121,10 +143,17 @@ impl SemanticError {
         )
     }
 
+    /// Create a break-outside-loop error
     pub fn break_outside_loop(span: Span) -> Self {
         Self::new(ErrorCode::E0008, "break outside loop", span)
     }
 
+    /// Create a continue-outside-loop error
+    pub fn continue_outside_loop(span: Span) -> Self {
+        Self::new(ErrorCode::E0008, "continue outside loop", span)
+    }
+
+    /// Create a return type mismatch error
     pub fn return_type_mismatch(
         expected: impl fmt::Display,
         found: impl fmt::Display,
@@ -140,6 +169,7 @@ impl SemanticError {
         )
     }
 
+    /// Create a non-nullable-without-check error with hint
     pub fn non_nullable_without_check(name: &str, span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0010,
@@ -149,6 +179,7 @@ impl SemanticError {
         )
     }
 
+    /// Create a non-pointer dereference error
     pub fn cannot_dereference_non_pointer(span: Span) -> Self {
         Self::new(
             ErrorCode::E0011,
@@ -157,6 +188,7 @@ impl SemanticError {
         )
     }
 
+    /// Create a shared-without-lock error with hint
     pub fn shared_without_lock(span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0012,

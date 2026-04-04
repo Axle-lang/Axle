@@ -1,5 +1,9 @@
 use axle_ast::AxleType;
 
+/// Type checker for semantic analysis
+///
+/// Provides type compatibility checks, numeric type promotion,
+/// and type display formatting
 pub struct TypeChecker;
 
 impl TypeChecker {
@@ -20,6 +24,12 @@ impl TypeChecker {
         }
     }
 
+    /// Check if source type can be assigned to target type
+    ///
+    /// Returns true if:
+    /// - Types are identical
+    /// - Either type is Inferred (for bidirectional type inference)
+    /// - Source is a subtype of target (numeric promotion, etc.)
     pub fn is_assignable(target: &AxleType, source: &AxleType) -> bool {
         let target = Self::normalize(target);
         let source = Self::normalize(source);
@@ -69,6 +79,7 @@ impl TypeChecker {
         }
     }
 
+    /// Check if type is numeric (i8, i16, i32, i64, u8, u16, u32, u64, f32, f64)
     pub fn is_numeric(ty: &AxleType) -> bool {
         matches!(
             ty,
@@ -85,6 +96,7 @@ impl TypeChecker {
         )
     }
 
+    /// Check if type is an integer (signed or unsigned)
     pub fn is_integer(ty: &AxleType) -> bool {
         matches!(
             ty,
@@ -99,10 +111,12 @@ impl TypeChecker {
         )
     }
 
+    /// Check if type can be used in ordered comparisons (<, >, <=, >=)
     pub fn is_ordered(ty: &AxleType) -> bool {
         Self::is_numeric(ty) || matches!(ty, AxleType::Char | AxleType::StringType)
     }
 
+    /// Check if two types can be compared with == or !=
     pub fn are_comparable(left: &AxleType, right: &AxleType) -> bool {
         let left = Self::normalize(left);
         let right = Self::normalize(right);
@@ -120,6 +134,8 @@ impl TypeChecker {
         false
     }
 
+    /// Promote two numeric types to their common type
+    /// Returns the wider type based on rank (e.g., f64 > i64 > i32 > i16 > i8)
     pub fn promote_numeric(left: &AxleType, right: &AxleType) -> AxleType {
         let left_rank = Self::type_rank(left);
         let right_rank = Self::type_rank(right);
@@ -130,6 +146,9 @@ impl TypeChecker {
         }
     }
 
+    /// Get numeric rank for promotion (called only after is_numeric check)
+    /// Used internally by promote_numeric
+    /// SAFETY: Must only be called with numeric types; returns 0 for non-numeric
     fn type_rank(ty: &AxleType) -> u8 {
         match ty {
             AxleType::I8 => 1,
@@ -142,10 +161,25 @@ impl TypeChecker {
             AxleType::U64 => 4,
             AxleType::F32 => 5,
             AxleType::F64 => 6,
-            _ => 0,
+            // Non-numeric types have rank 0 (should not be passed here)
+            // Caller must guard with is_numeric()
+            AxleType::Bool => 0,
+            AxleType::Char => 0,
+            AxleType::StringType => 0,
+            AxleType::Void => 0,
+            AxleType::Pointer(_) => 0,
+            AxleType::Array { .. } => 0,
+            AxleType::Nullable(_) => 0,
+            AxleType::Named { .. } => 0,
+            AxleType::Tuple(_) => 0,
+            AxleType::Future(_) => 0,
+            AxleType::Inferred => 0,
+            AxleType::Function { .. } => 0,
+            AxleType::Error => 0,
         }
     }
 
+    /// Check if a type can be explicitly cast to another type
     pub fn can_cast(from: &AxleType, to: &AxleType) -> bool {
         if from == to {
             return true;
@@ -159,10 +193,12 @@ impl TypeChecker {
         false
     }
 
+    /// Check if type is nullable (wrapped in Nullable())
     pub fn is_nullable(ty: &AxleType) -> bool {
         matches!(ty, AxleType::Nullable(_))
     }
 
+    /// Get the inner type from a nullable type, if any
     pub fn unwrap_nullable(ty: &AxleType) -> Option<&AxleType> {
         match ty {
             AxleType::Nullable(inner) => Some(inner),
@@ -170,6 +206,7 @@ impl TypeChecker {
         }
     }
 
+    /// Format a type as a human-readable string for diagnostics
     pub fn type_display(ty: &AxleType) -> String {
         match ty {
             AxleType::I8 => "i8".to_string(),

@@ -8,19 +8,28 @@ use axle_ast::{
 };
 use std::collections::HashMap;
 
+/// Semantic analyzer for the Axle compiler
+///
+/// Performs four passes of semantic analysis:
+/// 1. Declaration collection: gather all top-level declarations
+/// 2. Type checking: verify type consistency
+/// 3. Type inference: infer types for untyped declarations
+/// 4. Exception checking: validate exception handling
 pub struct Analyzer {
     symbol_table: SymbolTable,
-    type_map: HashMap<u32, AxleType>, // Span start position as key
+    type_map: HashMap<u32, AxleType>,
     errors: Vec<SemanticError>,
     current_function_return_type: Option<AxleType>,
 }
 
 impl Analyzer {
+    /// Create a new analyzer with built-in functions registered
     pub fn new() -> Self {
         let mut symbol_table = SymbolTable::new();
 
-        // Register only the true built-in from the runtime
-        let _ = symbol_table.define(Symbol {
+        // Register the print built-in function
+        // SAFETY: Built-in print must be defined; this is a compile-time constant
+        symbol_table.define(Symbol {
             name: "print".to_string(),
             kind: SymbolKind::Function {
                 params: vec![AxleType::StringType],
@@ -32,7 +41,7 @@ impl Analyzer {
             mutability: Mutability::Const,
             is_shared: false,
             is_initialized: true,
-        });
+        }).expect("print built-in must register successfully");
 
         Self {
             symbol_table,
@@ -42,6 +51,8 @@ impl Analyzer {
         }
     }
 
+    /// Perform complete semantic analysis on a program
+    /// Returns TypedProgram with type map, or accumulated errors
     pub fn analyze(&mut self, program: &Program) -> SemanticResult<TypedProgram> {
         self.collect_declarations(program)?;
         self.check_types(program)?;
@@ -383,11 +394,43 @@ impl Analyzer {
                     self.check_statement(else_if_stmt)?;
                 }
             }
-            StatementKind::ForLoop { .. }
-            | StatementKind::ForOf { .. }
-            | StatementKind::ForIn { .. } => {
+            StatementKind::ForLoop {
+                init,
+                condition,
+                update,
+                body,
+            } => {
                 self.symbol_table.enter_scope(ScopeKind::Loop);
-                // TODO: Check loop body
+                // Check loop init expression
+                if let Some(init_stmt) = init {
+                    self.check_statement(init_stmt)?;
+                }
+                // Check loop condition
+                if let Some(cond) = condition {
+                    let cond_type = self.infer_expr_type(cond)?;
+                    if cond_type != AxleType::Bool {
+                        self.errors.push(SemanticError::new(
+                            crate::error::ErrorCode::E0001,
+                            "For loop condition must be bool",
+                            cond.span,
+                        ));
+                    }
+                }
+                // Check loop body
+                self.check_block(body)?;
+                // Check loop update
+                if let Some(upd) = update {
+                    let _ = self.infer_expr_type(upd)?;
+                }
+                self.symbol_table.exit_scope();
+            }
+            StatementKind::ForOf { iterable, body, .. }
+            | StatementKind::ForIn { iterable, body, .. } => {
+                self.symbol_table.enter_scope(ScopeKind::Loop);
+                // Check iterable
+                let _ = self.infer_expr_type(iterable)?;
+                // Check loop body
+                self.check_block(body)?;
                 self.symbol_table.exit_scope();
             }
             StatementKind::Break => {
@@ -399,7 +442,7 @@ impl Analyzer {
             StatementKind::Continue => {
                 if !self.symbol_table.is_in_loop() {
                     self.errors
-                        .push(SemanticError::break_outside_loop(stmt.span)); // TODO: separate error
+                        .push(SemanticError::continue_outside_loop(stmt.span));
                 }
             }
             StatementKind::Block(block) => {
@@ -412,7 +455,8 @@ impl Analyzer {
         Ok(())
     }
 
-    fn infer_expr_type(&self, expr: &Expression) -> SemanticResult<AxleType> {
+    /// Infer the type of an expression and populate type_map
+    fn infer_expr_type(&mut self, expr: &Expression) -> SemanticResult<AxleType> {
         match &expr.kind {
             ExpressionKind::IntLiteral(_) => Ok(AxleType::I32),
             ExpressionKind::FloatLiteral(_) => Ok(AxleType::F64),
@@ -454,12 +498,43 @@ impl Analyzer {
                 // Validate function exists
                 if let ExpressionKind::Identifier(func_name) = &callee.kind {
                     if let Some(symbol) = self.symbol_table.lookup(func_name) {
-                        if let crate::SymbolKind::Function { return_type, .. } = symbol.kind {
-                            // Validate arguments count matches
-                            let _ = args
-                                .iter()
-                                .map(|arg| self.infer_expr_type(arg))
-                                .collect::<Result<Vec<_>, _>>()?;
+                        if let crate::SymbolKind::Function {
+                            return_type,
+                            params,
+                            ..
+                        } = symbol.kind
+                        {
+                            // Validate argument count
+                            if args.len() != params.len() {
+                                self.errors.push(
+                                    SemanticError::wrong_argument_count(
+                                        params.len(),
+                                        args.len(),
+                                        expr.span,
+                                    ),
+                                );
+                            }
+
+                            // Type-check arguments
+                            for (i, arg) in args.iter().enumerate() {
+                                let arg_type = self.infer_expr_type(arg)?;
+                                // Check if argument type matches parameter type
+                                if i < params.len() {
+                                    if !TypeChecker::is_assignable(&params[i], &arg_type) {
+                                        self.errors.push(
+                                            SemanticError::type_mismatch(
+                                                format!(
+                                                    "Argument {} type mismatch: expected {}, found {}",
+                                                    i,
+                                                    TypeChecker::type_display(&params[i]),
+                                                    TypeChecker::type_display(&arg_type)
+                                                ),
+                                                arg.span,
+                                            ),
+                                        );
+                                    }
+                                }
+                            }
                             return Ok(*return_type);
                         }
                     }
@@ -468,11 +543,12 @@ impl Analyzer {
                         callee.span,
                     )]);
                 }
-                // For complex callees (e.g., method calls), just infer args
-                let _ = args
+                // For complex callees (e.g., method calls), just infer args for now
+                let _arg_types: Vec<_> = args
                     .iter()
                     .map(|arg| self.infer_expr_type(arg))
                     .collect::<Result<Vec<_>, _>>()?;
+                // TODO: Implement method resolution for member calls
                 Ok(AxleType::Inferred)
             }
             ExpressionKind::Assignment { target, value } => {
@@ -482,7 +558,7 @@ impl Analyzer {
                         if symbol.mutability == Mutability::Const {
                             return Err(vec![SemanticError::new(
                                 crate::error::ErrorCode::E0004,
-                                format!("Cannot assign to immutable variable '{}'", name).as_str(),
+                                format!("Cannot assign to immutable variable '{}'", name),
                                 expr.span,
                             )]);
                         }
@@ -533,12 +609,18 @@ impl Analyzer {
                 // Infer type from first arm
                 let first_arm_type = self.infer_expr_type(&arms[0].body)?;
 
-                // All other arms should have compatible type
+                // All other arms must have compatible type (S2-003 fix)
                 for arm in arms.iter().skip(1) {
                     let arm_type = self.infer_expr_type(&arm.body)?;
                     if !TypeChecker::is_assignable(&first_arm_type, &arm_type) {
-                        // Just note the mismatch but return the type for now
-                        // A more complete implementation would validate all arms match
+                        self.errors.push(SemanticError::type_mismatch(
+                            format!(
+                                "Match arm type mismatch: expected {}, found {}",
+                                TypeChecker::type_display(&first_arm_type),
+                                TypeChecker::type_display(&arm_type)
+                            ),
+                            arm.span,
+                        ));
                     }
                 }
 
@@ -557,17 +639,33 @@ impl Analyzer {
                 // Infer type from first element
                 let elem_type = self.infer_expr_type(&elements[0])?;
 
-                // Verify all elements have the same type
+                // Verify all elements have the same type (S2-004 fix)
                 for elem in elements.iter().skip(1) {
                     let ty = self.infer_expr_type(elem)?;
                     if !TypeChecker::is_assignable(&elem_type, &ty) {
-                        // Elements have incompatible types, but continue
+                        self.errors.push(SemanticError::type_mismatch(
+                            format!(
+                                "Array element type mismatch: expected {}, found {}",
+                                TypeChecker::type_display(&elem_type),
+                                TypeChecker::type_display(&ty)
+                            ),
+                            elem.span,
+                        ));
                     }
                 }
 
+                // S1-002 fix: Use try_from instead of as cast
+                let size_u64 = u64::try_from(elements.len())
+                    .map_err(|_| {
+                        vec![SemanticError::type_mismatch(
+                            "Array size exceeds u64 range",
+                            expr.span,
+                        )]
+                    })?;
+
                 Ok(AxleType::Array {
                     element_type: Box::new(elem_type),
-                    size: Some(elements.len() as u64),
+                    size: Some(size_u64),
                 })
             }
             ExpressionKind::Malloc { target_type, count } => {
@@ -586,8 +684,9 @@ impl Analyzer {
         }
     }
 
+    /// Check binary operator compatibility and return result type
     fn check_binary_op(
-        &self,
+        &mut self,
         left: &AxleType,
         op: &BinaryOp,
         right: &AxleType,
