@@ -3,6 +3,9 @@ use crate::parser::{compound_to_binary_op, infix_binding_power, postfix_binding_
 use axle_ast::{AxleType, Expression, ExpressionKind, StringPart, UnaryOp};
 use axle_lexer::Token;
 
+// Binding power for unary prefix operators (*, &, ++, --)
+const PREFIX_BINDING_POWER: u8 = 27;
+
 impl Parser {
     /// Parse expression (entry point)
     pub fn parse_expression(&mut self) -> Result<Expression, ParseError> {
@@ -192,24 +195,24 @@ impl Parser {
             // Dereference
             Token::Star => {
                 self.advance();
-                let e = self.parse_expression_bp(27)?;
+                let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
                 Ok(self.make_expr(ExpressionKind::Dereference(Box::new(e)), start))
             }
             // Address of
             Token::Ampersand => {
                 self.advance();
-                let e = self.parse_expression_bp(27)?;
+                let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
                 Ok(self.make_expr(ExpressionKind::AddressOf(Box::new(e)), start))
             }
             // Pre-increment/decrement
             Token::PlusPlus => {
                 self.advance();
-                let e = self.parse_expression_bp(27)?;
+                let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
                 Ok(self.make_expr(ExpressionKind::PreIncrement(Box::new(e)), start))
             }
             Token::MinusMinus => {
                 self.advance();
-                let e = self.parse_expression_bp(27)?;
+                let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
                 Ok(self.make_expr(ExpressionKind::PreDecrement(Box::new(e)), start))
             }
             // Spawn
@@ -319,7 +322,7 @@ impl Parser {
         start: axle_ast::Span,
     ) -> Result<Expression, ParseError> {
         self.advance();
-        let e = self.parse_expression_bp(27)?;
+        let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
         Ok(self.make_expr(
             ExpressionKind::Unary {
                 op,
