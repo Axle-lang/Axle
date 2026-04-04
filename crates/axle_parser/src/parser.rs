@@ -1,5 +1,5 @@
 use crate::error::ParseError;
-use axle_ast::{BinaryOp, NodeId, Span};
+use axle_ast::{AxleType, BinaryOp, Expression, ExpressionKind, NodeId, Program, Span};
 use axle_lexer::{SpannedToken, Token};
 
 /// Core parser structure
@@ -271,10 +271,10 @@ impl Parser {
     /// Create expression helper
     pub fn make_expr(
         &self,
-        kind: axle_ast::ExpressionKind,
-        span: axle_ast::Span,
-    ) -> axle_ast::Expression {
-        axle_ast::Expression::new(kind, span)
+        kind: ExpressionKind,
+        span: Span,
+    ) -> Expression {
+        Expression::new(kind, span)
     }
 
     /// Get current position (for lookahead backtracking)
@@ -303,13 +303,13 @@ impl Parser {
 
     /// Parse C-style array suffix: type[] or type[size]
     /// Consumes [size] and returns updated type with Array wrapper
-    pub fn parse_array_suffix(&mut self, mut base_type: axle_ast::AxleType) -> Result<axle_ast::AxleType, ParseError> {
+    pub fn parse_array_suffix(&mut self, mut base_type: AxleType) -> Result<AxleType, ParseError> {
         while self.check(&Token::LBracket) {
             self.advance();
             let size = if !self.check(&Token::RBracket) {
                 let size_expr = self.parse_expression()?;
                 match &size_expr.kind {
-                    axle_ast::ExpressionKind::IntLiteral(n) => u64::try_from(*n)
+                    ExpressionKind::IntLiteral(n) => u64::try_from(*n)
                         .map_err(|_| self.error("Array size must be non-negative"))?,
                     _ => {
                         return Err(self.error("Array size must be an integer literal, not a computed expression"));
@@ -319,7 +319,7 @@ impl Parser {
                 0 // Marker for unsized array
             };
             self.expect(Token::RBracket)?;
-            base_type = axle_ast::AxleType::Array {
+            base_type = AxleType::Array {
                 element_type: Box::new(base_type),
                 size: if size > 0 { Some(size) } else { None },
             };
@@ -328,7 +328,7 @@ impl Parser {
     }
 
     /// Parse entire program
-    pub fn parse_program(&mut self) -> Result<axle_ast::Program, ParseError> {
+    pub fn parse_program(&mut self) -> Result<Program, ParseError> {
         let start = self.current_span();
         let mut declarations = vec![];
 
@@ -351,7 +351,7 @@ impl Parser {
         }
 
         let span = start.merge(self.previous_span());
-        Ok(axle_ast::Program::new(declarations, span))
+        Ok(Program::new(declarations, span))
     }
 }
 
@@ -521,7 +521,7 @@ mod tests {
             Ok(expr) => {
                 assert!(matches!(
                     expr.kind,
-                    axle_ast::ExpressionKind::IntLiteral(42)
+                    ExpressionKind::IntLiteral(42)
                 ));
             }
             Err(e) => {

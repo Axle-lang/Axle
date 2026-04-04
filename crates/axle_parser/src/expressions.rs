@@ -1,6 +1,9 @@
 use crate::error::ParseError;
 use crate::parser::{compound_to_binary_op, infix_binding_power, postfix_binding_power, Parser};
-use axle_ast::{AxleType, Expression, ExpressionKind, StringPart, UnaryOp};
+use axle_ast::{
+    AxleType, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, Span, StringPart,
+    UnaryOp,
+};
 use axle_lexer::Token;
 
 // Binding power for unary prefix operators (*, &, ++, --)
@@ -274,7 +277,7 @@ impl Parser {
     fn parse_struct_init(
         &mut self,
         name: String,
-        start: axle_ast::Span,
+        start: Span,
     ) -> Result<Expression, ParseError> {
         self.expect(Token::LBrace)?;
         let mut fields = vec![];
@@ -284,7 +287,7 @@ impl Parser {
             self.expect(Token::Colon)?;
             let value = self.parse_expression()?;
             let span = self.current_span();
-            fields.push(axle_ast::FieldInit {
+            fields.push(FieldInit {
                 name: field_name,
                 value,
                 span,
@@ -319,7 +322,7 @@ impl Parser {
     fn parse_unary(
         &mut self,
         op: UnaryOp,
-        start: axle_ast::Span,
+        start: Span,
     ) -> Result<Expression, ParseError> {
         self.advance();
         let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
@@ -487,7 +490,7 @@ impl Parser {
 
     /// Parse parenthesis, tuple, or lambda
     fn parse_paren_or_tuple_or_lambda(&mut self) -> Result<Expression, ParseError> {
-        let start = self.current_span();
+        let start: Span = self.current_span();
         let saved_pos = self.pos();
 
         // Try lambda
@@ -501,7 +504,7 @@ impl Parser {
     }
 
     /// Try to parse lambda
-    fn try_parse_lambda(&mut self, start: axle_ast::Span) -> Result<Expression, ParseError> {
+    fn try_parse_lambda(&mut self, start: Span) -> Result<Expression, ParseError> {
         // Single param lambda: x => expr
         if let Token::Identifier(_) = self.peek() {
             let saved_pos = self.pos();
@@ -513,11 +516,11 @@ impl Parser {
                 let body_expr = self.parse_expression()?;
                 return Ok(self.make_expr(
                     ExpressionKind::Lambda {
-                        params: vec![axle_ast::LambdaParam {
+                        params: vec![LambdaParam {
                             name: param_name,
                             param_type: None,
                         }],
-                        body: axle_ast::LambdaBody::Expression(Box::new(body_expr)),
+                        body: LambdaBody::Expression(Box::new(body_expr)),
                         is_async: false,
                     },
                     start,
@@ -557,7 +560,7 @@ impl Parser {
     fn parse_string_or_interpolation(
         &mut self,
         s: String,
-        start: axle_ast::Span,
+        start: Span,
     ) -> Result<Expression, ParseError> {
         if !s.contains("${") {
             return Ok(self.make_expr(ExpressionKind::StringLiteral(s), start));
@@ -609,7 +612,7 @@ impl Parser {
     fn remap_sub_parser_span(
         &self,
         mut err: ParseError,
-        string_start: axle_ast::Span,
+        string_start: Span,
         expr_offset: usize,
     ) -> ParseError {
         // Map error span from expr_str coordinates back to source coordinates

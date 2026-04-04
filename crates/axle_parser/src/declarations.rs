@@ -1,7 +1,7 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
 use axle_ast::{
-    Annotation, AnnotationArg, ClassDecl, ClassMember, ConstructorDecl, Declaration,
+    Annotation, AnnotationArg, AxleType, ClassDecl, ClassMember, ConstructorDecl, Declaration,
     DeclarationKind, EnumDecl, EnumVariant, FunctionDecl, ImportDecl, ImportItem, InterfaceDecl,
     InterfaceMethod, Parameter, StructDecl, StructField, TypeAliasDecl,
 };
@@ -567,7 +567,7 @@ impl Parser {
     }
 
     /// Parse exception list (for throws)
-    fn parse_exception_list(&mut self) -> Result<Vec<axle_ast::AxleType>, ParseError> {
+    fn parse_exception_list(&mut self) -> Result<Vec<AxleType>, ParseError> {
         let mut exceptions = vec![];
 
         loop {

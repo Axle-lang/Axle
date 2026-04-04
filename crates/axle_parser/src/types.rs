@@ -1,6 +1,6 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::AxleType;
+use axle_ast::{AxleType, GenericParam};
 use axle_lexer::Token;
 
 impl Parser {
@@ -175,7 +175,7 @@ impl Parser {
     /// Parse optional generic parameters: <T, U: Comparable>
     pub fn maybe_parse_generic_params(
         &mut self,
-    ) -> Result<Vec<axle_ast::GenericParam>, ParseError> {
+    ) -> Result<Vec<GenericParam>, ParseError> {
         if !self.match_token(&Token::Less) {
             return Ok(vec![]);
         }
@@ -189,7 +189,7 @@ impl Parser {
             } else {
                 vec![]
             };
-            params.push(axle_ast::GenericParam {
+            params.push(GenericParam {
                 name,
                 constraints,
                 span,

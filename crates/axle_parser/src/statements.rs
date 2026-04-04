@@ -1,6 +1,9 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{Block, CatchClause, MatchArm, ResourceDecl, Span, Statement, StatementKind, SwitchCase};
+use axle_ast::{
+    Block, CatchClause, ExpressionKind, ForPattern, MatchArm, Mutability, Pattern, ResourceDecl,
+    Span, Statement, StatementKind, SwitchCase, VariableDecl,
+};
 use axle_lexer::Token;
 
 impl Parser {
@@ -230,7 +233,7 @@ impl Parser {
 
     /// Try to parse a for pattern (identifier or destructured list)
     /// Does not consume on failure
-    fn try_parse_for_pattern(&mut self) -> Result<axle_ast::ForPattern, ParseError> {
+    fn try_parse_for_pattern(&mut self) -> Result<ForPattern, ParseError> {
         if self.check(&Token::LBracket) {
             // Destructuring: [x, y, z]
             self.advance(); // consume '['
@@ -247,12 +250,12 @@ impl Parser {
                 }
             }
             self.expect(Token::RBracket)?;
-            Ok(axle_ast::ForPattern::Destructure(names))
+            Ok(ForPattern::Destructure(names))
         } else if let Token::Identifier(name) = &self.peek() {
             // Simple identifier: x or item
             let name = name.clone();
             self.advance();
-            Ok(axle_ast::ForPattern::Identifier(name))
+            Ok(ForPattern::Identifier(name))
         } else {
             Err(self.error("Expected identifier or destructuring pattern in for loop"))
         }
@@ -279,12 +282,12 @@ impl Parser {
             };
 
             let mutability = if is_const {
-                axle_ast::Mutability::Const
+                Mutability::Const
             } else {
-                axle_ast::Mutability::Mutable
+                Mutability::Mutable
             };
 
-            let decl = axle_ast::VariableDecl {
+            let decl = VariableDecl {
                 name,
                 var_type: Some(var_type),
                 mutability,
@@ -589,7 +592,7 @@ impl Parser {
     }
 
     /// Parse pattern (for match)
-    pub fn parse_pattern(&mut self) -> Result<axle_ast::Pattern, ParseError> {
+    pub fn parse_pattern(&mut self) -> Result<Pattern, ParseError> {
         let start = self.current_span();
         match self.peek() {
             Token::Identifier(_) => {
@@ -615,48 +618,48 @@ impl Parser {
                         }
                     }
                     self.expect(Token::RParen)?;
-                    Ok(axle_ast::Pattern::Variant { name, bindings })
+                    Ok(Pattern::Variant { name, bindings })
                 } else {
                     // Binding pattern: x
-                    Ok(axle_ast::Pattern::Binding(name))
+                    Ok(Pattern::Binding(name))
                 }
             }
             Token::IntLiteral(v) => {
                 self.advance();
-                let expr = self.make_expr(axle_ast::ExpressionKind::IntLiteral(v), start);
-                Ok(axle_ast::Pattern::Literal(expr))
+                let expr = self.make_expr(ExpressionKind::IntLiteral(v), start);
+                Ok(Pattern::Literal(expr))
             }
             Token::StringLiteral(s) => {
                 let s = s.clone();
                 self.advance();
-                let expr = self.make_expr(axle_ast::ExpressionKind::StringLiteral(s), start);
-                Ok(axle_ast::Pattern::Literal(expr))
+                let expr = self.make_expr(ExpressionKind::StringLiteral(s), start);
+                Ok(Pattern::Literal(expr))
             }
             Token::True => {
                 self.advance();
-                let expr = self.make_expr(axle_ast::ExpressionKind::BoolLiteral(true), start);
-                Ok(axle_ast::Pattern::Literal(expr))
+                let expr = self.make_expr(ExpressionKind::BoolLiteral(true), start);
+                Ok(Pattern::Literal(expr))
             }
             Token::False => {
                 self.advance();
-                let expr = self.make_expr(axle_ast::ExpressionKind::BoolLiteral(false), start);
-                Ok(axle_ast::Pattern::Literal(expr))
+                let expr = self.make_expr(ExpressionKind::BoolLiteral(false), start);
+                Ok(Pattern::Literal(expr))
             }
             Token::Null => {
                 self.advance();
-                let expr = self.make_expr(axle_ast::ExpressionKind::NullLiteral, start);
-                Ok(axle_ast::Pattern::Literal(expr))
+                let expr = self.make_expr(ExpressionKind::NullLiteral, start);
+                Ok(Pattern::Literal(expr))
             }
             Token::Tilde => {
                 self.advance();
-                Ok(axle_ast::Pattern::Wildcard)
+                Ok(Pattern::Wildcard)
             }
             _ => Err(self.error(&format!("Expected pattern, got {:?}", self.peek()))),
         }
     }
 
     /// Parse variable declaration
-    pub fn parse_variable_decl(&mut self) -> Result<axle_ast::VariableDecl, ParseError> {
+    pub fn parse_variable_decl(&mut self) -> Result<VariableDecl, ParseError> {
         // Parse optional modifiers
         let is_const = self.match_token(&Token::Const);
         let is_shared = self.match_token(&Token::Shared);
@@ -693,12 +696,12 @@ impl Parser {
 
         // Determine mutability: const = immutable, otherwise mutable
         let mutability = if is_const {
-            axle_ast::Mutability::Const
+            Mutability::Const
         } else {
-            axle_ast::Mutability::Mutable
+            Mutability::Mutable
         };
 
-        Ok(axle_ast::VariableDecl {
+        Ok(VariableDecl {
             name,
             var_type: Some(var_type),
             initializer,
