@@ -18,16 +18,7 @@ pub use error::SemanticError;
 pub use symbol_table::{Scope, ScopeKind, Symbol, SymbolKind, SymbolTable};
 pub use types::TypeChecker;
 
-// Re-export key types from axle_ast for downstream modules to establish
-// tight coupling by design — any breaking changes in axle_ast will cascade
-// as compilation errors here, preventing silent incompatibilities
-pub use axle_ast::{
-    AxleType, BinaryOp, Block, Declaration, DeclarationKind, Expression,
-    ExpressionKind, Mutability, Program, Span, Statement, StatementKind,
-    AstVisitor, walk_program, walk_declaration, walk_expression, walk_statement,
-    walk_block, walk_function, walk_class, walk_struct, walk_interface, walk_type,
-};
-
+use axle_ast::{AxleType, Program};
 use std::collections::HashMap;
 
 /// Result type for semantic analysis.
