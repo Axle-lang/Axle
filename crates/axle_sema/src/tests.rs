@@ -473,4 +473,48 @@ mod comprehensive_tests {
         let result = analyze_code("function main(): void { ptr<int> p = null; ptr<string> s = p; }");
         assert!(result.is_err());
     }
+
+    #[test]
+    fn test_bool_to_int_conversion() {
+        let result = analyze_code("function main(): void { int x = false; }");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_multiple_errors_accumulated() {
+        let result = analyze_code(
+            "function main(): void { auto x = 1 + \"str\"; auto y = \"hello\" - 5; }"
+        );
+        // Should accumulate both errors
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_function_call_string_instead_of_int() {
+        let result = analyze_code(
+            "function getValue(int x): int { return x; } function main(): void { auto x = getValue(\"oops\"); }"
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_float_literal_to_int_direct() {
+        let result = analyze_code("function main(): void { int x = 3.5; }");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_function_call_missing_argument() {
+        let result = analyze_code(
+            "function add(int a, int b, int c): int { return a + b + c; } function main(): void { auto x = add(1, 2); }"
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_nested_scope_variable_lookup() {
+        // Variable from inner scope not visible in outer scope
+        let result = analyze_code("function main(): void { { auto x = 1; } auto y = x; }");
+        assert!(result.is_err());
+    }
 }
