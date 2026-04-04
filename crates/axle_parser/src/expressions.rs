@@ -586,20 +586,8 @@ impl Parser {
                 lex_errors_to_parse_error(lex_errors)
             })?;
             let mut sub_parser = Parser::new(expr_tokens);
-            let expr = sub_parser.parse_expression().map_err(|mut err| {
-                // Map error span from expr_str coordinates back to source coordinates
-                // offset = start.start (quote pos) + 1 (past quote) + expr_offset (position in string)
-                // SAFETY: String content size never exceeds u32::MAX in practice.
-                // Axle enforces a 4 GiB file size limit via Span using u32.
-                let expr_offset_u32 = u32::try_from(expr_offset)
-                    .unwrap_or_else(|_| u32::MAX);
-                let base_offset = start
-                    .start
-                    .saturating_add(1)
-                    .saturating_add(expr_offset_u32);
-                err.span.start = err.span.start.saturating_add(base_offset);
-                err.span.end = err.span.end.saturating_add(base_offset);
-                err
+            let expr = sub_parser.parse_expression().map_err(|err| {
+                self.remap_sub_parser_span(err, start, expr_offset)
             })?;
             parts.push(StringPart::Expression(Box::new(expr)));
         }
@@ -609,6 +597,34 @@ impl Parser {
         }
 
         Ok(self.make_expr(ExpressionKind::StringInterpolation(parts), start))
+    }
+
+    /// Remap error span from sub-parser coordinates to source coordinates
+    /// Used for string interpolation and similar nested parsing contexts
+    ///
+    /// # Arguments
+    /// * `err` - ParseError with span relative to sub-parser
+    /// * `string_start` - Span of the string literal in source
+    /// * `expr_offset` - Byte offset of expression within string content
+    fn remap_sub_parser_span(
+        &self,
+        mut err: ParseError,
+        string_start: axle_ast::Span,
+        expr_offset: usize,
+    ) -> ParseError {
+        // Map error span from expr_str coordinates back to source coordinates
+        // offset = string_start.start (quote pos) + 1 (past quote) + expr_offset (position in string)
+        // SAFETY: String content size never exceeds u32::MAX in practice.
+        // Axle enforces a 4 GiB file size limit via Span using u32.
+        let expr_offset_u32 = u32::try_from(expr_offset)
+            .unwrap_or_else(|_| u32::MAX);
+        let base_offset = string_start
+            .start
+            .saturating_add(1)
+            .saturating_add(expr_offset_u32);
+        err.span.start = err.span.start.saturating_add(base_offset);
+        err.span.end = err.span.end.saturating_add(base_offset);
+        err
     }
 
     /// Parse match expression (no parens around value, unlike match statement)

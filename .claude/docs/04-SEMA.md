@@ -69,6 +69,16 @@ pub fn analyze(program: &ast::Program) -> Result<TypedProgram, Vec<SemanticError
 
     Ok(inferred)
 }
+
+/// Résultat de l'analyse sémantique
+pub struct TypedProgram {
+    /// Une copie du programme d'entrée (non muté, pas annoté directement)
+    pub program: Program,
+    
+    /// Table de types : clé = span.start (byte offset de l'expression), valeur = type résolu
+    /// Les types des expressions sont stockés ici plutôt que d'être mutés dans l'AST
+    pub type_map: HashMap<u32, AxleType>,
+}
 ```
 
 ---
@@ -124,10 +134,10 @@ pub struct Scope {
 
 pub enum ScopeKind {
     Global,
-    Function(String),
-    Block,
-    Class(String),
-    Loop,                    // Pour valider break/continue
+    Function,               // Scope d'une fonction
+    Block,                  // Bloc local ({ ... })
+    Class,                  // Scope d'une classe
+    Loop,                   // Pour valider break/continue
 }
 
 pub struct Symbol {
@@ -500,7 +510,43 @@ Parent as Child                       → OK (downcast, runtime check optionnel)
 
 ---
 
-## 8. Generics (Monomorphisation)
+## 8. Type Normalization
+
+### Normalisation des types Java-style
+
+Le parser peut produire des types nommés Java-style (`Named { name: "String" }`, `Named { name: "boolean" }`, `Named { name: "long" }`, etc.). Le type checker les normalise automatiquement en types Axle primitifs lors de la vérification.
+
+```rust
+pub fn normalize(ty: &AxleType) -> AxleType {
+    match ty {
+        AxleType::Named { name, .. } => match name.as_str() {
+            "String" => AxleType::StringType,
+            "boolean" => AxleType::Bool,
+            "long" => AxleType::I64,
+            "int" => AxleType::I32,
+            "short" => AxleType::I16,
+            "byte" => AxleType::I8,
+            "float" => AxleType::F32,
+            "double" => AxleType::F64,
+            _ => ty.clone(),
+        },
+        other => other.clone(),
+    }
+}
+```
+
+Cette normalisation s'applique automatiquement lors des vérifications de type binaires et des assignations. Les aliases Java-style produits par le lexer/parser sont ainsi convertis en types primitifs Axle pour la cohérence de la sémantique.
+
+### Ordonnement des types
+
+Les types suivants sont considérés comme **ordonnés** (comparables avec `<`, `>`, `<=`, `>=`) :
+- Tous les types numériques (i8, i16, i32, i64, u8, u16, u32, u64, f32, f64)
+- `Char` (order lexicographique Unicode)
+- `StringType` (order lexicographique)
+
+---
+
+## 9. Generics (Monomorphisation)
 
 ### Principe
 
@@ -536,7 +582,7 @@ fn monomorphize_type(generic_type: &ClassDecl, concrete_args: &[AxleType]) -> Cl
 
 ---
 
-## 9. Messages d'Erreur
+## 10. Messages d'Erreur
 
 ### Format
 
@@ -569,7 +615,7 @@ error[E0001]: Type mismatch
 
 ---
 
-## 10. Critères de Validation
+## 11. Critères de Validation
 
 ### Cette phase est terminée quand :
 

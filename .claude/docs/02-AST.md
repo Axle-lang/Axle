@@ -176,8 +176,9 @@ pub struct FunctionDecl {
     pub params: Vec<Parameter>,
     pub return_type: AxleType,
     pub body: Block,
-    pub throws: Vec<String>,           // Noms des exceptions
+    pub throws: Vec<AxleType>,          // Types des exceptions
     pub is_synchronized: bool,          // synchronized method
+    pub is_async: bool,                 // async function → state machine pour I/O-bound work
     pub generic_params: Vec<GenericParam>,
 }
 
@@ -216,6 +217,8 @@ pub enum Mutability {
 pub struct StructDecl {
     pub name: String,
     pub fields: Vec<StructField>,
+    pub methods: Vec<FunctionDecl>,      // Méthodes attachées au struct
+    pub implements: Vec<String>,          // Interfaces implémentées
     pub generic_params: Vec<GenericParam>,
 }
 
@@ -264,7 +267,7 @@ pub struct InterfaceMethod {
     pub name: String,
     pub params: Vec<Parameter>,
     pub return_type: AxleType,
-    pub throws: Vec<String>,
+    pub throws: Vec<AxleType>,         // Types des exceptions
     pub span: Span,
 }
 
@@ -424,9 +427,12 @@ pub enum StatementKind {
 
     /// synchronized (lock) { body }
     Synchronized {
-        lock: Expression,
+        lock: Option<Box<Expression>>,  // Objet mutex à verrouiller
         body: Block,
     },
+
+    /// Bloc anonyme imbriqué { ... }
+    Block(Box<Block>),
 
     /// Un bloc de déclaration (class, function locale, etc.)
     Declaration(Declaration),
@@ -448,7 +454,7 @@ pub struct MatchArm {
 
 #[derive(Debug, Clone)]
 pub struct CatchClause {
-    pub exception_type: String,
+    pub exception_type: AxleType,       // Type complet de l'exception
     pub variable_name: String,
     pub body: Block,
     pub span: Span,
@@ -559,8 +565,11 @@ pub enum ExpressionKind {
     },
 
     // === Concurrence ===
-    /// spawn expression
+    /// spawn expression — lance sur le thread pool (CPU-bound work)
     Spawn(Box<Expression>),
+
+    /// async { block } — crée une state machine non-bloquante (I/O-bound work)
+    AsyncBlock(Block),
 
     // === Struct/class initialisation ===
     /// StructName { field1: val1, field2: val2 }
@@ -614,6 +623,14 @@ pub enum ExpressionKind {
     Lambda {
         params: Vec<LambdaParam>,
         body: LambdaBody,
+        is_async: bool,                 // async lambda (state machine)
+    },
+
+    // === Pattern matching ===
+    /// match value { arm1, arm2, ... } — utilisé comme expression
+    Match {
+        value: Box<Expression>,
+        arms: Vec<MatchArm>,
     },
 
     // === Assignation (aussi une expression) ===
@@ -663,6 +680,8 @@ pub enum BinaryOp {
     And, Or,
     // Bit
     BitAnd, BitOr, BitXor, ShiftLeft, ShiftRight,
+    // Range
+    Range,  // .. (ex: 1..10)
 }
 
 #[derive(Debug, Clone)]
@@ -694,7 +713,7 @@ pub struct LambdaParam {
 #[derive(Debug, Clone)]
 pub enum LambdaBody {
     Expression(Box<Expression>),
-    Block(Block),
+    Block(Vec<Statement>),              // Bloc de statements sans Span contenant
 }
 ```
 
@@ -751,6 +770,14 @@ impl Span {
 
     pub fn dummy() -> Span {
         Span { start: 0, end: 0 }
+    }
+
+    pub fn len(&self) -> u32 {
+        self.end - self.start
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.start >= self.end
     }
 }
 ```

@@ -6,10 +6,14 @@ impl TypeChecker {
     /// Normalize type aliases (e.g., String -> StringType, boolean -> Bool)
     pub fn normalize(ty: &AxleType) -> AxleType {
         match ty {
-            AxleType::Named { name, generic_args } if name == "String" && generic_args.is_empty() => {
+            AxleType::Named { name, generic_args }
+                if name == "String" && generic_args.is_empty() =>
+            {
                 AxleType::StringType
             }
-            AxleType::Named { name, generic_args } if name == "boolean" && generic_args.is_empty() => {
+            AxleType::Named { name, generic_args }
+                if name == "boolean" && generic_args.is_empty() =>
+            {
                 AxleType::Bool
             }
             other => other.clone(),
@@ -52,8 +56,14 @@ impl TypeChecker {
             }
             // Array types: ignore size difference
             (
-                AxleType::Array { element_type: target_elem, .. },
-                AxleType::Array { element_type: source_elem, .. },
+                AxleType::Array {
+                    element_type: target_elem,
+                    ..
+                },
+                AxleType::Array {
+                    element_type: source_elem,
+                    ..
+                },
             ) => Self::is_assignable(target_elem, source_elem),
             _ => false,
         }

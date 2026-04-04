@@ -383,7 +383,9 @@ impl Analyzer {
                     self.check_statement(else_if_stmt)?;
                 }
             }
-            StatementKind::ForLoop { .. } | StatementKind::ForEach { .. } => {
+            StatementKind::ForLoop { .. }
+            | StatementKind::ForOf { .. }
+            | StatementKind::ForIn { .. } => {
                 self.symbol_table.enter_scope(ScopeKind::Loop);
                 // TODO: Check loop body
                 self.symbol_table.exit_scope();

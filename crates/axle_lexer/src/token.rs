@@ -303,15 +303,19 @@ pub enum Token {
 impl std::fmt::Display for Token {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Token::Const => write!(f, "const"),
-            Token::Function => write!(f, "function"),
-            Token::Identifier(s) => write!(f, "identifier({})", s),
-            Token::IntLiteral(n) => write!(f, "int({})", n),
-            Token::FloatLiteral(n) => write!(f, "float({})", n),
-            Token::StringLiteral(s) => write!(f, "string({})", s),
-            Token::CharLiteral(c) => write!(f, "char({})", c),
+            // Literals: show their values
+            Token::Identifier(s) => write!(f, "'{}'", s),
+            Token::IntLiteral(n) => write!(f, "{}", n),
+            Token::FloatLiteral(n) => write!(f, "{}", n),
+            Token::StringLiteral(s) => write!(f, "\"{}\"", s.escape_default()),
+            Token::CharLiteral(c) => write!(f, "'{}'", c.escape_default()),
+            Token::DocComment(s) => write!(f, "///{}", s),
+
+            // Special
             Token::Eof => write!(f, "EOF"),
-            _ => write!(f, "{:?}", self),
+
+            // Everything else: debug representation
+            other => write!(f, "{:?}", other),
         }
     }
 }

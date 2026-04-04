@@ -80,13 +80,9 @@ macro_rules! sample_test {
         #[test]
         fn $test_name() {
             let path = workspace_root().join("tests/lexer_samples").join($filename);
-            assert!(
-                path.exists(),
-                "Sample file not found: {}",
-                $filename
-            );
-            let source = fs::read_to_string(&path)
-                .unwrap_or_else(|_| panic!("Cannot read {}", $filename));
+            assert!(path.exists(), "Sample file not found: {}", $filename);
+            let source =
+                fs::read_to_string(&path).unwrap_or_else(|_| panic!("Cannot read {}", $filename));
             assert!(
                 run_check_pipeline(&source, $filename).is_ok(),
                 "Pipeline failed for {}",

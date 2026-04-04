@@ -30,9 +30,7 @@ impl<'ctx> Codegen<'ctx> {
                 else_if,
             } => self.codegen_if_statement(condition, then_block, else_block, else_if),
 
-            StatementKind::While { condition, body } => {
-                self.codegen_while_loop(condition, body)
-            }
+            StatementKind::While { condition, body } => self.codegen_while_loop(condition, body),
 
             StatementKind::ForLoop {
                 init,
@@ -41,15 +39,19 @@ impl<'ctx> Codegen<'ctx> {
                 body,
             } => self.codegen_for_loop(init, condition, update, body),
 
-            StatementKind::ForEach {
-                variable,
+            StatementKind::ForOf {
+                pattern,
                 iterable,
                 body,
-            } => self.codegen_for_each(variable, iterable, body),
+            } => self.codegen_for_of(pattern, iterable, body),
 
-            StatementKind::DoWhile { body, condition } => {
-                self.codegen_do_while(body, condition)
-            }
+            StatementKind::ForIn {
+                pattern,
+                iterable,
+                body,
+            } => self.codegen_for_in(pattern, iterable, body),
+
+            StatementKind::DoWhile { body, condition } => self.codegen_do_while(body, condition),
 
             StatementKind::Block(block) => self.codegen_block(block),
 
@@ -96,15 +98,17 @@ impl<'ctx> Codegen<'ctx> {
     fn codegen_return(&mut self, expr: &Option<axle_ast::Expression>) -> Result<(), CodegenError> {
         if let Some(e) = expr {
             let val = self.codegen_expression(e)?;
-            self.builder.build_return(Some(&val)).map_err(|_| {
-                CodegenError::LlvmError {
+            self.builder
+                .build_return(Some(&val))
+                .map_err(|_| CodegenError::LlvmError {
                     message: "Failed to build return with value".to_string(),
-                }
-            })?;
+                })?;
         } else {
-            self.builder.build_return(None).map_err(|_| CodegenError::LlvmError {
-                message: "Failed to build void return".to_string(),
-            })?;
+            self.builder
+                .build_return(None)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to build void return".to_string(),
+                })?;
         }
         Ok(())
     }
@@ -122,11 +126,11 @@ impl<'ctx> Codegen<'ctx> {
 
         if let Some(init) = &var.initializer {
             let value = self.codegen_expression(init)?;
-            self.builder.build_store(alloca, value).map_err(|_| {
-                CodegenError::LlvmError {
+            self.builder
+                .build_store(alloca, value)
+                .map_err(|_| CodegenError::LlvmError {
                     message: "Failed to store variable initializer".to_string(),
-                }
-            })?;
+                })?;
         }
 
         self.scope.define(var.name.clone(), alloca);
@@ -360,7 +364,32 @@ impl<'ctx> Codegen<'ctx> {
         Ok(())
     }
 
-    /// Codegen for for-each loops (for (var item in collection)).
+    /// Codegen for for-of loops (for item of collection).
+    fn codegen_for_of(
+        &mut self,
+        _pattern: &axle_ast::ForPattern,
+        _iterable: &axle_ast::Expression,
+        _body: &axle_ast::Block,
+    ) -> Result<(), CodegenError> {
+        Err(CodegenError::Internal {
+            message: "For-of loops not yet implemented".to_string(),
+        })
+    }
+
+    /// Codegen for for-in loops (for index in collection).
+    fn codegen_for_in(
+        &mut self,
+        _pattern: &axle_ast::ForPattern,
+        _iterable: &axle_ast::Expression,
+        _body: &axle_ast::Block,
+    ) -> Result<(), CodegenError> {
+        Err(CodegenError::Internal {
+            message: "For-in loops not yet implemented".to_string(),
+        })
+    }
+
+    /// Codegen for for-each loops (for (var item in collection)) — deprecated, use for-of.
+    #[allow(dead_code)]
     fn codegen_for_each(
         &mut self,
         _variable: &str,
@@ -504,11 +533,9 @@ impl<'ctx> Codegen<'ctx> {
                 }
                 Ok(())
             }
-            _ => {
-                Err(CodegenError::Internal {
-                    message: "Only defer free() is supported".to_string(),
-                })
-            }
+            _ => Err(CodegenError::Internal {
+                message: "Only defer free() is supported".to_string(),
+            }),
         }
     }
 
@@ -557,10 +584,7 @@ mod tests {
     use inkwell::context::Context;
 
     fn create_i32_literal(value: i32) -> Expression {
-        Expression::new(
-            ExpressionKind::IntLiteral(value as i64),
-            Span::dummy(),
-        )
+        Expression::new(ExpressionKind::IntLiteral(value as i64), Span::dummy())
     }
 
     /// Test that variable declarations with errors are handled properly.
@@ -572,7 +596,7 @@ mod tests {
         // Variable without type should error
         let var = VariableDecl {
             name: "x".to_string(),
-            var_type: None,  // Missing type
+            var_type: None, // Missing type
             initializer: None,
             mutability: axle_ast::declaration::Mutability::Mutable,
             is_shared: false,
@@ -581,10 +605,7 @@ mod tests {
         };
 
         let result = codegen.codegen_variable_decl(&var);
-        assert!(
-            result.is_err(),
-            "Variable without type should error"
-        );
+        assert!(result.is_err(), "Variable without type should error");
     }
 
     /// Test that break outside a loop returns an error.

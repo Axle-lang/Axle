@@ -1,4 +1,4 @@
-use axle_cli::{errors, emit, pipeline};
+use axle_cli::{emit, pipeline};
 use clap::{Parser, Subcommand};
 use colored::*;
 use std::fs;
@@ -133,8 +133,8 @@ fn run_command(input: &PathBuf) -> Result<(), String> {
     let path = input.to_string_lossy().to_string();
 
     // Run compilation pipeline to get LLVM IR
-    let ir = pipeline::run_pipeline(&source, &path)
-        .map_err(|_| "Compilation failed".to_string())?;
+    let ir =
+        pipeline::run_pipeline(&source, &path).map_err(|_| "Compilation failed".to_string())?;
 
     // Execute IR directly using lli (LLVM JIT)
     execute_ir_with_lli(&ir)
@@ -144,12 +144,10 @@ fn run_command(input: &PathBuf) -> Result<(), String> {
 fn execute_ir_with_lli(ir: &str) -> Result<(), String> {
     // Write IR to a temporary file
     let temp_dir = std::env::temp_dir().join("axle_run");
-    fs::create_dir_all(&temp_dir)
-        .map_err(|e| format!("Failed to create temp directory: {}", e))?;
+    fs::create_dir_all(&temp_dir).map_err(|e| format!("Failed to create temp directory: {}", e))?;
 
     let ll_file = temp_dir.join("module.ll");
-    fs::write(&ll_file, ir)
-        .map_err(|e| format!("Failed to write IR file: {}", e))?;
+    fs::write(&ll_file, ir).map_err(|e| format!("Failed to write IR file: {}", e))?;
 
     // Execute with lli
     let output = Command::new("lli")

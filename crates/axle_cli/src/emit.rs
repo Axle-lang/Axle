@@ -8,9 +8,9 @@
 //! If linking is not available, can use `lli` to execute IR directly.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::io::Write;
 
 /// Emit LLVM IR to a binary executable.
 ///
@@ -45,12 +45,14 @@ pub fn ir_to_binary(ir: &str, output: &Path) -> Result<(), String> {
         }
         Err(link_err) => {
             // If linking failed, try creating a wrapper script that uses lli
-            eprintln!("Warning: Linking failed ({}). Creating lli wrapper script instead.", link_err);
+            eprintln!(
+                "Warning: Linking failed ({}). Creating lli wrapper script instead.",
+                link_err
+            );
 
             // Keep IR file alongside the output for the wrapper to use
             let ir_output = output.with_extension("ll");
-            fs::copy(&ll_file, &ir_output)
-                .map_err(|e| format!("Failed to copy IR file: {}", e))?;
+            fs::copy(&ll_file, &ir_output).map_err(|e| format!("Failed to copy IR file: {}", e))?;
 
             create_lli_wrapper(&ir_output, output)?;
 
@@ -79,8 +81,8 @@ fn create_temp_dir() -> Result<PathBuf, String> {
 
 /// Write LLVM IR to a file.
 fn write_ir_to_file(ir: &str, path: &Path) -> Result<(), String> {
-    let mut file = fs::File::create(path)
-        .map_err(|e| format!("Failed to create IR file: {}", e))?;
+    let mut file =
+        fs::File::create(path).map_err(|e| format!("Failed to create IR file: {}", e))?;
 
     file.write_all(ir.as_bytes())
         .map_err(|e| format!("Failed to write IR to file: {}", e))?;
@@ -188,7 +190,11 @@ fn get_system_linker() -> Result<String, String> {
     }
 
     // Try to find lld-link (preferred LLVM linker)
-    let lld_name = if cfg!(windows) { "lld-link.exe" } else { "lld-link" };
+    let lld_name = if cfg!(windows) {
+        "lld-link.exe"
+    } else {
+        "lld-link"
+    };
     if Command::new(lld_name).arg("--version").output().is_ok() {
         return Ok(lld_name.to_string());
     }

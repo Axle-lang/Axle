@@ -27,6 +27,7 @@ enum PointerState {
 
 impl PointerState {
     /// Merge two states from different control flow paths.
+    #[allow(dead_code)]
     fn merge(self, other: PointerState) -> PointerState {
         match (self, other) {
             // If both agree, return that state
@@ -41,6 +42,7 @@ impl PointerState {
     }
 
     /// Check if this state is unsafe for using the pointer.
+    #[allow(dead_code)]
     fn is_unsafe(self) -> bool {
         matches!(self, PointerState::Freed | PointerState::MaybeFreed)
     }

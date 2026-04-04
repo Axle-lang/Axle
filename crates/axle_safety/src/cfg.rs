@@ -315,8 +315,13 @@ impl CfgBuilder {
                 self.set_current(exit_block_id);
             }
 
-            StatementKind::ForEach {
-                variable: _,
+            StatementKind::ForOf {
+                pattern: _,
+                iterable: _,
+                body,
+            }
+            | StatementKind::ForIn {
+                pattern: _,
                 iterable: _,
                 body,
             } => {

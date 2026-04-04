@@ -194,8 +194,8 @@ mod tests {
         let body = Block::empty(Span::new(0, 1));
 
         let func = create_function_with_body(vec![Statement::new(
-            StatementKind::ForEach {
-                variable: "item".to_string(),
+            StatementKind::ForOf {
+                pattern: axle_ast::ForPattern::Identifier("item".to_string()),
                 iterable,
                 body,
             },

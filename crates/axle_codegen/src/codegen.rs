@@ -213,7 +213,11 @@ mod tests {
     fn test_scope_initialized() {
         let context = Context::create();
         let codegen = Codegen::new(&context, "test");
-        assert_eq!(codegen.scope.depth(), 1, "Scope should start with global frame");
+        assert_eq!(
+            codegen.scope.depth(),
+            1,
+            "Scope should start with global frame"
+        );
     }
 
     /// Test that the loop context starts empty (no loops).

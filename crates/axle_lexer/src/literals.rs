@@ -1,63 +1,106 @@
 use crate::token::Token;
 use logos::Lexer;
 
-/// Parse decimal integer: 42, 1_000_000
+// === Constants ===
+const PREFIX_LEN: usize = 2; // Length of 0x, 0b, 0o prefixes
+const QUOTE_LEN: usize = 1; // Length of " or ' characters
+const DOC_COMMENT_PREFIX_LEN: usize = 3; // Length of ///
+
+// === Decimal/Radix Integer Parsing ===
+
+/// Parse decimal integer: `42`, `1_000_000`
+///
+/// Falls back to `0` if parsing fails (overflow, invalid digits).
 pub fn parse_int_dec(lex: &mut Lexer<Token>) -> i64 {
-    let slice = lex.slice().replace('_', "");
-    slice.parse::<i64>().unwrap_or(0)
+    clean_numeric_string(lex.slice())
+        .parse::<i64>()
+        .unwrap_or(0)
 }
 
-/// Parse hexadecimal integer: 0xFF, 0xFF_FF
+/// Parse hexadecimal integer: `0xFF`, `0xFF_FF`
+///
+/// Falls back to `0` if parsing fails.
 pub fn parse_int_hex(lex: &mut Lexer<Token>) -> i64 {
-    let slice = lex.slice().replace('_', "");
-    let without_prefix = &slice[2..]; // Skip 0x
-    i64::from_str_radix(without_prefix, 16).unwrap_or(0)
+    let cleaned = clean_numeric_string(lex.slice());
+    i64::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 16).unwrap_or(0)
 }
 
-/// Parse binary integer: 0b1010, 0b1010_1010
+/// Parse binary integer: `0b1010`, `0b1010_1010`
+///
+/// Falls back to `0` if parsing fails.
 pub fn parse_int_bin(lex: &mut Lexer<Token>) -> i64 {
-    let slice = lex.slice().replace('_', "");
-    let without_prefix = &slice[2..]; // Skip 0b
-    i64::from_str_radix(without_prefix, 2).unwrap_or(0)
+    let cleaned = clean_numeric_string(lex.slice());
+    i64::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 2).unwrap_or(0)
 }
 
-/// Parse octal integer: 0o77, 0o123_456
+/// Parse octal integer: `0o77`, `0o123_456`
+///
+/// Falls back to `0` if parsing fails.
 pub fn parse_int_oct(lex: &mut Lexer<Token>) -> i64 {
-    let slice = lex.slice().replace('_', "");
-    let without_prefix = &slice[2..]; // Skip 0o
-    i64::from_str_radix(without_prefix, 8).unwrap_or(0)
+    let cleaned = clean_numeric_string(lex.slice());
+    i64::from_str_radix(skip_prefix(&cleaned, PREFIX_LEN), 8).unwrap_or(0)
 }
 
-/// Parse floating-point number: 3.14, 1.0e10, 2.5E-3
+// === String/Char Literal Parsing ===
+
+/// Parse floating-point number: `3.14`, `1.0e10`, `2.5E-3`
+///
+/// Falls back to `0.0` if parsing fails (overflow, invalid format).
 pub fn parse_float(lex: &mut Lexer<Token>) -> f64 {
-    let slice = lex.slice().replace('_', "");
-    slice.parse::<f64>().unwrap_or(0.0)
+    clean_numeric_string(lex.slice())
+        .parse::<f64>()
+        .unwrap_or(0.0)
 }
 
-/// Parse string literal: "hello", "hello\nworld", "escaped \"quote\""
+/// Parse string literal: `"hello"`, `"hello\nworld"`, `"escaped \"quote\""`
 pub fn parse_string(lex: &mut Lexer<Token>) -> String {
     let slice = lex.slice();
-    // Remove surrounding quotes
-    let inner = &slice[1..slice.len() - 1];
-    // Process escape sequences
+    let inner = unquote(slice);
     unescape_string(inner)
 }
 
-/// Parse character literal: 'a', '\n', '\\'
+/// Parse character literal: `'a'`, `'\n'`, `'\\'`
 pub fn parse_char(lex: &mut Lexer<Token>) -> char {
     let slice = lex.slice();
-    // Remove surrounding quotes
-    let inner = &slice[1..slice.len() - 1];
+    let inner = unquote(slice);
     unescape_char(inner)
 }
 
-/// Parse doc comment: /// This is a doc comment
+/// Parse doc comment: `/// This is a doc comment`
 pub fn parse_doc_comment(lex: &mut Lexer<Token>) -> String {
     let slice = lex.slice();
-    slice[3..].trim().to_string() // Skip "///"
+    slice[DOC_COMMENT_PREFIX_LEN..].trim().to_string()
 }
 
-/// Process escape sequences in strings
+// === Internal Helper Functions ===
+
+/// Remove numeric underscores from a numeric string.
+/// E.g., `"1_000_000"` → `"1000000"`, `"0xFF_FF"` → `"0xFFFF"`
+fn clean_numeric_string(s: &str) -> String {
+    s.replace('_', "")
+}
+
+/// Skip first `n` characters. Used for removing prefixes like `0x`, `0b`, `0o`.
+fn skip_prefix(s: &str, n: usize) -> &str {
+    if s.len() > n {
+        &s[n..]
+    } else {
+        ""
+    }
+}
+
+/// Remove surrounding quote characters.
+/// E.g., `"hello"` → `hello`, `'a'` → `a`
+fn unquote(quoted: &str) -> &str {
+    if quoted.len() >= 2 {
+        &quoted[QUOTE_LEN..quoted.len() - QUOTE_LEN]
+    } else {
+        quoted
+    }
+}
+
+/// Process escape sequences in strings.
+/// Handles: `\n`, `\t`, `\r`, `\\`, `\"`, `\0`, `\u{XXXXXX}` (unicode)
 fn unescape_string(s: &str) -> String {
     let mut result = String::new();
     let mut chars = s.chars().peekable();
@@ -71,31 +114,7 @@ fn unescape_string(s: &str) -> String {
                 Some('\\') => result.push('\\'),
                 Some('"') => result.push('"'),
                 Some('0') => result.push('\0'),
-                Some('u') => {
-                    // \u{XXXXXX} unicode escape
-                    if chars.peek() == Some(&'{') {
-                        chars.next(); // consume '{'
-                        let mut hex = String::new();
-                        while let Some(&ch) = chars.peek() {
-                            if ch == '}' {
-                                chars.next();
-                                break;
-                            }
-                            hex.push(chars.next().unwrap());
-                        }
-                        if let Ok(code) = u32::from_str_radix(&hex, 16) {
-                            if let Some(unicode_char) = char::from_u32(code) {
-                                result.push(unicode_char);
-                            } else {
-                                result.push('?');
-                            }
-                        } else {
-                            result.push('?');
-                        }
-                    } else {
-                        result.push('?');
-                    }
-                }
+                Some('u') => result.push(parse_unicode_escape(&mut chars)),
                 Some(other) => {
                     result.push('\\');
                     result.push(other);
@@ -109,7 +128,8 @@ fn unescape_string(s: &str) -> String {
     result
 }
 
-/// Process escape sequences in character literals
+/// Process escape sequences in character literals.
+/// Handles: `\n`, `\t`, `\r`, `\\`, `\'`, `\0`, `\u{XXXXXX}` (unicode)
 fn unescape_char(s: &str) -> char {
     let mut chars = s.chars().peekable();
     match chars.next() {
@@ -120,31 +140,37 @@ fn unescape_char(s: &str) -> char {
             Some('\\') => '\\',
             Some('\'') => '\'',
             Some('0') => '\0',
-            Some('u') => {
-                // \u{XXXXXX} unicode escape
-                if chars.peek() == Some(&'{') {
-                    chars.next(); // consume '{'
-                    let mut hex = String::new();
-                    while let Some(&ch) = chars.peek() {
-                        if ch == '}' {
-                            chars.next();
-                            break;
-                        }
-                        hex.push(chars.next().unwrap());
-                    }
-                    if let Ok(code) = u32::from_str_radix(&hex, 16) {
-                        char::from_u32(code).unwrap_or('?')
-                    } else {
-                        '?'
-                    }
-                } else {
-                    '?'
-                }
-            }
+            Some('u') => parse_unicode_escape(&mut chars),
             _ => '?',
         },
         Some(c) => c,
         None => '?',
+    }
+}
+
+/// Parse `\u{XXXXXX}` unicode escape sequence.
+/// Consumes characters from the iterator until `}` is found.
+/// Returns the resulting unicode character, or `'?'` if invalid.
+fn parse_unicode_escape<I>(chars: &mut std::iter::Peekable<I>) -> char
+where
+    I: Iterator<Item = char>,
+{
+    if chars.peek() == Some(&'{') {
+        chars.next(); // consume '{'
+        let mut hex = String::new();
+        while let Some(&ch) = chars.peek() {
+            if ch == '}' {
+                chars.next();
+                break;
+            }
+            hex.push(chars.next().unwrap());
+        }
+        u32::from_str_radix(&hex, 16)
+            .ok()
+            .and_then(char::from_u32)
+            .unwrap_or('?')
+    } else {
+        '?'
     }
 }
 

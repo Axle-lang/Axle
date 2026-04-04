@@ -368,9 +368,11 @@ impl<'ctx> Codegen<'ctx> {
         if let ExpressionKind::Identifier(name) = &target.kind {
             let ptr = self.scope.lookup_required(name, target.span)?;
 
-            self.builder.build_store(ptr, val).map_err(|_| CodegenError::LlvmError {
-                message: "Failed to store assigned value".to_string(),
-            })?;
+            self.builder
+                .build_store(ptr, val)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to store assigned value".to_string(),
+                })?;
 
             Ok(val)
         } else {
@@ -389,12 +391,14 @@ impl<'ctx> Codegen<'ctx> {
         expr: &Expression,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         if let ExpressionKind::Identifier(name) = &callee.kind {
-            let function = self.functions.get(name).copied().ok_or(
-                CodegenError::UndefinedFunction {
-                    function_name: name.clone(),
-                    span: expr.span,
-                },
-            )?;
+            let function =
+                self.functions
+                    .get(name)
+                    .copied()
+                    .ok_or(CodegenError::UndefinedFunction {
+                        function_name: name.clone(),
+                        span: expr.span,
+                    })?;
 
             let arg_values: Result<Vec<_>, _> = args
                 .iter()
@@ -402,11 +406,12 @@ impl<'ctx> Codegen<'ctx> {
                 .collect();
             let arg_values = arg_values?;
 
-            let call_site = self.builder.build_call(function, &arg_values, "call").map_err(
-                |_| CodegenError::LlvmError {
+            let call_site = self
+                .builder
+                .build_call(function, &arg_values, "call")
+                .map_err(|_| CodegenError::LlvmError {
                     message: "Failed to emit function call".to_string(),
-                },
-            )?;
+                })?;
 
             // Functions may return void (no value) or a value
             call_site
@@ -527,11 +532,8 @@ mod tests {
         let context = Box::leak(Box::new(Context::create()));
         let mut codegen = Codegen::new(context, "test");
 
-        let expr = Expression::with_type(
-            ExpressionKind::IntLiteral(42),
-            Span::dummy(),
-            AxleType::I32,
-        );
+        let expr =
+            Expression::with_type(ExpressionKind::IntLiteral(42), Span::dummy(), AxleType::I32);
 
         let result = codegen.codegen_expression(&expr);
         assert!(result.is_ok());

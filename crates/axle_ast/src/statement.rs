@@ -61,9 +61,16 @@ pub enum StatementKind {
         body: Block,
     },
 
-    /// for (var item in collection) { body }
-    ForEach {
-        variable: String,
+    /// for item of collection { body }  — iterate over values
+    ForOf {
+        pattern: crate::pattern::ForPattern,
+        iterable: Expression,
+        body: Block,
+    },
+
+    /// for index in collection { body }  — iterate over indices
+    ForIn {
+        pattern: crate::pattern::ForPattern,
         iterable: Expression,
         body: Block,
     },
@@ -208,21 +215,60 @@ mod tests {
     }
 
     #[test]
-    fn test_for_each() {
+    fn test_for_of() {
         let iterable = Expression::new(
             crate::expression::ExpressionKind::Identifier("items".to_string()),
             Span::new(13, 18),
         );
         let body = Block::empty(Span::new(20, 22));
         let stmt = Statement::new(
-            StatementKind::ForEach {
-                variable: "item".to_string(),
+            StatementKind::ForOf {
+                pattern: crate::pattern::ForPattern::Identifier("item".to_string()),
                 iterable,
                 body,
             },
             Span::new(0, 22),
         );
-        assert!(matches!(stmt.kind, StatementKind::ForEach { .. }));
+        assert!(matches!(stmt.kind, StatementKind::ForOf { .. }));
+    }
+
+    #[test]
+    fn test_for_in() {
+        let iterable = Expression::new(
+            crate::expression::ExpressionKind::Identifier("items".to_string()),
+            Span::new(12, 17),
+        );
+        let body = Block::empty(Span::new(19, 21));
+        let stmt = Statement::new(
+            StatementKind::ForIn {
+                pattern: crate::pattern::ForPattern::Identifier("i".to_string()),
+                iterable,
+                body,
+            },
+            Span::new(0, 21),
+        );
+        assert!(matches!(stmt.kind, StatementKind::ForIn { .. }));
+    }
+
+    #[test]
+    fn test_for_of_destructure() {
+        let iterable = Expression::new(
+            crate::expression::ExpressionKind::Identifier("entries".to_string()),
+            Span::new(20, 27),
+        );
+        let body = Block::empty(Span::new(29, 31));
+        let stmt = Statement::new(
+            StatementKind::ForOf {
+                pattern: crate::pattern::ForPattern::Destructure(vec![
+                    "key".to_string(),
+                    "value".to_string(),
+                ]),
+                iterable,
+                body,
+            },
+            Span::new(0, 31),
+        );
+        assert!(matches!(stmt.kind, StatementKind::ForOf { .. }));
     }
 
     #[test]

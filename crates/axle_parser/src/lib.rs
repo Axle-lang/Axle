@@ -38,35 +38,6 @@ pub fn parse(tokens: Vec<SpannedToken>) -> Result<Program, Vec<ParseError>> {
     }
 }
 
-impl Parser {
-    /// Parse entire program
-    pub fn parse_program(&mut self) -> Result<Program, ParseError> {
-        let start = self.current_span();
-        let mut declarations = vec![];
-
-        // Skip any leading doc comments
-        self.skip_doc_comments();
-
-        while !self.is_at_end() {
-            // Skip any doc comments before declarations
-            self.skip_doc_comments();
-
-            match self.parse_declaration() {
-                Ok(decl) => declarations.push(decl),
-                Err(e) => {
-                    self.add_error(e);
-                    self.synchronize();
-                    // Skip any doc comments after error recovery
-                    self.skip_doc_comments();
-                }
-            }
-        }
-
-        let span = start.merge(self.previous_span());
-        Ok(Program::new(declarations, span))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

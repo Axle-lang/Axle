@@ -12,7 +12,11 @@ impl Parser {
         while self.match_token(&Token::LBracket) {
             let size = if let Token::IntLiteral(n) = self.peek() {
                 self.advance();
-                Some(n as u64)
+                // Type-safe conversion: reject negative array sizes
+                let size_u64 = u64::try_from(n).map_err(|_| {
+                    self.error(&format!("Array size must be non-negative, got {}", n))
+                })?;
+                Some(size_u64)
             } else {
                 None
             };

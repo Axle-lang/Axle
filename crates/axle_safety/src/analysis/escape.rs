@@ -40,6 +40,7 @@ pub struct EscapeAnalysis {
 
 impl EscapeAnalysis {
     /// Get the escape state of a variable, or Local if not found.
+    #[allow(dead_code)]
     pub fn get(&self, var_name: &str) -> EscapeState {
         self.states
             .get(var_name)
@@ -48,6 +49,7 @@ impl EscapeAnalysis {
     }
 
     /// Check if a variable escapes.
+    #[allow(dead_code)]
     pub fn escapes(&self, var_name: &str) -> bool {
         self.get(var_name) != EscapeState::Local
     }
@@ -138,7 +140,8 @@ impl EscapeAnalyzer {
 
             StatementKind::While { body, .. }
             | StatementKind::ForLoop { body, .. }
-            | StatementKind::ForEach { body, .. } => {
+            | StatementKind::ForOf { body, .. }
+            | StatementKind::ForIn { body, .. } => {
                 self.analyze_block(body);
             }
 

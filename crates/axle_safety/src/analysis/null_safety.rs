@@ -21,6 +21,7 @@ pub enum NullState {
 
 impl NullState {
     /// Merge two null states from different paths.
+    #[allow(dead_code)]
     fn merge(self, other: NullState) -> NullState {
         match (self, other) {
             // If both agree, return that
@@ -31,6 +32,7 @@ impl NullState {
     }
 
     /// Check if this state is unsafe for dereference.
+    #[allow(dead_code)]
     fn requires_check(self) -> bool {
         matches!(self, NullState::MaybeNull | NullState::Null)
     }

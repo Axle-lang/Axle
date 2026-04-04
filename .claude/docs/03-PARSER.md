@@ -87,6 +87,7 @@ Du plus faible au plus fort. Le Pratt parser utilise des binding powers (bp).
 | 8 | `==` `!=` | Gauche | (15, 16) |
 | 9 | `<` `<=` `>` `>=` `is` `!is` | Gauche | (17, 18) |
 | 10 | `<<` `>>` | Gauche | (19, 20) |
+| 10.5 | `..` (range) | Gauche | (20.5, 21) |
 | 11 | `+` `-` | Gauche | (21, 22) |
 | 12 | `*` `/` `%` | Gauche | (23, 24) |
 | 13 | `as` (cast) | Gauche | (25, 26) |
@@ -110,6 +111,7 @@ fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
         Token::EqEq | Token::NotEq => Some((15, 16)),
         Token::Less | Token::LessEq | Token::Greater | Token::GreaterEq | Token::Is => Some((17, 18)),
         Token::ShiftLeft | Token::ShiftRight => Some((19, 20)),
+        Token::DotDot => Some((20, 21)),  // Range operator
         Token::Plus | Token::Minus  => Some((21, 22)),
         Token::Star | Token::Slash | Token::Percent => Some((23, 24)),
         Token::As => Some((25, 26)),
@@ -547,10 +549,10 @@ fn parse_for(&mut self) -> Result<StatementKind, ParseError> {
     self.expect(Token::For)?;
     self.expect(Token::LParen)?;
 
-    // Lookahead : for (var x of ...) → for-each
-    if self.check(&Token::Var) {
+    // Lookahead : for (auto x in ...) → for-each
+    if self.check(&Token::Auto) {
         if let Token::Identifier(_) = self.peek_ahead(1) {
-            if self.peek_ahead(2) == &Token::Of {
+            if self.peek_ahead(2) == &Token::In {
                 return self.parse_for_each();
             }
         }
@@ -569,9 +571,9 @@ fn parse_for(&mut self) -> Result<StatementKind, ParseError> {
 }
 
 fn parse_for_each(&mut self) -> Result<StatementKind, ParseError> {
-    self.expect(Token::Var)?;
+    self.expect(Token::Auto)?;
     let variable = self.expect_identifier()?;
-    self.expect(Token::Of)?;
+    self.expect(Token::In)?;     // for-each uses "in", not "of"
     let iterable = self.parse_expression()?;
     self.expect(Token::RParen)?;
     let body = self.parse_block()?;

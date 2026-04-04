@@ -50,6 +50,79 @@ AST annoté (types résolus)
     ▼ AST vérifié + instructions de defer générées
 ```
 
+### Énumération SafetyError
+
+```rust
+pub enum SafetyError {
+    /// Utilisation d'un pointeur après free()
+    UseAfterFree {
+        variable: String,
+        span: Span,
+    },
+    
+    /// Utilisation conditionnelle après free (if-else path divergence)
+    ConditionalUseAfterFree {
+        variable: String,
+        span: Span,
+    },
+    
+    /// free() appelé deux fois sur le même pointeur
+    DoubleFree {
+        variable: String,
+        span: Span,
+    },
+    
+    /// Conditionnelle double-free (if-else path divergence)
+    ConditionalDoubleFree {
+        variable: String,
+        span: Span,
+    },
+    
+    /// Déréférence d'un pointeur nullable sans vérification null
+    NullDereference {
+        variable: String,
+        span: Span,
+    },
+    
+    /// Déréférence conditionnelle nullable sans vérification dans une branche
+    ConditionalNullDereference {
+        variable: String,
+        span: Span,
+    },
+    
+    /// Accès tableau hors limites (index statiquement connu)
+    OutOfBounds {
+        index: i64,
+        size: u64,
+        span: Span,
+    },
+    
+    /// Index de tableau négatif
+    NegativeIndex {
+        index: i64,
+        span: Span,
+    },
+    
+    /// Data race : accès non-synchronisé à une variable shared
+    DataRace {
+        variable: String,
+        span: Span,
+        access_type: AccessType,
+    },
+    
+    /// Violation du modèle de mémoire (ex: unsafe cast invalide)
+    InvalidMemoryModel {
+        reason: String,
+        span: Span,
+    },
+}
+
+pub enum AccessType {
+    Read,
+    Write,
+}
+```
+
 ---
 
 ## 2. Auto-Defer Analysis
@@ -67,25 +140,25 @@ pub struct AutoDeferAnalysis {
 
 pub struct DeferInstruction {
     pub variable: String,
-    pub insert_after: NodeId,  // ID du nœud malloc
-    pub scope_end: NodeId,     // ID de fin du scope contenant
+    pub block_id: usize,       // ID du bloc CFG où insérer le defer
 }
 
-fn analyze_function(func: &FunctionDecl) -> Vec<DeferInstruction> {
+fn analyze_function(func: &FunctionDecl, cfg: &CFG) -> Vec<DeferInstruction> {
     let mut defers = Vec::new();
 
-    for stmt in &func.body.statements {
-        if let StatementKind::VariableDecl(var) = &stmt.kind {
-            if let Some(Expression { kind: ExpressionKind::Malloc { .. }, .. }) = &var.initializer {
-                // C'est un malloc local
-                let escapes = does_variable_escape(func, &var.name);
+    for (block_id, block) in &cfg.blocks {
+        for stmt in &block.statements {
+            if let StatementKind::VariableDecl(var) = &stmt.kind {
+                if let Some(Expression { kind: ExpressionKind::Malloc { .. }, .. }) = &var.initializer {
+                    // C'est un malloc local
+                    let escapes = does_variable_escape(func, &var.name);
 
-                if !escapes {
-                    defers.push(DeferInstruction {
-                        variable: var.name.clone(),
-                        insert_after: stmt.id,
-                        scope_end: find_scope_end(func, stmt),
-                    });
+                    if !escapes {
+                        defers.push(DeferInstruction {
+                            variable: var.name.clone(),
+                            block_id: *block_id,
+                        });
+                    }
                 }
             }
         }
@@ -237,13 +310,13 @@ enum PointerState {
 }
 
 fn check_use_after_free(func: &FunctionDecl) -> Vec<SafetyError> {
-    let cfg = build_cfg(func);
+    let cfg = CfgBuilder::build_from_function(func);
     let mut errors = Vec::new();
 
     // Pour chaque variable pointeur, tracker son état à travers le CFG
-    for (var, alloc_node) in find_all_pointer_vars(func) {
-        let mut states: HashMap<CfgNodeId, PointerState> = HashMap::new();
-        states.insert(alloc_node, PointerState::Alive);
+    for (var, alloc_block_id) in find_all_pointer_vars(func) {
+        let mut states: HashMap<BlockId, PointerState> = HashMap::new();
+        states.insert(alloc_block_id, PointerState::Alive);
 
         // Propagation forward sur le CFG
         for node in cfg.topological_order() {
@@ -311,7 +384,7 @@ Similaire à UAF mais on vérifie qu'un pointeur `Freed` n'est pas freed à nouv
 fn check_double_free(func: &FunctionDecl) -> Vec<SafetyError> {
     // Même approche CFG que UAF
     // Si un free() est atteint quand l'état est déjà Freed → erreur
-    let cfg = build_cfg(func);
+    let cfg = CfgBuilder::build_from_function(func);
     let mut errors = Vec::new();
 
     for (var, _) in find_all_pointer_vars(func) {
@@ -460,7 +533,7 @@ fn check_data_races(func: &FunctionDecl) -> Vec<SafetyError> {
                     errors.push(SafetyError::DataRace {
                         variable: extract_var_name(target),
                         span: expr.span,
-                        hint: "Wrap access in synchronized(lock) { ... }".into(),
+                        access_type: AccessType::Write,
                     });
                 }
             }
@@ -470,7 +543,7 @@ fn check_data_races(func: &FunctionDecl) -> Vec<SafetyError> {
                     errors.push(SafetyError::DataRace {
                         variable: name.clone(),
                         span: expr.span,
-                        hint: "Use atomic operations or synchronized block".into(),
+                        access_type: AccessType::Read,
                     });
                 }
             }
@@ -490,8 +563,10 @@ fn check_data_races(func: &FunctionDecl) -> Vec<SafetyError> {
 Le CFG est la fondation de toutes les analyses de safety. Chaque nœud = un basic block (séquence d'instructions sans branchement).
 
 ```rust
+pub type BlockId = usize;
+
 pub struct CFG {
-    pub blocks: Vec<BasicBlock>,
+    pub blocks: HashMap<BlockId, BasicBlock>,
     pub entry: BlockId,
     pub exit: BlockId,
 }
@@ -504,45 +579,47 @@ pub struct BasicBlock {
 }
 
 /// Construire le CFG depuis une fonction
-pub fn build_cfg(func: &FunctionDecl) -> CFG {
-    let mut builder = CfgBuilder::new();
+impl CfgBuilder {
+    pub fn build_from_function(func: &FunctionDecl) -> CFG {
+        let mut builder = Self::new();
 
-    let entry = builder.new_block();
-    builder.set_current(entry);
+        let entry = builder.new_block();
+        builder.set_current(entry);
 
-    for stmt in &func.body.statements {
-        builder.add_statement(stmt);
+        for stmt in &func.body.statements {
+            builder.add_statement(stmt);
 
-        match &stmt.kind {
-            StatementKind::If { .. } => {
-                let then_block = builder.new_block();
-                let else_block = builder.new_block();
-                let merge_block = builder.new_block();
-                builder.add_edge(builder.current(), then_block);
-                builder.add_edge(builder.current(), else_block);
-                // Recurse into then/else, connect to merge
-                builder.add_edge(then_block, merge_block);
-                builder.add_edge(else_block, merge_block);
-                builder.set_current(merge_block);
+            match &stmt.kind {
+                StatementKind::If { .. } => {
+                    let then_block = builder.new_block();
+                    let else_block = builder.new_block();
+                    let merge_block = builder.new_block();
+                    builder.add_edge(builder.current(), then_block);
+                    builder.add_edge(builder.current(), else_block);
+                    // Recurse into then/else, connect to merge
+                    builder.add_edge(then_block, merge_block);
+                    builder.add_edge(else_block, merge_block);
+                    builder.set_current(merge_block);
+                }
+                StatementKind::While { .. } => {
+                    let cond_block = builder.new_block();
+                    let body_block = builder.new_block();
+                    let exit_block = builder.new_block();
+                    builder.add_edge(builder.current(), cond_block);
+                    builder.add_edge(cond_block, body_block);
+                    builder.add_edge(cond_block, exit_block);
+                    builder.add_edge(body_block, cond_block); // Back edge
+                    builder.set_current(exit_block);
+                }
+                StatementKind::Return(_) => {
+                    builder.add_edge(builder.current(), builder.exit());
+                }
+                _ => {}
             }
-            StatementKind::While { .. } => {
-                let cond_block = builder.new_block();
-                let body_block = builder.new_block();
-                let exit_block = builder.new_block();
-                builder.add_edge(builder.current(), cond_block);
-                builder.add_edge(cond_block, body_block);
-                builder.add_edge(cond_block, exit_block);
-                builder.add_edge(body_block, cond_block); // Back edge
-                builder.set_current(exit_block);
-            }
-            StatementKind::Return(_) => {
-                builder.add_edge(builder.current(), builder.exit());
-            }
-            _ => {}
         }
-    }
 
-    builder.build()
+        builder.build()
+    }
 }
 ```
 

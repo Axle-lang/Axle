@@ -23,11 +23,7 @@ pub fn print_parse_errors(path: &str, source: &str, errors: &[axle_parser::Parse
     }
 }
 
-pub fn print_semantic_errors(
-    path: &str,
-    source: &str,
-    errors: &[axle_sema::SemanticError],
-) {
+pub fn print_semantic_errors(path: &str, source: &str, errors: &[axle_sema::SemanticError]) {
     for error in errors {
         let (line, col) = span_to_line_col(source, error.span.start);
         eprintln!(

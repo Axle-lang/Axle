@@ -8,11 +8,11 @@
 //! 5. Code generation (AST → LLVM IR)
 
 use crate::errors;
+use axle_codegen;
 use axle_lexer;
 use axle_parser;
-use axle_sema;
 use axle_safety::SafetyAnalyzer;
-use axle_codegen;
+use axle_sema;
 
 /// Run the complete compilation pipeline.
 ///

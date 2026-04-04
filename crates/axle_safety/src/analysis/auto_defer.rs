@@ -117,21 +117,10 @@ fn find_defers_in_statement(
             }
         }
 
-        StatementKind::While { body, .. } | StatementKind::ForLoop { body, .. } => {
-            let mut all_defers = Vec::new();
-            for stmt in &body.statements {
-                if let Some(mut defers) = find_defers_in_statement(stmt, func) {
-                    all_defers.append(&mut defers);
-                }
-            }
-            if all_defers.is_empty() {
-                None
-            } else {
-                Some(all_defers)
-            }
-        }
-
-        StatementKind::ForEach { body, .. } => {
+        StatementKind::While { body, .. }
+        | StatementKind::ForLoop { body, .. }
+        | StatementKind::ForOf { body, .. }
+        | StatementKind::ForIn { body, .. } => {
             let mut all_defers = Vec::new();
             for stmt in &body.statements {
                 if let Some(mut defers) = find_defers_in_statement(stmt, func) {
@@ -235,16 +224,10 @@ fn escape_check_in_statement(stmt: &Statement, var_name: &str) -> bool {
             escapes
         }
 
-        StatementKind::While { body, .. } | StatementKind::ForLoop { body, .. } => {
-            for stmt in &body.statements {
-                if escape_check_in_statement(stmt, var_name) {
-                    return true;
-                }
-            }
-            false
-        }
-
-        StatementKind::ForEach { body, .. } => {
+        StatementKind::While { body, .. }
+        | StatementKind::ForLoop { body, .. }
+        | StatementKind::ForOf { body, .. }
+        | StatementKind::ForIn { body, .. } => {
             for stmt in &body.statements {
                 if escape_check_in_statement(stmt, var_name) {
                     return true;

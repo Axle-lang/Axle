@@ -102,6 +102,8 @@ pub enum Token {
 
 // Concurrence
 #[token("spawn")]       Spawn,
+#[token("async")]       Async,         // Fonction ou bloc asynchrone
+#[token("await")]       Await,         // Attendre une Future
 #[token("shared")]      Shared,
 #[token("atomic")]      Atomic,
 #[token("volatile")]    Volatile,
@@ -170,6 +172,7 @@ pub enum Token {
 #[token(":")]   Colon,
 #[token(",")]   Comma,
 #[token(".")]   Dot,
+#[token("..")]  DotDot,        // Range operator (ex: 1..10)
 #[token("?.")]  SafeNav,       // Safe navigation
 #[token("=>")]  FatArrow,      // Lambda / match arms
 #[token("->")]  Arrow,         // Éventuel usage futur

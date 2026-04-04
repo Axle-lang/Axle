@@ -156,7 +156,11 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
             }
             walk_block(visitor, body);
         }
-        StatementKind::ForEach { iterable, body, .. } => {
+        StatementKind::ForOf { iterable, body, .. } => {
+            walk_expression(visitor, iterable);
+            walk_block(visitor, body);
+        }
+        StatementKind::ForIn { iterable, body, .. } => {
             walk_expression(visitor, iterable);
             walk_block(visitor, body);
         }

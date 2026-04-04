@@ -232,50 +232,8 @@ impl Parser {
                     }
                 }
             } else {
-                // Field: support both "Type name" and "name Type" orders
-                let field_start = self.current_span();
-
-                // Support both declaration orders:
-                // 1. "Type name = value"  (standard C++ style)
-                // 2. "name Type = value"  (alternative, for cases like "cache FibCache")
-                let (field_name, mut field_type) =
-                    if matches!(self.peek(), Token::Identifier(_)) && self.is_type_token_at(1) {
-                        // "name Type" order: variable name comes before type
-                        let var_name = self.expect_identifier()?;
-                        let ty = self.parse_type()?;
-                        (var_name, ty)
-                    } else {
-                        // "Type name" order: type comes before variable name
-                        let ty = self.parse_type()?;
-                        let var_name = self.expect_identifier()?;
-                        (var_name, ty)
-                    };
-
-                // Handle C-style array declaration: type name[] or type name[size]
-                field_type = self.parse_array_suffix(field_type)?;
-
-                // Initializers not yet supported for class fields
-                if self.check(&Token::Assign) {
-                    return Err(self.error(
-                        "Field initializers are not yet supported. Use constructor instead.",
-                    ));
-                }
-
-                // Expect comma or semicolon as separator (optional before closing brace)
-                if !self.check(&Token::RBrace)
-                    && !self.match_token(&Token::Comma)
-                    && !self.match_token(&Token::Semicolon)
-                {
-                    return Err(self.error("Expected ',' or ';' after class field"));
-                }
-
-                members.push(ClassMember::Field(StructField {
-                    name: field_name,
-                    field_type,
-                    annotations: vec![],
-                    is_shared: false,
-                    span: field_start,
-                }));
+                let field = self.parse_class_field()?;
+                members.push(ClassMember::Field(field));
             }
         }
 
@@ -288,6 +246,54 @@ impl Parser {
             members,
             generic_params,
         }))
+    }
+
+    /// Parse a class field declaration
+    /// Supports both "Type name" and "name Type" orders
+    fn parse_class_field(&mut self) -> Result<StructField, ParseError> {
+        let field_start = self.current_span();
+
+        // Support both declaration orders:
+        // 1. "Type name = value"  (standard C++ style)
+        // 2. "name Type = value"  (alternative, for cases like "cache FibCache")
+        let (field_name, mut field_type) =
+            if matches!(self.peek(), Token::Identifier(_)) && self.is_type_token_at(1) {
+                // "name Type" order: variable name comes before type
+                let var_name = self.expect_identifier()?;
+                let ty = self.parse_type()?;
+                (var_name, ty)
+            } else {
+                // "Type name" order: type comes before variable name
+                let ty = self.parse_type()?;
+                let var_name = self.expect_identifier()?;
+                (var_name, ty)
+            };
+
+        // Handle C-style array declaration: type name[] or type name[size]
+        field_type = self.parse_array_suffix(field_type)?;
+
+        // Initializers not yet supported for class fields
+        if self.check(&Token::Assign) {
+            return Err(self.error(
+                "Field initializers are not yet supported. Use constructor instead.",
+            ));
+        }
+
+        // Expect comma or semicolon as separator (optional before closing brace)
+        if !self.check(&Token::RBrace)
+            && !self.match_token(&Token::Comma)
+            && !self.match_token(&Token::Semicolon)
+        {
+            return Err(self.error("Expected ',' or ';' after class field"));
+        }
+
+        Ok(StructField {
+            name: field_name,
+            field_type,
+            annotations: vec![],
+            is_shared: false,
+            span: field_start,
+        })
     }
 
     /// Parse constructor

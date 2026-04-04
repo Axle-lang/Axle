@@ -185,17 +185,23 @@ impl<'ctx> TypeMapper<'ctx> {
     /// Create a default value for a given type (zero/null/false).
     pub fn default_value(&self, ty: &AxleType) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         match ty {
-            AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64 | AxleType::U8
-            | AxleType::U16 | AxleType::U32 | AxleType::U64 => {
-                Ok(self.context.i32_type().const_zero().into())
-            }
+            AxleType::I8
+            | AxleType::I16
+            | AxleType::I32
+            | AxleType::I64
+            | AxleType::U8
+            | AxleType::U16
+            | AxleType::U32
+            | AxleType::U64 => Ok(self.context.i32_type().const_zero().into()),
             AxleType::F32 => Ok(self.context.f32_type().const_zero().into()),
             AxleType::F64 => Ok(self.context.f64_type().const_zero().into()),
             AxleType::Bool => Ok(self.context.bool_type().const_zero().into()),
             AxleType::Char => Ok(self.context.i32_type().const_zero().into()),
-            AxleType::Pointer(_) | AxleType::Nullable(_) | AxleType::Future(_) => {
-                Ok(self.context.ptr_type(Default::default()).const_null().into())
-            }
+            AxleType::Pointer(_) | AxleType::Nullable(_) | AxleType::Future(_) => Ok(self
+                .context
+                .ptr_type(Default::default())
+                .const_null()
+                .into()),
             AxleType::Void
             | AxleType::Inferred
             | AxleType::Tuple(_)

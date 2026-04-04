@@ -16,6 +16,17 @@ pub enum Pattern {
     Wildcard,
 }
 
+/// Patterns for for-in and for-of loops.
+#[derive(Debug, Clone)]
+pub enum ForPattern {
+    /// for item in array, for index of array
+    Identifier(String),
+
+    /// for [key, value] of entries, for [x, y, z] in array
+    /// Destructured pattern: list of identifiers to bind
+    Destructure(Vec<String>),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -50,5 +61,17 @@ mod tests {
         );
         let pattern = Pattern::Literal(expr);
         assert!(matches!(pattern, Pattern::Literal(_)));
+    }
+
+    #[test]
+    fn test_for_pattern_identifier() {
+        let pattern = ForPattern::Identifier("item".to_string());
+        assert!(matches!(pattern, ForPattern::Identifier(ref s) if s == "item"));
+    }
+
+    #[test]
+    fn test_for_pattern_destructure() {
+        let pattern = ForPattern::Destructure(vec!["key".to_string(), "value".to_string()]);
+        assert!(matches!(pattern, ForPattern::Destructure(ref v) if v.len() == 2));
     }
 }

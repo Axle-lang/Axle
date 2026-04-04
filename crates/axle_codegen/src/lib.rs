@@ -63,7 +63,11 @@ mod tests {
     fn test_codegen_creation() {
         let context = Context::create();
         let codegen = Codegen::new(&context, "test");
-        assert_eq!(codegen.scope.depth(), 1, "Codegen should start with global scope");
+        assert_eq!(
+            codegen.scope.depth(),
+            1,
+            "Codegen should start with global scope"
+        );
     }
 
     /// Test that an empty program verifies as valid LLVM IR.

@@ -23,7 +23,7 @@ pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, StringPart, UnaryOp,
 };
 pub use node_id::NodeId;
-pub use pattern::Pattern;
+pub use pattern::{ForPattern, Pattern};
 pub use span::Span;
 pub use statement::{
     Block, CatchClause, MatchArm, ResourceDecl, Statement, StatementKind, SwitchCase,
@@ -410,23 +410,63 @@ mod integration_tests {
     }
 
     #[test]
-    fn test_statement_foreach_loop() {
+    fn test_statement_for_of_loop() {
         let iterable = Expression::new(
             ExpressionKind::Identifier("items".to_string()),
             Span::new(0, 5),
         );
         let body = Block::empty(Span::new(0, 2));
 
-        let foreach_stmt = Statement::new(
-            StatementKind::ForEach {
-                variable: "item".to_string(),
+        let for_of_stmt = Statement::new(
+            StatementKind::ForOf {
+                pattern: ForPattern::Identifier("item".to_string()),
                 iterable,
                 body,
             },
             Span::new(0, 10),
         );
 
-        assert!(matches!(foreach_stmt.kind, StatementKind::ForEach { .. }));
+        assert!(matches!(for_of_stmt.kind, StatementKind::ForOf { .. }));
+    }
+
+    #[test]
+    fn test_statement_for_in_loop() {
+        let iterable = Expression::new(
+            ExpressionKind::Identifier("items".to_string()),
+            Span::new(0, 5),
+        );
+        let body = Block::empty(Span::new(0, 2));
+
+        let for_in_stmt = Statement::new(
+            StatementKind::ForIn {
+                pattern: ForPattern::Identifier("index".to_string()),
+                iterable,
+                body,
+            },
+            Span::new(0, 10),
+        );
+
+        assert!(matches!(for_in_stmt.kind, StatementKind::ForIn { .. }));
+    }
+
+    #[test]
+    fn test_statement_for_of_destructure() {
+        let iterable = Expression::new(
+            ExpressionKind::Identifier("entries".to_string()),
+            Span::new(0, 7),
+        );
+        let body = Block::empty(Span::new(0, 2));
+
+        let for_of_stmt = Statement::new(
+            StatementKind::ForOf {
+                pattern: ForPattern::Destructure(vec!["key".to_string(), "value".to_string()]),
+                iterable,
+                body,
+            },
+            Span::new(0, 10),
+        );
+
+        assert!(matches!(for_of_stmt.kind, StatementKind::ForOf { .. }));
     }
 
     #[test]
