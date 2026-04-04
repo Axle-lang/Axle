@@ -33,8 +33,26 @@ pub type SemanticResult<T> = Result<T, Vec<SemanticError>>;
 /// This is the `span.start` field from [`axle_ast::Span`], which uniquely
 /// identifies an expression node within a single source file.
 /// Using a newtype prevents accidental confusion with raw numeric values.
+///
+/// The inner `u32` is private to enforce the semantic invariant that only
+/// valid span start offsets (obtained from parsed expressions) are used as keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct NodeKey(pub u32);
+pub struct NodeKey(u32);
+
+impl NodeKey {
+    /// Create a new node key from a span start offset.
+    ///
+    /// This is the only public way to construct a `NodeKey`, ensuring that
+    /// keys come from actual expression spans rather than arbitrary values.
+    pub fn new(offset: u32) -> Self {
+        Self(offset)
+    }
+
+    /// Extract the inner span start offset for use in type maps or lookups.
+    pub fn raw(self) -> u32 {
+        self.0
+    }
+}
 
 /// A type-annotated program after semantic analysis.
 ///

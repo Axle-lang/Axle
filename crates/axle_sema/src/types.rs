@@ -79,36 +79,20 @@ impl TypeChecker {
         }
     }
 
-    /// Check if type is numeric (i8, i16, i32, i64, u8, u16, u32, u64, f32, f64)
+    /// Check if type is numeric (i8, i16, i32, i64, u8, u16, u32, u64, f32, f64).
+    ///
+    /// Delegates to [`AxleType::is_numeric`] — single source of truth in axle_ast.
+    /// Any change to numeric type membership in axle_ast will cascade here automatically.
     pub fn is_numeric(ty: &AxleType) -> bool {
-        matches!(
-            ty,
-            AxleType::I8
-                | AxleType::I16
-                | AxleType::I32
-                | AxleType::I64
-                | AxleType::U8
-                | AxleType::U16
-                | AxleType::U32
-                | AxleType::U64
-                | AxleType::F32
-                | AxleType::F64
-        )
+        ty.is_numeric()
     }
 
-    /// Check if type is an integer (signed or unsigned)
+    /// Check if type is an integer (signed or unsigned).
+    ///
+    /// Delegates to [`AxleType::is_integer`] — single source of truth in axle_ast.
+    /// Any change to integer type membership in axle_ast will cascade here automatically.
     pub fn is_integer(ty: &AxleType) -> bool {
-        matches!(
-            ty,
-            AxleType::I8
-                | AxleType::I16
-                | AxleType::I32
-                | AxleType::I64
-                | AxleType::U8
-                | AxleType::U16
-                | AxleType::U32
-                | AxleType::U64
-        )
+        ty.is_integer()
     }
 
     /// Check if type can be used in ordered comparisons (<, >, <=, >=)

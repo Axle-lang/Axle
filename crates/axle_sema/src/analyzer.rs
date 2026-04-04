@@ -616,13 +616,19 @@ impl Analyzer {
     ///
     /// Returns the inferred [`AxleType`] for the expression, or a list of
     /// semantic errors if type inference fails. Some expression kinds
-    /// (method calls, complex member access) return [`AxleType::Inferred`]
-    /// as a placeholder pending full resolution in later phases.
+    /// Record the inferred type in the type map and return it.
+    ///
+    /// Infers the type of an expression and stores it in [`type_map`] using
+    /// the expression's span start offset as the key. This enables later phases
+    /// (safety analysis, code generation) to look up expression types without
+    /// re-running full semantic analysis.
+    ///
+    /// Complex expressions (method calls, unresolved identifiers) return
+    /// [`AxleType::Inferred`] as a placeholder pending full resolution in
+    /// later phases.
     fn infer_expr_type(&mut self, expr: &Expression) -> SemanticResult<AxleType> {
         let ty = self.infer_expr_type_inner(expr)?;
-        // Record type for every visited expression so later phases can look up
-        // node types without re-running the full analysis.
-        self.type_map.insert(NodeKey(expr.span.start), ty.clone());
+        self.type_map.insert(NodeKey::new(expr.span.start), ty.clone());
         Ok(ty)
     }
 
