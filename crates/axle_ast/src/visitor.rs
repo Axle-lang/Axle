@@ -15,6 +15,7 @@ pub trait AstVisitor {
     fn visit_class(&mut self, class: &ClassDecl);
     fn visit_struct(&mut self, strct: &StructDecl);
     fn visit_interface(&mut self, iface: &InterfaceDecl);
+    fn visit_enum(&mut self, _enum_decl: &EnumDecl) {}
     fn visit_statement(&mut self, stmt: &Statement);
     fn visit_expression(&mut self, expr: &Expression);
     fn visit_type(&mut self, ty: &AxleType);
@@ -107,6 +108,7 @@ pub fn walk_interface(visitor: &mut dyn AstVisitor, iface: &InterfaceDecl) {
 }
 
 pub fn walk_enum(visitor: &mut dyn AstVisitor, enum_decl: &EnumDecl) {
+    visitor.visit_enum(enum_decl);
     for variant in &enum_decl.variants {
         for field in &variant.fields {
             walk_type(visitor, field);
@@ -377,6 +379,13 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
                         walk_statement(visitor, stmt);
                     }
                 }
+            }
+        }
+        ExpressionKind::Match { value, arms } => {
+            walk_expression(visitor, value);
+            for arm in arms {
+                walk_pattern(visitor, &arm.pattern);
+                walk_expression(visitor, &arm.body);
             }
         }
         _ => {}

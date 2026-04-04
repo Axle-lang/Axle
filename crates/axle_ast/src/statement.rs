@@ -1,5 +1,6 @@
-use crate::declaration::Declaration;
+use crate::declaration::{Declaration, VariableDecl};
 use crate::expression::Expression;
+use crate::pattern::ForPattern;
 use crate::span::Span;
 use crate::types::AxleType;
 
@@ -37,7 +38,7 @@ impl Statement {
 #[derive(Debug, Clone)]
 pub enum StatementKind {
     /// Local variable declaration
-    VariableDecl(crate::declaration::VariableDecl),
+    VariableDecl(VariableDecl),
 
     /// Expression as statement (ex: foo(), x++, spawn foo())
     Expression(Expression),
@@ -63,14 +64,14 @@ pub enum StatementKind {
 
     /// for item of collection { body }  — iterate over values
     ForOf {
-        pattern: crate::pattern::ForPattern,
+        pattern: ForPattern,
         iterable: Expression,
         body: Block,
     },
 
     /// for index in collection { body }  — iterate over indices
     ForIn {
-        pattern: crate::pattern::ForPattern,
+        pattern: ForPattern,
         iterable: Expression,
         body: Block,
     },
@@ -89,6 +90,7 @@ pub enum StatementKind {
     },
 
     /// match (expr) { Pattern => expr, ... }
+    /// In Axle, match is an expression (like Rust). Use ExpressionKind::Match.
     Match {
         value: Expression,
         arms: Vec<MatchArm>,
@@ -223,7 +225,7 @@ mod tests {
         let body = Block::empty(Span::new(20, 22));
         let stmt = Statement::new(
             StatementKind::ForOf {
-                pattern: crate::pattern::ForPattern::Identifier("item".to_string()),
+                pattern: ForPattern::Identifier("item".to_string()),
                 iterable,
                 body,
             },
@@ -241,7 +243,7 @@ mod tests {
         let body = Block::empty(Span::new(19, 21));
         let stmt = Statement::new(
             StatementKind::ForIn {
-                pattern: crate::pattern::ForPattern::Identifier("i".to_string()),
+                pattern: ForPattern::Identifier("i".to_string()),
                 iterable,
                 body,
             },
@@ -259,7 +261,7 @@ mod tests {
         let body = Block::empty(Span::new(29, 31));
         let stmt = Statement::new(
             StatementKind::ForOf {
-                pattern: crate::pattern::ForPattern::Destructure(vec![
+                pattern: ForPattern::Destructure(vec![
                     "key".to_string(),
                     "value".to_string(),
                 ]),

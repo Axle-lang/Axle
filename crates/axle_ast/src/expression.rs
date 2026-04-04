@@ -1,4 +1,5 @@
 use crate::span::Span;
+use crate::statement::{Block, MatchArm, Statement};
 use crate::types::AxleType;
 
 #[derive(Debug, Clone)]
@@ -120,7 +121,7 @@ pub enum ExpressionKind {
     Spawn(Box<Expression>),
 
     /// async { block } — creates a Future without explicit function
-    AsyncBlock(crate::statement::Block),
+    AsyncBlock(Block),
 
     // === Struct/class initialization ===
     /// StructName { field1: val1, field2: val2 }
@@ -211,9 +212,12 @@ pub enum ExpressionKind {
 
     // === Match expression ===
     /// match value { arm1, arm2, ... }
+    /// In Axle, match is an expression (returns a value) like Rust.
+    /// StatementKind::Match exists for parser compatibility but semantically
+    /// wraps this ExpressionKind::Match inside StatementKind::Expression.
     Match {
         value: Box<Expression>,
-        arms: Vec<crate::statement::MatchArm>,
+        arms: Vec<MatchArm>,
     },
 
     /// Parsing error — placeholder
@@ -277,7 +281,7 @@ pub struct LambdaParam {
 #[derive(Debug, Clone)]
 pub enum LambdaBody {
     Expression(Box<Expression>),
-    Block(Vec<crate::statement::Statement>),
+    Block(Vec<Statement>),
 }
 
 #[cfg(test)]

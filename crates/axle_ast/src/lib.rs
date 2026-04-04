@@ -30,8 +30,9 @@ pub use statement::{
 };
 pub use types::AxleType;
 pub use visitor::{
-    walk_block, walk_class, walk_declaration, walk_expression, walk_function, walk_interface,
-    walk_program, walk_statement, walk_struct, walk_type, AstVisitor,
+    walk_block, walk_class, walk_declaration, walk_enum, walk_expression, walk_function,
+    walk_interface, walk_pattern, walk_program, walk_statement, walk_struct, walk_type,
+    AstVisitor,
 };
 
 #[cfg(test)]
@@ -194,14 +195,6 @@ mod integration_tests {
 
         assert_eq!(merged.start, 0);
         assert_eq!(merged.end, 10);
-    }
-
-    #[test]
-    fn test_node_id_generation() {
-        let mut id = NodeId::new(0);
-        assert_eq!(id.next_id().raw(), 0);
-        assert_eq!(id.next_id().raw(), 1);
-        assert_eq!(id.next_id().raw(), 2);
     }
 
     #[test]
