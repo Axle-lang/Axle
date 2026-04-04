@@ -1,6 +1,9 @@
 use crate::expression::Expression;
 
 /// Patterns for match expressions.
+/// NOTE: Does not derive PartialEq because Pattern::Literal holds Expression,
+/// which contains f64 (not PartialEq). To enable PartialEq, wrap f64 in a
+/// newtype that implements PartialEq (e.g., ordered-float crate).
 #[derive(Debug, Clone)]
 pub enum Pattern {
     /// Ok(value) or Err(error)

@@ -1,5 +1,6 @@
 use crate::declaration::{
-    ClassDecl, Declaration, DeclarationKind, EnumDecl, FunctionDecl, InterfaceDecl, Program, StructDecl,
+    Annotation, ClassDecl, ClassMember, Declaration, DeclarationKind, EnumDecl, FunctionDecl,
+    InterfaceDecl, Program, StructDecl,
 };
 use crate::expression::{Expression, ExpressionKind, LambdaBody, StringPart};
 use crate::pattern::Pattern;
@@ -21,6 +22,7 @@ pub trait AstVisitor {
     fn visit_type(&mut self, ty: &AxleType);
     fn visit_block(&mut self, block: &Block);
     fn visit_pattern(&mut self, _pattern: &Pattern) {}
+    fn visit_annotation(&mut self, _annotation: &Annotation) {}
 }
 
 /// Default visitor implementation that traverses recursively.
@@ -68,19 +70,19 @@ pub fn walk_class(visitor: &mut dyn AstVisitor, class: &ClassDecl) {
     visitor.visit_class(class);
     for member in &class.members {
         match member {
-            crate::declaration::ClassMember::Field(field) => {
+            ClassMember::Field(field) => {
                 walk_type(visitor, &field.field_type);
             }
-            crate::declaration::ClassMember::Method(method) => {
+            ClassMember::Method(method) => {
                 walk_function(visitor, method);
             }
-            crate::declaration::ClassMember::Constructor(ctor) => {
+            ClassMember::Constructor(ctor) => {
                 for param in &ctor.params {
                     walk_type(visitor, &param.param_type);
                 }
                 walk_block(visitor, &ctor.body);
             }
-            crate::declaration::ClassMember::Destructor(body) => {
+            ClassMember::Destructor(body) => {
                 walk_block(visitor, body);
             }
         }
@@ -260,6 +262,20 @@ pub fn walk_pattern(visitor: &mut dyn AstVisitor, pattern: &Pattern) {
             walk_expression(visitor, expr);
         }
         Pattern::Binding(_) | Pattern::Wildcard => {},
+    }
+}
+
+pub fn walk_annotation(visitor: &mut dyn AstVisitor, annotation: &Annotation) {
+    visitor.visit_annotation(annotation);
+    for arg in &annotation.args {
+        match arg {
+            crate::declaration::AnnotationArg::Named { name: _, value } => {
+                walk_expression(visitor, value);
+            }
+            crate::declaration::AnnotationArg::Positional(value) => {
+                walk_expression(visitor, value);
+            }
+        }
     }
 }
 

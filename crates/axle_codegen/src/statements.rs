@@ -602,6 +602,7 @@ mod tests {
             is_shared: false,
             is_atomic: false,
             is_volatile: false,
+            span: axle_ast::Span::dummy(),
         };
 
         let result = codegen.codegen_variable_decl(&var);
