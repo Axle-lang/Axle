@@ -178,6 +178,14 @@ impl SafetyError {
     }
 }
 
+impl std::fmt::Display for SafetyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.message())
+    }
+}
+
+impl std::error::Error for SafetyError {}
+
 /// Type of memory access (read or write).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccessType {

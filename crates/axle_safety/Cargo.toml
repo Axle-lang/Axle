@@ -7,9 +7,6 @@ license.workspace = true
 
 [dependencies]
 axle_ast = { path = "../axle_ast" }
-axle_sema = { path = "../axle_sema" }
-ariadne.workspace = true
-thiserror.workspace = true
 
 [dev-dependencies]
 axle_parser = { path = "../axle_parser" }

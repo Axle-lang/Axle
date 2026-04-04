@@ -11,21 +11,7 @@ use crate::error::SafetyError;
 use axle_ast::FunctionDecl;
 
 /// Check for data race violations in a function.
+/// TODO(05-SAFETY.md): Implement shared variable tracking and lock scope analysis.
 pub fn check(_cfg: &CFG, _func: &FunctionDecl) -> Vec<SafetyError> {
-    // Placeholder for future implementation
-    // Full implementation would:
-    // 1. Find all shared variable declarations
-    // 2. Track when inside synchronized/lock blocks
-    // 3. Check all accesses to shared variables
-    // 4. Report unlocked writes
     Vec::new()
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn test_data_race_detection() {
-        // Placeholder test
-        assert!(true);
-    }
 }

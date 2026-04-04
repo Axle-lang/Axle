@@ -11,7 +11,7 @@ use std::collections::HashMap;
 pub struct BlockId(usize);
 
 impl BlockId {
-    fn new(id: usize) -> Self {
+    pub const fn new(id: usize) -> Self {
         Self(id)
     }
 }
@@ -19,16 +19,9 @@ impl BlockId {
 /// A basic block: sequence of statements with clear entry/exit (no internal branches).
 #[derive(Debug, Clone)]
 pub struct BasicBlock {
-    /// Unique identifier for this block.
     pub id: BlockId,
-
-    /// Statements in this block (linear sequence).
     pub statements: Vec<Statement>,
-
-    /// IDs of blocks that can execute after this one.
     pub successors: Vec<BlockId>,
-
-    /// IDs of blocks that can execute before this one.
     pub predecessors: Vec<BlockId>,
 }
 
@@ -59,17 +52,10 @@ impl BasicBlock {
 /// Control Flow Graph representing the execution paths through a function.
 #[derive(Debug, Clone)]
 pub struct CFG {
-    /// All basic blocks in the CFG.
     pub blocks: HashMap<BlockId, BasicBlock>,
-
-    /// ID of the entry block (first block executed).
     pub entry: BlockId,
-
-    /// ID of the exit block (convergence point for all returns).
     pub exit: BlockId,
-
-    /// Total number of blocks created (for ID generation).
-    block_counter: usize,
+    pub(crate) block_counter: usize,
 }
 
 impl CFG {
@@ -207,199 +193,169 @@ impl CfgBuilder {
     /// Process a single statement, creating branches as needed.
     fn process_statement(&mut self, stmt: &Statement) {
         match &stmt.kind {
-            StatementKind::If {
-                condition: _,
-                then_block,
-                else_block,
-                else_if,
-            } => {
-                // Create blocks for then, else, and merge
-                let then_block_id = self.new_block();
-                let merge_block_id = self.new_block();
-
-                // Add edge from current to then
-                self.add_edge(self.current_block, then_block_id);
-
-                // Process then block
-                let saved_current = self.current_block;
-                self.set_current(then_block_id);
-                self.process_block(then_block);
-                self.add_edge(self.current_block, merge_block_id);
-
-                // Process else or else_if
-                self.set_current(saved_current);
-                if let Some(else_if_stmt) = else_if {
-                    // Recursive: else_if is another If statement
-                    let else_block_id = self.new_block();
-                    self.add_edge(saved_current, else_block_id);
-                    self.set_current(else_block_id);
-                    self.process_statement(else_if_stmt);
-                    self.add_edge(self.current_block, merge_block_id);
-                } else if let Some(else_block) = else_block {
-                    let else_block_id = self.new_block();
-                    self.add_edge(saved_current, else_block_id);
-                    self.set_current(else_block_id);
-                    self.process_block(else_block);
-                    self.add_edge(self.current_block, merge_block_id);
-                } else {
-                    // No else clause: condition can be false, go directly to merge
-                    self.add_edge(saved_current, merge_block_id);
-                }
-
-                // Continue from merge block
-                self.set_current(merge_block_id);
+            StatementKind::If { then_block, else_block, else_if, .. } => {
+                self.process_if_statement(then_block, else_block, else_if);
             }
-
-            StatementKind::While { condition: _, body } => {
-                // Create loop structure: cond_block -> body_block -> back to cond_block
-                // and exit_block for break
-                let cond_block_id = self.new_block();
-                let body_block_id = self.new_block();
-                let exit_block_id = self.new_block();
-
-                // Add edge from current to condition
-                self.add_edge(self.current_block, cond_block_id);
-
-                // Condition block goes to body or exit
-                self.add_edge(cond_block_id, body_block_id);
-                self.add_edge(cond_block_id, exit_block_id);
-
-                // Process body
-                self.set_current(body_block_id);
-                self.process_block(body);
-
-                // Loop back to condition (unless there's a return/break)
-                if !self.current_block_ends_with_return() {
-                    self.add_edge(self.current_block, cond_block_id);
-                }
-
-                // Continue from exit
-                self.set_current(exit_block_id);
+            StatementKind::While { body, .. } => {
+                self.process_while_statement(body);
             }
-
-            StatementKind::ForLoop {
-                init: _,
-                condition: _,
-                update: _,
-                body,
-            } => {
-                // Similar to While: condition block, body block, back edge
-                let cond_block_id = self.new_block();
-                let body_block_id = self.new_block();
-                let update_block_id = self.new_block();
-                let exit_block_id = self.new_block();
-
-                // Edge from current to condition
-                self.add_edge(self.current_block, cond_block_id);
-
-                // Condition to body or exit
-                self.add_edge(cond_block_id, body_block_id);
-                self.add_edge(cond_block_id, exit_block_id);
-
-                // Process body
-                self.set_current(body_block_id);
-                self.process_block(body);
-
-                // Body to update
-                if !self.current_block_ends_with_return() {
-                    self.add_edge(self.current_block, update_block_id);
-                }
-
-                // Update back to condition
-                self.set_current(update_block_id);
-                if !self.current_block_ends_with_return() {
-                    self.add_edge(self.current_block, cond_block_id);
-                }
-
-                // Continue from exit
-                self.set_current(exit_block_id);
+            StatementKind::ForLoop { body, .. } => {
+                self.process_for_loop_statement(body);
             }
-
-            StatementKind::ForOf {
-                pattern: _,
-                iterable: _,
-                body,
+            StatementKind::ForOf { body, .. } | StatementKind::ForIn { body, .. } => {
+                self.process_for_of_in_statement(body);
             }
-            | StatementKind::ForIn {
-                pattern: _,
-                iterable: _,
-                body,
-            } => {
-                // Similar to while: condition (iteration), body, exit
-                let iter_block_id = self.new_block();
-                let body_block_id = self.new_block();
-                let exit_block_id = self.new_block();
-
-                self.add_edge(self.current_block, iter_block_id);
-                self.add_edge(iter_block_id, body_block_id);
-                self.add_edge(iter_block_id, exit_block_id);
-
-                self.set_current(body_block_id);
-                self.process_block(body);
-
-                if !self.current_block_ends_with_return() {
-                    self.add_edge(self.current_block, iter_block_id);
-                }
-
-                self.set_current(exit_block_id);
-            }
-
             StatementKind::Return(_) => {
-                // Add the return statement to current block
-                self.add_statement(stmt.clone());
-
-                // Add edge to exit block
-                self.add_edge(self.current_block, self.cfg.exit);
-
-                // Create a new unreachable block (dead code after return)
-                let unreachable = self.new_block();
-                self.set_current(unreachable);
+                self.process_return_statement(stmt);
             }
-
             StatementKind::TryCatch { try_block, catches } => {
-                // Try block
-                let try_block_id = self.new_block();
-                let catch_blocks: Vec<_> = catches.iter().map(|_| self.new_block()).collect();
-                let merge_block_id = self.new_block();
-
-                self.add_edge(self.current_block, try_block_id);
-
-                self.set_current(try_block_id);
-                self.process_block(try_block);
-                let try_exit = self.current_block;
-
-                // Process catch blocks
-                for (i, _catch) in catches.iter().enumerate() {
-                    self.add_edge(try_block_id, catch_blocks[i]);
-                    self.set_current(catch_blocks[i]);
-                    // (catch body would be processed if available)
-                }
-
-                // Both try exit and all catch exits go to merge
-                self.set_current(try_exit);
-                self.add_edge(self.current_block, merge_block_id);
-
-                for &catch_exit in &catch_blocks {
-                    self.add_edge(catch_exit, merge_block_id);
-                }
-
-                self.set_current(merge_block_id);
+                self.process_try_catch_statement(try_block, catches);
             }
-
             StatementKind::Block(inner_block) => {
                 self.process_block(inner_block);
             }
-
             StatementKind::Break | StatementKind::Continue => {
-                // These are handled at a higher level for loop control
                 self.add_statement(stmt.clone());
             }
-
             _ => {
-                // Regular statement (variable decl, expression, etc.)
                 self.add_statement(stmt.clone());
             }
         }
+    }
+
+    fn process_if_statement(
+        &mut self,
+        then_block: &axle_ast::Block,
+        else_block: &Option<axle_ast::Block>,
+        else_if: &Option<Box<Statement>>,
+    ) {
+        let then_block_id = self.new_block();
+        let merge_block_id = self.new_block();
+        let saved_current = self.current_block;
+
+        self.add_edge(self.current_block, then_block_id);
+        self.set_current(then_block_id);
+        self.process_block(then_block);
+        self.add_edge(self.current_block, merge_block_id);
+
+        self.set_current(saved_current);
+        if let Some(else_if_stmt) = else_if {
+            let else_block_id = self.new_block();
+            self.add_edge(saved_current, else_block_id);
+            self.set_current(else_block_id);
+            self.process_statement(else_if_stmt);
+            self.add_edge(self.current_block, merge_block_id);
+        } else if let Some(else_b) = else_block {
+            let else_block_id = self.new_block();
+            self.add_edge(saved_current, else_block_id);
+            self.set_current(else_block_id);
+            self.process_block(else_b);
+            self.add_edge(self.current_block, merge_block_id);
+        } else {
+            self.add_edge(saved_current, merge_block_id);
+        }
+
+        self.set_current(merge_block_id);
+    }
+
+    fn process_while_statement(&mut self, body: &axle_ast::Block) {
+        let cond_block_id = self.new_block();
+        let body_block_id = self.new_block();
+        let exit_block_id = self.new_block();
+
+        self.add_edge(self.current_block, cond_block_id);
+        self.add_edge(cond_block_id, body_block_id);
+        self.add_edge(cond_block_id, exit_block_id);
+
+        self.set_current(body_block_id);
+        self.process_block(body);
+
+        if !self.current_block_ends_with_return() {
+            self.add_edge(self.current_block, cond_block_id);
+        }
+
+        self.set_current(exit_block_id);
+    }
+
+    fn process_for_loop_statement(&mut self, body: &axle_ast::Block) {
+        let cond_block_id = self.new_block();
+        let body_block_id = self.new_block();
+        let update_block_id = self.new_block();
+        let exit_block_id = self.new_block();
+
+        self.add_edge(self.current_block, cond_block_id);
+        self.add_edge(cond_block_id, body_block_id);
+        self.add_edge(cond_block_id, exit_block_id);
+
+        self.set_current(body_block_id);
+        self.process_block(body);
+
+        if !self.current_block_ends_with_return() {
+            self.add_edge(self.current_block, update_block_id);
+        }
+
+        self.set_current(update_block_id);
+        if !self.current_block_ends_with_return() {
+            self.add_edge(self.current_block, cond_block_id);
+        }
+
+        self.set_current(exit_block_id);
+    }
+
+    fn process_for_of_in_statement(&mut self, body: &axle_ast::Block) {
+        let iter_block_id = self.new_block();
+        let body_block_id = self.new_block();
+        let exit_block_id = self.new_block();
+
+        self.add_edge(self.current_block, iter_block_id);
+        self.add_edge(iter_block_id, body_block_id);
+        self.add_edge(iter_block_id, exit_block_id);
+
+        self.set_current(body_block_id);
+        self.process_block(body);
+
+        if !self.current_block_ends_with_return() {
+            self.add_edge(self.current_block, iter_block_id);
+        }
+
+        self.set_current(exit_block_id);
+    }
+
+    fn process_return_statement(&mut self, stmt: &Statement) {
+        self.add_statement(stmt.clone());
+        self.add_edge(self.current_block, self.cfg.exit);
+        let unreachable = self.new_block();
+        self.set_current(unreachable);
+    }
+
+    fn process_try_catch_statement(
+        &mut self,
+        try_block: &axle_ast::Block,
+        catches: &[axle_ast::CatchClause],
+    ) {
+        let try_block_id = self.new_block();
+        let catch_blocks: Vec<_> = catches.iter().map(|_| self.new_block()).collect();
+        let merge_block_id = self.new_block();
+
+        self.add_edge(self.current_block, try_block_id);
+        self.set_current(try_block_id);
+        self.process_block(try_block);
+        let try_exit = self.current_block;
+
+        for (i, catch) in catches.iter().enumerate() {
+            self.add_edge(try_block_id, catch_blocks[i]);
+            self.set_current(catch_blocks[i]);
+            self.process_block(&catch.body);
+        }
+
+        self.set_current(try_exit);
+        self.add_edge(self.current_block, merge_block_id);
+
+        for &catch_exit in &catch_blocks {
+            self.add_edge(catch_exit, merge_block_id);
+        }
+
+        self.set_current(merge_block_id);
     }
 
     /// Check if current block ends with return.

@@ -14,8 +14,8 @@ pub mod bounds_checking;
 pub mod data_race;
 pub mod double_free;
 pub mod escape;
+pub mod expr_walker;
 pub mod null_safety;
 pub mod use_after_free;
 
-// Re-export for convenience
-pub use self::escape::EscapeAnalysis;
+pub(crate) use self::escape::EscapeAnalysis;

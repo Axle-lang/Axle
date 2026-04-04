@@ -11,27 +11,23 @@ use crate::error::SafetyError;
 use axle_ast::FunctionDecl;
 
 /// Null state of a variable.
+/// TODO(05-SAFETY.md): Needed when check() is implemented for flow-sensitive analysis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum NullState {
-    NotNull,   // Guaranteed not null
-    MaybeNull, // Might be null
-    Null,      // Definitely null
+    NotNull,
+    MaybeNull,
+    Null,
 }
 
 impl NullState {
-    /// Merge two null states from different paths.
     #[allow(dead_code)]
     fn merge(self, other: NullState) -> NullState {
         match (self, other) {
-            // If both agree, return that
             (a, b) if a == b => a,
-            // Otherwise, it might be null
             _ => NullState::MaybeNull,
         }
     }
 
-    /// Check if this state is unsafe for dereference.
     #[allow(dead_code)]
     fn requires_check(self) -> bool {
         matches!(self, NullState::MaybeNull | NullState::Null)
@@ -39,12 +35,8 @@ impl NullState {
 }
 
 /// Check for null dereference violations in a function.
+/// TODO(05-SAFETY.md): Implement flow-sensitive null tracking and dereference safety checks.
 pub fn check(_cfg: &CFG, _func: &FunctionDecl) -> Vec<SafetyError> {
-    // Placeholder for future implementation
-    // Full implementation would:
-    // 1. Track null state through CFG
-    // 2. Detect null checks and narrow types
-    // 3. Report unsafe dereferences
     Vec::new()
 }
 

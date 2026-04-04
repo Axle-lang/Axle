@@ -10,21 +10,7 @@ use crate::error::SafetyError;
 use axle_ast::FunctionDecl;
 
 /// Check for array bounds violations in a function.
+/// TODO(05-SAFETY.md): Implement static bounds checking for constant indices and array sizes.
 pub fn check(_cfg: &CFG, _func: &FunctionDecl) -> Vec<SafetyError> {
-    // Placeholder for future implementation
-    // Full implementation would:
-    // 1. Traverse AST looking for IndexAccess expressions
-    // 2. Extract array size (if static)
-    // 3. Extract index value (if constant)
-    // 4. Validate: 0 <= index < size
     Vec::new()
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn test_bounds_checking() {
-        // Placeholder test
-        assert!(true);
-    }
 }
