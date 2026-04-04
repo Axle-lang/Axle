@@ -1,6 +1,6 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{Block, CatchClause, MatchArm, ResourceDecl, Statement, StatementKind, SwitchCase};
+use axle_ast::{Block, CatchClause, MatchArm, ResourceDecl, Span, Statement, StatementKind, SwitchCase};
 use axle_lexer::Token;
 
 impl Parser {
@@ -115,94 +115,91 @@ impl Parser {
     }
 
     /// Parse for or foreach loop
+    /// Tries three variants: simple for-of/in (no parens), typed for-of/in (parens + type), classic for loop
     fn parse_for_or_foreach(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
         self.expect(Token::For)?;
 
-        // Check if this is a simple for without parens: for item of/in expression { body }
-        // This covers:
-        //   - for item of items { }
-        //   - for i in items { }
-        //   - for [x, y] of entries { }
+        // Try: for pattern of/in expression { body }  (no parens)
         if self.check_identifier() || self.check(&Token::LBracket) {
             let saved_pos = self.pos();
-            if let Ok(pattern) = self.try_parse_for_pattern() {
-                if self.check(&Token::Of) || self.check(&Token::In) {
-                    let is_of = self.match_token(&Token::Of);
-                    if !is_of {
-                        self.expect(Token::In)?;
-                    }
-                    let iterable = self.parse_expression()?;
-                    let body = self.parse_block()?;
-                    let kind = if is_of {
-                        StatementKind::ForOf {
-                            pattern,
-                            iterable,
-                            body,
-                        }
-                    } else {
-                        StatementKind::ForIn {
-                            pattern,
-                            iterable,
-                            body,
-                        }
-                    };
-                    return Ok(Statement::new(kind, start));
-                }
+            if let Ok(stmt) = self.try_parse_for_of_or_in_simple(start) {
+                return Ok(stmt);
             }
-            // Backtrack if it wasn't a for-of/for-in
             self.set_pos(saved_pos);
         }
 
-        // Classic for loop with parens: for (...)
+        // Try: for (type pattern of/in expr) or classic for
         self.expect(Token::LParen)?;
-
-        // Look ahead to distinguish for vs for-of/for-in
         let saved_pos = self.pos();
-        let saved_errors = self.take_errors(); // Snapshot error list before speculation
+        let saved_errors = self.take_errors();
 
-        // Try for-of/for-in first with type annotation: for (type name of/in iterable)
-        // Example: for (i32 item of items)
         if self.is_variable_decl_start() {
-            if let Ok(_) = self.parse_type() {
-                if let Ok(pattern) = self.try_parse_for_pattern() {
-                    if self.check(&Token::Of) || self.check(&Token::In) {
-                        let is_of = self.match_token(&Token::Of);
-                        if !is_of {
-                            self.expect(Token::In)?;
-                        }
-                        let iterable = self.parse_expression()?;
-                        self.expect(Token::RParen)?;
-                        let body = self.parse_block()?;
-                        let kind = if is_of {
-                            StatementKind::ForOf {
-                                pattern,
-                                iterable,
-                                body,
-                            }
-                        } else {
-                            StatementKind::ForIn {
-                                pattern,
-                                iterable,
-                                body,
-                            }
-                        };
-                        return Ok(Statement::new(kind, start));
-                    }
-                }
+            if let Ok(stmt) = self.try_parse_for_of_or_in_typed(start) {
+                return Ok(stmt);
             }
         }
 
-        // Not for-of/for-in, backtrack and parse traditional for loop
+        // Not for-of/in, backtrack and parse classic for loop
         self.set_pos(saved_pos);
-        // Discard any errors from the failed speculation, restore original error list
         let speculation_errors = self.take_errors();
         for err in saved_errors {
             self.add_error(err);
         }
-        drop(speculation_errors); // Explicitly discard speculation errors
+        drop(speculation_errors);
 
-        // Parse init (optional statement)
+        self.parse_for_classic(start)
+    }
+
+    /// Parse: for pattern of/in expression { body }
+    /// Called only when we've already determined pattern is next
+    fn try_parse_for_of_or_in_simple(&mut self, start: Span) -> Result<Statement, ParseError> {
+        let pattern = self.try_parse_for_pattern()?;
+        if !self.check(&Token::Of) && !self.check(&Token::In) {
+            return Err(self.error("Expected 'of' or 'in' in for-of/for-in loop"));
+        }
+        let is_of = self.match_token(&Token::Of);
+        if !is_of {
+            self.expect(Token::In)?;
+        }
+        let iterable = self.parse_expression()?;
+        let body = self.parse_block()?;
+
+        let kind = if is_of {
+            StatementKind::ForOf { pattern, iterable, body }
+        } else {
+            StatementKind::ForIn { pattern, iterable, body }
+        };
+        Ok(Statement::new(kind, start))
+    }
+
+    /// Parse: for (type pattern of/in expression) { body }
+    /// Assumes opening paren already consumed
+    fn try_parse_for_of_or_in_typed(&mut self, start: Span) -> Result<Statement, ParseError> {
+        self.parse_type()?; // Parse and discard type (used for lookahead only)
+        let pattern = self.try_parse_for_pattern()?;
+        if !self.check(&Token::Of) && !self.check(&Token::In) {
+            return Err(self.error("Expected 'of' or 'in' in for-of/for-in loop"));
+        }
+        let is_of = self.match_token(&Token::Of);
+        if !is_of {
+            self.expect(Token::In)?;
+        }
+        let iterable = self.parse_expression()?;
+        self.expect(Token::RParen)?;
+        let body = self.parse_block()?;
+
+        let kind = if is_of {
+            StatementKind::ForOf { pattern, iterable, body }
+        } else {
+            StatementKind::ForIn { pattern, iterable, body }
+        };
+        Ok(Statement::new(kind, start))
+    }
+
+    /// Parse classic C-style for loop: for (init; cond; update) { body }
+    /// Assumes opening paren already consumed
+    fn parse_for_classic(&mut self, start: Span) -> Result<Statement, ParseError> {
         let init = if self.check(&Token::Semicolon) {
             None
         } else {
@@ -210,7 +207,6 @@ impl Parser {
         };
         self.expect(Token::Semicolon)?;
 
-        // Parse condition (optional expression)
         let condition = if self.check(&Token::Semicolon) {
             None
         } else {
@@ -218,23 +214,16 @@ impl Parser {
         };
         self.expect(Token::Semicolon)?;
 
-        // Parse update (optional expression)
         let update = if self.check(&Token::RParen) {
             None
         } else {
             Some(self.parse_expression()?)
         };
         self.expect(Token::RParen)?;
-
         let body = self.parse_block()?;
 
         Ok(Statement::new(
-            StatementKind::ForLoop {
-                init,
-                condition,
-                update,
-                body,
-            },
+            StatementKind::ForLoop { init, condition, update, body },
             start,
         ))
     }
