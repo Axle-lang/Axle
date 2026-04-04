@@ -1,7 +1,12 @@
 use std::fmt;
 
+/// Sentinel value marking synthetic/generated AST nodes (no source location).
+/// Cannot collide with real source positions.
+const SYNTHETIC: u32 = u32::MAX;
+
 /// Byte position within source code.
 /// Used for error reporting and source mapping.
+/// Spans with start == SYNTHETIC are synthetic nodes (generated during compilation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Span {
     pub start: u32,
@@ -10,7 +15,11 @@ pub struct Span {
 
 impl fmt::Display for Span {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}..{}", self.start, self.end)
+        if self.is_synthetic() {
+            write!(f, "<synthetic>")
+        } else {
+            write!(f, "{}..{}", self.start, self.end)
+        }
     }
 }
 
@@ -27,7 +36,11 @@ impl Span {
     }
 
     pub fn dummy() -> Span {
-        Span { start: 0, end: 0 }
+        Span { start: SYNTHETIC, end: SYNTHETIC }
+    }
+
+    pub fn is_synthetic(&self) -> bool {
+        self.start == SYNTHETIC
     }
 
     pub fn len(&self) -> u32 {

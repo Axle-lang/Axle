@@ -352,6 +352,7 @@ mod integration_tests {
             is_shared: false,
             is_atomic: false,
             is_volatile: false,
+            span: Span::dummy(),
         };
 
         let stmt = Statement::new(StatementKind::VariableDecl(var_decl), Span::new(0, 10));
@@ -711,6 +712,7 @@ mod integration_tests {
             is_shared: false,
             is_atomic: false,
             is_volatile: false,
+            span: Span::dummy(),
         };
 
         let decl = Declaration::new(
@@ -805,6 +807,7 @@ mod integration_tests {
             is_shared: false,
             is_atomic: false,
             is_volatile: false,
+            span: Span::dummy(),
         };
 
         let decl = Declaration::new(

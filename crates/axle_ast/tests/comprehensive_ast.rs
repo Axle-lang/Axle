@@ -84,8 +84,8 @@ fn test_span_merge_non_adjacent() {
 #[test]
 fn test_span_dummy() {
     let dummy = Span::dummy();
-    assert_eq!(dummy.start, 0);
-    assert_eq!(dummy.end, 0);
+    assert!(dummy.is_synthetic());
+    assert!(dummy.is_empty());
 }
 
 // ============================================================================
@@ -656,6 +656,7 @@ fn test_statement_variable_decl() {
         is_shared: false,
         is_atomic: false,
         is_volatile: false,
+        span: Span::dummy(),
     };
     let stmt = Statement::new(
         StatementKind::VariableDecl(decl),
@@ -1043,6 +1044,7 @@ fn test_decl_variable() {
         is_shared: false,
         is_atomic: false,
         is_volatile: false,
+        span: Span::dummy(),
     };
     let decl = Declaration::new(
         DeclarationKind::Variable(var),
@@ -1265,6 +1267,7 @@ fn test_program_creation() {
             is_shared: false,
             is_atomic: false,
             is_volatile: false,
+            span: Span::dummy(),
         }),
         Span::new(0, 5),
         NodeId::new(1),

@@ -77,7 +77,6 @@ impl AxleType {
                 | AxleType::F64
                 | AxleType::Bool
                 | AxleType::Char
-                | AxleType::StringType
         )
     }
 
@@ -119,7 +118,7 @@ impl AxleType {
         matches!(self, AxleType::Future(_))
     }
 
-    pub fn unwrap_future(&self) -> Option<&AxleType> {
+    pub fn as_future(&self) -> Option<&AxleType> {
         match self {
             AxleType::Future(inner) => Some(inner),
             _ => None,
@@ -141,7 +140,7 @@ mod tests {
     fn test_is_primitive() {
         assert!(AxleType::I32.is_primitive());
         assert!(AxleType::Bool.is_primitive());
-        assert!(AxleType::StringType.is_primitive());
+        assert!(!AxleType::StringType.is_primitive());
         assert!(!AxleType::Pointer(Box::new(AxleType::I32)).is_primitive());
     }
 

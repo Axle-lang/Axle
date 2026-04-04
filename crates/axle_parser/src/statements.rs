@@ -292,6 +292,7 @@ impl Parser {
                 is_shared,
                 is_atomic,
                 is_volatile,
+                span: start,
             };
             Ok(Statement::new(StatementKind::VariableDecl(decl), start))
         } else {
@@ -706,6 +707,7 @@ impl Parser {
             is_shared,
             is_atomic,
             is_volatile,
+            span: Span::dummy(),
         })
     }
 }

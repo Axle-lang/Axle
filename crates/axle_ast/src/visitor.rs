@@ -374,11 +374,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         ExpressionKind::Lambda { params: _, body, is_async: _ } => {
             match body {
                 LambdaBody::Expression(expr) => walk_expression(visitor, expr),
-                LambdaBody::Block(stmts) => {
-                    for stmt in stmts {
-                        walk_statement(visitor, stmt);
-                    }
-                }
+                LambdaBody::Block(block) => walk_block(visitor, block),
             }
         }
         ExpressionKind::Match { value, arms } => {

@@ -112,6 +112,7 @@ pub struct VariableDecl {
     pub is_shared: bool,
     pub is_atomic: bool,
     pub is_volatile: bool,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -266,6 +267,7 @@ mod tests {
             is_shared: false,
             is_atomic: false,
             is_volatile: false,
+            span: Span::dummy(),
         };
         assert_eq!(var.name, "x");
         assert_eq!(var.mutability, Mutability::Mutable);

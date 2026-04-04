@@ -1,5 +1,5 @@
 use crate::span::Span;
-use crate::statement::{Block, MatchArm, Statement};
+use crate::statement::{Block, MatchArm};
 use crate::types::AxleType;
 
 #[derive(Debug, Clone)]
@@ -281,7 +281,7 @@ pub struct LambdaParam {
 #[derive(Debug, Clone)]
 pub enum LambdaBody {
     Expression(Box<Expression>),
-    Block(Vec<Statement>),
+    Block(Block),
 }
 
 #[cfg(test)]
