@@ -519,20 +519,20 @@ impl Analyzer {
                             for (i, arg) in args.iter().enumerate() {
                                 let arg_type = self.infer_expr_type(arg)?;
                                 // Check if argument type matches parameter type
-                                if i < params.len() {
-                                    if !TypeChecker::is_assignable(&params[i], &arg_type) {
-                                        self.errors.push(
-                                            SemanticError::type_mismatch(
-                                                format!(
-                                                    "Argument {} type mismatch: expected {}, found {}",
-                                                    i,
-                                                    TypeChecker::type_display(&params[i]),
-                                                    TypeChecker::type_display(&arg_type)
-                                                ),
-                                                arg.span,
+                                if i < params.len()
+                                    && !TypeChecker::is_assignable(&params[i], &arg_type)
+                                {
+                                    self.errors.push(
+                                        SemanticError::type_mismatch(
+                                            format!(
+                                                "Argument {} type mismatch: expected {}, found {}",
+                                                i,
+                                                TypeChecker::type_display(&params[i]),
+                                                TypeChecker::type_display(&arg_type)
                                             ),
-                                        );
-                                    }
+                                            arg.span,
+                                        ),
+                                    );
                                 }
                             }
                             return Ok(*return_type);
