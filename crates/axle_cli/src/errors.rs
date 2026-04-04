@@ -1,8 +1,7 @@
 /// Unified error display across all compilation passes.
-
 pub fn print_lex_errors(path: &str, source: &str, errors: &[axle_lexer::LexError]) {
     for error in errors {
-        let (line, col) = span_to_line_col(source, error.span.start as u32);
+        let (line, col) = span_to_line_col(source, error.span.start);
         eprintln!(
             "error[LEX]: {}\n  --> {}:{}:{}",
             error.message, path, line, col

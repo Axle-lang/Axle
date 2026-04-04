@@ -3,7 +3,7 @@
 // Let llvm-sys handle all linking to avoid symbol duplication
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
@@ -24,9 +24,9 @@ fn main() {
     }
 }
 
-/// Determine LLVM root directory with fallback strategies
+/// Determine LLVM root directory
 fn determine_llvm_root() -> PathBuf {
-    // Strategy 1: Check LLVM_SYS_180_PREFIX environment variable
+    // Try LLVM_SYS_180_PREFIX environment variable
     if let Ok(prefix) = env::var("LLVM_SYS_180_PREFIX") {
         let path = PathBuf::from(&prefix);
         if is_valid_llvm_root(&path) {
@@ -34,7 +34,7 @@ fn determine_llvm_root() -> PathBuf {
         }
     }
 
-    // Strategy 2: Try to find llvm-config in PATH
+    // Try llvm-config in PATH
     if let Ok(output) = Command::new("llvm-config").arg("--prefix").output() {
         if output.status.success() {
             let prefix = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -45,25 +45,10 @@ fn determine_llvm_root() -> PathBuf {
         }
     }
 
-    // Strategy 3: Default LLVM installation paths on Windows
-    let default_paths = vec![
-        "C:\\Program Files\\LLVM",
-        "C:\\Program Files (x86)\\LLVM",
-        "D:\\Program Files\\LLVM",
-    ];
-
-    for path_str in default_paths {
-        let path = PathBuf::from(path_str);
-        if is_valid_llvm_root(&path) {
-            return path;
-        }
-    }
-
-    // Fallback to default
-    PathBuf::from("C:\\Program Files\\LLVM")
+    panic!("LLVM 18 not found. Set LLVM_SYS_180_PREFIX or ensure llvm-config is in PATH.");
 }
 
 /// Check if a directory looks like a valid LLVM installation
-fn is_valid_llvm_root(path: &PathBuf) -> bool {
+fn is_valid_llvm_root(path: &Path) -> bool {
     path.join("lib").exists() && path.join("include").exists()
 }

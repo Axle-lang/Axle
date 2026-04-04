@@ -53,7 +53,7 @@ fn main() {
             optimize,
         }) => {
             let status = if optimize {
-                format!(" (optimized)").bright_green()
+                " (optimized)".bright_green()
             } else {
                 "".normal()
             };

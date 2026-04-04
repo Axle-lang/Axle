@@ -24,12 +24,6 @@ impl TypeChecker {
         }
     }
 
-    /// Check if source type can be assigned to target type
-    ///
-    /// Returns true if:
-    /// - Types are identical
-    /// - Either type is Inferred (for bidirectional type inference)
-    /// - Source is a subtype of target (numeric promotion, etc.)
     pub fn is_assignable(target: &AxleType, source: &AxleType) -> bool {
         let target = Self::normalize(target);
         let source = Self::normalize(source);

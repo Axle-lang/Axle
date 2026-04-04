@@ -13,9 +13,7 @@ impl Parser {
 
         match self.peek() {
             Token::LBrace => {
-                // Block of statements (not an expression)
                 let block = self.parse_block()?;
-                // Return block as a statement
                 Ok(Statement::new(StatementKind::Block(Box::new(block)), start))
             }
             Token::If => self.parse_if(),
@@ -61,7 +59,6 @@ impl Parser {
                 Ok(Statement::new(StatementKind::Declaration(decl), start))
             }
             _ => {
-                // Expression statement
                 let expr = self.parse_expression()?;
                 self.expect(Token::Semicolon)?;
                 Ok(Statement::new(StatementKind::Expression(expr), start))

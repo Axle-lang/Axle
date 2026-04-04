@@ -104,7 +104,6 @@ impl<'ctx> Codegen<'ctx> {
         let llvm_type = self.type_mapper.map_type(resolved_type)?;
         self.builder
             .build_load(llvm_type, ptr, name)
-            .map(|v| v.into())
             .map_err(|_| CodegenError::LlvmError {
                 message: "Failed to load variable value".to_string(),
             })
@@ -473,7 +472,6 @@ impl<'ctx> Codegen<'ctx> {
         let llvm_type = self.type_mapper.map_type(inner_type)?;
         self.builder
             .build_load(llvm_type, ptr.into_pointer_value(), "deref")
-            .map(|v| v.into())
             .map_err(|_| CodegenError::LlvmError {
                 message: "Failed to dereference pointer".to_string(),
             })
@@ -511,7 +509,6 @@ impl<'ctx> Codegen<'ctx> {
 
         self.builder
             .build_select(cond_bool, then_val, else_val, "ternary")
-            .map(|v| v.into())
             .map_err(|_| CodegenError::LlvmError {
                 message: "Failed to build ternary select".to_string(),
             })

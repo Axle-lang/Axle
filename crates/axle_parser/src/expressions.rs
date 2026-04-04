@@ -111,7 +111,6 @@ impl Parser {
                     _ => {}
                 }
 
-                // Standard binary
                 self.advance();
                 let op = self.token_to_binary_op_with_span(&token)?;
                 let right = self.parse_expression_bp(r_bp)?;
@@ -620,7 +619,7 @@ impl Parser {
         // SAFETY: String content size never exceeds u32::MAX in practice.
         // Axle enforces a 4 GiB file size limit via Span using u32.
         let expr_offset_u32 = u32::try_from(expr_offset)
-            .unwrap_or_else(|_| u32::MAX);
+            .unwrap_or(u32::MAX);
         let base_offset = string_start
             .start
             .saturating_add(1)

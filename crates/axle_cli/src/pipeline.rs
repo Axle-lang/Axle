@@ -26,6 +26,7 @@ use axle_sema;
 /// # Returns
 /// `Ok(ir)` if compilation succeeds (LLVM IR as string)
 /// `Err(())` if any pass fails (errors already printed to stderr)
+#[allow(clippy::result_unit_err)]
 pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
     // Pass 1: Tokenize
     let tokens = match axle_lexer::tokenize(source) {
@@ -80,6 +81,7 @@ pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
 /// # Returns
 /// `Ok(())` if checks pass
 /// `Err(())` if any pass fails (errors already printed to stderr)
+#[allow(clippy::result_unit_err)]
 pub fn run_check_pipeline(source: &str, path: &str) -> Result<(), ()> {
     // Pass 1: Tokenize
     let tokens = match axle_lexer::tokenize(source) {

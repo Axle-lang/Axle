@@ -25,12 +25,10 @@ pub mod scope;
 pub mod statements;
 pub mod types;
 
-pub use codegen::Codegen;
 pub use error::CodegenError;
-pub use runtime::declare_runtime_functions;
-pub use types::TypeMapper;
 
 use axle_ast::Program;
+use codegen::Codegen;
 use inkwell::context::Context;
 
 /// Compile an Axle program to LLVM IR and optionally to native binary.

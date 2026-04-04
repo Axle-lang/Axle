@@ -520,7 +520,7 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Codegen for defer statements (push to defer stack for LIFO cleanup).
-    fn codegen_defer(&mut self, deferred: &Box<Statement>) -> Result<(), CodegenError> {
+    fn codegen_defer(&mut self, deferred: &Statement) -> Result<(), CodegenError> {
         // Defer handling: evaluate any initialization now, store cleanup action.
         // For MVP, we defer Free statements by extracting the pointer.
         match &deferred.kind {

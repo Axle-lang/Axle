@@ -98,7 +98,7 @@ impl EscapeAnalyzer {
             StatementKind::VariableDecl(var) => {
                 // Initialize pointer variables as Local
                 if let Some(init) = &var.initializer {
-                    if self.is_pointer_type(&var) {
+                    if self.is_pointer_type(var) {
                         // Check if initializer causes escape
                         if self.init_causes_escape(init, &var.name) {
                             self.states.insert(var.name.clone(), EscapeState::Escaped);
@@ -170,7 +170,7 @@ impl EscapeAnalyzer {
 
     fn is_pointer_type(&self, var: &axle_ast::declaration::VariableDecl) -> bool {
         // Check if declared type is a pointer
-        matches!(var.var_type.as_ref(), Some(t) if self.is_pointer(&t))
+        matches!(var.var_type.as_ref(), Some(t) if self.is_pointer(t))
     }
 
     fn is_pointer(&self, ty: &axle_ast::types::AxleType) -> bool {
