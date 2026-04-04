@@ -6,5 +6,3 @@ edition = "2021"
 [dependencies]
 axle_lexer = { path = "../axle_lexer" }
 axle_ast = { path = "../axle_ast" }
-logos.workspace = true
-ariadne.workspace = true

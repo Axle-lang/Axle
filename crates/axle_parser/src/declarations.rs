@@ -158,27 +158,7 @@ impl Parser {
                 let field_name = self.expect_identifier()?;
 
                 // Handle C-style array declaration: type name[] or type name[size]
-                while self.check(&Token::LBracket) {
-                    self.advance();
-                    let size = if !self.check(&Token::RBracket) {
-                        let size_expr = self.parse_expression()?;
-                        // Convert Expression to u64 size if it's an integer literal
-                        match &size_expr.kind {
-                            axle_ast::ExpressionKind::IntLiteral(n) => u64::try_from(*n)
-                                .map_err(|_| self.error("Array size must be non-negative"))?,
-                            _ => {
-                                return Err(self.error("Array size must be an integer literal, not a computed expression"));
-                            }
-                        }
-                    } else {
-                        0 // Unsized array [] has size 0 as marker
-                    };
-                    self.expect(Token::RBracket)?;
-                    field_type = axle_ast::AxleType::Array {
-                        element_type: Box::new(field_type),
-                        size: if size > 0 { Some(size) } else { None },
-                    };
-                }
+                field_type = self.parse_array_suffix(field_type)?;
 
                 // Expect comma or semicolon as separator (optional before closing brace)
                 if !self.check(&Token::RBrace)
@@ -272,27 +252,7 @@ impl Parser {
                     };
 
                 // Handle C-style array declaration: type name[] or type name[size]
-                while self.check(&Token::LBracket) {
-                    self.advance();
-                    let size = if !self.check(&Token::RBracket) {
-                        let size_expr = self.parse_expression()?;
-                        // Convert Expression to u64 size if it's an integer literal
-                        match &size_expr.kind {
-                            axle_ast::ExpressionKind::IntLiteral(n) => u64::try_from(*n)
-                                .map_err(|_| self.error("Array size must be non-negative"))?,
-                            _ => {
-                                return Err(self.error("Array size must be an integer literal, not a computed expression"));
-                            }
-                        }
-                    } else {
-                        0 // Unsized array [] has size 0 as marker
-                    };
-                    self.expect(Token::RBracket)?;
-                    field_type = axle_ast::AxleType::Array {
-                        element_type: Box::new(field_type),
-                        size: if size > 0 { Some(size) } else { None },
-                    };
-                }
+                field_type = self.parse_array_suffix(field_type)?;
 
                 // Initializers not yet supported for class fields
                 if self.check(&Token::Assign) {
@@ -379,7 +339,7 @@ impl Parser {
             let method_start = self.current_span();
 
             // Optional 'function' keyword
-            let _ = self.match_token(&Token::Function);
+            self.match_token(&Token::Function);
 
             let method_name = self.expect_identifier()?;
 

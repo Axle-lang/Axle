@@ -668,8 +668,6 @@ impl Parser {
 
     /// Parse variable declaration
     pub fn parse_variable_decl(&mut self) -> Result<axle_ast::VariableDecl, ParseError> {
-        let _start = self.current_span();
-
         // Parse optional modifiers
         let is_const = self.match_token(&Token::Const);
         let is_shared = self.match_token(&Token::Shared);
@@ -693,29 +691,7 @@ impl Parser {
             };
 
         // Handle C-style array declaration: int name[] or int name[size]
-        while self.check(&Token::LBracket) {
-            self.advance(); // consume [
-            let size = if !self.check(&Token::RBracket) {
-                let size_expr = self.parse_expression()?;
-                // Convert Expression to u64 size if it's an integer literal
-                match &size_expr.kind {
-                    axle_ast::ExpressionKind::IntLiteral(n) => u64::try_from(*n)
-                        .map_err(|_| self.error("Array size must be non-negative"))?,
-                    _ => {
-                        return Err(self.error(
-                            "Array size must be an integer literal, not a computed expression",
-                        ));
-                    }
-                }
-            } else {
-                0 // Unsized array [] has size 0 as marker
-            };
-            self.expect(Token::RBracket)?;
-            var_type = axle_ast::AxleType::Array {
-                element_type: Box::new(var_type),
-                size: if size > 0 { Some(size) } else { None },
-            };
-        }
+        var_type = self.parse_array_suffix(var_type)?;
 
         // Parse optional initializer
         let initializer = if self.match_token(&Token::Assign) {
