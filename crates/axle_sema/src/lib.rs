@@ -89,7 +89,8 @@ mod semantic_tests {
     use axle_parser::parse;
 
     /// Helper to analyze source code in tests
-    /// Panics if lexing or parsing fails (only for testing)
+    /// NOTE: Tests in this module are primarily maintained for historical reference.
+    /// New tests and duplicates should use tests.rs instead. Use analyze_code() helper there.
     fn analyze_source(source: &str) -> SemanticResult<TypedProgram> {
         let tokens = tokenize(source).expect("Test source must be valid Axle code (lexer failed)");
         let program = parse(tokens).expect("Test source must be valid Axle code (parser failed)");
@@ -287,10 +288,7 @@ mod semantic_tests {
     }
 
     // Complex expressions - marked ignore
-    #[test]
-    fn test_nested_arithmetic() {
-        assert!(analyze_source("function main(): void { auto x = (1 + 2) * 3; }").is_ok());
-    }
+    // NOTE: test_nested_arithmetic moved to tests.rs to avoid duplication
 
     #[test]
     fn test_comparison_chain() {
