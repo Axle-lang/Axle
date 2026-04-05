@@ -1,4 +1,5 @@
 function main(): void {
-    print("Hello, World!");
-    println("");
+    println("Hello, World!");
+    print("The answer is ");
+    println(42);
 }

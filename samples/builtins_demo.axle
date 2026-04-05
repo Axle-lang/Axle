@@ -1,0 +1,18 @@
+function main(): void {
+    println("=== Built-in Functions Demo ===");
+
+    println("I/O functions:");
+    print("Hello");
+    println(" World!");
+
+    println("Numeric output:");
+    println(42);
+    println(3.14);
+
+    println("System functions:");
+    println("Getting time...");
+    now();
+
+    println("Exiting...");
+    exit(0);
+}
