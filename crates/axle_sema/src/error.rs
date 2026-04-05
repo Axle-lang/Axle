@@ -75,6 +75,7 @@ impl SemanticError {
     }
 
     /// Create a duplicate declaration error
+    /// TODO(04-SEMA): Not yet integrated into analyzer
     pub fn duplicate_declaration(name: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0003,
@@ -84,6 +85,7 @@ impl SemanticError {
     }
 
     /// Create an immutable assignment error
+    /// TODO(04-SEMA): Not yet integrated into analyzer
     pub fn cannot_assign_immutable(name: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0004,
@@ -93,6 +95,7 @@ impl SemanticError {
     }
 
     /// Create an unhandled exception error with recovery hint
+    /// TODO(04-SEMA): Not yet integrated into analyzer
     pub fn unhandled_exception(exception: &str, span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0005,
@@ -121,6 +124,7 @@ impl SemanticError {
     }
 
     /// Create a type inference error with hint
+    /// TODO(04-SEMA): Not yet integrated into analyzer
     pub fn cannot_infer_type(span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0007,
