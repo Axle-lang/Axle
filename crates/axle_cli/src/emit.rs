@@ -116,16 +116,21 @@ fn link_to_executable(obj_file: &Path, output: &Path) -> Result<(), String> {
 
     let mut cmd = Command::new(&linker);
 
-    // Different linkers use different argument formats
-    if linker.ends_with("link.exe") {
-        // MSVC linker: link.exe obj_file /out:output.exe
+    // Different linkers use different argument formats and entry point syntax
+    if linker.ends_with("link.exe") || linker.ends_with("lld-link.exe") {
+        // MSVC/lld-link linker on Windows: link.exe obj_file /out:output.exe /ENTRY:main
         cmd.arg(obj_file);
         cmd.arg(format!("/out:{}", output.display()));
+        // Set main as entry point (avoids need for Windows CRT startup code)
+        cmd.arg("/ENTRY:main");
     } else {
-        // Clang/GCC style: linker obj_file -o output
+        // Unix linkers (clang/lld/gcc): linker obj_file -o output -e main
         cmd.arg(obj_file);
         cmd.arg("-o");
         cmd.arg(output);
+        // Set main as entry point on Unix-like systems
+        cmd.arg("-e");
+        cmd.arg("main");
     }
 
     let output_cmd = cmd
