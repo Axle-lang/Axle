@@ -1,0 +1,65 @@
+// Public API module with re-exports
+import {
+    ArrayList as List,
+    HashMap as Map,
+    TreeSet as SortedSet
+} from "std/collections";
+
+import {
+    sort as quickSort,
+    reverse as reverseOrder,
+    bsearch as binarySearch
+} from "std/algorithms";
+
+import {
+    File,
+    Path,
+    exists as fileExists,
+    create as createFile
+} from "std/fs";
+
+// Private implementation
+function internal_validate(object data) : bool {
+    return data != null;
+}
+
+function internal_cache_key(string key) : string {
+    return "cache:" + key;
+}
+
+// Public API
+function create_collection<T>() : List<T> {
+    List<T> list = new List<T>();
+    return list;
+}
+
+function merge_maps<K, V>(Map<K, V> m1, Map<K, V> m2) : Map<K, V> {
+    Map<K, V> result = new Map<K, V>();
+    // ... merge logic
+    return result;
+}
+
+async function load_and_process(string file_path) : object {
+    if (!fileExists(file_path)) {
+        throw new IOException("File not found");
+    }
+
+    File f = createFile(file_path);
+    string content = f.read();
+    f.close();
+
+    return parse_json(content);
+}
+
+// Export the public API
+export {
+    List,
+    Map,
+    SortedSet,
+    create_collection,
+    merge_maps,
+    load_and_process
+};
+
+// Re-export commonly used algorithms
+export { quickSort as sort, reverseOrder as reverse, binarySearch as search };

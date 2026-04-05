@@ -1,0 +1,182 @@
+// Comprehensive Axle example combining all language features
+
+import {
+    ArrayList as List,
+    HashMap as Map,
+    HashSet as Set
+} from "std/collections";
+
+import {
+    sleep,
+    current_thread,
+    spawn as spawnTask
+} from "std/concurrency";
+
+import {
+    File,
+    exists as fileExists,
+    read as readFile,
+    write as writeFile
+} from "std/fs";
+
+import { printf, sprintf } from "std/io";
+import { JSON } from "std/json";
+
+// Annotations
+@Deprecated(version = "2.0")
+@Serializable
+struct UserProfile<T> {
+    @NotNull
+    string username,
+
+    @Email
+    string contact,
+
+    @Validate(min = 0, max = 150)
+    i32 age,
+
+    metadata : Map<string, T>,
+}
+
+enum Status {
+    Pending,
+    Active,
+    Archived,
+}
+
+interface Repository<T> {
+    async function find(i32 id) : T throws NotFoundError;
+    async function save(T item) : void throws SaveError;
+}
+
+class UserRepository implements Repository<UserProfile<object>> {
+    string db_url,
+
+    function new(string url) : UserRepository {
+        UserRepository repo = new UserRepository();
+        repo.db_url = url;
+        return repo;
+    }
+
+    async function find(i32 id) : UserProfile<object> throws NotFoundError {
+        string query = sprintf("SELECT * FROM users WHERE id = %d", id);
+        object data = await query_database(this.db_url, query);
+
+        if (data == null) {
+            throw new NotFoundError(sprintf("User %d not found", id));
+        }
+
+        UserProfile<object> profile = parse_user_profile(data);
+        return profile;
+    }
+
+    async function save(UserProfile<object> item) : void throws SaveError {
+        try {
+            string json = JSON::stringify(item);
+            await write_to_database(this.db_url, json);
+        } catch (object e) {
+            throw new SaveError(sprintf("Failed to save user: %s", e));
+        }
+    }
+
+    async function list_all() : List<UserProfile<object>> {
+        List<UserProfile<object>> users = new List<UserProfile<object>>();
+        string data = await readFile("users.json");
+
+        if (data.length() > 0) {
+            object parsed = JSON::parse(data);
+            // Process parsed JSON...
+        }
+
+        return users;
+    }
+}
+
+// Generic helper function
+function cache_result<T>(
+    function() : T : loader,
+    i32 ttl_seconds
+) : function() : T {
+    object cached = null;
+    i64 cache_time = 0;
+
+    return || () : T {
+        i64 now = current_time_ms();
+        if (cached != null && (now - cache_time) < ttl_seconds * 1000) {
+            return cached as T;
+        }
+        cached = loader();
+        cache_time = now;
+        return cached as T;
+    };
+}
+
+// Higher-order async function
+async function parallel_fetch<T>(
+    ArrayList<function() : T> tasks
+) : ArrayList<T> {
+    List<Thread> threads = new List<Thread>();
+    Map<i32, T> results = new Map<i32, T>();
+
+    for (i32 i = 0; i < tasks.size(); i = i + 1) {
+        i32 idx = i;
+        function() : T task = tasks.get(i);
+
+        Thread t = spawnTask(|| {
+            T result = task();
+            results.put(idx, result);
+        });
+
+        threads.add(t);
+    }
+
+    // Wait for all threads
+    for (Thread t of threads) {
+        await t.join();
+    }
+
+    List<T> output = new List<T>();
+    for (i32 i = 0; i < results.size(); i = i + 1) {
+        output.add(results.get(i));
+    }
+
+    return output;
+}
+
+// Main entry point
+async function main() : void {
+    try {
+        // Initialize
+        UserRepository repo = new UserRepository("postgres://localhost/mydb");
+
+        printf("Fetching user profile...\n");
+        UserProfile<object> user = await repo.find(42);
+        printf("User: %s (age: %d)\n", user.username, user.age);
+
+        // Batch operations
+        printf("Loading all users...\n");
+        List<UserProfile<object>> all_users = await repo.list_all();
+        printf("Found %d users\n", all_users.size());
+
+        // Parallel tasks
+        List<function() : string> tasks = new List<function() : string>();
+        tasks.add(|| () : string { return "Task 1"; });
+        tasks.add(|| () : string { return "Task 2"; });
+        tasks.add(|| () : string { return "Task 3"; });
+
+        List<string> task_results = await parallel_fetch<string>(tasks);
+        printf("Parallel results: %d\n", task_results.size());
+
+        // Export public API
+        printf("Setup complete\n");
+
+    } catch (NotFoundError e) {
+        printf("Not found: %s\n", e.message());
+    } catch (SaveError e) {
+        printf("Save failed: %s\n", e.message());
+    } catch (object e) {
+        printf("Unexpected error\n");
+    }
+}
+
+export { UserRepository, UserProfile, Repository };

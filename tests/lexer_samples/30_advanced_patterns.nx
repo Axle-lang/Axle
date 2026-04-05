@@ -1,0 +1,86 @@
+import { ArrayList, HashMap } from "std/collections";
+import { Optional } from "std/types";
+
+enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+
+struct Config<T> {
+    value : T,
+    metadata : HashMap<string, object>,
+}
+
+function unwrap_or<T, E>(result : Result<T, E>, default_value : T) : T {
+    match (result) {
+        Result::Ok(val) => {
+            return val;
+        }
+        Result::Err(_) => {
+            return default_value;
+        }
+    }
+}
+
+function chain<T, U, V>(
+    f : function(T) : Result<U, V>,
+    g : function(U) : Result<T, V>
+) : function(T) : Result<T, V> {
+    return || (x : T) : Result<T, V> {
+        match (f(x)) {
+            Result::Ok(y) => {
+                return g(y);
+            }
+            Result::Err(e) => {
+                return Result::Err(e);
+            }
+        }
+    };
+}
+
+function process_optional<T>(opt : Optional<T>, handler : function(T) : void) : void {
+    match (opt) {
+        Optional::Some(val) => {
+            handler(val);
+        }
+        Optional::None => {
+            // Do nothing
+        }
+    }
+}
+
+// Complex lambda with capture
+function create_adder(i32 base) : function(i32) : i32 {
+    return || (x : i32) : i32 {
+        return x + base;
+    };
+}
+
+// Higher-order function
+function map<T, U>(items : ArrayList<T>, f : function(T) : U) : ArrayList<U> {
+    ArrayList<U> result = new ArrayList<U>();
+    for (T item of items) {
+        result.add(f(item));
+    }
+    return result;
+}
+
+function main() : void {
+    ArrayList<i32> numbers = new ArrayList<i32>();
+    numbers.add(1);
+    numbers.add(2);
+    numbers.add(3);
+
+    function(i32) : i32 double_it = create_adder(0);
+    ArrayList<i32> doubled = map<i32, i32>(numbers, || (x : i32) : i32 {
+        return x * 2;
+    });
+
+    Optional<string> maybe_name = Optional::Some("Alice");
+    process_optional<string>(maybe_name, || (name : string) : void {
+        printf("Hello, %s\n", name);
+    });
+
+    Result<i32, string> success = Result::Ok(42);
+    i32 value = unwrap_or<i32, string>(success, 0);
+}

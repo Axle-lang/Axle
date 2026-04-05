@@ -1,0 +1,41 @@
+import { ArrayList, HashMap } from "std/collections";
+import { Comparable } from "std/interfaces";
+
+struct Pair<T, U> {
+    first : T,
+    second : U,
+}
+
+function swap<T, U>(pair : Pair<T, U>) : Pair<U, T> {
+    Pair<U, T> result = new Pair<U, T>();
+    result.first = pair.second;
+    result.second = pair.first;
+    return result;
+}
+
+function find_max<T>(items : ArrayList<T>) : T
+    where T : Comparable<T>
+{
+    T max = items.get(0);
+    for (T item of items) {
+        if (item.compare_to(max) > 0) {
+            max = item;
+        }
+    }
+    return max;
+}
+
+function main() : void {
+    Pair<i32, string> pair = new Pair<i32, string>();
+    pair.first = 42;
+    pair.second = "answer";
+
+    Pair<string, i32> swapped = swap<i32, string>(pair);
+
+    ArrayList<i32> numbers = new ArrayList<i32>();
+    numbers.add(5);
+    numbers.add(10);
+    numbers.add(3);
+
+    i32 maximum = find_max<i32>(numbers);
+}

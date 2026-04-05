@@ -1,0 +1,46 @@
+import { File, open as openFile, exists as fileExists } from "std/fs";
+import { printf } from "std/io";
+
+async function load_config(string path) : string throws IOException, ParseError {
+    if (!fileExists(path)) {
+        throw new IOException("File not found: " + path);
+    }
+
+    File file = openFile(path);
+    string content = file.read();
+    file.close();
+
+    if (content.length() == 0) {
+        throw new ParseError("Empty config file");
+    }
+
+    return content;
+}
+
+async function process_files(ArrayList<string> paths) : i32 {
+    i32 success_count = 0;
+
+    for (string path of paths) {
+        try {
+            string config = await load_config(path);
+            printf("Loaded: %s\n", path);
+            success_count = success_count + 1;
+        } catch (IOException e) {
+            printf("IO Error: %s\n", e.message());
+        } catch (ParseError e) {
+            printf("Parse Error: %s\n", e.message());
+        }
+    }
+
+    return success_count;
+}
+
+function main() : void {
+    ArrayList<string> files = new ArrayList<string>();
+    files.add("config1.json");
+    files.add("config2.json");
+    files.add("config3.json");
+
+    i32 loaded = await process_files(files);
+    printf("Successfully loaded %d files\n", loaded);
+}

@@ -1,0 +1,48 @@
+import { String as Str, Integer } from "std/types";
+import { Deprecated, Override, SuppressWarning } from "std/annotations";
+
+@Deprecated(version = "2.0", replacement = "new_function")
+function old_function(i32 x) : i32 {
+    return x * 2;
+}
+
+struct User {
+    @Validate(pattern = "^[a-z0-9]+$")
+    string username,
+
+    @Length(min = 8, max = 128)
+    string password,
+
+    @Email
+    string email,
+}
+
+class DataProcessor {
+    @Override
+    function process(object data) : string {
+        return data.to_string();
+    }
+
+    @SuppressWarning("unused_variable")
+    function transform(ArrayList<string> items) : ArrayList<string> {
+        ArrayList<string> unused_cache = new ArrayList<string>();
+        ArrayList<string> result = new ArrayList<string>();
+
+        for (string item of items) {
+            result.add(item.to_upper_case());
+        }
+
+        return result;
+    }
+
+    @Timing(threshold_ms = 1000)
+    @Logging(level = "debug")
+    function expensive_operation() : void {
+        i32 sum = 0;
+        for (i32 i = 0; i < 1000000; i = i + 1) {
+            sum = sum + i;
+        }
+    }
+}
+
+export { old_function, User, DataProcessor };

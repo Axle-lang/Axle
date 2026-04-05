@@ -1,16 +1,49 @@
-function fetch_user(int id) : String {
-    return "User";
+import { Thread, Channel, spawn as spawnTask, join as joinTask } from "std/concurrency";
+
+async function fetch_user(i32 id) : string {
+    return "User#" + id;
+}
+
+async function fetch_all_users(ArrayList<i32> ids) : ArrayList<string> {
+    ArrayList<string> users = new ArrayList<string>();
+
+    for (i32 id of ids) {
+        string user = await fetch_user(id);
+        users.add(user);
+    }
+
+    return users;
+}
+
+function process_with_channel(Channel<string> chan) : void {
+    string msg = chan.receive();
+    printf("Got: %s\n", msg);
 }
 
 function main() : void {
-    auto result1 = spawn fetch_user(1);
-    auto result2 = spawn fetch_user(2);
+    ArrayList<i32> ids = new ArrayList<i32>();
+    ids.add(1);
+    ids.add(2);
+    ids.add(3);
 
-    auto user1 = result1;
-    auto user2 = result2;
+    // Thread spawning
+    Thread t1 = spawnTask(|| {
+        printf("Task 1\n");
+    });
 
-    shared_data<int> shared;
-    synchronized {
-        shared_data = 42;
-    }
+    Thread t2 = spawnTask(|| {
+        printf("Task 2\n");
+    });
+
+    joinTask(t1);
+    joinTask(t2);
+
+    // Channel communication
+    Channel<string> chan = new Channel<string>();
+
+    Thread sender = spawnTask(|| {
+        chan.send("Hello from thread");
+    });
+
+    process_with_channel(chan);
 }
