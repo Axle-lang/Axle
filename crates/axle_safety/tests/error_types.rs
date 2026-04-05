@@ -1,4 +1,4 @@
-use axle_ast::span::Span;
+use axle_ast::Span;
 use axle_safety::error::{AccessType, SafetyError};
 
 #[test]

@@ -1,0 +1,5 @@
+import { sqrt, pow } from "std/math";
+
+function main() : void {
+    int x = 16;
+}

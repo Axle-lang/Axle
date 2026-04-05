@@ -1188,6 +1188,7 @@ fn test_decl_import() {
         items: vec![ImportItem {
             name: "sqrt".to_string(),
             alias: None,
+            span: Span::new(0, 4),
         }],
         source: "math".to_string(),
     };

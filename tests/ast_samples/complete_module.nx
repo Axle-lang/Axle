@@ -1,0 +1,29 @@
+import { printf } from "std/io";
+import { Thread } from "std/thread";
+
+struct UserProfile {
+    id : i64,
+    name : string,
+    email : string,
+    is_active : bool,
+}
+
+export function create_user(name : string, email : string) : UserProfile {
+    var user : UserProfile;
+    user.id = 1;
+    user.name = name;
+    user.email = email;
+    user.is_active = true;
+    return user;
+}
+
+export function activate_user(user : UserProfile) : void {
+    user.is_active = true;
+    printf("User %s activated\n", user.name);
+}
+
+function send_welcome_email(email : string) : void {
+    printf("Sending welcome email to %s\n", email);
+}
+
+export { create_user, activate_user };

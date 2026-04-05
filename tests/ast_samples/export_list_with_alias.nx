@@ -1,0 +1,17 @@
+function internal_parse_json(text : string) : object {
+    return null;
+}
+
+function internal_stringify_json(obj : object) : string {
+    return "";
+}
+
+function validate_schema(obj : object, schema : string) : bool {
+    return true;
+}
+
+export {
+    internal_parse_json as parseJSON,
+    internal_stringify_json as stringifyJSON,
+    validate_schema
+};

@@ -645,6 +645,7 @@ fn test_declaration_import() {
     let import_item = ImportItem {
         name: "ArrayList".to_string(),
         alias: None,
+        span: Span::new(0, 10),
     };
 
     let import = ImportDecl {
