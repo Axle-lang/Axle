@@ -20,21 +20,7 @@ pub enum ErrorCode {
 
 impl fmt::Display for ErrorCode {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let code_str = match self {
-            ErrorCode::E0001 => "E0001",
-            ErrorCode::E0002 => "E0002",
-            ErrorCode::E0003 => "E0003",
-            ErrorCode::E0004 => "E0004",
-            ErrorCode::E0005 => "E0005",
-            ErrorCode::E0006 => "E0006",
-            ErrorCode::E0007 => "E0007",
-            ErrorCode::E0008 => "E0008",
-            ErrorCode::E0009 => "E0009",
-            ErrorCode::E0010 => "E0010",
-            ErrorCode::E0011 => "E0011",
-            ErrorCode::E0012 => "E0012",
-        };
-        f.write_str(code_str)
+        write!(f, "{:?}", self)
     }
 }
 
@@ -208,3 +194,5 @@ impl fmt::Display for SemanticError {
         Ok(())
     }
 }
+
+impl std::error::Error for SemanticError {}
