@@ -133,15 +133,15 @@ pub enum Token {
 
     // === PRIMITIVE TYPES (Java-style) ===
     #[token("byte")]
-    TypeByte,   // u8
+    TypeByte, // u8
     #[token("short")]
-    TypeShort,  // i16
+    TypeShort, // i16
     #[token("int")]
-    TypeInt,    // i32
+    TypeInt, // i32
     #[token("long")]
-    TypeLong,   // i64
+    TypeLong, // i64
     #[token("float")]
-    TypeFloat,  // f32
+    TypeFloat, // f32
     #[token("double")]
     TypeDouble, // f64
     #[token("bool")]

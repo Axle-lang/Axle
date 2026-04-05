@@ -1,5 +1,7 @@
 use crate::pattern::Pattern;
-use crate::statement::{Block, Statement, StatementKind, SwitchCase, MatchArm, CatchClause, ResourceDecl};
+use crate::statement::{
+    Block, CatchClause, MatchArm, ResourceDecl, Statement, StatementKind, SwitchCase,
+};
 
 use super::{walk_declaration, walk_expression, walk_type, AstVisitor};
 
@@ -28,13 +30,45 @@ pub trait StatementVisitor {
     fn visit_expression_stmt(&mut self, _expr: &crate::Expression) {}
     fn visit_return_some(&mut self, _expr: &crate::Expression) {}
     fn visit_return_none(&mut self) {}
-    fn visit_if(&mut self, _condition: &crate::Expression, _then_block: &Block, _else_block: &Option<Block>, _else_if: &Option<Box<Statement>>) {}
-    fn visit_for_loop(&mut self, _init: &Option<Box<Statement>>, _condition: &Option<crate::Expression>, _update: &Option<crate::Expression>, _body: &Block) {}
-    fn visit_for_of(&mut self, _pattern: &crate::pattern::ForPattern, _iterable: &crate::Expression, _body: &Block) {}
-    fn visit_for_in(&mut self, _pattern: &crate::pattern::ForPattern, _iterable: &crate::Expression, _body: &Block) {}
+    fn visit_if(
+        &mut self,
+        _condition: &crate::Expression,
+        _then_block: &Block,
+        _else_block: &Option<Block>,
+        _else_if: &Option<Box<Statement>>,
+    ) {
+    }
+    fn visit_for_loop(
+        &mut self,
+        _init: &Option<Box<Statement>>,
+        _condition: &Option<crate::Expression>,
+        _update: &Option<crate::Expression>,
+        _body: &Block,
+    ) {
+    }
+    fn visit_for_of(
+        &mut self,
+        _pattern: &crate::pattern::ForPattern,
+        _iterable: &crate::Expression,
+        _body: &Block,
+    ) {
+    }
+    fn visit_for_in(
+        &mut self,
+        _pattern: &crate::pattern::ForPattern,
+        _iterable: &crate::Expression,
+        _body: &Block,
+    ) {
+    }
     fn visit_while(&mut self, _condition: &crate::Expression, _body: &Block) {}
     fn visit_do_while(&mut self, _body: &Block, _condition: &crate::Expression) {}
-    fn visit_switch(&mut self, _value: &crate::Expression, _cases: &[SwitchCase], _default: &Option<Block>) {}
+    fn visit_switch(
+        &mut self,
+        _value: &crate::Expression,
+        _cases: &[SwitchCase],
+        _default: &Option<Block>,
+    ) {
+    }
     fn visit_match(&mut self, _value: &crate::Expression, _arms: &[MatchArm]) {}
     fn visit_defer(&mut self, _deferred: &Statement) {}
     fn visit_free(&mut self, _expr: &crate::Expression) {}
@@ -210,7 +244,12 @@ pub fn walk_stmt_tree_with_recursion(visitor: &mut dyn StatementVisitor, stmt: &
 
     // Auto-traverse children for compound statements
     match &stmt.kind {
-        StatementKind::If { then_block, else_block, else_if, .. } => {
+        StatementKind::If {
+            then_block,
+            else_block,
+            else_if,
+            ..
+        } => {
             for child in &then_block.statements {
                 walk_stmt_tree_with_recursion(visitor, child);
             }
@@ -325,10 +364,18 @@ pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
         } => {
             visitor.visit_for_loop(init, condition, update, body);
         }
-        StatementKind::ForOf { pattern, iterable, body } => {
+        StatementKind::ForOf {
+            pattern,
+            iterable,
+            body,
+        } => {
             visitor.visit_for_of(pattern, iterable, body);
         }
-        StatementKind::ForIn { pattern, iterable, body } => {
+        StatementKind::ForIn {
+            pattern,
+            iterable,
+            body,
+        } => {
             visitor.visit_for_in(pattern, iterable, body);
         }
         StatementKind::While { condition, body } => {

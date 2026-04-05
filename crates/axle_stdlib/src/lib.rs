@@ -3,12 +3,12 @@
 //! Real implementations of I/O, networking, concurrency, and collections.
 //! Types are opaque handles passed between Axle code and Rust.
 
+pub mod collections;
+pub mod concurrent;
+pub mod errors;
+pub mod ffi; // FFI exports for LLVM codegen
 pub mod io;
 pub mod net;
-pub mod concurrent;
-pub mod collections;
-pub mod ffi;  // FFI exports for LLVM codegen
-pub mod errors;
 
 pub use errors::{AxleError, AxleResult};
 

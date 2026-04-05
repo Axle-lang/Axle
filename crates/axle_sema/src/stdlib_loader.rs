@@ -56,12 +56,10 @@ impl StdlibLoader {
             .map_err(|_| StdlibLoadError::FileNotFound(path.clone()))?;
 
         // Tokenize
-        let tokens = axle_lexer::tokenize(&source_code)
-            .map_err(StdlibLoadError::LexError)?;
+        let tokens = axle_lexer::tokenize(&source_code).map_err(StdlibLoadError::LexError)?;
 
         // Parse
-        let program = axle_parser::parse(tokens)
-            .map_err(StdlibLoadError::ParseError)?;
+        let program = axle_parser::parse(tokens).map_err(StdlibLoadError::ParseError)?;
 
         // Cache and return
         self.cache.insert(source.to_string(), program);
@@ -98,11 +96,8 @@ impl StdlibLoader {
                     });
                 }
                 DeclarationKind::Interface(iface) => {
-                    let method_names: Vec<String> = iface
-                        .methods
-                        .iter()
-                        .map(|m| m.name.clone())
-                        .collect();
+                    let method_names: Vec<String> =
+                        iface.methods.iter().map(|m| m.name.clone()).collect();
                     decls.push(StdlibDecl {
                         name: iface.name.clone(),
                         kind: StdlibDeclKind::Interface { method_names },
@@ -156,8 +151,12 @@ impl std::fmt::Display for StdlibLoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::FileNotFound(path) => write!(f, "Stdlib module not found: {}", path.display()),
-            Self::ParseError(errors) => write!(f, "Failed to parse stdlib module: {} errors", errors.len()),
-            Self::LexError(errors) => write!(f, "Failed to lex stdlib module: {} errors", errors.len()),
+            Self::ParseError(errors) => {
+                write!(f, "Failed to parse stdlib module: {} errors", errors.len())
+            }
+            Self::LexError(errors) => {
+                write!(f, "Failed to lex stdlib module: {} errors", errors.len())
+            }
         }
     }
 }

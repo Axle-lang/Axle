@@ -107,11 +107,7 @@ impl<T: Clone> ArrayList<T> {
     where
         T: PartialEq,
     {
-        self.inner
-            .lock()
-            .unwrap()
-            .iter()
-            .position(|x| x == element)
+        self.inner.lock().unwrap().iter().position(|x| x == element)
     }
 }
 
@@ -157,22 +153,12 @@ impl<K: Eq + Hash + Clone, V: Clone> HashMap<K, V> {
 
     /// Get all keys
     pub fn keys(&self) -> Vec<K> {
-        self.inner
-            .lock()
-            .unwrap()
-            .keys()
-            .cloned()
-            .collect()
+        self.inner.lock().unwrap().keys().cloned().collect()
     }
 
     /// Get all values
     pub fn values(&self) -> Vec<V> {
-        self.inner
-            .lock()
-            .unwrap()
-            .values()
-            .cloned()
-            .collect()
+        self.inner.lock().unwrap().values().cloned().collect()
     }
 
     /// Clear map

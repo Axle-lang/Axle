@@ -165,10 +165,7 @@ pub extern "C" fn __axle_stdlib_concurrent_atomic_integer_get(ptr: *mut c_void) 
 
 /// Set atomic integer value
 #[no_mangle]
-pub extern "C" fn __axle_stdlib_concurrent_atomic_integer_set(
-    ptr: *mut c_void,
-    value: c_int,
-) {
+pub extern "C" fn __axle_stdlib_concurrent_atomic_integer_set(ptr: *mut c_void, value: c_int) {
     if ptr.is_null() {
         return;
     }

@@ -67,7 +67,11 @@ mod tests {
         assert!(result.is_ok(), "Failed to parse simple import");
 
         let program = result.unwrap();
-        assert_eq!(program.declarations.len(), 1, "Expected exactly 1 declaration");
+        assert_eq!(
+            program.declarations.len(),
+            1,
+            "Expected exactly 1 declaration"
+        );
 
         match &program.declarations[0].kind {
             DeclarationKind::Import(import) => {
@@ -77,7 +81,10 @@ mod tests {
                 let item = &import.items[0];
                 assert_eq!(item.name, "sqrt", "Wrong item name");
                 assert_eq!(item.alias, None, "Expected no alias");
-                assert!(!item.span.is_synthetic(), "ImportItem span must be recorded");
+                assert!(
+                    !item.span.is_synthetic(),
+                    "ImportItem span must be recorded"
+                );
             }
             other => panic!("Expected DeclarationKind::Import, got {other:?}"),
         }
@@ -91,7 +98,11 @@ mod tests {
         assert!(result.is_ok(), "Failed to parse aliased import");
 
         let program = result.unwrap();
-        assert_eq!(program.declarations.len(), 1, "Expected exactly 1 declaration");
+        assert_eq!(
+            program.declarations.len(),
+            1,
+            "Expected exactly 1 declaration"
+        );
 
         match &program.declarations[0].kind {
             DeclarationKind::Import(import) => {
@@ -101,7 +112,10 @@ mod tests {
                 let item = &import.items[0];
                 assert_eq!(item.name, "ArrayList", "Wrong item name");
                 assert_eq!(item.alias, Some("List".to_string()), "Wrong alias");
-                assert!(!item.span.is_synthetic(), "ImportItem span must be recorded");
+                assert!(
+                    !item.span.is_synthetic(),
+                    "ImportItem span must be recorded"
+                );
             }
             other => panic!("Expected DeclarationKind::Import, got {other:?}"),
         }
@@ -115,7 +129,11 @@ mod tests {
         assert!(result.is_ok(), "Failed to parse multi-item import");
 
         let program = result.unwrap();
-        assert_eq!(program.declarations.len(), 1, "Expected exactly 1 declaration");
+        assert_eq!(
+            program.declarations.len(),
+            1,
+            "Expected exactly 1 declaration"
+        );
 
         match &program.declarations[0].kind {
             DeclarationKind::Import(import) => {
@@ -125,17 +143,30 @@ mod tests {
                 // Item 1: sqrt
                 assert_eq!(import.items[0].name, "sqrt", "Item 0: wrong name");
                 assert_eq!(import.items[0].alias, None, "Item 0: expected no alias");
-                assert!(!import.items[0].span.is_synthetic(), "Item 0: span not recorded");
+                assert!(
+                    !import.items[0].span.is_synthetic(),
+                    "Item 0: span not recorded"
+                );
 
                 // Item 2: pow as power
                 assert_eq!(import.items[1].name, "pow", "Item 1: wrong name");
-                assert_eq!(import.items[1].alias, Some("power".to_string()), "Item 1: wrong alias");
-                assert!(!import.items[1].span.is_synthetic(), "Item 1: span not recorded");
+                assert_eq!(
+                    import.items[1].alias,
+                    Some("power".to_string()),
+                    "Item 1: wrong alias"
+                );
+                assert!(
+                    !import.items[1].span.is_synthetic(),
+                    "Item 1: span not recorded"
+                );
 
                 // Item 3: abs
                 assert_eq!(import.items[2].name, "abs", "Item 2: wrong name");
                 assert_eq!(import.items[2].alias, None, "Item 2: expected no alias");
-                assert!(!import.items[2].span.is_synthetic(), "Item 2: span not recorded");
+                assert!(
+                    !import.items[2].span.is_synthetic(),
+                    "Item 2: span not recorded"
+                );
             }
             other => panic!("Expected DeclarationKind::Import, got {other:?}"),
         }
@@ -154,7 +185,11 @@ mod tests {
         assert!(result.is_ok(), "Failed to parse export list");
 
         let program = result.unwrap();
-        assert_eq!(program.declarations.len(), 1, "Expected exactly 1 declaration");
+        assert_eq!(
+            program.declarations.len(),
+            1,
+            "Expected exactly 1 declaration"
+        );
 
         match &program.declarations[0].kind {
             DeclarationKind::ExportList(items) => {
@@ -187,7 +222,11 @@ mod tests {
         assert!(result.is_ok(), "Failed to parse export list with aliases");
 
         let program = result.unwrap();
-        assert_eq!(program.declarations.len(), 1, "Expected exactly 1 declaration");
+        assert_eq!(
+            program.declarations.len(),
+            1,
+            "Expected exactly 1 declaration"
+        );
 
         match &program.declarations[0].kind {
             DeclarationKind::ExportList(items) => {
@@ -195,7 +234,11 @@ mod tests {
 
                 // Item 1: internal_parse as parse
                 assert_eq!(items[0].name, "internal_parse", "Item 0: wrong name");
-                assert_eq!(items[0].alias, Some("parse".to_string()), "Item 0: wrong alias");
+                assert_eq!(
+                    items[0].alias,
+                    Some("parse".to_string()),
+                    "Item 0: wrong alias"
+                );
                 assert!(!items[0].span.is_synthetic(), "Item 0: span not recorded");
 
                 // Item 2: stringify
@@ -222,7 +265,11 @@ export { sqrt, pow, Thread };
         assert!(result.is_ok(), "Failed to parse multiple imports/exports");
 
         let program = result.unwrap();
-        assert_eq!(program.declarations.len(), 3, "Expected exactly 3 declarations (2 imports + 1 export)");
+        assert_eq!(
+            program.declarations.len(),
+            3,
+            "Expected exactly 3 declarations (2 imports + 1 export)"
+        );
 
         // Declaration 1: import { sqrt, pow } from "std/math"
         match &program.declarations[0].kind {
@@ -239,8 +286,15 @@ export { sqrt, pow, Thread };
                 assert_eq!(import.source, "std/thread", "Decl 1: wrong source");
                 assert_eq!(import.items.len(), 2, "Decl 1: expected 2 items");
                 assert_eq!(import.items[0].name, "Thread", "Decl 1, Item 0: wrong name");
-                assert_eq!(import.items[1].name, "Channel", "Decl 1, Item 1: wrong name");
-                assert_eq!(import.items[1].alias, Some("Chan".to_string()), "Decl 1, Item 1: wrong alias");
+                assert_eq!(
+                    import.items[1].name, "Channel",
+                    "Decl 1, Item 1: wrong name"
+                );
+                assert_eq!(
+                    import.items[1].alias,
+                    Some("Chan".to_string()),
+                    "Decl 1, Item 1: wrong alias"
+                );
             }
             other => panic!("Decl 1: expected Import, got {other:?}"),
         }
@@ -279,7 +333,9 @@ export { sqrt, pow, Thread };
                     assert!(
                         item.span.start < item.span.end,
                         "ImportItem[{idx}] ({}) span must be valid: start={} < end={}",
-                        item.name, item.span.start, item.span.end
+                        item.name,
+                        item.span.start,
+                        item.span.end
                     );
                 }
             }
@@ -309,7 +365,9 @@ export { sqrt, pow, Thread };
                     assert!(
                         item.span.start < item.span.end,
                         "ExportItem[{idx}] ({}) span must be valid: start={} < end={}",
-                        item.name, item.span.start, item.span.end
+                        item.name,
+                        item.span.start,
+                        item.span.end
                     );
                 }
             }

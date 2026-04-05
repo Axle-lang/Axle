@@ -7,8 +7,8 @@
 
 use super::expr_walker;
 use crate::cfg::CFG;
-use axle_ast::FunctionDecl;
 use axle_ast::visitor::StatementVisitor;
+use axle_ast::FunctionDecl;
 use std::collections::HashMap;
 
 /// Escape state of a pointer allocation.

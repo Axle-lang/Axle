@@ -14,8 +14,8 @@
 
 use super::expr_walker;
 use crate::cfg::{BlockId, CFG};
-use axle_ast::{ExpressionKind, FunctionDecl, Statement, StatementKind};
 use axle_ast::visitor::StatementVisitor;
+use axle_ast::{ExpressionKind, FunctionDecl, Statement, StatementKind};
 
 /// Instruction to defer a free() call for a variable.
 /// TODO(05-SAFETY.md): Will be used when codegen integrates defers into AST.
@@ -51,7 +51,10 @@ fn defers_or_none(defers: Vec<DeferInstruction>) -> Option<Vec<DeferInstruction>
 }
 
 /// Check if a variable declaration should have automatic defer.
-fn check_malloc_defer(var: &axle_ast::declaration::VariableDecl, func: &FunctionDecl) -> Option<Vec<DeferInstruction>> {
+fn check_malloc_defer(
+    var: &axle_ast::declaration::VariableDecl,
+    func: &FunctionDecl,
+) -> Option<Vec<DeferInstruction>> {
     let init = var.initializer.as_ref()?;
     if !is_malloc_expression(init) {
         return None;
@@ -94,9 +97,7 @@ fn find_defers_in_statement(
     match &stmt.kind {
         StatementKind::VariableDecl(var) => check_malloc_defer(var, func),
 
-        StatementKind::Block(block) => {
-            defers_or_none(scan_block_for_defers(block, func))
-        }
+        StatementKind::Block(block) => defers_or_none(scan_block_for_defers(block, func)),
 
         StatementKind::If {
             then_block,
@@ -108,9 +109,7 @@ fn find_defers_in_statement(
         StatementKind::While { body, .. }
         | StatementKind::ForLoop { body, .. }
         | StatementKind::ForOf { body, .. }
-        | StatementKind::ForIn { body, .. } => {
-            defers_or_none(scan_block_for_defers(body, func))
-        }
+        | StatementKind::ForIn { body, .. } => defers_or_none(scan_block_for_defers(body, func)),
 
         StatementKind::TryCatch { try_block, catches } => {
             let mut all_defers = scan_block_for_defers(try_block, func);
@@ -170,7 +169,10 @@ struct EscapeChecker<'a> {
 
 impl<'a> EscapeChecker<'a> {
     fn new(var_name: &'a str) -> Self {
-        Self { var_name, escapes: false }
+        Self {
+            var_name,
+            escapes: false,
+        }
     }
 }
 

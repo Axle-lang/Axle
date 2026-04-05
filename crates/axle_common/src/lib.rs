@@ -2,8 +2,8 @@
 //!
 //! Defines `Span` and `NodeId` — primitive types shared across lexer, parser, and AST.
 
-pub mod span;
 pub mod node_id;
+pub mod span;
 
-pub use span::Span;
 pub use node_id::NodeId;
+pub use span::Span;

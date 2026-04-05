@@ -8,12 +8,12 @@
 //! 5. Code generation (AST → LLVM IR)
 
 use crate::errors;
+use axle_ast::Program;
 use axle_codegen;
 use axle_lexer;
 use axle_parser;
 use axle_safety::SafetyAnalyzer;
 use axle_sema::{self, TypedProgram};
-use axle_ast::Program;
 
 /// Run passes 1-4 (lex, parse, sema, safety) and return both programs.
 ///
@@ -80,7 +80,11 @@ pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
     let (_program, typed_program) = run_analysis_pipeline(source, path)?;
 
     // Pass 5: Code generation (uses typed program for type information)
-    let ir = match axle_codegen::compile_program_with_types(&typed_program.program, path, &typed_program.type_map) {
+    let ir = match axle_codegen::compile_program_with_types(
+        &typed_program.program,
+        path,
+        &typed_program.type_map,
+    ) {
         Ok(llvm_ir) => llvm_ir,
         Err(codegen_errors) => {
             errors::print_codegen_errors(path, source, &codegen_errors);
