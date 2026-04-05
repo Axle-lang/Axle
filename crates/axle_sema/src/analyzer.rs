@@ -58,8 +58,10 @@ impl Analyzer {
     /// Panics only if two built-ins share the same name, which is a
     /// compile-time programming error in this module, not a user error.
     fn register_builtins(symbol_table: &mut SymbolTable) {
-        let builtins: &[(&str, Vec<AxleType>, AxleType)] =
-            &[("print", vec![AxleType::Inferred], AxleType::Void)];
+        let builtins: &[(&str, Vec<AxleType>, AxleType)] = &[
+            ("print", vec![AxleType::Inferred], AxleType::Void),
+            ("println", vec![AxleType::Inferred], AxleType::Void),
+        ];
 
         for (name, params, return_type) in builtins {
             let symbol = Symbol {

@@ -28,14 +28,29 @@ pub mod types;
 
 pub use error::CodegenError;
 
-use axle_ast::Program;
+use axle_ast::{AxleType, Program};
+use axle_sema::NodeKey;
 use codegen::Codegen;
 use inkwell::context::Context;
+use std::collections::HashMap;
 
 /// Compile an Axle program to LLVM IR and optionally to native binary.
 pub fn compile_program(program: &Program, module_name: &str) -> Result<String, Vec<CodegenError>> {
+    // Provide an empty type map for backward compatibility
+    compile_program_with_types(program, module_name, &HashMap::new())
+}
+
+/// Compile an Axle program with type map information from semantic analysis.
+pub fn compile_program_with_types(
+    program: &Program,
+    module_name: &str,
+    type_map: &HashMap<NodeKey, AxleType>,
+) -> Result<String, Vec<CodegenError>> {
     let context = Context::create();
     let mut codegen = Codegen::new(&context, module_name);
+
+    // Store the type map for use during codegen
+    codegen.type_map = type_map.clone();
 
     // Run the multi-pass compilation
     codegen.compile(program)?;

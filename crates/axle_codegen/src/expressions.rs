@@ -10,7 +10,8 @@
 
 use crate::codegen::Codegen;
 use crate::error::CodegenError;
-use axle_ast::{Expression, ExpressionKind};
+use axle_ast::{AxleType, Expression, ExpressionKind};
+use axle_sema::NodeKey;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
@@ -390,6 +391,11 @@ impl<'ctx> Codegen<'ctx> {
         expr: &Expression,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         if let ExpressionKind::Identifier(name) = &callee.kind {
+            // Handle builtins print/println
+            if name == "print" || name == "println" {
+                return self.codegen_print_builtin(name, args);
+            }
+
             let function =
                 self.functions
                     .get(name)
@@ -424,6 +430,138 @@ impl<'ctx> Codegen<'ctx> {
                 message: "Only direct function calls supported (MVP limitation)".to_string(),
             })
         }
+    }
+
+    /// Emit printf call for print/println builtin.
+    fn codegen_print_builtin(
+        &mut self,
+        builtin_name: &str,
+        args: &[Expression],
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        if args.is_empty() {
+            return Err(CodegenError::Internal {
+                message: "print() requires at least one argument".to_string(),
+            });
+        }
+
+        if args.len() > 1 {
+            return Err(CodegenError::Internal {
+                message: "print() takes exactly one argument (MVP)".to_string(),
+            });
+        }
+
+        let arg = &args[0];
+        let arg_value = self.codegen_expression(arg)?;
+
+        // Get printf function from runtime
+        let printf_fn = self
+            .runtime_fns
+            .get("printf")
+            .copied()
+            .ok_or(CodegenError::Internal {
+                message: "printf runtime function not declared".to_string(),
+            })?;
+
+        // Determine format string and convert argument based on type
+        // Look up the type from the type_map using the expression's span
+        let arg_type = self
+            .type_map
+            .get(&NodeKey::new(arg.span.start))
+            .cloned()
+            .ok_or(CodegenError::Internal {
+                message: "print() argument type not resolved in type map".to_string(),
+            })?;
+
+        let (format_str, printf_arg) = match &arg_type {
+            AxleType::I32 => {
+                // "%d"
+                let fmt = self.codegen_string_literal("%d")?;
+                (fmt, arg_value)
+            }
+            AxleType::I64 => {
+                // "%ld"
+                let fmt = self.codegen_string_literal("%ld")?;
+                (fmt, arg_value)
+            }
+            AxleType::F32 => {
+                // "%f"
+                let fmt = self.codegen_string_literal("%f")?;
+                (fmt, arg_value)
+            }
+            AxleType::F64 => {
+                // "%.15g" for better precision display
+                let fmt = self.codegen_string_literal("%.15g")?;
+                (fmt, arg_value)
+            }
+            AxleType::Bool => {
+                // "%d" (0 or 1)
+                let fmt = self.codegen_string_literal("%d")?;
+                (fmt, arg_value)
+            }
+            AxleType::Char => {
+                // "%c"
+                let fmt = self.codegen_string_literal("%c")?;
+                (fmt, arg_value)
+            }
+            AxleType::StringType => {
+                // String is a struct (ptr, len), extract the pointer
+                let fmt = self.codegen_string_literal("%s")?;
+
+                // Extract pointer from string struct (first field)
+                let string_ptr = arg_value.into_struct_value();
+                let ptr_val = self
+                    .builder
+                    .build_extract_value(string_ptr, 0, "str_ptr")
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to extract string pointer".to_string(),
+                    })?;
+
+                (fmt, ptr_val)
+            }
+            _ => {
+                return Err(CodegenError::Internal {
+                    message: format!("print() does not support type {:?}", arg_type),
+                });
+            }
+        };
+
+        // Extract format string pointer from struct (first field)
+        let format_struct = format_str.into_struct_value();
+        let format_ptr = self
+            .builder
+            .build_extract_value(format_struct, 0, "fmt_ptr")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to extract format string pointer".to_string(),
+            })?;
+
+        // Call printf with format string and argument
+        self.builder
+            .build_call(printf_fn, &[format_ptr.into(), printf_arg.into()], "printf_call")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to emit printf call".to_string(),
+            })?;
+
+        // Handle newline for println
+        if builtin_name == "println" {
+            let newline_fmt = self.codegen_string_literal("\n")?;
+            let newline_struct = newline_fmt.into_struct_value();
+            let newline_ptr = self
+                .builder
+                .build_extract_value(newline_struct, 0, "nl_ptr")
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to extract newline pointer".to_string(),
+                })?;
+
+            self.builder
+                .build_call(printf_fn, &[newline_ptr.into()], "printf_nl")
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to emit printf newline call".to_string(),
+                })?;
+        }
+
+        // print/println return void, but we're in an expression context expecting a value
+        // Return a dummy i32(0) that won't be used
+        Ok(self.context.i32_type().const_int(0, false).into())
     }
 
     fn codegen_array_init(

@@ -16,7 +16,8 @@ use crate::runtime::declare_runtime_functions;
 use crate::scope::ScopeStack;
 use crate::stdlib_ffi;
 use crate::types::TypeMapper;
-use axle_ast::{DeclarationKind, Program};
+use axle_ast::{AxleType, DeclarationKind, Program};
+use axle_sema::NodeKey;
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -58,6 +59,8 @@ pub struct Codegen<'ctx> {
     pub runtime_fns: HashMap<String, FunctionValue<'ctx>>,
     /// String literal constants (deduplicated).
     pub string_constants: HashMap<String, GlobalValue<'ctx>>,
+    /// Type information from semantic analysis (span.start → resolved type).
+    pub type_map: HashMap<NodeKey, AxleType>,
 
     /// Currently codegen'd function (None at global scope).
     pub current_function: Option<FunctionValue<'ctx>>,
@@ -86,6 +89,7 @@ impl<'ctx> Codegen<'ctx> {
             functions: HashMap::new(),
             runtime_fns,
             string_constants: HashMap::new(),
+            type_map: HashMap::new(),
             current_function: None,
             loop_context: Vec::new(),
             defer_stack: vec![Vec::new()], // Start with one global defer frame
