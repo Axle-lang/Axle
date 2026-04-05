@@ -6,6 +6,7 @@
 pub mod declarations;
 pub mod error;
 pub mod expressions;
+pub mod operator;
 pub mod parser;
 pub mod statements;
 pub mod types;

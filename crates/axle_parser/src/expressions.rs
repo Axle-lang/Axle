@@ -1,5 +1,6 @@
 use crate::error::ParseError;
-use crate::parser::{compound_to_binary_op, infix_binding_power, postfix_binding_power, Parser};
+use crate::operator::{infix_binding_power, postfix_binding_power};
+use crate::parser::Parser;
 use axle_ast::{
     AxleType, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, Span, StringPart,
     UnaryOp,
@@ -95,8 +96,14 @@ impl Parser {
                     | Token::StarAssign
                     | Token::SlashAssign
                     | Token::PercentAssign => {
-                        let op = compound_to_binary_op(&token)
-                            .expect("token was already matched as compound assignment operator");
+                        let op = match &token {
+                            Token::PlusAssign => axle_ast::BinaryOp::Add,
+                            Token::MinusAssign => axle_ast::BinaryOp::Sub,
+                            Token::StarAssign => axle_ast::BinaryOp::Mul,
+                            Token::SlashAssign => axle_ast::BinaryOp::Div,
+                            Token::PercentAssign => axle_ast::BinaryOp::Mod,
+                            _ => unreachable!(),
+                        };
                         self.advance();
                         let right = self.parse_expression_bp(r_bp)?;
                         left = self.make_expr(

@@ -4,26 +4,6 @@ use crate::span::Span;
 use crate::statement::Block;
 use crate::types::AxleType;
 
-/// Root of the AST: a program is a list of top-level declarations.
-#[derive(Debug, Clone)]
-pub struct Program {
-    pub declarations: Vec<Declaration>,
-    pub span: Span,
-}
-
-impl Program {
-    pub fn new(declarations: Vec<Declaration>, span: Span) -> Self {
-        Self { declarations, span }
-    }
-
-    pub fn empty(span: Span) -> Self {
-        Self {
-            declarations: vec![],
-            span,
-        }
-    }
-}
-
 /// Top-level or block-scoped declaration.
 #[derive(Debug, Clone)]
 pub struct Declaration {
@@ -229,12 +209,6 @@ pub enum AnnotationArg {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_program_creation() {
-        let program = Program::empty(Span::new(0, 0));
-        assert!(program.declarations.is_empty());
-    }
 
     #[test]
     fn test_declaration_creation() {

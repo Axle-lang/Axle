@@ -418,17 +418,15 @@ impl Parser {
             }
             self.expect(Token::RBrace)?;
             import_items
+        } else if let Token::StringLiteral(module) = self.peek() {
+            let module = module.clone();
+            self.advance();
+            vec![ImportItem {
+                name: module,
+                alias: None,
+            }]
         } else {
-            if let Token::StringLiteral(module) = self.peek() {
-                let module = module.clone();
-                self.advance();
-                vec![ImportItem {
-                    name: module,
-                    alias: None,
-                }]
-            } else {
-                return Err(self.error("Expected module name or import list"));
-            }
+            return Err(self.error("Expected module name or import list"));
         };
 
         self.expect(Token::From)?;
