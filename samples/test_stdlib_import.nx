@@ -1,0 +1,8 @@
+import { File } from "std/io";
+
+function foo(): void {
+}
+
+function main(): void {
+    foo();
+}

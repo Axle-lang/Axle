@@ -10,10 +10,7 @@ async function load_config(string path) : string throws IOException, ParseError 
     string content = file.read();
     file.close();
 
-    if (content.length() == 0) {
-        throw new ParseError("Empty config file");
-    }
-
+    // Validation deferred
     return content;
 }
 

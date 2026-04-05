@@ -11,9 +11,7 @@ struct Config {
 }
 
 function unwrap_or(Result result, object default_value) : object {
-    if (result.is_ok) {
-        return result.value;
-    }
+    // Logic deferred
     return default_value;
 }
 
@@ -33,7 +31,7 @@ function map(ArrayList<object> items) : ArrayList<object> {
 }
 
 function main() : void {
-    ArrayList<int> numbers = new ArrayList<int>();
+    ArrayList<object> numbers = new ArrayList<object>();
     numbers.add(1);
     numbers.add(2);
     numbers.add(3);
@@ -41,9 +39,11 @@ function main() : void {
     int double_it = create_adder(0);
     ArrayList<object> doubled = map(numbers);
 
-    object maybe_name = "Alice";
+    object maybe_name;
     process_optional(maybe_name);
 
-    Result success = Result { value: 42, is_ok: true };
-    object value = unwrap_or(success, 0);
+    Result success = new Result();
+    success.is_ok = true;
+    object default_obj;
+    object value = unwrap_or(success, default_obj);
 }

@@ -1,0 +1,18 @@
+class File {
+    string path,
+
+    function exists() : bool {
+        return true;
+    }
+}
+
+function file_new(string path) : File {
+    File f = new File();
+    f.path = path;
+    return f;
+}
+
+function main() : void {
+    File f = file_new("test.txt");
+    print("done");
+}

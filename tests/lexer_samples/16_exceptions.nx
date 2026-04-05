@@ -42,7 +42,7 @@ function readFile(String path) : String throws IOException, FileNotFoundExceptio
     if (path == "") {
         throw FileNotFoundException(path);
     }
-    auto content = open(path);
+    String content = path;  // Stub: real I/O deferred to stdlib
     return content;
 }
 

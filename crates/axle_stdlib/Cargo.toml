@@ -4,3 +4,8 @@ version.workspace = true
 edition = "2021"
 
 [dependencies]
+tokio = { version = "1", features = ["full"] }
+crossbeam-channel = "0.5"
+reqwest = { version = "0.11", features = ["json", "blocking"] }
+parking_lot = "0.12"
+thiserror = "1"

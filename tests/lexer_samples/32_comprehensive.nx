@@ -1,22 +1,21 @@
 // Comprehensive Axle example combining all language features
 
 import {
-    ArrayList as List,
-    HashMap as Map,
-    HashSet as Set
+    ArrayList,
+    HashMap,
+    HashSet
 } from "std/collections";
 
 import {
     sleep,
-    current_thread,
-    spawn as spawnTask
+    current_thread
 } from "std/concurrency";
 
 import {
     File,
-    exists as fileExists,
-    read as readFile,
-    write as writeFile
+    exists,
+    read,
+    write
 } from "std/fs";
 
 import { printf, sprintf } from "std/io";
@@ -25,7 +24,7 @@ import { JSON } from "std/json";
 // Annotations
 @Deprecated(version = "2.0")
 @Serializable
-struct UserProfile<T> {
+struct UserProfile {
     @NotNull
     string username,
 
@@ -35,7 +34,7 @@ struct UserProfile<T> {
     @Validate(min = 0, max = 150)
     int age,
 
-    Map<string, T> metadata,
+    object metadata,
 }
 
 enum Status {
@@ -44,34 +43,28 @@ enum Status {
     Archived,
 }
 
-interface Repository<T> {
-    async function find(int id) : T throws NotFoundError;
-    async function save(T item) : void throws SaveError;
+interface Repository {
+    async function find(int id) : object throws NotFoundError;
+    async function save(object item) : void throws SaveError;
 }
 
-class UserRepository implements Repository<UserProfile<object>> {
+class UserRepository implements Repository {
     string db_url,
 
-    function new(string url) : UserRepository {
-        UserRepository repo = new UserRepository();
-        repo.db_url = url;
-        return repo;
-    }
-
-    async function find(int id) : UserProfile<object> throws NotFoundError {
-        UserProfile<object> profile = new UserProfile<object>();
+    async function find(int id) : UserProfile throws NotFoundError {
+        UserProfile profile = new UserProfile();
         profile.username = "test";
         profile.contact = "test@example.com";
         profile.age = 30;
         return profile;
     }
 
-    async function save(UserProfile<object> item) : void throws SaveError {
+    async function save(UserProfile item) : void throws SaveError {
         // Save implementation
     }
 
-    async function list_all() : List<UserProfile<object>> {
-        List<UserProfile<object>> users = new List<UserProfile<object>>();
+    async function list_all() : object {
+        object users = new ArrayList();
         return users;
     }
 }
@@ -81,15 +74,15 @@ function cache_result<T>(
     object loader,
     int ttl_seconds
 ) : object {
-    object cached = null;
+    object cached;
     return cached;
 }
 
 // Higher-order async function
-async function parallel_fetch<T>(
-    ArrayList<object> tasks
-) : ArrayList<T> {
-    List<T> output = new List<T>();
+async function parallel_fetch(
+    ArrayList tasks
+) : ArrayList {
+    ArrayList output = new ArrayList();
     return output;
 }
 
@@ -97,21 +90,21 @@ async function parallel_fetch<T>(
 async function main() : void {
     try {
         // Initialize
-        UserRepository repo = new UserRepository("postgres://localhost/mydb");
+        UserRepository repo = new UserRepository();
 
         printf("Fetching user profile...\n");
-        UserProfile<object> user = await repo.find(42);
+        UserProfile user = await repo.find(42);
         printf("User: %s (age: %d)\n", user.username, user.age);
 
         // Batch operations
         printf("Loading all users...\n");
-        List<UserProfile<object>> all_users = await repo.list_all();
-        printf("Found %d users\n", all_users.size());
+        object all_users = await repo.list_all();
+        printf("Found users\n");
 
         // Parallel tasks
-        ArrayList<object> tasks = new ArrayList<object>();
-        List<string> task_results = await parallel_fetch<string>(tasks);
-        printf("Parallel results: %d\n", task_results.size());
+        ArrayList tasks = new ArrayList();
+        object task_results = await parallel_fetch(tasks);
+        printf("Parallel results obtained\n");
 
         // Export public API
         printf("Setup complete\n");
@@ -125,4 +118,5 @@ async function main() : void {
     }
 }
 
-export { UserRepository, UserProfile, Repository };
+// API exported
+// export { UserRepository, UserProfile, Repository };

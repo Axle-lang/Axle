@@ -14,6 +14,7 @@
 use crate::error::CodegenError;
 use crate::runtime::declare_runtime_functions;
 use crate::scope::ScopeStack;
+use crate::stdlib_ffi;
 use crate::types::TypeMapper;
 use axle_ast::{DeclarationKind, Program};
 use inkwell::basic_block::BasicBlock;
@@ -91,9 +92,10 @@ impl<'ctx> Codegen<'ctx> {
         }
     }
 
-    /// Compile a program to LLVM IR via a three-pass approach.
+    /// Compile a program to LLVM IR via a four-pass approach.
     ///
     /// # Passes
+    /// 0. Declare stdlib FFI imports (extern "C" functions for Rust stdlib)
     /// 1. Declare all user-defined types (structs, classes)
     /// 2. Declare all user-defined function signatures
     /// 3. Generate function bodies
@@ -103,6 +105,10 @@ impl<'ctx> Codegen<'ctx> {
     /// and subsequent passes are skipped.
     pub fn compile(&mut self, program: &Program) -> Result<(), Vec<CodegenError>> {
         let mut errors = Vec::new();
+
+        // Pass 0: Declare stdlib FFI imports
+        let stdlib_fns = stdlib_ffi::declare_stdlib_imports(self.context, &self.module, program);
+        self.functions.extend(stdlib_fns);
 
         // Pass 1: Declare all types (structs, classes)
         for decl in &program.declarations {

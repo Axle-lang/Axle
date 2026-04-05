@@ -23,6 +23,7 @@ pub mod functions;
 pub mod runtime;
 pub mod scope;
 pub mod statements;
+pub mod stdlib_ffi;
 pub mod types;
 
 pub use error::CodegenError;

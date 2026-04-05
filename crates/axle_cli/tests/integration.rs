@@ -150,3 +150,53 @@ fn compile_fail_type_mismatch() {
         "compile_fail/type_mismatch.nx should fail"
     );
 }
+
+// ========== STDLIB IMPORT TESTS ==========
+
+#[test]
+fn stdlib_import_file() {
+    let source = r#"
+import { File } from "std/io";
+
+function main(): void {
+}
+"#;
+    assert!(
+        run_check_pipeline(source, "stdlib_import_file.nx").is_ok(),
+        "stdlib File import should pass semantic analysis"
+    );
+}
+
+#[test]
+fn stdlib_import_atomic_integer() {
+    let source = r#"
+import { AtomicInteger } from "std/concurrent";
+
+function main(): void {
+}
+"#;
+    assert!(
+        run_check_pipeline(source, "stdlib_import_atomic.nx").is_ok(),
+        "stdlib AtomicInteger import should pass semantic analysis"
+    );
+}
+
+#[test]
+fn stdlib_multiple_imports() {
+    let source = r#"
+import { File } from "std/io";
+import { HttpClient } from "std/net";
+import { AtomicInteger } from "std/concurrent";
+
+function helper(): void {
+}
+
+function main(): void {
+    helper();
+}
+"#;
+    assert!(
+        run_check_pipeline(source, "stdlib_multiple_imports.nx").is_ok(),
+        "multiple stdlib imports should pass semantic analysis"
+    );
+}

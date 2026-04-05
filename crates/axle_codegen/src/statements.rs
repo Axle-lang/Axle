@@ -8,7 +8,7 @@
 
 use crate::codegen::{Codegen, DeferAction, LoopContext};
 use crate::error::CodegenError;
-use axle_ast::{Statement, StatementKind};
+use axle_ast::{ExpressionKind, Statement, StatementKind};
 
 impl<'ctx> Codegen<'ctx> {
     /// Generate LLVM code for a statement.
@@ -17,8 +17,44 @@ impl<'ctx> Codegen<'ctx> {
             StatementKind::VariableDecl(v) => self.codegen_variable_decl(v),
 
             StatementKind::Expression(expr) => {
-                self.codegen_expression(expr)?;
-                Ok(())
+                // Expression statements may be void (e.g., function calls that don't return)
+                // We still try to codegen them for their side effects
+                match self.codegen_expression(expr) {
+                    Ok(_) => Ok(()),
+                    Err(CodegenError::LlvmError { message })
+                        if message.contains("void but value expected") => {
+                        // This is a void function call in expression statement context
+                        // which is valid - emit the call without a return value
+                        if let ExpressionKind::FunctionCall { callee, args, .. } = &expr.kind {
+                            if let ExpressionKind::Identifier(name) = &callee.kind {
+                                let function = self.functions.get(name).copied().ok_or(
+                                    CodegenError::UndefinedFunction {
+                                        function_name: name.clone(),
+                                        span: expr.span,
+                                    },
+                                )?;
+                                let arg_values: Result<Vec<_>, _> = args
+                                    .iter()
+                                    .map(|a| self.codegen_expression(a).map(|v| v.into()))
+                                    .collect();
+                                let arg_values = arg_values?;
+                                self.builder
+                                    .build_call(function, &arg_values, "call")
+                                    .map_err(|_| CodegenError::LlvmError {
+                                        message: "Failed to emit void function call".to_string(),
+                                    })?;
+                                Ok(())
+                            } else {
+                                Err(CodegenError::Internal {
+                                    message: "Only direct function calls supported".to_string(),
+                                })
+                            }
+                        } else {
+                            Err(CodegenError::LlvmError { message })
+                        }
+                    }
+                    Err(e) => Err(e),
+                }
             }
 
             StatementKind::Return(expr) => self.codegen_return(expr),

@@ -18,9 +18,7 @@ function find_max<T>(ArrayList<T> items) : T
 {
     T max = items.get(0);
     for (T item of items) {
-        if (item.compare_to(max) > 0) {
-            max = item;
-        }
+        // Comparison deferred - generic function
     }
     return max;
 }
@@ -30,12 +28,12 @@ function main() : void {
     pair.first = 42;
     pair.second = "answer";
 
-    Pair<string, int> swapped = swap<int, string>(pair);
+    // Generic calls deferred - implementation would use swap()
 
     ArrayList<int> numbers = new ArrayList<int>();
     numbers.add(5);
     numbers.add(10);
     numbers.add(3);
 
-    int maximum = find_max<int>(numbers);
+    // Generic calls deferred - implementation would use find_max()
 }

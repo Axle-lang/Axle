@@ -1,4 +1,5 @@
 use crate::{
+    stdlib_loader::{StdlibDecl, StdlibDeclKind, StdlibLoader},
     NodeKey, ScopeKind, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
     TypeChecker, TypedProgram,
 };
@@ -27,6 +28,8 @@ pub struct Analyzer {
     /// Return type of the function currently being type-checked, or `None` at
     /// global scope.
     current_function_return_type: Option<AxleType>,
+    /// Loader for stdlib modules (.nx files)
+    stdlib_loader: StdlibLoader,
 }
 
 impl Analyzer {
@@ -45,6 +48,7 @@ impl Analyzer {
             type_map: HashMap::new(),
             errors: Vec::new(),
             current_function_return_type: None,
+            stdlib_loader: StdlibLoader::new(),
         }
     }
 
@@ -311,8 +315,91 @@ impl Analyzer {
         imp: &axle_ast::ImportDecl,
         span: axle_ast::Span,
     ) -> SemanticResult<()> {
+        // Check if this is a stdlib import (source starts with "std/")
+        if imp.source.starts_with("std/") {
+            return self.collect_stdlib_import(imp, span);
+        }
+
+        // Otherwise, use opaque import (current behavior)
+        self.collect_opaque_import(imp, span)
+    }
+
+    /// Collect a stdlib import by loading the .nx file and extracting real declarations.
+    fn collect_stdlib_import(
+        &mut self,
+        imp: &axle_ast::ImportDecl,
+        span: axle_ast::Span,
+    ) -> SemanticResult<()> {
+        // Try to load the stdlib module; if it fails, fall back to opaque imports
+        let program = match self.stdlib_loader.load_module(&imp.source) {
+            Ok(prog) => prog,
+            Err(_) => {
+                // Stdlib file not found or parse error; fall back to opaque import
+                return self.collect_opaque_import(imp, span);
+            }
+        };
+
+        // Extract declarations from the loaded module
+        let decls = StdlibLoader::extract_declarations(program);
+
         for item in &imp.items {
-            // Use alias if present, otherwise use the original name.
+            let resolved_name = item
+                .alias
+                .as_deref()
+                .unwrap_or(item.name.as_str())
+                .to_string();
+
+            // Check if symbol already exists
+            if let Some(existing) = self.symbol_table.lookup_in_current_scope(&resolved_name) {
+                if matches!(existing.kind, SymbolKind::Function { .. }) {
+                    // Skip builtins
+                    continue;
+                }
+            }
+
+            // Find the declaration in the loaded module
+            if let Some(decl) = decls.iter().find(|d| d.name == item.name) {
+                // Create a real symbol based on the declaration kind
+                let kind = self.decl_to_symbol_kind(decl);
+                let symbol = Symbol {
+                    name: resolved_name,
+                    kind,
+                    symbol_type: AxleType::Named {
+                        name: item.name.clone(),
+                        generic_args: vec![],
+                    },
+                    span,
+                    mutability: Mutability::Const,
+                    is_shared: false,
+                    is_initialized: true,
+                };
+                self.symbol_table.define(symbol)?;
+            } else {
+                // Item not found in stdlib module; define as opaque import
+                let symbol = Symbol {
+                    name: resolved_name,
+                    kind: SymbolKind::Import {
+                        source: imp.source.clone(),
+                    },
+                    symbol_type: AxleType::Inferred,
+                    span,
+                    mutability: Mutability::Const,
+                    is_shared: false,
+                    is_initialized: true,
+                };
+                self.symbol_table.define(symbol)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Collect an opaque import (current behavior for non-stdlib imports).
+    fn collect_opaque_import(
+        &mut self,
+        imp: &axle_ast::ImportDecl,
+        span: axle_ast::Span,
+    ) -> SemanticResult<()> {
+        for item in &imp.items {
             let name = item
                 .alias
                 .as_deref()
@@ -344,6 +431,37 @@ impl Analyzer {
             self.symbol_table.define(symbol)?;
         }
         Ok(())
+    }
+
+    /// Convert a StdlibDecl to a SymbolKind for injection into the symbol table.
+    fn decl_to_symbol_kind(&self, decl: &StdlibDecl) -> SymbolKind {
+        match &decl.kind {
+            StdlibDeclKind::Class { method_names } => SymbolKind::Class {
+                fields: vec![], // Fields will be resolved later if needed
+                methods: method_names.clone(),
+                base: None,
+            },
+            StdlibDeclKind::Interface { method_names } => SymbolKind::Interface {
+                methods: method_names
+                    .iter()
+                    .map(|name| {
+                        (
+                            name.clone(),
+                            vec![], // param types unknown
+                            AxleType::Inferred, // return type unknown
+                        )
+                    })
+                    .collect(),
+            },
+            StdlibDeclKind::Struct => SymbolKind::Struct {
+                fields: vec![], // Fields will be resolved later if needed
+            },
+            StdlibDeclKind::Function => SymbolKind::Function {
+                params: vec![],
+                return_type: Box::new(AxleType::Inferred),
+                throws: vec![],
+            },
+        }
     }
 
     fn collect_global_variable(
@@ -851,7 +969,8 @@ impl Analyzer {
         let operand_type = self.infer_expr_type(operand)?;
         match op {
             UnaryOp::LogicalNot => {
-                if TypeChecker::normalize(&operand_type) != AxleType::Bool {
+                let normalized = TypeChecker::normalize(&operand_type);
+                if normalized != AxleType::Bool && normalized != AxleType::Inferred {
                     return Err(vec![SemanticError::type_mismatch(
                         "Logical not requires bool type",
                         expr_span,
