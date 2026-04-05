@@ -59,8 +59,13 @@ impl Analyzer {
     /// compile-time programming error in this module, not a user error.
     fn register_builtins(symbol_table: &mut SymbolTable) {
         let builtins: &[(&str, Vec<AxleType>, AxleType)] = &[
+            // I/O
             ("print", vec![AxleType::Inferred], AxleType::Void),
             ("println", vec![AxleType::Inferred], AxleType::Void),
+            // System
+            ("exit", vec![AxleType::I32], AxleType::Void),
+            ("sleep", vec![AxleType::I64], AxleType::Void),
+            ("now", vec![], AxleType::I64),
         ];
 
         for (name, params, return_type) in builtins {
@@ -209,23 +214,24 @@ impl Analyzer {
         c: &axle_ast::ClassDecl,
         span: axle_ast::Span,
     ) -> SemanticResult<()> {
-        let (fields, methods) = c.members.iter().fold(
-            (Vec::new(), Vec::new()),
-            |(mut fields, mut methods), m| {
-                match m {
-                    axle_ast::ClassMember::Field(f) => {
-                        fields.push((f.name.clone(), f.field_type.clone()));
+        let (fields, methods) =
+            c.members
+                .iter()
+                .fold((Vec::new(), Vec::new()), |(mut fields, mut methods), m| {
+                    match m {
+                        axle_ast::ClassMember::Field(f) => {
+                            fields.push((f.name.clone(), f.field_type.clone()));
+                        }
+                        axle_ast::ClassMember::Method(f) => {
+                            methods.push(f.name.clone());
+                        }
+                        axle_ast::ClassMember::Constructor(_)
+                        | axle_ast::ClassMember::Destructor(_) => {
+                            // Constructors and destructors are not tracked in the symbol table
+                        }
                     }
-                    axle_ast::ClassMember::Method(f) => {
-                        methods.push(f.name.clone());
-                    }
-                    axle_ast::ClassMember::Constructor(_) | axle_ast::ClassMember::Destructor(_) => {
-                        // Constructors and destructors are not tracked in the symbol table
-                    }
-                }
-                (fields, methods)
-            },
-        );
+                    (fields, methods)
+                });
         let symbol = Symbol {
             name: c.name.clone(),
             kind: SymbolKind::Class {
@@ -449,7 +455,7 @@ impl Analyzer {
                     .map(|name| {
                         (
                             name.clone(),
-                            vec![], // param types unknown
+                            vec![],             // param types unknown
                             AxleType::Inferred, // return type unknown
                         )
                     })
@@ -557,8 +563,16 @@ impl Analyzer {
                 update,
                 body,
             } => self.check_for_loop(init, condition, update, body),
-            StatementKind::ForOf { pattern, iterable, body } => self.check_for_iter(pattern, iterable, body),
-            StatementKind::ForIn { pattern, iterable, body } => self.check_for_iter(pattern, iterable, body),
+            StatementKind::ForOf {
+                pattern,
+                iterable,
+                body,
+            } => self.check_for_iter(pattern, iterable, body),
+            StatementKind::ForIn {
+                pattern,
+                iterable,
+                body,
+            } => self.check_for_iter(pattern, iterable, body),
             StatementKind::Break => {
                 if !self.symbol_table.is_in_loop() {
                     self.errors
@@ -740,9 +754,11 @@ impl Analyzer {
         // Extract element type from iterable
         let element_type = match &iterable.kind {
             // For range expressions (e.g., 0..10), infer from the left operand
-            axle_ast::ExpressionKind::Binary { left, op: axle_ast::BinaryOp::Range, .. } => {
-                self.infer_expr_type(left)?
-            }
+            axle_ast::ExpressionKind::Binary {
+                left,
+                op: axle_ast::BinaryOp::Range,
+                ..
+            } => self.infer_expr_type(left)?,
             // For arrays/collections, try to extract the element type
             _ => {
                 // If the iterable type is a generic type like ArrayList<T> or  similar,
@@ -1122,8 +1138,10 @@ impl Analyzer {
             return Ok(AxleType::StringType);
         }
         // Numeric addition (allow Inferred since it can be any type)
-        let left_is_numeric = TypeChecker::is_numeric(&left_norm) || matches!(left_norm, AxleType::Inferred);
-        let right_is_numeric = TypeChecker::is_numeric(&right_norm) || matches!(right_norm, AxleType::Inferred);
+        let left_is_numeric =
+            TypeChecker::is_numeric(&left_norm) || matches!(left_norm, AxleType::Inferred);
+        let right_is_numeric =
+            TypeChecker::is_numeric(&right_norm) || matches!(right_norm, AxleType::Inferred);
         if left_is_numeric && right_is_numeric {
             // Prefer the non-inferred type
             if matches!(left_norm, AxleType::Inferred) {
@@ -1147,7 +1165,8 @@ impl Analyzer {
         span: axle_ast::Span,
     ) -> SemanticResult<AxleType> {
         let left_is_numeric = TypeChecker::is_numeric(left) || matches!(left, AxleType::Inferred);
-        let right_is_numeric = TypeChecker::is_numeric(right) || matches!(right, AxleType::Inferred);
+        let right_is_numeric =
+            TypeChecker::is_numeric(right) || matches!(right, AxleType::Inferred);
         if !left_is_numeric || !right_is_numeric {
             return Err(vec![SemanticError::type_mismatch(
                 "Arithmetic operator requires numeric types",

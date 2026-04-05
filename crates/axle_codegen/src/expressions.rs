@@ -396,14 +396,16 @@ impl<'ctx> Codegen<'ctx> {
                 return self.codegen_print_builtin(name, args);
             }
 
-            let function =
-                self.functions
-                    .get(name)
-                    .copied()
-                    .ok_or(CodegenError::UndefinedFunction {
-                        function_name: name.clone(),
-                        span: expr.span,
-                    })?;
+            // Look up function in user-defined functions first, then in runtime functions
+            let function = self
+                .functions
+                .get(name)
+                .copied()
+                .or_else(|| self.runtime_fns.get(name).copied())
+                .ok_or(CodegenError::UndefinedFunction {
+                    function_name: name.clone(),
+                    span: expr.span,
+                })?;
 
             let arg_values: Result<Vec<_>, _> = args
                 .iter()
@@ -536,7 +538,11 @@ impl<'ctx> Codegen<'ctx> {
 
         // Call printf with format string and argument
         self.builder
-            .build_call(printf_fn, &[format_ptr.into(), printf_arg.into()], "printf_call")
+            .build_call(
+                printf_fn,
+                &[format_ptr.into(), printf_arg.into()],
+                "printf_call",
+            )
             .map_err(|_| CodegenError::LlvmError {
                 message: "Failed to emit printf call".to_string(),
             })?;
@@ -656,9 +662,9 @@ impl<'ctx> Codegen<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_common::Span;
     use axle_ast::types::AxleType;
     use axle_ast::{Expression, ExpressionKind};
+    use axle_common::Span;
     use inkwell::context::Context;
 
     /// Test that integer literals can be evaluated.

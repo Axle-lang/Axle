@@ -22,17 +22,21 @@ impl<'ctx> Codegen<'ctx> {
                 match self.codegen_expression(expr) {
                     Ok(_) => Ok(()),
                     Err(CodegenError::LlvmError { message })
-                        if message.contains("void but value expected") => {
+                        if message.contains("void but value expected") =>
+                    {
                         // This is a void function call in expression statement context
                         // which is valid - emit the call without a return value
                         if let ExpressionKind::FunctionCall { callee, args, .. } = &expr.kind {
                             if let ExpressionKind::Identifier(name) = &callee.kind {
-                                let function = self.functions.get(name).copied().ok_or(
-                                    CodegenError::UndefinedFunction {
+                                let function = self
+                                    .functions
+                                    .get(name)
+                                    .copied()
+                                    .or_else(|| self.runtime_fns.get(name).copied())
+                                    .ok_or(CodegenError::UndefinedFunction {
                                         function_name: name.clone(),
                                         span: expr.span,
-                                    },
-                                )?;
+                                    })?;
                                 let arg_values: Result<Vec<_>, _> = args
                                     .iter()
                                     .map(|a| self.codegen_expression(a).map(|v| v.into()))
@@ -614,9 +618,9 @@ impl<'ctx> Codegen<'ctx> {
 mod tests {
     use super::*;
     use axle_ast::declaration::VariableDecl;
-    use axle_common::Span;
     use axle_ast::types::AxleType;
     use axle_ast::{Block, Expression, ExpressionKind};
+    use axle_common::Span;
     use inkwell::context::Context;
 
     fn create_i32_literal(value: i32) -> Expression {

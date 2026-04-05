@@ -81,6 +81,33 @@ pub fn declare_runtime_functions<'ctx>(
     };
     functions.insert("__axle_spawn".to_string(), spawn_fn);
 
+    // System functions
+    // exit(i32) -> void
+    let exit_fn = {
+        let i32_type = context.i32_type();
+        let void_type = context.void_type();
+        let fn_type = void_type.fn_type(&[i32_type.into()], false);
+        module.add_function("exit", fn_type, None)
+    };
+    functions.insert("exit".to_string(), exit_fn);
+
+    // sleep(i64) -> void
+    let sleep_fn = {
+        let i64_type = context.i64_type();
+        let void_type = context.void_type();
+        let fn_type = void_type.fn_type(&[i64_type.into()], false);
+        module.add_function("__axle_sleep", fn_type, None)
+    };
+    functions.insert("sleep".to_string(), sleep_fn);
+
+    // now() -> i64
+    let now_fn = {
+        let i64_type = context.i64_type();
+        let fn_type = i64_type.fn_type(&[], false);
+        module.add_function("__axle_now", fn_type, None)
+    };
+    functions.insert("now".to_string(), now_fn);
+
     functions
 }
 
@@ -94,15 +121,25 @@ mod tests {
         let module = context.create_module("test");
         let funcs = declare_runtime_functions(&context, &module);
 
+        // Memory functions
         assert!(funcs.contains_key("malloc"));
         assert!(funcs.contains_key("free"));
         assert!(funcs.contains_key("memcpy"));
         assert!(funcs.contains_key("memset"));
+
+        // I/O functions
         assert!(funcs.contains_key("printf"));
         assert!(funcs.contains_key("__axle_print"));
+
+        // Runtime functions
         assert!(funcs.contains_key("__axle_spawn"));
 
-        assert_eq!(funcs.len(), 7);
+        // System functions
+        assert!(funcs.contains_key("exit"));
+        assert!(funcs.contains_key("sleep"));
+        assert!(funcs.contains_key("now"));
+
+        assert_eq!(funcs.len(), 10);
     }
 
     /// Test that malloc has the correct parameter count.
