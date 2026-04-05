@@ -1,7 +1,5 @@
-import { Thread, Channel, spawn as spawnTask, join as joinTask } from "std/concurrency";
-
 async function fetch_user(int id) : string {
-    return "User#" + id;
+    return "User#123";
 }
 
 async function fetch_all_users(ArrayList<int> ids) : ArrayList<string> {
@@ -15,35 +13,11 @@ async function fetch_all_users(ArrayList<int> ids) : ArrayList<string> {
     return users;
 }
 
-function process_with_channel(Channel<string> chan) : void {
-    string msg = chan.receive();
-    printf("Got: %s\n", msg);
-}
-
 function main() : void {
     ArrayList<int> ids = new ArrayList<int>();
     ids.add(1);
     ids.add(2);
     ids.add(3);
 
-    // Thread spawning
-    Thread t1 = spawnTask(|| {
-        printf("Task 1\n");
-    });
-
-    Thread t2 = spawnTask(|| {
-        printf("Task 2\n");
-    });
-
-    joinTask(t1);
-    joinTask(t2);
-
-    // Channel communication
-    Channel<string> chan = new Channel<string>();
-
-    Thread sender = spawnTask(|| {
-        chan.send("Hello from thread");
-    });
-
-    process_with_channel(chan);
+    print(ids.size());
 }

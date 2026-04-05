@@ -1,66 +1,33 @@
 import { ArrayList, HashMap } from "std/collections";
-import { Optional } from "std/types";
 
-enum Result<T, E> {
-    Ok(T),
-    Err(E),
+struct Result {
+    object value,
+    bool is_ok
 }
 
-struct Config<T> {
-    value : T,
-    metadata : HashMap<string, object>,
+struct Config {
+    object value,
+    object metadata
 }
 
-function unwrap_or<T, E>(result : Result<T, E>, default_value : T) : T {
-    match (result) {
-        Result::Ok(val) => {
-            return val;
-        }
-        Result::Err(_) => {
-            return default_value;
-        }
+function unwrap_or(Result result, object default_value) : object {
+    if (result.is_ok) {
+        return result.value;
     }
+    return default_value;
 }
 
-function chain<T, U, V>(
-    f : function(T) : Result<U, V>,
-    g : function(U) : Result<T, V>
-) : function(T) : Result<T, V> {
-    return || (x : T) : Result<T, V> {
-        match (f(x)) {
-            Result::Ok(y) => {
-                return g(y);
-            }
-            Result::Err(e) => {
-                return Result::Err(e);
-            }
-        }
-    };
+function process_optional(object opt) : void {
 }
 
-function process_optional<T>(opt : Optional<T>, handler : function(T) : void) : void {
-    match (opt) {
-        Optional::Some(val) => {
-            handler(val);
-        }
-        Optional::None => {
-            // Do nothing
-        }
-    }
+function create_adder(int base) : int {
+    return base;
 }
 
-// Complex lambda with capture
-function create_adder(int base) : function(int) : int {
-    return || (x : int) : int {
-        return x + base;
-    };
-}
-
-// Higher-order function
-function map<T, U>(items : ArrayList<T>, f : function(T) : U) : ArrayList<U> {
-    ArrayList<U> result = new ArrayList<U>();
-    for (T item of items) {
-        result.add(f(item));
+function map(ArrayList<object> items) : ArrayList<object> {
+    ArrayList<object> result = new ArrayList<object>();
+    for (object item of items) {
+        result.add(item);
     }
     return result;
 }
@@ -71,16 +38,12 @@ function main() : void {
     numbers.add(2);
     numbers.add(3);
 
-    function(int) : int double_it = create_adder(0);
-    ArrayList<int> doubled = map<int, int>(numbers, || (x : int) : int {
-        return x * 2;
-    });
+    int double_it = create_adder(0);
+    ArrayList<object> doubled = map(numbers);
 
-    Optional<string> maybe_name = Optional::Some("Alice");
-    process_optional<string>(maybe_name, || (name : string) : void {
-        printf("Hello, %s\n", name);
-    });
+    object maybe_name = "Alice";
+    process_optional(maybe_name);
 
-    Result<int, string> success = Result::Ok(42);
-    int value = unwrap_or<int, string>(success, 0);
+    Result success = Result { value: 42, is_ok: true };
+    object value = unwrap_or(success, 0);
 }

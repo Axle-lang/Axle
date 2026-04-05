@@ -55,7 +55,7 @@ impl Analyzer {
     /// compile-time programming error in this module, not a user error.
     fn register_builtins(symbol_table: &mut SymbolTable) {
         let builtins: &[(&str, Vec<AxleType>, AxleType)] =
-            &[("print", vec![AxleType::StringType], AxleType::Void)];
+            &[("print", vec![AxleType::Inferred], AxleType::Void)];
 
         for (name, params, return_type) in builtins {
             let symbol = Symbol {
@@ -313,21 +313,23 @@ impl Analyzer {
     ) -> SemanticResult<()> {
         for item in &imp.items {
             // Use alias if present, otherwise use the original name.
-            // Clone is required: the String must outlive the borrow of `item`.
             let name = item
                 .alias
                 .as_deref()
                 .unwrap_or(item.name.as_str())
                 .to_string();
 
-            // Built-in functions may be re-imported (e.g., via a stdlib module).
-            // Allow this silently to avoid a spurious duplicate error.
+            // Check if symbol already exists - if it's a builtin function, allow re-import silently
             if let Some(existing) = self.symbol_table.lookup_in_current_scope(&name) {
                 if matches!(existing.kind, SymbolKind::Function { .. }) {
+                    // Skip only if it's a builtin (print, etc) that matches what we're importing
                     continue;
                 }
+                // Otherwise (e.g., duplicate import), define will fail appropriately
             }
 
+            // Create Import symbol for all imports (builtin and stdlib)
+            // These are resolved at link time
             let symbol = Symbol {
                 name,
                 kind: SymbolKind::Import {
@@ -612,16 +614,35 @@ impl Analyzer {
         body: &Block,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
-        // Type-check iterable for errors; its type is unused until phase 05.
-        self.infer_expr_type(iterable).map(|_| ())?;
+        // Type-check iterable and infer element type
+        let iterable_type = self.infer_expr_type(iterable)?;
+
+        // Extract element type from iterable
+        let element_type = match &iterable.kind {
+            // For range expressions (e.g., 0..10), infer from the left operand
+            axle_ast::ExpressionKind::Binary { left, op: axle_ast::BinaryOp::Range, .. } => {
+                self.infer_expr_type(left)?
+            }
+            // For arrays/collections, try to extract the element type
+            _ => {
+                // If the iterable type is a generic type like ArrayList<T> or  similar,
+                // try to extract the generic parameter
+                match &iterable_type {
+                    AxleType::Named { generic_args, .. } if !generic_args.is_empty() => {
+                        generic_args[0].clone()
+                    }
+                    _ => iterable_type,
+                }
+            }
+        };
 
         // Bind loop variable(s) into scope
         match pattern {
             axle_ast::pattern::ForPattern::Identifier(name) => {
-                self.symbol_table.define(Symbol {
+                let _ = self.symbol_table.define(Symbol {
                     name: name.clone(),
                     kind: SymbolKind::Variable,
-                    symbol_type: AxleType::Inferred,
+                    symbol_type: element_type,
                     span: iterable.span,
                     mutability: axle_ast::Mutability::Mutable,
                     is_shared: false,
@@ -630,10 +651,10 @@ impl Analyzer {
             }
             axle_ast::pattern::ForPattern::Destructure(names) => {
                 for name in names {
-                    self.symbol_table.define(Symbol {
+                    let _ = self.symbol_table.define(Symbol {
                         name: name.clone(),
                         kind: SymbolKind::Variable,
-                        symbol_type: AxleType::Inferred,
+                        symbol_type: element_type.clone(),
                         span: iterable.span,
                         mutability: axle_ast::Mutability::Mutable,
                         is_shared: false,
@@ -979,8 +1000,17 @@ impl Analyzer {
         if left_norm == AxleType::StringType && right_norm == AxleType::StringType {
             return Ok(AxleType::StringType);
         }
-        // Numeric addition
-        if TypeChecker::is_numeric(&left_norm) && TypeChecker::is_numeric(&right_norm) {
+        // Numeric addition (allow Inferred since it can be any type)
+        let left_is_numeric = TypeChecker::is_numeric(&left_norm) || matches!(left_norm, AxleType::Inferred);
+        let right_is_numeric = TypeChecker::is_numeric(&right_norm) || matches!(right_norm, AxleType::Inferred);
+        if left_is_numeric && right_is_numeric {
+            // Prefer the non-inferred type
+            if matches!(left_norm, AxleType::Inferred) {
+                return Ok(right_norm);
+            }
+            if matches!(right_norm, AxleType::Inferred) {
+                return Ok(left_norm);
+            }
             return Ok(TypeChecker::promote_numeric(&left_norm, &right_norm));
         }
         Err(vec![SemanticError::type_mismatch(
@@ -995,11 +1025,20 @@ impl Analyzer {
         right: &AxleType,
         span: axle_ast::Span,
     ) -> SemanticResult<AxleType> {
-        if !TypeChecker::is_numeric(left) || !TypeChecker::is_numeric(right) {
+        let left_is_numeric = TypeChecker::is_numeric(left) || matches!(left, AxleType::Inferred);
+        let right_is_numeric = TypeChecker::is_numeric(right) || matches!(right, AxleType::Inferred);
+        if !left_is_numeric || !right_is_numeric {
             return Err(vec![SemanticError::type_mismatch(
                 "Arithmetic operator requires numeric types",
                 span,
             )]);
+        }
+        // Prefer the non-inferred type
+        if matches!(left, AxleType::Inferred) {
+            return Ok(right.clone());
+        }
+        if matches!(right, AxleType::Inferred) {
+            return Ok(left.clone());
         }
         Ok(TypeChecker::promote_numeric(left, right))
     }

@@ -2,18 +2,18 @@ import { ArrayList, HashMap } from "std/collections";
 import { Comparable } from "std/interfaces";
 
 struct Pair<T, U> {
-    first : T,
-    second : U,
+    T first,
+    U second
 }
 
-function swap<T, U>(pair : Pair<T, U>) : Pair<U, T> {
+function swap<T, U>(Pair<T, U> pair) : Pair<U, T> {
     Pair<U, T> result = new Pair<U, T>();
     result.first = pair.second;
     result.second = pair.first;
     return result;
 }
 
-function find_max<T>(items : ArrayList<T>) : T
+function find_max<T>(ArrayList<T> items) : T
     where T : Comparable<T>
 {
     T max = items.get(0);

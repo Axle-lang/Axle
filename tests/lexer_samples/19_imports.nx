@@ -3,7 +3,7 @@ import { read_file as readFile, write_file as writeFile } from "std/io";
 import { File, Path as FilePath } from "std/fs";
 import { Thread, spawn as spawnThread, Channel as Chan } from "std/concurrency";
 
-function calculate_stats(values : ArrayList<double>) : double {
+function calculate_stats(ArrayList<double> values) : double {
     double sum = 0.0;
     for (double v of values) {
         sum = sum + sqrt(v);
