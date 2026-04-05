@@ -1,6 +1,6 @@
-use crate::span::Span;
 use crate::statement::{Block, MatchArm};
 use crate::types::AxleType;
+use axle_common::Span;
 
 #[derive(Debug, Clone)]
 pub struct Expression {

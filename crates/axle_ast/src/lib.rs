@@ -5,15 +5,14 @@
 
 pub mod declaration;
 pub mod expression;
-pub mod node_id;
 pub mod pattern;
 pub mod program;
-pub mod span;
 pub mod statement;
 pub mod types;
 pub mod visitor;
 
 // Re-export commonly used types
+pub use axle_common::{NodeId, Span};
 pub use declaration::{
     Annotation, AnnotationArg, ClassDecl, ClassMember, ConstructorDecl, Declaration,
     DeclarationKind, EnumDecl, EnumVariant, FunctionDecl, GenericParam, ImportDecl, ImportItem,
@@ -23,10 +22,8 @@ pub use declaration::{
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, StringPart, UnaryOp,
 };
-pub use node_id::NodeId;
 pub use pattern::{ForPattern, Pattern};
 pub use program::Program;
-pub use span::Span;
 pub use statement::{
     Block, CatchClause, MatchArm, ResourceDecl, Statement, StatementKind, SwitchCase,
 };

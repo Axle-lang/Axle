@@ -1,5 +1,5 @@
 use crate::token::Token;
-use axle_ast::Span;
+use axle_common::Span;
 use logos::Logos;
 use std::fmt;
 

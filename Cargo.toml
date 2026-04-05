@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/axle_common",
     "crates/axle_lexer",
     "crates/axle_parser",
     "crates/axle_ast",

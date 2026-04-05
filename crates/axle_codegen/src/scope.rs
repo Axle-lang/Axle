@@ -5,7 +5,7 @@
 //! This supports proper variable shadowing and scope isolation.
 
 use crate::error::CodegenError;
-use axle_ast::span::Span;
+use axle_common::Span;
 use inkwell::values::PointerValue;
 use std::collections::HashMap;
 

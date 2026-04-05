@@ -6,6 +6,7 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+axle_common = { path = "../axle_common" }
 axle_ast = { path = "../axle_ast" }
 
 [dev-dependencies]

@@ -4,6 +4,7 @@ version.workspace = true
 edition = "2021"
 
 [dependencies]
+axle_common = { path = "../axle_common" }
 axle_ast = { path = "../axle_ast" }
 inkwell.workspace = true
 ariadne.workspace = true

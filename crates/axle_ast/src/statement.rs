@@ -1,8 +1,8 @@
 use crate::declaration::{Declaration, VariableDecl};
 use crate::expression::Expression;
 use crate::pattern::ForPattern;
-use crate::span::Span;
 use crate::types::AxleType;
+use axle_common::Span;
 
 #[derive(Debug, Clone)]
 pub struct Block {

@@ -175,10 +175,9 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
 mod tests {
     use super::*;
     use crate::declaration::{Declaration, DeclarationKind, FunctionDecl};
-    use crate::node_id::NodeId;
     use crate::program::Program;
-    use crate::span::Span;
     use crate::statement::Block;
+    use axle_common::{NodeId, Span};
 
     struct CountingVisitor {
         expression_count: usize,

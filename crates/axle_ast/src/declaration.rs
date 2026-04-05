@@ -1,8 +1,7 @@
 use crate::expression::Expression;
-use crate::node_id::NodeId;
-use crate::span::Span;
 use crate::statement::Block;
 use crate::types::AxleType;
+use axle_common::{NodeId, Span};
 
 /// Top-level or block-scoped declaration.
 #[derive(Debug, Clone)]

@@ -1,6 +1,6 @@
 //! Safety error types for memory safety analysis.
 
-use axle_ast::span::Span;
+use axle_common::Span;
 
 /// Result type for safety analysis.
 pub type SafetyResult<T> = Result<T, Vec<SafetyError>>;

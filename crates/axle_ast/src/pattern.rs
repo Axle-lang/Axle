@@ -33,7 +33,7 @@ pub enum ForPattern {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::span::Span;
+    use axle_common::Span;
 
     #[test]
     fn test_pattern_binding() {

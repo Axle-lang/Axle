@@ -1,6 +1,6 @@
 //! Code generation error types.
 
-use axle_ast::span::Span;
+use axle_common::Span;
 
 /// Errors that can occur during LLVM code generation.
 #[derive(Debug, Clone)]
