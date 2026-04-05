@@ -50,8 +50,8 @@ function process_optional<T>(opt : Optional<T>, handler : function(T) : void) : 
 }
 
 // Complex lambda with capture
-function create_adder(i32 base) : function(i32) : i32 {
-    return || (x : i32) : i32 {
+function create_adder(int base) : function(int) : int {
+    return || (x : int) : int {
         return x + base;
     };
 }
@@ -66,13 +66,13 @@ function map<T, U>(items : ArrayList<T>, f : function(T) : U) : ArrayList<U> {
 }
 
 function main() : void {
-    ArrayList<i32> numbers = new ArrayList<i32>();
+    ArrayList<int> numbers = new ArrayList<int>();
     numbers.add(1);
     numbers.add(2);
     numbers.add(3);
 
-    function(i32) : i32 double_it = create_adder(0);
-    ArrayList<i32> doubled = map<i32, i32>(numbers, || (x : i32) : i32 {
+    function(int) : int double_it = create_adder(0);
+    ArrayList<int> doubled = map<int, int>(numbers, || (x : int) : int {
         return x * 2;
     });
 
@@ -81,6 +81,6 @@ function main() : void {
         printf("Hello, %s\n", name);
     });
 
-    Result<i32, string> success = Result::Ok(42);
-    i32 value = unwrap_or<i32, string>(success, 0);
+    Result<int, string> success = Result::Ok(42);
+    int value = unwrap_or<int, string>(success, 0);
 }

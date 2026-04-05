@@ -33,7 +33,7 @@ struct UserProfile<T> {
     string contact,
 
     @Validate(min = 0, max = 150)
-    i32 age,
+    int age,
 
     metadata : Map<string, T>,
 }
@@ -45,7 +45,7 @@ enum Status {
 }
 
 interface Repository<T> {
-    async function find(i32 id) : T throws NotFoundError;
+    async function find(int id) : T throws NotFoundError;
     async function save(T item) : void throws SaveError;
 }
 
@@ -58,7 +58,7 @@ class UserRepository implements Repository<UserProfile<object>> {
         return repo;
     }
 
-    async function find(i32 id) : UserProfile<object> throws NotFoundError {
+    async function find(int id) : UserProfile<object> throws NotFoundError {
         string query = sprintf("SELECT * FROM users WHERE id = %d", id);
         object data = await query_database(this.db_url, query);
 
@@ -95,13 +95,13 @@ class UserRepository implements Repository<UserProfile<object>> {
 // Generic helper function
 function cache_result<T>(
     function() : T : loader,
-    i32 ttl_seconds
+    int ttl_seconds
 ) : function() : T {
     object cached = null;
-    i64 cache_time = 0;
+    long cache_time = 0;
 
     return || () : T {
-        i64 now = current_time_ms();
+        long now = current_time_ms();
         if (cached != null && (now - cache_time) < ttl_seconds * 1000) {
             return cached as T;
         }
@@ -116,10 +116,10 @@ async function parallel_fetch<T>(
     ArrayList<function() : T> tasks
 ) : ArrayList<T> {
     List<Thread> threads = new List<Thread>();
-    Map<i32, T> results = new Map<i32, T>();
+    Map<int, T> results = new Map<int, T>();
 
-    for (i32 i = 0; i < tasks.size(); i = i + 1) {
-        i32 idx = i;
+    for (int i = 0; i < tasks.size(); i = i + 1) {
+        int idx = i;
         function() : T task = tasks.get(i);
 
         Thread t = spawnTask(|| {
@@ -136,7 +136,7 @@ async function parallel_fetch<T>(
     }
 
     List<T> output = new List<T>();
-    for (i32 i = 0; i < results.size(); i = i + 1) {
+    for (int i = 0; i < results.size(); i = i + 1) {
         output.add(results.get(i));
     }
 

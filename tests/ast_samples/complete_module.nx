@@ -2,14 +2,14 @@ import { printf } from "std/io";
 import { Thread } from "std/thread";
 
 struct UserProfile {
-    id : i64,
-    name : string,
-    email : string,
-    is_active : bool,
+    long id,
+    string name,
+    string email,
+    bool is_active,
 }
 
-export function create_user(name : string, email : string) : UserProfile {
-    var user : UserProfile;
+export function create_user(string name, string email) : UserProfile {
+    UserProfile user;
     user.id = 1;
     user.name = name;
     user.email = email;
@@ -17,12 +17,12 @@ export function create_user(name : string, email : string) : UserProfile {
     return user;
 }
 
-export function activate_user(user : UserProfile) : void {
+export function activate_user(UserProfile user) : void {
     user.is_active = true;
     printf("User %s activated\n", user.name);
 }
 
-function send_welcome_email(email : string) : void {
+function send_welcome_email(string email) : void {
     printf("Sending welcome email to %s\n", email);
 }
 

@@ -56,20 +56,16 @@ fn test_literal_keywords() {
 
 #[test]
 fn test_type_keywords() {
-    let tokens = tokenize("i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool char string").unwrap();
-    assert_eq!(tokens[0].token, Token::TypeI8);
-    assert_eq!(tokens[1].token, Token::TypeI16);
-    assert_eq!(tokens[2].token, Token::TypeI32);
-    assert_eq!(tokens[3].token, Token::TypeI64);
-    assert_eq!(tokens[4].token, Token::TypeU8);
-    assert_eq!(tokens[5].token, Token::TypeU16);
-    assert_eq!(tokens[6].token, Token::TypeU32);
-    assert_eq!(tokens[7].token, Token::TypeU64);
-    assert_eq!(tokens[8].token, Token::TypeF32);
-    assert_eq!(tokens[9].token, Token::TypeF64);
-    assert_eq!(tokens[10].token, Token::TypeBool);
-    assert_eq!(tokens[11].token, Token::TypeChar);
-    assert_eq!(tokens[12].token, Token::TypeString);
+    let tokens = tokenize("byte short int long float double bool char string").unwrap();
+    assert_eq!(tokens[0].token, Token::TypeByte);
+    assert_eq!(tokens[1].token, Token::TypeShort);
+    assert_eq!(tokens[2].token, Token::TypeInt);
+    assert_eq!(tokens[3].token, Token::TypeLong);
+    assert_eq!(tokens[4].token, Token::TypeFloat);
+    assert_eq!(tokens[5].token, Token::TypeDouble);
+    assert_eq!(tokens[6].token, Token::TypeBool);
+    assert_eq!(tokens[7].token, Token::TypeChar);
+    assert_eq!(tokens[8].token, Token::TypeString);
 }
 
 #[test]

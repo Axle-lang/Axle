@@ -22,45 +22,9 @@ impl Parser {
     /// Parse base type (primitives or named)
     pub fn parse_base_type(&mut self) -> Result<AxleType, ParseError> {
         match self.peek().clone() {
-            Token::TypeI8 => {
-                self.advance();
-                Ok(AxleType::I8)
-            }
-            Token::TypeI16 => {
-                self.advance();
-                Ok(AxleType::I16)
-            }
-            Token::TypeI32 => {
-                self.advance();
-                Ok(AxleType::I32)
-            }
-            Token::TypeI64 => {
-                self.advance();
-                Ok(AxleType::I64)
-            }
-            Token::TypeU8 => {
+            Token::TypeByte => {
                 self.advance();
                 Ok(AxleType::U8)
-            }
-            Token::TypeU16 => {
-                self.advance();
-                Ok(AxleType::U16)
-            }
-            Token::TypeU32 => {
-                self.advance();
-                Ok(AxleType::U32)
-            }
-            Token::TypeU64 => {
-                self.advance();
-                Ok(AxleType::U64)
-            }
-            Token::TypeF32 => {
-                self.advance();
-                Ok(AxleType::F32)
-            }
-            Token::TypeF64 => {
-                self.advance();
-                Ok(AxleType::F64)
             }
             Token::TypeBool => {
                 self.advance();
@@ -78,7 +42,6 @@ impl Parser {
                 self.advance();
                 Ok(AxleType::Void)
             }
-            // Java-style type aliases
             Token::TypeInt => {
                 self.advance();
                 Ok(AxleType::I32)
@@ -235,20 +198,20 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_i32() {
-        let ty = parse_type_ok("i32");
+    fn test_parse_int() {
+        let ty = parse_type_ok("int");
         assert_eq!(ty, AxleType::I32);
     }
 
     #[test]
     fn test_parse_array() {
-        let ty = parse_type_ok("i32[10]");
+        let ty = parse_type_ok("int[10]");
         assert!(matches!(ty, AxleType::Array { size: Some(10), .. }));
     }
 
     #[test]
     fn test_parse_pointer() {
-        let ty = parse_type_ok("ptr<i32>");
+        let ty = parse_type_ok("ptr<int>");
         assert!(matches!(ty, AxleType::Pointer(_)));
     }
 

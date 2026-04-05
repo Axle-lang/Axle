@@ -1,12 +1,12 @@
-function internal_parse_json(text : string) : object {
+function internal_parse_json(string text) : object {
     return null;
 }
 
-function internal_stringify_json(obj : object) : string {
+function internal_stringify_json(object obj) : string {
     return "";
 }
 
-function validate_schema(obj : object, schema : string) : bool {
+function validate_schema(object obj, string schema) : bool {
     return true;
 }
 

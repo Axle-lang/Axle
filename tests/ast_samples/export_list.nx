@@ -1,20 +1,20 @@
-function calculate_sum(numbers : ArrayList<i32>) : i32 {
-    i32 total = 0;
-    for (i32 num of numbers) {
+function calculate_sum(ArrayList<int> numbers) : int {
+    int total = 0;
+    for (int num of numbers) {
         total = total + num;
     }
     return total;
 }
 
-function calculate_average(numbers : ArrayList<i32>) : f64 {
-    i32 sum = calculate_sum(numbers);
-    i32 count = numbers.size();
-    return sum as f64 / count as f64;
+function calculate_average(ArrayList<int> numbers) : double {
+    int sum = calculate_sum(numbers);
+    int count = numbers.size();
+    return sum as double / count as double;
 }
 
-function find_max(numbers : ArrayList<i32>) : i32 {
-    i32 max = numbers.get(0);
-    for (i32 num of numbers) {
+function find_max(ArrayList<int> numbers) : int {
+    int max = numbers.get(0);
+    for (int num of numbers) {
         if (num > max) {
             max = num;
         }

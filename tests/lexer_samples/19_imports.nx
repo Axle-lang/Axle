@@ -3,23 +3,23 @@ import { read_file as readFile, write_file as writeFile } from "std/io";
 import { File, Path as FilePath } from "std/fs";
 import { Thread, spawn as spawnThread, Channel as Chan } from "std/concurrency";
 
-function calculate_stats(values : ArrayList<f64>) : f64 {
-    f64 sum = 0.0;
-    for (f64 v of values) {
+function calculate_stats(values : ArrayList<double>) : double {
+    double sum = 0.0;
+    for (double v of values) {
         sum = sum + sqrt(v);
     }
     return sum;
 }
 
 function main() : void {
-    ArrayList<f64> numbers = new ArrayList<f64>();
+    ArrayList<double> numbers = new ArrayList<double>();
     numbers.add(16.0);
     numbers.add(25.0);
     numbers.add(36.0);
 
-    f64 root = sqrt(16.0);
-    f64 squared = pow(2.0, 10.0);
-    i32 absolute = abs(-42);
+    double root = sqrt(16.0);
+    double squared = pow(2.0, 10.0);
+    int absolute = abs(-42);
 
     string content = readFile("data.txt");
     writeFile("output.txt", "Result: " + content);

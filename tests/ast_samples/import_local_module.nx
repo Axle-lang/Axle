@@ -3,7 +3,7 @@ import { DatabaseConnection } from "./db/connection";
 import { Logger } from "./utils/logger";
 
 function main() : void {
-    var db : DatabaseConnection = new DatabaseConnection("localhost:5432");
-    var service : UserService = new UserService(db);
-    var user : object = authenticate("alice", "password123");
+    DatabaseConnection db = new DatabaseConnection("localhost:5432");
+    UserService service = new UserService(db);
+    object user = authenticate("alice", "password123");
 }

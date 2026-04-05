@@ -17,8 +17,8 @@ async function load_config(string path) : string throws IOException, ParseError 
     return content;
 }
 
-async function process_files(ArrayList<string> paths) : i32 {
-    i32 success_count = 0;
+async function process_files(ArrayList<string> paths) : int {
+    int success_count = 0;
 
     for (string path of paths) {
         try {
@@ -41,6 +41,6 @@ function main() : void {
     files.add("config2.json");
     files.add("config3.json");
 
-    i32 loaded = await process_files(files);
+    int loaded = await process_files(files);
     printf("Successfully loaded %d files\n", loaded);
 }

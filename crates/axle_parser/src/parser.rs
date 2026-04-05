@@ -352,27 +352,17 @@ impl Parser {
     pub fn is_type_token(t: &Token) -> bool {
         matches!(
             t,
-            Token::TypeI8
-                | Token::TypeI16
-                | Token::TypeI32
-                | Token::TypeI64
-                | Token::TypeU8
-                | Token::TypeU16
-                | Token::TypeU32
-                | Token::TypeU64
-                | Token::TypeF32
-                | Token::TypeF64
+            Token::TypeByte
+                | Token::TypeShort
+                | Token::TypeInt
+                | Token::TypeLong
+                | Token::TypeFloat
+                | Token::TypeDouble
                 | Token::TypeBool
                 | Token::TypeChar
                 | Token::TypeString
                 | Token::Void
                 | Token::Auto
-                // Java-style aliases
-                | Token::TypeInt
-                | Token::TypeShort
-                | Token::TypeLong
-                | Token::TypeFloat
-                | Token::TypeDouble
         )
     }
 

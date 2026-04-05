@@ -131,45 +131,25 @@ pub enum Token {
     #[token("in")]
     In,
 
-    // === PRIMITIVE TYPES ===
-    #[token("i8")]
-    TypeI8,
-    #[token("i16")]
-    TypeI16,
-    #[token("i32")]
-    TypeI32,
-    #[token("i64")]
-    TypeI64,
-    #[token("u8")]
-    TypeU8,
-    #[token("u16")]
-    TypeU16,
-    #[token("u32")]
-    TypeU32,
-    #[token("u64")]
-    TypeU64,
-    #[token("f32")]
-    TypeF32,
-    #[token("f64")]
-    TypeF64,
+    // === PRIMITIVE TYPES (Java-style) ===
+    #[token("byte")]
+    TypeByte,   // u8
+    #[token("short")]
+    TypeShort,  // i16
+    #[token("int")]
+    TypeInt,    // i32
+    #[token("long")]
+    TypeLong,   // i64
+    #[token("float")]
+    TypeFloat,  // f32
+    #[token("double")]
+    TypeDouble, // f64
     #[token("bool")]
     TypeBool,
     #[token("char")]
     TypeChar,
     #[token("string")]
     TypeString,
-
-    // === JAVA-STYLE TYPE ALIASES ===
-    #[token("int")]
-    TypeInt, // alias for i32
-    #[token("short")]
-    TypeShort, // alias for i16
-    #[token("long")]
-    TypeLong, // alias for i64
-    #[token("float")]
-    TypeFloat, // alias for f32
-    #[token("double")]
-    TypeDouble, // alias for f64
 
     // === DELIMITERS ===
     #[token("(")]

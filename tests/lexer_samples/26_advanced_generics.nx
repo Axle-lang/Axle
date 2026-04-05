@@ -26,16 +26,16 @@ function find_max<T>(items : ArrayList<T>) : T
 }
 
 function main() : void {
-    Pair<i32, string> pair = new Pair<i32, string>();
+    Pair<int, string> pair = new Pair<int, string>();
     pair.first = 42;
     pair.second = "answer";
 
-    Pair<string, i32> swapped = swap<i32, string>(pair);
+    Pair<string, int> swapped = swap<int, string>(pair);
 
-    ArrayList<i32> numbers = new ArrayList<i32>();
+    ArrayList<int> numbers = new ArrayList<int>();
     numbers.add(5);
     numbers.add(10);
     numbers.add(3);
 
-    i32 maximum = find_max<i32>(numbers);
+    int maximum = find_max<int>(numbers);
 }

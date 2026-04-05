@@ -3,12 +3,12 @@ import { assert, expect } from "std/testing";
 
 struct Database {
     url : string,
-    timeout : i32,
-    max_connections : i32,
+    timeout : int,
+    max_connections : int,
 }
 
 impl Database {
-    static function new(string url, i32 timeout, i32 max_conn) : Database throws ValidationError {
+    static function new(string url, int timeout, int max_conn) : Database throws ValidationError {
         if (url.length() == 0) {
             throw new ValidationError("URL cannot be empty");
         }
@@ -72,7 +72,7 @@ impl Database {
     }
 }
 
-function safe_divide(i32 a, i32 b) : i32 throws DivideByZeroError {
+function safe_divide(int a, int b) : int throws DivideByZeroError {
     if (b == 0) {
         throw new DivideByZeroError("Cannot divide by zero");
     }
@@ -87,7 +87,7 @@ function main() : void {
         ArrayList<object> results = await db.execute("SELECT * FROM users");
         printf("Got %d results\n", results.size());
 
-        i32 result = safe_divide(100, 5);
+        int result = safe_divide(100, 5);
         printf("100 / 5 = %d\n", result);
     } catch (ValidationError e) {
         printf("Validation failed: %s\n", e.message());

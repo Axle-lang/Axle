@@ -1,11 +1,11 @@
-export function add(a : i32, b : i32) : i32 {
+export function add(int a, int b) : int {
     return a + b;
 }
 
-export function multiply(x : i32, y : i32) : i32 {
+export function multiply(int x, int y) : int {
     return x * y;
 }
 
-function internal_helper(n : i32) : i32 {
+function internal_helper(int n) : int {
     return n * 2;
 }

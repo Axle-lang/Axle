@@ -1,6 +1,6 @@
 import { ArrayList as List, HashMap as Map } from "std/collections";
 
 function main() : void {
-    List<i32> numbers = new List<i32>();
-    Map<string, i32> cache = new Map<string, i32>();
+    List<int> numbers = new List<int>();
+    Map<string, int> cache = new Map<string, int>();
 }

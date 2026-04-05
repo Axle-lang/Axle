@@ -110,18 +110,13 @@ function main() : void {
 fn test_sample_with_all_types() {
     let source = r#"
 function demo() : void {
-    i8 i8_val = 127;
-    i16 i16_val = 32767;
-    i32 i32_val = 2147483647;
-    i64 i64_val = 9223372036854775807;
+    byte byte_val = 127;
+    short short_val = 32767;
+    int int_val = 2147483647;
+    long long_val = 9223372036854775807;
 
-    u8 u8_val = 255;
-    u16 u16_val = 65535;
-    u32 u32_val = 4294967295;
-    u64 u64_val = 18446744073709551615;
-
-    f32 f32_val = 3.14;
-    f64 f64_val = 2.718;
+    float float_val = 3.14;
+    double double_val = 2.718;
 
     bool bool_val = true;
     char char_val = 'A';
@@ -133,16 +128,16 @@ function demo() : void {
     let tokens = tokenize(source).unwrap();
     assert!(tokens
         .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeI8)));
+        .any(|t| matches!(t.token, axle_lexer::Token::TypeByte)));
     assert!(tokens
         .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeI64)));
+        .any(|t| matches!(t.token, axle_lexer::Token::TypeLong)));
     assert!(tokens
         .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeU8)));
+        .any(|t| matches!(t.token, axle_lexer::Token::TypeShort)));
     assert!(tokens
         .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeF64)));
+        .any(|t| matches!(t.token, axle_lexer::Token::TypeDouble)));
     assert!(tokens
         .iter()
         .any(|t| matches!(t.token, axle_lexer::Token::TypeBool)));
