@@ -41,37 +41,61 @@ pub fn analyze(_cfg: &CFG, func: &FunctionDecl) -> Vec<DeferInstruction> {
     defers
 }
 
+/// Helper to convert non-empty defers list to Some, empty to None.
+fn defers_or_none(defers: Vec<DeferInstruction>) -> Option<Vec<DeferInstruction>> {
+    if defers.is_empty() {
+        None
+    } else {
+        Some(defers)
+    }
+}
+
+/// Check if a variable declaration should have automatic defer.
+fn check_malloc_defer(var: &axle_ast::declaration::VariableDecl, func: &FunctionDecl) -> Option<Vec<DeferInstruction>> {
+    let init = var.initializer.as_ref()?;
+    if !is_malloc_expression(init) {
+        return None;
+    }
+    if does_variable_escape(func, &var.name) {
+        return None;
+    }
+    // Does not escape: auto-defer!
+    // TODO(05-SAFETY): BlockId::new(0) is a placeholder.
+    // Must be resolved by codegen to the actual block where the variable goes out of scope.
+    Some(vec![DeferInstruction {
+        variable: var.name.clone(),
+        block_id: BlockId::new(0),
+    }])
+}
+
+/// Collect defers from an if statement and all its branches.
+fn collect_if_defers(
+    then_block: &axle_ast::Block,
+    else_block: &Option<axle_ast::Block>,
+    else_if: &Option<Box<Statement>>,
+    func: &FunctionDecl,
+) -> Option<Vec<DeferInstruction>> {
+    let mut all_defers = scan_block_for_defers(then_block, func);
+    if let Some(else_b) = else_block {
+        all_defers.extend(scan_block_for_defers(else_b, func));
+    }
+    if let Some(else_if_stmt) = else_if {
+        if let Some(mut defers) = find_defers_in_statement(else_if_stmt, func) {
+            all_defers.append(&mut defers);
+        }
+    }
+    defers_or_none(all_defers)
+}
+
 fn find_defers_in_statement(
     stmt: &Statement,
     func: &FunctionDecl,
 ) -> Option<Vec<DeferInstruction>> {
     match &stmt.kind {
-        StatementKind::VariableDecl(var) => {
-            // Check if initialized with malloc
-            if let Some(init) = &var.initializer {
-                if is_malloc_expression(init) {
-                    // Check if variable escapes
-                    if !does_variable_escape(func, &var.name) {
-                        // Does not escape: auto-defer!
-                        // TODO(05-SAFETY): BlockId::new(0) is a placeholder.
-                        // Must be resolved by codegen to the actual block where the variable goes out of scope.
-                        return Some(vec![DeferInstruction {
-                            variable: var.name.clone(),
-                            block_id: BlockId::new(0),
-                        }]);
-                    }
-                }
-            }
-            None
-        }
+        StatementKind::VariableDecl(var) => check_malloc_defer(var, func),
 
         StatementKind::Block(block) => {
-            let defers = scan_block_for_defers(block, func);
-            if defers.is_empty() {
-                None
-            } else {
-                Some(defers)
-            }
+            defers_or_none(scan_block_for_defers(block, func))
         }
 
         StatementKind::If {
@@ -79,33 +103,13 @@ fn find_defers_in_statement(
             else_block,
             else_if,
             ..
-        } => {
-            let mut all_defers = scan_block_for_defers(then_block, func);
-            if let Some(else_b) = else_block {
-                all_defers.extend(scan_block_for_defers(else_b, func));
-            }
-            if let Some(else_if_stmt) = else_if {
-                if let Some(mut defers) = find_defers_in_statement(else_if_stmt, func) {
-                    all_defers.append(&mut defers);
-                }
-            }
-            if all_defers.is_empty() {
-                None
-            } else {
-                Some(all_defers)
-            }
-        }
+        } => collect_if_defers(then_block, else_block, else_if, func),
 
         StatementKind::While { body, .. }
         | StatementKind::ForLoop { body, .. }
         | StatementKind::ForOf { body, .. }
         | StatementKind::ForIn { body, .. } => {
-            let defers = scan_block_for_defers(body, func);
-            if defers.is_empty() {
-                None
-            } else {
-                Some(defers)
-            }
+            defers_or_none(scan_block_for_defers(body, func))
         }
 
         StatementKind::TryCatch { try_block, catches } => {
@@ -113,11 +117,7 @@ fn find_defers_in_statement(
             for catch in catches {
                 all_defers.extend(scan_block_for_defers(&catch.body, func));
             }
-            if all_defers.is_empty() {
-                None
-            } else {
-                Some(all_defers)
-            }
+            defers_or_none(all_defers)
         }
 
         _ => None,
