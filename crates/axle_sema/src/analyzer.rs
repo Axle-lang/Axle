@@ -521,7 +521,7 @@ impl Analyzer {
     ) -> SemanticResult<()> {
         if let Some(expr) = expr_opt {
             let expr_type = self.infer_expr_type(expr)?;
-            if let Some(return_type) = &self.current_function_return_type.clone() {
+            if let Some(return_type) = &self.current_function_return_type {
                 if !TypeChecker::is_assignable(return_type, &expr_type) {
                     self.errors.push(SemanticError::return_type_mismatch(
                         TypeChecker::type_display(return_type),
@@ -530,7 +530,7 @@ impl Analyzer {
                     ));
                 }
             }
-        } else if let Some(return_type) = &self.current_function_return_type.clone() {
+        } else if let Some(return_type) = &self.current_function_return_type {
             if *return_type != AxleType::Void {
                 self.errors.push(SemanticError::new(
                     crate::error::ErrorCode::E0009,

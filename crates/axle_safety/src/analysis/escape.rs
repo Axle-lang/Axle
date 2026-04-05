@@ -88,7 +88,7 @@ impl<'a> EscapeAnalyzer<'a> {
             }
         }
         for stmt in &self.func.body.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
+            axle_ast::visitor::walk_stmt_tree_with_recursion(self, stmt);
         }
     }
 
@@ -145,61 +145,6 @@ impl<'a> StatementVisitor for EscapeAnalyzer<'a> {
         for var in vars {
             if self.is_pointer_variable(&var) {
                 self.states.insert(var, EscapeState::Escaped);
-            }
-        }
-    }
-
-    fn visit_block(&mut self, block: &axle_ast::Block) {
-        for stmt in &block.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-        }
-    }
-
-    fn visit_if(&mut self, _condition: &axle_ast::Expression, then_block: &axle_ast::Block, else_block: &Option<axle_ast::Block>, else_if: &Option<Box<axle_ast::Statement>>) {
-        for stmt in &then_block.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-        }
-        if let Some(else_b) = else_block {
-            for stmt in &else_b.statements {
-                axle_ast::visitor::walk_stmt_tree(self, stmt);
-            }
-        }
-        if let Some(else_if_stmt) = else_if {
-            axle_ast::visitor::walk_stmt_tree(self, else_if_stmt);
-        }
-    }
-
-    fn visit_while(&mut self, _condition: &axle_ast::Expression, body: &axle_ast::Block) {
-        for stmt in &body.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-        }
-    }
-
-    fn visit_for_loop(&mut self, _init: &Option<Box<axle_ast::Statement>>, _condition: &Option<axle_ast::Expression>, _update: &Option<axle_ast::Expression>, body: &axle_ast::Block) {
-        for stmt in &body.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-        }
-    }
-
-    fn visit_for_of(&mut self, _pattern: &axle_ast::pattern::ForPattern, _iterable: &axle_ast::Expression, body: &axle_ast::Block) {
-        for stmt in &body.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-        }
-    }
-
-    fn visit_for_in(&mut self, _pattern: &axle_ast::pattern::ForPattern, _iterable: &axle_ast::Expression, body: &axle_ast::Block) {
-        for stmt in &body.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-        }
-    }
-
-    fn visit_try_catch(&mut self, try_block: &axle_ast::Block, catches: &[axle_ast::statement::CatchClause]) {
-        for stmt in &try_block.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-        }
-        for catch in catches {
-            for stmt in &catch.body.statements {
-                axle_ast::visitor::walk_stmt_tree(self, stmt);
             }
         }
     }

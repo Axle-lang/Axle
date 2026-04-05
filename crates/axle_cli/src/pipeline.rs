@@ -62,8 +62,8 @@ pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
         return Err(());
     }
 
-    // Pass 5: Code generation
-    let ir = match axle_codegen::compile_program(&program, path) {
+    // Pass 5: Code generation (uses typed program for type information)
+    let ir = match axle_codegen::compile_program(&typed_program.program, path) {
         Ok(llvm_ir) => llvm_ir,
         Err(codegen_errors) => {
             errors::print_codegen_errors(path, source, &codegen_errors);

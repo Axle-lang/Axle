@@ -53,6 +53,8 @@ fn find_defers_in_statement(
                     // Check if variable escapes
                     if !does_variable_escape(func, &var.name) {
                         // Does not escape: auto-defer!
+                        // TODO(05-SAFETY): BlockId::new(0) is a placeholder.
+                        // Must be resolved by codegen to the actual block where the variable goes out of scope.
                         return Some(vec![DeferInstruction {
                             variable: var.name.clone(),
                             block_id: BlockId::new(0),
@@ -152,7 +154,7 @@ fn scan_block_for_defers(block: &axle_ast::Block, func: &FunctionDecl) -> Vec<De
 fn does_variable_escape(func: &FunctionDecl, var_name: &str) -> bool {
     let mut checker = EscapeChecker::new(var_name);
     for stmt in &func.body.statements {
-        axle_ast::visitor::walk_stmt_tree(&mut checker, stmt);
+        axle_ast::visitor::walk_stmt_tree_with_recursion(&mut checker, stmt);
         if checker.escapes {
             return true;
         }
@@ -193,94 +195,11 @@ impl<'a> StatementVisitor for EscapeChecker<'a> {
         }
     }
 
-    fn visit_block(&mut self, block: &axle_ast::Block) {
-        for stmt in &block.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-            if self.escapes {
-                return;
-            }
-        }
-    }
-
-    fn visit_if(&mut self, _condition: &axle_ast::Expression, then_block: &axle_ast::Block, else_block: &Option<axle_ast::Block>, else_if: &Option<Box<Statement>>) {
-        for stmt in &then_block.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-            if self.escapes {
-                return;
-            }
-        }
-        if let Some(else_b) = else_block {
-            for stmt in &else_b.statements {
-                axle_ast::visitor::walk_stmt_tree(self, stmt);
-                if self.escapes {
-                    return;
-                }
-            }
-        }
-        if let Some(else_if_stmt) = else_if {
-            axle_ast::visitor::walk_stmt_tree(self, else_if_stmt);
-        }
-    }
-
-    fn visit_while(&mut self, _condition: &axle_ast::Expression, body: &axle_ast::Block) {
-        for stmt in &body.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-            if self.escapes {
-                return;
-            }
-        }
-    }
-
-    fn visit_for_loop(&mut self, _init: &Option<Box<Statement>>, _condition: &Option<axle_ast::Expression>, _update: &Option<axle_ast::Expression>, body: &axle_ast::Block) {
-        for stmt in &body.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-            if self.escapes {
-                return;
-            }
-        }
-    }
-
-    fn visit_for_of(&mut self, _pattern: &axle_ast::pattern::ForPattern, _iterable: &axle_ast::Expression, body: &axle_ast::Block) {
-        for stmt in &body.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-            if self.escapes {
-                return;
-            }
-        }
-    }
-
-    fn visit_for_in(&mut self, _pattern: &axle_ast::pattern::ForPattern, _iterable: &axle_ast::Expression, body: &axle_ast::Block) {
-        for stmt in &body.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-            if self.escapes {
-                return;
-            }
-        }
-    }
-
-    fn visit_try_catch(&mut self, try_block: &axle_ast::Block, catches: &[axle_ast::statement::CatchClause]) {
-        for stmt in &try_block.statements {
-            axle_ast::visitor::walk_stmt_tree(self, stmt);
-            if self.escapes {
-                return;
-            }
-        }
-        for catch in catches {
-            for stmt in &catch.body.statements {
-                axle_ast::visitor::walk_stmt_tree(self, stmt);
-                if self.escapes {
-                    return;
-                }
-            }
-        }
-    }
-
     fn visit_expression_stmt(&mut self, expr: &axle_ast::Expression) {
         if let ExpressionKind::FunctionCall { args, .. } = &expr.kind {
             for arg in args {
                 if expr_walker::variable_referenced_in_expr(arg, self.var_name) {
                     self.escapes = true;
-                    return;
                 }
             }
         }

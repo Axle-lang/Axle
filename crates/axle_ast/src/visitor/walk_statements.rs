@@ -5,6 +5,10 @@ use super::{walk_declaration, walk_expression, walk_type, AstVisitor};
 
 /// Trait for traversing statements without modifying them.
 /// Simpler than AstVisitor for focused statement-only analysis.
+///
+/// IMPORTANT: The default implementations do NOT recurse into child blocks.
+/// Use walk_stmt_tree_with_recursion() to dispatch with automatic child traversal.
+/// Or override methods and call walk_stmt_tree_with_recursion() manually for compound statements.
 pub trait StatementVisitor {
     fn visit_variable_decl(&mut self, _var: &crate::declaration::VariableDecl) {}
     fn visit_expression_stmt(&mut self, _expr: &crate::Expression) {}
@@ -182,7 +186,100 @@ pub fn walk_pattern(visitor: &mut dyn AstVisitor, pattern: &Pattern) {
     }
 }
 
-/// Dispatch statement to appropriate visitor method.
+/// Dispatch statement to appropriate visitor method AND automatically traverse child blocks.
+/// This is the recommended entry point for most analyses that need to visit all statements.
+///
+/// For each compound statement (If, While, Switch, etc.), automatically visits all child
+/// blocks even if the visitor doesn't explicitly override the method.
+pub fn walk_stmt_tree_with_recursion(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
+    walk_stmt_tree(visitor, stmt);
+
+    // Auto-traverse children for compound statements
+    match &stmt.kind {
+        StatementKind::If { then_block, else_block, else_if, .. } => {
+            for child in &then_block.statements {
+                walk_stmt_tree_with_recursion(visitor, child);
+            }
+            if let Some(else_b) = else_block {
+                for child in &else_b.statements {
+                    walk_stmt_tree_with_recursion(visitor, child);
+                }
+            }
+            if let Some(else_if_stmt) = else_if {
+                walk_stmt_tree_with_recursion(visitor, else_if_stmt);
+            }
+        }
+        StatementKind::ForLoop { body, .. }
+        | StatementKind::ForOf { body, .. }
+        | StatementKind::ForIn { body, .. }
+        | StatementKind::While { body, .. } => {
+            for child in &body.statements {
+                walk_stmt_tree_with_recursion(visitor, child);
+            }
+        }
+        StatementKind::DoWhile { body, .. } => {
+            for child in &body.statements {
+                walk_stmt_tree_with_recursion(visitor, child);
+            }
+        }
+        StatementKind::Switch { cases, default, .. } => {
+            for case in cases {
+                for child in &case.body.statements {
+                    walk_stmt_tree_with_recursion(visitor, child);
+                }
+            }
+            if let Some(def) = default {
+                for child in &def.statements {
+                    walk_stmt_tree_with_recursion(visitor, child);
+                }
+            }
+        }
+        StatementKind::TryCatch { try_block, catches } => {
+            for child in &try_block.statements {
+                walk_stmt_tree_with_recursion(visitor, child);
+            }
+            for catch in catches {
+                for child in &catch.body.statements {
+                    walk_stmt_tree_with_recursion(visitor, child);
+                }
+            }
+        }
+        StatementKind::TryResources { body, .. } => {
+            for child in &body.statements {
+                walk_stmt_tree_with_recursion(visitor, child);
+            }
+        }
+        StatementKind::Synchronized { body, .. } => {
+            for child in &body.statements {
+                walk_stmt_tree_with_recursion(visitor, child);
+            }
+        }
+        StatementKind::Defer(deferred) => {
+            walk_stmt_tree_with_recursion(visitor, deferred);
+        }
+        StatementKind::Block(inner) => {
+            for child in &inner.statements {
+                walk_stmt_tree_with_recursion(visitor, child);
+            }
+        }
+        // Leaf nodes: do nothing
+        StatementKind::VariableDecl(_)
+        | StatementKind::Expression(_)
+        | StatementKind::Return(_)
+        | StatementKind::Free(_)
+        | StatementKind::Throw(_)
+        | StatementKind::Break
+        | StatementKind::Continue
+        | StatementKind::Unset(_)
+        | StatementKind::Match { .. }
+        | StatementKind::Declaration(_)
+        | StatementKind::SuperCall { .. } => {}
+    }
+}
+
+/// Dispatch statement to appropriate visitor method (leaf nodes only).
+/// This DOES NOT automatically traverse child blocks.
+/// Use walk_stmt_tree_with_recursion() for automatic traversal.
 /// Exhaustive over all StatementKind variants.
 pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
     match &stmt.kind {
