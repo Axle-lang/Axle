@@ -417,13 +417,18 @@ impl Parser {
         let items = if self.match_token(&Token::LBrace) {
             let mut import_items = vec![];
             loop {
+                let item_start = self.current_span();
                 let name = self.expect_identifier()?;
                 let alias = if self.match_token(&Token::As) {
                     Some(self.expect_identifier()?)
                 } else {
                     None
                 };
-                import_items.push(ImportItem { name, alias });
+                import_items.push(ImportItem {
+                    name,
+                    alias,
+                    span: item_start.merge(self.previous_span()),
+                });
 
                 if !self.match_token(&Token::Comma) {
                     break;
@@ -431,15 +436,8 @@ impl Parser {
             }
             self.expect(Token::RBrace)?;
             import_items
-        } else if let Token::StringLiteral(module) = self.peek() {
-            let module = module.clone();
-            self.advance();
-            vec![ImportItem {
-                name: module,
-                alias: None,
-            }]
         } else {
-            return Err(self.error("Expected module name or import list"));
+            return Err(self.error("Expected import list: import { X, Y } from \"module\""));
         };
 
         self.expect(Token::From)?;

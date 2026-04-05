@@ -188,6 +188,7 @@ pub struct ImportDecl {
 pub struct ImportItem {
     pub name: String,
     pub alias: Option<String>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -311,6 +312,7 @@ mod tests {
             items: vec![ImportItem {
                 name: "sqrt".to_string(),
                 alias: None,
+                span: Span::dummy(),
             }],
             source: "math".to_string(),
         };
