@@ -35,7 +35,9 @@ impl NullState {
 }
 
 /// Check for null dereference violations in a function.
+///
 /// TODO(05-SAFETY.md): Implement flow-sensitive null tracking and dereference safety checks.
+/// TODO(05-SAFETY.md): Replace `_func: &FunctionDecl` with type information from TypedProgram
 pub fn check(_cfg: &CFG, _func: &FunctionDecl) -> Vec<SafetyError> {
     Vec::new()
 }

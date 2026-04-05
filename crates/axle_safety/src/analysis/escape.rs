@@ -8,6 +8,7 @@
 use super::expr_walker;
 use crate::cfg::CFG;
 use axle_ast::FunctionDecl;
+use axle_ast::visitor::StatementVisitor;
 use std::collections::HashMap;
 
 /// Escape state of a pointer allocation.
@@ -51,6 +52,11 @@ impl EscapeAnalysis {
     pub fn escapes(&self, var_name: &str) -> bool {
         self.get(var_name) != EscapeState::Local
     }
+
+    #[cfg(test)]
+    fn with_states(states: HashMap<String, EscapeState>) -> Self {
+        Self { states }
+    }
 }
 
 /// Analyze a function for pointer escape.
@@ -81,103 +87,8 @@ impl<'a> EscapeAnalyzer<'a> {
                 self.states.insert(param.name.clone(), EscapeState::Local);
             }
         }
-        self.analyze_block(&self.func.body);
-    }
-
-    fn analyze_block(&mut self, block: &axle_ast::Block) {
-        for stmt in &block.statements {
-            self.analyze_statement(stmt);
-        }
-    }
-
-    fn analyze_statement(&mut self, stmt: &axle_ast::Statement) {
-        use axle_ast::{ExpressionKind, StatementKind};
-
-        match &stmt.kind {
-            StatementKind::VariableDecl(var) => {
-                // Initialize pointer variables as Local
-                if let Some(init) = &var.initializer {
-                    if self.is_pointer_type(var) {
-                        // Check if initializer causes escape
-                        if self.init_causes_escape(init, &var.name) {
-                            self.states.insert(var.name.clone(), EscapeState::Escaped);
-                        } else {
-                            self.states.insert(var.name.clone(), EscapeState::Local);
-                        }
-                    }
-                }
-            }
-
-            StatementKind::Return(Some(expr)) => {
-                // Find any variable references that are returned
-                let vars = expr_walker::extract_variable_refs(expr);
-                for var in vars {
-                    if self.is_pointer_variable(&var) {
-                        self.states.insert(var, EscapeState::Escaped);
-                    }
-                }
-            }
-
-            StatementKind::Block(block) => {
-                self.analyze_block(block);
-            }
-
-            StatementKind::If {
-                then_block,
-                else_block,
-                else_if,
-                ..
-            } => {
-                self.analyze_block(then_block);
-                if let Some(else_b) = else_block {
-                    self.analyze_block(else_b);
-                }
-                if let Some(else_if_stmt) = else_if {
-                    self.analyze_statement(else_if_stmt);
-                }
-            }
-
-            StatementKind::While { body, .. }
-            | StatementKind::ForLoop { body, .. }
-            | StatementKind::ForOf { body, .. }
-            | StatementKind::ForIn { body, .. } => {
-                self.analyze_block(body);
-            }
-
-            StatementKind::TryCatch { try_block, catches } => {
-                self.analyze_block(try_block);
-                for catch in catches {
-                    self.analyze_block(&catch.body);
-                }
-            }
-
-            StatementKind::Expression(expr) => {
-                if let ExpressionKind::FunctionCall { args, .. } = &expr.kind {
-                    for arg in args {
-                        let vars = expr_walker::extract_variable_refs(arg);
-                        for var in vars {
-                            if self.is_pointer_variable(&var) {
-                                self.states.insert(var, EscapeState::MayEscape);
-                            }
-                        }
-                    }
-                }
-            }
-
-            StatementKind::Return(None)
-            | StatementKind::DoWhile { .. }
-            | StatementKind::Switch { .. }
-            | StatementKind::Match { .. }
-            | StatementKind::Break
-            | StatementKind::Continue
-            | StatementKind::Defer(_)
-            | StatementKind::Unset(_)
-            | StatementKind::Free(_)
-            | StatementKind::Throw(_)
-            | StatementKind::SuperCall { .. }
-            | StatementKind::TryResources { .. }
-            | StatementKind::Synchronized { .. }
-            | StatementKind::Declaration(_) => {}
+        for stmt in &self.func.body.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
         }
     }
 
@@ -212,6 +123,97 @@ impl<'a> EscapeAnalyzer<'a> {
             ExpressionKind::FunctionCall { .. } => true,
 
             _ => false,
+        }
+    }
+}
+
+impl<'a> StatementVisitor for EscapeAnalyzer<'a> {
+    fn visit_variable_decl(&mut self, var: &axle_ast::declaration::VariableDecl) {
+        if let Some(init) = &var.initializer {
+            if self.is_pointer_type(var) {
+                if self.init_causes_escape(init, &var.name) {
+                    self.states.insert(var.name.clone(), EscapeState::Escaped);
+                } else {
+                    self.states.insert(var.name.clone(), EscapeState::Local);
+                }
+            }
+        }
+    }
+
+    fn visit_return_some(&mut self, expr: &axle_ast::Expression) {
+        let vars = expr_walker::extract_variable_refs(expr);
+        for var in vars {
+            if self.is_pointer_variable(&var) {
+                self.states.insert(var, EscapeState::Escaped);
+            }
+        }
+    }
+
+    fn visit_block(&mut self, block: &axle_ast::Block) {
+        for stmt in &block.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+        }
+    }
+
+    fn visit_if(&mut self, _condition: &axle_ast::Expression, then_block: &axle_ast::Block, else_block: &Option<axle_ast::Block>, else_if: &Option<Box<axle_ast::Statement>>) {
+        for stmt in &then_block.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+        }
+        if let Some(else_b) = else_block {
+            for stmt in &else_b.statements {
+                axle_ast::visitor::walk_stmt_tree(self, stmt);
+            }
+        }
+        if let Some(else_if_stmt) = else_if {
+            axle_ast::visitor::walk_stmt_tree(self, else_if_stmt);
+        }
+    }
+
+    fn visit_while(&mut self, _condition: &axle_ast::Expression, body: &axle_ast::Block) {
+        for stmt in &body.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+        }
+    }
+
+    fn visit_for_loop(&mut self, _init: &Option<Box<axle_ast::Statement>>, _condition: &Option<axle_ast::Expression>, _update: &Option<axle_ast::Expression>, body: &axle_ast::Block) {
+        for stmt in &body.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+        }
+    }
+
+    fn visit_for_of(&mut self, _pattern: &axle_ast::pattern::ForPattern, _iterable: &axle_ast::Expression, body: &axle_ast::Block) {
+        for stmt in &body.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+        }
+    }
+
+    fn visit_for_in(&mut self, _pattern: &axle_ast::pattern::ForPattern, _iterable: &axle_ast::Expression, body: &axle_ast::Block) {
+        for stmt in &body.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+        }
+    }
+
+    fn visit_try_catch(&mut self, try_block: &axle_ast::Block, catches: &[axle_ast::statement::CatchClause]) {
+        for stmt in &try_block.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+        }
+        for catch in catches {
+            for stmt in &catch.body.statements {
+                axle_ast::visitor::walk_stmt_tree(self, stmt);
+            }
+        }
+    }
+
+    fn visit_expression_stmt(&mut self, expr: &axle_ast::Expression) {
+        if let axle_ast::ExpressionKind::FunctionCall { args, .. } = &expr.kind {
+            for arg in args {
+                let vars = expr_walker::extract_variable_refs(arg);
+                for var in vars {
+                    if self.is_pointer_variable(&var) {
+                        self.states.insert(var, EscapeState::MayEscape);
+                    }
+                }
+            }
         }
     }
 }

@@ -47,7 +47,7 @@ pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
     };
 
     // Pass 3: Semantic analysis
-    let _typed_program = match axle_sema::analyze(&program) {
+    let typed_program = match axle_sema::analyze(&program) {
         Ok(tp) => tp,
         Err(sema_errors) => {
             errors::print_semantic_errors(path, source, &sema_errors);
@@ -57,7 +57,7 @@ pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
 
     // Pass 4: Memory safety analysis
     let mut safety_analyzer = SafetyAnalyzer::new();
-    if let Err(safety_errors) = safety_analyzer.analyze(&program) {
+    if let Err(safety_errors) = safety_analyzer.analyze(&typed_program) {
         errors::print_safety_errors(path, source, &safety_errors);
         return Err(());
     }
@@ -102,7 +102,7 @@ pub fn run_check_pipeline(source: &str, path: &str) -> Result<(), ()> {
     };
 
     // Pass 3: Semantic analysis
-    let _typed_program = match axle_sema::analyze(&program) {
+    let typed_program = match axle_sema::analyze(&program) {
         Ok(tp) => tp,
         Err(sema_errors) => {
             errors::print_semantic_errors(path, source, &sema_errors);
@@ -112,7 +112,7 @@ pub fn run_check_pipeline(source: &str, path: &str) -> Result<(), ()> {
 
     // Pass 4: Memory safety analysis
     let mut safety_analyzer = SafetyAnalyzer::new();
-    if let Err(safety_errors) = safety_analyzer.analyze(&program) {
+    if let Err(safety_errors) = safety_analyzer.analyze(&typed_program) {
         errors::print_safety_errors(path, source, &safety_errors);
         return Err(());
     }

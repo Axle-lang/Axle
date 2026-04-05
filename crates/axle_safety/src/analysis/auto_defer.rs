@@ -15,6 +15,7 @@
 use super::expr_walker;
 use crate::cfg::{BlockId, CFG};
 use axle_ast::{ExpressionKind, FunctionDecl, Statement, StatementKind};
+use axle_ast::visitor::StatementVisitor;
 
 /// Instruction to defer a free() call for a variable.
 /// TODO(05-SAFETY.md): Will be used when codegen integrates defers into AST.
@@ -122,12 +123,12 @@ fn find_defers_in_statement(
 }
 
 /// Check if an expression is a malloc call.
-pub fn is_malloc_expression(expr: &axle_ast::Expression) -> bool {
+pub(crate) fn is_malloc_expression(expr: &axle_ast::Expression) -> bool {
     match &expr.kind {
         ExpressionKind::FunctionCall { callee, .. } => {
-            // Check if calling malloc
+            // Check if calling malloc (exact match only)
             if let ExpressionKind::Identifier(name) = &callee.kind {
-                name == "malloc" || name.contains("malloc")
+                ["malloc", "calloc", "realloc"].contains(&name.as_str())
             } else {
                 false
             }
@@ -149,104 +150,140 @@ fn scan_block_for_defers(block: &axle_ast::Block, func: &FunctionDecl) -> Vec<De
 
 /// Check if a variable "escapes" the function.
 fn does_variable_escape(func: &FunctionDecl, var_name: &str) -> bool {
-    escape_check_in_block(&func.body, var_name)
-}
-
-fn escape_check_in_block(block: &axle_ast::Block, var_name: &str) -> bool {
-    for stmt in &block.statements {
-        if escape_check_in_statement(stmt, var_name) {
+    let mut checker = EscapeChecker::new(var_name);
+    for stmt in &func.body.statements {
+        axle_ast::visitor::walk_stmt_tree(&mut checker, stmt);
+        if checker.escapes {
             return true;
         }
     }
-    false
+    checker.escapes
 }
 
-fn escape_check_in_statement(stmt: &Statement, var_name: &str) -> bool {
-    match &stmt.kind {
-        // Case 1: Variable is returned
-        StatementKind::Return(Some(expr)) => {
-            expr_walker::variable_referenced_in_expr(expr, var_name)
-        }
+/// Visitor for detecting variable escape paths.
+struct EscapeChecker<'a> {
+    var_name: &'a str,
+    escapes: bool,
+}
 
-        // Case 2: Variable is assigned to something that escapes
-        StatementKind::VariableDecl(var) => {
-            if let Some(init) = &var.initializer {
-                if expr_walker::variable_referenced_in_expr(init, var_name) {
-                    // Assignment to another variable is an escape
-                    return true;
+impl<'a> EscapeChecker<'a> {
+    fn new(var_name: &'a str) -> Self {
+        Self { var_name, escapes: false }
+    }
+}
+
+impl<'a> StatementVisitor for EscapeChecker<'a> {
+    fn visit_return_some(&mut self, expr: &axle_ast::Expression) {
+        if expr_walker::variable_referenced_in_expr(expr, self.var_name) {
+            self.escapes = true;
+        }
+    }
+
+    fn visit_variable_decl(&mut self, var: &axle_ast::declaration::VariableDecl) {
+        if let Some(init) = &var.initializer {
+            if expr_walker::variable_referenced_in_expr(init, self.var_name) {
+                self.escapes = true;
+            }
+        }
+    }
+
+    fn visit_free(&mut self, expr: &axle_ast::Expression) {
+        if expr_walker::variable_referenced_in_expr(expr, self.var_name) {
+            self.escapes = true;
+        }
+    }
+
+    fn visit_block(&mut self, block: &axle_ast::Block) {
+        for stmt in &block.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+            if self.escapes {
+                return;
+            }
+        }
+    }
+
+    fn visit_if(&mut self, _condition: &axle_ast::Expression, then_block: &axle_ast::Block, else_block: &Option<axle_ast::Block>, else_if: &Option<Box<Statement>>) {
+        for stmt in &then_block.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+            if self.escapes {
+                return;
+            }
+        }
+        if let Some(else_b) = else_block {
+            for stmt in &else_b.statements {
+                axle_ast::visitor::walk_stmt_tree(self, stmt);
+                if self.escapes {
+                    return;
                 }
             }
-            false
         }
+        if let Some(else_if_stmt) = else_if {
+            axle_ast::visitor::walk_stmt_tree(self, else_if_stmt);
+        }
+    }
 
-        // Case 3: Variable is explicitly freed (not auto-deferred)
-        StatementKind::Free(expr) => expr_walker::variable_referenced_in_expr(expr, var_name),
-
-        // Case 4: Recursive cases in nested blocks
-        StatementKind::Block(block) => escape_check_in_block(block, var_name),
-
-        StatementKind::If {
-            then_block,
-            else_block,
-            else_if,
-            ..
-        } => {
-            let mut escapes = false;
-            for stmt in &then_block.statements {
-                escapes = escapes || escape_check_in_statement(stmt, var_name);
+    fn visit_while(&mut self, _condition: &axle_ast::Expression, body: &axle_ast::Block) {
+        for stmt in &body.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+            if self.escapes {
+                return;
             }
-            if let Some(else_b) = else_block {
-                for stmt in &else_b.statements {
-                    escapes = escapes || escape_check_in_statement(stmt, var_name);
+        }
+    }
+
+    fn visit_for_loop(&mut self, _init: &Option<Box<Statement>>, _condition: &Option<axle_ast::Expression>, _update: &Option<axle_ast::Expression>, body: &axle_ast::Block) {
+        for stmt in &body.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+            if self.escapes {
+                return;
+            }
+        }
+    }
+
+    fn visit_for_of(&mut self, _pattern: &axle_ast::pattern::ForPattern, _iterable: &axle_ast::Expression, body: &axle_ast::Block) {
+        for stmt in &body.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+            if self.escapes {
+                return;
+            }
+        }
+    }
+
+    fn visit_for_in(&mut self, _pattern: &axle_ast::pattern::ForPattern, _iterable: &axle_ast::Expression, body: &axle_ast::Block) {
+        for stmt in &body.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+            if self.escapes {
+                return;
+            }
+        }
+    }
+
+    fn visit_try_catch(&mut self, try_block: &axle_ast::Block, catches: &[axle_ast::statement::CatchClause]) {
+        for stmt in &try_block.statements {
+            axle_ast::visitor::walk_stmt_tree(self, stmt);
+            if self.escapes {
+                return;
+            }
+        }
+        for catch in catches {
+            for stmt in &catch.body.statements {
+                axle_ast::visitor::walk_stmt_tree(self, stmt);
+                if self.escapes {
+                    return;
                 }
             }
-            if let Some(else_if_stmt) = else_if {
-                escapes = escapes || escape_check_in_statement(else_if_stmt, var_name);
-            }
-            escapes
         }
+    }
 
-        StatementKind::While { body, .. }
-        | StatementKind::ForLoop { body, .. }
-        | StatementKind::ForOf { body, .. }
-        | StatementKind::ForIn { body, .. } => {
-            for stmt in &body.statements {
-                if escape_check_in_statement(stmt, var_name) {
-                    return true;
+    fn visit_expression_stmt(&mut self, expr: &axle_ast::Expression) {
+        if let ExpressionKind::FunctionCall { args, .. } = &expr.kind {
+            for arg in args {
+                if expr_walker::variable_referenced_in_expr(arg, self.var_name) {
+                    self.escapes = true;
+                    return;
                 }
             }
-            false
         }
-
-        StatementKind::TryCatch { try_block, catches } => {
-            for stmt in &try_block.statements {
-                if escape_check_in_statement(stmt, var_name) {
-                    return true;
-                }
-            }
-            for catch in catches {
-                for stmt in &catch.body.statements {
-                    if escape_check_in_statement(stmt, var_name) {
-                        return true;
-                    }
-                }
-            }
-            false
-        }
-
-        // Case 5: Function calls (conservative: assume variable escapes)
-        StatementKind::Expression(expr) => {
-            if let ExpressionKind::FunctionCall { args, .. } = &expr.kind {
-                for arg in args {
-                    if expr_walker::variable_referenced_in_expr(arg, var_name) {
-                        return true;
-                    }
-                }
-            }
-            false
-        }
-
-        _ => false,
     }
 }
 

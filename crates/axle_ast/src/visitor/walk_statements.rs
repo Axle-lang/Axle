@@ -1,7 +1,36 @@
 use crate::pattern::Pattern;
-use crate::statement::{Block, Statement, StatementKind};
+use crate::statement::{Block, Statement, StatementKind, SwitchCase, MatchArm, CatchClause, ResourceDecl};
 
 use super::{walk_declaration, walk_expression, walk_type, AstVisitor};
+
+/// Trait for traversing statements without modifying them.
+/// Simpler than AstVisitor for focused statement-only analysis.
+pub trait StatementVisitor {
+    fn visit_variable_decl(&mut self, _var: &crate::declaration::VariableDecl) {}
+    fn visit_expression_stmt(&mut self, _expr: &crate::Expression) {}
+    fn visit_return_some(&mut self, _expr: &crate::Expression) {}
+    fn visit_return_none(&mut self) {}
+    fn visit_if(&mut self, _condition: &crate::Expression, _then_block: &Block, _else_block: &Option<Block>, _else_if: &Option<Box<Statement>>) {}
+    fn visit_for_loop(&mut self, _init: &Option<Box<Statement>>, _condition: &Option<crate::Expression>, _update: &Option<crate::Expression>, _body: &Block) {}
+    fn visit_for_of(&mut self, _pattern: &crate::pattern::ForPattern, _iterable: &crate::Expression, _body: &Block) {}
+    fn visit_for_in(&mut self, _pattern: &crate::pattern::ForPattern, _iterable: &crate::Expression, _body: &Block) {}
+    fn visit_while(&mut self, _condition: &crate::Expression, _body: &Block) {}
+    fn visit_do_while(&mut self, _body: &Block, _condition: &crate::Expression) {}
+    fn visit_switch(&mut self, _value: &crate::Expression, _cases: &[SwitchCase], _default: &Option<Block>) {}
+    fn visit_match(&mut self, _value: &crate::Expression, _arms: &[MatchArm]) {}
+    fn visit_defer(&mut self, _deferred: &Statement) {}
+    fn visit_free(&mut self, _expr: &crate::Expression) {}
+    fn visit_throw(&mut self, _expr: &crate::Expression) {}
+    fn visit_try_catch(&mut self, _try_block: &Block, _catches: &[CatchClause]) {}
+    fn visit_try_resources(&mut self, _resources: &[ResourceDecl], _body: &Block) {}
+    fn visit_synchronized(&mut self, _lock: &Option<Box<crate::Expression>>, _body: &Block) {}
+    fn visit_declaration(&mut self, _decl: &crate::Declaration) {}
+    fn visit_super_call(&mut self, _args: &[crate::Expression]) {}
+    fn visit_block(&mut self, _block: &Block) {}
+    fn visit_break(&mut self) {}
+    fn visit_continue(&mut self) {}
+    fn visit_unset(&mut self, _var_name: &str) {}
+}
 
 pub fn walk_block(visitor: &mut dyn AstVisitor, block: &Block) {
     visitor.visit_block(block);
@@ -150,5 +179,98 @@ pub fn walk_pattern(visitor: &mut dyn AstVisitor, pattern: &Pattern) {
             walk_expression(visitor, expr);
         }
         Pattern::Binding(_) | Pattern::Wildcard => {}
+    }
+}
+
+/// Dispatch statement to appropriate visitor method.
+/// Exhaustive over all StatementKind variants.
+pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
+    match &stmt.kind {
+        StatementKind::VariableDecl(var) => {
+            visitor.visit_variable_decl(var);
+        }
+        StatementKind::Expression(expr) => {
+            visitor.visit_expression_stmt(expr);
+        }
+        StatementKind::Return(Some(expr)) => {
+            visitor.visit_return_some(expr);
+        }
+        StatementKind::Return(None) => {
+            visitor.visit_return_none();
+        }
+        StatementKind::If {
+            condition,
+            then_block,
+            else_block,
+            else_if,
+        } => {
+            visitor.visit_if(condition, then_block, else_block, else_if);
+        }
+        StatementKind::ForLoop {
+            init,
+            condition,
+            update,
+            body,
+        } => {
+            visitor.visit_for_loop(init, condition, update, body);
+        }
+        StatementKind::ForOf { pattern, iterable, body } => {
+            visitor.visit_for_of(pattern, iterable, body);
+        }
+        StatementKind::ForIn { pattern, iterable, body } => {
+            visitor.visit_for_in(pattern, iterable, body);
+        }
+        StatementKind::While { condition, body } => {
+            visitor.visit_while(condition, body);
+        }
+        StatementKind::DoWhile { body, condition } => {
+            visitor.visit_do_while(body, condition);
+        }
+        StatementKind::Switch {
+            value,
+            cases,
+            default,
+        } => {
+            visitor.visit_switch(value, cases, default);
+        }
+        StatementKind::Match { value, arms } => {
+            visitor.visit_match(value, arms);
+        }
+        StatementKind::Defer(deferred) => {
+            visitor.visit_defer(deferred);
+        }
+        StatementKind::Free(expr) => {
+            visitor.visit_free(expr);
+        }
+        StatementKind::Throw(expr) => {
+            visitor.visit_throw(expr);
+        }
+        StatementKind::TryCatch { try_block, catches } => {
+            visitor.visit_try_catch(try_block, catches);
+        }
+        StatementKind::TryResources { resources, body } => {
+            visitor.visit_try_resources(resources, body);
+        }
+        StatementKind::Synchronized { lock, body } => {
+            visitor.visit_synchronized(lock, body);
+        }
+        StatementKind::Declaration(decl) => {
+            visitor.visit_declaration(decl);
+        }
+        StatementKind::SuperCall { args } => {
+            visitor.visit_super_call(args);
+        }
+        StatementKind::Block(block) => {
+            visitor.visit_block(block);
+        }
+        StatementKind::Break => {
+            visitor.visit_break();
+        }
+        StatementKind::Continue => {
+            visitor.visit_continue();
+        }
+        StatementKind::Unset(var_name) => {
+            visitor.visit_unset(var_name);
+        }
     }
 }

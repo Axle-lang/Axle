@@ -12,6 +12,7 @@ use axle_ast::FunctionDecl;
 
 /// Check for data race violations in a function.
 /// TODO(05-SAFETY.md): Implement shared variable tracking and lock scope analysis.
+/// TODO(05-SAFETY.md): Replace `_func: &FunctionDecl` with type information from TypedProgram
 pub fn check(_cfg: &CFG, _func: &FunctionDecl) -> Vec<SafetyError> {
     Vec::new()
 }

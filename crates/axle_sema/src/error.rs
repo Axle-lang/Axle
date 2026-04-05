@@ -156,6 +156,7 @@ impl SemanticError {
     }
 
     /// Create a non-nullable-without-check error with hint
+    /// TODO(04-SEMA): Used when safety analysis is integrated
     pub fn non_nullable_without_check(name: &str, span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0010,
@@ -166,6 +167,7 @@ impl SemanticError {
     }
 
     /// Create a non-pointer dereference error
+    /// TODO(04-SEMA): Used when safety analysis is integrated
     pub fn cannot_dereference_non_pointer(span: Span) -> Self {
         Self::new(
             ErrorCode::E0011,
@@ -175,6 +177,7 @@ impl SemanticError {
     }
 
     /// Create a shared-without-lock error with hint
+    /// TODO(04-SEMA): Used when safety analysis is integrated
     pub fn shared_without_lock(span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0012,

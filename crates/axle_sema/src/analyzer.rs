@@ -203,28 +203,23 @@ impl Analyzer {
         c: &axle_ast::ClassDecl,
         span: axle_ast::Span,
     ) -> SemanticResult<()> {
-        let fields = c
-            .members
-            .iter()
-            .filter_map(|m| {
-                if let axle_ast::ClassMember::Field(f) = m {
-                    Some((f.name.clone(), f.field_type.clone()))
-                } else {
-                    None
+        let (fields, methods) = c.members.iter().fold(
+            (Vec::new(), Vec::new()),
+            |(mut fields, mut methods), m| {
+                match m {
+                    axle_ast::ClassMember::Field(f) => {
+                        fields.push((f.name.clone(), f.field_type.clone()));
+                    }
+                    axle_ast::ClassMember::Method(f) => {
+                        methods.push(f.name.clone());
+                    }
+                    axle_ast::ClassMember::Constructor(_) | axle_ast::ClassMember::Destructor(_) => {
+                        // Constructors and destructors are not tracked in the symbol table
+                    }
                 }
-            })
-            .collect();
-        let methods = c
-            .members
-            .iter()
-            .filter_map(|m| {
-                if let axle_ast::ClassMember::Method(f) = m {
-                    Some(f.name.clone())
-                } else {
-                    None
-                }
-            })
-            .collect();
+                (fields, methods)
+            },
+        );
         let symbol = Symbol {
             name: c.name.clone(),
             kind: SymbolKind::Class {
@@ -457,9 +452,20 @@ impl Analyzer {
                 Ok(())
             }
             StatementKind::Block(block) => self.check_block(block),
-            _ => {
-                // Statements not yet handled (throw, try/catch, while, etc.)
-                // will be implemented in phase 05.
+            StatementKind::While { .. }
+            | StatementKind::DoWhile { .. }
+            | StatementKind::Switch { .. }
+            | StatementKind::Match { .. }
+            | StatementKind::Defer(_)
+            | StatementKind::Unset(_)
+            | StatementKind::Free(_)
+            | StatementKind::Throw(_)
+            | StatementKind::TryCatch { .. }
+            | StatementKind::TryResources { .. }
+            | StatementKind::Synchronized { .. }
+            | StatementKind::Declaration(_)
+            | StatementKind::SuperCall { .. } => {
+                // Statements not yet handled will be implemented in phase 05 (Safety analysis).
                 Ok(())
             }
         }
@@ -701,41 +707,7 @@ impl Analyzer {
         call_span: axle_ast::Span,
     ) -> SemanticResult<AxleType> {
         if let ExpressionKind::Identifier(func_name) = &callee.kind {
-            if let Some(symbol) = self.symbol_table.lookup(func_name) {
-                if let SymbolKind::Function {
-                    return_type,
-                    params,
-                    ..
-                } = symbol.kind
-                {
-                    if args.len() != params.len() {
-                        self.errors.push(SemanticError::wrong_argument_count(
-                            params.len(),
-                            args.len(),
-                            call_span,
-                        ));
-                    }
-                    for (i, arg) in args.iter().enumerate() {
-                        let arg_type = self.infer_expr_type(arg)?;
-                        if i < params.len() && !TypeChecker::is_assignable(&params[i], &arg_type) {
-                            self.errors.push(SemanticError::type_mismatch(
-                                format!(
-                                    "Argument {} type mismatch: expected {}, found {}",
-                                    i,
-                                    TypeChecker::type_display(&params[i]),
-                                    TypeChecker::type_display(&arg_type)
-                                ),
-                                arg.span,
-                            ));
-                        }
-                    }
-                    return Ok(*return_type);
-                }
-            }
-            return Err(vec![SemanticError::undefined_variable(
-                func_name,
-                callee.span,
-            )]);
+            return self.infer_named_call(func_name, args, callee.span, call_span);
         }
 
         // Complex callee (method call, closure call, etc.): type-check args for
@@ -744,6 +716,50 @@ impl Analyzer {
             self.infer_expr_type(arg).map(|_| ())?;
         }
         Ok(AxleType::Inferred)
+    }
+
+    fn infer_named_call(
+        &mut self,
+        func_name: &str,
+        args: &[Expression],
+        callee_span: axle_ast::Span,
+        call_span: axle_ast::Span,
+    ) -> SemanticResult<AxleType> {
+        if let Some(symbol) = self.symbol_table.lookup(func_name) {
+            if let SymbolKind::Function {
+                return_type,
+                params,
+                ..
+            } = symbol.kind
+            {
+                if args.len() != params.len() {
+                    self.errors.push(SemanticError::wrong_argument_count(
+                        params.len(),
+                        args.len(),
+                        call_span,
+                    ));
+                }
+                for (i, arg) in args.iter().enumerate() {
+                    let arg_type = self.infer_expr_type(arg)?;
+                    if i < params.len() && !TypeChecker::is_assignable(&params[i], &arg_type) {
+                        self.errors.push(SemanticError::type_mismatch(
+                            format!(
+                                "Argument {} type mismatch: expected {}, found {}",
+                                i,
+                                TypeChecker::type_display(&params[i]),
+                                TypeChecker::type_display(&arg_type)
+                            ),
+                            arg.span,
+                        ));
+                    }
+                }
+                return Ok(*return_type);
+            }
+        }
+        Err(vec![SemanticError::undefined_variable(
+            func_name,
+            callee_span,
+        )])
     }
 
     fn infer_assignment(
@@ -898,63 +914,104 @@ impl Analyzer {
         right: &AxleType,
         span: axle_ast::Span,
     ) -> SemanticResult<AxleType> {
-        // Normalize types (String → StringType, boolean → Bool)
+        match op {
+            BinaryOp::Add => self.check_arithmetic_op(left, right, span),
+            BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
+                self.check_other_arithmetic_op(left, right, span)
+            }
+            BinaryOp::Eq | BinaryOp::NotEq => self.check_equality_op(left, right, span),
+            BinaryOp::Less | BinaryOp::LessEq | BinaryOp::Greater | BinaryOp::GreaterEq => {
+                self.check_comparison_op(left, right, span)
+            }
+            BinaryOp::And | BinaryOp::Or => self.check_logical_op(left, right, span),
+            _ => Ok(AxleType::Inferred),
+        }
+    }
+
+    fn check_arithmetic_op(
+        &self,
+        left: &AxleType,
+        right: &AxleType,
+        span: axle_ast::Span,
+    ) -> SemanticResult<AxleType> {
         let left_norm = TypeChecker::normalize(left);
         let right_norm = TypeChecker::normalize(right);
 
-        match op {
-            BinaryOp::Add => {
-                // String + String = concatenation
-                if left_norm == AxleType::StringType && right_norm == AxleType::StringType {
-                    return Ok(AxleType::StringType);
-                }
-                // Numeric addition
-                if TypeChecker::is_numeric(&left_norm) && TypeChecker::is_numeric(&right_norm) {
-                    return Ok(TypeChecker::promote_numeric(&left_norm, &right_norm));
-                }
-                Err(vec![SemanticError::type_mismatch(
-                    "Arithmetic operator requires numeric or string types",
-                    span,
-                )])
-            }
-            BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
-                if !TypeChecker::is_numeric(left) || !TypeChecker::is_numeric(right) {
-                    return Err(vec![SemanticError::type_mismatch(
-                        "Arithmetic operator requires numeric types",
-                        span,
-                    )]);
-                }
-                Ok(TypeChecker::promote_numeric(left, right))
-            }
-            BinaryOp::Eq | BinaryOp::NotEq => {
-                if !TypeChecker::are_comparable(left, right) {
-                    return Err(vec![SemanticError::type_mismatch(
-                        "Cannot compare incompatible types",
-                        span,
-                    )]);
-                }
-                Ok(AxleType::Bool)
-            }
-            BinaryOp::Less | BinaryOp::LessEq | BinaryOp::Greater | BinaryOp::GreaterEq => {
-                if !TypeChecker::is_ordered(left) || !TypeChecker::is_ordered(right) {
-                    return Err(vec![SemanticError::type_mismatch(
-                        "Comparison requires ordered types",
-                        span,
-                    )]);
-                }
-                Ok(AxleType::Bool)
-            }
-            BinaryOp::And | BinaryOp::Or => {
-                if left_norm != AxleType::Bool || right_norm != AxleType::Bool {
-                    return Err(vec![SemanticError::type_mismatch(
-                        "Logical operator requires bool types",
-                        span,
-                    )]);
-                }
-                Ok(AxleType::Bool)
-            }
-            _ => Ok(AxleType::Inferred),
+        // String + String = concatenation
+        if left_norm == AxleType::StringType && right_norm == AxleType::StringType {
+            return Ok(AxleType::StringType);
         }
+        // Numeric addition
+        if TypeChecker::is_numeric(&left_norm) && TypeChecker::is_numeric(&right_norm) {
+            return Ok(TypeChecker::promote_numeric(&left_norm, &right_norm));
+        }
+        Err(vec![SemanticError::type_mismatch(
+            "Arithmetic operator requires numeric or string types",
+            span,
+        )])
+    }
+
+    fn check_other_arithmetic_op(
+        &self,
+        left: &AxleType,
+        right: &AxleType,
+        span: axle_ast::Span,
+    ) -> SemanticResult<AxleType> {
+        if !TypeChecker::is_numeric(left) || !TypeChecker::is_numeric(right) {
+            return Err(vec![SemanticError::type_mismatch(
+                "Arithmetic operator requires numeric types",
+                span,
+            )]);
+        }
+        Ok(TypeChecker::promote_numeric(left, right))
+    }
+
+    fn check_equality_op(
+        &self,
+        left: &AxleType,
+        right: &AxleType,
+        span: axle_ast::Span,
+    ) -> SemanticResult<AxleType> {
+        if !TypeChecker::are_comparable(left, right) {
+            return Err(vec![SemanticError::type_mismatch(
+                "Cannot compare incompatible types",
+                span,
+            )]);
+        }
+        Ok(AxleType::Bool)
+    }
+
+    fn check_comparison_op(
+        &self,
+        left: &AxleType,
+        right: &AxleType,
+        span: axle_ast::Span,
+    ) -> SemanticResult<AxleType> {
+        if !TypeChecker::is_ordered(left) || !TypeChecker::is_ordered(right) {
+            return Err(vec![SemanticError::type_mismatch(
+                "Comparison requires ordered types",
+                span,
+            )]);
+        }
+        Ok(AxleType::Bool)
+    }
+
+    fn check_logical_op(
+        &self,
+        left: &AxleType,
+        right: &AxleType,
+        span: axle_ast::Span,
+    ) -> SemanticResult<AxleType> {
+        let left_norm = TypeChecker::normalize(left);
+        let right_norm = TypeChecker::normalize(right);
+
+        if left_norm != AxleType::Bool || right_norm != AxleType::Bool {
+            return Err(vec![SemanticError::type_mismatch(
+                "Logical operator requires bool types",
+                span,
+            )]);
+        }
+        Ok(AxleType::Bool)
     }
 
     /// Pass 3 — Type inference for `auto` variables without explicit annotations.
