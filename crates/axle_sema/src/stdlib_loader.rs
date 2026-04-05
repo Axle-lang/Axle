@@ -1,10 +1,10 @@
-//! Stdlib module loader - loads and caches .nx files from the stdlib directory
+//! Stdlib module loader - loads and caches .axle files from the stdlib directory
 
 use axle_ast::{DeclarationKind, Program};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// Loads and caches stdlib modules (.nx files)
+/// Loads and caches stdlib modules (.axle files)
 pub struct StdlibLoader {
     cache: HashMap<String, Program>,
     stdlib_dir: PathBuf,
@@ -35,10 +35,10 @@ impl StdlibLoader {
         PathBuf::from("crates/axle_stdlib/src")
     }
 
-    /// Resolve "std/io" → PathBuf to io.nx file
+    /// Resolve "std/io" → PathBuf to io.axle file
     fn resolve_path(&self, source: &str) -> PathBuf {
         let filename = source.trim_start_matches("std/").replace('/', "_");
-        self.stdlib_dir.join(format!("{}.nx", filename))
+        self.stdlib_dir.join(format!("{}.axle", filename))
     }
 
     /// Load, tokenize, parse and cache a stdlib module
@@ -176,13 +176,13 @@ mod tests {
     fn test_resolve_path() {
         let loader = StdlibLoader::with_dir(PathBuf::from("/tmp"));
         let path = loader.resolve_path("std/io");
-        assert_eq!(path, PathBuf::from("/tmp/io.nx"));
+        assert_eq!(path, PathBuf::from("/tmp/io.axle"));
     }
 
     #[test]
     fn test_resolve_path_nested() {
         let loader = StdlibLoader::with_dir(PathBuf::from("/tmp"));
         let path = loader.resolve_path("std/collections");
-        assert_eq!(path, PathBuf::from("/tmp/collections.nx"));
+        assert_eq!(path, PathBuf::from("/tmp/collections.axle"));
     }
 }

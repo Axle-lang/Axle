@@ -16,7 +16,7 @@ fn workspace_root() -> PathBuf {
 }
 
 // ========== DYNAMIC SAMPLE SCANNER ==========
-// Tests all .nx files in tests/lexer_samples/ by scanning at runtime
+// Tests all .axle files in tests/lexer_samples/ by scanning at runtime
 
 #[test]
 fn all_lexer_samples_pass_full_pipeline() {
@@ -93,45 +93,45 @@ macro_rules! sample_test {
 }
 
 // All 25 sample tests
-sample_test!(sample_01_hello, "01_hello.nx");
-sample_test!(sample_02_variables, "02_variables.nx");
-sample_test!(sample_03_arithmetic, "03_arithmetic.nx");
-sample_test!(sample_04_control_flow, "04_control_flow.nx");
-sample_test!(sample_05_for_loop, "05_for_loop.nx");
-sample_test!(sample_06_function_types, "06_function_types.nx");
-sample_test!(sample_07_struct, "07_struct.nx");
-sample_test!(sample_08_class, "08_class.nx");
-sample_test!(sample_09_arrays, "09_arrays.nx");
-sample_test!(sample_10_strings, "10_strings.nx");
-sample_test!(sample_11_numbers, "11_numbers.nx");
-sample_test!(sample_12_characters, "12_characters.nx");
-sample_test!(sample_13_booleans, "13_booleans.nx");
-sample_test!(sample_14_operators, "14_operators.nx");
-sample_test!(sample_15_bitwise, "15_bitwise.nx");
-sample_test!(sample_16_exceptions, "16_exceptions.nx");
-sample_test!(sample_17_memory, "17_memory.nx");
-sample_test!(sample_18_concurrency, "18_concurrency.nx");
-sample_test!(sample_19_imports, "19_imports.nx");
-sample_test!(sample_20_generics, "20_generics.nx");
-sample_test!(sample_21_match, "21_match.nx");
-sample_test!(sample_22_enums, "22_enums.nx");
-sample_test!(sample_23_interfaces, "23_interfaces.nx");
-sample_test!(sample_24_annotations, "24_annotations.nx");
-sample_test!(sample_25_complex, "25_complex.nx");
+sample_test!(sample_01_hello, "01_hello.axle");
+sample_test!(sample_02_variables, "02_variables.axle");
+sample_test!(sample_03_arithmetic, "03_arithmetic.axle");
+sample_test!(sample_04_control_flow, "04_control_flow.axle");
+sample_test!(sample_05_for_loop, "05_for_loop.axle");
+sample_test!(sample_06_function_types, "06_function_types.axle");
+sample_test!(sample_07_struct, "07_struct.axle");
+sample_test!(sample_08_class, "08_class.axle");
+sample_test!(sample_09_arrays, "09_arrays.axle");
+sample_test!(sample_10_strings, "10_strings.axle");
+sample_test!(sample_11_numbers, "11_numbers.axle");
+sample_test!(sample_12_characters, "12_characters.axle");
+sample_test!(sample_13_booleans, "13_booleans.axle");
+sample_test!(sample_14_operators, "14_operators.axle");
+sample_test!(sample_15_bitwise, "15_bitwise.axle");
+sample_test!(sample_16_exceptions, "16_exceptions.axle");
+sample_test!(sample_17_memory, "17_memory.axle");
+sample_test!(sample_18_concurrency, "18_concurrency.axle");
+sample_test!(sample_19_imports, "19_imports.axle");
+sample_test!(sample_20_generics, "20_generics.axle");
+sample_test!(sample_21_match, "21_match.axle");
+sample_test!(sample_22_enums, "22_enums.axle");
+sample_test!(sample_23_interfaces, "23_interfaces.axle");
+sample_test!(sample_24_annotations, "24_annotations.axle");
+sample_test!(sample_25_complex, "25_complex.axle");
 
 // ========== COMPILE_PASS TESTS ==========
 
 #[test]
 fn compile_pass_variables() {
-    let path = workspace_root().join("tests/compile_pass/variables.nx");
+    let path = workspace_root().join("tests/compile_pass/variables.axle");
     if !path.exists() {
-        println!("Skipping compile_pass/variables.nx (file not found)");
+        println!("Skipping compile_pass/variables.axle (file not found)");
         return;
     }
-    let source = fs::read_to_string(&path).expect("Cannot read variables.nx");
+    let source = fs::read_to_string(&path).expect("Cannot read variables.axle");
     assert!(
-        run_check_pipeline(&source, "variables.nx").is_ok(),
-        "compile_pass/variables.nx should pass"
+        run_check_pipeline(&source, "variables.axle").is_ok(),
+        "compile_pass/variables.axle should pass"
     );
 }
 
@@ -139,15 +139,15 @@ fn compile_pass_variables() {
 
 #[test]
 fn compile_fail_type_mismatch() {
-    let path = workspace_root().join("tests/compile_fail/type_mismatch.nx");
+    let path = workspace_root().join("tests/compile_fail/type_mismatch.axle");
     if !path.exists() {
-        println!("Skipping compile_fail/type_mismatch.nx (file not found)");
+        println!("Skipping compile_fail/type_mismatch.axle (file not found)");
         return;
     }
-    let source = fs::read_to_string(&path).expect("Cannot read type_mismatch.nx");
+    let source = fs::read_to_string(&path).expect("Cannot read type_mismatch.axle");
     assert!(
-        run_check_pipeline(&source, "type_mismatch.nx").is_err(),
-        "compile_fail/type_mismatch.nx should fail"
+        run_check_pipeline(&source, "type_mismatch.axle").is_err(),
+        "compile_fail/type_mismatch.axle should fail"
     );
 }
 
@@ -162,7 +162,7 @@ function main(): void {
 }
 "#;
     assert!(
-        run_check_pipeline(source, "stdlib_import_file.nx").is_ok(),
+        run_check_pipeline(source, "stdlib_import_file.axle").is_ok(),
         "stdlib File import should pass semantic analysis"
     );
 }
@@ -176,7 +176,7 @@ function main(): void {
 }
 "#;
     assert!(
-        run_check_pipeline(source, "stdlib_import_atomic.nx").is_ok(),
+        run_check_pipeline(source, "stdlib_import_atomic.axle").is_ok(),
         "stdlib AtomicInteger import should pass semantic analysis"
     );
 }
@@ -196,7 +196,7 @@ function main(): void {
 }
 "#;
     assert!(
-        run_check_pipeline(source, "stdlib_multiple_imports.nx").is_ok(),
+        run_check_pipeline(source, "stdlib_multiple_imports.axle").is_ok(),
         "multiple stdlib imports should pass semantic analysis"
     );
 }

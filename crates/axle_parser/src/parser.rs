@@ -1,5 +1,5 @@
 use crate::error::ParseError;
-use axle_ast::{AxleType, BinaryOp, Expression, ExpressionKind, NodeId, Program, Span};
+use axle_ast::{BinaryOp, Expression, ExpressionKind, NodeId, Program, Span};
 use axle_lexer::{SpannedToken, Token};
 
 /// Core parser structure

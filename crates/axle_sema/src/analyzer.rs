@@ -28,7 +28,7 @@ pub struct Analyzer {
     /// Return type of the function currently being type-checked, or `None` at
     /// global scope.
     current_function_return_type: Option<AxleType>,
-    /// Loader for stdlib modules (.nx files)
+    /// Loader for stdlib modules (.axle files)
     stdlib_loader: StdlibLoader,
 }
 
@@ -324,7 +324,7 @@ impl Analyzer {
         self.collect_opaque_import(imp, span)
     }
 
-    /// Collect a stdlib import by loading the .nx file and extracting real declarations.
+    /// Collect a stdlib import by loading the .axle file and extracting real declarations.
     fn collect_stdlib_import(
         &mut self,
         imp: &axle_ast::ImportDecl,
