@@ -6,9 +6,23 @@ use super::{walk_declaration, walk_expression, walk_type, AstVisitor};
 /// Trait for traversing statements without modifying them.
 /// Simpler than AstVisitor for focused statement-only analysis.
 ///
-/// IMPORTANT: The default implementations do NOT recurse into child blocks.
-/// Use walk_stmt_tree_with_recursion() to dispatch with automatic child traversal.
-/// Or override methods and call walk_stmt_tree_with_recursion() manually for compound statements.
+/// # Default Behavior
+/// The default method implementations do NOT recurse into child blocks.
+/// Use `walk_stmt_tree_with_recursion()` to dispatch AND automatically traverse children.
+/// If you override a container method (If, While, Switch, etc.), use
+/// `walk_stmt_tree_with_recursion()` to visit child statements.
+///
+/// # Example
+/// ```ignore
+/// struct MyAnalyzer;
+/// impl StatementVisitor for MyAnalyzer {
+///     fn visit_return_some(&mut self, expr: &Expression) {
+///         // Custom logic: check the returned expression
+///     }
+///     // Other methods: use default empty implementations
+///     // Child traversal happens automatically in walk_stmt_tree_with_recursion()
+/// }
+/// ```
 pub trait StatementVisitor {
     fn visit_variable_decl(&mut self, _var: &crate::declaration::VariableDecl) {}
     fn visit_expression_stmt(&mut self, _expr: &crate::Expression) {}

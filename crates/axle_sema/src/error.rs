@@ -11,11 +11,12 @@ pub enum ErrorCode {
     E0005, // Unhandled exception
     E0006, // Wrong number of arguments
     E0007, // Cannot infer type
-    E0008, // Break/Continue outside loop
+    E0008, // Break outside loop
     E0009, // Return type mismatch
     E0010, // Non-nullable used without check
     E0011, // Cannot dereference non-pointer
     E0012, // Shared without lock
+    E0013, // Continue outside loop
 }
 
 impl fmt::Display for ErrorCode {
@@ -136,7 +137,7 @@ impl SemanticError {
 
     /// Create a continue-outside-loop error
     pub fn continue_outside_loop(span: Span) -> Self {
-        Self::new(ErrorCode::E0008, "continue outside loop", span)
+        Self::new(ErrorCode::E0013, "continue outside loop", span)
     }
 
     /// Create a return type mismatch error
