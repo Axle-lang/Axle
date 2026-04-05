@@ -125,7 +125,7 @@ fn find_defers_in_statement(
 }
 
 /// Check if an expression is a malloc call.
-pub(crate) fn is_malloc_expression(expr: &axle_ast::Expression) -> bool {
+pub fn is_malloc_expression(expr: &axle_ast::Expression) -> bool {
     match &expr.kind {
         ExpressionKind::FunctionCall { callee, .. } => {
             // Check if calling malloc (exact match only)
@@ -143,8 +143,8 @@ pub(crate) fn is_malloc_expression(expr: &axle_ast::Expression) -> bool {
 fn scan_block_for_defers(block: &axle_ast::Block, func: &FunctionDecl) -> Vec<DeferInstruction> {
     let mut defers = Vec::new();
     for stmt in &block.statements {
-        if let Some(mut stmtdefers) = find_defers_in_statement(stmt, func) {
-            defers.append(&mut stmtdefers);
+        if let Some(mut stmt_defers) = find_defers_in_statement(stmt, func) {
+            defers.append(&mut stmt_defers);
         }
     }
     defers

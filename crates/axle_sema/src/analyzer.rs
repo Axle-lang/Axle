@@ -621,11 +621,8 @@ impl Analyzer {
     /// Infer the type of an expression and record it in the type map.
     ///
     /// Returns the inferred [`AxleType`] for the expression, or a list of
-    /// semantic errors if type inference fails. Some expression kinds
-    /// Record the inferred type in the type map and return it.
-    ///
-    /// Infers the type of an expression and stores it in [`type_map`] using
-    /// the expression's span start offset as the key. This enables later phases
+    /// semantic errors if type inference fails. Stores the result in [`type_map`]
+    /// using the expression's span start offset as the key, enabling later phases
     /// (safety analysis, code generation) to look up expression types without
     /// re-running full semantic analysis.
     ///

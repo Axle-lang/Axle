@@ -12,22 +12,20 @@ use axle_codegen;
 use axle_lexer;
 use axle_parser;
 use axle_safety::SafetyAnalyzer;
-use axle_sema;
+use axle_sema::{self, TypedProgram};
+use axle_ast::Program;
 
-/// Run the complete compilation pipeline.
-///
-/// Executes passes 1-5 (lex, parse, sema, safety, codegen).
-/// Returns LLVM IR on success, or prints errors to stderr and returns Err on failure.
+/// Run passes 1-4 (lex, parse, sema, safety) and return both programs.
 ///
 /// # Arguments
 /// * `source` - Raw Axle source code
 /// * `path` - File path (for error reporting)
 ///
 /// # Returns
-/// `Ok(ir)` if compilation succeeds (LLVM IR as string)
+/// `Ok((program, typed_program))` if all passes succeed
 /// `Err(())` if any pass fails (errors already printed to stderr)
 #[allow(clippy::result_unit_err)]
-pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
+fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, TypedProgram), ()> {
     // Pass 1: Tokenize
     let tokens = match axle_lexer::tokenize(source) {
         Ok(t) => t,
@@ -61,6 +59,25 @@ pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
         errors::print_safety_errors(path, source, &safety_errors);
         return Err(());
     }
+
+    Ok((program, typed_program))
+}
+
+/// Run the complete compilation pipeline.
+///
+/// Executes passes 1-5 (lex, parse, sema, safety, codegen).
+/// Returns LLVM IR on success, or prints errors to stderr and returns Err on failure.
+///
+/// # Arguments
+/// * `source` - Raw Axle source code
+/// * `path` - File path (for error reporting)
+///
+/// # Returns
+/// `Ok(ir)` if compilation succeeds (LLVM IR as string)
+/// `Err(())` if any pass fails (errors already printed to stderr)
+#[allow(clippy::result_unit_err)]
+pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
+    let (_program, typed_program) = run_analysis_pipeline(source, path)?;
 
     // Pass 5: Code generation (uses typed program for type information)
     let ir = match axle_codegen::compile_program(&typed_program.program, path) {
@@ -83,40 +100,7 @@ pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
 /// `Err(())` if any pass fails (errors already printed to stderr)
 #[allow(clippy::result_unit_err)]
 pub fn run_check_pipeline(source: &str, path: &str) -> Result<(), ()> {
-    // Pass 1: Tokenize
-    let tokens = match axle_lexer::tokenize(source) {
-        Ok(t) => t,
-        Err(lex_errors) => {
-            errors::print_lex_errors(path, source, &lex_errors);
-            return Err(());
-        }
-    };
-
-    // Pass 2: Parse
-    let program = match axle_parser::parse(tokens) {
-        Ok(p) => p,
-        Err(parse_errors) => {
-            errors::print_parse_errors(path, source, &parse_errors);
-            return Err(());
-        }
-    };
-
-    // Pass 3: Semantic analysis
-    let typed_program = match axle_sema::analyze(&program) {
-        Ok(tp) => tp,
-        Err(sema_errors) => {
-            errors::print_semantic_errors(path, source, &sema_errors);
-            return Err(());
-        }
-    };
-
-    // Pass 4: Memory safety analysis
-    let mut safety_analyzer = SafetyAnalyzer::new();
-    if let Err(safety_errors) = safety_analyzer.analyze(&typed_program) {
-        errors::print_safety_errors(path, source, &safety_errors);
-        return Err(());
-    }
-
+    run_analysis_pipeline(source, path)?;
     Ok(())
 }
 
