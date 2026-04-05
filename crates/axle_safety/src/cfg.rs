@@ -86,25 +86,30 @@ impl CFG {
     /// Get topological order of blocks (useful for forward analysis).
     pub fn topological_order(&self) -> Vec<BlockId> {
         let mut visited = std::collections::HashSet::new();
+        let mut finished = std::collections::HashSet::new();
         let mut order = Vec::new();
-        self.topo_dfs(self.entry, &mut visited, &mut order);
-        order
-    }
+        let mut stack = vec![(self.entry, false)];
 
-    fn topo_dfs(
-        &self,
-        block: BlockId,
-        visited: &mut std::collections::HashSet<BlockId>,
-        order: &mut Vec<BlockId>,
-    ) {
-        if visited.insert(block) {
-            if let Some(b) = self.block(block) {
-                for &succ in &b.successors {
-                    self.topo_dfs(succ, visited, order);
+        while let Some((block, processed)) = stack.pop() {
+            if processed {
+                if finished.insert(block) {
+                    order.push(block);
+                }
+                continue;
+            }
+
+            if visited.insert(block) {
+                stack.push((block, true));
+                if let Some(b) = self.block(block) {
+                    for &succ in b.successors.iter().rev() {
+                        if !visited.contains(&succ) {
+                            stack.push((succ, false));
+                        }
+                    }
                 }
             }
-            order.push(block);
         }
+        order
     }
 
     /// Get reverse topological order (useful for backward analysis).
