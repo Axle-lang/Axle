@@ -191,6 +191,36 @@ impl Parser {
         }
         Ok(list)
     }
+
+    /// Parse C-style array suffix: type[] or type[size]
+    /// Consumes [size] and returns updated type with Array wrapper
+    pub fn parse_array_suffix(&mut self, mut base_type: AxleType) -> Result<AxleType, ParseError> {
+        use axle_ast::ExpressionKind;
+
+        while self.check(&Token::LBracket) {
+            self.advance();
+            let size = if !self.check(&Token::RBracket) {
+                let size_expr = self.parse_expression()?;
+                match &size_expr.kind {
+                    ExpressionKind::IntLiteral(n) => u64::try_from(*n)
+                        .map_err(|_| self.error("Array size must be non-negative"))?,
+                    _ => {
+                        return Err(self.error(
+                            "Array size must be an integer literal, not a computed expression",
+                        ));
+                    }
+                }
+            } else {
+                0 // Marker for unsized array
+            };
+            self.expect(Token::RBracket)?;
+            base_type = AxleType::Array {
+                element_type: Box::new(base_type),
+                size: if size > 0 { Some(size) } else { None },
+            };
+        }
+        Ok(base_type)
+    }
 }
 
 #[cfg(test)]

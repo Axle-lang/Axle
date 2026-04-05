@@ -2,7 +2,7 @@
 /// Assigned sequentially by the parser via its own counter.
 /// NodeId is a pure immutable value type; the parser manages the counter separately.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct NodeId(pub u32);
+pub struct NodeId(u32);
 
 impl NodeId {
     pub fn new(id: u32) -> NodeId {

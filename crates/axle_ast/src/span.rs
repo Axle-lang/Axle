@@ -84,6 +84,7 @@ mod tests {
     #[test]
     fn test_span_dummy() {
         let dummy = Span::dummy();
+        assert!(dummy.is_synthetic());
         assert!(dummy.is_empty());
     }
 }

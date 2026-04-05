@@ -32,8 +32,8 @@ pub fn walk_declaration(visitor: &mut dyn AstVisitor, decl: &Declaration) {
         DeclarationKind::TypeAlias(ta) => {
             walk_type(visitor, &ta.target);
         }
-        // Import and ExportList don't have sub-nodes to traverse
-        _ => {}
+        DeclarationKind::Import(_) => {}
+        DeclarationKind::ExportList(_) => {}
     }
     for ann in &decl.annotations {
         walk_annotation(visitor, ann);

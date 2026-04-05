@@ -135,8 +135,10 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
         StatementKind::Block(block) => {
             walk_block(visitor, block);
         }
-        // Return without expression, Break, Continue don't have sub-nodes
-        _ => {}
+        StatementKind::Return(None) => {}
+        StatementKind::Break => {}
+        StatementKind::Continue => {}
+        StatementKind::Unset(_) => {}
     }
 }
 

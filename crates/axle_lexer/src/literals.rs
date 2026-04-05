@@ -163,7 +163,9 @@ where
                 chars.next();
                 break;
             }
-            hex.push(chars.next().unwrap());
+            if let Some(c) = chars.next() {
+                hex.push(c);
+            }
         }
         u32::from_str_radix(&hex, 16)
             .ok()

@@ -1,5 +1,5 @@
-#![doc = "Axle Lexer — Tokenizer for the Axle Programming Language"]
-
+//! Axle Lexer — Tokenizer for the Axle Programming Language
+//!
 //! This crate provides lexical analysis (tokenization) for Axle source code.
 //! It supports 80+ keywords, operators, literals, and generates spanned tokens
 //! with position information for error reporting.

@@ -51,7 +51,7 @@ impl Parser {
 
     /// Get the current token without consuming it.
     /// Returns `Token::Eof` if at end of input.
-    pub fn peek(&self) -> Token {
+    pub(crate) fn peek(&self) -> Token {
         if self.pos >= self.tokens.len() {
             Token::Eof
         } else {
@@ -61,7 +61,7 @@ impl Parser {
 
     /// Lookahead at the token `offset` positions ahead.
     /// Returns `Token::Eof` if the offset extends past the end.
-    pub fn peek_ahead(&self, offset: usize) -> Token {
+    pub(crate) fn peek_ahead(&self, offset: usize) -> Token {
         let idx = self.pos + offset;
         if idx >= self.tokens.len() {
             Token::Eof
@@ -71,7 +71,7 @@ impl Parser {
     }
 
     /// Consume and return current token
-    pub fn advance(&mut self) -> SpannedToken {
+    pub(crate) fn advance(&mut self) -> SpannedToken {
         // Explicit bounds check before accessing array to prevent panic
         if self.pos < self.tokens.len() {
             let token = self.tokens[self.pos].clone();
@@ -87,17 +87,17 @@ impl Parser {
     }
 
     /// Check if the current token matches the expected token without consuming.
-    pub fn check(&self, expected: &Token) -> bool {
+    pub(crate) fn check(&self, expected: &Token) -> bool {
         std::mem::discriminant(&self.peek()) == std::mem::discriminant(expected)
     }
 
     /// Check if current token is any identifier (without consuming)
-    pub fn check_identifier(&self) -> bool {
+    pub(crate) fn check_identifier(&self) -> bool {
         matches!(self.peek(), Token::Identifier(_))
     }
 
     /// Match token and consume if matches
-    pub fn match_token(&mut self, expected: &Token) -> bool {
+    pub(crate) fn match_token(&mut self, expected: &Token) -> bool {
         if self.check(expected) {
             self.advance();
             true
@@ -222,7 +222,7 @@ impl Parser {
     }
 
     /// Synchronize after error (skip to statement boundary)
-    pub fn synchronize(&mut self) {
+    pub(crate) fn synchronize(&mut self) {
         self.advance();
 
         while !self.is_at_end() {
@@ -244,7 +244,7 @@ impl Parser {
     }
 
     /// Synchronize to closing brace
-    pub fn synchronize_to_rbrace(&mut self) {
+    pub(crate) fn synchronize_to_rbrace(&mut self) {
         let mut depth = 1;
         while !self.is_at_end() && depth > 0 {
             match self.peek() {
@@ -262,29 +262,29 @@ impl Parser {
     }
 
     /// Skip all leading doc comments
-    pub fn skip_doc_comments(&mut self) {
+    pub(crate) fn skip_doc_comments(&mut self) {
         while matches!(self.peek(), Token::DocComment(_)) {
             self.advance();
         }
     }
 
     /// Create expression helper
-    pub fn make_expr(&self, kind: ExpressionKind, span: Span) -> Expression {
+    pub(crate) fn make_expr(&self, kind: ExpressionKind, span: Span) -> Expression {
         Expression::new(kind, span)
     }
 
     /// Get current position (for lookahead backtracking)
-    pub fn pos(&self) -> usize {
+    pub(crate) fn pos(&self) -> usize {
         self.pos
     }
 
     /// Set position (for lookahead backtracking)
-    pub fn set_pos(&mut self, pos: usize) {
+    pub(crate) fn set_pos(&mut self, pos: usize) {
         self.pos = pos;
     }
 
     /// Get token at position
-    pub fn token_at(&self, pos: usize) -> Token {
+    pub(crate) fn token_at(&self, pos: usize) -> Token {
         if pos >= self.tokens.len() {
             Token::Eof
         } else {
@@ -293,36 +293,8 @@ impl Parser {
     }
 
     /// Get token count
-    pub fn token_count(&self) -> usize {
+    pub(crate) fn token_count(&self) -> usize {
         self.tokens.len()
-    }
-
-    /// Parse C-style array suffix: type[] or type[size]
-    /// Consumes [size] and returns updated type with Array wrapper
-    pub fn parse_array_suffix(&mut self, mut base_type: AxleType) -> Result<AxleType, ParseError> {
-        while self.check(&Token::LBracket) {
-            self.advance();
-            let size = if !self.check(&Token::RBracket) {
-                let size_expr = self.parse_expression()?;
-                match &size_expr.kind {
-                    ExpressionKind::IntLiteral(n) => u64::try_from(*n)
-                        .map_err(|_| self.error("Array size must be non-negative"))?,
-                    _ => {
-                        return Err(self.error(
-                            "Array size must be an integer literal, not a computed expression",
-                        ));
-                    }
-                }
-            } else {
-                0 // Marker for unsized array
-            };
-            self.expect(Token::RBracket)?;
-            base_type = AxleType::Array {
-                element_type: Box::new(base_type),
-                size: if size > 0 { Some(size) } else { None },
-            };
-        }
-        Ok(base_type)
     }
 
     /// Parse entire program
