@@ -237,6 +237,19 @@ impl Parser {
             Token::New => self.parse_new(),
             // Match expression
             Token::Match => self.parse_match_expr(),
+            // Await expression
+            Token::Await => {
+                self.advance();
+                let future = Box::new(self.parse_expression_bp(PREFIX_BINDING_POWER)?);
+                let span = start.merge(self.previous_span());
+                Ok(self.make_expr(
+                    ExpressionKind::Await {
+                        future,
+                        timeout: None,
+                    },
+                    span,
+                ))
+            }
             _ => Err(self.error(&format!(
                 "Unexpected token in expression: {:?}",
                 self.peek()

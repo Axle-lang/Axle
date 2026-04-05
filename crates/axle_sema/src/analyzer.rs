@@ -435,8 +435,8 @@ impl Analyzer {
                 update,
                 body,
             } => self.check_for_loop(init, condition, update, body),
-            StatementKind::ForOf { iterable, body, .. }
-            | StatementKind::ForIn { iterable, body, .. } => self.check_for_iter(iterable, body),
+            StatementKind::ForOf { pattern, iterable, body } => self.check_for_iter(pattern, iterable, body),
+            StatementKind::ForIn { pattern, iterable, body } => self.check_for_iter(pattern, iterable, body),
             StatementKind::Break => {
                 if !self.symbol_table.is_in_loop() {
                     self.errors
@@ -607,12 +607,42 @@ impl Analyzer {
     /// Type-check a `for-of` or `for-in` loop.
     fn check_for_iter(
         &mut self,
+        pattern: &axle_ast::pattern::ForPattern,
         iterable: &axle_ast::Expression,
         body: &Block,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
         // Type-check iterable for errors; its type is unused until phase 05.
         self.infer_expr_type(iterable).map(|_| ())?;
+
+        // Bind loop variable(s) into scope
+        match pattern {
+            axle_ast::pattern::ForPattern::Identifier(name) => {
+                self.symbol_table.define(Symbol {
+                    name: name.clone(),
+                    kind: SymbolKind::Variable,
+                    symbol_type: AxleType::Inferred,
+                    span: iterable.span,
+                    mutability: axle_ast::Mutability::Mutable,
+                    is_shared: false,
+                    is_initialized: true,
+                });
+            }
+            axle_ast::pattern::ForPattern::Destructure(names) => {
+                for name in names {
+                    self.symbol_table.define(Symbol {
+                        name: name.clone(),
+                        kind: SymbolKind::Variable,
+                        symbol_type: AxleType::Inferred,
+                        span: iterable.span,
+                        mutability: axle_ast::Mutability::Mutable,
+                        is_shared: false,
+                        is_initialized: true,
+                    });
+                }
+            }
+        }
+
         self.check_block(body)?;
         self.symbol_table.exit_scope();
         Ok(())
@@ -672,6 +702,10 @@ impl Analyzer {
             ExpressionKind::Match { value: _, arms } => self.infer_match(arms),
             ExpressionKind::ArrayInit(elements) => self.infer_array_init(elements, expr.span),
             ExpressionKind::Malloc { target_type, count } => self.infer_malloc(target_type, count),
+            ExpressionKind::Await { future, .. } => {
+                // Delegate to future's type; real async resolution deferred to phase 07.
+                self.infer_expr_type(future)
+            }
             _ => Ok(AxleType::Inferred),
         }
     }
@@ -751,6 +785,13 @@ impl Analyzer {
                     }
                 }
                 return Ok(*return_type);
+            }
+            // Imported symbol: callable with inferred return type (resolved at link time)
+            if matches!(symbol.kind, SymbolKind::Import { .. }) {
+                for arg in args {
+                    self.infer_expr_type(arg).map(|_| ())?;
+                }
+                return Ok(AxleType::Inferred);
             }
         }
         Err(vec![SemanticError::undefined_variable(

@@ -140,6 +140,15 @@ impl Parser {
             vec![]
         };
 
+        // Skip optional where clause: `where T : Bound, U : Bound2`
+        if let Token::Identifier(w) = self.peek() {
+            if w == "where" {
+                while !self.check(&Token::LBrace) && !self.is_at_end() {
+                    self.advance();
+                }
+            }
+        }
+
         let body = self.parse_block()?;
 
         Ok(DeclarationKind::Function(FunctionDecl {
@@ -167,6 +176,10 @@ impl Parser {
         let mut methods = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
+            // Skip doc comments and parse annotations before each member
+            self.skip_doc_comments();
+            let _member_annotations = self.parse_annotations()?;
+
             if self.check(&Token::Function) {
                 match self.parse_function_decl(false)? {
                     DeclarationKind::Function(method) => methods.push(method),
@@ -207,21 +220,29 @@ impl Parser {
         let mut members = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
+            // Skip doc comments and parse annotations before each member
+            self.skip_doc_comments();
+            let _member_annotations = self.parse_annotations()?;
+
             if self.check(&Token::Constructor) {
                 let ctor = self.parse_constructor()?;
                 members.push(ClassMember::Constructor(ctor));
-            } else if self.check(&Token::Function) {
-                match self.parse_function_decl(false)? {
-                    DeclarationKind::Function(method) => {
-                        members.push(ClassMember::Method(method));
-                    }
-                    _ => {
-                        return Err(self.error("Expected function in class method"));
-                    }
-                }
             } else {
-                let field = self.parse_class_field()?;
-                members.push(ClassMember::Field(field));
+                // Check for async before function
+                let is_async = self.match_token(&Token::Async);
+                if self.check(&Token::Function) {
+                    match self.parse_function_decl(is_async)? {
+                        DeclarationKind::Function(method) => {
+                            members.push(ClassMember::Method(method));
+                        }
+                        _ => {
+                            return Err(self.error("Expected function in class method"));
+                        }
+                    }
+                } else {
+                    let field = self.parse_class_field()?;
+                    members.push(ClassMember::Field(field));
+                }
             }
         }
 
@@ -317,8 +338,14 @@ impl Parser {
         let mut methods = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
+            // Skip doc comments and parse annotations before each method
+            self.skip_doc_comments();
+            let _member_annotations = self.parse_annotations()?;
+
             let method_start = self.current_span();
 
+            // Handle async before function
+            let _is_async = self.match_token(&Token::Async);
             self.match_token(&Token::Function);
 
             let method_name = self.expect_identifier()?;
