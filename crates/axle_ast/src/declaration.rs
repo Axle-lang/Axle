@@ -52,7 +52,7 @@ pub enum DeclarationKind {
     Import(ImportDecl),
 
     /// export { X, Y };
-    ExportList(Vec<String>),
+    ExportList(Vec<ExportItem>),
 }
 
 #[derive(Debug, Clone)]
@@ -188,6 +188,13 @@ pub struct ImportDecl {
 pub struct ImportItem {
     pub name: String,
     pub alias: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ExportItem {
+    pub name: String,
+    pub alias: Option<String>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]

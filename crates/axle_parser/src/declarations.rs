@@ -2,8 +2,8 @@ use crate::error::ParseError;
 use crate::parser::Parser;
 use axle_ast::{
     Annotation, AnnotationArg, AxleType, ClassDecl, ClassMember, ConstructorDecl, Declaration,
-    DeclarationKind, EnumDecl, EnumVariant, FunctionDecl, ImportDecl, ImportItem, InterfaceDecl,
-    InterfaceMethod, Parameter, StructDecl, StructField, TypeAliasDecl,
+    DeclarationKind, EnumDecl, EnumVariant, ExportItem, FunctionDecl, ImportDecl, ImportItem,
+    InterfaceDecl, InterfaceMethod, Parameter, StructDecl, StructField, TypeAliasDecl,
 };
 use axle_lexer::Token;
 
@@ -65,6 +65,19 @@ impl Parser {
 
         let annotations = self.parse_annotations()?;
         let is_export = self.match_token(&Token::Export);
+
+        // Handle export { X, Y }; syntax specially
+        if is_export && self.check(&Token::LBrace) {
+            let kind = self.parse_export_list()?;
+            return Ok(Declaration {
+                kind,
+                span: start.merge(self.previous_span()),
+                id,
+                annotations,
+                is_export: false, // ExportList is itself the declaration, not a modifier
+            });
+        }
+
         let is_async = self.match_token(&Token::Async);
 
         let kind = match self.peek() {
@@ -441,6 +454,34 @@ impl Parser {
         self.expect(Token::Semicolon)?;
 
         Ok(DeclarationKind::Import(ImportDecl { items, source }))
+    }
+
+    /// Parse export list: export { X, Y as Z };
+    fn parse_export_list(&mut self) -> Result<DeclarationKind, ParseError> {
+        self.expect(Token::LBrace)?;
+        let mut items = vec![];
+        loop {
+            let item_start = self.current_span();
+            let name = self.expect_identifier()?;
+            let alias = if self.match_token(&Token::As) {
+                Some(self.expect_identifier()?)
+            } else {
+                None
+            };
+            items.push(ExportItem {
+                name,
+                alias,
+                span: item_start.merge(self.previous_span()),
+            });
+
+            if !self.match_token(&Token::Comma) {
+                break;
+            }
+        }
+        self.expect(Token::RBrace)?;
+        self.expect(Token::Semicolon)?;
+
+        Ok(DeclarationKind::ExportList(items))
     }
 
     /// Parse annotations

@@ -15,9 +15,9 @@ pub mod visitor;
 pub use axle_common::{NodeId, Span};
 pub use declaration::{
     Annotation, AnnotationArg, ClassDecl, ClassMember, ConstructorDecl, Declaration,
-    DeclarationKind, EnumDecl, EnumVariant, FunctionDecl, GenericParam, ImportDecl, ImportItem,
-    InterfaceDecl, InterfaceMethod, Mutability, Parameter, StructDecl, StructField, TypeAliasDecl,
-    VariableDecl,
+    DeclarationKind, EnumDecl, EnumVariant, ExportItem, FunctionDecl, GenericParam, ImportDecl,
+    ImportItem, InterfaceDecl, InterfaceMethod, Mutability, Parameter, StructDecl, StructField,
+    TypeAliasDecl, VariableDecl,
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, StringPart, UnaryOp,

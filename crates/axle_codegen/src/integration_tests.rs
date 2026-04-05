@@ -8,7 +8,7 @@
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::span::Span;
+    use axle_common::Span;
     use axle_ast::types::AxleType;
     use axle_codegen::error::CodegenError;
     use axle_codegen::types::TypeMapper;

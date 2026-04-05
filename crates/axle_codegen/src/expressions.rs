@@ -518,7 +518,7 @@ impl<'ctx> Codegen<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::span::Span;
+    use axle_common::Span;
     use axle_ast::types::AxleType;
     use axle_ast::{Expression, ExpressionKind};
     use inkwell::context::Context;

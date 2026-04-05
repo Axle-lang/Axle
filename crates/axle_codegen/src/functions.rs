@@ -180,7 +180,7 @@ impl<'ctx> Codegen<'ctx> {
 mod tests {
     use super::*;
     use axle_ast::declaration::Parameter;
-    use axle_ast::span::Span;
+    use axle_common::Span;
     use axle_ast::types::AxleType;
     use axle_ast::Block;
 
