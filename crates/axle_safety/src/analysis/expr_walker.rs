@@ -117,15 +117,13 @@ pub fn variable_referenced_in_expr(expr: &Expression, var_name: &str) -> bool {
                 || variable_referenced_in_expr(value, var_name)
         }
 
-        ExpressionKind::ArrayInit(exprs) => {
-            exprs.iter().any(|e| variable_referenced_in_expr(e, var_name))
-        }
+        ExpressionKind::ArrayInit(exprs) => exprs
+            .iter()
+            .any(|e| variable_referenced_in_expr(e, var_name)),
 
-        ExpressionKind::StructInit { fields, .. } => {
-            fields
-                .iter()
-                .any(|field| variable_referenced_in_expr(&field.value, var_name))
-        }
+        ExpressionKind::StructInit { fields, .. } => fields
+            .iter()
+            .any(|field| variable_referenced_in_expr(&field.value, var_name)),
 
         _ => false,
     }

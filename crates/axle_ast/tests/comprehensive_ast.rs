@@ -1,5 +1,5 @@
-use axle_ast::*;
 use axle_ast::visitor::walk_pattern;
+use axle_ast::*;
 
 // ============================================================================
 // NodeId Tests
@@ -134,7 +134,9 @@ fn test_type_array() {
 fn test_type_nullable() {
     let inner = Box::new(AxleType::StringType);
     let ty = AxleType::Nullable(inner);
-    assert!(matches!(ty, AxleType::Nullable(inner) if matches!(inner.as_ref(), AxleType::StringType)));
+    assert!(
+        matches!(ty, AxleType::Nullable(inner) if matches!(inner.as_ref(), AxleType::StringType))
+    );
 }
 
 #[test]
@@ -193,7 +195,10 @@ fn test_expr_float_literal() {
 
 #[test]
 fn test_expr_string_literal() {
-    let expr = Expression::new(ExpressionKind::StringLiteral("hello".to_string()), Span::new(0, 7));
+    let expr = Expression::new(
+        ExpressionKind::StringLiteral("hello".to_string()),
+        Span::new(0, 7),
+    );
     assert!(matches!(expr.kind, ExpressionKind::StringLiteral(_)));
 }
 
@@ -420,7 +425,10 @@ fn test_expr_array_init() {
 #[test]
 fn test_expr_tuple_init() {
     let elem1 = Expression::new(ExpressionKind::IntLiteral(1), Span::new(1, 2));
-    let elem2 = Expression::new(ExpressionKind::StringLiteral("hello".to_string()), Span::new(4, 11));
+    let elem2 = Expression::new(
+        ExpressionKind::StringLiteral("hello".to_string()),
+        Span::new(4, 11),
+    );
     let expr = Expression::new(
         ExpressionKind::TupleInit(vec![elem1, elem2]),
         Span::new(0, 12),
@@ -430,10 +438,7 @@ fn test_expr_tuple_init() {
 
 #[test]
 fn test_expr_address_of() {
-    let operand = Expression::new(
-        ExpressionKind::Identifier("x".to_string()),
-        Span::new(1, 2),
-    );
+    let operand = Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(1, 2));
     let expr = Expression::new(
         ExpressionKind::AddressOf(Box::new(operand)),
         Span::new(0, 2),
@@ -469,10 +474,7 @@ fn test_expr_cast() {
 
 #[test]
 fn test_expr_type_check() {
-    let expr_inner = Expression::new(
-        ExpressionKind::Identifier("x".to_string()),
-        Span::new(0, 1),
-    );
+    let expr_inner = Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1));
     let expr = Expression::new(
         ExpressionKind::TypeCheck {
             expr: Box::new(expr_inner),
@@ -505,12 +507,10 @@ fn test_expr_lambda_simple() {
         name: "x".to_string(),
         param_type: Some(AxleType::I32),
     };
-    let body = LambdaBody::Expression(Box::new(
-        Expression::new(
-            ExpressionKind::Identifier("x".to_string()),
-            Span::new(10, 11),
-        ),
-    ));
+    let body = LambdaBody::Expression(Box::new(Expression::new(
+        ExpressionKind::Identifier("x".to_string()),
+        Span::new(10, 11),
+    )));
     let expr = Expression::new(
         ExpressionKind::Lambda {
             params: vec![param],
@@ -524,10 +524,7 @@ fn test_expr_lambda_simple() {
 
 #[test]
 fn test_expr_assignment() {
-    let target = Expression::new(
-        ExpressionKind::Identifier("x".to_string()),
-        Span::new(0, 1),
-    );
+    let target = Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1));
     let value = Expression::new(ExpressionKind::IntLiteral(42), Span::new(4, 6));
     let expr = Expression::new(
         ExpressionKind::Assignment {
@@ -541,10 +538,7 @@ fn test_expr_assignment() {
 
 #[test]
 fn test_expr_compound_assignment() {
-    let target = Expression::new(
-        ExpressionKind::Identifier("x".to_string()),
-        Span::new(0, 1),
-    );
+    let target = Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1));
     let value = Expression::new(ExpressionKind::IntLiteral(5), Span::new(5, 6));
     let expr = Expression::new(
         ExpressionKind::CompoundAssignment {
@@ -554,15 +548,15 @@ fn test_expr_compound_assignment() {
         },
         Span::new(0, 6),
     );
-    assert!(matches!(expr.kind, ExpressionKind::CompoundAssignment { .. }));
+    assert!(matches!(
+        expr.kind,
+        ExpressionKind::CompoundAssignment { .. }
+    ));
 }
 
 #[test]
 fn test_expr_post_increment() {
-    let operand = Expression::new(
-        ExpressionKind::Identifier("i".to_string()),
-        Span::new(0, 1),
-    );
+    let operand = Expression::new(ExpressionKind::Identifier("i".to_string()), Span::new(0, 1));
     let expr = Expression::new(
         ExpressionKind::PostIncrement(Box::new(operand)),
         Span::new(0, 3),
@@ -572,10 +566,7 @@ fn test_expr_post_increment() {
 
 #[test]
 fn test_expr_pre_increment() {
-    let operand = Expression::new(
-        ExpressionKind::Identifier("i".to_string()),
-        Span::new(2, 3),
-    );
+    let operand = Expression::new(ExpressionKind::Identifier("i".to_string()), Span::new(2, 3));
     let expr = Expression::new(
         ExpressionKind::PreIncrement(Box::new(operand)),
         Span::new(0, 3),
@@ -622,10 +613,7 @@ fn test_expr_match() {
         Span::new(0, 1),
     ));
     let arms = vec![];
-    let expr = Expression::new(
-        ExpressionKind::Match { value, arms },
-        Span::new(0, 10),
-    );
+    let expr = Expression::new(ExpressionKind::Match { value, arms }, Span::new(0, 10));
     assert!(matches!(expr.kind, ExpressionKind::Match { .. }));
 }
 
@@ -658,30 +646,21 @@ fn test_statement_variable_decl() {
         is_volatile: false,
         span: Span::dummy(),
     };
-    let stmt = Statement::new(
-        StatementKind::VariableDecl(decl),
-        Span::new(0, 5),
-    );
+    let stmt = Statement::new(StatementKind::VariableDecl(decl), Span::new(0, 5));
     assert!(matches!(stmt.kind, StatementKind::VariableDecl(_)));
 }
 
 #[test]
 fn test_statement_expression() {
     let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2));
-    let stmt = Statement::new(
-        StatementKind::Expression(expr),
-        Span::new(0, 2),
-    );
+    let stmt = Statement::new(StatementKind::Expression(expr), Span::new(0, 2));
     assert!(matches!(stmt.kind, StatementKind::Expression(_)));
 }
 
 #[test]
 fn test_statement_return_some() {
     let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(7, 9));
-    let stmt = Statement::new(
-        StatementKind::Return(Some(expr)),
-        Span::new(0, 9),
-    );
+    let stmt = Statement::new(StatementKind::Return(Some(expr)), Span::new(0, 9));
     assert!(matches!(stmt.kind, StatementKind::Return(Some(_))));
 }
 
@@ -740,15 +719,18 @@ fn test_statement_if_then_else() {
         },
         Span::new(0, 20),
     );
-    assert!(matches!(stmt.kind, StatementKind::If { else_block: Some(_), .. }));
+    assert!(matches!(
+        stmt.kind,
+        StatementKind::If {
+            else_block: Some(_),
+            ..
+        }
+    ));
 }
 
 #[test]
 fn test_statement_while() {
-    let condition = Expression::new(
-        ExpressionKind::BoolLiteral(true),
-        Span::new(7, 11),
-    );
+    let condition = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(7, 11));
     let body = Block::empty(Span::new(13, 15));
     let stmt = Statement::new(StatementKind::While { condition, body }, Span::new(0, 15));
     assert!(matches!(stmt.kind, StatementKind::While { .. }));
@@ -757,25 +739,25 @@ fn test_statement_while() {
 #[test]
 fn test_statement_do_while() {
     let body = Block::empty(Span::new(3, 5));
-    let condition = Expression::new(
-        ExpressionKind::BoolLiteral(true),
-        Span::new(13, 17),
-    );
-    let stmt = Statement::new(
-        StatementKind::DoWhile { body, condition },
-        Span::new(0, 17),
-    );
+    let condition = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(13, 17));
+    let stmt = Statement::new(StatementKind::DoWhile { body, condition }, Span::new(0, 17));
     assert!(matches!(stmt.kind, StatementKind::DoWhile { .. }));
 }
 
 #[test]
 fn test_statement_for_loop() {
-    let init = Some(Box::new(Statement::new(StatementKind::Break, Span::new(4, 9))));
+    let init = Some(Box::new(Statement::new(
+        StatementKind::Break,
+        Span::new(4, 9),
+    )));
     let condition = Some(Expression::new(
         ExpressionKind::BoolLiteral(true),
         Span::new(11, 15),
     ));
-    let update = Some(Expression::new(ExpressionKind::IntLiteral(1), Span::new(17, 18)));
+    let update = Some(Expression::new(
+        ExpressionKind::IntLiteral(1),
+        Span::new(17, 18),
+    ));
     let body = Block::empty(Span::new(20, 22));
     let stmt = Statement::new(
         StatementKind::ForLoop {
@@ -798,7 +780,7 @@ fn test_statement_for_of() {
     let body = Block::empty(Span::new(20, 22));
     let stmt = Statement::new(
         StatementKind::ForOf {
-            pattern: crate::pattern::ForPattern::Identifier("item".to_string()),
+            pattern: ForPattern::Identifier("item".to_string()),
             iterable,
             body,
         },
@@ -816,7 +798,7 @@ fn test_statement_for_in() {
     let body = Block::empty(Span::new(19, 21));
     let stmt = Statement::new(
         StatementKind::ForIn {
-            pattern: crate::pattern::ForPattern::Identifier("i".to_string()),
+            pattern: ForPattern::Identifier("i".to_string()),
             iterable,
             body,
         },
@@ -834,10 +816,7 @@ fn test_statement_for_of_destructure() {
     let body = Block::empty(Span::new(29, 31));
     let stmt = Statement::new(
         StatementKind::ForOf {
-            pattern: crate::pattern::ForPattern::Destructure(vec![
-                "key".to_string(),
-                "value".to_string(),
-            ]),
+            pattern: ForPattern::Destructure(vec!["key".to_string(), "value".to_string()]),
             iterable,
             body,
         },
@@ -848,10 +827,7 @@ fn test_statement_for_of_destructure() {
 
 #[test]
 fn test_statement_switch() {
-    let value = Expression::new(
-        ExpressionKind::Identifier("x".to_string()),
-        Span::new(8, 9),
-    );
+    let value = Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(8, 9));
     let stmt = Statement::new(
         StatementKind::Switch {
             value,
@@ -961,10 +937,16 @@ fn test_statement_synchronized_with_lock() {
     );
     let body = Block::empty(Span::new(20, 22));
     let stmt = Statement::new(
-        StatementKind::Synchronized { lock: Some(Box::new(lock)), body },
+        StatementKind::Synchronized {
+            lock: Some(Box::new(lock)),
+            body,
+        },
         Span::new(0, 22),
     );
-    assert!(matches!(stmt.kind, StatementKind::Synchronized { lock: Some(_), .. }));
+    assert!(matches!(
+        stmt.kind,
+        StatementKind::Synchronized { lock: Some(_), .. }
+    ));
 }
 
 #[test]
@@ -974,7 +956,10 @@ fn test_statement_synchronized_no_lock() {
         StatementKind::Synchronized { lock: None, body },
         Span::new(0, 15),
     );
-    assert!(matches!(stmt.kind, StatementKind::Synchronized { lock: None, .. }));
+    assert!(matches!(
+        stmt.kind,
+        StatementKind::Synchronized { lock: None, .. }
+    ));
 }
 
 // ============================================================================
@@ -1039,7 +1024,10 @@ fn test_decl_variable() {
     let var = VariableDecl {
         name: "count".to_string(),
         var_type: Some(AxleType::I32),
-        initializer: Some(Expression::new(ExpressionKind::IntLiteral(0), Span::new(15, 16))),
+        initializer: Some(Expression::new(
+            ExpressionKind::IntLiteral(0),
+            Span::new(15, 16),
+        )),
         mutability: Mutability::Mutable,
         is_shared: false,
         is_atomic: false,
@@ -1170,11 +1158,7 @@ fn test_decl_enum() {
         name: "Result".to_string(),
         variants: vec![var_a, var_b],
     };
-    let decl = Declaration::new(
-        DeclarationKind::Enum(enm),
-        Span::new(0, 20),
-        NodeId::new(9),
-    );
+    let decl = Declaration::new(DeclarationKind::Enum(enm), Span::new(0, 20), NodeId::new(9));
     assert!(matches!(
         decl.kind,
         DeclarationKind::Enum(ref e) if e.variants.len() == 2
@@ -1297,14 +1281,14 @@ fn test_pattern_variant() {
 
 #[test]
 fn test_for_pattern_identifier() {
-    let pattern = crate::pattern::ForPattern::Identifier("item".to_string());
-    assert!(matches!(pattern, crate::pattern::ForPattern::Identifier(ref s) if s == "item"));
+    let pattern = ForPattern::Identifier("item".to_string());
+    assert!(matches!(pattern, ForPattern::Identifier(ref s) if s == "item"));
 }
 
 #[test]
 fn test_for_pattern_destructure() {
-    let pattern = crate::pattern::ForPattern::Destructure(vec!["x".to_string(), "y".to_string()]);
-    assert!(matches!(pattern, crate::pattern::ForPattern::Destructure(ref v) if v.len() == 2));
+    let pattern = ForPattern::Destructure(vec!["x".to_string(), "y".to_string()]);
+    assert!(matches!(pattern, ForPattern::Destructure(ref v) if v.len() == 2));
 }
 
 #[test]
@@ -1313,10 +1297,7 @@ fn test_visitor_walk_pattern() {
         visited: bool,
     }
 
-    impl crate::visitor::AstVisitor for TestVisitor {
-        fn visit_pattern(&mut self, _pattern: &Pattern) {
-            self.visited = true;
-        }
+    impl AstVisitor for TestVisitor {
         fn visit_program(&mut self, _: &Program) {}
         fn visit_declaration(&mut self, _: &Declaration) {}
         fn visit_function(&mut self, _: &FunctionDecl) {}
@@ -1327,6 +1308,9 @@ fn test_visitor_walk_pattern() {
         fn visit_expression(&mut self, _: &Expression) {}
         fn visit_type(&mut self, _: &AxleType) {}
         fn visit_block(&mut self, _: &Block) {}
+        fn visit_pattern(&mut self, _pattern: &Pattern) {
+            self.visited = true;
+        }
     }
 
     let pattern = Pattern::Binding("test".to_string());

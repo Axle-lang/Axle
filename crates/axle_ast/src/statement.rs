@@ -261,10 +261,7 @@ mod tests {
         let body = Block::empty(Span::new(29, 31));
         let stmt = Statement::new(
             StatementKind::ForOf {
-                pattern: ForPattern::Destructure(vec![
-                    "key".to_string(),
-                    "value".to_string(),
-                ]),
+                pattern: ForPattern::Destructure(vec!["key".to_string(), "value".to_string()]),
                 iterable,
                 body,
             },

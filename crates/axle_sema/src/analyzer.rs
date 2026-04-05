@@ -628,7 +628,8 @@ impl Analyzer {
     /// later phases.
     fn infer_expr_type(&mut self, expr: &Expression) -> SemanticResult<AxleType> {
         let ty = self.infer_expr_type_inner(expr)?;
-        self.type_map.insert(NodeKey::new(expr.span.start), ty.clone());
+        self.type_map
+            .insert(NodeKey::new(expr.span.start), ty.clone());
         Ok(ty)
     }
 

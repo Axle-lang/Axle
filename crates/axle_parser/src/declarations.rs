@@ -242,9 +242,9 @@ impl Parser {
         field_type = self.parse_array_suffix(field_type)?;
 
         if self.check(&Token::Assign) {
-            return Err(self.error(
-                "Field initializers are not yet supported. Use constructor instead.",
-            ));
+            return Err(
+                self.error("Field initializers are not yet supported. Use constructor instead.")
+            );
         }
 
         self.parse_field_separator("class")?;

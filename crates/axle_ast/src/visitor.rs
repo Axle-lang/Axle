@@ -55,6 +55,9 @@ pub fn walk_declaration(visitor: &mut dyn AstVisitor, decl: &Declaration) {
         }
         _ => {}
     }
+    for ann in &decl.annotations {
+        walk_annotation(visitor, ann);
+    }
 }
 
 pub fn walk_function(visitor: &mut dyn AstVisitor, func: &FunctionDecl) {
@@ -257,11 +260,14 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
 pub fn walk_pattern(visitor: &mut dyn AstVisitor, pattern: &Pattern) {
     visitor.visit_pattern(pattern);
     match pattern {
-        Pattern::Variant { name: _, bindings: _ } => {},
+        Pattern::Variant {
+            name: _,
+            bindings: _,
+        } => {}
         Pattern::Literal(expr) => {
             walk_expression(visitor, expr);
         }
-        Pattern::Binding(_) | Pattern::Wildcard => {},
+        Pattern::Binding(_) | Pattern::Wildcard => {}
     }
 }
 
@@ -387,12 +393,14 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         ExpressionKind::AsyncBlock(block) => {
             walk_block(visitor, block);
         }
-        ExpressionKind::Lambda { params: _, body, is_async: _ } => {
-            match body {
-                LambdaBody::Expression(expr) => walk_expression(visitor, expr),
-                LambdaBody::Block(block) => walk_block(visitor, block),
-            }
-        }
+        ExpressionKind::Lambda {
+            params: _,
+            body,
+            is_async: _,
+        } => match body {
+            LambdaBody::Expression(expr) => walk_expression(visitor, expr),
+            LambdaBody::Block(block) => walk_block(visitor, block),
+        },
         ExpressionKind::Match { value, arms } => {
             walk_expression(visitor, value);
             for arm in arms {

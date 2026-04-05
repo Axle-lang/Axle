@@ -269,11 +269,7 @@ impl Parser {
     }
 
     /// Create expression helper
-    pub fn make_expr(
-        &self,
-        kind: ExpressionKind,
-        span: Span,
-    ) -> Expression {
+    pub fn make_expr(&self, kind: ExpressionKind, span: Span) -> Expression {
         Expression::new(kind, span)
     }
 
@@ -312,7 +308,9 @@ impl Parser {
                     ExpressionKind::IntLiteral(n) => u64::try_from(*n)
                         .map_err(|_| self.error("Array size must be non-negative"))?,
                     _ => {
-                        return Err(self.error("Array size must be an integer literal, not a computed expression"));
+                        return Err(self.error(
+                            "Array size must be an integer literal, not a computed expression",
+                        ));
                     }
                 }
             } else {
@@ -408,17 +406,14 @@ pub fn postfix_binding_power(op: &Token) -> Option<u8> {
 // === Token to Operator Conversion ===
 
 /// Convert compound assignment token to BinaryOp, or error if not a compound op
-pub fn compound_to_binary_op(token: &Token) -> Result<BinaryOp, ParseError> {
+pub fn compound_to_binary_op(token: &Token) -> Option<BinaryOp> {
     match token {
-        Token::PlusAssign => Ok(BinaryOp::Add),
-        Token::MinusAssign => Ok(BinaryOp::Sub),
-        Token::StarAssign => Ok(BinaryOp::Mul),
-        Token::SlashAssign => Ok(BinaryOp::Div),
-        Token::PercentAssign => Ok(BinaryOp::Mod),
-        _ => Err(ParseError::new(
-            format!("Not a compound assignment operator: {:?}", token),
-            Span::dummy(),
-        )),
+        Token::PlusAssign => Some(BinaryOp::Add),
+        Token::MinusAssign => Some(BinaryOp::Sub),
+        Token::StarAssign => Some(BinaryOp::Mul),
+        Token::SlashAssign => Some(BinaryOp::Div),
+        Token::PercentAssign => Some(BinaryOp::Mod),
+        _ => None,
     }
 }
 
@@ -445,6 +440,7 @@ impl Parser {
     }
 
     /// Check if token is a primitive type keyword
+    // INVARIANT: this list must match all primitive type arms in types.rs::parse_base_type
     pub fn is_type_token(t: &Token) -> bool {
         matches!(
             t,
@@ -519,10 +515,7 @@ mod tests {
         let mut parser = Parser::new(tokens);
         match parser.parse_expression() {
             Ok(expr) => {
-                assert!(matches!(
-                    expr.kind,
-                    ExpressionKind::IntLiteral(42)
-                ));
+                assert!(matches!(expr.kind, ExpressionKind::IntLiteral(42)));
             }
             Err(e) => {
                 panic!("Parse error: {:?}", e);

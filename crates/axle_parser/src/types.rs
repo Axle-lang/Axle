@@ -8,24 +8,7 @@ impl Parser {
     pub fn parse_type(&mut self) -> Result<AxleType, ParseError> {
         let mut ty = self.parse_base_type()?;
 
-        // Array suffix: T[10], T[]
-        while self.match_token(&Token::LBracket) {
-            let size = if let Token::IntLiteral(n) = self.peek() {
-                self.advance();
-                // Type-safe conversion: reject negative array sizes
-                let size_u64 = u64::try_from(n).map_err(|_| {
-                    self.error(&format!("Array size must be non-negative, got {}", n))
-                })?;
-                Some(size_u64)
-            } else {
-                None
-            };
-            self.expect(Token::RBracket)?;
-            ty = AxleType::Array {
-                element_type: Box::new(ty),
-                size,
-            };
-        }
+        ty = self.parse_array_suffix(ty)?;
 
         // Nullable suffix: T | null
         if self.match_token(&Token::Pipe) {
@@ -173,9 +156,7 @@ impl Parser {
     }
 
     /// Parse optional generic parameters: <T, U: Comparable>
-    pub fn maybe_parse_generic_params(
-        &mut self,
-    ) -> Result<Vec<GenericParam>, ParseError> {
+    pub fn maybe_parse_generic_params(&mut self) -> Result<Vec<GenericParam>, ParseError> {
         if !self.match_token(&Token::Less) {
             return Ok(vec![]);
         }

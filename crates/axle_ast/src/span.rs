@@ -36,7 +36,10 @@ impl Span {
     }
 
     pub fn dummy() -> Span {
-        Span { start: SYNTHETIC, end: SYNTHETIC }
+        Span {
+            start: SYNTHETIC,
+            end: SYNTHETIC,
+        }
     }
 
     pub fn is_synthetic(&self) -> bool {

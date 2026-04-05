@@ -214,11 +214,11 @@ mod tests {
         let result = tokenize("const x $ 42");
         assert!(result.is_err());
     }
-}
 
-#[test]
-fn test_shared_data_identifier() {
-    let tokens = tokenize("shared_data").expect("Should tokenize shared_data");
-    println!("Tokens: {:?}", tokens);
-    assert!(!tokens.is_empty());
+    #[test]
+    fn test_shared_data_identifier() {
+        let tokens = tokenize("shared_data").expect("Should tokenize shared_data");
+        println!("Tokens: {:?}", tokens);
+        assert!(!tokens.is_empty());
+    }
 }

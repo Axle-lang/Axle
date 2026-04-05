@@ -95,7 +95,8 @@ impl Parser {
                     | Token::StarAssign
                     | Token::SlashAssign
                     | Token::PercentAssign => {
-                        let op = compound_to_binary_op(&token)?;
+                        let op = compound_to_binary_op(&token)
+                            .expect("token was already matched as compound assignment operator");
                         self.advance();
                         let right = self.parse_expression_bp(r_bp)?;
                         left = self.make_expr(
@@ -273,11 +274,7 @@ impl Parser {
     }
 
     /// Parse struct initialization
-    fn parse_struct_init(
-        &mut self,
-        name: String,
-        start: Span,
-    ) -> Result<Expression, ParseError> {
+    fn parse_struct_init(&mut self, name: String, start: Span) -> Result<Expression, ParseError> {
         self.expect(Token::LBrace)?;
         let mut fields = vec![];
 
@@ -318,11 +315,7 @@ impl Parser {
     }
 
     /// Parse unary operation
-    fn parse_unary(
-        &mut self,
-        op: UnaryOp,
-        start: Span,
-    ) -> Result<Expression, ParseError> {
+    fn parse_unary(&mut self, op: UnaryOp, start: Span) -> Result<Expression, ParseError> {
         self.advance();
         let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
         Ok(self.make_expr(
@@ -588,9 +581,9 @@ impl Parser {
                 lex_errors_to_parse_error(lex_errors)
             })?;
             let mut sub_parser = Parser::new(expr_tokens);
-            let expr = sub_parser.parse_expression().map_err(|err| {
-                self.remap_sub_parser_span(err, start, expr_offset)
-            })?;
+            let expr = sub_parser
+                .parse_expression()
+                .map_err(|err| self.remap_sub_parser_span(err, start, expr_offset))?;
             parts.push(StringPart::Expression(Box::new(expr)));
         }
 
@@ -618,8 +611,7 @@ impl Parser {
         // offset = string_start.start (quote pos) + 1 (past quote) + expr_offset (position in string)
         // SAFETY: String content size never exceeds u32::MAX in practice.
         // Axle enforces a 4 GiB file size limit via Span using u32.
-        let expr_offset_u32 = u32::try_from(expr_offset)
-            .unwrap_or(u32::MAX);
+        let expr_offset_u32 = u32::try_from(expr_offset).unwrap_or(u32::MAX);
         let base_offset = string_start
             .start
             .saturating_add(1)

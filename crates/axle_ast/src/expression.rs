@@ -121,6 +121,7 @@ pub enum ExpressionKind {
     Spawn(Box<Expression>),
 
     /// async { block } — creates a Future without explicit function
+    /// TODO(axle_parser): not yet parsed — planned for async block support
     AsyncBlock(Block),
 
     // === Struct/class initialization ===
@@ -157,6 +158,7 @@ pub enum ExpressionKind {
     },
 
     /// expr !is Type
+    /// TODO(axle_parser): not yet parsed — negated type check support planned
     TypeCheckNot {
         expr: Box<Expression>,
         check_type: AxleType,

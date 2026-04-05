@@ -1,6 +1,6 @@
+use axle_ast::{Expression, ExpressionKind, Span};
 use axle_safety::analysis::auto_defer::is_malloc_expression;
 use axle_safety::analysis::expr_walker::variable_referenced_in_expr;
-use axle_ast::{Expression, ExpressionKind, Span};
 
 #[test]
 fn test_var_ref_in_unary_negate() {
@@ -401,8 +401,7 @@ fn test_var_ref_in_literal_expressions() {
 
 #[test]
 fn test_var_ref_deeply_nested_structure() {
-    let mut expr =
-        Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1));
+    let mut expr = Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1));
 
     for _ in 0..10 {
         expr = Expression::new(

@@ -166,9 +166,17 @@ impl Parser {
         let body = self.parse_block()?;
 
         let kind = if is_of {
-            StatementKind::ForOf { pattern, iterable, body }
+            StatementKind::ForOf {
+                pattern,
+                iterable,
+                body,
+            }
         } else {
-            StatementKind::ForIn { pattern, iterable, body }
+            StatementKind::ForIn {
+                pattern,
+                iterable,
+                body,
+            }
         };
         Ok(Statement::new(kind, start))
     }
@@ -190,9 +198,17 @@ impl Parser {
         let body = self.parse_block()?;
 
         let kind = if is_of {
-            StatementKind::ForOf { pattern, iterable, body }
+            StatementKind::ForOf {
+                pattern,
+                iterable,
+                body,
+            }
         } else {
-            StatementKind::ForIn { pattern, iterable, body }
+            StatementKind::ForIn {
+                pattern,
+                iterable,
+                body,
+            }
         };
         Ok(Statement::new(kind, start))
     }
@@ -223,7 +239,12 @@ impl Parser {
         let body = self.parse_block()?;
 
         Ok(Statement::new(
-            StatementKind::ForLoop { init, condition, update, body },
+            StatementKind::ForLoop {
+                init,
+                condition,
+                update,
+                body,
+            },
             start,
         ))
     }
@@ -258,16 +279,21 @@ impl Parser {
         }
     }
 
+    fn parse_variable_modifiers(&mut self) -> (bool, bool, bool, bool) {
+        let is_const = self.match_token(&Token::Const);
+        let is_shared = self.match_token(&Token::Shared);
+        let is_atomic = self.match_token(&Token::Atomic);
+        let is_volatile = self.match_token(&Token::Volatile);
+        (is_const, is_shared, is_atomic, is_volatile)
+    }
+
     /// Parse for loop initialization
     /// Note: WITHOUT consuming trailing semicolon (for loop context handles it)
     fn parse_for_init(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
         if self.is_variable_decl_start() {
             // Parse variable decl in C++ style: [const] [shared|atomic|volatile] type name [= expr]
-            let is_const = self.match_token(&Token::Const);
-            let is_shared = self.match_token(&Token::Shared);
-            let is_atomic = self.match_token(&Token::Atomic);
-            let is_volatile = self.match_token(&Token::Volatile);
+            let (is_const, is_shared, is_atomic, is_volatile) = self.parse_variable_modifiers();
 
             let var_type = self.parse_type()?;
             let name = self.expect_identifier()?;
@@ -658,11 +684,9 @@ impl Parser {
 
     /// Parse variable declaration
     pub fn parse_variable_decl(&mut self) -> Result<VariableDecl, ParseError> {
+        let start = self.current_span();
         // Parse optional modifiers
-        let is_const = self.match_token(&Token::Const);
-        let is_shared = self.match_token(&Token::Shared);
-        let is_atomic = self.match_token(&Token::Atomic);
-        let is_volatile = self.match_token(&Token::Volatile);
+        let (is_const, is_shared, is_atomic, is_volatile) = self.parse_variable_modifiers();
 
         // Support both declaration orders:
         // 1. "Type name = value"  (standard C++ style)
@@ -707,7 +731,7 @@ impl Parser {
             is_shared,
             is_atomic,
             is_volatile,
-            span: Span::dummy(),
+            span: start,
         })
     }
 }
@@ -818,7 +842,9 @@ mod tests {
         let tokens1 = tokenize(source1).expect("Tokenize failed");
         let mut parser1 = Parser::new(tokens1);
         match parser1.parse_statement() {
-            Ok(stmt) => assert!(matches!(stmt.kind, StatementKind::ForIn { .. })),
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForIn { .. }))
+            }
             Err(e) => panic!("Parse error for-in: {:?}", e),
         }
 
@@ -827,7 +853,9 @@ mod tests {
         let tokens2 = tokenize(source2).expect("Tokenize failed");
         let mut parser2 = Parser::new(tokens2);
         match parser2.parse_statement() {
-            Ok(stmt) => assert!(matches!(stmt.kind, StatementKind::ForOf { .. })),
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForOf { .. }))
+            }
             Err(e) => panic!("Parse error for-of: {:?}", e),
         }
 
@@ -836,7 +864,9 @@ mod tests {
         let tokens3 = tokenize(source3).expect("Tokenize failed");
         let mut parser3 = Parser::new(tokens3);
         match parser3.parse_statement() {
-            Ok(stmt) => assert!(matches!(stmt.kind, StatementKind::ForOf { .. })),
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForOf { .. }))
+            }
             Err(e) => panic!("Parse error for-of destructure: {:?}", e),
         }
     }

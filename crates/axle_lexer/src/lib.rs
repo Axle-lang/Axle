@@ -29,7 +29,5 @@ pub mod lexer;
 mod literals;
 pub mod token;
 
-// Re-export Span from axle_ast (unified across lexer and parser)
-pub use axle_ast::Span;
 pub use lexer::{offset_to_line_col, tokenize, LexError, SpannedToken};
 pub use token::Token;

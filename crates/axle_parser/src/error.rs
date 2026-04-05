@@ -44,22 +44,32 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// Convert Vec<LexError> to ParseError with proper span from first error
-/// This preserves the location information instead of using dummy spans
+/// Convert Vec<LexError> to Vec<ParseError>, preserving all error locations
+pub fn lex_errors_to_parse_errors(errors: Vec<LexError>) -> Vec<ParseError> {
+    if errors.is_empty() {
+        vec![ParseError::new("Unknown lexer error", Span::dummy())]
+    } else {
+        errors
+            .into_iter()
+            .map(|e| ParseError::new(e.message, e.span))
+            .collect()
+    }
+}
+
+/// Convert Vec<LexError> to a single ParseError, aggregating all errors in the message
 pub fn lex_errors_to_parse_error(errors: Vec<LexError>) -> ParseError {
     if errors.is_empty() {
         ParseError::new("Unknown lexer error", Span::dummy())
     } else {
-        // Use the real span from the first lexer error
         let first_error = &errors[0];
         let message = if errors.len() == 1 {
             first_error.message.clone()
         } else {
-            format!(
-                "Lexer error: {} (and {} more errors)",
-                first_error.message,
-                errors.len() - 1
-            )
+            let mut msg = format!("Lexer errors:\n  {}", first_error.message);
+            for error in &errors[1..] {
+                msg.push_str(&format!("\n  {}", error.message));
+            }
+            msg
         };
         ParseError::new(message, first_error.span)
     }

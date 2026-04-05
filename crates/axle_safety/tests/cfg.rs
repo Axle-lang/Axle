@@ -1,8 +1,6 @@
-use axle_safety::cfg::CfgBuilder;
 use axle_ast::types::AxleType;
-use axle_ast::{
-    Block, Expression, ExpressionKind, FunctionDecl, Span, Statement, StatementKind,
-};
+use axle_ast::{Block, Expression, ExpressionKind, FunctionDecl, Span, Statement, StatementKind};
+use axle_safety::cfg::CfgBuilder;
 
 fn create_function_with_body(statements: Vec<Statement>) -> FunctionDecl {
     FunctionDecl {
@@ -308,10 +306,7 @@ fn test_cfg_if_loop_combination() {
 
 #[test]
 fn test_cfg_early_return_creates_unreachable_block() {
-    let func = create_function_with_body(vec![
-        create_return_statement(),
-        create_break_statement(),
-    ]);
+    let func = create_function_with_body(vec![create_return_statement(), create_break_statement()]);
 
     let cfg = CfgBuilder::build_from_function(&func);
     assert!(cfg.blocks.len() >= 2);
@@ -386,10 +381,7 @@ fn test_cfg_very_deep_nesting() {
         body = Block::new(
             vec![Statement::new(
                 StatementKind::If {
-                    condition: Expression::new(
-                        ExpressionKind::BoolLiteral(true),
-                        Span::new(0, 1),
-                    ),
+                    condition: Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 1)),
                     then_block: body,
                     else_block: None,
                     else_if: None,

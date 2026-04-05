@@ -5,8 +5,8 @@
 //! - MayEscape: might escape (conservative estimate)
 //! - Escaped: definitely escapes
 
-use crate::cfg::CFG;
 use super::expr_walker;
+use crate::cfg::CFG;
 use axle_ast::FunctionDecl;
 use std::collections::HashMap;
 
@@ -164,20 +164,20 @@ impl<'a> EscapeAnalyzer<'a> {
                 }
             }
 
-            StatementKind::Return(None) |
-            StatementKind::DoWhile { .. } |
-            StatementKind::Switch { .. } |
-            StatementKind::Match { .. } |
-            StatementKind::Break |
-            StatementKind::Continue |
-            StatementKind::Defer(_) |
-            StatementKind::Unset(_) |
-            StatementKind::Free(_) |
-            StatementKind::Throw(_) |
-            StatementKind::SuperCall { .. } |
-            StatementKind::TryResources { .. } |
-            StatementKind::Synchronized { .. } |
-            StatementKind::Declaration(_) => {}
+            StatementKind::Return(None)
+            | StatementKind::DoWhile { .. }
+            | StatementKind::Switch { .. }
+            | StatementKind::Match { .. }
+            | StatementKind::Break
+            | StatementKind::Continue
+            | StatementKind::Defer(_)
+            | StatementKind::Unset(_)
+            | StatementKind::Free(_)
+            | StatementKind::Throw(_)
+            | StatementKind::SuperCall { .. }
+            | StatementKind::TryResources { .. }
+            | StatementKind::Synchronized { .. }
+            | StatementKind::Declaration(_) => {}
         }
     }
 
@@ -214,7 +214,6 @@ impl<'a> EscapeAnalyzer<'a> {
             _ => false,
         }
     }
-
 }
 
 #[cfg(test)]

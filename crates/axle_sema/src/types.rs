@@ -210,7 +210,9 @@ impl TypeChecker {
             AxleType::Char => "char".to_string(),
             AxleType::StringType => "string".to_string(),
             AxleType::Void => "void".to_string(),
-            AxleType::Pointer(inner) => format!("ptr<{}>", Self::type_display(inner)),
+            AxleType::Pointer(inner) => {
+                format!("ptr<{}>", Self::type_display(inner))
+            }
             AxleType::Array { element_type, size } => {
                 if let Some(s) = size {
                     format!("{}[{}]", Self::type_display(element_type), s)
@@ -218,7 +220,9 @@ impl TypeChecker {
                     format!("{}[]", Self::type_display(element_type))
                 }
             }
-            AxleType::Nullable(inner) => format!("{} | null", Self::type_display(inner)),
+            AxleType::Nullable(inner) => {
+                format!("{} | null", Self::type_display(inner))
+            }
             AxleType::Named { name, generic_args } => {
                 if generic_args.is_empty() {
                     name.clone()
@@ -239,7 +243,9 @@ impl TypeChecker {
                     .join(", ");
                 format!("({})", items)
             }
-            AxleType::Future(inner) => format!("Future<{}>", Self::type_display(inner)),
+            AxleType::Future(inner) => {
+                format!("Future<{}>", Self::type_display(inner))
+            }
             AxleType::Inferred => "?".to_string(),
             AxleType::Function { .. } => "function".to_string(),
             AxleType::Error => "error".to_string(),

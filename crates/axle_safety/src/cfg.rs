@@ -193,7 +193,12 @@ impl CfgBuilder {
     /// Process a single statement, creating branches as needed.
     fn process_statement(&mut self, stmt: &Statement) {
         match &stmt.kind {
-            StatementKind::If { then_block, else_block, else_if, .. } => {
+            StatementKind::If {
+                then_block,
+                else_block,
+                else_if,
+                ..
+            } => {
                 self.process_if_statement(then_block, else_block, else_if);
             }
             StatementKind::While { body, .. } => {

@@ -12,9 +12,9 @@
 //! - Manually freed
 //! - Already has defer
 
+use super::expr_walker;
 use crate::cfg::{BlockId, CFG};
 use axle_ast::{ExpressionKind, FunctionDecl, Statement, StatementKind};
-use super::expr_walker;
 
 /// Instruction to defer a free() call for a variable.
 /// TODO(05-SAFETY.md): Will be used when codegen integrates defers into AST.
@@ -164,7 +164,9 @@ fn escape_check_in_block(block: &axle_ast::Block, var_name: &str) -> bool {
 fn escape_check_in_statement(stmt: &Statement, var_name: &str) -> bool {
     match &stmt.kind {
         // Case 1: Variable is returned
-        StatementKind::Return(Some(expr)) => expr_walker::variable_referenced_in_expr(expr, var_name),
+        StatementKind::Return(Some(expr)) => {
+            expr_walker::variable_referenced_in_expr(expr, var_name)
+        }
 
         // Case 2: Variable is assigned to something that escapes
         StatementKind::VariableDecl(var) => {
@@ -247,7 +249,6 @@ fn escape_check_in_statement(stmt: &Statement, var_name: &str) -> bool {
         _ => false,
     }
 }
-
 
 #[cfg(test)]
 mod tests {
