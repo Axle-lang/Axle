@@ -11,7 +11,7 @@
 use crate::codegen::Codegen;
 use crate::error::CodegenError;
 use axle_ast::{AxleType, Expression, ExpressionKind};
-use axle_sema::NodeKey;
+use axle_common::NodeKey;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
@@ -84,8 +84,75 @@ impl<'ctx> Codegen<'ctx> {
                 else_expr,
             } => self.codegen_ternary(condition, then_expr, else_expr, expr),
 
-            _ => Err(CodegenError::Internal {
-                message: format!("Unimplemented expression type: {:?}", expr.kind),
+            // Unimplemented expression kinds — explicitly list to force compile-time errors for new variants
+            ExpressionKind::StringInterpolation(_) => Err(CodegenError::Internal {
+                message: "String interpolation not yet implemented in codegen".to_string(),
+            }),
+            ExpressionKind::This => Err(CodegenError::Internal {
+                message: "'this' keyword not yet implemented".to_string(),
+            }),
+            ExpressionKind::SafeFieldAccess { .. } => Err(CodegenError::Internal {
+                message: "Safe field access (?.) not yet implemented".to_string(),
+            }),
+            ExpressionKind::ScopedPath { .. } => Err(CodegenError::Internal {
+                message: "Scoped path access not yet implemented".to_string(),
+            }),
+            ExpressionKind::MethodCall { .. } => Err(CodegenError::Internal {
+                message: "Method calls not yet implemented".to_string(),
+            }),
+            ExpressionKind::Malloc { .. } => Err(CodegenError::Internal {
+                message: "malloc() not yet implemented".to_string(),
+            }),
+            ExpressionKind::New { .. } => Err(CodegenError::Internal {
+                message: "new constructor not yet implemented".to_string(),
+            }),
+            ExpressionKind::Spawn(_) => Err(CodegenError::Internal {
+                message: "spawn() not yet implemented".to_string(),
+            }),
+            ExpressionKind::AsyncBlock(_) => Err(CodegenError::Internal {
+                message: "async blocks not yet implemented".to_string(),
+            }),
+            ExpressionKind::StructInit { .. } => Err(CodegenError::Internal {
+                message: "Struct initialization not yet implemented".to_string(),
+            }),
+            ExpressionKind::TupleInit(_) => Err(CodegenError::Internal {
+                message: "Tuple initialization not yet implemented".to_string(),
+            }),
+            ExpressionKind::Cast { .. } => Err(CodegenError::Internal {
+                message: "Type casts not yet implemented".to_string(),
+            }),
+            ExpressionKind::TypeCheck { .. } => Err(CodegenError::Internal {
+                message: "'is' type check not yet implemented".to_string(),
+            }),
+            ExpressionKind::TypeCheckNot { .. } => Err(CodegenError::Internal {
+                message: "'!is' type check not yet implemented".to_string(),
+            }),
+            ExpressionKind::Lambda { .. } => Err(CodegenError::Internal {
+                message: "Lambda expressions not yet implemented".to_string(),
+            }),
+            ExpressionKind::CompoundAssignment { .. } => Err(CodegenError::Internal {
+                message: "Compound assignment (+=, -=, etc.) not yet implemented".to_string(),
+            }),
+            ExpressionKind::PostIncrement(_) => Err(CodegenError::Internal {
+                message: "Post-increment (++) not yet implemented".to_string(),
+            }),
+            ExpressionKind::PostDecrement(_) => Err(CodegenError::Internal {
+                message: "Post-decrement (--) not yet implemented".to_string(),
+            }),
+            ExpressionKind::PreIncrement(_) => Err(CodegenError::Internal {
+                message: "Pre-increment (++) not yet implemented".to_string(),
+            }),
+            ExpressionKind::PreDecrement(_) => Err(CodegenError::Internal {
+                message: "Pre-decrement (--) not yet implemented".to_string(),
+            }),
+            ExpressionKind::Await { .. } => Err(CodegenError::Internal {
+                message: "await not yet implemented".to_string(),
+            }),
+            ExpressionKind::Match { .. } => Err(CodegenError::Internal {
+                message: "Match expressions not yet implemented".to_string(),
+            }),
+            ExpressionKind::Error => Err(CodegenError::Internal {
+                message: "Expression parsing failed (error node)".to_string(),
             }),
         }
     }
@@ -263,8 +330,27 @@ impl<'ctx> Codegen<'ctx> {
                 .map_err(|_| CodegenError::LlvmError {
                     message: "Failed to build int compare".to_string(),
                 }),
-            _ => Err(CodegenError::Internal {
-                message: format!("Unimplemented integer operator: {:?}", op),
+            // Unimplemented integer operators — explicitly list for exhaustiveness
+            BinaryOp::And | BinaryOp::Or => Err(CodegenError::Internal {
+                message: "Logical operators (&&, ||) not yet implemented for integers".to_string(),
+            }),
+            BinaryOp::BitAnd => Err(CodegenError::Internal {
+                message: "Bitwise AND (&) not yet implemented".to_string(),
+            }),
+            BinaryOp::BitOr => Err(CodegenError::Internal {
+                message: "Bitwise OR (|) not yet implemented".to_string(),
+            }),
+            BinaryOp::BitXor => Err(CodegenError::Internal {
+                message: "Bitwise XOR (^) not yet implemented".to_string(),
+            }),
+            BinaryOp::ShiftLeft => Err(CodegenError::Internal {
+                message: "Left shift (<<) not yet implemented".to_string(),
+            }),
+            BinaryOp::ShiftRight => Err(CodegenError::Internal {
+                message: "Right shift (>>) not yet implemented".to_string(),
+            }),
+            BinaryOp::Range => Err(CodegenError::Internal {
+                message: "Range operator (..) not yet implemented".to_string(),
             }),
         }
     }
@@ -309,8 +395,25 @@ impl<'ctx> Codegen<'ctx> {
                 .map_err(|_| CodegenError::LlvmError {
                     message: "Failed to build float div".to_string(),
                 }),
-            _ => Err(CodegenError::Internal {
-                message: format!("Unimplemented float operator: {:?}", op),
+            // Unimplemented float operators — explicitly list for exhaustiveness
+            BinaryOp::Mod => Err(CodegenError::Internal {
+                message: "Modulo (%) not yet implemented for floats".to_string(),
+            }),
+            BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Less | BinaryOp::LessEq |
+            BinaryOp::Greater | BinaryOp::GreaterEq => Err(CodegenError::Internal {
+                message: "Comparison operators not yet implemented for floats".to_string(),
+            }),
+            BinaryOp::And | BinaryOp::Or => Err(CodegenError::Internal {
+                message: "Logical operators (&&, ||) not yet implemented for floats".to_string(),
+            }),
+            BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor => Err(CodegenError::Internal {
+                message: "Bitwise operators not applicable to floats".to_string(),
+            }),
+            BinaryOp::ShiftLeft | BinaryOp::ShiftRight => Err(CodegenError::Internal {
+                message: "Shift operators not applicable to floats".to_string(),
+            }),
+            BinaryOp::Range => Err(CodegenError::Internal {
+                message: "Range operator (..) not yet implemented".to_string(),
             }),
         }
     }
@@ -455,15 +558,6 @@ impl<'ctx> Codegen<'ctx> {
         let arg = &args[0];
         let arg_value = self.codegen_expression(arg)?;
 
-        // Get printf function from runtime
-        let printf_fn = self
-            .runtime_fns
-            .get("printf")
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: "printf runtime function not declared".to_string(),
-            })?;
-
         // Determine format string and convert argument based on type
         // Look up the type from the type_map using the expression's span
         let arg_type = self
@@ -474,42 +568,33 @@ impl<'ctx> Codegen<'ctx> {
                 message: "print() argument type not resolved in type map".to_string(),
             })?;
 
-        let (format_str, printf_arg) = match &arg_type {
+        let (format_str, printf_arg, printf_fn_name) = match &arg_type {
             AxleType::I32 => {
-                // "%d"
                 let fmt = self.codegen_string_literal("%d")?;
-                (fmt, arg_value)
+                (fmt, arg_value, "axle_printf_d")
             }
             AxleType::I64 => {
-                // "%ld"
                 let fmt = self.codegen_string_literal("%ld")?;
-                (fmt, arg_value)
+                (fmt, arg_value, "axle_printf_d")
             }
             AxleType::F32 => {
-                // "%f"
                 let fmt = self.codegen_string_literal("%f")?;
-                (fmt, arg_value)
+                (fmt, arg_value, "axle_printf_f")
             }
             AxleType::F64 => {
-                // "%.15g" for better precision display
                 let fmt = self.codegen_string_literal("%.15g")?;
-                (fmt, arg_value)
+                (fmt, arg_value, "axle_printf_f")
             }
             AxleType::Bool => {
-                // "%d" (0 or 1)
                 let fmt = self.codegen_string_literal("%d")?;
-                (fmt, arg_value)
+                (fmt, arg_value, "axle_printf_d")
             }
             AxleType::Char => {
-                // "%c"
                 let fmt = self.codegen_string_literal("%c")?;
-                (fmt, arg_value)
+                (fmt, arg_value, "axle_printf_d")
             }
             AxleType::StringType => {
-                // String is a struct (ptr, len), extract the pointer
                 let fmt = self.codegen_string_literal("%s")?;
-
-                // Extract pointer from string struct (first field)
                 let string_ptr = arg_value.into_struct_value();
                 let ptr_val = self
                     .builder
@@ -517,8 +602,7 @@ impl<'ctx> Codegen<'ctx> {
                     .map_err(|_| CodegenError::LlvmError {
                         message: "Failed to extract string pointer".to_string(),
                     })?;
-
-                (fmt, ptr_val)
+                (fmt, ptr_val, "axle_printf_s")
             }
             _ => {
                 return Err(CodegenError::Internal {
@@ -536,12 +620,20 @@ impl<'ctx> Codegen<'ctx> {
                 message: "Failed to extract format string pointer".to_string(),
             })?;
 
-        // Call printf with format string and argument
+        // Get the appropriate printf function and call it
+        let printf_fn =
+            self.runtime_fns
+                .get(printf_fn_name)
+                .copied()
+                .ok_or(CodegenError::Internal {
+                    message: format!("{} runtime function not declared", printf_fn_name),
+                })?;
+
         self.builder
             .build_call(
                 printf_fn,
                 &[format_ptr.into(), printf_arg.into()],
-                "printf_call",
+                "axle_printf_call",
             )
             .map_err(|_| CodegenError::LlvmError {
                 message: "Failed to emit printf call".to_string(),
@@ -549,6 +641,14 @@ impl<'ctx> Codegen<'ctx> {
 
         // Handle newline for println
         if builtin_name == "println" {
+            let printf_0_fn =
+                self.runtime_fns
+                    .get("axle_printf_0")
+                    .copied()
+                    .ok_or(CodegenError::Internal {
+                        message: "axle_printf_0 runtime function not declared".to_string(),
+                    })?;
+
             let newline_fmt = self.codegen_string_literal("\n")?;
             let newline_struct = newline_fmt.into_struct_value();
             let newline_ptr = self
@@ -559,9 +659,9 @@ impl<'ctx> Codegen<'ctx> {
                 })?;
 
             self.builder
-                .build_call(printf_fn, &[newline_ptr.into()], "printf_nl")
+                .build_call(printf_0_fn, &[newline_ptr.into()], "axle_printf_nl")
                 .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to emit printf newline call".to_string(),
+                    message: "Failed to emit printf_0 newline call".to_string(),
                 })?;
         }
 

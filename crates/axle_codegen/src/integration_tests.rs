@@ -290,9 +290,13 @@ mod tests {
         assert!(funcs.contains_key("free"));
         assert!(funcs.contains_key("memcpy"));
         assert!(funcs.contains_key("memset"));
-        assert!(funcs.contains_key("printf"));
-        assert!(funcs.contains_key("__axle_print"));
-        assert!(funcs.contains_key("__axle_spawn"));
+        assert!(funcs.contains_key("axle_printf_0"));
+        assert!(funcs.contains_key("axle_printf_s"));
+        assert!(funcs.contains_key("axle_printf_d"));
+        assert!(funcs.contains_key("axle_printf_f"));
+        assert!(funcs.contains_key("exit"));
+        assert!(funcs.contains_key("sleep"));
+        assert!(funcs.contains_key("now"));
     }
 
     #[test]
@@ -301,7 +305,7 @@ mod tests {
         let module = context.create_module("test");
         let funcs = axle_codegen::runtime::declare_runtime_functions(&context, &module);
 
-        assert_eq!(funcs.len(), 7);
+        assert_eq!(funcs.len(), 11);
     }
 
     // ============ CODEGEN ORCHESTRATION TESTS ============

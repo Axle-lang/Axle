@@ -9,6 +9,7 @@
 use crate::codegen::{Codegen, DeferAction, LoopContext};
 use crate::error::CodegenError;
 use axle_ast::{ExpressionKind, Statement, StatementKind};
+use axle_common::NodeKey;
 
 impl<'ctx> Codegen<'ctx> {
     /// Generate LLVM code for a statement.
@@ -405,27 +406,328 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Codegen for for-of loops (for item of collection).
+    /// Transforms to: for (i64 __idx = 0; __idx < array.len; __idx++) { item = array[__idx]; body }
     fn codegen_for_of(
         &mut self,
-        _pattern: &axle_ast::ForPattern,
-        _iterable: &axle_ast::Expression,
-        _body: &axle_ast::Block,
+        pattern: &axle_ast::ForPattern,
+        iterable: &axle_ast::Expression,
+        body: &axle_ast::Block,
     ) -> Result<(), CodegenError> {
-        Err(CodegenError::Internal {
-            message: "For-of loops not yet implemented".to_string(),
-        })
+        // Get the loop variable name
+        let var_name = match pattern {
+            axle_ast::ForPattern::Identifier(name) => name.clone(),
+            axle_ast::ForPattern::Destructure(_) => {
+                return Err(CodegenError::Internal {
+                    message: "Destructuring in for-of loops not yet implemented".to_string(),
+                })
+            }
+        };
+
+        // Evaluate the iterable (array)
+        let array = self.codegen_expression(iterable)?;
+
+        // Get the array type from the expression's span in type_map
+        let array_type = self
+            .type_map
+            .get(&NodeKey::new(iterable.span.start))
+            .cloned()
+            .ok_or_else(|| CodegenError::Internal {
+                message: format!("No type recorded for for-of iterable at {:?}", iterable.span),
+            })?;
+
+        // Extract array length and element type
+        let (elem_type, array_size) = match &array_type {
+            axle_ast::AxleType::Array { element_type, size } => {
+                let len = size.ok_or_else(|| CodegenError::Internal {
+                    message: "Cannot iterate over array of unknown size".to_string(),
+                })?;
+                (element_type.as_ref().clone(), len)
+            }
+            _ => {
+                return Err(CodegenError::Internal {
+                    message: format!("For-of can only iterate over arrays, got: {:?}", array_type),
+                })
+            }
+        };
+
+        let function = self.current_function.ok_or(CodegenError::Internal {
+            message: "For-of loop outside function context".to_string(),
+        })?;
+
+        // Create basic blocks
+        let cond_bb = self.context.append_basic_block(function, "for_of_cond");
+        let body_bb = self.context.append_basic_block(function, "for_of_body");
+        let update_bb = self.context.append_basic_block(function, "for_of_update");
+        let exit_bb = self.context.append_basic_block(function, "for_of_exit");
+
+        // Initialize loop counter to 0
+        let index_alloca =
+            self.create_entry_block_alloca("__for_of_index", &axle_ast::AxleType::I64)?;
+        let zero = self.context.i64_type().const_int(0, false);
+        self.builder
+            .build_store(index_alloca, zero)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to initialize loop counter".to_string(),
+            })?;
+
+        // Branch to condition check
+        self.builder
+            .build_unconditional_branch(cond_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to branch to loop condition".to_string(),
+            })?;
+
+        // Condition block: __index < array_size
+        self.builder.position_at_end(cond_bb);
+        let index_val = self
+            .builder
+            .build_load(self.context.i64_type(), index_alloca, "__index_val")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to load loop counter".to_string(),
+            })?;
+        let size_val = self.context.i64_type().const_int(array_size as u64, false);
+        let cond = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::SLT,
+                index_val.into_int_value(),
+                size_val,
+                "for_of_cond",
+            )
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to build condition".to_string(),
+            })?;
+        self.builder
+            .build_conditional_branch(cond, body_bb, exit_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to branch on condition".to_string(),
+            })?;
+
+        // Body block
+        self.builder.position_at_end(body_bb);
+
+        // Load current element: array[__index]
+        let index_for_gep = index_val.into_int_value();
+        // SAFETY: `array` pointer is guaranteed to be a valid array of `elem_type` because
+        // it comes from the typed codegen of the for-of loop expression. The index is a loop
+        // counter starting at 0 and bounded by array_size (checked above). Out-of-bounds access
+        // is a runtime error, not a codegen safety violation.
+        let elem_ptr = unsafe {
+            self.builder
+                .build_gep(
+                    self.type_mapper.map_type(&elem_type)?,
+                    array.into_pointer_value(),
+                    &[index_for_gep],
+                    "elem_ptr",
+                )
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to compute array element address".to_string(),
+                })?
+        };
+        let elem_val = self
+            .builder
+            .build_load(self.type_mapper.map_type(&elem_type)?, elem_ptr, &var_name)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to load array element".to_string(),
+            })?;
+
+        // Bind the loop variable to the element value
+        let var_alloca = self.create_entry_block_alloca(&var_name, &elem_type)?;
+        self.builder
+            .build_store(var_alloca, elem_val)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to store loop variable".to_string(),
+            })?;
+        self.scope.define(var_name.clone(), var_alloca);
+
+        // Set up loop context for break/continue
+        self.loop_context.push(LoopContext {
+            continue_block: update_bb,
+            break_block: exit_bb,
+        });
+
+        // Codegen body statements
+        for stmt in &body.statements {
+            self.codegen_statement(stmt)?;
+        }
+
+        self.loop_context.pop();
+
+        // Update block: increment __index
+        self.builder.position_at_end(update_bb);
+        let index_val = self
+            .builder
+            .build_load(self.context.i64_type(), index_alloca, "__index_val")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to load loop counter for increment".to_string(),
+            })?;
+        let one = self.context.i64_type().const_int(1, false);
+        let incremented = self
+            .builder
+            .build_int_add(index_val.into_int_value(), one, "__index_inc")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to increment loop counter".to_string(),
+            })?;
+        self.builder
+            .build_store(index_alloca, incremented)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to store incremented counter".to_string(),
+            })?;
+
+        self.builder
+            .build_unconditional_branch(cond_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to branch back to condition".to_string(),
+            })?;
+
+        // Exit block
+        self.builder.position_at_end(exit_bb);
+        Ok(())
     }
 
     /// Codegen for for-in loops (for index in collection).
+    /// Iterates from 0 to array_size-1, binding the index to the loop variable.
     fn codegen_for_in(
         &mut self,
-        _pattern: &axle_ast::ForPattern,
-        _iterable: &axle_ast::Expression,
-        _body: &axle_ast::Block,
+        pattern: &axle_ast::ForPattern,
+        iterable: &axle_ast::Expression,
+        body: &axle_ast::Block,
     ) -> Result<(), CodegenError> {
-        Err(CodegenError::Internal {
-            message: "For-in loops not yet implemented".to_string(),
-        })
+        // Get the loop variable name
+        let var_name = match pattern {
+            axle_ast::ForPattern::Identifier(name) => name.clone(),
+            axle_ast::ForPattern::Destructure(_) => {
+                return Err(CodegenError::Internal {
+                    message: "Destructuring in for-in loops not yet implemented".to_string(),
+                })
+            }
+        };
+
+        // Evaluate the iterable (just to check type)
+        let _array = self.codegen_expression(iterable)?;
+
+        // Get the array type from the expression's span in type_map
+        let array_type = self
+            .type_map
+            .get(&NodeKey::new(iterable.span.start))
+            .cloned()
+            .ok_or_else(|| CodegenError::Internal {
+                message: format!("No type recorded for for-in iterable at {:?}", iterable.span),
+            })?;
+
+        // Extract array length
+        let array_size = match &array_type {
+            axle_ast::AxleType::Array { size, .. } => {
+                size.ok_or_else(|| CodegenError::Internal {
+                    message: "Cannot iterate over array of unknown size".to_string(),
+                })?
+            }
+            _ => {
+                return Err(CodegenError::Internal {
+                    message: format!("For-in can only iterate over arrays, got: {:?}", array_type),
+                })
+            }
+        };
+
+        let function = self.current_function.ok_or(CodegenError::Internal {
+            message: "For-in loop outside function context".to_string(),
+        })?;
+
+        // Create basic blocks
+        let cond_bb = self.context.append_basic_block(function, "for_in_cond");
+        let body_bb = self.context.append_basic_block(function, "for_in_body");
+        let update_bb = self.context.append_basic_block(function, "for_in_update");
+        let exit_bb = self.context.append_basic_block(function, "for_in_exit");
+
+        // Initialize loop counter to 0
+        let index_alloca = self.create_entry_block_alloca(&var_name, &axle_ast::AxleType::I64)?;
+        let zero = self.context.i64_type().const_int(0, false);
+        self.builder
+            .build_store(index_alloca, zero)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to initialize loop counter".to_string(),
+            })?;
+        self.scope.define(var_name.clone(), index_alloca);
+
+        // Branch to condition check
+        self.builder
+            .build_unconditional_branch(cond_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to branch to loop condition".to_string(),
+            })?;
+
+        // Condition block: __index < array_size
+        self.builder.position_at_end(cond_bb);
+        let index_val = self
+            .builder
+            .build_load(self.context.i64_type(), index_alloca, "__index_val")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to load loop counter".to_string(),
+            })?;
+        let size_val = self.context.i64_type().const_int(array_size as u64, false);
+        let cond = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::SLT,
+                index_val.into_int_value(),
+                size_val,
+                "for_in_cond",
+            )
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to build condition".to_string(),
+            })?;
+        self.builder
+            .build_conditional_branch(cond, body_bb, exit_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to branch on condition".to_string(),
+            })?;
+
+        // Body block
+        self.builder.position_at_end(body_bb);
+
+        // Set up loop context for break/continue
+        self.loop_context.push(LoopContext {
+            continue_block: update_bb,
+            break_block: exit_bb,
+        });
+
+        // Codegen body statements
+        for stmt in &body.statements {
+            self.codegen_statement(stmt)?;
+        }
+
+        self.loop_context.pop();
+
+        // Update block: increment __index
+        self.builder.position_at_end(update_bb);
+        let index_val = self
+            .builder
+            .build_load(self.context.i64_type(), index_alloca, "__index_val")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to load loop counter for increment".to_string(),
+            })?;
+        let one = self.context.i64_type().const_int(1, false);
+        let incremented = self
+            .builder
+            .build_int_add(index_val.into_int_value(), one, "__index_inc")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to increment loop counter".to_string(),
+            })?;
+        self.builder
+            .build_store(index_alloca, incremented)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to store incremented counter".to_string(),
+            })?;
+
+        self.builder
+            .build_unconditional_branch(cond_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to branch back to condition".to_string(),
+            })?;
+
+        // Exit block
+        self.builder.position_at_end(exit_bb);
+        Ok(())
     }
 
     /// Codegen for for-each loops (for (var item in collection)) — deprecated, use for-of.

@@ -22,8 +22,8 @@ enum Commands {
         input: PathBuf,
 
         /// Output binary name
-        #[arg(short, long, default_value = "a.out")]
-        output: String,
+        #[arg(short, long)]
+        output: Option<String>,
 
         /// Enable optimizations
         #[arg(long)]
@@ -52,6 +52,18 @@ fn main() {
             output,
             optimize,
         }) => {
+            let output_name = output.unwrap_or_else(|| {
+                // Default: use input basename without extension (hello.axle → hello.exe)
+                let stem = input
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("a");
+                if cfg!(windows) {
+                    format!("{}.exe", stem)
+                } else {
+                    stem.to_string()
+                }
+            });
             let status = if optimize {
                 " (optimized)".bright_green()
             } else {
@@ -59,10 +71,10 @@ fn main() {
             };
             println!(
                 "{}",
-                format!("Building {} → {}{}", input.display(), output, status).cyan()
+                format!("Building {} → {}{}", input.display(), output_name, status).cyan()
             );
 
-            if let Err(e) = build_command(&input, &output) {
+            if let Err(e) = build_command(&input, &output_name) {
                 eprintln!("{}", format!("error: {}", e).red());
                 std::process::exit(1);
             }
@@ -96,10 +108,13 @@ fn build_command(input: &PathBuf, output: &str) -> Result<(), String> {
     let source = fs::read_to_string(input)
         .map_err(|e| format!("Failed to read {}: {}", input.display(), e))?;
 
-    let path = input.to_string_lossy().to_string();
+    let path = input.to_str().ok_or_else(||
+        format!("Input path is not valid UTF-8: {}", input.display())
+    )?.to_string();
 
     // Run compilation pipeline (lexer → parser → sema → safety → codegen)
-    let ir = pipeline::run_pipeline(&source, &path).map_err(|_| "Compilation failed")?;
+    // Pipeline prints errors directly to stderr; we just propagate the failure
+    let ir = pipeline::run_pipeline(&source, &path).map_err(|_| String::new())?;
 
     // Emit to binary
     let output_path = PathBuf::from(output);
@@ -115,10 +130,13 @@ fn check_command(input: &PathBuf) -> Result<(), String> {
     let source = fs::read_to_string(input)
         .map_err(|e| format!("Failed to read {}: {}", input.display(), e))?;
 
-    let path = input.to_string_lossy().to_string();
+    let path = input.to_str().ok_or_else(||
+        format!("Input path is not valid UTF-8: {}", input.display())
+    )?.to_string();
 
     // Run check pipeline (lexer → parser → sema → safety, no codegen)
-    pipeline::run_check_pipeline(&source, &path).map_err(|_| "Check failed")?;
+    // Pipeline prints errors directly to stderr; we just propagate the failure
+    pipeline::run_check_pipeline(&source, &path).map_err(|_| String::new())?;
 
     println!("{}", "✓ Check successful".green());
     Ok(())
@@ -130,11 +148,13 @@ fn run_command(input: &PathBuf) -> Result<(), String> {
     let source = fs::read_to_string(input)
         .map_err(|e| format!("Failed to read {}: {}", input.display(), e))?;
 
-    let path = input.to_string_lossy().to_string();
+    let path = input.to_str().ok_or_else(||
+        format!("Input path is not valid UTF-8: {}", input.display())
+    )?.to_string();
 
     // Run compilation pipeline to get LLVM IR
-    let ir =
-        pipeline::run_pipeline(&source, &path).map_err(|_| "Compilation failed".to_string())?;
+    // Pipeline prints errors directly to stderr; we just propagate the failure
+    let ir = pipeline::run_pipeline(&source, &path).map_err(|_| String::new())?;
 
     // Execute IR directly using lli (LLVM JIT)
     execute_ir_with_lli(&ir)
@@ -163,9 +183,24 @@ fn execute_ir_with_lli(ir: &str) -> Result<(), String> {
         eprint!("{}", String::from_utf8_lossy(&output.stderr));
     }
 
-    // Clean up
-    let _ = fs::remove_dir_all(&temp_dir);
+    // Clean up temp directory; log any failures but don't stop execution
+    if let Err(e) = fs::remove_dir_all(&temp_dir) {
+        eprintln!("warning: failed to clean up temp directory {}: {}", temp_dir.display(), e);
+    }
 
-    // Exit with the same code as lli
-    std::process::exit(output.status.code().unwrap_or(1));
+    // Exit with the same code as lli, or 1 if the process was killed by a signal
+    let exit_code = output.status.code().unwrap_or_else(|| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            eprintln!("error: lli was killed by signal");
+            1
+        }
+        #[cfg(not(unix))]
+        {
+            eprintln!("error: lli exited abnormally");
+            1
+        }
+    });
+    std::process::exit(exit_code);
 }

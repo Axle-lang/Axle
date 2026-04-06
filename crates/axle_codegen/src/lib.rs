@@ -29,7 +29,7 @@ pub mod types;
 pub use error::CodegenError;
 
 use axle_ast::{AxleType, Program};
-use axle_sema::NodeKey;
+use axle_common::NodeKey;
 use codegen::Codegen;
 use inkwell::context::Context;
 use std::collections::HashMap;

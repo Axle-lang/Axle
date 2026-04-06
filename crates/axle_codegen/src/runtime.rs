@@ -54,32 +54,42 @@ pub fn declare_runtime_functions<'ctx>(
     };
     functions.insert("memset".to_string(), memset_fn);
 
-    // printf(ptr, ...) -> i32 (C printf)
-    let printf_fn = {
+    // printf_0(ptr) -> i32 (format string only, no args)
+    let printf_0_fn = {
         let i32_type = context.i32_type();
         let ptr_type = context.ptr_type(Default::default());
-        let fn_type = i32_type.fn_type(&[ptr_type.into()], true); // variadic
-        module.add_function("printf", fn_type, None)
+        let fn_type = i32_type.fn_type(&[ptr_type.into()], false);
+        module.add_function("axle_printf_0", fn_type, None)
     };
-    functions.insert("printf".to_string(), printf_fn);
+    functions.insert("axle_printf_0".to_string(), printf_0_fn);
 
-    // Axle runtime functions
-    // __axle_print(ptr) -> void (Axle print function)
-    let print_fn = {
+    // printf_s(ptr, ptr) -> i32 (format string + string arg)
+    let printf_s_fn = {
+        let i32_type = context.i32_type();
         let ptr_type = context.ptr_type(Default::default());
-        let void_type = context.void_type();
-        let fn_type = void_type.fn_type(&[ptr_type.into()], false);
-        module.add_function("__axle_print", fn_type, None)
+        let fn_type = i32_type.fn_type(&[ptr_type.into(), ptr_type.into()], false);
+        module.add_function("axle_printf_s", fn_type, None)
     };
-    functions.insert("__axle_print".to_string(), print_fn);
+    functions.insert("axle_printf_s".to_string(), printf_s_fn);
 
-    // __axle_spawn(ptr) -> ptr (Axle spawn function, returns Future handle)
-    let spawn_fn = {
+    // printf_d(ptr, i32) -> i32 (format string + int arg)
+    let printf_d_fn = {
+        let i32_type = context.i32_type();
         let ptr_type = context.ptr_type(Default::default());
-        let fn_type = ptr_type.fn_type(&[ptr_type.into()], false);
-        module.add_function("__axle_spawn", fn_type, None)
+        let fn_type = i32_type.fn_type(&[ptr_type.into(), i32_type.into()], false);
+        module.add_function("axle_printf_d", fn_type, None)
     };
-    functions.insert("__axle_spawn".to_string(), spawn_fn);
+    functions.insert("axle_printf_d".to_string(), printf_d_fn);
+
+    // printf_f(ptr, f64) -> i32 (format string + float arg)
+    let printf_f_fn = {
+        let i32_type = context.i32_type();
+        let ptr_type = context.ptr_type(Default::default());
+        let f64_type = context.f64_type();
+        let fn_type = i32_type.fn_type(&[ptr_type.into(), f64_type.into()], false);
+        module.add_function("axle_printf_f", fn_type, None)
+    };
+    functions.insert("axle_printf_f".to_string(), printf_f_fn);
 
     // System functions
     // exit(i32) -> void
@@ -128,18 +138,17 @@ mod tests {
         assert!(funcs.contains_key("memset"));
 
         // I/O functions
-        assert!(funcs.contains_key("printf"));
-        assert!(funcs.contains_key("__axle_print"));
-
-        // Runtime functions
-        assert!(funcs.contains_key("__axle_spawn"));
+        assert!(funcs.contains_key("axle_printf_0"));
+        assert!(funcs.contains_key("axle_printf_s"));
+        assert!(funcs.contains_key("axle_printf_d"));
+        assert!(funcs.contains_key("axle_printf_f"));
 
         // System functions
         assert!(funcs.contains_key("exit"));
         assert!(funcs.contains_key("sleep"));
         assert!(funcs.contains_key("now"));
 
-        assert_eq!(funcs.len(), 10);
+        assert_eq!(funcs.len(), 11);
     }
 
     /// Test that malloc has the correct parameter count.
@@ -154,17 +163,5 @@ mod tests {
 
         // malloc takes one parameter (size: i64)
         assert_eq!(fn_type.count_param_types(), 1);
-    }
-
-    #[test]
-    fn test_printf_is_variadic() {
-        let context = Context::create();
-        let module = context.create_module("test");
-        let funcs = declare_runtime_functions(&context, &module);
-
-        let printf = funcs.get("printf").unwrap();
-        let fn_type = printf.get_type();
-
-        assert!(fn_type.is_var_arg());
     }
 }

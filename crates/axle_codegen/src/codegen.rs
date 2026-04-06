@@ -17,7 +17,7 @@ use crate::scope::ScopeStack;
 use crate::stdlib_ffi;
 use crate::types::TypeMapper;
 use axle_ast::{AxleType, DeclarationKind, Program};
-use axle_sema::NodeKey;
+use axle_common::NodeKey;
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
