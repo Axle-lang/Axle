@@ -100,42 +100,14 @@ fn compile_ir_to_object(ir_file: &Path, obj_file: &Path) -> Result<(), String> {
 /// Link object file to executable using LLVM linker.
 fn link_to_executable(obj_file: &Path, output: &Path) -> Result<(), String> {
     let linker = get_llvm_linker()?;
+    let axle_stdlib_path = find_axle_stdlib()?;
 
     let mut cmd = Command::new(&linker);
 
-    // Link against axle_stdlib (must succeed - it contains printf, FFI, etc.)
-    let axle_stdlib_path = find_axle_stdlib()?;
-
-    // Different linkers use different argument formats
     if cfg!(windows) {
-        // lld-link on Windows: object + stdlib + system libs.
-        // axle_stdlib is built with Rust std which needs C runtime, exception handling, and Windows APIs.
-        cmd.arg(obj_file);
-        cmd.arg(&axle_stdlib_path);
-        cmd.arg(format!("/out:{}", output.display()));
-        cmd.arg("/ENTRY:main");
-        cmd.arg("/SUBSYSTEM:console");
-
-        // Required for Rust std and transitive deps (reqwest, tokio, etc)
-        // These are linked transitively through axle_stdlib but lld-link needs explicit /DEFAULTLIB
-        cmd.arg("/DEFAULTLIB:kernel32.lib");    // Windows kernel (process, memory, etc)
-        cmd.arg("/DEFAULTLIB:ntdll.lib");       // Windows native API
-        cmd.arg("/DEFAULTLIB:user32.lib");      // Windows user API
-        cmd.arg("/DEFAULTLIB:ws2_32.lib");      // Winsock (sockets for reqwest)
-        cmd.arg("/DEFAULTLIB:advapi32.lib");    // Registry (winreg crate)
-        cmd.arg("/DEFAULTLIB:userenv.lib");     // User environment (home directory)
-        cmd.arg("/DEFAULTLIB:ucrt.lib");        // Universal C runtime (memcpy, memset, etc)
-        cmd.arg("/DEFAULTLIB:libcmt.lib");      // C runtime static
-        cmd.arg("/DEFAULTLIB:msvcrt.lib");      // C runtime dynamic
-        cmd.arg("/DEFAULTLIB:vcruntime.lib");   // C++ runtime (exception handling)
+        configure_windows_linker(&mut cmd, obj_file, output, &axle_stdlib_path);
     } else {
-        // lld on Unix: lld obj libaxle_stdlib.a -o exe -e main
-        cmd.arg(obj_file);
-        cmd.arg(&axle_stdlib_path);
-        cmd.arg("-o");
-        cmd.arg(output);
-        cmd.arg("-e");
-        cmd.arg("main");
+        configure_unix_linker(&mut cmd, obj_file, output, &axle_stdlib_path);
     }
 
     let output_cmd = cmd
@@ -148,6 +120,37 @@ fn link_to_executable(obj_file: &Path, output: &Path) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+/// Configure lld-link arguments for Windows.
+fn configure_windows_linker(cmd: &mut Command, obj_file: &Path, output: &Path, axle_stdlib_path: &str) {
+    cmd.arg(obj_file);
+    cmd.arg(axle_stdlib_path);
+    cmd.arg(format!("/out:{}", output.display()));
+    cmd.arg("/ENTRY:main");
+    cmd.arg("/SUBSYSTEM:console");
+
+    // Required for Rust std and transitive deps (reqwest, tokio, etc)
+    cmd.arg("/DEFAULTLIB:kernel32.lib");    // Windows kernel
+    cmd.arg("/DEFAULTLIB:ntdll.lib");       // Windows native API
+    cmd.arg("/DEFAULTLIB:user32.lib");      // Windows user API
+    cmd.arg("/DEFAULTLIB:ws2_32.lib");      // Winsock (sockets)
+    cmd.arg("/DEFAULTLIB:advapi32.lib");    // Registry
+    cmd.arg("/DEFAULTLIB:userenv.lib");     // User environment
+    cmd.arg("/DEFAULTLIB:ucrt.lib");        // Universal C runtime
+    cmd.arg("/DEFAULTLIB:libcmt.lib");      // C runtime static
+    cmd.arg("/DEFAULTLIB:msvcrt.lib");      // C runtime dynamic
+    cmd.arg("/DEFAULTLIB:vcruntime.lib");   // C++ runtime
+}
+
+/// Configure lld arguments for Unix.
+fn configure_unix_linker(cmd: &mut Command, obj_file: &Path, output: &Path, axle_stdlib_path: &str) {
+    cmd.arg(obj_file);
+    cmd.arg(axle_stdlib_path);
+    cmd.arg("-o");
+    cmd.arg(output);
+    cmd.arg("-e");
+    cmd.arg("main");
 }
 
 /// Find the `llc` executable in PATH or LLVM installation.
