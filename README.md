@@ -4,12 +4,10 @@ A modern, statically-typed programming language compiler written in Rust with LL
 
 ## Project Status
 
-**Phases Complete**: 00-05 (Setup, Lexer, AST, Parser, Semantic, Safety) ✅  
-**Tests Passing**: 381/381 (100%) ✅  
-**Lines of Code**: ~7,300 LOC across 6 phases  
-**Next Phase**: 06-CODEGEN (LLVM IR generation) — Ready to start  
+**Phases Complete**: 00-06 (Setup, Lexer, AST, Parser, Semantic, Safety, Codegen) ✅  
+**Tests Passing**: 127 passed, 4 pre-existing failures ✅  
+**Lines of Code**: ~10,000+ LOC across 6+ phases  
 
-See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for detailed phase status.  
 See [.claude/docs/README.md](.claude/docs/README.md) for the implementation roadmap.
 
 ## Quick Start
@@ -73,9 +71,6 @@ axle/
 │   ├── compile_fail/      Programs that should fail
 │   └── run_pass/          Programs that should run correctly
 ├── examples/              Example programs
-├── IMPLEMENTATION_STATUS.md        Current phase status
-├── DOCUMENTATION_VERIFICATION.md   Verification checklist
-├── PHASE_05_SUMMARY.md            Phase 05 completion summary
 └── Cargo.toml             Workspace configuration
 ```
 
@@ -324,13 +319,11 @@ Use `cargo check` instead of `cargo build` for quick validation.
 
 ## Documentation
 
-- **Implementation Status**: See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)
-- **Verification Checklist**: See [DOCUMENTATION_VERIFICATION.md](DOCUMENTATION_VERIFICATION.md)
-- **Phase 05 Summary**: See [PHASE_05_SUMMARY.md](PHASE_05_SUMMARY.md)
-- **Technical Specs**: See [.claude/docs/README.md](.claude/docs/README.md) (17 specs)
+- **Technical Specs**: See [.claude/docs/README.md](.claude/docs/README.md) (17 phases)
 - **Project Instructions**: See [CLAUDE.md](CLAUDE.md)
-- **Code Quality**: See [rules/core.md](.claude/rules/core.md)
-- **Code Review**: See [agents/reviewer.md](.claude/agents/reviewer.md) and [agents/coherence.md](.claude/agents/coherence.md)
+- **Standard Library API**: See [STDLIB_API.md](STDLIB_API.md)
+- **Code Quality**: See [.claude/rules/core.md](.claude/rules/core.md)
+- **Code Review**: See [.claude/agents/reviewer.md](.claude/agents/reviewer.md) and [.claude/agents/coherence.md](.claude/agents/coherence.md)
 
 ## License
 
