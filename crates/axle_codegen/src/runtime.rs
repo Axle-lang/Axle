@@ -5,10 +5,31 @@
 //! - memcpy, memset for memory operations
 //! - printf-like functions for output
 //! - Axle-specific runtime functions
+//!
+//! NOTE: The key used in the functions map (Axle-visible name) may differ from the
+//! LLVM symbol name. For example, "sleep" maps to "__axle_sleep" to avoid collision
+//! with standard library symbols. Always look up using the Axle name.
 
 use inkwell::context::Context;
 use inkwell::module::Module;
 use std::collections::HashMap;
+
+// Axle-visible function names (used as map keys)
+const FN_MALLOC: &str = "malloc";
+const FN_FREE: &str = "free";
+const FN_MEMCPY: &str = "memcpy";
+const FN_MEMSET: &str = "memset";
+const FN_PRINTF_0: &str = "axle_printf_0";
+const FN_PRINTF_S: &str = "axle_printf_s";
+const FN_PRINTF_D: &str = "axle_printf_d";
+const FN_PRINTF_F: &str = "axle_printf_f";
+const FN_EXIT: &str = "exit";
+const FN_SLEEP: &str = "sleep";
+const FN_NOW: &str = "now";
+
+// LLVM symbol names (may differ from Axle names for namespace reasons)
+const SYM_SLEEP: &str = "__axle_sleep";
+const SYM_NOW: &str = "__axle_now";
 
 /// Declares all runtime functions needed by compiled Axle programs.
 pub fn declare_runtime_functions<'ctx>(

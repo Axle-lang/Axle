@@ -14,6 +14,12 @@ use axle_ast::{AxleType, Expression, ExpressionKind};
 use axle_common::NodeKey;
 use inkwell::values::BasicValueEnum;
 
+/// C string null terminator size (required by C string conventions)
+const C_STRING_NULL_TERMINATOR: u32 = 1;
+
+/// Format string for printing f64 values with maximum precision
+const FMT_F64_PRECISION: &str = "%.15g";
+
 impl<'ctx> Codegen<'ctx> {
     /// Generate LLVM code for an expression.
     pub fn codegen_expression(
@@ -192,7 +198,8 @@ impl<'ctx> Codegen<'ctx> {
         }
 
         let bytes = s.as_bytes();
-        let array_type = self.context.i8_type().array_type(bytes.len() as u32 + 1);
+        // +1 for the null terminator required by C string conventions
+        let array_type = self.context.i8_type().array_type(bytes.len() as u32 + C_STRING_NULL_TERMINATOR);
         let global = self.module.add_global(
             array_type,
             None,
@@ -582,7 +589,8 @@ impl<'ctx> Codegen<'ctx> {
                 (fmt, arg_value, "axle_printf_f")
             }
             AxleType::F64 => {
-                let fmt = self.codegen_string_literal("%.15g")?;
+                // Use max precision format for floating-point display
+                let fmt = self.codegen_string_literal(FMT_F64_PRECISION)?;
                 (fmt, arg_value, "axle_printf_f")
             }
             AxleType::Bool => {

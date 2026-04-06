@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn test_write_ir_to_file() {
         let temp_dir = std::env::temp_dir().join("axle_test_write_ir");
-        let _ = fs::create_dir_all(&temp_dir);
+        fs::create_dir_all(&temp_dir).unwrap();
         let file_path = temp_dir.join("test.ll");
 
         let ir = "declare void @llvm.trap()";
@@ -278,6 +278,6 @@ mod tests {
         let content = fs::read_to_string(&file_path).unwrap();
         assert_eq!(content, ir);
 
-        let _ = fs::remove_dir_all(temp_dir);
+        fs::remove_dir_all(temp_dir).unwrap();
     }
 }
