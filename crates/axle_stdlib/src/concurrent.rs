@@ -173,7 +173,7 @@ impl<'a, T> std::ops::Deref for LockGuard<'a, T> {
 
 impl<'a, T> std::ops::DerefMut for LockGuard<'a, T> {
     fn deref_mut(&mut self) -> &mut T {
-        &mut *self.guard
+        &mut self.guard
     }
 }
 

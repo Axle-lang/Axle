@@ -405,6 +405,53 @@ impl<'ctx> Codegen<'ctx> {
         Ok(())
     }
 
+    /// Helper to emit a counted loop's update and exit blocks.
+    ///
+    /// Handles:
+    /// - Loading and incrementing the counter
+    /// - Branching back to condition block
+    /// - Positioning builder at exit block
+    ///
+    /// Must be called after body block code is generated.
+    fn emit_counted_loop_update(
+        &mut self,
+        index_alloca: inkwell::values::PointerValue<'ctx>,
+        cond_bb: inkwell::basic_block::BasicBlock<'ctx>,
+        update_bb: inkwell::basic_block::BasicBlock<'ctx>,
+        exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    ) -> Result<(), CodegenError> {
+        // Update block: increment __index
+        self.builder.position_at_end(update_bb);
+        let index_val = self
+            .builder
+            .build_load(self.context.i64_type(), index_alloca, "__index_val")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to load loop counter for increment".to_string(),
+            })?;
+        let one = self.context.i64_type().const_int(1, false);
+        let incremented = self
+            .builder
+            .build_int_add(index_val.into_int_value(), one, "__index_inc")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to increment loop counter".to_string(),
+            })?;
+        self.builder
+            .build_store(index_alloca, incremented)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to store incremented counter".to_string(),
+            })?;
+
+        self.builder
+            .build_unconditional_branch(cond_bb)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to branch back to condition".to_string(),
+            })?;
+
+        // Exit block
+        self.builder.position_at_end(exit_bb);
+        Ok(())
+    }
+
     /// Codegen for for-of loops (for item of collection).
     /// Transforms to: for (i64 __idx = 0; __idx < array.len; __idx++) { item = array[__idx]; body }
     fn codegen_for_of(
@@ -553,36 +600,8 @@ impl<'ctx> Codegen<'ctx> {
 
         self.loop_context.pop();
 
-        // Update block: increment __index
-        self.builder.position_at_end(update_bb);
-        let index_val = self
-            .builder
-            .build_load(self.context.i64_type(), index_alloca, "__index_val")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to load loop counter for increment".to_string(),
-            })?;
-        let one = self.context.i64_type().const_int(1, false);
-        let incremented = self
-            .builder
-            .build_int_add(index_val.into_int_value(), one, "__index_inc")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to increment loop counter".to_string(),
-            })?;
-        self.builder
-            .build_store(index_alloca, incremented)
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to store incremented counter".to_string(),
-            })?;
-
-        self.builder
-            .build_unconditional_branch(cond_bb)
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to branch back to condition".to_string(),
-            })?;
-
-        // Exit block
-        self.builder.position_at_end(exit_bb);
-        Ok(())
+        // Emit update and exit blocks (shared with for-in)
+        self.emit_counted_loop_update(index_alloca, cond_bb, update_bb, exit_bb)
     }
 
     /// Codegen for for-in loops (for index in collection).
@@ -698,36 +717,8 @@ impl<'ctx> Codegen<'ctx> {
 
         self.loop_context.pop();
 
-        // Update block: increment __index
-        self.builder.position_at_end(update_bb);
-        let index_val = self
-            .builder
-            .build_load(self.context.i64_type(), index_alloca, "__index_val")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to load loop counter for increment".to_string(),
-            })?;
-        let one = self.context.i64_type().const_int(1, false);
-        let incremented = self
-            .builder
-            .build_int_add(index_val.into_int_value(), one, "__index_inc")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to increment loop counter".to_string(),
-            })?;
-        self.builder
-            .build_store(index_alloca, incremented)
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to store incremented counter".to_string(),
-            })?;
-
-        self.builder
-            .build_unconditional_branch(cond_bb)
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to branch back to condition".to_string(),
-            })?;
-
-        // Exit block
-        self.builder.position_at_end(exit_bb);
-        Ok(())
+        // Emit update and exit blocks (shared with for-of)
+        self.emit_counted_loop_update(index_alloca, cond_bb, update_bb, exit_bb)
     }
 
     /// Codegen for for-each loops (for (var item in collection)) — deprecated, use for-of.

@@ -25,9 +25,9 @@ pub trait AstVisitor {
     fn visit_program(&mut self, program: &Program);
     fn visit_declaration(&mut self, decl: &Declaration);
     fn visit_function(&mut self, func: &crate::declaration::FunctionDecl);
-    fn visit_class(&mut self, class: &ClassDecl) {}
-    fn visit_struct(&mut self, strct: &StructDecl) {}
-    fn visit_interface(&mut self, iface: &InterfaceDecl) {}
+    fn visit_class(&mut self, _class: &ClassDecl) {}
+    fn visit_struct(&mut self, _strct: &StructDecl) {}
+    fn visit_interface(&mut self, _iface: &InterfaceDecl) {}
     fn visit_enum(&mut self, _enum_decl: &crate::declaration::EnumDecl) {}
     fn visit_import(&mut self, _import: &crate::declaration::ImportDecl) {}
     fn visit_export_list(&mut self, _exports: &[crate::declaration::ExportItem]) {}

@@ -33,6 +33,11 @@ impl File {
         Ok(fs::metadata(&self.path)?.len())
     }
 
+    /// Check if file is empty
+    pub fn is_empty(&self) -> AxleResult<bool> {
+        Ok(fs::metadata(&self.path)?.len() == 0)
+    }
+
     /// Delete the file
     pub fn delete(&self) -> AxleResult<()> {
         fs::remove_file(&self.path)?;

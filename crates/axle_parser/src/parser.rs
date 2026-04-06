@@ -243,7 +243,8 @@ impl Parser {
         }
     }
 
-    /// Synchronize to closing brace
+    /// Synchronize to closing brace (error recovery for future use)
+    #[allow(dead_code)]
     pub(crate) fn synchronize_to_rbrace(&mut self) {
         let mut depth = 1;
         while !self.is_at_end() && depth > 0 {

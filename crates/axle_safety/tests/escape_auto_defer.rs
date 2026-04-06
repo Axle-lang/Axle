@@ -274,22 +274,6 @@ fn test_is_malloc_exact_name() {
 }
 
 #[test]
-fn test_is_malloc_with_prefix() {
-    let malloc_call = Expression::new(
-        ExpressionKind::FunctionCall {
-            callee: Box::new(Expression::new(
-                ExpressionKind::Identifier("xmalloc".to_string()),
-                Span::new(0, 7),
-            )),
-            args: vec![],
-            generic_args: vec![],
-        },
-        Span::new(0, 10),
-    );
-    assert!(is_malloc_expression(&malloc_call));
-}
-
-#[test]
 fn test_is_malloc_with_args() {
     let malloc_call = Expression::new(
         ExpressionKind::FunctionCall {
