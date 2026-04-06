@@ -532,7 +532,7 @@ impl<'ctx> Codegen<'ctx> {
             .map_err(|_| CodegenError::LlvmError {
                 message: "Failed to load loop counter".to_string(),
             })?;
-        let size_val = self.context.i64_type().const_int(array_size as u64, false);
+        let size_val = self.context.i64_type().const_int(array_size, false);
         let cond = self
             .builder
             .build_int_compare(
@@ -683,7 +683,7 @@ impl<'ctx> Codegen<'ctx> {
             .map_err(|_| CodegenError::LlvmError {
                 message: "Failed to load loop counter".to_string(),
             })?;
-        let size_val = self.context.i64_type().const_int(array_size as u64, false);
+        let size_val = self.context.i64_type().const_int(array_size, false);
         let cond = self
             .builder
             .build_int_compare(

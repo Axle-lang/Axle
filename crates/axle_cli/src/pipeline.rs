@@ -137,14 +137,14 @@ mod tests {
 
     #[test]
     fn test_pipeline_parse_error() {
-        let source = "function main() { return"; // Missing ;
+        let source = "void main() { return"; // Missing ;
         let result = run_pipeline(source, "test.axle");
         assert!(result.is_err());
     }
 
     #[test]
     fn test_check_pipeline_parse_error() {
-        let source = "function main() {";
+        let source = "void main() {";
         let result = run_check_pipeline(source, "test.axle");
         assert!(result.is_err());
     }

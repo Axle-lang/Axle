@@ -213,46 +213,40 @@ impl ThreadPoolExecutor {
 
 /// Atomic integer for thread-safe counter
 pub struct AtomicInteger {
-    value: Arc<Mutex<i32>>,
+    value: Arc<std::sync::atomic::AtomicI32>,
 }
 
 impl AtomicInteger {
     /// Create new atomic integer
     pub fn new(initial: i32) -> Self {
         Self {
-            value: Arc::new(Mutex::new(initial)),
+            value: Arc::new(std::sync::atomic::AtomicI32::new(initial)),
         }
     }
 
     /// Get current value
     pub fn get(&self) -> i32 {
-        *self.value.lock()
+        self.value.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Set value
     pub fn set(&self, new_value: i32) {
-        *self.value.lock() = new_value;
+        self.value.store(new_value, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Increment and return new value
     pub fn increment(&self) -> i32 {
-        let mut guard = self.value.lock();
-        *guard += 1;
-        *guard
+        self.value.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
     }
 
     /// Decrement and return new value
     pub fn decrement(&self) -> i32 {
-        let mut guard = self.value.lock();
-        *guard -= 1;
-        *guard
+        self.value.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) - 1
     }
 
     /// Add delta and return new value
     pub fn add_and_get(&self, delta: i32) -> i32 {
-        let mut guard = self.value.lock();
-        *guard += delta;
-        *guard
+        self.value.fetch_add(delta, std::sync::atomic::Ordering::SeqCst) + delta
     }
 }
 

@@ -5,11 +5,11 @@
 use crate::errors::{AxleError, AxleResult};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// TCP client socket
 pub struct Socket {
-    stream: Arc<Mutex<TcpStream>>,
+    stream: Arc<parking_lot::Mutex<Option<TcpStream>>>,
     host: String,
     port: u16,
     connected: bool,
@@ -18,16 +18,10 @@ pub struct Socket {
 impl Socket {
     /// Create a new socket (not yet connected)
     pub fn new(host: &str, port: u16) -> Self {
-        // Note: socket is not actually connected until connect() is called
-        // We create it in a disconnected state
+        // Socket is created in disconnected state.
+        // Call connect() to establish the connection.
         Self {
-            stream: Arc::new(Mutex::new(
-                TcpStream::connect(("127.0.0.1", 9999)).unwrap_or_else(|_| {
-                    // Placeholder - will fail until actual server is available
-                    // This is OK for this test phase
-                    TcpStream::connect(("127.0.0.1", 9999)).unwrap()
-                }),
-            )),
+            stream: Arc::new(parking_lot::Mutex::new(None)),
             host: host.to_string(),
             port,
             connected: false,
@@ -37,25 +31,39 @@ impl Socket {
     /// Connect to remote host
     pub fn connect(&mut self) -> AxleResult<()> {
         let stream = TcpStream::connect((self.host.as_str(), self.port))?;
-        *self.stream.lock().unwrap() = stream;
+        *self.stream.lock() = Some(stream);
         self.connected = true;
         Ok(())
     }
 
     /// Get input stream for reading
     pub fn get_input_stream(&self) -> AxleResult<Vec<u8>> {
-        let mut stream = self.stream.lock().unwrap();
-        let mut buf = vec![0u8; 4096];
-        let n = stream.read(&mut buf)?;
-        buf.truncate(n);
-        Ok(buf)
+        if !self.connected {
+            return Err(AxleError::Network("Socket not connected".into()));
+        }
+        let mut stream_guard = self.stream.lock();
+        if let Some(stream) = stream_guard.as_mut() {
+            let mut buf = vec![0u8; 4096];
+            let n = stream.read(&mut buf)?;
+            buf.truncate(n);
+            Ok(buf)
+        } else {
+            Err(AxleError::Network("No stream available".into()))
+        }
     }
 
     /// Get output stream for writing
     pub fn write_bytes(&self, data: &[u8]) -> AxleResult<()> {
-        let mut stream = self.stream.lock().unwrap();
-        stream.write_all(data)?;
-        Ok(())
+        if !self.connected {
+            return Err(AxleError::Network("Socket not connected".into()));
+        }
+        let mut stream_guard = self.stream.lock();
+        if let Some(stream) = stream_guard.as_mut() {
+            stream.write_all(data)?;
+            Ok(())
+        } else {
+            Err(AxleError::Network("No stream available".into()))
+        }
     }
 
     /// Check if connected
@@ -75,6 +83,9 @@ impl Socket {
 
     /// Close socket
     pub fn close(&mut self) -> AxleResult<()> {
+        if let Some(stream) = self.stream.lock().take() {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
         self.connected = false;
         Ok(())
     }
@@ -114,7 +125,7 @@ impl ServerSocket {
 
         let (stream, addr) = listener.accept()?;
         Ok(Socket {
-            stream: Arc::new(Mutex::new(stream)),
+            stream: Arc::new(parking_lot::Mutex::new(Some(stream))),
             host: addr.ip().to_string(),
             port: addr.port(),
             connected: true,

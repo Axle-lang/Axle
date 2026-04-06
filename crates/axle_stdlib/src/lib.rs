@@ -6,7 +6,6 @@
 pub mod collections;
 pub mod concurrent;
 pub mod errors;
-pub mod ffi; // FFI exports for LLVM codegen
 pub mod io;
 pub mod net;
 

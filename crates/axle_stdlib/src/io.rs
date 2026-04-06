@@ -7,7 +7,7 @@ use crate::errors::{AxleError, AxleResult};
 use std::fs;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// Opaque handle to a file on disk
 #[derive(Clone)]
@@ -49,7 +49,7 @@ impl File {
         let file = fs::File::open(&self.path)?;
         let reader = BufReader::new(file);
         Ok(BufferedReader {
-            inner: Arc::new(Mutex::new(reader)),
+            inner: Arc::new(parking_lot::Mutex::new(reader)),
         })
     }
 
@@ -65,7 +65,7 @@ impl File {
         };
         let writer = BufWriter::new(file);
         Ok(BufferedWriter {
-            inner: Arc::new(Mutex::new(writer)),
+            inner: Arc::new(parking_lot::Mutex::new(writer)),
         })
     }
 
@@ -91,13 +91,13 @@ pub type FileHandle = usize;
 
 /// Buffered reader for efficient text input
 pub struct BufferedReader {
-    inner: Arc<Mutex<BufReader<fs::File>>>,
+    inner: Arc<parking_lot::Mutex<BufReader<fs::File>>>,
 }
 
 impl BufferedReader {
     /// Read a single line from the file
     pub fn read_line(&self) -> AxleResult<Option<String>> {
-        let mut reader = self.inner.lock().unwrap();
+        let mut reader = self.inner.lock();
         let mut line = String::new();
         use std::io::BufRead;
         match reader.read_line(&mut line) {
@@ -109,7 +109,7 @@ impl BufferedReader {
 
     /// Read all remaining content
     pub fn read_all(&self) -> AxleResult<String> {
-        let mut reader = self.inner.lock().unwrap();
+        let mut reader = self.inner.lock();
         let mut content = String::new();
         use std::io::Read;
         reader.read_to_string(&mut content)?;
@@ -119,27 +119,27 @@ impl BufferedReader {
 
 /// Buffered writer for efficient text output
 pub struct BufferedWriter {
-    inner: Arc<Mutex<BufWriter<fs::File>>>,
+    inner: Arc<parking_lot::Mutex<BufWriter<fs::File>>>,
 }
 
 impl BufferedWriter {
     /// Write a string to the file
     pub fn write_string(&self, content: &str) -> AxleResult<()> {
-        let mut writer = self.inner.lock().unwrap();
+        let mut writer = self.inner.lock();
         writer.write_all(content.as_bytes())?;
         Ok(())
     }
 
     /// Write a line (appends newline)
     pub fn write_line(&self, content: &str) -> AxleResult<()> {
-        let mut writer = self.inner.lock().unwrap();
+        let mut writer = self.inner.lock();
         writeln!(writer, "{}", content)?;
         Ok(())
     }
 
     /// Flush pending writes
     pub fn flush(&self) -> AxleResult<()> {
-        let mut writer = self.inner.lock().unwrap();
+        let mut writer = self.inner.lock();
         writer.flush()?;
         Ok(())
     }

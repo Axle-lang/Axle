@@ -1,7 +1,15 @@
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
 //! FFI (Foreign Function Interface) exports for LLVM codegen.
 //!
 //! Provides C-compatible exports (`extern "C"`) for core runtime functions.
 //! Available to compiled Axle programs via LLVM linker.
+//!
+//! # Safety
+//!
+//! These functions take raw pointers as part of the C FFI boundary. The safety invariants
+//! are maintained by the Axle compiler, which generates calls to these functions with
+//! valid pointers (e.g., string literals for format strings). Callers are responsible
+//! for ensuring pointer validity.
 
 use std::ffi::CStr;
 use std::io::Write;
@@ -9,9 +17,10 @@ use std::os::raw::{c_char, c_int};
 
 // ============ System Functions (available to lli) ============
 
-/// exit(code) - terminate program with exit code
+/// __axle_exit(code) - terminate program with exit code
+/// (prefixed __axle_ to avoid shadowing C stdlib exit)
 #[no_mangle]
-pub extern "C" fn exit(code: i32) -> ! {
+pub extern "C" fn __axle_exit(code: i32) -> ! {
     std::process::exit(code)
 }
 
