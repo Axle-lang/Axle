@@ -234,7 +234,7 @@ mod tests {
         let symbol = Symbol {
             name: "x".to_string(),
             kind: SymbolKind::Variable,
-            symbol_type: AxleType::I32,
+            symbol_type: AxleType::Int,
             span: Span::dummy(),
             mutability: Mutability::Mutable,
             is_shared: false,
@@ -253,7 +253,7 @@ mod tests {
         let symbol = Symbol {
             name: "x".to_string(),
             kind: SymbolKind::Variable,
-            symbol_type: AxleType::I32,
+            symbol_type: AxleType::Int,
             span: Span::dummy(),
             mutability: Mutability::Mutable,
             is_shared: false,
@@ -271,7 +271,7 @@ mod tests {
         let symbol1 = Symbol {
             name: "x".to_string(),
             kind: SymbolKind::Variable,
-            symbol_type: AxleType::I32,
+            symbol_type: AxleType::Int,
             span: Span::dummy(),
             mutability: Mutability::Mutable,
             is_shared: false,

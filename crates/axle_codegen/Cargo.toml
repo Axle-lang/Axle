@@ -7,5 +7,6 @@ edition = "2021"
 axle_common = { path = "../axle_common" }
 axle_ast = { path = "../axle_ast" }
 axle_sema = { path = "../axle_sema" }
+axle_runtime = { path = "../axle_runtime" }
 inkwell.workspace = true
 ariadne.workspace = true

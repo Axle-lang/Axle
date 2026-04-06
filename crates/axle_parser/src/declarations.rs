@@ -16,6 +16,104 @@ impl Parser {
         }
     }
 
+    /// Check if token is a type keyword (for C++ style function declarations)
+    fn is_type_keyword(&self, token: &Token) -> bool {
+        matches!(
+            token,
+            Token::Void
+                | Token::TypeByte
+                | Token::TypeShort
+                | Token::TypeInt
+                | Token::TypeLong
+                | Token::TypeFloat
+                | Token::TypeDouble
+                | Token::TypeBool
+                | Token::TypeChar
+                | Token::TypeString
+                | Token::Ptr
+        )
+    }
+
+    /// Check if this looks like a function declaration (type name(...))
+    /// by peeking ahead through type + identifier + checking for LParen
+    fn is_function_declaration(&self) -> bool {
+        // Pattern matching for function declarations:
+        // - primitive type + identifier + LParen
+        // - primitive type + identifier + Less (generics) ... eventually LParen
+        // - identifier (custom type) + identifier + LParen
+        // - identifier + Less (generics) + ... + identifier + LParen
+        // - LParen (tuple type) + ... + identifier + LParen
+
+        let peek0 = self.peek();
+
+        // Check for tuple return type: (T, T) identifier(...)
+        if matches!(&peek0, Token::LParen) {
+            // For tuple types, we assume it's a function if we see LParen at the start
+            return true;
+        }
+
+        // For regular types (primitives or custom), check pattern: type identifier ...
+        if !self.is_type_keyword(&peek0) && !matches!(&peek0, Token::Identifier(_)) {
+            return false;
+        }
+
+        // Handle generic types: identifier<T, U> or primitive_type<T>
+        // If we see identifier followed by Less, skip to find the matching >
+        // Then check for identifier followed by LParen
+        if matches!(&peek0, Token::Identifier(_)) && matches!(self.peek_ahead(1), Token::Less) {
+            // This looks like a generic type: ClassName<T, ...>
+            // For generic types, we need to scan ahead further
+            // Simple heuristic: if we see identifier < ... > identifier (, it's a function
+            // Check positions: if we see something like identifier<...>identifier
+            let mut depth = 0;
+            let mut i = 1;
+            let max_lookahead = 20; // reasonable limit
+
+            loop {
+                if i >= max_lookahead {
+                    return false; // too many tokens, probably not a simple pattern
+                }
+
+                let token = self.peek_ahead(i);
+                match &token {
+                    Token::Less => depth += 1,
+                    Token::Greater => {
+                        depth -= 1;
+                        if depth == 0 {
+                            // Found closing > of generics
+                            // Next should be identifier
+                            let next = self.peek_ahead(i + 1);
+                            if matches!(&next, Token::Identifier(_)) {
+                                let after_name = self.peek_ahead(i + 2);
+                                return matches!(&after_name, Token::LParen);
+                            }
+                            return false;
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+        }
+
+        // For non-generic types, check simpler pattern
+        let peek1 = self.peek_ahead(1);
+        if !matches!(&peek1, Token::Identifier(_)) {
+            return false;
+        }
+
+        // Look at token after identifier
+        let peek2 = self.peek_ahead(2);
+        match &peek2 {
+            // identifier followed by LParen -> function
+            Token::LParen => true,
+            // identifier followed by Less -> generic function
+            Token::Less => true,
+            // identifier followed by anything else -> variable
+            _ => false,
+        }
+    }
+
     fn parse_field_separator(&mut self, context: &str) -> Result<(), ParseError> {
         if !self.check(&Token::RBrace)
             && !self.match_token(&Token::Comma)
@@ -82,6 +180,32 @@ impl Parser {
 
         let kind = match self.peek() {
             Token::Function => self.parse_function_decl(is_async)?,
+            // C++ style: type name(params) { body } or variable declaration
+            // Allow type keywords, identifiers (for custom types), or other type tokens
+            token if self.is_type_keyword(&token) || matches!(&token, Token::Identifier(_) | Token::LParen) || is_async => {
+                if !is_async && !self.is_type_keyword(&token) && !matches!(&self.peek(), Token::Identifier(_) | Token::LParen) {
+                    return Err(self.error(&format!("Expected declaration, got {:?}", self.peek())));
+                }
+
+                // At this point: either (async + type) or (just type)
+                // Check if the next token after async is a valid type indicator
+                if is_async && !self.is_type_keyword(&self.peek()) && !matches!(&self.peek(), Token::Identifier(_) | Token::LParen) {
+                    // Just async with no type after? This is an error
+                    return Err(self.error("Expected type after 'async'"));
+                }
+
+                // Try to determine if this is a function or variable
+                // by looking at what comes after the identifier
+                let is_function = self.is_function_declaration();
+
+                if is_function {
+                    self.parse_function_decl(is_async)?
+                } else {
+                    self.deny_async(is_async, "variable declaration")?;
+                    let var_decl = self.parse_variable_decl()?;
+                    DeclarationKind::Variable(var_decl)
+                }
+            }
             Token::Struct => {
                 self.deny_async(is_async, "struct")?;
                 self.parse_struct_decl()?
@@ -120,19 +244,16 @@ impl Parser {
         Ok(decl)
     }
 
-    /// Parse function declaration (with optional async flag)
+    /// Parse function declaration (C++ style: type name(params) { body })
     fn parse_function_decl(&mut self, is_async: bool) -> Result<DeclarationKind, ParseError> {
-        self.expect(Token::Function)?;
+        // C++ style: type name(params) { body }
+        let return_type = self.parse_type()?;
         let name = self.expect_identifier()?;
-
         let generic_params = self.maybe_parse_generic_params()?;
 
         self.expect(Token::LParen)?;
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
-
-        self.expect(Token::Colon)?;
-        let return_type = self.parse_type()?;
 
         let throws = if self.match_token(&Token::Throws) {
             self.parse_exception_list()?
@@ -180,7 +301,8 @@ impl Parser {
             self.skip_doc_comments();
             let _member_annotations = self.parse_annotations()?;
 
-            if self.check(&Token::Function) {
+            // Check if this is a method (type identifier LParen) or a field
+            if self.is_type_keyword(&self.peek()) && self.is_function_declaration() {
                 match self.parse_function_decl(false)? {
                     DeclarationKind::Function(method) => methods.push(method),
                     _ => return Err(self.error("Expected function in struct method")),
@@ -228,9 +350,10 @@ impl Parser {
                 let ctor = self.parse_constructor()?;
                 members.push(ClassMember::Constructor(ctor));
             } else {
-                // Check for async before function
+                // Check for async before method/field
                 let is_async = self.match_token(&Token::Async);
-                if self.check(&Token::Function) {
+                // Check if this is a method (type identifier LParen) or a field
+                if (self.is_type_keyword(&self.peek()) || is_async) && self.is_function_declaration() {
                     match self.parse_function_decl(is_async)? {
                         DeclarationKind::Function(method) => {
                             members.push(ClassMember::Method(method));
@@ -344,18 +467,15 @@ impl Parser {
 
             let method_start = self.current_span();
 
-            // Handle async before function
+            // Handle async before return type (C++ style: type name(...);)
             let _is_async = self.match_token(&Token::Async);
-            self.match_token(&Token::Function);
 
+            let return_type = self.parse_type()?;
             let method_name = self.expect_identifier()?;
 
             self.expect(Token::LParen)?;
             let params = self.parse_parameter_list()?;
             self.expect(Token::RParen)?;
-
-            self.expect(Token::Colon)?;
-            let return_type = self.parse_type()?;
 
             let throws = if self.match_token(&Token::Throws) {
                 self.parse_exception_list()?
@@ -445,7 +565,28 @@ impl Parser {
             let mut import_items = vec![];
             loop {
                 let item_start = self.current_span();
-                let name = self.expect_identifier()?;
+                // Allow keywords as import names (e.g., "spawn", "async", etc.)
+                let name = match self.peek() {
+                    Token::Identifier(n) => {
+                        let n = n.clone();
+                        self.advance();
+                        n
+                    }
+                    Token::Spawn => {
+                        self.advance();
+                        "spawn".to_string()
+                    }
+                    Token::Async => {
+                        self.advance();
+                        "async".to_string()
+                    }
+                    Token::Await => {
+                        self.advance();
+                        "await".to_string()
+                    }
+                    _ => return Err(self.error("Expected identifier or keyword in import list")),
+                };
+
                 let alias = if self.match_token(&Token::As) {
                     Some(self.expect_identifier()?)
                 } else {
@@ -609,7 +750,7 @@ mod tests {
 
     #[test]
     fn test_parse_function_decl() {
-        let source = "function add(int a, int b) : long { return a + b; }";
+        let source = "long add(int a, int b) { return a + b; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -630,7 +771,7 @@ mod tests {
 
     #[test]
     fn test_parse_struct_decl() {
-        let source = "struct Point { i32 x, i32 y }";
+        let source = "struct Point { int x, int y }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -650,7 +791,7 @@ mod tests {
 
     #[test]
     fn test_parse_class_decl() {
-        let source = "class Counter { i32 value, }";
+        let source = "class Counter { int value, }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -687,7 +828,7 @@ mod tests {
 
     #[test]
     fn test_parse_interface_decl() {
-        let source = "interface Drawable { draw(): void; }";
+        let source = "interface Drawable { void draw(); }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -723,7 +864,7 @@ mod tests {
 
     #[test]
     fn test_parse_variable_decl() {
-        let source = "i32 x = 42;";
+        let source = "int x = 42;";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -741,7 +882,7 @@ mod tests {
 
     #[test]
     fn test_parse_async_function_decl() {
-        let source = "async function fetchUrl(string url) : string { return url; }";
+        let source = "async string fetchUrl(string url) { return url; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -761,7 +902,7 @@ mod tests {
 
     #[test]
     fn test_parse_sync_function_not_async() {
-        let source = "function compute(i32 x) : i32 { return x * x; }";
+        let source = "int compute(int x) { return x * x; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 

@@ -15,10 +15,10 @@ function unwrap_or(Result result, object default_value) : object {
     return default_value;
 }
 
-function process_optional(object opt) : void {
+void process_optional(object opt) {
 }
 
-function create_adder(int base) : int {
+int create_adder(int base) {
     return base;
 }
 
@@ -30,7 +30,7 @@ function map(ArrayList<object> items) : ArrayList<object> {
     return result;
 }
 
-function main() : void {
+void main() {
     ArrayList<object> numbers = new ArrayList<object>();
     numbers.add(1);
     numbers.add(2);

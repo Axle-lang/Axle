@@ -1,19 +1,19 @@
 @deprecated
-function oldFunction() : void {
+void oldFunction() {
     print("This is old");
 }
 
 @optimize
-function fastFunction() : int {
+int fastFunction() {
     return 42;
 }
 
 @inline
-function small() : int {
+int small() {
     return 1;
 }
 
-function main() : void {
+void main() {
     oldFunction();
     fastFunction();
 }

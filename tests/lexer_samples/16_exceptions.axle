@@ -1,7 +1,7 @@
 /// Base exception types that extend Exception class
 class DivisionByZeroException extends Exception {
     int value;
-    String message;
+    string message;
 
     constructor(int val) {
         this.value = val;
@@ -10,10 +10,10 @@ class DivisionByZeroException extends Exception {
 }
 
 class FileNotFoundException extends Exception {
-    String path;
-    String message;
+    string path;
+    string message;
 
-    constructor(String p) {
+    constructor(string p) {
         this.path = p;
         this.message = "File not found: " + p;
     }
@@ -21,16 +21,16 @@ class FileNotFoundException extends Exception {
 
 class IOException extends Exception {
     int code;
-    String message;
+    string message;
 
-    constructor(String msg, int code) {
+    constructor(string msg, int code) {
         this.message = msg;
         this.code = code;
     }
 }
 
 /// Function explicitly declares thrown exception types
-function divide(int a, int b) : int throws DivisionByZeroException {
+int divide(int a, int b) throws DivisionByZeroException {
     if (b == 0) {
         throw DivisionByZeroException(b);
     }
@@ -38,16 +38,16 @@ function divide(int a, int b) : int throws DivisionByZeroException {
 }
 
 /// Function that throws multiple exception types
-function readFile(String path) : String throws IOException, FileNotFoundException {
+string readFile(string path) throws IOException, FileNotFoundException {
     if (path == "") {
         throw FileNotFoundException(path);
     }
-    String content = path;  // Stub: real I/O deferred to stdlib
+    string content = path;  // Stub: real I/O deferred to stdlib
     return content;
 }
 
 /// Main with typed exception catching
-function main() : void {
+void main() {
     try {
         auto result = divide(10, 0);
         print(result);

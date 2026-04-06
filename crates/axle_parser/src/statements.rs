@@ -743,7 +743,7 @@ mod tests {
         use crate::Parser;
         use axle_ast::StatementKind;
         use axle_lexer::tokenize;
-        let source = "if (x > 0) { i32 y = 1; } else { i32 y = 2; }";
+        let source = "if (x > 0) { int y = 1; } else { int y = 2; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -768,7 +768,7 @@ mod tests {
         use crate::Parser;
         use axle_ast::StatementKind;
         use axle_lexer::tokenize;
-        let source = "for (i32 i = 0; i < 10; i++) { }";
+        let source = "for (int i = 0; i < 10; i++) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 

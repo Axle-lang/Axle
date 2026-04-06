@@ -1,4 +1,4 @@
-function main() : void {
+void main() {
     int decimal = 1_000_000;
     int hex = 0xFF_FF;
     int binary = 0b1010_1010;

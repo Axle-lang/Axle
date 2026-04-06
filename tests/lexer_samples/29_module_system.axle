@@ -23,7 +23,7 @@ function internal_validate(object data) : bool {
     return true;  // Stub: validation deferred to phase 08
 }
 
-function internal_cache_key(string key) : string {
+string internal_cache_key(string key) {
     return "cache:" + key;
 }
 

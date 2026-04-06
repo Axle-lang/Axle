@@ -18,7 +18,7 @@ impl TypeChecker {
             AxleType::Named { name, generic_args }
                 if name == "boolean" && generic_args.is_empty() =>
             {
-                AxleType::Bool
+                AxleType::Boolean
             }
             other => other.clone(),
         }
@@ -40,19 +40,15 @@ impl TypeChecker {
             return true;
         }
         match (&target, &source) {
-            (AxleType::I16, AxleType::I8) => true,
-            (AxleType::I32, AxleType::I8) => true,
-            (AxleType::I32, AxleType::I16) => true,
-            (AxleType::I64, AxleType::I8) => true,
-            (AxleType::I64, AxleType::I16) => true,
-            (AxleType::I64, AxleType::I32) => true,
-            (AxleType::U16, AxleType::U8) => true,
-            (AxleType::U32, AxleType::U8) => true,
-            (AxleType::U32, AxleType::U16) => true,
-            (AxleType::U64, AxleType::U8) => true,
-            (AxleType::U64, AxleType::U16) => true,
-            (AxleType::U64, AxleType::U32) => true,
-            (AxleType::F64, AxleType::F32) => true,
+            // Signed integer promotion (narrower to wider)
+            (AxleType::Short, AxleType::Byte) => true,
+            (AxleType::Int, AxleType::Byte) => true,
+            (AxleType::Int, AxleType::Short) => true,
+            (AxleType::Long, AxleType::Byte) => true,
+            (AxleType::Long, AxleType::Short) => true,
+            (AxleType::Long, AxleType::Int) => true,
+            // Float promotion
+            (AxleType::Double, AxleType::Float) => true,
             (AxleType::Nullable(t), s) => t.as_ref() == s,
             // Pointer types: recursively check inner types
             (AxleType::Pointer(target_inner), AxleType::Pointer(source_inner)) => {
@@ -138,19 +134,17 @@ impl TypeChecker {
     /// [`is_numeric`]: TypeChecker::is_numeric
     fn type_rank(ty: &AxleType) -> u8 {
         match ty {
-            AxleType::I8 => 1,
-            AxleType::I16 => 2,
-            AxleType::I32 => 3,
-            AxleType::I64 => 4,
-            AxleType::U8 => 1,
-            AxleType::U16 => 2,
-            AxleType::U32 => 3,
-            AxleType::U64 => 4,
-            AxleType::F32 => 5,
-            AxleType::F64 => 6,
+            // Signed integers: byte < short < int < long
+            AxleType::Byte => 1,
+            AxleType::Short => 2,
+            AxleType::Int => 3,
+            AxleType::Long => 4,
+            // Floats: float < double
+            AxleType::Float => 5,
+            AxleType::Double => 6,
             // Non-numeric types have rank 0 (should not be passed here)
             // Caller must guard with is_numeric()
-            AxleType::Bool => 0,
+            AxleType::Boolean => 0,
             AxleType::Char => 0,
             AxleType::StringType => 0,
             AxleType::Void => 0,
@@ -160,6 +154,7 @@ impl TypeChecker {
             AxleType::Named { .. } => 0,
             AxleType::Tuple(_) => 0,
             AxleType::Future(_) => 0,
+            AxleType::AsyncFuture(_) => 0,
             AxleType::Inferred => 0,
             AxleType::Function { .. } => 0,
             AxleType::Error => 0,
@@ -196,17 +191,13 @@ impl TypeChecker {
     /// Format a type as a human-readable string for diagnostics
     pub fn type_display(ty: &AxleType) -> String {
         match ty {
-            AxleType::I8 => "i8".to_string(),
-            AxleType::I16 => "i16".to_string(),
-            AxleType::I32 => "i32".to_string(),
-            AxleType::I64 => "i64".to_string(),
-            AxleType::U8 => "u8".to_string(),
-            AxleType::U16 => "u16".to_string(),
-            AxleType::U32 => "u32".to_string(),
-            AxleType::U64 => "u64".to_string(),
-            AxleType::F32 => "f32".to_string(),
-            AxleType::F64 => "f64".to_string(),
-            AxleType::Bool => "bool".to_string(),
+            AxleType::Byte => "byte".to_string(),
+            AxleType::Short => "short".to_string(),
+            AxleType::Int => "int".to_string(),
+            AxleType::Long => "long".to_string(),
+            AxleType::Float => "float".to_string(),
+            AxleType::Double => "double".to_string(),
+            AxleType::Boolean => "boolean".to_string(),
             AxleType::Char => "char".to_string(),
             AxleType::StringType => "string".to_string(),
             AxleType::Void => "void".to_string(),
@@ -246,6 +237,9 @@ impl TypeChecker {
             AxleType::Future(inner) => {
                 format!("Future<{}>", Self::type_display(inner))
             }
+            AxleType::AsyncFuture(inner) => {
+                format!("AsyncFuture<{}>", Self::type_display(inner))
+            }
             AxleType::Inferred => "?".to_string(),
             AxleType::Function { .. } => "function".to_string(),
             AxleType::Error => "error".to_string(),
@@ -259,11 +253,11 @@ mod tests {
 
     #[test]
     fn test_is_numeric() {
-        assert!(TypeChecker::is_numeric(&AxleType::I32));
+        assert!(TypeChecker::is_numeric(&AxleType::Int));
     }
 
     #[test]
     fn test_is_assignable() {
-        assert!(TypeChecker::is_assignable(&AxleType::I32, &AxleType::I32));
+        assert!(TypeChecker::is_assignable(&AxleType::Int, &AxleType::Int));
     }
 }

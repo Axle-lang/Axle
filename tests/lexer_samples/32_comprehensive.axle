@@ -87,7 +87,7 @@ async function parallel_fetch(
 }
 
 // Main entry point
-async function main() : void {
+async void main() {
     try {
         // Initialize
         UserRepository repo = new UserRepository();

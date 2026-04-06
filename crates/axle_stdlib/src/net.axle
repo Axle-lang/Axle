@@ -23,11 +23,11 @@ class Socket {
         return connected;
     }
 
-    function get_inet_address() : string {
+    string get_inet_address() {
         return host;
     }
 
-    function get_port() : int {
+    int get_port() {
         return port;
     }
 
@@ -50,7 +50,7 @@ class ServerSocket {
         return null;  // FFI
     }
 
-    function get_local_port() : int {
+    int get_local_port() {
         return port;
     }
 
@@ -99,6 +99,6 @@ function http_client_new() : HttpClient {
     return client;
 }
 
-function main() : void {
+void main() {
     // Stdlib module
 }

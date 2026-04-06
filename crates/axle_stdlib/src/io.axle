@@ -8,7 +8,7 @@ class File {
         return true;  // FFI: calls axle_stdlib::io::File::exists
     }
 
-    function length() : long {
+    long length() {
         return 0;  // FFI: calls axle_stdlib::io::File::len
     }
 
@@ -108,6 +108,6 @@ function print_writer_new() : PrintWriter {
 /// Exceptions would be defined here (parser doesn't support exception declarations yet)
 /// IOException, FileNotFoundException are implicit when methods throw them
 
-function main() : void {
+void main() {
     // Stdlib module - not meant to be executed
 }

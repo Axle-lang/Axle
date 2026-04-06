@@ -1,4 +1,4 @@
-function main(): int {
+int main() {
     println("Hello, World!");
     println("Je suis content haha");
     print("The answer is ");

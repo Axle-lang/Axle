@@ -576,24 +576,24 @@ impl<'ctx> Codegen<'ctx> {
             })?;
 
         let (format_str, printf_arg, printf_fn_name) = match &arg_type {
-            AxleType::I32 => {
+            AxleType::Int => {
                 let fmt = self.codegen_string_literal("%d")?;
                 (fmt, arg_value, "axle_printf_d")
             }
-            AxleType::I64 => {
+            AxleType::Long => {
                 let fmt = self.codegen_string_literal("%ld")?;
                 (fmt, arg_value, "axle_printf_d")
             }
-            AxleType::F32 => {
+            AxleType::Float => {
                 let fmt = self.codegen_string_literal("%f")?;
                 (fmt, arg_value, "axle_printf_f")
             }
-            AxleType::F64 => {
+            AxleType::Double => {
                 // Use max precision format for floating-point display
                 let fmt = self.codegen_string_literal(FMT_F64_PRECISION)?;
                 (fmt, arg_value, "axle_printf_f")
             }
-            AxleType::Bool => {
+            AxleType::Boolean => {
                 let fmt = self.codegen_string_literal("%d")?;
                 (fmt, arg_value, "axle_printf_d")
             }
@@ -782,7 +782,7 @@ mod tests {
         let mut codegen = Codegen::new(context, "test");
 
         let expr =
-            Expression::with_type(ExpressionKind::IntLiteral(42), Span::dummy(), AxleType::I32);
+            Expression::with_type(ExpressionKind::IntLiteral(42), Span::dummy(), AxleType::Int);
 
         let result = codegen.codegen_expression(&expr);
         assert!(result.is_ok());
@@ -797,7 +797,7 @@ mod tests {
         let expr = Expression::with_type(
             ExpressionKind::FloatLiteral(3.14),
             Span::dummy(),
-            AxleType::F64,
+            AxleType::Double,
         );
 
         let result = codegen.codegen_expression(&expr);
@@ -813,7 +813,7 @@ mod tests {
         let expr = Expression::with_type(
             ExpressionKind::BoolLiteral(true),
             Span::dummy(),
-            AxleType::Bool,
+            AxleType::Boolean,
         );
 
         let result = codegen.codegen_expression(&expr);

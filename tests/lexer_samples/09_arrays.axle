@@ -1,9 +1,9 @@
-function main() : void {
+void main() {
     int numbers[] = [1, 2, 3, 4, 5];
     auto first = numbers[0];
     auto last = numbers[4];
 
-    String strings[] = ["hello", "world"];
+    string strings[] = ["hello", "world"];
     for i in 0..strings.len() {
         print(strings[i]);
     }

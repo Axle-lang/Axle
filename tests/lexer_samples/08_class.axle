@@ -1,19 +1,19 @@
 class Animal {
-    String name,
+    string name,
     int age,
 
-    function speak() : void {
+    void speak() {
         print("Some sound");
     }
 }
 
 class Dog extends Animal {
-    function speak() : void {
+    void speak() {
         print("Woof!");
     }
 }
 
-function main() : void {
+void main() {
     auto dog = new Dog();
     dog.name = "Buddy";
     dog.speak();

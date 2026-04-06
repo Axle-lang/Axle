@@ -59,7 +59,7 @@ function safe_divide(int a, int b) : int throws DivideByZeroError {
     return a / b;
 }
 
-function main() : void {
+void main() {
     try {
         Database db = new Database();
         db.connect_database("postgres://localhost", 5000, 10);

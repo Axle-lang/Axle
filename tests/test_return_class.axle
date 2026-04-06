@@ -8,7 +8,7 @@ function create_my_class() : MyClass {
     return obj;
 }
 
-function main() : void {
+void main() {
     MyClass c = create_my_class();
     print("done");
 }

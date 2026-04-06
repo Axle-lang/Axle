@@ -1,22 +1,20 @@
 /// Representation of an Axle type in the AST.
 /// At this stage, types are NOT yet resolved (no type-checking).
+///
+/// Axle uses Java-style type names (not Rust-style i32, u64, etc).
 #[derive(Debug, Clone, PartialEq)]
 pub enum AxleType {
-    // === Primitives ===
-    I8,
-    I16,
-    I32,
-    I64,
-    U8,
-    U16,
-    U32,
-    U64,
-    F32,
-    F64,
-    Bool,
-    Char,
-    StringType, // "string" (not String to avoid Rust conflict)
-    Void,
+    // === Primitives (Java-style, never nullable) ===
+    Byte,       // 8 bits signed (Java byte, ptr<byte> for raw data)
+    Short,      // 16 bits signed (Java short)
+    Int,        // 32 bits signed (Java int)
+    Long,       // 64 bits signed (Java long)
+    Float,      // 32 bits float (Java float)
+    Double,     // 64 bits float (Java double)
+    Boolean,    // true/false (Java boolean)
+    Char,       // Unicode codepoint 32 bits (Java char)
+    StringType, // Immutable string (not a reference, a value)
+    Void,       // No return value
 
     // === Compound ===
     /// Pointer: ptr<T>
@@ -41,13 +39,17 @@ pub enum AxleType {
         generic_args: Vec<AxleType>,
     },
 
-    /// Future<T> — return type of spawn
+    /// Future<T> — return type of spawn (thread pool native)
     Future(Box<AxleType>),
 
-    /// Function type: fn(T1, T2) : R
+    /// AsyncFuture<T> — return type of async fn (state machine, I/O-bound)
+    AsyncFuture(Box<AxleType>),
+
+    /// Function type: fn(T1, T2) : R or async fn(...)
     Function {
         params: Vec<AxleType>,
         return_type: Box<AxleType>,
+        is_async: bool, // true if async fn
     },
 
     /// Unknown type (to be inferred) — used when var without explicit type
@@ -65,17 +67,13 @@ impl AxleType {
     pub fn is_primitive(&self) -> bool {
         matches!(
             self,
-            AxleType::I8
-                | AxleType::I16
-                | AxleType::I32
-                | AxleType::I64
-                | AxleType::U8
-                | AxleType::U16
-                | AxleType::U32
-                | AxleType::U64
-                | AxleType::F32
-                | AxleType::F64
-                | AxleType::Bool
+            AxleType::Byte
+                | AxleType::Short
+                | AxleType::Int
+                | AxleType::Long
+                | AxleType::Float
+                | AxleType::Double
+                | AxleType::Boolean
                 | AxleType::Char
         )
     }
@@ -83,35 +81,24 @@ impl AxleType {
     pub fn is_numeric(&self) -> bool {
         matches!(
             self,
-            AxleType::I8
-                | AxleType::I16
-                | AxleType::I32
-                | AxleType::I64
-                | AxleType::U8
-                | AxleType::U16
-                | AxleType::U32
-                | AxleType::U64
-                | AxleType::F32
-                | AxleType::F64
+            AxleType::Byte
+                | AxleType::Short
+                | AxleType::Int
+                | AxleType::Long
+                | AxleType::Float
+                | AxleType::Double
         )
     }
 
     pub fn is_integer(&self) -> bool {
         matches!(
             self,
-            AxleType::I8
-                | AxleType::I16
-                | AxleType::I32
-                | AxleType::I64
-                | AxleType::U8
-                | AxleType::U16
-                | AxleType::U32
-                | AxleType::U64
+            AxleType::Byte | AxleType::Short | AxleType::Int | AxleType::Long
         )
     }
 
     pub fn is_float(&self) -> bool {
-        matches!(self, AxleType::F32 | AxleType::F64)
+        matches!(self, AxleType::Float | AxleType::Double)
     }
 
     pub fn is_future(&self) -> bool {
@@ -133,48 +120,48 @@ mod tests {
     #[test]
     fn test_is_void() {
         assert!(AxleType::Void.is_void());
-        assert!(!AxleType::I32.is_void());
+        assert!(!AxleType::Int.is_void());
     }
 
     #[test]
     fn test_is_primitive() {
-        assert!(AxleType::I32.is_primitive());
-        assert!(AxleType::Bool.is_primitive());
+        assert!(AxleType::Int.is_primitive());
+        assert!(AxleType::Boolean.is_primitive());
         assert!(!AxleType::StringType.is_primitive());
-        assert!(!AxleType::Pointer(Box::new(AxleType::I32)).is_primitive());
+        assert!(!AxleType::Pointer(Box::new(AxleType::Int)).is_primitive());
     }
 
     #[test]
     fn test_is_numeric() {
-        assert!(AxleType::I32.is_numeric());
-        assert!(AxleType::F64.is_numeric());
-        assert!(!AxleType::Bool.is_numeric());
+        assert!(AxleType::Int.is_numeric());
+        assert!(AxleType::Double.is_numeric());
+        assert!(!AxleType::Boolean.is_numeric());
     }
 
     #[test]
     fn test_is_integer() {
-        assert!(AxleType::I32.is_integer());
-        assert!(AxleType::U64.is_integer());
-        assert!(!AxleType::F32.is_integer());
+        assert!(AxleType::Int.is_integer());
+        assert!(AxleType::Long.is_integer());
+        assert!(!AxleType::Float.is_integer());
     }
 
     #[test]
     fn test_is_float() {
-        assert!(AxleType::F32.is_float());
-        assert!(AxleType::F64.is_float());
-        assert!(!AxleType::I32.is_float());
+        assert!(AxleType::Float.is_float());
+        assert!(AxleType::Double.is_float());
+        assert!(!AxleType::Int.is_float());
     }
 
     #[test]
     fn test_pointer_type() {
-        let ptr = AxleType::Pointer(Box::new(AxleType::I32));
+        let ptr = AxleType::Pointer(Box::new(AxleType::Int));
         assert!(!ptr.is_primitive());
     }
 
     #[test]
     fn test_array_type() {
         let arr = AxleType::Array {
-            element_type: Box::new(AxleType::I32),
+            element_type: Box::new(AxleType::Int),
             size: Some(10),
         };
         assert!(!arr.is_primitive());
@@ -191,7 +178,7 @@ mod tests {
 
     #[test]
     fn test_future_type() {
-        let future = AxleType::Future(Box::new(AxleType::I32));
+        let future = AxleType::Future(Box::new(AxleType::Int));
         assert!(!future.is_primitive());
     }
 }

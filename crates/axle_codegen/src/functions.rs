@@ -207,7 +207,7 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mut codegen = Codegen::new(&context, "test");
 
-        let func = create_test_function("answer", vec![], AxleType::I32);
+        let func = create_test_function("answer", vec![], AxleType::Int);
         assert!(codegen.declare_function(&func).is_ok());
         assert!(codegen.functions.contains_key("answer"));
     }
@@ -221,16 +221,16 @@ mod tests {
         let params = vec![
             Parameter {
                 name: "a".to_string(),
-                param_type: AxleType::I32,
+                param_type: AxleType::Int,
                 span: Span::dummy(),
             },
             Parameter {
                 name: "b".to_string(),
-                param_type: AxleType::I32,
+                param_type: AxleType::Int,
                 span: Span::dummy(),
             },
         ];
-        let func = create_test_function("add", params, AxleType::I32);
+        let func = create_test_function("add", params, AxleType::Int);
 
         assert!(codegen.declare_function(&func).is_ok());
         assert!(codegen.functions.contains_key("add"));
@@ -255,10 +255,10 @@ mod tests {
 
         let params = vec![Parameter {
             name: "x".to_string(),
-            param_type: AxleType::F64,
+            param_type: AxleType::Double,
             span: Span::dummy(),
         }];
-        let func = create_test_function("square", params, AxleType::F64);
+        let func = create_test_function("square", params, AxleType::Double);
 
         assert!(codegen.declare_function(&func).is_ok());
         assert!(codegen.functions.contains_key("square"));
@@ -273,16 +273,16 @@ mod tests {
         let params = vec![
             Parameter {
                 name: "x".to_string(),
-                param_type: AxleType::I32,
+                param_type: AxleType::Int,
                 span: Span::dummy(),
             },
             Parameter {
                 name: "y".to_string(),
-                param_type: AxleType::I32,
+                param_type: AxleType::Int,
                 span: Span::dummy(),
             },
         ];
-        let func = create_test_function("mul", params.clone(), AxleType::I32);
+        let func = create_test_function("mul", params.clone(), AxleType::Int);
 
         assert!(codegen.declare_function(&func).is_ok());
         assert!(codegen.functions.contains_key("mul"));

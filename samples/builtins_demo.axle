@@ -1,4 +1,4 @@
-function main(): void {
+void main() {
     println("=== Built-in Functions Demo ===");
 
     println("I/O functions:");

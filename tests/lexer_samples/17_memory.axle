@@ -1,4 +1,4 @@
-function main() : void {
+void main() {
     ptr<int> ptr = malloc(10);
 
     defer {

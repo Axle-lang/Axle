@@ -1,12 +1,12 @@
-function add(int a, int b) : int {
+int add(int a, int b) {
     return a + b;
 }
 
-function multiply(double x, double y) : double {
+double multiply(double x, double y) {
     return x * y;
 }
 
-function main() : void {
+void main() {
     auto sum = add(10, 20);
     auto product = multiply(3.14, 2.0);
 }

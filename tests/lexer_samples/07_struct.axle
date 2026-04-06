@@ -9,7 +9,7 @@ struct Rectangle {
     double height
 }
 
-function main() : void {
+void main() {
     Point p;
     p.x = 10.0;
     p.y = 20.0;

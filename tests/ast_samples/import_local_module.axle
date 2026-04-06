@@ -2,7 +2,7 @@ import { UserService, authenticate } from "./services/user";
 import { DatabaseConnection } from "./db/connection";
 import { Logger } from "./utils/logger";
 
-function main() : void {
+void main() {
     DatabaseConnection db = new DatabaseConnection("localhost:5432");
     UserService service = new UserService(db);
     object user = authenticate("alice", "password123");

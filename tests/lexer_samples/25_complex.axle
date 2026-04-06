@@ -1,7 +1,7 @@
 /// Custom exception for negative indices
 class NegativeIndexException extends Exception {
     int index;
-    String message;
+    string message;
     constructor(int idx) {
         this.index = idx;
         this.message = "Negative index: " + idx;
@@ -17,7 +17,7 @@ class Calculator {
     cache FibCache,
 
     /// Throws NegativeIndexException if n < 0
-    function fibonacci(int n) : long throws NegativeIndexException {
+    long fibonacci(int n) throws NegativeIndexException {
         if (n < 0) {
             throw NegativeIndexException(n);
         }
@@ -31,7 +31,7 @@ class Calculator {
         return fibonacci(n - 1) + fibonacci(n - 2);
     }
 
-    function main_calc() : void {
+    void main_calc() {
         try {
             for i in 1..20 {
                 auto fib = fibonacci(i);
@@ -45,7 +45,7 @@ class Calculator {
     }
 }
 
-function main() : void {
+void main() {
     auto calc = new Calculator();
     calc.main_calc();
 }

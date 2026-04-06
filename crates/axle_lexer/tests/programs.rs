@@ -2,15 +2,13 @@ use axle_lexer::{tokenize, Token};
 
 #[test]
 fn test_simple_function() {
-    let source = "function main() : void { return; }";
+    let source = "void main() { return; }";
     let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[0].token, Token::Function);
+    assert_eq!(tokens[0].token, Token::Void);
     assert_eq!(tokens[1].token, Token::Identifier("main".to_string()));
     assert_eq!(tokens[2].token, Token::LParen);
     assert_eq!(tokens[3].token, Token::RParen);
-    assert_eq!(tokens[4].token, Token::Colon);
-    assert_eq!(tokens[5].token, Token::Void);
-    assert_eq!(tokens[6].token, Token::LBrace);
+    assert_eq!(tokens[4].token, Token::LBrace);
 }
 
 #[test]
@@ -55,7 +53,7 @@ fn test_while_loop() {
 
 #[test]
 fn test_struct_declaration() {
-    let source = "struct Point { x: f64, y: f64 }";
+    let source = "struct Point { f64 x, double y }";
     let tokens = tokenize(source).unwrap();
     assert_eq!(tokens[0].token, Token::Struct);
     assert_eq!(tokens[1].token, Token::Identifier("Point".to_string()));
@@ -112,15 +110,15 @@ fn test_import_statement() {
 
 #[test]
 fn test_function_with_multiple_params() {
-    let source = "function add(a: int, b: int) : int { return a + b; }";
+    let source = "int add(int a, int b) { return a + b; }";
     let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[0].token, Token::Function);
+    assert_eq!(tokens[0].token, Token::TypeInt);
     assert_eq!(tokens[1].token, Token::Identifier("add".to_string()));
     assert_eq!(tokens[2].token, Token::LParen);
-    assert_eq!(tokens[3].token, Token::Identifier("a".to_string()));
-    assert_eq!(tokens[4].token, Token::Colon);
-    assert_eq!(tokens[5].token, Token::TypeInt);
-    assert_eq!(tokens[6].token, Token::Comma);
+    assert_eq!(tokens[3].token, Token::TypeInt);
+    assert_eq!(tokens[4].token, Token::Identifier("a".to_string()));
+    assert_eq!(tokens[5].token, Token::Comma);
+    assert_eq!(tokens[6].token, Token::TypeInt);
     assert_eq!(tokens[7].token, Token::Identifier("b".to_string()));
 }
 
@@ -146,7 +144,7 @@ fn test_match_expression() {
 
 #[test]
 fn test_null_pointer() {
-    let source = "ptr<i32> ptr = null;";
+    let source = "ptr<int> ptr = null;";
     let tokens = tokenize(source).unwrap();
     assert!(tokens.iter().any(|t| t.token == Token::Ptr));
     assert!(tokens.iter().any(|t| t.token == Token::Null));
@@ -188,7 +186,7 @@ fn test_generic_type() {
 
 #[test]
 fn test_annotation() {
-    let source = "@deprecated function old() : void {}";
+    let source = "@deprecated void old() {}";
     let tokens = tokenize(source).unwrap();
     assert_eq!(tokens[0].token, Token::At);
     assert_eq!(tokens[1].token, Token::Identifier("deprecated".to_string()));

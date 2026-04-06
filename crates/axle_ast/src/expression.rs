@@ -302,9 +302,9 @@ mod tests {
         let expr = Expression::with_type(
             ExpressionKind::IntLiteral(42),
             Span::new(0, 2),
-            AxleType::I32,
+            AxleType::Int,
         );
-        assert_eq!(expr.resolved_type, Some(AxleType::I32));
+        assert_eq!(expr.resolved_type, Some(AxleType::Int));
     }
 
     #[test]

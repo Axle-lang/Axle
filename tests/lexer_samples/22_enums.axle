@@ -7,7 +7,7 @@ enum Color {
     Magenta
 }
 
-function main() : void {
+void main() {
     c Color = Color::Red;
 
     match c {

@@ -2,7 +2,7 @@ function internal_parse_json(string text) : object {
     return null;
 }
 
-function internal_stringify_json(object obj) : string {
+string internal_stringify_json(object obj) {
     return "";
 }
 

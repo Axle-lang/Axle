@@ -24,11 +24,11 @@ impl Parser {
         match self.peek().clone() {
             Token::TypeByte => {
                 self.advance();
-                Ok(AxleType::U8)
+                Ok(AxleType::Byte)
             }
             Token::TypeBool => {
                 self.advance();
-                Ok(AxleType::Bool)
+                Ok(AxleType::Boolean)
             }
             Token::TypeChar => {
                 self.advance();
@@ -44,23 +44,23 @@ impl Parser {
             }
             Token::TypeInt => {
                 self.advance();
-                Ok(AxleType::I32)
+                Ok(AxleType::Int)
             }
             Token::TypeShort => {
                 self.advance();
-                Ok(AxleType::I16)
+                Ok(AxleType::Short)
             }
             Token::TypeLong => {
                 self.advance();
-                Ok(AxleType::I64)
+                Ok(AxleType::Long)
             }
             Token::TypeFloat => {
                 self.advance();
-                Ok(AxleType::F32)
+                Ok(AxleType::Float)
             }
             Token::TypeDouble => {
                 self.advance();
-                Ok(AxleType::F64)
+                Ok(AxleType::Double)
             }
             Token::Auto => {
                 self.advance();
@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn test_parse_int() {
         let ty = parse_type_ok("int");
-        assert_eq!(ty, AxleType::I32);
+        assert_eq!(ty, AxleType::Int);
     }
 
     #[test]
@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn test_parse_generic_type() {
-        let ty = parse_type_ok("ArrayList<i32>");
+        let ty = parse_type_ok("ArrayList<int>");
         match ty {
             AxleType::Named { generic_args, .. } => {
                 assert_eq!(generic_args.len(), 1);

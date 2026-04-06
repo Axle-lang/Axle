@@ -11,7 +11,7 @@ class Thread {
     bool started,
     bool alive,
 
-    function start() : void {
+    void start() {
         // FFI
         started = true;
         alive = true;
@@ -25,7 +25,7 @@ class Thread {
         // FFI
     }
 
-    function get_name() : string {
+    string get_name() {
         return name;
     }
 
@@ -33,7 +33,7 @@ class Thread {
         return alive;
     }
 
-    function get_id() : long {
+    long get_id() {
         return 0;  // FFI
     }
 
@@ -41,7 +41,7 @@ class Thread {
         return false;
     }
 
-    function set_daemon(bool daemon) : void {
+    void set_daemon(bool daemon) {
         // FFI
     }
 }
@@ -50,7 +50,7 @@ class ReentrantLock {
     bool locked,
     object owner,
 
-    function lock() : void {
+    void lock() {
         // FFI
         locked = true;
     }
@@ -63,7 +63,7 @@ class ReentrantLock {
         return false;
     }
 
-    function unlock() : void {
+    void unlock() {
         // FFI
         locked = false;
     }
@@ -115,7 +115,7 @@ class UnboundedChannel implements Channel {
         return null;  // FFI
     }
 
-    function close() : void {
+    void close() {
         // FFI
         closed = true;
     }
@@ -166,7 +166,7 @@ class BoundedChannel implements Channel {
         return null;  // FFI
     }
 
-    function close() : void {
+    void close() {
         // FFI
         closed = true;
     }
@@ -181,11 +181,11 @@ class ThreadPoolExecutor implements Executor {
     int max_threads,
     object queue,
 
-    function execute(Runnable task) : void {
+    void execute(Runnable task) {
         // FFI
     }
 
-    function shutdown() : void {
+    void shutdown() {
         // FFI
     }
 
@@ -197,28 +197,28 @@ class ThreadPoolExecutor implements Executor {
 class AtomicInteger {
     int value,
 
-    function get() : int {
+    int get() {
         return value;  // FFI
     }
 
-    function set(int new_value) : void {
+    void set(int new_value) {
         // FFI
         value = new_value;
     }
 
-    function increment() : int {
+    int increment() {
         value = value + 1;
         // FFI
         return value;
     }
 
-    function decrement() : int {
+    int decrement() {
         value = value - 1;
         // FFI
         return value;
     }
 
-    function add_and_get(int delta) : int {
+    int add_and_get(int delta) {
         value = value + delta;
         // FFI
         return value;
@@ -277,6 +277,6 @@ function atomic_integer_new(int initial) : AtomicInteger {
     return ai;
 }
 
-function main() : void {
+void main() {
     // Stdlib module
 }

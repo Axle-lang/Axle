@@ -1,4 +1,4 @@
-function main() : void {
+void main() {
     for i in 0..10 {
         print(i);
     }

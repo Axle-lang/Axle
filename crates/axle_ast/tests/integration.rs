@@ -50,20 +50,20 @@ fn test_create_expression_tree() {
 fn test_create_function_with_parameters() {
     let param1 = Parameter {
         name: "x".to_string(),
-        param_type: AxleType::I32,
+        param_type: AxleType::Int,
         span: Span::new(9, 10),
     };
 
     let param2 = Parameter {
         name: "y".to_string(),
-        param_type: AxleType::I32,
+        param_type: AxleType::Int,
         span: Span::new(12, 13),
     };
 
     let func = FunctionDecl {
         name: "add".to_string(),
         params: vec![param1, param2],
-        return_type: AxleType::I32,
+        return_type: AxleType::Int,
         body: Block::empty(Span::new(20, 22)),
         throws: vec![],
         is_synchronized: false,
@@ -72,14 +72,14 @@ fn test_create_function_with_parameters() {
     };
 
     assert_eq!(func.params.len(), 2);
-    assert_eq!(func.return_type, AxleType::I32);
+    assert_eq!(func.return_type, AxleType::Int);
 }
 
 #[test]
 fn test_create_class_with_members() {
     let field = StructField {
         name: "x".to_string(),
-        field_type: AxleType::F64,
+        field_type: AxleType::Double,
         annotations: vec![],
         is_shared: false,
         span: Span::new(0, 1),
@@ -101,7 +101,7 @@ fn test_create_class_with_members() {
 fn test_create_struct() {
     let field1 = StructField {
         name: "x".to_string(),
-        field_type: AxleType::I32,
+        field_type: AxleType::Int,
         annotations: vec![],
         is_shared: false,
         span: Span::new(0, 1),
@@ -109,7 +109,7 @@ fn test_create_struct() {
 
     let field2 = StructField {
         name: "y".to_string(),
-        field_type: AxleType::I32,
+        field_type: AxleType::Int,
         annotations: vec![],
         is_shared: false,
         span: Span::new(3, 4),
@@ -161,7 +161,7 @@ fn test_span_operations() {
 #[test]
 fn test_generic_types() {
     let array_type = AxleType::Array {
-        element_type: Box::new(AxleType::I32),
+        element_type: Box::new(AxleType::Int),
         size: Some(10),
     };
 
@@ -304,7 +304,7 @@ fn test_expression_struct_init() {
 fn test_statement_variable_decl() {
     let var_decl = VariableDecl {
         name: "x".to_string(),
-        var_type: Some(AxleType::I32),
+        var_type: Some(AxleType::Int),
         mutability: Mutability::Mutable,
         initializer: Some(Expression::new(
             ExpressionKind::IntLiteral(42),
@@ -559,7 +559,7 @@ fn test_declaration_function() {
 fn test_declaration_struct() {
     let field = StructField {
         name: "x".to_string(),
-        field_type: AxleType::I32,
+        field_type: AxleType::Int,
         annotations: vec![],
         is_shared: false,
         span: Span::new(0, 1),
@@ -665,7 +665,7 @@ fn test_declaration_import() {
 fn test_declaration_variable() {
     let var = VariableDecl {
         name: "x".to_string(),
-        var_type: Some(AxleType::I32),
+        var_type: Some(AxleType::Int),
         mutability: Mutability::Mutable,
         initializer: Some(Expression::new(
             ExpressionKind::IntLiteral(42),
@@ -690,9 +690,9 @@ fn test_declaration_variable() {
 #[test]
 fn test_type_primitives() {
     assert_eq!(AxleType::Void, AxleType::Void);
-    assert_eq!(AxleType::Bool, AxleType::Bool);
-    assert_eq!(AxleType::I32, AxleType::I32);
-    assert_eq!(AxleType::F64, AxleType::F64);
+    assert_eq!(AxleType::Boolean, AxleType::Boolean);
+    assert_eq!(AxleType::Int, AxleType::Int);
+    assert_eq!(AxleType::Double, AxleType::Double);
     assert_eq!(AxleType::StringType, AxleType::StringType);
     assert_eq!(AxleType::Char, AxleType::Char);
 }
@@ -700,7 +700,7 @@ fn test_type_primitives() {
 #[test]
 fn test_type_array() {
     let array_type = AxleType::Array {
-        element_type: Box::new(AxleType::I32),
+        element_type: Box::new(AxleType::Int),
         size: Some(10),
     };
 
@@ -709,7 +709,7 @@ fn test_type_array() {
 
 #[test]
 fn test_type_pointer() {
-    let ptr_type = AxleType::Pointer(Box::new(AxleType::I32));
+    let ptr_type = AxleType::Pointer(Box::new(AxleType::Int));
     assert!(matches!(ptr_type, AxleType::Pointer(_)));
 }
 
@@ -732,8 +732,9 @@ fn test_type_named() {
 #[test]
 fn test_type_function() {
     let func_type = AxleType::Function {
-        params: vec![AxleType::I32, AxleType::I32],
-        return_type: Box::new(AxleType::I32),
+        params: vec![AxleType::Int, AxleType::Int],
+        return_type: Box::new(AxleType::Int),
+        is_async: false,
     };
 
     assert!(matches!(func_type, AxleType::Function { .. }));
@@ -763,7 +764,7 @@ fn test_clone_statement() {
 fn test_clone_declaration() {
     let var = VariableDecl {
         name: "x".to_string(),
-        var_type: Some(AxleType::I32),
+        var_type: Some(AxleType::Int),
         mutability: Mutability::Mutable,
         initializer: None,
         is_shared: false,
@@ -784,8 +785,8 @@ fn test_clone_declaration() {
 
 #[test]
 fn test_type_equality() {
-    let type1 = AxleType::I32;
-    let type2 = AxleType::I32;
+    let type1 = AxleType::Int;
+    let type2 = AxleType::Int;
 
     assert_eq!(type1, type2);
 }

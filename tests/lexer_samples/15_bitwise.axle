@@ -1,4 +1,4 @@
-function main() : void {
+void main() {
     int a = 0xFF;
     int b = 0x0F;
 

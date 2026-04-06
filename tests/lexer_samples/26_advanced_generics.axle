@@ -23,7 +23,7 @@ function find_max<T>(ArrayList<T> items) : T
     return max;
 }
 
-function main() : void {
+void main() {
     Pair<int, string> pair = new Pair<int, string>();
     pair.first = 42;
     pair.second = "answer";

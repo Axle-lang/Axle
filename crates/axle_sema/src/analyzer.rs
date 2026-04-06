@@ -83,9 +83,9 @@ impl Analyzer {
             ("print", vec![AxleType::Inferred], AxleType::Void),
             ("println", vec![AxleType::Inferred], AxleType::Void),
             // System
-            ("exit", vec![AxleType::I32], AxleType::Void),
-            ("sleep", vec![AxleType::I64], AxleType::Void),
-            ("now", vec![], AxleType::I64),
+            ("exit", vec![AxleType::Int], AxleType::Void),
+            ("sleep", vec![AxleType::Long], AxleType::Void),
+            ("now", vec![], AxleType::Long),
         ];
 
         for (name, params, return_type) in builtins {
@@ -704,7 +704,7 @@ impl Analyzer {
         else_if: &Option<Box<Statement>>,
     ) -> SemanticResult<()> {
         let cond_type = self.infer_expr_type(condition)?;
-        if cond_type != AxleType::Bool {
+        if cond_type != AxleType::Boolean {
             self.errors.push(SemanticError::new(
                 crate::error::ErrorCode::E0001,
                 "If condition must be bool",
@@ -737,7 +737,7 @@ impl Analyzer {
 
         if let Some(cond) = condition {
             let cond_type = self.infer_expr_type(cond)?;
-            if cond_type != AxleType::Bool {
+            if cond_type != AxleType::Boolean {
                 self.errors.push(SemanticError::new(
                     crate::error::ErrorCode::E0001,
                     "For loop condition must be bool",
@@ -843,12 +843,12 @@ impl Analyzer {
     /// Inner dispatch for expression type inference (does not write type_map).
     fn infer_expr_type_inner(&mut self, expr: &Expression) -> SemanticResult<AxleType> {
         match &expr.kind {
-            ExpressionKind::IntLiteral(_) => Ok(AxleType::I32),
-            ExpressionKind::FloatLiteral(_) => Ok(AxleType::F64),
+            ExpressionKind::IntLiteral(_) => Ok(AxleType::Int),
+            ExpressionKind::FloatLiteral(_) => Ok(AxleType::Double),
             ExpressionKind::StringLiteral(_) | ExpressionKind::StringInterpolation(_) => {
                 Ok(AxleType::StringType)
             }
-            ExpressionKind::BoolLiteral(_) => Ok(AxleType::Bool),
+            ExpressionKind::BoolLiteral(_) => Ok(AxleType::Boolean),
             ExpressionKind::CharLiteral(_) => Ok(AxleType::Char),
             ExpressionKind::NullLiteral => Ok(AxleType::Nullable(Box::new(AxleType::Inferred))),
             ExpressionKind::Identifier(name) => self
@@ -891,7 +891,7 @@ impl Analyzer {
         else_expr: &Expression,
     ) -> SemanticResult<AxleType> {
         let cond_type = self.infer_expr_type(condition)?;
-        if cond_type != AxleType::Bool {
+        if cond_type != AxleType::Boolean {
             return Err(vec![SemanticError::new(
                 crate::error::ErrorCode::E0001,
                 "Ternary condition must be bool",
@@ -1005,13 +1005,13 @@ impl Analyzer {
         match op {
             UnaryOp::LogicalNot => {
                 let normalized = TypeChecker::normalize(&operand_type);
-                if normalized != AxleType::Bool && normalized != AxleType::Inferred {
+                if normalized != AxleType::Boolean && normalized != AxleType::Inferred {
                     return Err(vec![SemanticError::type_mismatch(
                         "Logical not requires bool type",
                         expr_span,
                     )]);
                 }
-                Ok(AxleType::Bool)
+                Ok(AxleType::Boolean)
             }
             UnaryOp::Negate => {
                 if !TypeChecker::is_numeric(&operand_type) {
@@ -1212,7 +1212,7 @@ impl Analyzer {
                 span,
             )]);
         }
-        Ok(AxleType::Bool)
+        Ok(AxleType::Boolean)
     }
 
     fn check_comparison_op(
@@ -1227,7 +1227,7 @@ impl Analyzer {
                 span,
             )]);
         }
-        Ok(AxleType::Bool)
+        Ok(AxleType::Boolean)
     }
 
     fn check_logical_op(
@@ -1239,13 +1239,13 @@ impl Analyzer {
         let left_norm = TypeChecker::normalize(left);
         let right_norm = TypeChecker::normalize(right);
 
-        if left_norm != AxleType::Bool || right_norm != AxleType::Bool {
+        if left_norm != AxleType::Boolean || right_norm != AxleType::Boolean {
             return Err(vec![SemanticError::type_mismatch(
                 "Logical operator requires bool types",
                 span,
             )]);
         }
-        Ok(AxleType::Bool)
+        Ok(AxleType::Boolean)
     }
 
     /// Pass 3 — Type inference for `auto` variables without explicit annotations.

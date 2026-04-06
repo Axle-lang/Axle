@@ -158,7 +158,7 @@ fn stdlib_import_file() {
     let source = r#"
 import { File } from "std/io";
 
-function main(): void {
+void main() {
 }
 "#;
     assert!(
@@ -172,7 +172,7 @@ fn stdlib_import_atomic_integer() {
     let source = r#"
 import { AtomicInteger } from "std/concurrent";
 
-function main(): void {
+void main() {
 }
 "#;
     assert!(
@@ -188,10 +188,10 @@ import { File } from "std/io";
 import { HttpClient } from "std/net";
 import { AtomicInteger } from "std/concurrent";
 
-function helper(): void {
+void helper() {
 }
 
-function main(): void {
+void main() {
     helper();
 }
 "#;

@@ -1,4 +1,4 @@
-function main() : void {
+void main() {
     int x = 42;
     String name = "test";
     const double PI = 3.14;

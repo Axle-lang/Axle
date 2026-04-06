@@ -1,4 +1,4 @@
-function calculate_sum(ArrayList<int> numbers) : int {
+int calculate_sum(ArrayList<int> numbers) {
     int total = 0;
     for (int num of numbers) {
         total = total + num;
@@ -6,13 +6,13 @@ function calculate_sum(ArrayList<int> numbers) : int {
     return total;
 }
 
-function calculate_average(ArrayList<int> numbers) : double {
+double calculate_average(ArrayList<int> numbers) {
     int sum = calculate_sum(numbers);
     int count = numbers.size();
     return sum as double / count as double;
 }
 
-function find_max(ArrayList<int> numbers) : int {
+int find_max(ArrayList<int> numbers) {
     int max = numbers.get(0);
     for (int num of numbers) {
         if (num > max) {

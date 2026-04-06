@@ -1,11 +1,11 @@
-export function add(int a, int b) : int {
+export int add(int a, int b) {
     return a + b;
 }
 
-export function multiply(int x, int y) : int {
+export int multiply(int x, int y) {
     return x * y;
 }
 
-function internal_helper(int n) : int {
+int internal_helper(int n) {
     return n * 2;
 }

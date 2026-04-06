@@ -95,7 +95,7 @@ class ArrayList<T> implements List<T> {
         return false;  // Stub
     }
 
-    function clear() : void {
+    void clear() {
         size = 0;
     }
 
@@ -103,7 +103,7 @@ class ArrayList<T> implements List<T> {
         return false;  // Stub
     }
 
-    function size() : int {
+    int size() {
         return size;
     }
 
@@ -146,7 +146,7 @@ class ArrayList<T> implements List<T> {
         return null;  // Stub
     }
 
-    function index_of(T element) : int {
+    int index_of(T element) {
         return -1;  // Stub
     }
 
@@ -177,7 +177,7 @@ class LinkedList<T> implements List<T> {
         return false;  // Stub
     }
 
-    function clear() : void {
+    void clear() {
         head = null;
         size = 0;
     }
@@ -186,7 +186,7 @@ class LinkedList<T> implements List<T> {
         return false;  // Stub
     }
 
-    function size() : int {
+    int size() {
         return size;
     }
 
@@ -224,7 +224,7 @@ class LinkedList<T> implements List<T> {
         return null;  // Stub
     }
 
-    function index_of(T element) : int {
+    int index_of(T element) {
         return -1;  // Stub
     }
 
@@ -311,11 +311,11 @@ class HashMap<K, V> implements Map<K, V> {
         return null;  // Stub
     }
 
-    function clear() : void {
+    void clear() {
         size = 0;
     }
 
-    function size() : int {
+    int size() {
         return size;
     }
 
@@ -352,7 +352,7 @@ class HashSet<T> implements Set<T> {
         return false;  // Stub
     }
 
-    function clear() : void {
+    void clear() {
         // Stub
     }
 
@@ -360,7 +360,7 @@ class HashSet<T> implements Set<T> {
         return false;  // Stub
     }
 
-    function size() : int {
+    int size() {
         return 0;  // Stub
     }
 

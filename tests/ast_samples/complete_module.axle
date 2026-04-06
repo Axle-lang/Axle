@@ -17,12 +17,12 @@ export function create_user(string name, string email) : UserProfile {
     return user;
 }
 
-export function activate_user(UserProfile user) : void {
+export void activate_user(UserProfile user) {
     user.is_active = true;
     printf("User %s activated\n", user.name);
 }
 
-function send_welcome_email(string email) : void {
+void send_welcome_email(string email) {
     printf("Sending welcome email to %s\n", email);
 }
 

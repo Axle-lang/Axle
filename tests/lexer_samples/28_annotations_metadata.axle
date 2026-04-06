@@ -1,8 +1,8 @@
-import { String as Str, Integer } from "std/types";
+import { string as Str, Integer } from "std/types";
 import { Deprecated, Override, SuppressWarning } from "std/annotations";
 
 @Deprecated(version = "2.0", replacement = "new_function")
-function old_function(int x) : int {
+int old_function(int x) {
     return x * 2;
 }
 
@@ -19,7 +19,7 @@ struct User {
 
 class DataProcessor {
     @Override
-    function process(object data) : string {
+    string process(object data) {
         return data.to_string();
     }
 
@@ -37,7 +37,7 @@ class DataProcessor {
 
     @Timing(threshold_ms = 1000)
     @Logging(level = "debug")
-    function expensive_operation() : void {
+    void expensive_operation() {
         int sum = 0;
         for (int i = 0; i < 1000000; i = i + 1) {
             sum = sum + i;

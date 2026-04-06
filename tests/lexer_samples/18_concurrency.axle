@@ -1,8 +1,8 @@
-async function fetch_user(int id) : string {
+async string fetch_user(int id) {
     return "User#123";
 }
 
-async function fetch_all_users(ArrayList<int> ids) : ArrayList<string> {
+async ArrayList<string> fetch_all_users(ArrayList<int> ids) {
     ArrayList<string> users = new ArrayList<string>();
 
     for (int id of ids) {
@@ -13,7 +13,7 @@ async function fetch_all_users(ArrayList<int> ids) : ArrayList<string> {
     return users;
 }
 
-function main() : void {
+void main() {
     ArrayList<int> ids = new ArrayList<int>();
     ids.add(1);
     ids.add(2);

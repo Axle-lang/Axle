@@ -509,7 +509,7 @@ impl<'ctx> Codegen<'ctx> {
 
         // Initialize loop counter to 0
         let index_alloca =
-            self.create_entry_block_alloca("__for_of_index", &axle_ast::AxleType::I64)?;
+            self.create_entry_block_alloca("__for_of_index", &axle_ast::AxleType::Long)?;
         let zero = self.context.i64_type().const_int(0, false);
         self.builder
             .build_store(index_alloca, zero)
@@ -659,7 +659,7 @@ impl<'ctx> Codegen<'ctx> {
         let exit_bb = self.context.append_basic_block(function, "for_in_exit");
 
         // Initialize loop counter to 0
-        let index_alloca = self.create_entry_block_alloca(&var_name, &axle_ast::AxleType::I64)?;
+        let index_alloca = self.create_entry_block_alloca(&var_name, &axle_ast::AxleType::Long)?;
         let zero = self.context.i64_type().const_int(0, false);
         self.builder
             .build_store(index_alloca, zero)

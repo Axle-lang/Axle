@@ -1,4 +1,4 @@
-function main() : void {
+void main() {
     boolean yes = true;
     boolean no = false;
 

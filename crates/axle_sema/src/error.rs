@@ -130,7 +130,7 @@ impl SemanticError {
             ErrorCode::E0007,
             "Cannot infer type: variable must have initializer or explicit type",
             span,
-            "Add explicit type annotation: var x: i32",
+            "Add explicit type annotation: int x",
         )
     }
 

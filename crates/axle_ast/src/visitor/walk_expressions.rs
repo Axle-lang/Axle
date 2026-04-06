@@ -157,9 +157,13 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
         AxleType::Future(inner) => {
             walk_type(visitor, inner);
         }
+        AxleType::AsyncFuture(inner) => {
+            walk_type(visitor, inner);
+        }
         AxleType::Function {
             params,
             return_type,
+            is_async: _,
         } => {
             for param in params {
                 walk_type(visitor, param);

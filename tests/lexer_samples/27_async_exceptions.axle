@@ -14,7 +14,7 @@ async function load_config(string path) : string throws IOException, ParseError 
     return content;
 }
 
-async function process_files(ArrayList<string> paths) : int {
+async int process_files(ArrayList<string> paths) {
     int success_count = 0;
 
     for (string path of paths) {
@@ -32,7 +32,7 @@ async function process_files(ArrayList<string> paths) : int {
     return success_count;
 }
 
-function main() : void {
+void main() {
     ArrayList<string> files = new ArrayList<string>();
     files.add("config1.json");
     files.add("config2.json");

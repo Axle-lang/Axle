@@ -1,13 +1,13 @@
 import { File } from "std/io";
 import { AtomicInteger } from "std/concurrent";
 
-function process(): void {
+void process() {
 }
 
-function compute(): void {
+void compute() {
     process();
 }
 
-function main(): void {
+void main() {
     compute();
 }

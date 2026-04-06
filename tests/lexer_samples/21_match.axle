@@ -1,4 +1,4 @@
-function describe(int value) : String {
+string describe(int value) {
     return match value {
         1 => "one",
         2 => "two",
@@ -7,7 +7,7 @@ function describe(int value) : String {
     };
 }
 
-function main() : void {
+void main() {
     for i in 1..4 {
         print(describe(i));
     }

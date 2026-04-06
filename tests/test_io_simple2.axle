@@ -12,7 +12,7 @@ function file_new(string path) : File {
     return f;
 }
 
-function main() : void {
+void main() {
     File f = file_new("test.txt");
     print("done");
 }

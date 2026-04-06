@@ -1,10 +1,10 @@
-function main() : void {
-    String simple = "hello";
-    String escaped = "hello\nworld\ttab";
-    String quoted = "She said \"hi\"";
-    String backslash = "path\\to\\file";
+void main() {
+    string simple = "hello";
+    string escaped = "hello\nworld\ttab";
+    string quoted = "She said \"hi\"";
+    string backslash = "path\\to\\file";
 
-    String name = "Alice";
+    string name = "Alice";
     int age = 30;
-    String message = "Hello ${name}, age ${age}";
+    string message = "Hello ${name}, age ${age}";
 }
