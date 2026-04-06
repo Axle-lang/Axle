@@ -1,192 +1,198 @@
 # 06 — CODEGEN LLVM IR (axle_codegen)
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Traduire l'AST annoté en LLVM IR via inkwell, puis compiler en binaire natif.
+> **Objectif** : Traduire l'AST annoté en LLVM IR via inkwell.
 > **Prérequis** : Safety analysis (05) complétée
 > **Crate** : `crates/axle_codegen/`
-> **Dépendances** : `inkwell`, `axle_ast`
+> **Layer** : L3 — Generation
+> **Dépendances** : `axle_common` (SafeProgram, ABI), `axle_ast`, `inkwell`
 > **Estimation** : 4-6 semaines
 
 ---
 
 ## SOMMAIRE
 
-1. [Architecture du codegen](#1-architecture-du-codegen)
-2. [Mapping types Axle → LLVM](#2-mapping-types-axle--llvm)
-3. [Codegen des fonctions](#3-codegen-des-fonctions)
-4. [Codegen des expressions](#4-codegen-des-expressions)
-5. [Codegen des statements](#5-codegen-des-statements)
-6. [Codegen mémoire (malloc, free, defer)](#6-codegen-mémoire)
+1. [Architecture du codegen](#1-architecture)
+2. [Mapping types Axle → LLVM](#2-mapping-types)
+3. [Codegen des fonctions](#3-codegen-fonctions)
+4. [Codegen des expressions](#4-codegen-expressions)
+5. [Codegen des statements](#5-codegen-statements)
+6. [Codegen mémoire](#6-codegen-mémoire)
 7. [Codegen strings](#7-codegen-strings)
-8. [Codegen classes et vtable](#8-codegen-classes-et-vtable)
-9. [Compilation et linking](#9-compilation-et-linking)
-10. [Critères de validation](#10-critères-de-validation)
+8. [Codegen classes et vtable](#8-codegen-classes)
+9. [Critères de validation](#9-critères-de-validation)
 
 ---
 
-## 1. Architecture du Codegen
+## 1. Architecture
 
 ### Structure principale
 
 ```rust
+//! Layer: L3 — Generation
+//! Crate axle_codegen — Génération LLVM IR pour Axle.
+//!
+//! Depends on: axle_common (SafeProgram, TypedProgram, ABI constants), axle_ast
+
+use axle_common::{SafeProgram, abi};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::builder::Builder;
-use inkwell::values::*;
-use inkwell::types::*;
 
 pub struct Codegen<'ctx> {
-    context: &'ctx Context,
-    module: Module<'ctx>,
-    builder: Builder<'ctx>,
+    pub context:         &'ctx Context,
+    pub module:          Module<'ctx>,
+    pub builder:         Builder<'ctx>,
+    pub type_mapper:     TypeMapper<'ctx>,
 
-    // Tables de lookup
-    variables: HashMap<String, PointerValue<'ctx>>,    // Variable → alloca
-    functions: HashMap<String, FunctionValue<'ctx>>,    // Nom → LLVM function
-    types: HashMap<String, StructType<'ctx>>,           // Type Axle → LLVM struct
+    // Scope des variables locales (alloca ptrs)
+    scope:           ScopeStack<'ctx>,
+    // Fonctions déclarées
+    functions:       HashMap<String, FunctionValue<'ctx>>,
+    // Fonctions runtime (depuis axle_common::abi)
+    runtime_fns:     HashMap<String, FunctionValue<'ctx>>,
+    // Constantes string globales (déduplication)
     string_constants: HashMap<String, GlobalValue<'ctx>>,
+    // Map des types résolus (depuis TypedProgram)
+    type_map:        HashMap<NodeKey, AxleType>,
 
-    // Contexte courant
     current_function: Option<FunctionValue<'ctx>>,
-    defer_stack: Vec<Vec<DeferAction<'ctx>>>,           // Stack de defers par scope
+    loop_context:    Vec<LoopContext<'ctx>>,
+    defer_stack:     Vec<Vec<DeferAction<'ctx>>>,
+}
+
+struct LoopContext<'ctx> {
+    continue_block: BasicBlock<'ctx>,
+    break_block:    BasicBlock<'ctx>,
 }
 
 struct DeferAction<'ctx> {
-    kind: DeferKind,
-    value: BasicValueEnum<'ctx>,
+    kind:  DeferKind,
+    value: PointerValue<'ctx>,
 }
 
-enum DeferKind {
-    Free,                    // defer free(ptr)
-    FunctionCall(String),    // defer someFunction()
-    Destructor,              // defer obj.~destructor()
+enum DeferKind { Free, Destructor, FunctionCall(String) }
+
+pub fn generate(program: &SafeProgram, module_name: &str) -> Result<Module, CodegenError> {
+    let context = Context::create();
+    let mut cg = Codegen::new(&context, module_name, &program.typed.type_map);
+    cg.compile(&program.typed.program)?;
+    Ok(cg.module)
 }
+```
 
-impl<'ctx> Codegen<'ctx> {
-    pub fn new(context: &'ctx Context, module_name: &str) -> Self {
-        let module = context.create_module(module_name);
-        let builder = context.create_builder();
-        Self {
-            context, module, builder,
-            variables: HashMap::new(),
-            functions: HashMap::new(),
-            types: HashMap::new(),
-            string_constants: HashMap::new(),
-            current_function: None,
-            defer_stack: Vec::new(),
-        }
-    }
+### Stratégie multi-passes
 
-    pub fn compile(mut self, program: &Program) -> Module<'ctx> {
-        // 1. Déclarer les fonctions externes (malloc, free, print, etc.)
-        self.declare_runtime_functions();
-
-        // 2. Déclarer tous les types (structs, classes)
-        for decl in &program.declarations {
-            if let DeclarationKind::Struct(s) = &decl.kind {
-                self.declare_struct_type(s);
-            }
-            if let DeclarationKind::Class(c) = &decl.kind {
-                self.declare_class_type(c);
-            }
-        }
-
-        // 3. Déclarer toutes les fonctions (signatures)
-        for decl in &program.declarations {
-            if let DeclarationKind::Function(f) = &decl.kind {
-                self.declare_function(f);
-            }
-        }
-
-        // 4. Générer le corps de chaque fonction
-        for decl in &program.declarations {
-            if let DeclarationKind::Function(f) = &decl.kind {
-                self.codegen_function(f);
-            }
-        }
-
-        self.module
-    }
-}
+```
+1. declare_runtime_functions()  — déclarer malloc, free, print, spawn, etc. (noms depuis axle_common::abi)
+2. declare_types()              — déclarer les struct/class LLVM types
+3. declare_functions()          — déclarer les signatures LLVM de chaque fonction
+4. codegen_function_bodies()    — générer le corps de chaque fonction
 ```
 
 ---
 
 ## 2. Mapping Types Axle → LLVM
 
+**RÈGLE CRITIQUE** : Les types Java-style d'Axle se mappent directement sur des types LLVM précis.
+
+```
+Axle        → LLVM                    Taille
+─────────────────────────────────────────────
+int         → i32_type()              32 bits
+long        → i64_type()              64 bits
+short       → i16_type()              16 bits
+float       → f32_type()              32 bits
+double      → f64_type()              64 bits
+boolean     → bool_type() (i1)        1 bit LLVM, 1 byte en mémoire
+char        → i32_type()              32 bits (codepoint Unicode)
+string      → { ptr<i8>, i64 }        struct {data, length}
+void        → void_type()
+ptr<T>      → ptr_type(opaque)        64 bits (opaque ptr LLVM 17+)
+T?          → { i1 has_value, T }     struct nullable
+Future<T>   → ptr_type(opaque)        opaque handle runtime
+```
+
 ```rust
-fn axle_type_to_llvm(&self, ty: &AxleType) -> BasicTypeEnum<'ctx> {
-    match ty {
-        AxleType::I8  => self.context.i8_type().into(),
-        AxleType::I16 => self.context.i16_type().into(),
-        AxleType::I32 => self.context.i32_type().into(),
-        AxleType::I64 => self.context.i64_type().into(),
-        AxleType::U8  => self.context.i8_type().into(),   // LLVM ne distingue pas signé/non-signé
-        AxleType::U16 => self.context.i16_type().into(),
-        AxleType::U32 => self.context.i32_type().into(),
-        AxleType::U64 => self.context.i64_type().into(),
-        AxleType::F32 => self.context.f32_type().into(),
-        AxleType::F64 => self.context.f64_type().into(),
-        AxleType::Bool => self.context.bool_type().into(),
-        AxleType::Char => self.context.i32_type().into(),  // Unicode codepoint = i32
-
-        AxleType::StringType => {
-            // String = { ptr<i8>, i64 length }
-            self.context.struct_type(&[
-                self.context.ptr_type(AddressSpace::default()).into(),
-                self.context.i64_type().into(),
-            ], false).into()
-        }
-
-        AxleType::Pointer(_) => {
-            self.context.ptr_type(AddressSpace::default()).into()  // Opaque pointer (LLVM 15+)
-        }
-
-        AxleType::Array { element_type, size: Some(n) } => {
-            let elem = self.axle_type_to_llvm(element_type);
-            elem.array_type(*n as u32).into()
-        }
-
-        AxleType::Nullable(inner) => {
-            // Nullable = { bool has_value, T value }
-            // Ou pour les pointeurs : juste le pointeur (null = pas de valeur)
-            if matches!(inner.as_ref(), AxleType::Pointer(_)) {
-                self.context.ptr_type(AddressSpace::default()).into()
-            } else {
-                let inner_llvm = self.axle_type_to_llvm(inner);
-                self.context.struct_type(&[
-                    self.context.bool_type().into(),
-                    inner_llvm,
-                ], false).into()
-            }
-        }
-
-        AxleType::Named { name, .. } => {
-            self.types.get(name)
-                .expect(&format!("Unknown type: {}", name))
-                .clone()
-                .into()
-        }
-
-        AxleType::Future(inner) => {
-            // Future<T> est un handle opaque (implémenté dans le runtime)
-            self.context.ptr_type(AddressSpace::default()).into()
-        }
-
-        AxleType::Void => unreachable!("Void n'est pas un BasicType"),
-        _ => panic!("Unsupported type for LLVM codegen: {:?}", ty),
-    }
+pub struct TypeMapper<'ctx> {
+    context:     &'ctx Context,
+    named_types: HashMap<String, StructType<'ctx>>,
 }
 
-fn axle_type_to_fn_type(&self, ret: &AxleType, params: &[AxleType]) -> FunctionType<'ctx> {
-    let param_types: Vec<BasicMetadataTypeEnum> = params.iter()
-        .map(|p| self.axle_type_to_llvm(p).into())
-        .collect();
+impl<'ctx> TypeMapper<'ctx> {
+    pub fn map_type(&self, ty: &AxleType) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        match ty {
+            // ─── Primitifs Java-style ───
+            AxleType::Int    => Ok(self.context.i32_type().into()),
+            AxleType::Long   => Ok(self.context.i64_type().into()),
+            AxleType::Short  => Ok(self.context.i16_type().into()),
+            AxleType::Float  => Ok(self.context.f32_type().into()),
+            AxleType::Double => Ok(self.context.f64_type().into()),
+            AxleType::Boolean => Ok(self.context.bool_type().into()),
+            AxleType::Char   => Ok(self.context.i32_type().into()), // codepoint Unicode
 
-    if *ret == AxleType::Void {
-        self.context.void_type().fn_type(&param_types, false)
-    } else {
-        self.axle_type_to_llvm(ret).fn_type(&param_types, false)
+            // ─── String : { ptr<i8>, i64 length } ───
+            AxleType::StringType => {
+                let ptr = self.context.ptr_type(AddressSpace::default());
+                let i64 = self.context.i64_type();
+                Ok(self.context.struct_type(&[ptr.into(), i64.into()], false).into())
+            }
+
+            // ─── Pointeur (opaque ptr LLVM 17+) ───
+            AxleType::Pointer(_) => {
+                Ok(self.context.ptr_type(AddressSpace::default()).into())
+            }
+
+            // ─── Tableau statique ───
+            AxleType::Array { element_type, size: Some(n) } => {
+                let elem = self.map_type(element_type)?;
+                Ok(elem.array_type(*n as u32).into())
+            }
+            // Tableau dynamique → pointer
+            AxleType::Array { .. } => {
+                Ok(self.context.ptr_type(AddressSpace::default()).into())
+            }
+
+            // ─── Nullable : { i1 has_value, T } ───
+            // Exception : nullable pointer reste juste un ptr (null = nullptr)
+            AxleType::Nullable(inner) if matches!(inner.as_ref(), AxleType::Pointer(_)) => {
+                Ok(self.context.ptr_type(AddressSpace::default()).into())
+            }
+            AxleType::Nullable(inner) => {
+                let inner_llvm = self.map_type(inner)?;
+                Ok(self.context.struct_type(
+                    &[self.context.bool_type().into(), inner_llvm],
+                    false,
+                ).into())
+            }
+
+            // ─── Future<T> et AsyncFuture<T> → handle opaque ───
+            AxleType::Future(_) | AxleType::AsyncFuture(_) => {
+                Ok(self.context.ptr_type(AddressSpace::default()).into())
+            }
+
+            // ─── Type nommé (struct/class) ───
+            AxleType::Named { name, .. } => {
+                self.named_types.get(name)
+                    .map(|t| (*t).into())
+                    .ok_or_else(|| CodegenError::UnknownType { name: name.clone() })
+            }
+
+            AxleType::Void => Err(CodegenError::CannotMapVoid),
+            AxleType::Inferred | AxleType::Error => Err(CodegenError::UnresolvedType),
+            _ => Err(CodegenError::UnknownType { name: format!("{:?}", ty) }),
+        }
+    }
+
+    /// Convertit un AxleType en type de retour de fonction LLVM.
+    pub fn map_return_type(&self, ty: &AxleType)
+        -> Result<AnyTypeEnum<'ctx>, CodegenError>
+    {
+        if matches!(ty, AxleType::Void) {
+            Ok(self.context.void_type().into())
+        } else {
+            Ok(self.map_type(ty)?.into())
+        }
     }
 }
 ```
@@ -195,66 +201,90 @@ fn axle_type_to_fn_type(&self, ret: &AxleType, params: &[AxleType]) -> FunctionT
 
 ## 3. Codegen des Fonctions
 
+### Déclaration (Pass 3)
+
 ```rust
-fn declare_function(&mut self, func: &FunctionDecl) {
-    let fn_type = self.axle_type_to_fn_type(&func.return_type, 
-        &func.params.iter().map(|p| p.param_type.clone()).collect::<Vec<_>>());
+fn declare_function(&mut self, func: &FunctionDecl) -> Result<(), CodegenError> {
+    let param_types: Vec<BasicMetadataTypeEnum> = func.params.iter()
+        .map(|p| Ok(self.type_mapper.map_type(&p.param_type)?.into()))
+        .collect::<Result<_, CodegenError>>()?;
+
+    let fn_type = if matches!(func.return_type, AxleType::Void) {
+        self.context.void_type().fn_type(&param_types, false)
+    } else {
+        let ret = self.type_mapper.map_type(&func.return_type)?;
+        ret.fn_type(&param_types, false)
+    };
+
     let function = self.module.add_function(&func.name, fn_type, None);
     self.functions.insert(func.name.clone(), function);
+    Ok(())
 }
+```
 
-fn codegen_function(&mut self, func: &FunctionDecl) {
-    let function = *self.functions.get(&func.name).unwrap();
+### Génération du corps (Pass 4)
+
+```rust
+fn codegen_function(&mut self, func: &FunctionDecl) -> Result<(), CodegenError> {
+    let function = *self.functions.get(&func.name)
+        .ok_or_else(|| CodegenError::UndeclaredFunction { name: func.name.clone() })?;
+
     self.current_function = Some(function);
+    self.defer_stack.push(Vec::new());
 
-    // Créer le bloc d'entrée
+    // Bloc d'entrée
     let entry = self.context.append_basic_block(function, "entry");
     self.builder.position_at_end(entry);
 
-    // Nouveau scope de variables
-    let saved_vars = self.variables.clone();
-    self.defer_stack.push(Vec::new());
-
-    // Allouer les paramètres sur la stack et les nommer
+    // Allouer les paramètres (alloca dans le bloc d'entrée, convention LLVM)
+    self.scope.push();
     for (i, param) in func.params.iter().enumerate() {
         let param_value = function.get_nth_param(i as u32).unwrap();
-        let alloca = self.create_entry_block_alloca(&param.name, &param.param_type);
-        self.builder.build_store(alloca, param_value).unwrap();
-        self.variables.insert(param.name.clone(), alloca);
+        let alloca = self.create_alloca_at_entry(&param.name, &param.param_type)?;
+        self.builder.build_store(alloca, param_value)
+            .map_err(CodegenError::from)?;
+        self.scope.define(param.name.clone(), alloca);
+    }
+
+    // Insérer les auto-defers (depuis SafeProgram.defers_to_insert)
+    for defer in &self.defers_for_function(&func.name) {
+        // Sera émis en fin de scope
     }
 
     // Générer le body
-    self.codegen_block(&func.body);
+    self.codegen_block(&func.body)?;
 
-    // Si la fonction est void et le dernier bloc n'a pas de terminateur → ajouter ret void
-    if func.return_type == AxleType::Void {
-        let current_block = self.builder.get_insert_block().unwrap();
-        if current_block.get_terminator().is_none() {
-            // Exécuter les defers avant le return
-            self.emit_defers();
-            self.builder.build_return(None).unwrap();
+    // Si void et pas de terminateur → ret void
+    if matches!(func.return_type, AxleType::Void) {
+        if let Some(block) = self.builder.get_insert_block() {
+            if block.get_terminator().is_none() {
+                self.emit_defers();
+                self.builder.build_return(None).map_err(CodegenError::from)?;
+            }
         }
     }
 
-    // Restaurer
+    self.scope.pop();
     self.defer_stack.pop();
-    self.variables = saved_vars;
     self.current_function = None;
+    Ok(())
 }
 
-/// Crée une alloca dans le bloc d'entrée (convention LLVM pour les variables locales)
-fn create_entry_block_alloca(&self, name: &str, ty: &AxleType) -> PointerValue<'ctx> {
+/// Crée une alloca dans le bloc d'entrée de la fonction courante.
+/// Convention LLVM : toutes les allocas doivent être dans le bloc d'entrée
+/// pour que mem2reg puisse les promouvoir en registres.
+fn create_alloca_at_entry(&self, name: &str, ty: &AxleType) -> Result<PointerValue<'ctx>, CodegenError> {
     let function = self.current_function.unwrap();
     let entry = function.get_first_basic_block().unwrap();
 
-    let builder = self.context.create_builder();
+    let tmp_builder = self.context.create_builder();
     match entry.get_first_instruction() {
-        Some(first_instr) => builder.position_before(&first_instr),
-        None => builder.position_at_end(entry),
+        Some(first) => tmp_builder.position_before(&first),
+        None        => tmp_builder.position_at_end(entry),
     }
 
-    let llvm_type = self.axle_type_to_llvm(ty);
-    builder.build_alloca(llvm_type, name).unwrap()
+    let llvm_type = self.type_mapper.map_type(ty)?;
+    Ok(tmp_builder.build_alloca(llvm_type, name).map_err(CodegenError::from)?)
 }
 ```
 
@@ -263,136 +293,234 @@ fn create_entry_block_alloca(&self, name: &str, ty: &AxleType) -> PointerValue<'
 ## 4. Codegen des Expressions
 
 ```rust
-fn codegen_expression(&mut self, expr: &Expression) -> BasicValueEnum<'ctx> {
+fn codegen_expression(&mut self, expr: &Expression) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match &expr.kind {
+        // ─── Littéraux primitifs ───
         ExpressionKind::IntLiteral(v) => {
-            self.context.i32_type().const_int(*v as u64, true).into()
+            Ok(self.context.i32_type().const_int(*v as u64, true).into())
         }
         ExpressionKind::FloatLiteral(v) => {
-            self.context.f64_type().const_float(*v).into()
+            Ok(self.context.f64_type().const_float(*v).into())
         }
         ExpressionKind::BoolLiteral(v) => {
-            self.context.bool_type().const_int(*v as u64, false).into()
+            Ok(self.context.bool_type().const_int(*v as u64, false).into())
+        }
+        ExpressionKind::CharLiteral(c) => {
+            Ok(self.context.i32_type().const_int(*c as u64, false).into())
+        }
+        ExpressionKind::NullLiteral => {
+            Ok(self.context.ptr_type(AddressSpace::default()).const_null().into())
+        }
+        ExpressionKind::StringLiteral(s) => {
+            self.codegen_string_literal(s)
+        }
+        ExpressionKind::StringInterpolation(parts) => {
+            self.codegen_string_interpolation(parts)
         }
 
+        // ─── Identifiant → load depuis alloca ───
         ExpressionKind::Identifier(name) => {
-            let ptr = self.variables.get(name).expect("Undefined variable in codegen");
-            self.builder.build_load(self.axle_type_to_llvm(&expr.resolved_type.as_ref().unwrap()), *ptr, name).unwrap()
+            let ptr = self.scope.lookup(name)
+                .ok_or_else(|| CodegenError::UndefinedVariable { name: name.clone() })?;
+            let resolved_type = expr.resolved_type.as_ref()
+                .ok_or(CodegenError::UnresolvedType)?;
+            let llvm_type = self.type_mapper.map_type(resolved_type)?;
+            Ok(self.builder.build_load(llvm_type, ptr, name)
+                .map_err(CodegenError::from)?)
         }
 
+        // ─── Opérateur binaire ───
         ExpressionKind::Binary { left, op, right } => {
-            let lhs = self.codegen_expression(left);
-            let rhs = self.codegen_expression(right);
-            self.codegen_binary_op(lhs, op, rhs, &expr.resolved_type.as_ref().unwrap())
+            let lhs = self.codegen_expression(left)?;
+            let rhs = self.codegen_expression(right)?;
+            self.codegen_binary_op(lhs, op, rhs,
+                expr.resolved_type.as_ref().unwrap_or(&AxleType::Int))
         }
 
+        // ─── Appel de fonction ───
         ExpressionKind::FunctionCall { callee, args, .. } => {
             if let ExpressionKind::Identifier(name) = &callee.kind {
-                let function = *self.functions.get(name).expect("Undefined function");
+                let function = self.functions.get(name)
+                    .ok_or_else(|| CodegenError::UndeclaredFunction { name: name.clone() })?;
                 let arg_values: Vec<BasicMetadataValueEnum> = args.iter()
-                    .map(|a| self.codegen_expression(a).into())
-                    .collect();
-                self.builder.build_call(function, &arg_values, "call")
-                    .unwrap()
-                    .try_as_basic_value()
-                    .left()
-                    .unwrap_or_else(|| self.context.i32_type().const_zero().into())
+                    .map(|a| self.codegen_expression(a).map(|v| v.into()))
+                    .collect::<Result<_, _>>()?;
+                let call = self.builder.build_call(*function, &arg_values, "call")
+                    .map_err(CodegenError::from)?;
+                Ok(call.try_as_basic_value().left()
+                    .unwrap_or_else(|| self.context.bool_type().const_zero().into()))
             } else {
-                todo!("Indirect function calls")
+                Err(CodegenError::IndirectCallNotSupported)
             }
         }
 
+        // ─── spawn expr → appelle __axle_spawn ───
+        ExpressionKind::Spawn(inner) => {
+            // Créer un pointeur de fonction pour inner
+            let fn_ptr = self.codegen_function_pointer(inner)?;
+            let spawn_fn = self.runtime_fns.get(abi::ABI_SPAWN)
+                .ok_or(CodegenError::MissingRuntimeFn { name: abi::ABI_SPAWN })?;
+            let result = self.builder.build_call(*spawn_fn, &[fn_ptr.into()], "future")
+                .map_err(CodegenError::from)?;
+            Ok(result.try_as_basic_value().left().unwrap())
+        }
+
+        // ─── future.get() → appelle __axle_future_get ───
+        ExpressionKind::FutureGet { future, timeout_ms } => {
+            let future_val = self.codegen_expression(future)?;
+            let abi_name = if timeout_ms.is_some() {
+                abi::ABI_FUTURE_GET_TIMEOUT
+            } else {
+                abi::ABI_FUTURE_GET
+            };
+            let get_fn = self.runtime_fns.get(abi_name)
+                .ok_or(CodegenError::MissingRuntimeFn { name: abi_name })?;
+            let mut args: Vec<BasicMetadataValueEnum> = vec![future_val.into()];
+            if let Some(timeout) = timeout_ms {
+                args.push(self.codegen_expression(timeout)?.into());
+            }
+            let result = self.builder.build_call(*get_fn, &args, "result")
+                .map_err(CodegenError::from)?;
+            Ok(result.try_as_basic_value().left().unwrap())
+        }
+
+        // ─── malloc<T>(n) ───
         ExpressionKind::Malloc { target_type, count } => {
-            let count_val = self.codegen_expression(count);
-            let elem_size = self.size_of_type(target_type);
+            let size_of_t = self.size_of_type(target_type)?;
+            let count_val = self.codegen_expression(count)?;
+            // Calculer size = count * sizeof(T)
             let total_size = self.builder.build_int_mul(
                 count_val.into_int_value(),
-                elem_size,
-                "total_size"
-            ).unwrap();
-            let malloc_fn = self.module.get_function("malloc").unwrap();
-            self.builder.build_call(malloc_fn, &[total_size.into()], "malloc_result")
-                .unwrap()
-                .try_as_basic_value()
-                .left()
-                .unwrap()
+                self.context.i64_type().const_int(size_of_t, false),
+                "malloc_size",
+            ).map_err(CodegenError::from)?;
+            let malloc_fn = self.runtime_fns.get(abi::ABI_MALLOC)
+                .ok_or(CodegenError::MissingRuntimeFn { name: abi::ABI_MALLOC })?;
+            let ptr = self.builder.build_call(*malloc_fn, &[total_size.into()], "ptr")
+                .map_err(CodegenError::from)?;
+            Ok(ptr.try_as_basic_value().left().unwrap())
         }
 
-        ExpressionKind::AddressOf(inner) => {
-            // &x → retourne le pointeur vers x (son alloca)
-            if let ExpressionKind::Identifier(name) = &inner.kind {
-                let ptr = self.variables.get(name).unwrap();
-                (*ptr).into()
-            } else {
-                panic!("Cannot take address of non-lvalue")
-            }
+        // ─── Accès de champ ───
+        ExpressionKind::FieldAccess { object, field } => {
+            let obj_ptr = self.codegen_lvalue(object)?;
+            let field_idx = self.get_field_index(
+                object.resolved_type.as_ref().unwrap(), field)?;
+            let field_ptr = self.builder.build_struct_gep(
+                self.type_mapper.map_type(object.resolved_type.as_ref().unwrap())?,
+                obj_ptr, field_idx as u32, field,
+            ).map_err(CodegenError::from)?;
+            let field_type = self.type_mapper.map_type(
+                expr.resolved_type.as_ref().unwrap())?;
+            Ok(self.builder.build_load(field_type, field_ptr, field)
+                .map_err(CodegenError::from)?)
         }
 
-        ExpressionKind::Dereference(inner) => {
-            let ptr = self.codegen_expression(inner);
-            let inner_type = match &expr.resolved_type {
-                Some(t) => self.axle_type_to_llvm(t),
-                None => panic!("Dereference without resolved type"),
+        // ─── Accès tableau ───
+        ExpressionKind::IndexAccess { object, index } => {
+            let arr_ptr = self.codegen_lvalue(object)?;
+            let idx_val = self.codegen_expression(index)?;
+            let elem_type = match object.resolved_type.as_ref().unwrap() {
+                AxleType::Array { element_type, .. } => {
+                    self.type_mapper.map_type(element_type)?
+                }
+                _ => return Err(CodegenError::IndexNonArray),
             };
-            self.builder.build_load(inner_type, ptr.into_pointer_value(), "deref").unwrap()
+            let elem_ptr = unsafe {
+                self.builder.build_gep(elem_type, arr_ptr, &[idx_val.into_int_value()], "elem")
+                    .map_err(CodegenError::from)?
+            };
+            Ok(self.builder.build_load(elem_type, elem_ptr, "elem_val")
+                .map_err(CodegenError::from)?)
         }
 
-        ExpressionKind::Spawn(inner) => {
-            // spawn expr → appel au runtime thread pool
-            // 1. Créer une closure (function pointer + captured vars)
-            // 2. Appeler axle_runtime_spawn(closure)
-            // 3. Retourner un Future handle
-            let inner_fn = self.codegen_spawn_closure(inner);
-            let spawn_fn = self.module.get_function("__axle_spawn").unwrap();
-            self.builder.build_call(spawn_fn, &[inner_fn.into()], "future")
-                .unwrap()
-                .try_as_basic_value()
-                .left()
-                .unwrap()
+        // ─── Cast (expr as Type) ───
+        ExpressionKind::Cast { expr: inner, target_type } => {
+            let val = self.codegen_expression(inner)?;
+            let src_type = inner.resolved_type.as_ref().unwrap();
+            self.codegen_cast(val, src_type, target_type)
         }
 
-        _ => todo!("Codegen for {:?}", expr.kind),
+        // ─── new ClassName(args) ───
+        ExpressionKind::New { class_name, args, .. } => {
+            let struct_type = self.type_mapper.named_types.get(class_name)
+                .ok_or_else(|| CodegenError::UnknownType { name: class_name.clone() })?;
+            // Allouer sur le heap
+            let size = struct_type.size_of()
+                .ok_or(CodegenError::ZeroSizeType)?;
+            let malloc_fn = self.runtime_fns.get(abi::ABI_MALLOC).unwrap();
+            let ptr = self.builder.build_call(*malloc_fn, &[size.into()], "obj_ptr")
+                .map_err(CodegenError::from)?
+                .try_as_basic_value().left().unwrap();
+            // Appeler le constructeur
+            let ctor_name = format!("{}_constructor", class_name);
+            if let Some(ctor) = self.functions.get(&ctor_name) {
+                let mut ctor_args: Vec<BasicMetadataValueEnum> = vec![ptr.into()];
+                for arg in args {
+                    ctor_args.push(self.codegen_expression(arg)?.into());
+                }
+                self.builder.build_call(*ctor, &ctor_args, "")
+                    .map_err(CodegenError::from)?;
+            }
+            Ok(ptr)
+        }
+
+        _ => Err(CodegenError::Unimplemented { kind: format!("{:?}", expr.kind) }),
     }
 }
 
-fn codegen_binary_op(&self, lhs: BasicValueEnum<'ctx>, op: &BinaryOp, rhs: BasicValueEnum<'ctx>, result_type: &AxleType) -> BasicValueEnum<'ctx> {
-    if is_integer_type(result_type) {
-        let l = lhs.into_int_value();
-        let r = rhs.into_int_value();
-        let result = match op {
-            BinaryOp::Add => self.builder.build_int_add(l, r, "add"),
-            BinaryOp::Sub => self.builder.build_int_sub(l, r, "sub"),
-            BinaryOp::Mul => self.builder.build_int_mul(l, r, "mul"),
-            BinaryOp::Div => self.builder.build_int_signed_div(l, r, "div"),
-            BinaryOp::Mod => self.builder.build_int_signed_rem(l, r, "mod"),
-            BinaryOp::Eq  => return self.builder.build_int_compare(IntPredicate::EQ, l, r, "eq").unwrap().into(),
-            BinaryOp::NotEq => return self.builder.build_int_compare(IntPredicate::NE, l, r, "ne").unwrap().into(),
-            BinaryOp::Less => return self.builder.build_int_compare(IntPredicate::SLT, l, r, "lt").unwrap().into(),
-            BinaryOp::LessEq => return self.builder.build_int_compare(IntPredicate::SLE, l, r, "le").unwrap().into(),
-            BinaryOp::Greater => return self.builder.build_int_compare(IntPredicate::SGT, l, r, "gt").unwrap().into(),
-            BinaryOp::GreaterEq => return self.builder.build_int_compare(IntPredicate::SGE, l, r, "ge").unwrap().into(),
-            BinaryOp::BitAnd => self.builder.build_and(l, r, "and"),
-            BinaryOp::BitOr => self.builder.build_or(l, r, "or"),
-            BinaryOp::BitXor => self.builder.build_xor(l, r, "xor"),
-            BinaryOp::ShiftLeft => self.builder.build_left_shift(l, r, "shl"),
-            BinaryOp::ShiftRight => self.builder.build_right_shift(l, r, true, "shr"),
-            _ => panic!("Unsupported integer op: {:?}", op),
-        };
-        result.unwrap().into()
-    } else if is_float_type(result_type) {
-        let l = lhs.into_float_value();
-        let r = rhs.into_float_value();
-        let result = match op {
-            BinaryOp::Add => self.builder.build_float_add(l, r, "fadd"),
-            BinaryOp::Sub => self.builder.build_float_sub(l, r, "fsub"),
-            BinaryOp::Mul => self.builder.build_float_mul(l, r, "fmul"),
-            BinaryOp::Div => self.builder.build_float_div(l, r, "fdiv"),
-            BinaryOp::Mod => self.builder.build_float_rem(l, r, "fmod"),
-            _ => panic!("Unsupported float op: {:?}", op),
-        };
-        result.unwrap().into()
-    } else {
-        panic!("Unsupported type for binary op")
+fn codegen_binary_op(
+    &mut self,
+    lhs: BasicValueEnum<'ctx>,
+    op: &BinaryOp,
+    rhs: BasicValueEnum<'ctx>,
+    result_type: &AxleType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let is_float = result_type.is_float();
+    let b = &self.builder;
+
+    match op {
+        BinaryOp::Add => Ok(if is_float {
+            b.build_float_add(lhs.into_float_value(), rhs.into_float_value(), "fadd")
+                .map(|v| v.into()).map_err(CodegenError::from)?
+        } else {
+            b.build_int_add(lhs.into_int_value(), rhs.into_int_value(), "iadd")
+                .map(|v| v.into()).map_err(CodegenError::from)?
+        }),
+        BinaryOp::Sub => Ok(if is_float {
+            b.build_float_sub(lhs.into_float_value(), rhs.into_float_value(), "fsub")
+                .map(|v| v.into()).map_err(CodegenError::from)?
+        } else {
+            b.build_int_sub(lhs.into_int_value(), rhs.into_int_value(), "isub")
+                .map(|v| v.into()).map_err(CodegenError::from)?
+        }),
+        BinaryOp::Mul => Ok(if is_float {
+            b.build_float_mul(lhs.into_float_value(), rhs.into_float_value(), "fmul")
+                .map(|v| v.into()).map_err(CodegenError::from)?
+        } else {
+            b.build_int_mul(lhs.into_int_value(), rhs.into_int_value(), "imul")
+                .map(|v| v.into()).map_err(CodegenError::from)?
+        }),
+        BinaryOp::Eq => Ok(if is_float {
+            b.build_float_compare(inkwell::FloatPredicate::OEQ,
+                lhs.into_float_value(), rhs.into_float_value(), "feq")
+                .map(|v| v.into()).map_err(CodegenError::from)?
+        } else {
+            b.build_int_compare(inkwell::IntPredicate::EQ,
+                lhs.into_int_value(), rhs.into_int_value(), "ieq")
+                .map(|v| v.into()).map_err(CodegenError::from)?
+        }),
+        BinaryOp::Less => Ok(b.build_int_compare(
+            inkwell::IntPredicate::SLT,
+            lhs.into_int_value(), rhs.into_int_value(), "lt")
+            .map(|v| v.into()).map_err(CodegenError::from)?),
+        BinaryOp::And => Ok(b.build_and(
+            lhs.into_int_value(), rhs.into_int_value(), "and")
+            .map(|v| v.into()).map_err(CodegenError::from)?),
+        BinaryOp::Or  => Ok(b.build_or(
+            lhs.into_int_value(), rhs.into_int_value(), "or")
+            .map(|v| v.into()).map_err(CodegenError::from)?),
+        _ => Err(CodegenError::Unimplemented { kind: format!("{:?}", op) }),
     }
 }
 ```
@@ -402,106 +530,206 @@ fn codegen_binary_op(&self, lhs: BasicValueEnum<'ctx>, op: &BinaryOp, rhs: Basic
 ## 5. Codegen des Statements
 
 ```rust
-fn codegen_statement(&mut self, stmt: &Statement) {
+fn codegen_statement(&mut self, stmt: &Statement) -> Result<(), CodegenError> {
     match &stmt.kind {
-        StatementKind::VariableDecl(v) => {
-            let alloca = self.create_entry_block_alloca(&v.name, 
-                v.var_type.as_ref().unwrap_or(&AxleType::Inferred));
-            if let Some(init) = &v.initializer {
-                let value = self.codegen_expression(init);
-                self.builder.build_store(alloca, value).unwrap();
+        // ─── Déclaration de variable ───
+        StatementKind::VariableDecl(var) => {
+            let llvm_type = self.type_mapper.map_type(&var.var_type)?;
+            let alloca = self.create_alloca_at_entry(&var.name, &var.var_type)?;
+            if let Some(init) = &var.initializer {
+                let val = self.codegen_expression(init)?;
+                self.builder.build_store(alloca, val).map_err(CodegenError::from)?;
             }
-            self.variables.insert(v.name.clone(), alloca);
+            self.scope.define(var.name.clone(), alloca);
         }
 
-        StatementKind::Return(expr) => {
-            self.emit_defers(); // Exécuter tous les defers avant return
-            match expr {
-                Some(e) => {
-                    let value = self.codegen_expression(e);
-                    self.builder.build_return(Some(&value)).unwrap();
-                }
-                None => {
-                    self.builder.build_return(None).unwrap();
-                }
-            }
+        // ─── Return ───
+        StatementKind::Return(Some(expr)) => {
+            let val = self.codegen_expression(expr)?;
+            self.emit_defers();
+            self.builder.build_return(Some(&val)).map_err(CodegenError::from)?;
+        }
+        StatementKind::Return(None) => {
+            self.emit_defers();
+            self.builder.build_return(None).map_err(CodegenError::from)?;
         }
 
-        StatementKind::If { condition, then_block, else_block, .. } => {
-            let cond = self.codegen_expression(condition).into_int_value();
-            let function = self.current_function.unwrap();
+        // ─── If / else ───
+        StatementKind::If { condition, then_block, else_block, else_if } => {
+            let func = self.current_function.unwrap();
+            let cond_val = self.codegen_expression(condition)?
+                .into_int_value();
 
-            let then_bb = self.context.append_basic_block(function, "then");
-            let else_bb = self.context.append_basic_block(function, "else");
-            let merge_bb = self.context.append_basic_block(function, "merge");
+            let then_b  = self.context.append_basic_block(func, "then");
+            let else_b  = self.context.append_basic_block(func, "else");
+            let merge_b = self.context.append_basic_block(func, "merge");
 
-            self.builder.build_conditional_branch(cond, then_bb, else_bb).unwrap();
+            let else_target = if else_block.is_some() || else_if.is_some() { else_b } else { merge_b };
+            self.builder.build_conditional_branch(cond_val, then_b, else_target)
+                .map_err(CodegenError::from)?;
 
             // Then
-            self.builder.position_at_end(then_bb);
-            self.codegen_block(then_block);
-            if self.builder.get_insert_block().unwrap().get_terminator().is_none() {
-                self.builder.build_unconditional_branch(merge_bb).unwrap();
+            self.builder.position_at_end(then_b);
+            self.codegen_block(then_block)?;
+            if then_b.get_terminator().is_none() {
+                self.builder.build_unconditional_branch(merge_b).map_err(CodegenError::from)?;
             }
 
             // Else
-            self.builder.position_at_end(else_bb);
+            self.builder.position_at_end(else_b);
             if let Some(else_blk) = else_block {
-                self.codegen_block(else_blk);
+                self.codegen_block(else_blk)?;
+            } else if let Some(else_if_stmt) = else_if {
+                self.codegen_statement(else_if_stmt)?;
             }
-            if self.builder.get_insert_block().unwrap().get_terminator().is_none() {
-                self.builder.build_unconditional_branch(merge_bb).unwrap();
+            if else_b.get_terminator().is_none() {
+                self.builder.build_unconditional_branch(merge_b).map_err(CodegenError::from)?;
             }
 
-            self.builder.position_at_end(merge_bb);
+            self.builder.position_at_end(merge_b);
         }
 
-        StatementKind::Defer(inner) => {
-            // Enregistrer l'action defer — sera exécutée à la sortie du scope
-            // On évalue les arguments maintenant mais on exécute plus tard
-            // Pour defer free(ptr) : on capture la valeur du pointeur maintenant
-            if let StatementKind::Expression(expr) = &inner.kind {
-                if let ExpressionKind::FunctionCall { callee, args, .. } = &expr.kind {
-                    if let ExpressionKind::Identifier(name) = &callee.kind {
-                        if name == "free" && args.len() == 1 {
-                            let ptr_val = self.codegen_expression(&args[0]);
-                            self.defer_stack.last_mut().unwrap().push(DeferAction {
-                                kind: DeferKind::Free,
-                                value: ptr_val,
-                            });
-                            return;
-                        }
-                    }
+        // ─── For loop ───
+        StatementKind::ForLoop { init, condition, update, body } => {
+            let func = self.current_function.unwrap();
+            let cond_b = self.context.append_basic_block(func, "for_cond");
+            let body_b = self.context.append_basic_block(func, "for_body");
+            let incr_b = self.context.append_basic_block(func, "for_incr");
+            let exit_b = self.context.append_basic_block(func, "for_exit");
+
+            // Init
+            if let Some(init_stmt) = init {
+                self.codegen_statement(init_stmt)?;
+            }
+            self.builder.build_unconditional_branch(cond_b).map_err(CodegenError::from)?;
+
+            // Condition
+            self.builder.position_at_end(cond_b);
+            if let Some(cond_expr) = condition {
+                let cond_val = self.codegen_expression(cond_expr)?.into_int_value();
+                self.builder.build_conditional_branch(cond_val, body_b, exit_b)
+                    .map_err(CodegenError::from)?;
+            } else {
+                self.builder.build_unconditional_branch(body_b).map_err(CodegenError::from)?;
+            }
+
+            // Body
+            self.builder.position_at_end(body_b);
+            self.loop_context.push(LoopContext { continue_block: incr_b, break_block: exit_b });
+            self.codegen_block(body)?;
+            self.loop_context.pop();
+            if body_b.get_terminator().is_none() {
+                self.builder.build_unconditional_branch(incr_b).map_err(CodegenError::from)?;
+            }
+
+            // Incrémentation
+            self.builder.position_at_end(incr_b);
+            if let Some(upd) = update {
+                self.codegen_expression(upd)?;
+            }
+            self.builder.build_unconditional_branch(cond_b).map_err(CodegenError::from)?;
+
+            self.builder.position_at_end(exit_b);
+        }
+
+        // ─── For-each (of) ─── appel de méthode iterator
+        StatementKind::ForEach { variable, var_type, iterable, body } => {
+            // Générer un appel à iterable.size() + iterable.get(i) pattern
+            // En pratique : générer un for classique i de 0 à size()-1
+            // avec variable = iterable.get(i)
+            self.codegen_foreach(variable, var_type, iterable, body)?;
+        }
+
+        // ─── While ───
+        StatementKind::While { condition, body } => {
+            let func = self.current_function.unwrap();
+            let cond_b = self.context.append_basic_block(func, "while_cond");
+            let body_b = self.context.append_basic_block(func, "while_body");
+            let exit_b = self.context.append_basic_block(func, "while_exit");
+
+            self.builder.build_unconditional_branch(cond_b).map_err(CodegenError::from)?;
+            self.builder.position_at_end(cond_b);
+            let cond_val = self.codegen_expression(condition)?.into_int_value();
+            self.builder.build_conditional_branch(cond_val, body_b, exit_b)
+                .map_err(CodegenError::from)?;
+
+            self.builder.position_at_end(body_b);
+            self.loop_context.push(LoopContext { continue_block: cond_b, break_block: exit_b });
+            self.codegen_block(body)?;
+            self.loop_context.pop();
+            if body_b.get_terminator().is_none() {
+                self.builder.build_unconditional_branch(cond_b).map_err(CodegenError::from)?;
+            }
+
+            self.builder.position_at_end(exit_b);
+        }
+
+        // ─── Break / Continue ───
+        StatementKind::Break => {
+            if let Some(ctx) = self.loop_context.last() {
+                self.builder.build_unconditional_branch(ctx.break_block)
+                    .map_err(CodegenError::from)?;
+            }
+        }
+        StatementKind::Continue => {
+            if let Some(ctx) = self.loop_context.last() {
+                self.builder.build_unconditional_branch(ctx.continue_block)
+                    .map_err(CodegenError::from)?;
+            }
+        }
+
+        // ─── Defer ───
+        StatementKind::Defer(inner_stmt) => {
+            // Enregistrer l'action pour l'émettre en fin de scope
+            if let StatementKind::Free(expr) = &inner_stmt.kind {
+                let ptr = self.codegen_lvalue(expr)?;
+                if let Some(defers) = self.defer_stack.last_mut() {
+                    defers.push(DeferAction { kind: DeferKind::Free, value: ptr });
                 }
             }
-            // Defer générique : TODO
         }
 
+        // ─── Free ───
         StatementKind::Free(expr) => {
-            let ptr = self.codegen_expression(expr);
-            let free_fn = self.module.get_function("free").unwrap();
-            self.builder.build_call(free_fn, &[ptr.into()], "").unwrap();
+            let ptr = self.codegen_expression(expr)?;
+            let free_fn = self.runtime_fns.get(abi::ABI_FREE).unwrap();
+            self.builder.build_call(*free_fn, &[ptr.into()], "")
+                .map_err(CodegenError::from)?;
         }
 
-        _ => todo!("Codegen for statement: {:?}", stmt.kind),
+        // ─── Expression statement ───
+        StatementKind::Expression(expr) => {
+            self.codegen_expression(expr)?;
+        }
+
+        StatementKind::Block(block) => {
+            self.codegen_block(block)?;
+        }
+
+        _ => {
+            // TODO: switch, match, try/catch, synchronized, throw
+        }
     }
+    Ok(())
 }
 
-/// Émet tous les defers du scope courant en ordre LIFO
+/// Émet tous les defers du scope courant en ordre LIFO.
 fn emit_defers(&mut self) {
     if let Some(defers) = self.defer_stack.last() {
-        for action in defers.iter().rev() { // LIFO
+        let defers = defers.clone();
+        for action in defers.iter().rev() {
             match &action.kind {
                 DeferKind::Free => {
-                    let free_fn = self.module.get_function("free").unwrap();
-                    self.builder.build_call(free_fn, &[action.value.into()], "").unwrap();
-                }
-                DeferKind::Destructor => {
-                    // TODO: appeler le destructeur
+                    let free_fn = self.runtime_fns.get(abi::ABI_FREE).unwrap();
+                    self.builder.build_call(*free_fn, &[action.value.into()], "").ok();
                 }
                 DeferKind::FunctionCall(name) => {
-                    let func = self.module.get_function(name).unwrap();
-                    self.builder.build_call(func, &[], "").unwrap();
+                    if let Some(func) = self.functions.get(name) {
+                        self.builder.build_call(*func, &[], "").ok();
+                    }
+                }
+                DeferKind::Destructor => {
+                    // TODO: appeler le destructeur de la classe
                 }
             }
         }
@@ -513,37 +741,41 @@ fn emit_defers(&mut self) {
 
 ## 6. Codegen Mémoire
 
-### Fonctions runtime déclarées
+### Déclaration des fonctions runtime
+
+Tous les noms sont des constantes depuis `axle_common::abi`.
 
 ```rust
 fn declare_runtime_functions(&mut self) {
-    let ptr_type = self.context.ptr_type(AddressSpace::default());
-    let i64_type = self.context.i64_type();
-    let void_type = self.context.void_type();
+    let ptr_t  = self.context.ptr_type(AddressSpace::default());
+    let i64_t  = self.context.i64_type();
+    let i32_t  = self.context.i32_type();
+    let void_t = self.context.void_type();
+    let bool_t = self.context.bool_type();
 
-    // malloc
-    let malloc_type = ptr_type.fn_type(&[i64_type.into()], false);
-    self.module.add_function("malloc", malloc_type, Some(Linkage::External));
+    let decls: &[(&str, inkwell::types::FunctionType)] = &[
+        // Mémoire
+        (abi::ABI_MALLOC, ptr_t.fn_type(&[i64_t.into()], false)),
+        (abi::ABI_FREE,   void_t.fn_type(&[ptr_t.into()], false)),
+        // I/O
+        (abi::ABI_PRINT,  void_t.fn_type(&[ptr_t.into(), i64_t.into()], false)),
+        // Threads (spawn)
+        (abi::ABI_SPAWN,  ptr_t.fn_type(&[ptr_t.into()], false)),
+        // Future
+        (abi::ABI_FUTURE_GET,         ptr_t.fn_type(&[ptr_t.into()], false)),
+        (abi::ABI_FUTURE_GET_TIMEOUT, ptr_t.fn_type(&[ptr_t.into(), i64_t.into()], false)),
+        (abi::ABI_FUTURE_FREE,        void_t.fn_type(&[ptr_t.into()], false)),
+        // Temps
+        (abi::ABI_SLEEP,  void_t.fn_type(&[i64_t.into()], false)),
+        (abi::ABI_NOW_MS, i64_t.fn_type(&[], false)),
+        // Async runtime
+        (abi::ABI_ASYNC_SPAWN, ptr_t.fn_type(&[ptr_t.into()], false)),
+    ];
 
-    // free
-    let free_type = void_type.fn_type(&[ptr_type.into()], false);
-    self.module.add_function("free", free_type, Some(Linkage::External));
-
-    // memcpy
-    let memcpy_type = ptr_type.fn_type(&[ptr_type.into(), ptr_type.into(), i64_type.into()], false);
-    self.module.add_function("memcpy", memcpy_type, Some(Linkage::External));
-
-    // memset
-    let memset_type = ptr_type.fn_type(&[ptr_type.into(), self.context.i32_type().into(), i64_type.into()], false);
-    self.module.add_function("memset", memset_type, Some(Linkage::External));
-
-    // print (runtime Axle)
-    let print_type = void_type.fn_type(&[ptr_type.into()], false);
-    self.module.add_function("__axle_print", print_type, Some(Linkage::External));
-
-    // spawn (runtime Axle)
-    let spawn_type = ptr_type.fn_type(&[ptr_type.into()], false);
-    self.module.add_function("__axle_spawn", spawn_type, Some(Linkage::External));
+    for (name, fn_type) in decls {
+        let func = self.module.add_function(name, *fn_type, Some(Linkage::External));
+        self.runtime_fns.insert(name.to_string(), func);
+    }
 }
 ```
 
@@ -551,39 +783,48 @@ fn declare_runtime_functions(&mut self) {
 
 ## 7. Codegen Strings
 
-### Représentation
+### Représentation mémoire
 
 ```
-String = { ptr data, i64 length }
+String (struct { ptr<i8> data, i64 length })
 ```
 
-### String literals
+### Littéraux string
 
 ```rust
-fn codegen_string_literal(&mut self, s: &str) -> BasicValueEnum<'ctx> {
-    // Créer une constante globale
+fn codegen_string_literal(&mut self, s: &str) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // Déduplication : même string → même global
     if let Some(global) = self.string_constants.get(s) {
-        return global.as_pointer_value().into();
+        let ptr = global.as_pointer_value();
+        let len = self.context.i64_type().const_int(s.len() as u64, false);
+        let str_struct = self.context.struct_type(
+            &[self.context.ptr_type(AddressSpace::default()).into(),
+              self.context.i64_type().into()],
+            false,
+        );
+        return Ok(str_struct.const_named_struct(&[ptr.into(), len.into()]).into());
     }
 
+    // Créer une constante globale pour les bytes
     let bytes = s.as_bytes();
-    let array_type = self.context.i8_type().array_type(bytes.len() as u32 + 1); // +1 pour \0
-    let global = self.module.add_global(array_type, None, &format!(".str.{}", self.string_constants.len()));
+    let array_type = self.context.i8_type().array_type(bytes.len() as u32 + 1); // +1 null terminator
+    let global_name = format!(".str.{}", self.string_constants.len());
+    let global = self.module.add_global(array_type, None, &global_name);
     global.set_initializer(&self.context.const_string(bytes, true));
     global.set_constant(true);
+    global.set_linkage(Linkage::Private);
 
     self.string_constants.insert(s.to_string(), global);
 
-    // Retourner un struct { ptr, len }
-    let string_struct = self.context.struct_type(&[
-        self.context.ptr_type(AddressSpace::default()).into(),
-        self.context.i64_type().into(),
-    ], false);
-
     let ptr = global.as_pointer_value();
-    let len = self.context.i64_type().const_int(bytes.len() as u64, false);
+    let len = self.context.i64_type().const_int(s.len() as u64, false);
 
-    string_struct.const_named_struct(&[ptr.into(), len.into()]).into()
+    let str_struct = self.context.struct_type(
+        &[self.context.ptr_type(AddressSpace::default()).into(),
+          self.context.i64_type().into()],
+        false,
+    );
+    Ok(str_struct.const_named_struct(&[ptr.into(), len.into()]).into())
 }
 ```
 
@@ -591,12 +832,12 @@ fn codegen_string_literal(&mut self, s: &str) -> BasicValueEnum<'ctx> {
 
 ## 8. Codegen Classes et VTable
 
-### Layout mémoire d'un objet
+### Layout mémoire
 
 ```
 Objet en mémoire :
 ┌──────────────┐
-│ vtable_ptr   │  → pointe vers la VTable de la classe
+│ vtable_ptr   │  → pointe vers la VTable de la classe (méthodes virtuelles)
 ├──────────────┤
 │ field_1      │
 │ field_2      │
@@ -605,15 +846,14 @@ Objet en mémoire :
 
 VTable :
 ┌──────────────┐
-│ destructor   │  → pointeur vers ~destructor()
-│ method_1     │  → pointeur vers method_1()
-│ method_2     │  → pointeur vers method_2()
+│ destructor   │  → fn ptr vers ~destructor()
+│ method_1     │  → fn ptr vers method_1()
+│ ...          │
 └──────────────┘
 ```
 
 ```rust
-fn declare_class_type(&mut self, class: &ClassDecl) {
-    // 1. Créer le type struct LLVM pour l'objet
+fn declare_class_type(&mut self, class: &ClassDecl) -> Result<(), CodegenError> {
     let mut field_types: Vec<BasicTypeEnum> = Vec::new();
 
     // Premier champ : vtable pointer
@@ -622,88 +862,37 @@ fn declare_class_type(&mut self, class: &ClassDecl) {
     // Champs de la classe
     for member in &class.members {
         if let ClassMember::Field(f) = member {
-            field_types.push(self.axle_type_to_llvm(&f.field_type));
+            field_types.push(self.type_mapper.map_type(&f.field_type)?);
         }
     }
 
     let struct_type = self.context.opaque_struct_type(&class.name);
     struct_type.set_body(&field_types, false);
-    self.types.insert(class.name.clone(), struct_type);
+    self.type_mapper.named_types.insert(class.name.clone(), struct_type);
+
+    // Créer la VTable globale
+    self.declare_vtable(class)?;
+
+    Ok(())
 }
 ```
 
 ---
 
-## 9. Compilation et Linking
+## 9. Critères de Validation
 
-### Depuis LLVM Module vers binaire
-
-```rust
-pub fn compile_to_binary(module: &Module, output_path: &str, optimize: bool) -> Result<(), String> {
-    // 1. Vérifier le module
-    module.verify().map_err(|e| e.to_string())?;
-
-    // 2. Optimisations
-    if optimize {
-        let pass_manager = PassManager::create(());
-        pass_manager.add_instruction_combining_pass();
-        pass_manager.add_reassociate_pass();
-        pass_manager.add_gvn_pass();
-        pass_manager.add_cfg_simplification_pass();
-        pass_manager.add_basic_alias_analysis_pass();
-        pass_manager.add_promote_memory_to_register_pass();
-        pass_manager.run_on(&module);
-    }
-
-    // 3. Émettre le fichier objet
-    let target_triple = TargetMachine::get_default_triple();
-    let target = Target::from_triple(&target_triple).map_err(|e| e.to_string())?;
-    let target_machine = target
-        .create_target_machine(
-            &target_triple,
-            "generic",
-            "",
-            OptimizationLevel::Default,
-            RelocMode::Default,
-            CodeModel::Default,
-        )
-        .ok_or("Cannot create target machine")?;
-
-    let object_path = format!("{}.o", output_path);
-    target_machine.write_to_file(&module, FileType::Object, Path::new(&object_path))
-        .map_err(|e| e.to_string())?;
-
-    // 4. Linker
-    let status = std::process::Command::new("cc")
-        .args(&[&object_path, "-o", output_path, "-lm", "-lpthread"])
-        .status()
-        .map_err(|e| e.to_string())?;
-
-    // 5. Cleanup
-    std::fs::remove_file(&object_path).ok();
-
-    if status.success() {
-        Ok(())
-    } else {
-        Err("Linking failed".into())
-    }
-}
-```
-
----
-
-## 10. Critères de Validation
-
-### Cette phase est terminée quand :
-
-- [ ] `axle build hello.nx -o hello && ./hello` affiche "Hello, Axle!"
-- [ ] Variables i32, i64, f64, bool, string fonctionnent
+- [ ] `axle build hello.axle -o hello && ./hello` affiche "Hello, Axle!"
+- [ ] Variables `int`, `long`, `double`, `boolean`, `string` fonctionnent
 - [ ] Fonctions avec paramètres et retour fonctionnent
-- [ ] if/else génère le bon branching
-- [ ] for/while génère les boucles correctes
-- [ ] malloc/free génèrent les bons appels
-- [ ] defer free() s'exécute en fin de scope (LIFO)
-- [ ] Les optimisations LLVM sont appliquées avec --optimize
-- [ ] Le binaire est standalone (pas de dépendance Axle runtime pour le MVP)
+- [ ] `if/else` génère le bon branching LLVM
+- [ ] `for` classique génère les boucles correctes
+- [ ] `for...of` sur ArrayList appelle `.size()` et `.get(i)`
+- [ ] `malloc`/`free` génèrent les bons appels ABI
+- [ ] `defer free()` s'exécute en fin de scope (LIFO)
+- [ ] `spawn` appelle `__axle_spawn` avec un fn ptr
+- [ ] Strings littérales dédupliquées et représentées comme `{ ptr, i64 }`
+- [ ] Optimisations LLVM appliquées avec `--optimize`
+- [ ] Zéro dépendance vers `axle_sema`, `axle_parser`, `axle_lexer`
+- [ ] Tous les noms ABI proviennent de `axle_common::abi`
 
-### Prochaine étape → `07-CONCURRENCY.md`
+**Prochaine étape** → [07-CLI-BUILD.md](07-CLI-BUILD.md)
