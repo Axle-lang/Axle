@@ -1,13 +1,36 @@
 use crate::{
-    stdlib_loader::{StdlibDecl, StdlibDeclKind, StdlibLoader},
+    stdlib_loader::{StdlibDecl, StdlibDeclKind},
     NodeKey, ScopeKind, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
     TypeChecker, TypedProgram,
 };
+use crate::stdlib_loader::StdlibLoader;
 use axle_ast::{
     AxleType, BinaryOp, Block, Declaration, DeclarationKind, Expression, ExpressionKind,
     Mutability, Program, Statement, StatementKind,
 };
+use once_cell::sync::Lazy;
 use std::collections::HashMap;
+
+/// Lazy-loaded stdlib declarations (cached after first load).
+static STDLIB_CACHE: Lazy<HashMap<String, Vec<StdlibDecl>>> = Lazy::new(|| {
+    let mut cache = HashMap::new();
+    let mut loader = StdlibLoader::new();
+
+    // Load all known stdlib modules once at first access
+    let stdlib_modules = ["std/io", "std/concurrent", "std/collections"];
+    for module in &stdlib_modules {
+        if let Ok(program) = loader.load_module(module) {
+            let decls = StdlibLoader::extract_declarations(program);
+            cache.insert(module.to_string(), decls);
+        }
+    }
+    cache
+});
+
+/// Get stdlib declarations for a module (cached).
+fn get_stdlib_declarations(module: &str) -> Option<Vec<StdlibDecl>> {
+    STDLIB_CACHE.get(module).cloned()
+}
 
 /// Semantic analyzer for the Axle compiler.
 ///
@@ -28,8 +51,6 @@ pub struct Analyzer {
     /// Return type of the function currently being type-checked, or `None` at
     /// global scope.
     current_function_return_type: Option<AxleType>,
-    /// Loader for stdlib modules (.axle files)
-    stdlib_loader: StdlibLoader,
 }
 
 impl Analyzer {
@@ -48,7 +69,6 @@ impl Analyzer {
             type_map: HashMap::new(),
             errors: Vec::new(),
             current_function_return_type: None,
-            stdlib_loader: StdlibLoader::new(),
         }
     }
 
@@ -338,17 +358,14 @@ impl Analyzer {
         imp: &axle_ast::ImportDecl,
         span: axle_ast::Span,
     ) -> SemanticResult<()> {
-        // Try to load the stdlib module; if it fails, fall back to opaque imports
-        let program = match self.stdlib_loader.load_module(&imp.source) {
-            Ok(prog) => prog,
-            Err(_) => {
-                // Stdlib file not found or parse error; fall back to opaque import
+        // Load stdlib declarations (cached after first access)
+        let decls = match get_stdlib_declarations(&imp.source) {
+            Some(d) => d,
+            None => {
+                // Module not found; fall back to opaque import
                 return self.collect_opaque_import(imp, span);
             }
         };
-
-        // Extract declarations from the loaded module
-        let decls = StdlibLoader::extract_declarations(program);
 
         for item in &imp.items {
             let resolved_name = item
