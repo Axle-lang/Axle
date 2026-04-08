@@ -6,31 +6,16 @@
 //! - printf-like functions for output
 //! - Axle-specific runtime functions
 //!
-//! NOTE: The key used in the functions map (Axle-visible name) may differ from the
+//! Function names and LLVM symbols are defined in [`axle_common::abi`] to ensure
+//! consistency with the runtime implementations in [`axle_runtime`].
+//! The key used in the functions map (Axle-visible name) may differ from the
 //! LLVM symbol name. For example, "sleep" maps to "__axle_sleep" to avoid collision
 //! with standard library symbols. Always look up using the Axle name.
 
+use axle_common::abi::{fn_name, symbol};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use std::collections::HashMap;
-
-// Axle-visible function names (used as map keys)
-const FN_MALLOC: &str = "malloc";
-const FN_FREE: &str = "free";
-const FN_MEMCPY: &str = "memcpy";
-const FN_MEMSET: &str = "memset";
-const FN_PRINTF_0: &str = "axle_printf_0";
-const FN_PRINTF_S: &str = "axle_printf_s";
-const FN_PRINTF_D: &str = "axle_printf_d";
-const FN_PRINTF_F: &str = "axle_printf_f";
-const FN_EXIT: &str = "exit";
-const FN_SLEEP: &str = "sleep";
-const FN_NOW: &str = "now";
-
-// LLVM symbol names (may differ from Axle names for namespace reasons)
-const SYM_EXIT: &str = "__axle_exit";
-const SYM_SLEEP: &str = "__axle_sleep";
-const SYM_NOW: &str = "__axle_now";
 
 /// Declares all runtime functions needed by compiled Axle programs.
 pub fn declare_runtime_functions<'ctx>(
@@ -44,27 +29,27 @@ pub fn declare_runtime_functions<'ctx>(
         let i64_type = context.i64_type();
         let ptr_type = context.ptr_type(Default::default());
         let fn_type = ptr_type.fn_type(&[i64_type.into()], false);
-        module.add_function(FN_MALLOC, fn_type, None)
+        module.add_function(symbol::MALLOC, fn_type, None)
     };
-    functions.insert(FN_MALLOC.to_string(), malloc_fn);
+    functions.insert(fn_name::MALLOC.to_string(), malloc_fn);
 
     // free(ptr) -> void
     let free_fn = {
         let ptr_type = context.ptr_type(Default::default());
         let void_type = context.void_type();
         let fn_type = void_type.fn_type(&[ptr_type.into()], false);
-        module.add_function(FN_FREE, fn_type, None)
+        module.add_function(symbol::FREE, fn_type, None)
     };
-    functions.insert(FN_FREE.to_string(), free_fn);
+    functions.insert(fn_name::FREE.to_string(), free_fn);
 
     // memcpy(ptr, ptr, i64) -> ptr
     let memcpy_fn = {
         let ptr_type = context.ptr_type(Default::default());
         let i64_type = context.i64_type();
         let fn_type = ptr_type.fn_type(&[ptr_type.into(), ptr_type.into(), i64_type.into()], false);
-        module.add_function(FN_MEMCPY, fn_type, None)
+        module.add_function(symbol::MEMCPY, fn_type, None)
     };
-    functions.insert(FN_MEMCPY.to_string(), memcpy_fn);
+    functions.insert(fn_name::MEMCPY.to_string(), memcpy_fn);
 
     // memset(ptr, i32, i64) -> ptr
     let memset_fn = {
@@ -72,36 +57,36 @@ pub fn declare_runtime_functions<'ctx>(
         let i32_type = context.i32_type();
         let i64_type = context.i64_type();
         let fn_type = ptr_type.fn_type(&[ptr_type.into(), i32_type.into(), i64_type.into()], false);
-        module.add_function(FN_MEMSET, fn_type, None)
+        module.add_function(symbol::MEMSET, fn_type, None)
     };
-    functions.insert(FN_MEMSET.to_string(), memset_fn);
+    functions.insert(fn_name::MEMSET.to_string(), memset_fn);
 
     // printf_0(ptr) -> i32 (format string only, no args)
     let printf_0_fn = {
         let i32_type = context.i32_type();
         let ptr_type = context.ptr_type(Default::default());
         let fn_type = i32_type.fn_type(&[ptr_type.into()], false);
-        module.add_function(FN_PRINTF_0, fn_type, None)
+        module.add_function(symbol::PRINTF_0, fn_type, None)
     };
-    functions.insert(FN_PRINTF_0.to_string(), printf_0_fn);
+    functions.insert(fn_name::PRINTF_0.to_string(), printf_0_fn);
 
     // printf_s(ptr, ptr) -> i32 (format string + string arg)
     let printf_s_fn = {
         let i32_type = context.i32_type();
         let ptr_type = context.ptr_type(Default::default());
         let fn_type = i32_type.fn_type(&[ptr_type.into(), ptr_type.into()], false);
-        module.add_function(FN_PRINTF_S, fn_type, None)
+        module.add_function(symbol::PRINTF_S, fn_type, None)
     };
-    functions.insert(FN_PRINTF_S.to_string(), printf_s_fn);
+    functions.insert(fn_name::PRINTF_S.to_string(), printf_s_fn);
 
     // printf_d(ptr, i32) -> i32 (format string + int arg)
     let printf_d_fn = {
         let i32_type = context.i32_type();
         let ptr_type = context.ptr_type(Default::default());
         let fn_type = i32_type.fn_type(&[ptr_type.into(), i32_type.into()], false);
-        module.add_function(FN_PRINTF_D, fn_type, None)
+        module.add_function(symbol::PRINTF_D, fn_type, None)
     };
-    functions.insert(FN_PRINTF_D.to_string(), printf_d_fn);
+    functions.insert(fn_name::PRINTF_D.to_string(), printf_d_fn);
 
     // printf_f(ptr, f64) -> i32 (format string + float arg)
     let printf_f_fn = {
@@ -109,9 +94,9 @@ pub fn declare_runtime_functions<'ctx>(
         let ptr_type = context.ptr_type(Default::default());
         let f64_type = context.f64_type();
         let fn_type = i32_type.fn_type(&[ptr_type.into(), f64_type.into()], false);
-        module.add_function(FN_PRINTF_F, fn_type, None)
+        module.add_function(symbol::PRINTF_F, fn_type, None)
     };
-    functions.insert(FN_PRINTF_F.to_string(), printf_f_fn);
+    functions.insert(fn_name::PRINTF_F.to_string(), printf_f_fn);
 
     // System functions
     // exit(i32) -> void (LLVM symbol: __axle_exit)
@@ -119,26 +104,26 @@ pub fn declare_runtime_functions<'ctx>(
         let i32_type = context.i32_type();
         let void_type = context.void_type();
         let fn_type = void_type.fn_type(&[i32_type.into()], false);
-        module.add_function(SYM_EXIT, fn_type, None)
+        module.add_function(symbol::EXIT, fn_type, None)
     };
-    functions.insert(FN_EXIT.to_string(), exit_fn);
+    functions.insert(fn_name::EXIT.to_string(), exit_fn);
 
     // sleep(i64) -> void (LLVM symbol: __axle_sleep)
     let sleep_fn = {
         let i64_type = context.i64_type();
         let void_type = context.void_type();
         let fn_type = void_type.fn_type(&[i64_type.into()], false);
-        module.add_function(SYM_SLEEP, fn_type, None)
+        module.add_function(symbol::SLEEP, fn_type, None)
     };
-    functions.insert(FN_SLEEP.to_string(), sleep_fn);
+    functions.insert(fn_name::SLEEP.to_string(), sleep_fn);
 
     // now() -> i64 (LLVM symbol: __axle_now)
     let now_fn = {
         let i64_type = context.i64_type();
         let fn_type = i64_type.fn_type(&[], false);
-        module.add_function(SYM_NOW, fn_type, None)
+        module.add_function(symbol::NOW, fn_type, None)
     };
-    functions.insert(FN_NOW.to_string(), now_fn);
+    functions.insert(fn_name::NOW.to_string(), now_fn);
 
     functions
 }
@@ -154,21 +139,21 @@ mod tests {
         let funcs = declare_runtime_functions(&context, &module);
 
         // Memory functions
-        assert!(funcs.contains_key(FN_MALLOC));
-        assert!(funcs.contains_key(FN_FREE));
-        assert!(funcs.contains_key(FN_MEMCPY));
-        assert!(funcs.contains_key(FN_MEMSET));
+        assert!(funcs.contains_key(fn_name::MALLOC));
+        assert!(funcs.contains_key(fn_name::FREE));
+        assert!(funcs.contains_key(fn_name::MEMCPY));
+        assert!(funcs.contains_key(fn_name::MEMSET));
 
         // I/O functions
-        assert!(funcs.contains_key(FN_PRINTF_0));
-        assert!(funcs.contains_key(FN_PRINTF_S));
-        assert!(funcs.contains_key(FN_PRINTF_D));
-        assert!(funcs.contains_key(FN_PRINTF_F));
+        assert!(funcs.contains_key(fn_name::PRINTF_0));
+        assert!(funcs.contains_key(fn_name::PRINTF_S));
+        assert!(funcs.contains_key(fn_name::PRINTF_D));
+        assert!(funcs.contains_key(fn_name::PRINTF_F));
 
         // System functions
-        assert!(funcs.contains_key(FN_EXIT));
-        assert!(funcs.contains_key(FN_SLEEP));
-        assert!(funcs.contains_key(FN_NOW));
+        assert!(funcs.contains_key(fn_name::EXIT));
+        assert!(funcs.contains_key(fn_name::SLEEP));
+        assert!(funcs.contains_key(fn_name::NOW));
 
         assert_eq!(funcs.len(), 11);
     }
@@ -180,7 +165,7 @@ mod tests {
         let module = context.create_module("test");
         let funcs = declare_runtime_functions(&context, &module);
 
-        let malloc = funcs.get(FN_MALLOC).unwrap();
+        let malloc = funcs.get(fn_name::MALLOC).unwrap();
         let fn_type = malloc.get_type();
 
         // malloc takes one parameter (size: i64)

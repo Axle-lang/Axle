@@ -3,9 +3,11 @@
 //! Shared across all compiler phases with zero dependencies.
 //! No side effects, no I/O, no infrastructure coupling.
 
+pub mod abi;
 pub mod node_id;
 pub mod span;
 
+pub use abi::resolve_symbol;
 pub use node_id::NodeId;
 pub use span::Span;
 
