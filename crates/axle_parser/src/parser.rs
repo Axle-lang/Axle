@@ -570,11 +570,11 @@ mod tests {
     }
 
     #[test]
-    fn test_final_volatile_keywords() {
-        let source = "final volatile";
+    fn test_const_volatile_keywords() {
+        let source = "const volatile";
         let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
-        assert_eq!(tokens.len(), 3); // final + volatile + EOF
-        assert!(matches!(tokens[0].token, Token::Final));
+        assert_eq!(tokens.len(), 3); // const + volatile + EOF
+        assert!(matches!(tokens[0].token, Token::Const));
         assert!(matches!(tokens[1].token, Token::Volatile));
     }
 }

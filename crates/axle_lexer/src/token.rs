@@ -62,8 +62,6 @@ pub enum Token {
     Void,
 
     // === KEYWORDS: QUALIFIERS ===
-    #[token("final")]
-    Final,
     #[token("static")]
     Static,
     #[token("inline")]

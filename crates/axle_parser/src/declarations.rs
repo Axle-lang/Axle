@@ -1,6 +1,6 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{Token, Visibility};
+use axle_ast::{Token, Visibility, Mutability};
 use axle_ast::{
     Annotation, AnnotationArg, AxleType, ClassDecl, ClassMember, ConstructorDecl, Declaration,
     DeclarationKind, EnumDecl, EnumVariant, ExportItem, FunctionDecl, ImportDecl, ImportItem,
@@ -305,12 +305,12 @@ impl Parser {
         }))
     }
 
-    /// Parse a class field declaration: [visibility] [final] [volatile] name : type
+    /// Parse a class field declaration: [visibility] [const] [volatile] name : type
     fn parse_class_field(&mut self) -> Result<StructField, ParseError> {
         let field_start = self.current_span();
 
         // Parse visibility and modifiers
-        let (visibility, is_final, is_volatile) = self.parse_field_modifiers();
+        let (visibility, mutability, is_volatile) = self.parse_field_modifiers();
 
         // Official syntax: "name : type"
         let field_name = self.expect_identifier()?;
@@ -333,7 +333,7 @@ impl Parser {
             annotations: vec![],
             visibility,
             is_shared: false,
-            is_final,
+            mutability,
             is_volatile,
             span: field_start,
         })
@@ -392,7 +392,7 @@ impl Parser {
             let field_start = self.current_span();
 
             // Parse visibility and modifiers
-            let (visibility, is_final, is_volatile) = self.parse_field_modifiers();
+            let (visibility, mutability, is_volatile) = self.parse_field_modifiers();
 
             // Parse field: name : type
             let field_name = self.expect_identifier()?;
@@ -408,7 +408,7 @@ impl Parser {
                 annotations: vec![],
                 visibility,
                 is_shared: false,
-                is_final,
+                mutability,
                 is_volatile,
                 span: field_start,
             });
@@ -657,8 +657,8 @@ impl Parser {
         Ok(annotations)
     }
 
-    /// Parse field visibility and modifiers: [public|private|protected] [final] [volatile]
-    fn parse_field_modifiers(&mut self) -> (Visibility, bool, bool) {
+    /// Parse field visibility and modifiers: [public|private|protected] [const] [volatile]
+    fn parse_field_modifiers(&mut self) -> (Visibility, Mutability, bool) {
         let visibility = if self.match_token(&Token::Public) {
             Visibility::Public
         } else if self.match_token(&Token::Private) {
@@ -669,10 +669,14 @@ impl Parser {
             Visibility::Private // Default: private
         };
 
-        let is_final = self.match_token(&Token::Final);
+        let mutability = if self.match_token(&Token::Const) {
+            Mutability::Const
+        } else {
+            Mutability::Mutable
+        };
         let is_volatile = self.match_token(&Token::Volatile);
 
-        (visibility, is_final, is_volatile)
+        (visibility, mutability, is_volatile)
     }
 
     /// Parse parameter list
@@ -939,8 +943,8 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_struct_with_final_modifier() {
-        let source = "struct Config { public final threshold : i32 }";
+    fn test_parse_struct_with_const_modifier() {
+        let source = "struct Config { public const threshold : i32 }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -948,7 +952,7 @@ mod tests {
             Ok(decl) => match decl.kind {
                 DeclarationKind::Struct(strct) => {
                     assert_eq!(strct.fields[0].name, "threshold");
-                    assert!(strct.fields[0].is_final);
+                    assert_eq!(strct.fields[0].mutability, Mutability::Const);
                     assert_eq!(strct.fields[0].visibility, Visibility::Public);
                 }
                 _ => panic!("Expected struct declaration"),
@@ -968,7 +972,7 @@ mod tests {
                 DeclarationKind::Struct(strct) => {
                     assert_eq!(strct.fields[0].name, "count");
                     assert!(strct.fields[0].is_volatile);
-                    assert!(!strct.fields[0].is_final);
+                    assert_eq!(strct.fields[0].mutability, Mutability::Mutable);
                 }
                 _ => panic!("Expected struct declaration"),
             },
@@ -978,7 +982,7 @@ mod tests {
 
     #[test]
     fn test_parse_struct_with_all_modifiers() {
-        let source = "struct Registry { public final volatile status : i32, private id : string }";
+        let source = "struct Registry { public const volatile status : i32, private id : string }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -986,13 +990,13 @@ mod tests {
             Ok(decl) => match decl.kind {
                 DeclarationKind::Struct(strct) => {
                     assert_eq!(strct.fields.len(), 2);
-                    // First field: public final volatile
+                    // First field: public const volatile
                     assert_eq!(strct.fields[0].visibility, Visibility::Public);
-                    assert!(strct.fields[0].is_final);
+                    assert_eq!(strct.fields[0].mutability, Mutability::Const);
                     assert!(strct.fields[0].is_volatile);
-                    // Second field: private (default)
+                    // Second field: private (default mutable)
                     assert_eq!(strct.fields[1].visibility, Visibility::Private);
-                    assert!(!strct.fields[1].is_final);
+                    assert_eq!(strct.fields[1].mutability, Mutability::Mutable);
                     assert!(!strct.fields[1].is_volatile);
                 }
                 _ => panic!("Expected struct declaration"),
@@ -1007,7 +1011,7 @@ mod tests {
             public name : string,
             private age : i32,
             protected ssn : string,
-            public final id : i64
+            public const id : i64
         }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -1097,9 +1101,9 @@ mod tests {
             public x : i32,
             private y : i32,
             protected z : i32,
-            final invariant : i64,
+            const invariant : i64,
             volatile changing : boolean,
-            public final secure : string,
+            public const secure : string,
             protected volatile state : i32
         }";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -1113,9 +1117,10 @@ mod tests {
                     assert_eq!(strct.fields[0].visibility, Visibility::Public);
                     assert_eq!(strct.fields[1].visibility, Visibility::Private);
                     assert_eq!(strct.fields[2].visibility, Visibility::Protected);
-                    assert!(strct.fields[3].is_final);
-                    assert!(strct.fields[4].is_volatile);
-                    assert!(strct.fields[5].is_final);
+                    assert_eq!(strct.fields[3].mutability, Mutability::Const);
+                    assert_eq!(strct.fields[4].mutability, Mutability::Mutable);
+                    assert_eq!(strct.fields[5].mutability, Mutability::Const);
+                    assert_eq!(strct.fields[6].mutability, Mutability::Mutable);
                     assert!(strct.fields[6].is_volatile);
                 }
                 _ => panic!("Expected struct declaration"),

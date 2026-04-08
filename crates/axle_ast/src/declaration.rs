@@ -124,7 +124,7 @@ pub struct StructField {
     pub annotations: Vec<Annotation>,
     pub visibility: Visibility,
     pub is_shared: bool,
-    pub is_final: bool,
+    pub mutability: Mutability,
     pub is_volatile: bool,
     pub span: Span,
 }
