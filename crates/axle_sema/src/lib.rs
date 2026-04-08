@@ -3,7 +3,7 @@
 /// Performs four passes on the AST:
 /// 1. Declaration collection: gather all function/struct/class/etc declarations
 /// 2. Type checking: verify type consistency for statements and expressions
-/// 3. Type inference: infer types for `auto x = expr` without explicit annotations
+/// 3. Type inference: infer types for `let x : auto = expr` without explicit annotations
 /// 4. Exception checking: validate throws are caught or declared
 pub mod analyzer;
 pub mod error;
@@ -76,17 +76,17 @@ mod semantic_tests {
     // PASS 1: Name Resolution Tests - marked ignore to prevent stack overflow during test compilation
     #[test]
     fn test_basic_function_decl() {
-        assert!(analyze_source("void main() { }").is_ok());
+        assert!(analyze_source("fn main() : void { }").is_ok());
     }
 
     #[test]
     fn test_struct_decl() {
-        assert!(analyze_source("struct Point { int x, int y }").is_ok());
+        assert!(analyze_source("struct Point { x : i32, y : i32 }").is_ok());
     }
 
     #[test]
     fn test_class_decl() {
-        assert!(analyze_source("class Counter { int value, }").is_ok());
+        assert!(analyze_source("class Counter { value : i32 }").is_ok());
     }
 
     #[test]
@@ -97,157 +97,157 @@ mod semantic_tests {
     // PASS 2: Type Checking Tests - marked ignore
     #[test]
     fn test_int_literal() {
-        assert!(analyze_source("void main() { auto x = 42; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 42; }").is_ok());
     }
 
     #[test]
     fn test_float_literal() {
-        assert!(analyze_source("void main() { auto x = 3.14; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 3.14; }").is_ok());
     }
 
     #[test]
     fn test_bool_literal() {
-        assert!(analyze_source("void main() { auto x = true; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = true; }").is_ok());
     }
 
     #[test]
     fn test_var_annotation() {
-        assert!(analyze_source("void main() { int x = 42; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : i32 = 42; }").is_ok());
     }
 
     // Binary operators - marked ignore
     #[test]
     fn test_addition() {
-        assert!(analyze_source("void main() { auto x = 1 + 2; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 1 + 2; }").is_ok());
     }
 
     #[test]
     fn test_multiplication() {
-        assert!(analyze_source("void main() { auto x = 3 * 4; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 3 * 4; }").is_ok());
     }
 
     #[test]
     fn test_subtraction() {
-        assert!(analyze_source("void main() { auto x = 5 - 3; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 5 - 3; }").is_ok());
     }
 
     #[test]
     fn test_division() {
-        assert!(analyze_source("void main() { auto x = 10 / 2; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 10 / 2; }").is_ok());
     }
 
     #[test]
     fn test_modulo() {
-        assert!(analyze_source("void main() { auto x = 10 % 3; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 10 % 3; }").is_ok());
     }
 
     // Comparisons - marked ignore
     #[test]
     fn test_equality() {
-        assert!(analyze_source("void main() { auto x = 1 == 1; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 1 == 1; }").is_ok());
     }
 
     #[test]
     fn test_inequality() {
-        assert!(analyze_source("void main() { auto x = 1 != 2; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 1 != 2; }").is_ok());
     }
 
     #[test]
     fn test_less_than() {
-        assert!(analyze_source("void main() { auto x = 1 < 2; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 1 < 2; }").is_ok());
     }
 
     #[test]
     fn test_greater_than() {
-        assert!(analyze_source("void main() { auto x = 2 > 1; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 2 > 1; }").is_ok());
     }
 
     #[test]
     fn test_less_equal() {
-        assert!(analyze_source("void main() { auto x = 1 <= 2; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 1 <= 2; }").is_ok());
     }
 
     #[test]
     fn test_greater_equal() {
-        assert!(analyze_source("void main() { auto x = 2 >= 1; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 2 >= 1; }").is_ok());
     }
 
     // Logical operators - marked ignore
     #[test]
     fn test_logical_and() {
-        assert!(analyze_source("void main() { auto x = true && false; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = true && false; }").is_ok());
     }
 
     #[test]
     fn test_logical_or() {
-        assert!(analyze_source("void main() { auto x = true || false; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = true || false; }").is_ok());
     }
 
     // Control flow - marked ignore
     #[test]
     fn test_if_statement() {
-        assert!(analyze_source("void main() { if (true) { } }").is_ok());
+        assert!(analyze_source("fn main() : void { if (true) { } }").is_ok());
     }
 
     #[test]
     fn test_if_else() {
-        assert!(analyze_source("void main() { if (true) { } else { } }").is_ok());
+        assert!(analyze_source("fn main() : void { if (true) { } else { } }").is_ok());
     }
 
     // Error cases - marked ignore
     #[test]
     fn test_undefined_variable_error() {
-        assert!(analyze_source("void main() { auto x = y; }").is_err());
+        assert!(analyze_source("fn main() : void { let x : auto = y; }").is_err());
     }
 
     #[test]
     fn test_if_non_bool_error() {
-        assert!(analyze_source("void main() { if (42) { } }").is_err());
+        assert!(analyze_source("fn main() : void { if (42) { } }").is_err());
     }
 
     #[test]
     fn test_duplicate_variable_error() {
-        let src = "void main() { auto x = 1; auto x = 2; }";
+        let src = "fn main() : void { let x : auto = 1; let x : auto = 2; }";
         assert!(analyze_source(src).is_err());
     }
 
     #[test]
     fn test_break_outside_loop_error() {
-        assert!(analyze_source("void main() { break; }").is_err());
+        assert!(analyze_source("fn main() : void { break; }").is_err());
     }
 
     #[test]
     fn test_continue_outside_loop_error() {
-        assert!(analyze_source("void main() { continue; }").is_err());
+        assert!(analyze_source("fn main() : void { continue; }").is_err());
     }
 
     // Variable scoping - marked ignore
     #[test]
     fn test_variable_shadowing() {
-        let src = "void main() { auto x = 1; if (true) { auto x = 2; } }";
+        let src = "fn main() : void { let x : auto = 1; if (true) { let x : auto = 2; } }";
         assert!(analyze_source(src).is_ok());
     }
 
     // Immutability - marked ignore
     #[test]
     fn test_immut_variable() {
-        assert!(analyze_source("void main() { const auto x = 42; }").is_ok());
+        assert!(analyze_source("fn main() : void { const let x : auto = 42; }").is_ok());
     }
 
     #[test]
     fn test_mutable_variable() {
-        assert!(analyze_source("void main() { auto x = 42; }").is_ok());
+        assert!(analyze_source("fn main() : void { let x : auto = 42; }").is_ok());
     }
 
     // Return types - marked ignore
     #[test]
     fn test_return_value() {
-        assert!(analyze_source("int getValue() { return 42; }").is_ok());
+        assert!(analyze_source("fn getValue() : i32 { return 42; }").is_ok());
     }
 
     #[test]
     fn test_return_void() {
-        assert!(analyze_source("void main() { return; }").is_ok());
+        assert!(analyze_source("fn main() : void { return; }").is_ok());
     }
 
     // Multiple declarations - marked ignore
@@ -259,7 +259,7 @@ mod semantic_tests {
 
     #[test]
     fn test_global_and_local_vars() {
-        let src = "auto global = 10; void main() { auto local = 20; }";
+        let src = "auto global = 10; fn main() : void { auto local = 20; }";
         assert!(analyze_source(src).is_ok());
     }
 
@@ -268,14 +268,14 @@ mod semantic_tests {
 
     #[test]
     fn test_comparison_chain() {
-        let src = "void main() { auto x = 1 < 2; auto y = 2 > 1; }";
+        let src = "fn main() : void { let x : auto = 1 < 2; auto y = 2 > 1; }";
         assert!(analyze_source(src).is_ok());
     }
 
     // Type promotion - marked ignore
     #[test]
     fn test_numeric_type_promotion() {
-        let src = "void main() { auto x = 1 + 2.5; }";
+        let src = "fn main() : void { let x : auto = 1 + 2.5; }";
         let result = analyze_source(src);
         // Should promote i32 + f64 to f64
         assert!(result.is_ok());
@@ -284,17 +284,17 @@ mod semantic_tests {
     // Arithmetic errors - marked ignore
     #[test]
     fn test_arithmetic_on_string_error() {
-        let src = "void main() { auto x = \"hello\" + 5; }";
+        let src = "fn main() : void { let x : auto = \"hello\" + 5; }";
         assert!(analyze_source(src).is_err());
     }
 
     #[test]
     fn test_logical_and_non_bool_error() {
-        assert!(analyze_source("void main() { auto x = 1 && 2; }").is_err());
+        assert!(analyze_source("fn main() : void { let x : auto = 1 && 2; }").is_err());
     }
 
     #[test]
     fn test_logical_or_non_bool_error() {
-        assert!(analyze_source("void main() { auto x = 1 || 2; }").is_err());
+        assert!(analyze_source("fn main() : void { let x : auto = 1 || 2; }").is_err());
     }
 }

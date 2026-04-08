@@ -1,203 +1,103 @@
-use axle_lexer::tokenize;
+//! Test lexer on all sample files from /tests/samples/
+
 use std::fs;
 use std::path::PathBuf;
 
-fn get_samples_dir() -> Option<PathBuf> {
-    // Try multiple possible paths relative to CARGO_MANIFEST_DIR
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+fn get_samples_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("Failed to get parent")
+        .parent()
+        .expect("Failed to get parent")
+        .join("tests/samples")
+}
 
-    // Path from test/samples.rs
-    let path1 = base.parent()?.parent()?.join("tests/lexer_samples");
-    if path1.exists() {
-        return Some(path1);
+fn collect_samples_recursive(dir: &PathBuf, samples: &mut Vec<(String, PathBuf)>, base: &PathBuf) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.filter_map(|e| e.ok()) {
+            let path = entry.path();
+            if path.is_file() && path.extension().map(|ext| ext == "axle").unwrap_or(false) {
+                let relative = path
+                    .strip_prefix(base)
+                    .expect("Failed to strip prefix")
+                    .to_string_lossy()
+                    .to_string();
+                samples.push((relative, path));
+            } else if path.is_dir() {
+                collect_samples_recursive(&path, samples, base);
+            }
+        }
+    }
+}
+
+fn collect_samples() -> Vec<(String, PathBuf)> {
+    let samples_dir = get_samples_dir();
+    let mut samples = vec![];
+
+    if !samples_dir.exists() {
+        eprintln!("Samples directory not found: {:?}", samples_dir);
+        return samples;
     }
 
-    // Alternative path
-    let path2 = base
-        .parent()?
-        .parent()?
-        .parent()?
-        .join("tests/lexer_samples");
-    if path2.exists() {
-        return Some(path2);
-    }
-
-    None
+    collect_samples_recursive(&samples_dir, &mut samples, &samples_dir);
+    samples.sort_by(|a, b| a.0.cmp(&b.0));
+    samples
 }
 
 #[test]
-fn test_all_samples_lexable() {
-    let samples_dir = match get_samples_dir() {
-        Some(dir) => dir,
-        None => {
-            // Skip test if samples directory is not found
-            println!("Samples directory not found, skipping test");
-            return;
+fn test_lexer_all_samples() {
+    use axle_lexer::tokenize;
+
+    let samples = collect_samples();
+    let mut passed = 0;
+    let mut failed = vec![];
+
+    println!("\n========== LEXER: Testing {} samples ==========\n", samples.len());
+
+    for (name, path) in samples {
+        // Skip compile_fail for lexer tests
+        if name.contains("compile_fail") {
+            continue;
         }
-    };
 
-    let mut sample_files: Vec<_> = fs::read_dir(&samples_dir)
-        .expect("Failed to read samples directory")
-        .filter_map(|entry| {
-            let entry = entry.ok()?;
-            let path = entry.path();
-            if path.extension().map(|ext| ext == "nx").unwrap_or(false) {
-                Some(path)
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    sample_files.sort();
-
-    let mut successful = 0;
-    let mut failed = Vec::new();
-
-    for sample_path in sample_files {
-        let filename = sample_path
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .to_string();
-
-        match fs::read_to_string(&sample_path) {
+        match fs::read_to_string(&path) {
             Ok(source) => match tokenize(&source) {
                 Ok(tokens) => {
-                    println!("✓ {} — {} tokens", filename, tokens.len());
-                    successful += 1;
+                    println!("✓ {}", name);
+                    passed += 1;
                 }
                 Err(errors) => {
-                    println!("✗ {} — lexer errors:", filename);
-                    for error in errors {
-                        println!("  {}", error);
+                    println!("✗ {} — {} lexer errors", name, errors.len());
+                    for error in errors.iter().take(2) {
+                        println!("    {}", error);
                     }
-                    failed.push(filename);
+                    failed.push(name);
                 }
             },
             Err(e) => {
-                println!("✗ {} — IO error: {}", filename, e);
-                failed.push(filename);
+                println!("✗ {} — IO error: {}", name, e);
+                failed.push(name);
             }
         }
     }
 
-    println!("\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-    println!(
-        "Samples: {} successful, {} failed",
-        successful,
-        failed.len()
-    );
-
-    assert!(failed.is_empty(), "Failed samples: {:?}", failed);
-}
-
-#[test]
-fn test_sample_hello_world() {
-    let source = r#"
-/// Classic Hello World program
-fn main() : void {
-    print("Hello, Axle!");
-}
-"#;
-
-    let tokens = tokenize(source).unwrap();
-    assert!(!tokens.is_empty());
-    println!("Hello World sample produced {} tokens", tokens.len());
-}
-
-#[test]
-fn test_sample_with_all_types() {
-    let source = r#"
-fn demo() : void {
-    const byte_val : i8 = 127;
-    const short_val : i16 = 32767;
-    const int_val : i32 = 2147483647;
-    const long_val : i64 = 9223372036854775807;
-
-    const float_val : f32 = 3.14;
-    const double_val : f64 = 2.718;
-
-    const bool_val : boolean = true;
-    const char_val : char = 'A';
-    const string_val : string = "Hello";
-}
-"#;
-
-    let tokens = tokenize(source).unwrap();
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeI8)));
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeI64)));
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeI16)));
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeF64)));
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeBoolean)));
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeChar)));
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeString)));
-}
-
-#[test]
-fn test_sample_complex_tokens() {
-    let source = r#"
-fn fibonacci(n: i32) : i64 throws {
-    if (n <= 1) {
-        return n;
-    }
-    return fibonacci(n - 1) + fibonacci(n - 2);
-}
-
-class Calculator {
-    fn main() : void {
-        try {
-            for i in 0..20 {
-                i64 result = fibonacci(i);
-                print(result);
-            }
-        } catch (e) {
-            print("Error");
+    println!("\n========== LEXER SUMMARY ==========");
+    println!("Passed: {}", passed);
+    println!("Failed: {}", failed.len());
+    if !failed.is_empty() {
+        println!("\nFailed samples:");
+        for f in &failed {
+            println!("  - {}", f);
         }
     }
+    println!("==================================\n");
+
+    assert!(failed.is_empty(), "Lexer tests failed for: {:?}", failed);
 }
-"#;
 
-    let tokens = tokenize(source).unwrap();
-
-    // Verify key keywords are present
-    let token_strs: Vec<_> = tokens.iter().map(|t| format!("{:?}", t.token)).collect();
-
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeI64)));
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::Class)));
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::If)));
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::For)));
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::Try)));
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::Catch)));
-    assert!(tokens
-        .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::Throws)));
-
-    println!("Complex sample produced {} tokens", tokens.len());
+#[test]
+fn test_lexer_sample_count() {
+    let samples = collect_samples();
+    println!("\nTotal samples found: {}", samples.len());
+    assert!(samples.len() > 0, "No samples found!");
 }

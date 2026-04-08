@@ -26,11 +26,11 @@ pub mod statements;
 pub mod stdlib_ffi;
 pub mod types;
 
+pub use codegen::Codegen;
 pub use error::CodegenError;
 
 use axle_ast::{AxleType, Program};
 use axle_common::NodeKey;
-use codegen::Codegen;
 use inkwell::context::Context;
 use std::collections::HashMap;
 
