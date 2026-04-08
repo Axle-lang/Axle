@@ -27,16 +27,12 @@ mod tests {
         let mapper = TypeMapper::new(&context);
 
         let types = vec![
-            AxleType::Byte,
-            AxleType::Short,
-            AxleType::Int,
-            AxleType::Long,
-            AxleType::Byte,
-            AxleType::Short,
-            AxleType::Int,
-            AxleType::Long,
-            AxleType::Float,
-            AxleType::Double,
+            AxleType::I8,
+            AxleType::I16,
+            AxleType::I32,
+            AxleType::I64,
+            AxleType::F32,
+            AxleType::F64,
             AxleType::Boolean,
             AxleType::Char,
         ];
@@ -51,12 +47,12 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        assert!(mapper.is_integer_type(&AxleType::Byte));
-        assert!(mapper.is_integer_type(&AxleType::Int));
-        assert!(mapper.is_integer_type(&AxleType::Long));
-        assert!(mapper.is_integer_type(&AxleType::Int));
+        assert!(mapper.is_integer_type(&AxleType::I8));
+        assert!(mapper.is_integer_type(&AxleType::I32));
+        assert!(mapper.is_integer_type(&AxleType::I64));
+        assert!(mapper.is_integer_type(&AxleType::I32));
 
-        assert!(!mapper.is_integer_type(&AxleType::Float));
+        assert!(!mapper.is_integer_type(&AxleType::F32));
         assert!(!mapper.is_integer_type(&AxleType::Boolean));
     }
 
@@ -65,10 +61,10 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        assert!(mapper.is_float_type(&AxleType::Float));
-        assert!(mapper.is_float_type(&AxleType::Double));
+        assert!(mapper.is_float_type(&AxleType::F32));
+        assert!(mapper.is_float_type(&AxleType::F64));
 
-        assert!(!mapper.is_float_type(&AxleType::Int));
+        assert!(!mapper.is_float_type(&AxleType::I32));
         assert!(!mapper.is_float_type(&AxleType::Boolean));
     }
 
@@ -77,8 +73,8 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let ptr_i32 = AxleType::Pointer(Box::new(AxleType::Int));
-        let ptr_f64 = AxleType::Pointer(Box::new(AxleType::Double));
+        let ptr_i32 = AxleType::Pointer(Box::new(AxleType::I32));
+        let ptr_f64 = AxleType::Pointer(Box::new(AxleType::F64));
 
         assert!(mapper.map_type(&ptr_i32).is_ok());
         assert!(mapper.map_type(&ptr_f64).is_ok());
@@ -90,7 +86,7 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        assert!(mapper.map_type(&AxleType::StringType).is_ok());
+        assert!(mapper.map_type(&AxleType::String).is_ok());
     }
 
     #[test]
@@ -98,7 +94,7 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let nullable_ptr = AxleType::Nullable(Box::new(AxleType::Pointer(Box::new(AxleType::Int))));
+        let nullable_ptr = AxleType::Nullable(Box::new(AxleType::Pointer(Box::new(AxleType::I32))));
         assert!(mapper.map_type(&nullable_ptr).is_ok());
     }
 
@@ -107,7 +103,7 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let nullable_int = AxleType::Nullable(Box::new(AxleType::Int));
+        let nullable_int = AxleType::Nullable(Box::new(AxleType::I32));
         assert!(mapper.map_type(&nullable_int).is_ok());
     }
 
@@ -117,7 +113,7 @@ mod tests {
         let mapper = TypeMapper::new(&context);
 
         let array = AxleType::Array {
-            element_type: Box::new(AxleType::Int),
+            element_type: Box::new(AxleType::I32),
             size: Some(10),
         };
         assert!(mapper.map_type(&array).is_ok());
@@ -158,10 +154,10 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        assert_eq!(mapper.size_of_type(&AxleType::Byte), 1);
-        assert_eq!(mapper.size_of_type(&AxleType::Short), 2);
-        assert_eq!(mapper.size_of_type(&AxleType::Int), 4);
-        assert_eq!(mapper.size_of_type(&AxleType::Long), 8);
+        assert_eq!(mapper.size_of_type(&AxleType::I8), 1);
+        assert_eq!(mapper.size_of_type(&AxleType::I16), 2);
+        assert_eq!(mapper.size_of_type(&AxleType::I32), 4);
+        assert_eq!(mapper.size_of_type(&AxleType::I64), 8);
     }
 
     #[test]
@@ -169,8 +165,8 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        assert_eq!(mapper.size_of_type(&AxleType::Float), 4);
-        assert_eq!(mapper.size_of_type(&AxleType::Double), 8);
+        assert_eq!(mapper.size_of_type(&AxleType::F32), 4);
+        assert_eq!(mapper.size_of_type(&AxleType::F64), 8);
     }
 
     #[test]
@@ -178,7 +174,7 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let ptr = AxleType::Pointer(Box::new(AxleType::Int));
+        let ptr = AxleType::Pointer(Box::new(AxleType::I32));
         assert_eq!(mapper.size_of_type(&ptr), 8); // 64-bit system
     }
 
@@ -187,7 +183,7 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        assert_eq!(mapper.size_of_type(&AxleType::StringType), 16); // ptr + len
+        assert_eq!(mapper.size_of_type(&AxleType::String), 16); // ptr + len
     }
 
     // ============ FUNCTION TYPE TESTS ============
@@ -197,7 +193,7 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let result = mapper.function_type(&AxleType::Int, &[]);
+        let result = mapper.function_type(&AxleType::I32, &[]);
         assert!(result.is_ok());
     }
 
@@ -206,7 +202,7 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let result = mapper.function_type(&AxleType::Int, &[AxleType::Int, AxleType::Int]);
+        let result = mapper.function_type(&AxleType::I32, &[AxleType::I32, AxleType::I32]);
         assert!(result.is_ok());
     }
 
@@ -224,8 +220,8 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let args = vec![AxleType::Int, AxleType::Double, AxleType::Boolean];
-        let result = mapper.function_type(&AxleType::Int, &args);
+        let args = vec![AxleType::I32, AxleType::F64, AxleType::Boolean];
+        let result = mapper.function_type(&AxleType::I32, &args);
         assert!(result.is_ok());
     }
 
@@ -356,7 +352,7 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let ptr_ptr_i32 = AxleType::Pointer(Box::new(AxleType::Pointer(Box::new(AxleType::Int))));
+        let ptr_ptr_i32 = AxleType::Pointer(Box::new(AxleType::Pointer(Box::new(AxleType::I32))));
         assert!(mapper.map_type(&ptr_ptr_i32).is_ok());
     }
 
@@ -366,7 +362,7 @@ mod tests {
         let mapper = TypeMapper::new(&context);
 
         let array_of_ptrs = AxleType::Array {
-            element_type: Box::new(AxleType::Pointer(Box::new(AxleType::Int))),
+            element_type: Box::new(AxleType::Pointer(Box::new(AxleType::I32))),
             size: Some(5),
         };
         assert!(mapper.map_type(&array_of_ptrs).is_ok());
@@ -378,7 +374,7 @@ mod tests {
         let mapper = TypeMapper::new(&context);
 
         let ptr_to_array = AxleType::Pointer(Box::new(AxleType::Array {
-            element_type: Box::new(AxleType::Int),
+            element_type: Box::new(AxleType::I32),
             size: Some(10),
         }));
         assert!(mapper.map_type(&ptr_to_array).is_ok());
@@ -389,7 +385,7 @@ mod tests {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let future_i32 = AxleType::Future(Box::new(AxleType::Int));
+        let future_i32 = AxleType::Future(Box::new(AxleType::I32));
         assert!(mapper.map_type(&future_i32).is_ok());
     }
 }

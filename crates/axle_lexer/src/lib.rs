@@ -17,7 +17,7 @@
 //! ```ignore
 //! use axle_lexer::tokenize;
 //!
-//! let source = "function main() { return 42; }";
+//! let source = "fn main() : i32 { return 42; }";
 //! let tokens = tokenize(source)?;
 //!
 //! for token in tokens {

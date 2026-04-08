@@ -1,7 +1,7 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
+use axle_ast::Token;
 use axle_ast::{AxleType, GenericParam};
-use axle_lexer::Token;
 
 impl Parser {
     /// Parse type annotation (with suffixes like [] and | null)
@@ -22,11 +22,31 @@ impl Parser {
     /// Parse base type (primitives or named)
     pub fn parse_base_type(&mut self) -> Result<AxleType, ParseError> {
         match self.peek().clone() {
-            Token::TypeByte => {
+            Token::TypeI8 => {
                 self.advance();
-                Ok(AxleType::Byte)
+                Ok(AxleType::I8)
             }
-            Token::TypeBool => {
+            Token::TypeI16 => {
+                self.advance();
+                Ok(AxleType::I16)
+            }
+            Token::TypeI32 => {
+                self.advance();
+                Ok(AxleType::I32)
+            }
+            Token::TypeI64 => {
+                self.advance();
+                Ok(AxleType::I64)
+            }
+            Token::TypeF32 => {
+                self.advance();
+                Ok(AxleType::F32)
+            }
+            Token::TypeF64 => {
+                self.advance();
+                Ok(AxleType::F64)
+            }
+            Token::TypeBoolean => {
                 self.advance();
                 Ok(AxleType::Boolean)
             }
@@ -36,31 +56,11 @@ impl Parser {
             }
             Token::TypeString => {
                 self.advance();
-                Ok(AxleType::StringType)
+                Ok(AxleType::String)
             }
             Token::Void => {
                 self.advance();
                 Ok(AxleType::Void)
-            }
-            Token::TypeInt => {
-                self.advance();
-                Ok(AxleType::Int)
-            }
-            Token::TypeShort => {
-                self.advance();
-                Ok(AxleType::Short)
-            }
-            Token::TypeLong => {
-                self.advance();
-                Ok(AxleType::Long)
-            }
-            Token::TypeFloat => {
-                self.advance();
-                Ok(AxleType::Float)
-            }
-            Token::TypeDouble => {
-                self.advance();
-                Ok(AxleType::Double)
             }
             Token::Auto => {
                 self.advance();
@@ -189,7 +189,7 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_lexer::tokenize;
+    use axle_ast::tokenize;
 
     fn parse_type_ok(source: &str) -> AxleType {
         let tokens = tokenize(source).expect("Lexer failed");
@@ -199,19 +199,19 @@ mod tests {
 
     #[test]
     fn test_parse_int() {
-        let ty = parse_type_ok("int");
-        assert_eq!(ty, AxleType::Int);
+        let ty = parse_type_ok("i32");
+        assert_eq!(ty, AxleType::I32);
     }
 
     #[test]
     fn test_parse_array() {
-        let ty = parse_type_ok("int[10]");
+        let ty = parse_type_ok("i32[10]");
         assert!(matches!(ty, AxleType::Array { size: Some(10), .. }));
     }
 
     #[test]
     fn test_parse_pointer() {
-        let ty = parse_type_ok("ptr<int>");
+        let ty = parse_type_ok("ptr<i32>");
         assert!(matches!(ty, AxleType::Pointer(_)));
     }
 

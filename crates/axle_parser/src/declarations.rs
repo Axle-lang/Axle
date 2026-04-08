@@ -1,11 +1,11 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
+use axle_ast::Token;
 use axle_ast::{
     Annotation, AnnotationArg, AxleType, ClassDecl, ClassMember, ConstructorDecl, Declaration,
     DeclarationKind, EnumDecl, EnumVariant, ExportItem, FunctionDecl, ImportDecl, ImportItem,
     InterfaceDecl, InterfaceMethod, Parameter, StructDecl, StructField, TypeAliasDecl,
 };
-use axle_lexer::Token;
 
 impl Parser {
     fn deny_async(&self, is_async: bool, decl_type: &str) -> Result<(), ParseError> {
@@ -21,13 +21,13 @@ impl Parser {
         matches!(
             token,
             Token::Void
-                | Token::TypeByte
-                | Token::TypeShort
-                | Token::TypeInt
-                | Token::TypeLong
-                | Token::TypeFloat
-                | Token::TypeDouble
-                | Token::TypeBool
+                | Token::TypeI8
+                | Token::TypeI16
+                | Token::TypeI32
+                | Token::TypeI64
+                | Token::TypeF32
+                | Token::TypeF64
+                | Token::TypeBoolean
                 | Token::TypeChar
                 | Token::TypeString
                 | Token::Ptr
@@ -127,7 +127,7 @@ impl Parser {
         let is_async = self.match_token(&Token::Async);
 
         let kind = match self.peek() {
-            Token::Function => self.parse_function_decl(is_async)?,
+            Token::Fn => self.parse_fn_function_decl(is_async)?,
             // C++ style: type name(params) { body } or variable declaration
             token if self.is_type_keyword(&token) || is_async => {
                 if !is_async && !self.is_type_keyword(&token) {
@@ -156,13 +156,13 @@ impl Parser {
                     DeclarationKind::Variable(var_decl)
                 }
             }
-            Token::Struct => {
-                self.deny_async(is_async, "struct")?;
-                self.parse_struct_decl()?
-            }
             Token::Class => {
                 self.deny_async(is_async, "class")?;
                 self.parse_class_decl()?
+            }
+            Token::Struct => {
+                self.deny_async(is_async, "struct")?;
+                self.parse_struct_decl()?
             }
             Token::Interface => {
                 self.deny_async(is_async, "interface")?;
@@ -194,40 +194,43 @@ impl Parser {
         Ok(decl)
     }
 
-    /// Parse function declaration (with optional async flag)
-    /// Supports both syntaxes:
-    /// - function name(params) : type { body }
-    /// - type name(params) { body }
-    fn parse_function_decl(&mut self, is_async: bool) -> Result<DeclarationKind, ParseError> {
-        // Check which syntax we're using
-        let return_type = if self.check(&Token::Function) {
-            // Old syntax: function name() : type
-            self.advance();
-            let name = self.expect_identifier()?;
-            let generic_params = self.maybe_parse_generic_params()?;
-            self.expect(Token::LParen)?;
-            let params = self.parse_parameter_list()?;
-            self.expect(Token::RParen)?;
-            self.expect(Token::Colon)?;
-            let ret_type = self.parse_type()?;
+    /// Parse fn-style function declaration: fn name(params) : type throws { body }
+    /// Example: fn add(a: i32, b: i32) : i32 { return a + b; }
+    fn parse_fn_function_decl(&mut self, is_async: bool) -> Result<DeclarationKind, ParseError> {
+        self.expect(Token::Fn)?;
+        let name = self.expect_identifier()?;
+        let generic_params = self.maybe_parse_generic_params()?;
 
-            let body = self.parse_block()?;
+        self.expect(Token::LParen)?;
+        let params = self.parse_parameter_list()?;
+        self.expect(Token::RParen)?;
 
-            return Ok(DeclarationKind::Function(FunctionDecl {
-                name,
-                params,
-                return_type: ret_type,
-                body,
-                throws: vec![],
-                is_synchronized: false,
-                is_async,
-                generic_params,
-            }));
+        self.expect(Token::Colon)?;
+        let return_type = self.parse_type()?;
+
+        let throws = if self.match_token(&Token::Throws) {
+            self.parse_exception_list()?
         } else {
-            // New syntax: type name(params) { body }
-            self.parse_type()?
+            vec![]
         };
 
+        let body = self.parse_block()?;
+
+        Ok(DeclarationKind::Function(FunctionDecl {
+            name,
+            params,
+            return_type,
+            body,
+            throws,
+            is_synchronized: false,
+            is_async,
+            generic_params,
+        }))
+    }
+
+    fn parse_function_decl(&mut self, is_async: bool) -> Result<DeclarationKind, ParseError> {
+        // Type-first syntax: returnType name(params) [used for variables, class methods]
+        let return_type = self.parse_type()?;
         let name = self.expect_identifier()?;
         let generic_params = self.maybe_parse_generic_params()?;
 
@@ -264,44 +267,6 @@ impl Parser {
         }))
     }
 
-    /// Parse struct declaration (C++ style: type name, type name)
-    fn parse_struct_decl(&mut self) -> Result<DeclarationKind, ParseError> {
-        self.expect(Token::Struct)?;
-        let name = self.expect_identifier()?;
-
-        let generic_params = self.maybe_parse_generic_params()?;
-        let implements = self.parse_implements_list()?;
-
-        self.expect(Token::LBrace)?;
-        let mut fields = vec![];
-        let mut methods = vec![];
-
-        while !self.check(&Token::RBrace) && !self.is_at_end() {
-            // Skip doc comments and parse annotations before each member
-            self.skip_doc_comments();
-            let _member_annotations = self.parse_annotations()?;
-
-            if self.check(&Token::Function) {
-                match self.parse_function_decl(false)? {
-                    DeclarationKind::Function(method) => methods.push(method),
-                    _ => return Err(self.error("Expected function in struct method")),
-                }
-            } else {
-                fields.push(self.parse_struct_field()?);
-            }
-        }
-
-        self.expect(Token::RBrace)?;
-
-        Ok(DeclarationKind::Struct(StructDecl {
-            name,
-            fields,
-            methods,
-            generic_params,
-            implements,
-        }))
-    }
-
     /// Parse class declaration
     fn parse_class_decl(&mut self) -> Result<DeclarationKind, ParseError> {
         self.expect(Token::Class)?;
@@ -331,7 +296,7 @@ impl Parser {
             } else {
                 // Check for async before function
                 let is_async = self.match_token(&Token::Async);
-                if self.check(&Token::Function) {
+                if self.is_function_declaration() {
                     match self.parse_function_decl(is_async)? {
                         DeclarationKind::Function(method) => {
                             members.push(ClassMember::Method(method));
@@ -341,6 +306,7 @@ impl Parser {
                         }
                     }
                 } else {
+                    self.deny_async(is_async, "field")?;
                     let field = self.parse_class_field()?;
                     members.push(ClassMember::Field(field));
                 }
@@ -428,7 +394,52 @@ impl Parser {
         })
     }
 
-    /// Parse interface declaration
+    /// Parse struct declaration: struct Name { field: type, ... }
+    fn parse_struct_decl(&mut self) -> Result<DeclarationKind, ParseError> {
+        self.expect(Token::Struct)?;
+        let name = self.expect_identifier()?;
+
+        let generic_params = self.maybe_parse_generic_params()?;
+
+        self.expect(Token::LBrace)?;
+        let mut fields = vec![];
+
+        while !self.check(&Token::RBrace) && !self.is_at_end() {
+            // Skip doc comments and parse annotations before each field
+            self.skip_doc_comments();
+            let _field_annotations = self.parse_annotations()?;
+
+            let field_start = self.current_span();
+
+            // Parse field: name : type
+            let field_name = self.expect_identifier()?;
+            self.expect(Token::Colon)?;
+            let mut field_type = self.parse_type()?;
+            field_type = self.parse_array_suffix(field_type)?;
+
+            self.parse_field_separator("struct")?;
+
+            fields.push(StructField {
+                name: field_name,
+                field_type,
+                annotations: vec![],
+                is_shared: false,
+                span: field_start,
+            });
+        }
+
+        self.expect(Token::RBrace)?;
+
+        Ok(DeclarationKind::Struct(StructDecl {
+            name,
+            fields,
+            methods: vec![],
+            generic_params,
+            implements: vec![],
+        }))
+    }
+
+    /// Parse interface declaration: interface Name { method(params) : type; ... }
     fn parse_interface_decl(&mut self) -> Result<DeclarationKind, ParseError> {
         self.expect(Token::Interface)?;
         let name = self.expect_identifier()?;
@@ -445,10 +456,7 @@ impl Parser {
 
             let method_start = self.current_span();
 
-            // Handle async before function
-            let _is_async = self.match_token(&Token::Async);
-            self.match_token(&Token::Function);
-
+            // Parse method: name(params) : type
             let method_name = self.expect_identifier()?;
 
             self.expect(Token::LParen)?;
@@ -670,8 +678,22 @@ impl Parser {
         if !self.check(&Token::RParen) {
             loop {
                 let param_start = self.current_span();
-                let param_type = self.parse_type()?;
-                let name = self.expect_identifier()?;
+
+                // Support TypeScript-like syntax: "name : type"
+                // or standard C++ style: "type name"
+                let (name, param_type) =
+                    if matches!(self.peek(), Token::Identifier(_)) && matches!(self.peek_ahead(1), Token::Colon) {
+                        // TypeScript-like order: "name : type"
+                        let param_name = self.expect_identifier()?;
+                        self.expect(Token::Colon)?;
+                        let ty = self.parse_type()?;
+                        (param_name, ty)
+                    } else {
+                        // Standard C++ order: "type name"
+                        let ty = self.parse_type()?;
+                        let param_name = self.expect_identifier()?;
+                        (param_name, ty)
+                    };
 
                 params.push(Parameter {
                     name,
@@ -706,11 +728,11 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_lexer::tokenize;
+    use axle_ast::tokenize;
 
     #[test]
     fn test_parse_function_decl() {
-        let source = "long add(int a, int b) { return a + b; }";
+        let source = "fn add(a: i32, b: i32) : i64 { return a + b; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -731,7 +753,7 @@ mod tests {
 
     #[test]
     fn test_parse_struct_decl() {
-        let source = "struct Point { int x, int y }";
+        let source = "struct Point { x: i32, y: i32 }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -788,7 +810,7 @@ mod tests {
 
     #[test]
     fn test_parse_interface_decl() {
-        let source = "interface Drawable { draw(): void; }";
+        let source = "interface Drawable { draw() : void; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -824,7 +846,7 @@ mod tests {
 
     #[test]
     fn test_parse_variable_decl() {
-        let source = "int x = 42;";
+        let source = "const x : i32 = 42;";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -842,7 +864,7 @@ mod tests {
 
     #[test]
     fn test_parse_async_function_decl() {
-        let source = "async string fetchUrl(string url) { return url; }";
+        let source = "async fn fetchUrl(url: string) : string { return url; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -862,7 +884,7 @@ mod tests {
 
     #[test]
     fn test_parse_sync_function_not_async() {
-        let source = "int compute(int x) { return x * x; }";
+        let source = "fn compute(x: i32) : i32 { return x * x; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 

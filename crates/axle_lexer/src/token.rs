@@ -8,10 +8,12 @@ use logos::Logos;
 #[logos(skip r"/\*([^*]|\*[^/])*\*/")]
 pub enum Token {
     // === KEYWORDS: DECLARATIONS ===
+    #[token("fn")]
+    Fn,
     #[token("const")]
     Const,
-    #[token("function")]
-    Function,
+    #[token("let")]
+    Let,
     #[token("class")]
     Class,
     #[token("struct")]
@@ -58,6 +60,24 @@ pub enum Token {
     Null,
     #[token("void")]
     Void,
+
+    // === KEYWORDS: QUALIFIERS ===
+    #[token("final")]
+    Final,
+    #[token("static")]
+    Static,
+    #[token("inline")]
+    Inline,
+    #[token("abstract")]
+    Abstract,
+
+    // === KEYWORDS: VISIBILITY ===
+    #[token("public")]
+    Public,
+    #[token("private")]
+    Private,
+    #[token("protected")]
+    Protected,
 
     // === KEYWORDS: OOP ===
     #[token("new")]
@@ -110,6 +130,8 @@ pub enum Token {
     Throw,
     #[token("throws")]
     Throws,
+    #[token("finally")]
+    Finally,
 
     // === KEYWORDS: MODULES ===
     #[token("import")]
@@ -131,21 +153,21 @@ pub enum Token {
     #[token("in")]
     In,
 
-    // === PRIMITIVE TYPES (Java-style) ===
-    #[token("byte")]
-    TypeByte, // u8
-    #[token("short")]
-    TypeShort, // i16
-    #[token("int")]
-    TypeInt, // i32
-    #[token("long")]
-    TypeLong, // i64
-    #[token("float")]
-    TypeFloat, // f32
-    #[token("double")]
-    TypeDouble, // f64
-    #[token("bool")]
-    TypeBool,
+    // === PRIMITIVE TYPES (Axle low-level) ===
+    #[token("i8")]
+    TypeI8,
+    #[token("i16")]
+    TypeI16,
+    #[token("i32")]
+    TypeI32,
+    #[token("i64")]
+    TypeI64,
+    #[token("f32")]
+    TypeF32,
+    #[token("f64")]
+    TypeF64,
+    #[token("boolean")]
+    TypeBoolean,
     #[token("char")]
     TypeChar,
     #[token("string")]
@@ -178,8 +200,6 @@ pub enum Token {
     SafeNav,
     #[token("=>")]
     FatArrow,
-    #[token("->")]
-    Arrow,
     #[token("@")]
     At,
 

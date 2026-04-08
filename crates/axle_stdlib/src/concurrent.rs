@@ -231,7 +231,8 @@ impl AtomicInteger {
 
     /// Set value
     pub fn set(&self, new_value: i32) {
-        self.value.store(new_value, std::sync::atomic::Ordering::SeqCst);
+        self.value
+            .store(new_value, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Increment and return new value
@@ -246,7 +247,9 @@ impl AtomicInteger {
 
     /// Add delta and return new value
     pub fn add_and_get(&self, delta: i32) -> i32 {
-        self.value.fetch_add(delta, std::sync::atomic::Ordering::SeqCst) + delta
+        self.value
+            .fetch_add(delta, std::sync::atomic::Ordering::SeqCst)
+            + delta
     }
 }
 

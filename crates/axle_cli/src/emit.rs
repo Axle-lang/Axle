@@ -123,7 +123,12 @@ fn link_to_executable(obj_file: &Path, output: &Path) -> Result<(), String> {
 }
 
 /// Configure lld-link arguments for Windows.
-fn configure_windows_linker(cmd: &mut Command, obj_file: &Path, output: &Path, axle_stdlib_path: &str) {
+fn configure_windows_linker(
+    cmd: &mut Command,
+    obj_file: &Path,
+    output: &Path,
+    axle_stdlib_path: &str,
+) {
     cmd.arg(obj_file);
     cmd.arg(axle_stdlib_path);
     cmd.arg(format!("/out:{}", output.display()));
@@ -131,20 +136,25 @@ fn configure_windows_linker(cmd: &mut Command, obj_file: &Path, output: &Path, a
     cmd.arg("/SUBSYSTEM:console");
 
     // Required for Rust std and transitive deps (reqwest, tokio, etc)
-    cmd.arg("/DEFAULTLIB:kernel32.lib");    // Windows kernel
-    cmd.arg("/DEFAULTLIB:ntdll.lib");       // Windows native API
-    cmd.arg("/DEFAULTLIB:user32.lib");      // Windows user API
-    cmd.arg("/DEFAULTLIB:ws2_32.lib");      // Winsock (sockets)
-    cmd.arg("/DEFAULTLIB:advapi32.lib");    // Registry
-    cmd.arg("/DEFAULTLIB:userenv.lib");     // User environment
-    cmd.arg("/DEFAULTLIB:ucrt.lib");        // Universal C runtime
-    cmd.arg("/DEFAULTLIB:libcmt.lib");      // C runtime static
-    cmd.arg("/DEFAULTLIB:msvcrt.lib");      // C runtime dynamic
-    cmd.arg("/DEFAULTLIB:vcruntime.lib");   // C++ runtime
+    cmd.arg("/DEFAULTLIB:kernel32.lib"); // Windows kernel
+    cmd.arg("/DEFAULTLIB:ntdll.lib"); // Windows native API
+    cmd.arg("/DEFAULTLIB:user32.lib"); // Windows user API
+    cmd.arg("/DEFAULTLIB:ws2_32.lib"); // Winsock (sockets)
+    cmd.arg("/DEFAULTLIB:advapi32.lib"); // Registry
+    cmd.arg("/DEFAULTLIB:userenv.lib"); // User environment
+    cmd.arg("/DEFAULTLIB:ucrt.lib"); // Universal C runtime
+    cmd.arg("/DEFAULTLIB:libcmt.lib"); // C runtime static
+    cmd.arg("/DEFAULTLIB:msvcrt.lib"); // C runtime dynamic
+    cmd.arg("/DEFAULTLIB:vcruntime.lib"); // C++ runtime
 }
 
 /// Configure lld arguments for Unix.
-fn configure_unix_linker(cmd: &mut Command, obj_file: &Path, output: &Path, axle_stdlib_path: &str) {
+fn configure_unix_linker(
+    cmd: &mut Command,
+    obj_file: &Path,
+    output: &Path,
+    axle_stdlib_path: &str,
+) {
     cmd.arg(obj_file);
     cmd.arg(axle_stdlib_path);
     cmd.arg("-o");

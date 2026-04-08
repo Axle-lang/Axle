@@ -83,7 +83,6 @@ fn test_punctuation() {
 fn test_special_operators() {
     assert_lex("?.", Token::SafeNav);
     assert_lex("=>", Token::FatArrow);
-    assert_lex("->", Token::Arrow);
     assert_lex("?", Token::Question);
     assert_lex("@", Token::At);
 }

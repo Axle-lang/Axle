@@ -36,21 +36,34 @@ impl<'ctx> TypeMapper<'ctx> {
     /// Map an Axle type to an LLVM BasicType.
     pub fn map_type(&self, ty: &AxleType) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
         match ty {
-            // Primitive integer types
-            AxleType::Byte => Ok(self.context.i8_type().into()),
-            AxleType::Short => Ok(self.context.i16_type().into()),
-            AxleType::Int => Ok(self.context.i32_type().into()),
-            AxleType::Long => Ok(self.context.i64_type().into()),
+            // Axle low-level primitive integer types
+            AxleType::I8 => Ok(self.context.i8_type().into()),
+            AxleType::I16 => Ok(self.context.i16_type().into()),
+            AxleType::I32 => Ok(self.context.i32_type().into()),
+            AxleType::I64 => Ok(self.context.i64_type().into()),
 
-            // Floating point types
-            AxleType::Float => Ok(self.context.f32_type().into()),
-            AxleType::Double => Ok(self.context.f64_type().into()),
+            // Axle low-level floating point types
+            AxleType::F32 => Ok(self.context.f32_type().into()),
+            AxleType::F64 => Ok(self.context.f64_type().into()),
 
             // Boolean
             AxleType::Boolean => Ok(self.context.bool_type().into()),
 
             // Character (Unicode codepoint as i32)
             AxleType::Char => Ok(self.context.i32_type().into()),
+
+            // String type: { ptr<i8>, i64 length }
+            AxleType::String => {
+                let ptr_type = self.context.ptr_type(Default::default());
+                let i64_type = self.context.i64_type();
+                Ok(self
+                    .context
+                    .struct_type(&[ptr_type.into(), i64_type.into()], false)
+                    .into())
+            }
+
+            // Void (unit type, represented as empty struct)
+            AxleType::Void => Ok(self.context.struct_type(&[], false).into()),
 
             // Pointer types (all map to opaque pointer in LLVM 15+)
             AxleType::Pointer(_) => Ok(self.context.ptr_type(Default::default()).into()),
@@ -72,16 +85,6 @@ impl<'ctx> TypeMapper<'ctx> {
                 // Dynamic arrays are represented as pointers; actual length tracking
                 // is handled at the runtime/semantic level
                 Ok(self.context.ptr_type(Default::default()).into())
-            }
-
-            // String type: { ptr<i8>, i64 length }
-            AxleType::StringType => {
-                let ptr_type = self.context.ptr_type(Default::default());
-                let i64_type = self.context.i64_type();
-                Ok(self
-                    .context
-                    .struct_type(&[ptr_type.into(), i64_type.into()], false)
-                    .into())
             }
 
             // Nullable types
@@ -116,10 +119,6 @@ impl<'ctx> TypeMapper<'ctx> {
             AxleType::AsyncFuture(_) => Ok(self.context.ptr_type(Default::default()).into()),
 
             // Unsupported types
-            AxleType::Void => Err(CodegenError::TypeMappingError {
-                message: "Void is not a basic type".to_string(),
-                span: None,
-            }),
             AxleType::Inferred => Err(CodegenError::TypeMappingError {
                 message: "Inferred types must be resolved before codegen".to_string(),
                 span: None,
@@ -143,16 +142,13 @@ impl<'ctx> TypeMapper<'ctx> {
     pub fn is_integer_type(&self, ty: &AxleType) -> bool {
         matches!(
             ty,
-            AxleType::Byte
-                | AxleType::Short
-                | AxleType::Int
-                | AxleType::Long
+            AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64
         )
     }
 
     /// Check if a type is a floating-point type.
     pub fn is_float_type(&self, ty: &AxleType) -> bool {
-        matches!(ty, AxleType::Float | AxleType::Double)
+        matches!(ty, AxleType::F32 | AxleType::F64)
     }
 
     /// Check if a type is a pointer type.
@@ -162,38 +158,53 @@ impl<'ctx> TypeMapper<'ctx> {
 
     /// Check if a type is a signed integer type.
     pub fn is_signed(&self, ty: &AxleType) -> bool {
-        matches!(ty, AxleType::Byte | AxleType::Short | AxleType::Int | AxleType::Long)
+        matches!(
+            ty,
+            AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64
+        )
     }
 
     /// Get the size of a type in bytes (for malloc operations).
     pub fn size_of_type(&self, ty: &AxleType) -> u64 {
         match ty {
-            AxleType::Byte => 1,
-            AxleType::Short => 2,
-            AxleType::Int => 4,
-            AxleType::Long => 8,
-            AxleType::Float => 4,
-            AxleType::Double => 8,
+            AxleType::I8 => 1,
+            AxleType::I16 => 2,
+            AxleType::I32 => 4,
+            AxleType::I64 => 8,
+            AxleType::F32 => 4,
+            AxleType::F64 => 8,
             AxleType::Boolean => 1,
             AxleType::Char => 4,
+            AxleType::String => 16, // 8 bytes ptr + 8 bytes len
             AxleType::Pointer(_) => 8,
-            AxleType::StringType => 16, // 8 bytes ptr + 8 bytes len
-            _ => 0,                     // Should not happen after semantic analysis
+            _ => 0, // Should not happen after semantic analysis
         }
     }
 
     /// Create a default value for a given type (zero/null/false).
     pub fn default_value(&self, ty: &AxleType) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         match ty {
-            AxleType::Byte => Ok(self.context.i8_type().const_zero().into()),
-            AxleType::Short => Ok(self.context.i16_type().const_zero().into()),
-            AxleType::Int => Ok(self.context.i32_type().const_zero().into()),
-            AxleType::Long => Ok(self.context.i64_type().const_zero().into()),
-            AxleType::Float => Ok(self.context.f32_type().const_zero().into()),
-            AxleType::Double => Ok(self.context.f64_type().const_zero().into()),
+            AxleType::I8 => Ok(self.context.i8_type().const_zero().into()),
+            AxleType::I16 => Ok(self.context.i16_type().const_zero().into()),
+            AxleType::I32 => Ok(self.context.i32_type().const_zero().into()),
+            AxleType::I64 => Ok(self.context.i64_type().const_zero().into()),
+            AxleType::F32 => Ok(self.context.f32_type().const_zero().into()),
+            AxleType::F64 => Ok(self.context.f64_type().const_zero().into()),
             AxleType::Boolean => Ok(self.context.bool_type().const_zero().into()),
             AxleType::Char => Ok(self.context.i32_type().const_zero().into()),
-            AxleType::Pointer(_) | AxleType::Nullable(_) | AxleType::Future(_) | AxleType::AsyncFuture(_) => Ok(self
+            AxleType::String => {
+                // String default: null pointer + 0 length
+                let ptr_type = self.context.ptr_type(Default::default());
+                let i64_type = self.context.i64_type();
+                let struct_type = self
+                    .context
+                    .struct_type(&[ptr_type.into(), i64_type.into()], false);
+                Ok(struct_type.const_zero().into())
+            }
+            AxleType::Pointer(_)
+            | AxleType::Nullable(_)
+            | AxleType::Future(_)
+            | AxleType::AsyncFuture(_) => Ok(self
                 .context
                 .ptr_type(Default::default())
                 .const_null()
@@ -201,13 +212,11 @@ impl<'ctx> TypeMapper<'ctx> {
             AxleType::Void
             | AxleType::Inferred
             | AxleType::Tuple(_)
+            | AxleType::Array { .. }
             | AxleType::Function { .. }
-            | AxleType::Error => Err(CodegenError::TypeMappingError {
+            | AxleType::Error
+            | AxleType::Named { .. } => Err(CodegenError::TypeMappingError {
                 message: format!("Cannot create default value for type: {:?}", ty),
-                span: None,
-            }),
-            _ => Err(CodegenError::TypeMappingError {
-                message: format!("Unhandled type in default_value: {:?}", ty),
                 span: None,
             }),
         }
@@ -241,8 +250,8 @@ mod tests {
         let context = Context::create();
         let mapper = TypeMapper::new(&context);
 
-        assert!(mapper.map_type(&AxleType::Int).is_ok());
-        assert!(mapper.map_type(&AxleType::Double).is_ok());
+        assert!(mapper.map_type(&AxleType::I32).is_ok());
+        assert!(mapper.map_type(&AxleType::F64).is_ok());
         assert!(mapper.map_type(&AxleType::Boolean).is_ok());
         assert!(mapper.map_type(&AxleType::Char).is_ok());
     }
@@ -252,9 +261,9 @@ mod tests {
         let context = Context::create();
         let mapper = TypeMapper::new(&context);
 
-        assert!(mapper.is_integer_type(&AxleType::Int));
-        assert!(mapper.is_integer_type(&AxleType::Long));
-        assert!(!mapper.is_integer_type(&AxleType::Double));
+        assert!(mapper.is_integer_type(&AxleType::I32));
+        assert!(mapper.is_integer_type(&AxleType::I64));
+        assert!(!mapper.is_integer_type(&AxleType::F64));
         assert!(!mapper.is_integer_type(&AxleType::Boolean));
     }
 
@@ -263,9 +272,9 @@ mod tests {
         let context = Context::create();
         let mapper = TypeMapper::new(&context);
 
-        assert!(mapper.is_float_type(&AxleType::Float));
-        assert!(mapper.is_float_type(&AxleType::Double));
-        assert!(!mapper.is_float_type(&AxleType::Int));
+        assert!(mapper.is_float_type(&AxleType::F32));
+        assert!(mapper.is_float_type(&AxleType::F64));
+        assert!(!mapper.is_float_type(&AxleType::I32));
     }
 
     #[test]
@@ -273,12 +282,12 @@ mod tests {
         let context = Context::create();
         let mapper = TypeMapper::new(&context);
 
-        assert_eq!(mapper.size_of_type(&AxleType::Byte), 1);
-        assert_eq!(mapper.size_of_type(&AxleType::Int), 4);
-        assert_eq!(mapper.size_of_type(&AxleType::Long), 8);
-        assert_eq!(mapper.size_of_type(&AxleType::Double), 8);
+        assert_eq!(mapper.size_of_type(&AxleType::I8), 1);
+        assert_eq!(mapper.size_of_type(&AxleType::I32), 4);
+        assert_eq!(mapper.size_of_type(&AxleType::I64), 8);
+        assert_eq!(mapper.size_of_type(&AxleType::F64), 8);
         assert_eq!(
-            mapper.size_of_type(&AxleType::Pointer(Box::new(AxleType::Int))),
+            mapper.size_of_type(&AxleType::Pointer(Box::new(AxleType::I32))),
             8
         );
     }
@@ -289,9 +298,9 @@ mod tests {
         let mapper = TypeMapper::new(&context);
 
         assert!(mapper
-            .map_type(&AxleType::Pointer(Box::new(AxleType::Int)))
+            .map_type(&AxleType::Pointer(Box::new(AxleType::I32)))
             .is_ok());
-        assert!(mapper.is_pointer_type(&AxleType::Pointer(Box::new(AxleType::Int))));
+        assert!(mapper.is_pointer_type(&AxleType::Pointer(Box::new(AxleType::I32))));
     }
 
     #[test]
@@ -299,7 +308,7 @@ mod tests {
         let context = Context::create();
         let mapper = TypeMapper::new(&context);
 
-        assert!(mapper.map_type(&AxleType::StringType).is_ok());
+        assert!(mapper.map_type(&AxleType::String).is_ok());
     }
 
     #[test]
@@ -307,7 +316,7 @@ mod tests {
         let context = Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let nullable_ptr = AxleType::Nullable(Box::new(AxleType::Pointer(Box::new(AxleType::Int))));
+        let nullable_ptr = AxleType::Nullable(Box::new(AxleType::Pointer(Box::new(AxleType::I32))));
         assert!(mapper.map_type(&nullable_ptr).is_ok());
     }
 
@@ -316,7 +325,7 @@ mod tests {
         let context = Context::create();
         let mapper = TypeMapper::new(&context);
 
-        let result = mapper.function_type(&AxleType::Int, &[AxleType::Int, AxleType::Int]);
+        let result = mapper.function_type(&AxleType::I32, &[AxleType::I32, AxleType::I32]);
         assert!(result.is_ok());
     }
 

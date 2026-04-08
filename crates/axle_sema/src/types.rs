@@ -7,13 +7,12 @@ use axle_ast::AxleType;
 pub struct TypeChecker;
 
 impl TypeChecker {
-    /// Normalize type aliases (e.g., String -> StringType, boolean -> Bool)
     pub fn normalize(ty: &AxleType) -> AxleType {
         match ty {
             AxleType::Named { name, generic_args }
                 if name == "String" && generic_args.is_empty() =>
             {
-                AxleType::StringType
+                AxleType::String
             }
             AxleType::Named { name, generic_args }
                 if name == "boolean" && generic_args.is_empty() =>
@@ -41,14 +40,14 @@ impl TypeChecker {
         }
         match (&target, &source) {
             // Signed integer promotion (narrower to wider)
-            (AxleType::Short, AxleType::Byte) => true,
-            (AxleType::Int, AxleType::Byte) => true,
-            (AxleType::Int, AxleType::Short) => true,
-            (AxleType::Long, AxleType::Byte) => true,
-            (AxleType::Long, AxleType::Short) => true,
-            (AxleType::Long, AxleType::Int) => true,
+            (AxleType::I16, AxleType::I8) => true,
+            (AxleType::I32, AxleType::I8) => true,
+            (AxleType::I32, AxleType::I16) => true,
+            (AxleType::I64, AxleType::I8) => true,
+            (AxleType::I64, AxleType::I16) => true,
+            (AxleType::I64, AxleType::I32) => true,
             // Float promotion
-            (AxleType::Double, AxleType::Float) => true,
+            (AxleType::F64, AxleType::F32) => true,
             (AxleType::Nullable(t), s) => t.as_ref() == s,
             // Pointer types: recursively check inner types
             (AxleType::Pointer(target_inner), AxleType::Pointer(source_inner)) => {
@@ -87,7 +86,7 @@ impl TypeChecker {
 
     /// Check if type can be used in ordered comparisons (<, >, <=, >=)
     pub fn is_ordered(ty: &AxleType) -> bool {
-        Self::is_numeric(ty) || matches!(ty, AxleType::Char | AxleType::StringType)
+        Self::is_numeric(ty) || matches!(ty, AxleType::Char | AxleType::String)
     }
 
     /// Check if two types can be compared with == or !=
@@ -102,7 +101,7 @@ impl TypeChecker {
             return true;
         }
         // Strings are comparable with strings
-        if matches!(left, AxleType::StringType) && matches!(right, AxleType::StringType) {
+        if matches!(left, AxleType::String) && matches!(right, AxleType::String) {
             return true;
         }
         false
@@ -134,19 +133,18 @@ impl TypeChecker {
     /// [`is_numeric`]: TypeChecker::is_numeric
     fn type_rank(ty: &AxleType) -> u8 {
         match ty {
-            // Signed integers: byte < short < int < long
-            AxleType::Byte => 1,
-            AxleType::Short => 2,
-            AxleType::Int => 3,
-            AxleType::Long => 4,
-            // Floats: float < double
-            AxleType::Float => 5,
-            AxleType::Double => 6,
+            // Axle low-level: i8 < i16 < i32 < i64 < f32 < f64
+            AxleType::I8 => 1,
+            AxleType::I16 => 2,
+            AxleType::I32 => 3,
+            AxleType::I64 => 4,
+            AxleType::F32 => 5,
+            AxleType::F64 => 6,
             // Non-numeric types have rank 0 (should not be passed here)
             // Caller must guard with is_numeric()
             AxleType::Boolean => 0,
             AxleType::Char => 0,
-            AxleType::StringType => 0,
+            AxleType::String => 0,
             AxleType::Void => 0,
             AxleType::Pointer(_) => 0,
             AxleType::Array { .. } => 0,
@@ -191,16 +189,28 @@ impl TypeChecker {
     /// Format a type as a human-readable string for diagnostics
     pub fn type_display(ty: &AxleType) -> String {
         match ty {
-            AxleType::Byte => "byte".to_string(),
-            AxleType::Short => "short".to_string(),
-            AxleType::Int => "int".to_string(),
-            AxleType::Long => "long".to_string(),
-            AxleType::Float => "float".to_string(),
-            AxleType::Double => "double".to_string(),
+            AxleType::I8 => "i8".to_string(),
+            AxleType::I16 => "i16".to_string(),
+            AxleType::I32 => "i32".to_string(),
+            AxleType::I64 => "i64".to_string(),
+            AxleType::F32 => "f32".to_string(),
+            AxleType::F64 => "f64".to_string(),
             AxleType::Boolean => "boolean".to_string(),
             AxleType::Char => "char".to_string(),
-            AxleType::StringType => "string".to_string(),
+            AxleType::String => "string".to_string(),
             AxleType::Void => "void".to_string(),
+            AxleType::Named { name, generic_args } => {
+                if generic_args.is_empty() {
+                    name.clone()
+                } else {
+                    let args = generic_args
+                        .iter()
+                        .map(Self::type_display)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("{}<{}>", name, args)
+                }
+            }
             AxleType::Pointer(inner) => {
                 format!("ptr<{}>", Self::type_display(inner))
             }
@@ -213,18 +223,6 @@ impl TypeChecker {
             }
             AxleType::Nullable(inner) => {
                 format!("{} | null", Self::type_display(inner))
-            }
-            AxleType::Named { name, generic_args } => {
-                if generic_args.is_empty() {
-                    name.clone()
-                } else {
-                    let args = generic_args
-                        .iter()
-                        .map(Self::type_display)
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    format!("{}<{}>", name, args)
-                }
             }
             AxleType::Tuple(types) => {
                 let items = types
@@ -253,11 +251,11 @@ mod tests {
 
     #[test]
     fn test_is_numeric() {
-        assert!(TypeChecker::is_numeric(&AxleType::Int));
+        assert!(TypeChecker::is_numeric(&AxleType::I32));
     }
 
     #[test]
     fn test_is_assignable() {
-        assert!(TypeChecker::is_assignable(&AxleType::Int, &AxleType::Int));
+        assert!(TypeChecker::is_assignable(&AxleType::I32, &AxleType::I32));
     }
 }

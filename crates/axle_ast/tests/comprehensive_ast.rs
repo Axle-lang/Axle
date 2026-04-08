@@ -101,7 +101,7 @@ fn test_type_void() {
 
 #[test]
 fn test_type_i32() {
-    let ty = AxleType::Int;
+    let ty = AxleType::I32;
     assert!(ty.is_integer());
     assert!(!ty.is_void());
 }
@@ -115,14 +115,14 @@ fn test_type_bool() {
 
 #[test]
 fn test_type_pointer() {
-    let inner = Box::new(AxleType::Int);
+    let inner = Box::new(AxleType::I32);
     let ty = AxleType::Pointer(inner);
     assert!(matches!(ty, AxleType::Pointer(_)));
 }
 
 #[test]
 fn test_type_array() {
-    let element_type = Box::new(AxleType::StringType);
+    let element_type = Box::new(AxleType::String);
     let ty = AxleType::Array {
         element_type,
         size: Some(10),
@@ -132,16 +132,14 @@ fn test_type_array() {
 
 #[test]
 fn test_type_nullable() {
-    let inner = Box::new(AxleType::StringType);
+    let inner = Box::new(AxleType::String);
     let ty = AxleType::Nullable(inner);
-    assert!(
-        matches!(ty, AxleType::Nullable(inner) if matches!(inner.as_ref(), AxleType::StringType))
-    );
+    assert!(matches!(ty, AxleType::Nullable(inner) if matches!(inner.as_ref(), AxleType::String)));
 }
 
 #[test]
 fn test_type_tuple() {
-    let ty = AxleType::Tuple(vec![AxleType::Int, AxleType::Boolean]);
+    let ty = AxleType::Tuple(vec![AxleType::I32, AxleType::Boolean]);
     assert!(matches!(ty, AxleType::Tuple(ref v) if v.len() == 2));
 }
 
@@ -156,7 +154,7 @@ fn test_type_named() {
 
 #[test]
 fn test_type_future() {
-    let inner = Box::new(AxleType::Int);
+    let inner = Box::new(AxleType::I32);
     let ty = AxleType::Future(inner);
     assert!(ty.is_future());
 }
@@ -164,8 +162,8 @@ fn test_type_future() {
 #[test]
 fn test_type_function() {
     let ty = AxleType::Function {
-        params: vec![AxleType::Int, AxleType::Boolean],
-        return_type: Box::new(AxleType::StringType),
+        params: vec![AxleType::I32, AxleType::Boolean],
+        return_type: Box::new(AxleType::String),
         is_async: false,
     };
     assert!(matches!(ty, AxleType::Function { .. }));
@@ -370,7 +368,7 @@ fn test_expr_malloc() {
     let count = Expression::new(ExpressionKind::IntLiteral(10), Span::new(8, 10));
     let expr = Expression::new(
         ExpressionKind::Malloc {
-            target_type: AxleType::Int,
+            target_type: AxleType::I32,
             count: Box::new(count),
         },
         Span::new(0, 10),
@@ -466,7 +464,7 @@ fn test_expr_cast() {
     let expr = Expression::new(
         ExpressionKind::Cast {
             expr: Box::new(expr_inner),
-            target_type: AxleType::Long,
+            target_type: AxleType::I64,
         },
         Span::new(0, 10),
     );
@@ -479,7 +477,7 @@ fn test_expr_type_check() {
     let expr = Expression::new(
         ExpressionKind::TypeCheck {
             expr: Box::new(expr_inner),
-            check_type: AxleType::Int,
+            check_type: AxleType::I32,
         },
         Span::new(0, 8),
     );
@@ -506,7 +504,7 @@ fn test_expr_ternary() {
 fn test_expr_lambda_simple() {
     let param = LambdaParam {
         name: "x".to_string(),
-        param_type: Some(AxleType::Int),
+        param_type: Some(AxleType::I32),
     };
     let body = LambdaBody::Expression(Box::new(Expression::new(
         ExpressionKind::Identifier("x".to_string()),
@@ -627,8 +625,8 @@ fn test_expr_resolved_type_none() {
 #[test]
 fn test_expr_resolved_type_set() {
     let mut expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2));
-    expr.resolved_type = Some(AxleType::Int);
-    assert_eq!(expr.resolved_type, Some(AxleType::Int));
+    expr.resolved_type = Some(AxleType::I32);
+    assert_eq!(expr.resolved_type, Some(AxleType::I32));
 }
 
 // ============================================================================
@@ -639,7 +637,7 @@ fn test_expr_resolved_type_set() {
 fn test_statement_variable_decl() {
     let decl = VariableDecl {
         name: "x".to_string(),
-        var_type: Some(AxleType::Int),
+        var_type: Some(AxleType::I32),
         initializer: None,
         mutability: Mutability::Mutable,
         is_shared: false,
@@ -993,19 +991,19 @@ fn test_decl_function_with_params() {
     let params = vec![
         Parameter {
             name: "x".to_string(),
-            param_type: AxleType::Int,
+            param_type: AxleType::I32,
             span: Span::new(0, 0),
         },
         Parameter {
             name: "y".to_string(),
-            param_type: AxleType::Int,
+            param_type: AxleType::I32,
             span: Span::new(0, 0),
         },
     ];
     let func = FunctionDecl {
         name: "add".to_string(),
         params,
-        return_type: AxleType::Int,
+        return_type: AxleType::I32,
         body: Block::empty(Span::new(0, 2)),
         throws: vec![],
         is_synchronized: false,
@@ -1024,7 +1022,7 @@ fn test_decl_function_with_params() {
 fn test_decl_variable() {
     let var = VariableDecl {
         name: "count".to_string(),
-        var_type: Some(AxleType::Int),
+        var_type: Some(AxleType::I32),
         initializer: Some(Expression::new(
             ExpressionKind::IntLiteral(0),
             Span::new(15, 16),
@@ -1064,14 +1062,14 @@ fn test_decl_struct_simple() {
 fn test_decl_struct_with_fields() {
     let field1 = StructField {
         name: "x".to_string(),
-        field_type: AxleType::Int,
+        field_type: AxleType::I32,
         annotations: vec![],
         is_shared: false,
         span: Span::new(18, 19),
     };
     let field2 = StructField {
         name: "y".to_string(),
-        field_type: AxleType::Int,
+        field_type: AxleType::I32,
         annotations: vec![],
         is_shared: false,
         span: Span::new(24, 25),
@@ -1152,7 +1150,7 @@ fn test_decl_enum() {
     };
     let var_b = EnumVariant {
         name: "B".to_string(),
-        fields: vec![AxleType::Int],
+        fields: vec![AxleType::I32],
         span: Span::new(0, 0),
     };
     let enm = EnumDecl {
@@ -1171,7 +1169,7 @@ fn test_decl_type_alias() {
     let alias = TypeAliasDecl {
         name: "StringList".to_string(),
         target: AxleType::Array {
-            element_type: Box::new(AxleType::StringType),
+            element_type: Box::new(AxleType::String),
             size: None,
         },
     };
@@ -1247,7 +1245,7 @@ fn test_program_creation() {
     let decl = Declaration::new(
         DeclarationKind::Variable(VariableDecl {
             name: "x".to_string(),
-            var_type: Some(AxleType::Int),
+            var_type: Some(AxleType::I32),
             initializer: None,
             mutability: Mutability::Mutable,
             is_shared: false,

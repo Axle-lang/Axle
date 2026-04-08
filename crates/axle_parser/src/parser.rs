@@ -1,6 +1,6 @@
 use crate::error::ParseError;
 use axle_ast::{BinaryOp, Expression, ExpressionKind, NodeId, Program, Span};
-use axle_lexer::{SpannedToken, Token};
+use axle_ast::{SpannedToken, Token};
 
 /// Core parser structure
 pub struct Parser {
@@ -228,9 +228,9 @@ impl Parser {
         while !self.is_at_end() {
             if matches!(
                 self.peek(),
-                Token::Function
+                Token::Fn
                     | Token::Const
-                    | Token::Struct
+                    | Token::Let
                     | Token::Class
                     | Token::If
                     | Token::For
@@ -353,13 +353,13 @@ impl Parser {
     pub fn is_type_token(t: &Token) -> bool {
         matches!(
             t,
-            Token::TypeByte
-                | Token::TypeShort
-                | Token::TypeInt
-                | Token::TypeLong
-                | Token::TypeFloat
-                | Token::TypeDouble
-                | Token::TypeBool
+            Token::TypeI8
+                | Token::TypeI16
+                | Token::TypeI32
+                | Token::TypeI64
+                | Token::TypeF32
+                | Token::TypeF64
+                | Token::TypeBoolean
                 | Token::TypeChar
                 | Token::TypeString
                 | Token::Void
@@ -396,7 +396,7 @@ mod tests {
 
     #[test]
     fn test_parser_with_token() {
-        use axle_lexer::Token;
+        use axle_ast::Token;
         let spanned = SpannedToken {
             token: Token::IntLiteral(42),
             span: Span::new(0, 2),
@@ -407,7 +407,7 @@ mod tests {
 
     #[test]
     fn test_parse_int_literal() {
-        use axle_lexer::Token;
+        use axle_ast::Token;
 
         let tokens = vec![
             SpannedToken::new(Token::IntLiteral(42), Span::new(0, 2)),

@@ -1,10 +1,10 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
+use axle_ast::Token;
 use axle_ast::{
     Block, CatchClause, ExpressionKind, ForPattern, MatchArm, Mutability, Pattern, ResourceDecl,
     Span, Statement, StatementKind, SwitchCase, VariableDecl,
 };
-use axle_lexer::Token;
 
 impl Parser {
     /// Parse statement - dispatcher
@@ -49,12 +49,7 @@ impl Parser {
                 let decl = self.parse_variable_decl()?;
                 Ok(Statement::new(StatementKind::VariableDecl(decl), start))
             }
-            Token::Function
-            | Token::Class
-            | Token::Struct
-            | Token::Interface
-            | Token::Enum
-            | Token::TypeAlias => {
+            Token::Class | Token::Interface | Token::Enum | Token::TypeAlias => {
                 let decl = self.parse_declaration()?;
                 Ok(Statement::new(StatementKind::Declaration(decl), start))
             }
@@ -688,11 +683,16 @@ impl Parser {
         // Parse optional modifiers
         let (is_const, is_shared, is_atomic, is_volatile) = self.parse_variable_modifiers();
 
-        // Support both declaration orders:
-        // 1. "Type name = value"  (standard C++ style)
-        // 2. "name Type = value"  (alternative, for cases like "c Color = ...")
+        // Support TypeScript-like syntax: "name : type = value"
+        // or standard C++ style: "type name = value"
         let (name, mut var_type) =
-            if matches!(self.peek(), Token::Identifier(_)) && self.is_type_token_at(1) {
+            if matches!(self.peek(), Token::Identifier(_)) && matches!(self.peek_ahead(1), Token::Colon) {
+                // TypeScript-like order: "name : type"
+                let var_name = self.expect_identifier()?;
+                self.expect(Token::Colon)?;
+                let ty = self.parse_type()?;
+                (var_name, ty)
+            } else if matches!(self.peek(), Token::Identifier(_)) && self.is_type_token_at(1) {
                 // "name Type" order: variable name comes before type
                 let var_name = self.expect_identifier()?;
                 let ty = self.parse_type()?;
@@ -741,8 +741,8 @@ mod tests {
     #[test]
     fn test_parse_if_statement() {
         use crate::Parser;
+        use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        use axle_lexer::tokenize;
         let source = "if (x > 0) { int y = 1; } else { int y = 2; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -766,8 +766,8 @@ mod tests {
     #[test]
     fn test_parse_for_loop() {
         use crate::Parser;
+        use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        use axle_lexer::tokenize;
         let source = "for (int i = 0; i < 10; i++) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -783,8 +783,8 @@ mod tests {
     #[test]
     fn test_parse_for_in_simple() {
         use crate::Parser;
+        use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        use axle_lexer::tokenize;
         let source = "for i in items { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -800,8 +800,8 @@ mod tests {
     #[test]
     fn test_parse_for_of_simple() {
         use crate::Parser;
+        use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        use axle_lexer::tokenize;
         let source = "for item of items { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -817,8 +817,8 @@ mod tests {
     #[test]
     fn test_parse_for_of_destructure() {
         use crate::Parser;
+        use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        use axle_lexer::tokenize;
         let source = "for [key, value] of entries { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -834,8 +834,8 @@ mod tests {
     #[test]
     fn test_parse_for_loops_integration() {
         use crate::Parser;
+        use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        use axle_lexer::tokenize;
 
         // Test 1: for i in array
         let source1 = "for i in items { x = x + 1; }";
@@ -874,8 +874,8 @@ mod tests {
     #[test]
     fn test_parse_while_loop() {
         use crate::Parser;
+        use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        use axle_lexer::tokenize;
         let source = "while (condition) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -891,8 +891,8 @@ mod tests {
     #[test]
     fn test_parse_return_statement() {
         use crate::Parser;
+        use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        use axle_lexer::tokenize;
         let source = "return 42;";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -908,8 +908,8 @@ mod tests {
     #[test]
     fn test_parse_break_statement() {
         use crate::Parser;
+        use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        use axle_lexer::tokenize;
         let source = "break;";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -925,8 +925,8 @@ mod tests {
     #[test]
     fn test_parse_continue_statement() {
         use crate::Parser;
+        use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        use axle_lexer::tokenize;
         let source = "continue;";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -942,8 +942,8 @@ mod tests {
     #[test]
     fn test_parse_defer_statement() {
         use crate::Parser;
+        use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        use axle_lexer::tokenize;
         let source = "defer cleanup();";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -959,8 +959,8 @@ mod tests {
     #[test]
     fn test_parse_try_catch() {
         use crate::Parser;
+        use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        use axle_lexer::tokenize;
         let source = "try { risky(); } catch (IOException e) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
@@ -976,8 +976,8 @@ mod tests {
     #[test]
     fn test_parse_throw_statement() {
         use crate::Parser;
+        use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        use axle_lexer::tokenize;
         let source = "throw IOException();";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);

@@ -86,10 +86,9 @@ mod comprehensive_tests {
 
     #[test]
     fn test_binary_logical_operators() {
-        assert!(analyze_code(
-            "void main() { auto a = true && false; auto b = true || false; }"
-        )
-        .is_ok());
+        assert!(
+            analyze_code("void main() { auto a = true && false; auto b = true || false; }").is_ok()
+        );
     }
 
     #[test]
@@ -120,10 +119,7 @@ mod comprehensive_tests {
 
     #[test]
     fn test_function_call_existing() {
-        assert!(analyze_code(
-            "int foo() { return 42; } void main() { auto x = foo(); }"
-        )
-        .is_ok());
+        assert!(analyze_code("int foo() { return 42; } void main() { auto x = foo(); }").is_ok());
     }
 
     #[test]
@@ -154,10 +150,7 @@ mod comprehensive_tests {
 
     #[test]
     fn test_break_in_loop() {
-        assert!(
-            analyze_code("void main() { for (int i = 0; i < 10; i++) { break; } }")
-                .is_ok()
-        );
+        assert!(analyze_code("void main() { for (int i = 0; i < 10; i++) { break; } }").is_ok());
     }
 
     #[test]
@@ -168,10 +161,7 @@ mod comprehensive_tests {
 
     #[test]
     fn test_continue_in_loop() {
-        assert!(analyze_code(
-            "void main() { for (int i = 0; i < 10; i++) { continue; } }"
-        )
-        .is_ok());
+        assert!(analyze_code("void main() { for (int i = 0; i < 10; i++) { continue; } }").is_ok());
     }
 
     #[test]
@@ -202,7 +192,10 @@ mod comprehensive_tests {
 
     #[test]
     fn test_struct_instantiation() {
-        assert!(analyze_code("struct Point { int x, int y } void main() { auto p = Point { x: 1, y: 2 }; }").is_ok());
+        assert!(analyze_code(
+            "struct Point { int x, int y } void main() { auto p = Point { x: 1, y: 2 }; }"
+        )
+        .is_ok());
     }
 
     // ============ EXPRESSION TESTS ============
@@ -227,15 +220,14 @@ mod comprehensive_tests {
 
     #[test]
     fn test_multiple_function_declarations() {
-        assert!(analyze_code("int foo() { return 1; } int bar() { return 2; } void main() { }").is_ok());
+        assert!(
+            analyze_code("int foo() { return 1; } int bar() { return 2; } void main() { }").is_ok()
+        );
     }
 
     #[test]
     fn test_forward_reference_to_function() {
-        assert!(analyze_code(
-            "void main() { auto x = foo(); } int foo() { return 42; }"
-        )
-        .is_ok());
+        assert!(analyze_code("void main() { auto x = foo(); } int foo() { return 42; }").is_ok());
     }
 
     #[test]
@@ -257,10 +249,7 @@ mod comprehensive_tests {
 
     #[test]
     fn test_global_variable() {
-        assert!(analyze_code(
-            "int global_x = 10; void main() { auto local = global_x; }"
-        )
-        .is_ok());
+        assert!(analyze_code("int global_x = 10; void main() { auto local = global_x; }").is_ok());
     }
 
     #[test]
@@ -274,7 +263,7 @@ mod comprehensive_tests {
     #[test]
     fn test_wrong_argument_count_too_few() {
         let result = analyze_code(
-            "int add(int a, int b) { return a + b; } void main() { auto x = add(1); }"
+            "int add(int a, int b) { return a + b; } void main() { auto x = add(1); }",
         );
         assert!(result.is_err());
     }
@@ -282,7 +271,7 @@ mod comprehensive_tests {
     #[test]
     fn test_wrong_argument_count_too_many() {
         let result = analyze_code(
-            "int add(int a, int b) { return a + b; } void main() { auto x = add(1, 2, 3); }"
+            "int add(int a, int b) { return a + b; } void main() { auto x = add(1, 2, 3); }",
         );
         assert!(result.is_err());
     }
@@ -290,7 +279,7 @@ mod comprehensive_tests {
     #[test]
     fn test_argument_type_mismatch_first() {
         let result = analyze_code(
-            "int add(int a, int b) { return a + b; } void main() { auto x = add(\"hello\", 2); }"
+            "int add(int a, int b) { return a + b; } void main() { auto x = add(\"hello\", 2); }",
         );
         assert!(result.is_err());
     }
@@ -298,7 +287,7 @@ mod comprehensive_tests {
     #[test]
     fn test_argument_type_mismatch_second() {
         let result = analyze_code(
-            "int add(int a, int b) { return a + b; } void main() { auto x = add(1, \"world\"); }"
+            "int add(int a, int b) { return a + b; } void main() { auto x = add(1, \"world\"); }",
         );
         assert!(result.is_err());
     }
@@ -353,9 +342,7 @@ mod comprehensive_tests {
 
     #[test]
     fn test_assignment_same_type() {
-        assert!(
-            analyze_code("void main() { string x = \"hello\"; x = \"world\"; }").is_ok()
-        );
+        assert!(analyze_code("void main() { string x = \"hello\"; x = \"world\"; }").is_ok());
     }
 
     #[test]
@@ -390,10 +377,7 @@ mod comprehensive_tests {
 
     #[test]
     fn test_array_all_string_elements_ok() {
-        assert!(analyze_code(
-            "void main() { auto arr = [\"one\", \"two\", \"three\"]; }"
-        )
-        .is_ok());
+        assert!(analyze_code("void main() { auto arr = [\"one\", \"two\", \"three\"]; }").is_ok());
     }
 
     #[test]
@@ -411,7 +395,10 @@ mod comprehensive_tests {
     #[test]
     fn test_struct_field_initialization() {
         // Struct field initialization with values
-        assert!(analyze_code("struct Point { int x, int y } void main() { auto p = Point { x: 1, y: 2 }; }").is_ok());
+        assert!(analyze_code(
+            "struct Point { int x, int y } void main() { auto p = Point { x: 1, y: 2 }; }"
+        )
+        .is_ok());
     }
 
     #[test]
@@ -452,8 +439,7 @@ mod comprehensive_tests {
 
     #[test]
     fn test_for_condition_non_bool() {
-        let result =
-            analyze_code("void main() { for (int i = 0; \"not boolean\"; i++) { } }");
+        let result = analyze_code("void main() { for (int i = 0; \"not boolean\"; i++) { } }");
         assert!(result.is_err());
     }
 
@@ -465,8 +451,7 @@ mod comprehensive_tests {
 
     #[test]
     fn test_const_variable_immutable() {
-        let result =
-            analyze_code("void main() { const auto x = \"hello\"; x = \"world\"; }");
+        let result = analyze_code("void main() { const auto x = \"hello\"; x = \"world\"; }");
         assert!(result.is_err());
     }
 
@@ -477,8 +462,7 @@ mod comprehensive_tests {
 
     #[test]
     fn test_incompatible_pointer_types() {
-        let result =
-            analyze_code("void main() { ptr<int> p = null; ptr<string> s = p; }");
+        let result = analyze_code("void main() { ptr<int> p = null; ptr<string> s = p; }");
         assert!(result.is_err());
     }
 
@@ -490,8 +474,7 @@ mod comprehensive_tests {
 
     #[test]
     fn test_multiple_errors_accumulated() {
-        let result =
-            analyze_code("void main() { auto x = 1 + \"str\"; auto y = \"hello\" - 5; }");
+        let result = analyze_code("void main() { auto x = 1 + \"str\"; auto y = \"hello\" - 5; }");
         // Should accumulate both errors
         assert!(result.is_err());
     }
@@ -499,7 +482,7 @@ mod comprehensive_tests {
     #[test]
     fn test_function_call_string_instead_of_int() {
         let result = analyze_code(
-            "int getValue(int x) { return x; } void main() { auto x = getValue(\"oops\"); }"
+            "int getValue(int x) { return x; } void main() { auto x = getValue(\"oops\"); }",
         );
         assert!(result.is_err());
     }

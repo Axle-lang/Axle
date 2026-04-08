@@ -2,23 +2,25 @@ use axle_lexer::{tokenize, Token};
 
 #[test]
 fn test_simple_function() {
-    let source = "void main() { return; }";
+    let source = "fn main() : void { return; }";
     let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[0].token, Token::Void);
+    assert_eq!(tokens[0].token, Token::Fn);
     assert_eq!(tokens[1].token, Token::Identifier("main".to_string()));
     assert_eq!(tokens[2].token, Token::LParen);
     assert_eq!(tokens[3].token, Token::RParen);
-    assert_eq!(tokens[4].token, Token::LBrace);
+    assert_eq!(tokens[4].token, Token::Colon);
 }
 
 #[test]
 fn test_variable_declaration() {
-    let source = "int x = 42;";
+    let source = "const x : i32 = 42;";
     let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[0].token, Token::TypeInt);
+    assert_eq!(tokens[0].token, Token::Const);
     assert_eq!(tokens[1].token, Token::Identifier("x".to_string()));
-    assert_eq!(tokens[2].token, Token::Assign);
-    assert_eq!(tokens[3].token, Token::IntLiteral(42));
+    assert_eq!(tokens[2].token, Token::Colon);
+    assert_eq!(tokens[3].token, Token::TypeI32);
+    assert_eq!(tokens[4].token, Token::Assign);
+    assert_eq!(tokens[5].token, Token::IntLiteral(42));
 }
 
 #[test]
@@ -52,10 +54,10 @@ fn test_while_loop() {
 }
 
 #[test]
-fn test_struct_declaration() {
-    let source = "struct Point { f64 x, double y }";
+fn test_class_with_fields() {
+    let source = "class Point { f64 x, f64 y }";
     let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[0].token, Token::Struct);
+    assert_eq!(tokens[0].token, Token::Class);
     assert_eq!(tokens[1].token, Token::Identifier("Point".to_string()));
     assert_eq!(tokens[2].token, Token::LBrace);
 }
@@ -110,16 +112,21 @@ fn test_import_statement() {
 
 #[test]
 fn test_function_with_multiple_params() {
-    let source = "int add(int a, int b) { return a + b; }";
+    let source = "fn add(a: i32, b: i32) : i32 { return a + b; }";
     let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[0].token, Token::TypeInt);
+    assert_eq!(tokens[0].token, Token::Fn);
     assert_eq!(tokens[1].token, Token::Identifier("add".to_string()));
     assert_eq!(tokens[2].token, Token::LParen);
-    assert_eq!(tokens[3].token, Token::TypeInt);
-    assert_eq!(tokens[4].token, Token::Identifier("a".to_string()));
-    assert_eq!(tokens[5].token, Token::Comma);
-    assert_eq!(tokens[6].token, Token::TypeInt);
+    assert_eq!(tokens[3].token, Token::Identifier("a".to_string()));
+    assert_eq!(tokens[4].token, Token::Colon);
+    assert_eq!(tokens[5].token, Token::TypeI32);
+    assert_eq!(tokens[6].token, Token::Comma);
     assert_eq!(tokens[7].token, Token::Identifier("b".to_string()));
+    assert_eq!(tokens[8].token, Token::Colon);
+    assert_eq!(tokens[9].token, Token::TypeI32);
+    assert_eq!(tokens[10].token, Token::RParen);
+    assert_eq!(tokens[11].token, Token::Colon);
+    assert_eq!(tokens[12].token, Token::TypeI32);
 }
 
 #[test]
@@ -174,13 +181,13 @@ fn test_array_indexing() {
 
 #[test]
 fn test_generic_type() {
-    let source = "ArrayList<int> list;";
+    let source = "ArrayList<i32> list;";
     let tokens = tokenize(source).unwrap();
     assert!(tokens
         .iter()
         .any(|t| t.token == Token::Identifier("ArrayList".to_string())));
     assert!(tokens.iter().any(|t| t.token == Token::Less));
-    assert!(tokens.iter().any(|t| t.token == Token::TypeInt));
+    assert!(tokens.iter().any(|t| t.token == Token::TypeI32));
     assert!(tokens.iter().any(|t| t.token == Token::Greater));
 }
 
@@ -194,9 +201,9 @@ fn test_annotation() {
 
 #[test]
 fn test_type_annotation() {
-    let source = "bool x = true;";
+    let source = "boolean x = true;";
     let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[0].token, Token::TypeBool);
+    assert_eq!(tokens[0].token, Token::TypeBoolean);
     assert_eq!(tokens[1].token, Token::Identifier("x".to_string()));
     assert_eq!(tokens[2].token, Token::Assign);
     assert_eq!(tokens[3].token, Token::True);
@@ -236,23 +243,24 @@ fn test_character_literal() {
 
 #[test]
 fn test_float_type_operations() {
-    let source = "double pi = 3.14159;";
+    let source = "const f64 pi = 3.14159;";
     let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[0].token, Token::TypeDouble);
-    assert_eq!(tokens[1].token, Token::Identifier("pi".to_string()));
-    assert_eq!(tokens[2].token, Token::Assign);
-    assert_eq!(tokens[3].token, Token::FloatLiteral(3.14159));
+    assert_eq!(tokens[0].token, Token::Const);
+    assert_eq!(tokens[1].token, Token::TypeF64);
+    assert_eq!(tokens[2].token, Token::Identifier("pi".to_string()));
+    assert_eq!(tokens[3].token, Token::Assign);
+    assert_eq!(tokens[4].token, Token::FloatLiteral(3.14159));
 }
 
 #[test]
-fn test_all_java_types() {
-    let source = "byte a; short b; int c; long d; float e; double f;";
+fn test_all_axle_types() {
+    let source = "i8 a; i16 b; i32 c; i64 d; f32 e; f64 f;";
     let tokens = tokenize(source).unwrap();
-    let has_all = tokens.iter().any(|t| t.token == Token::TypeByte)
-        && tokens.iter().any(|t| t.token == Token::TypeShort)
-        && tokens.iter().any(|t| t.token == Token::TypeInt)
-        && tokens.iter().any(|t| t.token == Token::TypeLong)
-        && tokens.iter().any(|t| t.token == Token::TypeFloat)
-        && tokens.iter().any(|t| t.token == Token::TypeDouble);
+    let has_all = tokens.iter().any(|t| t.token == Token::TypeI8)
+        && tokens.iter().any(|t| t.token == Token::TypeI16)
+        && tokens.iter().any(|t| t.token == Token::TypeI32)
+        && tokens.iter().any(|t| t.token == Token::TypeI64)
+        && tokens.iter().any(|t| t.token == Token::TypeF32)
+        && tokens.iter().any(|t| t.token == Token::TypeF64);
     assert!(has_all);
 }

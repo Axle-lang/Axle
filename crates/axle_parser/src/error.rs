@@ -1,5 +1,5 @@
+use axle_ast::LexError;
 use axle_ast::Span;
-use axle_lexer::LexError;
 use std::fmt;
 
 /// Parse error with position information

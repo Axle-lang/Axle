@@ -40,12 +40,12 @@ fn test_block_comment_multiline() {
 
 #[test]
 fn test_doc_comment_preserved() {
-    let tokens = tokenize("/// This is a doc comment\nfunction foo() : void {}").unwrap();
+    let tokens = tokenize("/// This is a doc comment\nfn foo() : void {}").unwrap();
     assert_eq!(
         tokens[0].token,
         Token::DocComment("This is a doc comment".to_string())
     );
-    assert_eq!(tokens[1].token, Token::Function);
+    assert_eq!(tokens[1].token, Token::Fn);
     assert_eq!(tokens[2].token, Token::Identifier("foo".to_string()));
 }
 
@@ -77,12 +77,12 @@ fn test_multiple_doc_comments() {
 
 #[test]
 fn test_comment_at_line_end() {
-    let tokens = tokenize("function main() { // entry point\n}").unwrap();
-    let has_function = tokens.iter().any(|t| t.token == Token::Function);
+    let tokens = tokenize("fn main() : i32 { // entry point\n}").unwrap();
+    let has_fn = tokens.iter().any(|t| t.token == Token::Fn);
     let has_doc = tokens
         .iter()
         .any(|t| matches!(t.token, Token::DocComment(_)));
-    assert!(has_function);
+    assert!(has_fn);
     assert!(!has_doc); // Regular comment is skipped
 }
 

@@ -242,7 +242,7 @@ mod tests {
     fn test_variable_decl() {
         let var = VariableDecl {
             name: "x".to_string(),
-            var_type: Some(AxleType::Int),
+            var_type: Some(AxleType::I32),
             initializer: None,
             mutability: Mutability::Mutable,
             is_shared: false,
@@ -273,16 +273,16 @@ mod tests {
             params: vec![
                 Parameter {
                     name: "a".to_string(),
-                    param_type: AxleType::Int,
+                    param_type: AxleType::I32,
                     span: Span::new(0, 1),
                 },
                 Parameter {
                     name: "b".to_string(),
-                    param_type: AxleType::Int,
+                    param_type: AxleType::I32,
                     span: Span::new(2, 3),
                 },
             ],
-            return_type: AxleType::Int,
+            return_type: AxleType::I32,
             body: Block::empty(Span::new(0, 0)),
             throws: vec![],
             is_synchronized: false,
@@ -291,7 +291,7 @@ mod tests {
         };
         assert_eq!(func.name, "add");
         assert_eq!(func.params.len(), 2);
-        assert_eq!(func.return_type, AxleType::Int);
+        assert_eq!(func.return_type, AxleType::I32);
     }
 
     #[test]

@@ -7,21 +7,28 @@ fn test_const_keyword() {
 }
 
 #[test]
-fn test_function_keyword() {
+fn test_fn_keyword() {
+    let tokens = tokenize("fn").unwrap();
+    assert_eq!(tokens[0].token, Token::Fn);
+}
+
+#[test]
+fn test_function_is_identifier() {
+    // In TS-like syntax, "function" is not a keyword, it's an identifier
     let tokens = tokenize("function").unwrap();
-    assert_eq!(tokens[0].token, Token::Function);
+    assert_eq!(tokens[0].token, Token::Identifier("function".to_string()));
+}
+
+#[test]
+fn test_let_keyword() {
+    let tokens = tokenize("let").unwrap();
+    assert_eq!(tokens[0].token, Token::Let);
 }
 
 #[test]
 fn test_class_keyword() {
     let tokens = tokenize("class").unwrap();
     assert_eq!(tokens[0].token, Token::Class);
-}
-
-#[test]
-fn test_struct_keyword() {
-    let tokens = tokenize("struct").unwrap();
-    assert_eq!(tokens[0].token, Token::Struct);
 }
 
 #[test]
@@ -55,15 +62,15 @@ fn test_literal_keywords() {
 }
 
 #[test]
-fn test_type_keywords() {
-    let tokens = tokenize("byte short int long float double bool char string").unwrap();
-    assert_eq!(tokens[0].token, Token::TypeByte);
-    assert_eq!(tokens[1].token, Token::TypeShort);
-    assert_eq!(tokens[2].token, Token::TypeInt);
-    assert_eq!(tokens[3].token, Token::TypeLong);
-    assert_eq!(tokens[4].token, Token::TypeFloat);
-    assert_eq!(tokens[5].token, Token::TypeDouble);
-    assert_eq!(tokens[6].token, Token::TypeBool);
+fn test_axle_primitive_types() {
+    let tokens = tokenize("i8 i16 i32 i64 f32 f64 boolean char string").unwrap();
+    assert_eq!(tokens[0].token, Token::TypeI8);
+    assert_eq!(tokens[1].token, Token::TypeI16);
+    assert_eq!(tokens[2].token, Token::TypeI32);
+    assert_eq!(tokens[3].token, Token::TypeI64);
+    assert_eq!(tokens[4].token, Token::TypeF32);
+    assert_eq!(tokens[5].token, Token::TypeF64);
+    assert_eq!(tokens[6].token, Token::TypeBoolean);
     assert_eq!(tokens[7].token, Token::TypeChar);
     assert_eq!(tokens[8].token, Token::TypeString);
 }
@@ -138,4 +145,27 @@ fn test_async_keyword() {
 fn test_await_keyword() {
     let tokens = tokenize("await").unwrap();
     assert_eq!(tokens[0].token, Token::Await);
+}
+
+#[test]
+fn test_qualifier_keywords() {
+    let tokens = tokenize("final static inline abstract").unwrap();
+    assert_eq!(tokens[0].token, Token::Final);
+    assert_eq!(tokens[1].token, Token::Static);
+    assert_eq!(tokens[2].token, Token::Inline);
+    assert_eq!(tokens[3].token, Token::Abstract);
+}
+
+#[test]
+fn test_visibility_keywords() {
+    let tokens = tokenize("public private protected").unwrap();
+    assert_eq!(tokens[0].token, Token::Public);
+    assert_eq!(tokens[1].token, Token::Private);
+    assert_eq!(tokens[2].token, Token::Protected);
+}
+
+#[test]
+fn test_finally_keyword() {
+    let tokens = tokenize("finally").unwrap();
+    assert_eq!(tokens[0].token, Token::Finally);
 }

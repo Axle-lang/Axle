@@ -8,9 +8,8 @@
 //! 5. Code generation (AST → LLVM IR)
 
 use crate::errors;
-use axle_ast::Program;
+use axle_ast::{tokenize, Program};
 use axle_codegen;
-use axle_lexer;
 use axle_parser;
 use axle_safety::SafetyAnalyzer;
 use axle_sema::{self, TypedProgram};
@@ -27,7 +26,7 @@ use axle_sema::{self, TypedProgram};
 #[allow(clippy::result_unit_err)]
 fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, TypedProgram), ()> {
     // Pass 1: Tokenize
-    let tokens = match axle_lexer::tokenize(source) {
+    let tokens = match tokenize(source) {
         Ok(t) => t,
         Err(lex_errors) => {
             errors::print_lex_errors(path, source, &lex_errors);

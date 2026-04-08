@@ -14,8 +14,7 @@ pub mod types;
 pub use error::ParseError;
 pub use parser::Parser;
 
-use axle_ast::Program;
-use axle_lexer::SpannedToken;
+use axle_ast::{Program, SpannedToken};
 
 /// Main parsing entry point
 /// Input: tokens from lexer
@@ -42,8 +41,8 @@ pub fn parse(tokens: Vec<SpannedToken>) -> Result<Program, Vec<ParseError>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_ast::tokenize;
     use axle_ast::DeclarationKind;
-    use axle_lexer::tokenize;
 
     #[test]
     fn test_parse_empty_program() {

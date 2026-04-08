@@ -96,7 +96,7 @@ fn test_all_samples_lexable() {
 fn test_sample_hello_world() {
     let source = r#"
 /// Classic Hello World program
-function main() : void {
+fn main() : void {
     print("Hello, Axle!");
 }
 "#;
@@ -109,38 +109,37 @@ function main() : void {
 #[test]
 fn test_sample_with_all_types() {
     let source = r#"
-function demo() : void {
-    byte byte_val = 127;
-    short short_val = 32767;
-    int int_val = 2147483647;
-    long long_val = 9223372036854775807;
+fn demo() : void {
+    const byte_val : i8 = 127;
+    const short_val : i16 = 32767;
+    const int_val : i32 = 2147483647;
+    const long_val : i64 = 9223372036854775807;
 
-    float float_val = 3.14;
-    double double_val = 2.718;
+    const float_val : f32 = 3.14;
+    const double_val : f64 = 2.718;
 
-    bool bool_val = true;
-    char char_val = 'A';
-    string string_val = "Hello";
-    void void_val;
+    const bool_val : boolean = true;
+    const char_val : char = 'A';
+    const string_val : string = "Hello";
 }
 "#;
 
     let tokens = tokenize(source).unwrap();
     assert!(tokens
         .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeByte)));
+        .any(|t| matches!(t.token, axle_lexer::Token::TypeI8)));
     assert!(tokens
         .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeLong)));
+        .any(|t| matches!(t.token, axle_lexer::Token::TypeI64)));
     assert!(tokens
         .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeShort)));
+        .any(|t| matches!(t.token, axle_lexer::Token::TypeI16)));
     assert!(tokens
         .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeDouble)));
+        .any(|t| matches!(t.token, axle_lexer::Token::TypeF64)));
     assert!(tokens
         .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::TypeBool)));
+        .any(|t| matches!(t.token, axle_lexer::Token::TypeBoolean)));
     assert!(tokens
         .iter()
         .any(|t| matches!(t.token, axle_lexer::Token::TypeChar)));
@@ -152,7 +151,7 @@ function demo() : void {
 #[test]
 fn test_sample_complex_tokens() {
     let source = r#"
-function fibonacci(n: i32) : i64 throws {
+fn fibonacci(n: i32) : i64 throws {
     if (n <= 1) {
         return n;
     }
@@ -160,7 +159,7 @@ function fibonacci(n: i32) : i64 throws {
 }
 
 class Calculator {
-    function main() : void {
+    fn main() : void {
         try {
             for i in 0..20 {
                 i64 result = fibonacci(i);
@@ -180,7 +179,7 @@ class Calculator {
 
     assert!(tokens
         .iter()
-        .any(|t| matches!(t.token, axle_lexer::Token::Function)));
+        .any(|t| matches!(t.token, axle_lexer::Token::TypeI64)));
     assert!(tokens
         .iter()
         .any(|t| matches!(t.token, axle_lexer::Token::Class)));

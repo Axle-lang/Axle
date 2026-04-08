@@ -301,7 +301,7 @@ fn test_is_malloc_with_generic_args() {
                 Span::new(0, 6),
             )),
             args: vec![],
-            generic_args: vec![axle_ast::types::AxleType::Int],
+            generic_args: vec![axle_ast::types::AxleType::I32],
         },
         Span::new(0, 10),
     );

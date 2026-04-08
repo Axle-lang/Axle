@@ -1,11 +1,11 @@
 use crate::error::ParseError;
 use crate::operator::{infix_binding_power, postfix_binding_power};
 use crate::parser::Parser;
+use axle_ast::Token;
 use axle_ast::{
     AxleType, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, Span, StringPart,
     UnaryOp,
 };
-use axle_lexer::Token;
 
 // Binding power for unary prefix operators (*, &, ++, --)
 const PREFIX_BINDING_POWER: u8 = 27;
@@ -679,7 +679,7 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_lexer::tokenize;
+    use axle_ast::tokenize;
 
     fn parse_expr_ok(source: &str) -> Expression {
         let tokens = tokenize(source).expect("Lexer failed");

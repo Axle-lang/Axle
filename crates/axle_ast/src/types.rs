@@ -1,20 +1,24 @@
 /// Representation of an Axle type in the AST.
 /// At this stage, types are NOT yet resolved (no type-checking).
-///
-/// Axle uses Java-style type names (not Rust-style i32, u64, etc).
 #[derive(Debug, Clone, PartialEq)]
 pub enum AxleType {
-    // === Primitives (Java-style, never nullable) ===
-    Byte,       // 8 bits signed (Java byte, ptr<byte> for raw data)
-    Short,      // 16 bits signed (Java short)
-    Int,        // 32 bits signed (Java int)
-    Long,       // 64 bits signed (Java long)
-    Float,      // 32 bits float (Java float)
-    Double,     // 64 bits float (Java double)
-    Boolean,    // true/false (Java boolean)
-    Char,       // Unicode codepoint 32 bits (Java char)
-    StringType, // Immutable string (not a reference, a value)
-    Void,       // No return value
+    // === Primitives (Axle low-level) ===
+    I8,
+    I16,
+    I32,
+    I64,
+    F32,
+    F64,
+    Boolean,
+    Char,
+    String,
+    Void,
+
+    // === Named types ===
+    Named {
+        name: String,
+        generic_args: Vec<AxleType>,
+    },
 
     // === Compound ===
     /// Pointer: ptr<T>
@@ -31,13 +35,6 @@ pub enum AxleType {
 
     /// Tuple: (T1, T2, ...)
     Tuple(Vec<AxleType>),
-
-    /// Named type (struct, class, interface, enum, type alias)
-    /// Resolved later by axle_sema
-    Named {
-        name: String,
-        generic_args: Vec<AxleType>,
-    },
 
     /// Future<T> — return type of spawn (thread pool native)
     Future(Box<AxleType>),
@@ -67,38 +64,39 @@ impl AxleType {
     pub fn is_primitive(&self) -> bool {
         matches!(
             self,
-            AxleType::Byte
-                | AxleType::Short
-                | AxleType::Int
-                | AxleType::Long
-                | AxleType::Float
-                | AxleType::Double
+            AxleType::I8
+                | AxleType::I16
+                | AxleType::I32
+                | AxleType::I64
+                | AxleType::F32
+                | AxleType::F64
                 | AxleType::Boolean
                 | AxleType::Char
+                | AxleType::String
         )
     }
 
     pub fn is_numeric(&self) -> bool {
         matches!(
             self,
-            AxleType::Byte
-                | AxleType::Short
-                | AxleType::Int
-                | AxleType::Long
-                | AxleType::Float
-                | AxleType::Double
+            AxleType::I8
+                | AxleType::I16
+                | AxleType::I32
+                | AxleType::I64
+                | AxleType::F32
+                | AxleType::F64
         )
     }
 
     pub fn is_integer(&self) -> bool {
         matches!(
             self,
-            AxleType::Byte | AxleType::Short | AxleType::Int | AxleType::Long
+            AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64
         )
     }
 
     pub fn is_float(&self) -> bool {
-        matches!(self, AxleType::Float | AxleType::Double)
+        matches!(self, AxleType::F32 | AxleType::F64)
     }
 
     pub fn is_future(&self) -> bool {
@@ -120,48 +118,52 @@ mod tests {
     #[test]
     fn test_is_void() {
         assert!(AxleType::Void.is_void());
-        assert!(!AxleType::Int.is_void());
+        assert!(!AxleType::I32.is_void());
     }
 
     #[test]
     fn test_is_primitive() {
-        assert!(AxleType::Int.is_primitive());
+        assert!(AxleType::I32.is_primitive());
         assert!(AxleType::Boolean.is_primitive());
-        assert!(!AxleType::StringType.is_primitive());
-        assert!(!AxleType::Pointer(Box::new(AxleType::Int)).is_primitive());
+        let custom = AxleType::Named {
+            name: "MyClass".to_string(),
+            generic_args: vec![],
+        };
+        assert!(!custom.is_primitive());
+        assert!(!AxleType::Pointer(Box::new(AxleType::I32)).is_primitive());
     }
 
     #[test]
     fn test_is_numeric() {
-        assert!(AxleType::Int.is_numeric());
-        assert!(AxleType::Double.is_numeric());
+        assert!(AxleType::I32.is_numeric());
+        assert!(AxleType::F64.is_numeric());
         assert!(!AxleType::Boolean.is_numeric());
     }
 
     #[test]
     fn test_is_integer() {
-        assert!(AxleType::Int.is_integer());
-        assert!(AxleType::Long.is_integer());
-        assert!(!AxleType::Float.is_integer());
+        assert!(AxleType::I32.is_integer());
+        assert!(AxleType::I64.is_integer());
+        assert!(!AxleType::F32.is_integer());
     }
 
     #[test]
     fn test_is_float() {
-        assert!(AxleType::Float.is_float());
-        assert!(AxleType::Double.is_float());
-        assert!(!AxleType::Int.is_float());
+        assert!(AxleType::F32.is_float());
+        assert!(AxleType::F64.is_float());
+        assert!(!AxleType::I32.is_float());
     }
 
     #[test]
     fn test_pointer_type() {
-        let ptr = AxleType::Pointer(Box::new(AxleType::Int));
+        let ptr = AxleType::Pointer(Box::new(AxleType::I32));
         assert!(!ptr.is_primitive());
     }
 
     #[test]
     fn test_array_type() {
         let arr = AxleType::Array {
-            element_type: Box::new(AxleType::Int),
+            element_type: Box::new(AxleType::I32),
             size: Some(10),
         };
         assert!(!arr.is_primitive());
@@ -178,7 +180,11 @@ mod tests {
 
     #[test]
     fn test_future_type() {
-        let future = AxleType::Future(Box::new(AxleType::Int));
+        let i32_type = AxleType::Named {
+            name: "i32".to_string(),
+            generic_args: vec![],
+        };
+        let future = AxleType::Future(Box::new(i32_type));
         assert!(!future.is_primitive());
     }
 }

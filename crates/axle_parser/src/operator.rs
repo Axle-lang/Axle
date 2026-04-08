@@ -1,5 +1,5 @@
 use axle_ast::BinaryOp;
-use axle_lexer::Token;
+use axle_ast::Token;
 
 /// Get infix operator binding power (left_bp, right_bp)
 pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {

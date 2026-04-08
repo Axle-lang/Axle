@@ -1,9 +1,9 @@
+use crate::stdlib_loader::StdlibLoader;
 use crate::{
     stdlib_loader::{StdlibDecl, StdlibDeclKind},
     NodeKey, ScopeKind, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
     TypeChecker, TypedProgram,
 };
-use crate::stdlib_loader::StdlibLoader;
 use axle_ast::{
     AxleType, BinaryOp, Block, Declaration, DeclarationKind, Expression, ExpressionKind,
     Mutability, Program, Statement, StatementKind,
@@ -83,9 +83,9 @@ impl Analyzer {
             ("print", vec![AxleType::Inferred], AxleType::Void),
             ("println", vec![AxleType::Inferred], AxleType::Void),
             // System
-            ("exit", vec![AxleType::Int], AxleType::Void),
-            ("sleep", vec![AxleType::Long], AxleType::Void),
-            ("now", vec![], AxleType::Long),
+            ("exit", vec![AxleType::I32], AxleType::Void),
+            ("sleep", vec![AxleType::I64], AxleType::Void),
+            ("now", vec![], AxleType::I64),
         ];
 
         for (name, params, return_type) in builtins {
@@ -843,10 +843,10 @@ impl Analyzer {
     /// Inner dispatch for expression type inference (does not write type_map).
     fn infer_expr_type_inner(&mut self, expr: &Expression) -> SemanticResult<AxleType> {
         match &expr.kind {
-            ExpressionKind::IntLiteral(_) => Ok(AxleType::Int),
-            ExpressionKind::FloatLiteral(_) => Ok(AxleType::Double),
+            ExpressionKind::IntLiteral(_) => Ok(AxleType::I32),
+            ExpressionKind::FloatLiteral(_) => Ok(AxleType::F64),
             ExpressionKind::StringLiteral(_) | ExpressionKind::StringInterpolation(_) => {
-                Ok(AxleType::StringType)
+                Ok(AxleType::String)
             }
             ExpressionKind::BoolLiteral(_) => Ok(AxleType::Boolean),
             ExpressionKind::CharLiteral(_) => Ok(AxleType::Char),
@@ -1151,8 +1151,8 @@ impl Analyzer {
         let right_norm = TypeChecker::normalize(right);
 
         // String + String = concatenation
-        if left_norm == AxleType::StringType && right_norm == AxleType::StringType {
-            return Ok(AxleType::StringType);
+        if left_norm == AxleType::String && right_norm == AxleType::String {
+            return Ok(AxleType::String);
         }
         // Numeric addition (allow Inferred since it can be any type)
         let left_is_numeric =

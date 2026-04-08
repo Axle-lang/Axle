@@ -54,10 +54,7 @@ fn main() {
         }) => {
             let output_name = output.unwrap_or_else(|| {
                 // Default: use input basename without extension (hello.axle → hello.exe)
-                let stem = input
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("a");
+                let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("a");
                 if cfg!(windows) {
                     format!("{}.exe", stem)
                 } else {
@@ -108,9 +105,10 @@ fn build_command(input: &PathBuf, output: &str) -> Result<(), String> {
     let source = fs::read_to_string(input)
         .map_err(|e| format!("Failed to read {}: {}", input.display(), e))?;
 
-    let path = input.to_str().ok_or_else(||
-        format!("Input path is not valid UTF-8: {}", input.display())
-    )?.to_string();
+    let path = input
+        .to_str()
+        .ok_or_else(|| format!("Input path is not valid UTF-8: {}", input.display()))?
+        .to_string();
 
     // Run compilation pipeline (lexer → parser → sema → safety → codegen)
     // Pipeline prints errors directly to stderr; we just propagate the failure
@@ -130,9 +128,10 @@ fn check_command(input: &PathBuf) -> Result<(), String> {
     let source = fs::read_to_string(input)
         .map_err(|e| format!("Failed to read {}: {}", input.display(), e))?;
 
-    let path = input.to_str().ok_or_else(||
-        format!("Input path is not valid UTF-8: {}", input.display())
-    )?.to_string();
+    let path = input
+        .to_str()
+        .ok_or_else(|| format!("Input path is not valid UTF-8: {}", input.display()))?
+        .to_string();
 
     // Run check pipeline (lexer → parser → sema → safety, no codegen)
     // Pipeline prints errors directly to stderr; we just propagate the failure
@@ -148,9 +147,10 @@ fn run_command(input: &PathBuf) -> Result<(), String> {
     let source = fs::read_to_string(input)
         .map_err(|e| format!("Failed to read {}: {}", input.display(), e))?;
 
-    let path = input.to_str().ok_or_else(||
-        format!("Input path is not valid UTF-8: {}", input.display())
-    )?.to_string();
+    let path = input
+        .to_str()
+        .ok_or_else(|| format!("Input path is not valid UTF-8: {}", input.display()))?
+        .to_string();
 
     // Run compilation pipeline to get LLVM IR
     // Pipeline prints errors directly to stderr; we just propagate the failure
@@ -185,7 +185,11 @@ fn execute_ir_with_lli(ir: &str) -> Result<(), String> {
 
     // Clean up temp directory; log any failures but don't stop execution
     if let Err(e) = fs::remove_dir_all(&temp_dir) {
-        eprintln!("warning: failed to clean up temp directory {}: {}", temp_dir.display(), e);
+        eprintln!(
+            "warning: failed to clean up temp directory {}: {}",
+            temp_dir.display(),
+            e
+        );
     }
 
     // Exit with the same code as lli, or 1 if the process was killed by a signal

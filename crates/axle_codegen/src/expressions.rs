@@ -199,7 +199,10 @@ impl<'ctx> Codegen<'ctx> {
 
         let bytes = s.as_bytes();
         // +1 for the null terminator required by C string conventions
-        let array_type = self.context.i8_type().array_type(bytes.len() as u32 + C_STRING_NULL_TERMINATOR);
+        let array_type = self
+            .context
+            .i8_type()
+            .array_type(bytes.len() as u32 + C_STRING_NULL_TERMINATOR);
         let global = self.module.add_global(
             array_type,
             None,
@@ -406,8 +409,12 @@ impl<'ctx> Codegen<'ctx> {
             BinaryOp::Mod => Err(CodegenError::Internal {
                 message: "Modulo (%) not yet implemented for floats".to_string(),
             }),
-            BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Less | BinaryOp::LessEq |
-            BinaryOp::Greater | BinaryOp::GreaterEq => Err(CodegenError::Internal {
+            BinaryOp::Eq
+            | BinaryOp::NotEq
+            | BinaryOp::Less
+            | BinaryOp::LessEq
+            | BinaryOp::Greater
+            | BinaryOp::GreaterEq => Err(CodegenError::Internal {
                 message: "Comparison operators not yet implemented for floats".to_string(),
             }),
             BinaryOp::And | BinaryOp::Or => Err(CodegenError::Internal {
@@ -576,19 +583,19 @@ impl<'ctx> Codegen<'ctx> {
             })?;
 
         let (format_str, printf_arg, printf_fn_name) = match &arg_type {
-            AxleType::Int => {
+            AxleType::I32 => {
                 let fmt = self.codegen_string_literal("%d")?;
                 (fmt, arg_value, "axle_printf_d")
             }
-            AxleType::Long => {
+            AxleType::I64 => {
                 let fmt = self.codegen_string_literal("%ld")?;
                 (fmt, arg_value, "axle_printf_d")
             }
-            AxleType::Float => {
+            AxleType::F32 => {
                 let fmt = self.codegen_string_literal("%f")?;
                 (fmt, arg_value, "axle_printf_f")
             }
-            AxleType::Double => {
+            AxleType::F64 => {
                 // Use max precision format for floating-point display
                 let fmt = self.codegen_string_literal(FMT_F64_PRECISION)?;
                 (fmt, arg_value, "axle_printf_f")
@@ -601,7 +608,7 @@ impl<'ctx> Codegen<'ctx> {
                 let fmt = self.codegen_string_literal("%c")?;
                 (fmt, arg_value, "axle_printf_d")
             }
-            AxleType::StringType => {
+            AxleType::String => {
                 let fmt = self.codegen_string_literal("%s")?;
                 let string_ptr = arg_value.into_struct_value();
                 let ptr_val = self
@@ -782,7 +789,7 @@ mod tests {
         let mut codegen = Codegen::new(context, "test");
 
         let expr =
-            Expression::with_type(ExpressionKind::IntLiteral(42), Span::dummy(), AxleType::Int);
+            Expression::with_type(ExpressionKind::IntLiteral(42), Span::dummy(), AxleType::I32);
 
         let result = codegen.codegen_expression(&expr);
         assert!(result.is_ok());
@@ -797,7 +804,7 @@ mod tests {
         let expr = Expression::with_type(
             ExpressionKind::FloatLiteral(3.14),
             Span::dummy(),
-            AxleType::Double,
+            AxleType::F64,
         );
 
         let result = codegen.codegen_expression(&expr);
