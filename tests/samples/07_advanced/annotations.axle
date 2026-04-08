@@ -1,0 +1,14 @@
+@Deprecated("Use newFunction instead")
+fn oldFunction() : void {
+    print("This is deprecated");
+}
+
+@Test
+fn testSomething() : void {
+    print("Testing...");
+}
+
+fn main() : void {
+    oldFunction();
+    testSomething();
+}

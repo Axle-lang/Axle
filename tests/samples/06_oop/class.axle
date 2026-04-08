@@ -1,0 +1,20 @@
+class Animal {
+    name : string,
+    age : i32,
+
+    fn speak() : void {
+        print("Some sound");
+    }
+}
+
+class Dog extends Animal {
+    fn speak() : void {
+        print("Woof!");
+    }
+}
+
+fn main() : void {
+    let dog : Dog = new Dog();
+    dog.name = "Buddy";
+    dog.speak();
+}

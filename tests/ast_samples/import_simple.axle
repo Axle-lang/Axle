@@ -1,5 +1,0 @@
-import { sqrt, pow } from "std/math";
-
-void main() {
-    int x = 16;
-}

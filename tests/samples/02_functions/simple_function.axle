@@ -1,0 +1,7 @@
+fn greet(name : string) : void {
+    print(name);
+}
+
+fn main() : void {
+    greet("Alice");
+}

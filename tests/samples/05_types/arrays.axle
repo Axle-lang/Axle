@@ -1,0 +1,10 @@
+fn main() : void {
+    let numbers : i32[] = [1, 2, 3, 4, 5];
+    let first : i32 = numbers[0];
+    let last : i32 = numbers[4];
+
+    let strings : string[] = ["hello", "world"];
+    for i in 0..strings.len() {
+        print(strings[i]);
+    }
+}

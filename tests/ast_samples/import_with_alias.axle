@@ -1,6 +1,0 @@
-import { ArrayList as List, HashMap as Map } from "std/collections";
-
-void main() {
-    List<int> numbers = new List<int>();
-    Map<string, int> cache = new Map<string, int>();
-}

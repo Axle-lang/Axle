@@ -1,0 +1,7 @@
+export fn greet(name : string) : void {
+    print("Hello, " + name);
+}
+
+fn main() : void {
+    greet("World");
+}

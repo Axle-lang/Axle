@@ -1,7 +1,0 @@
-void main() {
-    char a = 'A';
-    char digit = '5';
-    char newline = '\n';
-    char tab = '\t';
-    char quote = '\'';
-}

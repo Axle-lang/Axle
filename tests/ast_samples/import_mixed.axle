@@ -1,8 +1,0 @@
-import { String, Integer, Boolean } from "std/types";
-import { printf, sprintf as format } from "std/io";
-import { Thread, Channel } from "std/thread";
-
-void main() {
-    String message = "Hello, async world!";
-    printf("%s\n", message);
-}

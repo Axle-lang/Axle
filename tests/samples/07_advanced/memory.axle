@@ -1,0 +1,9 @@
+fn main() : void {
+    let ptr : ptr<i32> = malloc(4);
+    *ptr = 42;
+
+    let value : i32 = *ptr;
+    print(value);
+
+    free(ptr);
+}

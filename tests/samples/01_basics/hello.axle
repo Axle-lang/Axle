@@ -1,0 +1,4 @@
+/// Classic Hello World program
+fn main() : void {
+    print("Hello, Axle!");
+}

@@ -1,0 +1,13 @@
+fn strlen(s : string) : i32 {
+    return 0;
+}
+
+fn concat(a : string, b : string) : string {
+    return a + b;
+}
+
+fn main() : void {
+    let greeting : string = "Hello";
+    let name : string = "World";
+    let message : string = concat(greeting, " " + name);
+}

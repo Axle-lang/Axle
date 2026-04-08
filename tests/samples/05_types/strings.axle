@@ -1,0 +1,10 @@
+fn main() : void {
+    let simple : string = "hello";
+    let escaped : string = "hello\nworld\ttab";
+    let quoted : string = "She said \"hi\"";
+    let backslash : string = "path\\to\\file";
+
+    let name : string = "Alice";
+    let age : i32 = 30;
+    let message : string = "Hello ${name}, age ${age}";
+}

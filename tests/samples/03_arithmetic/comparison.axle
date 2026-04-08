@@ -1,0 +1,17 @@
+fn main() : void {
+    let a : i32 = 10;
+    let b : i32 = 3;
+
+    let add : i32 = a + b;
+    let sub : i32 = a - b;
+    let mul : i32 = a * b;
+    let div : i32 = a / b;
+    let mod : i32 = a % b;
+
+    let eq : boolean = (a == b);
+    let ne : boolean = (a != b);
+    let lt : boolean = (a < b);
+    let le : boolean = (a <= b);
+    let gt : boolean = (a > b);
+    let ge : boolean = (a >= b);
+}

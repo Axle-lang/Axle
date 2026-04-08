@@ -1,0 +1,25 @@
+class DivisionByZeroException extends Exception {
+    value : i32,
+    message : string,
+
+    constructor(val : i32) {
+        this.value = val;
+        this.message = "Cannot divide by zero";
+    }
+}
+
+fn divide(a : i32, b : i32) : i32 throws DivisionByZeroException {
+    if (b == 0) {
+        throw DivisionByZeroException(b);
+    }
+    return a / b;
+}
+
+fn main() : void {
+    try {
+        let result : i32 = divide(10, 0);
+        print(result);
+    } catch (DivisionByZeroException e) {
+        print("Math error: " + e.message);
+    }
+}
