@@ -1,0 +1,47 @@
+/// Comprehensive test of all field modifiers: visibility, final, volatile
+
+struct SecureConfig {
+    public final apiKey : string,
+    private final secretToken : string,
+    protected final masterKey : string,
+    public volatile debugMode : boolean,
+    private volatile internalState : i32,
+    protected volatile healthStatus : string
+}
+
+class ConcurrentCache {
+    public readonly : atomic<i32>,
+    private volatile count : i32,
+    protected final version : i64,
+    public final timestamp : i64,
+    private final checksum : string
+}
+
+struct MixedModifiers {
+    public data : string,
+    public final immutable : string,
+    public volatile changing : i32,
+    private internal : i32,
+    private final constant : i64,
+    protected sensitive : string,
+    protected final config : string,
+    protected volatile runtime : boolean
+}
+
+fn inspectSecureConfig() : void {
+    let cfg : SecureConfig;
+}
+
+fn inspectCache() : void {
+    let cache : ConcurrentCache;
+}
+
+fn inspectMixed() : void {
+    let m : MixedModifiers;
+}
+
+fn main() : void {
+    inspectSecureConfig();
+    inspectCache();
+    inspectMixed();
+}

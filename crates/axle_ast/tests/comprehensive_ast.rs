@@ -1064,14 +1064,20 @@ fn test_decl_struct_with_fields() {
         name: "x".to_string(),
         field_type: AxleType::I32,
         annotations: vec![],
+        visibility: Visibility::Private,
         is_shared: false,
+        is_final: false,
+        is_volatile: false,
         span: Span::new(18, 19),
     };
     let field2 = StructField {
         name: "y".to_string(),
         field_type: AxleType::I32,
         annotations: vec![],
+        visibility: Visibility::Private,
         is_shared: false,
+        is_final: false,
+        is_volatile: false,
         span: Span::new(24, 25),
     };
     let struct_decl = StructDecl {

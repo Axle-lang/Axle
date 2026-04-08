@@ -1,5 +1,5 @@
 //! Integration tests for axle CLI pipeline
-//! Tests all lexer samples and integration test fixtures
+//! Tests all sample .axle files organized in tests/samples/ directory
 
 use axle_cli::pipeline::run_check_pipeline;
 use std::fs;
@@ -15,37 +15,42 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
+/// Recursively collect all .axle files from a directory
+fn collect_axle_files(dir: &PathBuf) -> Vec<PathBuf> {
+    let mut files = vec![];
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() && path.extension().map(|x| x == "axle").unwrap_or(false) {
+                files.push(path);
+            } else if path.is_dir() {
+                files.extend(collect_axle_files(&path));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
 // ========== DYNAMIC SAMPLE SCANNER ==========
-// Tests all .axle files in tests/lexer_samples/ by scanning at runtime
+// Tests all .axle files in tests/samples/ by scanning at runtime
 
 #[test]
 fn all_lexer_samples_pass_full_pipeline() {
-    let samples_dir = workspace_root().join("tests/lexer_samples");
+    let samples_dir = workspace_root().join("tests/samples");
 
     let mut failures = vec![];
     let mut success_count = 0;
 
     if !samples_dir.exists() {
-        panic!("lexer_samples directory not found at: {:?}", samples_dir);
+        panic!("samples directory not found at: {:?}", samples_dir);
     }
 
-    let mut files: Vec<_> = fs::read_dir(&samples_dir)
-        .expect("cannot read lexer_samples dir")
-        .filter_map(|e| {
-            let e = e.ok()?;
-            let p = e.path();
-            if p.extension().map(|x| x == "nx").unwrap_or(false) {
-                Some(p)
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    files.sort();
+    let files = collect_axle_files(&samples_dir);
 
     for path in files {
-        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let relative = path.strip_prefix(&samples_dir).unwrap();
+        let name = relative.to_string_lossy().to_string();
         let source = fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("IO error reading {}: {}", name, e));
 
@@ -59,7 +64,7 @@ fn all_lexer_samples_pass_full_pipeline() {
     }
 
     println!("\n========== RESULTS ==========");
-    println!("Passed: {}/25", success_count);
+    println!("Passed: {}", success_count);
     if !failures.is_empty() {
         println!("Failed: {:?}", failures);
     }
@@ -71,53 +76,6 @@ fn all_lexer_samples_pass_full_pipeline() {
         failures
     );
 }
-
-// ========== INDIVIDUAL SAMPLE TESTS ==========
-// Per-sample macro tests for granular CI output
-
-macro_rules! sample_test {
-    ($test_name:ident, $filename:literal) => {
-        #[test]
-        fn $test_name() {
-            let path = workspace_root().join("tests/lexer_samples").join($filename);
-            assert!(path.exists(), "Sample file not found: {}", $filename);
-            let source =
-                fs::read_to_string(&path).unwrap_or_else(|_| panic!("Cannot read {}", $filename));
-            assert!(
-                run_check_pipeline(&source, $filename).is_ok(),
-                "Pipeline failed for {}",
-                $filename
-            );
-        }
-    };
-}
-
-// All 25 sample tests
-sample_test!(sample_01_hello, "01_hello.axle");
-sample_test!(sample_02_variables, "02_variables.axle");
-sample_test!(sample_03_arithmetic, "03_arithmetic.axle");
-sample_test!(sample_04_control_flow, "04_control_flow.axle");
-sample_test!(sample_05_for_loop, "05_for_loop.axle");
-sample_test!(sample_06_function_types, "06_function_types.axle");
-sample_test!(sample_07_struct, "07_struct.axle");
-sample_test!(sample_08_class, "08_class.axle");
-sample_test!(sample_09_arrays, "09_arrays.axle");
-sample_test!(sample_10_strings, "10_strings.axle");
-sample_test!(sample_11_numbers, "11_numbers.axle");
-sample_test!(sample_12_characters, "12_characters.axle");
-sample_test!(sample_13_booleans, "13_booleans.axle");
-sample_test!(sample_14_operators, "14_operators.axle");
-sample_test!(sample_15_bitwise, "15_bitwise.axle");
-sample_test!(sample_16_exceptions, "16_exceptions.axle");
-sample_test!(sample_17_memory, "17_memory.axle");
-sample_test!(sample_18_concurrency, "18_concurrency.axle");
-sample_test!(sample_19_imports, "19_imports.axle");
-sample_test!(sample_20_generics, "20_generics.axle");
-sample_test!(sample_21_match, "21_match.axle");
-sample_test!(sample_22_enums, "22_enums.axle");
-sample_test!(sample_23_interfaces, "23_interfaces.axle");
-sample_test!(sample_24_annotations, "24_annotations.axle");
-sample_test!(sample_25_complex, "25_complex.axle");
 
 // ========== COMPILE_PASS TESTS ==========
 

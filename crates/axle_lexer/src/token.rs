@@ -114,8 +114,6 @@ pub enum Token {
     Await,
     #[token("shared")]
     Shared,
-    #[token("atomic")]
-    Atomic,
     #[token("volatile")]
     Volatile,
     #[token("synchronized")]

@@ -1,6 +1,0 @@
-void helper() {
-}
-
-void main() {
-    helper();
-}

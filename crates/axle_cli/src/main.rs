@@ -1,4 +1,4 @@
-use axle_cli::{emit, pipeline};
+use axle_cli::pipeline;
 use clap::{Parser, Subcommand};
 use colored::*;
 use std::fs;
@@ -110,13 +110,8 @@ fn build_command(input: &PathBuf, output: &str) -> Result<(), String> {
         .ok_or_else(|| format!("Input path is not valid UTF-8: {}", input.display()))?
         .to_string();
 
-    // Run compilation pipeline (lexer → parser → sema → safety → codegen)
-    // Pipeline prints errors directly to stderr; we just propagate the failure
-    let ir = pipeline::run_pipeline(&source, &path).map_err(|_| String::new())?;
-
-    // Emit to binary
-    let output_path = PathBuf::from(output);
-    emit::ir_to_binary(&ir, &output_path)?;
+    // Compile directly to binary (no IR string round-trip)
+    pipeline::compile_to_binary(&source, &path, output).map_err(|_| String::new())?;
 
     println!("{}", "✓ Build successful".green());
     Ok(())

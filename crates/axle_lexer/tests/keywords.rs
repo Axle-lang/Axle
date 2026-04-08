@@ -87,14 +87,13 @@ fn test_memory_keywords() {
 
 #[test]
 fn test_concurrency_keywords() {
-    let tokens = tokenize("spawn async await shared atomic volatile synchronized").unwrap();
+    let tokens = tokenize("spawn async await shared volatile synchronized").unwrap();
     assert_eq!(tokens[0].token, Token::Spawn);
     assert_eq!(tokens[1].token, Token::Async);
     assert_eq!(tokens[2].token, Token::Await);
     assert_eq!(tokens[3].token, Token::Shared);
-    assert_eq!(tokens[4].token, Token::Atomic);
-    assert_eq!(tokens[5].token, Token::Volatile);
-    assert_eq!(tokens[6].token, Token::Synchronized);
+    assert_eq!(tokens[4].token, Token::Volatile);
+    assert_eq!(tokens[5].token, Token::Synchronized);
 }
 
 #[test]

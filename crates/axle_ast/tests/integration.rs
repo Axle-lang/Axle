@@ -81,7 +81,10 @@ fn test_create_class_with_members() {
         name: "x".to_string(),
         field_type: AxleType::F64,
         annotations: vec![],
+        visibility: Visibility::Private,
         is_shared: false,
+        is_final: false,
+        is_volatile: false,
         span: Span::new(0, 1),
     };
 
@@ -103,7 +106,10 @@ fn test_create_struct() {
         name: "x".to_string(),
         field_type: AxleType::I32,
         annotations: vec![],
+        visibility: Visibility::Private,
         is_shared: false,
+        is_final: false,
+        is_volatile: false,
         span: Span::new(0, 1),
     };
 
@@ -111,7 +117,10 @@ fn test_create_struct() {
         name: "y".to_string(),
         field_type: AxleType::I32,
         annotations: vec![],
+        visibility: Visibility::Private,
         is_shared: false,
+        is_final: false,
+        is_volatile: false,
         span: Span::new(3, 4),
     };
 
@@ -561,7 +570,10 @@ fn test_declaration_struct() {
         name: "x".to_string(),
         field_type: AxleType::I32,
         annotations: vec![],
+        visibility: Visibility::Private,
         is_shared: false,
+        is_final: false,
+        is_volatile: false,
         span: Span::new(0, 1),
     };
 

@@ -231,7 +231,7 @@ mod semantic_tests {
     // Immutability - marked ignore
     #[test]
     fn test_immut_variable() {
-        assert!(analyze_source("fn main() : void { const let x : auto = 42; }").is_ok());
+        assert!(analyze_source("fn main() : void { const x : auto = 42; }").is_ok());
     }
 
     #[test]
@@ -253,13 +253,13 @@ mod semantic_tests {
     // Multiple declarations - marked ignore
     #[test]
     fn test_multiple_functions() {
-        let src = "int foo() { return 1; } void bar() { }";
+        let src = "fn foo() : i32 { return 1; } fn bar() : void { }";
         assert!(analyze_source(src).is_ok());
     }
 
     #[test]
     fn test_global_and_local_vars() {
-        let src = "auto global = 10; fn main() : void { auto local = 20; }";
+        let src = "let global : i32 = 10; fn main() : void { let local : i32 = 20; }";
         assert!(analyze_source(src).is_ok());
     }
 
@@ -268,14 +268,14 @@ mod semantic_tests {
 
     #[test]
     fn test_comparison_chain() {
-        let src = "fn main() : void { let x : auto = 1 < 2; auto y = 2 > 1; }";
+        let src = "fn main() : void { let x : boolean = 1 < 2; let y : boolean = 2 > 1; }";
         assert!(analyze_source(src).is_ok());
     }
 
     // Type promotion - marked ignore
     #[test]
     fn test_numeric_type_promotion() {
-        let src = "fn main() : void { let x : auto = 1 + 2.5; }";
+        let src = "fn main() : void { let x : f64 = 1 + 2.5; }";
         let result = analyze_source(src);
         // Should promote i32 + f64 to f64
         assert!(result.is_ok());

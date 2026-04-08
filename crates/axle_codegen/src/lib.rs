@@ -1,42 +1,29 @@
 //! LLVM IR code generation for Axle language.
 //!
 //! Converts typed and safe AST into LLVM IR, then to native machine code.
-//!
-//! # Architecture
-//!
-//! The codegen pipeline follows a multi-pass approach:
-//! 1. Declare all runtime functions (malloc, free, print, etc.)
-//! 2. Declare all user-defined types (structs, classes)
-//! 3. Declare all user-defined functions (signatures only)
-//! 4. Generate function bodies (in topological order)
-//! 5. Optimize and emit machine code
-//!
-//! # LLVM Integration
-//!
-//! Uses `inkwell` for safe bindings to LLVM 18. Each Axle type maps to a specific LLVM type,
-//! and expressions are compiled recursively to LLVM instructions.
 
 pub mod codegen;
+pub mod emit;
 pub mod error;
-pub mod expressions;
-pub mod functions;
+pub mod ir;
 pub mod runtime;
 pub mod scope;
-pub mod statements;
-pub mod stdlib_ffi;
+pub mod target;
 pub mod types;
 
 pub use codegen::Codegen;
 pub use error::CodegenError;
+pub use emit::{ir_to_binary, module_to_binary};
+pub use target::{Arch, Platform, TargetSpec};
 
 use axle_ast::{AxleType, Program};
 use axle_common::NodeKey;
 use inkwell::context::Context;
 use std::collections::HashMap;
+use std::path::Path;
 
-/// Compile an Axle program to LLVM IR and optionally to native binary.
+/// Compile an Axle program to LLVM IR.
 pub fn compile_program(program: &Program, module_name: &str) -> Result<String, Vec<CodegenError>> {
-    // Provide an empty type map for backward compatibility
     compile_program_with_types(program, module_name, &HashMap::new())
 }
 
@@ -48,16 +35,23 @@ pub fn compile_program_with_types(
 ) -> Result<String, Vec<CodegenError>> {
     let context = Context::create();
     let mut codegen = Codegen::new(&context, module_name);
-
-    // Store the type map for use during codegen
     codegen.type_map = type_map.clone();
-
-    // Run the multi-pass compilation
-    codegen.compile(program)?;
-
-    // Return the generated LLVM IR as string
-    Ok(codegen.module().to_string())
+    codegen.compile_to_ir(program)
 }
+
+/// Compile directly to a binary, bypassing the IR string round-trip.
+pub fn compile_and_emit(
+    program: &Program,
+    module_name: &str,
+    type_map: &HashMap<NodeKey, AxleType>,
+    output: &Path,
+) -> Result<(), Vec<CodegenError>> {
+    let context = Context::create();
+    let mut codegen = Codegen::new(&context, module_name);
+    codegen.type_map = type_map.clone();
+    codegen.compile_to_binary(program, output)
+}
+
 
 #[cfg(test)]
 mod tests {

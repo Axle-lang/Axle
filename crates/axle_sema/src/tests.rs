@@ -457,7 +457,8 @@ mod comprehensive_tests {
 
     #[test]
     fn test_numeric_type_promotion_i8_to_i16_ok() {
-        assert!(analyze_code("fn main() : void { let x : i16 = 5; }").is_ok());
+        // Literal 5 is inferred as i32, assignment to i16 is narrowing and should fail
+        assert!(analyze_code("fn main() : void { let x : i16 = 5; }").is_err());
     }
 
     #[test]

@@ -1,0 +1,285 @@
+//! Binary emission: LLVM IR → object file → executable.
+//!
+//! Converts LLVM Module to native code via LLVM toolchain:
+//! 1. Use inkwell's TargetMachine to compile Module to object file (.o / .obj)
+//! 2. Run `lld`/`lld-link` (LLVM linker) to produce executable
+//!
+//! No external `llc` dependency — uses inkwell for compilation.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use inkwell::context::Context;
+use inkwell::memory_buffer::MemoryBuffer;
+use inkwell::module::Module;
+use inkwell::targets::{CodeModel, FileType, InitializationConfig, RelocMode, Target};
+use inkwell::OptimizationLevel;
+
+/// Emit a Module to a native executable via LLVM toolchain.
+///
+/// Pipeline:
+/// 1. Compile Module to object file using inkwell's TargetMachine
+/// 2. Link using LLVM linker (`lld-link` on Windows, `lld` on Unix)
+///
+/// # Arguments
+/// * `_context` - LLVM Context (needed for module lifetime)
+/// * `module` - LLVM Module to compile
+/// * `output` - Path where the executable should be written
+///
+/// # Returns
+/// `Ok(())` on success
+/// `Err(msg)` if compilation or linking fails
+pub fn module_to_binary(
+    _context: &Context,
+    module: &Module,
+    output: &Path,
+) -> Result<(), String> {
+    // Create a temporary directory for build artifacts
+    let temp_dir = create_temp_dir()?;
+
+    // Compile Module to object file using inkwell
+    let obj_file = temp_dir.join(if cfg!(windows) {
+        "module.obj"
+    } else {
+        "module.o"
+    });
+    compile_module_to_object(module, &obj_file)?;
+
+    // Link object file to executable using LLVM linker
+    link_to_executable(&obj_file, output)?;
+
+    // Clean up temporary directory
+    let _ = fs::remove_dir_all(&temp_dir);
+    Ok(())
+}
+
+/// Emit LLVM IR string to a native executable via LLVM toolchain (backward compatibility).
+///
+/// # Arguments
+/// * `ir` - LLVM IR code as string
+/// * `output` - Path where the executable should be written
+///
+/// # Returns
+/// `Ok(())` on success
+/// `Err(msg)` if compilation or linking fails
+pub fn ir_to_binary(ir: &str, output: &Path) -> Result<(), String> {
+    // Create context and parse IR string
+    let context = Context::create();
+
+    // Create MemoryBuffer from IR string
+    let memory_buffer = MemoryBuffer::create_from_memory_range(ir.as_bytes(), "module");
+
+    let module = context
+        .create_module_from_ir(memory_buffer)
+        .map_err(|e| format!("Failed to parse LLVM IR: {:?}", e))?;
+
+    module_to_binary(&context, &module, output)
+}
+
+/// Compile LLVM Module to object file using inkwell's TargetMachine.
+fn compile_module_to_object(module: &Module, obj_file: &Path) -> Result<(), String> {
+    // Initialize LLVM targets
+    Target::initialize_all(&InitializationConfig::default());
+
+    // Get the target triple from the module
+    let target_triple = module.get_triple();
+
+    // Get target from triple
+    let target = Target::from_triple(&target_triple)
+        .map_err(|e| format!("Failed to get target: {:?}", e))?;
+
+    // Create target machine with appropriate settings
+    let target_machine = target
+        .create_target_machine(
+            &target_triple,
+            "generic",
+            "",
+            OptimizationLevel::Default,
+            RelocMode::PIC,
+            CodeModel::Small,
+        )
+        .ok_or("Failed to create target machine")?;
+
+    // Compile module to object file
+    target_machine
+        .write_to_file(module, FileType::Object, obj_file)
+        .map_err(|e| format!("Failed to emit object file: {:?}", e))?;
+
+    Ok(())
+}
+
+/// Link object file to executable using LLVM linker.
+fn link_to_executable(obj_file: &Path, output: &Path) -> Result<(), String> {
+    let linker = get_llvm_linker()?;
+    let axle_stdlib_path = find_axle_stdlib()?;
+    let axle_runtime_path = find_axle_runtime()?;
+
+    let mut cmd = Command::new(&linker);
+
+    if cfg!(windows) {
+        configure_windows_linker(&mut cmd, obj_file, output, &axle_stdlib_path, &axle_runtime_path);
+    } else {
+        configure_unix_linker(&mut cmd, obj_file, output, &axle_stdlib_path, &axle_runtime_path);
+    }
+
+    let output_cmd = cmd
+        .output()
+        .map_err(|e| format!("Failed to run LLVM linker: {}", e))?;
+
+    if !output_cmd.status.success() {
+        let stderr = String::from_utf8_lossy(&output_cmd.stderr);
+        return Err(format!("Linker failed: {}", stderr));
+    }
+
+    Ok(())
+}
+
+/// Create a temporary directory for build artifacts.
+fn create_temp_dir() -> Result<PathBuf, String> {
+    let temp_base = std::env::temp_dir().join("axle_build");
+
+    // Create base temp directory if it doesn't exist
+    fs::create_dir_all(&temp_base)
+        .map_err(|e| format!("Failed to create temp directory: {}", e))?;
+
+    // Create a unique subdirectory
+    let unique_dir = temp_base.join(format!("build_{}", std::process::id()));
+    fs::create_dir_all(&unique_dir)
+        .map_err(|e| format!("Failed to create unique temp directory: {}", e))?;
+
+    Ok(unique_dir)
+}
+
+/// Configure lld-link arguments for Windows.
+fn configure_windows_linker(cmd: &mut Command, obj_file: &Path, output: &Path, axle_stdlib_path: &str, axle_runtime_path: &str) {
+    cmd.arg(obj_file);
+    cmd.arg(axle_stdlib_path);
+    cmd.arg(axle_runtime_path);
+    cmd.arg(format!("/out:{}", output.display()));
+    cmd.arg("/ENTRY:main");
+    cmd.arg("/SUBSYSTEM:console");
+
+    // Required for Rust std and transitive deps (reqwest, tokio, etc)
+    cmd.arg("/DEFAULTLIB:kernel32.lib");    // Windows kernel
+    cmd.arg("/DEFAULTLIB:ntdll.lib");       // Windows native API
+    cmd.arg("/DEFAULTLIB:user32.lib");      // Windows user API
+    cmd.arg("/DEFAULTLIB:ws2_32.lib");      // Winsock (sockets)
+    cmd.arg("/DEFAULTLIB:advapi32.lib");    // Registry
+    cmd.arg("/DEFAULTLIB:userenv.lib");     // User environment
+    cmd.arg("/DEFAULTLIB:ucrt.lib");        // Universal C runtime
+    cmd.arg("/DEFAULTLIB:libcmt.lib");      // C runtime static
+    cmd.arg("/DEFAULTLIB:msvcrt.lib");      // C runtime dynamic
+    cmd.arg("/DEFAULTLIB:vcruntime.lib");   // C++ runtime
+}
+
+/// Configure lld arguments for Unix.
+fn configure_unix_linker(cmd: &mut Command, obj_file: &Path, output: &Path, axle_stdlib_path: &str, axle_runtime_path: &str) {
+    cmd.arg(obj_file);
+    cmd.arg(axle_stdlib_path);
+    cmd.arg(axle_runtime_path);
+    cmd.arg("-o");
+    cmd.arg(output);
+    cmd.arg("-e");
+    cmd.arg("main");
+}
+
+/// Find LLVM linker (`lld-link` on Windows, `lld` on Unix).
+fn get_llvm_linker() -> Result<String, String> {
+    if cfg!(windows) {
+        // Try lld-link on Windows
+        if Command::new("lld-link.exe")
+            .arg("--version")
+            .output()
+            .is_ok()
+        {
+            return Ok("lld-link.exe".to_string());
+        }
+        Err(
+            "Could not find lld-link.exe. Install LLVM 18 or ensure lld-link is in PATH."
+                .to_string(),
+        )
+    } else {
+        // Try lld on Unix
+        if Command::new("lld").arg("--version").output().is_ok() {
+            return Ok("lld".to_string());
+        }
+        Err("Could not find lld. Install LLVM 18 or ensure lld is in PATH.".to_string())
+    }
+}
+
+/// Search for a compiled Axle library by stem name.
+///
+/// # Arguments
+/// * `stem` - Library stem (e.g., "axle_stdlib")
+/// * `build_time_path` - Path embedded at build time via build.rs env!()
+/// * `env_var_full` - Full path environment variable name (e.g., "AXLE_STDLIB")
+///
+/// # Search order
+/// 1. Build-time path (if it exists)
+/// 2. Environment variable override (full path)
+/// 3. AXLE_LIB_DIR with standard library name
+/// 4. Error with guidance
+fn find_axle_lib(stem: &str, build_time_path: &str, env_var_full: &str) -> Result<String, String> {
+    let lib_name = if cfg!(windows) {
+        format!("{}.lib", stem)
+    } else {
+        format!("lib{}.a", stem)
+    };
+
+    if std::path::Path::new(build_time_path).exists() {
+        return Ok(build_time_path.to_string());
+    }
+
+    if let Ok(path) = std::env::var(env_var_full) {
+        if std::path::Path::new(&path).exists() {
+            return Ok(path);
+        }
+        return Err(format!("{} points to non-existent file: {}", env_var_full, path));
+    }
+
+    if let Ok(lib_dir) = std::env::var("AXLE_LIB_DIR") {
+        let lib_path = std::path::Path::new(&lib_dir).join(&lib_name);
+        if lib_path.exists() {
+            return Ok(lib_path.to_string_lossy().to_string());
+        }
+        return Err(format!(
+            "AXLE_LIB_DIR set to '{}' but '{}' not found there",
+            lib_dir, lib_name
+        ));
+    }
+
+    Err(format!(
+        "Could not find {} library.\n\n\
+         Searched in: {}\n\n\
+         Override with:\n  \
+         - {}: full path (e.g., /path/to/{})\n  \
+         - AXLE_LIB_DIR: directory (e.g., /path/to/lib/)",
+        stem, build_time_path, env_var_full, lib_name
+    ))
+}
+
+/// Find the axle_stdlib compiled library (staticlib: .lib on Windows, .a on Unix).
+fn find_axle_stdlib() -> Result<String, String> {
+    find_axle_lib("axle_stdlib", env!("AXLE_STDLIB_PATH"), "AXLE_STDLIB")
+}
+
+/// Find the axle_runtime compiled library (staticlib: .lib on Windows, .a on Unix).
+fn find_axle_runtime() -> Result<String, String> {
+    find_axle_lib("axle_runtime", env!("AXLE_RUNTIME_PATH"), "AXLE_RUNTIME")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_create_temp_dir() {
+        let result = create_temp_dir();
+        assert!(result.is_ok());
+        if let Ok(dir) = result {
+            assert!(dir.exists());
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+}

@@ -277,9 +277,9 @@ impl Parser {
     fn parse_variable_modifiers(&mut self) -> (bool, bool, bool, bool) {
         let is_const = self.match_token(&Token::Const);
         let is_shared = self.match_token(&Token::Shared);
-        let is_atomic = self.match_token(&Token::Atomic);
+        // Atomic is no longer a keyword - atomic<T> is a type wrapper
         let is_volatile = self.match_token(&Token::Volatile);
-        (is_const, is_shared, is_atomic, is_volatile)
+        (is_const, is_shared, false, is_volatile)
     }
 
     /// Parse for loop initialization
@@ -287,11 +287,38 @@ impl Parser {
     fn parse_for_init(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
         if self.is_variable_decl_start() {
-            // Parse variable decl in C++ style: [const] [shared|atomic|volatile] type name [= expr]
+            // Handle let keyword
+            if self.match_token(&Token::Let) {
+                let name = self.expect_identifier()?;
+                self.expect(Token::Colon)?;
+                let var_type = self.parse_type()?;
+
+                let initializer = if self.match_token(&Token::Assign) {
+                    Some(self.parse_expression()?)
+                } else {
+                    None
+                };
+
+                let decl = VariableDecl {
+                    name,
+                    var_type: Some(var_type),
+                    mutability: Mutability::Mutable,
+                    initializer,
+                    is_shared: false,
+                    is_atomic: false,
+                    is_volatile: false,
+                    span: start,
+                };
+                return Ok(Statement::new(StatementKind::VariableDecl(decl), start));
+            }
+
+            // Parse optional modifiers: [const] [shared|atomic|volatile]
             let (is_const, is_shared, is_atomic, is_volatile) = self.parse_variable_modifiers();
 
-            let var_type = self.parse_type()?;
+            // Official syntax: name : type
             let name = self.expect_identifier()?;
+            self.expect(Token::Colon)?;
+            let var_type = self.parse_type()?;
 
             let initializer = if self.match_token(&Token::Assign) {
                 Some(self.parse_expression()?)
@@ -680,29 +707,41 @@ impl Parser {
     /// Parse variable declaration
     pub fn parse_variable_decl(&mut self) -> Result<VariableDecl, ParseError> {
         let start = self.current_span();
-        // Parse optional modifiers
+
+        // Handle TypeScript-like "let" keyword
+        if self.match_token(&Token::Let) {
+            // After "let", expect: "name : type = value"
+            let name = self.expect_identifier()?;
+            self.expect(Token::Colon)?;
+            let var_type = self.parse_type()?;
+
+            let initializer = if self.match_token(&Token::Assign) {
+                Some(self.parse_expression()?)
+            } else {
+                None
+            };
+
+            self.expect(Token::Semicolon)?;
+
+            return Ok(VariableDecl {
+                name,
+                var_type: Some(var_type),
+                initializer,
+                mutability: Mutability::Mutable,
+                is_shared: false,
+                is_atomic: false,
+                is_volatile: false,
+                span: start,
+            });
+        }
+
+        // Parse optional modifiers (const, shared, atomic, volatile)
         let (is_const, is_shared, is_atomic, is_volatile) = self.parse_variable_modifiers();
 
-        // Support TypeScript-like syntax: "name : type = value"
-        // or standard C++ style: "type name = value"
-        let (name, mut var_type) =
-            if matches!(self.peek(), Token::Identifier(_)) && matches!(self.peek_ahead(1), Token::Colon) {
-                // TypeScript-like order: "name : type"
-                let var_name = self.expect_identifier()?;
-                self.expect(Token::Colon)?;
-                let ty = self.parse_type()?;
-                (var_name, ty)
-            } else if matches!(self.peek(), Token::Identifier(_)) && self.is_type_token_at(1) {
-                // "name Type" order: variable name comes before type
-                let var_name = self.expect_identifier()?;
-                let ty = self.parse_type()?;
-                (var_name, ty)
-            } else {
-                // "Type name" order: type comes before variable name
-                let ty = self.parse_type()?;
-                let var_name = self.expect_identifier()?;
-                (var_name, ty)
-            };
+        // Official syntax: "name : type"
+        let name = self.expect_identifier()?;
+        self.expect(Token::Colon)?;
+        let mut var_type = self.parse_type()?;
 
         // Handle C-style array declaration: int name[] or int name[size]
         var_type = self.parse_array_suffix(var_type)?;
@@ -743,7 +782,7 @@ mod tests {
         use crate::Parser;
         use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        let source = "if (x > 0) { int y = 1; } else { int y = 2; }";
+        let source = "if (x > 0) { let y : i32 = 1; } else { let y : i32 = 2; }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -768,7 +807,7 @@ mod tests {
         use crate::Parser;
         use axle_ast::tokenize;
         use axle_ast::StatementKind;
-        let source = "for (int i = 0; i < 10; i++) { }";
+        let source = "for (let i : i32 = 0; i < 10; i++) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -987,6 +1026,143 @@ mod tests {
                 assert!(matches!(stmt.kind, StatementKind::Throw { .. }));
             }
             Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    // ============================================================================
+    // ATOMIC TYPE IN VARIABLE DECLARATIONS
+    // ============================================================================
+
+    #[test]
+    fn test_parse_atomic_i32_variable() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "let counter : atomic<i32> = 0;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_atomic_i64_variable() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "let bigCounter : atomic<i64> = 1000;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_atomic_boolean_variable() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "let flag : atomic<boolean> = true;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_multiple_atomic_variables() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "
+            let a : atomic<i32> = 1;
+            let b : atomic<i64> = 100;
+            let c : atomic<boolean> = false;
+        ";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        // Parse first variable
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error on first: {:?}", e),
+        }
+
+        // Parse second variable
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error on second: {:?}", e),
+        }
+
+        // Parse third variable
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error on third: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_const_with_atomic_type() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "const INITIAL : atomic<i32> = 0;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_multiple_atomic_types() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        // Test that atomic types work in variable declarations at statement level
+        let source = "let v1 : atomic<i32> = 0; let v2 : atomic<i64> = 100;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        // Parse first statement
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error on first: {:?}", e),
+        }
+
+        // Parse second statement
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error on second: {:?}", e),
         }
     }
 }

@@ -135,10 +135,6 @@ impl Parser {
                 self.advance();
                 Ok("ptr".to_string())
             }
-            Token::Atomic => {
-                self.advance();
-                Ok("atomic".to_string())
-            }
             Token::Volatile => {
                 self.advance();
                 Ok("volatile".to_string())
@@ -328,10 +324,10 @@ impl Parser {
 
 impl Parser {
     /// Check if current token can start a variable declaration.
-    /// Rule: const/shared/atomic/volatile keyword, OR type_token followed by identifier
+    /// Rule: let keyword, const/shared/volatile keyword, OR type_token followed by identifier
     pub fn is_variable_decl_start(&self) -> bool {
         match self.peek() {
-            Token::Const | Token::Shared | Token::Atomic | Token::Volatile => true,
+            Token::Let | Token::Const | Token::Shared | Token::Volatile => true,
             ref t if Self::is_type_token(t) => {
                 matches!(self.peek_ahead(1), Token::Identifier(_))
             }
@@ -484,5 +480,101 @@ mod tests {
             compound_to_binary_op(&Token::StarAssign).unwrap(),
             BinaryOp::Mul
         );
+    }
+
+    // ============================================================================
+    // ATOMIC TYPE AND VISIBILITY TESTS
+    // ============================================================================
+
+    #[test]
+    fn test_atomic_type_parsing_i32() {
+        use axle_ast::Token;
+
+        let source = "atomic<i32>";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_type() {
+            Ok(ty) => {
+                // Verify atomic is parsed as a generic type
+                assert!(format!("{:?}", ty).contains("atomic"));
+            }
+            Err(e) => panic!("Type parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_atomic_type_parsing_i64() {
+        let source = "atomic<i64>";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_type() {
+            Ok(ty) => {
+                assert!(format!("{:?}", ty).contains("atomic"));
+            }
+            Err(e) => panic!("Type parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_atomic_type_parsing_boolean() {
+        let source = "atomic<boolean>";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_type() {
+            Ok(ty) => {
+                assert!(format!("{:?}", ty).contains("atomic"));
+            }
+            Err(e) => panic!("Type parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_atomic_type_parsing_string() {
+        let source = "atomic<string>";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_type() {
+            Ok(ty) => {
+                assert!(format!("{:?}", ty).contains("atomic"));
+            }
+            Err(e) => panic!("Type parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_visibility_public_identifier() {
+        let source = "public";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        assert_eq!(tokens.len(), 2); // public + EOF
+        assert!(matches!(tokens[0].token, Token::Public));
+    }
+
+    #[test]
+    fn test_visibility_private_identifier() {
+        let source = "private";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        assert_eq!(tokens.len(), 2); // private + EOF
+        assert!(matches!(tokens[0].token, Token::Private));
+    }
+
+    #[test]
+    fn test_visibility_protected_identifier() {
+        let source = "protected";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        assert_eq!(tokens.len(), 2); // protected + EOF
+        assert!(matches!(tokens[0].token, Token::Protected));
+    }
+
+    #[test]
+    fn test_final_volatile_keywords() {
+        let source = "final volatile";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        assert_eq!(tokens.len(), 3); // final + volatile + EOF
+        assert!(matches!(tokens[0].token, Token::Final));
+        assert!(matches!(tokens[1].token, Token::Volatile));
     }
 }

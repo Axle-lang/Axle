@@ -3,6 +3,14 @@ use crate::statement::Block;
 use crate::types::AxleType;
 use axle_common::{NodeId, Span};
 
+/// Field visibility: public, private, or protected
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Visibility {
+    Public,
+    Private,
+    Protected,
+}
+
 /// Top-level or block-scoped declaration.
 #[derive(Debug, Clone)]
 pub struct Declaration {
@@ -114,7 +122,10 @@ pub struct StructField {
     pub name: String,
     pub field_type: AxleType,
     pub annotations: Vec<Annotation>,
+    pub visibility: Visibility,
     pub is_shared: bool,
+    pub is_final: bool,
+    pub is_volatile: bool,
     pub span: Span,
 }
 

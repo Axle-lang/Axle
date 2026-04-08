@@ -1,0 +1,37 @@
+/// Test atomic<T> type wrapper for concurrent access
+
+fn testAtomicInteger() : void {
+    let counter : atomic<i32>;
+}
+
+fn testAtomicBoolean() : void {
+    let flag : atomic<boolean>;
+}
+
+fn testAtomicLong() : void {
+    let bigCounter : atomic<i64>;
+}
+
+fn testAtomicFloat() : void {
+    let precision : atomic<f64>;
+}
+
+fn testMultipleAtomics() : void {
+    let a : atomic<i32>;
+    let b : atomic<i32>;
+    let c : atomic<boolean>;
+}
+
+struct AtomicState {
+    public counter : atomic<i32>,
+    private flag : atomic<boolean>,
+    public version : atomic<i64>
+}
+
+fn main() : void {
+    testAtomicInteger();
+    testAtomicBoolean();
+    testAtomicLong();
+    testAtomicFloat();
+    testMultipleAtomics();
+}

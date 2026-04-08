@@ -107,6 +107,39 @@ pub fn run_check_pipeline(source: &str, path: &str) -> Result<(), ()> {
     Ok(())
 }
 
+/// Compile directly to a binary without IR string round-trip.
+///
+/// Executes passes 1-5 (lex, parse, sema, safety, codegen) and emits to binary directly.
+/// This avoids parsing errors from IR export/import cycles.
+///
+/// # Arguments
+/// * `source` - Raw Axle source code
+/// * `path` - File path (for error reporting)
+/// * `output` - Output binary path
+///
+/// # Returns
+/// `Ok(())` if compilation succeeds
+/// `Err(())` if any pass fails (errors already printed to stderr)
+#[allow(clippy::result_unit_err)]
+pub fn compile_to_binary(source: &str, path: &str, output: &str) -> Result<(), ()> {
+    let (_program, typed_program) = run_analysis_pipeline(source, path)?;
+
+    // Pass 5: Code generation and emit directly to binary
+    let output_path = std::path::PathBuf::from(output);
+    match axle_codegen::compile_and_emit(
+        &typed_program.program,
+        path,
+        &typed_program.type_map,
+        &output_path,
+    ) {
+        Ok(()) => Ok(()),
+        Err(codegen_errors) => {
+            errors::print_codegen_errors(path, source, &codegen_errors);
+            Err(())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

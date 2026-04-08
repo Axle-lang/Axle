@@ -1,7 +1,0 @@
-int main() {
-    println("Hello, World!");
-    println("Je suis content haha");
-    print("The answer is ");
-    println(42);
-    return 0;
-}

@@ -1,54 +1,30 @@
-// Build script for axle_codegen
-// Configure LLVM 18 detection for llvm-sys crate
-// Let llvm-sys handle all linking to avoid symbol duplication
+//! Build script for axle_codegen.
+//! Locates the compiled axle_stdlib and axle_runtime libraries and embeds their paths.
 
-use std::env;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 
 fn main() {
-    // Determine LLVM root directory
-    let llvm_root = determine_llvm_root();
-    let llvm_root_str = llvm_root.to_string_lossy().to_string();
+    // Get the workspace root (parent of crates/)
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set");
+    let codegen_crate = PathBuf::from(&manifest_dir);
+    let workspace_root = codegen_crate.parent().expect("codegen crate should be in crates/").parent().expect("crates should have parent");
 
-    // Set LLVM_SYS_180_PREFIX so llvm-sys crate can find LLVM
-    // This is the ONLY thing we need to do - llvm-sys handles all linking
-    println!("cargo:rustc-env=LLVM_SYS_180_PREFIX={}", llvm_root_str);
+    // Define the stdlib path (relative to workspace root)
+    let profile = std::env::var("PROFILE").expect("PROFILE not set");
+    let stdlib_path = workspace_root.join("target").join(&profile).join(if cfg!(windows) {
+        "axle_stdlib.lib"
+    } else {
+        "libaxle_stdlib.a"
+    });
 
-    // Tell Cargo to rerun if LLVM installation changes
-    if llvm_root.join("lib").exists() {
-        println!("cargo:rerun-if-changed={}/lib", llvm_root.display());
-    }
-    if llvm_root.join("include").exists() {
-        println!("cargo:rerun-if-changed={}/include", llvm_root.display());
-    }
-}
+    // Define the runtime path (relative to workspace root)
+    let runtime_path = workspace_root.join("target").join(&profile).join(if cfg!(windows) {
+        "axle_runtime.lib"
+    } else {
+        "libaxle_runtime.a"
+    });
 
-/// Determine LLVM root directory
-fn determine_llvm_root() -> PathBuf {
-    // Try LLVM_SYS_180_PREFIX environment variable
-    if let Ok(prefix) = env::var("LLVM_SYS_180_PREFIX") {
-        let path = PathBuf::from(&prefix);
-        if is_valid_llvm_root(&path) {
-            return path;
-        }
-    }
-
-    // Try llvm-config in PATH
-    if let Ok(output) = Command::new("llvm-config").arg("--prefix").output() {
-        if output.status.success() {
-            let prefix = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            let path = PathBuf::from(&prefix);
-            if is_valid_llvm_root(&path) {
-                return path;
-            }
-        }
-    }
-
-    panic!("LLVM 18 not found. Set LLVM_SYS_180_PREFIX or ensure llvm-config is in PATH.");
-}
-
-/// Check if a directory looks like a valid LLVM installation
-fn is_valid_llvm_root(path: &Path) -> bool {
-    path.join("lib").exists() && path.join("include").exists()
+    // Emit the paths as environment variables
+    println!("cargo:rustc-env=AXLE_STDLIB_PATH={}", stdlib_path.display());
+    println!("cargo:rustc-env=AXLE_RUNTIME_PATH={}", runtime_path.display());
 }

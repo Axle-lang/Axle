@@ -12,9 +12,10 @@
 //! - `defer_stack` — deferred cleanup operations in LIFO order
 
 use crate::error::CodegenError;
-use crate::runtime::declare_runtime_functions;
+use crate::runtime::functions::declare_runtime_functions;
+use crate::runtime::stdlib_ffi;
 use crate::scope::ScopeStack;
-use crate::stdlib_ffi;
+use crate::target::TargetSpec;
 use crate::types::TypeMapper;
 use axle_ast::{AxleType, DeclarationKind, Program};
 use axle_common::NodeKey;
@@ -71,11 +72,29 @@ pub struct Codegen<'ctx> {
 }
 
 impl<'ctx> Codegen<'ctx> {
-    /// Create a new code generator for the given module name.
+    /// Create a new code generator for the given module name with the host platform target.
     ///
-    /// Initializes the LLVM module with runtime function declarations.
+    /// This is the standard entry point for native compilation.
+    /// For cross-compilation, use `with_target()` instead.
     pub fn new(context: &'ctx Context, module_name: &str) -> Self {
+        Self::with_target(context, module_name, TargetSpec::host())
+    }
+
+    /// Create a new code generator with an explicit target specification.
+    ///
+    /// Use this for cross-compilation or when you need to specify the target platform explicitly.
+    ///
+    /// # Arguments
+    /// * `context` - LLVM context
+    /// * `module_name` - Name for the generated module
+    /// * `target` - Target platform specification (OS, architecture, LLVM triple)
+    pub fn with_target(context: &'ctx Context, module_name: &str, target: TargetSpec) -> Self {
         let module = context.create_module(module_name);
+
+        // Set the target triple for the specified platform
+        let triple = inkwell::targets::TargetTriple::create(target.triple());
+        module.set_triple(&triple);
+
         let builder = context.create_builder();
         let type_mapper = TypeMapper::new(context);
         let runtime_fns = declare_runtime_functions(context, &module);
@@ -181,6 +200,29 @@ impl<'ctx> Codegen<'ctx> {
     /// Verify that the generated LLVM module is well-formed.
     pub fn verify(&self) -> Result<(), String> {
         self.module.verify().map_err(|e| e.to_string())
+    }
+
+    /// Compile a program and return LLVM IR as a string.
+    /// This method orchestrates compile() → verify() → print_to_string().
+    pub fn compile_to_ir(&mut self, program: &Program) -> Result<String, Vec<CodegenError>> {
+        self.compile(program)?;
+        self.verify().map_err(|e| vec![CodegenError::LlvmError {
+            message: format!("Module verification failed: {}", e),
+        }])?;
+        Ok(self.module().print_to_string().to_string())
+    }
+
+    /// Compile a program and emit directly to a native binary.
+    /// This method orchestrates compile() → verify() → module_to_binary().
+    pub fn compile_to_binary(&mut self, program: &Program, output: &std::path::Path) -> Result<(), Vec<CodegenError>> {
+        self.compile(program)?;
+        self.verify().map_err(|e| vec![CodegenError::LlvmError {
+            message: format!("Module verification failed: {}", e),
+        }])?;
+        crate::emit::module_to_binary(self.context, self.module(), output)
+            .map_err(|e| vec![CodegenError::LlvmError {
+                message: format!("Failed to emit binary: {}", e),
+            }])
     }
 }
 

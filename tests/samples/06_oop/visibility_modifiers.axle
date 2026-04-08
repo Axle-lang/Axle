@@ -1,0 +1,28 @@
+/// Test all visibility modifiers on struct and class fields
+
+struct BankAccount {
+    public id : string,
+    private balance : f64,
+    protected owner : string,
+    final accountType : string
+}
+
+class Employee {
+    public name : string,
+    private salary : i32,
+    protected department : string,
+    final employeeId : i64
+}
+
+fn testBankAccount() : void {
+    let acct : BankAccount;
+}
+
+fn testEmployee() : void {
+    let emp : Employee;
+}
+
+fn main() : void {
+    testBankAccount();
+    testEmployee();
+}

@@ -186,10 +186,6 @@ impl Parser {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::Identifier("shared".to_string()), start))
             }
-            Token::Atomic => {
-                self.advance();
-                Ok(self.make_expr(ExpressionKind::Identifier("atomic".to_string()), start))
-            }
             Token::Volatile => {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::Identifier("volatile".to_string()), start))

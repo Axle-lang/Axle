@@ -1,6 +1,6 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Token;
+use axle_ast::{Token, Visibility};
 use axle_ast::{
     Annotation, AnnotationArg, AxleType, ClassDecl, ClassMember, ConstructorDecl, Declaration,
     DeclarationKind, EnumDecl, EnumVariant, ExportItem, FunctionDecl, ImportDecl, ImportItem,
@@ -70,25 +70,6 @@ impl Parser {
             return Err(self.error(&format!("Expected ',' or ';' after {} field", context)));
         }
         Ok(())
-    }
-
-    fn parse_struct_field(&mut self) -> Result<StructField, ParseError> {
-        let field_start = self.current_span();
-
-        let mut field_type = self.parse_type()?;
-        let field_name = self.expect_identifier()?;
-
-        field_type = self.parse_array_suffix(field_type)?;
-
-        self.parse_field_separator("struct")?;
-
-        Ok(StructField {
-            name: field_name,
-            field_type,
-            annotations: vec![],
-            is_shared: false,
-            span: field_start,
-        })
     }
 
     fn parse_implements_list(&mut self) -> Result<Vec<String>, ParseError> {
@@ -324,21 +305,17 @@ impl Parser {
         }))
     }
 
-    /// Parse a class field declaration
-    /// Supports both "Type name" and "name Type" orders
+    /// Parse a class field declaration: [visibility] [final] [volatile] name : type
     fn parse_class_field(&mut self) -> Result<StructField, ParseError> {
         let field_start = self.current_span();
 
-        let (field_name, mut field_type) =
-            if matches!(self.peek(), Token::Identifier(_)) && self.is_type_token_at(1) {
-                let var_name = self.expect_identifier()?;
-                let ty = self.parse_type()?;
-                (var_name, ty)
-            } else {
-                let ty = self.parse_type()?;
-                let var_name = self.expect_identifier()?;
-                (var_name, ty)
-            };
+        // Parse visibility and modifiers
+        let (visibility, is_final, is_volatile) = self.parse_field_modifiers();
+
+        // Official syntax: "name : type"
+        let field_name = self.expect_identifier()?;
+        self.expect(Token::Colon)?;
+        let mut field_type = self.parse_type()?;
 
         field_type = self.parse_array_suffix(field_type)?;
 
@@ -354,7 +331,10 @@ impl Parser {
             name: field_name,
             field_type,
             annotations: vec![],
+            visibility,
             is_shared: false,
+            is_final,
+            is_volatile,
             span: field_start,
         })
     }
@@ -411,6 +391,9 @@ impl Parser {
 
             let field_start = self.current_span();
 
+            // Parse visibility and modifiers
+            let (visibility, is_final, is_volatile) = self.parse_field_modifiers();
+
             // Parse field: name : type
             let field_name = self.expect_identifier()?;
             self.expect(Token::Colon)?;
@@ -423,7 +406,10 @@ impl Parser {
                 name: field_name,
                 field_type,
                 annotations: vec![],
+                visibility,
                 is_shared: false,
+                is_final,
+                is_volatile,
                 span: field_start,
             });
         }
@@ -671,6 +657,24 @@ impl Parser {
         Ok(annotations)
     }
 
+    /// Parse field visibility and modifiers: [public|private|protected] [final] [volatile]
+    fn parse_field_modifiers(&mut self) -> (Visibility, bool, bool) {
+        let visibility = if self.match_token(&Token::Public) {
+            Visibility::Public
+        } else if self.match_token(&Token::Private) {
+            Visibility::Private
+        } else if self.match_token(&Token::Protected) {
+            Visibility::Protected
+        } else {
+            Visibility::Private // Default: private
+        };
+
+        let is_final = self.match_token(&Token::Final);
+        let is_volatile = self.match_token(&Token::Volatile);
+
+        (visibility, is_final, is_volatile)
+    }
+
     /// Parse parameter list
     fn parse_parameter_list(&mut self) -> Result<Vec<Parameter>, ParseError> {
         let mut params = vec![];
@@ -679,21 +683,10 @@ impl Parser {
             loop {
                 let param_start = self.current_span();
 
-                // Support TypeScript-like syntax: "name : type"
-                // or standard C++ style: "type name"
-                let (name, param_type) =
-                    if matches!(self.peek(), Token::Identifier(_)) && matches!(self.peek_ahead(1), Token::Colon) {
-                        // TypeScript-like order: "name : type"
-                        let param_name = self.expect_identifier()?;
-                        self.expect(Token::Colon)?;
-                        let ty = self.parse_type()?;
-                        (param_name, ty)
-                    } else {
-                        // Standard C++ order: "type name"
-                        let ty = self.parse_type()?;
-                        let param_name = self.expect_identifier()?;
-                        (param_name, ty)
-                    };
+                // Official syntax: "name : type"
+                let name = self.expect_identifier()?;
+                self.expect(Token::Colon)?;
+                let param_type = self.parse_type()?;
 
                 params.push(Parameter {
                     name,
@@ -773,7 +766,7 @@ mod tests {
 
     #[test]
     fn test_parse_class_decl() {
-        let source = "class Counter { int value, }";
+        let source = "class Counter { private value : i32, }";
         let tokens = tokenize(source).expect("Tokenize failed");
         let mut parser = Parser::new(tokens);
 
@@ -895,6 +888,237 @@ mod tests {
                     assert!(!func.is_async);
                 }
                 _ => panic!("Expected function declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    // ============================================================================
+    // FIELD VISIBILITY & MODIFIERS TESTS
+    // ============================================================================
+
+    #[test]
+    fn test_parse_struct_with_public_private_fields() {
+        let source = "struct Point { public x : i32, private y : i32 }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Struct(strct) => {
+                    assert_eq!(strct.name, "Point");
+                    assert_eq!(strct.fields.len(), 2);
+                    assert_eq!(strct.fields[0].name, "x");
+                    assert_eq!(strct.fields[0].visibility, Visibility::Public);
+                    assert_eq!(strct.fields[1].name, "y");
+                    assert_eq!(strct.fields[1].visibility, Visibility::Private);
+                }
+                _ => panic!("Expected struct declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_struct_with_protected_visibility() {
+        let source = "struct Node { protected value : i32, protected next : Node }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Struct(strct) => {
+                    assert_eq!(strct.name, "Node");
+                    assert_eq!(strct.fields[0].visibility, Visibility::Protected);
+                    assert_eq!(strct.fields[1].visibility, Visibility::Protected);
+                }
+                _ => panic!("Expected struct declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_struct_with_final_modifier() {
+        let source = "struct Config { public final threshold : i32 }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Struct(strct) => {
+                    assert_eq!(strct.fields[0].name, "threshold");
+                    assert!(strct.fields[0].is_final);
+                    assert_eq!(strct.fields[0].visibility, Visibility::Public);
+                }
+                _ => panic!("Expected struct declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_struct_with_volatile_modifier() {
+        let source = "struct Counter { public volatile count : i32 }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Struct(strct) => {
+                    assert_eq!(strct.fields[0].name, "count");
+                    assert!(strct.fields[0].is_volatile);
+                    assert!(!strct.fields[0].is_final);
+                }
+                _ => panic!("Expected struct declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_struct_with_all_modifiers() {
+        let source = "struct Registry { public final volatile status : i32, private id : string }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Struct(strct) => {
+                    assert_eq!(strct.fields.len(), 2);
+                    // First field: public final volatile
+                    assert_eq!(strct.fields[0].visibility, Visibility::Public);
+                    assert!(strct.fields[0].is_final);
+                    assert!(strct.fields[0].is_volatile);
+                    // Second field: private (default)
+                    assert_eq!(strct.fields[1].visibility, Visibility::Private);
+                    assert!(!strct.fields[1].is_final);
+                    assert!(!strct.fields[1].is_volatile);
+                }
+                _ => panic!("Expected struct declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_class_with_mixed_visibilities() {
+        let source = "class Person {
+            public name : string,
+            private age : i32,
+            protected ssn : string,
+            public final id : i64
+        }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Class(cls) => {
+                    assert_eq!(cls.name, "Person");
+                    assert_eq!(cls.members.len(), 4);
+                }
+                _ => panic!("Expected class declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_atomic_type_basic() {
+        let source = "let counter : atomic<i32> = 0;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Variable(var) => {
+                    assert_eq!(var.name, "counter");
+                    // Verify atomic<i32> parses as a type (not a keyword modifier)
+                    match &var.var_type {
+                        Some(AxleType::Named { name, generic_args }) => {
+                            assert_eq!(name, "atomic");
+                            assert_eq!(generic_args.len(), 1);
+                        }
+                        _ => panic!("Expected Some(Named type with generics)"),
+                    }
+                }
+                _ => panic!("Expected variable declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_atomic_string_type() {
+        let source = "let atomicStr : atomic<string>;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Variable(var) => {
+                    assert_eq!(var.name, "atomicStr");
+                    // Verify atomic<string> parses correctly
+                    match &var.var_type {
+                        Some(AxleType::Named { name, generic_args }) => {
+                            assert_eq!(name, "atomic");
+                            assert_eq!(generic_args.len(), 1);
+                        }
+                        _ => panic!("Expected Some(Named type with generics)"),
+                    }
+                }
+                _ => panic!("Expected variable declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_default_visibility_is_private() {
+        let source = "struct Secret { data : i32 }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Struct(strct) => {
+                    assert_eq!(strct.fields[0].visibility, Visibility::Private);
+                }
+                _ => panic!("Expected struct declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_struct_fields_all_combinations() {
+        let source = "struct Container {
+            public x : i32,
+            private y : i32,
+            protected z : i32,
+            final invariant : i64,
+            volatile changing : boolean,
+            public final secure : string,
+            protected volatile state : i32
+        }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Struct(strct) => {
+                    assert_eq!(strct.fields.len(), 7);
+                    // Verify each field's modifiers
+                    assert_eq!(strct.fields[0].visibility, Visibility::Public);
+                    assert_eq!(strct.fields[1].visibility, Visibility::Private);
+                    assert_eq!(strct.fields[2].visibility, Visibility::Protected);
+                    assert!(strct.fields[3].is_final);
+                    assert!(strct.fields[4].is_volatile);
+                    assert!(strct.fields[5].is_final);
+                    assert!(strct.fields[6].is_volatile);
+                }
+                _ => panic!("Expected struct declaration"),
             },
             Err(e) => panic!("Parse error: {:?}", e),
         }

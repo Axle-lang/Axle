@@ -1,8 +1,0 @@
-import { File } from "std/io";
-
-void foo() {
-}
-
-void main() {
-    foo();
-}
