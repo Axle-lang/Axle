@@ -5,7 +5,7 @@
 > **Prérequis** : Lexer fonctionnel (01-LEXER)
 > **Crate** : `crates/axle_ast/`
 > **Layer** : L1 — Domain
-> **Dépendances** : `axle_common` uniquement (pas de crates externes)
+> **Dépendances** : `axle_common` uniquement
 > **Estimation** : 3-5 jours
 
 ---
@@ -28,13 +28,13 @@
 
 ### Règles inviolables
 
-1. **Chaque nœud porte un `Span`** — indispensable pour les messages d'erreur avec position source
-2. **Les enums sont exhaustifs** — tout construct du langage a exactement un variant, jamais de `_ => todo!()`
-3. **L'AST est immuable** — construit par le parser, jamais modifié ensuite (les passes ajoutent des annotations dans `axle_sema`)
+1. **Chaque nœud porte un `Span`** — indispensable pour les messages d'erreur
+2. **Les enums sont exhaustifs** — tout construct a exactement un variant, jamais de `_ => todo!()`
+3. **L'AST est immuable** — construit par le parser, jamais modifié après (les passes annotent dans `axle_sema`)
 4. **Types séparés** — `AxleType` est sa propre hiérarchie, jamais mélangée aux expressions
-5. **Box pour la récursion** — expressions récursives utilisent `Box<Expression>` pour éviter les types de taille infinie
-6. **NodeId unique** — chaque nœud de déclaration a un `NodeId` pour le cross-référencement dans `TypedProgram`
-7. **Option pour les optionnels** — jamais de valeur sentinelle ou de string vide pour représenter l'absence
+5. **Box pour la récursion** — expressions récursives utilisent `Box<Expression>`
+6. **NodeId unique** — chaque nœud de déclaration a un `NodeId` pour le cross-référencement
+7. **Option pour les optionnels** — jamais de sentinelle ou de string vide
 
 ### Ce crate est L1 — Domain
 
@@ -48,49 +48,54 @@ Il ne doit :
 
 ## 2. Types Axle (AxleType)
 
-Représentation d'un type Axle dans l'AST. À ce stade les types ne sont **PAS encore résolus** (pas de type-checking). Le type checker (04-SEMA) remplit les champs `resolved_type` des expressions.
-
 ```rust
 /// Tous les types possibles dans le système de types Axle.
 ///
 /// Règles de nullabilité :
-/// - Les types primitifs (Int, Long, Short, Float, Double, Boolean, Char) ne peuvent JAMAIS être Nullable
-/// - String, les types Named, les pointeurs PEUVENT être Nullable
-/// - Nullable(Box<Nullable(...)>) est invalide — la sémantique le détecte
+/// - Primitifs (I8, I16, I32, I64, F32, F64, Boolean, Char) → JAMAIS Nullable
+/// - StringType, Named, Pointer → PEUVENT être Nullable
+/// - Nullable(Box<Nullable(...)>) est invalide — axle_sema le détecte
 ///
 /// Règles async vs spawn :
-/// - Future<T> est produit par `spawn expr` (thread OS)
-/// - AsyncFuture<T> est produit par une `async fn` (state machine)
+/// - Future<T>      → produit par `spawn expr` (thread OS)
+/// - AsyncFuture<T> → produit par une `async fn` (state machine)
 /// Ces deux types ne sont PAS interchangeables.
+///
+/// StringType :
+/// - string est un OBJET (surcouche de char[]), pas un primitif scalaire
+/// - Représentation mémoire : struct { ptr<i8> data, i64 length }
+/// - Peut être Nullable (string | null = objet nullable)
+/// - is_primitive() retourne false pour StringType
 #[derive(Debug, Clone, PartialEq)]
 pub enum AxleType {
-    // ─── Primitifs (jamais nullable) ───
-    Int,        // 32 bits signé (Java int)
-    Long,       // 64 bits signé (Java long)
-    Short,      // 16 bits signé (Java short)
-    Float,      // 32 bits flottant (Java float)
-    Double,     // 64 bits flottant (Java double)
-    Boolean,    // true/false (Java boolean)
-    Char,       // codepoint Unicode 32 bits (Java char)
+    // ─── Primitifs scalaires (jamais nullable) ───
+    I8,         // 8 bits signé   → i8 LLVM
+    I16,        // 16 bits signé  → i16 LLVM
+    I32,        // 32 bits signé  → i32 LLVM (par défaut)
+    I64,        // 64 bits signé  → i64 LLVM
+    F32,        // 32 bits float  → f32 LLVM
+    F64,        // 64 bits double → f64 LLVM (par défaut)
+    Boolean,    // true/false     → i1 LLVM (1 byte mémoire)
+    Char,       // codepoint Unicode 32 bits → i32 LLVM
 
-    // ─── Types valeur ───
-    StringType, // Chaîne immutable (valeur, pas référence)
+    // ─── Types valeur spéciaux ───
+    StringType, // Objet string — struct { ptr<i8>, i64 } — peut être Nullable
     Void,       // Type de retour sans valeur
 
     // ─── Composés ───
 
-    /// ptr<T> — pointeur raw vers T
+    /// ptr<T> — pointeur raw vers T (nullable par nature)
     Pointer(Box<AxleType>),
 
-    /// T[N] — tableau de taille fixe (N connu à la compilation)
-    /// T[]  — tableau dynamique (None = taille dynamique)
+    /// T[N] — tableau statique (N connu à la compilation)
+    /// T[]  — tableau dynamique (size = None)
     Array {
         element_type: Box<AxleType>,
         size: Option<u64>,
     },
 
-    /// T? — type nullable (T ne doit PAS être un primitif)
-    /// Produit par le parser depuis "Type ?"
+    /// T | null — type nullable (T ne doit PAS être un primitif scalaire)
+    /// Produit par le parser depuis "Type | null"
     Nullable(Box<AxleType>),
 
     /// (T1, T2, ...) — tuple
@@ -102,7 +107,7 @@ pub enum AxleType {
         generic_args: Vec<AxleType>,
     },
 
-    /// Future<T> — retourné par `spawn expr` (thread pool natif)
+    /// Future<T> — retourné par `spawn expr` (thread pool, CPU-bound)
     /// N'est JAMAIS produit par async/await
     Future(Box<AxleType>),
 
@@ -110,14 +115,14 @@ pub enum AxleType {
     /// N'est JAMAIS produit par spawn
     AsyncFuture(Box<AxleType>),
 
-    /// fn(T1, T2) : R — type de fonction (pour les lambdas et callbacks)
+    /// fn(T1, T2) : R — type de fonction (lambdas, callbacks, WorkerFn)
     Function {
         params: Vec<AxleType>,
         return_type: Box<AxleType>,
-        is_async: bool, // true si async fn
+        is_async: bool,
     },
 
-    /// Type inconnu — à inférer (ne survit JAMAIS après axle_sema)
+    /// Inconnu — ne survit JAMAIS après axle_sema
     Inferred,
 
     /// Placeholder d'erreur — produit quand le parser détecte un type invalide
@@ -126,60 +131,55 @@ pub enum AxleType {
 }
 
 impl AxleType {
-    /// Vrai si le type est `void`.
-    pub fn is_void(&self) -> bool { matches!(self, AxleType::Void) }
+    pub fn is_void(&self) -> bool {
+        matches!(self, AxleType::Void)
+    }
 
-    /// Vrai si le type est un primitif (non-nullable par définition).
+    /// Vrai pour les 8 primitifs scalaires (pas StringType).
     pub fn is_primitive(&self) -> bool {
-        matches!(self, AxleType::Int | AxleType::Long | AxleType::Short
-                     | AxleType::Float | AxleType::Double | AxleType::Boolean
-                     | AxleType::Char)
+        matches!(self,
+            AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64
+            | AxleType::F32 | AxleType::F64
+            | AxleType::Boolean | AxleType::Char
+        )
     }
 
-    /// Vrai si le type est numérique (entier ou flottant).
     pub fn is_numeric(&self) -> bool {
-        matches!(self, AxleType::Int | AxleType::Long | AxleType::Short
-                     | AxleType::Float | AxleType::Double)
+        matches!(self,
+            AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64
+            | AxleType::F32 | AxleType::F64
+        )
     }
 
-    /// Vrai si le type est entier (signé).
     pub fn is_integer(&self) -> bool {
-        matches!(self, AxleType::Int | AxleType::Long | AxleType::Short)
+        matches!(self, AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64)
     }
 
-    /// Vrai si le type est flottant.
     pub fn is_float(&self) -> bool {
         matches!(self, AxleType::Float | AxleType::Double)
     }
 
-    /// Vrai si le type peut être nullable (primitifs ne peuvent pas).
+    /// Vrai si le type peut être null.
+    /// Les primitifs scalaires ne peuvent jamais être null.
+    /// StringType peut être nullable (string? user = null).
     pub fn can_be_nullable(&self) -> bool {
-        !self.is_primitive() && !matches!(self, AxleType::Void | AxleType::Inferred | AxleType::Error)
+        !self.is_primitive()
+            && !matches!(self, AxleType::Void | AxleType::Inferred | AxleType::Error)
     }
 
-    /// Vrai si c'est un Future<T> issu de spawn (thread).
+    pub fn is_pointer(&self) -> bool { matches!(self, AxleType::Pointer(_)) }
     pub fn is_future(&self) -> bool { matches!(self, AxleType::Future(_)) }
-
-    /// Vrai si c'est un AsyncFuture<T> issu d'une async fn.
     pub fn is_async_future(&self) -> bool { matches!(self, AxleType::AsyncFuture(_)) }
 
-    /// Extrait T depuis Future<T>.
-    pub fn as_future(&self) -> Option<&AxleType> {
-        if let AxleType::Future(inner) = self { Some(inner) } else { None }
-    }
-
-    /// Extrait T depuis AsyncFuture<T>.
-    pub fn as_async_future(&self) -> Option<&AxleType> {
-        if let AxleType::AsyncFuture(inner) = self { Some(inner) } else { None }
-    }
-
-    /// Extrait T depuis Nullable(T).
     pub fn inner_nullable(&self) -> Option<&AxleType> {
         if let AxleType::Nullable(inner) = self { Some(inner) } else { None }
     }
-
-    /// Vrai si c'est un pointeur ptr<T>.
-    pub fn is_pointer(&self) -> bool { matches!(self, AxleType::Pointer(_)) }
+    pub fn as_future(&self) -> Option<&AxleType> {
+        if let AxleType::Future(inner) = self { Some(inner) } else { None }
+    }
+    pub fn as_async_future(&self) -> Option<&AxleType> {
+        if let AxleType::AsyncFuture(inner) = self { Some(inner) } else { None }
+    }
 }
 ```
 
@@ -189,7 +189,6 @@ impl AxleType {
 
 ```rust
 use axle_common::Span;
-use std::collections::HashMap;
 
 /// Identifiant unique pour chaque nœud de déclaration.
 /// Attribué séquentiellement par le parser (commence à 0).
@@ -197,15 +196,13 @@ use std::collections::HashMap;
 pub struct NodeId(pub u32);
 
 /// Clé pour référencer un nœud d'expression dans TypedProgram.type_map.
-/// Combinaison du NodeId de la déclaration parente + position dans l'expression.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeKey {
-    pub node_id: NodeId,
-    pub expr_index: u32, // Index séquentiel de l'expression dans la fonction
+    pub node_id:    NodeId,
+    pub expr_index: u32,   // Index séquentiel de l'expression dans la fonction
 }
 
-/// Racine de l'AST.
-/// Un programme est une liste ordonnée de déclarations top-level.
+/// Racine de l'AST. Un programme = liste ordonnée de déclarations top-level.
 #[derive(Debug, Clone)]
 pub struct Program {
     pub declarations: Vec<Declaration>,
@@ -217,17 +214,16 @@ pub struct Program {
 
 ## 4. Déclarations
 
-### Déclaration (nœud racine)
+### Declaration
 
 ```rust
-/// Nœud de déclaration. Peut être top-level ou local (dans un bloc de fonction).
 #[derive(Debug, Clone)]
 pub struct Declaration {
-    pub kind: DeclarationKind,
-    pub span: Span,
-    pub id: NodeId,
-    pub annotations: Vec<Annotation>,  // @Override, @NodeExport, @GPU, etc.
-    pub is_export: bool,               // préfixé par `export`
+    pub kind:        DeclarationKind,
+    pub span:        Span,
+    pub id:          NodeId,
+    pub annotations: Vec<Annotation>, // @override, @NodeExport, @GPU, etc.
+    pub is_export:   bool,
 }
 
 #[derive(Debug, Clone)]
@@ -240,34 +236,36 @@ pub enum DeclarationKind {
     Enum(EnumDecl),
     TypeAlias(TypeAliasDecl),
     Import(ImportDecl),
-    ExportList(Vec<String>),           // export { foo, bar };
+    ExportList(Vec<String>),
 }
 ```
 
 ### FunctionDecl
 
-```
-// Syntaxe Axle :
+Syntaxe canonique :
+```axle
+// [modificateurs] ReturnType name(Type param, ...) [throws X] { body }
 public int add(int a, int b) { return a + b; }
-public void main() throws IOException { }
-async void fetchData(String url) { }
-synchronized void increment() { }
+public async string fetchUser(long id) { return await http.get("/users/${id}"); }
+public static int getValue() throws IOException { return 42; }
+inline int square(int x) { return x * x; }
 ```
 
 ```rust
 #[derive(Debug, Clone)]
 pub struct FunctionDecl {
-    pub name: String,
-    pub visibility: Visibility,        // public / private / protected / package
-    pub params: Vec<Parameter>,
-    pub return_type: AxleType,
-    pub body: Block,
-    pub throws: Vec<String>,           // Noms des types d'exception déclarés
-    pub is_async: bool,                // async fn → state machine I/O-bound
-    pub is_synchronized: bool,         // synchronized → lock implicite sur this
-    pub is_static: bool,               // méthode statique
-    pub generic_params: Vec<GenericParam>,
-    pub span: Span,
+    pub name:            String,
+    pub visibility:      Visibility,
+    pub params:          Vec<Parameter>,
+    pub return_type:     AxleType,
+    pub body:            Block,
+    pub throws:          Vec<String>,       // Types d'exception déclarés sur la signature
+    pub is_async:        bool,              // async → state machine I/O-bound
+    pub is_synchronized: bool,             // synchronized → lock implicite sur this
+    pub is_static:       bool,
+    pub is_inline:       bool,             // hint d'inlining
+    pub generic_params:  Vec<GenericParam>,
+    pub span:            Span,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -275,232 +273,280 @@ pub enum Visibility {
     Public,
     Private,
     Protected,
-    Package,   // Pas de modificateur = visibilité package (Java-style)
+    Package,   // Pas de modificateur — visibilité package (Java-style)
 }
 
 #[derive(Debug, Clone)]
 pub struct Parameter {
-    pub name: String,
-    pub param_type: AxleType,          // Déjà intègre le nullable : int? → Nullable(Int)
-    pub span: Span,
+    pub name:       String,
+    pub param_type: AxleType,   // Intègre le nullable : User? → Nullable(Named("User"))
+    pub span:       Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct GenericParam {
-    pub name: String,                  // "T", "K", "V"
+    pub name:        String,           // "T", "K", "V"
     pub constraints: Vec<String>,      // ["Comparable", "Serializable"]
-    pub span: Span,
+    pub span:        Span,
 }
 ```
 
 ### VariableDecl
 
-```
-// Syntaxe Axle (déclaration C++/Java-style) :
+Syntaxe canonique :
+```axle
+// [modificateurs] Type name [= initializer];
 int x = 42;
-final double PI = 3.14;
+final int MAX = 100;
+const double PI = 3.14159;
 shared long counter = 0;
-String? name = null;
+atomic int requests = 0;
+volatile boolean stop = false;
+User? user = null;
 ```
 
 ```rust
 #[derive(Debug, Clone)]
 pub struct VariableDecl {
-    pub name: String,
-    pub var_type: AxleType,        // TOUJOURS explicite (pas d'inférence en Axle)
+    pub name:        String,
+    pub var_type:    AxleType,              // Toujours explicite — pas d'inférence
     pub initializer: Option<Expression>,
-    pub mutability: Mutability,
-    pub is_shared: bool,           // accès multi-thread safe requis
-    pub is_atomic: bool,           // opérations atomiques
-    pub is_volatile: bool,         // pas d'optimisation CPU
-    pub span: Span,
+    pub mutability:  Mutability,
+    pub is_shared:   bool,
+    pub is_atomic:   bool,
+    pub is_volatile: bool,
+    pub is_static:   bool,
+    pub visibility:  Visibility,
+    pub span:        Span,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mutability {
-    Mutable,   // Par défaut — peut être réassigné
-    Final,     // `final` — assigné une seule fois
-    Const,     // `const` — constante compile-time, valeur littérale obligatoire
+    Mutable,  // Par défaut — peut être réassigné
+    Final,    // `final` — assigné une seule fois (immutable binding)
+    Const,    // `const` — constante compile-time, valeur littérale obligatoire
 }
 ```
 
 ### StructDecl
 
-```
-// Syntaxe Axle :
-struct User {
-    id: long,
-    name: string,
-    email: string?,    // nullable field
+Syntaxe canonique :
+```axle
+struct TaskStats {
+    long   totalRun;
+    long   totalFailed;
+    double avgDurationMs;
 }
 ```
 
 ```rust
 #[derive(Debug, Clone)]
 pub struct StructDecl {
-    pub name: String,
-    pub fields: Vec<StructField>,
-    pub methods: Vec<FunctionDecl>,    // Méthodes attachées au struct
-    pub implements: Vec<String>,       // Interfaces implémentées
+    pub name:           String,
+    pub fields:         Vec<StructField>,
+    pub methods:        Vec<FunctionDecl>,
+    pub implements:     Vec<String>,
     pub generic_params: Vec<GenericParam>,
-    pub span: Span,
+    pub span:           Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct StructField {
-    pub name: String,
-    pub field_type: AxleType,
+    pub name:        String,
+    pub field_type:  AxleType,
     pub annotations: Vec<Annotation>,
-    pub is_shared: bool,
-    pub span: Span,
+    pub span:        Span,
 }
 ```
 
 ### ClassDecl
 
-```
-// Syntaxe Axle :
-class Dog extends Animal implements Serializable {
-    String breed;
-    constructor(String name, String breed) { super(name); this.breed = breed; }
-    void speak() { print("Woof!"); }
-    ~destructor() { cleanup(); }
+Syntaxe canonique :
+```axle
+class Task implements Executable, Serializable {
+    declare private TaskId id;
+    declare private volatile boolean running;
+    declare private static atomic long nextId = 0;
+
+    constructor(string name, Priority priority) { ... }
+
+    public boolean execute() throws TaskException { ... }
+
+    ~() { /* destructeur RAII */ }
 }
 ```
 
 ```rust
 #[derive(Debug, Clone)]
 pub struct ClassDecl {
-    pub name: String,
-    pub base_class: Option<String>,    // Héritage simple uniquement
-    pub interfaces: Vec<String>,       // Interfaces implémentées
-    pub members: Vec<ClassMember>,
+    pub name:           String,
+    pub base_class:     Option<String>,    // Héritage simple uniquement
+    pub interfaces:     Vec<String>,
+    pub members:        Vec<ClassMember>,
     pub generic_params: Vec<GenericParam>,
-    pub span: Span,
+    pub is_abstract:    bool,
+    pub span:           Span,
 }
 
 #[derive(Debug, Clone)]
 pub enum ClassMember {
-    Field(StructField),
+    Field(ClassField),
     Method(FunctionDecl),
     Constructor(ConstructorDecl),
-    Destructor(Block),                 // ~destructor() { } — appelé par free() ou fin de scope
+    Destructor(Block),                     // ~() { } — appelé en fin de scope
+}
+
+/// Field déclaré avec `declare` — obligatoire dans les classes.
+/// declare [modificateurs] Type name [= valeur];
+#[derive(Debug, Clone)]
+pub struct ClassField {
+    pub name:        String,
+    pub field_type:  AxleType,
+    pub visibility:  Visibility,
+    pub is_static:   bool,
+    pub is_final:    bool,
+    pub is_volatile: bool,
+    pub is_atomic:   bool,
+    pub initializer: Option<Expression>,  // Pour les fields statiques initialisés inline
+    pub annotations: Vec<Annotation>,
+    pub span:        Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct ConstructorDecl {
-    pub params: Vec<Parameter>,
-    pub body: Block,
+    pub params:     Vec<Parameter>,
+    pub body:       Block,
     pub super_args: Option<Vec<Expression>>,  // super(args) — init du parent
-    pub span: Span,
+    pub span:       Span,
 }
 ```
 
 ### InterfaceDecl
 
-```
-// Syntaxe Axle :
-interface Closable {
-    void close();
-    boolean isOpen();
+Syntaxe canonique :
+```axle
+interface Executable {
+    boolean execute() throws TaskException;
+    string  getName();
+    TaskId  getId();
+}
+
+interface Comparable<T> {
+    int     compareTo(T other);
+    boolean equals(T other);
 }
 ```
 
 ```rust
 #[derive(Debug, Clone)]
 pub struct InterfaceDecl {
-    pub name: String,
-    pub methods: Vec<InterfaceMethod>,
+    pub name:           String,
+    pub methods:        Vec<InterfaceMethod>,
     pub generic_params: Vec<GenericParam>,
-    pub span: Span,
+    pub span:           Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct InterfaceMethod {
-    pub name: String,
-    pub params: Vec<Parameter>,
+    pub name:        String,
+    pub params:      Vec<Parameter>,
     pub return_type: AxleType,
-    pub throws: Vec<String>,
-    pub is_async: bool,
-    pub span: Span,
+    pub throws:      Vec<String>,
+    pub is_async:    bool,
+    pub span:        Span,
 }
 ```
 
 ### EnumDecl
 
-```
-// Syntaxe Axle :
-enum Direction { North, South, East, West }
-enum Result<T, E> { Ok(T), Err(E) }    // Enum algébrique
+Syntaxe canonique :
+```axle
+enum Priority { Low, Medium, High, Critical }
+
+enum TaskStatus {
+    Pending,
+    Running,
+    Done,
+    Failed(message: string)   // Variant avec payload
+}
+
+enum Result<T> {
+    Ok(value: T),
+    Err(message: string)
+}
 ```
 
 ```rust
 #[derive(Debug, Clone)]
 pub struct EnumDecl {
-    pub name: String,
-    pub variants: Vec<EnumVariant>,
+    pub name:           String,
+    pub variants:       Vec<EnumVariant>,
     pub generic_params: Vec<GenericParam>,
-    pub span: Span,
+    pub span:           Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct EnumVariant {
-    pub name: String,
-    pub fields: Vec<AxleType>,         // Vide pour les variants simples, [T] pour Ok(T)
-    pub span: Span,
+    pub name:   String,
+    pub fields: Vec<EnumVariantField>,   // Vide = variant simple, non-vide = payload
+    pub span:   Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct EnumVariantField {
+    pub name:       String,              // "message", "value"
+    pub field_type: AxleType,
+    pub span:       Span,
 }
 ```
 
 ### ImportDecl
 
-```
-// Syntaxe Axle (JavaScript-style) :
-import { ArrayList, HashMap } from "std/collections";
-import { Thread as T } from "std/thread";
-import { processData } from "./module";
+```axle
+import { ArrayList, HashMap }        from "std/collections";
+import { Thread as T }               from "std/thread";
+import { nativeFunc }                from "./libcustom.so";
 ```
 
 ```rust
 #[derive(Debug, Clone)]
 pub struct ImportDecl {
-    pub items: Vec<ImportItem>,
-    pub source: String,                // "std/collections", "./module", "./lib.so"
-    pub span: Span,
+    pub items:  Vec<ImportItem>,
+    pub source: String,   // "std/collections", "./module", "./lib.so"
+    pub span:   Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct ImportItem {
-    pub name: String,
-    pub alias: Option<String>,         // `as Y` dans `import { X as Y }`
-    pub span: Span,
+    pub name:  String,
+    pub alias: Option<String>,   // `as Y` dans `import { X as Y }`
+    pub span:  Span,
 }
 ```
 
 ### TypeAliasDecl
 
-```
-// Syntaxe Axle :
-type UserId = long;
-type Handler = fn(Request, Response) : void;
+```axle
+type TaskId   = long;
+type WorkerFn = (string) => boolean;
 ```
 
 ```rust
 #[derive(Debug, Clone)]
 pub struct TypeAliasDecl {
-    pub name: String,
+    pub name:   String,
     pub target: AxleType,
-    pub span: Span,
+    pub span:   Span,
 }
 ```
 
 ### Annotation
 
-```
-// Syntaxe Axle :
-@Override
+```axle
+@override
 @NodeExport
-@GPU(backend="cuda")
-@Table(name="users")
+@GPU(backend = "cuda")
+@Table(name = "users")
 ```
 
 ```rust
@@ -513,8 +559,8 @@ pub struct Annotation {
 
 #[derive(Debug, Clone)]
 pub enum AnnotationArg {
-    Named { name: String, value: Expression }, // @GPU(backend="cuda")
-    Positional(Expression),                    // @GPU("cuda")
+    Named     { name: String, value: Expression },
+    Positional(Expression),
 }
 ```
 
@@ -526,7 +572,7 @@ pub enum AnnotationArg {
 #[derive(Debug, Clone)]
 pub struct Block {
     pub statements: Vec<Statement>,
-    pub span: Span,
+    pub span:       Span,
 }
 
 #[derive(Debug, Clone)]
@@ -541,159 +587,118 @@ pub enum StatementKind {
     VariableDecl(VariableDecl),
 
     // ─── Expression ───
-    /// Expression en tant que statement : foo(), x++, obj.method(), spawn expr
     Expression(Expression),
 
     // ─── Contrôle ───
-    /// return;  ou  return expr;
     Return(Option<Expression>),
     Break,
     Continue,
 
     // ─── Conditionnels ───
-    /// if (cond) { then } [else if / else]
     If {
-        condition: Expression,
+        condition:  Expression,
         then_block: Block,
-        else_block: Option<Block>,       // else { ... }
-        else_if: Option<Box<Statement>>, // else if (...) { ... } — récursif
+        else_block: Option<Block>,
+        else_if:    Option<Box<Statement>>,
     },
 
     // ─── Boucles ───
-    /// for (int i = 0; i < n; i++) { body }
+    /// for (int i = 0; i < n; i++) — C-style classique
     ForLoop {
-        init: Option<Box<Statement>>,    // Déclaration ou expression
+        init:      Option<Box<Statement>>,
         condition: Option<Expression>,
-        update: Option<Expression>,
-        body: Block,
+        update:    Option<Expression>,
+        body:      Block,
     },
 
-    /// for (Type item of collection) { body }
-    /// "of" = itération sur les VALEURS d'une collection
+    /// for (Task t of tasks) — itération sur les valeurs d'une collection
     ForEach {
-        var_type: AxleType,              // Type déclaré de la variable
+        var_type: AxleType,
         variable: String,
         iterable: Expression,
-        body: Block,
+        body:     Block,
     },
 
-    /// for (int i in 0..10) { body }
-    /// "in" = itération sur les INDICES ou une range
+    /// for (int i in 0..10) — itération sur un range ou un indice
     ForIn {
         var_type: AxleType,
         variable: String,
-        range: Expression,               // Souvent un DotDot : 0..10
-        body: Block,
+        range:    Expression,
+        body:     Block,
     },
 
-    /// while (cond) { body }
-    While {
-        condition: Expression,
-        body: Block,
-    },
-
-    /// do { body } while (cond);
-    DoWhile {
-        body: Block,
-        condition: Expression,
-    },
+    While   { condition: Expression, body: Block },
+    DoWhile { body: Block, condition: Expression },
 
     // ─── Switch / Match ───
-    /// switch (expr) { case X: ... default: ... }
     Switch {
-        value: Expression,
-        cases: Vec<SwitchCase>,
+        value:   Expression,
+        cases:   Vec<SwitchCase>,
         default: Option<Block>,
     },
 
-    /// match (expr) { Pattern => expr, ... } — comme Rust match
     Match {
         value: Expression,
-        arms: Vec<MatchArm>,
+        arms:  Vec<MatchArm>,
     },
 
     // ─── Exceptions ───
-    /// throw ExceptionInstance;
     Throw(Expression),
 
-    /// try { ... } catch (Type name) { ... } [finally { ... }]
     TryCatch {
         try_block: Block,
-        catches: Vec<CatchClause>,
-        finally: Option<Block>,
-    },
-
-    /// try (Resource r = init()) { ... }  — try-with-resources (Java-style)
-    /// Appelle automatiquement r.close() ou le destructeur en fin de bloc.
-    TryResources {
-        resources: Vec<ResourceDecl>,
-        body: Block,
-        catches: Vec<CatchClause>,
-        finally: Option<Block>,
+        catches:   Vec<CatchClause>,
+        finally:   Option<Block>,
     },
 
     // ─── Mémoire ───
-    /// defer stmt; — exécuté en ordre LIFO à la fin du scope courant
+    /// defer stmt; — exécuté en ordre LIFO à la fin du scope
     Defer(Box<Statement>),
 
-    /// unset ptr; — marque un pointeur comme invalide (null) sans free
+    /// unset ptr; — marque un pointeur comme invalide sans free
     Unset(String),
 
-    /// free(ptr); — libère la mémoire heap
+    /// free(ptr);
     Free(Expression),
 
     // ─── Concurrence ───
     /// synchronized (lockExpr) { body }
-    /// Si lockExpr est None, l'objet courant (this) est utilisé comme lock
     Synchronized {
-        lock: Option<Expression>,
+        lock: Option<Expression>,   // None = lock sur this
         body: Block,
     },
 
     // ─── Blocs ───
-    /// Bloc anonyme imbriqué { ... }
     Block(Box<Block>),
-
-    /// Déclaration locale (class/fonction locale)
     Declaration(Box<Declaration>),
 }
-
-// ─── Types auxiliaires pour les statements ───
 
 #[derive(Debug, Clone)]
 pub struct SwitchCase {
     pub value: Expression,
-    pub body: Block,
-    pub span: Span,
+    pub body:  Block,
+    pub span:  Span,
 }
 
 #[derive(Debug, Clone)]
 pub struct MatchArm {
     pub pattern: Pattern,
-    pub body: MatchBody,
-    pub span: Span,
+    pub body:    MatchBody,
+    pub span:    Span,
 }
 
 #[derive(Debug, Clone)]
 pub enum MatchBody {
-    Expression(Expression),  // arm => expr
-    Block(Block),            // arm => { ... }
+    Expression(Expression),
+    Block(Block),
 }
 
 #[derive(Debug, Clone)]
 pub struct CatchClause {
     pub exception_type: AxleType,
-    pub variable_name: String,
-    pub body: Block,
-    pub span: Span,
-}
-
-#[derive(Debug, Clone)]
-pub struct ResourceDecl {
-    pub name: String,
-    pub resource_type: AxleType,
-    pub initializer: Expression,
-    pub span: Span,
+    pub variable_name:  String,
+    pub body:           Block,
+    pub span:           Span,
 }
 ```
 
@@ -704,10 +709,10 @@ pub struct ResourceDecl {
 ```rust
 #[derive(Debug, Clone)]
 pub struct Expression {
-    pub kind: ExpressionKind,
-    pub span: Span,
-    /// Type résolu — `None` avant axle_sema, `Some(type)` après.
-    /// Le codegen peut supposer que ce champ est `Some` (la sémantique garantit le remplissage).
+    pub kind:          ExpressionKind,
+    pub span:          Span,
+    /// None avant axle_sema, Some après.
+    /// Le codegen peut supposer que ce champ est Some.
     pub resolved_type: Option<AxleType>,
 }
 
@@ -716,10 +721,10 @@ pub enum ExpressionKind {
     // ─── Littéraux ───
     IntLiteral(i64),
     FloatLiteral(f64),
-    StringLiteral(String),             // String sans interpolation
+    StringLiteral(String),
     CharLiteral(char),
     BoolLiteral(bool),
-    NullLiteral,                       // null — type à part entière
+    NullLiteral,
 
     /// "Hello ${name}!" — décomposé par le parser
     StringInterpolation(Vec<StringPart>),
@@ -730,202 +735,122 @@ pub enum ExpressionKind {
 
     // ─── Opérateurs binaires ───
     Binary {
-        left: Box<Expression>,
-        op: BinaryOp,
+        left:  Box<Expression>,
+        op:    BinaryOp,
         right: Box<Expression>,
     },
 
     // ─── Opérateurs unaires ───
     Unary {
-        op: UnaryOp,
+        op:      UnaryOp,
         operand: Box<Expression>,
     },
 
     // ─── Accès ───
-    /// expr.field
-    FieldAccess {
-        object: Box<Expression>,
-        field: String,
-    },
-
-    /// expr?.field — safe navigation (retourne null si objet est null)
-    SafeFieldAccess {
-        object: Box<Expression>,
-        field: String,
-    },
-
-    /// expr[index]
-    IndexAccess {
-        object: Box<Expression>,
-        index: Box<Expression>,
-    },
+    FieldAccess     { object: Box<Expression>, field: String },
+    SafeFieldAccess { object: Box<Expression>, field: String },
+    IndexAccess     { object: Box<Expression>, index: Box<Expression> },
 
     // ─── Appels ───
-    /// func(args) ou func<T>(args)
     FunctionCall {
-        callee: Box<Expression>,
-        args: Vec<Expression>,
+        callee:       Box<Expression>,
+        args:         Vec<Expression>,
         generic_args: Vec<AxleType>,
     },
 
-    /// object.method(args) ou object.method<T>(args)
     MethodCall {
-        object: Box<Expression>,
-        method: String,
-        args: Vec<Expression>,
+        object:       Box<Expression>,
+        method:       String,
+        args:         Vec<Expression>,
         generic_args: Vec<AxleType>,
+        is_safe:      bool,   // obj?.method()
     },
 
-    // ─── Allocation ───
-    /// malloc<T>(count) → ptr<T>?
-    Malloc {
-        target_type: AxleType,
-        count: Box<Expression>,
-    },
+    // ─── Affectation ───
+    Assignment         { target: Box<Expression>, value: Box<Expression> },
+    CompoundAssignment { target: Box<Expression>, op: BinaryOp, value: Box<Expression> },
 
-    /// new ClassName(args)
-    New {
-        class_name: String,
-        args: Vec<Expression>,
-        generic_args: Vec<AxleType>,
-    },
+    // ─── Incrémentation ───
+    PostIncrement(Box<Expression>),
+    PostDecrement(Box<Expression>),
+    PreIncrement(Box<Expression>),
+    PreDecrement(Box<Expression>),
 
     // ─── Concurrence ───
-
-    /// spawn expr — exécute expr dans le thread pool (CPU-bound)
-    /// → retourne Future<T> où T est le type de retour de expr
-    /// CONTRAINTE : expr doit être un appel à une fonction NON-async
+    /// spawn expr — soumet au thread pool, retourne Future<T>
     Spawn(Box<Expression>),
 
-    /// await expr — attend un AsyncFuture<T> (I/O-bound, state machine)
-    /// CONTRAINTE : uniquement dans une fonction async
-    /// → retourne T (unwrap du AsyncFuture<T>)
+    /// await expr — attend un AsyncFuture<T> (uniquement dans async fn)
     Await(Box<Expression>),
 
-    /// future.get() ou future.get(timeoutMs) — attend un Future<T> de spawn (bloquant)
-    /// Différent de await : ceci bloque le thread courant
+    /// future.get() ou future.get(timeoutMs)
     FutureGet {
-        future: Box<Expression>,
-        timeout_ms: Option<Box<Expression>>,  // None = attente infinie
+        future:     Box<Expression>,
+        timeout_ms: Option<Box<Expression>>,
     },
 
-    // ─── Initialisation de structures ───
-    /// StructName { field1: val1, field2: val2 }
-    StructInit {
-        name: String,
-        fields: Vec<FieldInit>,
+    // ─── Mémoire ───
+    /// malloc<T>(count) — alloue count éléments de type T sur le heap
+    Malloc { element_type: AxleType, count: Box<Expression> },
+
+    /// new ClassName(args) — alloue et initialise un objet
+    New {
+        class_name:   String,
+        args:         Vec<Expression>,
         generic_args: Vec<AxleType>,
     },
 
-    /// [expr1, expr2, ...] — tableau
-    ArrayInit(Vec<Expression>),
-
-    /// (expr1, expr2) — tuple
-    TupleInit(Vec<Expression>),
-
-    // ─── Pointeurs ───
-    /// &expr — adresse de (produit ptr<T>)
+    /// &expr — adresse de
     AddressOf(Box<Expression>),
 
-    /// *expr — déréférence (T depuis ptr<T>)
+    /// *expr — déréférencement
     Dereference(Box<Expression>),
 
-    // ─── Type operations ───
+    // ─── Types ───
     /// expr as Type — cast explicite
-    Cast {
-        expr: Box<Expression>,
-        target_type: AxleType,
-    },
+    Cast { expr: Box<Expression>, target_type: AxleType },
 
-    /// expr is Type — vérification de type (retourne boolean)
-    TypeCheck {
-        expr: Box<Expression>,
-        check_type: AxleType,
-    },
+    /// expr is Type — vérification de type runtime
+    TypeCheck { expr: Box<Expression>, check_type: AxleType },
 
-    // ─── Ternaire ───
-    /// cond ? then_expr : else_expr
+    // ─── Contrôle ───
+    /// cond ? then : else
     Ternary {
         condition: Box<Expression>,
         then_expr: Box<Expression>,
         else_expr: Box<Expression>,
     },
 
-    // ─── Lambda ───
-    /// (params) => expr  ou  (params) => { block }
-    Lambda {
-        params: Vec<LambdaParam>,
-        body: LambdaBody,
-        is_async: bool,                // async (x) => await fetchData(x)
-    },
-
-    // ─── Pattern matching (expression) ───
-    /// match value { arm1, arm2, ... }
+    /// match (expr) { Pattern => body, ... } — expression match (retourne une valeur)
     Match {
         value: Box<Expression>,
-        arms: Vec<MatchArm>,
+        arms:  Vec<MatchArm>,
     },
 
-    // ─── Assignation ───
-    /// target = value
-    Assignment {
-        target: Box<Expression>,
-        value: Box<Expression>,
+    // ─── Lambdas ───
+    Lambda {
+        params: Vec<Parameter>,
+        body:   LambdaBody,
     },
 
-    /// target += value (et autres compound)
-    CompoundAssignment {
-        target: Box<Expression>,
-        op: BinaryOp,
-        value: Box<Expression>,
+    // ─── Collections ───
+    /// 0..10
+    Range { start: Box<Expression>, end: Box<Expression> },
+
+    /// { field: value, ... } — initialisation de struct
+    StructInit {
+        struct_name: Option<String>,
+        fields:      Vec<FieldInit>,
     },
 
-    // ─── Incrémentation / Décrémentation ───
-    PostIncrement(Box<Expression>),    // expr++
-    PostDecrement(Box<Expression>),    // expr--
-    PreIncrement(Box<Expression>),     // ++expr
-    PreDecrement(Box<Expression>),     // --expr
+    /// [a, b, c]
+    ArrayInit(Vec<Expression>),
 
-    // ─── Range ───
-    /// 0..10 — range exclusive (utilisé dans for-in et les collections)
-    Range {
-        start: Box<Expression>,
-        end: Box<Expression>,
-    },
+    /// (a, b, c) — tuple
+    TupleInit(Vec<Expression>),
 
-    // ─── Placeholder d'erreur ───
-    /// Inséré par le parser lors d'une erreur — ne doit JAMAIS atteindre le codegen
+    // ─── Erreur ───
     Error,
-}
-```
-
-### Types auxiliaires des expressions
-
-```rust
-#[derive(Debug, Clone, PartialEq)]
-pub enum BinaryOp {
-    // Arithmétique
-    Add, Sub, Mul, Div, Mod,
-    // Comparaison
-    Eq, NotEq, Less, LessEq, Greater, GreaterEq,
-    // Logique
-    And, Or,
-    // Bit-à-bit
-    BitAnd, BitOr, BitXor, ShiftLeft, ShiftRight,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum UnaryOp {
-    Negate,     // -x
-    LogicalNot, // !x
-    BitNot,     // ~x
-}
-
-#[derive(Debug, Clone)]
-pub struct FieldInit {
-    pub name: String,
-    pub value: Expression,
-    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -935,10 +860,10 @@ pub enum StringPart {
 }
 
 #[derive(Debug, Clone)]
-pub struct LambdaParam {
-    pub name: String,
-    pub param_type: Option<AxleType>,  // Optionnel si inférable depuis le contexte
-    pub span: Span,
+pub struct FieldInit {
+    pub name:  String,
+    pub value: Expression,
+    pub span:  Span,
 }
 
 #[derive(Debug, Clone)]
@@ -946,29 +871,74 @@ pub enum LambdaBody {
     Expression(Box<Expression>),
     Block(Block),
 }
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum BinaryOp {
+    // Arithmétique
+    Add, Sub, Mul, Div, Mod,
+    // Comparaison
+    Eq, Ne, Lt, Gt, Lte, Gte,
+    // Logique
+    And, Or,
+    // Bit-à-bit
+    BitAnd, BitOr, BitXor, Shl, Shr,
+    // Range
+    Range,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum UnaryOp {
+    Neg,        // -x
+    Not,        // !x
+    BitNot,     // ~x
+    Deref,      // *x
+    AddressOf,  // &x
+}
 ```
 
 ---
 
 ## 7. Patterns (match)
 
+```axle
+// Syntaxe :
+match (result) {
+    case Ok  r => print(r.value);
+    case Err e => print(e.message);
+}
+
+match (priority) {
+    case Priority.Critical => handleCritical();
+    case Priority.High     => handleHigh();
+    case _                 => handleDefault();
+}
+```
+
 ```rust
 #[derive(Debug, Clone)]
 pub enum Pattern {
-    /// Ok(value) ou Err(error) — variant d'un enum algébrique
-    Variant {
-        name: String,
-        bindings: Vec<String>,         // noms des variables bindées
+    /// case VariantName bindingName — enum variant avec binding
+    EnumVariant {
+        variant:  String,
+        bindings: Vec<String>,
+        span:     Span,
     },
 
-    /// Littéral : 42, "hello", true, null
+    /// case EnumType.Variant — variant qualifié
+    QualifiedVariant {
+        enum_name: String,
+        variant:   String,
+        span:      Span,
+    },
+
+    /// case _ — wildcard
+    Wildcard(Span),
+
+    /// case 42, case "hello" — littéral
     Literal(Expression),
 
-    /// Variable binding : x — matche tout et bind à x
-    Binding(String),
-
-    /// Wildcard : _ — matche tout, ne bind pas
-    Wildcard,
+    /// case x — binding variable
+    Binding { name: String, span: Span },
 }
 ```
 
@@ -976,53 +946,22 @@ pub enum Pattern {
 
 ## 8. Visitor Pattern
 
-Le trait `AstVisitor` permet de traverser l'AST sans le modifier.
-Il est implémenté par chaque passe du compilateur (sema, safety, codegen).
-
 ```rust
-/// Trait Visitor pour traverser l'AST.
-/// Les méthodes ont des implémentations par défaut vides.
-/// Une implémentation concrète n'override que les méthodes qui l'intéressent.
 pub trait AstVisitor {
-    fn visit_program(&mut self, program: &Program) {
-        walk_program(self, program);
-    }
-    fn visit_declaration(&mut self, decl: &Declaration) {
-        walk_declaration(self, decl);
-    }
-    fn visit_function(&mut self, func: &FunctionDecl) {
-        walk_function(self, func);
-    }
-    fn visit_class(&mut self, class: &ClassDecl) {
-        walk_class(self, class);
-    }
-    fn visit_struct(&mut self, strct: &StructDecl) {
-        walk_struct(self, strct);
-    }
-    fn visit_interface(&mut self, iface: &InterfaceDecl) {
-        walk_interface(self, iface);
-    }
-    fn visit_statement(&mut self, stmt: &Statement) {
-        walk_statement(self, stmt);
-    }
-    fn visit_expression(&mut self, expr: &Expression) {
-        walk_expression(self, expr);
-    }
-    fn visit_type(&mut self, ty: &AxleType) {
-        let _ = ty; // Leaf node, pas de descente
-    }
-    fn visit_block(&mut self, block: &Block) {
-        walk_block(self, block);
-    }
+    fn visit_program(&mut self, prog: &Program)         { walk_program(self, prog) }
+    fn visit_declaration(&mut self, decl: &Declaration) { walk_declaration(self, decl) }
+    fn visit_function(&mut self, func: &FunctionDecl)   { walk_function(self, func) }
+    fn visit_class(&mut self, class: &ClassDecl)        { walk_class(self, class) }
+    fn visit_struct(&mut self, s: &StructDecl)          { walk_struct(self, s) }
+    fn visit_interface(&mut self, i: &InterfaceDecl)    { walk_interface(self, i) }
+    fn visit_statement(&mut self, stmt: &Statement)     { walk_statement(self, stmt) }
+    fn visit_expression(&mut self, expr: &Expression)   { walk_expression(self, expr) }
+    fn visit_type(&mut self, ty: &AxleType)             { let _ = ty; }
+    fn visit_block(&mut self, block: &Block)             { walk_block(self, block) }
 }
 
-/// Walk functions — descente récursive dans les enfants.
-/// Appellent visit_* sur chaque enfant.
-
 pub fn walk_program(v: &mut dyn AstVisitor, prog: &Program) {
-    for decl in &prog.declarations {
-        v.visit_declaration(decl);
-    }
+    for decl in &prog.declarations { v.visit_declaration(decl); }
 }
 
 pub fn walk_declaration(v: &mut dyn AstVisitor, decl: &Declaration) {
@@ -1033,9 +972,7 @@ pub fn walk_declaration(v: &mut dyn AstVisitor, decl: &Declaration) {
         DeclarationKind::Interface(i) => v.visit_interface(i),
         DeclarationKind::Variable(var) => {
             v.visit_type(&var.var_type);
-            if let Some(init) = &var.initializer {
-                v.visit_expression(init);
-            }
+            if let Some(init) = &var.initializer { v.visit_expression(init); }
         }
         DeclarationKind::Enum(_)
         | DeclarationKind::TypeAlias(_)
@@ -1045,48 +982,67 @@ pub fn walk_declaration(v: &mut dyn AstVisitor, decl: &Declaration) {
 }
 
 pub fn walk_function(v: &mut dyn AstVisitor, func: &FunctionDecl) {
-    for param in &func.params {
-        v.visit_type(&param.param_type);
-    }
+    for param in &func.params { v.visit_type(&param.param_type); }
     v.visit_type(&func.return_type);
     v.visit_block(&func.body);
 }
 
 pub fn walk_block(v: &mut dyn AstVisitor, block: &Block) {
-    for stmt in &block.statements {
-        v.visit_statement(stmt);
+    for stmt in &block.statements { v.visit_statement(stmt); }
+}
+
+pub fn walk_class(v: &mut dyn AstVisitor, class: &ClassDecl) {
+    for member in &class.members {
+        match member {
+            ClassMember::Method(f)      => v.visit_function(f),
+            ClassMember::Constructor(c) => v.visit_block(&c.body),
+            ClassMember::Destructor(b)  => v.visit_block(b),
+            ClassMember::Field(f)       => v.visit_type(&f.field_type),
+        }
+    }
+}
+
+pub fn walk_struct(v: &mut dyn AstVisitor, s: &StructDecl) {
+    for field in &s.fields   { v.visit_type(&field.field_type); }
+    for method in &s.methods { v.visit_function(method); }
+}
+
+pub fn walk_interface(v: &mut dyn AstVisitor, iface: &InterfaceDecl) {
+    for method in &iface.methods {
+        for param in &method.params { v.visit_type(&param.param_type); }
+        v.visit_type(&method.return_type);
     }
 }
 
 pub fn walk_statement(v: &mut dyn AstVisitor, stmt: &Statement) {
     match &stmt.kind {
-        StatementKind::Expression(e) => v.visit_expression(e),
-        StatementKind::Return(Some(e)) => v.visit_expression(e),
-        StatementKind::Return(None) => {}
+        StatementKind::Expression(e)     => v.visit_expression(e),
+        StatementKind::Return(Some(e))   => v.visit_expression(e),
+        StatementKind::Return(None)
+        | StatementKind::Break
+        | StatementKind::Continue        => {}
         StatementKind::If { condition, then_block, else_block, else_if } => {
             v.visit_expression(condition);
             v.visit_block(then_block);
             if let Some(b) = else_block { v.visit_block(b); }
-            if let Some(s) = else_if { v.visit_statement(s); }
-        }
-        StatementKind::ForLoop { init, condition, update, body } => {
-            if let Some(s) = init { v.visit_statement(s); }
-            if let Some(e) = condition { v.visit_expression(e); }
-            if let Some(e) = update { v.visit_expression(e); }
-            v.visit_block(body);
+            if let Some(s) = else_if    { v.visit_statement(s); }
         }
         StatementKind::ForEach { iterable, body, .. }
         | StatementKind::ForIn { range: iterable, body, .. } => {
             v.visit_expression(iterable);
             v.visit_block(body);
         }
-        StatementKind::While { condition, body } => {
-            v.visit_expression(condition);
+        StatementKind::ForLoop { init, condition, update, body } => {
+            if let Some(s) = init      { v.visit_statement(s); }
+            if let Some(e) = condition { v.visit_expression(e); }
+            if let Some(e) = update    { v.visit_expression(e); }
             v.visit_block(body);
         }
+        StatementKind::While   { condition, body } => {
+            v.visit_expression(condition); v.visit_block(body);
+        }
         StatementKind::DoWhile { body, condition } => {
-            v.visit_block(body);
-            v.visit_expression(condition);
+            v.visit_block(body); v.visit_expression(condition);
         }
         StatementKind::TryCatch { try_block, catches, finally } => {
             v.visit_block(try_block);
@@ -1105,9 +1061,9 @@ pub fn walk_statement(v: &mut dyn AstVisitor, stmt: &Statement) {
             v.visit_type(&var.var_type);
             if let Some(init) = &var.initializer { v.visit_expression(init); }
         }
-        StatementKind::Block(b) => v.visit_block(b),
+        StatementKind::Block(b)       => v.visit_block(b),
         StatementKind::Declaration(d) => v.visit_declaration(d),
-        StatementKind::Unset(_) | StatementKind::Break | StatementKind::Continue => {}
+        StatementKind::Unset(_)       => {}
         StatementKind::Switch { value, cases, default } => {
             v.visit_expression(value);
             for c in cases {
@@ -1121,15 +1077,9 @@ pub fn walk_statement(v: &mut dyn AstVisitor, stmt: &Statement) {
             for arm in arms {
                 match &arm.body {
                     MatchBody::Expression(e) => v.visit_expression(e),
-                    MatchBody::Block(b) => v.visit_block(b),
+                    MatchBody::Block(b)      => v.visit_block(b),
                 }
             }
-        }
-        StatementKind::TryResources { resources, body, catches, finally } => {
-            for r in resources { v.visit_expression(&r.initializer); }
-            v.visit_block(body);
-            for c in catches { v.visit_block(&c.body); }
-            if let Some(f) = finally { v.visit_block(f); }
         }
     }
 }
@@ -1137,15 +1087,13 @@ pub fn walk_statement(v: &mut dyn AstVisitor, stmt: &Statement) {
 pub fn walk_expression(v: &mut dyn AstVisitor, expr: &Expression) {
     match &expr.kind {
         ExpressionKind::Binary { left, right, .. } => {
-            v.visit_expression(left);
-            v.visit_expression(right);
+            v.visit_expression(left); v.visit_expression(right);
         }
-        ExpressionKind::Unary { operand, .. } => v.visit_expression(operand),
+        ExpressionKind::Unary { operand, .. }          => v.visit_expression(operand),
         ExpressionKind::FieldAccess { object, .. }
         | ExpressionKind::SafeFieldAccess { object, .. } => v.visit_expression(object),
-        ExpressionKind::IndexAccess { object, index } => {
-            v.visit_expression(object);
-            v.visit_expression(index);
+        ExpressionKind::IndexAccess { object, index }  => {
+            v.visit_expression(object); v.visit_expression(index);
         }
         ExpressionKind::FunctionCall { callee, args, .. } => {
             v.visit_expression(callee);
@@ -1155,24 +1103,21 @@ pub fn walk_expression(v: &mut dyn AstVisitor, expr: &Expression) {
             v.visit_expression(object);
             for a in args { v.visit_expression(a); }
         }
-        ExpressionKind::Spawn(e)
-        | ExpressionKind::Await(e)
-        | ExpressionKind::AddressOf(e)
-        | ExpressionKind::Dereference(e)
-        | ExpressionKind::PostIncrement(e)
-        | ExpressionKind::PostDecrement(e)
-        | ExpressionKind::PreIncrement(e)
-        | ExpressionKind::PreDecrement(e) => v.visit_expression(e),
+        ExpressionKind::Spawn(e) | ExpressionKind::Await(e)
+        | ExpressionKind::AddressOf(e) | ExpressionKind::Dereference(e)
+        | ExpressionKind::PostIncrement(e) | ExpressionKind::PostDecrement(e)
+        | ExpressionKind::PreIncrement(e)  | ExpressionKind::PreDecrement(e) => {
+            v.visit_expression(e);
+        }
         ExpressionKind::FutureGet { future, timeout_ms } => {
             v.visit_expression(future);
             if let Some(t) = timeout_ms { v.visit_expression(t); }
         }
-        ExpressionKind::Malloc { count, .. } => v.visit_expression(count),
-        ExpressionKind::New { args, .. } => { for a in args { v.visit_expression(a); } }
+        ExpressionKind::Malloc { count, .. }    => v.visit_expression(count),
+        ExpressionKind::New { args, .. }        => { for a in args { v.visit_expression(a); } }
         ExpressionKind::Assignment { target, value }
         | ExpressionKind::CompoundAssignment { target, value, .. } => {
-            v.visit_expression(target);
-            v.visit_expression(value);
+            v.visit_expression(target); v.visit_expression(value);
         }
         ExpressionKind::Cast { expr, .. }
         | ExpressionKind::TypeCheck { expr, .. } => v.visit_expression(expr),
@@ -1184,12 +1129,11 @@ pub fn walk_expression(v: &mut dyn AstVisitor, expr: &Expression) {
         ExpressionKind::Lambda { body, .. } => {
             match body {
                 LambdaBody::Expression(e) => v.visit_expression(e),
-                LambdaBody::Block(b) => v.visit_block(b),
+                LambdaBody::Block(b)      => v.visit_block(b),
             }
         }
         ExpressionKind::Range { start, end } => {
-            v.visit_expression(start);
-            v.visit_expression(end);
+            v.visit_expression(start); v.visit_expression(end);
         }
         ExpressionKind::StructInit { fields, .. } => {
             for f in fields { v.visit_expression(&f.value); }
@@ -1208,43 +1152,15 @@ pub fn walk_expression(v: &mut dyn AstVisitor, expr: &Expression) {
             for arm in arms {
                 match &arm.body {
                     MatchBody::Expression(e) => v.visit_expression(e),
-                    MatchBody::Block(b) => v.visit_block(b),
+                    MatchBody::Block(b)      => v.visit_block(b),
                 }
             }
         }
-        // Leaf nodes (pas d'enfants)
-        ExpressionKind::IntLiteral(_)
-        | ExpressionKind::FloatLiteral(_)
-        | ExpressionKind::StringLiteral(_)
-        | ExpressionKind::CharLiteral(_)
-        | ExpressionKind::BoolLiteral(_)
-        | ExpressionKind::NullLiteral
-        | ExpressionKind::Identifier(_)
-        | ExpressionKind::This
+        ExpressionKind::IntLiteral(_) | ExpressionKind::FloatLiteral(_)
+        | ExpressionKind::StringLiteral(_) | ExpressionKind::CharLiteral(_)
+        | ExpressionKind::BoolLiteral(_) | ExpressionKind::NullLiteral
+        | ExpressionKind::Identifier(_) | ExpressionKind::This
         | ExpressionKind::Error => {}
-    }
-}
-
-pub fn walk_class(v: &mut dyn AstVisitor, class: &ClassDecl) {
-    for member in &class.members {
-        match member {
-            ClassMember::Method(f)      => v.visit_function(f),
-            ClassMember::Constructor(c) => v.visit_block(&c.body),
-            ClassMember::Destructor(b)  => v.visit_block(b),
-            ClassMember::Field(f)       => v.visit_type(&f.field_type),
-        }
-    }
-}
-
-pub fn walk_struct(v: &mut dyn AstVisitor, strct: &StructDecl) {
-    for field in &strct.fields { v.visit_type(&field.field_type); }
-    for method in &strct.methods { v.visit_function(method); }
-}
-
-pub fn walk_interface(v: &mut dyn AstVisitor, iface: &InterfaceDecl) {
-    for method in &iface.methods {
-        for param in &method.params { v.visit_type(&param.param_type); }
-        v.visit_type(&method.return_type);
     }
 }
 ```
@@ -1254,14 +1170,22 @@ pub fn walk_interface(v: &mut dyn AstVisitor, iface: &InterfaceDecl) {
 ## 9. Critères de Validation
 
 - [ ] Tous les nœuds AST compilent sans erreur
-- [ ] Le trait `AstVisitor` est implémentable et les walk_* descendent correctement
-- [ ] `AxleType` couvre tous les types du langage (primitifs Java-style, nullable, Future, AsyncFuture)
+- [ ] `AxleType::is_primitive()` retourne `false` pour `StringType`
+- [ ] `AxleType::can_be_nullable()` retourne `true` pour `StringType`
 - [ ] `Future<T>` (spawn) et `AsyncFuture<T>` (async fn) sont deux variants distincts
-- [ ] `Mutability` distingue Mutable, Final et Const
-- [ ] `ForEach` (of) et `ForIn` (in) sont deux variants distincts
+- [ ] `ClassMember::Field` utilise `ClassField` avec le champ `is_atomic`, `is_volatile`, etc.
+- [ ] `ClassField` n'existe que dans les classes — pas dans les fonctions
+- [ ] `ForEach` (of) et `ForIn` (in) sont deux variants distincts dans `StatementKind`
+- [ ] `FunctionDecl` inclut `is_inline`
+- [ ] `EnumVariant` inclut `Vec<EnumVariantField>` (pas `Vec<AxleType>`)
+- [ ] `Mutability` distingue Mutable, Final, Const
 - [ ] Chaque nœud porte un `Span`
 - [ ] Les nœuds récursifs utilisent `Box<>`
 - [ ] Le crate ne dépend d'aucune crate L2+
-- [ ] Tests : construction manuelle de quelques ASTs et traversal via Visitor
+- [ ] Le trait `AstVisitor` est implémentable et les `walk_*` descendent correctement
 
 **Prochaine étape** → [03-PARSER.md](03-PARSER.md)
+
+---
+
+*Last Updated : 2026-04-07*

@@ -13,11 +13,11 @@
 3. [Dépendances & Outils](#3-dépendances--outils)
 4. [Structure du Repository](#4-structure-du-repository)
 5. [Architecture — Modèle en Couches (L1-L4)](#5-architecture--modèle-en-couches-l1-l4)
-6. [8 RÈGLES ARCHITECTURALES INVIOLABLES](#6-8-règles-architecturales-inviolables)
-7. [Violations Architecturales Détectées (S1-S2)](#7-violations-architecturales-détectées-s1-s2)
+6. [8 Règles Architecturales Inviolables](#6-8-règles-architecturales-inviolables)
+7. [Violations Architecturales Détectées](#7-violations-architecturales-détectées)
 8. [Règles de Qualité de Code](#8-règles-de-qualité-de-code)
 9. [Conventions de Code Rust](#9-conventions-de-code-rust)
-10. [Setup Initial — Instructions](#10-setup-initial--instructions)
+10. [Setup Initial](#10-setup-initial)
 11. [CI/CD Basique](#11-cicd-basique)
 12. [Critères de Validation](#12-critères-de-validation)
 
@@ -32,63 +32,165 @@
 | **Nom** | Axle |
 | **Extension de fichier** | `.axle` |
 | **Paradigme** | Impératif, Orienté Objet, bas niveau optionnel |
-| **Inspiration** | C++ (performance, pointeurs, RAII) + Java (OOP, exceptions, generics) + TypeScript (syntaxe moderne, nullable) |
-| **Gestion mémoire** | Manuelle via `malloc`/`free` + auto-defer + RAII via destructeurs |
+| **Inspiration** | TypeScript (syntaxe, familiarité) + Java (OOP, exceptions, generics, modificateurs) |
+| **Gestion mémoire** | Automatique (stack RAII) + manuelle optionnelle (malloc/free) |
 | **Concurrence** | Thread pool natif (`spawn`) + Async/Await state machine |
-| **Typage** | Statique, strict, pas d'inférence de type (déclaration explicite obligatoire) |
+| **Typage** | Statique, strict. Types toujours explicites sur les signatures et fields. |
 
-### Philosophie du typage
+---
 
-- **Déclaration de variable** : `Type name = value;` — toujours explicite, pas de `var`, pas de `auto`
-- **Types primitifs** : `int`, `long`, `short`, `float`, `double`, `boolean`, `char` (Java-style)
-- **Pas de types Rust-style** : `i32`, `i64`, `u8`, etc. ne sont PAS des keywords. Ils peuvent exister comme alias dans la stdlib mais ne sont JAMAIS des tokens du lexer.
-- **Nullable** : suffix `?` sur le type en paramètre. `User? user` signifie que `user` peut être `null`.
-- **Primitifs non-nullables** : `int`, `long`, `short`, `float`, `double`, `boolean`, `char` ne peuvent JAMAIS être `null`.
-- **`final`** : Keyword Java, variable assignée une seule fois (immutable binding).
-- **`const`** : Constante compile-time (valeur littérale obligatoire).
-- **null** : Type à part entière, distinct de tout autre type. Seules les variables déclarées avec `?` peuvent le recevoir.
+### Syntaxe canonique — source de vérité absolue
 
-### Syntaxe de déclaration (canonique, à suivre dans TOUS les fichiers)
+La syntaxe d'Axle est **TypeScript-like** avec syntaxe de types bas-niveau.
+Tout exemple de code dans TOUS les fichiers de spec doit respecter cette syntaxe.
+
+#### Variables Locales
 
 ```axle
-// Variables
-int x = 42;                         // mutable
-final int MAX = 100;                 // immutable (ne peut être réassigné)
-const double PI = 3.14159;          // compile-time constant
-shared long counter = 0;            // accès thread-safe
-atomic boolean flag = false;        // opérations atomiques
-volatile int sensor = 0;            // pas d'optimisation CPU
+// Immuables (const)
+const name: string = "Alice"
+const count: i32 = 42
 
-// Fonctions
-public void foo(User? user) {}      // user peut être null
-public int add(int a, int b) {}     // a et b ne peuvent jamais être null
-private boolean check(String? s) {} // s peut être null
+// Mutables (let)
+let quantity: i32 = 5
+let product: Product | null = null
 
-// INTERDIT
-var x = 42;          // ❌ pas de var
-auto x = 42;         // ❌ pas de auto
-x := 42;             // ❌ pas d'inférence
+// Modificateurs bas-niveau
+let atomic counter: i64 = 0       // atomique local (thread-safe)
+let volatile lastUpdate: i64 = 0  // volatile local (pas de cache CPU)
+let shared data: ArrayList<i32> = new ArrayList<i32>()
 ```
 
-### Modèle de concurrence (distinction critique)
+#### Variables de Classe (Fields)
 
 ```axle
-// SPAWN = Thread OS natif, pour travaux CPU-bound
-// Retourne Future<T>
-Future<int> future = spawn heavyCompute(data);
-int result = future.get();          // Bloque jusqu'au résultat
-int result2 = future.get(2000);     // Avec timeout en ms
+class User {
+    // Fields immuables
+    private final id: string
+    
+    // Fields mutables
+    private name: string
+    private age: i32
+    
+    // Constants statiques
+    public static final VERSION: string = "1.0"
+    
+    // Modificateurs bas-niveau
+    private volatile active: boolean
+    private atomic requestCount: i64
+    
+    public constructor(id: string, name: string, age: i32) {
+        this.id = id
+        this.name = name
+        this.age = age
+    }
+    
+    public getId(): string { return this.id }
+}
+```
 
-// ASYNC/AWAIT = State machine, pour I/O-bound
-// ZERO thread créé, multiplexé par l'event loop
-async void fetchData() {
-    String data = await http.get("url");
+#### Fonctions
+
+```axle
+// Simple
+public add(a: i32, b: i32): i32 {
+    return a + b
 }
 
-// RÈGLE : spawn ne peut PAS recevoir une fonction async
-// RÈGLE : await ne peut PAS être utilisé dans une fonction sync
-// RÈGLE : spawn asyncFn() → ERREUR de compilation
-// RÈGLE : await syncFn() → ERREUR de compilation
+// Avec exceptions
+public readFile(path: string): string throws IOException {
+    return FileSystem.read(path)
+}
+
+// Async/await (I/O-bound)
+public async fetchUser(userId: i32): string throws IOException {
+    const response: string = await http.get("/users/" + userId)
+    return response
+}
+
+// Inline (optimisation)
+public inline getId(): string {
+    return this.id
+}
+```
+
+**Ordre des modificateurs pour les fonctions** :
+```
+[visibilité] [static] [async] [inline] ReturnType name(params) [throws X] { }
+```
+
+#### Types Union (Nullable et Variants)
+
+```axle
+// Nullable
+let user: User | null = findUser("123")
+const name: string | null = null
+
+// Union de types
+let status: "PENDING" | "ACTIVE" | "DONE" = "PENDING"
+
+// Type-narrowing
+if (user != null) {
+    user.getId()  // ✅ — compilateur sait que user != null ici
+}
+
+// Safe navigation
+const id: string | null = user?.getId()
+```
+
+#### Boucles
+
+```axle
+// Range (indice numérique)
+for (const i of [0..10]) { }
+
+// Collection (for-each)
+for (const task of tasks) { }
+for (const name of names) { }
+
+// While
+while (true) { }
+
+// Do-while
+do { } while (condition)
+```
+
+#### Concurrence
+
+```axle
+// SPAWN — thread pool, CPU-bound, retourne Future<T>
+const f: Future<i32> = spawn computePrimes(1000000)
+const result: i32 = f.get()           // bloque
+const r2: i32 = f.get(5000)           // avec timeout ms → throws TimeoutException
+
+// ASYNC/AWAIT — state machine, I/O-bound, zéro thread OS
+public async fetchData(url: string): string {
+    const data: string = await http.get(url)
+    return data
+}
+
+// Synchronized (mutual exclusion)
+synchronized (this.lock) {
+    this.value = this.value + 1
+}
+
+// RÈGLES STRICTES (erreurs de compilation) :
+// spawn asyncFn()       → E0240
+// await syncFn()        → E0241
+// await Future<T>       → E0243
+// AsyncFuture<T>.get()  → E0244
+```
+
+#### Ce qui n'existe PAS en Axle
+
+```axle
+var x = 42              // ❌ pas de var
+let x = 42              // ❌ let doit avoir un type explicite : let x: i32 = 42
+function foo() {}       // ❌ pas de keyword function
+interface Foo {}        // ❌ interface doit être explicite : public interface Foo { }
+type Alias = Number     // ❌ type alias rare, utiliser la syntaxe complète
+i32, u8, f64            // ❌ pas de types Rust-style — utiliser i32, i64, f32, f64
+type? x = null          // ❌ union doit être explicite : let x: Type | null = null
 ```
 
 ---
@@ -110,22 +212,20 @@ async void fetchData() {
 
 ```toml
 [dependencies]
-inkwell  = { version = "0.5", features = ["llvm18-0"] }
-logos    = "0.14"    # Lexer generator (DFA, rapide)
-ariadne  = "0.4"    # Messages d'erreur avec source context
-clap     = { version = "4", features = ["derive"] }
-serde    = { version = "1", features = ["derive"] }
+inkwell    = { version = "0.5", features = ["llvm18-0"] }
+logos      = "0.14"
+ariadne    = "0.4"
+clap       = { version = "4", features = ["derive"] }
+serde      = { version = "1", features = ["derive"] }
 serde_json = "1"
-colored  = "2"      # Output coloré terminal
-once_cell = "1"     # Lazy initialization
-num_cpus = "1"      # Détection cores CPU (runtime)
+colored    = "2"
+once_cell  = "1"
+num_cpus   = "1"
 ```
 
 ---
 
 ## 3. Dépendances & Outils
-
-### Système Requis
 
 ```bash
 # Ubuntu/Debian
@@ -157,7 +257,7 @@ export LLVM_SYS_180_PREFIX=$(brew --prefix llvm@18)
 axle/
 ├── .claude/
 │   └── docs/
-│       ├── 00-SETUP.md              (ce fichier)
+│       ├── 00-SETUP.md
 │       ├── 01-LEXER.md
 │       ├── 02-AST.md
 │       ├── 03-PARSER.md
@@ -168,19 +268,23 @@ axle/
 │       └── specs/
 │           ├── 08-STDLIB.md
 │           ├── 09-CONCURRENCY.md
-│           └── 10-ASYNC-AWAIT.md
+│           ├── 10-ASYNC-AWAIT.md
+│           ├── 11-LANGUAGE-DESIGN.md
+│           ├── 12-TOOLING-LSP.md
+│           ├── 13-ERROR-MESSAGES.md
+│           └── 14-GPU.md
 │
 ├── crates/
-│   ├── axle_common/       # L1 — Types partagés (Span, NodeId, AxleType, contrats de phase)
-│   ├── axle_ast/          # L1 — AST nodes (pur, zéro dépendance externe)
-│   ├── axle_lexer/        # L2 — Tokenizer (logos)
-│   ├── axle_parser/       # L2 — Parser (recursive descent + Pratt)
-│   ├── axle_sema/         # L2 — Analyse sémantique (type checking, résolution noms)
-│   ├── axle_safety/       # L2 — Safety analysis (memory, null, data race)
-│   ├── axle_codegen/      # L3 — LLVM IR generation (inkwell)
-│   ├── axle_emit/         # L3 — IR → binaire (llc + lld subprocess)
-│   ├── axle_runtime/      # L3 — Runtime C FFI (thread pool, Future, allocator)
-│   └── axle_cli/          # L4 — CLI interface (clap, pipeline orchestration)
+│   ├── axle_common/   # L1 — Types partagés (Span, NodeId, AxleType, ABI, contrats de phase)
+│   ├── axle_ast/      # L1 — AST nodes (pur, zéro dépendance externe)
+│   ├── axle_lexer/    # L2 — Tokenizer (logos)
+│   ├── axle_parser/   # L2 — Parser (recursive descent + Pratt)
+│   ├── axle_sema/     # L2 — Analyse sémantique (type checking, résolution noms)
+│   ├── axle_safety/   # L2 — Safety analysis (memory, null, data race)
+│   ├── axle_codegen/  # L3 — LLVM IR generation (inkwell)
+│   ├── axle_emit/     # L3 — IR → binaire (llc + lld subprocess)
+│   ├── axle_runtime/  # L3 — Runtime C FFI (thread pool, Future, allocator)
+│   └── axle_cli/      # L4 — CLI interface (clap, pipeline orchestration)
 │
 ├── stdlib/
 │   └── std/
@@ -196,27 +300,21 @@ axle/
 │       └── testing.axle
 │
 ├── tests/
-│   ├── compile_pass/      # .axle qui DOIVENT compiler
-│   ├── compile_fail/      # .axle qui DOIVENT échouer (avec message attendu)
-│   └── run_pass/          # .axle qui doivent compiler ET produire une sortie
+│   ├── compile_pass/   # .axle qui DOIVENT compiler
+│   ├── compile_fail/   # .axle qui DOIVENT échouer (avec message attendu)
+│   └── run_pass/       # .axle qui doivent compiler ET produire une sortie correcte
 │
 ├── samples/
 │   ├── hello.axle
-│   ├── http_server.axle
-│   └── concurrency.axle
+│   ├── task_manager.axle   # Référence canonique de syntaxe
+│   └── http_server.axle
 │
-├── Cargo.toml             # Workspace root
+├── Cargo.toml
 ├── Cargo.lock
 └── README.md
 ```
 
-### Règle Absolue : UN MODULE = UN CRATE
-
-Chaque composant du compilateur est un crate Rust séparé. Cela permet :
-- Compilation incrémentale (modifier le parser ne recompile pas le codegen)
-- Tests isolés par module
-- Remplacement facile d'un composant
-- Violations architecturales détectables par Cargo.toml seul
+**Règle absolue : UN MODULE = UN CRATE.**
 
 ---
 
@@ -294,98 +392,60 @@ L4 (Interface — CLI & Entrypoints, dépend de L1+L2+L3)
 ### Règles de Dépendance (Strictes)
 
 ```
-L1 dépend de : Rien (seulement crates externes)
-L2 dépend de : L1 uniquement
-L3 dépend de : L1, L2
-L4 dépend de : L1, L2, L3
 
-JAMAIS :
-L1 importe L2+              ❌
-L2 importe L3+              ❌
-L2 importe un peer L2       ❌  (axle_sema N'importe PAS axle_parser)
-L3 importe L4               ❌
-Un crate L2 importe un autre crate L2 (sauf si c'est axle_parser → axle_lexer pour les tokens)
-```
+### Couches
 
-**Exception autorisée** : `axle_parser` peut importer `axle_lexer` uniquement pour les types `SpannedToken` et `Token`. Le parser n'appelle PAS `tokenize()` — il reçoit les tokens via sa signature de fonction.
+| Layer | Crates | Responsabilité |
+|-------|--------|----------------|
+| L1 — Domain | `axle_common`, `axle_ast` | Types partagés, AST nodes, ABI constants |
+| L2 — Analysis | `axle_lexer`, `axle_parser`, `axle_sema`, `axle_safety` | Phases de compilation pures |
+| L3 — Generation | `axle_codegen`, `axle_emit`, `axle_runtime` | Production du binaire |
+| L4 — Interface | `axle_cli` | Orchestration du pipeline |
 
 ---
 
-## 6. 8 RÈGLES ARCHITECTURALES INVIOLABLES
+## 6. 8 Règles Architecturales Inviolables
 
-### R-01: Les contrats de phase vivent dans axle_common (L1)
+### R-01 : Pas de dépendances circulaires entre crates
 
-Tout struct qui représente la **sortie** d'une phase ET l'**input** de la phase suivante vit dans `axle_common`.
+```toml
+# ✅ axle_parser/Cargo.toml
+[dependencies]
+axle_common = { path = "../axle_common" }
+axle_ast    = { path = "../axle_ast" }
+axle_lexer  = { path = "../axle_lexer" }
 
-```rust
-// ✅ axle_common/src/phase_contracts.rs
-pub struct TypedProgram {
-    pub program: Program,
-    pub type_map: HashMap<NodeKey, AxleType>,
-}
-
-pub struct SafeProgram {
-    pub typed: TypedProgram,
-    pub defers: Vec<DeferInstruction>,
-}
+# ❌ JAMAIS — axle_parser ne dépend pas de axle_sema ou axle_codegen
 ```
 
-### R-02: Une phase ne JAMAIS instancier les phases antérieures
+### R-02 : Les crates L2 sont des fonctions pures
+
+Aucune crate L2 ne doit :
+- Faire de l'I/O disque ou réseau
+- Avoir un état global mutable
+- Appeler `std::process::exit()`
+
+### R-03 : axle_common est l'unique source de vérité pour les types partagés
+
+`TypedProgram`, `SafeProgram`, `AxleType`, `Span`, `NodeId`, `CompileError` — tous dans `axle_common`. Jamais dupliqués.
+
+### R-04 : Les noms ABI sont des constantes dans axle_common::abi
 
 ```rust
-// ❌ INTERDIT — axle_sema instanciant le lexer/parser
-let tokens = axle_lexer::tokenize(&source)?;
-let ast = axle_parser::parse(tokens)?;
-
-// ✅ CORRECT — axle_cli fournit tout au pipeline
-let tokens = axle_lexer::tokenize(&source)?;
-let ast = axle_parser::parse(tokens)?;
-let typed = axle_sema::analyze(&ast)?;
+// axle_common/src/abi.rs — TOUTES les constantes ici, nulle part ailleurs
+pub const ABI_MALLOC:      &str = "__axle_malloc";
+pub const ABI_FREE:        &str = "__axle_free";
+pub const ABI_PRINT:       &str = "__axle_print";
+pub const ABI_SPAWN:       &str = "__axle_spawn";
+pub const ABI_FUTURE_GET:  &str = "__axle_future_get";
+pub const ABI_MUTEX_LOCK:  &str = "__axle_mutex_lock";
+pub const ABI_MUTEX_UNLOCK:&str = "__axle_mutex_unlock";
+pub const ABI_RUNTIME_INIT:&str = "axle_runtime_init";
+pub const ABI_RUNTIME_SHUTDOWN: &str = "axle_runtime_shutdown";
+pub const ABI_ASYNC_WAKE:  &str = "__axle_async_wake";
 ```
 
-### R-03: I/O et side effects → L3 ou L4 uniquement
-
-Les crates L2 (lexer, parser, sema, safety) sont des **fonctions pures** : même input → même output. Aucun accès disque, aucune variable d'environnement, aucun cache statique.
-
-```rust
-// ❌ INTERDIT dans axle_sema
-let source = std::fs::read_to_string(&path)?;
-let dir = std::env::var("AXLE_STDLIB_DIR")?;
-
-// ✅ CORRECT : axle_cli charge les fichiers, axle_sema reçoit les ASTs
-```
-
-### R-04: Le contrat ABI axle_codegen ↔ axle_runtime est documenté dans axle_common
-
-Toutes les fonctions runtime ont un nom canonique défini dans `axle_common/src/abi.rs`. Les deux crates importent ce fichier.
-
-```rust
-// axle_common/src/abi.rs
-pub const ABI_MALLOC: &str   = "axle_malloc";
-pub const ABI_FREE: &str     = "axle_free";
-pub const ABI_PRINT: &str    = "__axle_print";
-pub const ABI_SPAWN: &str    = "__axle_spawn";
-pub const ABI_FUTURE_GET: &str    = "__axle_future_get";
-pub const ABI_FUTURE_GET_TIMEOUT: &str = "__axle_future_get_timeout";
-pub const ABI_FUTURE_THEN: &str   = "__axle_future_then";
-pub const ABI_FUTURE_CATCH: &str  = "__axle_future_catch";
-pub const ABI_FUTURE_FREE: &str   = "__axle_future_free";
-pub const ABI_CHANNEL_NEW: &str   = "__axle_channel_new";
-pub const ABI_CHANNEL_SEND: &str  = "__axle_channel_send";
-pub const ABI_CHANNEL_RECV: &str  = "__axle_channel_recv";
-pub const ABI_CHANNEL_CLOSE: &str = "__axle_channel_close";
-pub const ABI_MUTEX_NEW: &str     = "__axle_mutex_new";
-pub const ABI_MUTEX_LOCK: &str    = "__axle_mutex_lock";
-pub const ABI_MUTEX_UNLOCK: &str  = "__axle_mutex_unlock";
-pub const ABI_SLEEP: &str         = "__axle_sleep";
-pub const ABI_NOW_MS: &str        = "__axle_now_ms";
-// Async/await runtime
-pub const ABI_ASYNC_SPAWN: &str   = "__axle_async_spawn";
-pub const ABI_ASYNC_POLL: &str    = "__axle_async_poll";
-pub const ABI_ASYNC_WAKE: &str    = "__axle_async_wake";
-```
-
-### R-05: La compilation IR → binaire est dans axle_emit (L3), pas dans axle_cli
+### R-05 : La compilation IR → binaire est dans axle_emit (L3), pas dans axle_cli
 
 ```rust
 // ❌ INTERDIT dans axle_cli
@@ -395,7 +455,7 @@ std::process::Command::new("llc").args([...]).status()?;
 axle_emit::ir_to_binary(&module, &output_path, &options)?;
 ```
 
-### R-06: axle_codegen dépend uniquement de axle_common et axle_ast
+### R-06 : axle_codegen dépend uniquement de axle_common et axle_ast
 
 ```toml
 # ✅ axle_codegen/Cargo.toml
@@ -404,91 +464,49 @@ axle_common = { path = "../axle_common" }
 axle_ast    = { path = "../axle_ast" }
 inkwell     = { version = "0.5", features = ["llvm18-0"] }
 
-# ❌ JAMAIS
-# axle_sema = ...
-# axle_parser = ...
+# ❌ JAMAIS axle_sema, axle_parser, axle_lexer
 ```
 
-### R-07: Layer declaration obligatoire dans lib.rs
+### R-07 : Layer declaration obligatoire dans chaque lib.rs
 
 ```rust
-//! Layer: L1 — Domain
-//! This crate provides shared types and phase contracts for the Axle compiler.
-//! Has no internal dependencies.
+//! Layer: L2 — Analysis
+//! This crate implements the Axle parser.
+//! Depends on: axle_common, axle_ast, axle_lexer
 ```
 
-### R-08: axle_runtime a une responsabilité définie et testable
+### R-08 : axle_runtime est une bibliothèque statique linkée, pas une dépendance Cargo
 
-`axle_runtime` est la **bibliothèque statique** compilée en `libaxle_runtime.a` et linkée à chaque binaire Axle. Elle expose le thread pool, les Futures, les Channels, les Mutex, et les wrappers OS pour le système de fichiers et le réseau. Aucune autre crate n'en dépend au build time (linkage uniquement).
-
----
-
-## 7. Violations Architecturales Détectées (S1-S2)
-
-### [V-001] S1 — CRITICAL: axle_sema imports parser + lexer
-
-**Fichier** : `crates/axle_sema/Cargo.toml`  
-**Problème** : Dépendances production sur `axle_parser` et `axle_lexer` (peers L2)  
-**Fix** : Supprimer le chargement runtime de la stdlib. La stdlib est fournie pré-parsée par `axle_cli`.
-
-### [V-002] S1 — CRITICAL: axle_safety imports axle_sema
-
-**Fichier** : `crates/axle_safety/Cargo.toml`  
-**Problème** : Dépend de `axle_sema` pour `TypedProgram`  
-**Fix** : `TypedProgram` et `SafeProgram` déplacés dans `axle_common`.
-
-### [V-003] S1 — CRITICAL: axle_sema fait de l'I/O
-
-**Fichier** : `crates/axle_sema/src/stdlib_loader.rs`  
-**Problème** : Lit le disque, lit des variables d'environnement  
-**Fix** : Supprimer. `axle_cli` charge et pre-parse la stdlib, injecte les déclarations.
-
-### [V-004] S2 — ERROR: ABI axle_codegen ↔ axle_runtime non documenté
-
-**Fix** : Créer `axle_common/src/abi.rs` avec toutes les constantes de noms.
-
-### [V-005] S2 — ERROR: axle_cli/src/emit.rs est de l'infra L3 dans L4
-
-**Fix** : Extraire vers `axle_emit` (L3).
-
-### [V-006] S2 — ERROR: axle_codegen dépend de axle_sema
-
-**Fix** : Supprimer. `TypedProgram` est dans `axle_common`, suffisant.
+`axle_runtime` compile en `libaxle_runtime.a`. Elle expose thread pool, Futures, Channels, Mutex, I/O OS. Aucune crate Rust n'en dépend au build time — linkage uniquement via `axle_emit`.
 
 ---
 
 ## 8. Règles de Qualité de Code
 
-### Ownership & Borrowing
-
-- ✅ `Clone` doit être justifié (commentaire obligatoire si non-trivial)
-- ✅ Lifetimes explicites quand plusieurs refs en scope
-- ✅ Immutable par défaut, `mut` seulement si nécessaire
-
 ### Error Handling
 
-- ❌ JAMAIS `panic!()` en code de production (seulement tests)
-- ❌ JAMAIS `unwrap()` en code de production (seulement tests et `expect` avec message clair)
+- ❌ JAMAIS `panic!()` en production (tests uniquement)
+- ❌ JAMAIS `unwrap()` en production — utiliser `?` ou `.expect("message clair")`
 - ✅ TOUJOURS `Result<T, Vec<CompileError>>` pour les fonctions de compilation
-- ✅ Les erreurs incluent un `Span` + un message actionnable
 - ✅ Collecter TOUTES les erreurs avant de retourner (pas de fail-fast brutal)
+- ✅ Chaque erreur inclut un `Span` + message actionnable
 
 ### Type Safety
 
-- ✅ Newtype pour les IDs (`NodeId(u32)`, pas `u32` nu)
-- ✅ `match` exhaustifs (pas de `_ => {}` prématuré)
-- ✅ Pas de valeurs magiques (utiliser `const` nommées)
+- ✅ Newtype pour les IDs — `NodeId(u32)`, jamais `u32` nu
+- ✅ `match` exhaustifs — pas de `_ => {}` prématuré
+- ✅ Pas de valeurs magiques — toujours des `const` nommées
 
 ### Structure du Code
 
 - ✅ Maximum 50 lignes par fonction
 - ✅ Maximum 3 niveaux d'imbrication
 - ✅ Single responsibility par fonction
-- ✅ Early returns au lieu de if-let imbriqués
+- ✅ Early returns plutôt que if-let imbriqués
 
 ### Code Unsafe
 
-- ✅ Tout bloc `unsafe` a un commentaire `// SAFETY: <raison précise des invariants>`
+- ✅ Tout bloc `unsafe` a un commentaire `// SAFETY: <raison précise>`
 - ❌ Pas de `unsafe` sans justification documentée
 
 ---
@@ -510,35 +528,27 @@ fn emit_binary(module: &Module, path: &Path) -> Result<(), EmitError>
 
 // Constantes : SCREAMING_SNAKE_CASE
 const MAX_FUNCTION_PARAMS: usize = 255;
-const MAX_GENERIC_DEPTH: usize = 8;
+const MAX_GENERIC_DEPTH:   usize = 8;
 
 // Booléens : préfixes is/has/can/should
 is_nullable, has_error, can_assign, should_defer
-
-// Layer declaration obligatoire dans chaque lib.rs :
-//! Layer: L2 — Analysis
-//! This crate implements [description].
-//! Depends on: axle_common, axle_ast
 ```
 
-### Doc Comments
+### Doc Comments obligatoires sur les fonctions publiques
 
 ```rust
 /// Analyse sémantique d'un programme Axle.
 ///
-/// Exécute 3 passes : résolution des noms, type checking,
-/// vérification des exceptions checked.
-///
 /// # Arguments
-/// * `program` - AST brut produit par le parser
-/// * `stdlib_decls` - Déclarations de la stdlib pré-parsées (fourni par axle_cli)
+/// * `program`      - AST brut produit par le parser
+/// * `stdlib_decls` - Déclarations stdlib pré-parsées (fourni par axle_cli)
 ///
 /// # Returns
 /// `TypedProgram` avec tous les types résolus sur chaque nœud.
 ///
 /// # Errors
-/// Retourne une liste de `SemanticError` si le programme contient des erreurs.
-/// Les erreurs incluent toujours un `Span` et un message clair.
+/// `Vec<SemanticError>` si le programme contient des erreurs.
+/// Toutes les erreurs sont collectées avant de retourner.
 pub fn analyze(
     program: &Program,
     stdlib_decls: &[Declaration],
@@ -547,7 +557,7 @@ pub fn analyze(
 
 ---
 
-## 10. Setup Initial — Instructions
+## 10. Setup Initial
 
 ```bash
 # 1. Installer Rust
@@ -613,18 +623,19 @@ jobs:
 - [ ] `cargo clippy --workspace -- -D warnings` : zéro warning
 - [ ] `cargo fmt --check` : code formaté
 - [ ] 8 règles architecturales documentées et respectées
-- [ ] 6 violations tracées et corrigées (voir Section 7)
 - [ ] Chaque `lib.rs` a un layer declaration en commentaire de module
 - [ ] `axle_common/src/abi.rs` existe avec toutes les constantes ABI
 - [ ] `axle_emit` existe comme crate L3 séparé
 - [ ] README.md explique l'architecture
 
+---
+
+**Syntaxe de référence** : `samples/task_manager.axle`
 **Prochaine étape** → [01-LEXER.md](01-LEXER.md)
 
 ---
 
-**Last Updated** : 2026-04-06
-**Extension des fichiers source** : `.axle`
-**Phases Complétées** : 00-07
-**Tests Passants** : 127+ (4 échecs sema pré-existants)
-**Violations Actives** : V-001 à V-006 (voir Section 7)
+*Last Updated : 2026-04-07*
+*Phases Complétées : 00-07*
+*Tests Passants : 127+ (4 échecs sema pré-existants)*
+*Violations Actives : V-001 à V-006 (voir Section 7)*
