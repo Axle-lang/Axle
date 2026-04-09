@@ -173,10 +173,50 @@ impl<'ctx> Codegen<'ctx> {
                 .map_err(|_| CodegenError::LlvmError {
                     message: "Failed to build int right shift".to_string(),
                 }),
-            // Not supported for integers
-            BinaryOp::Range => Err(CodegenError::Internal {
-                message: "Range operator (..) not yet implemented".to_string(),
-            }),
+            // Range operator: allocate a struct { start: i64, end: i64 }
+            BinaryOp::Range => {
+                // Create anonymous struct type for range: { i64, i64 }
+                let range_struct_type = self.context.struct_type(
+                    &[l.get_type().into(), r.get_type().into()],
+                    false,
+                );
+
+                // Allocate on stack
+                let range_alloca = self
+                    .builder
+                    .build_alloca(range_struct_type, "range_alloca")
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to allocate range struct".to_string(),
+                    })?;
+
+                // Store start (field 0)
+                let start_ptr = self
+                    .builder
+                    .build_struct_gep(range_struct_type, range_alloca, 0, "range_start_ptr")
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to get range start field".to_string(),
+                    })?;
+                self.builder
+                    .build_store(start_ptr, l)
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to store range start".to_string(),
+                    })?;
+
+                // Store end (field 1)
+                let end_ptr = self
+                    .builder
+                    .build_struct_gep(range_struct_type, range_alloca, 1, "range_end_ptr")
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to get range end field".to_string(),
+                    })?;
+                self.builder
+                    .build_store(end_ptr, r)
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to store range end".to_string(),
+                    })?;
+
+                Ok(range_alloca.into())
+            }
         }
     }
 
@@ -281,9 +321,63 @@ impl<'ctx> Codegen<'ctx> {
             BinaryOp::ShiftLeft | BinaryOp::ShiftRight => Err(CodegenError::Internal {
                 message: "Shift operators not applicable to floats".to_string(),
             }),
-            BinaryOp::Range => Err(CodegenError::Internal {
-                message: "Range operator (..) not yet implemented".to_string(),
-            }),
+            BinaryOp::Range => {
+                // Range on floats - convert to i64 first, then create range
+                let start_i64 = self
+                    .builder
+                    .build_float_to_signed_int(l, self.context.i64_type(), "float_to_i64_start")
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to convert float range start to i64".to_string(),
+                    })?;
+                let end_i64 = self
+                    .builder
+                    .build_float_to_signed_int(r, self.context.i64_type(), "float_to_i64_end")
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to convert float range end to i64".to_string(),
+                    })?;
+
+                // Create anonymous struct type for range: { i64, i64 }
+                let range_struct_type = self.context.struct_type(
+                    &[start_i64.get_type().into(), end_i64.get_type().into()],
+                    false,
+                );
+
+                // Allocate on stack
+                let range_alloca = self
+                    .builder
+                    .build_alloca(range_struct_type, "range_alloca")
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to allocate range struct".to_string(),
+                    })?;
+
+                // Store start (field 0)
+                let start_ptr = self
+                    .builder
+                    .build_struct_gep(range_struct_type, range_alloca, 0, "range_start_ptr")
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to get range start field".to_string(),
+                    })?;
+                self.builder
+                    .build_store(start_ptr, start_i64)
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to store range start".to_string(),
+                    })?;
+
+                // Store end (field 1)
+                let end_ptr = self
+                    .builder
+                    .build_struct_gep(range_struct_type, range_alloca, 1, "range_end_ptr")
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to get range end field".to_string(),
+                    })?;
+                self.builder
+                    .build_store(end_ptr, end_i64)
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to store range end".to_string(),
+                    })?;
+
+                Ok(range_alloca.into())
+            }
         }
     }
 }

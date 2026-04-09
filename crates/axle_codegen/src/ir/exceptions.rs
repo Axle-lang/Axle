@@ -42,6 +42,57 @@ impl<'ctx> Codegen<'ctx> {
         self.codegen_block(try_block)?;
         Ok(())
     }
+
+    /// Codegen try-resources statement (Java-style resource management).
+    /// Allocates resources, executes body, and automatically closes resources via method calls.
+    pub fn codegen_try_resources(
+        &mut self,
+        resources: &[axle_ast::statement::ResourceDecl],
+        body: &axle_ast::Block,
+    ) -> Result<(), CodegenError> {
+        // For each resource, allocate and initialize it
+        for resource in resources {
+            // Allocate the resource variable
+            let alloca = self.create_entry_block_alloca(&resource.name, &resource.resource_type)?;
+
+            // Initialize with the expression
+            let init_val = self.codegen_expression(&resource.initializer)?;
+            self.builder
+                .build_store(alloca, init_val)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: format!("Failed to initialize resource: {}", resource.name),
+                })?;
+
+            // Register in scope
+            self.scope.define(resource.name.clone(), alloca);
+        }
+
+        // Execute the try body
+        self.codegen_block(body)?;
+
+        // MVP: Emit resource cleanup inline (not using defer for now)
+        // In the future, this should use a proper resource management system
+        for resource in resources {
+            // Create a method call expression: resource.close()
+            let close_expr = axle_ast::Expression::new(
+                axle_ast::ExpressionKind::MethodCall {
+                    object: Box::new(axle_ast::Expression::new(
+                        axle_ast::ExpressionKind::Identifier(resource.name.clone()),
+                        resource.span,
+                    )),
+                    method: "close".to_string(),
+                    args: vec![],
+                    generic_args: vec![],
+                },
+                resource.span,
+            );
+
+            // Execute the close method call
+            self.codegen_expression(&close_expr)?;
+        }
+
+        Ok(())
+    }
 }
 
 #[cfg(test)]

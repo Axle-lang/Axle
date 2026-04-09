@@ -1,0 +1,21 @@
+// Test: Async block expressions
+
+fn test_async_simple() {
+    let future = async {
+        println("Async block executing");
+        42
+    };
+    println("Async launched");
+}
+
+fn test_async_with_variable() {
+    let x: i64 = 10;
+    let future = async {
+        println(x);
+    };
+}
+
+fn main() {
+    test_async_simple();
+    test_async_with_variable();
+}

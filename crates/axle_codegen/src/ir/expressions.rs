@@ -116,9 +116,7 @@ impl<'ctx> Codegen<'ctx> {
                 generic_args: _,
             } => self.codegen_new(class_name, args),
             ExpressionKind::Spawn(expr) => self.codegen_spawn(expr),
-            ExpressionKind::AsyncBlock(_) => Err(CodegenError::Internal {
-                message: "async blocks not yet implemented".to_string(),
-            }),
+            ExpressionKind::AsyncBlock(expr) => self.codegen_async_block(expr),
             ExpressionKind::StructInit { name, fields } => self.codegen_struct_init(name, fields),
             ExpressionKind::TupleInit(elements) => self.codegen_tuple_init(elements),
             ExpressionKind::Cast { expr, target_type } => self.codegen_cast(expr, target_type),
@@ -515,6 +513,39 @@ impl<'ctx> Codegen<'ctx> {
         }
 
         Ok(alloca.into())
+    }
+
+    /// Codegen async block: MVP executes the block and returns spawn future.
+    /// Full implementation would create a state machine and return AsyncFuture<T>.
+    fn codegen_async_block(
+        &mut self,
+        block: &axle_ast::Block,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        // MVP: Treat async block like spawn - execute the block and call spawn runtime
+        self.codegen_block(block)?;
+
+        // Call the spawn runtime function
+        let spawn_fn = self
+            .runtime_fns
+            .get("spawn")
+            .copied()
+            .ok_or(CodegenError::Internal {
+                message: "spawn runtime function not declared".to_string(),
+            })?;
+
+        let result = self
+            .builder
+            .build_call(spawn_fn, &[], "async_block_spawn")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to emit async block spawn call".to_string(),
+            })?;
+
+        result
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Internal {
+                message: "spawn should return a value".to_string(),
+            })
     }
 }
 

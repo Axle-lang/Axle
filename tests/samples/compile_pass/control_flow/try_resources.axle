@@ -1,0 +1,26 @@
+// Test: Try-resources statement (Java-style resource management)
+
+// Mock File struct for testing
+struct File {
+    handle: i32,
+}
+
+impl File {
+    fn close(self) {
+        println("Closing file");
+    }
+}
+
+fn open_file() -> File {
+    File { handle: 1 }
+}
+
+fn test_try_resources() {
+    try (file: File = open_file()) {
+        println("Using file");
+    }
+}
+
+fn main() {
+    test_try_resources();
+}
