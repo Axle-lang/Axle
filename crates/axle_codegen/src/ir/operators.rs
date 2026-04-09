@@ -1,7 +1,7 @@
 use crate::codegen::Codegen;
 use crate::error::CodegenError;
 use axle_ast::expression::{BinaryOp, UnaryOp};
-use axle_ast::{AxleType, Expression};
+use axle_ast::Expression;
 use inkwell::values::BasicValueEnum;
 
 /// Binary operators: dispatches to integer or float handlers based on result type
@@ -34,7 +34,7 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Integer binary operations: arithmetic, comparison, bitwise, logical
-    fn codegen_integer_binary_op(
+    pub fn codegen_integer_binary_op(
         &self,
         lhs: BasicValueEnum<'ctx>,
         op: &BinaryOp,
@@ -183,7 +183,7 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Float binary operations: arithmetic and comparison
-    fn codegen_float_binary_op(
+    pub fn codegen_float_binary_op(
         &self,
         lhs: BasicValueEnum<'ctx>,
         op: &BinaryOp,

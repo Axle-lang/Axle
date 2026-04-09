@@ -1,0 +1,46 @@
+// Test assignment and increment/decrement operators
+
+fn test_assignment() : void {
+    let x : i32 = 10;
+    x = 20;
+}
+
+fn test_compound_add() : void {
+    let x : i32 = 10;
+    x += 5;
+}
+
+fn test_compound_sub() : void {
+    let x : i32 = 10;
+    x -= 3;
+}
+
+fn test_post_increment() : void {
+    let x : i32 = 5;
+    let y : i32 = x++;
+}
+
+fn test_post_decrement() : void {
+    let x : i32 = 5;
+    let y : i32 = x--;
+}
+
+fn test_pre_increment() : void {
+    let x : i32 = 5;
+    let y : i32 = ++x;
+}
+
+fn test_pre_decrement() : void {
+    let x : i32 = 5;
+    let y : i32 = --x;
+}
+
+fn main() : void {
+    test_assignment();
+    test_compound_add();
+    test_compound_sub();
+    test_post_increment();
+    test_post_decrement();
+    test_pre_increment();
+    test_pre_decrement();
+}
