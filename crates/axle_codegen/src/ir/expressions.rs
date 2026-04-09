@@ -75,7 +75,8 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::ArrayInit(elements) => self.codegen_array_init(elements, expr),
 
             ExpressionKind::FieldAccess { object, field } => {
-                self.codegen_field_access(object, field, expr)
+                let obj_type = self.get_expr_type(object)?;
+                self.codegen_field_access(object, field, &obj_type)
             }
 
             ExpressionKind::IndexAccess { object, index } => {
@@ -105,24 +106,29 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::ScopedPath { .. } => Err(CodegenError::Internal {
                 message: "Scoped path access not yet implemented".to_string(),
             }),
-            ExpressionKind::MethodCall { .. } => Err(CodegenError::Internal {
-                message: "Method calls not yet implemented".to_string(),
-            }),
+            ExpressionKind::MethodCall {
+                object,
+                method,
+                args,
+                generic_args: _,
+            } => self.codegen_method_call(object, method, args),
             ExpressionKind::Malloc { .. } => Err(CodegenError::Internal {
                 message: "malloc() not yet implemented".to_string(),
             }),
-            ExpressionKind::New { .. } => Err(CodegenError::Internal {
-                message: "new constructor not yet implemented".to_string(),
-            }),
+            ExpressionKind::New {
+                class_name,
+                args,
+                generic_args: _,
+            } => self.codegen_new(class_name, args),
             ExpressionKind::Spawn(_) => Err(CodegenError::Internal {
                 message: "spawn() not yet implemented".to_string(),
             }),
             ExpressionKind::AsyncBlock(_) => Err(CodegenError::Internal {
                 message: "async blocks not yet implemented".to_string(),
             }),
-            ExpressionKind::StructInit { .. } => Err(CodegenError::Internal {
-                message: "Struct initialization not yet implemented".to_string(),
-            }),
+            ExpressionKind::StructInit { name, fields } => {
+                self.codegen_struct_init(name, fields)
+            }
             ExpressionKind::TupleInit(_) => Err(CodegenError::Internal {
                 message: "Tuple initialization not yet implemented".to_string(),
             }),
@@ -419,17 +425,6 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         Err(CodegenError::Internal {
             message: "Array initialization not yet implemented".to_string(),
-        })
-    }
-
-    fn codegen_field_access(
-        &mut self,
-        _object: &Expression,
-        _field: &str,
-        _expr: &Expression,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        Err(CodegenError::Internal {
-            message: "Field access not yet implemented".to_string(),
         })
     }
 

@@ -180,17 +180,6 @@ impl<'ctx> Codegen<'ctx> {
         Ok(())
     }
 
-    /// Declare a struct type (creates LLVM struct type, does not generate code).
-    fn declare_struct_type(&mut self, _s: &axle_ast::StructDecl) -> Result<(), CodegenError> {
-        // TODO: Implement struct type declaration
-        Ok(())
-    }
-
-    /// Declare a class type (creates LLVM struct type with vtable, does not generate code).
-    fn declare_class_type(&mut self, _c: &axle_ast::ClassDecl) -> Result<(), CodegenError> {
-        // TODO: Implement class type declaration with vtable
-        Ok(())
-    }
 
     /// Get the generated LLVM module.
     pub fn module(&self) -> &Module<'ctx> {

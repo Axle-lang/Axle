@@ -1,0 +1,377 @@
+use crate::codegen::Codegen;
+use crate::error::CodegenError;
+use axle_ast::expression::FieldInit;
+use axle_ast::{ClassDecl, ClassMember, Expression, StructDecl};
+use inkwell::values::BasicValueEnum;
+
+impl<'ctx> Codegen<'ctx> {
+    /// Declare a struct type: create LLVM struct type and register it.
+    pub fn declare_struct_type(&mut self, s: &StructDecl) -> Result<(), CodegenError> {
+        // Map field types to LLVM types
+        let field_types: Result<Vec<_>, _> = s
+            .fields
+            .iter()
+            .map(|f| self.type_mapper.map_type(&f.field_type))
+            .collect();
+        let field_types = field_types?;
+
+        // Create opaque struct type and set body
+        let struct_type = self.context.opaque_struct_type(&s.name);
+        struct_type.set_body(&field_types, false); // false = not packed
+
+        // Register in type mapper
+        self.type_mapper.register_struct(s.name.clone(), struct_type);
+
+        Ok(())
+    }
+
+    /// Declare a class type: create LLVM struct with vtable pointer + fields.
+    pub fn declare_class_type(&mut self, c: &ClassDecl) -> Result<(), CodegenError> {
+        // First field: vtable pointer
+        let ptr_type = self.context.ptr_type(Default::default());
+        let mut field_types = vec![ptr_type.into()];
+
+        // Collect remaining field types from ClassMember::Field
+        for member in &c.members {
+            if let ClassMember::Field(field) = member {
+                let llvm_type = self.type_mapper.map_type(&field.field_type)?;
+                field_types.push(llvm_type);
+            }
+        }
+
+        // Create opaque struct type and set body
+        let struct_type = self.context.opaque_struct_type(&c.name);
+        struct_type.set_body(&field_types, false);
+
+        // Register in type mapper
+        self.type_mapper.register_struct(c.name.clone(), struct_type);
+
+        // TODO: Generate vtable for methods (Phase 8 after we have function pointers)
+
+        Ok(())
+    }
+
+    /// Codegen StructInit: allocate struct and initialize fields.
+    pub fn codegen_struct_init(
+        &mut self,
+        name: &str,
+        fields: &[FieldInit],
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        // Get the struct type
+        let struct_type = self
+            .type_mapper
+            .get_struct(name)
+            .ok_or(CodegenError::Internal {
+                message: format!("Unknown struct type: '{}'", name),
+            })?;
+
+        // Allocate struct on the stack
+        let alloca = self
+            .builder
+            .build_alloca(struct_type, "struct_alloca")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to allocate struct".to_string(),
+            })?;
+
+        // Initialize each field
+        for (i, field_init) in fields.iter().enumerate() {
+            let value = self.codegen_expression(&field_init.value)?;
+
+            let gep = self
+                .builder
+                .build_struct_gep(struct_type, alloca, i as u32, &field_init.name)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: format!("Failed to get field pointer: {}", field_init.name),
+                })?;
+
+            self.builder.build_store(gep, value).map_err(|_| {
+                CodegenError::LlvmError {
+                    message: "Failed to store field value".to_string(),
+                }
+            })?;
+        }
+
+        Ok(alloca.into())
+    }
+
+    /// Codegen FieldAccess: load a field from a struct/class.
+    pub fn codegen_field_access(
+        &mut self,
+        object: &Expression,
+        field_name: &str,
+        struct_type: &axle_ast::AxleType,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        // Codegen the object expression
+        let obj_value = self.codegen_expression(object)?;
+
+        // Get the struct name from the type
+        let struct_name = match struct_type {
+            axle_ast::AxleType::Named { name, .. } => name.clone(),
+            _ => {
+                return Err(CodegenError::Internal {
+                    message: "Field access requires a named type".to_string(),
+                })
+            }
+        };
+
+        // Get the LLVM struct type
+        let llvm_struct = self
+            .type_mapper
+            .get_struct(&struct_name)
+            .ok_or(CodegenError::Internal {
+                message: format!("Unknown struct type: '{}'", struct_name),
+            })?;
+
+        // Find field index by name (look up in struct declaration)
+        // For now, we'll assume fields are indexed in order
+        // TODO: Better: cache field index mapping in TypeMapper
+        let field_index = self.find_field_index(&struct_name, field_name)?;
+
+        // Convert object to pointer if it's a struct value
+        let obj_ptr = if obj_value.is_pointer_value() {
+            obj_value.into_pointer_value()
+        } else {
+            return Err(CodegenError::Internal {
+                message: "Field access on non-pointer struct value".to_string(),
+            });
+        };
+
+        // GEP to the field
+        let field_ptr = self
+            .builder
+            .build_struct_gep(llvm_struct, obj_ptr, field_index, field_name)
+            .map_err(|_| CodegenError::LlvmError {
+                message: format!("Failed to get field pointer: {}", field_name),
+            })?;
+
+        // Load the field value
+        let field_type = self.get_field_type(&struct_name, field_name)?;
+        let llvm_field_type = self.type_mapper.map_type(&field_type)?;
+
+        self.builder
+            .build_load(llvm_field_type, field_ptr, field_name)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to load field value".to_string(),
+            })
+    }
+
+    /// Codegen MethodCall: call a method on a struct/class instance.
+    pub fn codegen_method_call(
+        &mut self,
+        object: &Expression,
+        method_name: &str,
+        args: &[Expression],
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        // Codegen the object
+        let obj_value = self.codegen_expression(object)?;
+
+        // Get the object's type
+        let obj_type = self.get_expr_type(object)?;
+
+        // Extract struct name from the type
+        let struct_name = match &obj_type {
+            axle_ast::AxleType::Named { name, .. } => name.clone(),
+            _ => {
+                return Err(CodegenError::Internal {
+                    message: "Method call on non-struct type".to_string(),
+                })
+            }
+        };
+
+        // Mangle method name: StructName_methodName
+        let mangled_name = format!("{}_{}", struct_name, method_name);
+
+        // Look up the function
+        let func = self.functions.get(&mangled_name).copied().ok_or(
+            CodegenError::Internal {
+                message: format!("Unknown method: {}", mangled_name),
+            },
+        )?;
+
+        // Codegen arguments (with self as first argument)
+        let mut arg_values = vec![obj_value];
+        for arg in args {
+            arg_values.push(self.codegen_expression(arg)?);
+        }
+
+        // Call the function
+        let arg_refs: Vec<_> = arg_values.iter().map(|v| (*v).into()).collect();
+        let call_site = self
+            .builder
+            .build_call(func, &arg_refs, method_name)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to emit method call".to_string(),
+            })?;
+
+        call_site.try_as_basic_value().left().ok_or(CodegenError::Internal {
+            message: "Method call returned void".to_string(),
+        })
+    }
+
+    /// Codegen New: allocate and construct a new instance.
+    pub fn codegen_new(
+        &mut self,
+        class_name: &str,
+        args: &[Expression],
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        // Get the class type
+        let class_type = self
+            .type_mapper
+            .get_struct(class_name)
+            .ok_or(CodegenError::Internal {
+                message: format!("Unknown class type: '{}'", class_name),
+            })?;
+
+        // Allocate memory for the class instance
+        // TODO: For now, allocate on stack. Phase 5 will add malloc support.
+        let alloca = self
+            .builder
+            .build_alloca(class_type, class_name)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to allocate class instance".to_string(),
+            })?;
+
+        // Look for constructor (mangled: ClassName_new or ClassName_constructor)
+        let constructor_name = format!("{}_new", class_name);
+        if let Some(constructor) = self.functions.get(&constructor_name).copied() {
+            // Call constructor with instance as first argument
+            let mut arg_values = vec![alloca.into()];
+            for arg in args {
+                arg_values.push(self.codegen_expression(arg)?);
+            }
+
+            let arg_refs: Vec<_> = arg_values.iter().map(|v| (*v).into()).collect();
+            self.builder
+                .build_call(constructor, &arg_refs, &constructor_name)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to emit constructor call".to_string(),
+                })?;
+        }
+
+        Ok(alloca.into())
+    }
+
+    /// Helper: Find field index by name in a struct declaration.
+    fn find_field_index(&self, struct_name: &str, field_name: &str) -> Result<u32, CodegenError> {
+        // TODO: Cache this in TypeMapper or similar
+        // For now, return error (caller should handle this better)
+        Err(CodegenError::Internal {
+            message: format!(
+                "Field index lookup not implemented for {}.{}",
+                struct_name, field_name
+            ),
+        })
+    }
+
+    /// Helper: Get the type of a field in a struct.
+    fn get_field_type(&self, _struct_name: &str, _field_name: &str) -> Result<axle_ast::AxleType, CodegenError> {
+        // TODO: Look up field type from struct declaration
+        Err(CodegenError::Internal {
+            message: "Field type lookup not implemented".to_string(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::{Expression, ExpressionKind, Span, StructDecl, StructField, Visibility};
+    use inkwell::context::Context;
+
+    #[test]
+    fn test_declare_struct_type() {
+        let context = Context::create();
+        let mut codegen = Codegen::new(&context, "test");
+
+        let strct = StructDecl {
+            name: "Point".to_string(),
+            fields: vec![
+                StructField {
+                    name: "x".to_string(),
+                    field_type: axle_ast::AxleType::I32,
+                    annotations: vec![],
+                    visibility: Visibility::Public,
+                    is_shared: false,
+                    mutability: axle_ast::Mutability::Mutable,
+                    is_volatile: false,
+                    span: Span::dummy(),
+                },
+                StructField {
+                    name: "y".to_string(),
+                    field_type: axle_ast::AxleType::I32,
+                    annotations: vec![],
+                    visibility: Visibility::Public,
+                    is_shared: false,
+                    mutability: axle_ast::Mutability::Mutable,
+                    is_volatile: false,
+                    span: Span::dummy(),
+                },
+            ],
+            methods: vec![],
+            generic_params: vec![],
+            implements: vec![],
+        };
+
+        assert!(codegen.declare_struct_type(&strct).is_ok());
+        assert!(codegen.type_mapper.get_struct("Point").is_some());
+    }
+
+    #[test]
+    fn test_declare_class_type() {
+        let context = Context::create();
+        let mut codegen = Codegen::new(&context, "test");
+
+        let cls = ClassDecl {
+            name: "Animal".to_string(),
+            base_class: None,
+            interfaces: vec![],
+            members: vec![],
+            generic_params: vec![],
+        };
+
+        assert!(codegen.declare_class_type(&cls).is_ok());
+        assert!(codegen.type_mapper.get_struct("Animal").is_some());
+    }
+
+    #[test]
+    fn test_struct_init_basic() {
+        let context = Context::create();
+        let mut codegen = Codegen::new(&context, "test");
+
+        // Create a simple Point struct
+        let strct = StructDecl {
+            name: "Point".to_string(),
+            fields: vec![
+                StructField {
+                    name: "x".to_string(),
+                    field_type: axle_ast::AxleType::I32,
+                    annotations: vec![],
+                    visibility: Visibility::Public,
+                    is_shared: false,
+                    mutability: axle_ast::Mutability::Mutable,
+                    is_volatile: false,
+                    span: Span::dummy(),
+                },
+            ],
+            methods: vec![],
+            generic_params: vec![],
+            implements: vec![],
+        };
+
+        codegen.declare_struct_type(&strct).unwrap();
+
+        // Create field init
+        let field_init = FieldInit {
+            name: "x".to_string(),
+            value: Expression::new(
+                ExpressionKind::IntLiteral(42),
+                Span::new(0, 2),
+            ),
+            span: Span::dummy(),
+        };
+
+        // Try to codegen struct init
+        let result = codegen.codegen_struct_init("Point", &[field_init]);
+        assert!(result.is_ok());
+    }
+}

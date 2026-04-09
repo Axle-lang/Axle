@@ -5,3 +5,4 @@ pub mod expressions;
 pub mod functions;
 pub mod operators;
 pub mod statements;
+pub mod structs;
