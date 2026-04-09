@@ -2,6 +2,7 @@
 
 pub mod arrays;
 pub mod assignment;
+pub mod casts;
 pub mod expressions;
 pub mod functions;
 pub mod memory;

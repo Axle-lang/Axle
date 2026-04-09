@@ -96,15 +96,13 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::StringInterpolation(parts) => {
                 self.codegen_string_interpolation(parts)
             }
-            ExpressionKind::This => Err(CodegenError::Internal {
-                message: "'this' keyword not yet implemented".to_string(),
-            }),
+            ExpressionKind::This => self.codegen_this(),
             ExpressionKind::SafeFieldAccess { .. } => Err(CodegenError::Internal {
                 message: "Safe field access (?.) not yet implemented".to_string(),
             }),
-            ExpressionKind::ScopedPath { .. } => Err(CodegenError::Internal {
-                message: "Scoped path access not yet implemented".to_string(),
-            }),
+            ExpressionKind::ScopedPath { namespace, name } => {
+                self.codegen_scoped_path(namespace, name)
+            }
             ExpressionKind::MethodCall {
                 object,
                 method,
@@ -132,15 +130,28 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::TupleInit(_) => Err(CodegenError::Internal {
                 message: "Tuple initialization not yet implemented".to_string(),
             }),
-            ExpressionKind::Cast { .. } => Err(CodegenError::Internal {
-                message: "Type casts not yet implemented".to_string(),
-            }),
-            ExpressionKind::TypeCheck { .. } => Err(CodegenError::Internal {
-                message: "'is' type check not yet implemented".to_string(),
-            }),
-            ExpressionKind::TypeCheckNot { .. } => Err(CodegenError::Internal {
-                message: "'!is' type check not yet implemented".to_string(),
-            }),
+            ExpressionKind::Cast {
+                expr,
+                target_type,
+            } => self.codegen_cast(expr, target_type),
+            ExpressionKind::TypeCheck {
+                expr,
+                check_type,
+            } => self.codegen_type_check(expr, check_type),
+            ExpressionKind::TypeCheckNot {
+                expr,
+                check_type,
+            } => {
+                // Negate the result of type check
+                let check = self.codegen_type_check(expr, check_type)?;
+                let check_bool = check.into_int_value();
+                self.builder
+                    .build_not(check_bool, "type_check_not")
+                    .map(|v| v.into())
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to negate type check".to_string(),
+                    })
+            }
             ExpressionKind::Lambda { .. } => Err(CodegenError::Internal {
                 message: "Lambda expressions not yet implemented".to_string(),
             }),
