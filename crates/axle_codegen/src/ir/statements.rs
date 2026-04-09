@@ -1034,7 +1034,7 @@ impl<'ctx> Codegen<'ctx> {
             Ok(())
         } else if let axle_ast::AxleType::Named { name: struct_name, .. } = elem_type {
             // Handle struct types by name
-            if !self.type_mapper.get_struct(struct_name).is_some() {
+            if self.type_mapper.get_struct(struct_name).is_none() {
                 return Err(CodegenError::Internal {
                     message: format!("Unknown struct type for destructuring: {}", struct_name),
                 });
@@ -1068,23 +1068,17 @@ impl<'ctx> Codegen<'ctx> {
             DeclarationKind::Struct(s) => {
                 // MVP: For nested structs, just declare the type
                 // Full implementation would support capturing outer scope
-                if let Err(e) = self.declare_struct_type(s) {
-                    return Err(e);
-                }
+                self.declare_struct_type(s)?;
                 Ok(())
             }
             DeclarationKind::Class(c) => {
                 // MVP: For nested classes, just declare the type
-                if let Err(e) = self.declare_class_type(c) {
-                    return Err(e);
-                }
+                self.declare_class_type(c)?;
                 Ok(())
             }
             DeclarationKind::Function(f) => {
                 // Declare nested function (similar to declaring a closure)
-                if let Err(e) = self.declare_function(f) {
-                    return Err(e);
-                }
+                self.declare_function(f)?;
                 // Generate the nested function body
                 self.codegen_function(f)
             }

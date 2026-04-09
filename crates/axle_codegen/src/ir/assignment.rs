@@ -64,6 +64,7 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Post-increment: expr++ (returns old value)
+    #[allow(clippy::needless_borrow)]
     pub fn codegen_post_increment(
         &mut self,
         expr: &Expression,
@@ -110,6 +111,7 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Post-decrement: expr-- (returns old value)
+    #[allow(clippy::needless_borrow)]
     pub fn codegen_post_decrement(
         &mut self,
         expr: &Expression,
@@ -158,6 +160,7 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Pre-increment: ++expr (returns new value)
+    #[allow(clippy::needless_borrow)]
     pub fn codegen_pre_increment(
         &mut self,
         expr: &Expression,
@@ -206,6 +209,7 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Pre-decrement: --expr (returns new value)
+    #[allow(clippy::needless_borrow)]
     pub fn codegen_pre_decrement(
         &mut self,
         expr: &Expression,

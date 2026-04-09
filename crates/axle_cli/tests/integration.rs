@@ -36,14 +36,14 @@ fn collect_axle_files(dir: &PathBuf) -> Vec<PathBuf> {
 // Tests all .axle files in tests/samples/ by scanning at runtime
 
 #[test]
-fn all_lexer_samples_pass_full_pipeline() {
-    let samples_dir = workspace_root().join("tests/samples");
+fn compile_pass_samples_pass_full_pipeline() {
+    let samples_dir = workspace_root().join("tests/samples/compile_pass");
 
     let mut failures = vec![];
     let mut success_count = 0;
 
     if !samples_dir.exists() {
-        panic!("samples directory not found at: {:?}", samples_dir);
+        panic!("compile_pass directory not found at: {:?}", samples_dir);
     }
 
     let files = collect_axle_files(&samples_dir);
@@ -63,7 +63,7 @@ fn all_lexer_samples_pass_full_pipeline() {
         }
     }
 
-    println!("\n========== RESULTS ==========");
+    println!("\n========== COMPILE_PASS RESULTS ==========");
     println!("Passed: {}", success_count);
     if !failures.is_empty() {
         println!("Failed: {:?}", failures);
@@ -71,8 +71,50 @@ fn all_lexer_samples_pass_full_pipeline() {
 
     assert!(
         failures.is_empty(),
-        "Pipeline failed for {} samples: {:?}",
+        "Pipeline failed for {} compile_pass samples: {:?}",
         failures.len(),
+        failures
+    );
+}
+
+#[test]
+fn compile_fail_samples_fail_as_expected() {
+    let samples_dir = workspace_root().join("tests/samples/compile_fail");
+
+    let mut failures = vec![];
+    let mut success_count = 0;
+
+    if !samples_dir.exists() {
+        panic!("compile_fail directory not found at: {:?}", samples_dir);
+    }
+
+    let files = collect_axle_files(&samples_dir);
+
+    for path in files {
+        let relative = path.strip_prefix(&samples_dir).unwrap();
+        let name = relative.to_string_lossy().to_string();
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("IO error reading {}: {}", name, e));
+
+        // For compile_fail samples, we expect them to FAIL
+        if run_check_pipeline(&source, &name).is_err() {
+            success_count += 1;
+            println!("✓ {} (correctly failed)", name);
+        } else {
+            failures.push(name.clone());
+            println!("✗ {} (should have failed)", name);
+        }
+    }
+
+    println!("\n========== COMPILE_FAIL RESULTS ==========");
+    println!("Correctly failed: {}", success_count);
+    if !failures.is_empty() {
+        println!("Incorrectly passed: {:?}", failures);
+    }
+
+    assert!(
+        failures.is_empty(),
+        "compile_fail samples should have failed but passed: {:?}",
         failures
     );
 }

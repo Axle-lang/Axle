@@ -3,6 +3,9 @@ name = "axle_stdlib"
 version.workspace = true
 edition = "2021"
 
+[lib]
+crate-type = ["staticlib", "rlib"]
+
 [dependencies]
 axle_runtime = { path = "../axle_runtime" }
 tokio = { version = "1", features = ["full"] }
