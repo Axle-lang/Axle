@@ -123,9 +123,7 @@ impl<'ctx> Codegen<'ctx> {
             StatementKind::Synchronized { .. } => Err(CodegenError::Internal {
                 message: "Synchronized blocks not yet implemented".to_string(),
             }),
-            StatementKind::Unset(_) => Err(CodegenError::Internal {
-                message: "Unset statements not yet implemented".to_string(),
-            }),
+            StatementKind::Unset(name) => self.codegen_unset_stmt(name, stmt.span),
             StatementKind::Declaration(_) => Err(CodegenError::Internal {
                 message: "Nested declarations not yet implemented".to_string(),
             }),
@@ -909,6 +907,23 @@ impl<'ctx> Codegen<'ctx> {
                     })?;
             }
         }
+        Ok(())
+    }
+
+    /// Codegen unset statement: mark a variable as invalid.
+    fn codegen_unset_stmt(
+        &mut self,
+        name: &str,
+        span: axle_common::Span,
+    ) -> Result<(), CodegenError> {
+        let _ptr = self.scope.lookup_required(name, span)?;
+
+        // Store null/zero value
+        let expr = axle_ast::Expression::new(
+            ExpressionKind::Identifier(name.to_string()),
+            span,
+        );
+        self.codegen_unset(&expr)?;
         Ok(())
     }
 }

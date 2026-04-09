@@ -4,6 +4,7 @@ pub mod arrays;
 pub mod assignment;
 pub mod expressions;
 pub mod functions;
+pub mod memory;
 pub mod operators;
 pub mod statements;
 pub mod structs;

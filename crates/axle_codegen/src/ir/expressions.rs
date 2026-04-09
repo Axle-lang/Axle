@@ -112,9 +112,10 @@ impl<'ctx> Codegen<'ctx> {
                 args,
                 generic_args: _,
             } => self.codegen_method_call(object, method, args),
-            ExpressionKind::Malloc { .. } => Err(CodegenError::Internal {
-                message: "malloc() not yet implemented".to_string(),
-            }),
+            ExpressionKind::Malloc {
+                target_type,
+                count,
+            } => self.codegen_malloc(target_type, count),
             ExpressionKind::New {
                 class_name,
                 args,
@@ -157,15 +158,25 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::Match { .. } => Err(CodegenError::Internal {
                 message: "Match expressions not yet implemented".to_string(),
             }),
-            ExpressionKind::ArenaAllocate { .. } => Err(CodegenError::Internal {
-                message: "Arena allocation not yet implemented".to_string(),
-            }),
-            ExpressionKind::RefcountIncrement { .. } => Err(CodegenError::Internal {
-                message: "Refcount increment not yet implemented".to_string(),
-            }),
-            ExpressionKind::RefcountDecrement { .. } => Err(CodegenError::Internal {
-                message: "Refcount decrement not yet implemented".to_string(),
-            }),
+            ExpressionKind::ArenaAllocate {
+                class_name,
+                args: _,
+                generic_args: _,
+            } => {
+                // For now, treat arena allocation like New (allocate on stack)
+                // Real arena allocation would use arena_allocate runtime function
+                let axle_type = axle_ast::AxleType::Named {
+                    name: class_name.clone(),
+                    generic_args: vec![],
+                };
+                self.codegen_arena_allocate(&axle_type)
+            }
+            ExpressionKind::RefcountIncrement { object } => {
+                self.codegen_refcount_increment(object)
+            }
+            ExpressionKind::RefcountDecrement { object } => {
+                self.codegen_refcount_decrement(object)
+            }
             ExpressionKind::Error => Err(CodegenError::Internal {
                 message: "Expression parsing failed (error node)".to_string(),
             }),
