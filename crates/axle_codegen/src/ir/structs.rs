@@ -20,7 +20,8 @@ impl<'ctx> Codegen<'ctx> {
         struct_type.set_body(&field_types, false); // false = not packed
 
         // Register in type mapper
-        self.type_mapper.register_struct(s.name.clone(), struct_type);
+        self.type_mapper
+            .register_struct(s.name.clone(), struct_type);
 
         Ok(())
     }
@@ -44,7 +45,8 @@ impl<'ctx> Codegen<'ctx> {
         struct_type.set_body(&field_types, false);
 
         // Register in type mapper
-        self.type_mapper.register_struct(c.name.clone(), struct_type);
+        self.type_mapper
+            .register_struct(c.name.clone(), struct_type);
 
         // TODO: Generate vtable for methods (Phase 8 after we have function pointers)
 
@@ -84,11 +86,11 @@ impl<'ctx> Codegen<'ctx> {
                     message: format!("Failed to get field pointer: {}", field_init.name),
                 })?;
 
-            self.builder.build_store(gep, value).map_err(|_| {
-                CodegenError::LlvmError {
+            self.builder
+                .build_store(gep, value)
+                .map_err(|_| CodegenError::LlvmError {
                     message: "Failed to store field value".to_string(),
-                }
-            })?;
+                })?;
         }
 
         Ok(alloca.into())
@@ -115,12 +117,12 @@ impl<'ctx> Codegen<'ctx> {
         };
 
         // Get the LLVM struct type
-        let llvm_struct = self
-            .type_mapper
-            .get_struct(&struct_name)
-            .ok_or(CodegenError::Internal {
-                message: format!("Unknown struct type: '{}'", struct_name),
-            })?;
+        let llvm_struct =
+            self.type_mapper
+                .get_struct(&struct_name)
+                .ok_or(CodegenError::Internal {
+                    message: format!("Unknown struct type: '{}'", struct_name),
+                })?;
 
         // Find field index by name (look up in struct declaration)
         // For now, we'll assume fields are indexed in order
@@ -182,11 +184,13 @@ impl<'ctx> Codegen<'ctx> {
         let mangled_name = format!("{}_{}", struct_name, method_name);
 
         // Look up the function
-        let func = self.functions.get(&mangled_name).copied().ok_or(
-            CodegenError::Internal {
+        let func = self
+            .functions
+            .get(&mangled_name)
+            .copied()
+            .ok_or(CodegenError::Internal {
                 message: format!("Unknown method: {}", mangled_name),
-            },
-        )?;
+            })?;
 
         // Codegen arguments (with self as first argument)
         let mut arg_values = vec![obj_value];
@@ -203,9 +207,12 @@ impl<'ctx> Codegen<'ctx> {
                 message: "Failed to emit method call".to_string(),
             })?;
 
-        call_site.try_as_basic_value().left().ok_or(CodegenError::Internal {
-            message: "Method call returned void".to_string(),
-        })
+        call_site
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Internal {
+                message: "Method call returned void".to_string(),
+            })
     }
 
     /// Codegen New: allocate and construct a new instance.
@@ -264,7 +271,11 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Helper: Get the type of a field in a struct.
-    fn get_field_type(&self, _struct_name: &str, _field_name: &str) -> Result<axle_ast::AxleType, CodegenError> {
+    fn get_field_type(
+        &self,
+        _struct_name: &str,
+        _field_name: &str,
+    ) -> Result<axle_ast::AxleType, CodegenError> {
         // TODO: Look up field type from struct declaration
         Err(CodegenError::Internal {
             message: "Field type lookup not implemented".to_string(),
@@ -341,18 +352,16 @@ mod tests {
         // Create a simple Point struct
         let strct = StructDecl {
             name: "Point".to_string(),
-            fields: vec![
-                StructField {
-                    name: "x".to_string(),
-                    field_type: axle_ast::AxleType::I32,
-                    annotations: vec![],
-                    visibility: Visibility::Public,
-                    is_shared: false,
-                    mutability: axle_ast::Mutability::Mutable,
-                    is_volatile: false,
-                    span: Span::dummy(),
-                },
-            ],
+            fields: vec![StructField {
+                name: "x".to_string(),
+                field_type: axle_ast::AxleType::I32,
+                annotations: vec![],
+                visibility: Visibility::Public,
+                is_shared: false,
+                mutability: axle_ast::Mutability::Mutable,
+                is_volatile: false,
+                span: Span::dummy(),
+            }],
             methods: vec![],
             generic_params: vec![],
             implements: vec![],
@@ -363,10 +372,7 @@ mod tests {
         // Create field init
         let field_init = FieldInit {
             name: "x".to_string(),
-            value: Expression::new(
-                ExpressionKind::IntLiteral(42),
-                Span::new(0, 2),
-            ),
+            value: Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2)),
             span: Span::dummy(),
         };
 

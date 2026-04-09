@@ -27,10 +27,7 @@ impl<'ctx> Codegen<'ctx> {
         let count_int = count_val.into_int_value();
 
         // Calculate total size: elem_size * count
-        let elem_size_const = self
-            .context
-            .i64_type()
-            .const_int(elem_size, false);
+        let elem_size_const = self.context.i64_type().const_int(elem_size, false);
         let total_size = self
             .builder
             .build_int_mul(count_int, elem_size_const, "malloc_size")
@@ -39,11 +36,13 @@ impl<'ctx> Codegen<'ctx> {
             })?;
 
         // Call malloc runtime function
-        let malloc_fn = self.runtime_fns.get("malloc").copied().ok_or(
-            CodegenError::Internal {
+        let malloc_fn = self
+            .runtime_fns
+            .get("malloc")
+            .copied()
+            .ok_or(CodegenError::Internal {
                 message: "malloc runtime function not declared".to_string(),
-            },
-        )?;
+            })?;
 
         let malloc_result = self
             .builder
@@ -53,12 +52,13 @@ impl<'ctx> Codegen<'ctx> {
             })?;
 
         // Malloc returns a void pointer; cast to the target type pointer
-        let result_ptr = malloc_result
-            .try_as_basic_value()
-            .left()
-            .ok_or(CodegenError::Internal {
-                message: "malloc returned void".to_string(),
-            })?;
+        let result_ptr =
+            malloc_result
+                .try_as_basic_value()
+                .left()
+                .ok_or(CodegenError::Internal {
+                    message: "malloc returned void".to_string(),
+                })?;
 
         Ok(result_ptr)
     }
@@ -78,19 +78,16 @@ impl<'ctx> Codegen<'ctx> {
         }
 
         // Create a size constant
-        let size_const = self
-            .context
-            .i64_type()
-            .const_int(elem_size, false);
+        let size_const = self.context.i64_type().const_int(elem_size, false);
 
         // Call arena_allocate runtime function
-        let arena_fn = self
-            .runtime_fns
-            .get("arena_allocate")
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: "arena_allocate runtime function not declared".to_string(),
-            })?;
+        let arena_fn =
+            self.runtime_fns
+                .get("arena_allocate")
+                .copied()
+                .ok_or(CodegenError::Internal {
+                    message: "arena_allocate runtime function not declared".to_string(),
+                })?;
 
         let result = self
             .builder
@@ -99,9 +96,12 @@ impl<'ctx> Codegen<'ctx> {
                 message: "Failed to emit arena_allocate call".to_string(),
             })?;
 
-        result.try_as_basic_value().left().ok_or(CodegenError::Internal {
-            message: "arena_allocate returned void".to_string(),
-        })
+        result
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Internal {
+                message: "arena_allocate returned void".to_string(),
+            })
     }
 
     /// Codegen refcount_increment(obj): increment reference count for shared<T>.
@@ -111,13 +111,13 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let obj_val = self.codegen_expression(obj)?;
 
-        let refcount_fn = self
-            .runtime_fns
-            .get("refcount_increment")
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: "refcount_increment runtime function not declared".to_string(),
-            })?;
+        let refcount_fn =
+            self.runtime_fns
+                .get("refcount_increment")
+                .copied()
+                .ok_or(CodegenError::Internal {
+                    message: "refcount_increment runtime function not declared".to_string(),
+                })?;
 
         self.builder
             .build_call(refcount_fn, &[obj_val.into()], "refcount_inc")
@@ -135,13 +135,13 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let obj_val = self.codegen_expression(obj)?;
 
-        let refcount_fn = self
-            .runtime_fns
-            .get("refcount_decrement")
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: "refcount_decrement runtime function not declared".to_string(),
-            })?;
+        let refcount_fn =
+            self.runtime_fns
+                .get("refcount_decrement")
+                .copied()
+                .ok_or(CodegenError::Internal {
+                    message: "refcount_decrement runtime function not declared".to_string(),
+                })?;
 
         self.builder
             .build_call(refcount_fn, &[obj_val.into()], "refcount_dec")
@@ -166,9 +166,11 @@ impl<'ctx> Codegen<'ctx> {
 
             // Store null/zero value
             let null_val = match var_type {
-                axle_ast::AxleType::Pointer(_) => {
-                    self.context.ptr_type(Default::default()).const_null().into()
-                }
+                axle_ast::AxleType::Pointer(_) => self
+                    .context
+                    .ptr_type(Default::default())
+                    .const_null()
+                    .into(),
                 _ => self.type_mapper.default_value(&var_type)?,
             };
 

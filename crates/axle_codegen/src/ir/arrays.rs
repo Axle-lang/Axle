@@ -82,10 +82,7 @@ impl<'ctx> Codegen<'ctx> {
                 .build_in_bounds_gep(
                     array_llvm_type,
                     array_ptr.into_pointer_value(),
-                    &[
-                        self.context.i32_type().const_int(0, false),
-                        index_int,
-                    ],
+                    &[self.context.i32_type().const_int(0, false), index_int],
                     "arr_elem",
                 )
                 .map_err(|_| CodegenError::LlvmError {
@@ -139,10 +136,7 @@ impl<'ctx> Codegen<'ctx> {
                 .build_in_bounds_gep(
                     array_llvm_type,
                     array_ptr.into_pointer_value(),
-                    &[
-                        self.context.i32_type().const_int(0, false),
-                        index_int,
-                    ],
+                    &[self.context.i32_type().const_int(0, false), index_int],
                     "arr_elem",
                 )
                 .map_err(|_| CodegenError::LlvmError {

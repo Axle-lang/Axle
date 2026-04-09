@@ -34,7 +34,10 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Convert an expression to a string value.
-    fn codegen_expr_to_string(&mut self, expr: &Expression) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    fn codegen_expr_to_string(
+        &mut self,
+        expr: &Expression,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let expr_val = self.codegen_expression(expr)?;
         let expr_type = self.get_expr_type(expr)?;
 
@@ -94,13 +97,13 @@ impl<'ctx> Codegen<'ctx> {
             })?;
 
         // Call concat function
-        let concat_fn = self
-            .runtime_fns
-            .get("axle_string_concat")
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: "axle_string_concat runtime function not declared".to_string(),
-            })?;
+        let concat_fn =
+            self.runtime_fns
+                .get("axle_string_concat")
+                .copied()
+                .ok_or(CodegenError::Internal {
+                    message: "axle_string_concat runtime function not declared".to_string(),
+                })?;
 
         let result = self
             .builder
@@ -113,9 +116,12 @@ impl<'ctx> Codegen<'ctx> {
                 message: "Failed to emit string concat call".to_string(),
             })?;
 
-        result.try_as_basic_value().left().ok_or(CodegenError::Internal {
-            message: "string concat returned void".to_string(),
-        })
+        result
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Internal {
+                message: "string concat returned void".to_string(),
+            })
     }
 
     /// Convert i32/i64 to string via runtime function.
@@ -123,13 +129,13 @@ impl<'ctx> Codegen<'ctx> {
         &mut self,
         val: &BasicValueEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let to_string_fn = self
-            .runtime_fns
-            .get("axle_i64_to_string")
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: "axle_i64_to_string runtime function not declared".to_string(),
-            })?;
+        let to_string_fn =
+            self.runtime_fns
+                .get("axle_i64_to_string")
+                .copied()
+                .ok_or(CodegenError::Internal {
+                    message: "axle_i64_to_string runtime function not declared".to_string(),
+                })?;
 
         let result = self
             .builder
@@ -138,9 +144,12 @@ impl<'ctx> Codegen<'ctx> {
                 message: "Failed to emit int to string call".to_string(),
             })?;
 
-        result.try_as_basic_value().left().ok_or(CodegenError::Internal {
-            message: "int to string returned void".to_string(),
-        })
+        result
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Internal {
+                message: "int to string returned void".to_string(),
+            })
     }
 
     /// Convert f32/f64 to string via runtime function.
@@ -148,13 +157,13 @@ impl<'ctx> Codegen<'ctx> {
         &mut self,
         val: &BasicValueEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let to_string_fn = self
-            .runtime_fns
-            .get("axle_f64_to_string")
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: "axle_f64_to_string runtime function not declared".to_string(),
-            })?;
+        let to_string_fn =
+            self.runtime_fns
+                .get("axle_f64_to_string")
+                .copied()
+                .ok_or(CodegenError::Internal {
+                    message: "axle_f64_to_string runtime function not declared".to_string(),
+                })?;
 
         let result = self
             .builder
@@ -163,9 +172,12 @@ impl<'ctx> Codegen<'ctx> {
                 message: "Failed to emit float to string call".to_string(),
             })?;
 
-        result.try_as_basic_value().left().ok_or(CodegenError::Internal {
-            message: "float to string returned void".to_string(),
-        })
+        result
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Internal {
+                message: "float to string returned void".to_string(),
+            })
     }
 
     /// Convert boolean to string via runtime function.
@@ -173,13 +185,13 @@ impl<'ctx> Codegen<'ctx> {
         &mut self,
         val: &BasicValueEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let to_string_fn = self
-            .runtime_fns
-            .get("axle_bool_to_string")
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: "axle_bool_to_string runtime function not declared".to_string(),
-            })?;
+        let to_string_fn =
+            self.runtime_fns
+                .get("axle_bool_to_string")
+                .copied()
+                .ok_or(CodegenError::Internal {
+                    message: "axle_bool_to_string runtime function not declared".to_string(),
+                })?;
 
         let result = self
             .builder
@@ -188,9 +200,12 @@ impl<'ctx> Codegen<'ctx> {
                 message: "Failed to emit bool to string call".to_string(),
             })?;
 
-        result.try_as_basic_value().left().ok_or(CodegenError::Internal {
-            message: "bool to string returned void".to_string(),
-        })
+        result
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Internal {
+                message: "bool to string returned void".to_string(),
+            })
     }
 
     /// Convert char to string via runtime function.
@@ -198,13 +213,13 @@ impl<'ctx> Codegen<'ctx> {
         &mut self,
         val: &BasicValueEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let to_string_fn = self
-            .runtime_fns
-            .get("axle_char_to_string")
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: "axle_char_to_string runtime function not declared".to_string(),
-            })?;
+        let to_string_fn =
+            self.runtime_fns
+                .get("axle_char_to_string")
+                .copied()
+                .ok_or(CodegenError::Internal {
+                    message: "axle_char_to_string runtime function not declared".to_string(),
+                })?;
 
         let result = self
             .builder
@@ -213,9 +228,12 @@ impl<'ctx> Codegen<'ctx> {
                 message: "Failed to emit char to string call".to_string(),
             })?;
 
-        result.try_as_basic_value().left().ok_or(CodegenError::Internal {
-            message: "char to string returned void".to_string(),
-        })
+        result
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Internal {
+                message: "char to string returned void".to_string(),
+            })
     }
 }
 

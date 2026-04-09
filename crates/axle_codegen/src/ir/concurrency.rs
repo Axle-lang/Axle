@@ -5,14 +5,20 @@ use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
     /// Codegen spawn: launch an async task.
-    pub fn codegen_spawn(&mut self, expr: &Expression) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    pub fn codegen_spawn(
+        &mut self,
+        expr: &Expression,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let _task = self.codegen_expression(expr)?;
 
         // MVP: Call runtime spawn function
-        let spawn_fn = self.runtime_fns.get("__axle_spawn").copied()
-            .ok_or(CodegenError::Internal {
-                message: "__axle_spawn runtime function not declared".to_string(),
-            })?;
+        let spawn_fn =
+            self.runtime_fns
+                .get("__axle_spawn")
+                .copied()
+                .ok_or(CodegenError::Internal {
+                    message: "__axle_spawn runtime function not declared".to_string(),
+                })?;
 
         let result = self
             .builder
@@ -21,9 +27,12 @@ impl<'ctx> Codegen<'ctx> {
                 message: "Failed to emit spawn call".to_string(),
             })?;
 
-        result.try_as_basic_value().left().ok_or(CodegenError::Internal {
-            message: "spawn returned void".to_string(),
-        })
+        result
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Internal {
+                message: "spawn returned void".to_string(),
+            })
     }
 
     /// Codegen synchronized block: mutual exclusion.
@@ -50,10 +59,13 @@ impl<'ctx> Codegen<'ctx> {
         let _timeout = timeout;
 
         // MVP: Call runtime await function
-        let await_fn = self.runtime_fns.get("__axle_future_get").copied()
-            .ok_or(CodegenError::Internal {
-                message: "__axle_future_get runtime function not declared".to_string(),
-            })?;
+        let await_fn =
+            self.runtime_fns
+                .get("__axle_future_get")
+                .copied()
+                .ok_or(CodegenError::Internal {
+                    message: "__axle_future_get runtime function not declared".to_string(),
+                })?;
 
         let result = self
             .builder
@@ -62,9 +74,12 @@ impl<'ctx> Codegen<'ctx> {
                 message: "Failed to emit await call".to_string(),
             })?;
 
-        result.try_as_basic_value().left().ok_or(CodegenError::Internal {
-            message: "await returned void".to_string(),
-        })
+        result
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Internal {
+                message: "await returned void".to_string(),
+            })
     }
 }
 

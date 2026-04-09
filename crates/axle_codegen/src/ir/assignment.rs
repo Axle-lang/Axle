@@ -1,7 +1,7 @@
 use crate::codegen::Codegen;
 use crate::error::CodegenError;
 use axle_ast::expression::{BinaryOp, ExpressionKind};
-use axle_ast::{Expression};
+use axle_ast::Expression;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
@@ -25,16 +25,12 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::IndexAccess { object, index } => {
                 self.codegen_index_assign(object, index, value)
             }
-            ExpressionKind::FieldAccess { .. } => {
-                Err(CodegenError::Internal {
-                    message: "Field assignment not yet implemented".to_string(),
-                })
-            }
-            _ => {
-                Err(CodegenError::Internal {
-                    message: "Invalid assignment target".to_string(),
-                })
-            }
+            ExpressionKind::FieldAccess { .. } => Err(CodegenError::Internal {
+                message: "Field assignment not yet implemented".to_string(),
+            }),
+            _ => Err(CodegenError::Internal {
+                message: "Invalid assignment target".to_string(),
+            }),
         }
     }
 
@@ -97,12 +93,11 @@ impl<'ctx> Codegen<'ctx> {
         if let ExpressionKind::Identifier(name) = &expr.kind {
             let ptr = self.scope.lookup_required(name, expr.span)?;
             let llvm_type = self.type_mapper.map_type(&expr_type)?;
-            let current = self
-                .builder
-                .build_load(llvm_type, ptr, name)
-                .map_err(|_| CodegenError::LlvmError {
+            let current = self.builder.build_load(llvm_type, ptr, name).map_err(|_| {
+                CodegenError::LlvmError {
                     message: "Failed to load value for post-increment".to_string(),
-                })?;
+                }
+            })?;
 
             let one = self.context.i32_type().const_int(1, false);
             let new_value = self
@@ -146,12 +141,11 @@ impl<'ctx> Codegen<'ctx> {
         if let ExpressionKind::Identifier(name) = &expr.kind {
             let ptr = self.scope.lookup_required(name, expr.span)?;
             let llvm_type = self.type_mapper.map_type(&expr_type)?;
-            let current = self
-                .builder
-                .build_load(llvm_type, ptr, name)
-                .map_err(|_| CodegenError::LlvmError {
+            let current = self.builder.build_load(llvm_type, ptr, name).map_err(|_| {
+                CodegenError::LlvmError {
                     message: "Failed to load value for post-decrement".to_string(),
-                })?;
+                }
+            })?;
 
             let one = self.context.i32_type().const_int(1, false);
             let new_value = self
@@ -195,12 +189,11 @@ impl<'ctx> Codegen<'ctx> {
         if let ExpressionKind::Identifier(name) = &expr.kind {
             let ptr = self.scope.lookup_required(name, expr.span)?;
             let llvm_type = self.type_mapper.map_type(&expr_type)?;
-            let current = self
-                .builder
-                .build_load(llvm_type, ptr, name)
-                .map_err(|_| CodegenError::LlvmError {
+            let current = self.builder.build_load(llvm_type, ptr, name).map_err(|_| {
+                CodegenError::LlvmError {
                     message: "Failed to load value for pre-increment".to_string(),
-                })?;
+                }
+            })?;
 
             let one = self.context.i32_type().const_int(1, false);
             let new_value = self
@@ -244,12 +237,11 @@ impl<'ctx> Codegen<'ctx> {
         if let ExpressionKind::Identifier(name) = &expr.kind {
             let ptr = self.scope.lookup_required(name, expr.span)?;
             let llvm_type = self.type_mapper.map_type(&expr_type)?;
-            let current = self
-                .builder
-                .build_load(llvm_type, ptr, name)
-                .map_err(|_| CodegenError::LlvmError {
+            let current = self.builder.build_load(llvm_type, ptr, name).map_err(|_| {
+                CodegenError::LlvmError {
                     message: "Failed to load value for pre-decrement".to_string(),
-                })?;
+                }
+            })?;
 
             let one = self.context.i32_type().const_int(1, false);
             let new_value = self

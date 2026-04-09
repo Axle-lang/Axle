@@ -115,10 +115,9 @@ impl<'ctx> Codegen<'ctx> {
                 Ok(())
             }
             StatementKind::Throw(expr) => self.codegen_throw(expr),
-            StatementKind::TryCatch {
-                try_block,
-                catches,
-            } => self.codegen_try_catch(try_block, catches),
+            StatementKind::TryCatch { try_block, catches } => {
+                self.codegen_try_catch(try_block, catches)
+            }
             StatementKind::TryResources { .. } => Err(CodegenError::Internal {
                 message: "Try-resources not yet implemented".to_string(),
             }),
@@ -927,10 +926,7 @@ impl<'ctx> Codegen<'ctx> {
         let _ptr = self.scope.lookup_required(name, span)?;
 
         // Store null/zero value
-        let expr = axle_ast::Expression::new(
-            ExpressionKind::Identifier(name.to_string()),
-            span,
-        );
+        let expr = axle_ast::Expression::new(ExpressionKind::Identifier(name.to_string()), span);
         self.codegen_unset(&expr)?;
         Ok(())
     }

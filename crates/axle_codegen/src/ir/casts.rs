@@ -16,8 +16,16 @@ impl<'ctx> Codegen<'ctx> {
         // Dispatch based on source and target types
         match (&source_type, target_type) {
             // Integer to integer: truncate or extend
-            (axle_ast::AxleType::I8 | axle_ast::AxleType::I16 | axle_ast::AxleType::I32 | axle_ast::AxleType::I64,
-             axle_ast::AxleType::I8 | axle_ast::AxleType::I16 | axle_ast::AxleType::I32 | axle_ast::AxleType::I64) => {
+            (
+                axle_ast::AxleType::I8
+                | axle_ast::AxleType::I16
+                | axle_ast::AxleType::I32
+                | axle_ast::AxleType::I64,
+                axle_ast::AxleType::I8
+                | axle_ast::AxleType::I16
+                | axle_ast::AxleType::I32
+                | axle_ast::AxleType::I64,
+            ) => {
                 let int_val = value.into_int_value();
                 let target_llvm = self.type_mapper.map_type(target_type)?;
                 let target_int_type = target_llvm.into_int_type();
@@ -47,8 +55,13 @@ impl<'ctx> Codegen<'ctx> {
                 }
             }
             // Integer to float
-            (axle_ast::AxleType::I8 | axle_ast::AxleType::I16 | axle_ast::AxleType::I32 | axle_ast::AxleType::I64,
-             axle_ast::AxleType::F32 | axle_ast::AxleType::F64) => {
+            (
+                axle_ast::AxleType::I8
+                | axle_ast::AxleType::I16
+                | axle_ast::AxleType::I32
+                | axle_ast::AxleType::I64,
+                axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
+            ) => {
                 let int_val = value.into_int_value();
                 let target_llvm = self.type_mapper.map_type(target_type)?;
                 let target_float_type = target_llvm.into_float_type();
@@ -61,8 +74,13 @@ impl<'ctx> Codegen<'ctx> {
                     })
             }
             // Float to integer
-            (axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
-             axle_ast::AxleType::I8 | axle_ast::AxleType::I16 | axle_ast::AxleType::I32 | axle_ast::AxleType::I64) => {
+            (
+                axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
+                axle_ast::AxleType::I8
+                | axle_ast::AxleType::I16
+                | axle_ast::AxleType::I32
+                | axle_ast::AxleType::I64,
+            ) => {
                 let float_val = value.into_float_value();
                 let target_llvm = self.type_mapper.map_type(target_type)?;
                 let target_int_type = target_llvm.into_int_type();
@@ -75,8 +93,10 @@ impl<'ctx> Codegen<'ctx> {
                     })
             }
             // Float to float
-            (axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
-             axle_ast::AxleType::F32 | axle_ast::AxleType::F64) => {
+            (
+                axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
+                axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
+            ) => {
                 let float_val = value.into_float_value();
                 let target_llvm = self.type_mapper.map_type(target_type)?;
                 let target_float_type = target_llvm.into_float_type();
@@ -117,7 +137,8 @@ impl<'ctx> Codegen<'ctx> {
         name: &str,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         // Look up the enum variant constant
-        let variant_name = format!("{}_{}",
+        let variant_name = format!(
+            "{}_{}",
             if let axle_ast::ExpressionKind::Identifier(ns) = &namespace.kind {
                 ns.clone()
             } else {

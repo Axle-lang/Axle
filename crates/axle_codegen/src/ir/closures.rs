@@ -21,7 +21,11 @@ impl<'ctx> Codegen<'ctx> {
         let _body = body;
         let _is_async = is_async;
 
-        Ok(self.context.ptr_type(Default::default()).const_null().into())
+        Ok(self
+            .context
+            .ptr_type(Default::default())
+            .const_null()
+            .into())
     }
 }
 

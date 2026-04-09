@@ -62,9 +62,7 @@ impl<'ctx> Codegen<'ctx> {
 
             ExpressionKind::Unary { op, operand } => self.codegen_unary_op(op, operand, expr),
 
-            ExpressionKind::Assignment { target, value } => {
-                self.codegen_assignment(target, value)
-            }
+            ExpressionKind::Assignment { target, value } => self.codegen_assignment(target, value),
 
             ExpressionKind::FunctionCall {
                 callee,
@@ -93,9 +91,7 @@ impl<'ctx> Codegen<'ctx> {
                 else_expr,
             } => self.codegen_ternary(condition, then_expr, else_expr, expr),
 
-            ExpressionKind::StringInterpolation(parts) => {
-                self.codegen_string_interpolation(parts)
-            }
+            ExpressionKind::StringInterpolation(parts) => self.codegen_string_interpolation(parts),
             ExpressionKind::This => self.codegen_this(),
             ExpressionKind::SafeFieldAccess { .. } => Err(CodegenError::Internal {
                 message: "Safe field access (?.) not yet implemented".to_string(),
@@ -109,10 +105,9 @@ impl<'ctx> Codegen<'ctx> {
                 args,
                 generic_args: _,
             } => self.codegen_method_call(object, method, args),
-            ExpressionKind::Malloc {
-                target_type,
-                count,
-            } => self.codegen_malloc(target_type, count),
+            ExpressionKind::Malloc { target_type, count } => {
+                self.codegen_malloc(target_type, count)
+            }
             ExpressionKind::New {
                 class_name,
                 args,
@@ -122,24 +117,15 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::AsyncBlock(_) => Err(CodegenError::Internal {
                 message: "async blocks not yet implemented".to_string(),
             }),
-            ExpressionKind::StructInit { name, fields } => {
-                self.codegen_struct_init(name, fields)
-            }
+            ExpressionKind::StructInit { name, fields } => self.codegen_struct_init(name, fields),
             ExpressionKind::TupleInit(_) => Err(CodegenError::Internal {
                 message: "Tuple initialization not yet implemented".to_string(),
             }),
-            ExpressionKind::Cast {
-                expr,
-                target_type,
-            } => self.codegen_cast(expr, target_type),
-            ExpressionKind::TypeCheck {
-                expr,
-                check_type,
-            } => self.codegen_type_check(expr, check_type),
-            ExpressionKind::TypeCheckNot {
-                expr,
-                check_type,
-            } => {
+            ExpressionKind::Cast { expr, target_type } => self.codegen_cast(expr, target_type),
+            ExpressionKind::TypeCheck { expr, check_type } => {
+                self.codegen_type_check(expr, check_type)
+            }
+            ExpressionKind::TypeCheckNot { expr, check_type } => {
                 // Negate the result of type check
                 let check = self.codegen_type_check(expr, check_type)?;
                 let check_bool = check.into_int_value();
@@ -162,12 +148,8 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::PostDecrement(expr) => self.codegen_post_decrement(expr),
             ExpressionKind::PreIncrement(expr) => self.codegen_pre_increment(expr),
             ExpressionKind::PreDecrement(expr) => self.codegen_pre_decrement(expr),
-            ExpressionKind::Await { future, timeout } => {
-                self.codegen_await(future, timeout)
-            }
-            ExpressionKind::Match { value, arms } => {
-                self.codegen_match(value, arms)
-            }
+            ExpressionKind::Await { future, timeout } => self.codegen_await(future, timeout),
+            ExpressionKind::Match { value, arms } => self.codegen_match(value, arms),
             ExpressionKind::ArenaAllocate {
                 class_name,
                 args: _,
@@ -181,12 +163,8 @@ impl<'ctx> Codegen<'ctx> {
                 };
                 self.codegen_arena_allocate(&axle_type)
             }
-            ExpressionKind::RefcountIncrement { object } => {
-                self.codegen_refcount_increment(object)
-            }
-            ExpressionKind::RefcountDecrement { object } => {
-                self.codegen_refcount_decrement(object)
-            }
+            ExpressionKind::RefcountIncrement { object } => self.codegen_refcount_increment(object),
+            ExpressionKind::RefcountDecrement { object } => self.codegen_refcount_decrement(object),
             ExpressionKind::Error => Err(CodegenError::Internal {
                 message: "Expression parsing failed (error node)".to_string(),
             }),
@@ -211,7 +189,10 @@ impl<'ctx> Codegen<'ctx> {
             })
     }
 
-    pub fn codegen_string_literal(&mut self, s: &str) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    pub fn codegen_string_literal(
+        &mut self,
+        s: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         // Create a global string constant
         if let Some(global) = self.string_constants.get(s) {
             let ptr = global.as_pointer_value();
@@ -251,8 +232,6 @@ impl<'ctx> Codegen<'ctx> {
             .const_named_struct(&[ptr.into(), len.into()])
             .into())
     }
-
-
 
     /// Codegen for function calls (identifier must be a function).
     fn codegen_function_call(

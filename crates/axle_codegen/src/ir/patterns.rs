@@ -18,9 +18,7 @@ impl<'ctx> Codegen<'ctx> {
         })?;
 
         // Create merge block
-        let merge_bb = self
-            .context
-            .append_basic_block(function, "switch_merge");
+        let merge_bb = self.context.append_basic_block(function, "switch_merge");
 
         // Codegen each case body (MVP: simple sequential execution)
         for (i, case) in cases.iter().enumerate() {
@@ -31,7 +29,13 @@ impl<'ctx> Codegen<'ctx> {
             self.builder.position_at_end(case_bb);
             self.codegen_block(&case.body)?;
 
-            if self.builder.get_insert_block().unwrap().get_terminator().is_none() {
+            if self
+                .builder
+                .get_insert_block()
+                .unwrap()
+                .get_terminator()
+                .is_none()
+            {
                 self.builder
                     .build_unconditional_branch(merge_bb)
                     .map_err(|_| CodegenError::LlvmError {
@@ -41,16 +45,20 @@ impl<'ctx> Codegen<'ctx> {
         }
 
         // Codegen default body
-        let default_bb = self
-            .context
-            .append_basic_block(function, "switch_default");
+        let default_bb = self.context.append_basic_block(function, "switch_default");
 
         self.builder.position_at_end(default_bb);
         if let Some(default_block) = default {
             self.codegen_block(default_block)?;
         }
 
-        if self.builder.get_insert_block().unwrap().get_terminator().is_none() {
+        if self
+            .builder
+            .get_insert_block()
+            .unwrap()
+            .get_terminator()
+            .is_none()
+        {
             self.builder
                 .build_unconditional_branch(merge_bb)
                 .map_err(|_| CodegenError::LlvmError {
