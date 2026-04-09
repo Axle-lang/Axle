@@ -38,13 +38,11 @@ impl<'ctx> Codegen<'ctx> {
         let current = self.codegen_expression(target)?;
         let rhs = self.codegen_expression(value)?;
 
-        let target_type = target.resolved_type.as_ref().ok_or(CodegenError::Internal {
-            message: "Compound assignment without resolved type".to_string(),
-        })?;
+        let target_type = self.get_expr_type(target)?;
 
-        let result = if self.type_mapper.is_integer_type(target_type) {
+        let result = if self.type_mapper.is_integer_type(&target_type) {
             self.codegen_integer_binary_op(current, op, rhs)?
-        } else if self.type_mapper.is_float_type(target_type) {
+        } else if self.type_mapper.is_float_type(&target_type) {
             self.codegen_float_binary_op(current, op, rhs)?
         } else {
             return Err(CodegenError::TypeMismatch {
@@ -76,21 +74,19 @@ impl<'ctx> Codegen<'ctx> {
         &mut self,
         expr: &Expression,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let expr_type = expr.resolved_type.as_ref().ok_or(CodegenError::Internal {
-            message: "Post-increment without resolved type".to_string(),
-        })?;
+        let expr_type = self.get_expr_type(expr)?;
 
-        if !self.type_mapper.is_integer_type(expr_type) {
+        if !self.type_mapper.is_integer_type(&expr_type) {
             return Err(CodegenError::TypeMismatch {
                 expected: "integer".to_string(),
-                found: format!("{:?}", expr_type),
+                found: format!("{:?}", &expr_type),
                 span: expr.span,
             });
         }
 
         if let ExpressionKind::Identifier(name) = &expr.kind {
             let ptr = self.scope.lookup_required(name, expr.span)?;
-            let llvm_type = self.type_mapper.map_type(expr_type)?;
+            let llvm_type = self.type_mapper.map_type(&expr_type)?;
             let current = self
                 .builder
                 .build_load(llvm_type, ptr, name)
@@ -129,17 +125,17 @@ impl<'ctx> Codegen<'ctx> {
             message: "Post-decrement without resolved type".to_string(),
         })?;
 
-        if !self.type_mapper.is_integer_type(expr_type) {
+        if !self.type_mapper.is_integer_type(&expr_type) {
             return Err(CodegenError::TypeMismatch {
                 expected: "integer".to_string(),
-                found: format!("{:?}", expr_type),
+                found: format!("{:?}", &expr_type),
                 span: expr.span,
             });
         }
 
         if let ExpressionKind::Identifier(name) = &expr.kind {
             let ptr = self.scope.lookup_required(name, expr.span)?;
-            let llvm_type = self.type_mapper.map_type(expr_type)?;
+            let llvm_type = self.type_mapper.map_type(&expr_type)?;
             let current = self
                 .builder
                 .build_load(llvm_type, ptr, name)
@@ -178,17 +174,17 @@ impl<'ctx> Codegen<'ctx> {
             message: "Pre-increment without resolved type".to_string(),
         })?;
 
-        if !self.type_mapper.is_integer_type(expr_type) {
+        if !self.type_mapper.is_integer_type(&expr_type) {
             return Err(CodegenError::TypeMismatch {
                 expected: "integer".to_string(),
-                found: format!("{:?}", expr_type),
+                found: format!("{:?}", &expr_type),
                 span: expr.span,
             });
         }
 
         if let ExpressionKind::Identifier(name) = &expr.kind {
             let ptr = self.scope.lookup_required(name, expr.span)?;
-            let llvm_type = self.type_mapper.map_type(expr_type)?;
+            let llvm_type = self.type_mapper.map_type(&expr_type)?;
             let current = self
                 .builder
                 .build_load(llvm_type, ptr, name)
@@ -227,17 +223,17 @@ impl<'ctx> Codegen<'ctx> {
             message: "Pre-decrement without resolved type".to_string(),
         })?;
 
-        if !self.type_mapper.is_integer_type(expr_type) {
+        if !self.type_mapper.is_integer_type(&expr_type) {
             return Err(CodegenError::TypeMismatch {
                 expected: "integer".to_string(),
-                found: format!("{:?}", expr_type),
+                found: format!("{:?}", &expr_type),
                 span: expr.span,
             });
         }
 
         if let ExpressionKind::Identifier(name) = &expr.kind {
             let ptr = self.scope.lookup_required(name, expr.span)?;
-            let llvm_type = self.type_mapper.map_type(expr_type)?;
+            let llvm_type = self.type_mapper.map_type(&expr_type)?;
             let current = self
                 .builder
                 .build_load(llvm_type, ptr, name)
@@ -270,7 +266,6 @@ impl<'ctx> Codegen<'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
 
     #[test]
     fn test_simple_assignment() {

@@ -148,8 +148,8 @@ fn test_await_keyword() {
 
 #[test]
 fn test_qualifier_keywords() {
-    let tokens = tokenize("final static inline abstract").unwrap();
-    assert_eq!(tokens[0].token, Token::Final);
+    let tokens = tokenize("const static inline abstract").unwrap();
+    assert_eq!(tokens[0].token, Token::Const);
     assert_eq!(tokens[1].token, Token::Static);
     assert_eq!(tokens[2].token, Token::Inline);
     assert_eq!(tokens[3].token, Token::Abstract);

@@ -992,11 +992,13 @@ fn test_decl_function_with_params() {
         Parameter {
             name: "x".to_string(),
             param_type: AxleType::I32,
+            ownership: OwnershipKind::Borrowed,
             span: Span::new(0, 0),
         },
         Parameter {
             name: "y".to_string(),
             param_type: AxleType::I32,
+            ownership: OwnershipKind::Borrowed,
             span: Span::new(0, 0),
         },
     ];
@@ -1066,7 +1068,7 @@ fn test_decl_struct_with_fields() {
         annotations: vec![],
         visibility: Visibility::Private,
         is_shared: false,
-        is_final: false,
+        mutability: Mutability::Mutable,
         is_volatile: false,
         span: Span::new(18, 19),
     };
@@ -1076,7 +1078,7 @@ fn test_decl_struct_with_fields() {
         annotations: vec![],
         visibility: Visibility::Private,
         is_shared: false,
-        is_final: false,
+        mutability: Mutability::Mutable,
         is_volatile: false,
         span: Span::new(24, 25),
     };

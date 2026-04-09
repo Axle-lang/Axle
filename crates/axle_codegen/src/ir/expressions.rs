@@ -174,11 +174,9 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let ptr = self.scope.lookup_required(name, expr.span)?;
 
-        let resolved_type = expr.resolved_type.as_ref().ok_or(CodegenError::Internal {
-            message: "Identifier without resolved type".to_string(),
-        })?;
+        let resolved_type = self.get_expr_type(expr)?;
 
-        let llvm_type = self.type_mapper.map_type(resolved_type)?;
+        let llvm_type = self.type_mapper.map_type(&resolved_type)?;
         self.builder
             .build_load(llvm_type, ptr, name)
             .map_err(|_| CodegenError::LlvmError {
@@ -453,11 +451,9 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let ptr = self.codegen_expression(inner)?;
 
-        let inner_type = expr.resolved_type.as_ref().ok_or(CodegenError::Internal {
-            message: "Dereference without resolved type".to_string(),
-        })?;
+        let inner_type = self.get_expr_type(expr)?;
 
-        let llvm_type = self.type_mapper.map_type(inner_type)?;
+        let llvm_type = self.type_mapper.map_type(&inner_type)?;
         self.builder
             .build_load(llvm_type, ptr.into_pointer_value(), "deref")
             .map_err(|_| CodegenError::LlvmError {

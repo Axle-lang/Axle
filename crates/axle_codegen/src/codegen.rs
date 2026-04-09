@@ -202,6 +202,15 @@ impl<'ctx> Codegen<'ctx> {
         self.module.verify().map_err(|e| e.to_string())
     }
 
+    /// Look up the resolved type of an expression from the type_map.
+    /// The type_map is populated by semantic analysis and keyed by expression span.start.
+    pub fn get_expr_type(&self, expr: &axle_ast::Expression) -> Result<AxleType, CodegenError> {
+        let key = NodeKey::new(expr.span.start);
+        self.type_map.get(&key).cloned().ok_or(CodegenError::Internal {
+            message: format!("Type not found for expression at span {}", expr.span.start),
+        })
+    }
+
     /// Compile a program and return LLVM IR as a string.
     /// This method orchestrates compile() → verify() → print_to_string().
     pub fn compile_to_ir(&mut self, program: &Program) -> Result<String, Vec<CodegenError>> {

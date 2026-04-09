@@ -179,7 +179,7 @@ impl<'ctx> Codegen<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::declaration::Parameter;
+    use axle_ast::declaration::{OwnershipKind, Parameter};
     use axle_ast::types::AxleType;
     use axle_ast::Block;
     use axle_common::Span;
@@ -222,11 +222,13 @@ mod tests {
             Parameter {
                 name: "a".to_string(),
                 param_type: AxleType::I32,
+                ownership: OwnershipKind::Borrowed,
                 span: Span::dummy(),
             },
             Parameter {
                 name: "b".to_string(),
                 param_type: AxleType::I32,
+                ownership: OwnershipKind::Borrowed,
                 span: Span::dummy(),
             },
         ];
@@ -256,6 +258,7 @@ mod tests {
         let params = vec![Parameter {
             name: "x".to_string(),
             param_type: AxleType::F64,
+            ownership: OwnershipKind::Borrowed,
             span: Span::dummy(),
         }];
         let func = create_test_function("square", params, AxleType::F64);
@@ -274,11 +277,13 @@ mod tests {
             Parameter {
                 name: "x".to_string(),
                 param_type: AxleType::I32,
+                ownership: OwnershipKind::Borrowed,
                 span: Span::dummy(),
             },
             Parameter {
                 name: "y".to_string(),
                 param_type: AxleType::I32,
+                ownership: OwnershipKind::Borrowed,
                 span: Span::dummy(),
             },
         ];

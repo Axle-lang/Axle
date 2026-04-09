@@ -16,18 +16,16 @@ impl<'ctx> Codegen<'ctx> {
         let lhs = self.codegen_expression(left)?;
         let rhs = self.codegen_expression(right)?;
 
-        let result_type = expr.resolved_type.as_ref().ok_or(CodegenError::Internal {
-            message: "Binary operation without resolved type".to_string(),
-        })?;
+        let result_type = self.get_expr_type(expr)?;
 
-        if self.type_mapper.is_integer_type(result_type) {
+        if self.type_mapper.is_integer_type(&result_type) {
             self.codegen_integer_binary_op(lhs, op, rhs)
-        } else if self.type_mapper.is_float_type(result_type) {
+        } else if self.type_mapper.is_float_type(&result_type) {
             self.codegen_float_binary_op(lhs, op, rhs)
         } else {
             Err(CodegenError::TypeMismatch {
                 expected: "integer or float".to_string(),
-                found: format!("{:?}", result_type),
+                found: format!("{:?}", &result_type),
                 span: expr.span,
             })
         }
@@ -300,13 +298,11 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let val = self.codegen_expression(operand)?;
 
-        let result_type = expr.resolved_type.as_ref().ok_or(CodegenError::Internal {
-            message: "Unary operation without resolved type".to_string(),
-        })?;
+        let result_type = self.get_expr_type(expr)?;
 
         match op {
             UnaryOp::Negate => {
-                if self.type_mapper.is_integer_type(result_type) {
+                if self.type_mapper.is_integer_type(&result_type) {
                     let int_val = val.into_int_value();
                     self.builder
                         .build_int_neg(int_val, "neg")
@@ -314,7 +310,7 @@ impl<'ctx> Codegen<'ctx> {
                         .map_err(|_| CodegenError::LlvmError {
                             message: "Failed to negate integer".to_string(),
                         })
-                } else if self.type_mapper.is_float_type(result_type) {
+                } else if self.type_mapper.is_float_type(&result_type) {
                     let float_val = val.into_float_value();
                     self.builder
                         .build_float_neg(float_val, "fneg")
@@ -325,7 +321,7 @@ impl<'ctx> Codegen<'ctx> {
                 } else {
                     Err(CodegenError::TypeMismatch {
                         expected: "integer or float".to_string(),
-                        found: format!("{:?}", result_type),
+                        found: format!("{:?}", &result_type),
                         span: expr.span,
                     })
                 }
@@ -354,8 +350,6 @@ impl<'ctx> Codegen<'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn test_integer_add() {
         // Tests are typically high-level since codegen requires Context + Module

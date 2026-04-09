@@ -51,12 +51,14 @@ fn test_create_function_with_parameters() {
     let param1 = Parameter {
         name: "x".to_string(),
         param_type: AxleType::I32,
+        ownership: OwnershipKind::Borrowed,
         span: Span::new(9, 10),
     };
 
     let param2 = Parameter {
         name: "y".to_string(),
         param_type: AxleType::I32,
+        ownership: OwnershipKind::Borrowed,
         span: Span::new(12, 13),
     };
 
@@ -83,7 +85,7 @@ fn test_create_class_with_members() {
         annotations: vec![],
         visibility: Visibility::Private,
         is_shared: false,
-        is_final: false,
+        mutability: Mutability::Mutable,
         is_volatile: false,
         span: Span::new(0, 1),
     };
@@ -108,7 +110,7 @@ fn test_create_struct() {
         annotations: vec![],
         visibility: Visibility::Private,
         is_shared: false,
-        is_final: false,
+        mutability: Mutability::Mutable,
         is_volatile: false,
         span: Span::new(0, 1),
     };
@@ -119,7 +121,7 @@ fn test_create_struct() {
         annotations: vec![],
         visibility: Visibility::Private,
         is_shared: false,
-        is_final: false,
+        mutability: Mutability::Mutable,
         is_volatile: false,
         span: Span::new(3, 4),
     };
@@ -572,7 +574,7 @@ fn test_declaration_struct() {
         annotations: vec![],
         visibility: Visibility::Private,
         is_shared: false,
-        is_final: false,
+        mutability: Mutability::Mutable,
         is_volatile: false,
         span: Span::new(0, 1),
     };
