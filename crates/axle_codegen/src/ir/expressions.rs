@@ -72,7 +72,7 @@ impl<'ctx> Codegen<'ctx> {
                 generic_args: _,
             } => self.codegen_function_call(callee, args, expr),
 
-            ExpressionKind::ArrayInit(elements) => self.codegen_array_init(elements, expr),
+            ExpressionKind::ArrayInit(elements) => self.codegen_array_init(elements),
 
             ExpressionKind::FieldAccess { object, field } => {
                 let obj_type = self.get_expr_type(object)?;
@@ -80,7 +80,7 @@ impl<'ctx> Codegen<'ctx> {
             }
 
             ExpressionKind::IndexAccess { object, index } => {
-                self.codegen_index_access(object, index, expr)
+                self.codegen_index_access(object, index)
             }
 
             ExpressionKind::Dereference(inner) => self.codegen_dereference(inner, expr),
@@ -416,27 +416,6 @@ impl<'ctx> Codegen<'ctx> {
         // print/println return void, but we're in an expression context expecting a value
         // Return a dummy i32(0) that won't be used
         Ok(self.context.i32_type().const_int(0, false).into())
-    }
-
-    fn codegen_array_init(
-        &mut self,
-        _elements: &[Expression],
-        _expr: &Expression,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        Err(CodegenError::Internal {
-            message: "Array initialization not yet implemented".to_string(),
-        })
-    }
-
-    fn codegen_index_access(
-        &mut self,
-        _object: &Expression,
-        _index: &Expression,
-        _expr: &Expression,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        Err(CodegenError::Internal {
-            message: "Index access not yet implemented".to_string(),
-        })
     }
 
     fn codegen_dereference(

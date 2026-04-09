@@ -1,5 +1,6 @@
 //! LLVM IR generation: expressions, statements, and function compilation.
 
+pub mod arrays;
 pub mod assignment;
 pub mod expressions;
 pub mod functions;

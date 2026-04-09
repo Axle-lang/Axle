@@ -5,26 +5,36 @@ use axle_ast::{Expression};
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
-    /// Simple assignment: variable = value
+    /// Simple assignment: variable = value or array[index] = value or obj.field = value
     pub fn codegen_assignment(
         &mut self,
         target: &Expression,
         value: &Expression,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let rhs = self.codegen_expression(value)?;
-
-        if let ExpressionKind::Identifier(name) = &target.kind {
-            let ptr = self.scope.lookup_required(name, target.span)?;
-            self.builder
-                .build_store(ptr, rhs)
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to store assigned value".to_string(),
-                })?;
-            Ok(rhs)
-        } else {
-            Err(CodegenError::Internal {
-                message: "Field and index assignment not yet implemented".to_string(),
-            })
+        match &target.kind {
+            ExpressionKind::Identifier(name) => {
+                let rhs = self.codegen_expression(value)?;
+                let ptr = self.scope.lookup_required(name, target.span)?;
+                self.builder
+                    .build_store(ptr, rhs)
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to store assigned value".to_string(),
+                    })?;
+                Ok(rhs)
+            }
+            ExpressionKind::IndexAccess { object, index } => {
+                self.codegen_index_assign(object, index, value)
+            }
+            ExpressionKind::FieldAccess { .. } => {
+                Err(CodegenError::Internal {
+                    message: "Field assignment not yet implemented".to_string(),
+                })
+            }
+            _ => {
+                Err(CodegenError::Internal {
+                    message: "Invalid assignment target".to_string(),
+                })
+            }
         }
     }
 
