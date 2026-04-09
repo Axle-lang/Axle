@@ -93,10 +93,9 @@ impl<'ctx> Codegen<'ctx> {
                 else_expr,
             } => self.codegen_ternary(condition, then_expr, else_expr, expr),
 
-            // Unimplemented expression kinds — explicitly list to force compile-time errors for new variants
-            ExpressionKind::StringInterpolation(_) => Err(CodegenError::Internal {
-                message: "String interpolation not yet implemented in codegen".to_string(),
-            }),
+            ExpressionKind::StringInterpolation(parts) => {
+                self.codegen_string_interpolation(parts)
+            }
             ExpressionKind::This => Err(CodegenError::Internal {
                 message: "'this' keyword not yet implemented".to_string(),
             }),
@@ -201,7 +200,7 @@ impl<'ctx> Codegen<'ctx> {
             })
     }
 
-    fn codegen_string_literal(&mut self, s: &str) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    pub fn codegen_string_literal(&mut self, s: &str) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         // Create a global string constant
         if let Some(global) = self.string_constants.get(s) {
             let ptr = global.as_pointer_value();

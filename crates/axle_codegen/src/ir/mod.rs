@@ -7,4 +7,5 @@ pub mod functions;
 pub mod memory;
 pub mod operators;
 pub mod statements;
+pub mod strings;
 pub mod structs;
