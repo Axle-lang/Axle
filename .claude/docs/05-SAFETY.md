@@ -118,6 +118,26 @@ Si une variable locale est allouée avec `malloc`, et qu'elle :
 
 → Le compilateur insère automatiquement `defer free(variable)`.
 
+### Interaction avec le système de possession
+
+**Allocation stratégies** — Le compilateur choisit entre deux stratégies :
+
+1. **Arena allocation** (recommandé pour les valeurs locales)
+   - Les ArenaAllocate (insertés par sémantique) ne nécessitent PAS de defer
+   - La mémoire est libérée automatiquement quand l'arena sort du scope
+   - Zéro overhead de defer insertion pour les allocations locales courtes
+
+2. **Malloc allocation** (pour les valeurs qui échappent)
+   - Nécessite auto-defer pour éviter les fuites
+   - Utilisé quand escape analysis détecte qu'une valeur échappe le scope
+   - L'analyse de possession (ownership) détermine si l'allocation échappe
+
+**Paramètres possédés** — Les paramètres `own<T>` :
+- Sont **consommés** à la fin de la fonction (propriété transférée)
+- N'ont **pas besoin de defer** si le paramètre lui-même était malloc'd
+- La responsabilité du free revient à **l'appelant** qui a transféré la possession
+- L'analyse de possession (sémantique) enregistre que la variable est consumée
+
 ```rust
 pub struct AutoDeferAnalysis<'a> {
     typed:  &'a TypedProgram,
@@ -126,17 +146,33 @@ pub struct AutoDeferAnalysis<'a> {
 
 impl<'a> AutoDeferAnalysis<'a> {
     pub fn analyze_function(&mut self, func: &FunctionDecl) {
+        // Paramètres own<T> sont excédés de l'analyse auto-defer
+        let owned_params: HashSet<String> = func.parameters.iter()
+            .filter(|p| p.ownership == OwnershipKind::Owned)
+            .map(|p| p.name.clone())
+            .collect();
+
         for stmt in &func.body.statements {
             if let StatementKind::VariableDecl(var) = &stmt.kind {
                 if let Some(init) = &var.initializer {
-                    if matches!(init.kind, ExpressionKind::Malloc { .. }) {
-                        if !self.does_escape(func, &var.name) {
-                            self.defers.push(DeferInstruction {
-                                function_name: func.name.clone(),
-                                variable:      var.name.clone(),
-                                after_span:    stmt.span,
-                            });
+                    match &init.kind {
+                        // Arena allocations n'ont pas besoin de defer
+                        ExpressionKind::ArenaAllocate { .. } => {
+                            // Rien à faire : freed automatiquement
                         }
+                        // Malloc allocations : insérer defer si ne pas échapper
+                        ExpressionKind::Malloc { .. } => {
+                            if !owned_params.contains(&var.name)
+                                && !self.does_escape(func, &var.name)
+                            {
+                                self.defers.push(DeferInstruction {
+                                    function_name: func.name.clone(),
+                                    variable:      var.name.clone(),
+                                    after_span:    stmt.span,
+                                });
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -157,8 +193,16 @@ impl<'a> AutoDeferAnalysis<'a> {
                 }
                 ExpressionKind::FunctionCall { args, .. }
                 | ExpressionKind::MethodCall { args, .. } => {
-                    if args.iter().any(|a| references_var(a, var_name)) {
-                        escapes = true; // Conservatif
+                    // Vérifier l'ownership du paramètre correspondant
+                    // Si le param est own<T>, la variable échappe
+                    if args.iter().enumerate().any(|(i, a)| {
+                        references_var(a, var_name) && {
+                            func.parameters.get(i)
+                                .map(|p| p.ownership == OwnershipKind::Owned)
+                                .unwrap_or(true) // Conservatif si param inconnu
+                        }
+                    }) {
+                        escapes = true;
                     }
                 }
                 ExpressionKind::Assignment { value, .. } if references_var(value, var_name) => {
@@ -177,24 +221,70 @@ impl<'a> AutoDeferAnalysis<'a> {
 
 | Situation | Auto-defer | Raison |
 |-----------|-----------|--------|
-| `const p: ptr<i32> = malloc<i32>(1)` utilisation locale | ✅ Oui | N'échappe pas |
-| `const p: ptr<i32> = malloc<i32>(1); return p` | ❌ Non | Retourné |
-| `const p: ptr<i32> = malloc<i32>(1); this.data = p` | ❌ Non | Stocké dans champ |
-| `let shared p: ptr<i32> = malloc<i32>(1)` | ❌ Non | Partagé |
-| `const p: ptr<i32> = malloc<i32>(1); processData(p)` | ❌ Non | Passé à fonction (conservatif) |
+| `const u: User = arena_new User()` | ❌ Non | Arena allocation — freed auto |
+| `const p: ptr<i32> = malloc<i32>(1)` utilisation locale | ✅ Oui | Malloc local → defer inséré |
+| `const p: ptr<i32> = malloc<i32>(1); return p` | ❌ Non | Échappe (retourné) |
+| `const p: ptr<i32> = malloc<i32>(1); this.data = p` | ❌ Non | Échappe (stocké dans champ) |
+| `let shared p: ptr<i32> = malloc<i32>(1)` | ❌ Non | Partagé → responsabilité appelant |
+| `fn process(user: own<User>) { ... }` appel avec `process(u)` | ❌ Non | Possession transférée → libre à l'appelant |
+| `const p: ptr<i32> = malloc<i32>(1); process(p)` où `process` prend `own<ptr<i32>>` | ❌ Non | Paramètre owned → libre dans callee |
 
 ---
 
 ## 3. Escape Analysis
 
+### Détermine la stratégie d'allocation
+
+L'escape analysis est exécutée **en sémantique** pour décider si une nouvelle allocation doit être :
+- **Arena** — si la valeur reste locale (n'échappe pas)
+- **Malloc** — si la valeur échappe (retournée, stockée, ou passée à `own<T>`)
+
 ```rust
 #[derive(Debug, Clone, PartialEq)]
 pub enum EscapeStatus {
-    Local,    // Reste local au scope
-    Returned, // Retourné
-    Stored,   // Stocké dans un champ/struct
-    Passed,   // Passé à une fonction
-    Unknown,  // Conservatif : traité comme Escaped
+    Local,    // Reste local au scope → peut utiliser Arena
+    Returned, // Retourné → doit utiliser Malloc
+    Stored,   // Stocké dans un champ/struct → doit utiliser Malloc
+    Passed,   // Passé à une fonction → dépend du ownership du param
+    Unknown,  // Conservatif : traité comme Escaped → Malloc
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AllocationStrategy {
+    Arena,   // Allouée sur l'arena de la requête, freed auto
+    Malloc,  // Allouée sur le heap, necessité defer ou ownership transfer
+}
+```
+
+### Interaction avec la possession
+
+Quand une valeur est passée à une fonction :
+- Si le paramètre est `own<T>` → la valeur **échappe** (possession transférée)
+- Si le paramètre est `mut<T>` → la valeur **n'échappe pas** (peut rester arena)
+- Si le paramètre est `shared<T>` → la valeur **échappe** (enregistrée dans refcount)
+- Si le paramètre est `borrowed` (défaut) → la valeur **n'échappe pas** (reference only)
+
+```rust
+// Exemple : allocation strategy
+fn new_user(name: &str) -> User {
+    // Escape analysis : return User → ESCAPES
+    // Stratégie : MALLOC (parce que retourné)
+    let user: User = malloc<User>(); // Devient ExpressionKind::Malloc
+    user.name = name;
+    return user; // Possession transférée à l'appelant
+}
+
+fn process_user(mut<user>: User) {
+    // Escape analysis : mut<user> dans param → NE PEUT PAS ÉCHAPPER
+    // Le param lui-même peut être Arena si interne au scope
+    let id: i64 = user.id;
+    // Fin de scope : ownership mutable retourne à l'appelant
+}
+
+fn store_user(user: User) {
+    // Paramètre implicite borrowed → pas d'ownership transfer
+    let shared users: ArrayList<User> = []; // Wraps en ArrayList<shared<User>>
+    users.add(user); // Copie + RefcountIncrement inséré
 }
 ```
 
@@ -383,6 +473,8 @@ fn check_bounds(expr: &Expression, type_map: &TypeMap) -> Option<SafetyError> {
 
 ## 8. Data Race Detection
 
+### Règles fondamentales
+
 Toute variable `shared` écrite **hors d'un bloc `synchronized`** est une data race.
 
 ```axle
@@ -405,6 +497,30 @@ public handle(): void {
 }
 ```
 
+### Refcount operations avec shared<T>
+
+Collections qui contiennent `shared<T>` doivent synchroniser les opérations de refcount :
+
+```axle
+let shared users: ArrayList<User> = []
+
+// ✅ RefcountIncrement est implicite et synchronisé
+public addUser(user: User): void {
+    synchronized (users) {
+        users.add(user)  // Insère RefcountIncrement sous lock
+    }
+}
+
+// ✅ RefcountDecrement est implicite et synchronisé lors du removal
+public removeUser(idx: i64): void {
+    synchronized (users) {
+        users.removeAt(idx)  // Insère RefcountDecrement sous lock
+    }
+}
+```
+
+### Implémentation
+
 ```rust
 fn check_data_races(func: &FunctionDecl, symbols: &SymbolTable) -> Vec<SafetyError> {
     let mut errors = Vec::new();
@@ -416,6 +532,7 @@ fn check_data_races(func: &FunctionDecl, symbols: &SymbolTable) -> Vec<SafetyErr
             _ => {
                 visit_expressions_in_stmt(stmt, |expr| {
                     match &expr.kind {
+                        // Vérifier les écritures non synchronisées
                         ExpressionKind::Assignment { target, .. }
                         | ExpressionKind::CompoundAssignment { target, .. } => {
                             if let ExpressionKind::Identifier(name) = &target.kind {
@@ -431,6 +548,21 @@ fn check_data_races(func: &FunctionDecl, symbols: &SymbolTable) -> Vec<SafetyErr
                                 }
                             }
                         }
+                        // RefcountIncrement/Decrement : vérifier contexte synchronized
+                        ExpressionKind::RefcountIncrement { object, .. }
+                        | ExpressionKind::RefcountDecrement { object, .. } => {
+                            // Ces opérations accèdent à la refcount du shared<T>
+                            // Vérifier que le conteneur (ArrayList, etc.) est sous lock
+                            if let ExpressionKind::Identifier(name) = &object.kind {
+                                if is_shared_variable(name, symbols) && lock_depth == 0 {
+                                    errors.push(SafetyError::DataRace {
+                                        variable:    name.clone(),
+                                        span:        expr.span,
+                                        access_type: AccessType::Write, // Modifie refcount
+                                    });
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 });
@@ -442,7 +574,11 @@ fn check_data_races(func: &FunctionDecl, symbols: &SymbolTable) -> Vec<SafetyErr
 }
 ```
 
-**Note** : Les variables `atomic` ne nécessitent pas de `synchronized` — leurs opérations sont atomiques par définition.
+**Notes** :
+- Les variables `atomic` ne nécessitent pas de `synchronized` — leurs opérations sont atomiques
+- Les `RefcountIncrement` et `RefcountDecrement` modifient la refcount (écritures) → doivent être synchronisées
+- Les collections qui contiennent `shared<T>` s'auto-wrappent, donc `add` et `remove` insèrent implicitement ces opérations
+- La sémantique insère `RefcountIncrement` quand `shared<T>` est stocké, et `RefcountDecrement` quand retiré
 
 ---
 
@@ -530,21 +666,43 @@ impl CfgBuilder {
 
 ## 10. Critères de Validation
 
+### Analyses de mémoire
+
 - [ ] `cargo test -p axle_safety` — tous les tests passent
 - [ ] Auto-defer : `const p: ptr<i32> = malloc<i32>(1)` sans escape → defer inséré
+- [ ] Arena allocation : `const u: User = arena_new User()` → aucun defer inséré
 - [ ] Use-after-free : `free(p); *p` → `SafetyError::UseAfterFree`
 - [ ] Double-free : `free(p); free(p)` → `SafetyError::DoubleFree`
 - [ ] Null safety : `let x: string | null; x.length()` → `SafetyError::NullDereference`
 - [ ] Null narrowing : `if (x != null) { x.length() }` → OK
 - [ ] Bounds check : `const arr: i32[5]; arr[10]` → `SafetyError::OutOfBounds`
+
+### Système de possession
+
+- [ ] Paramètres `own<T>` ne nécessitent pas auto-defer (possession transférée)
+- [ ] Escape analysis considère ownership qualifiers des paramètres
+- [ ] Valeurs passées à `own<T>` marquées comme Escaped
+- [ ] Valeurs passées à `mut<T>` ou `borrowed` ne marquées comme Escaped
+- [ ] Collections auto-wrap en `ArrayList<shared<T>>`
+
+### Data race avec refcount
+
 - [ ] Data race : `let shared c: i64; c++` sans synchronized → `SafetyError::DataRace`
 - [ ] `let atomic requests: i64` : `requests++` sans synchronized → OK (pas d'erreur)
+- [ ] RefcountIncrement dans collections synchronized → OK
+- [ ] RefcountIncrement hors synchronized → `SafetyError::DataRace`
+- [ ] RefcountDecrement hors synchronized → `SafetyError::DataRace`
+
+### Intégrité générale
+
 - [ ] Branches if/else gérées via CFG avec merge des états
 - [ ] `SafeProgram` dans `axle_common` (pas dans `axle_safety`)
 - [ ] Zéro dépendance vers `axle_sema`, `axle_parser`, `axle_lexer`
+- [ ] Tous les ExpressionKind (malloc, arena_allocate, refcount_*) gérés
+- [ ] Validation critères de 04-SEMA satisfaits (allocation strategy, ownership types)
 
 **Prochaine étape** → [06-CODEGEN.md](06-CODEGEN.md)
 
 ---
 
-*Last Updated : 2026-04-07*
+*Last Updated : 2026-04-09*

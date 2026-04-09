@@ -70,12 +70,16 @@ Ce crate est **L2 — Analysis**. Il ne doit :
 
 // Qualificateurs
 #[token("final")]       Final,          // Reference immuable (field)
-#[token("shared")]      Shared,         // Variable partagée entre threads
-#[token("atomic")]      Atomic,         // Opérations atomiques sans lock
-#[token("volatile")]    Volatile,       // Pas d'optimisation CPU
 #[token("static")]      Static,         // Méthode/champ statique de classe
 #[token("inline")]      Inline,         // Hint d'inlining au compilateur
 #[token("abstract")]    Abstract,       // Classe/méthode abstraite
+#[token("volatile")]    Volatile,       // Pas d'optimisation CPU
+#[token("atomic")]      Atomic,         // Opérations atomiques sans lock
+
+// Ownership qualifiers (part of type syntax: mut<T>, own<T>, shared<T>)
+#[token("mut")]         Mut,            // Mutable borrow in function params
+#[token("own")]         Own,            // Owned/consumed in function params
+#[token("shared")]      Shared,         // Shared/refcount (auto in collections)
 
 // Visibilité
 #[token("public")]      Public,
@@ -125,8 +129,8 @@ Ce crate est **L2 — Analysis**. Il ne doit :
 ### 2.5 Mots-clés mémoire
 
 ```rust
-#[token("malloc")]      Malloc,         // Allocation heap
-#[token("free")]        Free,           // Libération heap
+#[token("malloc")]      Malloc,         // Allocation heap (FFI, rare)
+#[token("free")]        Free,           // Libération heap (FFI, rare)
 #[token("defer")]       Defer,          // Exécuter à la fin du scope
 #[token("unset")]       Unset,          // Marquer un pointeur comme invalide
 #[token("ptr")]         Ptr,            // Type pointeur : ptr<T>
@@ -306,7 +310,29 @@ CharLiteral(char),
 Identifier(String),
 ```
 
-### 2.14 Commentaires et whitespace
+### 2.14 Ownership Type Syntax (Parser-Level)
+
+**Important** : These are NOT separate tokens—they combine existing tokens into type annotations during parsing.
+
+```
+Ownership qualifiers appear in type expressions using angle bracket syntax:
+
+mut<Type>     = Mut LAngle Type RAngle     → Mutable borrow
+own<Type>     = Own LAngle Type RAngle     → Owned/moved parameter
+shared<Type>  = Shared LAngle Type RAngle  → Reference-counted (implicit in collections)
+ptr<Type>     = Ptr LAngle Type RAngle     → Raw pointer (FFI)
+
+Examples tokenized:
+  fn process(user: User)           → ... Colon Identifier ...
+  fn process(user: mut<User>)      → ... Colon Mut LAngle Identifier RAngle ...
+  fn delete(user: own<User>)       → ... Colon Own LAngle Identifier RAngle ...
+  cache: HashMap<string, User>     → ... Identifier LAngle TypeString Comma Identifier RAngle ...
+    ↳ Parser auto-wraps to HashMap<string, shared<User>>
+```
+
+**Parser Responsibility** : The lexer produces tokens; the parser combines `Mut LAngle Type RAngle` into a `MutableBorrow<Type>` AST node.
+
+### 2.15 Commentaires et whitespace
 
 ```rust
 // Ignorés globalement (logos::skip)

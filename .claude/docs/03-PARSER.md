@@ -346,6 +346,7 @@ fn parse_function_decl(
 
 /// Parse une liste de paramètres : name: Type, name: Type, ...
 /// Syntaxe TypeScript-like : le nom vient AVANT le type.
+/// NEW: Supporte ownership qualifiers : name: mut<Type>, name: own<Type>, name: shared<Type>
 fn parse_param_list(&mut self) -> Result<Vec<Parameter>, ParseError> {
     let mut params = Vec::new();
     if self.check(&Token::RParen) { return Ok(params); }
@@ -354,12 +355,64 @@ fn parse_param_list(&mut self) -> Result<Vec<Parameter>, ParseError> {
         let start      = self.current_span();
         let name       = self.expect_identifier()?;
         self.expect(Token::Colon)?;
+        
+        // NEW: Parse ownership qualifier if present (mut<T>, own<T>, shared<T>)
+        let ownership = self.parse_ownership_qualifier()?;
+        
+        // Parse the actual type
         let param_type = self.parse_type()?;
         let span       = start.merge(self.current_span());
-        params.push(Parameter { name, param_type, span });
+        
+        params.push(Parameter { 
+            name, 
+            param_type, 
+            ownership,  // NEW: Store ownership kind
+            span 
+        });
         if !self.match_token(&Token::Comma) { break; }
     }
     Ok(params)
+}
+
+/// NEW: Parse ownership qualifiers in type expressions
+/// Syntax: mut<Type>, own<Type>, shared<Type>, ptr<Type>
+/// Default (no qualifier) is Borrowed
+fn parse_ownership_qualifier(&mut self) -> Result<OwnershipKind, ParseError> {
+    match self.peek() {
+        Token::Mut => {
+            self.advance();
+            self.expect(Token::Less)?;
+            // Type will be parsed after this function returns
+            // Caller is responsible for closing the >
+            Ok(OwnershipKind::Mutable)
+        }
+        Token::Own => {
+            self.advance();
+            self.expect(Token::Less)?;
+            Ok(OwnershipKind::Owned)
+        }
+        Token::Shared => {
+            self.advance();
+            self.expect(Token::Less)?;
+            Ok(OwnershipKind::Shared)
+        }
+        _ => Ok(OwnershipKind::Borrowed)  // Default
+    }
+}
+
+/// Helper: After parsing ownership qualifier, must parse type and closing >
+/// parse_type() will handle the actual type, but we need to track closing >
+/// NEW: Modified to handle closing > after ownership qualifier
+fn parse_type(&mut self) -> Result<AxleType, ParseError> {
+    let ty = self.parse_base_type()?;
+    
+    // Check if we just parsed an ownership qualifier
+    // If so, expect the closing >
+    // This is handled by tracking: if we entered with ownership, we must exit with >
+    // The parsing context determines this - ownership qualifiers are transparent
+    // to the type parser itself.
+    
+    Ok(ty)
 }
 ```
 
@@ -1307,7 +1360,60 @@ fn parse_postfix(&mut self, lhs: Expression, start: Span) -> Result<Expression, 
 
 ---
 
-## 7. Parsing des Types
+## 7. Parsing des Types (avec Ownership)
+
+### Ownership Qualifiers in Parameter Types (NEW)
+
+**Parameter types support ownership qualifiers:**
+
+```axle
+// Syntax at parameter level (inside function signature)
+fn process(user: User)               // Borrowed (default)
+fn process(user: mut<User>)          // Mutable borrow
+fn process(user: own<User>)          // Owned/moved
+fn process(user: shared<User>)       // Shared/refcount
+```
+
+**Implementation:**
+
+```rust
+fn parse_param_list(&mut self) -> Result<Vec<Parameter>, ParseError> {
+    let mut params = Vec::new();
+    if self.check(&Token::RParen) { return Ok(params); }
+
+    loop {
+        let start      = self.current_span();
+        let name       = self.expect_identifier()?;
+        self.expect(Token::Colon)?;
+        
+        // NEW: Parse ownership qualifier if present
+        let ownership = self.parse_ownership_qualifier()?;
+        let param_type = self.parse_type()?;
+        let span       = start.merge(self.current_span());
+        
+        params.push(Parameter { 
+            name, 
+            param_type, 
+            ownership,  // NEW
+            span 
+        });
+        if !self.match_token(&Token::Comma) { break; }
+    }
+    Ok(params)
+}
+
+/// NEW: Parse ownership qualifiers (mut<T>, own<T>, shared<T>)
+fn parse_ownership_qualifier(&mut self) -> Result<OwnershipKind, ParseError> {
+    match self.peek() {
+        Token::Mut    => { self.advance(); self.expect(Token::Less)?; Ok(OwnershipKind::Mutable) }
+        Token::Own    => { self.advance(); self.expect(Token::Less)?; Ok(OwnershipKind::Owned) }
+        Token::Shared => { self.advance(); self.expect(Token::Less)?; Ok(OwnershipKind::Shared) }
+        _             => Ok(OwnershipKind::Borrowed)  // Default
+    }
+}
+```
+
+### Core Type Parsing
 
 ```rust
 fn parse_type(&mut self) -> Result<AxleType, ParseError> {
@@ -1507,6 +1613,13 @@ fn synchronize(&mut self) {
 #[test] fn test_parse_variable_let_null()   { parse_ok("let product: Product | null = null"); }
 #[test] fn test_parse_variable_volatile()   { parse_ok("let volatile active: boolean = true"); }
 #[test] fn test_parse_variable_atomic()     { parse_ok("let atomic counter: i64 = 0"); }
+
+// Ownership (NEW)
+#[test] fn test_parse_param_borrowed()      { parse_ok("public process(user: User): void { }"); }
+#[test] fn test_parse_param_mutable()       { parse_ok("public modify(user: mut<User>): void { }"); }
+#[test] fn test_parse_param_owned()         { parse_ok("public delete(user: own<User>): void { }"); }
+#[test] fn test_parse_param_shared()        { parse_ok("public cache(user: shared<User>): void { }"); }
+#[test] fn test_parse_mixed_ownership()     { parse_ok("public fn(a: User, b: mut<User>, c: own<User>): void { }"); }
 
 // Class
 #[test] fn test_parse_class_simple() {

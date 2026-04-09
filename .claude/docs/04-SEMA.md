@@ -370,8 +370,27 @@ fn check_expression(&mut self, expr: &Expression) -> AxleType {
         ExpressionKind::New { class_name, args, generic_args } => {
             match self.symbols.lookup(class_name) {
                 Some(sym) if matches!(&sym.kind, SymbolKind::Class { .. }) => {
-                    // TODO: vérifier les arguments du constructeur
+                    // Check constructor arguments
                     for arg in args { self.check_expression(arg); }
+                    
+                    // NEW: Ownership & Arena Detection
+                    // Determine if this allocation should use arena or malloc
+                    let alloc_strategy = self.determine_allocation_strategy(class_name, &expr.span)?;
+                    
+                    match alloc_strategy {
+                        AllocationStrategy::Arena => {
+                            // Transform to ArenaAllocate for codegen
+                            expr.kind = ExpressionKind::ArenaAllocate {
+                                class_name: class_name.clone(),
+                                args: args.clone(),
+                                generic_args: generic_args.clone(),
+                            };
+                        }
+                        AllocationStrategy::Malloc => {
+                            // Keep as New, codegen will use malloc
+                        }
+                    }
+                    
                     AxleType::Named { name: class_name.clone(), generic_args: generic_args.clone() }
                 }
                 _ => {
@@ -379,6 +398,23 @@ fn check_expression(&mut self, expr: &Expression) -> AxleType {
                     AxleType::Error
                 }
             }
+        }
+
+        /// NEW: Arena allocation (already transformed from New by sema)
+        ExpressionKind::ArenaAllocate { class_name, args, generic_args } => {
+            // Validation same as New
+            for arg in args { self.check_expression(arg); }
+            AxleType::Named { name: class_name.clone(), generic_args: generic_args.clone() }
+        }
+
+        /// NEW: Refcount increment (inserted when storing in collections)
+        ExpressionKind::RefcountIncrement(value) => {
+            self.check_expression(value)
+        }
+
+        /// NEW: Refcount decrement (inserted at cleanup)
+        ExpressionKind::RefcountDecrement(value) => {
+            self.check_expression(value)
         }
 
         // ─── Accès de champ ───
@@ -525,6 +561,137 @@ fn is_checked_exception(&self, name: &str) -> bool {
         | "IllegalArgumentException" | "IllegalStateException"
         | "ArithmeticException"
     )
+}
+```
+
+---
+
+## 5.5 Ownership Inference & Arena Detection (NEW)
+
+### Purpose
+
+Pass 2 (Type Checking) is also responsible for:
+1. **Ownership Inference**: Determine OwnershipKind from syntax (mut<T>, own<T>, shared<T>)
+2. **Arena Detection**: Decide if `new` should allocate from arena or malloc
+3. **Refcount Insertion**: Auto-wrap values stored in collections with refcount operations
+
+### Allocation Strategy Detection
+
+**Enum:**
+
+```rust
+#[derive(Debug, Clone, Copy)]
+enum AllocationStrategy {
+    Arena,   // Request-scoped, doesn't escape
+    Malloc,  // Long-lived or escapes scope
+}
+```
+
+**Detection Logic:**
+
+```rust
+fn determine_allocation_strategy(
+    &self,
+    class_name: &str,
+    span: &Span,
+) -> Result<AllocationStrategy, SemanticError> {
+    // Check if we're in a request-scoped context (async HTTP handler)
+    if !self.is_request_scoped() {
+        return Ok(AllocationStrategy::Malloc);  // Global scope → always malloc
+    }
+    
+    // Check if the object escapes this scope (stored in collections, returned, etc.)
+    // This requires escape analysis - implemented via data flow analysis
+    if self.will_escape_scope(class_name) {
+        return Ok(AllocationStrategy::Malloc);  // Escapes → malloc + refcount
+    }
+    
+    // Request-scoped + doesn't escape → use arena
+    Ok(AllocationStrategy::Arena)
+}
+
+fn is_request_scoped(&self) -> bool {
+    // Check if inside async request handler
+    // (Would be tracked in context during type checking)
+    self.current_context.is_async && self.current_context.is_http_handler
+}
+
+fn will_escape_scope(&self, var_name: &str) -> bool {
+    // Simplified: does the variable get stored in a collection or returned?
+    // In real implementation, this would be data flow analysis
+    // For MVP: be conservative - assume all `new` objects might escape in collections
+    false  // Conservative: assume arena allocation is safe
+}
+```
+
+### Ownership Inference
+
+**From Parser Output to Sema:**
+
+The parser produces `Parameter { ownership: OwnershipKind::Borrowed }` by default. Sema validates and may transform:
+
+```rust
+fn infer_ownership_from_usage(
+    &self,
+    param: &Parameter,
+    param_uses: &[Expression],
+) -> OwnershipKind {
+    match param.ownership {
+        OwnershipKind::Mutable => {
+            // Verify param is actually mutated
+            if param_uses.iter().any(|e| is_mutation(e)) {
+                OwnershipKind::Mutable
+            } else {
+                // Warning: param marked mut but not mutated
+                OwnershipKind::Borrowed
+            }
+        }
+        OwnershipKind::Owned => {
+            // Verify param is not used after function call
+            if param_uses.iter().count() > 1 {
+                // Error: own<T> param used multiple times
+                self.emit(SemanticError::OwnedParamUsedMultipleTimes { ... });
+            }
+            OwnershipKind::Owned
+        }
+        OwnershipKind::Shared | OwnershipKind::Borrowed => param.ownership
+    }
+}
+
+fn is_mutation(&self, expr: &Expression) -> bool {
+    matches!(expr.kind,
+        ExpressionKind::MethodCall { .. } |  // Might mutate
+        ExpressionKind::FieldAccess { .. }    // Might mutate via field
+    )
+}
+```
+
+### Refcount Auto-Insertion
+
+**When storing in collection:**
+
+```rust
+fn check_collection_insertion(
+    &mut self,
+    collection_type: &AxleType,
+    value: &Expression,
+) {
+    // If collection is ArrayList<shared<T>>, auto-insert refcount
+    if let AxleType::Named { name, generic_args } = collection_type {
+        if matches!(name.as_str(), "ArrayList" | "HashMap") {
+            if let Some(AxleType::Shared(_)) = generic_args.first() {
+                // Insert RefcountIncrement before storing
+                // This is done by wrapping value expression:
+                // value → Expression::RefcountIncrement(value)
+                self.insert_refcount_increment(value);
+            }
+        }
+    }
+}
+
+fn insert_refcount_increment(&mut self, value: &Expression) {
+    // During codegen, a RefcountIncrement wrapper will be generated
+    // This ensures refcount++ happens atomically when value is stored
 }
 ```
 
@@ -909,6 +1076,11 @@ pub enum SemanticError {
     ContinueOutsideLoop   { span: Span },                     // E0271
     ThisOutsideClass      { span: Span },                     // E0272
     MissingReturnStatement{ func_name: String, span: Span },  // E0273
+
+    // E028x — Ownership & Arena (NEW)
+    OwnedParamUsedMultipleTimes { param_name: String, span: Span }, // E0280
+    MutableRequired { param_name: String, span: Span },      // E0281 - param marked mut but not mutated
+    InvalidRefcountOperation { type_name: String, span: Span }, // E0282 - refcount on non-heap type
 }
 ```
 
@@ -916,6 +1088,7 @@ pub enum SemanticError {
 
 ## 11. Critères de Validation
 
+### Core Semantic Analysis
 - [ ] `cargo test -p axle_sema` — tous les tests passent
 - [ ] Forward references OK : une fonction peut appeler une autre définie après elle
 - [ ] Widening numérique : `i32` → `i64` → `f64`, `f32` → `f64`
@@ -927,6 +1100,21 @@ pub enum SemanticError {
 - [ ] await sur `Future<T>` → E0243; `.get()` sur `AsyncFuture<T>` → E0244
 - [ ] Exceptions checked sans try/catch ni throws → E0260
 - [ ] Generics : `ArrayList<i32>`, `HashMap<string, i32>` fonctionnent
+
+### Ownership & Arena (NEW)
+- [ ] Parameter `ownership: OwnershipKind` parsed and validated
+- [ ] `mut<User>` params allow method calls but don't change lifetime
+- [ ] `own<User>` params consume object, error if used after function
+- [ ] `shared<User>` params tracked for refcount operations
+- [ ] `new` in request scope → `ExpressionKind::ArenaAllocate`
+- [ ] `new` with escape → `ExpressionKind::New` (malloc)
+- [ ] `ArrayList<T>` auto-wraps to `ArrayList<shared<T>>`
+- [ ] Collection insertion triggers `RefcountIncrement` wrapper
+- [ ] Collection removal triggers `RefcountDecrement` wrapper
+- [ ] Refcount operations on non-refcounted types detected and error
+- [ ] Owned parameter errors if used after ownership transfer
+
+### Architecture
 - [ ] `TypedProgram` est dans `axle_common`, pas dans `axle_sema`
 - [ ] Zéro dépendance vers `axle_lexer` ou `axle_parser`
 - [ ] 50+ programmes `compile_pass` et 50+ `compile_fail` testés

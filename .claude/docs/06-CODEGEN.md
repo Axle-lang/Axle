@@ -283,6 +283,207 @@ fn create_alloca_at_entry(&self, name: &str, ty: &AxleType) -> Result<PointerVal
     let llvm_type = self.type_mapper.map_type(ty)?;
     Ok(tmp.build_alloca(llvm_type, name).map_err(CodegenError::from)?)
 }
+
+### Arena Allocation (NEW - Ownership System)
+
+**Objective** : Automatically transform `new ClassName(...)` allocations in request-scoped functions to use arena allocation instead of malloc.
+
+#### Context Detection
+
+Arena allocation applies to:
+- Functions called from HTTP handlers or within request scope
+- Objects that don't escape scope (not stored in long-lived collections)
+- Non-FFI classes
+
+Non-arena allocation (malloc) applies to:
+- Objects stored in `cache`, `HashMap`, `ArrayList` (collections)
+- Objects marked with `@malloc` annotation
+- FFI pointers
+
+#### Codegen Strategy
+
+**Phase 1: AST Annotation (Sema responsibility)**
+
+The semantic analyzer marks each `new` expression:
+- `Expression::New` if escapes scope → codegen as malloc
+- `Expression::ArenaAllocate` if request-scoped → codegen as arena allocation
+
+**Phase 2: Codegen Implementation**
+
+```rust
+fn codegen_arena_allocate(
+    &mut self,
+    class_name: &str,
+    args: &[Expression],
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    // 1. Get arena pointer (thread-local global)
+    let arena_ptr = self.get_or_declare_arena_global()?;
+    
+    // 2. Call arena.allocate(sizeof(ClassName))
+    let class_type = self.type_mapper.map_type(&AxleType::Named {
+        name: class_name.to_string(),
+        generic_args: vec![],
+    })?;
+    
+    let size = self.context.i64_type().const_int(
+        self.get_type_size(class_type), false
+    );
+    
+    let allocate_fn = self.runtime_fns.get("arena_allocate")
+        .ok_or_else(|| CodegenError::UndeclaredFunction {
+            name: "arena_allocate".to_string()
+        })?;
+    
+    let raw_ptr = self.builder.build_call(*allocate_fn, &[size.into()], "alloc")
+        .map_err(CodegenError::from)?
+        .try_as_basic_value()
+        .left()
+        .ok_or(CodegenError::UnexpectedVoidReturn)?;
+    
+    // 3. Cast to class pointer
+    let class_ptr = self.builder.build_bitcast(
+        raw_ptr,
+        class_type.ptr_type(AddressSpace::default()),
+        class_name
+    ).into_pointer_value();
+    
+    // 4. Call constructor (if exists)
+    self.call_constructor(class_ptr, class_name, args)?;
+    
+    Ok(class_ptr)
+}
+
+fn codegen_refcount_increment(
+    &mut self,
+    value: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    // Load refcount block from object
+    let refcount_fn = self.runtime_fns.get("refcount_increment")
+        .ok_or_else(|| CodegenError::UndeclaredFunction {
+            name: "refcount_increment".to_string()
+        })?;
+    
+    self.builder.build_call(*refcount_fn, &[value.into()], "rc_inc")
+        .map_err(CodegenError::from)?;
+    Ok(())
+}
+
+fn codegen_refcount_decrement(
+    &mut self,
+    value: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let refcount_fn = self.runtime_fns.get("refcount_decrement")
+        .ok_or_else(|| CodegenError::UndeclaredFunction {
+            name: "refcount_decrement".to_string()
+        })?;
+    
+    self.builder.build_call(*refcount_fn, &[value.into()], "rc_dec")
+        .map_err(CodegenError::from)?;
+    Ok(())
+}
+```
+
+#### Arena Reset (Request Cleanup)
+
+At the end of request-scoped async functions:
+
+```rust
+// Insert at end of request handler
+fn insert_arena_reset(&mut self) -> Result<(), CodegenError> {
+    let reset_fn = self.runtime_fns.get("arena_reset")
+        .ok_or_else(|| CodegenError::UndeclaredFunction {
+            name: "arena_reset".to_string()
+        })?;
+    
+    self.builder.build_call(*reset_fn, &[], "arena_cleanup")
+        .map_err(CodegenError::from)?;
+    Ok(())
+}
+```
+
+#### Thread-Local Arena Declaration
+
+In `declare_runtime_functions()`:
+
+```rust
+// Declare thread-local arena storage
+let arena_type = self.context.struct_type(&[
+    self.context.ptr_type(AddressSpace::default()).into(),  // buffer
+    self.context.i64_type().into(),                         // offset
+    self.context.i64_type().into(),                         // capacity
+], false);
+
+self.module.add_global(arena_type, Some(AddressSpace::default()), "__thread_arena");
+```
+
+### Ownership-Aware Code Generation (NEW)
+
+**Objective** : Handle ownership qualifiers in function parameters to control visibility and cleanup.
+
+#### Parameter Ownership Rules
+
+```rust
+fn process(user: User)           // Borrowed: read-only access, object exists after
+fn modify(user: mut<User>)       // Mutable: can modify, object exists after
+fn delete(user: own<User>)       // Owned: function consumes, cannot use after
+cache.users.add(user)            // Implicit shared<User>: auto-wrapped
+```
+
+#### Codegen Translation
+
+All parameters are passed as pointers (no change in ABI), but ownership is codegen metadata:
+
+```rust
+// In codegen_function() parameter setup:
+for (i, param) in func.params.iter().enumerate() {
+    let param_value = function.get_nth_param(i as u32).unwrap();
+    let alloca = self.create_alloca_at_entry(&param.name, &param.param_type)?;
+    self.builder.build_store(alloca, param_value).map_err(CodegenError::from)?;
+    
+    // Register parameter with ownership kind
+    self.scope.define_with_ownership(
+        param.name.clone(),
+        alloca,
+        param.ownership  // NEW: OwnershipKind
+    );
+    
+    // For owned parameters: track for cleanup
+    if param.ownership == OwnershipKind::Owned {
+        self.defer_stack.last_mut().unwrap().push(
+            DeferAction::Destructor(alloca)
+        );
+    }
+}
+```
+
+#### Mutable vs Immutable
+
+- `User` (borrowed) → pointer to immutable data (can't call mutating methods)
+- `mut<User>` (mutable) → pointer to mutable data (can call mutating methods)
+- `own<User>` (owned) → pointer, cleanup at scope end
+
+In codegen, both are pointers; semantic analyzer enforces mutation rules.
+
+#### Shared<T> in Collections
+
+When `ArrayList<shared<User>>` receives a `User`:
+
+1. **Insertion in sema**: `refcount_increment(user)`
+2. **Removal in sema**: `refcount_decrement(user)`
+3. **Cleanup in codegen**: at collection drop, decrement all held refs
+
+```rust
+// When storing in collection:
+// ArrayList.add(user) with ArrayList<shared<User>>
+let user_ptr = // ... value
+self.codegen_refcount_increment(user_ptr)?;  // rc++ (arc clone)
+self.builder.build_call(
+    array_add_fn,
+    &[array_ptr.into(), user_ptr.into()],
+    "add"
+)?;
+```
+```
 ```
 
 ---
@@ -598,6 +799,7 @@ fn codegen_binary_op(
         }
 
         ExpressionKind::New { class_name, args, .. } => {
+            // Long-lived allocation (malloc + refcount)
             let ty       = AxleType::Named { name: class_name.clone(), generic_args: vec![] };
             let llvm_ty  = self.type_mapper.map_type(&ty)?;
             let size     = self.module.get_data_layout().get_store_size(&llvm_ty);
@@ -608,6 +810,28 @@ fn codegen_binary_op(
                 .try_as_basic_value().left().unwrap().into_pointer_value();
             // TODO: appeler le constructeur
             Ok(ptr.into())
+        }
+
+        /// NEW: Arena allocation (request-scoped objects)
+        /// Compiled from `new` in arena context to arena.allocate(sizeof(T))
+        ExpressionKind::ArenaAllocate { class_name, args, .. } => {
+            self.codegen_arena_allocate(class_name, args)
+        }
+
+        /// NEW: Refcount increment (when storing in collections)
+        /// Called by semantic analyzer when object stored in ArrayList/HashMap
+        ExpressionKind::RefcountIncrement(value_expr) => {
+            let value = self.codegen_expression(value_expr)?.into_pointer_value();
+            self.codegen_refcount_increment(value)?;
+            Ok(value.into())
+        }
+
+        /// NEW: Refcount decrement (when removing from collections)
+        /// Called by semantic analyzer and at scope end for shared<T>
+        ExpressionKind::RefcountDecrement(value_expr) => {
+            let value = self.codegen_expression(value_expr)?.into_pointer_value();
+            self.codegen_refcount_decrement(value)?;
+            Ok(value.into())
         }
 ```
 
@@ -1013,6 +1237,7 @@ if ty.is_integer() { /* int ops */ } else if ty.is_float() { /* float ops */ }
 
 ### Checklist finale
 
+#### Core Codegen
 - [ ] Tous les littéraux (i32, i64, f32, f64, boolean, char, string, null)
 - [ ] Variables déclarées, assignées, et lookup correctement
 - [ ] Opérations binaires (arithmétique, comparaison, logique, bit-à-bit)
@@ -1026,12 +1251,147 @@ if ty.is_integer() { /* int ops */ } else if ty.is_float() { /* float ops */ }
 - [ ] malloc/free appelés correctement
 - [ ] defer exécutés en LIFO avant return
 - [ ] spawn appelle `__axle_spawn`
+
+#### Ownership & Arena (NEW)
+- [ ] `ExpressionKind::New` → malloc + optional constructor call
+- [ ] `ExpressionKind::ArenaAllocate` → arena.allocate(sizeof(T))
+- [ ] `ExpressionKind::RefcountIncrement` → atomic refcount++ call
+- [ ] `ExpressionKind::RefcountDecrement` → atomic refcount-- call
+- [ ] Thread-local arena global declared and accessible
+- [ ] `arena_allocate(size)` runtime function declared
+- [ ] `arena_reset()` runtime function declared
+- [ ] `refcount_increment(ptr)` runtime function declared
+- [ ] `refcount_decrement(ptr)` runtime function declared
+- [ ] Arena cleanup inserted at end of request-scoped functions
+- [ ] Parameter ownership kinds (Borrowed, Mutable, Owned, Shared) tracked
+- [ ] Mutable parameters allow method calls, immutable do not
+
+#### Architecture
 - [ ] Module LLVM se vérifie (`module.verify()`)
 - [ ] Code émis en object file (.o)
 - [ ] Object file linké en exécutable
 - [ ] `samples/hello.axle` compile et tourne sans segfault
 - [ ] Zéro dépendance vers axle_sema, axle_parser, axle_lexer
 - [ ] Tous les noms ABI depuis `axle_common::abi`
+
+---
+
+## 11. Ownership & Arena Allocation Pipeline (NEW)
+
+### End-to-End Flow
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ Phase 1: Parser (01-LEXER → 02-AST)                              │
+│ Output: Program with default OwnershipKind::Borrowed on params   │
+└──────────────────────────────────────────────────────────────────┘
+                              ↓
+┌──────────────────────────────────────────────────────────────────┐
+│ Phase 2: Semantic Analyzer (04-SEMA)                             │
+│ - Infer OwnershipKind from mut<T>, own<T> syntax                 │
+│ - Detect request-scoped vs long-lived objects                    │
+│ - Mark new → Expression::New (malloc) or ArenaAllocate (arena)    │
+│ - Auto-wrap collection values in shared<T>                       │
+│ - Insert RefcountIncrement/Decrement nodes                       │
+│ Output: TypedProgram with ownership info + arena expressions     │
+└──────────────────────────────────────────────────────────────────┘
+                              ↓
+┌──────────────────────────────────────────────────────────────────┐
+│ Phase 3: Codegen (06-CODEGEN)                                    │
+│ - ExpressionKind::New → call malloc + constructor                │
+│ - ExpressionKind::ArenaAllocate → call arena.allocate            │
+│ - ExpressionKind::RefcountIncrement → call refcount_increment    │
+│ - ExpressionKind::RefcountDecrement → call refcount_decrement    │
+│ - Own<T> parameters: insert destructors in defer stack           │
+│ - Request end: insert arena_reset() call                         │
+│ Output: LLVM IR with malloc/arena/refcount operations            │
+└──────────────────────────────────────────────────────────────────┘
+                              ↓
+┌──────────────────────────────────────────────────────────────────┐
+│ Phase 4: LLVM Optimization & Linking                             │
+│ - mem2reg optimizes allocas to registers                         │
+│ - Inline optimization removes small function calls               │
+│ Output: Native code (executable or shared library)               │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+### Example Transformation
+
+**User code:**
+```axle
+async fn handleRequest(req: Request): Response {
+    let user = new User(req.name)
+    cache.users.add(user)
+    println(user.name)
+}
+```
+
+**After sema (TypedProgram with ownership):**
+```
+Declaration {
+    Function {
+        params: [Parameter { name: "req", type: Request, ownership: Borrowed }]
+        body: Block {
+            Stmt: VariableDecl {
+                name: "user"
+                initializer: Expression::ArenaAllocate {
+                    class_name: "User"
+                    args: [Expression::FieldAccess { ... }]
+                }
+            }
+            Stmt: Expression {
+                Expression::MethodCall {
+                    object: cache.users
+                    method: "add"
+                    args: [Expression::RefcountIncrement(user)]
+                }
+            }
+            Stmt: Expression { println(...) }
+        }
+    }
+}
+```
+
+**After codegen (LLVM IR pseudocode):**
+```llvm
+define void @handleRequest(%Request* %req) {
+  entry:
+    %arena = load %Arena* @__thread_arena
+    
+    ; ArenaAllocate
+    %size = 152  ; sizeof(User)
+    %user_ptr = call i8* @arena_allocate(i64 %size)
+    %user = bitcast i8* %user_ptr to %User*
+    
+    ; Call User constructor
+    call void @User_constructor(%User* %user, i8* %name)
+    
+    ; RefcountIncrement
+    call void @refcount_increment(i8* %user_ptr)
+    
+    ; cache.users.add
+    call void @ArrayList_add(%ArrayList* @cache_users, i8* %user_ptr)
+    
+    ; println
+    call void @println(i8* %user_ptr)
+    
+    ; cleanup (defer stack)
+    call void @arena_reset()
+    
+    ret void
+}
+```
+
+### Key Responsibilities by Phase
+
+| Phase | Responsible For |
+|-------|-----------------|
+| **Lexer (01)** | Tokens: `mut`, `own`, `shared` |
+| **Parser (02)** | AST: `OwnershipKind` field on `Parameter`, `Expression::New` variant |
+| **Sema (04)** | Ownership inference, arena detection, expression transformation |
+| **Codegen (06)** | Runtime calls: `arena_allocate`, `arena_reset`, `refcount_*` |
+
+---
 
 **Prochaine étape** → [07-CLI-BUILD.md](07-CLI-BUILD.md)
 

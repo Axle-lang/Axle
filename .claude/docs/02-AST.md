@@ -279,8 +279,30 @@ pub enum Visibility {
 #[derive(Debug, Clone)]
 pub struct Parameter {
     pub name:       String,
-    pub param_type: AxleType,   // Intègre le nullable : User? → Nullable(Named("User"))
+    pub param_type: AxleType,         // Intègre le nullable : User? → Nullable(Named("User"))
+    pub ownership:  OwnershipKind,    // NEW: default/mut/own/shared
     pub span:       Span,
+}
+
+/// Ownership qualifier for function parameters (NEW section).
+/// Controls how the parameter is passed and what happens after the call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnershipKind {
+    /// Default: borrowed read-only. Object exists after function call.
+    /// Syntax: fn process(user: User)
+    Borrowed,
+    
+    /// Mutable borrow: can modify but object exists after.
+    /// Syntax: fn process(user: mut<User>)
+    Mutable,
+    
+    /// Owned/moved: function consumes the object, cannot use after.
+    /// Syntax: fn delete(user: own<User>)
+    Owned,
+    
+    /// Shared/refcount: auto-wrapped for collections, thread-safe.
+    /// Syntax: cache.users.add(user) - implicit shared<User>
+    Shared,
 }
 
 #[derive(Debug, Clone)]
@@ -800,6 +822,23 @@ pub enum ExpressionKind {
         generic_args: Vec<AxleType>,
     },
 
+    /// Arena allocation (compiler-inserted, NEW in ownership system)
+    /// Compiled from `new` in arena context to arena.allocate(sizeof(T))
+    /// NOT user-written; produced by codegen pass during arena transformation
+    ArenaAllocate {
+        class_name:   String,
+        args:         Vec<Expression>,
+        generic_args: Vec<AxleType>,
+    },
+
+    /// Refcount increment (compiler-inserted, NEW in ownership system)
+    /// Compiled when object is stored in collection or passed as shared<T>
+    RefcountIncrement(Box<Expression>),
+
+    /// Refcount decrement (compiler-inserted, NEW in ownership system)
+    /// Compiled at scope end for shared<T> objects or collection removal
+    RefcountDecrement(Box<Expression>),
+
     /// &expr — adresse de
     AddressOf(Box<Expression>),
 
@@ -944,7 +983,96 @@ pub enum Pattern {
 
 ---
 
-## 8. Visitor Pattern
+## 8. Ownership System in AST (NEW)
+
+### Overview
+
+The ownership system is a **compile-time construct** that flows through three phases:
+
+```
+Parser → AST (Parameter.ownership = Borrowed by default)
+      ↓
+Semantic Analyzer → infers ownership and resolves types
+                 → inserts ArenaAllocate, RefcountIncrement/Decrement
+      ↓
+Codegen → generates allocation strategies (arena/malloc/stack)
+```
+
+### Parameter Ownership
+
+Every `Parameter` has an `OwnershipKind`:
+
+```axle
+fn process(user: User)           → Borrowed (default)
+fn modify(user: mut<User>)       → Mutable
+fn consume(user: own<User>)      → Owned
+cache.users.add(user)            → implicit Shared (auto-wrapped)
+```
+
+The parser produces `OwnershipKind::Borrowed` by default. The semantic analyzer:
+1. Detects `mut<Type>` and `own<Type>` syntax → sets `OwnershipKind`
+2. Auto-wraps collection parameters in `shared<>`
+3. Produces a **TypedProgram** with `OwnershipKind` on each parameter
+
+### Arena Allocation Flow
+
+**User code (before codegen):**
+```axle
+let user = new User("Alice")
+process(user)
+cache.users.add(user)
+```
+
+**Semantic analyzer output (TypedProgram):**
+```
+Expression::New { class_name: "User", args: [...] }
+  → marked as "request-scoped, doesn't escape"
+
+Expression::MethodCall { MethodCall to cache.users.add }
+  → marked as "object stored in collection"
+```
+
+**Codegen transformation:**
+1. `new` in arena context → `ArenaAllocate { class_name, args }`
+2. When stored in collection → `RefcountIncrement` on the value
+3. At scope/request end → implicit arena reset (entire arena freed)
+
+### Shared<T> Refcounting
+
+**Collections auto-wrap in refcount:**
+
+```rust
+class Cache {
+    users: ArrayList<User>
+    // Semantic analyzer converts to:
+    // users: ArrayList<shared<User>>
+}
+```
+
+When `cache.users.add(user)` is called:
+1. Parser produces: `MethodCall` with argument `user`
+2. Sema sees: `ArrayList<shared<User>>` expects `shared<User>`, but got `User`
+3. Sema inserts: `RefcountIncrement(user)` around the value
+4. Codegen generates: atomic refcount++ operation
+
+### Future & AsyncFuture
+
+**Different types for different concurrency models:**
+
+```axle
+spawn fn() { }           → Future<Unit>     (OS thread)
+async fn foo() { }       → AsyncFuture<T>   (state machine)
+await asyncFn()          → waits for AsyncFuture
+```
+
+Parser produces:
+- `Spawn(expr)` → type checked to produce `Future<T>`
+- `Await(expr)` → must be inside `async fn`, expr must be `AsyncFuture<T>`
+- Never confused (codegen produces different code)
+
+---
+
+## 9. Visitor Pattern
 
 ```rust
 pub trait AstVisitor {
@@ -1113,8 +1241,10 @@ pub fn walk_expression(v: &mut dyn AstVisitor, expr: &Expression) {
             v.visit_expression(future);
             if let Some(t) = timeout_ms { v.visit_expression(t); }
         }
-        ExpressionKind::Malloc { count, .. }    => v.visit_expression(count),
-        ExpressionKind::New { args, .. }        => { for a in args { v.visit_expression(a); } }
+        ExpressionKind::Malloc { count, .. }                           => v.visit_expression(count),
+        ExpressionKind::New { args, .. }                               => { for a in args { v.visit_expression(a); } }
+        ExpressionKind::ArenaAllocate { args, .. }                     => { for a in args { v.visit_expression(a); } }
+        ExpressionKind::RefcountIncrement(e) | ExpressionKind::RefcountDecrement(e) => v.visit_expression(e),
         ExpressionKind::Assignment { target, value }
         | ExpressionKind::CompoundAssignment { target, value, .. } => {
             v.visit_expression(target); v.visit_expression(value);
@@ -1167,8 +1297,9 @@ pub fn walk_expression(v: &mut dyn AstVisitor, expr: &Expression) {
 
 ---
 
-## 9. Critères de Validation
+## 10. Critères de Validation
 
+### Core AST Structure
 - [ ] Tous les nœuds AST compilent sans erreur
 - [ ] `AxleType::is_primitive()` retourne `false` pour `StringType`
 - [ ] `AxleType::can_be_nullable()` retourne `true` pour `StringType`
@@ -1178,9 +1309,19 @@ pub fn walk_expression(v: &mut dyn AstVisitor, expr: &Expression) {
 - [ ] `ForEach` (of) et `ForIn` (in) sont deux variants distincts dans `StatementKind`
 - [ ] `FunctionDecl` inclut `is_inline`
 - [ ] `EnumVariant` inclut `Vec<EnumVariantField>` (pas `Vec<AxleType>`)
-- [ ] `Mutability` distingue Mutable, Final, Const
 - [ ] Chaque nœud porte un `Span`
 - [ ] Les nœuds récursifs utilisent `Box<>`
+
+### Ownership System (NEW)
+- [ ] `Parameter` inclut le champ `ownership: OwnershipKind`
+- [ ] `OwnershipKind` a 4 variants: `Borrowed`, `Mutable`, `Owned`, `Shared`
+- [ ] `ExpressionKind::New` et `ExpressionKind::ArenaAllocate` sont deux variants distincts
+- [ ] `ExpressionKind::RefcountIncrement` et `ExpressionKind::RefcountDecrement` existent
+- [ ] Le parser produit `OwnershipKind::Borrowed` par défaut
+- [ ] Le semantic analyzer inférera `Mutable` et `Owned` depuis la syntaxe `mut<T>` et `own<T>`
+- [ ] Les collections auto-wrappent en `shared<T>` (sema responsibility, pas parser)
+
+### Module Architecture
 - [ ] Le crate ne dépend d'aucune crate L2+
 - [ ] Le trait `AstVisitor` est implémentable et les `walk_*` descendent correctement
 
