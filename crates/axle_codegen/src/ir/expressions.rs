@@ -118,9 +118,7 @@ impl<'ctx> Codegen<'ctx> {
                 args,
                 generic_args: _,
             } => self.codegen_new(class_name, args),
-            ExpressionKind::Spawn(_) => Err(CodegenError::Internal {
-                message: "spawn() not yet implemented".to_string(),
-            }),
+            ExpressionKind::Spawn(expr) => self.codegen_spawn(expr),
             ExpressionKind::AsyncBlock(_) => Err(CodegenError::Internal {
                 message: "async blocks not yet implemented".to_string(),
             }),
@@ -152,9 +150,11 @@ impl<'ctx> Codegen<'ctx> {
                         message: "Failed to negate type check".to_string(),
                     })
             }
-            ExpressionKind::Lambda { .. } => Err(CodegenError::Internal {
-                message: "Lambda expressions not yet implemented".to_string(),
-            }),
+            ExpressionKind::Lambda {
+                params,
+                body,
+                is_async,
+            } => self.codegen_lambda(params, body, *is_async),
             ExpressionKind::CompoundAssignment { target, op, value } => {
                 self.codegen_compound_assignment(target, op, value)
             }
@@ -162,9 +162,9 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::PostDecrement(expr) => self.codegen_post_decrement(expr),
             ExpressionKind::PreIncrement(expr) => self.codegen_pre_increment(expr),
             ExpressionKind::PreDecrement(expr) => self.codegen_pre_decrement(expr),
-            ExpressionKind::Await { .. } => Err(CodegenError::Internal {
-                message: "await not yet implemented".to_string(),
-            }),
+            ExpressionKind::Await { future, timeout } => {
+                self.codegen_await(future, timeout)
+            }
             ExpressionKind::Match { value, arms } => {
                 self.codegen_match(value, arms)
             }

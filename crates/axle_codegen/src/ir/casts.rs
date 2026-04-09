@@ -102,8 +102,8 @@ impl<'ctx> Codegen<'ctx> {
     /// Codegen type check: expr is Type.
     pub fn codegen_type_check(
         &mut self,
-        expr: &Expression,
-        check_type: &axle_ast::AxleType,
+        _expr: &Expression,
+        _check_type: &axle_ast::AxleType,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         // For now, always return true for MVP
         // Real implementation would check type tags at runtime

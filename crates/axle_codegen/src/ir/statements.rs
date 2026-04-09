@@ -114,18 +114,23 @@ impl<'ctx> Codegen<'ctx> {
                 self.codegen_match(value, arms)?;
                 Ok(())
             }
-            StatementKind::Throw(_) => Err(CodegenError::Internal {
-                message: "Throw statements not yet implemented".to_string(),
-            }),
-            StatementKind::TryCatch { .. } => Err(CodegenError::Internal {
-                message: "Try-catch not yet implemented".to_string(),
-            }),
+            StatementKind::Throw(expr) => self.codegen_throw(expr),
+            StatementKind::TryCatch {
+                try_block,
+                catches,
+            } => self.codegen_try_catch(try_block, catches),
             StatementKind::TryResources { .. } => Err(CodegenError::Internal {
                 message: "Try-resources not yet implemented".to_string(),
             }),
-            StatementKind::Synchronized { .. } => Err(CodegenError::Internal {
-                message: "Synchronized blocks not yet implemented".to_string(),
-            }),
+            StatementKind::Synchronized { lock, body } => {
+                if let Some(lock_expr) = lock {
+                    self.codegen_synchronized(lock_expr, body)
+                } else {
+                    // No explicit lock, just execute body
+                    self.codegen_block(body)?;
+                    Ok(())
+                }
+            }
             StatementKind::Unset(name) => self.codegen_unset_stmt(name, stmt.span),
             StatementKind::Declaration(_) => Err(CodegenError::Internal {
                 message: "Nested declarations not yet implemented".to_string(),

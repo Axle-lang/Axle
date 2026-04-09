@@ -1,6 +1,6 @@
 use crate::codegen::Codegen;
 use crate::error::CodegenError;
-use axle_ast::{Expression, Statement, StatementKind};
+use axle_ast::Expression;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
