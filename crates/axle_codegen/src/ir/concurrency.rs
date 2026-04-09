@@ -12,11 +12,13 @@ impl<'ctx> Codegen<'ctx> {
         let _task = self.codegen_expression(expr)?;
 
         // MVP: Call runtime spawn function
-        let spawn_fn = self.runtime_fns.get("spawn").copied().ok_or(
-            CodegenError::Internal {
+        let spawn_fn = self
+            .runtime_fns
+            .get("spawn")
+            .copied()
+            .ok_or(CodegenError::Internal {
                 message: "spawn runtime function not declared".to_string(),
-            },
-        )?;
+            })?;
 
         let result = self
             .builder
@@ -57,11 +59,13 @@ impl<'ctx> Codegen<'ctx> {
         let _timeout = timeout;
 
         // MVP: Call runtime await function
-        let await_fn = self.runtime_fns.get("future_get").copied().ok_or(
-            CodegenError::Internal {
-                message: "future_get runtime function not declared".to_string(),
-            },
-        )?;
+        let await_fn =
+            self.runtime_fns
+                .get("future_get")
+                .copied()
+                .ok_or(CodegenError::Internal {
+                    message: "future_get runtime function not declared".to_string(),
+                })?;
 
         let result = self
             .builder

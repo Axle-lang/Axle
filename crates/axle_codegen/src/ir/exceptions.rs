@@ -8,11 +8,13 @@ impl<'ctx> Codegen<'ctx> {
         let _exc_val = self.codegen_expression(expr)?;
 
         // Call runtime throw function
-        let throw_fn = self.runtime_fns.get("throw").copied().ok_or(
-            CodegenError::Internal {
+        let throw_fn = self
+            .runtime_fns
+            .get("throw")
+            .copied()
+            .ok_or(CodegenError::Internal {
                 message: "throw runtime function not declared".to_string(),
-            },
-        )?;
+            })?;
 
         self.builder
             .build_call(throw_fn, &[], "throw")

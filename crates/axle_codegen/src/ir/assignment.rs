@@ -281,12 +281,12 @@ impl<'ctx> Codegen<'ctx> {
                 };
                 let obj_value = self.codegen_expression(object)?;
                 let obj_ptr = obj_value.into_pointer_value();
-                let llvm_struct = self
-                    .type_mapper
-                    .get_struct(&struct_name)
-                    .ok_or(CodegenError::Internal {
-                        message: format!("Unknown struct: {}", struct_name),
-                    })?;
+                let llvm_struct =
+                    self.type_mapper
+                        .get_struct(&struct_name)
+                        .ok_or(CodegenError::Internal {
+                            message: format!("Unknown struct: {}", struct_name),
+                        })?;
                 let field_index = self.find_field_index(&struct_name, field)?;
                 let field_ptr = self
                     .builder
@@ -294,11 +294,11 @@ impl<'ctx> Codegen<'ctx> {
                     .map_err(|_| CodegenError::LlvmError {
                         message: "Failed to get field pointer".to_string(),
                     })?;
-                self.builder
-                    .build_store(field_ptr, value)
-                    .map_err(|_| CodegenError::LlvmError {
+                self.builder.build_store(field_ptr, value).map_err(|_| {
+                    CodegenError::LlvmError {
                         message: "Failed to store field".to_string(),
-                    })?;
+                    }
+                })?;
                 Ok(())
             }
             ExpressionKind::IndexAccess { object, index } => {
@@ -308,16 +308,15 @@ impl<'ctx> Codegen<'ctx> {
                 let array_llvm_type = self.type_mapper.map_type(&obj_type)?;
 
                 let elem_ptr = unsafe {
-                    self.builder
-                        .build_in_bounds_gep(
-                            array_llvm_type,
-                            obj_value.into_pointer_value(),
-                            &[
-                                self.context.i32_type().const_int(0, false),
-                                index_value.into_int_value(),
-                            ],
-                            "arr_elem",
-                        )
+                    self.builder.build_in_bounds_gep(
+                        array_llvm_type,
+                        obj_value.into_pointer_value(),
+                        &[
+                            self.context.i32_type().const_int(0, false),
+                            index_value.into_int_value(),
+                        ],
+                        "arr_elem",
+                    )
                 }
                 .map_err(|_| CodegenError::LlvmError {
                     message: "Failed to get array element".to_string(),
