@@ -24,6 +24,25 @@ pub mod fn_name {
     pub const EXIT: &str = "exit";
     pub const SLEEP: &str = "sleep";
     pub const NOW: &str = "now";
+
+    // Concurrency functions
+    pub const SPAWN: &str = "spawn";
+    pub const FUTURE_GET: &str = "future_get";
+
+    // Exception functions
+    pub const THROW: &str = "throw";
+
+    // String functions
+    pub const STRING_CONCAT: &str = "axle_string_concat";
+    pub const I64_TO_STRING: &str = "axle_i64_to_string";
+    pub const F64_TO_STRING: &str = "axle_f64_to_string";
+    pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
+
+    // Memory/ownership functions
+    pub const ARENA_ALLOCATE: &str = "arena_allocate";
+    pub const ARENA_RESET: &str = "arena_reset";
+    pub const REFCOUNT_INCREMENT: &str = "refcount_increment";
+    pub const REFCOUNT_DECREMENT: &str = "refcount_decrement";
 }
 
 /// LLVM symbol names (what the linker resolves to C implementations).
@@ -47,6 +66,25 @@ pub mod symbol {
     pub const EXIT: &str = "__axle_exit";
     pub const SLEEP: &str = "__axle_sleep";
     pub const NOW: &str = "__axle_now";
+
+    // Concurrency functions
+    pub const SPAWN: &str = "__axle_spawn";
+    pub const FUTURE_GET: &str = "__axle_future_get";
+
+    // Exception functions
+    pub const THROW: &str = "__axle_throw";
+
+    // String functions
+    pub const STRING_CONCAT: &str = "axle_string_concat";
+    pub const I64_TO_STRING: &str = "axle_i64_to_string";
+    pub const F64_TO_STRING: &str = "axle_f64_to_string";
+    pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
+
+    // Memory/ownership functions
+    pub const ARENA_ALLOCATE: &str = "axle_arena_allocate";
+    pub const ARENA_RESET: &str = "axle_arena_reset";
+    pub const REFCOUNT_INCREMENT: &str = "axle_refcount_increment";
+    pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";
 }
 
 /// Resolver: Map from Axle function name to LLVM symbol name.
@@ -69,6 +107,17 @@ pub fn resolve_symbol(axle_name: &str) -> &'static str {
         fn_name::EXIT => symbol::EXIT,
         fn_name::SLEEP => symbol::SLEEP,
         fn_name::NOW => symbol::NOW,
+        fn_name::SPAWN => symbol::SPAWN,
+        fn_name::FUTURE_GET => symbol::FUTURE_GET,
+        fn_name::THROW => symbol::THROW,
+        fn_name::STRING_CONCAT => symbol::STRING_CONCAT,
+        fn_name::I64_TO_STRING => symbol::I64_TO_STRING,
+        fn_name::F64_TO_STRING => symbol::F64_TO_STRING,
+        fn_name::BOOL_TO_STRING => symbol::BOOL_TO_STRING,
+        fn_name::ARENA_ALLOCATE => symbol::ARENA_ALLOCATE,
+        fn_name::ARENA_RESET => symbol::ARENA_RESET,
+        fn_name::REFCOUNT_INCREMENT => symbol::REFCOUNT_INCREMENT,
+        fn_name::REFCOUNT_DECREMENT => symbol::REFCOUNT_DECREMENT,
         _ => panic!("Unknown runtime function: {}", axle_name),
     }
 }

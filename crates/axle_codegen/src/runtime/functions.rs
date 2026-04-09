@@ -125,6 +125,110 @@ pub fn declare_runtime_functions<'ctx>(
     };
     functions.insert(fn_name::NOW.to_string(), now_fn);
 
+    // Concurrency functions
+    // spawn(ptr) -> ptr (LLVM symbol: __axle_spawn)
+    let spawn_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let fn_type = ptr_type.fn_type(&[ptr_type.into()], false);
+        module.add_function(symbol::SPAWN, fn_type, None)
+    };
+    functions.insert(fn_name::SPAWN.to_string(), spawn_fn);
+
+    // future_get(ptr) -> ptr (LLVM symbol: __axle_future_get)
+    let future_get_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let fn_type = ptr_type.fn_type(&[ptr_type.into()], false);
+        module.add_function(symbol::FUTURE_GET, fn_type, None)
+    };
+    functions.insert(fn_name::FUTURE_GET.to_string(), future_get_fn);
+
+    // Exception functions
+    // throw(ptr) -> void (LLVM symbol: __axle_throw)
+    let throw_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let void_type = context.void_type();
+        let fn_type = void_type.fn_type(&[ptr_type.into()], false);
+        module.add_function(symbol::THROW, fn_type, None)
+    };
+    functions.insert(fn_name::THROW.to_string(), throw_fn);
+
+    // String functions
+    // axle_string_concat(ptr, i64, ptr, i64) -> {ptr, i64}
+    // (For MVP, just return a pointer)
+    let string_concat_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let i64_type = context.i64_type();
+        let fn_type = ptr_type.fn_type(
+            &[ptr_type.into(), i64_type.into(), ptr_type.into(), i64_type.into()],
+            false,
+        );
+        module.add_function(symbol::STRING_CONCAT, fn_type, None)
+    };
+    functions.insert(fn_name::STRING_CONCAT.to_string(), string_concat_fn);
+
+    // i64_to_string(i64) -> ptr
+    let i64_to_string_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let i64_type = context.i64_type();
+        let fn_type = ptr_type.fn_type(&[i64_type.into()], false);
+        module.add_function(symbol::I64_TO_STRING, fn_type, None)
+    };
+    functions.insert(fn_name::I64_TO_STRING.to_string(), i64_to_string_fn);
+
+    // f64_to_string(f64) -> ptr
+    let f64_to_string_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let f64_type = context.f64_type();
+        let fn_type = ptr_type.fn_type(&[f64_type.into()], false);
+        module.add_function(symbol::F64_TO_STRING, fn_type, None)
+    };
+    functions.insert(fn_name::F64_TO_STRING.to_string(), f64_to_string_fn);
+
+    // bool_to_string(i1) -> ptr
+    let bool_to_string_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let bool_type = context.bool_type();
+        let fn_type = ptr_type.fn_type(&[bool_type.into()], false);
+        module.add_function(symbol::BOOL_TO_STRING, fn_type, None)
+    };
+    functions.insert(fn_name::BOOL_TO_STRING.to_string(), bool_to_string_fn);
+
+    // Memory/ownership functions
+    // arena_allocate(i64) -> ptr
+    let arena_allocate_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let i64_type = context.i64_type();
+        let fn_type = ptr_type.fn_type(&[i64_type.into()], false);
+        module.add_function(symbol::ARENA_ALLOCATE, fn_type, None)
+    };
+    functions.insert(fn_name::ARENA_ALLOCATE.to_string(), arena_allocate_fn);
+
+    // arena_reset() -> void
+    let arena_reset_fn = {
+        let void_type = context.void_type();
+        let fn_type = void_type.fn_type(&[], false);
+        module.add_function(symbol::ARENA_RESET, fn_type, None)
+    };
+    functions.insert(fn_name::ARENA_RESET.to_string(), arena_reset_fn);
+
+    // refcount_increment(ptr) -> void
+    let refcount_increment_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let void_type = context.void_type();
+        let fn_type = void_type.fn_type(&[ptr_type.into()], false);
+        module.add_function(symbol::REFCOUNT_INCREMENT, fn_type, None)
+    };
+    functions.insert(fn_name::REFCOUNT_INCREMENT.to_string(), refcount_increment_fn);
+
+    // refcount_decrement(ptr) -> void
+    let refcount_decrement_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let void_type = context.void_type();
+        let fn_type = void_type.fn_type(&[ptr_type.into()], false);
+        module.add_function(symbol::REFCOUNT_DECREMENT, fn_type, None)
+    };
+    functions.insert(fn_name::REFCOUNT_DECREMENT.to_string(), refcount_decrement_fn);
+
     functions
 }
 
@@ -155,7 +259,26 @@ mod tests {
         assert!(funcs.contains_key(fn_name::SLEEP));
         assert!(funcs.contains_key(fn_name::NOW));
 
-        assert_eq!(funcs.len(), 11);
+        // Concurrency functions
+        assert!(funcs.contains_key(fn_name::SPAWN));
+        assert!(funcs.contains_key(fn_name::FUTURE_GET));
+
+        // Exception functions
+        assert!(funcs.contains_key(fn_name::THROW));
+
+        // String functions
+        assert!(funcs.contains_key(fn_name::STRING_CONCAT));
+        assert!(funcs.contains_key(fn_name::I64_TO_STRING));
+        assert!(funcs.contains_key(fn_name::F64_TO_STRING));
+        assert!(funcs.contains_key(fn_name::BOOL_TO_STRING));
+
+        // Memory/ownership functions
+        assert!(funcs.contains_key(fn_name::ARENA_ALLOCATE));
+        assert!(funcs.contains_key(fn_name::ARENA_RESET));
+        assert!(funcs.contains_key(fn_name::REFCOUNT_INCREMENT));
+        assert!(funcs.contains_key(fn_name::REFCOUNT_DECREMENT));
+
+        assert_eq!(funcs.len(), 22);
     }
 
     /// Test that malloc has the correct parameter count.
