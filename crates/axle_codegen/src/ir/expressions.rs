@@ -93,9 +93,11 @@ impl<'ctx> Codegen<'ctx> {
 
             ExpressionKind::StringInterpolation(parts) => self.codegen_string_interpolation(parts),
             ExpressionKind::This => self.codegen_this(),
-            ExpressionKind::SafeFieldAccess { .. } => Err(CodegenError::Internal {
-                message: "Safe field access (?.) not yet implemented".to_string(),
-            }),
+            ExpressionKind::SafeFieldAccess { object, field } => {
+                // MVP: Same as regular field access (full null safety checking deferred)
+                let obj_type = self.get_expr_type(object)?;
+                self.codegen_field_access(object, field, &obj_type)
+            }
             ExpressionKind::ScopedPath { namespace, name } => {
                 self.codegen_scoped_path(namespace, name)
             }
@@ -118,9 +120,7 @@ impl<'ctx> Codegen<'ctx> {
                 message: "async blocks not yet implemented".to_string(),
             }),
             ExpressionKind::StructInit { name, fields } => self.codegen_struct_init(name, fields),
-            ExpressionKind::TupleInit(_) => Err(CodegenError::Internal {
-                message: "Tuple initialization not yet implemented".to_string(),
-            }),
+            ExpressionKind::TupleInit(elements) => self.codegen_tuple_init(elements),
             ExpressionKind::Cast { expr, target_type } => self.codegen_cast(expr, target_type),
             ExpressionKind::TypeCheck { expr, check_type } => {
                 self.codegen_type_check(expr, check_type)
@@ -470,6 +470,51 @@ impl<'ctx> Codegen<'ctx> {
             .map_err(|_| CodegenError::LlvmError {
                 message: "Failed to build ternary select".to_string(),
             })
+    }
+
+    /// Codegen tuple initialization: (expr1, expr2, ...)
+    fn codegen_tuple_init(
+        &mut self,
+        elements: &[Expression],
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        // MVP: Create anonymous tuple struct type and allocate on stack
+        let field_types: Result<Vec<_>, _> = elements
+            .iter()
+            .map(|e| {
+                let t = self.get_expr_type(e)?;
+                self.type_mapper.map_type(&t)
+            })
+            .collect();
+        let field_types = field_types?;
+
+        // Create anonymous struct type for tuple
+        let tuple_type = self.context.struct_type(&field_types, false);
+
+        // Allocate tuple on stack
+        let alloca = self
+            .builder
+            .build_alloca(tuple_type, "tuple_alloca")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to allocate tuple".to_string(),
+            })?;
+
+        // Initialize each element
+        for (i, elem_expr) in elements.iter().enumerate() {
+            let elem_val = self.codegen_expression(elem_expr)?;
+            let elem_ptr = self
+                .builder
+                .build_struct_gep(tuple_type, alloca, i as u32, &format!("tuple_elem_{}", i))
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to get tuple element pointer".to_string(),
+                })?;
+            self.builder
+                .build_store(elem_ptr, elem_val)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to store tuple element".to_string(),
+                })?;
+        }
+
+        Ok(alloca.into())
     }
 }
 

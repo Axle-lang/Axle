@@ -736,13 +736,16 @@ impl<'ctx> Codegen<'ctx> {
     #[allow(dead_code)]
     fn codegen_for_each(
         &mut self,
-        _variable: &str,
-        _iterable: &axle_ast::Expression,
-        _body: &axle_ast::Block,
+        variable: &str,
+        iterable: &axle_ast::Expression,
+        body: &axle_ast::Block,
     ) -> Result<(), CodegenError> {
-        Err(CodegenError::Internal {
-            message: "For-each loops not yet implemented".to_string(),
-        })
+        // MVP: Implement as for-of (iterate over values)
+        self.codegen_for_of(
+            &axle_ast::ForPattern::Identifier(variable.to_string()),
+            iterable,
+            body,
+        )
     }
 
     /// Codegen for do-while loops.
