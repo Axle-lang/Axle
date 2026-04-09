@@ -259,7 +259,7 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Helper: Find field index by name in a struct declaration.
-    fn find_field_index(&self, struct_name: &str, field_name: &str) -> Result<u32, CodegenError> {
+    pub fn find_field_index(&self, struct_name: &str, field_name: &str) -> Result<u32, CodegenError> {
         // TODO: Cache this in TypeMapper or similar
         // For now, return error (caller should handle this better)
         Err(CodegenError::Internal {
