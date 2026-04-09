@@ -68,6 +68,10 @@ pub enum Token {
     Inline,
     #[token("abstract")]
     Abstract,
+    #[token("mut")]
+    Mut,
+    #[token("own")]
+    Own,
 
     // === KEYWORDS: VISIBILITY ===
     #[token("public")]

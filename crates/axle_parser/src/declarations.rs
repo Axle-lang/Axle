@@ -1,6 +1,6 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{Token, Visibility, Mutability};
+use axle_ast::{Token, Visibility, Mutability, OwnershipKind};
 use axle_ast::{
     Annotation, AnnotationArg, AxleType, ClassDecl, ClassMember, ConstructorDecl, Declaration,
     DeclarationKind, EnumDecl, EnumVariant, ExportItem, FunctionDecl, ImportDecl, ImportItem,
@@ -687,14 +687,15 @@ impl Parser {
             loop {
                 let param_start = self.current_span();
 
-                // Official syntax: "name : type"
+                // Official syntax: "name : type" or "name : ownership<type>"
                 let name = self.expect_identifier()?;
                 self.expect(Token::Colon)?;
-                let param_type = self.parse_type()?;
+                let (ownership, param_type) = self.parse_ownership_and_type()?;
 
                 params.push(Parameter {
                     name,
                     param_type,
+                    ownership,
                     span: param_start,
                 });
 
@@ -705,6 +706,37 @@ impl Parser {
         }
 
         Ok(params)
+    }
+
+    /// Parse ownership qualifier and type: mut<T>, own<T>, shared<T>, or plain type
+    /// Returns (OwnershipKind, InnerType)
+    fn parse_ownership_and_type(&mut self) -> Result<(OwnershipKind, AxleType), ParseError> {
+        // Check if the next token is an ownership qualifier (mut, own, shared) followed by <
+        let is_ownership_qualifier = matches!(self.peek_ahead(1), Token::Less);
+
+        let ownership = match self.peek() {
+            Token::Mut if is_ownership_qualifier => {
+                self.advance(); // consume 'mut'
+                self.advance(); // consume '<'
+                OwnershipKind::Mutable
+            }
+            Token::Own if is_ownership_qualifier => {
+                self.advance(); // consume 'own'
+                self.advance(); // consume '<'
+                OwnershipKind::Owned
+            }
+            Token::Shared if is_ownership_qualifier => {
+                self.advance(); // consume 'shared'
+                self.advance(); // consume '<'
+                OwnershipKind::Shared
+            }
+            _ => return Ok((OwnershipKind::Borrowed, self.parse_type()?)),
+        };
+
+        // Parse the inner type
+        let inner_type = self.parse_type()?;
+        self.expect(Token::Greater)?;
+        Ok((ownership, inner_type))
     }
 
     /// Parse exception list (for throws)
@@ -1124,6 +1156,102 @@ mod tests {
                     assert!(strct.fields[6].is_volatile);
                 }
                 _ => panic!("Expected struct declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    // ============================================================================
+    // OWNERSHIP QUALIFIER TESTS
+    // ============================================================================
+
+    #[test]
+    fn test_parse_param_borrowed() {
+        let source = "fn f(x: i32) : i32 { return x; }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Function(func) => {
+                    assert_eq!(func.params[0].name, "x");
+                    assert_eq!(func.params[0].ownership, OwnershipKind::Borrowed);
+                }
+                _ => panic!("Expected function declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_param_mutable() {
+        let source = "fn f(x: mut<i32>) : i32 { return x; }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Function(func) => {
+                    assert_eq!(func.params[0].name, "x");
+                    assert_eq!(func.params[0].ownership, OwnershipKind::Mutable);
+                }
+                _ => panic!("Expected function declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_param_owned() {
+        let source = "fn f(user: own<User>) : void { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Function(func) => {
+                    assert_eq!(func.params[0].name, "user");
+                    assert_eq!(func.params[0].ownership, OwnershipKind::Owned);
+                }
+                _ => panic!("Expected function declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_param_shared() {
+        let source = "fn f(data: shared<Data>) : void { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Function(func) => {
+                    assert_eq!(func.params[0].name, "data");
+                    assert_eq!(func.params[0].ownership, OwnershipKind::Shared);
+                }
+                _ => panic!("Expected function declaration"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_mixed_ownership() {
+        let source = "fn f(a: i32, b: mut<i32>, c: own<User>) : void { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_declaration() {
+            Ok(decl) => match decl.kind {
+                DeclarationKind::Function(func) => {
+                    assert_eq!(func.params.len(), 3);
+                    assert_eq!(func.params[0].ownership, OwnershipKind::Borrowed);
+                    assert_eq!(func.params[1].ownership, OwnershipKind::Mutable);
+                    assert_eq!(func.params[2].ownership, OwnershipKind::Owned);
+                }
+                _ => panic!("Expected function declaration"),
             },
             Err(e) => panic!("Parse error: {:?}", e),
         }

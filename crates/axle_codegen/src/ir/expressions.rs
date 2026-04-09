@@ -157,6 +157,15 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::Match { .. } => Err(CodegenError::Internal {
                 message: "Match expressions not yet implemented".to_string(),
             }),
+            ExpressionKind::ArenaAllocate { .. } => Err(CodegenError::Internal {
+                message: "Arena allocation not yet implemented".to_string(),
+            }),
+            ExpressionKind::RefcountIncrement { .. } => Err(CodegenError::Internal {
+                message: "Refcount increment not yet implemented".to_string(),
+            }),
+            ExpressionKind::RefcountDecrement { .. } => Err(CodegenError::Internal {
+                message: "Refcount decrement not yet implemented".to_string(),
+            }),
             ExpressionKind::Error => Err(CodegenError::Internal {
                 message: "Expression parsing failed (error node)".to_string(),
             }),

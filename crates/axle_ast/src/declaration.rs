@@ -80,6 +80,7 @@ pub struct FunctionDecl {
 pub struct Parameter {
     pub name: String,
     pub param_type: AxleType,
+    pub ownership: OwnershipKind,
     pub span: Span,
 }
 
@@ -106,6 +107,21 @@ pub struct VariableDecl {
 pub enum Mutability {
     Mutable, // mutable by default
     Const,   // immutable with const keyword
+}
+
+/// Ownership kind for function parameters.
+/// Inferred from qualifier syntax: `mut<T>`, `own<T>`, `shared<T>`, or default (Borrowed).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum OwnershipKind {
+    /// Default — read-only borrow, caller retains ownership
+    #[default]
+    Borrowed,
+    /// `mut<T>` — mutable borrow, caller retains ownership
+    Mutable,
+    /// `own<T>` — ownership transfer, caller loses variable after call
+    Owned,
+    /// `shared<T>` — reference-counted, multi-accessor
+    Shared,
 }
 
 #[derive(Debug, Clone)]
@@ -285,11 +301,13 @@ mod tests {
                 Parameter {
                     name: "a".to_string(),
                     param_type: AxleType::I32,
+                    ownership: OwnershipKind::Borrowed,
                     span: Span::new(0, 1),
                 },
                 Parameter {
                     name: "b".to_string(),
                     param_type: AxleType::I32,
+                    ownership: OwnershipKind::Borrowed,
                     span: Span::new(2, 3),
                 },
             ],

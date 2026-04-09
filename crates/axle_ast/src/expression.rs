@@ -116,6 +116,24 @@ pub enum ExpressionKind {
         generic_args: Vec<AxleType>,
     },
 
+    // === Ownership & Memory ===
+    /// Compiler-inserted: arena-allocated object (replaces New when escape analysis confirms local)
+    ArenaAllocate {
+        class_name: String,
+        args: Vec<Expression>,
+        generic_args: Vec<AxleType>,
+    },
+
+    /// Compiler-inserted: increment reference count when shared<T> stored in collection
+    RefcountIncrement {
+        object: Box<Expression>,
+    },
+
+    /// Compiler-inserted: decrement reference count when shared<T> removed from collection
+    RefcountDecrement {
+        object: Box<Expression>,
+    },
+
     // === Concurrency ===
     /// spawn expression
     Spawn(Box<Expression>),

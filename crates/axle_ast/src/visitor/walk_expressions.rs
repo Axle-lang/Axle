@@ -127,6 +127,15 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
                 walk_expression(visitor, &arm.body);
             }
         }
+        ExpressionKind::ArenaAllocate { args, .. } => {
+            for arg in args {
+                walk_expression(visitor, arg);
+            }
+        }
+        ExpressionKind::RefcountIncrement { object }
+        | ExpressionKind::RefcountDecrement { object } => {
+            walk_expression(visitor, object);
+        }
         // Literals and simple identifiers don't have sub-nodes
         _ => {}
     }
