@@ -1,0 +1,22 @@
+// Test: Object creation with new
+
+class Point {
+    x: i32,
+    y: i32,
+}
+
+impl Point {
+    fn new(x: i32, y: i32) {
+        this.x = x;
+        this.y = y;
+    }
+}
+
+fn test_new_object() {
+    let p: Point = new Point(1, 2);
+    println("Point created with new");
+}
+
+fn main() {
+    test_new_object();
+}

@@ -1,0 +1,25 @@
+// Test: Destructuring in for-of loops
+
+fn test_tuple_destructuring() {
+    // Create array of tuples
+    let pairs: (i64, i64)[2] = [(1, 2), (3, 4)];
+
+    // Destructure each tuple in for-of loop
+    for ([x, y] of pairs) {
+        println(x);
+        println(y);
+    }
+}
+
+fn test_simple_loop() {
+    // Regular for-of without destructuring
+    let nums: i64[3] = [10, 20, 30];
+    for (n of nums) {
+        println(n);
+    }
+}
+
+fn main() {
+    test_simple_loop();
+    test_tuple_destructuring();
+}
