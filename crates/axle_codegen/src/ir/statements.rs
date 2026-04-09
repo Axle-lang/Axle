@@ -105,12 +105,15 @@ impl<'ctx> Codegen<'ctx> {
             StatementKind::Free(expr) => self.codegen_free(expr),
 
             // Out of MVP scope
-            StatementKind::Switch { .. } => Err(CodegenError::Internal {
-                message: "Switch statements not yet implemented".to_string(),
-            }),
-            StatementKind::Match { .. } => Err(CodegenError::Internal {
-                message: "Match expressions not yet implemented".to_string(),
-            }),
+            StatementKind::Switch {
+                value,
+                cases,
+                default,
+            } => self.codegen_switch(value, cases, default),
+            StatementKind::Match { value, arms } => {
+                self.codegen_match(value, arms)?;
+                Ok(())
+            }
             StatementKind::Throw(_) => Err(CodegenError::Internal {
                 message: "Throw statements not yet implemented".to_string(),
             }),
@@ -802,7 +805,7 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Codegen for nested blocks with scope management.
-    fn codegen_block(&mut self, block: &axle_ast::Block) -> Result<(), CodegenError> {
+    pub fn codegen_block(&mut self, block: &axle_ast::Block) -> Result<(), CodegenError> {
         self.scope.push();
         self.defer_stack.push(Vec::new());
 

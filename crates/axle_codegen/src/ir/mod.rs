@@ -7,6 +7,7 @@ pub mod expressions;
 pub mod functions;
 pub mod memory;
 pub mod operators;
+pub mod patterns;
 pub mod statements;
 pub mod strings;
 pub mod structs;

@@ -165,9 +165,9 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::Await { .. } => Err(CodegenError::Internal {
                 message: "await not yet implemented".to_string(),
             }),
-            ExpressionKind::Match { .. } => Err(CodegenError::Internal {
-                message: "Match expressions not yet implemented".to_string(),
-            }),
+            ExpressionKind::Match { value, arms } => {
+                self.codegen_match(value, arms)
+            }
             ExpressionKind::ArenaAllocate {
                 class_name,
                 args: _,
