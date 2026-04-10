@@ -1,3 +1,19 @@
+//! Core parser infrastructure and token navigation.
+//!
+//! This module provides the `Parser` struct which maintains parsing state (position, tokens, errors).
+//! It is not responsible for syntax rules — those are implemented in specialized modules:
+//! - `declarations` — top-level declarations (functions, structs, imports, etc.)
+//! - `statements` — statement parsing (if, for, while, etc.)
+//! - `expressions` — expression parsing with Pratt precedence climbing
+//! - `types` — type annotation parsing
+//!
+//! Public methods are divided into:
+//! - **Navigation**: `peek()`, `advance()`, `check()`, `match_token()` — token-level
+//! - **Parsing entry points**: `parse_program()`, `parse_declaration()`, `parse_statement()`, `parse_expression()`, `parse_type()`
+//! - **Helpers**: `expect()`, `error()`, `with_speculation()` — used by sub-modules
+//!
+//! Error recovery: uses error accumulation (no panic) and speculative backtracking via `with_speculation()`.
+
 use crate::error::ParseError;
 use axle_ast::{BinaryOp, Expression, ExpressionKind, MatchArm, NodeId, Program, Span};
 use axle_ast::{SpannedToken, Token};

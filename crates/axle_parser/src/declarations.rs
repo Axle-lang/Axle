@@ -1,3 +1,18 @@
+//! Declaration parsing — functions, structs, classes, enums, interfaces, imports, exports, and annotations.
+//!
+//! All parsing is implemented as methods on `Parser` via `impl` blocks.
+//! Entry point is `Parser::parse_declaration()` which dispatches to specialized parsers:
+//!
+//! - **Functions**: `parse_fn_function_decl`, `parse_function_decl`, `build_function_decl`
+//! - **Structs/Classes**: `parse_struct_decl`, `parse_class_decl`, `parse_struct_field`, `parse_class_field`
+//! - **Other types**: `parse_enum_decl`, `parse_interface_decl`, `parse_impl_block`, `parse_type_alias`
+//! - **Module level**: `parse_import`, `parse_export_list`
+//! - **Annotations**: `parse_annotations`, `parse_annotation_arg`
+//!
+//! Error handling: all parsing errors are accumulated in `parser.errors` without panicking.
+//! Speculative parsing (e.g., distinguishing function declarations from variable declarations)
+//! uses `with_speculation()` for atomic backtracking.
+
 use crate::error::ParseError;
 use crate::messages::{
     ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_FUNCTION_IN_IMPL, ERR_EXPECTED_MODULE_SOURCE,
@@ -298,8 +313,9 @@ impl Parser {
         }))
     }
 
-    /// Parse a class field declaration: [visibility] [const] [volatile] name : type
-    fn parse_class_field(&mut self) -> Result<StructField, ParseError> {
+    /// Parse a struct/class field: [visibility] [const] [volatile] name : type
+    /// Shared by struct fields (with annotations) and class fields (without).
+    fn parse_struct_field(&mut self, annotations: Vec<Annotation>) -> Result<StructField, ParseError> {
         let field_start = self.current_span();
 
         // Parse visibility and modifiers
@@ -313,9 +329,7 @@ impl Parser {
         field_type = self.parse_array_suffix(field_type)?;
 
         if self.check(&Token::Assign) {
-            return Err(
-                self.error(ERR_FIELD_INITIALIZERS_NOT_SUPPORTED)
-            );
+            return Err(self.error(ERR_FIELD_INITIALIZERS_NOT_SUPPORTED));
         }
 
         self.parse_field_separator()?;
@@ -323,13 +337,19 @@ impl Parser {
         Ok(StructField {
             name: field_name,
             field_type,
-            annotations: vec![],
+            annotations,
             visibility,
             is_shared: false,
             mutability,
             is_volatile,
             span: field_start,
         })
+    }
+
+    /// Parse a class field declaration: [visibility] [const] [volatile] name : type
+    /// Wrapper around parse_struct_field with empty annotations.
+    fn parse_class_field(&mut self) -> Result<StructField, ParseError> {
+        self.parse_struct_field(vec![])
     }
 
     /// Parse constructor
@@ -381,30 +401,7 @@ impl Parser {
             // Skip doc comments and parse annotations before each field
             self.skip_doc_comments();
             let field_annotations = self.parse_annotations()?;
-
-            let field_start = self.current_span();
-
-            // Parse visibility and modifiers
-            let (visibility, mutability, is_volatile) = self.parse_field_modifiers();
-
-            // Parse field: name : type
-            let field_name = self.expect_identifier()?;
-            self.expect(Token::Colon)?;
-            let mut field_type = self.parse_type()?;
-            field_type = self.parse_array_suffix(field_type)?;
-
-            self.parse_field_separator()?;
-
-            fields.push(StructField {
-                name: field_name,
-                field_type,
-                annotations: field_annotations,
-                visibility,
-                is_shared: false,
-                mutability,
-                is_volatile,
-                span: field_start,
-            });
+            fields.push(self.parse_struct_field(field_annotations)?);
         }
 
         self.expect(Token::RBrace)?;

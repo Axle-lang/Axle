@@ -3,14 +3,14 @@
 //! Combines recursive descent for declarations/statements with
 //! Pratt parsing (top-down operator precedence) for expressions.
 
-pub mod declarations;
-pub mod error;
-pub mod expressions;
-pub mod messages;
-pub mod operator;
-pub mod parser;
-pub mod statements;
-pub mod types;
+pub(crate) mod declarations;
+pub(crate) mod error;
+pub(crate) mod expressions;
+pub(crate) mod messages;
+pub(crate) mod operator;
+pub(crate) mod parser;
+pub(crate) mod statements;
+pub(crate) mod types;
 
 pub use error::ParseError;
 pub use parser::Parser;

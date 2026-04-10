@@ -647,40 +647,45 @@ impl Parser {
         }
     }
 
-    /// Parse variable declaration
-    /// Shared logic for parsing variable declarations (used by both parse_variable_decl and parse_for_init)
-    /// Returns the VariableDecl without consuming optional semicolon
+    /// Parse TypeScript-like `let name [: type] [= value]` shorthand declaration.
+    /// Much simpler than the official syntax — no modifiers, always mutable, always unshared.
+    fn parse_let_decl(&mut self, start: Span) -> Result<VariableDecl, ParseError> {
+        let name = self.expect_identifier()?;
+
+        // Type annotation is optional; can be inferred from initializer
+        let var_type = if self.match_token(&Token::Colon) {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
+
+        let initializer = if self.match_token(&Token::Assign) {
+            Some(self.parse_expression()?)
+        } else {
+            None
+        };
+
+        Ok(VariableDecl {
+            name,
+            var_type,
+            initializer,
+            mutability: Mutability::Mutable,
+            is_shared: false,
+            is_atomic: false,
+            is_volatile: false,
+            span: start,
+        })
+    }
+
+    /// Parse variable declaration (official syntax)
+    /// Handles: [const|shared|volatile] name [: type] [= value]
+    /// Returns the VariableDecl without consuming optional semicolon.
     fn parse_variable_decl_inner(&mut self) -> Result<VariableDecl, ParseError> {
         let start = self.current_span();
 
-        // Handle TypeScript-like "let" keyword
+        // Handle TypeScript-like "let" keyword shorthand
         if self.match_token(&Token::Let) {
-            // After "let", expect: "name" or "name : type", then optional "= value"
-            let name = self.expect_identifier()?;
-
-            // Type annotation is optional; can be inferred from initializer
-            let var_type = if self.match_token(&Token::Colon) {
-                Some(self.parse_type()?)
-            } else {
-                None
-            };
-
-            let initializer = if self.match_token(&Token::Assign) {
-                Some(self.parse_expression()?)
-            } else {
-                None
-            };
-
-            return Ok(VariableDecl {
-                name,
-                var_type,
-                initializer,
-                mutability: Mutability::Mutable,
-                is_shared: false,
-                is_atomic: false,
-                is_volatile: false,
-                span: start,
-            });
+            return self.parse_let_decl(start);
         }
 
         // Parse optional modifiers (const, shared, volatile)
