@@ -140,6 +140,14 @@ impl Parser {
                 self.advance();
                 Ok("volatile".to_string())
             }
+            Token::New => {
+                self.advance();
+                Ok("new".to_string())
+            }
+            Token::This => {
+                self.advance();
+                Ok("this".to_string())
+            }
             _ => Err(ParseError::new(
                 format!("Expected identifier, got {:?}", self.peek()),
                 self.current_span(),

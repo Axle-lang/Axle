@@ -202,12 +202,16 @@ pub enum Token {
     SafeNav,
     #[token("=>")]
     FatArrow,
+    #[token("->")]
+    Arrow,
     #[token("@")]
     At,
 
     // === MULTI-CHAR OPERATORS (must come before single-char) ===
     #[token("==")]
     EqEq,
+    #[token("!is")]
+    NotIs,
     #[token("!=")]
     NotEq,
     #[token("<=")]

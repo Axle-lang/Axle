@@ -568,9 +568,11 @@ impl Analyzer {
             StatementKind::VariableDecl(v) => self.check_variable_decl_stmt(v, stmt.span),
             StatementKind::Expression(expr) => {
                 // Type-check the expression for its side effects (e.g., a call
-                // that might produce an error). The resulting type is not used
-                // at statement level; propagation via `?` is intentional.
-                self.infer_expr_type(expr).map(|_| ())
+                // that might produce an error). Accumulate errors instead of discarding.
+                if let Err(e) = self.infer_expr_type(expr) {
+                    self.errors.extend(e);
+                }
+                Ok(())
             }
             StatementKind::Return(expr_opt) => self.check_return(expr_opt, stmt.span),
             StatementKind::If {

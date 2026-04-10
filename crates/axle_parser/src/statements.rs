@@ -49,7 +49,7 @@ impl Parser {
                 let decl = self.parse_variable_decl()?;
                 Ok(Statement::new(StatementKind::VariableDecl(decl), start))
             }
-            Token::Class | Token::Interface | Token::Enum | Token::TypeAlias => {
+            Token::Fn | Token::Class | Token::Struct | Token::Interface | Token::Enum | Token::TypeAlias => {
                 let decl = self.parse_declaration()?;
                 Ok(Statement::new(StatementKind::Declaration(decl), start))
             }
@@ -124,11 +124,25 @@ impl Parser {
             self.set_pos(saved_pos);
         }
 
-        // Try: for (type pattern of/in expr) or classic for
+        // Try: for (type pattern of/in expr) or for (pattern of/in expr) or classic for
         self.expect(Token::LParen)?;
         let saved_pos = self.pos();
         let saved_errors = self.take_errors();
 
+        // Try pattern without type first (e.g., for ([x, y] of pairs) or for (n of nums))
+        if self.check(&Token::LBracket) || self.check(&Token::LParen) || self.check_identifier() {
+            if let Ok(stmt) = self.try_parse_for_of_or_in_untyped(start) {
+                return Ok(stmt);
+            }
+            self.set_pos(saved_pos);
+            let speculation_errors = self.take_errors();
+            for err in &saved_errors {
+                self.add_error(err.clone());
+            }
+            drop(speculation_errors);
+        }
+
+        // Try type + pattern (e.g., for (i64 x of nums))
         if self.is_variable_decl_start() {
             if let Ok(stmt) = self.try_parse_for_of_or_in_typed(start) {
                 return Ok(stmt);
@@ -138,8 +152,8 @@ impl Parser {
         // Not for-of/in, backtrack and parse classic for loop
         self.set_pos(saved_pos);
         let speculation_errors = self.take_errors();
-        for err in saved_errors {
-            self.add_error(err);
+        for err in &saved_errors {
+            self.add_error(err.clone());
         }
         drop(speculation_errors);
 
@@ -158,6 +172,38 @@ impl Parser {
             self.expect(Token::In)?;
         }
         let iterable = self.parse_expression()?;
+        let body = self.parse_block()?;
+
+        let kind = if is_of {
+            StatementKind::ForOf {
+                pattern,
+                iterable,
+                body,
+            }
+        } else {
+            StatementKind::ForIn {
+                pattern,
+                iterable,
+                body,
+            }
+        };
+        Ok(Statement::new(kind, start))
+    }
+
+    /// Parse: for (pattern of/in expression) { body }
+    /// No type annotation, just pattern directly
+    /// Assumes opening paren already consumed
+    fn try_parse_for_of_or_in_untyped(&mut self, start: Span) -> Result<Statement, ParseError> {
+        let pattern = self.try_parse_for_pattern()?;
+        if !self.check(&Token::Of) && !self.check(&Token::In) {
+            return Err(self.error("Expected 'of' or 'in' in for-of/for-in loop"));
+        }
+        let is_of = self.match_token(&Token::Of);
+        if !is_of {
+            self.expect(Token::In)?;
+        }
+        let iterable = self.parse_expression()?;
+        self.expect(Token::RParen)?;
         let body = self.parse_block()?;
 
         let kind = if is_of {
@@ -538,7 +584,8 @@ impl Parser {
         let start = self.current_span();
         self.expect(Token::Unset)?;
         let var_name = self.expect_identifier()?;
-        self.expect(Token::Semicolon)?;
+        // Semicolon is optional (for newline-based syntax)
+        self.match_token(&Token::Semicolon);
         Ok(Statement::new(StatementKind::Unset(var_name), start))
     }
 
@@ -547,7 +594,8 @@ impl Parser {
         let start = self.current_span();
         self.expect(Token::Throw)?;
         let expr = self.parse_expression()?;
-        self.expect(Token::Semicolon)?;
+        // Semicolon is optional (for newline-based syntax)
+        self.match_token(&Token::Semicolon);
         Ok(Statement::new(StatementKind::Throw(expr), start))
     }
 

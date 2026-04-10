@@ -79,6 +79,25 @@ impl Parser {
                         );
                         continue;
                     }
+                    Token::NotIs => {
+                        self.advance();
+                        let check_type = self.parse_type()?;
+                        let type_check = self.make_expr(
+                            ExpressionKind::TypeCheck {
+                                expr: Box::new(left),
+                                check_type,
+                            },
+                            start,
+                        );
+                        left = self.make_expr(
+                            ExpressionKind::Unary {
+                                op: UnaryOp::LogicalNot,
+                                operand: Box::new(type_check),
+                            },
+                            start,
+                        );
+                        continue;
+                    }
                     Token::Assign => {
                         self.advance();
                         let right = self.parse_expression_bp(r_bp)?;

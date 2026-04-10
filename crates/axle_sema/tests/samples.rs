@@ -69,6 +69,7 @@ fn test_sema_all_samples() {
                         let mut parser = Parser::new(tokens);
                         match parser.parse_program() {
                             Ok(program) => {
+
                                 match analyze(&program) {
                                     Ok(_) => {
                                         println!("✓ {}", name);
@@ -76,6 +77,9 @@ fn test_sema_all_samples() {
                                     }
                                     Err(errors) => {
                                         println!("✗ {} — {} semantic errors", name, errors.len());
+                                        for err in &errors {
+                                            println!("    Error: {}", err.message);
+                                        }
                                         failed.push(name);
                                     }
                                 }

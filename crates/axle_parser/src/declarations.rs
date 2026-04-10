@@ -192,8 +192,8 @@ impl Parser {
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
 
-        // Return type is optional; if no colon, default to void
-        let return_type = if self.match_token(&Token::Colon) {
+        // Return type is optional; if no colon or arrow, default to void
+        let return_type = if self.match_token(&Token::Colon) || self.match_token(&Token::Arrow) {
             self.parse_type()?
         } else {
             AxleType::Void
