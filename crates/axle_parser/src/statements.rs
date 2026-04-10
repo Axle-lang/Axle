@@ -765,14 +765,13 @@ impl Parser {
         let name = self.expect_identifier()?;
 
         // Type annotation is optional in new syntax
-        let mut var_type = if self.match_token(&Token::Colon) {
-            self.parse_type()?
+        let var_type = if self.match_token(&Token::Colon) {
+            let ty = self.parse_type()?;
+            // Handle C-style array declaration: int name[] or int name[size]
+            Some(self.parse_array_suffix(ty)?)
         } else {
-            AxleType::Inferred  // Type will be inferred later
+            None  // Type will be inferred from initializer
         };
-
-        // Handle C-style array declaration: int name[] or int name[size]
-        var_type = self.parse_array_suffix(var_type)?;
 
         // Parse optional initializer
         let initializer = if self.match_token(&Token::Assign) {
@@ -793,7 +792,7 @@ impl Parser {
 
         Ok(VariableDecl {
             name,
-            var_type: Some(var_type),
+            var_type,
             initializer,
             mutability,
             is_shared,
