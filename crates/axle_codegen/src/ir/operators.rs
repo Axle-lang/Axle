@@ -174,7 +174,8 @@ impl<'ctx> Codegen<'ctx> {
                     message: "Failed to build int right shift".to_string(),
                 }),
             // Range operator: allocate a struct { start: i64, end: i64 }
-            BinaryOp::Range => {
+            // RangeInclusive shares the same layout; callers interpret the `inclusive` flag.
+            BinaryOp::Range | BinaryOp::RangeInclusive => {
                 // Create anonymous struct type for range: { i64, i64 }
                 let range_struct_type = self.context.struct_type(
                     &[l.get_type().into(), r.get_type().into()],
@@ -321,7 +322,7 @@ impl<'ctx> Codegen<'ctx> {
             BinaryOp::ShiftLeft | BinaryOp::ShiftRight => Err(CodegenError::Internal {
                 message: "Shift operators not applicable to floats".to_string(),
             }),
-            BinaryOp::Range => {
+            BinaryOp::Range | BinaryOp::RangeInclusive => {
                 // Range on floats - convert to i64 first, then create range
                 let start_i64 = self
                     .builder

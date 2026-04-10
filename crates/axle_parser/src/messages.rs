@@ -8,13 +8,11 @@ pub const ERR_TRY_MUST_HAVE_CATCH: &str = "try statement must have at least one 
 
 // === Import/module messages ===
 pub const ERR_EXPECTED_MODULE_SOURCE: &str = "Expected module source string";
-pub const ERR_IMPORT_RESOLUTION: &str = "Import resolution not yet implemented";
 
 // === Field/struct messages ===
 pub const ERR_EXPECTED_FUNCTION_IN_CLASS: &str = "Expected function in class method";
 pub const ERR_FIELD_INITIALIZERS_NOT_SUPPORTED: &str =
     "Field initializers are not yet supported. Use constructor instead.";
-pub const ERR_EXPECTED_CLOSE_IN_INTERFACE: &str = "Expected closing brace in interface declaration";
 
 // === Declaration messages ===
 pub const ERR_EXPECTED_DECL: &str = "Expected declaration";
@@ -22,10 +20,6 @@ pub const ERR_EXPECTED_TYPE_AFTER_ASYNC: &str = "Expected type after 'async'";
 pub const ERR_WHERE_CLAUSES_UNIMPLEMENTED: &str = "'where' clauses are not yet supported (phase 05)";
 pub const HINT_WHERE_CLAUSES: &str = "remove the 'where' clause";
 pub const ERR_EXPECTED_FUNCTION_IN_IMPL: &str = "Expected function declaration in impl block";
-
-// === Expression messages ===
-pub const ERR_NOT_BINARY_OPERATOR: &str = "Not a binary operator: {:?}";
-pub const ERR_EXPECTED_MATCH_EXPR: &str = "Expected expression after match value";
 
 // === Pattern messages ===
 pub const ERR_EXPECTED_IDENTIFIER_IN_PATTERN: &str = "Expected identifier in destructuring pattern";

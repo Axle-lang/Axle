@@ -1,8 +1,11 @@
 use crate::error::ParseError;
+use crate::messages::{
+    ERR_EXPECTED_OF_OR_IN, ERR_FOR_PATTERN_EXPECTED_CLOSE, ERR_TRY_MUST_HAVE_CATCH,
+};
 use crate::parser::Parser;
 use axle_ast::Token;
 use axle_ast::{
-    Block, CatchClause, ExpressionKind, ForPattern, MatchArm, Mutability, Pattern, ResourceDecl,
+    Block, CatchClause, ExpressionKind, ForPattern, Mutability, Pattern, ResourceDecl,
     Span, Statement, StatementKind, SwitchCase, VariableDecl,
 };
 
@@ -156,30 +159,7 @@ impl Parser {
     /// Called only when we've already determined pattern is next
     fn try_parse_for_of_or_in_simple(&mut self, start: Span) -> Result<Statement, ParseError> {
         let pattern = self.try_parse_for_pattern()?;
-        if !self.check(&Token::Of) && !self.check(&Token::In) {
-            return Err(self.error("Expected 'of' or 'in' in for-of/for-in loop"));
-        }
-        let is_of = self.match_token(&Token::Of);
-        if !is_of {
-            self.expect(Token::In)?;
-        }
-        let iterable = self.parse_expression()?;
-        let body = self.parse_block()?;
-
-        let kind = if is_of {
-            StatementKind::ForOf {
-                pattern,
-                iterable,
-                body,
-            }
-        } else {
-            StatementKind::ForIn {
-                pattern,
-                iterable,
-                body,
-            }
-        };
-        Ok(Statement::new(kind, start))
+        self.finish_for_of_or_in(start, pattern, false)
     }
 
     /// Parse: for (pattern of/in expression) { body }
@@ -187,31 +167,7 @@ impl Parser {
     /// Assumes opening paren already consumed
     fn try_parse_for_of_or_in_untyped(&mut self, start: Span) -> Result<Statement, ParseError> {
         let pattern = self.try_parse_for_pattern()?;
-        if !self.check(&Token::Of) && !self.check(&Token::In) {
-            return Err(self.error("Expected 'of' or 'in' in for-of/for-in loop"));
-        }
-        let is_of = self.match_token(&Token::Of);
-        if !is_of {
-            self.expect(Token::In)?;
-        }
-        let iterable = self.parse_expression()?;
-        self.expect(Token::RParen)?;
-        let body = self.parse_block()?;
-
-        let kind = if is_of {
-            StatementKind::ForOf {
-                pattern,
-                iterable,
-                body,
-            }
-        } else {
-            StatementKind::ForIn {
-                pattern,
-                iterable,
-                body,
-            }
-        };
-        Ok(Statement::new(kind, start))
+        self.finish_for_of_or_in(start, pattern, true)
     }
 
     /// Parse: for (type pattern of/in expression) { body }
@@ -219,29 +175,35 @@ impl Parser {
     fn try_parse_for_of_or_in_typed(&mut self, start: Span) -> Result<Statement, ParseError> {
         self.parse_type()?; // Parse and discard type (used for lookahead only)
         let pattern = self.try_parse_for_pattern()?;
+        self.finish_for_of_or_in(start, pattern, true)
+    }
+
+    /// Shared finisher for for-of/in parsing after pattern is available.
+    /// Handles: of/in keyword check, iterable expression, optional RParen, body block.
+    /// `consume_rparen`: if true, expect and consume `)` after the iterable.
+    fn finish_for_of_or_in(
+        &mut self,
+        start: Span,
+        pattern: ForPattern,
+        consume_rparen: bool,
+    ) -> Result<Statement, ParseError> {
         if !self.check(&Token::Of) && !self.check(&Token::In) {
-            return Err(self.error("Expected 'of' or 'in' in for-of/for-in loop"));
+            return Err(self.error(ERR_EXPECTED_OF_OR_IN));
         }
         let is_of = self.match_token(&Token::Of);
         if !is_of {
             self.expect(Token::In)?;
         }
         let iterable = self.parse_expression()?;
-        self.expect(Token::RParen)?;
+        if consume_rparen {
+            self.expect(Token::RParen)?;
+        }
         let body = self.parse_block()?;
 
         let kind = if is_of {
-            StatementKind::ForOf {
-                pattern,
-                iterable,
-                body,
-            }
+            StatementKind::ForOf { pattern, iterable, body }
         } else {
-            StatementKind::ForIn {
-                pattern,
-                iterable,
-                body,
-            }
+            StatementKind::ForIn { pattern, iterable, body }
         };
         Ok(Statement::new(kind, start))
     }
@@ -282,42 +244,15 @@ impl Parser {
         ))
     }
 
-    /// Try to parse a for pattern (identifier or destructured list)
-    /// Does not consume on failure
+    /// Try to parse a for pattern (identifier or destructured list).
     fn try_parse_for_pattern(&mut self) -> Result<ForPattern, ParseError> {
         if self.check(&Token::LBracket) {
             // Destructuring with brackets: [x, y, z]
-            self.advance(); // consume '['
-            let mut names = vec![];
-            loop {
-                if let Token::Identifier(name) = &self.peek() {
-                    names.push(name.clone());
-                    self.advance();
-                } else {
-                    return Err(self.error("Expected identifier in destructuring pattern"));
-                }
-                if !self.match_token(&Token::Comma) {
-                    break;
-                }
-            }
-            self.expect(Token::RBracket)?;
+            let names = self.parse_identifier_list_delimited(Token::LBracket, Token::RBracket)?;
             Ok(ForPattern::Destructure(names))
         } else if self.check(&Token::LParen) {
             // Destructuring with parens: (x, y, z)
-            self.advance(); // consume '('
-            let mut names = vec![];
-            loop {
-                if let Token::Identifier(name) = &self.peek() {
-                    names.push(name.clone());
-                    self.advance();
-                } else {
-                    return Err(self.error("Expected identifier in destructuring pattern"));
-                }
-                if !self.match_token(&Token::Comma) {
-                    break;
-                }
-            }
-            self.expect(Token::RParen)?;
+            let names = self.parse_identifier_list_delimited(Token::LParen, Token::RParen)?;
             Ok(ForPattern::Destructure(names))
         } else if let Token::Identifier(name) = &self.peek() {
             // Simple identifier: x or item
@@ -327,6 +262,30 @@ impl Parser {
         } else {
             Err(self.error("Expected identifier or destructuring pattern in for loop"))
         }
+    }
+
+    /// Parse a comma-separated list of identifiers enclosed in `open`…`close` tokens.
+    /// Consumes the opening delimiter before calling.
+    fn parse_identifier_list_delimited(
+        &mut self,
+        open: Token,
+        close: Token,
+    ) -> Result<Vec<String>, ParseError> {
+        self.expect(open)?;
+        let mut names = vec![];
+        loop {
+            if let Token::Identifier(name) = &self.peek() {
+                names.push(name.clone());
+                self.advance();
+            } else {
+                return Err(self.error(ERR_FOR_PATTERN_EXPECTED_CLOSE));
+            }
+            if !self.match_token(&Token::Comma) {
+                break;
+            }
+        }
+        self.expect(close)?;
+        Ok(names)
     }
 
     /// Parse variable modifiers: const, shared, volatile keywords.
@@ -460,31 +419,7 @@ impl Parser {
         }
 
         self.expect(Token::LBrace)?;
-
-        let mut arms = vec![];
-
-        while !self.check(&Token::RBrace) && !self.is_at_end() {
-            let arm_start = self.current_span();
-            let pattern = self.parse_pattern()?;
-            self.expect(Token::FatArrow)?;
-            let body = self.parse_expression()?;
-
-            // Match arms are normally separated by comma or semicolon
-            // But before closing brace, no separator is needed
-            if !self.check(&Token::RBrace) {
-                // Must consume either a comma or semicolon
-                if !self.match_token(&Token::Comma) && !self.match_token(&Token::Semicolon) {
-                    return Err(self.error("Expected ',' or ';' between match arms"));
-                }
-            }
-
-            arms.push(MatchArm {
-                pattern,
-                body,
-                span: arm_start,
-            });
-        }
-
+        let arms = self.parse_match_arms(true)?;
         self.expect(Token::RBrace)?;
 
         Ok(Statement::new(StatementKind::Match { value, arms }, start))
@@ -602,7 +537,7 @@ impl Parser {
         }
 
         if catches.is_empty() {
-            return Err(self.error("try statement must have at least one catch block"));
+            return Err(self.error(ERR_TRY_MUST_HAVE_CATCH));
         }
 
         Ok(Statement::new(

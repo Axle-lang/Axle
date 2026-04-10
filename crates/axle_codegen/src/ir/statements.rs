@@ -484,7 +484,7 @@ impl<'ctx> Codegen<'ctx> {
 
         // Check if iterable is a Range expression (start..end)
         if let ExpressionKind::Binary { left, op, right } = &iterable.kind {
-            if matches!(op, axle_ast::expression::BinaryOp::Range) {
+            if matches!(op, axle_ast::expression::BinaryOp::Range | axle_ast::expression::BinaryOp::RangeInclusive) {
                 return self.codegen_for_of_range(&var_name, left, right, body);
             }
         }
@@ -659,7 +659,7 @@ impl<'ctx> Codegen<'ctx> {
 
         // Check if iterable is a Range expression (start..end)
         if let ExpressionKind::Binary { left, op, right } = &iterable.kind {
-            if matches!(op, axle_ast::expression::BinaryOp::Range) {
+            if matches!(op, axle_ast::expression::BinaryOp::Range | axle_ast::expression::BinaryOp::RangeInclusive) {
                 return self.codegen_for_in_range(&var_name, left, right, body);
             }
         }

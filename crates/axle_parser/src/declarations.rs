@@ -1,4 +1,9 @@
 use crate::error::ParseError;
+use crate::messages::{
+    ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_FUNCTION_IN_IMPL, ERR_EXPECTED_MODULE_SOURCE,
+    ERR_EXPECTED_TYPE_AFTER_ASYNC, ERR_FIELD_INITIALIZERS_NOT_SUPPORTED,
+    ERR_WHERE_CLAUSES_UNIMPLEMENTED, HINT_WHERE_CLAUSES,
+};
 use crate::parser::Parser;
 use axle_ast::{Token, Visibility, Mutability, OwnershipKind};
 use axle_ast::{
@@ -15,8 +20,6 @@ impl Parser {
             Ok(())
         }
     }
-
-    /// Check if token is a type keyword (for C++ style function declarations)
 
     /// Check if this looks like a function declaration (type name(...))
     /// by peeking ahead through type + identifier + checking for LParen
@@ -46,7 +49,7 @@ impl Parser {
         }
     }
 
-    fn parse_field_separator(&mut self, _context: &str) -> Result<(), ParseError> {
+    fn parse_field_separator(&mut self) -> Result<(), ParseError> {
         // Field separators are optional — fields can be followed by:
         // - closing brace (end of struct)
         // - comma (explicit separator)
@@ -103,7 +106,7 @@ impl Parser {
 
                 if is_async && !Self::is_type_token(&token) {
                     // Just async with no type after? This is an error
-                    return Err(self.error("Expected type after 'async'"));
+                    return Err(self.error(ERR_EXPECTED_TYPE_AFTER_ASYNC));
                 }
 
                 // At this point: either (async + type) or (just type)
@@ -166,6 +169,45 @@ impl Parser {
     }
 
     /// Parse fn-style function declaration: fn name(params) : type throws { body }
+    /// Parse function body after signature.
+    /// Shared finisher handles: throws, where-clause check, body parsing, FunctionDecl construction.
+    fn build_function_decl(
+        &mut self,
+        name: String,
+        params: Vec<Parameter>,
+        return_type: AxleType,
+        generic_params: Vec<axle_ast::GenericParam>,
+        is_async: bool,
+        check_where: bool,
+    ) -> Result<DeclarationKind, ParseError> {
+        let throws = if self.match_token(&Token::Throws) {
+            self.parse_exception_list()?
+        } else {
+            vec![]
+        };
+
+        if check_where {
+            if let Token::Identifier(w) = self.peek() {
+                if w == "where" {
+                    return Err(self.error_hint(ERR_WHERE_CLAUSES_UNIMPLEMENTED, HINT_WHERE_CLAUSES));
+                }
+            }
+        }
+
+        let body = self.parse_block()?;
+
+        Ok(DeclarationKind::Function(FunctionDecl {
+            name,
+            params,
+            return_type,
+            body,
+            throws,
+            is_synchronized: false,
+            is_async,
+            generic_params,
+        }))
+    }
+
     /// Example: fn add(a: i32, b: i32) : i32 { return a + b; }
     fn parse_fn_function_decl(&mut self, is_async: bool) -> Result<DeclarationKind, ParseError> {
         self.expect(Token::Fn)?;
@@ -183,24 +225,7 @@ impl Parser {
             AxleType::Void
         };
 
-        let throws = if self.match_token(&Token::Throws) {
-            self.parse_exception_list()?
-        } else {
-            vec![]
-        };
-
-        let body = self.parse_block()?;
-
-        Ok(DeclarationKind::Function(FunctionDecl {
-            name,
-            params,
-            return_type,
-            body,
-            throws,
-            is_synchronized: false,
-            is_async,
-            generic_params,
-        }))
+        self.build_function_decl(name, params, return_type, generic_params, is_async, false)
     }
 
     fn parse_function_decl(&mut self, is_async: bool) -> Result<DeclarationKind, ParseError> {
@@ -213,34 +238,7 @@ impl Parser {
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
 
-        let throws = if self.match_token(&Token::Throws) {
-            self.parse_exception_list()?
-        } else {
-            vec![]
-        };
-
-        // Explicit error for where clauses (not yet implemented)
-        if let Token::Identifier(w) = self.peek() {
-            if w == "where" {
-                return Err(self.error_hint(
-                    "'where' clauses are not yet supported (phase 05)",
-                    "remove the 'where' clause",
-                ));
-            }
-        }
-
-        let body = self.parse_block()?;
-
-        Ok(DeclarationKind::Function(FunctionDecl {
-            name,
-            params,
-            return_type,
-            body,
-            throws,
-            is_synchronized: false,
-            is_async,
-            generic_params,
-        }))
+        self.build_function_decl(name, params, return_type, generic_params, is_async, true)
     }
 
     /// Parse class declaration
@@ -278,7 +276,7 @@ impl Parser {
                             members.push(ClassMember::Method(method));
                         }
                         _ => {
-                            return Err(self.error("Expected function in class method"));
+                            return Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS));
                         }
                     }
                 } else {
@@ -316,11 +314,11 @@ impl Parser {
 
         if self.check(&Token::Assign) {
             return Err(
-                self.error("Field initializers are not yet supported. Use constructor instead.")
+                self.error(ERR_FIELD_INITIALIZERS_NOT_SUPPORTED)
             );
         }
 
-        self.parse_field_separator("class")?;
+        self.parse_field_separator()?;
 
         Ok(StructField {
             name: field_name,
@@ -395,7 +393,7 @@ impl Parser {
             let mut field_type = self.parse_type()?;
             field_type = self.parse_array_suffix(field_type)?;
 
-            self.parse_field_separator("struct")?;
+            self.parse_field_separator()?;
 
             fields.push(StructField {
                 name: field_name,
@@ -543,7 +541,7 @@ impl Parser {
             } else if Self::is_type_token(&self.peek()) || matches!(self.peek(), Token::Identifier(_)) {
                 self.parse_function_decl(false)?
             } else {
-                return Err(self.error("Expected function declaration in impl block"));
+                return Err(self.error(ERR_EXPECTED_FUNCTION_IN_IMPL));
             };
 
             if let DeclarationKind::Function(func_decl) = method {
@@ -562,52 +560,11 @@ impl Parser {
         }))
     }
 
-    /// Parse import declaration
-    fn parse_import(&mut self) -> Result<DeclarationKind, ParseError> {
-        self.expect(Token::Import)?;
-
-        let items = if self.match_token(&Token::LBrace) {
-            let mut import_items = vec![];
-            loop {
-                let item_start = self.current_span();
-                let name = self.expect_identifier()?;
-                let alias = if self.match_token(&Token::As) {
-                    Some(self.expect_identifier()?)
-                } else {
-                    None
-                };
-                import_items.push(ImportItem {
-                    name,
-                    alias,
-                    span: item_start.merge(self.previous_span()),
-                });
-
-                if !self.match_token(&Token::Comma) {
-                    break;
-                }
-            }
-            self.expect(Token::RBrace)?;
-            import_items
-        } else {
-            return Err(self.error("Expected import list: import { X, Y } from \"module\""));
-        };
-
-        self.expect(Token::From)?;
-        let source = if let Token::StringLiteral(s) = self.peek() {
-            let s = s.clone();
-            self.advance();
-            s
-        } else {
-            return Err(self.error("Expected module source string"));
-        };
-
-        self.expect(Token::Semicolon)?;
-
-        Ok(DeclarationKind::Import(ImportDecl { items, source }))
-    }
-
-    /// Parse export list: export { X, Y as Z };
-    fn parse_export_list(&mut self) -> Result<DeclarationKind, ParseError> {
+    /// Parse a comma-separated list of `{ name [as alias], ... }` items.
+    /// Returns tuples of (name, optional_alias, span) — caller maps to specific item types.
+    fn parse_named_alias_list(
+        &mut self,
+    ) -> Result<Vec<(String, Option<String>, axle_ast::Span)>, ParseError> {
         self.expect(Token::LBrace)?;
         let mut items = vec![];
         loop {
@@ -618,23 +575,77 @@ impl Parser {
             } else {
                 None
             };
-            items.push(ExportItem {
-                name,
-                alias,
-                span: item_start.merge(self.previous_span()),
-            });
+            let span = item_start.merge(self.previous_span());
+            items.push((name, alias, span));
 
             if !self.match_token(&Token::Comma) {
                 break;
             }
         }
         self.expect(Token::RBrace)?;
+        Ok(items)
+    }
+
+    /// Parse import declaration
+    fn parse_import(&mut self) -> Result<DeclarationKind, ParseError> {
+        self.expect(Token::Import)?;
+
+        let items = self
+            .parse_named_alias_list()?
+            .into_iter()
+            .map(|(name, alias, span)| ImportItem { name, alias, span })
+            .collect();
+
+        self.expect(Token::From)?;
+        let source = if let Token::StringLiteral(s) = self.peek() {
+            let s = s.clone();
+            self.advance();
+            s
+        } else {
+            return Err(self.error(ERR_EXPECTED_MODULE_SOURCE));
+        };
+
+        self.expect(Token::Semicolon)?;
+
+        Ok(DeclarationKind::Import(ImportDecl { items, source }))
+    }
+
+    /// Parse export list: export { X, Y as Z };
+    fn parse_export_list(&mut self) -> Result<DeclarationKind, ParseError> {
+        let items = self
+            .parse_named_alias_list()?
+            .into_iter()
+            .map(|(name, alias, span)| ExportItem { name, alias, span })
+            .collect();
+
         self.expect(Token::Semicolon)?;
 
         Ok(DeclarationKind::ExportList(items))
     }
 
-    /// Parse annotations
+    /// Parse a single annotation argument: `key = value` (named) or `value` (positional).
+    fn parse_annotation_arg(&mut self) -> Result<AnnotationArg, ParseError> {
+        if let Token::Identifier(key) = &self.peek() {
+            let key = key.clone();
+            let saved_pos = self.pos();
+            self.advance();
+            if self.check(&Token::Assign) {
+                self.advance();
+                let value = self.parse_expression()?;
+                Ok(AnnotationArg::Named { name: key, value })
+            } else {
+                // Not a named arg, backtrack and parse as positional
+                self.set_pos(saved_pos);
+                let value = self.parse_expression()?;
+                Ok(AnnotationArg::Positional(value))
+            }
+        } else {
+            let value = self.parse_expression()?;
+            Ok(AnnotationArg::Positional(value))
+        }
+    }
+
+    /// Parse annotations: `@Name` or `@Name(args, ...)` repeated.
     fn parse_annotations(&mut self) -> Result<Vec<Annotation>, ParseError> {
         let mut annotations = vec![];
 
@@ -647,25 +658,7 @@ impl Parser {
                 let mut annotation_args = vec![];
                 if !self.check(&Token::RParen) {
                     loop {
-                        if let Token::Identifier(key) = &self.peek() {
-                            let key = key.clone();
-                            let saved_pos = self.pos();
-                            self.advance();
-                            if self.check(&Token::Assign) {
-                                self.advance();
-                                let value = self.parse_expression()?;
-                                annotation_args.push(AnnotationArg::Named { name: key, value });
-                            } else {
-                                // Not a named arg, backtrack and parse as positional
-                                self.set_pos(saved_pos);
-                                let value = self.parse_expression()?;
-                                annotation_args.push(AnnotationArg::Positional(value));
-                            }
-                        } else {
-                            let value = self.parse_expression()?;
-                            annotation_args.push(AnnotationArg::Positional(value));
-                        }
-
+                        annotation_args.push(self.parse_annotation_arg()?);
                         if !self.match_token(&Token::Comma) {
                             break;
                         }
@@ -677,11 +670,7 @@ impl Parser {
                 vec![]
             };
 
-            annotations.push(Annotation {
-                name,
-                args,
-                span: start,
-            });
+            annotations.push(Annotation { name, args, span: start });
         }
 
         Ok(annotations)

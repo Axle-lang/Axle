@@ -1,5 +1,5 @@
 use crate::error::ParseError;
-use crate::operator::{infix_binding_power, postfix_binding_power};
+use crate::operator::{compound_to_binary_op, infix_binding_power, postfix_binding_power};
 use crate::parser::Parser;
 use axle_ast::Token;
 use axle_ast::{
@@ -16,7 +16,7 @@ impl Parser {
         self.parse_expression_bp(0)
     }
 
-    /// Parse expression with binding power (Pratt parser)
+    /// Parse expression with binding power (Pratt parser — main loop)
     pub fn parse_expression_bp(&mut self, min_bp: u8) -> Result<Expression, ParseError> {
         let start = self.current_span();
         let mut left = self.parse_prefix()?;
@@ -24,131 +24,15 @@ impl Parser {
         loop {
             let token = self.peek().clone();
 
-            // Postfix: x.y, x[i], x(args), x++, x--
             if let Some(bp) = postfix_binding_power(&token) {
-                if bp < min_bp {
-                    break;
-                }
+                if bp < min_bp { break; }
                 left = self.parse_postfix(left)?;
                 continue;
             }
 
-            // Infix: +, -, *, ==, etc.
             if let Some((l_bp, r_bp)) = infix_binding_power(&token) {
-                if l_bp < min_bp {
-                    break;
-                }
-
-                match &token {
-                    Token::Question => {
-                        self.advance();
-                        let then_expr = self.parse_expression_bp(0)?;
-                        self.expect(Token::Colon)?;
-                        let else_expr = self.parse_expression_bp(r_bp)?;
-                        left = self.make_expr(
-                            ExpressionKind::Ternary {
-                                condition: Box::new(left),
-                                then_expr: Box::new(then_expr),
-                                else_expr: Box::new(else_expr),
-                            },
-                            start,
-                        );
-                        continue;
-                    }
-                    Token::As => {
-                        self.advance();
-                        let target_type = self.parse_type()?;
-                        left = self.make_expr(
-                            ExpressionKind::Cast {
-                                expr: Box::new(left),
-                                target_type,
-                            },
-                            start,
-                        );
-                        continue;
-                    }
-                    Token::Is => {
-                        self.advance();
-                        let check_type = self.parse_type()?;
-                        left = self.make_expr(
-                            ExpressionKind::TypeCheck {
-                                expr: Box::new(left),
-                                check_type,
-                            },
-                            start,
-                        );
-                        continue;
-                    }
-                    Token::NotIs => {
-                        self.advance();
-                        let check_type = self.parse_type()?;
-                        let type_check = self.make_expr(
-                            ExpressionKind::TypeCheck {
-                                expr: Box::new(left),
-                                check_type,
-                            },
-                            start,
-                        );
-                        left = self.make_expr(
-                            ExpressionKind::Unary {
-                                op: UnaryOp::LogicalNot,
-                                operand: Box::new(type_check),
-                            },
-                            start,
-                        );
-                        continue;
-                    }
-                    Token::Assign => {
-                        self.advance();
-                        let right = self.parse_expression_bp(r_bp)?;
-                        left = self.make_expr(
-                            ExpressionKind::Assignment {
-                                target: Box::new(left),
-                                value: Box::new(right),
-                            },
-                            start,
-                        );
-                        continue;
-                    }
-                    Token::PlusAssign
-                    | Token::MinusAssign
-                    | Token::StarAssign
-                    | Token::SlashAssign
-                    | Token::PercentAssign => {
-                        let op = match &token {
-                            Token::PlusAssign => axle_ast::BinaryOp::Add,
-                            Token::MinusAssign => axle_ast::BinaryOp::Sub,
-                            Token::StarAssign => axle_ast::BinaryOp::Mul,
-                            Token::SlashAssign => axle_ast::BinaryOp::Div,
-                            Token::PercentAssign => axle_ast::BinaryOp::Mod,
-                            _ => unreachable!(),
-                        };
-                        self.advance();
-                        let right = self.parse_expression_bp(r_bp)?;
-                        left = self.make_expr(
-                            ExpressionKind::CompoundAssignment {
-                                target: Box::new(left),
-                                op,
-                                value: Box::new(right),
-                            },
-                            start,
-                        );
-                        continue;
-                    }
-                    _ => {}
-                }
-
-                self.advance();
-                let op = self.token_to_binary_op_with_span(&token)?;
-                let right = self.parse_expression_bp(r_bp)?;
-                left = self.make_expr(
-                    ExpressionKind::Binary {
-                        left: Box::new(left),
-                        op,
-                        right: Box::new(right),
-                    },
-                    start,
-                );
+                if l_bp < min_bp { break; }
+                left = self.parse_infix(left, token, r_bp, start)?;
                 continue;
             }
 
@@ -156,6 +40,125 @@ impl Parser {
         }
 
         Ok(left)
+    }
+
+    /// Dispatch infix operator: routes to specific handler based on token kind.
+    fn parse_infix(
+        &mut self,
+        left: Expression,
+        token: Token,
+        r_bp: u8,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
+        match token {
+            Token::Question => self.parse_infix_ternary(left, r_bp, start),
+            Token::As => self.parse_infix_cast(left, start),
+            Token::Is => self.parse_infix_type_check(left, false, start),
+            Token::NotIs => self.parse_infix_type_check(left, true, start),
+            Token::Assign => self.parse_infix_assignment(left, r_bp, start),
+            Token::PlusAssign
+            | Token::MinusAssign
+            | Token::StarAssign
+            | Token::SlashAssign
+            | Token::PercentAssign => self.parse_infix_compound_assign(left, token, r_bp, start),
+            _ => self.parse_infix_binary(left, token, r_bp, start),
+        }
+    }
+
+    fn parse_infix_ternary(
+        &mut self,
+        condition: Expression,
+        r_bp: u8,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
+        self.advance(); // consume '?'
+        let then_expr = self.parse_expression_bp(0)?;
+        self.expect(Token::Colon)?;
+        let else_expr = self.parse_expression_bp(r_bp)?;
+        Ok(self.make_expr(
+            ExpressionKind::Ternary {
+                condition: Box::new(condition),
+                then_expr: Box::new(then_expr),
+                else_expr: Box::new(else_expr),
+            },
+            start,
+        ))
+    }
+
+    fn parse_infix_cast(&mut self, expr: Expression, start: Span) -> Result<Expression, ParseError> {
+        self.advance(); // consume 'as'
+        let target_type = self.parse_type()?;
+        Ok(self.make_expr(ExpressionKind::Cast { expr: Box::new(expr), target_type }, start))
+    }
+
+    /// Parse `expr is Type` or `expr !is Type` (negated = true for !is).
+    fn parse_infix_type_check(
+        &mut self,
+        expr: Expression,
+        negated: bool,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
+        self.advance(); // consume 'is' or '!is'
+        let check_type = self.parse_type()?;
+        let type_check = self.make_expr(
+            ExpressionKind::TypeCheck { expr: Box::new(expr), check_type },
+            start,
+        );
+        if negated {
+            Ok(self.make_expr(
+                ExpressionKind::Unary { op: UnaryOp::LogicalNot, operand: Box::new(type_check) },
+                start,
+            ))
+        } else {
+            Ok(type_check)
+        }
+    }
+
+    fn parse_infix_assignment(
+        &mut self,
+        target: Expression,
+        r_bp: u8,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
+        self.advance(); // consume '='
+        let value = self.parse_expression_bp(r_bp)?;
+        Ok(self.make_expr(
+            ExpressionKind::Assignment { target: Box::new(target), value: Box::new(value) },
+            start,
+        ))
+    }
+
+    fn parse_infix_compound_assign(
+        &mut self,
+        target: Expression,
+        token: Token,
+        r_bp: u8,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
+        // SAFETY: token is verified as compound-assign by caller (parse_infix dispatch guard)
+        let op = compound_to_binary_op(&token).expect("token is compound-assign");
+        self.advance();
+        let value = self.parse_expression_bp(r_bp)?;
+        Ok(self.make_expr(
+            ExpressionKind::CompoundAssignment { target: Box::new(target), op, value: Box::new(value) },
+            start,
+        ))
+    }
+
+    fn parse_infix_binary(
+        &mut self,
+        left: Expression,
+        token: Token,
+        r_bp: u8,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
+        self.advance();
+        let op = self.token_to_binary_op_with_span(&token)?;
+        let right = self.parse_expression_bp(r_bp)?;
+        Ok(self.make_expr(
+            ExpressionKind::Binary { left: Box::new(left), op, right: Box::new(right) },
+            start,
+        ))
     }
 
     /// Parse prefix expression (atoms + unary)
@@ -253,37 +256,33 @@ impl Parser {
             // Match expression
             Token::Match => self.parse_match_expr(),
             // Await expression
-            Token::Await => {
-                self.advance();
-                let future = Box::new(self.parse_expression_bp(PREFIX_BINDING_POWER)?);
-                let span = start.merge(self.previous_span());
-                Ok(self.make_expr(
-                    ExpressionKind::Await {
-                        future,
-                        timeout: None,
-                    },
-                    span,
-                ))
-            }
+            Token::Await => self.parse_await_expr(start),
             // Async block expression: async { ... }
-            Token::Async => {
-                self.advance();
-                if self.check(&Token::LBrace) {
-                    let block = self.parse_block()?;
-                    let span = start.merge(self.previous_span());
-                    Ok(self.make_expr(
-                        ExpressionKind::AsyncBlock(block),
-                        span,
-                    ))
-                } else {
-                    Err(self.error("Expected { after async in expression"))
-                }
-            }
+            Token::Async => self.parse_async_block_expr(start),
             _ => Err(self.error(&format!(
                 "Unexpected token in expression: {:?}",
                 self.peek()
             ))),
         }
+    }
+
+    /// Parse `await expr` — suspends current async task until the future resolves.
+    fn parse_await_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
+        self.advance(); // consume 'await'
+        let future = Box::new(self.parse_expression_bp(PREFIX_BINDING_POWER)?);
+        let span = start.merge(self.previous_span());
+        Ok(self.make_expr(ExpressionKind::Await { future, timeout: None }, span))
+    }
+
+    /// Parse `async { block }` — an asynchronous block expression.
+    fn parse_async_block_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
+        self.advance(); // consume 'async'
+        if !self.check(&Token::LBrace) {
+            return Err(self.error("Expected '{' after 'async' in expression"));
+        }
+        let block = self.parse_block()?;
+        let span = start.merge(self.previous_span());
+        Ok(self.make_expr(ExpressionKind::AsyncBlock(block), span))
     }
 
     /// Parse identifier expression (variable, function call, struct init)
@@ -756,33 +755,11 @@ impl Parser {
 
     /// Parse match expression (no parens around value, unlike match statement)
     fn parse_match_expr(&mut self) -> Result<Expression, ParseError> {
-        use axle_ast::MatchArm;
-
         let start = self.current_span();
         self.expect(Token::Match)?;
         let value = Box::new(self.parse_expression()?);
         self.expect(Token::LBrace)?;
-
-        let mut arms = vec![];
-
-        while !self.check(&Token::RBrace) && !self.is_at_end() {
-            let arm_start = self.current_span();
-            let pattern = self.parse_pattern()?;
-            self.expect(Token::FatArrow)?;
-            let body = self.parse_expression()?;
-
-            // Optional comma or semicolon between match arms
-            if !self.check(&Token::RBrace) {
-                let _ = self.match_token(&Token::Comma) || self.match_token(&Token::Semicolon);
-            }
-
-            arms.push(MatchArm {
-                pattern,
-                body,
-                span: arm_start,
-            });
-        }
-
+        let arms = self.parse_match_arms(false)?;
         self.expect(Token::RBrace)?;
 
         Ok(self.make_expr(ExpressionKind::Match { value, arms }, start))
