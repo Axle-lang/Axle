@@ -2,7 +2,7 @@ use crate::error::ParseError;
 use crate::parser::Parser;
 use axle_ast::Token;
 use axle_ast::{
-    Block, CatchClause, ExpressionKind, ForPattern, MatchArm, Mutability, Pattern, ResourceDecl,
+    AxleType, Block, CatchClause, ExpressionKind, ForPattern, MatchArm, Mutability, Pattern, ResourceDecl,
     Span, Statement, StatementKind, SwitchCase, VariableDecl,
 };
 
@@ -24,12 +24,12 @@ impl Parser {
             Token::Match => self.parse_match(),
             Token::Break => {
                 self.advance();
-                self.expect(Token::Semicolon)?;
+                self.match_token(&Token::Semicolon);
                 Ok(Statement::new(StatementKind::Break, start))
             }
             Token::Continue => {
                 self.advance();
-                self.expect(Token::Semicolon)?;
+                self.match_token(&Token::Semicolon);
                 Ok(Statement::new(StatementKind::Continue, start))
             }
             Token::Return => self.parse_return(),
@@ -42,7 +42,7 @@ impl Parser {
             Token::Super => {
                 self.advance();
                 let args = self.parse_call_args()?;
-                self.expect(Token::Semicolon)?;
+                self.match_token(&Token::Semicolon);
                 Ok(Statement::new(StatementKind::SuperCall { args }, start))
             }
             _ if self.is_variable_decl_start() => {
@@ -55,7 +55,7 @@ impl Parser {
             }
             _ => {
                 let expr = self.parse_expression()?;
-                self.expect(Token::Semicolon)?;
+                self.match_token(&Token::Semicolon);
                 Ok(Statement::new(StatementKind::Expression(expr), start))
             }
         }
@@ -710,10 +710,15 @@ impl Parser {
 
         // Handle TypeScript-like "let" keyword
         if self.match_token(&Token::Let) {
-            // After "let", expect: "name : type = value"
+            // After "let", expect: "name" or "name : type", then optional "= value"
             let name = self.expect_identifier()?;
-            self.expect(Token::Colon)?;
-            let var_type = self.parse_type()?;
+
+            // Type annotation is optional; can be inferred from initializer
+            let var_type = if self.match_token(&Token::Colon) {
+                Some(self.parse_type()?)
+            } else {
+                None
+            };
 
             let initializer = if self.match_token(&Token::Assign) {
                 Some(self.parse_expression()?)
@@ -721,11 +726,12 @@ impl Parser {
                 None
             };
 
-            self.expect(Token::Semicolon)?;
+            // Semicolon is optional (for newline-based syntax)
+            self.match_token(&Token::Semicolon);
 
             return Ok(VariableDecl {
                 name,
-                var_type: Some(var_type),
+                var_type,
                 initializer,
                 mutability: Mutability::Mutable,
                 is_shared: false,
@@ -738,10 +744,15 @@ impl Parser {
         // Parse optional modifiers (const, shared, atomic, volatile)
         let (is_const, is_shared, is_atomic, is_volatile) = self.parse_variable_modifiers();
 
-        // Official syntax: "name : type"
+        // Official syntax: "name : type" or "name" with inferred type
         let name = self.expect_identifier()?;
-        self.expect(Token::Colon)?;
-        let mut var_type = self.parse_type()?;
+
+        // Type annotation is optional in new syntax
+        let mut var_type = if self.match_token(&Token::Colon) {
+            self.parse_type()?
+        } else {
+            AxleType::Inferred  // Type will be inferred later
+        };
 
         // Handle C-style array declaration: int name[] or int name[size]
         var_type = self.parse_array_suffix(var_type)?;
@@ -753,7 +764,8 @@ impl Parser {
             None
         };
 
-        self.expect(Token::Semicolon)?;
+        // Semicolon is optional (for newline-based syntax)
+        self.match_token(&Token::Semicolon);
 
         // Determine mutability: const = immutable, otherwise mutable
         let mutability = if is_const {

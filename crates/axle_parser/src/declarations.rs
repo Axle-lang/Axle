@@ -62,13 +62,15 @@ impl Parser {
         }
     }
 
-    fn parse_field_separator(&mut self, context: &str) -> Result<(), ParseError> {
-        if !self.check(&Token::RBrace)
-            && !self.match_token(&Token::Comma)
-            && !self.match_token(&Token::Semicolon)
-        {
-            return Err(self.error(&format!("Expected ',' or ';' after {} field", context)));
-        }
+    fn parse_field_separator(&mut self, _context: &str) -> Result<(), ParseError> {
+        // Field separators are optional — fields can be followed by:
+        // - closing brace (end of struct)
+        // - comma (explicit separator)
+        // - semicolon (explicit separator)
+        // - EOF or next field (implicit, no separator needed)
+        // So we just try to match comma or semicolon if present, but don't error if missing
+        self.match_token(&Token::Comma);
+        self.match_token(&Token::Semicolon);
         Ok(())
     }
 
@@ -186,8 +188,12 @@ impl Parser {
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
 
-        self.expect(Token::Colon)?;
-        let return_type = self.parse_type()?;
+        // Return type is optional; if no colon, default to void
+        let return_type = if self.match_token(&Token::Colon) {
+            self.parse_type()?
+        } else {
+            AxleType::Void
+        };
 
         let throws = if self.match_token(&Token::Throws) {
             self.parse_exception_list()?
