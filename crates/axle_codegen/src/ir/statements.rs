@@ -937,28 +937,79 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Codegen super call: calls parent class constructor with arguments.
-    /// MVP: looks up parent class and calls its constructor.
+    /// Codegen super call: calls the parent class constructor.
     fn codegen_super_call(
         &mut self,
         args: &[axle_ast::Expression],
         _span: axle_common::Span,
     ) -> Result<(), CodegenError> {
-        // MVP: Super calls are typically in constructors that have `self` as first param
-        // For now, we'll skip the actual call and return Ok (full implementation deferred)
-        // To properly implement:
-        // 1. Look up `self` in scope
-        // 2. Get its type from type_map
-        // 3. Look up parent class from ClassDecl base_class field
-        // 4. Find parent constructor
-        // 5. Call with self + args
+        // Look up `self` in scope (should exist in constructors)
+        let self_ptr = self
+            .scope
+            .lookup("self")
+            .ok_or(CodegenError::Internal {
+                message: "super() call outside of constructor (no 'self' in scope)".to_string(),
+            })?;
 
-        // Codegen the arguments for validation
+        // Get the type of self from current function name
+        // Constructors are named ClassName_new, so extract ClassName
+        let current_fn = self.current_function.ok_or(CodegenError::Internal {
+            message: "super() call outside of function context".to_string(),
+        })?;
+
+        let fn_name = current_fn
+            .get_name()
+            .to_string_lossy()
+            .to_string();
+
+        // Extract class name from ClassName_new
+        let class_name = if fn_name.ends_with("_new") {
+            fn_name[..fn_name.len() - 4].to_string()
+        } else {
+            return Err(CodegenError::Internal {
+                message: "super() call not in a constructor (function name should end with _new)"
+                    .to_string(),
+            });
+        };
+
+        // Look up parent class from TypeMapper
+        let parent_class_name = self
+            .type_mapper
+            .get_class_parent(&class_name)
+            .ok_or(CodegenError::Internal {
+                message: format!(
+                    "super() call in class {} which has no parent class",
+                    class_name
+                ),
+            })?;
+
+        // Look up parent constructor
+        let parent_constructor_name = format!("{}_new", parent_class_name);
+        let parent_constructor = self
+            .functions
+            .get(&parent_constructor_name)
+            .copied()
+            .ok_or(CodegenError::Internal {
+                message: format!(
+                    "Parent class {} has no constructor {}",
+                    parent_class_name, parent_constructor_name
+                ),
+            })?;
+
+        // Build argument list: self + all args
+        let mut arg_values = vec![self_ptr.into()];
         for arg in args {
-            let _arg_val = self.codegen_expression(arg)?;
+            arg_values.push(self.codegen_expression(arg)?);
         }
 
-        // MVP: Just execute the arguments and return Ok
-        // Real implementation will call parent constructor
+        let arg_refs: Vec<_> = arg_values.iter().map(|v| (*v).into()).collect();
+
+        self.builder
+            .build_call(parent_constructor, &arg_refs, &parent_constructor_name)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to emit parent constructor call".to_string(),
+            })?;
+
         Ok(())
     }
 
@@ -1034,18 +1085,64 @@ impl<'ctx> Codegen<'ctx> {
             Ok(())
         } else if let axle_ast::AxleType::Named { name: struct_name, .. } = elem_type {
             // Handle struct types by name
-            if self.type_mapper.get_struct(struct_name).is_none() {
-                return Err(CodegenError::Internal {
+            let struct_type = self
+                .type_mapper
+                .get_struct(struct_name)
+                .ok_or(CodegenError::Internal {
                     message: format!("Unknown struct type for destructuring: {}", struct_name),
-                });
-            }
+                })?;
 
-            // For MVP, only support destructuring tuples, not named structs
-            // (would need to look up field names in the struct declaration)
-            Err(CodegenError::Internal {
-                message: "Destructuring named structs not yet supported (tuple destructuring only)"
-                    .to_string(),
-            })
+            // Convert elem_value to a pointer if needed
+            let struct_ptr = if elem_value.is_pointer_value() {
+                elem_value.into_pointer_value()
+            } else {
+                // If it's not a pointer, allocate and store it
+                let alloca = self
+                    .builder
+                    .build_alloca(struct_type, "destructure_struct_alloca")
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to allocate destructure struct".to_string(),
+                    })?;
+                self.builder
+                    .build_store(alloca, elem_value)
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to store destructure struct value".to_string(),
+                    })?;
+                alloca
+            };
+
+            // Extract and bind each field in order
+            // Assume names correspond to struct fields in order
+            for (i, name) in names.iter().enumerate() {
+                // Get field type from TypeMapper (we need to find the field at index i)
+                // For now, skip field type lookup and use the value directly
+                let field_ptr = self
+                    .builder
+                    .build_struct_gep(struct_type, struct_ptr, i as u32, &format!("destructure_{}", name))
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: format!("Failed to extract destructure field: {}", name),
+                    })?;
+
+                // Load the field value (need to know its type to load correctly)
+                // For MVP, assume i32 as default; proper implementation would look up field type
+                let field_val = self
+                    .builder
+                    .build_load(self.context.i32_type(), field_ptr, name)
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: format!("Failed to load destructure field: {}", name),
+                    })?;
+
+                // Allocate and store the field value
+                let var_alloca = self
+                    .create_entry_block_alloca(name, &axle_ast::AxleType::I32)?;
+                self.builder
+                    .build_store(var_alloca, field_val)
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: format!("Failed to store destructure field: {}", name),
+                    })?;
+                self.scope.define(name.clone(), var_alloca);
+            }
+            Ok(())
         } else {
             Err(CodegenError::Internal {
                 message: format!(

@@ -1,34 +1,71 @@
 use crate::codegen::Codegen;
 use crate::error::CodegenError;
 use axle_ast::Expression;
+use inkwell::basic_block::BasicBlock;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
-    /// Codegen switch statement.
+    /// Codegen switch statement with proper case dispatching.
     pub fn codegen_switch(
         &mut self,
         value: &Expression,
         cases: &[axle_ast::SwitchCase],
         default: &Option<axle_ast::Block>,
     ) -> Result<(), CodegenError> {
-        let _test_val = self.codegen_expression(value)?;
+        // Evaluate the switch value
+        let switch_val = self.codegen_expression(value)?;
 
         let function = self.current_function.ok_or(CodegenError::Internal {
             message: "Switch outside function context".to_string(),
         })?;
 
-        // Create merge block
+        // Create blocks
         let merge_bb = self.context.append_basic_block(function, "switch_merge");
+        let default_bb = self.context.append_basic_block(function, "switch_default");
 
-        // Codegen each case body (MVP: simple sequential execution)
+        // Create case blocks and collect (value, block) pairs
+        let mut case_blocks = Vec::new();
         for (i, case) in cases.iter().enumerate() {
             let case_bb = self
                 .context
                 .append_basic_block(function, &format!("switch_case_{}", i));
+            case_blocks.push((case, case_bb));
+        }
 
+        // Build the switch instruction with all case values
+        // Note: this requires integer values, so we assume switch values are integers
+        let mut switch_cases = Vec::new();
+        for (case, case_bb) in case_blocks.iter() {
+            // Evaluate case value (should be a constant integer for proper switch)
+            match &case.value.kind {
+                axle_ast::ExpressionKind::IntLiteral(n) => {
+                    let case_val = self.context.i32_type().const_int(*n as u64, true);
+                    switch_cases.push((case_val, *case_bb));
+                }
+                _ => {
+                    // Non-constant case value: fallback to if/else chain
+                    // For now, skip this and just use a default behavior
+                    return Err(CodegenError::Internal {
+                        message: "Non-constant switch cases not yet supported".to_string(),
+                    });
+                }
+            }
+        }
+
+        // Build switch instruction
+        let switch_val_int = switch_val.into_int_value();
+        self.builder
+            .build_switch(switch_val_int, default_bb, &switch_cases)
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to build switch instruction".to_string(),
+            })?;
+
+        // Codegen case bodies
+        for (case, case_bb) in case_blocks {
             self.builder.position_at_end(case_bb);
             self.codegen_block(&case.body)?;
 
+            // Add unconditional branch to merge if no terminator
             if self
                 .builder
                 .get_insert_block()
@@ -45,8 +82,6 @@ impl<'ctx> Codegen<'ctx> {
         }
 
         // Codegen default body
-        let default_bb = self.context.append_basic_block(function, "switch_default");
-
         self.builder.position_at_end(default_bb);
         if let Some(default_block) = default {
             self.codegen_block(default_block)?;
@@ -72,6 +107,7 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Codegen match expression: match value { arm1, arm2, ... }.
+    /// Uses if/else chain to dispatch to correct arm, then phi node to merge values.
     pub fn codegen_match(
         &mut self,
         value: &Expression,
@@ -83,10 +119,135 @@ impl<'ctx> Codegen<'ctx> {
             });
         }
 
-        let _test_val = self.codegen_expression(value)?;
+        let function = self.current_function.ok_or(CodegenError::Internal {
+            message: "Match outside function context".to_string(),
+        })?;
 
-        // For MVP, just evaluate and return the first arm's body
-        self.codegen_expression(&arms[0].body)
+        // Evaluate the match value (once, at the beginning)
+        let test_val = self.codegen_expression(value)?;
+
+        // Save current block for branching
+        let entry_bb = self.builder.get_insert_block().ok_or(CodegenError::Internal {
+            message: "No current basic block for match".to_string(),
+        })?;
+
+        // Create merge block for phi node
+        let merge_bb = self.context.append_basic_block(function, "match_merge");
+
+        // Create blocks for each arm
+        let arm_bbs: Vec<BasicBlock> = arms
+            .iter()
+            .enumerate()
+            .map(|(i, _)| {
+                self.context
+                    .append_basic_block(function, &format!("match_arm_{}", i))
+            })
+            .collect();
+
+        // Generate each arm body
+        let mut arm_values: Vec<(BasicValueEnum<'ctx>, BasicBlock<'ctx>)> = Vec::new();
+        for (arm, arm_bb) in arms.iter().zip(arm_bbs.iter()) {
+            self.builder.position_at_end(*arm_bb);
+
+            // Generate the arm body expression
+            let arm_val = self.codegen_expression(&arm.body)?;
+            arm_values.push((arm_val, *arm_bb));
+
+            // Branch to merge if no terminator
+            if self.builder.get_insert_block().unwrap().get_terminator().is_none() {
+                self.builder
+                    .build_unconditional_branch(merge_bb)
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to branch to merge block".to_string(),
+                    })?;
+            }
+        }
+
+        // Build dispatch logic (if/else chain)
+        self.builder.position_at_end(entry_bb);
+        let mut current_bb = entry_bb;
+
+        for (i, arm) in arms.iter().enumerate() {
+            self.builder.position_at_end(current_bb);
+
+            let is_last = i == arms.len() - 1;
+
+            if is_last {
+                // Last arm, always jump to it
+                self.builder
+                    .build_unconditional_branch(arm_bbs[i])
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to branch to last arm".to_string(),
+                    })?;
+            } else {
+                // Match condition
+                match &arm.pattern {
+                    axle_ast::Pattern::Literal(expr) => {
+                        // Compare with pattern value
+                        let pattern_val = self.codegen_expression(expr)?;
+                        let cond = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::EQ,
+                                test_val.into_int_value(),
+                                pattern_val.into_int_value(),
+                                "match_cond",
+                            )
+                            .map_err(|_| CodegenError::LlvmError {
+                                message: "Failed to compare match values".to_string(),
+                            })?;
+
+                        // Create block for next condition check
+                        let next_bb = self
+                            .context
+                            .append_basic_block(function, &format!("match_check_{}", i + 1));
+
+                        self.builder
+                            .build_conditional_branch(cond, arm_bbs[i], next_bb)
+                            .map_err(|_| CodegenError::LlvmError {
+                                message: "Failed to branch on match condition".to_string(),
+                            })?;
+
+                        current_bb = next_bb;
+                    }
+                    axle_ast::Pattern::Wildcard | axle_ast::Pattern::Binding(_) => {
+                        // Wildcard always matches
+                        self.builder
+                            .build_unconditional_branch(arm_bbs[i])
+                            .map_err(|_| CodegenError::LlvmError {
+                                message: "Failed to branch to matching arm".to_string(),
+                            })?;
+                    }
+                    axle_ast::Pattern::Variant { .. } => {
+                        return Err(CodegenError::Internal {
+                            message: "Enum variant matching not yet implemented".to_string(),
+                        });
+                    }
+                }
+            }
+        }
+
+        // Position at merge block and create phi node
+        self.builder.position_at_end(merge_bb);
+
+        if !arm_values.is_empty() {
+            let phi = self
+                .builder
+                .build_phi(arm_values[0].0.get_type(), "match_result")
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to create phi node".to_string(),
+                })?;
+
+            for (val, bb) in arm_values {
+                phi.add_incoming(&[(&val, bb)]);
+            }
+
+            Ok(phi.as_basic_value())
+        } else {
+            Err(CodegenError::Internal {
+                message: "No arms in match expression".to_string(),
+            })
+        }
     }
 }
 

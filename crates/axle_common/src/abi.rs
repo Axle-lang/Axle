@@ -37,6 +37,7 @@ pub mod fn_name {
     pub const I64_TO_STRING: &str = "axle_i64_to_string";
     pub const F64_TO_STRING: &str = "axle_f64_to_string";
     pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
+    pub const CHAR_TO_STRING: &str = "axle_char_to_string";
 
     // Memory/ownership functions
     pub const ARENA_ALLOCATE: &str = "arena_allocate";
@@ -79,6 +80,7 @@ pub mod symbol {
     pub const I64_TO_STRING: &str = "axle_i64_to_string";
     pub const F64_TO_STRING: &str = "axle_f64_to_string";
     pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
+    pub const CHAR_TO_STRING: &str = "axle_char_to_string";
 
     // Memory/ownership functions
     pub const ARENA_ALLOCATE: &str = "axle_arena_allocate";
@@ -114,6 +116,7 @@ pub fn resolve_symbol(axle_name: &str) -> &'static str {
         fn_name::I64_TO_STRING => symbol::I64_TO_STRING,
         fn_name::F64_TO_STRING => symbol::F64_TO_STRING,
         fn_name::BOOL_TO_STRING => symbol::BOOL_TO_STRING,
+        fn_name::CHAR_TO_STRING => symbol::CHAR_TO_STRING,
         fn_name::ARENA_ALLOCATE => symbol::ARENA_ALLOCATE,
         fn_name::ARENA_RESET => symbol::ARENA_RESET,
         fn_name::REFCOUNT_INCREMENT => symbol::REFCOUNT_INCREMENT,

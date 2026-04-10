@@ -12,6 +12,12 @@ pub struct TypeMapper<'ctx> {
     context: &'ctx Context,
     /// Cache of named types (structs, classes)
     named_types: HashMap<String, inkwell::types::StructType<'ctx>>,
+    /// Field metadata: struct_name → [(field_name, field_type)]
+    struct_fields: HashMap<String, Vec<(String, AxleType)>>,
+    /// Size cache for structs (computed from field sizes)
+    struct_sizes: HashMap<String, u64>,
+    /// Class inheritance: class_name → parent_class_name
+    class_parents: HashMap<String, String>,
 }
 
 impl<'ctx> TypeMapper<'ctx> {
@@ -20,6 +26,9 @@ impl<'ctx> TypeMapper<'ctx> {
         Self {
             context,
             named_types: HashMap::new(),
+            struct_fields: HashMap::new(),
+            struct_sizes: HashMap::new(),
+            class_parents: HashMap::new(),
         }
     }
 
@@ -31,6 +40,44 @@ impl<'ctx> TypeMapper<'ctx> {
     /// Get a previously registered named type.
     pub fn get_struct(&self, name: &str) -> Option<inkwell::types::StructType<'ctx>> {
         self.named_types.get(name).copied()
+    }
+
+    /// Register field metadata for a struct/class (names and types of fields).
+    pub fn register_struct_fields(&mut self, name: String, fields: Vec<(String, AxleType)>) {
+        // Compute size: sum of field sizes
+        let size: u64 = fields.iter()
+            .map(|(_, ty)| self.size_of_type(ty))
+            .sum();
+        self.struct_sizes.insert(name.clone(), size);
+        self.struct_fields.insert(name, fields);
+    }
+
+    /// Find the index of a field by name in a struct/class.
+    pub fn get_field_index(&self, struct_name: &str, field_name: &str) -> Option<u32> {
+        self.struct_fields
+            .get(struct_name)?
+            .iter()
+            .position(|(n, _)| n == field_name)
+            .map(|i| i as u32)
+    }
+
+    /// Get the type of a field by name in a struct/class.
+    pub fn get_field_type_by_name(&self, struct_name: &str, field_name: &str) -> Option<AxleType> {
+        self.struct_fields
+            .get(struct_name)?
+            .iter()
+            .find(|(n, _)| n == field_name)
+            .map(|(_, t)| t.clone())
+    }
+
+    /// Register a class's parent class.
+    pub fn register_class_parent(&mut self, class_name: String, parent_name: String) {
+        self.class_parents.insert(class_name, parent_name);
+    }
+
+    /// Get a class's parent class name.
+    pub fn get_class_parent(&self, class_name: &str) -> Option<String> {
+        self.class_parents.get(class_name).cloned()
     }
 
     /// Map an Axle type to an LLVM BasicType.
@@ -177,7 +224,15 @@ impl<'ctx> TypeMapper<'ctx> {
             AxleType::Char => 4,
             AxleType::String => 16, // 8 bytes ptr + 8 bytes len
             AxleType::Pointer(_) => 8,
-            _ => 0, // Should not happen after semantic analysis
+            AxleType::Nullable(_) => 8, // Either a ptr (null) or a struct with bool + value
+            AxleType::Array { element_type, size: Some(n) } => {
+                self.size_of_type(element_type) * n
+            }
+            AxleType::Named { name, .. } => {
+                // Look up precomputed size from struct_sizes
+                self.struct_sizes.get(name).copied().unwrap_or(0)
+            }
+            _ => 0, // Void, Inferred, Tuple, Array(dynamic), Function, Error, Future, AsyncFuture
         }
     }
 
@@ -209,13 +264,20 @@ impl<'ctx> TypeMapper<'ctx> {
                 .ptr_type(Default::default())
                 .const_null()
                 .into()),
+            AxleType::Named { name, .. } => {
+                self.get_struct(name)
+                    .map(|struct_type| struct_type.const_zero().into())
+                    .ok_or(CodegenError::TypeMappingError {
+                        message: format!("Unknown struct type for default value: '{}'", name),
+                        span: None,
+                    })
+            }
             AxleType::Void
             | AxleType::Inferred
             | AxleType::Tuple(_)
             | AxleType::Array { .. }
             | AxleType::Function { .. }
-            | AxleType::Error
-            | AxleType::Named { .. } => Err(CodegenError::TypeMappingError {
+            | AxleType::Error => Err(CodegenError::TypeMappingError {
                 message: format!("Cannot create default value for type: {:?}", ty),
                 span: None,
             }),

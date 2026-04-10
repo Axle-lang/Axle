@@ -23,6 +23,15 @@ impl<'ctx> Codegen<'ctx> {
         self.type_mapper
             .register_struct(s.name.clone(), struct_type);
 
+        // Register field metadata (for field lookup)
+        let field_metadata: Vec<(String, axle_ast::AxleType)> = s
+            .fields
+            .iter()
+            .map(|f| (f.name.clone(), f.field_type.clone()))
+            .collect();
+        self.type_mapper
+            .register_struct_fields(s.name.clone(), field_metadata);
+
         Ok(())
     }
 
@@ -32,11 +41,14 @@ impl<'ctx> Codegen<'ctx> {
         let ptr_type = self.context.ptr_type(Default::default());
         let mut field_types = vec![ptr_type.into()];
 
-        // Collect remaining field types from ClassMember::Field
+        // Collect remaining field types from ClassMember::Field and register field metadata
+        let mut field_metadata: Vec<(String, axle_ast::AxleType)> = Vec::new();
+
         for member in &c.members {
             if let ClassMember::Field(field) = member {
                 let llvm_type = self.type_mapper.map_type(&field.field_type)?;
                 field_types.push(llvm_type);
+                field_metadata.push((field.name.clone(), field.field_type.clone()));
             }
         }
 
@@ -47,6 +59,16 @@ impl<'ctx> Codegen<'ctx> {
         // Register in type mapper
         self.type_mapper
             .register_struct(c.name.clone(), struct_type);
+
+        // Register field metadata (fields start at index 1 because index 0 is vtable ptr)
+        self.type_mapper
+            .register_struct_fields(c.name.clone(), field_metadata);
+
+        // Register parent class if present
+        if let Some(parent) = &c.base_class {
+            self.type_mapper
+                .register_class_parent(c.name.clone(), parent.clone());
+        }
 
         // TODO: Generate vtable for methods (Phase 8 after we have function pointers)
 
@@ -215,34 +237,70 @@ impl<'ctx> Codegen<'ctx> {
             })
     }
 
-    /// Codegen New: allocate and construct a new instance.
+    /// Codegen New: allocate and construct a new instance on the heap.
     pub fn codegen_new(
         &mut self,
         class_name: &str,
         args: &[Expression],
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        // Get the class type
-        let class_type = self
-            .type_mapper
+        // Verify the class type exists
+        self.type_mapper
             .get_struct(class_name)
             .ok_or(CodegenError::Internal {
                 message: format!("Unknown class type: '{}'", class_name),
             })?;
 
-        // Allocate memory for the class instance
-        // TODO: For now, allocate on stack. Phase 5 will add malloc support.
-        let alloca = self
-            .builder
-            .build_alloca(class_type, class_name)
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to allocate class instance".to_string(),
+        // Calculate the size of the class
+        let size = self.type_mapper.size_of_type(
+            &axle_ast::AxleType::Named {
+                name: class_name.to_string(),
+                generic_args: vec![],
+            }
+        );
+
+        // If size is 0 (not registered), use a fallback of 256 bytes
+        let alloc_size = if size == 0 { 256 } else { size };
+
+        // Call malloc to allocate on the heap
+        let malloc_fn = self
+            .runtime_fns
+            .get("malloc")
+            .copied()
+            .ok_or(CodegenError::Internal {
+                message: "malloc runtime function not declared".to_string(),
             })?;
 
-        // Look for constructor (mangled: ClassName_new or ClassName_constructor)
+        let size_val = self.context.i64_type().const_int(alloc_size, false);
+        let raw_ptr = self
+            .builder
+            .build_call(malloc_fn, &[size_val.into()], "new_ptr")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to emit malloc call".to_string(),
+            })?
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Internal {
+                message: "malloc should return a value".to_string(),
+            })?;
+
+        // Cast the raw pointer to the class type pointer
+        let class_ptr = self
+            .builder
+            .build_bit_cast(
+                raw_ptr.into_pointer_value(),
+                self.context.ptr_type(Default::default()),
+                class_name,
+            )
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to bitcast pointer".to_string(),
+            })?
+            .into_pointer_value();
+
+        // Look for constructor (mangled: ClassName_new)
         let constructor_name = format!("{}_new", class_name);
         if let Some(constructor) = self.functions.get(&constructor_name).copied() {
             // Call constructor with instance as first argument
-            let mut arg_values = vec![alloca.into()];
+            let mut arg_values = vec![class_ptr.into()];
             for arg in args {
                 arg_values.push(self.codegen_expression(arg)?);
             }
@@ -255,7 +313,7 @@ impl<'ctx> Codegen<'ctx> {
                 })?;
         }
 
-        Ok(alloca.into())
+        Ok(class_ptr.into())
     }
 
     /// Helper: Find field index by name in a struct declaration.
@@ -264,26 +322,32 @@ impl<'ctx> Codegen<'ctx> {
         struct_name: &str,
         field_name: &str,
     ) -> Result<u32, CodegenError> {
-        // TODO: Cache this in TypeMapper or similar
-        // For now, return error (caller should handle this better)
-        Err(CodegenError::Internal {
-            message: format!(
-                "Field index lookup not implemented for {}.{}",
-                struct_name, field_name
-            ),
-        })
+        // For classes, field index is offset by 1 (vtable ptr is at index 0)
+        // This is handled transparently by TypeMapper because we registered fields without the vtable
+        self.type_mapper
+            .get_field_index(struct_name, field_name)
+            .ok_or(CodegenError::Internal {
+                message: format!(
+                    "Field not found: {}.{}",
+                    struct_name, field_name
+                ),
+            })
     }
 
     /// Helper: Get the type of a field in a struct.
     fn get_field_type(
         &self,
-        _struct_name: &str,
-        _field_name: &str,
+        struct_name: &str,
+        field_name: &str,
     ) -> Result<axle_ast::AxleType, CodegenError> {
-        // TODO: Look up field type from struct declaration
-        Err(CodegenError::Internal {
-            message: "Field type lookup not implemented".to_string(),
-        })
+        self.type_mapper
+            .get_field_type_by_name(struct_name, field_name)
+            .ok_or(CodegenError::Internal {
+                message: format!(
+                    "Field type not found: {}.{}",
+                    struct_name, field_name
+                ),
+            })
     }
 }
 

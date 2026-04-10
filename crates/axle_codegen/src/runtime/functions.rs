@@ -193,6 +193,15 @@ pub fn declare_runtime_functions<'ctx>(
     };
     functions.insert(fn_name::BOOL_TO_STRING.to_string(), bool_to_string_fn);
 
+    // char_to_string(i32) -> ptr
+    let char_to_string_fn = {
+        let ptr_type = context.ptr_type(Default::default());
+        let i32_type = context.i32_type();
+        let fn_type = ptr_type.fn_type(&[i32_type.into()], false);
+        module.add_function(symbol::CHAR_TO_STRING, fn_type, None)
+    };
+    functions.insert(fn_name::CHAR_TO_STRING.to_string(), char_to_string_fn);
+
     // Memory/ownership functions
     // arena_allocate(i64) -> ptr
     let arena_allocate_fn = {
@@ -271,6 +280,7 @@ mod tests {
         assert!(funcs.contains_key(fn_name::I64_TO_STRING));
         assert!(funcs.contains_key(fn_name::F64_TO_STRING));
         assert!(funcs.contains_key(fn_name::BOOL_TO_STRING));
+        assert!(funcs.contains_key(fn_name::CHAR_TO_STRING));
 
         // Memory/ownership functions
         assert!(funcs.contains_key(fn_name::ARENA_ALLOCATE));
@@ -278,7 +288,7 @@ mod tests {
         assert!(funcs.contains_key(fn_name::REFCOUNT_INCREMENT));
         assert!(funcs.contains_key(fn_name::REFCOUNT_DECREMENT));
 
-        assert_eq!(funcs.len(), 22);
+        assert_eq!(funcs.len(), 23);
     }
 
     /// Test that malloc has the correct parameter count.

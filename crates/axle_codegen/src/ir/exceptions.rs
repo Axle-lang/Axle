@@ -5,7 +5,7 @@ use axle_ast::Expression;
 impl<'ctx> Codegen<'ctx> {
     /// Codegen throw statement.
     pub fn codegen_throw(&mut self, expr: &Expression) -> Result<(), CodegenError> {
-        let _exc_val = self.codegen_expression(expr)?;
+        let exc_val = self.codegen_expression(expr)?;
 
         // Call runtime throw function
         let throw_fn = self
@@ -16,8 +16,23 @@ impl<'ctx> Codegen<'ctx> {
                 message: "throw runtime function not declared".to_string(),
             })?;
 
+        // Convert exception value to a pointer if needed
+        let exc_ptr = if exc_val.is_pointer_value() {
+            exc_val.into_pointer_value()
+        } else {
+            // Allocate space for the exception and store it
+            let exc_type = self.get_expr_type(expr)?;
+            let alloca = self.create_entry_block_alloca("exc", &exc_type)?;
+            self.builder
+                .build_store(alloca, exc_val)
+                .map_err(|_| CodegenError::LlvmError {
+                    message: "Failed to store exception value".to_string(),
+                })?;
+            alloca
+        };
+
         self.builder
-            .build_call(throw_fn, &[], "throw")
+            .build_call(throw_fn, &[exc_ptr.into()], "throw")
             .map_err(|_| CodegenError::LlvmError {
                 message: "Failed to emit throw call".to_string(),
             })?;
@@ -97,8 +112,6 @@ impl<'ctx> Codegen<'ctx> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn test_exception_structure() {
         // Detailed exception tests require full runtime setup
