@@ -161,11 +161,22 @@ impl<'ctx> Codegen<'ctx> {
         &mut self,
         var: &axle_ast::declaration::VariableDecl,
     ) -> Result<(), CodegenError> {
-        let var_type = var.var_type.as_ref().ok_or(CodegenError::Internal {
-            message: "Variable declaration missing type".to_string(),
-        })?;
+        // Get variable type, checking type_map if the declared type is Inferred
+        let var_type = match &var.var_type {
+            Some(ty) if ty != &axle_ast::AxleType::Inferred => ty.clone(),
+            _ => {
+                // Try to get the type from type_map (set by sema type inference)
+                let key = NodeKey::new(var.span.start);
+                self.type_map
+                    .get(&key)
+                    .cloned()
+                    .ok_or(CodegenError::Internal {
+                        message: "Variable declaration missing type".to_string(),
+                    })?
+            }
+        };
 
-        let alloca = self.create_entry_block_alloca(&var.name, var_type)?;
+        let alloca = self.create_entry_block_alloca(&var.name, &var_type)?;
 
         if let Some(init) = &var.initializer {
             let value = self.codegen_expression(init)?;

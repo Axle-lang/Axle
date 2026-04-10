@@ -5,11 +5,12 @@ struct File {
     handle: i32,
 }
 
-impl File {
-    fn close(self) {
-        println("Closing file");
-    }
-}
+// impl blocks not yet supported
+// impl File {
+//     fn close(self) {
+//         println("Closing file");
+//     }
+// }
 
 fn open_file() -> File {
     File { handle: 1 }

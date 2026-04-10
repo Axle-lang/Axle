@@ -633,6 +633,8 @@ impl Analyzer {
         v: &axle_ast::VariableDecl,
         stmt_span: axle_ast::Span,
     ) -> SemanticResult<()> {
+        let mut symbol_type = v.var_type.clone().unwrap_or(AxleType::Inferred);
+
         if let Some(init) = &v.initializer {
             let init_type = self.infer_expr_type(init)?;
             if let Some(declared_type) = &v.var_type {
@@ -646,10 +648,17 @@ impl Analyzer {
                         init.span,
                     ));
                 }
+            } else if symbol_type == AxleType::Inferred {
+                // Use inferred type from initializer if no explicit type annotation
+                symbol_type = init_type.clone();
+            }
+
+            // Add inferred type to type_map so codegen can find it
+            if symbol_type != AxleType::Inferred {
+                let key = NodeKey::new(v.span.start);
+                self.type_map.insert(key, symbol_type.clone());
             }
         }
-
-        let symbol_type = v.var_type.clone().unwrap_or(AxleType::Inferred);
         let symbol = Symbol {
             name: v.name.clone(),
             kind: SymbolKind::Variable,
