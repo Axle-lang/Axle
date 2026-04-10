@@ -333,61 +333,7 @@ impl Parser {
     fn parse_for_init(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
         if self.is_variable_decl_start() {
-            // Handle let keyword
-            if self.match_token(&Token::Let) {
-                let name = self.expect_identifier()?;
-                self.expect(Token::Colon)?;
-                let var_type = self.parse_type()?;
-
-                let initializer = if self.match_token(&Token::Assign) {
-                    Some(self.parse_expression()?)
-                } else {
-                    None
-                };
-
-                let decl = VariableDecl {
-                    name,
-                    var_type: Some(var_type),
-                    mutability: Mutability::Mutable,
-                    initializer,
-                    is_shared: false,
-                    is_atomic: false,
-                    is_volatile: false,
-                    span: start,
-                };
-                return Ok(Statement::new(StatementKind::VariableDecl(decl), start));
-            }
-
-            // Parse optional modifiers: [const] [shared|atomic|volatile]
-            let (is_const, is_shared, is_atomic, is_volatile) = self.parse_variable_modifiers();
-
-            // Official syntax: name : type
-            let name = self.expect_identifier()?;
-            self.expect(Token::Colon)?;
-            let var_type = self.parse_type()?;
-
-            let initializer = if self.match_token(&Token::Assign) {
-                Some(self.parse_expression()?)
-            } else {
-                None
-            };
-
-            let mutability = if is_const {
-                Mutability::Const
-            } else {
-                Mutability::Mutable
-            };
-
-            let decl = VariableDecl {
-                name,
-                var_type: Some(var_type),
-                mutability,
-                initializer,
-                is_shared,
-                is_atomic,
-                is_volatile,
-                span: start,
-            };
+            let decl = self.parse_variable_decl_inner()?;
             Ok(Statement::new(StatementKind::VariableDecl(decl), start))
         } else {
             let expr = self.parse_expression()?;
@@ -753,7 +699,9 @@ impl Parser {
     }
 
     /// Parse variable declaration
-    pub fn parse_variable_decl(&mut self) -> Result<VariableDecl, ParseError> {
+    /// Shared logic for parsing variable declarations (used by both parse_variable_decl and parse_for_init)
+    /// Returns the VariableDecl without consuming optional semicolon
+    fn parse_variable_decl_inner(&mut self) -> Result<VariableDecl, ParseError> {
         let start = self.current_span();
 
         // Handle TypeScript-like "let" keyword
@@ -773,9 +721,6 @@ impl Parser {
             } else {
                 None
             };
-
-            // Semicolon is optional (for newline-based syntax)
-            self.match_token(&Token::Semicolon);
 
             return Ok(VariableDecl {
                 name,
@@ -811,9 +756,6 @@ impl Parser {
             None
         };
 
-        // Semicolon is optional (for newline-based syntax)
-        self.match_token(&Token::Semicolon);
-
         // Determine mutability: const = immutable, otherwise mutable
         let mutability = if is_const {
             Mutability::Const
@@ -831,6 +773,14 @@ impl Parser {
             is_volatile,
             span: start,
         })
+    }
+
+    /// Parse variable declaration with optional semicolon (at statement level)
+    pub fn parse_variable_decl(&mut self) -> Result<VariableDecl, ParseError> {
+        let decl = self.parse_variable_decl_inner()?;
+        // Semicolon is optional (for newline-based syntax)
+        self.match_token(&Token::Semicolon);
+        Ok(decl)
     }
 }
 

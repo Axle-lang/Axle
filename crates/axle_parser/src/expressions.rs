@@ -689,16 +689,8 @@ impl Parser {
             remaining = &remaining[end + 1..];
 
             // Parse interpolated expression
-            // Calculate offset from string start to this expression
             let expr_offset = s.len() - remaining.len();
-            let expr_tokens = axle_lexer::tokenize(expr_str).map_err(|lex_errors| {
-                use crate::error::lex_errors_to_parse_error;
-                lex_errors_to_parse_error(lex_errors)
-            })?;
-            let mut sub_parser = Parser::new(expr_tokens);
-            let expr = sub_parser
-                .parse_expression()
-                .map_err(|err| self.remap_sub_parser_span(err, start, expr_offset))?;
+            let expr = self.parse_interpolated_expression_inner(expr_str, start, expr_offset)?;
             parts.push(StringPart::Expression(Box::new(expr)));
         }
 
@@ -707,6 +699,32 @@ impl Parser {
         }
 
         Ok(self.make_expr(ExpressionKind::StringInterpolation(parts), start))
+    }
+
+    /// Parse a single interpolated expression within a string literal.
+    /// Isolates re-entrant lexer + parser invocation with proper error remapping.
+    ///
+    /// # Arguments
+    /// * `expr_str` - The expression code to parse (without `${` and `}`)
+    /// * `string_start` - Span of the containing string literal in source
+    /// * `expr_offset` - Byte offset of expression start within the string content
+    ///
+    /// # Returns
+    /// Parsed expression with spans remapped to source coordinates
+    fn parse_interpolated_expression_inner(
+        &self,
+        expr_str: &str,
+        string_start: Span,
+        expr_offset: usize,
+    ) -> Result<Expression, ParseError> {
+        let expr_tokens = axle_lexer::tokenize(expr_str).map_err(|lex_errors| {
+            use crate::error::lex_errors_to_parse_error;
+            lex_errors_to_parse_error(lex_errors)
+        })?;
+        let mut sub_parser = Parser::new(expr_tokens);
+        sub_parser
+            .parse_expression()
+            .map_err(|err| self.remap_sub_parser_span(err, string_start, expr_offset))
     }
 
     /// Remap error span from sub-parser coordinates to source coordinates
