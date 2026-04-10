@@ -417,6 +417,14 @@ mod tests {
         let context = Context::create();
         let mut codegen = Codegen::new(&context, "test");
 
+        // Create a dummy function context for alloca
+        let i32_type = context.i32_type();
+        let fn_type = i32_type.fn_type(&[], false);
+        let func = codegen.module.add_function("test_func", fn_type, None);
+        let entry_bb = context.append_basic_block(func, "entry");
+        codegen.builder.position_at_end(entry_bb);
+        codegen.current_function = Some(func);
+
         // Create a simple Point struct
         let strct = StructDecl {
             name: "Point".to_string(),
@@ -437,10 +445,14 @@ mod tests {
 
         codegen.declare_struct_type(&strct).unwrap();
 
-        // Create field init
+        // Create field init with type info
         let field_init = FieldInit {
             name: "x".to_string(),
-            value: Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2)),
+            value: Expression::with_type(
+                ExpressionKind::IntLiteral(42),
+                Span::new(0, 2),
+                axle_ast::AxleType::I32,
+            ),
             span: Span::dummy(),
         };
 

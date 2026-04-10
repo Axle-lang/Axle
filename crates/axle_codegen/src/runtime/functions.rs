@@ -166,38 +166,45 @@ pub fn declare_runtime_functions<'ctx>(
     };
     functions.insert(fn_name::STRING_CONCAT.to_string(), string_concat_fn);
 
-    // i64_to_string(i64) -> ptr
+    // i64_to_string(i64) -> {ptr, i64}  (String struct)
     let i64_to_string_fn = {
         let ptr_type = context.ptr_type(Default::default());
         let i64_type = context.i64_type();
-        let fn_type = ptr_type.fn_type(&[i64_type.into()], false);
+        let string_struct = context.struct_type(&[ptr_type.into(), i64_type.into()], false);
+        let fn_type = string_struct.fn_type(&[i64_type.into()], false);
         module.add_function(symbol::I64_TO_STRING, fn_type, None)
     };
     functions.insert(fn_name::I64_TO_STRING.to_string(), i64_to_string_fn);
 
-    // f64_to_string(f64) -> ptr
+    // f64_to_string(f64) -> {ptr, i64}  (String struct)
     let f64_to_string_fn = {
         let ptr_type = context.ptr_type(Default::default());
+        let i64_type = context.i64_type();
         let f64_type = context.f64_type();
-        let fn_type = ptr_type.fn_type(&[f64_type.into()], false);
+        let string_struct = context.struct_type(&[ptr_type.into(), i64_type.into()], false);
+        let fn_type = string_struct.fn_type(&[f64_type.into()], false);
         module.add_function(symbol::F64_TO_STRING, fn_type, None)
     };
     functions.insert(fn_name::F64_TO_STRING.to_string(), f64_to_string_fn);
 
-    // bool_to_string(i1) -> ptr
+    // bool_to_string(i1) -> {ptr, i64}  (String struct)
     let bool_to_string_fn = {
         let ptr_type = context.ptr_type(Default::default());
+        let i64_type = context.i64_type();
         let bool_type = context.bool_type();
-        let fn_type = ptr_type.fn_type(&[bool_type.into()], false);
+        let string_struct = context.struct_type(&[ptr_type.into(), i64_type.into()], false);
+        let fn_type = string_struct.fn_type(&[bool_type.into()], false);
         module.add_function(symbol::BOOL_TO_STRING, fn_type, None)
     };
     functions.insert(fn_name::BOOL_TO_STRING.to_string(), bool_to_string_fn);
 
-    // char_to_string(i32) -> ptr
+    // char_to_string(i32) -> {ptr, i64}  (String struct)
     let char_to_string_fn = {
         let ptr_type = context.ptr_type(Default::default());
+        let i64_type = context.i64_type();
         let i32_type = context.i32_type();
-        let fn_type = ptr_type.fn_type(&[i32_type.into()], false);
+        let string_struct = context.struct_type(&[ptr_type.into(), i64_type.into()], false);
+        let fn_type = string_struct.fn_type(&[i32_type.into()], false);
         module.add_function(symbol::CHAR_TO_STRING, fn_type, None)
     };
     functions.insert(fn_name::CHAR_TO_STRING.to_string(), char_to_string_fn);

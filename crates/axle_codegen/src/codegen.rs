@@ -195,7 +195,18 @@ impl<'ctx> Codegen<'ctx> {
     /// The type_map is populated by semantic analysis and keyed by expression span.start.
     pub fn get_expr_type(&self, expr: &axle_ast::Expression) -> Result<AxleType, CodegenError> {
         let key = NodeKey::new(expr.span.start);
-        self.type_map.get(&key).cloned().ok_or(CodegenError::Internal {
+
+        // Try type_map first (primary source of truth from semantic analysis)
+        if let Some(ty) = self.type_map.get(&key) {
+            return Ok(ty.clone());
+        }
+
+        // Fallback to Expression's resolved_type (for unit tests and standalone expressions)
+        if let Some(ty) = &expr.resolved_type {
+            return Ok(ty.clone());
+        }
+
+        Err(CodegenError::Internal {
             message: format!("Type not found for expression at span {}", expr.span.start),
         })
     }

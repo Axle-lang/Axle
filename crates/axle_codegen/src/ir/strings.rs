@@ -267,6 +267,14 @@ mod tests {
         let context = Context::create();
         let mut codegen = Codegen::new(&context, "test");
 
+        // Create a dummy function context for LLVM instruction building
+        let i32_type = context.i32_type();
+        let fn_type = i32_type.fn_type(&[], false);
+        let func = codegen.module.add_function("test_interp", fn_type, None);
+        let entry_bb = context.append_basic_block(func, "entry");
+        codegen.builder.position_at_end(entry_bb);
+        codegen.current_function = Some(func);
+
         let expr = Expression::with_type(
             ExpressionKind::IntLiteral(42),
             Span::dummy(),

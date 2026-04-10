@@ -200,6 +200,14 @@ mod tests {
         let context = Context::create();
         let mut codegen = Codegen::new(&context, "test");
 
+        // Create a dummy function context for LLVM instruction building
+        let i32_type = context.i32_type();
+        let fn_type = i32_type.fn_type(&[], false);
+        let func = codegen.module.add_function("test_malloc_i32", fn_type, None);
+        let entry_bb = context.append_basic_block(func, "entry");
+        codegen.builder.position_at_end(entry_bb);
+        codegen.current_function = Some(func);
+
         let count = Expression::with_type(
             ExpressionKind::IntLiteral(10),
             Span::dummy(),
@@ -215,6 +223,14 @@ mod tests {
         let context = Context::create();
         let mut codegen = Codegen::new(&context, "test");
 
+        // Create a dummy function context for LLVM instruction building
+        let i32_type = context.i32_type();
+        let fn_type = i32_type.fn_type(&[], false);
+        let func = codegen.module.add_function("test_malloc_i64", fn_type, None);
+        let entry_bb = context.append_basic_block(func, "entry");
+        codegen.builder.position_at_end(entry_bb);
+        codegen.current_function = Some(func);
+
         let count = Expression::with_type(
             ExpressionKind::IntLiteral(5),
             Span::dummy(),
@@ -229,6 +245,14 @@ mod tests {
     fn test_arena_allocate() {
         let context = Context::create();
         let mut codegen = Codegen::new(&context, "test");
+
+        // Create a dummy function context for LLVM instruction building
+        let i32_type = context.i32_type();
+        let fn_type = i32_type.fn_type(&[], false);
+        let func = codegen.module.add_function("test_arena", fn_type, None);
+        let entry_bb = context.append_basic_block(func, "entry");
+        codegen.builder.position_at_end(entry_bb);
+        codegen.current_function = Some(func);
 
         let result = codegen.codegen_arena_allocate(&axle_ast::AxleType::I32);
         assert!(result.is_ok());
