@@ -1264,12 +1264,119 @@ impl Analyzer {
         Ok(AxleType::Boolean)
     }
 
-    /// Pass 3 — Type inference for `auto` variables without explicit annotations.
+    /// Pass 3 — Type inference for expressions without explicit type annotations.
     ///
-    /// Not yet implemented; scheduled for phase 05 (Safety analysis),
-    /// where data-flow information will be available.
-    fn infer_types(&mut self, _program: &Program) -> SemanticResult<()> {
+    /// Walks the entire AST to infer and record types for expressions, especially
+    /// variable initializers that lack explicit type annotations. Fills the `type_map`
+    /// with inferred expression types so codegen can resolve types without errors.
+    ///
+    /// For MVP, infers types from initializers using the existing `infer_expr_type()` method.
+    /// Flow-sensitive narrowing is not yet implemented (scheduled for phase 05).
+    fn infer_types(&mut self, program: &Program) -> SemanticResult<()> {
+        for decl in &program.declarations {
+            if let DeclarationKind::Function(func) = &decl.kind {
+                self.infer_function_types(func)?;
+            }
+        }
         Ok(())
+    }
+
+    /// Infer types in a function body: walk all statements and infer expression types.
+    fn infer_function_types(&mut self, func: &axle_ast::FunctionDecl) -> SemanticResult<()> {
+        self.symbol_table.enter_function_scope(func.name.clone());
+
+        // Re-define parameters in function scope (same as check_function_body does)
+        for param in &func.params {
+            let param_symbol = Symbol {
+                name: param.name.clone(),
+                kind: SymbolKind::Variable,
+                symbol_type: param.param_type.clone(),
+                span: param.span,
+                mutability: Mutability::Const,
+                is_shared: false,
+                is_initialized: true,
+            };
+            let _ = self.symbol_table.define(param_symbol); // Ignore duplicate errors from check_function_body
+        }
+
+        self.infer_block_types(&func.body)?;
+
+        self.symbol_table.exit_scope();
+        Ok(())
+    }
+
+    /// Infer types in all statements within a block.
+    fn infer_block_types(&mut self, block: &Block) -> SemanticResult<()> {
+        self.symbol_table.enter_scope(ScopeKind::Block);
+        for stmt in &block.statements {
+            self.infer_statement_types(stmt)?;
+        }
+        self.symbol_table.exit_scope();
+        Ok(())
+    }
+
+    /// Dispatch a single statement to its type inference handler.
+    fn infer_statement_types(&mut self, stmt: &Statement) -> SemanticResult<()> {
+        match &stmt.kind {
+            StatementKind::VariableDecl(v) => {
+                // If variable has an initializer, infer its type and populate type_map
+                if let Some(initializer) = &v.initializer {
+                    let _ = self.infer_expr_type(initializer);
+                }
+                Ok(())
+            }
+            StatementKind::Block(block) => self.infer_block_types(block),
+            StatementKind::Expression(expr) => {
+                let _ = self.infer_expr_type(expr);
+                Ok(())
+            }
+            StatementKind::Return(expr_opt) => {
+                if let Some(expr) = expr_opt {
+                    let _ = self.infer_expr_type(expr);
+                }
+                Ok(())
+            }
+            StatementKind::Throw(expr) => {
+                let _ = self.infer_expr_type(expr);
+                Ok(())
+            }
+            // Nested blocks and loops: recurse into their bodies to infer types within
+            StatementKind::While { body, .. } |
+            StatementKind::DoWhile { body, .. } => {
+                self.infer_block_types(body)
+            }
+            StatementKind::If { then_block, else_block, .. } => {
+                self.infer_block_types(then_block)?;
+                if let Some(else_blk) = else_block {
+                    self.infer_block_types(else_blk)?;
+                }
+                Ok(())
+            }
+            StatementKind::ForLoop { body, .. } |
+            StatementKind::ForOf { body, .. } |
+            StatementKind::ForIn { body, .. } => {
+                self.infer_block_types(body)
+            }
+            StatementKind::Switch { cases, default, .. } => {
+                for case in cases {
+                    self.infer_block_types(&case.body)?;
+                }
+                if let Some(default_block) = default {
+                    self.infer_block_types(default_block)?;
+                }
+                Ok(())
+            }
+            StatementKind::Match { .. } |
+            StatementKind::TryCatch { .. } |
+            StatementKind::TryResources { .. } |
+            StatementKind::Synchronized { .. } => {
+                // Complex structures: recursion into blocks requires better pattern matching
+                // For now, these are deferred to phase 05 when full CFG is available
+                Ok(())
+            }
+            // All other statements: no recursion needed
+            _ => Ok(()),
+        }
     }
 
     /// Pass 4 — Exception flow checking.
