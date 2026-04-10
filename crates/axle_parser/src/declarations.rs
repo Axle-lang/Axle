@@ -17,22 +17,6 @@ impl Parser {
     }
 
     /// Check if token is a type keyword (for C++ style function declarations)
-    fn is_type_keyword(&self, token: &Token) -> bool {
-        matches!(
-            token,
-            Token::Void
-                | Token::TypeI8
-                | Token::TypeI16
-                | Token::TypeI32
-                | Token::TypeI64
-                | Token::TypeF32
-                | Token::TypeF64
-                | Token::TypeBoolean
-                | Token::TypeChar
-                | Token::TypeString
-                | Token::Ptr
-        )
-    }
 
     /// Check if this looks like a function declaration (type name(...))
     /// by peeking ahead through type + identifier + checking for LParen
@@ -43,7 +27,7 @@ impl Parser {
 
         // The current token should be a type keyword
         let peek_token = self.peek();
-        if !self.is_type_keyword(&peek_token) && !matches!(&peek_token, Token::Identifier(_)) {
+        if !Self::is_type_token(&peek_token) && !matches!(&peek_token, Token::Identifier(_)) {
             return false;
         }
 
@@ -112,12 +96,12 @@ impl Parser {
         let kind = match self.peek() {
             Token::Fn => self.parse_fn_function_decl(is_async)?,
             // C++ style: type name(params) { body } or variable declaration
-            token if self.is_type_keyword(&token) || is_async => {
-                if !is_async && !self.is_type_keyword(&token) {
+            token if Self::is_type_token(&token) || is_async => {
+                if !is_async && !Self::is_type_token(&token) {
                     return Err(self.error(&format!("Expected declaration, got {:?}", self.peek())));
                 }
 
-                if is_async && !self.is_type_keyword(&token) {
+                if is_async && !Self::is_type_token(&token) {
                     // Just async with no type after? This is an error
                     return Err(self.error("Expected type after 'async'"));
                 }
@@ -235,12 +219,13 @@ impl Parser {
             vec![]
         };
 
-        // Skip optional where clause: `where T : Bound, U : Bound2`
+        // Explicit error for where clauses (not yet implemented)
         if let Token::Identifier(w) = self.peek() {
             if w == "where" {
-                while !self.check(&Token::LBrace) && !self.is_at_end() {
-                    self.advance();
-                }
+                return Err(self.error_hint(
+                    "'where' clauses are not yet supported (phase 05)",
+                    "remove the 'where' clause",
+                ));
             }
         }
 
@@ -397,7 +382,7 @@ impl Parser {
         while !self.check(&Token::RBrace) && !self.is_at_end() {
             // Skip doc comments and parse annotations before each field
             self.skip_doc_comments();
-            let _field_annotations = self.parse_annotations()?;
+            let field_annotations = self.parse_annotations()?;
 
             let field_start = self.current_span();
 
@@ -415,7 +400,7 @@ impl Parser {
             fields.push(StructField {
                 name: field_name,
                 field_type,
-                annotations: vec![],
+                annotations: field_annotations,
                 visibility,
                 is_shared: false,
                 mutability,
@@ -555,7 +540,7 @@ impl Parser {
             // Support both fn-style and type-first style methods
             let method = if self.check(&Token::Fn) {
                 self.parse_fn_function_decl(false)?
-            } else if self.is_type_keyword(&self.peek()) || matches!(self.peek(), Token::Identifier(_)) {
+            } else if Self::is_type_token(&self.peek()) || matches!(self.peek(), Token::Identifier(_)) {
                 self.parse_function_decl(false)?
             } else {
                 return Err(self.error("Expected function declaration in impl block"));

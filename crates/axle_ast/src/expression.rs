@@ -270,6 +270,7 @@ pub enum BinaryOp {
     ShiftRight,
     // Range
     Range,
+    RangeInclusive,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

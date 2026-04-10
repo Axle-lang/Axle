@@ -2,7 +2,7 @@ use crate::error::ParseError;
 use crate::parser::Parser;
 use axle_ast::Token;
 use axle_ast::{
-    AxleType, Block, CatchClause, ExpressionKind, ForPattern, MatchArm, Mutability, Pattern, ResourceDecl,
+    Block, CatchClause, ExpressionKind, ForPattern, MatchArm, Mutability, Pattern, ResourceDecl,
     Span, Statement, StatementKind, SwitchCase, VariableDecl,
 };
 
@@ -117,46 +117,29 @@ impl Parser {
 
         // Try: for pattern of/in expression { body }  (no parens)
         if self.check_identifier() || self.check(&Token::LBracket) {
-            let saved_pos = self.pos();
-            if let Ok(stmt) = self.try_parse_for_of_or_in_simple(start) {
+            if let Ok(stmt) = self.with_speculation(|p| p.try_parse_for_of_or_in_simple(start)) {
                 return Ok(stmt);
             }
-            self.set_pos(saved_pos);
         }
 
         // Try: for (type pattern of/in expr) or for (pattern of/in expr) or classic for
         self.expect(Token::LParen)?;
-        let saved_pos = self.pos();
-        let saved_errors = self.take_errors();
 
         // Try pattern without type first (e.g., for ([x, y] of pairs) or for (n of nums))
         if self.check(&Token::LBracket) || self.check(&Token::LParen) || self.check_identifier() {
-            if let Ok(stmt) = self.try_parse_for_of_or_in_untyped(start) {
+            if let Ok(stmt) = self.with_speculation(|p| p.try_parse_for_of_or_in_untyped(start)) {
                 return Ok(stmt);
             }
-            self.set_pos(saved_pos);
-            let speculation_errors = self.take_errors();
-            for err in &saved_errors {
-                self.add_error(err.clone());
-            }
-            drop(speculation_errors);
         }
 
         // Try type + pattern (e.g., for (i64 x of nums))
         if self.is_variable_decl_start() {
-            if let Ok(stmt) = self.try_parse_for_of_or_in_typed(start) {
+            if let Ok(stmt) = self.with_speculation(|p| p.try_parse_for_of_or_in_typed(start)) {
                 return Ok(stmt);
             }
         }
 
-        // Not for-of/in, backtrack and parse classic for loop
-        self.set_pos(saved_pos);
-        let speculation_errors = self.take_errors();
-        for err in &saved_errors {
-            self.add_error(err.clone());
-        }
-        drop(speculation_errors);
-
+        // Not for-of/in, parse classic for loop
         self.parse_for_classic(start)
     }
 

@@ -34,7 +34,7 @@ impl Parser {
             Token::ShiftLeft => Ok(BinaryOp::ShiftLeft),
             Token::ShiftRight => Ok(BinaryOp::ShiftRight),
             Token::DotDot => Ok(BinaryOp::Range),
-            Token::DotDotEq => Ok(BinaryOp::Range), // Treat inclusive range same as exclusive for now
+            Token::DotDotEq => Ok(BinaryOp::RangeInclusive),
             _ => Err(self.error(&format!("Not a binary operator: {:?}", token))),
         }
     }
@@ -298,6 +298,27 @@ impl Parser {
         }
     }
 
+    /// Atomically attempt a speculative parse. On failure, rolls back position and errors.
+    /// On success, keeps all changes (position and any accumulated errors).
+    /// Usage: `self.with_speculation(|p| p.try_parse_foo())?`
+    pub(crate) fn with_speculation<F, T>(&mut self, f: F) -> Result<T, ParseError>
+    where
+        F: FnOnce(&mut Self) -> Result<T, ParseError>,
+    {
+        let saved_pos = self.pos;
+        let saved_error_count = self.errors.len();
+
+        match f(self) {
+            Ok(result) => Ok(result),
+            Err(e) => {
+                // Rollback: restore position and discard speculation errors
+                self.pos = saved_pos;
+                self.errors.truncate(saved_error_count);
+                Err(e)
+            }
+        }
+    }
+
     /// Get token count
     pub(crate) fn token_count(&self) -> usize {
         self.tokens.len()
@@ -355,6 +376,8 @@ impl Parser {
 
     /// Check if token is a primitive type keyword
     // INVARIANT: this list must match all primitive type arms in types.rs::parse_base_type
+    /// Check if token is a primitive type keyword or type wrapper.
+    /// Includes: primitives (i8..i64, f32, f64, boolean, char, string, void), Auto (type inference), and Ptr (pointer wrapper).
     pub fn is_type_token(t: &Token) -> bool {
         matches!(
             t,
@@ -369,6 +392,7 @@ impl Parser {
                 | Token::TypeString
                 | Token::Void
                 | Token::Auto
+                | Token::Ptr
         )
     }
 
