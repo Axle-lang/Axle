@@ -248,7 +248,7 @@ impl Parser {
     /// Does not consume on failure
     fn try_parse_for_pattern(&mut self) -> Result<ForPattern, ParseError> {
         if self.check(&Token::LBracket) {
-            // Destructuring: [x, y, z]
+            // Destructuring with brackets: [x, y, z]
             self.advance(); // consume '['
             let mut names = vec![];
             loop {
@@ -263,6 +263,23 @@ impl Parser {
                 }
             }
             self.expect(Token::RBracket)?;
+            Ok(ForPattern::Destructure(names))
+        } else if self.check(&Token::LParen) {
+            // Destructuring with parens: (x, y, z)
+            self.advance(); // consume '('
+            let mut names = vec![];
+            loop {
+                if let Token::Identifier(name) = &self.peek() {
+                    names.push(name.clone());
+                    self.advance();
+                } else {
+                    return Err(self.error("Expected identifier in destructuring pattern"));
+                }
+                if !self.match_token(&Token::Comma) {
+                    break;
+                }
+            }
+            self.expect(Token::RParen)?;
             Ok(ForPattern::Destructure(names))
         } else if let Token::Identifier(name) = &self.peek() {
             // Simple identifier: x or item

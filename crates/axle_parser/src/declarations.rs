@@ -4,7 +4,7 @@ use axle_ast::{Token, Visibility, Mutability, OwnershipKind};
 use axle_ast::{
     Annotation, AnnotationArg, AxleType, ClassDecl, ClassMember, ConstructorDecl, Declaration,
     DeclarationKind, EnumDecl, EnumVariant, ExportItem, FunctionDecl, ImportDecl, ImportItem,
-    InterfaceDecl, InterfaceMethod, Parameter, StructDecl, StructField, TypeAliasDecl,
+    InterfaceDecl, InterfaceMethod, ImplBlockDecl, Parameter, StructDecl, StructField, TypeAliasDecl,
 };
 
 impl Parser {
@@ -158,6 +158,10 @@ impl Parser {
             Token::TypeAlias => {
                 self.deny_async(is_async, "type alias")?;
                 self.parse_type_alias()?
+            }
+            Token::Impl => {
+                self.deny_async(is_async, "impl block")?;
+                self.parse_impl_block()?
             }
             Token::Import => {
                 self.deny_async(is_async, "import")?;
@@ -536,6 +540,41 @@ impl Parser {
         self.expect(Token::Semicolon)?;
 
         Ok(DeclarationKind::TypeAlias(TypeAliasDecl { name, target }))
+    }
+
+    /// Parse impl block: impl TypeName { methods }
+    fn parse_impl_block(&mut self) -> Result<DeclarationKind, ParseError> {
+        let start = self.current_span();
+        self.expect(Token::Impl)?;
+        let type_name = self.expect_identifier()?;
+        self.expect(Token::LBrace)?;
+
+        let mut methods = vec![];
+        while !self.check(&Token::RBrace) && !self.is_at_end() {
+            // Parse method declarations
+            // Support both fn-style and type-first style methods
+            let method = if self.check(&Token::Fn) {
+                self.parse_fn_function_decl(false)?
+            } else if self.is_type_keyword(&self.peek()) || matches!(self.peek(), Token::Identifier(_)) {
+                self.parse_function_decl(false)?
+            } else {
+                return Err(self.error("Expected function declaration in impl block"));
+            };
+
+            if let DeclarationKind::Function(func_decl) = method {
+                methods.push(func_decl);
+            } else {
+                return Err(self.error("Expected function in impl block"));
+            }
+        }
+
+        self.expect(Token::RBrace)?;
+
+        Ok(DeclarationKind::ImplBlock(ImplBlockDecl {
+            type_name,
+            methods,
+            span: start.merge(self.previous_span()),
+        }))
     }
 
     /// Parse import declaration

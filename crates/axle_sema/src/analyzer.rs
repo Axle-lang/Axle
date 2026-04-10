@@ -162,6 +162,11 @@ impl Analyzer {
             DeclarationKind::TypeAlias(ta) => self.collect_type_alias(ta, decl.span),
             DeclarationKind::Import(imp) => self.collect_import(imp, decl.span),
             DeclarationKind::Variable(v) => self.collect_global_variable(v, decl.span),
+            DeclarationKind::ImplBlock(_) => {
+                // Impl blocks are handled separately during codegen
+                // They don't introduce new symbols; they attach methods to existing types
+                Ok(())
+            }
             DeclarationKind::ExportList(_) => {
                 // Export lists are a module-level annotation; they don't
                 // introduce new symbols into the local scope.

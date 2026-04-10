@@ -21,7 +21,7 @@ pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
             Some((17, 18))
         }
         Token::ShiftLeft | Token::ShiftRight => Some((19, 20)),
-        Token::DotDot => Some((19, 20)),
+        Token::DotDot | Token::DotDotEq => Some((19, 20)),
         Token::Plus | Token::Minus => Some((21, 22)),
         Token::Star | Token::Slash | Token::Percent => Some((23, 24)),
         Token::As => Some((25, 26)),

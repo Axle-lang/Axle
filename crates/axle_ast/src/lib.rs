@@ -17,9 +17,9 @@ pub use axle_common::{NodeId, Span};
 pub use axle_lexer::{tokenize, LexError, SpannedToken, Token};
 pub use declaration::{
     Annotation, AnnotationArg, ClassDecl, ClassMember, ConstructorDecl, Declaration,
-    DeclarationKind, EnumDecl, EnumVariant, ExportItem, FunctionDecl, GenericParam, ImportDecl,
-    ImportItem, InterfaceDecl, InterfaceMethod, Mutability, OwnershipKind, Parameter, StructDecl,
-    StructField, TypeAliasDecl, VariableDecl, Visibility,
+    DeclarationKind, EnumDecl, EnumVariant, ExportItem, FunctionDecl, GenericParam, ImplBlockDecl,
+    ImportDecl, ImportItem, InterfaceDecl, InterfaceMethod, Mutability, OwnershipKind, Parameter,
+    StructDecl, StructField, TypeAliasDecl, VariableDecl, Visibility,
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, StringPart, UnaryOp,

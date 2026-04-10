@@ -92,6 +92,8 @@ pub enum Token {
     Extends,
     #[token("implements")]
     Implements,
+    #[token("impl")]
+    Impl,
     #[token("constructor")]
     Constructor,
 
@@ -234,6 +236,8 @@ pub enum Token {
     SlashAssign,
     #[token("%=")]
     PercentAssign,
+    #[token("..=")]
+    DotDotEq,
     #[token("..")]
     DotDot,
     #[token("::")]

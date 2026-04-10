@@ -1,6 +1,6 @@
 use crate::declaration::{
     Annotation, ClassDecl, ClassMember, Declaration, DeclarationKind, EnumDecl, FunctionDecl,
-    InterfaceDecl, StructDecl,
+    ImplBlockDecl, InterfaceDecl, StructDecl,
 };
 use crate::program::Program;
 
@@ -34,6 +34,7 @@ pub fn walk_declaration(visitor: &mut dyn AstVisitor, decl: &Declaration) {
         }
         DeclarationKind::Import(imp) => visitor.visit_import(imp),
         DeclarationKind::ExportList(items) => visitor.visit_export_list(items),
+        DeclarationKind::ImplBlock(impl_block) => walk_impl_block(visitor, impl_block),
     }
     for ann in &decl.annotations {
         walk_annotation(visitor, ann);
@@ -98,6 +99,13 @@ pub fn walk_enum(visitor: &mut dyn AstVisitor, enum_decl: &EnumDecl) {
         for field in &variant.fields {
             walk_type(visitor, field);
         }
+    }
+}
+
+pub fn walk_impl_block(visitor: &mut dyn AstVisitor, impl_block: &ImplBlockDecl) {
+    visitor.visit_impl_block(impl_block);
+    for method in &impl_block.methods {
+        walk_function(visitor, method);
     }
 }
 

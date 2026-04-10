@@ -246,6 +246,20 @@ impl Parser {
                     span,
                 ))
             }
+            // Async block expression: async { ... }
+            Token::Async => {
+                self.advance();
+                if self.check(&Token::LBrace) {
+                    let block = self.parse_block()?;
+                    let span = start.merge(self.previous_span());
+                    Ok(self.make_expr(
+                        ExpressionKind::AsyncBlock(block),
+                        span,
+                    ))
+                } else {
+                    Err(self.error("Expected { after async in expression"))
+                }
+            }
             _ => Err(self.error(&format!(
                 "Unexpected token in expression: {:?}",
                 self.peek()
@@ -534,6 +548,72 @@ impl Parser {
                     start,
                 ));
             }
+            self.set_pos(saved_pos);
+        }
+
+        // Multi-param lambda: (x, y) => expr or (x, y, z) => expr
+        if self.check(&Token::LParen) {
+            let saved_pos = self.pos();
+            self.advance(); // consume (
+
+            // Try to parse parameter list
+            let mut params = vec![];
+            let mut is_lambda = false;
+
+            if !self.check(&Token::RParen) {
+                // Parse first param
+                if let Token::Identifier(first_name) = self.peek() {
+                    let first_name = first_name.clone();
+                    self.advance();
+                    params.push(LambdaParam {
+                        name: first_name,
+                        param_type: None,
+                    });
+
+                    // Look for comma and more params
+                    while self.match_token(&Token::Comma) {
+                        if let Token::Identifier(name) = self.peek() {
+                            let name = name.clone();
+                            self.advance();
+                            params.push(LambdaParam {
+                                name,
+                                param_type: None,
+                            });
+                        } else {
+                            self.set_pos(saved_pos);
+                            return Err(self.error("Expected parameter name in lambda"));
+                        }
+                    }
+
+                    // Check if we have => after )
+                    if self.check(&Token::RParen) {
+                        self.advance(); // consume )
+                        if self.check(&Token::FatArrow) {
+                            is_lambda = true;
+                        }
+                    }
+                }
+            } else if params.is_empty() {
+                // Empty params () => expr
+                self.advance(); // consume )
+                if self.check(&Token::FatArrow) {
+                    is_lambda = true;
+                }
+            }
+
+            if is_lambda && !params.is_empty() {
+                self.expect(Token::FatArrow)?;
+                let body_expr = self.parse_expression()?;
+                return Ok(self.make_expr(
+                    ExpressionKind::Lambda {
+                        params,
+                        body: LambdaBody::Expression(Box::new(body_expr)),
+                        is_async: false,
+                    },
+                    start,
+                ));
+            }
+
             self.set_pos(saved_pos);
         }
 

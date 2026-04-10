@@ -61,6 +61,9 @@ pub enum DeclarationKind {
 
     /// export { X, Y };
     ExportList(Vec<ExportItem>),
+
+    /// impl TypeName { methods }
+    ImplBlock(ImplBlockDecl),
 }
 
 #[derive(Debug, Clone)]
@@ -238,6 +241,13 @@ pub enum AnnotationArg {
     Named { name: String, value: Expression },
     /// @GPU("cuda")
     Positional(Expression),
+}
+
+#[derive(Debug, Clone)]
+pub struct ImplBlockDecl {
+    pub type_name: String,
+    pub methods: Vec<FunctionDecl>,
+    pub span: Span,
 }
 
 #[cfg(test)]
