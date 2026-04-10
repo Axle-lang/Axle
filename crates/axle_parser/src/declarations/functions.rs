@@ -1,0 +1,157 @@
+//! Function, parameter, and exception parsing.
+
+use crate::error::ParseError;
+use crate::messages::ERR_WHERE_CLAUSES_UNIMPLEMENTED;
+use crate::messages::HINT_WHERE_CLAUSES;
+use crate::parser::Parser;
+use axle_ast::Token;
+use axle_ast::{AxleType, DeclarationKind, FunctionDecl, OwnershipKind, Parameter};
+
+impl Parser {
+    /// Parse function body after signature.
+    /// Shared finisher handles: throws, where-clause check, body parsing, FunctionDecl construction.
+    pub(crate) fn build_function_decl(
+        &mut self,
+        name: String,
+        params: Vec<Parameter>,
+        return_type: AxleType,
+        generic_params: Vec<axle_ast::GenericParam>,
+        is_async: bool,
+        check_where: bool,
+    ) -> Result<DeclarationKind, ParseError> {
+        let throws = if self.match_token(&Token::Throws) {
+            self.parse_exception_list()?
+        } else {
+            vec![]
+        };
+
+        if check_where {
+            if let Token::Identifier(w) = self.peek() {
+                if w == "where" {
+                    return Err(self.error_hint(ERR_WHERE_CLAUSES_UNIMPLEMENTED, HINT_WHERE_CLAUSES));
+                }
+            }
+        }
+
+        let body = self.parse_block()?;
+
+        Ok(DeclarationKind::Function(FunctionDecl {
+            name,
+            params,
+            return_type,
+            body,
+            throws,
+            is_synchronized: false,
+            is_async,
+            generic_params,
+        }))
+    }
+
+    /// Example: fn add(a: i32, b: i32) : i32 { return a + b; }
+    pub(crate) fn parse_fn_function_decl(&mut self, is_async: bool) -> Result<DeclarationKind, ParseError> {
+        self.expect(Token::Fn)?;
+        let name = self.expect_identifier()?;
+        let generic_params = self.maybe_parse_generic_params()?;
+
+        self.expect(Token::LParen)?;
+        let params = self.parse_parameter_list()?;
+        self.expect(Token::RParen)?;
+
+        // Return type is optional; if no colon or arrow, default to void
+        let return_type = if self.match_token(&Token::Colon) || self.match_token(&Token::Arrow) {
+            self.parse_type()?
+        } else {
+            AxleType::Void
+        };
+
+        self.build_function_decl(name, params, return_type, generic_params, is_async, false)
+    }
+
+    /// Parse function declaration with type-first syntax.
+    pub(crate) fn parse_function_decl(&mut self, is_async: bool) -> Result<DeclarationKind, ParseError> {
+        // Type-first syntax: returnType name(params) [used for variables, class methods]
+        let return_type = self.parse_type()?;
+        let name = self.expect_identifier()?;
+        let generic_params = self.maybe_parse_generic_params()?;
+
+        self.expect(Token::LParen)?;
+        let params = self.parse_parameter_list()?;
+        self.expect(Token::RParen)?;
+
+        self.build_function_decl(name, params, return_type, generic_params, is_async, true)
+    }
+
+    /// Parse parameter list
+    pub(crate) fn parse_parameter_list(&mut self) -> Result<Vec<Parameter>, ParseError> {
+        let mut params = vec![];
+
+        if !self.check(&Token::RParen) {
+            loop {
+                let param_start = self.current_span();
+
+                // Official syntax: "name : type" or "name : ownership<type>"
+                let name = self.expect_identifier()?;
+                self.expect(Token::Colon)?;
+                let (ownership, param_type) = self.parse_ownership_and_type()?;
+
+                params.push(Parameter {
+                    name,
+                    param_type,
+                    ownership,
+                    span: param_start,
+                });
+
+                if !self.match_token(&Token::Comma) {
+                    break;
+                }
+            }
+        }
+
+        Ok(params)
+    }
+
+    /// Parse ownership qualifier and type: mut<T>, own<T>, shared<T>, or plain type
+    /// Returns (OwnershipKind, InnerType)
+    pub(crate) fn parse_ownership_and_type(&mut self) -> Result<(OwnershipKind, AxleType), ParseError> {
+        // Check if the next token is an ownership qualifier (mut, own, shared) followed by <
+        let is_ownership_qualifier = matches!(self.peek_ahead(1), Token::Less);
+
+        let ownership = match self.peek() {
+            Token::Mut if is_ownership_qualifier => {
+                self.advance(); // consume 'mut'
+                self.advance(); // consume '<'
+                OwnershipKind::Mutable
+            }
+            Token::Own if is_ownership_qualifier => {
+                self.advance(); // consume 'own'
+                self.advance(); // consume '<'
+                OwnershipKind::Owned
+            }
+            Token::Shared if is_ownership_qualifier => {
+                self.advance(); // consume 'shared'
+                self.advance(); // consume '<'
+                OwnershipKind::Shared
+            }
+            _ => return Ok((OwnershipKind::Borrowed, self.parse_type()?)),
+        };
+
+        // Parse the inner type
+        let inner_type = self.parse_type()?;
+        self.expect(Token::Greater)?;
+        Ok((ownership, inner_type))
+    }
+
+    /// Parse exception list (for throws)
+    pub(crate) fn parse_exception_list(&mut self) -> Result<Vec<AxleType>, ParseError> {
+        let mut exceptions = vec![];
+
+        loop {
+            exceptions.push(self.parse_type()?);
+            if !self.match_token(&Token::Comma) {
+                break;
+            }
+        }
+
+        Ok(exceptions)
+    }
+}
