@@ -660,9 +660,14 @@ impl Analyzer {
                 symbol_type = init_type.clone();
             }
 
-            // Add inferred type to type_map so codegen can find it
+            // Add inferred type to type_map so codegen can find it.
+            // Use initializer span if available, since codegen looks up types by expression span.
             if symbol_type != AxleType::Inferred {
-                let key = NodeKey::new(v.span.start);
+                let key = NodeKey::new(
+                    v.initializer.as_ref()
+                        .map(|e| e.span.start)
+                        .unwrap_or(v.span.start)
+                );
                 self.type_map.insert(key, symbol_type.clone());
             }
         }
