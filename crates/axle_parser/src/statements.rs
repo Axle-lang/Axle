@@ -6,6 +6,15 @@ use axle_ast::{
     Span, Statement, StatementKind, SwitchCase, VariableDecl,
 };
 
+/// Variable declaration modifiers parsed from keyword tokens.
+/// Self-documenting alternative to (bool, bool, bool, bool) tuples.
+#[derive(Debug, Clone, Copy)]
+struct VariableModifiers {
+    is_const: bool,
+    is_shared: bool,
+    is_volatile: bool,
+}
+
 impl Parser {
     /// Parse statement - dispatcher
     pub fn parse_statement(&mut self) -> Result<Statement, ParseError> {
@@ -320,12 +329,17 @@ impl Parser {
         }
     }
 
-    fn parse_variable_modifiers(&mut self) -> (bool, bool, bool, bool) {
+    /// Parse variable modifiers: const, shared, volatile keywords.
+    /// Note: atomic is no longer a keyword; atomic<T> is a type wrapper instead.
+    fn parse_variable_modifiers(&mut self) -> VariableModifiers {
         let is_const = self.match_token(&Token::Const);
         let is_shared = self.match_token(&Token::Shared);
-        // Atomic is no longer a keyword - atomic<T> is a type wrapper
         let is_volatile = self.match_token(&Token::Volatile);
-        (is_const, is_shared, false, is_volatile)
+        VariableModifiers {
+            is_const,
+            is_shared,
+            is_volatile,
+        }
     }
 
     /// Parse for loop initialization
@@ -734,8 +748,8 @@ impl Parser {
             });
         }
 
-        // Parse optional modifiers (const, shared, atomic, volatile)
-        let (is_const, is_shared, is_atomic, is_volatile) = self.parse_variable_modifiers();
+        // Parse optional modifiers (const, shared, volatile)
+        let mods = self.parse_variable_modifiers();
 
         // Official syntax: "name : type" or "name" with inferred type
         let name = self.expect_identifier()?;
@@ -757,7 +771,7 @@ impl Parser {
         };
 
         // Determine mutability: const = immutable, otherwise mutable
-        let mutability = if is_const {
+        let mutability = if mods.is_const {
             Mutability::Const
         } else {
             Mutability::Mutable
@@ -768,9 +782,9 @@ impl Parser {
             var_type,
             initializer,
             mutability,
-            is_shared,
-            is_atomic,
-            is_volatile,
+            is_shared: mods.is_shared,
+            is_atomic: false, // atomic<T> is a type wrapper, not a modifier keyword
+            is_volatile: mods.is_volatile,
             span: start,
         })
     }

@@ -248,7 +248,9 @@ impl Parser {
         }
     }
 
-    /// Synchronize to closing brace (error recovery for future use)
+    /// Synchronize to closing brace by tracking brace depth.
+    /// Planned for error recovery in future phases; currently unused but kept for reference.
+    /// Remove if error recovery strategy evolves and this approach becomes obsolete.
     #[allow(dead_code)]
     pub(crate) fn synchronize_to_rbrace(&mut self) {
         let mut depth = 1;
