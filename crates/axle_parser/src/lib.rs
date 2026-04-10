@@ -9,6 +9,7 @@ pub(crate) mod expressions;
 pub(crate) mod messages;
 pub(crate) mod operator;
 pub(crate) mod parser;
+pub(crate) mod patterns;
 pub(crate) mod statements;
 pub(crate) mod types;
 

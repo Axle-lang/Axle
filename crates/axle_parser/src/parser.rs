@@ -15,7 +15,7 @@
 //! Error recovery: uses error accumulation (no panic) and speculative backtracking via `with_speculation()`.
 
 use crate::error::ParseError;
-use axle_ast::{BinaryOp, Expression, ExpressionKind, MatchArm, NodeId, Program, Span};
+use axle_ast::{BinaryOp, Expression, ExpressionKind, NodeId, Program, Span};
 use axle_ast::{SpannedToken, Token};
 
 /// Core parser structure
@@ -319,36 +319,6 @@ impl Parser {
     /// Get token count
     pub(crate) fn token_count(&self) -> usize {
         self.tokens.len()
-    }
-
-    /// Parse the interior of a `match` body (after `{` has been consumed).
-    ///
-    /// `require_separator` controls whether a `,` or `;` between arms is mandatory
-    /// (match statement) or merely optional (match expression).
-    pub(crate) fn parse_match_arms(
-        &mut self,
-        require_separator: bool,
-    ) -> Result<Vec<MatchArm>, ParseError> {
-        let mut arms = vec![];
-
-        while !self.check(&Token::RBrace) && !self.is_at_end() {
-            let arm_start = self.current_span();
-            let pattern = self.parse_pattern()?;
-            self.expect(Token::FatArrow)?;
-            let body = self.parse_expression()?;
-
-            if !self.check(&Token::RBrace) {
-                let has_sep =
-                    self.match_token(&Token::Comma) || self.match_token(&Token::Semicolon);
-                if require_separator && !has_sep {
-                    return Err(self.error("Expected ',' or ';' between match arms"));
-                }
-            }
-
-            arms.push(MatchArm { pattern, body, span: arm_start });
-        }
-
-        Ok(arms)
     }
 
     /// Parse entire program

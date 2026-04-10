@@ -1,22 +1,27 @@
+//! Statement parsing — control flow, loops, exception handling, and variable declarations.
+//!
+//! This module provides parsing for:
+//! - Control flow: if/else, switch, match
+//! - Loops: for, while, do-while, for-of/for-in
+//! - Exception handling: try-catch, try-with-resources, throw
+//! - Other: return, defer, unset, free, synchronized, super call
+//! - Variable declarations (delegated to variables submodule)
+//!
+//! Entry point is `Parser::parse_statement()` which dispatches to specialized parsers.
+
+pub(crate) mod variables;
+
 use crate::error::ParseError;
 use crate::messages::{
-    ERR_EXPECTED_OF_OR_IN, ERR_FOR_PATTERN_EXPECTED_CLOSE, ERR_TRY_MUST_HAVE_CATCH,
+    ERR_EXPECTED_CASE_OR_DEFAULT, ERR_EXPECTED_FOR_PATTERN, ERR_EXPECTED_OF_OR_IN,
+    ERR_FOR_PATTERN_EXPECTED_CLOSE, ERR_TRY_MUST_HAVE_CATCH,
 };
 use crate::parser::Parser;
 use axle_ast::Token;
 use axle_ast::{
-    Block, CatchClause, ExpressionKind, ForPattern, Mutability, Pattern, ResourceDecl,
-    Span, Statement, StatementKind, SwitchCase, VariableDecl,
+    Block, CatchClause, ForPattern, ResourceDecl,
+    Span, Statement, StatementKind, SwitchCase,
 };
-
-/// Variable declaration modifiers parsed from keyword tokens.
-/// Self-documenting alternative to (bool, bool, bool, bool) tuples.
-#[derive(Debug, Clone, Copy)]
-struct VariableModifiers {
-    is_const: bool,
-    is_shared: bool,
-    is_volatile: bool,
-}
 
 impl Parser {
     /// Parse statement - dispatcher
@@ -260,7 +265,7 @@ impl Parser {
             self.advance();
             Ok(ForPattern::Identifier(name))
         } else {
-            Err(self.error("Expected identifier or destructuring pattern in for loop"))
+            Err(self.error(ERR_EXPECTED_FOR_PATTERN))
         }
     }
 
@@ -286,19 +291,6 @@ impl Parser {
         }
         self.expect(close)?;
         Ok(names)
-    }
-
-    /// Parse variable modifiers: const, shared, volatile keywords.
-    /// Note: atomic is no longer a keyword; atomic<T> is a type wrapper instead.
-    fn parse_variable_modifiers(&mut self) -> VariableModifiers {
-        let is_const = self.match_token(&Token::Const);
-        let is_shared = self.match_token(&Token::Shared);
-        let is_volatile = self.match_token(&Token::Volatile);
-        VariableModifiers {
-            is_const,
-            is_shared,
-            is_volatile,
-        }
     }
 
     /// Parse for loop initialization
@@ -390,7 +382,7 @@ impl Parser {
 
                 default = Some(Block::new(body_stmts, self.current_span()));
             } else {
-                return Err(self.error("Expected 'case' or 'default' in switch"));
+                return Err(self.error(ERR_EXPECTED_CASE_OR_DEFAULT));
             }
         }
 
@@ -578,163 +570,6 @@ impl Parser {
         self.expect(Token::Semicolon)?;
 
         Ok(Statement::new(StatementKind::Free(expr), start))
-    }
-
-    /// Parse pattern (for match)
-    pub fn parse_pattern(&mut self) -> Result<Pattern, ParseError> {
-        let start = self.current_span();
-        match self.peek() {
-            Token::Identifier(_) => {
-                let mut name = self.expect_identifier()?;
-
-                // Handle scoped paths: Color::Red
-                if self.match_token(&Token::ColonColon) {
-                    let variant_name = self.expect_identifier()?;
-                    name = format!("{}::{}", name, variant_name);
-                }
-
-                // Could be a binding or a variant
-                if self.check(&Token::LParen) {
-                    // Variant pattern: Some(x)
-                    self.advance();
-                    let mut bindings = vec![];
-                    if !self.check(&Token::RParen) {
-                        loop {
-                            bindings.push(self.expect_identifier()?);
-                            if !self.match_token(&Token::Comma) {
-                                break;
-                            }
-                        }
-                    }
-                    self.expect(Token::RParen)?;
-                    Ok(Pattern::Variant { name, bindings })
-                } else {
-                    // Binding pattern: x
-                    Ok(Pattern::Binding(name))
-                }
-            }
-            Token::IntLiteral(v) => {
-                self.advance();
-                let expr = self.make_expr(ExpressionKind::IntLiteral(v), start);
-                Ok(Pattern::Literal(expr))
-            }
-            Token::StringLiteral(s) => {
-                let s = s.clone();
-                self.advance();
-                let expr = self.make_expr(ExpressionKind::StringLiteral(s), start);
-                Ok(Pattern::Literal(expr))
-            }
-            Token::True => {
-                self.advance();
-                let expr = self.make_expr(ExpressionKind::BoolLiteral(true), start);
-                Ok(Pattern::Literal(expr))
-            }
-            Token::False => {
-                self.advance();
-                let expr = self.make_expr(ExpressionKind::BoolLiteral(false), start);
-                Ok(Pattern::Literal(expr))
-            }
-            Token::Null => {
-                self.advance();
-                let expr = self.make_expr(ExpressionKind::NullLiteral, start);
-                Ok(Pattern::Literal(expr))
-            }
-            Token::Tilde => {
-                self.advance();
-                Ok(Pattern::Wildcard)
-            }
-            _ => Err(self.error(&format!("Expected pattern, got {:?}", self.peek()))),
-        }
-    }
-
-    /// Parse TypeScript-like `let name [: type] [= value]` shorthand declaration.
-    /// Much simpler than the official syntax — no modifiers, always mutable, always unshared.
-    fn parse_let_decl(&mut self, start: Span) -> Result<VariableDecl, ParseError> {
-        let name = self.expect_identifier()?;
-
-        // Type annotation is optional; can be inferred from initializer
-        let var_type = if self.match_token(&Token::Colon) {
-            Some(self.parse_type()?)
-        } else {
-            None
-        };
-
-        let initializer = if self.match_token(&Token::Assign) {
-            Some(self.parse_expression()?)
-        } else {
-            None
-        };
-
-        Ok(VariableDecl {
-            name,
-            var_type,
-            initializer,
-            mutability: Mutability::Mutable,
-            is_shared: false,
-            is_atomic: false,
-            is_volatile: false,
-            span: start,
-        })
-    }
-
-    /// Parse variable declaration (official syntax)
-    /// Handles: [const|shared|volatile] name [: type] [= value]
-    /// Returns the VariableDecl without consuming optional semicolon.
-    fn parse_variable_decl_inner(&mut self) -> Result<VariableDecl, ParseError> {
-        let start = self.current_span();
-
-        // Handle TypeScript-like "let" keyword shorthand
-        if self.match_token(&Token::Let) {
-            return self.parse_let_decl(start);
-        }
-
-        // Parse optional modifiers (const, shared, volatile)
-        let mods = self.parse_variable_modifiers();
-
-        // Official syntax: "name : type" or "name" with inferred type
-        let name = self.expect_identifier()?;
-
-        // Type annotation is optional in new syntax
-        let var_type = if self.match_token(&Token::Colon) {
-            let ty = self.parse_type()?;
-            // Handle C-style array declaration: int name[] or int name[size]
-            Some(self.parse_array_suffix(ty)?)
-        } else {
-            None  // Type will be inferred from initializer
-        };
-
-        // Parse optional initializer
-        let initializer = if self.match_token(&Token::Assign) {
-            Some(self.parse_expression()?)
-        } else {
-            None
-        };
-
-        // Determine mutability: const = immutable, otherwise mutable
-        let mutability = if mods.is_const {
-            Mutability::Const
-        } else {
-            Mutability::Mutable
-        };
-
-        Ok(VariableDecl {
-            name,
-            var_type,
-            initializer,
-            mutability,
-            is_shared: mods.is_shared,
-            is_atomic: false, // atomic<T> is a type wrapper, not a modifier keyword
-            is_volatile: mods.is_volatile,
-            span: start,
-        })
-    }
-
-    /// Parse variable declaration with optional semicolon (at statement level)
-    pub fn parse_variable_decl(&mut self) -> Result<VariableDecl, ParseError> {
-        let decl = self.parse_variable_decl_inner()?;
-        // Semicolon is optional (for newline-based syntax)
-        self.match_token(&Token::Semicolon);
-        Ok(decl)
     }
 }
 
@@ -991,10 +826,6 @@ mod tests {
             Err(e) => panic!("Parse error: {:?}", e),
         }
     }
-
-    // ============================================================================
-    // ATOMIC TYPE IN VARIABLE DECLARATIONS
-    // ============================================================================
 
     #[test]
     fn test_parse_atomic_i32_variable() {

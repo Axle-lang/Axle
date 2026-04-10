@@ -25,6 +25,18 @@ pub const ERR_EXPECTED_FUNCTION_IN_IMPL: &str = "Expected function declaration i
 pub const ERR_EXPECTED_IDENTIFIER_IN_PATTERN: &str = "Expected identifier in destructuring pattern";
 pub const ERR_PATTERN_CANNOT_BE_EMPTY: &str = "Pattern cannot be empty";
 
+// === Expression messages ===
+pub const ERR_EXPECTED_LBRACE_AFTER_ASYNC: &str = "Expected '{' after 'async' in expression";
+pub const ERR_UNEXPECTED_POSTFIX: &str = "Unexpected postfix operator";
+pub const ERR_EXPECTED_LAMBDA_PARAM_NAME: &str = "Expected parameter name in lambda";
+pub const ERR_NOT_A_LAMBDA: &str = "Not a lambda expression";
+
+// === Additional pattern and statement messages ===
+pub const ERR_EXPECTED_PATTERN: &str = "Expected pattern";
+pub const ERR_EXPECTED_MATCH_ARM_SEPARATOR: &str = "Expected ',' or ';' between match arms";
+pub const ERR_EXPECTED_FOR_PATTERN: &str = "Expected identifier or destructuring pattern in for loop";
+pub const ERR_EXPECTED_CASE_OR_DEFAULT: &str = "Expected 'case' or 'default' in switch";
+
 // === General syntax messages ===
 pub const ERR_EXPECTED_IDENTIFIER: &str = "Expected identifier";
 pub const ERR_EXPECTED_LBRACE: &str = "Expected opening brace '{'";

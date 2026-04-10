@@ -278,7 +278,7 @@ impl Parser {
     fn parse_async_block_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
         self.advance(); // consume 'async'
         if !self.check(&Token::LBrace) {
-            return Err(self.error("Expected '{' after 'async' in expression"));
+            return Err(self.error(crate::messages::ERR_EXPECTED_LBRACE_AFTER_ASYNC));
         }
         let block = self.parse_block()?;
         let span = start.merge(self.previous_span());
@@ -375,35 +375,38 @@ impl Parser {
         ))
     }
 
+    /// Parse field access or method call: `object.field` or `object.method(...)`
+    fn parse_postfix_dot(&mut self, left: Expression, start: Span) -> Result<Expression, ParseError> {
+        self.advance(); // consume .
+        let field = self.expect_identifier()?;
+        // Check if method call
+        if self.check(&Token::LParen) {
+            let args = self.parse_call_args()?;
+            Ok(self.make_expr(
+                ExpressionKind::MethodCall {
+                    object: Box::new(left),
+                    method: field,
+                    args,
+                    generic_args: vec![],
+                },
+                start,
+            ))
+        } else {
+            Ok(self.make_expr(
+                ExpressionKind::FieldAccess {
+                    object: Box::new(left),
+                    field,
+                },
+                start,
+            ))
+        }
+    }
+
     /// Parse postfix operators
     fn parse_postfix(&mut self, left: Expression) -> Result<Expression, ParseError> {
         let start = left.span;
         match self.peek().clone() {
-            Token::Dot => {
-                self.advance();
-                let field = self.expect_identifier()?;
-                // Check if method call
-                if self.check(&Token::LParen) {
-                    let args = self.parse_call_args()?;
-                    Ok(self.make_expr(
-                        ExpressionKind::MethodCall {
-                            object: Box::new(left),
-                            method: field,
-                            args,
-                            generic_args: vec![],
-                        },
-                        start,
-                    ))
-                } else {
-                    Ok(self.make_expr(
-                        ExpressionKind::FieldAccess {
-                            object: Box::new(left),
-                            field,
-                        },
-                        start,
-                    ))
-                }
-            }
+            Token::Dot => self.parse_postfix_dot(left, start),
             Token::SafeNav => {
                 self.advance();
                 let field = self.expect_identifier()?;
@@ -459,7 +462,7 @@ impl Parser {
                     start,
                 ))
             }
-            _ => Err(self.error("Unexpected postfix")),
+            _ => Err(self.error(crate::messages::ERR_UNEXPECTED_POSTFIX)),
         }
     }
 
@@ -543,9 +546,8 @@ impl Parser {
         self.parse_paren_or_tuple()
     }
 
-    /// Try to parse lambda
-    fn try_parse_lambda(&mut self, start: Span) -> Result<Expression, ParseError> {
-        // Single param lambda: x => expr
+    /// Try to parse single-parameter lambda: `x => expr`
+    fn try_parse_lambda_single(&mut self, start: Span) -> Result<Expression, ParseError> {
         if let Token::Identifier(_) = self.peek() {
             let saved_pos = self.pos();
             self.advance();
@@ -568,74 +570,89 @@ impl Parser {
             }
             self.set_pos(saved_pos);
         }
+        Err(self.error(crate::messages::ERR_NOT_A_LAMBDA))
+    }
 
-        // Multi-param lambda: (x, y) => expr or (x, y, z) => expr
-        if self.check(&Token::LParen) {
-            let saved_pos = self.pos();
-            self.advance(); // consume (
-
-            // Try to parse parameter list
-            let mut params = vec![];
-            let mut is_lambda = false;
-
-            if !self.check(&Token::RParen) {
-                // Parse first param
-                if let Token::Identifier(first_name) = self.peek() {
-                    let first_name = first_name.clone();
-                    self.advance();
-                    params.push(LambdaParam {
-                        name: first_name,
-                        param_type: None,
-                    });
-
-                    // Look for comma and more params
-                    while self.match_token(&Token::Comma) {
-                        if let Token::Identifier(name) = self.peek() {
-                            let name = name.clone();
-                            self.advance();
-                            params.push(LambdaParam {
-                                name,
-                                param_type: None,
-                            });
-                        } else {
-                            self.set_pos(saved_pos);
-                            return Err(self.error("Expected parameter name in lambda"));
-                        }
-                    }
-
-                    // Check if we have => after )
-                    if self.check(&Token::RParen) {
-                        self.advance(); // consume )
-                        if self.check(&Token::FatArrow) {
-                            is_lambda = true;
-                        }
-                    }
-                }
-            } else if params.is_empty() {
-                // Empty params () => expr
-                self.advance(); // consume )
-                if self.check(&Token::FatArrow) {
-                    is_lambda = true;
-                }
-            }
-
-            if is_lambda && !params.is_empty() {
-                self.expect(Token::FatArrow)?;
-                let body_expr = self.parse_expression()?;
-                return Ok(self.make_expr(
-                    ExpressionKind::Lambda {
-                        params,
-                        body: LambdaBody::Expression(Box::new(body_expr)),
-                        is_async: false,
-                    },
-                    start,
-                ));
-            }
-
-            self.set_pos(saved_pos);
+    /// Try to parse multi-parameter lambda: `(x) => expr`, `(x, y) => expr`, `() => expr`
+    fn try_parse_lambda_multi(&mut self, start: Span) -> Result<Expression, ParseError> {
+        if !self.check(&Token::LParen) {
+            return Err(self.error(crate::messages::ERR_NOT_A_LAMBDA));
         }
 
-        Err(self.error("Not a lambda"))
+        let saved_pos = self.pos();
+        self.advance(); // consume (
+
+        // Try to parse parameter list
+        let mut params = vec![];
+        let mut is_lambda = false;
+
+        if !self.check(&Token::RParen) {
+            // Parse first param
+            if let Token::Identifier(first_name) = self.peek() {
+                let first_name = first_name.clone();
+                self.advance();
+                params.push(LambdaParam {
+                    name: first_name,
+                    param_type: None,
+                });
+
+                // Look for comma and more params
+                while self.match_token(&Token::Comma) {
+                    if let Token::Identifier(name) = self.peek() {
+                        let name = name.clone();
+                        self.advance();
+                        params.push(LambdaParam {
+                            name,
+                            param_type: None,
+                        });
+                    } else {
+                        self.set_pos(saved_pos);
+                        return Err(self.error(crate::messages::ERR_EXPECTED_LAMBDA_PARAM_NAME));
+                    }
+                }
+
+                // Check if we have => after )
+                if self.check(&Token::RParen) {
+                    self.advance(); // consume )
+                    if self.check(&Token::FatArrow) {
+                        is_lambda = true;
+                    }
+                }
+            }
+        } else {
+            // Empty params () => expr
+            self.advance(); // consume )
+            if self.check(&Token::FatArrow) {
+                is_lambda = true;
+            }
+        }
+
+        if is_lambda {
+            self.expect(Token::FatArrow)?;
+            let body_expr = self.parse_expression()?;
+            return Ok(self.make_expr(
+                ExpressionKind::Lambda {
+                    params,
+                    body: LambdaBody::Expression(Box::new(body_expr)),
+                    is_async: false,
+                },
+                start,
+            ));
+        }
+
+        self.set_pos(saved_pos);
+        Err(self.error(crate::messages::ERR_NOT_A_LAMBDA))
+    }
+
+    /// Try to parse lambda expression (single or multi-param variants)
+    fn try_parse_lambda(&mut self, start: Span) -> Result<Expression, ParseError> {
+        // Try single-param lambda first: x => expr
+        if let Ok(expr) = self.try_parse_lambda_single(start) {
+            return Ok(expr);
+        }
+
+        // Try multi-param lambda: (x, y) => expr or () => expr
+        self.try_parse_lambda_multi(start)
     }
 
     /// Parse parenthesis or tuple
