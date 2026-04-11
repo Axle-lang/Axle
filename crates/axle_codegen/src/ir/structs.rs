@@ -1,5 +1,5 @@
 use crate::codegen::Codegen;
-use crate::error::{llvm_err, CodegenError};
+use crate::error::{internal_err, llvm_err, CodegenError};
 use crate::ir::labels;
 use crate::ir::error_messages;
 use axle_ast::expression::FieldInit;
@@ -128,14 +128,7 @@ impl<'ctx> Codegen<'ctx> {
         let obj_value = self.codegen_expression(object)?;
 
         // Get the struct name from the type
-        let struct_name = match struct_type {
-            axle_ast::AxleType::Named { name, .. } => name.clone(),
-            _ => {
-                return Err(CodegenError::Internal {
-                    message: "Field access requires a named type".to_string(),
-                })
-            }
-        };
+        let struct_name = self.extract_named_type_name(struct_type)?;
 
         // Get the LLVM struct type
         let llvm_struct =
@@ -193,9 +186,7 @@ impl<'ctx> Codegen<'ctx> {
         let struct_name = match &obj_type {
             axle_ast::AxleType::Named { name, .. } => name.clone(),
             _ => {
-                return Err(CodegenError::Internal {
-                    message: error_messages::ERR_METHOD_ON_NON_STRUCT.to_string(),
-                })
+                return Err(internal_err(error_messages::ERR_METHOD_ON_NON_STRUCT))
             }
         };
 

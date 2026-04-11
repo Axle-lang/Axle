@@ -277,12 +277,7 @@ impl<'ctx> Codegen<'ctx> {
         span: axle_common::Span,
     ) -> Result<(), CodegenError> {
         let obj_type = self.get_expr_type(object)?;
-        let struct_name = match &obj_type {
-            axle_ast::AxleType::Named { name, .. } => name.clone(),
-            _ => {
-                return Err(internal_err(error_messages::ERR_FIELD_ACCESS_REQUIRES_NAMED));
-            }
-        };
+        let struct_name = self.extract_named_type_name(&obj_type)?;
 
         let obj_value = self.codegen_expression(object)?;
         let obj_ptr = self.require_pointer(obj_value, "field assignment", span)?;

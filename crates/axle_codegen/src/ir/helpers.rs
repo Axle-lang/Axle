@@ -37,6 +37,21 @@ impl<'ctx> Codegen<'ctx> {
         Ok(())
     }
 
+    /// Extract name from a Named type or return an error.
+    ///
+    /// # Arguments
+    /// * `ty` - The type to extract the name from
+    ///
+    /// # Returns
+    /// - `Ok(&str)` if the type is a Named type
+    /// - `Err` if the type is not a Named type
+    pub(crate) fn extract_named_type_name(&self, ty: &axle_ast::AxleType) -> Result<String, CodegenError> {
+        match ty {
+            axle_ast::AxleType::Named { name, .. } => Ok(name.clone()),
+            _ => Err(internal_err(error_messages::ERR_FIELD_ACCESS_REQUIRES_NAMED)),
+        }
+    }
+
     /// Retrieve a runtime function by key from the runtime functions map.
     ///
     /// Consolidates the pattern `runtime_fns.get(key).copied().ok_or(...)` into
