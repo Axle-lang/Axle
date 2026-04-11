@@ -218,7 +218,7 @@ impl<'ctx> Codegen<'ctx> {
     /// - Positioning builder at exit block
     ///
     /// Must be called after body block code is generated and branches are finalized.
-    pub fn emit_counted_loop_update(
+    pub(crate) fn emit_counted_loop_update(
         &mut self,
         index_alloca: inkwell::values::PointerValue<'ctx>,
         cond_bb: inkwell::basic_block::BasicBlock<'ctx>,
@@ -587,11 +587,11 @@ impl<'ctx> Codegen<'ctx> {
         let i64_type = self.context.i64_type();
         let start_i64 = self
             .builder
-            .build_int_cast(start_val.into_int_value(), i64_type, "start_i64")
+            .build_int_cast(start_val.into_int_value(), i64_type, labels::START_I64)
             .map_err(|_| llvm_err("Failed to cast range start to i64"))?;
         let end_i64 = self
             .builder
-            .build_int_cast(end_val.into_int_value(), i64_type, "end_i64")
+            .build_int_cast(end_val.into_int_value(), i64_type, labels::END_I64)
             .map_err(|_| llvm_err("Failed to cast range end to i64"))?;
 
         // Use shared range loop scaffolding, binding loop var to counter value
@@ -633,11 +633,11 @@ impl<'ctx> Codegen<'ctx> {
         let i64_type = self.context.i64_type();
         let start_i64 = self
             .builder
-            .build_int_cast(start_val.into_int_value(), i64_type, "start_i64")
+            .build_int_cast(start_val.into_int_value(), i64_type, labels::START_I64)
             .map_err(|_| llvm_err("Failed to cast range start to i64"))?;
         let end_i64 = self
             .builder
-            .build_int_cast(end_val.into_int_value(), i64_type, "end_i64")
+            .build_int_cast(end_val.into_int_value(), i64_type, labels::END_I64)
             .map_err(|_| llvm_err("Failed to cast range end to i64"))?;
 
         // Use shared range loop scaffolding

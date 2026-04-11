@@ -104,7 +104,7 @@ impl<'ctx> Codegen<'ctx> {
 
         let llvm_elem_type = self.type_mapper.map_type(&elem_type)?;
         self.builder
-            .build_load(llvm_elem_type, elem_ptr, "elem_load")
+            .build_load(llvm_elem_type, elem_ptr, labels::ELEM_LOAD)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_LOAD_ARRAY_ELEM))
     }
 

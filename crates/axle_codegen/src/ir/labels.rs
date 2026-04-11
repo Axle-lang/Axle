@@ -144,6 +144,38 @@ pub const DEREF: &str = "deref";
 pub const TYPE_CHECK_NOT: &str = "type_check_not";
 
 // ============================================================================
+// Runtime Function Call Labels
+// ============================================================================
+
+pub const SPAWN_CALL: &str = "spawn";
+pub const AWAIT_CALL: &str = "await";
+pub const THROW_CALL: &str = "throw";
+pub const MALLOC_CALL: &str = "malloc_call";
+pub const ARENA_ALLOC_CALL: &str = "arena_alloc";
+pub const REFCOUNT_INC_CALL: &str = "refcount_inc";
+pub const REFCOUNT_DEC_CALL: &str = "refcount_dec";
+pub const ELEM_LOAD: &str = "elem_load";
+pub const CALL: &str = "call";
+pub const RESOURCE_CLOSE_CALL: &str = "resource_close";
+
+// ============================================================================
+// Range & Type Casting Labels
+// ============================================================================
+
+pub const START_I64: &str = "start_i64";
+pub const END_I64: &str = "end_i64";
+pub const FLOAT_TO_I64_START: &str = "float_to_i64_start";
+pub const FLOAT_TO_I64_END: &str = "float_to_i64_end";
+
+// ============================================================================
+// Destructuring & Pattern Matching Labels
+// ============================================================================
+
+pub const DESTRUCTURE_TUPLE_ALLOCA: &str = "destructure_tuple_alloca";
+pub const DESTRUCTURE_STRUCT_ALLOCA: &str = "destructure_struct_alloca";
+pub const MATCH_COND: &str = "match_cond";
+
+// ============================================================================
 // Printf Format Strings
 // ============================================================================
 
@@ -202,47 +234,3 @@ pub const MATCH_MERGE: &str = "match_merge";
 pub const MATCH_ARM_PREFIX: &str = "match_arm_";
 pub const MATCH_CHECK_PREFIX: &str = "match_check_";
 
-// ============================================================================
-// Output & Build System
-// ============================================================================
-
-pub const OBJ_FILE_WINDOWS: &str = "module.obj";
-pub const OBJ_FILE_UNIX: &str = "module.o";
-pub const BUILD_DIR_PREFIX: &str = "build_";
-pub const BUILD_BASE_DIR: &str = "axle_build";
-
-// ============================================================================
-// Linker Configuration
-// ============================================================================
-
-// Linker tools (executables)
-pub const LINKER_WINDOWS_CMD: &str = "lld-link.exe";
-pub const LINKER_UNIX_CMD: &str = "lld";
-pub const LINKER_VERSION_FLAG: &str = "--version";
-
-// Windows-specific flags and defaults
-pub const LINKER_ENTRY_POINT_WINDOWS: &str = "/ENTRY:main";
-pub const LINKER_SUBSYSTEM_CONSOLE: &str = "/SUBSYSTEM:console";
-pub const LINKER_LIB_KERNEL32: &str = "/DEFAULTLIB:kernel32.lib";
-pub const LINKER_LIB_NTDLL: &str = "/DEFAULTLIB:ntdll.lib";
-pub const LINKER_LIB_USER32: &str = "/DEFAULTLIB:user32.lib";
-pub const LINKER_LIB_WS2_32: &str = "/DEFAULTLIB:ws2_32.lib";
-pub const LINKER_LIB_ADVAPI32: &str = "/DEFAULTLIB:advapi32.lib";
-pub const LINKER_LIB_USERENV: &str = "/DEFAULTLIB:userenv.lib";
-pub const LINKER_LIB_UCRT: &str = "/DEFAULTLIB:ucrt.lib";
-pub const LINKER_LIB_LIBCMT: &str = "/DEFAULTLIB:libcmt.lib";
-pub const LINKER_LIB_MSVCRT: &str = "/DEFAULTLIB:msvcrt.lib";
-pub const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
-
-// Unix-specific flags
-pub const LINKER_ENTRY_POINT_UNIX: &str = "-e";
-pub const LINKER_MAIN_SYMBOL: &str = "main";
-pub const LINKER_OUTPUT_UNIX: &str = "-o";
-
-pub const STDLIB_SOURCE_PREFIX: &str = "std/";
-
-// ============================================================================
-// LLVM Target
-// ============================================================================
-
-pub const GENERIC_CPU: &str = "generic";

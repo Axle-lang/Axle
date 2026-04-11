@@ -354,14 +354,8 @@ impl<'ctx> Codegen<'ctx> {
         value: &Expression,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let rhs = self.codegen_expression(value)?;
-        let field_access = Expression::new(
-            ExpressionKind::FieldAccess {
-                object: Box::new(object.clone()),
-                field: field_name.to_string(),
-            },
-            object.span,
-        );
-        self.store_to_target(&field_access, rhs)?;
+        // Call store_to_field directly instead of constructing a synthetic AST node
+        self.store_to_field(object, field_name, rhs, object.span)?;
         Ok(rhs)
     }
 }

@@ -171,4 +171,110 @@ impl<'ctx> Codegen<'ctx> {
             .map_err(|_| llvm_err(err_msg))?;
         Ok(())
     }
+
+    /// Allocate space in the entry block of the current function.
+    ///
+    /// This helper ensures that allocations are placed in the function's entry block
+    /// (not in conditional branches), which is important for LLVM optimization and correctness.
+    /// Used for variable storage, parameter binding, and temporary allocations.
+    ///
+    /// # Arguments
+    /// * `name` - Debug name for the allocated memory
+    /// * `ty` - Axle type to allocate
+    ///
+    /// # Returns
+    /// Pointer to the allocated memory, or error if no current function exists.
+    pub fn create_entry_block_alloca(
+        &self,
+        name: &str,
+        ty: &axle_ast::types::AxleType,
+    ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
+        let function = self.current_function.ok_or(CodegenError::Internal {
+            message: error_messages::ERR_NO_CURRENT_FUNCTION.to_string(),
+        })?;
+
+        let entry = function
+            .get_first_basic_block()
+            .ok_or(CodegenError::Internal {
+                message: error_messages::ERR_NO_ENTRY_BLOCK.to_string(),
+            })?;
+
+        let builder = self.context.create_builder();
+        match entry.get_first_instruction() {
+            Some(first_instr) => builder.position_before(&first_instr),
+            None => builder.position_at_end(entry),
+        }
+
+        let llvm_type = self.type_mapper.map_type(ty)?;
+        builder
+            .build_alloca(llvm_type, name)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOCA))
+    }
+
+    /// Resolve a function name and emit a call with arguments.
+    ///
+    /// Looks up the function in user-defined or runtime function maps, collects arguments,
+    /// and emits the LLVM call instruction.
+    ///
+    /// # Arguments
+    /// * `name` - Function name to resolve and call
+    /// * `args` - Argument expressions to evaluate and pass
+    /// * `span` - Source location for error reporting
+    ///
+    /// # Returns
+    /// The LLVM CallSiteValue, or error if function not found or codegen fails.
+    pub(crate) fn resolve_and_call(
+        &mut self,
+        name: &str,
+        args: &[axle_ast::Expression],
+        span: axle_common::Span,
+    ) -> Result<inkwell::values::CallSiteValue<'ctx>, CodegenError> {
+        let function = self
+            .functions
+            .get(name)
+            .copied()
+            .or_else(|| self.runtime_fns.get(name).copied())
+            .ok_or(CodegenError::UndefinedFunction {
+                function_name: name.to_string(),
+                span,
+            })?;
+        let arg_values: Result<Vec<_>, _> = args
+            .iter()
+            .map(|a| self.codegen_expression(a).map(|v| v.into()))
+            .collect();
+        let arg_values = arg_values?;
+        self.builder
+            .build_call(function, &arg_values, crate::ir::labels::CALL)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_CALL_VOID_FUNCTION))
+    }
+
+    /// Emit a function call with no return value expected.
+    ///
+    /// Convenience wrapper around `resolve_and_call` for void function calls.
+    /// Only supports direct identifier calls (not higher-order functions).
+    ///
+    /// # Arguments
+    /// * `callee` - Expression identifying the function (must be an Identifier)
+    /// * `args` - Argument expressions
+    /// * `span` - Source location for error reporting
+    ///
+    /// # Returns
+    /// Ok if call was emitted, or error if callee is not an identifier or codegen fails.
+    pub(crate) fn emit_void_function_call(
+        &mut self,
+        callee: &axle_ast::Expression,
+        args: &[axle_ast::Expression],
+        span: axle_common::Span,
+    ) -> Result<(), CodegenError> {
+        use axle_ast::ExpressionKind;
+
+        if let ExpressionKind::Identifier(name) = &callee.kind {
+            self.resolve_and_call(name, args, span)?;
+            Ok(())
+        } else {
+            Err(CodegenError::Internal {
+                message: error_messages::ERR_ONLY_DIRECT_CALLS.to_string(),
+            })
+        }
+    }
 }

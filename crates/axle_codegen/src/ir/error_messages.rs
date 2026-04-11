@@ -19,10 +19,6 @@ pub const ERR_IF_OUTSIDE_FUNCTION: &str = "If statement outside function context
 pub const ERR_MATCH_OUTSIDE_FUNCTION: &str = "Match outside function context";
 pub const ERR_WHILE_OUTSIDE_FUNCTION: &str = "While loop outside function context";
 pub const ERR_FOR_OUTSIDE_FUNCTION: &str = "For loop outside function context";
-pub const ERR_FOR_OF_OUTSIDE_FUNCTION: &str = "For-of loop outside function context";
-pub const ERR_FOR_IN_OUTSIDE_FUNCTION: &str = "For-in loop outside function context";
-pub const ERR_FOR_OF_RANGE_OUTSIDE_FUNCTION: &str = "For-of range loop outside function context";
-pub const ERR_FOR_IN_RANGE_OUTSIDE_FUNCTION: &str = "For-in range loop outside function context";
 pub const ERR_DO_WHILE_OUTSIDE_FUNCTION: &str = "Do-while loop outside function context";
 pub const ERR_SWITCH_OUTSIDE_FUNCTION: &str = "Switch outside function context";
 
@@ -193,7 +189,6 @@ pub const ERR_PRINT_TYPE_NOT_RESOLVED: &str = "print() argument type not resolve
 // ============================================================================
 
 pub const ERR_MALLOC_VOID: &str = "malloc returned void";
-pub const ERR_MALLOC_SHOULD_RETURN: &str = "malloc should return a value";
 pub const ERR_ARENA_ALLOC_VOID: &str = "arena_allocate returned void";
 pub const ERR_SPAWN_VOID: &str = "spawn returned void";
 pub const ERR_AWAIT_VOID: &str = "await returned void";
@@ -265,12 +260,6 @@ pub const ERR_LOGICAL_NOT: &str = "Failed to logical not";
 pub const ERR_BITWISE_NOT: &str = "Failed to bitwise not";
 
 // ============================================================================
-// Binary Operations — Range
-// ============================================================================
-
-pub const ERR_RANGE_BUILD: &str = "Failed to build range struct field";
-
-// ============================================================================
 // Control Flow — Return Statements
 // ============================================================================
 
@@ -308,4 +297,23 @@ pub const ERR_LOOP_COUNTER_LOAD: &str = "Failed to load loop counter";
 pub const ERR_LOOP_COUNTER_STORE: &str = "Failed to store loop counter";
 pub const ERR_LOOP_BRANCH_COND: &str = "Failed to branch to loop condition";
 pub const ERR_LOOP_BRANCH_BODY: &str = "Failed to branch to loop body";
+
+// ============================================================================
+// Additional Loop & Range Errors
+// ============================================================================
+
+pub const ERR_ARRAY_LOOP_OUTSIDE_FUNCTION: &str = "Array loop outside function context";
+pub const ERR_RANGE_LOOP_OUTSIDE_FUNCTION: &str = "Range loop outside function context";
+pub const ERR_FAILED_CAST_RANGE_START_I64: &str = "Failed to cast range start to i64";
+pub const ERR_FAILED_CAST_RANGE_END_I64: &str = "Failed to cast range end to i64";
+
+// ============================================================================
+// Expression & Type Checking Errors
+// ============================================================================
+
+pub const ERR_FUNCTION_CALL_RETURNED_VOID: &str = "Function call returned void but value expected";
+pub const ERR_FAILED_DEREF_POINTER: &str = "Failed to dereference pointer";
+pub const ERR_FAILED_BUILD_TERNARY: &str = "Failed to build ternary select";
+pub const ERR_FAILED_ALLOC_TUPLE: &str = "Failed to allocate tuple";
+pub const ERR_FAILED_NEGATE_TYPE_CHECK: &str = "Failed to negate type check";
 

@@ -175,41 +175,16 @@ impl<'ctx> Codegen<'ctx> {
 
         // IMPORTANT: For identifiers, we cannot trust type_map because compound expressions
         // (like binary operations) may have the same span.start as their operand identifiers.
-        // Instead, we try multiple sources in order:
-        // 1. Check if we have identifier-specific type info (from semantic analysis of identifier)
-        // 2. Try to get from symbol table (by looking at the variable's declared type)
-        // 3. Fall back to type_map (may not be reliable for identifiers due to span collisions)
-
-        // First try: Look up in symbol table to get the variable's declared type
-        let symbol_opt = self.scope.lookup(name);
-        let resolved_type = if let Some(_symbol) = symbol_opt {
-            // We found the variable in scope - now figure out its type
-            // We need to get the variable's declared type from the semantic analysis
-            match self.get_expr_type(expr) {
-                Ok(ty) => {
-                    // Check if this looks like it might be a compound expression result
-                    // (Binary expressions return Boolean for comparisons)
-                    ty
-                }
-                Err(_) => {
-                    // Type not in type_map - this means we need to infer it differently
-                    return Err(CodegenError::Internal {
-                        message: format!(
-                            "Cannot determine type for identifier '{}' at span {:?}. \
-                            Variable exists in scope but type information is missing.",
-                            name, expr.span
-                        ),
-                    });
-                }
-            }
-        } else {
-            return Err(CodegenError::Internal {
+        // Get the identifier's resolved type from semantic analysis.
+        let resolved_type = self.get_expr_type(expr).map_err(|_| {
+            CodegenError::Internal {
                 message: format!(
-                    "Identifier '{}' not found in scope at span {:?}",
+                    "Cannot determine type for identifier '{}' at span {:?}. \
+                    Variable exists in scope but type information is missing.",
                     name, expr.span
                 ),
-            });
-        };
+            }
+        })?;
 
         let llvm_type = self.type_mapper.map_type(&resolved_type)?;
         self.builder.build_load(llvm_type, ptr, name).map_err(|_| {

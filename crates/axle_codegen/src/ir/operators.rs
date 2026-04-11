@@ -192,11 +192,11 @@ impl<'ctx> Codegen<'ctx> {
                 // Range on floats - convert to i64 first, then create range
                 let start_i64 = self
                     .builder
-                    .build_float_to_signed_int(l, self.context.i64_type(), "float_to_i64_start")
+                    .build_float_to_signed_int(l, self.context.i64_type(), labels::FLOAT_TO_I64_START)
                     .map_err(|_| llvm_err("Failed to convert float range start to i64"))?;
                 let end_i64 = self
                     .builder
-                    .build_float_to_signed_int(r, self.context.i64_type(), "float_to_i64_end")
+                    .build_float_to_signed_int(r, self.context.i64_type(), labels::FLOAT_TO_I64_END)
                     .map_err(|_| llvm_err("Failed to convert float range end to i64"))?;
 
                 self.build_range_struct(start_i64.into(), end_i64.into())

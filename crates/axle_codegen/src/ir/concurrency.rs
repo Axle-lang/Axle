@@ -1,6 +1,7 @@
 use crate::codegen::Codegen;
 use crate::error::{llvm_err, CodegenError};
 use crate::ir::error_messages;
+use crate::ir::labels;
 use axle_ast::Expression;
 use axle_common::abi::fn_name;
 use inkwell::values::BasicValueEnum;
@@ -11,14 +12,14 @@ impl<'ctx> Codegen<'ctx> {
         &mut self,
         expr: &Expression,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let _task = self.codegen_expression(expr)?;
+        let task = self.codegen_expression(expr)?;
 
-        // MVP: Call runtime spawn function
+        // MVP: Call runtime spawn function with the task function pointer
         let spawn_fn = self.get_runtime_function(fn_name::SPAWN)?;
 
         let result = self
             .builder
-            .build_call(spawn_fn, &[], "spawn")
+            .build_call(spawn_fn, &[task.into()], labels::SPAWN_CALL)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_SPAWN))?;
 
         result
@@ -57,7 +58,7 @@ impl<'ctx> Codegen<'ctx> {
 
         let result = self
             .builder
-            .build_call(await_fn, &[future_val.into()], "await")
+            .build_call(await_fn, &[future_val.into()], labels::AWAIT_CALL)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_AWAIT))?;
 
         result

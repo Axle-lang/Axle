@@ -159,7 +159,7 @@ impl<'ctx> Codegen<'ctx> {
                                 inkwell::IntPredicate::EQ,
                                 test_val.into_int_value(),
                                 pattern_val.into_int_value(),
-                                "match_cond",
+                                labels::MATCH_COND,
                             )
                             .map_err(|_| llvm_err(error_messages::ERR_FAILED_COMPARE_MATCH_VAL))?;
 

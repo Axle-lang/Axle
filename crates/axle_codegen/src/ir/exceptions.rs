@@ -1,6 +1,7 @@
 use crate::codegen::Codegen;
 use crate::error::{llvm_err, CodegenError};
 use crate::ir::error_messages;
+use crate::ir::labels;
 use axle_ast::Expression;
 use axle_common::abi::fn_name;
 
@@ -26,7 +27,7 @@ impl<'ctx> Codegen<'ctx> {
         };
 
         self.builder
-            .build_call(throw_fn, &[exc_ptr.into()], "throw")
+            .build_call(throw_fn, &[exc_ptr.into()], labels::THROW_CALL)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_THROW))?;
 
         // Unreachable after throw

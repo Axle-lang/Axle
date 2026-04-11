@@ -417,7 +417,7 @@ impl<'ctx> Codegen<'ctx> {
                 // If it's not a pointer, we need to allocate and store it
                 let alloca = self
                     .builder
-                    .build_alloca(tuple_struct, "destructure_tuple_alloca")
+                    .build_alloca(tuple_struct, labels::DESTRUCTURE_TUPLE_ALLOCA)
                     .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOC_DESTRUCTURE_TUPLE))?;
                 self.builder
                     .build_store(alloca, elem_value)
@@ -480,7 +480,7 @@ impl<'ctx> Codegen<'ctx> {
                 // If it's not a pointer, allocate and store it
                 let alloca = self
                     .builder
-                    .build_alloca(struct_type, "destructure_struct_alloca")
+                    .build_alloca(struct_type, labels::DESTRUCTURE_STRUCT_ALLOCA)
                     .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOC_DESTRUCTURE_STRUCT))?;
                 self.builder
                     .build_store(alloca, elem_value)

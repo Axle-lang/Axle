@@ -7,10 +7,57 @@
 //! No external `llc` dependency — uses inkwell for compilation.
 
 use crate::error::{emit_err, CodegenError};
-use crate::ir::labels;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+// ============================================================================
+// Output File Names
+// ============================================================================
+
+const OBJ_FILE_WINDOWS: &str = "module.obj";
+const OBJ_FILE_UNIX: &str = "module.o";
+
+// ============================================================================
+// Build Directory Constants
+// ============================================================================
+
+const BUILD_DIR_PREFIX: &str = "build_";
+const BUILD_BASE_DIR: &str = "axle_build";
+
+// ============================================================================
+// LLVM Target
+// ============================================================================
+
+const GENERIC_CPU: &str = "generic";
+
+// ============================================================================
+// Linker Configuration
+// ============================================================================
+
+// Linker tools (executables)
+const LINKER_WINDOWS_CMD: &str = "lld-link.exe";
+const LINKER_UNIX_CMD: &str = "lld";
+const LINKER_VERSION_FLAG: &str = "--version";
+
+// Windows-specific flags and defaults
+const LINKER_ENTRY_POINT_WINDOWS: &str = "/ENTRY:main";
+const LINKER_SUBSYSTEM_CONSOLE: &str = "/SUBSYSTEM:console";
+const LINKER_LIB_KERNEL32: &str = "/DEFAULTLIB:kernel32.lib";
+const LINKER_LIB_NTDLL: &str = "/DEFAULTLIB:ntdll.lib";
+const LINKER_LIB_USER32: &str = "/DEFAULTLIB:user32.lib";
+const LINKER_LIB_WS2_32: &str = "/DEFAULTLIB:ws2_32.lib";
+const LINKER_LIB_ADVAPI32: &str = "/DEFAULTLIB:advapi32.lib";
+const LINKER_LIB_USERENV: &str = "/DEFAULTLIB:userenv.lib";
+const LINKER_LIB_UCRT: &str = "/DEFAULTLIB:ucrt.lib";
+const LINKER_LIB_LIBCMT: &str = "/DEFAULTLIB:libcmt.lib";
+const LINKER_LIB_MSVCRT: &str = "/DEFAULTLIB:msvcrt.lib";
+const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
+
+// Unix-specific flags
+const LINKER_ENTRY_POINT_UNIX: &str = "-e";
+const LINKER_MAIN_SYMBOL: &str = "main";
+const LINKER_OUTPUT_UNIX: &str = "-o";
 
 use inkwell::context::Context;
 use inkwell::memory_buffer::MemoryBuffer;
@@ -42,9 +89,9 @@ pub fn module_to_binary(
 
     // Compile Module to object file using inkwell
     let obj_file = temp_dir.join(if cfg!(windows) {
-        labels::OBJ_FILE_WINDOWS
+        OBJ_FILE_WINDOWS
     } else {
-        labels::OBJ_FILE_UNIX
+        OBJ_FILE_UNIX
     });
     compile_module_to_object(module, &obj_file)?;
 
@@ -98,7 +145,7 @@ fn compile_module_to_object(module: &Module, obj_file: &Path) -> Result<(), Code
     let target_machine = target
         .create_target_machine(
             &target_triple,
-            labels::GENERIC_CPU,
+            GENERIC_CPU,
             "",
             OptimizationLevel::Default,
             RelocMode::PIC,
@@ -153,14 +200,14 @@ fn link_to_executable(obj_file: &Path, output: &Path) -> Result<(), CodegenError
 
 /// Create a temporary directory for build artifacts.
 fn create_temp_dir() -> Result<PathBuf, CodegenError> {
-    let temp_base = std::env::temp_dir().join(labels::BUILD_BASE_DIR);
+    let temp_base = std::env::temp_dir().join(BUILD_BASE_DIR);
 
     // Create base temp directory if it doesn't exist
     fs::create_dir_all(&temp_base)
         .map_err(|e| emit_err(format!("Failed to create temp directory: {}", e)))?;
 
     // Create a unique subdirectory
-    let unique_dir = temp_base.join(format!("{}{}", labels::BUILD_DIR_PREFIX, std::process::id()));
+    let unique_dir = temp_base.join(format!("{}{}", BUILD_DIR_PREFIX, std::process::id()));
     fs::create_dir_all(&unique_dir)
         .map_err(|e| emit_err(format!("Failed to create unique temp directory: {}", e)))?;
 
@@ -179,20 +226,20 @@ fn configure_windows_linker(
     cmd.arg(axle_stdlib_path);
     cmd.arg(axle_runtime_path);
     cmd.arg(format!("/out:{}", output.display()));
-    cmd.arg(labels::LINKER_ENTRY_POINT_WINDOWS);
-    cmd.arg(labels::LINKER_SUBSYSTEM_CONSOLE);
+    cmd.arg(LINKER_ENTRY_POINT_WINDOWS);
+    cmd.arg(LINKER_SUBSYSTEM_CONSOLE);
 
     // Required for Rust std and transitive deps (reqwest, tokio, etc)
-    cmd.arg(labels::LINKER_LIB_KERNEL32); // Windows kernel
-    cmd.arg(labels::LINKER_LIB_NTDLL); // Windows native API
-    cmd.arg(labels::LINKER_LIB_USER32); // Windows user API
-    cmd.arg(labels::LINKER_LIB_WS2_32); // Winsock (sockets)
-    cmd.arg(labels::LINKER_LIB_ADVAPI32); // Registry
-    cmd.arg(labels::LINKER_LIB_USERENV); // User environment
-    cmd.arg(labels::LINKER_LIB_UCRT); // Universal C runtime
-    cmd.arg(labels::LINKER_LIB_LIBCMT); // C runtime static
-    cmd.arg(labels::LINKER_LIB_MSVCRT); // C runtime dynamic
-    cmd.arg(labels::LINKER_LIB_VCRUNTIME); // C++ runtime
+    cmd.arg(LINKER_LIB_KERNEL32); // Windows kernel
+    cmd.arg(LINKER_LIB_NTDLL); // Windows native API
+    cmd.arg(LINKER_LIB_USER32); // Windows user API
+    cmd.arg(LINKER_LIB_WS2_32); // Winsock (sockets)
+    cmd.arg(LINKER_LIB_ADVAPI32); // Registry
+    cmd.arg(LINKER_LIB_USERENV); // User environment
+    cmd.arg(LINKER_LIB_UCRT); // Universal C runtime
+    cmd.arg(LINKER_LIB_LIBCMT); // C runtime static
+    cmd.arg(LINKER_LIB_MSVCRT); // C runtime dynamic
+    cmd.arg(LINKER_LIB_VCRUNTIME); // C++ runtime
 }
 
 /// Configure lld arguments for Unix.
@@ -206,34 +253,34 @@ fn configure_unix_linker(
     cmd.arg(obj_file);
     cmd.arg(axle_stdlib_path);
     cmd.arg(axle_runtime_path);
-    cmd.arg(labels::LINKER_OUTPUT_UNIX);
+    cmd.arg(LINKER_OUTPUT_UNIX);
     cmd.arg(output);
-    cmd.arg(labels::LINKER_ENTRY_POINT_UNIX);
-    cmd.arg(labels::LINKER_MAIN_SYMBOL);
+    cmd.arg(LINKER_ENTRY_POINT_UNIX);
+    cmd.arg(LINKER_MAIN_SYMBOL);
 }
 
 /// Find LLVM linker (`lld-link` on Windows, `lld` on Unix).
 fn get_llvm_linker() -> Result<String, CodegenError> {
     if cfg!(windows) {
         // Try lld-link on Windows
-        if Command::new(labels::LINKER_WINDOWS_CMD)
-            .arg(labels::LINKER_VERSION_FLAG)
+        if Command::new(LINKER_WINDOWS_CMD)
+            .arg(LINKER_VERSION_FLAG)
             .output()
             .is_ok()
         {
-            return Ok(labels::LINKER_WINDOWS_CMD.to_string());
+            return Ok(LINKER_WINDOWS_CMD.to_string());
         }
         Err(emit_err(
             "Could not find lld-link.exe. Install LLVM 18 or ensure lld-link is in PATH.",
         ))
     } else {
         // Try lld on Unix
-        if Command::new(labels::LINKER_UNIX_CMD)
-            .arg(labels::LINKER_VERSION_FLAG)
+        if Command::new(LINKER_UNIX_CMD)
+            .arg(LINKER_VERSION_FLAG)
             .output()
             .is_ok()
         {
-            return Ok(labels::LINKER_UNIX_CMD.to_string());
+            return Ok(LINKER_UNIX_CMD.to_string());
         }
         Err(emit_err(
             "Could not find lld. Install LLVM 18 or ensure lld is in PATH.",
@@ -281,7 +328,7 @@ fn find_axle_lib(
     if let Ok(lib_dir) = std::env::var("AXLE_LIB_DIR") {
         let lib_path = std::path::Path::new(&lib_dir).join(&lib_name);
         if lib_path.exists() {
-            return Ok(lib_path.to_string_lossy().to_string());
+            return Ok(lib_path.display().to_string());
         }
         return Err(emit_err(format!(
             "AXLE_LIB_DIR set to '{}' but '{}' not found there",

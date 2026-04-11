@@ -127,33 +127,6 @@ impl<'ctx> Codegen<'ctx> {
     ///
     /// Allocas in the entry block are the LLVM convention for local variables.
     /// They are not deallocated—the function stack frame manages them.
-    pub fn create_entry_block_alloca(
-        &self,
-        name: &str,
-        ty: &AxleType,
-    ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
-        let function = self.current_function.ok_or(CodegenError::Internal {
-            message: error_messages::ERR_NO_CURRENT_FUNCTION.to_string(),
-        })?;
-
-        let entry = function
-            .get_first_basic_block()
-            .ok_or(CodegenError::Internal {
-                message: error_messages::ERR_NO_ENTRY_BLOCK.to_string(),
-            })?;
-
-        let builder = self.context.create_builder();
-        match entry.get_first_instruction() {
-            Some(first_instr) => builder.position_before(&first_instr),
-            None => builder.position_at_end(entry),
-        }
-
-        let llvm_type = self.type_mapper.map_type(ty)?;
-        builder
-            .build_alloca(llvm_type, name)
-            .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOCA))
-    }
-
     /// Codegen nested declaration: inner class/struct within a function or class body.
     /// MVP: Register the type with name mangling but defer code generation to later.
     pub(crate) fn codegen_nested_declaration(
@@ -189,53 +162,6 @@ impl<'ctx> Codegen<'ctx> {
         }
     }
 
-    /// Emit a void function call (no return value expected).
-    /// Resolve a function name and call it, returning the CallSiteValue.
-    ///
-    /// Looks up the function in user-defined or runtime function maps, collects arguments,
-    /// and emits the LLVM call instruction.
-    pub(crate) fn resolve_and_call(
-        &mut self,
-        name: &str,
-        args: &[axle_ast::Expression],
-        span: axle_common::Span,
-    ) -> Result<inkwell::values::CallSiteValue<'ctx>, CodegenError> {
-        let function = self
-            .functions
-            .get(name)
-            .copied()
-            .or_else(|| self.runtime_fns.get(name).copied())
-            .ok_or(CodegenError::UndefinedFunction {
-                function_name: name.to_string(),
-                span,
-            })?;
-        let arg_values: Result<Vec<_>, _> = args
-            .iter()
-            .map(|a| self.codegen_expression(a).map(|v| v.into()))
-            .collect();
-        let arg_values = arg_values?;
-        self.builder
-            .build_call(function, &arg_values, "call")
-            .map_err(|_| llvm_err(error_messages::ERR_FAILED_CALL_VOID_FUNCTION))
-    }
-
-    pub(crate) fn emit_void_function_call(
-        &mut self,
-        callee: &axle_ast::Expression,
-        args: &[axle_ast::Expression],
-        span: axle_common::Span,
-    ) -> Result<(), CodegenError> {
-        use axle_ast::ExpressionKind;
-
-        if let ExpressionKind::Identifier(name) = &callee.kind {
-            self.resolve_and_call(name, args, span)?;
-            Ok(())
-        } else {
-            Err(CodegenError::Internal {
-                message: error_messages::ERR_ONLY_DIRECT_CALLS.to_string(),
-            })
-        }
-    }
 }
 
 #[cfg(test)]

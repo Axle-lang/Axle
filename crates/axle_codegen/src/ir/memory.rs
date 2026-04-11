@@ -41,7 +41,7 @@ impl<'ctx> Codegen<'ctx> {
 
         let malloc_result = self
             .builder
-            .build_call(malloc_fn, &[total_size.into()], "malloc_call")
+            .build_call(malloc_fn, &[total_size.into()], labels::MALLOC_CALL)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_MALLOC))?;
 
         // Malloc returns a void pointer; cast to the target type pointer
@@ -78,7 +78,7 @@ impl<'ctx> Codegen<'ctx> {
 
         let result = self
             .builder
-            .build_call(arena_fn, &[size_const.into()], "arena_alloc")
+            .build_call(arena_fn, &[size_const.into()], labels::ARENA_ALLOC_CALL)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_ARENA_ALLOC))?;
 
         result
@@ -99,7 +99,7 @@ impl<'ctx> Codegen<'ctx> {
         let refcount_fn = self.get_runtime_function(fn_name::REFCOUNT_INCREMENT)?;
 
         self.builder
-            .build_call(refcount_fn, &[obj_val.into()], "refcount_inc")
+            .build_call(refcount_fn, &[obj_val.into()], labels::REFCOUNT_INC_CALL)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_REFCOUNT_INCREMENT))?;
 
         Ok(obj_val)
@@ -115,7 +115,7 @@ impl<'ctx> Codegen<'ctx> {
         let refcount_fn = self.get_runtime_function(fn_name::REFCOUNT_DECREMENT)?;
 
         self.builder
-            .build_call(refcount_fn, &[obj_val.into()], "refcount_dec")
+            .build_call(refcount_fn, &[obj_val.into()], labels::REFCOUNT_DEC_CALL)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_REFCOUNT_DECREMENT))?;
 
         Ok(obj_val)

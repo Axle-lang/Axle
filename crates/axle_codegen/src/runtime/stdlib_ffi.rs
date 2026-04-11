@@ -3,19 +3,28 @@
 //! This module declares LLVM extern functions that link to Rust stdlib implementations.
 //! All functions follow the naming convention: `__axle_stdlib_{module}_{function}`
 //!
-//! Example: `labels::STDLIB_SOURCE_PREFIXio` module + `file_read_all` function → `__axle_stdlib_io_file_read_all`
+//! Example: `"std/io"` module + `file_read_all` function → `__axle_stdlib_io_file_read_all`
 
 use axle_ast::{DeclarationKind, Program};
-use crate::ir::labels;
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::FunctionValue;
 use std::collections::HashMap;
 
+// ============================================================================
+// Stdlib Import Constants
+// ============================================================================
+
+/// Prefix for stdlib import source paths (e.g., "std/io", "std/net")
+const STDLIB_SOURCE_PREFIX: &str = "std/";
+
+/// Prefix for stdlib FFI function names (e.g., "__axle_stdlib_io_file_read_all")
+const STDLIB_FFI_PREFIX: &str = "__axle_stdlib_";
+
 /// Declare LLVM extern functions for all stdlib imports in the program.
 ///
-/// Scans the program for import declarations that start with "labels::STDLIB_SOURCE_PREFIX" and generates
+/// Scans the program for import declarations that start with "STDLIB_SOURCE_PREFIX" and generates
 /// opaque extern function declarations for each imported item. The actual linking
 /// to Rust stdlib implementations happens at link time via the C FFI exports.
 ///
@@ -32,7 +41,7 @@ pub fn declare_stdlib_imports<'ctx>(
     // Scan all imports in the program
     for decl in &program.declarations {
         if let DeclarationKind::Import(imp) = &decl.kind {
-            if !imp.source.starts_with(labels::STDLIB_SOURCE_PREFIX) {
+            if !imp.source.starts_with(STDLIB_SOURCE_PREFIX) {
                 continue;
             }
 
@@ -70,7 +79,7 @@ pub fn declare_stdlib_imports<'ctx>(
 /// Example: `stdlib_source("io")` → `"std/io"`
 #[cfg(test)]
 pub fn stdlib_source(module: &str) -> String {
-    format!("{}{}", labels::STDLIB_SOURCE_PREFIX, module)
+    format!("{}{}", STDLIB_SOURCE_PREFIX, module)
 }
 
 /// Generate the FFI symbol name for a stdlib function.
@@ -82,10 +91,10 @@ pub fn stdlib_source(module: &str) -> String {
 /// - source: "std/net", item: "http_get" → "__axle_stdlib_net_http_get"
 pub fn ffi_symbol_name(source: &str, item: &str) -> String {
     let module = source
-        .trim_start_matches(labels::STDLIB_SOURCE_PREFIX)
+        .trim_start_matches(STDLIB_SOURCE_PREFIX)
         .replace('/', "_")
         .to_lowercase();
-    format!("__axle_stdlib_{}_{}", module, item)
+    format!("{}{}_{}", STDLIB_FFI_PREFIX, module, item)
 }
 
 #[cfg(test)]
