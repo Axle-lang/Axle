@@ -136,7 +136,6 @@ pub const ERR_FAILED_THROW: &str = "Failed to emit throw call";
 
 pub const ERR_CANNOT_ITERATE_UNKNOWN_SIZE: &str = "Cannot iterate over array of unknown size";
 pub const ERR_INDEX_REQUIRES_ARRAY: &str = "Index access requires array type";
-pub const ERR_FIELD_REQUIRES_NAMED: &str = "Field access requires named type";
 pub const ERR_FIELD_ON_NON_POINTER: &str = "Field access on non-pointer struct value";
 pub const ERR_METHOD_ON_NON_STRUCT: &str = "Method call on non-struct type";
 

@@ -24,9 +24,7 @@ impl<'ctx> Codegen<'ctx> {
         condition: &axle_ast::Expression,
         body: &axle_ast::Block,
     ) -> Result<(), CodegenError> {
-        let function = self.current_function.ok_or(CodegenError::Internal {
-            message: error_messages::ERR_WHILE_OUTSIDE_FUNCTION.to_string(),
-        })?;
+        let function = self.require_current_function(error_messages::ERR_WHILE_OUTSIDE_FUNCTION)?;
 
         let cond_bb = self
             .context
@@ -57,9 +55,7 @@ impl<'ctx> Codegen<'ctx> {
             break_block: exit_bb,
         });
 
-        for s in &body.statements {
-            self.codegen_statement(s)?;
-        }
+        self.codegen_statements(&body.statements)?;
 
         self.loop_context.pop();
 
@@ -80,9 +76,7 @@ impl<'ctx> Codegen<'ctx> {
             self.codegen_statement(init_stmt)?;
         }
 
-        let function = self.current_function.ok_or(CodegenError::Internal {
-            message: error_messages::ERR_FOR_OUTSIDE_FUNCTION.to_string(),
-        })?;
+        let function = self.require_current_function(error_messages::ERR_FOR_OUTSIDE_FUNCTION)?;
 
         let cond_bb = self.context.append_basic_block(function, labels::FOR_COND);
         let body_bb = self.context.append_basic_block(function, labels::FOR_BODY);
@@ -116,9 +110,7 @@ impl<'ctx> Codegen<'ctx> {
             break_block: exit_bb,
         });
 
-        for s in &body.statements {
-            self.codegen_statement(s)?;
-        }
+        self.codegen_statements(&body.statements)?;
 
         self.loop_context.pop();
 

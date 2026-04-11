@@ -18,11 +18,11 @@ impl<'ctx> Codegen<'ctx> {
             let val = self.codegen_expression(e)?;
             self.builder
                 .build_return(Some(&val))
-                .map_err(|_| llvm_err("Failed to build return with value"))?;
+                .map_err(|_| llvm_err(error_messages::ERR_BUILD_RETURN_VALUE))?;
         } else {
             self.builder
                 .build_return(None)
-                .map_err(|_| llvm_err("Failed to build void return"))?;
+                .map_err(|_| llvm_err(error_messages::ERR_BUILD_RETURN_VOID))?;
         }
         Ok(())
     }
@@ -38,7 +38,7 @@ impl<'ctx> Codegen<'ctx> {
         let cond = self.codegen_expression(condition)?;
         let cond_bool = cond.into_int_value();
 
-        let function = self.current_function.ok_or(internal_err(error_messages::ERR_IF_OUTSIDE_FUNCTION))?;
+        let function = self.require_current_function(error_messages::ERR_IF_OUTSIDE_FUNCTION)?;
 
         let then_bb = self.context.append_basic_block(function, labels::THEN_BB);
         let else_bb = self.context.append_basic_block(function, labels::ELSE_BB);
@@ -46,21 +46,17 @@ impl<'ctx> Codegen<'ctx> {
 
         self.builder
             .build_conditional_branch(cond_bool, then_bb, else_bb)
-            .map_err(|_| llvm_err("Failed to emit conditional branch"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_EMIT_COND_BRANCH))?;
 
         // Then block
         self.builder.position_at_end(then_bb);
-        for s in &then_block.statements {
-            self.codegen_statement(s)?;
-        }
+        self.codegen_statements(&then_block.statements)?;
         self.ensure_block_branches_to(merge_bb)?;
 
         // Else block
         self.builder.position_at_end(else_bb);
         if let Some(else_blk) = else_block {
-            for s in &else_blk.statements {
-                self.codegen_statement(s)?;
-            }
+            self.codegen_statements(&else_blk.statements)?;
         } else if let Some(else_if_stmt) = else_if {
             self.codegen_statement(else_if_stmt)?;
         }
@@ -75,9 +71,7 @@ impl<'ctx> Codegen<'ctx> {
         self.scope.push();
         self.defer_stack.push(Vec::new());
 
-        for s in &block.statements {
-            self.codegen_statement(s)?;
-        }
+        self.codegen_statements(&block.statements)?;
 
         self.emit_defers()?;
         self.scope.pop();
@@ -95,7 +89,7 @@ impl<'ctx> Codegen<'ctx> {
 
         self.builder
             .build_unconditional_branch(break_target)
-            .map_err(|_| llvm_err("Failed to emit break branch"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_EMIT_BREAK_BRANCH))?;
 
         Ok(())
     }
@@ -110,7 +104,7 @@ impl<'ctx> Codegen<'ctx> {
 
         self.builder
             .build_unconditional_branch(continue_target)
-            .map_err(|_| llvm_err("Failed to emit continue branch"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_EMIT_CONTINUE_BRANCH))?;
 
         Ok(())
     }

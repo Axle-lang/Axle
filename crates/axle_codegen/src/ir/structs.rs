@@ -95,7 +95,7 @@ impl<'ctx> Codegen<'ctx> {
         // Allocate struct on the stack
         let alloca = self
             .builder
-            .build_alloca(struct_type, "struct_alloca")
+            .build_alloca(struct_type, labels::STRUCT_ALLOCA)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOC_STRUCT))?;
 
         // Initialize each field
@@ -254,18 +254,13 @@ impl<'ctx> Codegen<'ctx> {
         let alloc_size = size;
 
         // Call malloc to allocate on the heap
-        let malloc_fn = self.get_runtime_function(fn_name::MALLOC)?;
-
         let size_val = self.context.i64_type().const_int(alloc_size, false);
-        let raw_ptr = self
-            .builder
-            .build_call(malloc_fn, &[size_val.into()], "new_ptr")
-            .map_err(|_| llvm_err(error_messages::ERR_FAILED_MALLOC))?
-            .try_as_basic_value()
-            .left()
-            .ok_or(CodegenError::Internal {
-                message: error_messages::ERR_MALLOC_SHOULD_RETURN.to_string(),
-            })?;
+        let raw_ptr = self.call_runtime_fn_returning_value(
+            fn_name::MALLOC,
+            &[size_val.into()],
+            "new_ptr",
+            error_messages::ERR_FAILED_MALLOC,
+        )?;
 
         // Cast the raw pointer to the class type pointer
         let class_ptr = self
