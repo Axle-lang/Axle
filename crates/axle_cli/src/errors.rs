@@ -52,17 +52,16 @@ pub fn print_safety_errors(path: &str, source: &str, errors: &[axle_safety::Safe
 
 pub fn print_codegen_errors(path: &str, source: &str, errors: &[axle_codegen::CodegenError]) {
     for error in errors {
-        let message = error.message();
         match error.span() {
             Some(span) => {
                 let (line, col) = span_to_line_col(source, span.start);
                 eprintln!(
                     "error[CODEGEN]: {}\n  --> {}:{}:{}",
-                    message, path, line, col
+                    error, path, line, col
                 );
             }
             None => {
-                eprintln!("error[CODEGEN]: {}", message);
+                eprintln!("error[CODEGEN]: {}", error);
             }
         }
         if let Some(hint) = error.hint() {

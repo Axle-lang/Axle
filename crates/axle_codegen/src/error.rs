@@ -3,18 +3,22 @@
 use axle_common::Span;
 
 /// Errors that can occur during LLVM code generation.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum CodegenError {
     /// Unknown type encountered during code generation.
+    #[error("Unknown type: '{type_name}'")]
     UnknownType { type_name: String, span: Span },
 
     /// Undefined variable reference during code generation.
+    #[error("Undefined variable: '{variable_name}'")]
     UndefinedVariable { variable_name: String, span: Span },
 
     /// Undefined function call during code generation.
+    #[error("Undefined function: '{function_name}'")]
     UndefinedFunction { function_name: String, span: Span },
 
     /// Type mismatch in code generation.
+    #[error("Type mismatch: expected '{expected}', found '{found}'")]
     TypeMismatch {
         expected: String,
         found: String,
@@ -22,63 +26,31 @@ pub enum CodegenError {
     },
 
     /// Invalid memory operation.
+    #[error("Invalid memory operation: {message}")]
     InvalidMemoryOperation { message: String, span: Span },
 
     /// LLVM IR generation failed.
+    #[error("LLVM error: {message}")]
     LlvmError { message: String },
 
     /// Type mapping failed.
+    #[error("Type mapping error: {message}")]
     TypeMappingError { message: String, span: Option<Span> },
 
-    /// Function not found.
-    FunctionNotFound { name: String, span: Span },
+    /// Emit module error (unified error for all emission failures).
+    #[error("Emit error: {message}")]
+    EmitError { message: String },
 
     /// Invalid dereference operation.
+    #[error("Invalid dereference: {message}")]
     InvalidDereference { message: String, span: Span },
 
     /// Internal codegen error.
+    #[error("Internal codegen error: {message}")]
     Internal { message: String },
 }
 
 impl CodegenError {
-    /// Get the error message.
-    pub fn message(&self) -> String {
-        match self {
-            CodegenError::UnknownType { type_name, .. } => {
-                format!("Unknown type: '{}'", type_name)
-            }
-            CodegenError::UndefinedVariable { variable_name, .. } => {
-                format!("Undefined variable: '{}'", variable_name)
-            }
-            CodegenError::UndefinedFunction { function_name, .. } => {
-                format!("Undefined function: '{}'", function_name)
-            }
-            CodegenError::TypeMismatch {
-                expected, found, ..
-            } => {
-                format!("Type mismatch: expected '{}', found '{}'", expected, found)
-            }
-            CodegenError::InvalidMemoryOperation { message, .. } => {
-                format!("Invalid memory operation: {}", message)
-            }
-            CodegenError::LlvmError { message } => {
-                format!("LLVM error: {}", message)
-            }
-            CodegenError::TypeMappingError { message, .. } => {
-                format!("Type mapping error: {}", message)
-            }
-            CodegenError::FunctionNotFound { name, .. } => {
-                format!("Function not found: '{}'", name)
-            }
-            CodegenError::InvalidDereference { message, .. } => {
-                format!("Invalid dereference: {}", message)
-            }
-            CodegenError::Internal { message } => {
-                format!("Internal codegen error: {}", message)
-            }
-        }
-    }
-
     /// Get the error span if available.
     pub fn span(&self) -> Option<Span> {
         match self {
@@ -87,10 +59,11 @@ impl CodegenError {
             | CodegenError::UndefinedFunction { span, .. }
             | CodegenError::TypeMismatch { span, .. }
             | CodegenError::InvalidMemoryOperation { span, .. }
-            | CodegenError::FunctionNotFound { span, .. }
             | CodegenError::InvalidDereference { span, .. } => Some(*span),
             CodegenError::TypeMappingError { span, .. } => *span,
-            CodegenError::LlvmError { .. } | CodegenError::Internal { .. } => None,
+            CodegenError::LlvmError { .. }
+            | CodegenError::EmitError { .. }
+            | CodegenError::Internal { .. } => None,
         }
     }
 

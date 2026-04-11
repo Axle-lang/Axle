@@ -30,13 +30,14 @@ impl<'ctx> Codegen<'ctx> {
             .collect();
         let param_types = param_types?;
 
-        // Infer return type from body (for MVP, assume i32)
-        let return_type = self.context.i32_type();
+        // NOTE: Lambda return type inference deferred to phase 05.
+        // Default to void (safe) rather than i32 (produces wrong IR).
+        let return_type = self.context.void_type();
         let fn_type = return_type.fn_type(&param_types, false);
 
-        // Generate an anonymous function name
-        static LAMBDA_COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let lambda_id = LAMBDA_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // Generate an anonymous function name using the lambda counter
+        let lambda_id = self.lambda_counter;
+        self.lambda_counter += 1;
         let fn_name = format!("__lambda_{}", lambda_id);
 
         // Add function to module
@@ -75,9 +76,12 @@ impl<'ctx> Codegen<'ctx> {
             axle_ast::LambdaBody::Block(block) => {
                 self.codegen_block(block)?;
                 // Ensure terminator
-                if self.builder.get_insert_block().unwrap().get_terminator().is_none() {
+                let insert_block = self.builder.get_insert_block().ok_or(CodegenError::Internal {
+                    message: "Builder has no current block".to_string(),
+                })?;
+                if insert_block.get_terminator().is_none() {
                     self.builder
-                        .build_return(Some(&return_type.const_zero()))
+                        .build_return(None)
                         .map_err(|_| CodegenError::LlvmError {
                             message: "Failed to build lambda return".to_string(),
                         })?;

@@ -22,7 +22,7 @@ pub struct TypeMapper<'ctx> {
 
 impl<'ctx> TypeMapper<'ctx> {
     /// Create a new type mapper.
-    pub fn new(context: &'ctx Context) -> Self {
+    pub(crate) fn new(context: &'ctx Context) -> Self {
         Self {
             context,
             named_types: HashMap::new(),
@@ -33,17 +33,17 @@ impl<'ctx> TypeMapper<'ctx> {
     }
 
     /// Register a named type (struct or class).
-    pub fn register_struct(&mut self, name: String, struct_type: inkwell::types::StructType<'ctx>) {
+    pub(crate) fn register_struct(&mut self, name: String, struct_type: inkwell::types::StructType<'ctx>) {
         self.named_types.insert(name, struct_type);
     }
 
     /// Get a previously registered named type.
-    pub fn get_struct(&self, name: &str) -> Option<inkwell::types::StructType<'ctx>> {
+    pub(crate) fn get_struct(&self, name: &str) -> Option<inkwell::types::StructType<'ctx>> {
         self.named_types.get(name).copied()
     }
 
     /// Register field metadata for a struct/class (names and types of fields).
-    pub fn register_struct_fields(&mut self, name: String, fields: Vec<(String, AxleType)>) {
+    pub(crate) fn register_struct_fields(&mut self, name: String, fields: Vec<(String, AxleType)>) {
         // Compute size: sum of field sizes
         let size: u64 = fields.iter()
             .map(|(_, ty)| self.size_of_type(ty))
@@ -53,7 +53,7 @@ impl<'ctx> TypeMapper<'ctx> {
     }
 
     /// Find the index of a field by name in a struct/class.
-    pub fn get_field_index(&self, struct_name: &str, field_name: &str) -> Option<u32> {
+    pub(crate) fn get_field_index(&self, struct_name: &str, field_name: &str) -> Option<u32> {
         self.struct_fields
             .get(struct_name)?
             .iter()
@@ -62,7 +62,7 @@ impl<'ctx> TypeMapper<'ctx> {
     }
 
     /// Get the type of a field by name in a struct/class.
-    pub fn get_field_type_by_name(&self, struct_name: &str, field_name: &str) -> Option<AxleType> {
+    pub(crate) fn get_field_type_by_name(&self, struct_name: &str, field_name: &str) -> Option<AxleType> {
         self.struct_fields
             .get(struct_name)?
             .iter()
@@ -71,17 +71,17 @@ impl<'ctx> TypeMapper<'ctx> {
     }
 
     /// Register a class's parent class.
-    pub fn register_class_parent(&mut self, class_name: String, parent_name: String) {
+    pub(crate) fn register_class_parent(&mut self, class_name: String, parent_name: String) {
         self.class_parents.insert(class_name, parent_name);
     }
 
     /// Get a class's parent class name.
-    pub fn get_class_parent(&self, class_name: &str) -> Option<String> {
+    pub(crate) fn get_class_parent(&self, class_name: &str) -> Option<String> {
         self.class_parents.get(class_name).cloned()
     }
 
     /// Map an Axle type to an LLVM BasicType.
-    pub fn map_type(&self, ty: &AxleType) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+    pub(crate) fn map_type(&self, ty: &AxleType) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
         match ty {
             // Axle low-level primitive integer types
             AxleType::I8 => Ok(self.context.i8_type().into()),
@@ -186,7 +186,7 @@ impl<'ctx> TypeMapper<'ctx> {
     }
 
     /// Check if a type is an integer type.
-    pub fn is_integer_type(&self, ty: &AxleType) -> bool {
+    pub(crate) fn is_integer_type(&self, ty: &AxleType) -> bool {
         matches!(
             ty,
             AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64
@@ -194,17 +194,17 @@ impl<'ctx> TypeMapper<'ctx> {
     }
 
     /// Check if a type is a floating-point type.
-    pub fn is_float_type(&self, ty: &AxleType) -> bool {
+    pub(crate) fn is_float_type(&self, ty: &AxleType) -> bool {
         matches!(ty, AxleType::F32 | AxleType::F64)
     }
 
     /// Check if a type is a pointer type.
-    pub fn is_pointer_type(&self, ty: &AxleType) -> bool {
+    pub(crate) fn is_pointer_type(&self, ty: &AxleType) -> bool {
         matches!(ty, AxleType::Pointer(_))
     }
 
     /// Check if a type is a signed integer type.
-    pub fn is_signed(&self, ty: &AxleType) -> bool {
+    pub(crate) fn is_signed(&self, ty: &AxleType) -> bool {
         matches!(
             ty,
             AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64
@@ -212,7 +212,7 @@ impl<'ctx> TypeMapper<'ctx> {
     }
 
     /// Get the size of a type in bytes (for malloc operations).
-    pub fn size_of_type(&self, ty: &AxleType) -> u64 {
+    pub(crate) fn size_of_type(&self, ty: &AxleType) -> u64 {
         match ty {
             AxleType::I8 => 1,
             AxleType::I16 => 2,
@@ -237,7 +237,7 @@ impl<'ctx> TypeMapper<'ctx> {
     }
 
     /// Create a default value for a given type (zero/null/false).
-    pub fn default_value(&self, ty: &AxleType) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    pub(crate) fn default_value(&self, ty: &AxleType) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         match ty {
             AxleType::I8 => Ok(self.context.i8_type().const_zero().into()),
             AxleType::I16 => Ok(self.context.i16_type().const_zero().into()),
@@ -285,7 +285,7 @@ impl<'ctx> TypeMapper<'ctx> {
     }
 
     /// Create a function type from return type and parameter types.
-    pub fn function_type(
+    pub(crate) fn function_type(
         &self,
         return_type: &AxleType,
         param_types: &[AxleType],

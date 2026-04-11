@@ -1123,10 +1123,14 @@ impl<'ctx> Codegen<'ctx> {
             };
 
             // Extract and bind each field in order
-            // Assume names correspond to struct fields in order
             for (i, name) in names.iter().enumerate() {
-                // Get field type from TypeMapper (we need to find the field at index i)
-                // For now, skip field type lookup and use the value directly
+                // Lookup the field type by name
+                let field_type = self.type_mapper
+                    .get_field_type_by_name(struct_name, name)
+                    .ok_or_else(|| CodegenError::Internal {
+                        message: format!("Unknown field '{}' on struct '{}'", name, struct_name),
+                    })?;
+
                 let field_ptr = self
                     .builder
                     .build_struct_gep(struct_type, struct_ptr, i as u32, &format!("destructure_{}", name))
@@ -1134,18 +1138,18 @@ impl<'ctx> Codegen<'ctx> {
                         message: format!("Failed to extract destructure field: {}", name),
                     })?;
 
-                // Load the field value (need to know its type to load correctly)
-                // For MVP, assume i32 as default; proper implementation would look up field type
+                // Load the field value using its actual type
+                let llvm_field_type = self.type_mapper.map_type(&field_type)?;
                 let field_val = self
                     .builder
-                    .build_load(self.context.i32_type(), field_ptr, name)
+                    .build_load(llvm_field_type, field_ptr, name)
                     .map_err(|_| CodegenError::LlvmError {
                         message: format!("Failed to load destructure field: {}", name),
                     })?;
 
                 // Allocate and store the field value
                 let var_alloca = self
-                    .create_entry_block_alloca(name, &axle_ast::AxleType::I32)?;
+                    .create_entry_block_alloca(name, &field_type)?;
                 self.builder
                     .build_store(var_alloca, field_val)
                     .map_err(|_| CodegenError::LlvmError {

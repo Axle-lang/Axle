@@ -27,48 +27,50 @@ use inkwell::values::{FunctionValue, GlobalValue, PointerValue};
 use std::collections::HashMap;
 
 /// Context for break/continue statements in loops.
-pub struct LoopContext<'ctx> {
+pub(crate) struct LoopContext<'ctx> {
     /// Basic block where `continue` jumps.
-    pub continue_block: BasicBlock<'ctx>,
+    pub(crate) continue_block: BasicBlock<'ctx>,
     /// Basic block where `break` jumps.
-    pub break_block: BasicBlock<'ctx>,
+    pub(crate) break_block: BasicBlock<'ctx>,
 }
 
 /// Deferred cleanup operation (e.g., free() call).
-pub struct DeferAction<'ctx> {
+pub(crate) struct DeferAction<'ctx> {
     /// Pointer to free (or other resource to clean up).
-    pub ptr: PointerValue<'ctx>,
+    pub(crate) ptr: PointerValue<'ctx>,
 }
 
 /// Main LLVM IR code generator.
 pub struct Codegen<'ctx> {
     /// LLVM context (immutable reference, held for lifetime 'ctx).
-    pub context: &'ctx Context,
+    pub(crate) context: &'ctx Context,
     /// LLVM module being generated.
-    pub module: Module<'ctx>,
+    pub(crate) module: Module<'ctx>,
     /// LLVM IR builder.
-    pub builder: Builder<'ctx>,
+    pub(crate) builder: Builder<'ctx>,
     /// Type mapper for Axle → LLVM type conversions.
-    pub type_mapper: TypeMapper<'ctx>,
+    pub(crate) type_mapper: TypeMapper<'ctx>,
 
     /// Variable scope stack (supports shadowing).
-    pub scope: ScopeStack<'ctx>,
+    pub(crate) scope: ScopeStack<'ctx>,
 
     /// All declared functions (name → LLVM function).
-    pub functions: HashMap<String, FunctionValue<'ctx>>,
+    pub(crate) functions: HashMap<String, FunctionValue<'ctx>>,
     /// Runtime functions (malloc, free, print, etc.).
-    pub runtime_fns: HashMap<String, FunctionValue<'ctx>>,
+    pub(crate) runtime_fns: HashMap<String, FunctionValue<'ctx>>,
     /// String literal constants (deduplicated).
-    pub string_constants: HashMap<String, GlobalValue<'ctx>>,
+    pub(crate) string_constants: HashMap<String, GlobalValue<'ctx>>,
     /// Type information from semantic analysis (span.start → resolved type).
     pub type_map: HashMap<NodeKey, AxleType>,
 
     /// Currently codegen'd function (None at global scope).
-    pub current_function: Option<FunctionValue<'ctx>>,
+    pub(crate) current_function: Option<FunctionValue<'ctx>>,
     /// Break/continue targets (stack for nested loops).
-    pub loop_context: Vec<LoopContext<'ctx>>,
+    pub(crate) loop_context: Vec<LoopContext<'ctx>>,
     /// Deferred operations per scope (LIFO).
-    pub defer_stack: Vec<Vec<DeferAction<'ctx>>>,
+    pub(crate) defer_stack: Vec<Vec<DeferAction<'ctx>>>,
+    /// Lambda function counter for generating unique names.
+    pub(crate) lambda_counter: usize,
 }
 
 impl<'ctx> Codegen<'ctx> {
@@ -112,7 +114,27 @@ impl<'ctx> Codegen<'ctx> {
             current_function: None,
             loop_context: Vec::new(),
             defer_stack: vec![Vec::new()], // Start with one global defer frame
+            lambda_counter: 0,
         }
+    }
+
+    /// Create a new code generator with preloaded type information.
+    ///
+    /// Use this when you have type information from semantic analysis and want to
+    /// set it up atomically instead of assigning after construction.
+    ///
+    /// # Arguments
+    /// * `context` - LLVM context
+    /// * `module_name` - Name for the generated module
+    /// * `type_map` - Type information from semantic analysis
+    pub fn new_with_types(
+        context: &'ctx Context,
+        module_name: &str,
+        type_map: HashMap<NodeKey, AxleType>,
+    ) -> Self {
+        let mut codegen = Self::new(context, module_name);
+        codegen.type_map = type_map;
+        codegen
     }
 
     /// Compile a program to LLVM IR via a four-pass approach.
@@ -187,8 +209,11 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Verify that the generated LLVM module is well-formed.
-    pub fn verify(&self) -> Result<(), String> {
-        self.module.verify().map_err(|e| e.to_string())
+    /// Verify the generated LLVM module is valid.
+    pub fn verify(&self) -> Result<(), CodegenError> {
+        self.module.verify().map_err(|e| CodegenError::LlvmError {
+            message: e.to_string(),
+        })
     }
 
     /// Look up the resolved type of an expression from the type_map.
@@ -215,9 +240,7 @@ impl<'ctx> Codegen<'ctx> {
     /// This method orchestrates compile() → verify() → print_to_string().
     pub fn compile_to_ir(&mut self, program: &Program) -> Result<String, Vec<CodegenError>> {
         self.compile(program)?;
-        self.verify().map_err(|e| vec![CodegenError::LlvmError {
-            message: format!("Module verification failed: {}", e),
-        }])?;
+        self.verify().map_err(|e| vec![e])?;
         Ok(self.module().print_to_string().to_string())
     }
 
@@ -225,9 +248,7 @@ impl<'ctx> Codegen<'ctx> {
     /// This method orchestrates compile() → verify() → module_to_binary().
     pub fn compile_to_binary(&mut self, program: &Program, output: &std::path::Path) -> Result<(), Vec<CodegenError>> {
         self.compile(program)?;
-        self.verify().map_err(|e| vec![CodegenError::LlvmError {
-            message: format!("Module verification failed: {}", e),
-        }])?;
+        self.verify().map_err(|e| vec![e])?;
         crate::emit::module_to_binary(self.context, self.module(), output)
             .map_err(|e| vec![CodegenError::LlvmError {
                 message: format!("Failed to emit binary: {}", e),

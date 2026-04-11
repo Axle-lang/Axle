@@ -19,20 +19,20 @@ pub struct ScopeStack<'ctx> {
 
 impl<'ctx> ScopeStack<'ctx> {
     /// Create a new scope stack with a single global frame.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             frames: vec![HashMap::new()],
         }
     }
 
     /// Push a new scope frame (e.g., on block entry or function entry).
-    pub fn push(&mut self) {
+    pub(crate) fn push(&mut self) {
         self.frames.push(HashMap::new());
     }
 
     /// Pop the current scope frame (e.g., on block exit).
     /// Returns the popped frame or None if only global frame remains.
-    pub fn pop(&mut self) -> Option<HashMap<String, PointerValue<'ctx>>> {
+    pub(crate) fn pop(&mut self) -> Option<HashMap<String, PointerValue<'ctx>>> {
         if self.frames.len() > 1 {
             Some(self.frames.pop().unwrap())
         } else {
@@ -43,7 +43,7 @@ impl<'ctx> ScopeStack<'ctx> {
     /// Define a variable in the current (top) scope frame.
     /// If the name already exists in the current frame, it is overwritten
     /// (allowing redefinition within a scope, though sema should prevent this).
-    pub fn define(&mut self, name: String, ptr: PointerValue<'ctx>) {
+    pub(crate) fn define(&mut self, name: String, ptr: PointerValue<'ctx>) {
         if let Some(frame) = self.frames.last_mut() {
             frame.insert(name, ptr);
         }
@@ -51,7 +51,7 @@ impl<'ctx> ScopeStack<'ctx> {
 
     /// Look up a variable, searching from the current scope up to global.
     /// Returns the first match found (innermost scope takes precedence).
-    pub fn lookup(&self, name: &str) -> Option<PointerValue<'ctx>> {
+    pub(crate) fn lookup(&self, name: &str) -> Option<PointerValue<'ctx>> {
         for frame in self.frames.iter().rev() {
             if let Some(&ptr) = frame.get(name) {
                 return Some(ptr);
@@ -61,7 +61,7 @@ impl<'ctx> ScopeStack<'ctx> {
     }
 
     /// Look up a variable, returning an error if not found.
-    pub fn lookup_required(
+    pub(crate) fn lookup_required(
         &self,
         name: &str,
         span: Span,
@@ -74,12 +74,12 @@ impl<'ctx> ScopeStack<'ctx> {
     }
 
     /// Return the depth of the scope stack (useful for debugging).
-    pub fn depth(&self) -> usize {
+    pub(crate) fn depth(&self) -> usize {
         self.frames.len()
     }
 
     /// Return true if the scope stack is in a valid state (non-empty).
-    pub fn is_valid(&self) -> bool {
+    pub(crate) fn is_valid(&self) -> bool {
         !self.frames.is_empty()
     }
 }

@@ -258,8 +258,16 @@ impl<'ctx> Codegen<'ctx> {
             }
         );
 
-        // If size is 0 (not registered), use a fallback of 256 bytes
-        let alloc_size = if size == 0 { 256 } else { size };
+        // If size is 0 (not registered), error — type size must be known
+        if size == 0 {
+            return Err(CodegenError::Internal {
+                message: format!(
+                    "Cannot allocate '{}': type size unknown (register fields first)",
+                    class_name
+                ),
+            });
+        }
+        let alloc_size = size;
 
         // Call malloc to allocate on the heap
         let malloc_fn = self

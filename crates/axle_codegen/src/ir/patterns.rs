@@ -66,13 +66,13 @@ impl<'ctx> Codegen<'ctx> {
             self.codegen_block(&case.body)?;
 
             // Add unconditional branch to merge if no terminator
-            if self
+            let block = self
                 .builder
                 .get_insert_block()
-                .unwrap()
-                .get_terminator()
-                .is_none()
-            {
+                .ok_or(CodegenError::Internal {
+                    message: "Builder has no current block".to_string(),
+                })?;
+            if block.get_terminator().is_none() {
                 self.builder
                     .build_unconditional_branch(merge_bb)
                     .map_err(|_| CodegenError::LlvmError {
@@ -87,13 +87,13 @@ impl<'ctx> Codegen<'ctx> {
             self.codegen_block(default_block)?;
         }
 
-        if self
+        let block = self
             .builder
             .get_insert_block()
-            .unwrap()
-            .get_terminator()
-            .is_none()
-        {
+            .ok_or(CodegenError::Internal {
+                message: "Builder has no current block".to_string(),
+            })?;
+        if block.get_terminator().is_none() {
             self.builder
                 .build_unconditional_branch(merge_bb)
                 .map_err(|_| CodegenError::LlvmError {
@@ -154,7 +154,10 @@ impl<'ctx> Codegen<'ctx> {
             arm_values.push((arm_val, *arm_bb));
 
             // Branch to merge if no terminator
-            if self.builder.get_insert_block().unwrap().get_terminator().is_none() {
+            let block = self.builder.get_insert_block().ok_or(CodegenError::Internal {
+                message: "Builder has no current block".to_string(),
+            })?;
+            if block.get_terminator().is_none() {
                 self.builder
                     .build_unconditional_branch(merge_bb)
                     .map_err(|_| CodegenError::LlvmError {

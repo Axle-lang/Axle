@@ -5,11 +5,11 @@
 pub mod codegen;
 pub mod emit;
 pub mod error;
-pub mod ir;
-pub mod runtime;
-pub mod scope;
+pub(crate) mod ir;
+pub(crate) mod runtime;
+pub(crate) mod scope;
 pub mod target;
-pub mod types;
+pub(crate) mod types;
 
 pub use codegen::Codegen;
 pub use error::CodegenError;
@@ -34,8 +34,7 @@ pub fn compile_program_with_types(
     type_map: &HashMap<NodeKey, AxleType>,
 ) -> Result<String, Vec<CodegenError>> {
     let context = Context::create();
-    let mut codegen = Codegen::new(&context, module_name);
-    codegen.type_map = type_map.clone();
+    let mut codegen = Codegen::new_with_types(&context, module_name, type_map.clone());
     codegen.compile_to_ir(program)
 }
 
@@ -47,8 +46,7 @@ pub fn compile_and_emit(
     output: &Path,
 ) -> Result<(), Vec<CodegenError>> {
     let context = Context::create();
-    let mut codegen = Codegen::new(&context, module_name);
-    codegen.type_map = type_map.clone();
+    let mut codegen = Codegen::new_with_types(&context, module_name, type_map.clone());
     codegen.compile_to_binary(program, output)
 }
 
