@@ -99,6 +99,7 @@ pub const ERR_FAILED_BUILD_RETURN: &str = "Failed to build return";
 pub const ERR_FAILED_BUILD_VOID_RETURN: &str = "Failed to build void return";
 pub const ERR_FAILED_BUILD_LAMBDA_RETURN: &str = "Failed to build lambda return";
 pub const ERR_FAILED_EMIT_UNREACHABLE: &str = "Failed to emit unreachable";
+pub const ERR_FAILED_EMIT_BRANCH_TARGET: &str = "Failed to emit branch to target block";
 
 pub const ERR_FAILED_BUILD_SWITCH: &str = "Failed to build switch instruction";
 pub const ERR_FAILED_CREATE_PHI: &str = "Failed to create phi node";

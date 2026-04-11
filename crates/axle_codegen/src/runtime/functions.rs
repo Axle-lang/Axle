@@ -15,7 +15,21 @@
 use axle_common::abi::{fn_name, symbol};
 use inkwell::context::Context;
 use inkwell::module::Module;
+use inkwell::types::FunctionType;
+use inkwell::values::FunctionValue;
 use std::collections::HashMap;
+
+/// Helper to declare a single runtime function and register it in the function map.
+fn declare_fn<'ctx>(
+    module: &Module<'ctx>,
+    fn_name_key: &str,
+    symbol_name: &str,
+    fn_type: FunctionType<'ctx>,
+    fns: &mut HashMap<String, FunctionValue<'ctx>>,
+) {
+    let fn_value = module.add_function(symbol_name, fn_type, None);
+    fns.insert(fn_name_key.to_string(), fn_value);
+}
 
 /// Declares all runtime functions needed by compiled Axle programs.
 pub fn declare_runtime_functions<'ctx>(
@@ -39,36 +53,44 @@ pub fn declare_runtime_functions<'ctx>(
 fn declare_memory_fns<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-) -> HashMap<String, inkwell::values::FunctionValue<'ctx>> {
+) -> HashMap<String, FunctionValue<'ctx>> {
     let mut fns = HashMap::new();
     let i64_type = context.i64_type();
     let i32_type = context.i32_type();
     let ptr_type = context.ptr_type(Default::default());
+    let void_type = context.void_type();
 
-    let malloc_fn = {
-        let fn_type = ptr_type.fn_type(&[i64_type.into()], false);
-        module.add_function(symbol::MALLOC, fn_type, None)
-    };
-    fns.insert(fn_name::MALLOC.to_string(), malloc_fn);
+    declare_fn(
+        module,
+        fn_name::MALLOC,
+        symbol::MALLOC,
+        ptr_type.fn_type(&[i64_type.into()], false),
+        &mut fns,
+    );
 
-    let free_fn = {
-        let void_type = context.void_type();
-        let fn_type = void_type.fn_type(&[ptr_type.into()], false);
-        module.add_function(symbol::FREE, fn_type, None)
-    };
-    fns.insert(fn_name::FREE.to_string(), free_fn);
+    declare_fn(
+        module,
+        fn_name::FREE,
+        symbol::FREE,
+        void_type.fn_type(&[ptr_type.into()], false),
+        &mut fns,
+    );
 
-    let memcpy_fn = {
-        let fn_type = ptr_type.fn_type(&[ptr_type.into(), ptr_type.into(), i64_type.into()], false);
-        module.add_function(symbol::MEMCPY, fn_type, None)
-    };
-    fns.insert(fn_name::MEMCPY.to_string(), memcpy_fn);
+    declare_fn(
+        module,
+        fn_name::MEMCPY,
+        symbol::MEMCPY,
+        ptr_type.fn_type(&[ptr_type.into(), ptr_type.into(), i64_type.into()], false),
+        &mut fns,
+    );
 
-    let memset_fn = {
-        let fn_type = ptr_type.fn_type(&[ptr_type.into(), i32_type.into(), i64_type.into()], false);
-        module.add_function(symbol::MEMSET, fn_type, None)
-    };
-    fns.insert(fn_name::MEMSET.to_string(), memset_fn);
+    declare_fn(
+        module,
+        fn_name::MEMSET,
+        symbol::MEMSET,
+        ptr_type.fn_type(&[ptr_type.into(), i32_type.into(), i64_type.into()], false),
+        &mut fns,
+    );
 
     fns
 }
@@ -77,35 +99,43 @@ fn declare_memory_fns<'ctx>(
 fn declare_io_fns<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-) -> HashMap<String, inkwell::values::FunctionValue<'ctx>> {
+) -> HashMap<String, FunctionValue<'ctx>> {
     let mut fns = HashMap::new();
     let i32_type = context.i32_type();
     let f64_type = context.f64_type();
     let ptr_type = context.ptr_type(Default::default());
 
-    let printf_0_fn = {
-        let fn_type = i32_type.fn_type(&[ptr_type.into()], false);
-        module.add_function(symbol::PRINTF_0, fn_type, None)
-    };
-    fns.insert(fn_name::PRINTF_0.to_string(), printf_0_fn);
+    declare_fn(
+        module,
+        fn_name::PRINTF_0,
+        symbol::PRINTF_0,
+        i32_type.fn_type(&[ptr_type.into()], false),
+        &mut fns,
+    );
 
-    let printf_s_fn = {
-        let fn_type = i32_type.fn_type(&[ptr_type.into(), ptr_type.into()], false);
-        module.add_function(symbol::PRINTF_S, fn_type, None)
-    };
-    fns.insert(fn_name::PRINTF_S.to_string(), printf_s_fn);
+    declare_fn(
+        module,
+        fn_name::PRINTF_S,
+        symbol::PRINTF_S,
+        i32_type.fn_type(&[ptr_type.into(), ptr_type.into()], false),
+        &mut fns,
+    );
 
-    let printf_d_fn = {
-        let fn_type = i32_type.fn_type(&[ptr_type.into(), i32_type.into()], false);
-        module.add_function(symbol::PRINTF_D, fn_type, None)
-    };
-    fns.insert(fn_name::PRINTF_D.to_string(), printf_d_fn);
+    declare_fn(
+        module,
+        fn_name::PRINTF_D,
+        symbol::PRINTF_D,
+        i32_type.fn_type(&[ptr_type.into(), i32_type.into()], false),
+        &mut fns,
+    );
 
-    let printf_f_fn = {
-        let fn_type = i32_type.fn_type(&[ptr_type.into(), f64_type.into()], false);
-        module.add_function(symbol::PRINTF_F, fn_type, None)
-    };
-    fns.insert(fn_name::PRINTF_F.to_string(), printf_f_fn);
+    declare_fn(
+        module,
+        fn_name::PRINTF_F,
+        symbol::PRINTF_F,
+        i32_type.fn_type(&[ptr_type.into(), f64_type.into()], false),
+        &mut fns,
+    );
 
     fns
 }
@@ -114,29 +144,35 @@ fn declare_io_fns<'ctx>(
 fn declare_system_fns<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-) -> HashMap<String, inkwell::values::FunctionValue<'ctx>> {
+) -> HashMap<String, FunctionValue<'ctx>> {
     let mut fns = HashMap::new();
     let i32_type = context.i32_type();
     let i64_type = context.i64_type();
     let void_type = context.void_type();
 
-    let exit_fn = {
-        let fn_type = void_type.fn_type(&[i32_type.into()], false);
-        module.add_function(symbol::EXIT, fn_type, None)
-    };
-    fns.insert(fn_name::EXIT.to_string(), exit_fn);
+    declare_fn(
+        module,
+        fn_name::EXIT,
+        symbol::EXIT,
+        void_type.fn_type(&[i32_type.into()], false),
+        &mut fns,
+    );
 
-    let sleep_fn = {
-        let fn_type = void_type.fn_type(&[i64_type.into()], false);
-        module.add_function(symbol::SLEEP, fn_type, None)
-    };
-    fns.insert(fn_name::SLEEP.to_string(), sleep_fn);
+    declare_fn(
+        module,
+        fn_name::SLEEP,
+        symbol::SLEEP,
+        void_type.fn_type(&[i64_type.into()], false),
+        &mut fns,
+    );
 
-    let now_fn = {
-        let fn_type = i64_type.fn_type(&[], false);
-        module.add_function(symbol::NOW, fn_type, None)
-    };
-    fns.insert(fn_name::NOW.to_string(), now_fn);
+    declare_fn(
+        module,
+        fn_name::NOW,
+        symbol::NOW,
+        i64_type.fn_type(&[], false),
+        &mut fns,
+    );
 
     fns
 }
@@ -145,21 +181,25 @@ fn declare_system_fns<'ctx>(
 fn declare_concurrency_fns<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-) -> HashMap<String, inkwell::values::FunctionValue<'ctx>> {
+) -> HashMap<String, FunctionValue<'ctx>> {
     let mut fns = HashMap::new();
     let ptr_type = context.ptr_type(Default::default());
 
-    let spawn_fn = {
-        let fn_type = ptr_type.fn_type(&[ptr_type.into()], false);
-        module.add_function(symbol::SPAWN, fn_type, None)
-    };
-    fns.insert(fn_name::SPAWN.to_string(), spawn_fn);
+    declare_fn(
+        module,
+        fn_name::SPAWN,
+        symbol::SPAWN,
+        ptr_type.fn_type(&[ptr_type.into()], false),
+        &mut fns,
+    );
 
-    let future_get_fn = {
-        let fn_type = ptr_type.fn_type(&[ptr_type.into()], false);
-        module.add_function(symbol::FUTURE_GET, fn_type, None)
-    };
-    fns.insert(fn_name::FUTURE_GET.to_string(), future_get_fn);
+    declare_fn(
+        module,
+        fn_name::FUTURE_GET,
+        symbol::FUTURE_GET,
+        ptr_type.fn_type(&[ptr_type.into()], false),
+        &mut fns,
+    );
 
     fns
 }
@@ -168,16 +208,18 @@ fn declare_concurrency_fns<'ctx>(
 fn declare_exception_fns<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-) -> HashMap<String, inkwell::values::FunctionValue<'ctx>> {
+) -> HashMap<String, FunctionValue<'ctx>> {
     let mut fns = HashMap::new();
     let ptr_type = context.ptr_type(Default::default());
     let void_type = context.void_type();
 
-    let throw_fn = {
-        let fn_type = void_type.fn_type(&[ptr_type.into()], false);
-        module.add_function(symbol::THROW, fn_type, None)
-    };
-    fns.insert(fn_name::THROW.to_string(), throw_fn);
+    declare_fn(
+        module,
+        fn_name::THROW,
+        symbol::THROW,
+        void_type.fn_type(&[ptr_type.into()], false),
+        &mut fns,
+    );
 
     fns
 }
@@ -186,7 +228,7 @@ fn declare_exception_fns<'ctx>(
 fn declare_string_fns<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-) -> HashMap<String, inkwell::values::FunctionValue<'ctx>> {
+) -> HashMap<String, FunctionValue<'ctx>> {
     let mut fns = HashMap::new();
     let ptr_type = context.ptr_type(Default::default());
     let i32_type = context.i32_type();
@@ -195,8 +237,11 @@ fn declare_string_fns<'ctx>(
     let bool_type = context.bool_type();
     let string_struct = context.struct_type(&[ptr_type.into(), i64_type.into()], false);
 
-    let string_concat_fn = {
-        let fn_type = ptr_type.fn_type(
+    declare_fn(
+        module,
+        fn_name::STRING_CONCAT,
+        symbol::STRING_CONCAT,
+        ptr_type.fn_type(
             &[
                 ptr_type.into(),
                 i64_type.into(),
@@ -204,34 +249,41 @@ fn declare_string_fns<'ctx>(
                 i64_type.into(),
             ],
             false,
-        );
-        module.add_function(symbol::STRING_CONCAT, fn_type, None)
-    };
-    fns.insert(fn_name::STRING_CONCAT.to_string(), string_concat_fn);
+        ),
+        &mut fns,
+    );
 
-    let i64_to_string_fn = {
-        let fn_type = string_struct.fn_type(&[i64_type.into()], false);
-        module.add_function(symbol::I64_TO_STRING, fn_type, None)
-    };
-    fns.insert(fn_name::I64_TO_STRING.to_string(), i64_to_string_fn);
+    declare_fn(
+        module,
+        fn_name::I64_TO_STRING,
+        symbol::I64_TO_STRING,
+        string_struct.fn_type(&[i64_type.into()], false),
+        &mut fns,
+    );
 
-    let f64_to_string_fn = {
-        let fn_type = string_struct.fn_type(&[f64_type.into()], false);
-        module.add_function(symbol::F64_TO_STRING, fn_type, None)
-    };
-    fns.insert(fn_name::F64_TO_STRING.to_string(), f64_to_string_fn);
+    declare_fn(
+        module,
+        fn_name::F64_TO_STRING,
+        symbol::F64_TO_STRING,
+        string_struct.fn_type(&[f64_type.into()], false),
+        &mut fns,
+    );
 
-    let bool_to_string_fn = {
-        let fn_type = string_struct.fn_type(&[bool_type.into()], false);
-        module.add_function(symbol::BOOL_TO_STRING, fn_type, None)
-    };
-    fns.insert(fn_name::BOOL_TO_STRING.to_string(), bool_to_string_fn);
+    declare_fn(
+        module,
+        fn_name::BOOL_TO_STRING,
+        symbol::BOOL_TO_STRING,
+        string_struct.fn_type(&[bool_type.into()], false),
+        &mut fns,
+    );
 
-    let char_to_string_fn = {
-        let fn_type = string_struct.fn_type(&[i32_type.into()], false);
-        module.add_function(symbol::CHAR_TO_STRING, fn_type, None)
-    };
-    fns.insert(fn_name::CHAR_TO_STRING.to_string(), char_to_string_fn);
+    declare_fn(
+        module,
+        fn_name::CHAR_TO_STRING,
+        symbol::CHAR_TO_STRING,
+        string_struct.fn_type(&[i32_type.into()], false),
+        &mut fns,
+    );
 
     fns
 }
@@ -240,40 +292,42 @@ fn declare_string_fns<'ctx>(
 fn declare_ownership_fns<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-) -> HashMap<String, inkwell::values::FunctionValue<'ctx>> {
+) -> HashMap<String, FunctionValue<'ctx>> {
     let mut fns = HashMap::new();
     let ptr_type = context.ptr_type(Default::default());
     let i64_type = context.i64_type();
     let void_type = context.void_type();
 
-    let arena_allocate_fn = {
-        let fn_type = ptr_type.fn_type(&[i64_type.into()], false);
-        module.add_function(symbol::ARENA_ALLOCATE, fn_type, None)
-    };
-    fns.insert(fn_name::ARENA_ALLOCATE.to_string(), arena_allocate_fn);
-
-    let arena_reset_fn = {
-        let fn_type = void_type.fn_type(&[], false);
-        module.add_function(symbol::ARENA_RESET, fn_type, None)
-    };
-    fns.insert(fn_name::ARENA_RESET.to_string(), arena_reset_fn);
-
-    let refcount_increment_fn = {
-        let fn_type = void_type.fn_type(&[ptr_type.into()], false);
-        module.add_function(symbol::REFCOUNT_INCREMENT, fn_type, None)
-    };
-    fns.insert(
-        fn_name::REFCOUNT_INCREMENT.to_string(),
-        refcount_increment_fn,
+    declare_fn(
+        module,
+        fn_name::ARENA_ALLOCATE,
+        symbol::ARENA_ALLOCATE,
+        ptr_type.fn_type(&[i64_type.into()], false),
+        &mut fns,
     );
 
-    let refcount_decrement_fn = {
-        let fn_type = void_type.fn_type(&[ptr_type.into()], false);
-        module.add_function(symbol::REFCOUNT_DECREMENT, fn_type, None)
-    };
-    fns.insert(
-        fn_name::REFCOUNT_DECREMENT.to_string(),
-        refcount_decrement_fn,
+    declare_fn(
+        module,
+        fn_name::ARENA_RESET,
+        symbol::ARENA_RESET,
+        void_type.fn_type(&[], false),
+        &mut fns,
+    );
+
+    declare_fn(
+        module,
+        fn_name::REFCOUNT_INCREMENT,
+        symbol::REFCOUNT_INCREMENT,
+        void_type.fn_type(&[ptr_type.into()], false),
+        &mut fns,
+    );
+
+    declare_fn(
+        module,
+        fn_name::REFCOUNT_DECREMENT,
+        symbol::REFCOUNT_DECREMENT,
+        void_type.fn_type(&[ptr_type.into()], false),
+        &mut fns,
     );
 
     fns

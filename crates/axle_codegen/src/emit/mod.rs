@@ -6,7 +6,7 @@
 //!
 //! No external `llc` dependency — uses inkwell for compilation.
 
-use crate::error::CodegenError;
+use crate::error::{emit_err, CodegenError};
 use crate::ir::labels;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -75,9 +75,7 @@ pub fn ir_to_binary(ir: &str, output: &Path) -> Result<(), CodegenError> {
     let module =
         context
             .create_module_from_ir(memory_buffer)
-            .map_err(|e| CodegenError::EmitError {
-                message: format!("Failed to parse LLVM IR: {:?}", e),
-            })?;
+            .map_err(|e| emit_err(format!("Failed to parse LLVM IR: {:?}", e)))?;
 
     module_to_binary(&context, &module, output)
 }
@@ -91,9 +89,8 @@ fn compile_module_to_object(module: &Module, obj_file: &Path) -> Result<(), Code
     let target_triple = module.get_triple();
 
     // Get target from triple
-    let target = Target::from_triple(&target_triple).map_err(|e| CodegenError::EmitError {
-        message: format!("Failed to get target: {:?}", e),
-    })?;
+    let target = Target::from_triple(&target_triple)
+        .map_err(|e| emit_err(format!("Failed to get target: {:?}", e)))?;
 
     // Create target machine with appropriate settings
     let target_machine = target
@@ -105,16 +102,12 @@ fn compile_module_to_object(module: &Module, obj_file: &Path) -> Result<(), Code
             RelocMode::PIC,
             CodeModel::Small,
         )
-        .ok_or(CodegenError::EmitError {
-            message: "Failed to create target machine".to_string(),
-        })?;
+        .ok_or_else(|| emit_err("Failed to create target machine"))?;
 
     // Compile module to object file
     target_machine
         .write_to_file(module, FileType::Object, obj_file)
-        .map_err(|e| CodegenError::EmitError {
-            message: format!("Failed to emit object file: {:?}", e),
-        })?;
+        .map_err(|e| emit_err(format!("Failed to emit object file: {:?}", e)))?;
 
     Ok(())
 }
@@ -145,15 +138,12 @@ fn link_to_executable(obj_file: &Path, output: &Path) -> Result<(), CodegenError
         );
     }
 
-    let output_cmd = cmd.output().map_err(|e| CodegenError::EmitError {
-        message: format!("Failed to run LLVM linker: {}", e),
-    })?;
+    let output_cmd = cmd.output()
+        .map_err(|e| emit_err(format!("Failed to run LLVM linker: {}", e)))?;
 
     if !output_cmd.status.success() {
         let stderr = String::from_utf8_lossy(&output_cmd.stderr);
-        return Err(CodegenError::EmitError {
-            message: format!("Linker failed: {}", stderr),
-        });
+        return Err(emit_err(format!("Linker failed: {}", stderr)));
     }
 
     Ok(())
@@ -164,15 +154,13 @@ fn create_temp_dir() -> Result<PathBuf, CodegenError> {
     let temp_base = std::env::temp_dir().join("axle_build");
 
     // Create base temp directory if it doesn't exist
-    fs::create_dir_all(&temp_base).map_err(|e| CodegenError::EmitError {
-        message: format!("Failed to create temp directory: {}", e),
-    })?;
+    fs::create_dir_all(&temp_base)
+        .map_err(|e| emit_err(format!("Failed to create temp directory: {}", e)))?;
 
     // Create a unique subdirectory
     let unique_dir = temp_base.join(format!("{}{}", labels::BUILD_DIR_PREFIX, std::process::id()));
-    fs::create_dir_all(&unique_dir).map_err(|e| CodegenError::EmitError {
-        message: format!("Failed to create unique temp directory: {}", e),
-    })?;
+    fs::create_dir_all(&unique_dir)
+        .map_err(|e| emit_err(format!("Failed to create unique temp directory: {}", e)))?;
 
     Ok(unique_dir)
 }
@@ -189,20 +177,20 @@ fn configure_windows_linker(
     cmd.arg(axle_stdlib_path);
     cmd.arg(axle_runtime_path);
     cmd.arg(format!("/out:{}", output.display()));
-    cmd.arg("/ENTRY:main");
-    cmd.arg("/SUBSYSTEM:console");
+    cmd.arg(labels::LINKER_ENTRY_POINT_WINDOWS);
+    cmd.arg(labels::LINKER_SUBSYSTEM_CONSOLE);
 
     // Required for Rust std and transitive deps (reqwest, tokio, etc)
-    cmd.arg("/DEFAULTLIB:kernel32.lib"); // Windows kernel
-    cmd.arg("/DEFAULTLIB:ntdll.lib"); // Windows native API
-    cmd.arg("/DEFAULTLIB:user32.lib"); // Windows user API
-    cmd.arg("/DEFAULTLIB:ws2_32.lib"); // Winsock (sockets)
-    cmd.arg("/DEFAULTLIB:advapi32.lib"); // Registry
-    cmd.arg("/DEFAULTLIB:userenv.lib"); // User environment
-    cmd.arg("/DEFAULTLIB:ucrt.lib"); // Universal C runtime
-    cmd.arg("/DEFAULTLIB:libcmt.lib"); // C runtime static
-    cmd.arg("/DEFAULTLIB:msvcrt.lib"); // C runtime dynamic
-    cmd.arg("/DEFAULTLIB:vcruntime.lib"); // C++ runtime
+    cmd.arg(labels::LINKER_LIB_KERNEL32); // Windows kernel
+    cmd.arg(labels::LINKER_LIB_NTDLL); // Windows native API
+    cmd.arg(labels::LINKER_LIB_USER32); // Windows user API
+    cmd.arg(labels::LINKER_LIB_WS2_32); // Winsock (sockets)
+    cmd.arg(labels::LINKER_LIB_ADVAPI32); // Registry
+    cmd.arg(labels::LINKER_LIB_USERENV); // User environment
+    cmd.arg(labels::LINKER_LIB_UCRT); // Universal C runtime
+    cmd.arg(labels::LINKER_LIB_LIBCMT); // C runtime static
+    cmd.arg(labels::LINKER_LIB_MSVCRT); // C runtime dynamic
+    cmd.arg(labels::LINKER_LIB_VCRUNTIME); // C++ runtime
 }
 
 /// Configure lld arguments for Unix.
@@ -216,9 +204,9 @@ fn configure_unix_linker(
     cmd.arg(obj_file);
     cmd.arg(axle_stdlib_path);
     cmd.arg(axle_runtime_path);
-    cmd.arg("-o");
+    cmd.arg(labels::LINKER_OUTPUT_UNIX);
     cmd.arg(output);
-    cmd.arg("-e");
+    cmd.arg(labels::LINKER_ENTRY_POINT_UNIX);
     cmd.arg("main");
 }
 
@@ -226,25 +214,28 @@ fn configure_unix_linker(
 fn get_llvm_linker() -> Result<String, CodegenError> {
     if cfg!(windows) {
         // Try lld-link on Windows
-        if Command::new("lld-link.exe")
-            .arg("--version")
+        if Command::new(labels::LINKER_WINDOWS_CMD)
+            .arg(labels::LINKER_VERSION_FLAG)
             .output()
             .is_ok()
         {
-            return Ok("lld-link.exe".to_string());
+            return Ok(labels::LINKER_WINDOWS_CMD.to_string());
         }
-        Err(CodegenError::EmitError {
-            message: "Could not find lld-link.exe. Install LLVM 18 or ensure lld-link is in PATH."
-                .to_string(),
-        })
+        Err(emit_err(
+            "Could not find lld-link.exe. Install LLVM 18 or ensure lld-link is in PATH.",
+        ))
     } else {
         // Try lld on Unix
-        if Command::new("lld").arg("--version").output().is_ok() {
-            return Ok("lld".to_string());
+        if Command::new(labels::LINKER_UNIX_CMD)
+            .arg(labels::LINKER_VERSION_FLAG)
+            .output()
+            .is_ok()
+        {
+            return Ok(labels::LINKER_UNIX_CMD.to_string());
         }
-        Err(CodegenError::EmitError {
-            message: "Could not find lld. Install LLVM 18 or ensure lld is in PATH.".to_string(),
-        })
+        Err(emit_err(
+            "Could not find lld. Install LLVM 18 or ensure lld is in PATH.",
+        ))
     }
 }
 
@@ -279,9 +270,10 @@ fn find_axle_lib(
         if std::path::Path::new(&path).exists() {
             return Ok(path);
         }
-        return Err(CodegenError::EmitError {
-            message: format!("{} points to non-existent file: {}", env_var_full, path),
-        });
+        return Err(emit_err(format!(
+            "{} points to non-existent file: {}",
+            env_var_full, path
+        )));
     }
 
     if let Ok(lib_dir) = std::env::var("AXLE_LIB_DIR") {
@@ -289,24 +281,20 @@ fn find_axle_lib(
         if lib_path.exists() {
             return Ok(lib_path.to_string_lossy().to_string());
         }
-        return Err(CodegenError::EmitError {
-            message: format!(
-                "AXLE_LIB_DIR set to '{}' but '{}' not found there",
-                lib_dir, lib_name
-            ),
-        });
+        return Err(emit_err(format!(
+            "AXLE_LIB_DIR set to '{}' but '{}' not found there",
+            lib_dir, lib_name
+        )));
     }
 
-    Err(CodegenError::EmitError {
-        message: format!(
-            "Could not find {} library.\n\n\
-             Searched in: {}\n\n\
-             Override with:\n  \
-             - {}: full path (e.g., /path/to/{})\n  \
-             - AXLE_LIB_DIR: directory (e.g., /path/to/lib/)",
-            stem, build_time_path, env_var_full, lib_name
-        ),
-    })
+    Err(emit_err(format!(
+        "Could not find {} library.\n\n\
+         Searched in: {}\n\n\
+         Override with:\n  \
+         - {}: full path (e.g., /path/to/{})\n  \
+         - AXLE_LIB_DIR: directory (e.g., /path/to/lib/)",
+        stem, build_time_path, env_var_full, lib_name
+    )))
 }
 
 /// Find the axle_stdlib compiled library (staticlib: .lib on Windows, .a on Unix).

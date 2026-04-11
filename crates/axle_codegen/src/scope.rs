@@ -35,7 +35,11 @@ impl<'ctx> ScopeStack<'ctx> {
     /// Returns the popped frame or None if only global frame remains.
     pub(crate) fn pop(&mut self) -> Option<HashMap<String, PointerValue<'ctx>>> {
         if self.frames.len() > 1 {
-            Some(self.frames.pop().unwrap())
+            Some(
+                self.frames
+                    .pop()
+                    .expect("frames.len() > 1 verified above, so pop must succeed"),
+            )
         } else {
             None
         }

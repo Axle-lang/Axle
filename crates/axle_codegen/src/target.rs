@@ -44,7 +44,11 @@ impl TargetSpec {
         } else if cfg!(target_arch = "aarch64") {
             Arch::Aarch64
         } else {
-            // Default fallback for unknown architectures
+            // Warn about unrecognized architecture and fall back to x86_64
+            eprintln!(
+                "warning: host architecture not recognized, defaulting to x86_64. \
+                 Consider adding support for this platform."
+            );
             Arch::X86_64
         };
 

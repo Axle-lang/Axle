@@ -211,6 +211,35 @@ pub const OBJ_FILE_UNIX: &str = "module.o";
 pub const BUILD_DIR_PREFIX: &str = "build_";
 
 // ============================================================================
+// Linker Configuration
+// ============================================================================
+
+// Linker tools (executables)
+pub const LINKER_WINDOWS_CMD: &str = "lld-link.exe";
+pub const LINKER_UNIX_CMD: &str = "lld";
+pub const LINKER_VERSION_FLAG: &str = "--version";
+
+// Windows-specific flags and defaults
+pub const LINKER_ENTRY_POINT_WINDOWS: &str = "/ENTRY:main";
+pub const LINKER_SUBSYSTEM_CONSOLE: &str = "/SUBSYSTEM:console";
+pub const LINKER_LIB_KERNEL32: &str = "/DEFAULTLIB:kernel32.lib";
+pub const LINKER_LIB_NTDLL: &str = "/DEFAULTLIB:ntdll.lib";
+pub const LINKER_LIB_USER32: &str = "/DEFAULTLIB:user32.lib";
+pub const LINKER_LIB_WS2_32: &str = "/DEFAULTLIB:ws2_32.lib";
+pub const LINKER_LIB_ADVAPI32: &str = "/DEFAULTLIB:advapi32.lib";
+pub const LINKER_LIB_USERENV: &str = "/DEFAULTLIB:userenv.lib";
+pub const LINKER_LIB_UCRT: &str = "/DEFAULTLIB:ucrt.lib";
+pub const LINKER_LIB_LIBCMT: &str = "/DEFAULTLIB:libcmt.lib";
+pub const LINKER_LIB_MSVCRT: &str = "/DEFAULTLIB:msvcrt.lib";
+pub const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
+
+// Unix-specific flags
+pub const LINKER_ENTRY_POINT_UNIX: &str = "-e";
+pub const LINKER_OUTPUT_UNIX: &str = "-o";
+
+pub const STDLIB_SOURCE_PREFIX: &str = "std/";
+
+// ============================================================================
 // LLVM Target
 // ============================================================================
 

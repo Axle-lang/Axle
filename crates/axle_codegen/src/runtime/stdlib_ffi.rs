@@ -3,9 +3,10 @@
 //! This module declares LLVM extern functions that link to Rust stdlib implementations.
 //! All functions follow the naming convention: `__axle_stdlib_{module}_{function}`
 //!
-//! Example: `std/io` module + `file_read_all` function → `__axle_stdlib_io_file_read_all`
+//! Example: `labels::STDLIB_SOURCE_PREFIXio` module + `file_read_all` function → `__axle_stdlib_io_file_read_all`
 
 use axle_ast::{DeclarationKind, Program};
+use crate::ir::labels;
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::types::BasicMetadataTypeEnum;
@@ -14,7 +15,7 @@ use std::collections::HashMap;
 
 /// Declare LLVM extern functions for all stdlib imports in the program.
 ///
-/// Scans the program for import declarations that start with "std/" and generates
+/// Scans the program for import declarations that start with "labels::STDLIB_SOURCE_PREFIX" and generates
 /// opaque extern function declarations for each imported item. The actual linking
 /// to Rust stdlib implementations happens at link time via the C FFI exports.
 ///
@@ -31,7 +32,7 @@ pub fn declare_stdlib_imports<'ctx>(
     // Scan all imports in the program
     for decl in &program.declarations {
         if let DeclarationKind::Import(imp) = &decl.kind {
-            if !imp.source.starts_with("std/") {
+            if !imp.source.starts_with(labels::STDLIB_SOURCE_PREFIX) {
                 continue;
             }
 
@@ -63,6 +64,14 @@ pub fn declare_stdlib_imports<'ctx>(
     functions
 }
 
+/// Build a stdlib source path from a module name.
+///
+/// Convenience helper to construct source strings with proper prefix.
+/// Example: `stdlib_source("io")` → `"std/io"`
+pub fn stdlib_source(module: &str) -> String {
+    format!("{}{}", labels::STDLIB_SOURCE_PREFIX, module)
+}
+
 /// Generate the FFI symbol name for a stdlib function.
 ///
 /// Convention: `__axle_stdlib_{module}_{function}`
@@ -72,7 +81,7 @@ pub fn declare_stdlib_imports<'ctx>(
 /// - source: "std/net", item: "http_get" → "__axle_stdlib_net_http_get"
 pub fn ffi_symbol_name(source: &str, item: &str) -> String {
     let module = source
-        .trim_start_matches("std/")
+        .trim_start_matches(labels::STDLIB_SOURCE_PREFIX)
         .replace('/', "_")
         .to_lowercase();
     format!("__axle_stdlib_{}_{}", module, item)
@@ -84,19 +93,19 @@ mod tests {
 
     #[test]
     fn test_ffi_symbol_name_simple() {
-        let name = ffi_symbol_name("std/io", "file_read_all");
+        let name = ffi_symbol_name(&stdlib_source("io"), "file_read_all");
         assert_eq!(name, "__axle_stdlib_io_file_read_all");
     }
 
     #[test]
     fn test_ffi_symbol_name_nested() {
-        let name = ffi_symbol_name("std/collections/hash", "map_get");
+        let name = ffi_symbol_name(&stdlib_source("collections/hash"), "map_get");
         assert_eq!(name, "__axle_stdlib_collections_hash_map_get");
     }
 
     #[test]
     fn test_ffi_symbol_name_net() {
-        let name = ffi_symbol_name("std/net", "http_post");
+        let name = ffi_symbol_name(&stdlib_source("net"), "http_post");
         assert_eq!(name, "__axle_stdlib_net_http_post");
     }
 }

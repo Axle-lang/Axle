@@ -35,7 +35,7 @@ impl<'ctx> Codegen<'ctx> {
         if current_block.get_terminator().is_none() {
             self.builder
                 .build_unconditional_branch(target_bb)
-                .map_err(|_| llvm_err("Failed to emit branch to target block"))?;
+                .map_err(|_| llvm_err(error_messages::ERR_FAILED_EMIT_BRANCH_TARGET))?;
         }
         Ok(())
     }
