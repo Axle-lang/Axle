@@ -99,11 +99,7 @@ impl<'ctx> Codegen<'ctx> {
     pub(crate) fn emit_defers(&mut self) -> Result<(), CodegenError> {
         if let Some(defer_frame) = self.defer_stack.pop() {
             for defer in defer_frame.iter().rev() {
-                let free_fn = self.get_runtime_function(fn_name::FREE)?;
-
-                self.builder
-                    .build_call(free_fn, &[defer.ptr.into()], "")
-                    .map_err(|_| llvm_err(error_messages::ERR_EMIT_DEFERRED_FREE))?;
+                self.emit_free_ptr(defer.ptr, "", error_messages::ERR_EMIT_DEFERRED_FREE)?;
             }
         }
         Ok(())
