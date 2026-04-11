@@ -103,7 +103,11 @@ impl Parser {
                 }
             }
 
-            arms.push(MatchArm { pattern, body, span: arm_start });
+            arms.push(MatchArm {
+                pattern,
+                body,
+                span: arm_start,
+            });
         }
 
         Ok(arms)

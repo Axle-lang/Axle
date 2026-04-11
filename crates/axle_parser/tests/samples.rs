@@ -53,7 +53,10 @@ fn test_parser_all_samples() {
     let mut passed = 0;
     let mut failed = vec![];
 
-    println!("\n========== PARSER: Testing {} samples ==========\n", samples.len());
+    println!(
+        "\n========== PARSER: Testing {} samples ==========\n",
+        samples.len()
+    );
 
     for (name, path) in samples {
         // Skip compile_fail for parser tests
@@ -62,27 +65,29 @@ fn test_parser_all_samples() {
         }
 
         match fs::read_to_string(&path) {
-            Ok(source) => {
-                match tokenize(&source) {
-                    Ok(tokens) => {
-                        let mut parser = Parser::new(tokens);
-                        match parser.parse_program() {
-                            Ok(_) => {
-                                println!("✓ {}", name);
-                                passed += 1;
-                            }
-                            Err(e) => {
-                                println!("✗ {} — {}", name, e.message);
-                                failed.push(name);
-                            }
+            Ok(source) => match tokenize(&source) {
+                Ok(tokens) => {
+                    let mut parser = Parser::new(tokens);
+                    match parser.parse_program() {
+                        Ok(_) => {
+                            println!("✓ {}", name);
+                            passed += 1;
+                        }
+                        Err(e) => {
+                            println!("✗ {} — {}", name, e.message);
+                            failed.push(name);
                         }
                     }
-                    Err(errors) => {
-                        println!("✗ {} — {} lexer errors (phase before parser)", name, errors.len());
-                        failed.push(name);
-                    }
                 }
-            }
+                Err(errors) => {
+                    println!(
+                        "✗ {} — {} lexer errors (phase before parser)",
+                        name,
+                        errors.len()
+                    );
+                    failed.push(name);
+                }
+            },
             Err(e) => {
                 println!("✗ {} — IO error: {}", name, e);
                 failed.push(name);

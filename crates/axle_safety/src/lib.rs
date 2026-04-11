@@ -13,7 +13,7 @@
 //! 7. Run bounds checking (static array index validation)
 //! 8. Run data race detection (shared variable access)
 
-pub(crate) mod analysis;
+pub mod analysis;
 pub mod cfg;
 pub mod error;
 

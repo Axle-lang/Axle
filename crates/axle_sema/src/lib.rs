@@ -7,6 +7,7 @@
 /// 4. Exception checking: validate throws are caught or declared
 pub mod analyzer;
 pub mod error;
+pub mod messages;
 pub mod stdlib_loader;
 pub mod symbol_table;
 pub mod types;

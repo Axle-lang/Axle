@@ -25,13 +25,17 @@ impl Parser {
             let token = self.peek().clone();
 
             if let Some(bp) = postfix_binding_power(&token) {
-                if bp < min_bp { break; }
+                if bp < min_bp {
+                    break;
+                }
                 left = self.parse_postfix(left)?;
                 continue;
             }
 
             if let Some((l_bp, r_bp)) = infix_binding_power(&token) {
-                if l_bp < min_bp { break; }
+                if l_bp < min_bp {
+                    break;
+                }
                 left = self.parse_infix(left, token, r_bp, start)?;
                 continue;
             }
@@ -85,10 +89,20 @@ impl Parser {
         ))
     }
 
-    fn parse_infix_cast(&mut self, expr: Expression, start: Span) -> Result<Expression, ParseError> {
+    fn parse_infix_cast(
+        &mut self,
+        expr: Expression,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
         self.advance(); // consume 'as'
         let target_type = self.parse_type()?;
-        Ok(self.make_expr(ExpressionKind::Cast { expr: Box::new(expr), target_type }, start))
+        Ok(self.make_expr(
+            ExpressionKind::Cast {
+                expr: Box::new(expr),
+                target_type,
+            },
+            start,
+        ))
     }
 
     /// Parse `expr is Type` or `expr !is Type` (negated = true for !is).
@@ -101,12 +115,18 @@ impl Parser {
         self.advance(); // consume 'is' or '!is'
         let check_type = self.parse_type()?;
         let type_check = self.make_expr(
-            ExpressionKind::TypeCheck { expr: Box::new(expr), check_type },
+            ExpressionKind::TypeCheck {
+                expr: Box::new(expr),
+                check_type,
+            },
             start,
         );
         if negated {
             Ok(self.make_expr(
-                ExpressionKind::Unary { op: UnaryOp::LogicalNot, operand: Box::new(type_check) },
+                ExpressionKind::Unary {
+                    op: UnaryOp::LogicalNot,
+                    operand: Box::new(type_check),
+                },
                 start,
             ))
         } else {
@@ -123,7 +143,10 @@ impl Parser {
         self.advance(); // consume '='
         let value = self.parse_expression_bp(r_bp)?;
         Ok(self.make_expr(
-            ExpressionKind::Assignment { target: Box::new(target), value: Box::new(value) },
+            ExpressionKind::Assignment {
+                target: Box::new(target),
+                value: Box::new(value),
+            },
             start,
         ))
     }
@@ -140,7 +163,11 @@ impl Parser {
         self.advance();
         let value = self.parse_expression_bp(r_bp)?;
         Ok(self.make_expr(
-            ExpressionKind::CompoundAssignment { target: Box::new(target), op, value: Box::new(value) },
+            ExpressionKind::CompoundAssignment {
+                target: Box::new(target),
+                op,
+                value: Box::new(value),
+            },
             start,
         ))
     }
@@ -156,7 +183,11 @@ impl Parser {
         let op = self.token_to_binary_op_with_span(&token)?;
         let right = self.parse_expression_bp(r_bp)?;
         Ok(self.make_expr(
-            ExpressionKind::Binary { left: Box::new(left), op, right: Box::new(right) },
+            ExpressionKind::Binary {
+                left: Box::new(left),
+                op,
+                right: Box::new(right),
+            },
             start,
         ))
     }
@@ -271,7 +302,13 @@ impl Parser {
         self.advance(); // consume 'await'
         let future = Box::new(self.parse_expression_bp(PREFIX_BINDING_POWER)?);
         let span = start.merge(self.previous_span());
-        Ok(self.make_expr(ExpressionKind::Await { future, timeout: None }, span))
+        Ok(self.make_expr(
+            ExpressionKind::Await {
+                future,
+                timeout: None,
+            },
+            span,
+        ))
     }
 
     /// Parse `async { block }` — an asynchronous block expression.
@@ -376,7 +413,11 @@ impl Parser {
     }
 
     /// Parse field access or method call: `object.field` or `object.method(...)`
-    fn parse_postfix_dot(&mut self, left: Expression, start: Span) -> Result<Expression, ParseError> {
+    fn parse_postfix_dot(
+        &mut self,
+        left: Expression,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
         self.advance(); // consume .
         let field = self.expect_identifier()?;
         // Check if method call

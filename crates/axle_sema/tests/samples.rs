@@ -54,7 +54,10 @@ fn test_sema_all_samples() {
     let mut passed = 0;
     let mut failed = vec![];
 
-    println!("\n========== SEMA: Testing {} samples ==========\n", samples.len());
+    println!(
+        "\n========== SEMA: Testing {} samples ==========\n",
+        samples.len()
+    );
 
     for (name, path) in samples {
         // Skip compile_fail for sema tests
@@ -63,39 +66,34 @@ fn test_sema_all_samples() {
         }
 
         match fs::read_to_string(&path) {
-            Ok(source) => {
-                match tokenize(&source) {
-                    Ok(tokens) => {
-                        let mut parser = Parser::new(tokens);
-                        match parser.parse_program() {
-                            Ok(program) => {
-
-                                match analyze(&program) {
-                                    Ok(_) => {
-                                        println!("✓ {}", name);
-                                        passed += 1;
-                                    }
-                                    Err(errors) => {
-                                        println!("✗ {} — {} semantic errors", name, errors.len());
-                                        for err in &errors {
-                                            println!("    Error: {}", err.message);
-                                        }
-                                        failed.push(name);
-                                    }
-                                }
+            Ok(source) => match tokenize(&source) {
+                Ok(tokens) => {
+                    let mut parser = Parser::new(tokens);
+                    match parser.parse_program() {
+                        Ok(program) => match analyze(&program) {
+                            Ok(_) => {
+                                println!("✓ {}", name);
+                                passed += 1;
                             }
-                            Err(e) => {
-                                println!("✗ {} — parser error: {}", name, e.message);
+                            Err(errors) => {
+                                println!("✗ {} — {} semantic errors", name, errors.len());
+                                for err in &errors {
+                                    println!("    Error: {}", err.message);
+                                }
                                 failed.push(name);
                             }
+                        },
+                        Err(e) => {
+                            println!("✗ {} — parser error: {}", name, e.message);
+                            failed.push(name);
                         }
                     }
-                    Err(errors) => {
-                        println!("✗ {} — {} lexer errors", name, errors.len());
-                        failed.push(name);
-                    }
                 }
-            }
+                Err(errors) => {
+                    println!("✗ {} — {} lexer errors", name, errors.len());
+                    failed.push(name);
+                }
+            },
             Err(e) => {
                 println!("✗ {} — IO error: {}", name, e);
                 failed.push(name);

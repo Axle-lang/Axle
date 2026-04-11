@@ -86,9 +86,10 @@ mod comprehensive_tests {
 
     #[test]
     fn test_binary_logical_operators() {
-        assert!(
-            analyze_code("fn main() : void { let a : auto = true && false; let b : auto = true || false; }").is_ok()
-        );
+        assert!(analyze_code(
+            "fn main() : void { let a : auto = true && false; let b : auto = true || false; }"
+        )
+        .is_ok());
     }
 
     #[test]
@@ -106,7 +107,9 @@ mod comprehensive_tests {
 
     #[test]
     fn test_variable_shadowing_allowed() {
-        assert!(analyze_code("fn main() : void { let x : auto = 1; { let x : auto = 2; } }").is_ok());
+        assert!(
+            analyze_code("fn main() : void { let x : auto = 1; { let x : auto = 2; } }").is_ok()
+        );
     }
 
     #[test]
@@ -119,7 +122,10 @@ mod comprehensive_tests {
 
     #[test]
     fn test_function_call_existing() {
-        assert!(analyze_code("fn foo() : i32 { return 42; } fn main() : void { let x : auto = foo(); }").is_ok());
+        assert!(analyze_code(
+            "fn foo() : i32 { return 42; } fn main() : void { let x : auto = foo(); }"
+        )
+        .is_ok());
     }
 
     #[test]
@@ -220,14 +226,18 @@ mod comprehensive_tests {
 
     #[test]
     fn test_multiple_function_declarations() {
-        assert!(
-            analyze_code("fn foo() : i32 { return 1; } fn bar() : i32 { return 2; } fn main() : void { }").is_ok()
-        );
+        assert!(analyze_code(
+            "fn foo() : i32 { return 1; } fn bar() : i32 { return 2; } fn main() : void { }"
+        )
+        .is_ok());
     }
 
     #[test]
     fn test_forward_reference_to_function() {
-        assert!(analyze_code("fn main() : void { let x : auto = foo(); } fn foo() : i32 { return 42; }").is_ok());
+        assert!(analyze_code(
+            "fn main() : void { let x : auto = foo(); } fn foo() : i32 { return 42; }"
+        )
+        .is_ok());
     }
 
     #[test]
@@ -249,7 +259,10 @@ mod comprehensive_tests {
 
     #[test]
     fn test_global_variable() {
-        assert!(analyze_code("let global_x : i32 = 10; fn main() : void { let local : auto = global_x; }").is_ok());
+        assert!(analyze_code(
+            "let global_x : i32 = 10; fn main() : void { let local : auto = global_x; }"
+        )
+        .is_ok());
     }
 
     #[test]
@@ -342,7 +355,9 @@ mod comprehensive_tests {
 
     #[test]
     fn test_assignment_same_type() {
-        assert!(analyze_code("fn main() : void { let x : string = \"hello\"; x = \"world\"; }").is_ok());
+        assert!(
+            analyze_code("fn main() : void { let x : string = \"hello\"; x = \"world\"; }").is_ok()
+        );
     }
 
     #[test]
@@ -377,7 +392,10 @@ mod comprehensive_tests {
 
     #[test]
     fn test_array_all_string_elements_ok() {
-        assert!(analyze_code("fn main() : void { let arr : auto = [\"one\", \"two\", \"three\"]; }").is_ok());
+        assert!(analyze_code(
+            "fn main() : void { let arr : auto = [\"one\", \"two\", \"three\"]; }"
+        )
+        .is_ok());
     }
 
     #[test]
@@ -451,7 +469,8 @@ mod comprehensive_tests {
 
     #[test]
     fn test_const_variable_immutable() {
-        let result = analyze_code("fn main() : void { const x : auto = \"hello\"; x = \"world\"; }");
+        let result =
+            analyze_code("fn main() : void { const x : auto = \"hello\"; x = \"world\"; }");
         assert!(result.is_err());
     }
 
@@ -463,7 +482,8 @@ mod comprehensive_tests {
 
     #[test]
     fn test_incompatible_pointer_types() {
-        let result = analyze_code("fn main() : void { let p : ptr<i32>; let s : ptr<string> = p; }");
+        let result =
+            analyze_code("fn main() : void { let p : ptr<i32>; let s : ptr<string> = p; }");
         assert!(result.is_err());
     }
 
@@ -475,7 +495,9 @@ mod comprehensive_tests {
 
     #[test]
     fn test_multiple_errors_accumulated() {
-        let result = analyze_code("fn main() : void { let x : auto = 1 + \"str\"; let y : auto = \"hello\" - 5; }");
+        let result = analyze_code(
+            "fn main() : void { let x : auto = 1 + \"str\"; let y : auto = \"hello\" - 5; }",
+        );
         // Should accumulate both errors
         assert!(result.is_err());
     }

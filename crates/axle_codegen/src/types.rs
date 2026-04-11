@@ -33,7 +33,11 @@ impl<'ctx> TypeMapper<'ctx> {
     }
 
     /// Register a named type (struct or class).
-    pub(crate) fn register_struct(&mut self, name: String, struct_type: inkwell::types::StructType<'ctx>) {
+    pub(crate) fn register_struct(
+        &mut self,
+        name: String,
+        struct_type: inkwell::types::StructType<'ctx>,
+    ) {
         self.named_types.insert(name, struct_type);
     }
 
@@ -45,9 +49,7 @@ impl<'ctx> TypeMapper<'ctx> {
     /// Register field metadata for a struct/class (names and types of fields).
     pub(crate) fn register_struct_fields(&mut self, name: String, fields: Vec<(String, AxleType)>) {
         // Compute size: sum of field sizes
-        let size: u64 = fields.iter()
-            .map(|(_, ty)| self.size_of_type(ty))
-            .sum();
+        let size: u64 = fields.iter().map(|(_, ty)| self.size_of_type(ty)).sum();
         self.struct_sizes.insert(name.clone(), size);
         self.struct_fields.insert(name, fields);
     }
@@ -62,7 +64,11 @@ impl<'ctx> TypeMapper<'ctx> {
     }
 
     /// Get the type of a field by name in a struct/class.
-    pub(crate) fn get_field_type_by_name(&self, struct_name: &str, field_name: &str) -> Option<AxleType> {
+    pub(crate) fn get_field_type_by_name(
+        &self,
+        struct_name: &str,
+        field_name: &str,
+    ) -> Option<AxleType> {
         self.struct_fields
             .get(struct_name)?
             .iter()
@@ -100,14 +106,7 @@ impl<'ctx> TypeMapper<'ctx> {
             AxleType::Char => Ok(self.context.i32_type().into()),
 
             // String type: { ptr<i8>, i64 length }
-            AxleType::String => {
-                let ptr_type = self.context.ptr_type(Default::default());
-                let i64_type = self.context.i64_type();
-                Ok(self
-                    .context
-                    .struct_type(&[ptr_type.into(), i64_type.into()], false)
-                    .into())
-            }
+            AxleType::String => Ok(self.string_struct_type().into()),
 
             // Void (unit type, represented as empty struct)
             AxleType::Void => Ok(self.context.struct_type(&[], false).into()),
@@ -225,9 +224,10 @@ impl<'ctx> TypeMapper<'ctx> {
             AxleType::String => 16, // 8 bytes ptr + 8 bytes len
             AxleType::Pointer(_) => 8,
             AxleType::Nullable(_) => 8, // Either a ptr (null) or a struct with bool + value
-            AxleType::Array { element_type, size: Some(n) } => {
-                self.size_of_type(element_type) * n
-            }
+            AxleType::Array {
+                element_type,
+                size: Some(n),
+            } => self.size_of_type(element_type) * n,
             AxleType::Named { name, .. } => {
                 // Look up precomputed size from struct_sizes
                 self.struct_sizes.get(name).copied().unwrap_or(0)
@@ -237,7 +237,10 @@ impl<'ctx> TypeMapper<'ctx> {
     }
 
     /// Create a default value for a given type (zero/null/false).
-    pub(crate) fn default_value(&self, ty: &AxleType) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    pub(crate) fn default_value(
+        &self,
+        ty: &AxleType,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         match ty {
             AxleType::I8 => Ok(self.context.i8_type().const_zero().into()),
             AxleType::I16 => Ok(self.context.i16_type().const_zero().into()),
@@ -249,12 +252,7 @@ impl<'ctx> TypeMapper<'ctx> {
             AxleType::Char => Ok(self.context.i32_type().const_zero().into()),
             AxleType::String => {
                 // String default: null pointer + 0 length
-                let ptr_type = self.context.ptr_type(Default::default());
-                let i64_type = self.context.i64_type();
-                let struct_type = self
-                    .context
-                    .struct_type(&[ptr_type.into(), i64_type.into()], false);
-                Ok(struct_type.const_zero().into())
+                Ok(self.string_struct_type().const_zero().into())
             }
             AxleType::Pointer(_)
             | AxleType::Nullable(_)
@@ -264,14 +262,13 @@ impl<'ctx> TypeMapper<'ctx> {
                 .ptr_type(Default::default())
                 .const_null()
                 .into()),
-            AxleType::Named { name, .. } => {
-                self.get_struct(name)
-                    .map(|struct_type| struct_type.const_zero().into())
-                    .ok_or(CodegenError::TypeMappingError {
-                        message: format!("Unknown struct type for default value: '{}'", name),
-                        span: None,
-                    })
-            }
+            AxleType::Named { name, .. } => self
+                .get_struct(name)
+                .map(|struct_type| struct_type.const_zero().into())
+                .ok_or(CodegenError::TypeMappingError {
+                    message: format!("Unknown struct type for default value: '{}'", name),
+                    span: None,
+                }),
             AxleType::Void
             | AxleType::Inferred
             | AxleType::Tuple(_)
@@ -300,6 +297,15 @@ impl<'ctx> TypeMapper<'ctx> {
         } else {
             self.map_type(return_type)?.fn_type(&param_metadata, false)
         })
+    }
+
+    /// Get the LLVM struct type for Axle strings: { ptr<i8>, i64 length }.
+    /// This is the canonical representation used everywhere strings are handled.
+    pub(crate) fn string_struct_type(&self) -> inkwell::types::StructType<'ctx> {
+        let ptr_type = self.context.ptr_type(Default::default());
+        let i64_type = self.context.i64_type();
+        self.context
+            .struct_type(&[ptr_type.into(), i64_type.into()], false)
     }
 }
 

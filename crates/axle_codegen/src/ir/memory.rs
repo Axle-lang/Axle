@@ -1,5 +1,7 @@
 use crate::codegen::Codegen;
-use crate::error::CodegenError;
+use crate::error::{llvm_err, CodegenError};
+use crate::ir::labels;
+use crate::ir::error_messages;
 use axle_ast::Expression;
 use axle_common::abi::fn_name;
 use inkwell::values::BasicValueEnum;
@@ -32,25 +34,15 @@ impl<'ctx> Codegen<'ctx> {
         let total_size = self
             .builder
             .build_int_mul(count_int, elem_size_const, "malloc_size")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to calculate malloc size".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_MALLOC_SIZE))?;
 
         // Call malloc runtime function
-        let malloc_fn = self
-            .runtime_fns
-            .get(fn_name::MALLOC)
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: format!("{} runtime function not declared", fn_name::MALLOC),
-            })?;
+        let malloc_fn = self.get_runtime_function(fn_name::MALLOC)?;
 
         let malloc_result = self
             .builder
             .build_call(malloc_fn, &[total_size.into()], "malloc_call")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit malloc call".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_MALLOC))?;
 
         // Malloc returns a void pointer; cast to the target type pointer
         let result_ptr =
@@ -58,7 +50,7 @@ impl<'ctx> Codegen<'ctx> {
                 .try_as_basic_value()
                 .left()
                 .ok_or(CodegenError::Internal {
-                    message: "malloc returned void".to_string(),
+                    message: error_messages::ERR_MALLOC_VOID.to_string(),
                 })?;
 
         Ok(result_ptr)
@@ -82,26 +74,18 @@ impl<'ctx> Codegen<'ctx> {
         let size_const = self.context.i64_type().const_int(elem_size, false);
 
         // Call arena_allocate runtime function
-        let arena_fn =
-            self.runtime_fns
-                .get(fn_name::ARENA_ALLOCATE)
-                .copied()
-                .ok_or(CodegenError::Internal {
-                    message: format!("{} runtime function not declared", fn_name::ARENA_ALLOCATE),
-                })?;
+        let arena_fn = self.get_runtime_function(fn_name::ARENA_ALLOCATE)?;
 
         let result = self
             .builder
             .build_call(arena_fn, &[size_const.into()], "arena_alloc")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit arena_allocate call".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_ARENA_ALLOC))?;
 
         result
             .try_as_basic_value()
             .left()
             .ok_or(CodegenError::Internal {
-                message: "arena_allocate returned void".to_string(),
+                message: error_messages::ERR_ARENA_ALLOC_VOID.to_string(),
             })
     }
 
@@ -112,19 +96,11 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let obj_val = self.codegen_expression(obj)?;
 
-        let refcount_fn =
-            self.runtime_fns
-                .get(fn_name::REFCOUNT_INCREMENT)
-                .copied()
-                .ok_or(CodegenError::Internal {
-                    message: format!("{} runtime function not declared", fn_name::REFCOUNT_INCREMENT),
-                })?;
+        let refcount_fn = self.get_runtime_function(fn_name::REFCOUNT_INCREMENT)?;
 
         self.builder
             .build_call(refcount_fn, &[obj_val.into()], "refcount_inc")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit refcount_increment call".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_REFCOUNT_INCREMENT))?;
 
         Ok(obj_val)
     }
@@ -136,57 +112,13 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let obj_val = self.codegen_expression(obj)?;
 
-        let refcount_fn =
-            self.runtime_fns
-                .get(fn_name::REFCOUNT_DECREMENT)
-                .copied()
-                .ok_or(CodegenError::Internal {
-                    message: format!("{} runtime function not declared", fn_name::REFCOUNT_DECREMENT),
-                })?;
+        let refcount_fn = self.get_runtime_function(fn_name::REFCOUNT_DECREMENT)?;
 
         self.builder
             .build_call(refcount_fn, &[obj_val.into()], "refcount_dec")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit refcount_decrement call".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_REFCOUNT_DECREMENT))?;
 
         Ok(obj_val)
-    }
-
-    /// Codegen unset: mark a variable as invalid by storing null.
-    pub fn codegen_unset(
-        &mut self,
-        target: &Expression,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        if let axle_ast::ExpressionKind::Identifier(name) = &target.kind {
-            let ptr = self.scope.lookup_required(name, target.span)?;
-
-            // Get the variable type
-            let var_type = self.get_expr_type(target)?;
-            let _llvm_type = self.type_mapper.map_type(&var_type)?;
-
-            // Store null/zero value
-            let null_val = match var_type {
-                axle_ast::AxleType::Pointer(_) => self
-                    .context
-                    .ptr_type(Default::default())
-                    .const_null()
-                    .into(),
-                _ => self.type_mapper.default_value(&var_type)?,
-            };
-
-            self.builder
-                .build_store(ptr, null_val)
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to store null value for unset".to_string(),
-                })?;
-
-            Ok(null_val)
-        } else {
-            Err(CodegenError::Internal {
-                message: "unset only valid on variables".to_string(),
-            })
-        }
     }
 }
 
@@ -204,8 +136,10 @@ mod tests {
         // Create a dummy function context for LLVM instruction building
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
-        let func = codegen.module.add_function("test_malloc_i32", fn_type, None);
-        let entry_bb = context.append_basic_block(func, "entry");
+        let func = codegen
+            .module
+            .add_function("test_malloc_i32", fn_type, None);
+        let entry_bb = context.append_basic_block(func, labels::ENTRY);
         codegen.builder.position_at_end(entry_bb);
         codegen.current_function = Some(func);
 
@@ -227,8 +161,10 @@ mod tests {
         // Create a dummy function context for LLVM instruction building
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
-        let func = codegen.module.add_function("test_malloc_i64", fn_type, None);
-        let entry_bb = context.append_basic_block(func, "entry");
+        let func = codegen
+            .module
+            .add_function("test_malloc_i64", fn_type, None);
+        let entry_bb = context.append_basic_block(func, labels::ENTRY);
         codegen.builder.position_at_end(entry_bb);
         codegen.current_function = Some(func);
 
@@ -251,7 +187,7 @@ mod tests {
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
         let func = codegen.module.add_function("test_arena", fn_type, None);
-        let entry_bb = context.append_basic_block(func, "entry");
+        let entry_bb = context.append_basic_block(func, labels::ENTRY);
         codegen.builder.position_at_end(entry_bb);
         codegen.current_function = Some(func);
 

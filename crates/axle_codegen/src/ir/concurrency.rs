@@ -1,5 +1,6 @@
 use crate::codegen::Codegen;
-use crate::error::CodegenError;
+use crate::error::{llvm_err, CodegenError};
+use crate::ir::error_messages;
 use axle_ast::Expression;
 use axle_common::abi::fn_name;
 use inkwell::values::BasicValueEnum;
@@ -13,26 +14,18 @@ impl<'ctx> Codegen<'ctx> {
         let _task = self.codegen_expression(expr)?;
 
         // MVP: Call runtime spawn function
-        let spawn_fn = self
-            .runtime_fns
-            .get(fn_name::SPAWN)
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: format!("{} runtime function not declared", fn_name::SPAWN),
-            })?;
+        let spawn_fn = self.get_runtime_function(fn_name::SPAWN)?;
 
         let result = self
             .builder
             .build_call(spawn_fn, &[], "spawn")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit spawn call".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_SPAWN))?;
 
         result
             .try_as_basic_value()
             .left()
             .ok_or(CodegenError::Internal {
-                message: "spawn returned void".to_string(),
+                message: error_messages::ERR_SPAWN_VOID.to_string(),
             })
     }
 
@@ -60,26 +53,18 @@ impl<'ctx> Codegen<'ctx> {
         let _timeout = timeout;
 
         // MVP: Call runtime await function
-        let await_fn =
-            self.runtime_fns
-                .get(fn_name::FUTURE_GET)
-                .copied()
-                .ok_or(CodegenError::Internal {
-                    message: format!("{} runtime function not declared", fn_name::FUTURE_GET),
-                })?;
+        let await_fn = self.get_runtime_function(fn_name::FUTURE_GET)?;
 
         let result = self
             .builder
             .build_call(await_fn, &[future_val.into()], "await")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit await call".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_AWAIT))?;
 
         result
             .try_as_basic_value()
             .left()
             .ok_or(CodegenError::Internal {
-                message: "await returned void".to_string(),
+                message: error_messages::ERR_AWAIT_VOID.to_string(),
             })
     }
 }

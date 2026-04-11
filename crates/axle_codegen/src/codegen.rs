@@ -61,7 +61,7 @@ pub struct Codegen<'ctx> {
     /// String literal constants (deduplicated).
     pub(crate) string_constants: HashMap<String, GlobalValue<'ctx>>,
     /// Type information from semantic analysis (span.start → resolved type).
-    pub type_map: HashMap<NodeKey, AxleType>,
+    pub(crate) type_map: HashMap<NodeKey, AxleType>,
 
     /// Currently codegen'd function (None at global scope).
     pub(crate) current_function: Option<FunctionValue<'ctx>>,
@@ -202,7 +202,6 @@ impl<'ctx> Codegen<'ctx> {
         Ok(())
     }
 
-
     /// Get the generated LLVM module.
     pub fn module(&self) -> &Module<'ctx> {
         &self.module
@@ -218,7 +217,11 @@ impl<'ctx> Codegen<'ctx> {
 
     /// Look up the resolved type of an expression from the type_map.
     /// The type_map is populated by semantic analysis and keyed by expression span.start.
-    pub fn get_expr_type(&self, expr: &axle_ast::Expression) -> Result<AxleType, CodegenError> {
+    /// Looks up type information needed to generate correct LLVM IR for an expression.
+    pub(crate) fn get_expr_type(
+        &self,
+        expr: &axle_ast::Expression,
+    ) -> Result<AxleType, CodegenError> {
         let key = NodeKey::new(expr.span.start);
 
         // Try type_map first (primary source of truth from semantic analysis)
@@ -231,9 +234,20 @@ impl<'ctx> Codegen<'ctx> {
             return Ok(ty.clone());
         }
 
-        Err(CodegenError::Internal {
-            message: format!("Type not found for expression at span {}", expr.span.start),
-        })
+        // Type information missing: likely a semantic analysis error
+        Err(self.type_lookup_error(expr))
+    }
+
+    /// Helper: Format a detailed error when expression type information is missing.
+    /// Includes expression kind for debugging semantic analysis issues.
+    fn type_lookup_error(&self, expr: &axle_ast::Expression) -> CodegenError {
+        CodegenError::Internal {
+            message: format!(
+                "Type not found for expression at byte offset {} (kind: {:?}). \
+                This usually means semantic analysis didn't populate type information.",
+                expr.span.start, expr.kind
+            ),
+        }
     }
 
     /// Compile a program and return LLVM IR as a string.
@@ -246,14 +260,64 @@ impl<'ctx> Codegen<'ctx> {
 
     /// Compile a program and emit directly to a native binary.
     /// This method orchestrates compile() → verify() → module_to_binary().
-    pub fn compile_to_binary(&mut self, program: &Program, output: &std::path::Path) -> Result<(), Vec<CodegenError>> {
+    pub fn compile_to_binary(
+        &mut self,
+        program: &Program,
+        output: &std::path::Path,
+    ) -> Result<(), Vec<CodegenError>> {
         self.compile(program)?;
         self.verify().map_err(|e| vec![e])?;
-        crate::emit::module_to_binary(self.context, self.module(), output)
-            .map_err(|e| vec![CodegenError::LlvmError {
+        crate::emit::module_to_binary(self.context, self.module(), output).map_err(|e| {
+            vec![CodegenError::LlvmError {
                 message: format!("Failed to emit binary: {}", e),
-            }])
+            }]
+        })
     }
+
+    /// Call a runtime function by name and return its value.
+    ///
+    /// This is the canonical way to call runtime functions (malloc, free, etc.).
+    /// It handles lookup, error reporting, and return value extraction uniformly.
+    ///
+    /// # Arguments
+    /// * `name` - Name of the runtime function (e.g., from `axle_common::abi::fn_name`)
+    /// * `args` - Arguments to pass to the function
+    /// * `label` - Human-readable label for the call instruction
+    ///
+    /// # Errors
+    /// Returns an error if the runtime function is not declared or if the call fails.
+    pub(crate) fn call_runtime(
+        &mut self,
+        name: &str,
+        args: &[inkwell::values::BasicMetadataValueEnum<'ctx>],
+        label: &str,
+    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+        // Look up the runtime function
+        let fn_val = self
+            .runtime_fns
+            .get(name)
+            .copied()
+            .ok_or(CodegenError::Internal {
+                message: format!("{} runtime function not declared", name),
+            })?;
+
+        // Emit the call
+        let call_result = self
+            .builder
+            .build_call(fn_val, args, label)
+            .map_err(|_| CodegenError::LlvmError {
+                message: format!("Failed to emit call to {}", name),
+            })?;
+
+        // Extract the return value (fails if function returns void)
+        call_result
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Internal {
+                message: format!("{} returned void but value was expected", name),
+            })
+    }
+
 }
 
 #[cfg(test)]

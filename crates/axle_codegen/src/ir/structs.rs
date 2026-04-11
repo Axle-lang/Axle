@@ -1,5 +1,7 @@
 use crate::codegen::Codegen;
-use crate::error::CodegenError;
+use crate::error::{llvm_err, CodegenError};
+use crate::ir::labels;
+use crate::ir::error_messages;
 use axle_ast::expression::FieldInit;
 use axle_ast::{ClassDecl, ClassMember, Expression, StructDecl};
 use axle_common::abi::fn_name;
@@ -94,9 +96,7 @@ impl<'ctx> Codegen<'ctx> {
         let alloca = self
             .builder
             .build_alloca(struct_type, "struct_alloca")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to allocate struct".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOC_STRUCT))?;
 
         // Initialize each field
         for (i, field_init) in fields.iter().enumerate() {
@@ -111,9 +111,7 @@ impl<'ctx> Codegen<'ctx> {
 
             self.builder
                 .build_store(gep, value)
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to store field value".to_string(),
-                })?;
+                .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_FIELD))?;
         }
 
         Ok(alloca.into())
@@ -175,9 +173,7 @@ impl<'ctx> Codegen<'ctx> {
 
         self.builder
             .build_load(llvm_field_type, field_ptr, field_name)
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to load field value".to_string(),
-            })
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_LOAD_FIELD))
     }
 
     /// Codegen MethodCall: call a method on a struct/class instance.
@@ -226,9 +222,7 @@ impl<'ctx> Codegen<'ctx> {
         let call_site = self
             .builder
             .build_call(func, &arg_refs, method_name)
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit method call".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_CALL_METHOD))?;
 
         call_site
             .try_as_basic_value()
@@ -252,12 +246,10 @@ impl<'ctx> Codegen<'ctx> {
             })?;
 
         // Calculate the size of the class
-        let size = self.type_mapper.size_of_type(
-            &axle_ast::AxleType::Named {
-                name: class_name.to_string(),
-                generic_args: vec![],
-            }
-        );
+        let size = self.type_mapper.size_of_type(&axle_ast::AxleType::Named {
+            name: class_name.to_string(),
+            generic_args: vec![],
+        });
 
         // If size is 0 (not registered), error — type size must be known
         if size == 0 {
@@ -271,21 +263,13 @@ impl<'ctx> Codegen<'ctx> {
         let alloc_size = size;
 
         // Call malloc to allocate on the heap
-        let malloc_fn = self
-            .runtime_fns
-            .get(fn_name::MALLOC)
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: format!("{} runtime function not declared", fn_name::MALLOC),
-            })?;
+        let malloc_fn = self.get_runtime_function(fn_name::MALLOC)?;
 
         let size_val = self.context.i64_type().const_int(alloc_size, false);
         let raw_ptr = self
             .builder
             .build_call(malloc_fn, &[size_val.into()], "new_ptr")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit malloc call".to_string(),
-            })?
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_MALLOC))?
             .try_as_basic_value()
             .left()
             .ok_or(CodegenError::Internal {
@@ -300,13 +284,11 @@ impl<'ctx> Codegen<'ctx> {
                 self.context.ptr_type(Default::default()),
                 class_name,
             )
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to bitcast pointer".to_string(),
-            })?
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BITCAST))?
             .into_pointer_value();
 
         // Look for constructor (mangled: ClassName_new)
-        let constructor_name = format!("{}_new", class_name);
+        let constructor_name = format!("{}{}", class_name, labels::CONSTRUCTOR_SUFFIX);
         if let Some(constructor) = self.functions.get(&constructor_name).copied() {
             // Call constructor with instance as first argument
             let mut arg_values = vec![class_ptr.into()];
@@ -317,9 +299,7 @@ impl<'ctx> Codegen<'ctx> {
             let arg_refs: Vec<_> = arg_values.iter().map(|v| (*v).into()).collect();
             self.builder
                 .build_call(constructor, &arg_refs, &constructor_name)
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to emit constructor call".to_string(),
-                })?;
+                .map_err(|_| llvm_err(error_messages::ERR_FAILED_CALL_CONSTRUCTOR))?;
         }
 
         Ok(class_ptr.into())
@@ -336,10 +316,7 @@ impl<'ctx> Codegen<'ctx> {
         self.type_mapper
             .get_field_index(struct_name, field_name)
             .ok_or(CodegenError::Internal {
-                message: format!(
-                    "Field not found: {}.{}",
-                    struct_name, field_name
-                ),
+                message: format!("Field not found: {}.{}", struct_name, field_name),
             })
     }
 
@@ -352,11 +329,230 @@ impl<'ctx> Codegen<'ctx> {
         self.type_mapper
             .get_field_type_by_name(struct_name, field_name)
             .ok_or(CodegenError::Internal {
-                message: format!(
-                    "Field type not found: {}.{}",
-                    struct_name, field_name
-                ),
+                message: format!("Field type not found: {}.{}", struct_name, field_name),
             })
+    }
+
+    /// Codegen super call: calls parent class constructor with arguments.
+    pub(crate) fn codegen_super_call(
+        &mut self,
+        args: &[axle_ast::Expression],
+        _span: axle_common::Span,
+    ) -> Result<(), CodegenError> {
+        // Look up `self` in scope (should exist in constructors)
+        let self_ptr = self.scope.lookup(labels::SELF).ok_or(CodegenError::Internal {
+            message: "super() call outside of constructor (no 'self' in scope)".to_string(),
+        })?;
+
+        // Get the type of self from current function name
+        // Constructors are named ClassName_new, so extract ClassName
+        let current_fn = self.current_function.ok_or(CodegenError::Internal {
+            message: "super() call outside of function context".to_string(),
+        })?;
+
+        let fn_name = current_fn.get_name().to_string_lossy().to_string();
+
+        // Extract class name from ClassName_new
+        let class_name = if fn_name.ends_with(labels::CONSTRUCTOR_SUFFIX) {
+            fn_name[..fn_name.len() - labels::CONSTRUCTOR_SUFFIX.len()].to_string()
+        } else {
+            return Err(CodegenError::Internal {
+                message: "super() call not in a constructor (function name should end with _new)"
+                    .to_string(),
+            });
+        };
+
+        // Look up parent class from TypeMapper
+        let parent_class_name =
+            self.type_mapper
+                .get_class_parent(&class_name)
+                .ok_or(CodegenError::Internal {
+                    message: format!(
+                        "super() call in class {} which has no parent class",
+                        class_name
+                    ),
+                })?;
+
+        // Look up parent constructor
+        let parent_constructor_name = format!("{}{}", parent_class_name, labels::CONSTRUCTOR_SUFFIX);
+        let parent_constructor = self
+            .functions
+            .get(&parent_constructor_name)
+            .copied()
+            .ok_or(CodegenError::Internal {
+                message: format!(
+                    "Parent class {} has no constructor {}",
+                    parent_class_name, parent_constructor_name
+                ),
+            })?;
+
+        // Build argument list: self + all args
+        let mut arg_values = vec![self_ptr.into()];
+        for arg in args {
+            arg_values.push(self.codegen_expression(arg)?);
+        }
+
+        let arg_refs: Vec<_> = arg_values.iter().map(|v| (*v).into()).collect();
+
+        self.builder
+            .build_call(parent_constructor, &arg_refs, &parent_constructor_name)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_CALL_PARENT_CONSTRUCTOR))?;
+
+        Ok(())
+    }
+
+    /// Helper: Bind destructured tuple/struct elements to variable names.
+    /// For `for ([x, y] of pairs)`, extract field 0 to x, field 1 to y, etc.
+    pub fn bind_destructured_value(
+        &mut self,
+        elem_type: &axle_ast::AxleType,
+        elem_value: BasicValueEnum<'ctx>,
+        names: &[String],
+    ) -> Result<(), CodegenError> {
+        // Handle Tuple types
+        if let axle_ast::AxleType::Tuple(field_types) = elem_type {
+            if names.len() != field_types.len() {
+                return Err(CodegenError::Internal {
+                    message: format!(
+                        "Destructuring mismatch: {} names but {} tuple elements",
+                        names.len(),
+                        field_types.len()
+                    ),
+                });
+            }
+
+            // Extract and bind each tuple field
+            let tuple_struct_type = self.type_mapper.map_type(elem_type)?;
+            let tuple_struct = tuple_struct_type.into_struct_type();
+
+            // elem_value should be a pointer to the tuple struct on the stack
+            let tuple_ptr = if elem_value.is_pointer_value() {
+                elem_value.into_pointer_value()
+            } else {
+                // If it's not a pointer, we need to allocate and store it
+                let alloca = self
+                    .builder
+                    .build_alloca(tuple_struct, "destructure_tuple_alloca")
+                    .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOC_DESTRUCTURE_TUPLE))?;
+                self.builder
+                    .build_store(alloca, elem_value)
+                    .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_TUPLE_DESTRUCTURE))?;
+                alloca
+            };
+
+            // Extract and bind each field
+            for (i, (name, field_type)) in names.iter().zip(field_types.iter()).enumerate() {
+                let field_ptr = self
+                    .builder
+                    .build_struct_gep(
+                        tuple_struct,
+                        tuple_ptr,
+                        i as u32,
+                        &format!("destructure_{}", name),
+                    )
+                    .map_err(|_| {
+                        CodegenError::LlvmError {
+                            message: format!("Failed to extract destructure field: {}", name),
+                        }
+                    })?;
+
+                let field_llvm_type = self.type_mapper.map_type(field_type)?;
+                let field_val = self
+                    .builder
+                    .build_load(field_llvm_type, field_ptr, name)
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: format!("Failed to load destructure field: {}", name),
+                    })?;
+
+                // Allocate and store the field value
+                let var_alloca = self.create_entry_block_alloca(name, field_type)?;
+                self.builder
+                    .build_store(var_alloca, field_val)
+                    .map_err(|_| {
+                        CodegenError::LlvmError {
+                            message: format!("Failed to store destructure field: {}", name),
+                        }
+                    })?;
+                self.scope.define(name.clone(), var_alloca);
+            }
+            Ok(())
+        } else if let axle_ast::AxleType::Named {
+            name: struct_name, ..
+        } = elem_type
+        {
+            // Handle struct types by name
+            let struct_type =
+                self.type_mapper
+                    .get_struct(struct_name)
+                    .ok_or(CodegenError::Internal {
+                        message: format!("Unknown struct type for destructuring: {}", struct_name),
+                    })?;
+
+            // Convert elem_value to a pointer if needed
+            let struct_ptr = if elem_value.is_pointer_value() {
+                elem_value.into_pointer_value()
+            } else {
+                // If it's not a pointer, allocate and store it
+                let alloca = self
+                    .builder
+                    .build_alloca(struct_type, "destructure_struct_alloca")
+                    .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOC_DESTRUCTURE_STRUCT))?;
+                self.builder
+                    .build_store(alloca, elem_value)
+                    .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_STRUCT_DESTRUCTURE))?;
+                alloca
+            };
+
+            // Extract and bind each field in order
+            for (i, name) in names.iter().enumerate() {
+                // Lookup the field type by name
+                let field_type = self
+                    .type_mapper
+                    .get_field_type_by_name(struct_name, name)
+                    .ok_or_else(|| CodegenError::Internal {
+                        message: format!("Unknown field '{}' on struct '{}'", name, struct_name),
+                    })?;
+
+                let field_ptr = self
+                    .builder
+                    .build_struct_gep(
+                        struct_type,
+                        struct_ptr,
+                        i as u32,
+                        &format!("destructure_{}", name),
+                    )
+                    .map_err(|_| {
+                        CodegenError::LlvmError {
+                            message: format!("Failed to extract destructure field: {}", name),
+                        }
+                    })?;
+
+                // Load the field value using its actual type
+                let llvm_field_type = self.type_mapper.map_type(&field_type)?;
+                let field_val = self
+                    .builder
+                    .build_load(llvm_field_type, field_ptr, name)
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: format!("Failed to load destructure field: {}", name),
+                    })?;
+
+                // Allocate and store the field value
+                let var_alloca = self.create_entry_block_alloca(name, &field_type)?;
+                self.builder
+                    .build_store(var_alloca, field_val)
+                    .map_err(|_| {
+                        CodegenError::LlvmError {
+                            message: format!("Failed to store destructure field: {}", name),
+                        }
+                    })?;
+                self.scope.define(name.clone(), var_alloca);
+            }
+            Ok(())
+        } else {
+            Err(CodegenError::Internal {
+                message: format!("Cannot destructure non-tuple type: {:?}", elem_type),
+            })
+        }
     }
 }
 
@@ -430,7 +626,7 @@ mod tests {
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
         let func = codegen.module.add_function("test_func", fn_type, None);
-        let entry_bb = context.append_basic_block(func, "entry");
+        let entry_bb = context.append_basic_block(func, labels::ENTRY);
         codegen.builder.position_at_end(entry_bb);
         codegen.current_function = Some(func);
 

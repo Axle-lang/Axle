@@ -53,7 +53,11 @@ impl Parser {
                 vec![]
             };
 
-            annotations.push(Annotation { name, args, span: start });
+            annotations.push(Annotation {
+                name,
+                args,
+                span: start,
+            });
         }
 
         Ok(annotations)

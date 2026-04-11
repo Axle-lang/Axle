@@ -17,9 +17,12 @@ pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
         Token::Caret => Some((11, 12)),
         Token::Ampersand => Some((13, 14)),
         Token::EqEq | Token::NotEq => Some((15, 16)),
-        Token::Less | Token::LessEq | Token::Greater | Token::GreaterEq | Token::Is | Token::NotIs => {
-            Some((17, 18))
-        }
+        Token::Less
+        | Token::LessEq
+        | Token::Greater
+        | Token::GreaterEq
+        | Token::Is
+        | Token::NotIs => Some((17, 18)),
         Token::ShiftLeft | Token::ShiftRight => Some((19, 20)),
         Token::DotDot | Token::DotDotEq => Some((19, 20)),
         Token::Plus | Token::Minus => Some((21, 22)),

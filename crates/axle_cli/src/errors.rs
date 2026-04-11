@@ -55,10 +55,7 @@ pub fn print_codegen_errors(path: &str, source: &str, errors: &[axle_codegen::Co
         match error.span() {
             Some(span) => {
                 let (line, col) = span_to_line_col(source, span.start);
-                eprintln!(
-                    "error[CODEGEN]: {}\n  --> {}:{}:{}",
-                    error, path, line, col
-                );
+                eprintln!("error[CODEGEN]: {}\n  --> {}:{}:{}", error, path, line, col);
             }
             None => {
                 eprintln!("error[CODEGEN]: {}", error);

@@ -28,7 +28,9 @@ impl Parser {
         if check_where {
             if let Token::Identifier(w) = self.peek() {
                 if w == "where" {
-                    return Err(self.error_hint(ERR_WHERE_CLAUSES_UNIMPLEMENTED, HINT_WHERE_CLAUSES));
+                    return Err(
+                        self.error_hint(ERR_WHERE_CLAUSES_UNIMPLEMENTED, HINT_WHERE_CLAUSES)
+                    );
                 }
             }
         }
@@ -48,7 +50,10 @@ impl Parser {
     }
 
     /// Example: fn add(a: i32, b: i32) : i32 { return a + b; }
-    pub(crate) fn parse_fn_function_decl(&mut self, is_async: bool) -> Result<DeclarationKind, ParseError> {
+    pub(crate) fn parse_fn_function_decl(
+        &mut self,
+        is_async: bool,
+    ) -> Result<DeclarationKind, ParseError> {
         self.expect(Token::Fn)?;
         let name = self.expect_identifier()?;
         let generic_params = self.maybe_parse_generic_params()?;
@@ -68,7 +73,10 @@ impl Parser {
     }
 
     /// Parse function declaration with type-first syntax.
-    pub(crate) fn parse_function_decl(&mut self, is_async: bool) -> Result<DeclarationKind, ParseError> {
+    pub(crate) fn parse_function_decl(
+        &mut self,
+        is_async: bool,
+    ) -> Result<DeclarationKind, ParseError> {
         // Type-first syntax: returnType name(params) [used for variables, class methods]
         let return_type = self.parse_type()?;
         let name = self.expect_identifier()?;
@@ -112,7 +120,9 @@ impl Parser {
 
     /// Parse ownership qualifier and type: mut<T>, own<T>, shared<T>, or plain type
     /// Returns (OwnershipKind, InnerType)
-    pub(crate) fn parse_ownership_and_type(&mut self) -> Result<(OwnershipKind, AxleType), ParseError> {
+    pub(crate) fn parse_ownership_and_type(
+        &mut self,
+    ) -> Result<(OwnershipKind, AxleType), ParseError> {
         // Check if the next token is an ownership qualifier (mut, own, shared) followed by <
         let is_ownership_qualifier = matches!(self.peek_ahead(1), Token::Less);
 

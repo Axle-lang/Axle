@@ -1,10 +1,36 @@
 use crate::codegen::Codegen;
-use crate::error::CodegenError;
+use crate::error::{llvm_err, CodegenError};
+use crate::ir::{error_messages, labels};
 use axle_ast::Expression;
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
+    /// Compute the pointer to an array element via GEP.
+    fn compute_array_elem_ptr(
+        &mut self,
+        object: &Expression,
+        index: &Expression,
+    ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
+        let obj_type = self.get_expr_type(object)?;
+        let array_llvm_type = self.type_mapper.map_type(&obj_type)?;
+
+        let array_ptr = self.codegen_expression(object)?;
+        let index_val = self.codegen_expression(index)?;
+        let index_int = index_val.into_int_value();
+
+        unsafe {
+            self.builder
+                .build_in_bounds_gep(
+                    array_llvm_type,
+                    array_ptr.into_pointer_value(),
+                    &[self.context.i32_type().const_int(0, false), index_int],
+                    labels::ARR_ELEM,
+                )
+                .map_err(|_| llvm_err(error_messages::ERR_FAILED_GEP_ARRAY))
+        }
+    }
+
     /// Codegen ArrayInit: allocate fixed-size array and initialize elements.
     pub fn codegen_array_init(
         &mut self,
@@ -24,10 +50,8 @@ impl<'ctx> Codegen<'ctx> {
         let array_type = llvm_elem_type.array_type(elements.len() as u32);
         let array_ptr = self
             .builder
-            .build_alloca(array_type, "array_alloca")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to allocate array".to_string(),
-            })?;
+            .build_alloca(array_type, labels::ARRAY_ALLOCA)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOC_ARRAY))?;
 
         // Initialize each element
         for (i, elem_expr) in elements.iter().enumerate() {
@@ -65,32 +89,10 @@ impl<'ctx> Codegen<'ctx> {
         object: &Expression,
         index: &Expression,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        // Get the object (array pointer)
-        let array_ptr = self.codegen_expression(object)?;
+        let elem_ptr = self.compute_array_elem_ptr(object, index)?;
 
-        // Get the array type from the object's type
+        // Get element type to load with correct type
         let obj_type = self.get_expr_type(object)?;
-        let array_llvm_type = self.type_mapper.map_type(&obj_type)?;
-
-        // Get the index
-        let index_val = self.codegen_expression(index)?;
-        let index_int = index_val.into_int_value();
-
-        // GEP to the element
-        let elem_ptr = unsafe {
-            self.builder
-                .build_in_bounds_gep(
-                    array_llvm_type,
-                    array_ptr.into_pointer_value(),
-                    &[self.context.i32_type().const_int(0, false), index_int],
-                    "arr_elem",
-                )
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to GEP array element".to_string(),
-                })?
-        };
-
-        // Load the element
         let elem_type = match &obj_type {
             axle_ast::AxleType::Array { element_type, .. } => element_type.as_ref().clone(),
             _ => {
@@ -103,9 +105,7 @@ impl<'ctx> Codegen<'ctx> {
         let llvm_elem_type = self.type_mapper.map_type(&elem_type)?;
         self.builder
             .build_load(llvm_elem_type, elem_ptr, "elem_load")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to load array element".to_string(),
-            })
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_LOAD_ARRAY_ELEM))
     }
 
     /// Codegen index assignment: store a value to an array element.
@@ -116,40 +116,12 @@ impl<'ctx> Codegen<'ctx> {
         index: &Expression,
         value: &Expression,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        // Get the object (array pointer)
-        let array_ptr = self.codegen_expression(object)?;
-
-        // Get the array type from the object's type
-        let obj_type = self.get_expr_type(object)?;
-        let array_llvm_type = self.type_mapper.map_type(&obj_type)?;
-
-        // Get the index
-        let index_val = self.codegen_expression(index)?;
-        let index_int = index_val.into_int_value();
-
-        // Codegen the value to store
+        let elem_ptr = self.compute_array_elem_ptr(object, index)?;
         let store_val = self.codegen_expression(value)?;
 
-        // GEP to the element
-        let elem_ptr = unsafe {
-            self.builder
-                .build_in_bounds_gep(
-                    array_llvm_type,
-                    array_ptr.into_pointer_value(),
-                    &[self.context.i32_type().const_int(0, false), index_int],
-                    "arr_elem",
-                )
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to GEP array element for assignment".to_string(),
-                })?
-        };
-
-        // Store the value
         self.builder
             .build_store(elem_ptr, store_val)
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to store array element".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_ARRAY_ELEM))?;
 
         Ok(store_val)
     }
@@ -179,7 +151,7 @@ mod tests {
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
         let func = codegen.module.add_function("test_func", fn_type, None);
-        let entry_bb = context.append_basic_block(func, "entry");
+        let entry_bb = context.append_basic_block(func, labels::ENTRY);
         codegen.builder.position_at_end(entry_bb);
         codegen.current_function = Some(func);
 
@@ -202,7 +174,7 @@ mod tests {
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
         let func = codegen.module.add_function("test_func", fn_type, None);
-        let entry_bb = context.append_basic_block(func, "entry");
+        let entry_bb = context.append_basic_block(func, labels::ENTRY);
         codegen.builder.position_at_end(entry_bb);
         codegen.current_function = Some(func);
 

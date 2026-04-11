@@ -52,7 +52,10 @@ fn test_lexer_all_samples() {
     let mut passed = 0;
     let mut failed = vec![];
 
-    println!("\n========== LEXER: Testing {} samples ==========\n", samples.len());
+    println!(
+        "\n========== LEXER: Testing {} samples ==========\n",
+        samples.len()
+    );
 
     for (name, path) in samples {
         // Skip compile_fail for lexer tests

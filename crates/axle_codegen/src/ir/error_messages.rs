@@ -1,0 +1,235 @@
+//! LLVM code generation error messages.
+//!
+//! Centralizes all error message strings used in IR generation to prevent
+//! magic strings scattered throughout the codebase.
+
+// ============================================================================
+// Context & Control Flow Errors
+// ============================================================================
+
+pub const ERR_NO_CURRENT_FUNCTION: &str = "No current function context";
+pub const ERR_NO_CURRENT_BLOCK: &str = "No current block";
+pub const ERR_NO_INSERT_BLOCK: &str = "No insert block";
+pub const ERR_BUILDER_NO_CURRENT_BLOCK: &str = "Builder has no current block";
+pub const ERR_NO_ENTRY_BLOCK: &str = "No entry block";
+
+pub const ERR_BREAK_OUTSIDE_LOOP: &str = "Break outside loop";
+pub const ERR_CONTINUE_OUTSIDE_LOOP: &str = "Continue outside loop";
+pub const ERR_IF_OUTSIDE_FUNCTION: &str = "If statement outside function context";
+pub const ERR_MATCH_OUTSIDE_FUNCTION: &str = "Match outside function context";
+pub const ERR_WHILE_OUTSIDE_FUNCTION: &str = "While loop outside function context";
+pub const ERR_FOR_OUTSIDE_FUNCTION: &str = "For loop outside function context";
+pub const ERR_FOR_OF_OUTSIDE_FUNCTION: &str = "For-of loop outside function context";
+pub const ERR_FOR_IN_OUTSIDE_FUNCTION: &str = "For-in loop outside function context";
+pub const ERR_FOR_OF_RANGE_OUTSIDE_FUNCTION: &str = "For-of range loop outside function context";
+pub const ERR_FOR_IN_RANGE_OUTSIDE_FUNCTION: &str = "For-in range loop outside function context";
+pub const ERR_DO_WHILE_OUTSIDE_FUNCTION: &str = "Do-while loop outside function context";
+pub const ERR_SWITCH_OUTSIDE_FUNCTION: &str = "Switch outside function context";
+
+// ============================================================================
+// Allocation & Memory Errors
+// ============================================================================
+
+pub const ERR_FAILED_ALLOCA: &str = "Failed to build alloca";
+pub const ERR_FAILED_ALLOC_ARRAY: &str = "Failed to allocate array";
+pub const ERR_FAILED_ALLOC_STRUCT: &str = "Failed to allocate struct";
+pub const ERR_FAILED_ALLOC_DESTRUCTURE_STRUCT: &str = "Failed to allocate destructure struct";
+pub const ERR_FAILED_ALLOC_DESTRUCTURE_TUPLE: &str = "Failed to allocate destructure tuple";
+
+pub const ERR_FAILED_STORE_PARAMETER: &str = "Failed to store parameter value";
+pub const ERR_FAILED_STORE_VARIABLE: &str = "Failed to store to variable";
+pub const ERR_FAILED_STORE_ASSIGNED: &str = "Failed to store assigned value";
+pub const ERR_FAILED_STORE_FIELD: &str = "Failed to store field value";
+pub const ERR_FAILED_STORE_ARRAY_ELEM: &str = "Failed to store array element";
+pub const ERR_FAILED_STORE_STRUCT_DESTRUCTURE: &str = "Failed to store destructure struct value";
+pub const ERR_FAILED_STORE_TUPLE_DESTRUCTURE: &str = "Failed to store destructure tuple value";
+pub const ERR_FAILED_STORE_EXCEPTION: &str = "Failed to store exception value";
+pub const ERR_FAILED_STORE_LAMBDA_PARAM: &str = "Failed to store lambda parameter";
+pub const ERR_FAILED_STORE_INC_DEC: &str = "Failed to store incremented/decremented value";
+pub const ERR_FAILED_STORE_UNSET: &str = "Failed to store null value for unset";
+
+pub const ERR_FAILED_LOAD_FIELD: &str = "Failed to load field value";
+pub const ERR_FAILED_LOAD_ARRAY_ELEM: &str = "Failed to load array element";
+pub const ERR_FAILED_LOAD_INC_DEC: &str = "Failed to load value for increment/decrement";
+
+// ============================================================================
+// GEP (GetElementPtr) Errors
+// ============================================================================
+
+pub const ERR_FAILED_GEP_FIELD: &str = "Failed to compute field pointer";
+pub const ERR_FAILED_GEP_ARRAY_ELEM: &str = "Failed to compute array element pointer";
+pub const ERR_FAILED_GEP_ASSIGN_ARRAY: &str = "Failed to GEP array element for assignment";
+pub const ERR_FAILED_GEP_LOAD_ARRAY: &str = "Failed to GEP array element";
+pub const ERR_FAILED_GEP_ARRAY: &str = "Failed to GEP array element";
+
+// ============================================================================
+// Type Operations & Casting
+// ============================================================================
+
+pub const ERR_FAILED_INT_CAST_FLOAT: &str = "Failed to convert integer to float";
+pub const ERR_FAILED_FLOAT_CAST_INT: &str = "Failed to convert float to integer";
+pub const ERR_FAILED_CAST_FLOAT: &str = "Failed to cast float";
+pub const ERR_FAILED_SIGN_EXTEND: &str = "Failed to sign-extend integer";
+pub const ERR_FAILED_TRUNCATE: &str = "Failed to truncate integer";
+pub const ERR_FAILED_BITCAST: &str = "Failed to bitcast pointer";
+
+pub const ERR_FAILED_MALLOC_SIZE: &str = "Failed to calculate malloc size";
+pub const ERR_FAILED_MALLOC_CALC: &str = "Failed to calculate malloc size";
+
+// ============================================================================
+// Arithmetic & Logical Operations
+// ============================================================================
+
+pub const ERR_FAILED_INCREMENT: &str = "Failed to increment value";
+pub const ERR_FAILED_DECREMENT: &str = "Failed to decrement value";
+
+pub const ERR_BITWISE_NOT_APPLICABLE_TO_FLOATS: &str = "Bitwise operators not applicable to floats";
+pub const ERR_SHIFT_NOT_APPLICABLE_TO_FLOATS: &str = "Shift operators not applicable to floats";
+pub const ERR_LOGICAL_OPS_ON_FLOATS: &str =
+    "Logical operators (&&, ||) on floats must be handled at sema level";
+
+// ============================================================================
+// Control Flow & Branching
+// ============================================================================
+
+pub const ERR_FAILED_BRANCH_UNCONDITIONAL: &str = "Failed to branch to loop condition";
+pub const ERR_FAILED_BUILD_CONDITION: &str = "Failed to build condition";
+pub const ERR_FAILED_BRANCH_CONDITIONAL: &str = "Failed to branch on condition";
+pub const ERR_FAILED_BRANCH_MERGE: &str = "Failed to branch to merge block";
+pub const ERR_FAILED_BRANCH_MATCH_COND: &str = "Failed to branch on match condition";
+pub const ERR_FAILED_BRANCH_MATCH_ARM: &str = "Failed to branch to matching arm";
+pub const ERR_FAILED_BRANCH_LAST_ARM: &str = "Failed to branch to last arm";
+
+pub const ERR_FAILED_BUILD_RETURN: &str = "Failed to build return";
+pub const ERR_FAILED_BUILD_VOID_RETURN: &str = "Failed to build void return";
+pub const ERR_FAILED_BUILD_LAMBDA_RETURN: &str = "Failed to build lambda return";
+pub const ERR_FAILED_EMIT_UNREACHABLE: &str = "Failed to emit unreachable";
+
+pub const ERR_FAILED_BUILD_SWITCH: &str = "Failed to build switch instruction";
+pub const ERR_FAILED_CREATE_PHI: &str = "Failed to create phi node";
+
+// ============================================================================
+// Function & Method Calls
+// ============================================================================
+
+pub const ERR_FAILED_CALL_METHOD: &str = "Failed to emit method call";
+pub const ERR_FAILED_CALL_VOID_FUNCTION: &str = "Failed to emit void function call";
+pub const ERR_FAILED_CALL_CONSTRUCTOR: &str = "Failed to emit constructor call";
+pub const ERR_FAILED_CALL_PARENT_CONSTRUCTOR: &str = "Failed to emit parent constructor call";
+pub const ERR_FAILED_CALL_VARIANT_FUNCTION: &str = "Failed to call variant function";
+
+// ============================================================================
+// Built-in Function Calls (Runtime)
+// ============================================================================
+
+pub const ERR_FAILED_MALLOC: &str = "Failed to emit malloc call";
+pub const ERR_FAILED_ARENA_ALLOC: &str = "Failed to emit arena_allocate call";
+pub const ERR_FAILED_STRING_CONCAT: &str = "Failed to emit string concat call";
+pub const ERR_FAILED_INT_TO_STRING: &str = "Failed to emit int to string call";
+pub const ERR_FAILED_FLOAT_TO_STRING: &str = "Failed to emit float to string call";
+pub const ERR_FAILED_BOOL_TO_STRING: &str = "Failed to emit bool to string call";
+pub const ERR_FAILED_CHAR_TO_STRING: &str = "Failed to emit char to string call";
+pub const ERR_FAILED_REFCOUNT_INCREMENT: &str = "Failed to emit refcount_increment call";
+pub const ERR_FAILED_REFCOUNT_DECREMENT: &str = "Failed to emit refcount_decrement call";
+pub const ERR_FAILED_SPAWN: &str = "Failed to emit spawn call";
+pub const ERR_FAILED_AWAIT: &str = "Failed to emit await call";
+pub const ERR_FAILED_THROW: &str = "Failed to emit throw call";
+
+// ============================================================================
+// Type Validation Errors
+// ============================================================================
+
+pub const ERR_CANNOT_ITERATE_UNKNOWN_SIZE: &str = "Cannot iterate over array of unknown size";
+pub const ERR_INDEX_REQUIRES_ARRAY: &str = "Index access requires array type";
+pub const ERR_FIELD_REQUIRES_NAMED: &str = "Field access requires named type";
+pub const ERR_FIELD_ON_NON_POINTER: &str = "Field access on non-pointer struct value";
+pub const ERR_METHOD_ON_NON_STRUCT: &str = "Method call on non-struct type";
+
+pub const ERR_ONLY_ADDRESS_OF_IDENTIFIERS: &str = "Can only take address of identifiers (MVP limitation)";
+pub const ERR_ONLY_DIRECT_CALLS: &str = "Only direct function calls supported";
+pub const ERR_ONLY_DIRECT_CALLS_MVP: &str = "Only direct function calls supported (MVP limitation)";
+
+// ============================================================================
+// Data Structure Errors
+// ============================================================================
+
+pub const ERR_EMPTY_ARRAY_INIT: &str = "Empty array initialization not yet supported";
+pub const ERR_MATCH_NO_ARMS: &str = "Match expression with no arms";
+pub const ERR_NO_ARMS_IN_MATCH: &str = "No arms in match expression";
+pub const ERR_MATCH_NO_CURRENT_BLOCK: &str = "No current basic block for match";
+pub const ERR_ENUM_VARIANT_NOT_IMPLEMENTED: &str = "Enum variant matching not yet implemented";
+pub const ERR_NON_CONSTANT_SWITCH: &str = "Non-constant switch cases not yet supported";
+
+pub const ERR_SCOPED_PATH_NOT_IDENTIFIER: &str = "Scoped path namespace must be identifier";
+
+// ============================================================================
+// Variable & Declaration Errors
+// ============================================================================
+
+pub const ERR_UNSET_ONLY_VARIABLES: &str = "unset only valid on variables";
+pub const ERR_NESTED_DECL_NOT_SUPPORTED: &str = "This declaration type cannot be nested";
+pub const ERR_ONLY_DEFER_FREE: &str = "Only defer free() is supported";
+pub const ERR_INC_DEC_INVALID_TYPE: &str = "inc_dec_constant: invalid type";
+pub const ERR_INC_DEC_ARRAY_FIELD_NOT_SUPPORTED: &str =
+    "Increment/decrement on array elements and fields not yet supported";
+pub const ERR_FIELD_ACCESS_REQUIRES_NAMED: &str = "Field access requires named type";
+pub const ERR_UNKNOWN_STRUCT_PREFIX: &str = "Unknown struct: ";
+
+// ============================================================================
+// Constructor & Scope Errors
+// ============================================================================
+
+pub const ERR_SUPER_OUTSIDE_CONSTRUCTOR: &str =
+    "super() call not in a constructor (function name should end with _new)";
+pub const ERR_SUPER_OUTSIDE_FUNCTION: &str = "super() call outside of function context";
+pub const ERR_SUPER_NO_SELF: &str = "super() call outside of constructor (no 'self' in scope)";
+pub const ERR_THIS_OUTSIDE_METHOD: &str = "'this' used outside method context";
+
+// ============================================================================
+// Built-in Print & IO
+// ============================================================================
+
+pub const ERR_PRINT_NO_ARGS: &str = "print() requires at least one argument";
+pub const ERR_PRINT_ONE_ARG_ONLY: &str = "print() takes exactly one argument (MVP)";
+pub const ERR_PRINT_TYPE_NOT_RESOLVED: &str = "print() argument type not resolved in type map";
+
+// ============================================================================
+// Runtime Function Return Errors
+// ============================================================================
+
+pub const ERR_MALLOC_VOID: &str = "malloc returned void";
+pub const ERR_MALLOC_SHOULD_RETURN: &str = "malloc should return a value";
+pub const ERR_ARENA_ALLOC_VOID: &str = "arena_allocate returned void";
+pub const ERR_SPAWN_VOID: &str = "spawn returned void";
+pub const ERR_AWAIT_VOID: &str = "await returned void";
+pub const ERR_STRING_CONCAT_VOID: &str = "string concat returned void";
+pub const ERR_INT_TO_STRING_VOID: &str = "int to string returned void";
+pub const ERR_FLOAT_TO_STRING_VOID: &str = "float to string returned void";
+pub const ERR_BOOL_TO_STRING_VOID: &str = "bool to string returned void";
+pub const ERR_CHAR_TO_STRING_VOID: &str = "char to string returned void";
+pub const ERR_VARIANT_FUNC_VOID: &str = "Variant function returned void";
+pub const ERR_METHOD_CALL_VOID: &str = "Method call returned void";
+
+// ============================================================================
+// Parsing & AST Errors
+// ============================================================================
+
+pub const ERR_EXPRESSION_PARSING_FAILED: &str = "Expression parsing failed (error node)";
+
+// ============================================================================
+// String Extraction & Comparison Errors
+// ============================================================================
+
+pub const ERR_FAILED_EXTRACT_S1_PTR: &str = "Failed to extract s1 pointer";
+pub const ERR_FAILED_EXTRACT_S1_LEN: &str = "Failed to extract s1 length";
+pub const ERR_FAILED_EXTRACT_S2_PTR: &str = "Failed to extract s2 pointer";
+pub const ERR_FAILED_EXTRACT_S2_LEN: &str = "Failed to extract s2 length";
+pub const ERR_FAILED_COMPARE_MATCH_VAL: &str = "Failed to compare match values";
+
+// ============================================================================
+// Additional Match/Branching Errors
+// ============================================================================
+
+pub const ERR_FAILED_BRANCH_MATCH: &str = "Failed to branch on match condition";
+pub const ERR_FAILED_BRANCH_MATCHING_ARM: &str = "Failed to branch to matching arm";
+pub const ERR_FAILED_BRANCH_LAST_ARM_: &str = "Failed to branch to last arm";

@@ -41,8 +41,27 @@ pub extern "C" fn __axle_now() -> i64 {
 
 // ============ I/O (printf) ============
 
-/// Helper: format string with values and write to stdout.
-fn format_and_print(fmt: &str, args: &[&dyn std::fmt::Display]) -> c_int {
+/// Decode a C format string pointer to Rust string.
+fn decode_format(fmt_ptr: *const c_char) -> Option<std::borrow::Cow<'static, str>> {
+    if fmt_ptr.is_null() {
+        return None;
+    }
+    // SAFETY: pointer is non-null and comes from Axle codegen's string literals.
+    Some(unsafe { CStr::from_ptr(fmt_ptr).to_string_lossy() })
+}
+
+/// Unescape a single escape sequence (backslash + char).
+fn unescape_char(byte: u8) -> Option<char> {
+    match byte {
+        b'n' => Some('\n'),
+        b't' => Some('\t'),
+        b'r' => Some('\r'),
+        _ => None,
+    }
+}
+
+/// Interpolate format string with arguments: replaces %s/%d/%f placeholders and handles escapes.
+fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
     let mut output = String::new();
     let bytes = fmt.as_bytes();
     let mut i = 0;
@@ -68,23 +87,12 @@ fn format_and_print(fmt: &str, args: &[&dyn std::fmt::Display]) -> c_int {
                 }
             }
         } else if bytes[i] == b'\\' && i + 1 < bytes.len() {
-            match bytes[i + 1] {
-                b'n' => {
-                    output.push('\n');
-                    i += 2;
-                }
-                b't' => {
-                    output.push('\t');
-                    i += 2;
-                }
-                b'r' => {
-                    output.push('\r');
-                    i += 2;
-                }
-                _ => {
-                    output.push(bytes[i] as char);
-                    i += 1;
-                }
+            if let Some(ch) = unescape_char(bytes[i + 1]) {
+                output.push(ch);
+                i += 2;
+            } else {
+                output.push(bytes[i] as char);
+                i += 1;
             }
         } else {
             output.push(bytes[i] as char);
@@ -92,26 +100,37 @@ fn format_and_print(fmt: &str, args: &[&dyn std::fmt::Display]) -> c_int {
         }
     }
 
-    match std::io::stdout().write_all(output.as_bytes()) {
-        Ok(_) => output.len() as c_int,
-        Err(_) => -1,
+    output
+}
+
+/// Write string to stdout and flush.
+fn write_stdout(output: &str) -> c_int {
+    if std::io::stdout().write_all(output.as_bytes()).is_err() {
+        return -1;
     }
+    if std::io::stdout().flush().is_err() {
+        return -1;
+    }
+    output.len() as c_int
+}
+
+/// Helper: format string with values and write to stdout.
+fn format_and_print(fmt: &str, args: &[&dyn std::fmt::Display]) -> c_int {
+    let output = interpolate_format(fmt, args);
+    write_stdout(&output)
 }
 
 /// printf(format, string_arg) - format string with one string argument
 #[no_mangle]
 pub extern "C" fn axle_printf_s(format: *const c_char, arg: *const c_char) -> c_int {
-    if format.is_null() {
-        return -1;
-    }
-    // SAFETY: format is checked for null above; pointer comes from Axle codegen's string literal.
-    // String literals are static and valid UTF-8 or convertible via lossy conversion.
-    let fmt = unsafe { CStr::from_ptr(format).to_string_lossy() };
+    let fmt = match decode_format(format) {
+        Some(s) => s,
+        None => return -1,
+    };
     let arg_str = if arg.is_null() {
         "(null)".to_string()
     } else {
         // SAFETY: arg pointer is either null (checked above) or points to a C string from Axle codegen.
-        // Valid pointers are guaranteed by the caller (Axle compiler); lossy UTF-8 conversion is safe.
         unsafe { CStr::from_ptr(arg).to_string_lossy().to_string() }
     };
     let args: &[&dyn std::fmt::Display] = &[&arg_str];
@@ -121,12 +140,10 @@ pub extern "C" fn axle_printf_s(format: *const c_char, arg: *const c_char) -> c_
 /// printf(format, int_arg) - format string with one i32 argument
 #[no_mangle]
 pub extern "C" fn axle_printf_d(format: *const c_char, arg: i32) -> c_int {
-    if format.is_null() {
-        return -1;
-    }
-    // SAFETY: format is checked for null above; pointer comes from Axle codegen's string literal.
-    // String literals are static and valid UTF-8 or convertible via lossy conversion.
-    let fmt = unsafe { CStr::from_ptr(format).to_string_lossy() };
+    let fmt = match decode_format(format) {
+        Some(s) => s,
+        None => return -1,
+    };
     let args: &[&dyn std::fmt::Display] = &[&arg];
     format_and_print(&fmt, args)
 }
@@ -134,12 +151,10 @@ pub extern "C" fn axle_printf_d(format: *const c_char, arg: i32) -> c_int {
 /// printf(format, float_arg) - format string with one f64 argument
 #[no_mangle]
 pub extern "C" fn axle_printf_f(format: *const c_char, arg: f64) -> c_int {
-    if format.is_null() {
-        return -1;
-    }
-    // SAFETY: format is checked for null above; pointer comes from Axle codegen's string literal.
-    // String literals are static and valid UTF-8 or convertible via lossy conversion.
-    let fmt = unsafe { CStr::from_ptr(format).to_string_lossy() };
+    let fmt = match decode_format(format) {
+        Some(s) => s,
+        None => return -1,
+    };
     let args: &[&dyn std::fmt::Display] = &[&arg];
     format_and_print(&fmt, args)
 }
@@ -147,12 +162,10 @@ pub extern "C" fn axle_printf_f(format: *const c_char, arg: f64) -> c_int {
 /// printf(format) - format string with no arguments (for things like "\n")
 #[no_mangle]
 pub extern "C" fn axle_printf_0(format: *const c_char) -> c_int {
-    if format.is_null() {
-        return -1;
-    }
-    // SAFETY: format is checked for null above; pointer comes from Axle codegen's string literal.
-    // String literals are static and valid UTF-8 or convertible via lossy conversion.
-    let fmt = unsafe { CStr::from_ptr(format).to_string_lossy() };
+    let fmt = match decode_format(format) {
+        Some(s) => s,
+        None => return -1,
+    };
     let args: &[&dyn std::fmt::Display] = &[];
     format_and_print(&fmt, args)
 }

@@ -17,7 +17,8 @@ pub const ERR_FIELD_INITIALIZERS_NOT_SUPPORTED: &str =
 // === Declaration messages ===
 pub const ERR_EXPECTED_DECL: &str = "Expected declaration";
 pub const ERR_EXPECTED_TYPE_AFTER_ASYNC: &str = "Expected type after 'async'";
-pub const ERR_WHERE_CLAUSES_UNIMPLEMENTED: &str = "'where' clauses are not yet supported (phase 05)";
+pub const ERR_WHERE_CLAUSES_UNIMPLEMENTED: &str =
+    "'where' clauses are not yet supported (phase 05)";
 pub const HINT_WHERE_CLAUSES: &str = "remove the 'where' clause";
 pub const ERR_EXPECTED_FUNCTION_IN_IMPL: &str = "Expected function declaration in impl block";
 
@@ -34,7 +35,8 @@ pub const ERR_NOT_A_LAMBDA: &str = "Not a lambda expression";
 // === Additional pattern and statement messages ===
 pub const ERR_EXPECTED_PATTERN: &str = "Expected pattern";
 pub const ERR_EXPECTED_MATCH_ARM_SEPARATOR: &str = "Expected ',' or ';' between match arms";
-pub const ERR_EXPECTED_FOR_PATTERN: &str = "Expected identifier or destructuring pattern in for loop";
+pub const ERR_EXPECTED_FOR_PATTERN: &str =
+    "Expected identifier or destructuring pattern in for loop";
 pub const ERR_EXPECTED_CASE_OR_DEFAULT: &str = "Expected 'case' or 'default' in switch";
 
 // === General syntax messages ===

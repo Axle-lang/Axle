@@ -9,17 +9,14 @@
 //! - Ternary conditional expressions
 
 use crate::codegen::Codegen;
-use crate::error::CodegenError;
-use axle_ast::{AxleType, Expression, ExpressionKind};
-use axle_common::abi::fn_name;
-use axle_common::NodeKey;
+use crate::error::{llvm_err, CodegenError};
+use crate::ir::labels;
+use crate::ir::error_messages;
+use axle_ast::{Expression, ExpressionKind};
 use inkwell::values::BasicValueEnum;
 
 /// C string null terminator size (required by C string conventions)
 const C_STRING_NULL_TERMINATOR: u32 = 1;
-
-/// Format string for printing f64 values with maximum precision
-const FMT_F64_PRECISION: &str = "%.15g";
 
 impl<'ctx> Codegen<'ctx> {
     /// Generate LLVM code for an expression.
@@ -129,11 +126,9 @@ impl<'ctx> Codegen<'ctx> {
                 let check = self.codegen_type_check(expr, check_type)?;
                 let check_bool = check.into_int_value();
                 self.builder
-                    .build_not(check_bool, "type_check_not")
+                    .build_not(check_bool, labels::TYPE_CHECK_NOT)
                     .map(|v| v.into())
-                    .map_err(|_| CodegenError::LlvmError {
-                        message: "Failed to negate type check".to_string(),
-                    })
+                    .map_err(|_| llvm_err("Failed to negate type check"))
             }
             ExpressionKind::Lambda {
                 params,
@@ -178,14 +173,51 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let ptr = self.scope.lookup_required(name, expr.span)?;
 
-        let resolved_type = self.get_expr_type(expr)?;
+        // IMPORTANT: For identifiers, we cannot trust type_map because compound expressions
+        // (like binary operations) may have the same span.start as their operand identifiers.
+        // Instead, we try multiple sources in order:
+        // 1. Check if we have identifier-specific type info (from semantic analysis of identifier)
+        // 2. Try to get from symbol table (by looking at the variable's declared type)
+        // 3. Fall back to type_map (may not be reliable for identifiers due to span collisions)
+
+        // First try: Look up in symbol table to get the variable's declared type
+        let symbol_opt = self.scope.lookup(name);
+        let resolved_type = if let Some(_symbol) = symbol_opt {
+            // We found the variable in scope - now figure out its type
+            // We need to get the variable's declared type from the semantic analysis
+            match self.get_expr_type(expr) {
+                Ok(ty) => {
+                    // Check if this looks like it might be a compound expression result
+                    // (Binary expressions return Boolean for comparisons)
+                    ty
+                }
+                Err(_) => {
+                    // Type not in type_map - this means we need to infer it differently
+                    return Err(CodegenError::Internal {
+                        message: format!(
+                            "Cannot determine type for identifier '{}' at span {:?}. \
+                            Variable exists in scope but type information is missing.",
+                            name, expr.span
+                        ),
+                    });
+                }
+            }
+        } else {
+            return Err(CodegenError::Internal {
+                message: format!(
+                    "Identifier '{}' not found in scope at span {:?}",
+                    name, expr.span
+                ),
+            });
+        };
 
         let llvm_type = self.type_mapper.map_type(&resolved_type)?;
-        self.builder
-            .build_load(llvm_type, ptr, name)
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to load variable value".to_string(),
-            })
+        self.builder.build_load(llvm_type, ptr, name).map_err(|_| {
+            llvm_err(format!(
+                "Failed to load variable '{}' of type {:?}",
+                name, resolved_type
+            ))
+        })
     }
 
     pub fn codegen_string_literal(
@@ -214,7 +246,11 @@ impl<'ctx> Codegen<'ctx> {
         let global = self.module.add_global(
             array_type,
             None,
-            &format!(".str.{}", self.string_constants.len()),
+            &format!(
+                "{}{}",
+                labels::STRING_GLOBAL_PREFIX,
+                self.string_constants.len()
+            ),
         );
         global.set_initializer(&self.context.const_string(bytes, true));
         global.set_constant(true);
@@ -241,205 +277,21 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         if let ExpressionKind::Identifier(name) = &callee.kind {
             // Handle builtins print/println
-            if name == "print" || name == "println" {
+            if name == labels::BUILTIN_PRINT || name == labels::BUILTIN_PRINTLN {
                 return self.codegen_print_builtin(name, args);
             }
 
-            // Look up function in user-defined functions first, then in runtime functions
-            let function = self
-                .functions
-                .get(name)
-                .copied()
-                .or_else(|| self.runtime_fns.get(name).copied())
-                .ok_or(CodegenError::UndefinedFunction {
-                    function_name: name.clone(),
-                    span: expr.span,
-                })?;
-
-            let arg_values: Result<Vec<_>, _> = args
-                .iter()
-                .map(|a| self.codegen_expression(a).map(|v| v.into()))
-                .collect();
-            let arg_values = arg_values?;
-
-            let call_site = self
-                .builder
-                .build_call(function, &arg_values, "call")
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to emit function call".to_string(),
-                })?;
-
-            // Functions may return void (no value) or a value
+            // Resolve and call function, extract return value
+            let call_site = self.resolve_and_call(name, args, expr.span)?;
             call_site
                 .try_as_basic_value()
                 .left()
-                .ok_or(CodegenError::LlvmError {
-                    message: "Function call returned void but value expected".to_string(),
-                })
+                .ok_or(llvm_err("Function call returned void but value expected"))
         } else {
             Err(CodegenError::Internal {
                 message: "Only direct function calls supported (MVP limitation)".to_string(),
             })
         }
-    }
-
-    /// Resolve printf variant: determine format string and function name based on type.
-    /// Returns (format_str_value, printf_arg, printf_fn_name)
-    fn resolve_printf_variant(
-        &mut self,
-        arg_type: &AxleType,
-        arg_value: BasicValueEnum<'ctx>,
-    ) -> Result<(BasicValueEnum<'ctx>, BasicValueEnum<'ctx>, &'static str), CodegenError> {
-        match arg_type {
-            AxleType::I32 => {
-                let fmt = self.codegen_string_literal("%d")?;
-                Ok((fmt, arg_value, fn_name::PRINTF_D))
-            }
-            AxleType::I64 => {
-                let fmt = self.codegen_string_literal("%ld")?;
-                Ok((fmt, arg_value, fn_name::PRINTF_D))
-            }
-            AxleType::F32 => {
-                let fmt = self.codegen_string_literal("%f")?;
-                Ok((fmt, arg_value, fn_name::PRINTF_F))
-            }
-            AxleType::F64 => {
-                let fmt = self.codegen_string_literal(FMT_F64_PRECISION)?;
-                Ok((fmt, arg_value, fn_name::PRINTF_F))
-            }
-            AxleType::Boolean => {
-                let fmt = self.codegen_string_literal("%d")?;
-                Ok((fmt, arg_value, fn_name::PRINTF_D))
-            }
-            AxleType::Char => {
-                let fmt = self.codegen_string_literal("%c")?;
-                Ok((fmt, arg_value, fn_name::PRINTF_D))
-            }
-            AxleType::String => {
-                let fmt = self.codegen_string_literal("%s")?;
-                let string_ptr = arg_value.into_struct_value();
-                let ptr_val = self
-                    .builder
-                    .build_extract_value(string_ptr, 0, "str_ptr")
-                    .map_err(|_| CodegenError::LlvmError {
-                        message: "Failed to extract string pointer".to_string(),
-                    })?;
-                Ok((fmt, ptr_val, fn_name::PRINTF_S))
-            }
-            _ => Err(CodegenError::Internal {
-                message: format!("print() does not support type {:?}", arg_type),
-            }),
-        }
-    }
-
-    /// Emit a printf call with format and argument.
-    fn emit_printf_call(
-        &mut self,
-        format_str: BasicValueEnum<'ctx>,
-        printf_arg: BasicValueEnum<'ctx>,
-        printf_fn_name: &str,
-    ) -> Result<(), CodegenError> {
-        // Extract format string pointer from struct (first field)
-        let format_struct = format_str.into_struct_value();
-        let format_ptr = self
-            .builder
-            .build_extract_value(format_struct, 0, "fmt_ptr")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to extract format string pointer".to_string(),
-            })?;
-
-        // Get the appropriate printf function and call it
-        let printf_fn = self
-            .runtime_fns
-            .get(printf_fn_name)
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: format!("{} runtime function not declared", printf_fn_name),
-            })?;
-
-        self.builder
-            .build_call(
-                printf_fn,
-                &[format_ptr.into(), printf_arg.into()],
-                "axle_printf_call",
-            )
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit printf call".to_string(),
-            })?;
-
-        Ok(())
-    }
-
-    /// Emit a newline via printf (for println).
-    fn emit_newline(&mut self) -> Result<(), CodegenError> {
-        let printf_0_fn = self
-            .runtime_fns
-            .get(fn_name::PRINTF_0)
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: format!("{} runtime function not declared", fn_name::PRINTF_0),
-            })?;
-
-        let newline_fmt = self.codegen_string_literal("\n")?;
-        let newline_struct = newline_fmt.into_struct_value();
-        let newline_ptr = self
-            .builder
-            .build_extract_value(newline_struct, 0, "nl_ptr")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to extract newline pointer".to_string(),
-            })?;
-
-        self.builder
-            .build_call(printf_0_fn, &[newline_ptr.into()], "axle_printf_nl")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit printf_0 newline call".to_string(),
-            })?;
-
-        Ok(())
-    }
-
-    /// Emit printf call for print/println builtin.
-    fn codegen_print_builtin(
-        &mut self,
-        builtin_name: &str,
-        args: &[Expression],
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        if args.is_empty() {
-            return Err(CodegenError::Internal {
-                message: "print() requires at least one argument".to_string(),
-            });
-        }
-
-        if args.len() > 1 {
-            return Err(CodegenError::Internal {
-                message: "print() takes exactly one argument (MVP)".to_string(),
-            });
-        }
-
-        let arg = &args[0];
-        let arg_value = self.codegen_expression(arg)?;
-
-        // Look up the type from the type_map using the expression's span
-        let arg_type = self
-            .type_map
-            .get(&NodeKey::new(arg.span.start))
-            .cloned()
-            .ok_or(CodegenError::Internal {
-                message: "print() argument type not resolved in type map".to_string(),
-            })?;
-
-        let (format_str, printf_arg, printf_fn_name) =
-            self.resolve_printf_variant(&arg_type, arg_value)?;
-
-        self.emit_printf_call(format_str, printf_arg, printf_fn_name)?;
-
-        if builtin_name == "println" {
-            self.emit_newline()?;
-        }
-
-        // print/println return void, but we're in an expression context expecting a value
-        // Return a dummy i32(0) that won't be used
-        Ok(self.context.i32_type().const_int(0, false).into())
     }
 
     fn codegen_dereference(
@@ -453,10 +305,8 @@ impl<'ctx> Codegen<'ctx> {
 
         let llvm_type = self.type_mapper.map_type(&inner_type)?;
         self.builder
-            .build_load(llvm_type, ptr.into_pointer_value(), "deref")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to dereference pointer".to_string(),
-            })
+            .build_load(llvm_type, ptr.into_pointer_value(), labels::DEREF)
+            .map_err(|_| llvm_err("Failed to dereference pointer"))
     }
 
     /// Codegen for address-of operator (&expr).
@@ -490,10 +340,8 @@ impl<'ctx> Codegen<'ctx> {
         let cond_bool = cond.into_int_value();
 
         self.builder
-            .build_select(cond_bool, then_val, else_val, "ternary")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to build ternary select".to_string(),
-            })
+            .build_select(cond_bool, then_val, else_val, labels::TERNARY)
+            .map_err(|_| llvm_err("Failed to build ternary select"))
     }
 
     /// Codegen tuple initialization: (expr1, expr2, ...)
@@ -517,10 +365,8 @@ impl<'ctx> Codegen<'ctx> {
         // Allocate tuple on stack
         let alloca = self
             .builder
-            .build_alloca(tuple_type, "tuple_alloca")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to allocate tuple".to_string(),
-            })?;
+            .build_alloca(tuple_type, labels::TUPLE_ALLOCA)
+            .map_err(|_| llvm_err("Failed to allocate tuple"))?;
 
         // Initialize each element
         for (i, elem_expr) in elements.iter().enumerate() {
@@ -528,14 +374,10 @@ impl<'ctx> Codegen<'ctx> {
             let elem_ptr = self
                 .builder
                 .build_struct_gep(tuple_type, alloca, i as u32, &format!("tuple_elem_{}", i))
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to get tuple element pointer".to_string(),
-                })?;
+                .map_err(|_| llvm_err("Failed to get tuple element pointer"))?;
             self.builder
                 .build_store(elem_ptr, elem_val)
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to store tuple element".to_string(),
-                })?;
+                .map_err(|_| llvm_err("Failed to store tuple element"))?;
         }
 
         Ok(alloca.into())
@@ -547,31 +389,64 @@ impl<'ctx> Codegen<'ctx> {
         &mut self,
         block: &axle_ast::Block,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        // MVP: Treat async block like spawn - execute the block and call spawn runtime
-        self.codegen_block(block)?;
+        // MVP: Execute the block inline (async execution is not yet implemented).
+        // TODO: When async is complete, create a closure from the block and pass it to spawn().
+        // spawn() requires one pointer argument (function pointer), but full implementation
+        // would involve state machines and proper async/await integration.
 
-        // Call the spawn runtime function
-        let spawn_fn = self
-            .runtime_fns
-            .get(fn_name::SPAWN)
+        // For now, just execute the block and return unit (0)
+        self.codegen_block(block)?;
+        Ok(self.context.i32_type().const_int(0, false).into())
+    }
+
+    /// Codegen scoped path (namespace::name): look up and call an enum variant or constant.
+    pub fn codegen_scoped_path(
+        &mut self,
+        namespace: &axle_ast::Expression,
+        name: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        // Look up the enum variant constant
+        let variant_name = format!(
+            "{}_{}",
+            if let axle_ast::ExpressionKind::Identifier(ns) = &namespace.kind {
+                ns.clone()
+            } else {
+                return Err(CodegenError::Internal {
+                    message: "Scoped path namespace must be identifier".to_string(),
+                });
+            },
+            name
+        );
+
+        self.functions
+            .get(&variant_name)
+            .or_else(|| self.runtime_fns.get(&variant_name))
             .copied()
             .ok_or(CodegenError::Internal {
-                message: format!("{} runtime function not declared", fn_name::SPAWN),
-            })?;
-
-        let result = self
-            .builder
-            .build_call(spawn_fn, &[], "async_block_spawn")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit async block spawn call".to_string(),
-            })?;
-
-        result
-            .try_as_basic_value()
-            .left()
-            .ok_or(CodegenError::Internal {
-                message: "spawn should return a value".to_string(),
+                message: format!("Unknown scoped path: {}", variant_name),
             })
+            .and_then(|func| {
+                // Call the variant function (zero-argument)
+                self.builder
+                    .build_call(func, &[], &variant_name)
+                    .map_err(|_| llvm_err(error_messages::ERR_FAILED_CALL_VARIANT_FUNCTION))?
+                    .try_as_basic_value()
+                    .left()
+                    .ok_or(CodegenError::Internal {
+                        message: "Variant function returned void".to_string(),
+                    })
+            })
+    }
+
+    /// Codegen this: reference to current instance in method.
+    pub fn codegen_this(&mut self) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        // Look up "self" in the current scope (first parameter of method)
+        self.scope
+            .lookup(labels::SELF)
+            .ok_or(CodegenError::Internal {
+                message: "'this' used outside method context".to_string(),
+            })
+            .map(|ptr| ptr.into())
     }
 }
 

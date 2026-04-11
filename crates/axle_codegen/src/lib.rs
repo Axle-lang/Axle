@@ -12,8 +12,8 @@ pub mod target;
 pub(crate) mod types;
 
 pub use codegen::Codegen;
-pub use error::CodegenError;
 pub use emit::{ir_to_binary, module_to_binary};
+pub use error::CodegenError;
 pub use target::{Arch, Platform, TargetSpec};
 
 use axle_ast::{AxleType, Program};
@@ -49,7 +49,6 @@ pub fn compile_and_emit(
     let mut codegen = Codegen::new_with_types(&context, module_name, type_map.clone());
     codegen.compile_to_binary(program, output)
 }
-
 
 #[cfg(test)]
 mod tests {

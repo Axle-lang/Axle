@@ -1,5 +1,7 @@
 use crate::codegen::Codegen;
-use crate::error::CodegenError;
+use crate::error::{llvm_err, CodegenError};
+use crate::ir::labels;
+use crate::ir::error_messages;
 use axle_ast::Expression;
 use inkwell::basic_block::BasicBlock;
 use inkwell::values::BasicValueEnum;
@@ -16,19 +18,19 @@ impl<'ctx> Codegen<'ctx> {
         let switch_val = self.codegen_expression(value)?;
 
         let function = self.current_function.ok_or(CodegenError::Internal {
-            message: "Switch outside function context".to_string(),
+            message: error_messages::ERR_SWITCH_OUTSIDE_FUNCTION.to_string(),
         })?;
 
         // Create blocks
-        let merge_bb = self.context.append_basic_block(function, "switch_merge");
-        let default_bb = self.context.append_basic_block(function, "switch_default");
+        let merge_bb = self.context.append_basic_block(function, labels::SWITCH_MERGE);
+        let default_bb = self.context.append_basic_block(function, labels::SWITCH_DEFAULT);
 
         // Create case blocks and collect (value, block) pairs
         let mut case_blocks = Vec::new();
         for (i, case) in cases.iter().enumerate() {
             let case_bb = self
                 .context
-                .append_basic_block(function, &format!("switch_case_{}", i));
+                .append_basic_block(function, &format!("{}{}", labels::SWITCH_CASE_PREFIX, i));
             case_blocks.push((case, case_bb));
         }
 
@@ -56,29 +58,13 @@ impl<'ctx> Codegen<'ctx> {
         let switch_val_int = switch_val.into_int_value();
         self.builder
             .build_switch(switch_val_int, default_bb, &switch_cases)
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to build switch instruction".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BUILD_SWITCH))?;
 
         // Codegen case bodies
         for (case, case_bb) in case_blocks {
             self.builder.position_at_end(case_bb);
             self.codegen_block(&case.body)?;
-
-            // Add unconditional branch to merge if no terminator
-            let block = self
-                .builder
-                .get_insert_block()
-                .ok_or(CodegenError::Internal {
-                    message: "Builder has no current block".to_string(),
-                })?;
-            if block.get_terminator().is_none() {
-                self.builder
-                    .build_unconditional_branch(merge_bb)
-                    .map_err(|_| CodegenError::LlvmError {
-                        message: "Failed to branch to merge block".to_string(),
-                    })?;
-            }
+            self.ensure_block_branches_to(merge_bb)?;
         }
 
         // Codegen default body
@@ -86,20 +72,7 @@ impl<'ctx> Codegen<'ctx> {
         if let Some(default_block) = default {
             self.codegen_block(default_block)?;
         }
-
-        let block = self
-            .builder
-            .get_insert_block()
-            .ok_or(CodegenError::Internal {
-                message: "Builder has no current block".to_string(),
-            })?;
-        if block.get_terminator().is_none() {
-            self.builder
-                .build_unconditional_branch(merge_bb)
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to branch to merge block".to_string(),
-                })?;
-        }
+        self.ensure_block_branches_to(merge_bb)?;
 
         // Position at merge block for subsequent statements
         self.builder.position_at_end(merge_bb);
@@ -115,24 +88,27 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         if arms.is_empty() {
             return Err(CodegenError::Internal {
-                message: "Match expression with no arms".to_string(),
+                message: error_messages::ERR_MATCH_NO_ARMS.to_string(),
             });
         }
 
         let function = self.current_function.ok_or(CodegenError::Internal {
-            message: "Match outside function context".to_string(),
+            message: error_messages::ERR_MATCH_OUTSIDE_FUNCTION.to_string(),
         })?;
 
         // Evaluate the match value (once, at the beginning)
         let test_val = self.codegen_expression(value)?;
 
         // Save current block for branching
-        let entry_bb = self.builder.get_insert_block().ok_or(CodegenError::Internal {
-            message: "No current basic block for match".to_string(),
-        })?;
+        let entry_bb = self
+            .builder
+            .get_insert_block()
+            .ok_or(CodegenError::Internal {
+                message: error_messages::ERR_MATCH_NO_CURRENT_BLOCK.to_string(),
+            })?;
 
         // Create merge block for phi node
-        let merge_bb = self.context.append_basic_block(function, "match_merge");
+        let merge_bb = self.context.append_basic_block(function, labels::MATCH_MERGE);
 
         // Create blocks for each arm
         let arm_bbs: Vec<BasicBlock> = arms
@@ -140,7 +116,7 @@ impl<'ctx> Codegen<'ctx> {
             .enumerate()
             .map(|(i, _)| {
                 self.context
-                    .append_basic_block(function, &format!("match_arm_{}", i))
+                    .append_basic_block(function, &format!("{}{}", labels::MATCH_ARM_PREFIX, i))
             })
             .collect();
 
@@ -154,16 +130,7 @@ impl<'ctx> Codegen<'ctx> {
             arm_values.push((arm_val, *arm_bb));
 
             // Branch to merge if no terminator
-            let block = self.builder.get_insert_block().ok_or(CodegenError::Internal {
-                message: "Builder has no current block".to_string(),
-            })?;
-            if block.get_terminator().is_none() {
-                self.builder
-                    .build_unconditional_branch(merge_bb)
-                    .map_err(|_| CodegenError::LlvmError {
-                        message: "Failed to branch to merge block".to_string(),
-                    })?;
-            }
+            self.ensure_block_branches_to(merge_bb)?;
         }
 
         // Build dispatch logic (if/else chain)
@@ -179,9 +146,7 @@ impl<'ctx> Codegen<'ctx> {
                 // Last arm, always jump to it
                 self.builder
                     .build_unconditional_branch(arm_bbs[i])
-                    .map_err(|_| CodegenError::LlvmError {
-                        message: "Failed to branch to last arm".to_string(),
-                    })?;
+                    .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_LAST_ARM))?;
             } else {
                 // Match condition
                 match &arm.pattern {
@@ -196,34 +161,34 @@ impl<'ctx> Codegen<'ctx> {
                                 pattern_val.into_int_value(),
                                 "match_cond",
                             )
-                            .map_err(|_| CodegenError::LlvmError {
-                                message: "Failed to compare match values".to_string(),
-                            })?;
+                            .map_err(|_| llvm_err(error_messages::ERR_FAILED_COMPARE_MATCH_VAL))?;
 
                         // Create block for next condition check
                         let next_bb = self
                             .context
-                            .append_basic_block(function, &format!("match_check_{}", i + 1));
+                            .append_basic_block(function, &format!("{}{}", labels::MATCH_CHECK_PREFIX, i + 1));
 
                         self.builder
                             .build_conditional_branch(cond, arm_bbs[i], next_bb)
-                            .map_err(|_| CodegenError::LlvmError {
-                                message: "Failed to branch on match condition".to_string(),
-                            })?;
+                            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_MATCH))?;
 
                         current_bb = next_bb;
                     }
-                    axle_ast::Pattern::Wildcard | axle_ast::Pattern::Binding(_) => {
+                    axle_ast::Pattern::Wildcard => {
                         // Wildcard always matches
                         self.builder
                             .build_unconditional_branch(arm_bbs[i])
-                            .map_err(|_| CodegenError::LlvmError {
-                                message: "Failed to branch to matching arm".to_string(),
-                            })?;
+                            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_MATCHING_ARM))?;
+                    }
+                    axle_ast::Pattern::Binding(_) => {
+                        // Named bindings not yet implemented in match expressions
+                        return Err(CodegenError::Internal {
+                            message: "Named bindings in match expressions not yet implemented".to_string(),
+                        });
                     }
                     axle_ast::Pattern::Variant { .. } => {
                         return Err(CodegenError::Internal {
-                            message: "Enum variant matching not yet implemented".to_string(),
+                            message: error_messages::ERR_ENUM_VARIANT_NOT_IMPLEMENTED.to_string(),
                         });
                     }
                 }
@@ -237,9 +202,7 @@ impl<'ctx> Codegen<'ctx> {
             let phi = self
                 .builder
                 .build_phi(arm_values[0].0.get_type(), "match_result")
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to create phi node".to_string(),
-                })?;
+                .map_err(|_| llvm_err(error_messages::ERR_FAILED_CREATE_PHI))?;
 
             for (val, bb) in arm_values {
                 phi.add_incoming(&[(&val, bb)]);
@@ -248,7 +211,7 @@ impl<'ctx> Codegen<'ctx> {
             Ok(phi.as_basic_value())
         } else {
             Err(CodegenError::Internal {
-                message: "No arms in match expression".to_string(),
+                message: error_messages::ERR_NO_ARMS_IN_MATCH.to_string(),
             })
         }
     }
@@ -268,7 +231,7 @@ mod tests {
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
         let func = codegen.module.add_function("test_switch", fn_type, None);
-        let entry_bb = context.append_basic_block(func, "entry");
+        let entry_bb = context.append_basic_block(func, labels::ENTRY);
         codegen.builder.position_at_end(entry_bb);
         codegen.current_function = Some(func);
 
@@ -296,7 +259,10 @@ mod tests {
 
         // Attempt switch codegen—should not crash
         let result = codegen.codegen_switch(&switch_expr, &[case], &None);
-        assert!(result.is_ok(), "Switch codegen should succeed with valid case");
+        assert!(
+            result.is_ok(),
+            "Switch codegen should succeed with valid case"
+        );
     }
 
     #[test]
@@ -308,7 +274,7 @@ mod tests {
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
         let func = codegen.module.add_function("test_match", fn_type, None);
-        let entry_bb = context.append_basic_block(func, "entry");
+        let entry_bb = context.append_basic_block(func, labels::ENTRY);
         codegen.builder.position_at_end(entry_bb);
         codegen.current_function = Some(func);
 
@@ -340,6 +306,9 @@ mod tests {
 
         // Attempt match codegen—should produce a valid value
         let result = codegen.codegen_match(&match_val, &[arm]);
-        assert!(result.is_ok(), "Match expression should succeed with valid arm");
+        assert!(
+            result.is_ok(),
+            "Match expression should succeed with valid arm"
+        );
     }
 }

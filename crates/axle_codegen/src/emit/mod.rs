@@ -7,6 +7,7 @@
 //! No external `llc` dependency — uses inkwell for compilation.
 
 use crate::error::CodegenError;
+use crate::ir::labels;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -41,9 +42,9 @@ pub fn module_to_binary(
 
     // Compile Module to object file using inkwell
     let obj_file = temp_dir.join(if cfg!(windows) {
-        "module.obj"
+        labels::OBJ_FILE_WINDOWS
     } else {
-        "module.o"
+        labels::OBJ_FILE_UNIX
     });
     compile_module_to_object(module, &obj_file)?;
 
@@ -71,11 +72,12 @@ pub fn ir_to_binary(ir: &str, output: &Path) -> Result<(), CodegenError> {
     // Create MemoryBuffer from IR string
     let memory_buffer = MemoryBuffer::create_from_memory_range(ir.as_bytes(), "module");
 
-    let module = context
-        .create_module_from_ir(memory_buffer)
-        .map_err(|e| CodegenError::EmitError {
-            message: format!("Failed to parse LLVM IR: {:?}", e),
-        })?;
+    let module =
+        context
+            .create_module_from_ir(memory_buffer)
+            .map_err(|e| CodegenError::EmitError {
+                message: format!("Failed to parse LLVM IR: {:?}", e),
+            })?;
 
     module_to_binary(&context, &module, output)
 }
@@ -89,16 +91,15 @@ fn compile_module_to_object(module: &Module, obj_file: &Path) -> Result<(), Code
     let target_triple = module.get_triple();
 
     // Get target from triple
-    let target = Target::from_triple(&target_triple)
-        .map_err(|e| CodegenError::EmitError {
-            message: format!("Failed to get target: {:?}", e),
-        })?;
+    let target = Target::from_triple(&target_triple).map_err(|e| CodegenError::EmitError {
+        message: format!("Failed to get target: {:?}", e),
+    })?;
 
     // Create target machine with appropriate settings
     let target_machine = target
         .create_target_machine(
             &target_triple,
-            "generic",
+            labels::GENERIC_CPU,
             "",
             OptimizationLevel::Default,
             RelocMode::PIC,
@@ -127,16 +128,26 @@ fn link_to_executable(obj_file: &Path, output: &Path) -> Result<(), CodegenError
     let mut cmd = Command::new(&linker);
 
     if cfg!(windows) {
-        configure_windows_linker(&mut cmd, obj_file, output, &axle_stdlib_path, &axle_runtime_path);
+        configure_windows_linker(
+            &mut cmd,
+            obj_file,
+            output,
+            &axle_stdlib_path,
+            &axle_runtime_path,
+        );
     } else {
-        configure_unix_linker(&mut cmd, obj_file, output, &axle_stdlib_path, &axle_runtime_path);
+        configure_unix_linker(
+            &mut cmd,
+            obj_file,
+            output,
+            &axle_stdlib_path,
+            &axle_runtime_path,
+        );
     }
 
-    let output_cmd = cmd
-        .output()
-        .map_err(|e| CodegenError::EmitError {
-            message: format!("Failed to run LLVM linker: {}", e),
-        })?;
+    let output_cmd = cmd.output().map_err(|e| CodegenError::EmitError {
+        message: format!("Failed to run LLVM linker: {}", e),
+    })?;
 
     if !output_cmd.status.success() {
         let stderr = String::from_utf8_lossy(&output_cmd.stderr);
@@ -153,23 +164,27 @@ fn create_temp_dir() -> Result<PathBuf, CodegenError> {
     let temp_base = std::env::temp_dir().join("axle_build");
 
     // Create base temp directory if it doesn't exist
-    fs::create_dir_all(&temp_base)
-        .map_err(|e| CodegenError::EmitError {
-            message: format!("Failed to create temp directory: {}", e),
-        })?;
+    fs::create_dir_all(&temp_base).map_err(|e| CodegenError::EmitError {
+        message: format!("Failed to create temp directory: {}", e),
+    })?;
 
     // Create a unique subdirectory
-    let unique_dir = temp_base.join(format!("build_{}", std::process::id()));
-    fs::create_dir_all(&unique_dir)
-        .map_err(|e| CodegenError::EmitError {
-            message: format!("Failed to create unique temp directory: {}", e),
-        })?;
+    let unique_dir = temp_base.join(format!("{}{}", labels::BUILD_DIR_PREFIX, std::process::id()));
+    fs::create_dir_all(&unique_dir).map_err(|e| CodegenError::EmitError {
+        message: format!("Failed to create unique temp directory: {}", e),
+    })?;
 
     Ok(unique_dir)
 }
 
 /// Configure lld-link arguments for Windows.
-fn configure_windows_linker(cmd: &mut Command, obj_file: &Path, output: &Path, axle_stdlib_path: &str, axle_runtime_path: &str) {
+fn configure_windows_linker(
+    cmd: &mut Command,
+    obj_file: &Path,
+    output: &Path,
+    axle_stdlib_path: &str,
+    axle_runtime_path: &str,
+) {
     cmd.arg(obj_file);
     cmd.arg(axle_stdlib_path);
     cmd.arg(axle_runtime_path);
@@ -178,20 +193,26 @@ fn configure_windows_linker(cmd: &mut Command, obj_file: &Path, output: &Path, a
     cmd.arg("/SUBSYSTEM:console");
 
     // Required for Rust std and transitive deps (reqwest, tokio, etc)
-    cmd.arg("/DEFAULTLIB:kernel32.lib");    // Windows kernel
-    cmd.arg("/DEFAULTLIB:ntdll.lib");       // Windows native API
-    cmd.arg("/DEFAULTLIB:user32.lib");      // Windows user API
-    cmd.arg("/DEFAULTLIB:ws2_32.lib");      // Winsock (sockets)
-    cmd.arg("/DEFAULTLIB:advapi32.lib");    // Registry
-    cmd.arg("/DEFAULTLIB:userenv.lib");     // User environment
-    cmd.arg("/DEFAULTLIB:ucrt.lib");        // Universal C runtime
-    cmd.arg("/DEFAULTLIB:libcmt.lib");      // C runtime static
-    cmd.arg("/DEFAULTLIB:msvcrt.lib");      // C runtime dynamic
-    cmd.arg("/DEFAULTLIB:vcruntime.lib");   // C++ runtime
+    cmd.arg("/DEFAULTLIB:kernel32.lib"); // Windows kernel
+    cmd.arg("/DEFAULTLIB:ntdll.lib"); // Windows native API
+    cmd.arg("/DEFAULTLIB:user32.lib"); // Windows user API
+    cmd.arg("/DEFAULTLIB:ws2_32.lib"); // Winsock (sockets)
+    cmd.arg("/DEFAULTLIB:advapi32.lib"); // Registry
+    cmd.arg("/DEFAULTLIB:userenv.lib"); // User environment
+    cmd.arg("/DEFAULTLIB:ucrt.lib"); // Universal C runtime
+    cmd.arg("/DEFAULTLIB:libcmt.lib"); // C runtime static
+    cmd.arg("/DEFAULTLIB:msvcrt.lib"); // C runtime dynamic
+    cmd.arg("/DEFAULTLIB:vcruntime.lib"); // C++ runtime
 }
 
 /// Configure lld arguments for Unix.
-fn configure_unix_linker(cmd: &mut Command, obj_file: &Path, output: &Path, axle_stdlib_path: &str, axle_runtime_path: &str) {
+fn configure_unix_linker(
+    cmd: &mut Command,
+    obj_file: &Path,
+    output: &Path,
+    axle_stdlib_path: &str,
+    axle_runtime_path: &str,
+) {
     cmd.arg(obj_file);
     cmd.arg(axle_stdlib_path);
     cmd.arg(axle_runtime_path);
@@ -239,7 +260,11 @@ fn get_llvm_linker() -> Result<String, CodegenError> {
 /// 2. Environment variable override (full path)
 /// 3. AXLE_LIB_DIR with standard library name
 /// 4. Error with guidance
-fn find_axle_lib(stem: &str, build_time_path: &str, env_var_full: &str) -> Result<String, CodegenError> {
+fn find_axle_lib(
+    stem: &str,
+    build_time_path: &str,
+    env_var_full: &str,
+) -> Result<String, CodegenError> {
     let lib_name = if cfg!(windows) {
         format!("{}.lib", stem)
     } else {

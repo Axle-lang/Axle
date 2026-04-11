@@ -1,12 +1,16 @@
 //! Struct, class, enum, interface, impl block, and type alias parsing.
 
 use crate::error::ParseError;
-use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_FUNCTION_IN_IMPL, ERR_FIELD_INITIALIZERS_NOT_SUPPORTED};
+use crate::messages::{
+    ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_FUNCTION_IN_IMPL,
+    ERR_FIELD_INITIALIZERS_NOT_SUPPORTED,
+};
 use crate::parser::Parser;
 use axle_ast::Token;
 use axle_ast::{
     Annotation, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, EnumDecl, EnumVariant,
-    ImplBlockDecl, InterfaceDecl, InterfaceMethod, Mutability, StructDecl, StructField, TypeAliasDecl, Visibility,
+    ImplBlockDecl, InterfaceDecl, InterfaceMethod, Mutability, StructDecl, StructField,
+    TypeAliasDecl, Visibility,
 };
 
 impl Parser {
@@ -69,7 +73,10 @@ impl Parser {
 
     /// Parse a struct/class field: [visibility] [const] [volatile] name : type
     /// Shared by struct fields (with annotations) and class fields (without).
-    pub(crate) fn parse_struct_field(&mut self, annotations: Vec<Annotation>) -> Result<StructField, ParseError> {
+    pub(crate) fn parse_struct_field(
+        &mut self,
+        annotations: Vec<Annotation>,
+    ) -> Result<StructField, ParseError> {
         let field_start = self.current_span();
 
         // Parse visibility and modifiers
@@ -289,7 +296,9 @@ impl Parser {
             // Support both fn-style and type-first style methods
             let method = if self.check(&Token::Fn) {
                 self.parse_fn_function_decl(false)?
-            } else if Self::is_type_token(&self.peek()) || matches!(self.peek(), Token::Identifier(_)) {
+            } else if Self::is_type_token(&self.peek())
+                || matches!(self.peek(), Token::Identifier(_))
+            {
                 self.parse_function_decl(false)?
             } else {
                 return Err(self.error(ERR_EXPECTED_FUNCTION_IN_IMPL));
@@ -298,7 +307,7 @@ impl Parser {
             if let DeclarationKind::Function(func_decl) = method {
                 methods.push(func_decl);
             } else {
-                return Err(self.error("Expected function in impl block"));
+                return Err(self.error(ERR_EXPECTED_FUNCTION_IN_IMPL));
             }
         }
 

@@ -1,5 +1,8 @@
 use crate::codegen::Codegen;
-use crate::error::CodegenError;
+use crate::error::{llvm_err, CodegenError};
+use crate::ir::labels;
+use crate::ir::error_messages;
+use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
@@ -23,22 +26,31 @@ impl<'ctx> Codegen<'ctx> {
         let param_types: Result<Vec<_>, _> = params
             .iter()
             .filter_map(|p| {
-                p.param_type.as_ref().map(|ty| {
-                    self.type_mapper.map_type(ty).map(|t| t.into())
-                })
+                p.param_type
+                    .as_ref()
+                    .map(|ty| self.type_mapper.map_type(ty).map(|t| t.into()))
             })
             .collect();
         let param_types = param_types?;
 
-        // NOTE: Lambda return type inference deferred to phase 05.
-        // Default to void (safe) rather than i32 (produces wrong IR).
-        let return_type = self.context.void_type();
-        let fn_type = return_type.fn_type(&param_types, false);
+        // Infer return type from lambda body and create function type
+        let fn_type = match body {
+            axle_ast::LambdaBody::Expression(expr) => {
+                // Expression body: infer return type from expression
+                let expr_type = self.get_expr_type(expr)?;
+                let return_type = self.type_mapper.map_type(&expr_type)?;
+                return_type.fn_type(&param_types, false)
+            }
+            axle_ast::LambdaBody::Block(_) => {
+                // Block body: void return type
+                self.context.void_type().fn_type(&param_types, false)
+            }
+        };
 
         // Generate an anonymous function name using the lambda counter
         let lambda_id = self.lambda_counter;
         self.lambda_counter += 1;
-        let fn_name = format!("__lambda_{}", lambda_id);
+        let fn_name = format!("{}{}", labels::LAMBDA_PREFIX, lambda_id);
 
         // Add function to module
         let lambda_fn = self.module.add_function(&fn_name, fn_type, None);
@@ -47,19 +59,22 @@ impl<'ctx> Codegen<'ctx> {
         let prev_fn = self.current_function;
         self.current_function = Some(lambda_fn);
 
-        let entry = self.context.append_basic_block(lambda_fn, "entry");
+        let entry = self.context.append_basic_block(lambda_fn, labels::ENTRY);
         self.builder.position_at_end(entry);
 
         // Bind parameters
         self.scope.push();
         for (i, param) in params.iter().enumerate() {
             if let Some(param_val) = lambda_fn.get_nth_param(i as u32) {
-                let alloca = self.create_entry_block_alloca(
-                    &param.name,
-                    param.param_type.as_ref().unwrap_or(&axle_ast::AxleType::I32),
-                )?;
-                self.builder.build_store(alloca, param_val).map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to store lambda parameter".to_string(),
+                let param_type = param.param_type.as_ref().ok_or(CodegenError::Internal {
+                    message: format!(
+                        "Lambda parameter '{}' has no type annotation",
+                        param.name
+                    ),
+                })?;
+                let alloca = self.create_entry_block_alloca(&param.name, param_type)?;
+                self.builder.build_store(alloca, param_val).map_err(|_| {
+                    llvm_err(error_messages::ERR_FAILED_STORE_LAMBDA_PARAM)
                 })?;
                 self.scope.define(param.name.clone(), alloca);
             }
@@ -69,22 +84,23 @@ impl<'ctx> Codegen<'ctx> {
         match body {
             axle_ast::LambdaBody::Expression(expr) => {
                 let val = self.codegen_expression(expr)?;
-                self.builder.build_return(Some(&val)).map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to build lambda return".to_string(),
-                })?;
+                self.builder
+                    .build_return(Some(&val))
+                    .map_err(|_| llvm_err(error_messages::ERR_FAILED_BUILD_LAMBDA_RETURN))?;
             }
             axle_ast::LambdaBody::Block(block) => {
                 self.codegen_block(block)?;
                 // Ensure terminator
-                let insert_block = self.builder.get_insert_block().ok_or(CodegenError::Internal {
-                    message: "Builder has no current block".to_string(),
-                })?;
+                let insert_block =
+                    self.builder
+                        .get_insert_block()
+                        .ok_or(CodegenError::Internal {
+                            message: error_messages::ERR_BUILDER_NO_CURRENT_BLOCK.to_string(),
+                        })?;
                 if insert_block.get_terminator().is_none() {
                     self.builder
                         .build_return(None)
-                        .map_err(|_| CodegenError::LlvmError {
-                            message: "Failed to build lambda return".to_string(),
-                        })?;
+                        .map_err(|_| llvm_err(error_messages::ERR_FAILED_BUILD_LAMBDA_RETURN))?;
                 }
             }
         }
@@ -93,10 +109,7 @@ impl<'ctx> Codegen<'ctx> {
         self.current_function = prev_fn;
 
         // Return function pointer (cast to generic ptr)
-        Ok(lambda_fn
-            .as_global_value()
-            .as_pointer_value()
-            .into())
+        Ok(lambda_fn.as_global_value().as_pointer_value().into())
     }
 }
 
@@ -130,7 +143,10 @@ mod tests {
 
         // Verify the result is a pointer value (function pointer)
         if let Ok(val) = result {
-            assert!(val.is_pointer_value(), "Lambda should return a function pointer");
+            assert!(
+                val.is_pointer_value(),
+                "Lambda should return a function pointer"
+            );
         }
     }
 

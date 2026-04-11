@@ -1,8 +1,8 @@
 //! Integration tests for Axle parser.
 
-use axle_parser::parse;
 use axle_ast::tokenize;
 use axle_ast::DeclarationKind;
+use axle_parser::parse;
 
 #[test]
 fn test_parse_empty_program() {

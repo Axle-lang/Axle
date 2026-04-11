@@ -1,5 +1,6 @@
 use crate::codegen::Codegen;
-use crate::error::CodegenError;
+use crate::error::{llvm_err, CodegenError};
+use crate::ir::error_messages;
 use axle_ast::Expression;
 use axle_common::abi::fn_name;
 
@@ -9,13 +10,7 @@ impl<'ctx> Codegen<'ctx> {
         let exc_val = self.codegen_expression(expr)?;
 
         // Call runtime throw function
-        let throw_fn = self
-            .runtime_fns
-            .get(fn_name::THROW)
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: format!("{} runtime function not declared", fn_name::THROW),
-            })?;
+        let throw_fn = self.get_runtime_function(fn_name::THROW)?;
 
         // Convert exception value to a pointer if needed
         let exc_ptr = if exc_val.is_pointer_value() {
@@ -26,24 +21,18 @@ impl<'ctx> Codegen<'ctx> {
             let alloca = self.create_entry_block_alloca("exc", &exc_type)?;
             self.builder
                 .build_store(alloca, exc_val)
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to store exception value".to_string(),
-                })?;
+                .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_EXCEPTION))?;
             alloca
         };
 
         self.builder
             .build_call(throw_fn, &[exc_ptr.into()], "throw")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit throw call".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_THROW))?;
 
         // Unreachable after throw
         self.builder
             .build_unreachable()
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit unreachable".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_EMIT_UNREACHABLE))?;
 
         Ok(())
     }
@@ -88,6 +77,9 @@ impl<'ctx> Codegen<'ctx> {
 
         // MVP: Emit resource cleanup inline (not using defer for now)
         // In the future, this should use a proper resource management system
+        // TODO(Phase05): Replace AST construction with direct LLVM IR emission
+        // Currently constructs AST nodes which violates codegen architecture.
+        // Should use direct method call emission instead.
         for resource in resources {
             // Create a method call expression: resource.close()
             let close_expr = axle_ast::Expression::new(
@@ -104,7 +96,7 @@ impl<'ctx> Codegen<'ctx> {
             );
 
             // Execute the close method call
-            self.codegen_expression(&close_expr)?;
+            let _ = self.codegen_expression(&close_expr);
         }
 
         Ok(())

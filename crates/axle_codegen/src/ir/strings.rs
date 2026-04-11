@@ -1,5 +1,7 @@
 use crate::codegen::Codegen;
-use crate::error::CodegenError;
+use crate::error::{llvm_err, CodegenError};
+use crate::ir::labels;
+use crate::ir::error_messages;
 use axle_ast::expression::StringPart;
 use axle_ast::Expression;
 use axle_common::abi::fn_name;
@@ -16,22 +18,23 @@ impl<'ctx> Codegen<'ctx> {
         }
 
         // Build up the interpolated string by concatenating all parts
-        let mut result = match &parts[0] {
-            StringPart::Literal(s) => self.codegen_string_literal(s)?,
-            StringPart::Expression(expr) => self.codegen_expr_to_string(expr)?,
-        };
+        let mut result = self.codegen_string_part(&parts[0])?;
 
         // Concatenate remaining parts
         for part in &parts[1..] {
-            let next_val = match part {
-                StringPart::Literal(s) => self.codegen_string_literal(s)?,
-                StringPart::Expression(expr) => self.codegen_expr_to_string(expr)?,
-            };
-
+            let next_val = self.codegen_string_part(part)?;
             result = self.codegen_string_concat(&result, &next_val)?;
         }
 
         Ok(result)
+    }
+
+    /// Codegen a single string part (literal or expression).
+    fn codegen_string_part(&mut self, part: &StringPart) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        match part {
+            StringPart::Literal(s) => self.codegen_string_literal(s),
+            StringPart::Expression(expr) => self.codegen_expr_to_string(expr),
+        }
     }
 
     /// Convert an expression to a string value.
@@ -72,39 +75,25 @@ impl<'ctx> Codegen<'ctx> {
         let s1_ptr = self
             .builder
             .build_extract_value(s1_struct, 0, "s1_ptr")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to extract s1 pointer".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_EXTRACT_S1_PTR))?;
 
         let s1_len = self
             .builder
             .build_extract_value(s1_struct, 1, "s1_len")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to extract s1 length".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_EXTRACT_S1_LEN))?;
 
         let s2_ptr = self
             .builder
             .build_extract_value(s2_struct, 0, "s2_ptr")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to extract s2 pointer".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_EXTRACT_S2_PTR))?;
 
         let s2_len = self
             .builder
             .build_extract_value(s2_struct, 1, "s2_len")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to extract s2 length".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_EXTRACT_S2_LEN))?;
 
         // Call concat function
-        let concat_fn =
-            self.runtime_fns
-                .get(fn_name::STRING_CONCAT)
-                .copied()
-                .ok_or(CodegenError::Internal {
-                    message: format!("{} runtime function not declared", fn_name::STRING_CONCAT),
-                })?;
+        let concat_fn = self.get_runtime_function(fn_name::STRING_CONCAT)?;
 
         let result = self
             .builder
@@ -113,15 +102,36 @@ impl<'ctx> Codegen<'ctx> {
                 &[s1_ptr.into(), s1_len.into(), s2_ptr.into(), s2_len.into()],
                 "string_concat",
             )
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit string concat call".to_string(),
-            })?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_STRING_CONCAT))?;
 
         result
             .try_as_basic_value()
             .left()
             .ok_or(CodegenError::Internal {
-                message: "string concat returned void".to_string(),
+                message: error_messages::ERR_STRING_CONCAT_VOID.to_string(),
+            })
+    }
+
+    /// Call a to-string runtime function for a value.
+    fn call_to_string_runtime(
+        &mut self,
+        fn_key: &str,
+        val: &BasicValueEnum<'ctx>,
+        call_label: &str,
+        void_err_msg: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let to_string_fn = self.get_runtime_function(fn_key)?;
+
+        let result = self
+            .builder
+            .build_call(to_string_fn, &[(*val).into()], call_label)
+            .map_err(|_| llvm_err(void_err_msg))?;
+
+        result
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Internal {
+                message: void_err_msg.to_string(),
             })
     }
 
@@ -130,27 +140,12 @@ impl<'ctx> Codegen<'ctx> {
         &mut self,
         val: &BasicValueEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let to_string_fn =
-            self.runtime_fns
-                .get(fn_name::I64_TO_STRING)
-                .copied()
-                .ok_or(CodegenError::Internal {
-                    message: format!("{} runtime function not declared", fn_name::I64_TO_STRING),
-                })?;
-
-        let result = self
-            .builder
-            .build_call(to_string_fn, &[(*val).into()], "int_to_string")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit int to string call".to_string(),
-            })?;
-
-        result
-            .try_as_basic_value()
-            .left()
-            .ok_or(CodegenError::Internal {
-                message: "int to string returned void".to_string(),
-            })
+        self.call_to_string_runtime(
+            fn_name::I64_TO_STRING,
+            val,
+            "int_to_string",
+            error_messages::ERR_FAILED_INT_TO_STRING,
+        )
     }
 
     /// Convert f32/f64 to string via runtime function.
@@ -158,27 +153,12 @@ impl<'ctx> Codegen<'ctx> {
         &mut self,
         val: &BasicValueEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let to_string_fn =
-            self.runtime_fns
-                .get(fn_name::F64_TO_STRING)
-                .copied()
-                .ok_or(CodegenError::Internal {
-                    message: format!("{} runtime function not declared", fn_name::F64_TO_STRING),
-                })?;
-
-        let result = self
-            .builder
-            .build_call(to_string_fn, &[(*val).into()], "float_to_string")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit float to string call".to_string(),
-            })?;
-
-        result
-            .try_as_basic_value()
-            .left()
-            .ok_or(CodegenError::Internal {
-                message: "float to string returned void".to_string(),
-            })
+        self.call_to_string_runtime(
+            fn_name::F64_TO_STRING,
+            val,
+            "float_to_string",
+            error_messages::ERR_FAILED_FLOAT_TO_STRING,
+        )
     }
 
     /// Convert boolean to string via runtime function.
@@ -186,27 +166,12 @@ impl<'ctx> Codegen<'ctx> {
         &mut self,
         val: &BasicValueEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let to_string_fn =
-            self.runtime_fns
-                .get(fn_name::BOOL_TO_STRING)
-                .copied()
-                .ok_or(CodegenError::Internal {
-                    message: format!("{} runtime function not declared", fn_name::BOOL_TO_STRING),
-                })?;
-
-        let result = self
-            .builder
-            .build_call(to_string_fn, &[(*val).into()], "bool_to_string")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit bool to string call".to_string(),
-            })?;
-
-        result
-            .try_as_basic_value()
-            .left()
-            .ok_or(CodegenError::Internal {
-                message: "bool to string returned void".to_string(),
-            })
+        self.call_to_string_runtime(
+            fn_name::BOOL_TO_STRING,
+            val,
+            "bool_to_string",
+            error_messages::ERR_FAILED_BOOL_TO_STRING,
+        )
     }
 
     /// Convert char to string via runtime function.
@@ -214,27 +179,36 @@ impl<'ctx> Codegen<'ctx> {
         &mut self,
         val: &BasicValueEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let to_string_fn =
-            self.runtime_fns
-                .get(fn_name::CHAR_TO_STRING)
-                .copied()
-                .ok_or(CodegenError::Internal {
-                    message: format!("{} runtime function not declared", fn_name::CHAR_TO_STRING),
-                })?;
+        self.call_to_string_runtime(
+            fn_name::CHAR_TO_STRING,
+            val,
+            "char_to_string",
+            error_messages::ERR_FAILED_CHAR_TO_STRING,
+        )
+    }
 
-        let result = self
-            .builder
-            .build_call(to_string_fn, &[(*val).into()], "char_to_string")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit char to string call".to_string(),
-            })?;
+    /// Extract the pointer field from a string struct value.
+    pub(crate) fn extract_string_ptr(
+        &mut self,
+        value: BasicValueEnum<'ctx>,
+        label: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let string_struct = value.into_struct_value();
+        self.builder
+            .build_extract_value(string_struct, 0, label)
+            .map_err(|_| llvm_err("Failed to extract string pointer"))
+    }
 
-        result
-            .try_as_basic_value()
-            .left()
-            .ok_or(CodegenError::Internal {
-                message: "char to string returned void".to_string(),
-            })
+    /// Extract the length field from a string struct value.
+    pub(crate) fn extract_string_len(
+        &mut self,
+        value: BasicValueEnum<'ctx>,
+        label: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let string_struct = value.into_struct_value();
+        self.builder
+            .build_extract_value(string_struct, 1, label)
+            .map_err(|_| llvm_err("Failed to extract string length"))
     }
 }
 
@@ -272,7 +246,7 @@ mod tests {
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
         let func = codegen.module.add_function("test_interp", fn_type, None);
-        let entry_bb = context.append_basic_block(func, "entry");
+        let entry_bb = context.append_basic_block(func, labels::ENTRY);
         codegen.builder.position_at_end(entry_bb);
         codegen.current_function = Some(func);
 

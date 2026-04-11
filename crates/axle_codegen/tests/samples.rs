@@ -47,9 +47,9 @@ fn collect_samples() -> Vec<(String, PathBuf)> {
 #[test]
 fn test_codegen_compile_pass_samples() {
     use axle_ast::tokenize;
+    use axle_codegen::compile_program_with_types;
     use axle_parser::Parser;
     use axle_sema::analyze;
-    use axle_codegen::compile_program_with_types;
 
     let samples = collect_samples();
     let mut passed = 0;
@@ -72,7 +72,11 @@ fn test_codegen_compile_pass_samples() {
                             Ok(program) => {
                                 match analyze(&program) {
                                     Ok(typed_program) => {
-                                        match compile_program_with_types(&program, "sample", &typed_program.type_map) {
+                                        match compile_program_with_types(
+                                            &program,
+                                            "sample",
+                                            &typed_program.type_map,
+                                        ) {
                                             Ok(_) => {
                                                 println!("✓ {}", name);
                                                 passed += 1;
@@ -84,7 +88,10 @@ fn test_codegen_compile_pass_samples() {
                                         }
                                     }
                                     Err(_) => {
-                                        println!("✗ {} — semantic error (skipped for codegen)", name);
+                                        println!(
+                                            "✗ {} — semantic error (skipped for codegen)",
+                                            name
+                                        );
                                         // Don't fail on sema errors
                                     }
                                 }

@@ -4,10 +4,10 @@
 //! Integrates with the scope stack for variable management and defer stack for cleanup.
 
 use crate::codegen::Codegen;
-use crate::error::CodegenError;
+use crate::error::{llvm_err, CodegenError};
+use crate::ir::{error_messages, labels};
 use axle_ast::declaration::FunctionDecl;
 use axle_ast::types::AxleType;
-use axle_common::abi::fn_name;
 
 impl<'ctx> Codegen<'ctx> {
     /// Declare a function signature (without body).
@@ -43,7 +43,7 @@ impl<'ctx> Codegen<'ctx> {
         self.current_function = Some(function);
 
         // Create entry block and position builder
-        let entry = self.context.append_basic_block(function, "entry");
+        let entry = self.context.append_basic_block(function, labels::ENTRY);
         self.builder.position_at_end(entry);
 
         // Push new scope for function parameters and local variables
@@ -59,19 +59,7 @@ impl<'ctx> Codegen<'ctx> {
         }
 
         // Emit deferred cleanup operations in LIFO order before exiting function scope
-        if let Some(defer_frame) = self.defer_stack.pop() {
-            for defer in defer_frame.iter().rev() {
-                let free_fn = self.runtime_fns.get(fn_name::FREE).ok_or(CodegenError::Internal {
-                    message: format!("{} function not available", fn_name::FREE),
-                })?;
-
-                self.builder
-                    .build_call(*free_fn, &[defer.ptr.into()], "")
-                    .map_err(|_| CodegenError::LlvmError {
-                        message: "Failed to emit deferred free call".to_string(),
-                    })?;
-            }
-        }
+        self.emit_defers()?;
 
         // Pop scope
         self.scope.pop();
@@ -99,9 +87,7 @@ impl<'ctx> Codegen<'ctx> {
             let alloca = self.create_entry_block_alloca(&param.name, &param.param_type)?;
             self.builder
                 .build_store(alloca, param_value)
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to store parameter value".to_string(),
-                })?;
+                .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_PARAMETER))?;
 
             self.scope.define(param.name.clone(), alloca);
         }
@@ -125,18 +111,14 @@ impl<'ctx> Codegen<'ctx> {
             AxleType::Void => {
                 self.builder
                     .build_return(None)
-                    .map_err(|_| CodegenError::LlvmError {
-                        message: "Failed to build void return".to_string(),
-                    })?;
+                    .map_err(|_| llvm_err(error_messages::ERR_FAILED_BUILD_VOID_RETURN))?;
             }
             _ => {
                 // Non-void functions should have explicit return statements
                 // For now, emit a default value to allow compilation
                 let default_val = self.type_mapper.default_value(&return_type)?;
                 self.builder.build_return(Some(&default_val)).map_err(|_| {
-                    CodegenError::LlvmError {
-                        message: "Failed to build return".to_string(),
-                    }
+                    llvm_err(error_messages::ERR_FAILED_BUILD_RETURN)
                 })?;
             }
         }
@@ -171,9 +153,90 @@ impl<'ctx> Codegen<'ctx> {
         let llvm_type = self.type_mapper.map_type(ty)?;
         builder
             .build_alloca(llvm_type, name)
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to build alloca".to_string(),
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOCA))
+    }
+
+    /// Codegen nested declaration: inner class/struct within a function or class body.
+    /// MVP: Register the type with name mangling but defer code generation to later.
+    pub(crate) fn codegen_nested_declaration(
+        &mut self,
+        decl: &axle_ast::Declaration,
+    ) -> Result<(), CodegenError> {
+        use axle_ast::DeclarationKind;
+
+        match &decl.kind {
+            DeclarationKind::Struct(s) => {
+                // MVP: For nested structs, just declare the type
+                // Full implementation would support capturing outer scope
+                self.declare_struct_type(s)?;
+                Ok(())
+            }
+            DeclarationKind::Class(c) => {
+                // MVP: For nested classes, just declare the type
+                self.declare_class_type(c)?;
+                Ok(())
+            }
+            DeclarationKind::Function(f) => {
+                // Declare nested function (similar to declaring a closure)
+                self.declare_function(f)?;
+                // Generate the nested function body
+                self.codegen_function(f)
+            }
+            _ => {
+                // Other declaration types (variables, interfaces) not supported nested
+                Err(CodegenError::Internal {
+                    message: "This declaration type cannot be nested".to_string(),
+                })
+            }
+        }
+    }
+
+    /// Emit a void function call (no return value expected).
+    /// Resolve a function name and call it, returning the CallSiteValue.
+    ///
+    /// Looks up the function in user-defined or runtime function maps, collects arguments,
+    /// and emits the LLVM call instruction.
+    pub(crate) fn resolve_and_call(
+        &mut self,
+        name: &str,
+        args: &[axle_ast::Expression],
+        span: axle_common::Span,
+    ) -> Result<inkwell::values::CallSiteValue<'ctx>, CodegenError> {
+        let function = self
+            .functions
+            .get(name)
+            .copied()
+            .or_else(|| self.runtime_fns.get(name).copied())
+            .ok_or(CodegenError::UndefinedFunction {
+                function_name: name.to_string(),
+                span,
+            })?;
+        let arg_values: Result<Vec<_>, _> = args
+            .iter()
+            .map(|a| self.codegen_expression(a).map(|v| v.into()))
+            .collect();
+        let arg_values = arg_values?;
+        self.builder
+            .build_call(function, &arg_values, "call")
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_CALL_VOID_FUNCTION))
+    }
+
+    pub(crate) fn emit_void_function_call(
+        &mut self,
+        callee: &axle_ast::Expression,
+        args: &[axle_ast::Expression],
+        span: axle_common::Span,
+    ) -> Result<(), CodegenError> {
+        use axle_ast::ExpressionKind;
+
+        if let ExpressionKind::Identifier(name) = &callee.kind {
+            self.resolve_and_call(name, args, span)?;
+            Ok(())
+        } else {
+            Err(CodegenError::Internal {
+                message: "Only direct function calls supported".to_string(),
             })
+        }
     }
 }
 

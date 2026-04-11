@@ -1,10 +1,13 @@
 use crate::codegen::Codegen;
-use crate::error::CodegenError;
+use crate::error::{llvm_err, CodegenError};
+use crate::ir::labels;
+use crate::ir::error_messages;
 use axle_ast::Expression;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
     /// Codegen cast: expr as Type (type conversion).
+    /// Dispatch casting based on source and target types.
     pub fn codegen_cast(
         &mut self,
         expr: &Expression,
@@ -13,7 +16,6 @@ impl<'ctx> Codegen<'ctx> {
         let value = self.codegen_expression(expr)?;
         let source_type = self.get_expr_type(expr)?;
 
-        // Dispatch based on source and target types
         match (&source_type, target_type) {
             // Integer to integer: truncate or extend
             (
@@ -25,35 +27,7 @@ impl<'ctx> Codegen<'ctx> {
                 | axle_ast::AxleType::I16
                 | axle_ast::AxleType::I32
                 | axle_ast::AxleType::I64,
-            ) => {
-                let int_val = value.into_int_value();
-                let target_llvm = self.type_mapper.map_type(target_type)?;
-                let target_int_type = target_llvm.into_int_type();
-
-                let source_bits = self.get_int_bits(&source_type);
-                let target_bits = self.get_int_bits(target_type);
-
-                if source_bits < target_bits {
-                    // Extend (sign-extend for signed types)
-                    self.builder
-                        .build_int_s_extend(int_val, target_int_type, "sext")
-                        .map(|v| v.into())
-                        .map_err(|_| CodegenError::LlvmError {
-                            message: "Failed to sign-extend integer".to_string(),
-                        })
-                } else if source_bits > target_bits {
-                    // Truncate
-                    self.builder
-                        .build_int_truncate(int_val, target_int_type, "trunc")
-                        .map(|v| v.into())
-                        .map_err(|_| CodegenError::LlvmError {
-                            message: "Failed to truncate integer".to_string(),
-                        })
-                } else {
-                    // Same size, no-op
-                    Ok(value)
-                }
-            }
+            ) => self.cast_int_to_int(value, &source_type, target_type),
             // Integer to float
             (
                 axle_ast::AxleType::I8
@@ -61,18 +35,7 @@ impl<'ctx> Codegen<'ctx> {
                 | axle_ast::AxleType::I32
                 | axle_ast::AxleType::I64,
                 axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
-            ) => {
-                let int_val = value.into_int_value();
-                let target_llvm = self.type_mapper.map_type(target_type)?;
-                let target_float_type = target_llvm.into_float_type();
-
-                self.builder
-                    .build_signed_int_to_float(int_val, target_float_type, "sitof")
-                    .map(|v| v.into())
-                    .map_err(|_| CodegenError::LlvmError {
-                        message: "Failed to convert integer to float".to_string(),
-                    })
-            }
+            ) => self.cast_int_to_float(value, target_type),
             // Float to integer
             (
                 axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
@@ -80,34 +43,12 @@ impl<'ctx> Codegen<'ctx> {
                 | axle_ast::AxleType::I16
                 | axle_ast::AxleType::I32
                 | axle_ast::AxleType::I64,
-            ) => {
-                let float_val = value.into_float_value();
-                let target_llvm = self.type_mapper.map_type(target_type)?;
-                let target_int_type = target_llvm.into_int_type();
-
-                self.builder
-                    .build_float_to_signed_int(float_val, target_int_type, "ftos")
-                    .map(|v| v.into())
-                    .map_err(|_| CodegenError::LlvmError {
-                        message: "Failed to convert float to integer".to_string(),
-                    })
-            }
+            ) => self.cast_float_to_int(value, target_type),
             // Float to float
             (
                 axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
                 axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
-            ) => {
-                let float_val = value.into_float_value();
-                let target_llvm = self.type_mapper.map_type(target_type)?;
-                let target_float_type = target_llvm.into_float_type();
-
-                self.builder
-                    .build_float_cast(float_val, target_float_type, "fcast")
-                    .map(|v| v.into())
-                    .map_err(|_| CodegenError::LlvmError {
-                        message: "Failed to cast float".to_string(),
-                    })
-            }
+            ) => self.cast_float_to_float(value, target_type),
             // Pointer to pointer (no-op, opaque pointers)
             (axle_ast::AxleType::Pointer(_), axle_ast::AxleType::Pointer(_)) => Ok(value),
             _ => Err(CodegenError::Internal {
@@ -117,6 +58,83 @@ impl<'ctx> Codegen<'ctx> {
                 ),
             }),
         }
+    }
+
+    /// Cast between integer types (truncate or sign-extend).
+    fn cast_int_to_int(
+        &mut self,
+        value: BasicValueEnum<'ctx>,
+        source_type: &axle_ast::AxleType,
+        target_type: &axle_ast::AxleType,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let int_val = value.into_int_value();
+        let target_llvm = self.type_mapper.map_type(target_type)?;
+        let target_int_type = target_llvm.into_int_type();
+
+        let source_bits = self.get_int_bits(source_type);
+        let target_bits = self.get_int_bits(target_type);
+
+        if source_bits < target_bits {
+            self.builder
+                .build_int_s_extend(int_val, target_int_type, "sext")
+                .map(|v| v.into())
+                .map_err(|_| llvm_err(error_messages::ERR_FAILED_SIGN_EXTEND))
+        } else if source_bits > target_bits {
+            self.builder
+                .build_int_truncate(int_val, target_int_type, "trunc")
+                .map(|v| v.into())
+                .map_err(|_| llvm_err(error_messages::ERR_FAILED_TRUNCATE))
+        } else {
+            Ok(value)
+        }
+    }
+
+    /// Cast from integer to float.
+    fn cast_int_to_float(
+        &mut self,
+        value: BasicValueEnum<'ctx>,
+        target_type: &axle_ast::AxleType,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let int_val = value.into_int_value();
+        let target_llvm = self.type_mapper.map_type(target_type)?;
+        let target_float_type = target_llvm.into_float_type();
+
+        self.builder
+            .build_signed_int_to_float(int_val, target_float_type, "sitof")
+            .map(|v| v.into())
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_INT_CAST_FLOAT))
+    }
+
+    /// Cast from float to integer.
+    fn cast_float_to_int(
+        &mut self,
+        value: BasicValueEnum<'ctx>,
+        target_type: &axle_ast::AxleType,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let float_val = value.into_float_value();
+        let target_llvm = self.type_mapper.map_type(target_type)?;
+        let target_int_type = target_llvm.into_int_type();
+
+        self.builder
+            .build_float_to_signed_int(float_val, target_int_type, "ftos")
+            .map(|v| v.into())
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_FLOAT_CAST_INT))
+    }
+
+    /// Cast between float types.
+    fn cast_float_to_float(
+        &mut self,
+        value: BasicValueEnum<'ctx>,
+        target_type: &axle_ast::AxleType,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let float_val = value.into_float_value();
+        let target_llvm = self.type_mapper.map_type(target_type)?;
+        let target_float_type = target_llvm.into_float_type();
+
+        self.builder
+            .build_float_cast(float_val, target_float_type, "fcast")
+            .map(|v| v.into())
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_CAST_FLOAT))
     }
 
     /// Codegen type check: expr is Type.
@@ -131,56 +149,6 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Codegen scoped path: Namespace::name (e.g., Color::Red for enum variant).
-    pub fn codegen_scoped_path(
-        &mut self,
-        namespace: &Expression,
-        name: &str,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        // Look up the enum variant constant
-        let variant_name = format!(
-            "{}_{}",
-            if let axle_ast::ExpressionKind::Identifier(ns) = &namespace.kind {
-                ns.clone()
-            } else {
-                return Err(CodegenError::Internal {
-                    message: "Scoped path namespace must be identifier".to_string(),
-                });
-            },
-            name
-        );
-
-        self.functions
-            .get(&variant_name)
-            .or_else(|| self.runtime_fns.get(&variant_name))
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: format!("Unknown scoped path: {}", variant_name),
-            })
-            .and_then(|func| {
-                // Call the variant function (zero-argument)
-                self.builder
-                    .build_call(func, &[], &variant_name)
-                    .map_err(|_| CodegenError::LlvmError {
-                        message: "Failed to call variant function".to_string(),
-                    })?
-                    .try_as_basic_value()
-                    .left()
-                    .ok_or(CodegenError::Internal {
-                        message: "Variant function returned void".to_string(),
-                    })
-            })
-    }
-
-    /// Codegen this: reference to current instance in method.
-    pub fn codegen_this(&mut self) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        // Look up "self" in the current scope (first parameter of method)
-        self.scope
-            .lookup("self")
-            .ok_or(CodegenError::Internal {
-                message: "'this' used outside method context".to_string(),
-            })
-            .map(|ptr| ptr.into())
-    }
 
     /// Helper: Get bit width of integer type.
     fn get_int_bits(&self, ty: &axle_ast::AxleType) -> u32 {
@@ -209,7 +177,7 @@ mod tests {
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
         let func = codegen.module.add_function("test_func", fn_type, None);
-        let entry_bb = context.append_basic_block(func, "entry");
+        let entry_bb = context.append_basic_block(func, labels::ENTRY);
         codegen.builder.position_at_end(entry_bb);
         codegen.current_function = Some(func);
 
@@ -232,7 +200,7 @@ mod tests {
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
         let func = codegen.module.add_function("test_func2", fn_type, None);
-        let entry_bb = context.append_basic_block(func, "entry");
+        let entry_bb = context.append_basic_block(func, labels::ENTRY);
         codegen.builder.position_at_end(entry_bb);
         codegen.current_function = Some(func);
 
@@ -255,7 +223,7 @@ mod tests {
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
         let func = codegen.module.add_function("test_func3", fn_type, None);
-        let entry_bb = context.append_basic_block(func, "entry");
+        let entry_bb = context.append_basic_block(func, labels::ENTRY);
         codegen.builder.position_at_end(entry_bb);
         codegen.current_function = Some(func);
 
@@ -278,7 +246,7 @@ mod tests {
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
         let func = codegen.module.add_function("test_func4", fn_type, None);
-        let entry_bb = context.append_basic_block(func, "entry");
+        let entry_bb = context.append_basic_block(func, labels::ENTRY);
         codegen.builder.position_at_end(entry_bb);
         codegen.current_function = Some(func);
 

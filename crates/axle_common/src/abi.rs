@@ -15,10 +15,14 @@ pub mod fn_name {
     pub const MEMSET: &str = "memset";
 
     // Axle printf variants (format string + typed arguments)
-    pub const PRINTF_0: &str = "axle_printf_0";     // format only
-    pub const PRINTF_S: &str = "axle_printf_s";     // format + string
-    pub const PRINTF_D: &str = "axle_printf_d";     // format + int
-    pub const PRINTF_F: &str = "axle_printf_f";     // format + float
+    pub const PRINTF_0: &str = "axle_printf_0"; // format only
+    pub const PRINTF_S: &str = "axle_printf_s"; // format + string
+    pub const PRINTF_D: &str = "axle_printf_d"; // format + int
+    pub const PRINTF_F: &str = "axle_printf_f"; // format + float
+
+    // I/O functions
+    pub const PRINT: &str = "print";
+    pub const PRINTLN: &str = "println";
 
     // Axle runtime functions (may have different LLVM symbols for namespace)
     pub const EXIT: &str = "exit";
@@ -96,8 +100,11 @@ pub mod symbol {
 ///
 /// # Panics
 /// Panics if the function name is not in the known set of Axle runtime functions.
-pub fn resolve_symbol(axle_name: &str) -> &'static str {
-    match axle_name {
+/// Resolve an Axle function name to its LLVM symbol name.
+///
+/// Returns None if the function is not a known runtime function.
+pub fn resolve_symbol(axle_name: &str) -> Option<&'static str> {
+    Some(match axle_name {
         fn_name::MALLOC => symbol::MALLOC,
         fn_name::FREE => symbol::FREE,
         fn_name::MEMCPY => symbol::MEMCPY,
@@ -121,8 +128,8 @@ pub fn resolve_symbol(axle_name: &str) -> &'static str {
         fn_name::ARENA_RESET => symbol::ARENA_RESET,
         fn_name::REFCOUNT_INCREMENT => symbol::REFCOUNT_INCREMENT,
         fn_name::REFCOUNT_DECREMENT => symbol::REFCOUNT_DECREMENT,
-        _ => panic!("Unknown runtime function: {}", axle_name),
-    }
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -131,24 +138,24 @@ mod tests {
 
     #[test]
     fn test_all_standard_c_functions_resolve() {
-        assert_eq!(resolve_symbol(fn_name::MALLOC), symbol::MALLOC);
-        assert_eq!(resolve_symbol(fn_name::FREE), symbol::FREE);
-        assert_eq!(resolve_symbol(fn_name::MEMCPY), symbol::MEMCPY);
-        assert_eq!(resolve_symbol(fn_name::MEMSET), symbol::MEMSET);
+        assert_eq!(resolve_symbol(fn_name::MALLOC), Some(symbol::MALLOC));
+        assert_eq!(resolve_symbol(fn_name::FREE), Some(symbol::FREE));
+        assert_eq!(resolve_symbol(fn_name::MEMCPY), Some(symbol::MEMCPY));
+        assert_eq!(resolve_symbol(fn_name::MEMSET), Some(symbol::MEMSET));
     }
 
     #[test]
     fn test_axle_runtime_functions_prefixed() {
-        assert_eq!(resolve_symbol(fn_name::EXIT), "__axle_exit");
-        assert_eq!(resolve_symbol(fn_name::SLEEP), "__axle_sleep");
-        assert_eq!(resolve_symbol(fn_name::NOW), "__axle_now");
+        assert_eq!(resolve_symbol(fn_name::EXIT), Some("__axle_exit"));
+        assert_eq!(resolve_symbol(fn_name::SLEEP), Some("__axle_sleep"));
+        assert_eq!(resolve_symbol(fn_name::NOW), Some("__axle_now"));
     }
 
     #[test]
     fn test_printf_variants_resolve() {
-        assert_eq!(resolve_symbol(fn_name::PRINTF_0), symbol::PRINTF_0);
-        assert_eq!(resolve_symbol(fn_name::PRINTF_S), symbol::PRINTF_S);
-        assert_eq!(resolve_symbol(fn_name::PRINTF_D), symbol::PRINTF_D);
-        assert_eq!(resolve_symbol(fn_name::PRINTF_F), symbol::PRINTF_F);
+        assert_eq!(resolve_symbol(fn_name::PRINTF_0), Some(symbol::PRINTF_0));
+        assert_eq!(resolve_symbol(fn_name::PRINTF_S), Some(symbol::PRINTF_S));
+        assert_eq!(resolve_symbol(fn_name::PRINTF_D), Some(symbol::PRINTF_D));
+        assert_eq!(resolve_symbol(fn_name::PRINTF_F), Some(symbol::PRINTF_F));
     }
 }

@@ -86,3 +86,21 @@ impl CodegenError {
         }
     }
 }
+
+/// Helper to create a `CodegenError::LlvmError` without inline `.to_string()`.
+///
+/// Reduces boilerplate in `.map_err(|_| llvm_err("message"))` patterns.
+pub fn llvm_err(message: impl Into<String>) -> CodegenError {
+    CodegenError::LlvmError {
+        message: message.into(),
+    }
+}
+
+/// Helper to create a `CodegenError::EmitError` without inline `.to_string()`.
+///
+/// Reduces boilerplate in `.map_err(|_| emit_err("message"))` patterns.
+pub fn emit_err(message: impl Into<String>) -> CodegenError {
+    CodegenError::EmitError {
+        message: message.into(),
+    }
+}

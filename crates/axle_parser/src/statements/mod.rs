@@ -19,8 +19,7 @@ use crate::messages::{
 use crate::parser::Parser;
 use axle_ast::Token;
 use axle_ast::{
-    Block, CatchClause, ForPattern, ResourceDecl,
-    Span, Statement, StatementKind, SwitchCase,
+    Block, CatchClause, ForPattern, ResourceDecl, Span, Statement, StatementKind, SwitchCase,
 };
 
 impl Parser {
@@ -66,7 +65,12 @@ impl Parser {
                 let decl = self.parse_variable_decl()?;
                 Ok(Statement::new(StatementKind::VariableDecl(decl), start))
             }
-            Token::Fn | Token::Class | Token::Struct | Token::Interface | Token::Enum | Token::TypeAlias => {
+            Token::Fn
+            | Token::Class
+            | Token::Struct
+            | Token::Interface
+            | Token::Enum
+            | Token::TypeAlias => {
                 let decl = self.parse_declaration()?;
                 Ok(Statement::new(StatementKind::Declaration(decl), start))
             }
@@ -206,9 +210,17 @@ impl Parser {
         let body = self.parse_block()?;
 
         let kind = if is_of {
-            StatementKind::ForOf { pattern, iterable, body }
+            StatementKind::ForOf {
+                pattern,
+                iterable,
+                body,
+            }
         } else {
-            StatementKind::ForIn { pattern, iterable, body }
+            StatementKind::ForIn {
+                pattern,
+                iterable,
+                body,
+            }
         };
         Ok(Statement::new(kind, start))
     }

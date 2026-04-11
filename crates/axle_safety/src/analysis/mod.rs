@@ -9,13 +9,13 @@
 //! - bounds_checking: Validate array indices
 //! - data_race: Detect shared variable races
 
-pub(crate) mod auto_defer;
-pub(crate) mod bounds_checking;
-pub(crate) mod data_race;
-pub(crate) mod double_free;
-pub(crate) mod escape;
-pub(crate) mod expr_walker;
-pub(crate) mod null_safety;
-pub(crate) mod use_after_free;
+pub mod auto_defer;
+pub mod bounds_checking;
+pub mod data_race;
+pub mod double_free;
+pub mod escape;
+pub mod expr_walker;
+pub mod null_safety;
+pub mod use_after_free;
 
-pub(crate) use self::escape::EscapeAnalysis;
+pub use self::escape::EscapeAnalysis;
