@@ -46,7 +46,7 @@ impl<'ctx> Codegen<'ctx> {
         let cond_bool = cond.into_int_value();
         self.builder
             .build_conditional_branch(cond_bool, body_bb, exit_bb)
-            .map_err(|_| llvm_err("Failed to emit loop condition branch"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_WHILE_COND_BRANCH))?;
 
         // Body block with break/continue context
         self.builder.position_at_end(body_bb);
@@ -129,6 +129,87 @@ impl<'ctx> Codegen<'ctx> {
         Ok(())
     }
 
+    /// Private helper: Set up basic blocks and counter for array-based loops.
+    ///
+    /// Consolidates the common pattern between for-of-array and for-in-array:
+    /// - Get current function
+    /// - Create 4 basic blocks (cond, body, update, exit)
+    /// - Initialize counter alloca to 0
+    /// - Branch to condition block
+    /// - Set up condition block with counter < array_size comparison
+    /// - Position builder in body block
+    /// - Return: (counter_alloca, loaded_index_value, update_bb, exit_bb for loop context)
+    ///
+    /// If `scope_define_counter` is true, the counter is scope-defined immediately.
+    fn setup_array_loop_blocks(
+        &mut self,
+        counter_name: &str,
+        array_size: u64,
+        cond_label: &str,
+        body_label: &str,
+        update_label: &str,
+        exit_label: &str,
+        scope_define_counter: bool,
+    ) -> Result<(
+        inkwell::values::PointerValue<'ctx>,
+        inkwell::values::BasicValueEnum<'ctx>,
+        inkwell::basic_block::BasicBlock<'ctx>,
+        inkwell::basic_block::BasicBlock<'ctx>,
+        inkwell::basic_block::BasicBlock<'ctx>,
+    ), CodegenError>
+    {
+        let function = self.current_function.ok_or(CodegenError::Internal {
+            message: "Array loop outside function context".to_string(),
+        })?;
+
+        // Create basic blocks
+        let cond_bb = self.context.append_basic_block(function, cond_label);
+        let body_bb = self.context.append_basic_block(function, body_label);
+        let update_bb = self.context.append_basic_block(function, update_label);
+        let exit_bb = self.context.append_basic_block(function, exit_label);
+
+        // Initialize loop counter to 0
+        let index_alloca = self.create_entry_block_alloca(counter_name, &axle_ast::AxleType::I64)?;
+        let zero = self.context.i64_type().const_int(0, false);
+        self.builder
+            .build_store(index_alloca, zero)
+            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_INIT))?;
+
+        if scope_define_counter {
+            self.scope.define(counter_name.to_string(), index_alloca);
+        }
+
+        // Branch to condition check
+        self.builder
+            .build_unconditional_branch(cond_bb)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_UNCONDITIONAL))?;
+
+        // Condition block: counter < array_size
+        self.builder.position_at_end(cond_bb);
+        let index_val = self
+            .builder
+            .build_load(self.context.i64_type(), index_alloca, labels::INDEX_VAL)
+            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_LOAD))?;
+        let size_val = self.context.i64_type().const_int(array_size, false);
+        let cond = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::SLT,
+                index_val.into_int_value(),
+                size_val,
+                cond_label,
+            )
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BUILD_CONDITION))?;
+        self.builder
+            .build_conditional_branch(cond, body_bb, exit_bb)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_CONDITIONAL))?;
+
+        // Position builder in body block
+        self.builder.position_at_end(body_bb);
+
+        Ok((index_alloca, index_val, cond_bb, update_bb, exit_bb))
+    }
+
     /// Helper to emit a counted loop's update and exit blocks.
     ///
     /// Handles:
@@ -166,6 +247,105 @@ impl<'ctx> Codegen<'ctx> {
         // Exit block
         self.builder.position_at_end(exit_bb);
         Ok(())
+    }
+
+    /// Private helper: Codegen scaffolding for range-based loops.
+    ///
+    /// Consolidates the common pattern between for-of-range and for-in-range:
+    /// - Create basic blocks (cond, body, update, exit)
+    /// - Initialize counter to start value
+    /// - Condition block: counter < end
+    /// - Body block with loop context
+    ///
+    /// The callback `bind_loop_var` is invoked in the body block before codegen_statements.
+    /// For for-of-range: binds loop variable to loaded counter value.
+    /// For for-in-range: does nothing (counter is already the loop variable).
+    ///
+    /// If `scope_define_counter` is true, the counter alloca is scope-defined immediately
+    /// after initialization (used for for-in-range where var_name IS the loop variable).
+    fn codegen_range_loop_impl<F>(
+        &mut self,
+        var_name: &str,
+        start_i64: inkwell::values::IntValue<'ctx>,
+        end_i64: inkwell::values::IntValue<'ctx>,
+        body: &axle_ast::Block,
+        cond_label: &str,
+        body_label: &str,
+        update_label: &str,
+        exit_label: &str,
+        scope_define_counter: bool,
+        bind_loop_var: F,
+    ) -> Result<(), CodegenError>
+    where
+        F: FnOnce(&mut Self, inkwell::values::IntValue<'ctx>) -> Result<(), CodegenError>,
+    {
+        let function = self.current_function.ok_or(CodegenError::Internal {
+            message: "Range loop outside function context".to_string(),
+        })?;
+
+        // Create basic blocks
+        let cond_bb = self.context.append_basic_block(function, cond_label);
+        let body_bb = self.context.append_basic_block(function, body_label);
+        let update_bb = self.context.append_basic_block(function, update_label);
+        let exit_bb = self.context.append_basic_block(function, exit_label);
+
+        // Initialize loop counter to start
+        let index_alloca = self.create_entry_block_alloca(var_name, &axle_ast::AxleType::I64)?;
+        self.builder
+            .build_store(index_alloca, start_i64)
+            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_INIT))?;
+
+        // If this is for-in-range, the counter is the loop variable itself
+        if scope_define_counter {
+            self.scope.define(var_name.to_string(), index_alloca);
+        }
+
+        // Branch to condition check
+        self.builder
+            .build_unconditional_branch(cond_bb)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_UNCONDITIONAL))?;
+
+        // Condition block: counter < end
+        self.builder.position_at_end(cond_bb);
+        let index_val = self
+            .builder
+            .build_load(self.context.i64_type(), index_alloca, labels::INDEX_VAL)
+            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_LOAD))?;
+        let cond = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::SLT,
+                index_val.into_int_value(),
+                end_i64,
+                cond_label,
+            )
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BUILD_CONDITION))?;
+        self.builder
+            .build_conditional_branch(cond, body_bb, exit_bb)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_CONDITIONAL))?;
+
+        // Body block
+        self.builder.position_at_end(body_bb);
+
+        // Allow caller to bind loop variable
+        bind_loop_var(self, index_val.into_int_value())?;
+
+        // Set up loop context for break/continue
+        self.loop_context.push(LoopContext {
+            continue_block: update_bb,
+            break_block: exit_bb,
+        });
+
+        // Codegen body statements
+        self.codegen_statements(&body.statements)?;
+
+        self.loop_context.pop();
+
+        // Ensure body block branches to update block if not already terminated
+        self.ensure_block_branches_to(update_bb)?;
+
+        // Emit update and exit blocks
+        self.emit_counted_loop_update(index_alloca, cond_bb, update_bb, exit_bb)
     }
 
     /// Codegen for for-of loops (for item of collection).
@@ -226,59 +406,16 @@ impl<'ctx> Codegen<'ctx> {
             }
         };
 
-        let function = self.current_function.ok_or(CodegenError::Internal {
-            message: error_messages::ERR_FOR_OF_OUTSIDE_FUNCTION.to_string(),
-        })?;
-
-        // Create basic blocks
-        let cond_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_OF_COND);
-        let body_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_OF_BODY);
-        let update_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_OF_UPDATE);
-        let exit_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_OF_EXIT);
-
-        // Initialize loop counter to 0
-        let index_alloca =
-            self.create_entry_block_alloca(labels::FOR_OF_INDEX, &axle_ast::AxleType::I64)?;
-        let zero = self.context.i64_type().const_int(0, false);
-        self.builder
-            .build_store(index_alloca, zero)
-            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_INIT))?;
-
-        // Branch to condition check
-        self.builder
-            .build_unconditional_branch(cond_bb)
-            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_UNCONDITIONAL))?;
-
-        // Condition block: __index < array_size
-        self.builder.position_at_end(cond_bb);
-        let index_val = self
-            .builder
-            .build_load(self.context.i64_type(), index_alloca, labels::INDEX_VAL)
-            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_LOAD))?;
-        let size_val = self.context.i64_type().const_int(array_size, false);
-        let cond = self
-            .builder
-            .build_int_compare(
-                inkwell::IntPredicate::SLT,
-                index_val.into_int_value(),
-                size_val,
-                labels::FOR_OF_COND,
-            )
-            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BUILD_CONDITION))?;
-        self.builder
-            .build_conditional_branch(cond, body_bb, exit_bb)
-            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_CONDITIONAL))?;
-
-        // Body block
-        self.builder.position_at_end(body_bb);
+        // Set up loop blocks and counter
+        let (index_alloca, index_val, cond_bb, update_bb, exit_bb) = self.setup_array_loop_blocks(
+            labels::FOR_OF_INDEX,
+            array_size,
+            labels::FOR_OF_COND,
+            labels::FOR_OF_BODY,
+            labels::FOR_OF_UPDATE,
+            labels::FOR_OF_EXIT,
+            false, // counter is not scoped (just used for iteration)
+        )?;
 
         // Load current element: array[__index]
         let index_for_gep = index_val.into_int_value();
@@ -323,9 +460,7 @@ impl<'ctx> Codegen<'ctx> {
         });
 
         // Codegen body statements
-        for stmt in &body.statements {
-            self.codegen_statement(stmt)?;
-        }
+        self.codegen_statements(&body.statements)?;
 
         self.loop_context.pop();
 
@@ -400,59 +535,16 @@ impl<'ctx> Codegen<'ctx> {
             }
         };
 
-        let function = self.current_function.ok_or(CodegenError::Internal {
-            message: error_messages::ERR_FOR_IN_OUTSIDE_FUNCTION.to_string(),
-        })?;
-
-        // Create basic blocks
-        let cond_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_IN_COND);
-        let body_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_IN_BODY);
-        let update_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_IN_UPDATE);
-        let exit_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_IN_EXIT);
-
-        // Initialize loop counter to 0
-        let index_alloca = self.create_entry_block_alloca(&var_name, &axle_ast::AxleType::I64)?;
-        let zero = self.context.i64_type().const_int(0, false);
-        self.builder
-            .build_store(index_alloca, zero)
-            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_INIT))?;
-        self.scope.define(var_name.clone(), index_alloca);
-
-        // Branch to condition check
-        self.builder
-            .build_unconditional_branch(cond_bb)
-            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_UNCONDITIONAL))?;
-
-        // Condition block: __index < array_size
-        self.builder.position_at_end(cond_bb);
-        let index_val = self
-            .builder
-            .build_load(self.context.i64_type(), index_alloca, labels::INDEX_VAL)
-            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_LOAD))?;
-        let size_val = self.context.i64_type().const_int(array_size, false);
-        let cond = self
-            .builder
-            .build_int_compare(
-                inkwell::IntPredicate::SLT,
-                index_val.into_int_value(),
-                size_val,
-                labels::FOR_IN_COND,
-            )
-            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BUILD_CONDITION))?;
-        self.builder
-            .build_conditional_branch(cond, body_bb, exit_bb)
-            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_CONDITIONAL))?;
-
-        // Body block
-        self.builder.position_at_end(body_bb);
+        // Set up loop blocks and counter
+        let (index_alloca, _index_val, cond_bb, update_bb, exit_bb) = self.setup_array_loop_blocks(
+            &var_name,
+            array_size,
+            labels::FOR_IN_COND,
+            labels::FOR_IN_BODY,
+            labels::FOR_IN_UPDATE,
+            labels::FOR_IN_EXIT,
+            true, // counter is scoped (var_name is the loop variable)
+        )?;
 
         // Set up loop context for break/continue
         self.loop_context.push(LoopContext {
@@ -461,9 +553,7 @@ impl<'ctx> Codegen<'ctx> {
         });
 
         // Codegen body statements
-        for stmt in &body.statements {
-            self.codegen_statement(stmt)?;
-        }
+        self.codegen_statements(&body.statements)?;
 
         self.loop_context.pop();
 
@@ -473,6 +563,13 @@ impl<'ctx> Codegen<'ctx> {
         // Emit update and exit blocks (shared with for-of)
         self.emit_counted_loop_update(index_alloca, cond_bb, update_bb, exit_bb)
     }
+
+    /// Note on setup_array_loop_blocks: The helper already sets up loop context before returning.
+    /// After the helper returns, caller should:
+    /// 1. Execute the body codegen within the loop_context
+    /// 2. Pop the loop_context
+    /// 3. Ensure proper termination
+    /// 4. Call emit_counted_loop_update
 
     /// Helper: Codegen for-of loop over a Range expression (start..end).
     /// Binds the loop index value directly (not array elements).
@@ -497,83 +594,28 @@ impl<'ctx> Codegen<'ctx> {
             .build_int_cast(end_val.into_int_value(), i64_type, "end_i64")
             .map_err(|_| llvm_err("Failed to cast range end to i64"))?;
 
-        let function = self.current_function.ok_or(CodegenError::Internal {
-            message: error_messages::ERR_FOR_OF_RANGE_OUTSIDE_FUNCTION.to_string(),
-        })?;
-
-        // Create basic blocks
-        let cond_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_OF_RANGE_COND);
-        let body_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_OF_RANGE_BODY);
-        let update_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_OF_RANGE_UPDATE);
-        let exit_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_OF_RANGE_EXIT);
-
-        // Initialize loop counter to start
-        let index_alloca =
-            self.create_entry_block_alloca(labels::FOR_OF_RANGE_INDEX, &axle_ast::AxleType::I64)?;
-        self.builder
-            .build_store(index_alloca, start_i64)
-            .map_err(|_| llvm_err("Failed to initialize for-of range counter"))?;
-
-        // Branch to condition check
-        self.builder
-            .build_unconditional_branch(cond_bb)
-            .map_err(|_| llvm_err("Failed to branch to for-of range condition"))?;
-
-        // Condition block: __index < end
-        self.builder.position_at_end(cond_bb);
-        let index_val = self
-            .builder
-            .build_load(self.context.i64_type(), index_alloca, labels::INDEX_VAL)
-            .map_err(|_| llvm_err("Failed to load for-of range counter"))?;
-        let cond = self
-            .builder
-            .build_int_compare(
-                inkwell::IntPredicate::SLT,
-                index_val.into_int_value(),
-                end_i64,
-                labels::FOR_OF_RANGE_COND,
-            )
-            .map_err(|_| llvm_err("Failed to build for-of range condition"))?;
-        self.builder
-            .build_conditional_branch(cond, body_bb, exit_bb)
-            .map_err(|_| llvm_err("Failed to branch on for-of range condition"))?;
-
-        // Body block
-        self.builder.position_at_end(body_bb);
-
-        // Bind loop variable to current index value
-        let var_alloca = self.create_entry_block_alloca(var_name, &axle_ast::AxleType::I64)?;
-        self.builder
-            .build_store(var_alloca, index_val)
-            .map_err(|_| llvm_err("Failed to store loop variable"))?;
-        self.scope.define(var_name.to_string(), var_alloca);
-
-        // Set up loop context for break/continue
-        self.loop_context.push(LoopContext {
-            continue_block: update_bb,
-            break_block: exit_bb,
-        });
-
-        // Codegen body statements
-        for stmt in &body.statements {
-            self.codegen_statement(stmt)?;
-        }
-
-        self.loop_context.pop();
-
-        // Ensure body block branches to update block if not already terminated
-        self.ensure_block_branches_to(update_bb)?;
-
-        // Emit update and exit blocks
-        self.emit_counted_loop_update(index_alloca, cond_bb, update_bb, exit_bb)
+        // Use shared range loop scaffolding, binding loop var to counter value
+        // scope_define_counter=false: counter is internal, var_name is bound in body
+        self.codegen_range_loop_impl(
+            labels::FOR_OF_RANGE_INDEX,
+            start_i64,
+            end_i64,
+            body,
+            labels::FOR_OF_RANGE_COND,
+            labels::FOR_OF_RANGE_BODY,
+            labels::FOR_OF_RANGE_UPDATE,
+            labels::FOR_OF_RANGE_EXIT,
+            false,
+            |codegen, index_val| {
+                // Bind loop variable to current index value
+                let var_alloca = codegen.create_entry_block_alloca(var_name, &axle_ast::AxleType::I64)?;
+                codegen.builder
+                    .build_store(var_alloca, index_val)
+                    .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_VARIABLE))?;
+                codegen.scope.define(var_name.to_string(), var_alloca);
+                Ok(())
+            },
+        )
     }
 
     /// Helper: Codegen for-in loop over a Range expression (start..end).
@@ -598,92 +640,23 @@ impl<'ctx> Codegen<'ctx> {
             .build_int_cast(end_val.into_int_value(), i64_type, "end_i64")
             .map_err(|_| llvm_err("Failed to cast range end to i64"))?;
 
-        let function = self.current_function.ok_or(CodegenError::Internal {
-            message: error_messages::ERR_FOR_IN_RANGE_OUTSIDE_FUNCTION.to_string(),
-        })?;
-
-        // Create basic blocks
-        let cond_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_RANGE_COND);
-        let body_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_RANGE_BODY);
-        let update_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_RANGE_UPDATE);
-        let exit_bb = self
-            .context
-            .append_basic_block(function, labels::FOR_RANGE_EXIT);
-
-        // Initialize loop counter to start
-        let index_alloca = self.create_entry_block_alloca(var_name, &axle_ast::AxleType::I64)?;
-        self.builder
-            .build_store(index_alloca, start_i64)
-            .map_err(|_| llvm_err("Failed to initialize range loop counter"))?;
-        self.scope.define(var_name.to_string(), index_alloca);
-
-        // Branch to condition check
-        self.builder
-            .build_unconditional_branch(cond_bb)
-            .map_err(|_| llvm_err("Failed to branch to range loop condition"))?;
-
-        // Condition block: __index < end
-        self.builder.position_at_end(cond_bb);
-        let index_val = self
-            .builder
-            .build_load(self.context.i64_type(), index_alloca, labels::INDEX_VAL)
-            .map_err(|_| llvm_err("Failed to load range loop counter"))?;
-        let cond = self
-            .builder
-            .build_int_compare(
-                inkwell::IntPredicate::SLT,
-                index_val.into_int_value(),
-                end_i64,
-                labels::FOR_RANGE_COND,
-            )
-            .map_err(|_| llvm_err("Failed to build range loop condition"))?;
-        self.builder
-            .build_conditional_branch(cond, body_bb, exit_bb)
-            .map_err(|_| llvm_err("Failed to branch on range condition"))?;
-
-        // Body block
-        self.builder.position_at_end(body_bb);
-
-        // Set up loop context for break/continue
-        self.loop_context.push(LoopContext {
-            continue_block: update_bb,
-            break_block: exit_bb,
-        });
-
-        // Codegen body statements
-        for stmt in &body.statements {
-            self.codegen_statement(stmt)?;
-        }
-
-        self.loop_context.pop();
-
-        // Ensure body block branches to update block if not already terminated
-        self.ensure_block_branches_to(update_bb)?;
-
-        // Emit update and exit blocks
-        self.emit_counted_loop_update(index_alloca, cond_bb, update_bb, exit_bb)
-    }
-
-    /// Codegen for for-each loops (iterate over collection values).
-    /// For-each is semantically equivalent to for-of in Axle (iterates over values, not indices).
-    pub fn codegen_for_each(
-        &mut self,
-        variable: &str,
-        iterable: &axle_ast::Expression,
-        body: &axle_ast::Block,
-    ) -> Result<(), CodegenError> {
-        // For-each iterates over collection values (same as for-of).
-        // Delegates to for-of with the variable name as the pattern.
-        self.codegen_for_of(
-            &ForPattern::Identifier(variable.to_string()),
-            iterable,
+        // Use shared range loop scaffolding
+        // scope_define_counter=true: counter is the loop variable itself (var_name)
+        self.codegen_range_loop_impl(
+            var_name,
+            start_i64,
+            end_i64,
             body,
+            labels::FOR_RANGE_COND,
+            labels::FOR_RANGE_BODY,
+            labels::FOR_RANGE_UPDATE,
+            labels::FOR_RANGE_EXIT,
+            true,
+            |_codegen, _index_val| {
+                // For-in: counter is already the loop variable (bound at init by helper)
+                // Nothing to do here
+                Ok(())
+            },
         )
     }
 
@@ -718,9 +691,7 @@ impl<'ctx> Codegen<'ctx> {
             break_block: exit_bb,
         });
 
-        for s in &body.statements {
-            self.codegen_statement(s)?;
-        }
+        self.codegen_statements(&body.statements)?;
 
         self.loop_context.pop();
 

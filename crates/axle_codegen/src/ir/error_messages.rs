@@ -253,6 +253,16 @@ pub const ERR_FLOAT_SUB: &str = "Failed to build float subtract";
 pub const ERR_FLOAT_MUL: &str = "Failed to build float multiply";
 pub const ERR_FLOAT_DIV: &str = "Failed to build float divide";
 pub const ERR_FLOAT_CMP: &str = "Failed to build float compare";
+pub const ERR_FLOAT_MOD: &str = "Failed to build float mod";
+
+// ============================================================================
+// Unary Operations
+// ============================================================================
+
+pub const ERR_INT_NEG: &str = "Failed to negate integer";
+pub const ERR_FLOAT_NEG: &str = "Failed to negate float";
+pub const ERR_LOGICAL_NOT: &str = "Failed to logical not";
+pub const ERR_BITWISE_NOT: &str = "Failed to bitwise not";
 
 // ============================================================================
 // Binary Operations — Range
@@ -269,6 +279,7 @@ pub const ERR_BUILD_RETURN_VOID: &str = "Failed to build void return";
 pub const ERR_EMIT_COND_BRANCH: &str = "Failed to emit conditional branch";
 pub const ERR_EMIT_BREAK_BRANCH: &str = "Failed to emit break branch";
 pub const ERR_EMIT_CONTINUE_BRANCH: &str = "Failed to emit continue branch";
+pub const ERR_WHILE_COND_BRANCH: &str = "Failed to emit loop condition branch";
 
 // ============================================================================
 // Output & Printf

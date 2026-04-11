@@ -19,6 +19,17 @@ pub enum Platform {
     Linux,
 }
 
+/// ============================================================================
+/// LLVM Target Triple Strings
+/// ============================================================================
+
+pub const TARGET_TRIPLE_WINDOWS_X86_64: &str = "x86_64-pc-windows-msvc";
+pub const TARGET_TRIPLE_WINDOWS_AARCH64: &str = "aarch64-pc-windows-msvc";
+pub const TARGET_TRIPLE_MACOS_X86_64: &str = "x86_64-apple-macosx10.7.0";
+pub const TARGET_TRIPLE_MACOS_AARCH64: &str = "aarch64-apple-macosx11.0.0";
+pub const TARGET_TRIPLE_LINUX_X86_64: &str = "x86_64-unknown-linux-gnu";
+pub const TARGET_TRIPLE_LINUX_AARCH64: &str = "aarch64-unknown-linux-gnu";
+
 /// A fully resolved compilation target specification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetSpec {
@@ -71,12 +82,12 @@ impl TargetSpec {
     /// ```
     pub fn triple(&self) -> &'static str {
         match (self.platform, self.arch) {
-            (Platform::Windows, Arch::X86_64) => "x86_64-pc-windows-msvc",
-            (Platform::Windows, Arch::Aarch64) => "aarch64-pc-windows-msvc",
-            (Platform::MacOs, Arch::X86_64) => "x86_64-apple-macosx10.7.0",
-            (Platform::MacOs, Arch::Aarch64) => "aarch64-apple-macosx11.0.0",
-            (Platform::Linux, Arch::X86_64) => "x86_64-unknown-linux-gnu",
-            (Platform::Linux, Arch::Aarch64) => "aarch64-unknown-linux-gnu",
+            (Platform::Windows, Arch::X86_64) => TARGET_TRIPLE_WINDOWS_X86_64,
+            (Platform::Windows, Arch::Aarch64) => TARGET_TRIPLE_WINDOWS_AARCH64,
+            (Platform::MacOs, Arch::X86_64) => TARGET_TRIPLE_MACOS_X86_64,
+            (Platform::MacOs, Arch::Aarch64) => TARGET_TRIPLE_MACOS_AARCH64,
+            (Platform::Linux, Arch::X86_64) => TARGET_TRIPLE_LINUX_X86_64,
+            (Platform::Linux, Arch::Aarch64) => TARGET_TRIPLE_LINUX_AARCH64,
         }
     }
 

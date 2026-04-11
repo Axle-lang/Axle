@@ -54,9 +54,7 @@ impl<'ctx> Codegen<'ctx> {
         self.bind_parameters(function, func)?;
 
         // Generate function body statements
-        for stmt in &func.body.statements {
-            self.codegen_statement(stmt)?;
-        }
+        self.codegen_statements(&func.body.statements)?;
 
         // Emit deferred cleanup operations in LIFO order before exiting function scope
         self.emit_defers()?;

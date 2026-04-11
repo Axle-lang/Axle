@@ -47,7 +47,13 @@ pub fn compile_and_emit(
 ) -> Result<(), Vec<CodegenError>> {
     let context = Context::create();
     let mut codegen = Codegen::new_with_types(&context, module_name, type_map.clone());
-    codegen.compile_to_binary(program, output)
+    codegen.compile(program)?;
+    codegen.verify().map_err(|e| vec![e])?;
+    module_to_binary(&context, codegen.module(), output).map_err(|e| {
+        vec![CodegenError::LlvmError {
+            message: format!("Failed to emit binary: {}", e),
+        }]
+    })
 }
 
 #[cfg(test)]

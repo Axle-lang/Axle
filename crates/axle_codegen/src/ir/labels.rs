@@ -209,6 +209,7 @@ pub const MATCH_CHECK_PREFIX: &str = "match_check_";
 pub const OBJ_FILE_WINDOWS: &str = "module.obj";
 pub const OBJ_FILE_UNIX: &str = "module.o";
 pub const BUILD_DIR_PREFIX: &str = "build_";
+pub const BUILD_BASE_DIR: &str = "axle_build";
 
 // ============================================================================
 // Linker Configuration
@@ -235,6 +236,7 @@ pub const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
 
 // Unix-specific flags
 pub const LINKER_ENTRY_POINT_UNIX: &str = "-e";
+pub const LINKER_MAIN_SYMBOL: &str = "main";
 pub const LINKER_OUTPUT_UNIX: &str = "-o";
 
 pub const STDLIB_SOURCE_PREFIX: &str = "std/";

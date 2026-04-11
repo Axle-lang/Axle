@@ -11,7 +11,7 @@
 //! - `loop_context` — break/continue target blocks (stack for nested loops)
 //! - `defer_stack` — deferred cleanup operations in LIFO order
 
-use crate::error::{internal_err, CodegenError};
+use crate::error::CodegenError;
 use crate::runtime::functions::declare_runtime_functions;
 use crate::runtime::stdlib_ffi;
 use crate::scope::ScopeStack;
@@ -235,17 +235,7 @@ impl<'ctx> Codegen<'ctx> {
         }
 
         // Type information missing: likely a semantic analysis error
-        Err(self.type_lookup_error(expr))
-    }
-
-    /// Helper: Format a detailed error when expression type information is missing.
-    /// Includes expression kind for debugging semantic analysis issues.
-    fn type_lookup_error(&self, expr: &axle_ast::Expression) -> CodegenError {
-        internal_err(format!(
-            "Type not found for expression at byte offset {} (kind: {:?}). \
-                This usually means semantic analysis didn't populate type information.",
-            expr.span.start, expr.kind
-        ))
+        Err(crate::error::type_not_found_err(expr))
     }
 
     /// Compile a program and return LLVM IR as a string.
@@ -255,37 +245,12 @@ impl<'ctx> Codegen<'ctx> {
         self.verify().map_err(|e| vec![e])?;
         Ok(self.module().print_to_string().to_string())
     }
-
-    /// Compile a program and emit directly to a native binary.
-    /// This method orchestrates compile() → verify() → module_to_binary().
-    pub fn compile_to_binary(
-        &mut self,
-        program: &Program,
-        output: &std::path::Path,
-    ) -> Result<(), Vec<CodegenError>> {
-        self.compile(program)?;
-        self.verify().map_err(|e| vec![e])?;
-        crate::emit::module_to_binary(self.context, self.module(), output).map_err(|e| {
-            vec![CodegenError::LlvmError {
-                message: format!("Failed to emit binary: {}", e),
-            }]
-        })
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_ast::{Program, Span};
-
-    /// Test that an empty program compiles without errors.
-    #[test]
-    fn test_codegen_empty_program() {
-        let context = Context::create();
-        let mut codegen = Codegen::new(&context, "test");
-        let program = Program::empty(Span::dummy());
-        assert!(codegen.compile(&program).is_ok());
-    }
 
     /// Test that module verification passes for an empty program.
     #[test]

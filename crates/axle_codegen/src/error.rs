@@ -113,3 +113,15 @@ pub fn internal_err(message: impl Into<String>) -> CodegenError {
         message: message.into(),
     }
 }
+
+/// Helper: Format a detailed error when expression type information is missing.
+///
+/// Used when the type map doesn't contain type information for an expression,
+/// which indicates the semantic analysis phase did not properly resolve the type.
+pub fn type_not_found_err(expr: &axle_ast::Expression) -> CodegenError {
+    internal_err(format!(
+        "Type not found for expression at byte offset {} (kind: {:?}). \
+         This usually means semantic analysis didn't populate type information.",
+        expr.span.start, expr.kind
+    ))
+}

@@ -64,10 +64,11 @@ pub fn declare_stdlib_imports<'ctx>(
     functions
 }
 
-/// Build a stdlib source path from a module name.
+/// Build a stdlib source path from a module name (test helper).
 ///
 /// Convenience helper to construct source strings with proper prefix.
 /// Example: `stdlib_source("io")` → `"std/io"`
+#[cfg(test)]
 pub fn stdlib_source(module: &str) -> String {
     format!("{}{}", labels::STDLIB_SOURCE_PREFIX, module)
 }

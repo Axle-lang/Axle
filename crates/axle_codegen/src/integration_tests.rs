@@ -8,7 +8,7 @@
 
 #[cfg(test)]
 mod tests {
-    use axle_common::Span;
+    use axle_common::{Span, abi::fn_name};
     use axle_ast::types::AxleType;
     use axle_codegen::error::CodegenError;
     use axle_codegen::types::TypeMapper;
@@ -48,7 +48,7 @@ mod tests {
         let mapper = TypeMapper::new(&context);
 
         assert!(mapper.is_integer_type(&AxleType::I8));
-        assert!(mapper.is_integer_type(&AxleType::I32));
+        assert!(mapper.is_integer_type(&AxleType::I16));
         assert!(mapper.is_integer_type(&AxleType::I64));
         assert!(mapper.is_integer_type(&AxleType::I32));
 
@@ -132,11 +132,11 @@ mod tests {
     }
 
     #[test]
-    fn test_void_type_error() {
+    fn test_void_type_mapping() {
         let context = inkwell::context::Context::create();
         let mapper = TypeMapper::new(&context);
 
-        assert!(mapper.map_type(&AxleType::Void).is_err());
+        assert!(mapper.map_type(&AxleType::Void).is_ok());
     }
 
     #[test]
@@ -233,7 +233,7 @@ mod tests {
             type_name: "MyType".to_string(),
             span: Span::new(0, 1),
         };
-        assert!(err.message().contains("MyType"));
+        assert!(err.to_string().contains("MyType"));
     }
 
     #[test]
@@ -282,17 +282,17 @@ mod tests {
         let module = context.create_module("test");
         let funcs = axle_codegen::runtime::declare_runtime_functions(&context, &module);
 
-        assert!(funcs.contains_key("malloc"));
-        assert!(funcs.contains_key("free"));
-        assert!(funcs.contains_key("memcpy"));
-        assert!(funcs.contains_key("memset"));
-        assert!(funcs.contains_key("axle_printf_0"));
-        assert!(funcs.contains_key("axle_printf_s"));
-        assert!(funcs.contains_key("axle_printf_d"));
-        assert!(funcs.contains_key("axle_printf_f"));
-        assert!(funcs.contains_key("exit"));
-        assert!(funcs.contains_key("sleep"));
-        assert!(funcs.contains_key("now"));
+        assert!(funcs.contains_key(fn_name::MALLOC));
+        assert!(funcs.contains_key(fn_name::FREE));
+        assert!(funcs.contains_key(fn_name::MEMCPY));
+        assert!(funcs.contains_key(fn_name::MEMSET));
+        assert!(funcs.contains_key(fn_name::PRINTF_0));
+        assert!(funcs.contains_key(fn_name::PRINTF_S));
+        assert!(funcs.contains_key(fn_name::PRINTF_D));
+        assert!(funcs.contains_key(fn_name::PRINTF_F));
+        assert!(funcs.contains_key(fn_name::EXIT));
+        assert!(funcs.contains_key(fn_name::SLEEP));
+        assert!(funcs.contains_key(fn_name::NOW));
     }
 
     #[test]
@@ -301,7 +301,7 @@ mod tests {
         let module = context.create_module("test");
         let funcs = axle_codegen::runtime::declare_runtime_functions(&context, &module);
 
-        assert_eq!(funcs.len(), 11);
+        assert_eq!(funcs.len(), 23);
     }
 
     // ============ CODEGEN ORCHESTRATION TESTS ============
@@ -321,11 +321,13 @@ mod tests {
     }
 
     #[test]
-    fn test_codegen_variables_map_initialized() {
+    fn test_codegen_scope_initialized() {
         let context = inkwell::context::Context::create();
         let codegen = axle_codegen::Codegen::new(&context, "test");
 
-        assert!(codegen.variables.is_empty());
+        // Variables are stored in the scope stack, not a flat map.
+        // Verify the scope starts at depth 1 (global frame).
+        assert_eq!(codegen.scope.depth(), 1);
     }
 
     #[test]

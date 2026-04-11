@@ -52,7 +52,9 @@ pub fn module_to_binary(
     link_to_executable(&obj_file, output)?;
 
     // Clean up temporary directory
-    let _ = fs::remove_dir_all(&temp_dir);
+    if let Err(e) = fs::remove_dir_all(&temp_dir) {
+        eprintln!("Warning: Failed to clean up temporary directory {:?}: {}", temp_dir, e);
+    }
     Ok(())
 }
 
@@ -151,7 +153,7 @@ fn link_to_executable(obj_file: &Path, output: &Path) -> Result<(), CodegenError
 
 /// Create a temporary directory for build artifacts.
 fn create_temp_dir() -> Result<PathBuf, CodegenError> {
-    let temp_base = std::env::temp_dir().join("axle_build");
+    let temp_base = std::env::temp_dir().join(labels::BUILD_BASE_DIR);
 
     // Create base temp directory if it doesn't exist
     fs::create_dir_all(&temp_base)
@@ -207,7 +209,7 @@ fn configure_unix_linker(
     cmd.arg(labels::LINKER_OUTPUT_UNIX);
     cmd.arg(output);
     cmd.arg(labels::LINKER_ENTRY_POINT_UNIX);
-    cmd.arg("main");
+    cmd.arg(labels::LINKER_MAIN_SYMBOL);
 }
 
 /// Find LLVM linker (`lld-link` on Windows, `lld` on Unix).

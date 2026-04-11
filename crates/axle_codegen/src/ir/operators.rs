@@ -78,6 +78,48 @@ impl<'ctx> Codegen<'ctx> {
         }
     }
 
+    /// Helper: Emit a binary integer operation, handling the common map/map_err pattern.
+    fn emit_int_binop<F>(
+        &self,
+        f: F,
+        error_msg: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError>
+    where
+        F: FnOnce(&inkwell::builder::Builder<'ctx>) -> Result<inkwell::values::IntValue<'ctx>, inkwell::builder::BuilderError>,
+    {
+        f(&self.builder)
+            .map(|v| v.into())
+            .map_err(|_| llvm_err(error_msg))
+    }
+
+    /// Helper: Emit a binary float operation (arithmetic), handling the common map/map_err pattern.
+    fn emit_float_binop<F>(
+        &self,
+        f: F,
+        error_msg: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError>
+    where
+        F: FnOnce(&inkwell::builder::Builder<'ctx>) -> Result<inkwell::values::FloatValue<'ctx>, inkwell::builder::BuilderError>,
+    {
+        f(&self.builder)
+            .map(|v| v.into())
+            .map_err(|_| llvm_err(error_msg))
+    }
+
+    /// Helper: Emit a binary float comparison, which returns IntValue (i1), handling the common map/map_err pattern.
+    fn emit_float_cmp<F>(
+        &self,
+        f: F,
+        error_msg: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError>
+    where
+        F: FnOnce(&inkwell::builder::Builder<'ctx>) -> Result<inkwell::values::IntValue<'ctx>, inkwell::builder::BuilderError>,
+    {
+        f(&self.builder)
+            .map(|v| v.into())
+            .map_err(|_| llvm_err(error_msg))
+    }
+
     /// Integer binary operations: arithmetic, comparison, bitwise, logical
     pub fn codegen_integer_binary_op(
         &self,
@@ -90,105 +132,31 @@ impl<'ctx> Codegen<'ctx> {
 
         match op {
             // Arithmetic
-            BinaryOp::Add => self
-                .builder
-                .build_int_add(l, r, labels::ADD)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_ADD)),
-            BinaryOp::Sub => self
-                .builder
-                .build_int_sub(l, r, labels::SUB)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_SUB)),
-            BinaryOp::Mul => self
-                .builder
-                .build_int_mul(l, r, labels::MUL)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_MUL)),
-            BinaryOp::Div => self
-                .builder
-                .build_int_signed_div(l, r, labels::DIV)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_DIV)),
-            BinaryOp::Mod => self
-                .builder
-                .build_int_signed_rem(l, r, labels::MOD_)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_MOD)),
+            BinaryOp::Add => self.emit_int_binop(|b| b.build_int_add(l, r, labels::ADD), error_messages::ERR_INT_ADD),
+            BinaryOp::Sub => self.emit_int_binop(|b| b.build_int_sub(l, r, labels::SUB), error_messages::ERR_INT_SUB),
+            BinaryOp::Mul => self.emit_int_binop(|b| b.build_int_mul(l, r, labels::MUL), error_messages::ERR_INT_MUL),
+            BinaryOp::Div => self.emit_int_binop(|b| b.build_int_signed_div(l, r, labels::DIV), error_messages::ERR_INT_DIV),
+            BinaryOp::Mod => self.emit_int_binop(|b| b.build_int_signed_rem(l, r, labels::MOD_), error_messages::ERR_INT_MOD),
             // Comparison
-            BinaryOp::Eq => self
-                .builder
-                .build_int_compare(inkwell::IntPredicate::EQ, l, r, labels::EQ)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_CMP)),
-            BinaryOp::NotEq => self
-                .builder
-                .build_int_compare(inkwell::IntPredicate::NE, l, r, labels::NE)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_CMP)),
-            BinaryOp::Less => self
-                .builder
-                .build_int_compare(inkwell::IntPredicate::SLT, l, r, labels::LT)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_CMP)),
-            BinaryOp::LessEq => self
-                .builder
-                .build_int_compare(inkwell::IntPredicate::SLE, l, r, labels::LE)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_CMP)),
-            BinaryOp::Greater => self
-                .builder
-                .build_int_compare(inkwell::IntPredicate::SGT, l, r, labels::GT)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_CMP)),
-            BinaryOp::GreaterEq => self
-                .builder
-                .build_int_compare(inkwell::IntPredicate::SGE, l, r, labels::GE)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_CMP)),
+            BinaryOp::Eq => self.emit_int_binop(|b| b.build_int_compare(inkwell::IntPredicate::EQ, l, r, labels::EQ), error_messages::ERR_INT_CMP),
+            BinaryOp::NotEq => self.emit_int_binop(|b| b.build_int_compare(inkwell::IntPredicate::NE, l, r, labels::NE), error_messages::ERR_INT_CMP),
+            BinaryOp::Less => self.emit_int_binop(|b| b.build_int_compare(inkwell::IntPredicate::SLT, l, r, labels::LT), error_messages::ERR_INT_CMP),
+            BinaryOp::LessEq => self.emit_int_binop(|b| b.build_int_compare(inkwell::IntPredicate::SLE, l, r, labels::LE), error_messages::ERR_INT_CMP),
+            BinaryOp::Greater => self.emit_int_binop(|b| b.build_int_compare(inkwell::IntPredicate::SGT, l, r, labels::GT), error_messages::ERR_INT_CMP),
+            BinaryOp::GreaterEq => self.emit_int_binop(|b| b.build_int_compare(inkwell::IntPredicate::SGE, l, r, labels::GE), error_messages::ERR_INT_CMP),
             // Logical: && and || on ints (treat as bitwise AND/OR)
-            BinaryOp::And => self
-                .builder
-                .build_and(l, r, labels::AND)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_AND)),
-            BinaryOp::Or => self
-                .builder
-                .build_or(l, r, labels::OR)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_OR)),
+            BinaryOp::And => self.emit_int_binop(|b| b.build_and(l, r, labels::AND), error_messages::ERR_INT_AND),
+            BinaryOp::Or => self.emit_int_binop(|b| b.build_or(l, r, labels::OR), error_messages::ERR_INT_OR),
             // Bitwise
-            BinaryOp::BitAnd => self
-                .builder
-                .build_and(l, r, labels::BITAND)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_AND)),
-            BinaryOp::BitOr => self
-                .builder
-                .build_or(l, r, labels::BITOR)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_OR)),
-            BinaryOp::BitXor => self
-                .builder
-                .build_xor(l, r, labels::BITXOR)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_XOR)),
+            BinaryOp::BitAnd => self.emit_int_binop(|b| b.build_and(l, r, labels::BITAND), error_messages::ERR_INT_AND),
+            BinaryOp::BitOr => self.emit_int_binop(|b| b.build_or(l, r, labels::BITOR), error_messages::ERR_INT_OR),
+            BinaryOp::BitXor => self.emit_int_binop(|b| b.build_xor(l, r, labels::BITXOR), error_messages::ERR_INT_XOR),
             // Shifts
-            BinaryOp::ShiftLeft => self
-                .builder
-                .build_left_shift(l, r, labels::SHL)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_SHL)),
-            BinaryOp::ShiftRight => self
-                .builder
-                .build_right_shift(l, r, true, labels::SHR) // true = arithmetic shift
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_INT_SHR)),
+            BinaryOp::ShiftLeft => self.emit_int_binop(|b| b.build_left_shift(l, r, labels::SHL), error_messages::ERR_INT_SHL),
+            BinaryOp::ShiftRight => self.emit_int_binop(|b| b.build_right_shift(l, r, true, labels::SHR), error_messages::ERR_INT_SHR),
             // Range operator: allocate a struct { start: i64, end: i64 }
             // RangeInclusive shares the same layout; callers interpret the `inclusive` flag.
-            BinaryOp::Range | BinaryOp::RangeInclusive => {
-                self.build_range_struct(l.into(), r.into())
-            }
+            BinaryOp::Range | BinaryOp::RangeInclusive => self.build_range_struct(l.into(), r.into()),
         }
     }
 
@@ -204,62 +172,18 @@ impl<'ctx> Codegen<'ctx> {
 
         match op {
             // Arithmetic
-            BinaryOp::Add => self
-                .builder
-                .build_float_add(l, r, labels::FADD)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_ADD)),
-            BinaryOp::Sub => self
-                .builder
-                .build_float_sub(l, r, labels::FSUB)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_SUB)),
-            BinaryOp::Mul => self
-                .builder
-                .build_float_mul(l, r, labels::FMUL)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_MUL)),
-            BinaryOp::Div => self
-                .builder
-                .build_float_div(l, r, labels::FDIV)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_DIV)),
-            BinaryOp::Mod => self
-                .builder
-                .build_float_rem(l, r, labels::FREM)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build float mod")),
+            BinaryOp::Add => self.emit_float_binop(|b| b.build_float_add(l, r, labels::FADD), error_messages::ERR_FLOAT_ADD),
+            BinaryOp::Sub => self.emit_float_binop(|b| b.build_float_sub(l, r, labels::FSUB), error_messages::ERR_FLOAT_SUB),
+            BinaryOp::Mul => self.emit_float_binop(|b| b.build_float_mul(l, r, labels::FMUL), error_messages::ERR_FLOAT_MUL),
+            BinaryOp::Div => self.emit_float_binop(|b| b.build_float_div(l, r, labels::FDIV), error_messages::ERR_FLOAT_DIV),
+            BinaryOp::Mod => self.emit_float_binop(|b| b.build_float_rem(l, r, labels::FREM), error_messages::ERR_FLOAT_MOD),
             // Comparison
-            BinaryOp::Eq => self
-                .builder
-                .build_float_compare(inkwell::FloatPredicate::OEQ, l, r, labels::FEQ)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_CMP)),
-            BinaryOp::NotEq => self
-                .builder
-                .build_float_compare(inkwell::FloatPredicate::ONE, l, r, labels::FNE)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_CMP)),
-            BinaryOp::Less => self
-                .builder
-                .build_float_compare(inkwell::FloatPredicate::OLT, l, r, labels::FLT)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_CMP)),
-            BinaryOp::LessEq => self
-                .builder
-                .build_float_compare(inkwell::FloatPredicate::OLE, l, r, labels::FLE)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_CMP)),
-            BinaryOp::Greater => self
-                .builder
-                .build_float_compare(inkwell::FloatPredicate::OGT, l, r, labels::FGT)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_CMP)),
-            BinaryOp::GreaterEq => self
-                .builder
-                .build_float_compare(inkwell::FloatPredicate::OGE, l, r, labels::FGE)
-                .map(|v| v.into())
-                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_CMP)),
+            BinaryOp::Eq => self.emit_float_cmp(|b| b.build_float_compare(inkwell::FloatPredicate::OEQ, l, r, labels::FEQ), error_messages::ERR_FLOAT_CMP),
+            BinaryOp::NotEq => self.emit_float_cmp(|b| b.build_float_compare(inkwell::FloatPredicate::ONE, l, r, labels::FNE), error_messages::ERR_FLOAT_CMP),
+            BinaryOp::Less => self.emit_float_cmp(|b| b.build_float_compare(inkwell::FloatPredicate::OLT, l, r, labels::FLT), error_messages::ERR_FLOAT_CMP),
+            BinaryOp::LessEq => self.emit_float_cmp(|b| b.build_float_compare(inkwell::FloatPredicate::OLE, l, r, labels::FLE), error_messages::ERR_FLOAT_CMP),
+            BinaryOp::Greater => self.emit_float_cmp(|b| b.build_float_compare(inkwell::FloatPredicate::OGT, l, r, labels::FGT), error_messages::ERR_FLOAT_CMP),
+            BinaryOp::GreaterEq => self.emit_float_cmp(|b| b.build_float_compare(inkwell::FloatPredicate::OGE, l, r, labels::FGE), error_messages::ERR_FLOAT_CMP),
             // Not applicable to floats
             BinaryOp::And | BinaryOp::Or => Err(internal_err(error_messages::ERR_LOGICAL_OPS_ON_FLOATS)),
             BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor => Err(internal_err(error_messages::ERR_BITWISE_NOT_APPLICABLE_TO_FLOATS)),
@@ -338,13 +262,13 @@ impl<'ctx> Codegen<'ctx> {
                     self.builder
                         .build_int_neg(int_val, labels::NEG)
                         .map(|v| v.into())
-                        .map_err(|_| llvm_err("Failed to negate integer"))
+                        .map_err(|_| llvm_err(error_messages::ERR_INT_NEG))
                 } else if self.type_mapper.is_float_type(&result_type) {
                     let float_val = val.into_float_value();
                     self.builder
                         .build_float_neg(float_val, labels::FNEG)
                         .map(|v| v.into())
-                        .map_err(|_| llvm_err("Failed to negate float"))
+                        .map_err(|_| llvm_err(error_messages::ERR_FLOAT_NEG))
                 } else {
                     Err(CodegenError::TypeMismatch {
                         expected: "integer or float".to_string(),
@@ -358,64 +282,15 @@ impl<'ctx> Codegen<'ctx> {
                 self.builder
                     .build_not(int_val, labels::NOT)
                     .map(|v| v.into())
-                    .map_err(|_| llvm_err("Failed to logical not"))
+                    .map_err(|_| llvm_err(error_messages::ERR_LOGICAL_NOT))
             }
             UnaryOp::BitNot => {
                 let int_val = val.into_int_value();
                 self.builder
                     .build_not(int_val, labels::BITNOT)
                     .map(|v| v.into())
-                    .map_err(|_| llvm_err("Failed to bitwise not"))
+                    .map_err(|_| llvm_err(error_messages::ERR_BITWISE_NOT))
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn test_integer_add() {
-        // Tests are typically high-level since codegen requires Context + Module
-        // Individual operator tests are verified via integration tests on .axle files
-    }
-
-    #[test]
-    fn test_float_add() {
-        // See integration tests for actual codegen
-    }
-
-    #[test]
-    fn test_bitwise_and() {
-        // Bitwise AND functionality tested via sample files
-    }
-
-    #[test]
-    fn test_bitwise_or() {
-        // Bitwise OR functionality tested via sample files
-    }
-
-    #[test]
-    fn test_bitwise_xor() {
-        // Bitwise XOR functionality tested via sample files
-    }
-
-    #[test]
-    fn test_left_shift() {
-        // Left shift functionality tested via sample files
-    }
-
-    #[test]
-    fn test_right_shift() {
-        // Right shift functionality tested via sample files
-    }
-
-    #[test]
-    fn test_float_comparison() {
-        // Float comparison tested via sample files
-    }
-
-    #[test]
-    fn test_float_modulo() {
-        // Float modulo tested via sample files
     }
 }

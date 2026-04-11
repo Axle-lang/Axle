@@ -8,6 +8,17 @@ use inkwell::values::BasicValueEnum;
 impl<'ctx> Codegen<'ctx> {
     /// Codegen lambda expression: (params) => expr or (params) => { block }.
     /// MVP: Creates an anonymous function without variable capture.
+    ///
+    /// # TODO(closures): Full closure implementation
+    ///
+    /// Current limitation: No variable capture — closures cannot reference outer scope variables.
+    ///
+    /// Complete implementation steps:
+    /// 1. **Free variable analysis**: Scan lambda body AST, identify variables not in lambda params
+    /// 2. **Environment struct generation**: Create struct type {captured_var1: T1, ...} for each unique capture set
+    /// 3. **Closure object creation**: Generate closure struct {fn_ptr: i8*, env_ptr: i8*} as the lambda value
+    /// 4. **Call site handling**: When calling a closure, extract fn_ptr, pass env_ptr as hidden first parameter
+    /// 5. **Async closure support**: For async lambdas, wrap in Future; coordinate with async/await codegen
     pub fn codegen_lambda(
         &mut self,
         params: &[axle_ast::LambdaParam],
@@ -15,10 +26,6 @@ impl<'ctx> Codegen<'ctx> {
         _is_async: bool,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         // MVP: Create an anonymous function (without capture support)
-        // TODO: Full implementation requires:
-        // 1. Analyze free variables in the lambda
-        // 2. Create environment struct to capture them
-        // 3. Generate closure struct { fn_ptr, env_ptr }
 
         // For MVP, we'll create a simple function without captures
 

@@ -6,7 +6,6 @@ use crate::codegen::Codegen;
 use crate::error::{internal_err, llvm_err, CodegenError};
 use crate::ir::error_messages;
 use axle_ast::{Expression, Statement};
-use axle_common::abi::fn_name;
 use axle_common::NodeKey;
 use inkwell::values::BasicValueEnum;
 
@@ -81,15 +80,9 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Codegen for free statements.
-    pub(crate) fn codegen_free(&mut self, expr: &axle_ast::Expression) -> Result<(), CodegenError> {
+    pub(crate) fn codegen_free(&mut self, expr: &Expression) -> Result<(), CodegenError> {
         let ptr = self.codegen_expression(expr)?;
-        let free_fn = self.get_runtime_function(fn_name::FREE)?;
-
-        self.builder
-            .build_call(free_fn, &[ptr.into()], "")
-            .map_err(|_| llvm_err(error_messages::ERR_EMIT_FREE))?;
-
-        Ok(())
+        self.emit_free_ptr(ptr.into_pointer_value(), "", error_messages::ERR_EMIT_FREE)
     }
 
     /// Emit deferred cleanup operations in LIFO order and pop the defer frame.

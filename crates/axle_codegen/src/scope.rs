@@ -5,7 +5,6 @@
 //! This supports proper variable shadowing and scope isolation.
 
 use crate::error::CodegenError;
-use crate::ir::labels;
 use axle_common::Span;
 use inkwell::values::PointerValue;
 use std::collections::HashMap;
@@ -35,11 +34,7 @@ impl<'ctx> ScopeStack<'ctx> {
     /// Returns the popped frame or None if only global frame remains.
     pub(crate) fn pop(&mut self) -> Option<HashMap<String, PointerValue<'ctx>>> {
         if self.frames.len() > 1 {
-            Some(
-                self.frames
-                    .pop()
-                    .expect("frames.len() > 1 verified above, so pop must succeed"),
-            )
+            self.frames.pop()
         } else {
             None
         }
@@ -82,17 +77,6 @@ impl<'ctx> ScopeStack<'ctx> {
     pub(crate) fn depth(&self) -> usize {
         self.frames.len()
     }
-
-    /// Return true if the scope stack is in a valid state (non-empty).
-    pub(crate) fn is_valid(&self) -> bool {
-        !self.frames.is_empty()
-    }
-}
-
-impl<'ctx> Default for ScopeStack<'ctx> {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 #[cfg(test)]
@@ -109,7 +93,7 @@ mod tests {
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
         let func = module.add_function("test_func", fn_type, None);
-        let entry_bb = context.append_basic_block(func, labels::ENTRY);
+        let entry_bb = context.append_basic_block(func, "entry");
         let builder = context.create_builder();
         builder.position_at_end(entry_bb);
 
@@ -145,7 +129,7 @@ mod tests {
         let i32_type = context.i32_type();
         let fn_type = i32_type.fn_type(&[], false);
         let func = module.add_function("test_shadow_func", fn_type, None);
-        let entry_bb = context.append_basic_block(func, labels::ENTRY);
+        let entry_bb = context.append_basic_block(func, "entry");
         let builder = context.create_builder();
         builder.position_at_end(entry_bb);
 
@@ -232,10 +216,10 @@ mod tests {
         }
     }
 
-    /// Test that the scope stack starts in a valid state.
+    /// Test that the scope stack starts with the initial global frame.
     #[test]
-    fn test_initial_validity() {
+    fn test_initial_scope_depth() {
         let scope: ScopeStack = ScopeStack::new();
-        assert!(scope.is_valid(), "Scope should be valid on creation");
+        assert_eq!(scope.depth(), 1, "Scope should start with 1 global frame");
     }
 }

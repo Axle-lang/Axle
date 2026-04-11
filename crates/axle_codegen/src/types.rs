@@ -128,8 +128,13 @@ impl<'ctx> TypeMapper<'ctx> {
                 element_type: _,
                 size: None,
             } => {
-                // Dynamic arrays are represented as pointers; actual length tracking
-                // is handled at the runtime/semantic level
+                // TODO(dynamic-arrays): Dynamic arrays currently represented as raw pointers.
+                // Limitation: No length tracking at codegen level — length information is lost.
+                // Future implementation: Represent as {ptr<T>, i64 length} struct similar to String,
+                // or use runtime-managed heap metadata. This requires:
+                // (1) Updating codegen for array indexing to check bounds
+                // (2) Tracking length through assignments and function calls
+                // (3) Integrating with memory management (malloc/free to include length)
                 Ok(self.context.ptr_type(Default::default()).into())
             }
 
@@ -170,11 +175,20 @@ impl<'ctx> TypeMapper<'ctx> {
                 span: None,
             }),
             AxleType::Tuple(_) => Err(CodegenError::TypeMappingError {
-                message: "Tuple types not yet implemented".to_string(),
+                message: "TODO(tuple-types): Tuple types not yet implemented. \
+                           Implementation plan: (1) Define StructType for each unique tuple layout, \
+                           (2) Register in struct_types map, (3) Handle element access via GEP indices, \
+                           (4) Support tuple destructuring in pattern matching"
+                    .to_string(),
                 span: None,
             }),
             AxleType::Function { .. } => Err(CodegenError::TypeMappingError {
-                message: "Function types not yet implemented".to_string(),
+                message: "TODO(first-class-fns): Function types (first-class functions) not yet implemented. \
+                           Implementation plan: (1) Store function pointers as i8* or FunctionType values, \
+                           (2) Support function calls through function pointers, \
+                           (3) Implement closures with captured environment, \
+                           (4) Handle function type inference and generic function specialization"
+                    .to_string(),
                 span: None,
             }),
             AxleType::Error => Err(CodegenError::TypeMappingError {
@@ -200,14 +214,6 @@ impl<'ctx> TypeMapper<'ctx> {
     /// Check if a type is a pointer type.
     pub(crate) fn is_pointer_type(&self, ty: &AxleType) -> bool {
         matches!(ty, AxleType::Pointer(_))
-    }
-
-    /// Check if a type is a signed integer type.
-    pub(crate) fn is_signed(&self, ty: &AxleType) -> bool {
-        matches!(
-            ty,
-            AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64
-        )
     }
 
     /// Get the size of a type in bytes (for malloc operations).
