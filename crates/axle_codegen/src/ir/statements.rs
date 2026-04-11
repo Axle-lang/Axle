@@ -9,6 +9,7 @@
 use crate::codegen::{Codegen, DeferAction, LoopContext};
 use crate::error::CodegenError;
 use axle_ast::{ExpressionKind, Statement, StatementKind};
+use axle_common::abi::fn_name;
 use axle_common::NodeKey;
 use inkwell::values::BasicValueEnum;
 
@@ -1203,15 +1204,16 @@ impl<'ctx> Codegen<'ctx> {
         }
     }
 
-    /// Codegen for for-each loops (for (var item in collection)) — deprecated, use for-of.
-    #[allow(dead_code)]
+    /// Codegen for for-each loops (iterate over collection values).
+    /// For-each is semantically equivalent to for-of in Axle (iterates over values, not indices).
     fn codegen_for_each(
         &mut self,
         variable: &str,
         iterable: &axle_ast::Expression,
         body: &axle_ast::Block,
     ) -> Result<(), CodegenError> {
-        // MVP: Implement as for-of (iterate over values)
+        // For-each iterates over collection values (same as for-of).
+        // Delegates to for-of with the variable name as the pattern.
         self.codegen_for_of(
             &axle_ast::ForPattern::Identifier(variable.to_string()),
             iterable,
@@ -1360,8 +1362,8 @@ impl<'ctx> Codegen<'ctx> {
     /// Codegen for free statements.
     fn codegen_free(&mut self, expr: &axle_ast::Expression) -> Result<(), CodegenError> {
         let ptr = self.codegen_expression(expr)?;
-        let free_fn = self.runtime_fns.get("free").ok_or(CodegenError::Internal {
-            message: "Free function not available".to_string(),
+        let free_fn = self.runtime_fns.get(fn_name::FREE).ok_or(CodegenError::Internal {
+            message: format!("{} function not available", fn_name::FREE),
         })?;
 
         self.builder
@@ -1377,8 +1379,8 @@ impl<'ctx> Codegen<'ctx> {
     fn emit_defers(&mut self) -> Result<(), CodegenError> {
         if let Some(defer_frame) = self.defer_stack.last() {
             for defer in defer_frame.iter().rev() {
-                let free_fn = self.runtime_fns.get("free").ok_or(CodegenError::Internal {
-                    message: "Free function not available".to_string(),
+                let free_fn = self.runtime_fns.get(fn_name::FREE).ok_or(CodegenError::Internal {
+                    message: format!("{} function not available", fn_name::FREE),
                 })?;
 
                 self.builder

@@ -1,6 +1,7 @@
 use crate::codegen::Codegen;
 use crate::error::CodegenError;
 use axle_ast::Expression;
+use axle_common::abi::fn_name;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
@@ -38,10 +39,10 @@ impl<'ctx> Codegen<'ctx> {
         // Call malloc runtime function
         let malloc_fn = self
             .runtime_fns
-            .get("malloc")
+            .get(fn_name::MALLOC)
             .copied()
             .ok_or(CodegenError::Internal {
-                message: "malloc runtime function not declared".to_string(),
+                message: format!("{} runtime function not declared", fn_name::MALLOC),
             })?;
 
         let malloc_result = self
@@ -83,10 +84,10 @@ impl<'ctx> Codegen<'ctx> {
         // Call arena_allocate runtime function
         let arena_fn =
             self.runtime_fns
-                .get("arena_allocate")
+                .get(fn_name::ARENA_ALLOCATE)
                 .copied()
                 .ok_or(CodegenError::Internal {
-                    message: "arena_allocate runtime function not declared".to_string(),
+                    message: format!("{} runtime function not declared", fn_name::ARENA_ALLOCATE),
                 })?;
 
         let result = self
@@ -113,10 +114,10 @@ impl<'ctx> Codegen<'ctx> {
 
         let refcount_fn =
             self.runtime_fns
-                .get("refcount_increment")
+                .get(fn_name::REFCOUNT_INCREMENT)
                 .copied()
                 .ok_or(CodegenError::Internal {
-                    message: "refcount_increment runtime function not declared".to_string(),
+                    message: format!("{} runtime function not declared", fn_name::REFCOUNT_INCREMENT),
                 })?;
 
         self.builder
@@ -137,10 +138,10 @@ impl<'ctx> Codegen<'ctx> {
 
         let refcount_fn =
             self.runtime_fns
-                .get("refcount_decrement")
+                .get(fn_name::REFCOUNT_DECREMENT)
                 .copied()
                 .ok_or(CodegenError::Internal {
-                    message: "refcount_decrement runtime function not declared".to_string(),
+                    message: format!("{} runtime function not declared", fn_name::REFCOUNT_DECREMENT),
                 })?;
 
         self.builder

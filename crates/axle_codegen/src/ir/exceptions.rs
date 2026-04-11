@@ -1,6 +1,7 @@
 use crate::codegen::Codegen;
 use crate::error::CodegenError;
 use axle_ast::Expression;
+use axle_common::abi::fn_name;
 
 impl<'ctx> Codegen<'ctx> {
     /// Codegen throw statement.
@@ -10,10 +11,10 @@ impl<'ctx> Codegen<'ctx> {
         // Call runtime throw function
         let throw_fn = self
             .runtime_fns
-            .get("throw")
+            .get(fn_name::THROW)
             .copied()
             .ok_or(CodegenError::Internal {
-                message: "throw runtime function not declared".to_string(),
+                message: format!("{} runtime function not declared", fn_name::THROW),
             })?;
 
         // Convert exception value to a pointer if needed

@@ -97,20 +97,72 @@ mod tests {
     /// Test basic variable definition and lookup.
     #[test]
     fn test_define_and_lookup() {
-        let _scope: ScopeStack = ScopeStack::new();
-        // Variable binding requires actual LLVM PointerValue types
-        // which are tested at the codegen integration level.
-        // This test verifies that the scope stack structure is valid.
-        assert!(true);
+        use inkwell::context::Context;
+
+        let context = Context::create();
+        let module = context.create_module("test");
+        let i32_type = context.i32_type();
+        let fn_type = i32_type.fn_type(&[], false);
+        let func = module.add_function("test_func", fn_type, None);
+        let entry_bb = context.append_basic_block(func, "entry");
+        let builder = context.create_builder();
+        builder.position_at_end(entry_bb);
+
+        // Create a dummy PointerValue via alloca
+        let dummy_val = builder.build_alloca(i32_type, "x").map_err(|_| ()).unwrap().into();
+
+        let mut scope: ScopeStack = ScopeStack::new();
+        scope.define("x".to_string(), dummy_val);
+
+        // Lookup should find the defined variable
+        let result = scope.lookup("x");
+        assert!(result.is_some(), "Variable 'x' should be found after define");
+
+        // Lookup an undefined variable should return None
+        let result = scope.lookup("undefined");
+        assert!(result.is_none(), "Undefined variable should not be found");
     }
 
     /// Test that shadowing works correctly.
     #[test]
     fn test_shadowing() {
-        let _scope: ScopeStack = ScopeStack::new();
-        // Shadowing is tested at the codegen level with actual variable allocation
-        // This test just verifies the scope structure
-        assert!(true);
+        use inkwell::context::Context;
+
+        let context = Context::create();
+        let module = context.create_module("test");
+        let i32_type = context.i32_type();
+        let fn_type = i32_type.fn_type(&[], false);
+        let func = module.add_function("test_shadow_func", fn_type, None);
+        let entry_bb = context.append_basic_block(func, "entry");
+        let builder = context.create_builder();
+        builder.position_at_end(entry_bb);
+
+        // Create two PointerValues via alloca
+        let val1 = builder.build_alloca(i32_type, "x_outer").map_err(|_| ()).unwrap().into();
+        let val2 = builder.build_alloca(i32_type, "x_inner").map_err(|_| ()).unwrap().into();
+
+        let mut scope: ScopeStack = ScopeStack::new();
+        scope.define("x".to_string(), val1);
+
+        // First lookup should return val1
+        let result1 = scope.lookup("x");
+        assert!(result1.is_some(), "Variable 'x' should be found in outer scope");
+
+        // Push new scope and shadow 'x'
+        scope.push();
+        scope.define("x".to_string(), val2);
+
+        // Lookup should find val2 (inner scope)
+        let result2 = scope.lookup("x");
+        assert!(result2.is_some(), "Variable 'x' should be found in inner scope");
+
+        // Pop inner scope
+        let pop_result = scope.pop();
+        assert!(pop_result.is_some(), "Pop should succeed");
+
+        // Lookup should find val1 again (outer scope)
+        let result3 = scope.lookup("x");
+        assert!(result3.is_some(), "Variable 'x' should be found back in outer scope after pop");
     }
 
     /// Test push and pop frame management.

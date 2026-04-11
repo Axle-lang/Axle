@@ -2,6 +2,7 @@ use crate::codegen::Codegen;
 use crate::error::CodegenError;
 use axle_ast::expression::StringPart;
 use axle_ast::Expression;
+use axle_common::abi::fn_name;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
@@ -99,10 +100,10 @@ impl<'ctx> Codegen<'ctx> {
         // Call concat function
         let concat_fn =
             self.runtime_fns
-                .get("axle_string_concat")
+                .get(fn_name::STRING_CONCAT)
                 .copied()
                 .ok_or(CodegenError::Internal {
-                    message: "axle_string_concat runtime function not declared".to_string(),
+                    message: format!("{} runtime function not declared", fn_name::STRING_CONCAT),
                 })?;
 
         let result = self
@@ -131,10 +132,10 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let to_string_fn =
             self.runtime_fns
-                .get("axle_i64_to_string")
+                .get(fn_name::I64_TO_STRING)
                 .copied()
                 .ok_or(CodegenError::Internal {
-                    message: "axle_i64_to_string runtime function not declared".to_string(),
+                    message: format!("{} runtime function not declared", fn_name::I64_TO_STRING),
                 })?;
 
         let result = self
@@ -159,10 +160,10 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let to_string_fn =
             self.runtime_fns
-                .get("axle_f64_to_string")
+                .get(fn_name::F64_TO_STRING)
                 .copied()
                 .ok_or(CodegenError::Internal {
-                    message: "axle_f64_to_string runtime function not declared".to_string(),
+                    message: format!("{} runtime function not declared", fn_name::F64_TO_STRING),
                 })?;
 
         let result = self
@@ -187,10 +188,10 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let to_string_fn =
             self.runtime_fns
-                .get("axle_bool_to_string")
+                .get(fn_name::BOOL_TO_STRING)
                 .copied()
                 .ok_or(CodegenError::Internal {
-                    message: "axle_bool_to_string runtime function not declared".to_string(),
+                    message: format!("{} runtime function not declared", fn_name::BOOL_TO_STRING),
                 })?;
 
         let result = self
@@ -215,10 +216,10 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let to_string_fn =
             self.runtime_fns
-                .get("axle_char_to_string")
+                .get(fn_name::CHAR_TO_STRING)
                 .copied()
                 .ok_or(CodegenError::Internal {
-                    message: "axle_char_to_string runtime function not declared".to_string(),
+                    message: format!("{} runtime function not declared", fn_name::CHAR_TO_STRING),
                 })?;
 
         let result = self

@@ -260,18 +260,86 @@ mod tests {
     use inkwell::context::Context;
 
     #[test]
-    fn test_switch_codegen_structure() {
+    fn test_switch_creates_valid_blocks() {
         let context = Context::create();
-        let _codegen = Codegen::new(&context, "test");
-        // Detailed switch tests require function context setup
-        assert!(true);
+        let mut codegen = Codegen::new(&context, "test");
+
+        // Set up a minimal function context
+        let i32_type = context.i32_type();
+        let fn_type = i32_type.fn_type(&[], false);
+        let func = codegen.module.add_function("test_switch", fn_type, None);
+        let entry_bb = context.append_basic_block(func, "entry");
+        codegen.builder.position_at_end(entry_bb);
+        codegen.current_function = Some(func);
+
+        // Create a simple switch expression
+        let switch_expr = Expression::with_type(
+            axle_ast::ExpressionKind::IntLiteral(42),
+            axle_ast::Span::new(0, 2),
+            axle_ast::AxleType::I32,
+        );
+
+        // Create a simple case
+        let case_expr = Expression::with_type(
+            axle_ast::ExpressionKind::IntLiteral(42),
+            axle_ast::Span::new(0, 2),
+            axle_ast::AxleType::I32,
+        );
+        let case = axle_ast::SwitchCase {
+            value: case_expr,
+            body: axle_ast::Block {
+                statements: vec![],
+                span: axle_ast::Span::dummy(),
+            },
+            span: axle_ast::Span::dummy(),
+        };
+
+        // Attempt switch codegen—should not crash
+        let result = codegen.codegen_switch(&switch_expr, &[case], &None);
+        assert!(result.is_ok(), "Switch codegen should succeed with valid case");
     }
 
     #[test]
-    fn test_match_codegen_structure() {
+    fn test_match_expression_structure() {
         let context = Context::create();
-        let _codegen = Codegen::new(&context, "test");
-        // Detailed match tests require function context setup
-        assert!(true);
+        let mut codegen = Codegen::new(&context, "test");
+
+        // Set up minimal function context
+        let i32_type = context.i32_type();
+        let fn_type = i32_type.fn_type(&[], false);
+        let func = codegen.module.add_function("test_match", fn_type, None);
+        let entry_bb = context.append_basic_block(func, "entry");
+        codegen.builder.position_at_end(entry_bb);
+        codegen.current_function = Some(func);
+
+        // Create a match expression with one arm
+        let match_val = Expression::with_type(
+            axle_ast::ExpressionKind::IntLiteral(1),
+            axle_ast::Span::new(0, 1),
+            axle_ast::AxleType::I32,
+        );
+
+        // Create one arm with a literal pattern
+        let pattern_expr = Expression::with_type(
+            axle_ast::ExpressionKind::IntLiteral(1),
+            axle_ast::Span::new(0, 1),
+            axle_ast::AxleType::I32,
+        );
+        let arm_pattern = axle_ast::Pattern::Literal(pattern_expr);
+        let arm_expr = Expression::with_type(
+            axle_ast::ExpressionKind::IntLiteral(100),
+            axle_ast::Span::new(0, 3),
+            axle_ast::AxleType::I32,
+        );
+
+        let arm = axle_ast::MatchArm {
+            pattern: arm_pattern,
+            body: arm_expr,
+            span: axle_ast::Span::dummy(),
+        };
+
+        // Attempt match codegen—should produce a valid value
+        let result = codegen.codegen_match(&match_val, &[arm]);
+        assert!(result.is_ok(), "Match expression should succeed with valid arm");
     }
 }

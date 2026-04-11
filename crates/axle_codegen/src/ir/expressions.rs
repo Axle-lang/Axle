@@ -11,6 +11,7 @@
 use crate::codegen::Codegen;
 use crate::error::CodegenError;
 use axle_ast::{AxleType, Expression, ExpressionKind};
+use axle_common::abi::fn_name;
 use axle_common::NodeKey;
 use inkwell::values::BasicValueEnum;
 
@@ -282,6 +283,121 @@ impl<'ctx> Codegen<'ctx> {
         }
     }
 
+    /// Resolve printf variant: determine format string and function name based on type.
+    /// Returns (format_str_value, printf_arg, printf_fn_name)
+    fn resolve_printf_variant(
+        &mut self,
+        arg_type: &AxleType,
+        arg_value: BasicValueEnum<'ctx>,
+    ) -> Result<(BasicValueEnum<'ctx>, BasicValueEnum<'ctx>, &'static str), CodegenError> {
+        match arg_type {
+            AxleType::I32 => {
+                let fmt = self.codegen_string_literal("%d")?;
+                Ok((fmt, arg_value, fn_name::PRINTF_D))
+            }
+            AxleType::I64 => {
+                let fmt = self.codegen_string_literal("%ld")?;
+                Ok((fmt, arg_value, fn_name::PRINTF_D))
+            }
+            AxleType::F32 => {
+                let fmt = self.codegen_string_literal("%f")?;
+                Ok((fmt, arg_value, fn_name::PRINTF_F))
+            }
+            AxleType::F64 => {
+                let fmt = self.codegen_string_literal(FMT_F64_PRECISION)?;
+                Ok((fmt, arg_value, fn_name::PRINTF_F))
+            }
+            AxleType::Boolean => {
+                let fmt = self.codegen_string_literal("%d")?;
+                Ok((fmt, arg_value, fn_name::PRINTF_D))
+            }
+            AxleType::Char => {
+                let fmt = self.codegen_string_literal("%c")?;
+                Ok((fmt, arg_value, fn_name::PRINTF_D))
+            }
+            AxleType::String => {
+                let fmt = self.codegen_string_literal("%s")?;
+                let string_ptr = arg_value.into_struct_value();
+                let ptr_val = self
+                    .builder
+                    .build_extract_value(string_ptr, 0, "str_ptr")
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: "Failed to extract string pointer".to_string(),
+                    })?;
+                Ok((fmt, ptr_val, fn_name::PRINTF_S))
+            }
+            _ => Err(CodegenError::Internal {
+                message: format!("print() does not support type {:?}", arg_type),
+            }),
+        }
+    }
+
+    /// Emit a printf call with format and argument.
+    fn emit_printf_call(
+        &mut self,
+        format_str: BasicValueEnum<'ctx>,
+        printf_arg: BasicValueEnum<'ctx>,
+        printf_fn_name: &str,
+    ) -> Result<(), CodegenError> {
+        // Extract format string pointer from struct (first field)
+        let format_struct = format_str.into_struct_value();
+        let format_ptr = self
+            .builder
+            .build_extract_value(format_struct, 0, "fmt_ptr")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to extract format string pointer".to_string(),
+            })?;
+
+        // Get the appropriate printf function and call it
+        let printf_fn = self
+            .runtime_fns
+            .get(printf_fn_name)
+            .copied()
+            .ok_or(CodegenError::Internal {
+                message: format!("{} runtime function not declared", printf_fn_name),
+            })?;
+
+        self.builder
+            .build_call(
+                printf_fn,
+                &[format_ptr.into(), printf_arg.into()],
+                "axle_printf_call",
+            )
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to emit printf call".to_string(),
+            })?;
+
+        Ok(())
+    }
+
+    /// Emit a newline via printf (for println).
+    fn emit_newline(&mut self) -> Result<(), CodegenError> {
+        let printf_0_fn = self
+            .runtime_fns
+            .get(fn_name::PRINTF_0)
+            .copied()
+            .ok_or(CodegenError::Internal {
+                message: format!("{} runtime function not declared", fn_name::PRINTF_0),
+            })?;
+
+        let newline_fmt = self.codegen_string_literal("\n")?;
+        let newline_struct = newline_fmt.into_struct_value();
+        let newline_ptr = self
+            .builder
+            .build_extract_value(newline_struct, 0, "nl_ptr")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to extract newline pointer".to_string(),
+            })?;
+
+        self.builder
+            .build_call(printf_0_fn, &[newline_ptr.into()], "axle_printf_nl")
+            .map_err(|_| CodegenError::LlvmError {
+                message: "Failed to emit printf_0 newline call".to_string(),
+            })?;
+
+        Ok(())
+    }
+
     /// Emit printf call for print/println builtin.
     fn codegen_print_builtin(
         &mut self,
@@ -303,7 +419,6 @@ impl<'ctx> Codegen<'ctx> {
         let arg = &args[0];
         let arg_value = self.codegen_expression(arg)?;
 
-        // Determine format string and convert argument based on type
         // Look up the type from the type_map using the expression's span
         let arg_type = self
             .type_map
@@ -313,102 +428,13 @@ impl<'ctx> Codegen<'ctx> {
                 message: "print() argument type not resolved in type map".to_string(),
             })?;
 
-        let (format_str, printf_arg, printf_fn_name) = match &arg_type {
-            AxleType::I32 => {
-                let fmt = self.codegen_string_literal("%d")?;
-                (fmt, arg_value, "axle_printf_d")
-            }
-            AxleType::I64 => {
-                let fmt = self.codegen_string_literal("%ld")?;
-                (fmt, arg_value, "axle_printf_d")
-            }
-            AxleType::F32 => {
-                let fmt = self.codegen_string_literal("%f")?;
-                (fmt, arg_value, "axle_printf_f")
-            }
-            AxleType::F64 => {
-                // Use max precision format for floating-point display
-                let fmt = self.codegen_string_literal(FMT_F64_PRECISION)?;
-                (fmt, arg_value, "axle_printf_f")
-            }
-            AxleType::Boolean => {
-                let fmt = self.codegen_string_literal("%d")?;
-                (fmt, arg_value, "axle_printf_d")
-            }
-            AxleType::Char => {
-                let fmt = self.codegen_string_literal("%c")?;
-                (fmt, arg_value, "axle_printf_d")
-            }
-            AxleType::String => {
-                let fmt = self.codegen_string_literal("%s")?;
-                let string_ptr = arg_value.into_struct_value();
-                let ptr_val = self
-                    .builder
-                    .build_extract_value(string_ptr, 0, "str_ptr")
-                    .map_err(|_| CodegenError::LlvmError {
-                        message: "Failed to extract string pointer".to_string(),
-                    })?;
-                (fmt, ptr_val, "axle_printf_s")
-            }
-            _ => {
-                return Err(CodegenError::Internal {
-                    message: format!("print() does not support type {:?}", arg_type),
-                });
-            }
-        };
+        let (format_str, printf_arg, printf_fn_name) =
+            self.resolve_printf_variant(&arg_type, arg_value)?;
 
-        // Extract format string pointer from struct (first field)
-        let format_struct = format_str.into_struct_value();
-        let format_ptr = self
-            .builder
-            .build_extract_value(format_struct, 0, "fmt_ptr")
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to extract format string pointer".to_string(),
-            })?;
+        self.emit_printf_call(format_str, printf_arg, printf_fn_name)?;
 
-        // Get the appropriate printf function and call it
-        let printf_fn =
-            self.runtime_fns
-                .get(printf_fn_name)
-                .copied()
-                .ok_or(CodegenError::Internal {
-                    message: format!("{} runtime function not declared", printf_fn_name),
-                })?;
-
-        self.builder
-            .build_call(
-                printf_fn,
-                &[format_ptr.into(), printf_arg.into()],
-                "axle_printf_call",
-            )
-            .map_err(|_| CodegenError::LlvmError {
-                message: "Failed to emit printf call".to_string(),
-            })?;
-
-        // Handle newline for println
         if builtin_name == "println" {
-            let printf_0_fn =
-                self.runtime_fns
-                    .get("axle_printf_0")
-                    .copied()
-                    .ok_or(CodegenError::Internal {
-                        message: "axle_printf_0 runtime function not declared".to_string(),
-                    })?;
-
-            let newline_fmt = self.codegen_string_literal("\n")?;
-            let newline_struct = newline_fmt.into_struct_value();
-            let newline_ptr = self
-                .builder
-                .build_extract_value(newline_struct, 0, "nl_ptr")
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to extract newline pointer".to_string(),
-                })?;
-
-            self.builder
-                .build_call(printf_0_fn, &[newline_ptr.into()], "axle_printf_nl")
-                .map_err(|_| CodegenError::LlvmError {
-                    message: "Failed to emit printf_0 newline call".to_string(),
-                })?;
+            self.emit_newline()?;
         }
 
         // print/println return void, but we're in an expression context expecting a value
@@ -527,10 +553,10 @@ impl<'ctx> Codegen<'ctx> {
         // Call the spawn runtime function
         let spawn_fn = self
             .runtime_fns
-            .get("spawn")
+            .get(fn_name::SPAWN)
             .copied()
             .ok_or(CodegenError::Internal {
-                message: "spawn runtime function not declared".to_string(),
+                message: format!("{} runtime function not declared", fn_name::SPAWN),
             })?;
 
         let result = self

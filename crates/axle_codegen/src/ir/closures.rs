@@ -102,9 +102,63 @@ impl<'ctx> Codegen<'ctx> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use inkwell::context::Context;
+
     #[test]
-    fn test_lambda_structure() {
-        // Detailed lambda tests require environment setup
-        assert!(true);
+    fn test_lambda_creates_function_value() {
+        let context = Context::create();
+        let mut codegen = Codegen::new(&context, "test");
+
+        // Create a simple lambda parameter
+        let param = axle_ast::LambdaParam {
+            name: "x".to_string(),
+            param_type: Some(axle_ast::AxleType::I32),
+        };
+
+        // Create a lambda body that returns the parameter
+        let body_expr = axle_ast::Expression::with_type(
+            axle_ast::ExpressionKind::Identifier("x".to_string()),
+            axle_ast::Span::new(0, 1),
+            axle_ast::AxleType::I32,
+        );
+        let body = axle_ast::LambdaBody::Expression(Box::new(body_expr));
+
+        // Codegen the lambda
+        let result = codegen.codegen_lambda(&[param], &body, false);
+        assert!(result.is_ok(), "Lambda codegen should succeed");
+
+        // Verify the result is a pointer value (function pointer)
+        if let Ok(val) = result {
+            assert!(val.is_pointer_value(), "Lambda should return a function pointer");
+        }
+    }
+
+    #[test]
+    fn test_lambda_with_block_body() {
+        let context = Context::create();
+        let mut codegen = Codegen::new(&context, "test");
+
+        // Set up a minimal function context for lambda block body
+        let i32_type = context.i32_type();
+        let fn_type = i32_type.fn_type(&[], false);
+        let outer_func = codegen.module.add_function("outer", fn_type, None);
+        codegen.current_function = Some(outer_func);
+
+        // Create a lambda with block body
+        let param = axle_ast::LambdaParam {
+            name: "y".to_string(),
+            param_type: Some(axle_ast::AxleType::I32),
+        };
+
+        let body_block = axle_ast::Block {
+            statements: vec![],
+            span: axle_ast::Span::dummy(),
+        };
+        let body = axle_ast::LambdaBody::Block(body_block);
+
+        // Codegen the lambda
+        let result = codegen.codegen_lambda(&[param], &body, false);
+        assert!(result.is_ok(), "Lambda with block body should succeed");
     }
 }

@@ -7,6 +7,7 @@ use crate::codegen::Codegen;
 use crate::error::CodegenError;
 use axle_ast::declaration::FunctionDecl;
 use axle_ast::types::AxleType;
+use axle_common::abi::fn_name;
 
 impl<'ctx> Codegen<'ctx> {
     /// Declare a function signature (without body).
@@ -60,8 +61,8 @@ impl<'ctx> Codegen<'ctx> {
         // Emit deferred cleanup operations in LIFO order before exiting function scope
         if let Some(defer_frame) = self.defer_stack.pop() {
             for defer in defer_frame.iter().rev() {
-                let free_fn = self.runtime_fns.get("free").ok_or(CodegenError::Internal {
-                    message: "free function not available".to_string(),
+                let free_fn = self.runtime_fns.get(fn_name::FREE).ok_or(CodegenError::Internal {
+                    message: format!("{} function not available", fn_name::FREE),
                 })?;
 
                 self.builder

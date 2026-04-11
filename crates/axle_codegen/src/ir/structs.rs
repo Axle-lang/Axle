@@ -2,6 +2,7 @@ use crate::codegen::Codegen;
 use crate::error::CodegenError;
 use axle_ast::expression::FieldInit;
 use axle_ast::{ClassDecl, ClassMember, Expression, StructDecl};
+use axle_common::abi::fn_name;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
@@ -272,10 +273,10 @@ impl<'ctx> Codegen<'ctx> {
         // Call malloc to allocate on the heap
         let malloc_fn = self
             .runtime_fns
-            .get("malloc")
+            .get(fn_name::MALLOC)
             .copied()
             .ok_or(CodegenError::Internal {
-                message: "malloc runtime function not declared".to_string(),
+                message: format!("{} runtime function not declared", fn_name::MALLOC),
             })?;
 
         let size_val = self.context.i64_type().const_int(alloc_size, false);

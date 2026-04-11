@@ -1,6 +1,7 @@
 use crate::codegen::Codegen;
 use crate::error::CodegenError;
 use axle_ast::Expression;
+use axle_common::abi::fn_name;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
@@ -14,10 +15,10 @@ impl<'ctx> Codegen<'ctx> {
         // MVP: Call runtime spawn function
         let spawn_fn = self
             .runtime_fns
-            .get("spawn")
+            .get(fn_name::SPAWN)
             .copied()
             .ok_or(CodegenError::Internal {
-                message: "spawn runtime function not declared".to_string(),
+                message: format!("{} runtime function not declared", fn_name::SPAWN),
             })?;
 
         let result = self
@@ -61,10 +62,10 @@ impl<'ctx> Codegen<'ctx> {
         // MVP: Call runtime await function
         let await_fn =
             self.runtime_fns
-                .get("future_get")
+                .get(fn_name::FUTURE_GET)
                 .copied()
                 .ok_or(CodegenError::Internal {
-                    message: "future_get runtime function not declared".to_string(),
+                    message: format!("{} runtime function not declared", fn_name::FUTURE_GET),
                 })?;
 
         let result = self
