@@ -48,10 +48,15 @@ impl<'ctx> Codegen<'ctx> {
     /// # Returns
     /// - `Ok(&str)` if the type is a Named type
     /// - `Err` if the type is not a Named type
-    pub(crate) fn extract_named_type_name(&self, ty: &axle_ast::AxleType) -> Result<String, CodegenError> {
+    pub(crate) fn extract_named_type_name(
+        &self,
+        ty: &axle_ast::AxleType,
+    ) -> Result<String, CodegenError> {
         match ty {
             axle_ast::AxleType::Named { name, .. } => Ok(name.clone()),
-            _ => Err(internal_err(error_messages::ERR_FIELD_ACCESS_REQUIRES_NAMED)),
+            _ => Err(internal_err(
+                error_messages::ERR_FIELD_ACCESS_REQUIRES_NAMED,
+            )),
         }
     }
 
@@ -73,7 +78,10 @@ impl<'ctx> Codegen<'ctx> {
         self.runtime_fns
             .get(fn_key)
             .copied()
-            .ok_or(internal_err(format!("{} runtime function not declared", fn_key)))
+            .ok_or(internal_err(format!(
+                "{} runtime function not declared",
+                fn_key
+            )))
     }
 
     /// Require current function context, or return a contextual error.
@@ -91,8 +99,7 @@ impl<'ctx> Codegen<'ctx> {
         &self,
         context: &str,
     ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
-        self.current_function
-            .ok_or_else(|| internal_err(context))
+        self.current_function.ok_or_else(|| internal_err(context))
     }
 
     /// Codegen all statements in a block without managing scope.
@@ -106,10 +113,7 @@ impl<'ctx> Codegen<'ctx> {
     /// # Returns
     /// - `Ok(())` if all statements were codegenned successfully
     /// - `Err` if any statement fails
-    pub(crate) fn codegen_statements(
-        &mut self,
-        stmts: &[Statement],
-    ) -> Result<(), CodegenError> {
+    pub(crate) fn codegen_statements(&mut self, stmts: &[Statement]) -> Result<(), CodegenError> {
         for stmt in stmts {
             self.codegen_statement(stmt)?;
         }

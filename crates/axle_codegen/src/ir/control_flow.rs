@@ -4,8 +4,8 @@
 
 use crate::codegen::Codegen;
 use crate::error::{internal_err, llvm_err, CodegenError};
-use crate::ir::labels;
 use crate::ir::error_messages;
+use crate::ir::labels;
 use axle_ast::Statement;
 
 impl<'ctx> Codegen<'ctx> {

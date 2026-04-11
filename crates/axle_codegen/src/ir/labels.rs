@@ -233,4 +233,3 @@ pub const SWITCH_CASE_PREFIX: &str = "switch_case_";
 pub const MATCH_MERGE: &str = "match_merge";
 pub const MATCH_ARM_PREFIX: &str = "match_arm_";
 pub const MATCH_CHECK_PREFIX: &str = "match_check_";
-

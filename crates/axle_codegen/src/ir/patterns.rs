@@ -1,7 +1,7 @@
 use crate::codegen::Codegen;
 use crate::error::{llvm_err, CodegenError};
-use crate::ir::labels;
 use crate::ir::error_messages;
+use crate::ir::labels;
 use axle_ast::Expression;
 use inkwell::basic_block::BasicBlock;
 use inkwell::values::BasicValueEnum;
@@ -22,8 +22,12 @@ impl<'ctx> Codegen<'ctx> {
         })?;
 
         // Create blocks
-        let merge_bb = self.context.append_basic_block(function, labels::SWITCH_MERGE);
-        let default_bb = self.context.append_basic_block(function, labels::SWITCH_DEFAULT);
+        let merge_bb = self
+            .context
+            .append_basic_block(function, labels::SWITCH_MERGE);
+        let default_bb = self
+            .context
+            .append_basic_block(function, labels::SWITCH_DEFAULT);
 
         // Create case blocks and collect (value, block) pairs
         let mut case_blocks = Vec::new();
@@ -108,7 +112,9 @@ impl<'ctx> Codegen<'ctx> {
             })?;
 
         // Create merge block for phi node
-        let merge_bb = self.context.append_basic_block(function, labels::MATCH_MERGE);
+        let merge_bb = self
+            .context
+            .append_basic_block(function, labels::MATCH_MERGE);
 
         // Create blocks for each arm
         let arm_bbs: Vec<BasicBlock> = arms
@@ -164,9 +170,10 @@ impl<'ctx> Codegen<'ctx> {
                             .map_err(|_| llvm_err(error_messages::ERR_FAILED_COMPARE_MATCH_VAL))?;
 
                         // Create block for next condition check
-                        let next_bb = self
-                            .context
-                            .append_basic_block(function, &format!("{}{}", labels::MATCH_CHECK_PREFIX, i + 1));
+                        let next_bb = self.context.append_basic_block(
+                            function,
+                            &format!("{}{}", labels::MATCH_CHECK_PREFIX, i + 1),
+                        );
 
                         self.builder
                             .build_conditional_branch(cond, arm_bbs[i], next_bb)
@@ -178,12 +185,15 @@ impl<'ctx> Codegen<'ctx> {
                         // Wildcard always matches
                         self.builder
                             .build_unconditional_branch(arm_bbs[i])
-                            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_MATCHING_ARM))?;
+                            .map_err(|_| {
+                                llvm_err(error_messages::ERR_FAILED_BRANCH_MATCHING_ARM)
+                            })?;
                     }
                     axle_ast::Pattern::Binding(_) => {
                         // Named bindings not yet implemented in match expressions
                         return Err(CodegenError::Internal {
-                            message: "Named bindings in match expressions not yet implemented".to_string(),
+                            message: "Named bindings in match expressions not yet implemented"
+                                .to_string(),
                         });
                     }
                     axle_ast::Pattern::Variant { .. } => {

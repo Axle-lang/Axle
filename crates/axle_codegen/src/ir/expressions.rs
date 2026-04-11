@@ -10,8 +10,8 @@
 
 use crate::codegen::Codegen;
 use crate::error::{llvm_err, CodegenError};
-use crate::ir::labels;
 use crate::ir::error_messages;
+use crate::ir::labels;
 use axle_ast::{Expression, ExpressionKind};
 use inkwell::values::BasicValueEnum;
 
@@ -176,15 +176,15 @@ impl<'ctx> Codegen<'ctx> {
         // IMPORTANT: For identifiers, we cannot trust type_map because compound expressions
         // (like binary operations) may have the same span.start as their operand identifiers.
         // Get the identifier's resolved type from semantic analysis.
-        let resolved_type = self.get_expr_type(expr).map_err(|_| {
-            CodegenError::Internal {
+        let resolved_type = self
+            .get_expr_type(expr)
+            .map_err(|_| CodegenError::Internal {
                 message: format!(
                     "Cannot determine type for identifier '{}' at span {:?}. \
                     Variable exists in scope but type information is missing.",
                     name, expr.span
                 ),
-            }
-        })?;
+            })?;
 
         let llvm_type = self.type_mapper.map_type(&resolved_type)?;
         self.builder.build_load(llvm_type, ptr, name).map_err(|_| {

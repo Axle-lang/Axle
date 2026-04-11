@@ -100,7 +100,10 @@ pub fn module_to_binary(
 
     // Clean up temporary directory
     if let Err(e) = fs::remove_dir_all(&temp_dir) {
-        eprintln!("Warning: Failed to clean up temporary directory {:?}: {}", temp_dir, e);
+        eprintln!(
+            "Warning: Failed to clean up temporary directory {:?}: {}",
+            temp_dir, e
+        );
     }
     Ok(())
 }
@@ -121,10 +124,9 @@ pub fn ir_to_binary(ir: &str, output: &Path) -> Result<(), CodegenError> {
     // Create MemoryBuffer from IR string
     let memory_buffer = MemoryBuffer::create_from_memory_range(ir.as_bytes(), "module");
 
-    let module =
-        context
-            .create_module_from_ir(memory_buffer)
-            .map_err(|e| emit_err(format!("Failed to parse LLVM IR: {:?}", e)))?;
+    let module = context
+        .create_module_from_ir(memory_buffer)
+        .map_err(|e| emit_err(format!("Failed to parse LLVM IR: {:?}", e)))?;
 
     module_to_binary(&context, &module, output)
 }
@@ -187,7 +189,8 @@ fn link_to_executable(obj_file: &Path, output: &Path) -> Result<(), CodegenError
         );
     }
 
-    let output_cmd = cmd.output()
+    let output_cmd = cmd
+        .output()
         .map_err(|e| emit_err(format!("Failed to run LLVM linker: {}", e)))?;
 
     if !output_cmd.status.success() {

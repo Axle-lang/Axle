@@ -12,8 +12,8 @@
 
 use crate::codegen::{Codegen, LoopContext};
 use crate::error::{llvm_err, CodegenError};
-use crate::ir::labels;
 use crate::ir::error_messages;
+use crate::ir::labels;
 use axle_ast::{ExpressionKind, ForPattern};
 use axle_common::NodeKey;
 
@@ -150,14 +150,16 @@ impl<'ctx> Codegen<'ctx> {
         update_label: &str,
         exit_label: &str,
         scope_define_counter: bool,
-    ) -> Result<(
-        inkwell::values::PointerValue<'ctx>,
-        inkwell::values::BasicValueEnum<'ctx>,
-        inkwell::basic_block::BasicBlock<'ctx>,
-        inkwell::basic_block::BasicBlock<'ctx>,
-        inkwell::basic_block::BasicBlock<'ctx>,
-    ), CodegenError>
-    {
+    ) -> Result<
+        (
+            inkwell::values::PointerValue<'ctx>,
+            inkwell::values::BasicValueEnum<'ctx>,
+            inkwell::basic_block::BasicBlock<'ctx>,
+            inkwell::basic_block::BasicBlock<'ctx>,
+            inkwell::basic_block::BasicBlock<'ctx>,
+        ),
+        CodegenError,
+    > {
         let function = self.current_function.ok_or(CodegenError::Internal {
             message: "Array loop outside function context".to_string(),
         })?;
@@ -169,7 +171,8 @@ impl<'ctx> Codegen<'ctx> {
         let exit_bb = self.context.append_basic_block(function, exit_label);
 
         // Initialize loop counter to 0
-        let index_alloca = self.create_entry_block_alloca(counter_name, &axle_ast::AxleType::I64)?;
+        let index_alloca =
+            self.create_entry_block_alloca(counter_name, &axle_ast::AxleType::I64)?;
         let zero = self.context.i64_type().const_int(0, false);
         self.builder
             .build_store(index_alloca, zero)
@@ -536,15 +539,16 @@ impl<'ctx> Codegen<'ctx> {
         };
 
         // Set up loop blocks and counter
-        let (index_alloca, _index_val, cond_bb, update_bb, exit_bb) = self.setup_array_loop_blocks(
-            &var_name,
-            array_size,
-            labels::FOR_IN_COND,
-            labels::FOR_IN_BODY,
-            labels::FOR_IN_UPDATE,
-            labels::FOR_IN_EXIT,
-            true, // counter is scoped (var_name is the loop variable)
-        )?;
+        let (index_alloca, _index_val, cond_bb, update_bb, exit_bb) = self
+            .setup_array_loop_blocks(
+                &var_name,
+                array_size,
+                labels::FOR_IN_COND,
+                labels::FOR_IN_BODY,
+                labels::FOR_IN_UPDATE,
+                labels::FOR_IN_EXIT,
+                true, // counter is scoped (var_name is the loop variable)
+            )?;
 
         // Set up loop context for break/continue
         self.loop_context.push(LoopContext {
@@ -608,8 +612,10 @@ impl<'ctx> Codegen<'ctx> {
             false,
             |codegen, index_val| {
                 // Bind loop variable to current index value
-                let var_alloca = codegen.create_entry_block_alloca(var_name, &axle_ast::AxleType::I64)?;
-                codegen.builder
+                let var_alloca =
+                    codegen.create_entry_block_alloca(var_name, &axle_ast::AxleType::I64)?;
+                codegen
+                    .builder
                     .build_store(var_alloca, index_val)
                     .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_VARIABLE))?;
                 codegen.scope.define(var_name.to_string(), var_alloca);
@@ -708,7 +714,6 @@ impl<'ctx> Codegen<'ctx> {
         self.builder.position_at_end(exit_bb);
         Ok(())
     }
-
 }
 
 #[cfg(test)]

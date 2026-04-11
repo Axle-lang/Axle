@@ -17,13 +17,10 @@ impl<'ctx> Codegen<'ctx> {
         span: axle_common::Span,
     ) -> Result<axle_ast::AxleType, CodegenError> {
         let key = NodeKey::new(span.start);
-        self.type_map
-            .get(&key)
-            .cloned()
-            .ok_or(internal_err(format!(
-                "Type for variable '{}' not found in type_map at span {:?}",
-                var_name, span
-            )))
+        self.type_map.get(&key).cloned().ok_or(internal_err(format!(
+            "Type for variable '{}' not found in type_map at span {:?}",
+            var_name, span
+        )))
     }
 
     /// Codegen for variable declarations with optional initialization.

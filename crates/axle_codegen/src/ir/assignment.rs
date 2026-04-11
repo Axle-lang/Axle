@@ -41,15 +41,16 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Create increment/decrement constant (1) with the correct type.
-    fn create_inc_dec_constant(&self, target_type: &AxleType) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    fn create_inc_dec_constant(
+        &self,
+        target_type: &AxleType,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let const_val = match target_type {
             AxleType::I8 => self.context.i8_type().const_int(1, false),
             AxleType::I16 => self.context.i16_type().const_int(1, false),
             AxleType::I32 => self.context.i32_type().const_int(1, false),
             AxleType::I64 => self.context.i64_type().const_int(1, false),
-            _ => {
-                return Err(internal_err(error_messages::ERR_INC_DEC_INVALID_TYPE))
-            }
+            _ => return Err(internal_err(error_messages::ERR_INC_DEC_INVALID_TYPE)),
         };
         Ok(const_val.into())
     }
@@ -180,9 +181,9 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::Identifier(name) => {
                 self.codegen_inc_dec_identifier(name, &expr_type, is_increment, is_pre, expr.span)
             }
-            ExpressionKind::IndexAccess { .. } | ExpressionKind::FieldAccess { .. } => {
-                Err(internal_err(error_messages::ERR_INC_DEC_ARRAY_FIELD_NOT_SUPPORTED))
-            }
+            ExpressionKind::IndexAccess { .. } | ExpressionKind::FieldAccess { .. } => Err(
+                internal_err(error_messages::ERR_INC_DEC_ARRAY_FIELD_NOT_SUPPORTED),
+            ),
             _ => Err(CodegenError::TypeMismatch {
                 expected: "identifier, array element, or field access".to_string(),
                 found: format!("{:?}", expr.kind),
@@ -204,9 +205,10 @@ impl<'ctx> Codegen<'ctx> {
         let llvm_type = self.type_mapper.map_type(expr_type)?;
 
         // Load current value
-        let current = self.builder.build_load(llvm_type, ptr, name).map_err(|_| {
-            llvm_err(error_messages::ERR_FAILED_LOAD_INC_DEC)
-        })?;
+        let current = self
+            .builder
+            .build_load(llvm_type, ptr, name)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_LOAD_INC_DEC))?;
 
         // Create increment/decrement constant with correct type (fixes S1-001)
         let delta = self.create_inc_dec_constant(expr_type)?;
@@ -224,9 +226,9 @@ impl<'ctx> Codegen<'ctx> {
         };
 
         // Store result back
-        self.builder.build_store(ptr, new_value).map_err(|_| {
-            llvm_err(error_messages::ERR_FAILED_STORE_INC_DEC)
-        })?;
+        self.builder
+            .build_store(ptr, new_value)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_INC_DEC))?;
 
         // Return old value for postfix, new value for prefix
         Ok(if is_pre { new_value.into() } else { current })
@@ -243,9 +245,9 @@ impl<'ctx> Codegen<'ctx> {
         match &target.kind {
             ExpressionKind::Identifier(name) => {
                 let ptr = self.scope.lookup_required(name, target.span)?;
-                self.builder.build_store(ptr, value).map_err(|_| {
-                    llvm_err(error_messages::ERR_FAILED_STORE_VARIABLE)
-                })?;
+                self.builder
+                    .build_store(ptr, value)
+                    .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_VARIABLE))?;
                 Ok(())
             }
             ExpressionKind::FieldAccess { object, field } => {
@@ -285,7 +287,11 @@ impl<'ctx> Codegen<'ctx> {
         let llvm_struct = self
             .type_mapper
             .get_struct(&struct_name)
-            .ok_or(internal_err(format!("{}{}", error_messages::ERR_UNKNOWN_STRUCT_PREFIX, struct_name)))?;
+            .ok_or(internal_err(format!(
+                "{}{}",
+                error_messages::ERR_UNKNOWN_STRUCT_PREFIX,
+                struct_name
+            )))?;
 
         let field_index = self.find_field_index(&struct_name, field)?;
         let field_ptr = self
@@ -293,9 +299,9 @@ impl<'ctx> Codegen<'ctx> {
             .build_struct_gep(llvm_struct, obj_ptr, field_index, field)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_GEP_FIELD))?;
 
-        self.builder.build_store(field_ptr, value).map_err(|_| {
-            llvm_err(error_messages::ERR_FAILED_STORE_FIELD)
-        })?;
+        self.builder
+            .build_store(field_ptr, value)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_FIELD))?;
 
         Ok(())
     }
@@ -339,9 +345,9 @@ impl<'ctx> Codegen<'ctx> {
         }
         .map_err(|_| llvm_err(error_messages::ERR_FAILED_GEP_ARRAY_ELEM))?;
 
-        self.builder.build_store(elem_ptr, value).map_err(|_| {
-            llvm_err(error_messages::ERR_FAILED_STORE_ARRAY_ELEM)
-        })?;
+        self.builder
+            .build_store(elem_ptr, value)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_ARRAY_ELEM))?;
 
         Ok(())
     }

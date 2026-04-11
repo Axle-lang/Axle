@@ -1,7 +1,7 @@
 use crate::codegen::Codegen;
 use crate::error::{internal_err, llvm_err, CodegenError};
-use crate::ir::labels;
 use crate::ir::error_messages;
+use crate::ir::labels;
 use axle_ast::Expression;
 use inkwell::values::BasicValueEnum;
 
@@ -51,17 +51,29 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Check if cast is integer to float.
-    fn is_int_to_float_cast(&self, source: &axle_ast::AxleType, target: &axle_ast::AxleType) -> bool {
+    fn is_int_to_float_cast(
+        &self,
+        source: &axle_ast::AxleType,
+        target: &axle_ast::AxleType,
+    ) -> bool {
         self.type_mapper.is_integer_type(source) && self.type_mapper.is_float_type(target)
     }
 
     /// Check if cast is float to integer.
-    fn is_float_to_int_cast(&self, source: &axle_ast::AxleType, target: &axle_ast::AxleType) -> bool {
+    fn is_float_to_int_cast(
+        &self,
+        source: &axle_ast::AxleType,
+        target: &axle_ast::AxleType,
+    ) -> bool {
         self.type_mapper.is_float_type(source) && self.type_mapper.is_integer_type(target)
     }
 
     /// Check if cast is float to float.
-    fn is_float_to_float_cast(&self, source: &axle_ast::AxleType, target: &axle_ast::AxleType) -> bool {
+    fn is_float_to_float_cast(
+        &self,
+        source: &axle_ast::AxleType,
+        target: &axle_ast::AxleType,
+    ) -> bool {
         self.type_mapper.is_float_type(source) && self.type_mapper.is_float_type(target)
     }
 

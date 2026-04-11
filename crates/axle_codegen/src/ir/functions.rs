@@ -115,9 +115,9 @@ impl<'ctx> Codegen<'ctx> {
                 // Non-void functions should have explicit return statements
                 // For now, emit a default value to allow compilation
                 let default_val = self.type_mapper.default_value(&return_type)?;
-                self.builder.build_return(Some(&default_val)).map_err(|_| {
-                    llvm_err(error_messages::ERR_FAILED_BUILD_RETURN)
-                })?;
+                self.builder
+                    .build_return(Some(&default_val))
+                    .map_err(|_| llvm_err(error_messages::ERR_FAILED_BUILD_RETURN))?;
             }
         }
         Ok(())
@@ -161,7 +161,6 @@ impl<'ctx> Codegen<'ctx> {
             }
         }
     }
-
 }
 
 #[cfg(test)]

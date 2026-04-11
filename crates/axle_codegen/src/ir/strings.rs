@@ -1,7 +1,7 @@
 use crate::codegen::Codegen;
 use crate::error::{llvm_err, CodegenError};
-use crate::ir::labels;
 use crate::ir::error_messages;
+use crate::ir::labels;
 use axle_ast::expression::StringPart;
 use axle_ast::Expression;
 use axle_common::abi::fn_name;
@@ -30,7 +30,10 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Codegen a single string part (literal or expression).
-    fn codegen_string_part(&mut self, part: &StringPart) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    fn codegen_string_part(
+        &mut self,
+        part: &StringPart,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         match part {
             StringPart::Literal(s) => self.codegen_string_literal(s),
             StringPart::Expression(expr) => self.codegen_expr_to_string(expr),

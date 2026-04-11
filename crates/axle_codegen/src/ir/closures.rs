@@ -1,7 +1,7 @@
 use crate::codegen::Codegen;
 use crate::error::{internal_err, llvm_err, CodegenError};
-use crate::ir::labels;
 use crate::ir::error_messages;
+use crate::ir::labels;
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 
@@ -78,9 +78,9 @@ impl<'ctx> Codegen<'ctx> {
                     param.name
                 )))?;
                 let alloca = self.create_entry_block_alloca(&param.name, param_type)?;
-                self.builder.build_store(alloca, param_val).map_err(|_| {
-                    llvm_err(error_messages::ERR_FAILED_STORE_LAMBDA_PARAM)
-                })?;
+                self.builder
+                    .build_store(alloca, param_val)
+                    .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_LAMBDA_PARAM))?;
                 self.scope.define(param.name.clone(), alloca);
             }
         }
@@ -96,10 +96,10 @@ impl<'ctx> Codegen<'ctx> {
             axle_ast::LambdaBody::Block(block) => {
                 self.codegen_block(block)?;
                 // Ensure terminator
-                let insert_block =
-                    self.builder
-                        .get_insert_block()
-                        .ok_or(internal_err(error_messages::ERR_BUILDER_NO_CURRENT_BLOCK))?;
+                let insert_block = self
+                    .builder
+                    .get_insert_block()
+                    .ok_or(internal_err(error_messages::ERR_BUILDER_NO_CURRENT_BLOCK))?;
                 if insert_block.get_terminator().is_none() {
                     self.builder
                         .build_return(None)

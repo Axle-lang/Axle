@@ -4,8 +4,8 @@
 
 use crate::codegen::Codegen;
 use crate::error::{llvm_err, CodegenError};
-use crate::ir::labels;
 use crate::ir::error_messages;
+use crate::ir::labels;
 use axle_ast::{AxleType, Expression};
 use axle_common::abi::fn_name;
 use axle_common::NodeKey;

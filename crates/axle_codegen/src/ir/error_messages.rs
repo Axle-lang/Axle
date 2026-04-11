@@ -136,7 +136,8 @@ pub const ERR_INDEX_REQUIRES_ARRAY: &str = "Index access requires array type";
 pub const ERR_FIELD_ON_NON_POINTER: &str = "Field access on non-pointer struct value";
 pub const ERR_METHOD_ON_NON_STRUCT: &str = "Method call on non-struct type";
 
-pub const ERR_ONLY_ADDRESS_OF_IDENTIFIERS: &str = "Can only take address of identifiers (MVP limitation)";
+pub const ERR_ONLY_ADDRESS_OF_IDENTIFIERS: &str =
+    "Can only take address of identifiers (MVP limitation)";
 pub const ERR_ONLY_DIRECT_CALLS: &str = "Only direct function calls supported";
 pub const ERR_ONLY_DIRECT_CALLS_MVP: &str = "Only direct function calls supported (MVP limitation)";
 
@@ -316,4 +317,3 @@ pub const ERR_FAILED_DEREF_POINTER: &str = "Failed to dereference pointer";
 pub const ERR_FAILED_BUILD_TERNARY: &str = "Failed to build ternary select";
 pub const ERR_FAILED_ALLOC_TUPLE: &str = "Failed to allocate tuple";
 pub const ERR_FAILED_NEGATE_TYPE_CHECK: &str = "Failed to negate type check";
-

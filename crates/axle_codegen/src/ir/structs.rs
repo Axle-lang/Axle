@@ -1,7 +1,7 @@
 use crate::codegen::Codegen;
 use crate::error::{internal_err, llvm_err, CodegenError};
-use crate::ir::labels;
 use crate::ir::error_messages;
+use crate::ir::labels;
 use axle_ast::expression::FieldInit;
 use axle_ast::{ClassDecl, ClassMember, Expression, StructDecl};
 use axle_common::abi::fn_name;
@@ -185,9 +185,7 @@ impl<'ctx> Codegen<'ctx> {
         // Extract struct name from the type
         let struct_name = match &obj_type {
             axle_ast::AxleType::Named { name, .. } => name.clone(),
-            _ => {
-                return Err(internal_err(error_messages::ERR_METHOD_ON_NON_STRUCT))
-            }
+            _ => return Err(internal_err(error_messages::ERR_METHOD_ON_NON_STRUCT)),
         };
 
         // Mangle method name: StructName_methodName
@@ -326,9 +324,12 @@ impl<'ctx> Codegen<'ctx> {
         _span: axle_common::Span,
     ) -> Result<(), CodegenError> {
         // Look up `self` in scope (should exist in constructors)
-        let self_ptr = self.scope.lookup(labels::SELF).ok_or(CodegenError::Internal {
-            message: error_messages::ERR_SUPER_NO_SELF.to_string(),
-        })?;
+        let self_ptr = self
+            .scope
+            .lookup(labels::SELF)
+            .ok_or(CodegenError::Internal {
+                message: error_messages::ERR_SUPER_NO_SELF.to_string(),
+            })?;
 
         // Get the type of self from current function name
         // Constructors are named ClassName_new, so extract ClassName
@@ -359,7 +360,8 @@ impl<'ctx> Codegen<'ctx> {
                 })?;
 
         // Look up parent constructor
-        let parent_constructor_name = format!("{}{}", parent_class_name, labels::CONSTRUCTOR_SUFFIX);
+        let parent_constructor_name =
+            format!("{}{}", parent_class_name, labels::CONSTRUCTOR_SUFFIX);
         let parent_constructor = self
             .functions
             .get(&parent_constructor_name)
@@ -435,10 +437,8 @@ impl<'ctx> Codegen<'ctx> {
                         i as u32,
                         &format!("destructure_{}", name),
                     )
-                    .map_err(|_| {
-                        CodegenError::LlvmError {
-                            message: format!("Failed to extract destructure field: {}", name),
-                        }
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: format!("Failed to extract destructure field: {}", name),
                     })?;
 
                 let field_llvm_type = self.type_mapper.map_type(field_type)?;
@@ -453,10 +453,8 @@ impl<'ctx> Codegen<'ctx> {
                 let var_alloca = self.create_entry_block_alloca(name, field_type)?;
                 self.builder
                     .build_store(var_alloca, field_val)
-                    .map_err(|_| {
-                        CodegenError::LlvmError {
-                            message: format!("Failed to store destructure field: {}", name),
-                        }
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: format!("Failed to store destructure field: {}", name),
                     })?;
                 self.scope.define(name.clone(), var_alloca);
             }
@@ -506,10 +504,8 @@ impl<'ctx> Codegen<'ctx> {
                         i as u32,
                         &format!("destructure_{}", name),
                     )
-                    .map_err(|_| {
-                        CodegenError::LlvmError {
-                            message: format!("Failed to extract destructure field: {}", name),
-                        }
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: format!("Failed to extract destructure field: {}", name),
                     })?;
 
                 // Load the field value using its actual type
@@ -525,10 +521,8 @@ impl<'ctx> Codegen<'ctx> {
                 let var_alloca = self.create_entry_block_alloca(name, &field_type)?;
                 self.builder
                     .build_store(var_alloca, field_val)
-                    .map_err(|_| {
-                        CodegenError::LlvmError {
-                            message: format!("Failed to store destructure field: {}", name),
-                        }
+                    .map_err(|_| CodegenError::LlvmError {
+                        message: format!("Failed to store destructure field: {}", name),
                     })?;
                 self.scope.define(name.clone(), var_alloca);
             }
