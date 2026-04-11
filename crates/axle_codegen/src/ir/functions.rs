@@ -100,7 +100,7 @@ impl<'ctx> Codegen<'ctx> {
             .builder
             .get_insert_block()
             .ok_or(CodegenError::Internal {
-                message: "No current block".to_string(),
+                message: error_messages::ERR_NO_CURRENT_BLOCK.to_string(),
             })?;
 
         if current_block.get_terminator().is_some() {
@@ -135,13 +135,13 @@ impl<'ctx> Codegen<'ctx> {
         ty: &AxleType,
     ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
         let function = self.current_function.ok_or(CodegenError::Internal {
-            message: "No current function context".to_string(),
+            message: error_messages::ERR_NO_CURRENT_FUNCTION.to_string(),
         })?;
 
         let entry = function
             .get_first_basic_block()
             .ok_or(CodegenError::Internal {
-                message: "No entry block".to_string(),
+                message: error_messages::ERR_NO_ENTRY_BLOCK.to_string(),
             })?;
 
         let builder = self.context.create_builder();
@@ -185,7 +185,7 @@ impl<'ctx> Codegen<'ctx> {
             _ => {
                 // Other declaration types (variables, interfaces) not supported nested
                 Err(CodegenError::Internal {
-                    message: "This declaration type cannot be nested".to_string(),
+                    message: error_messages::ERR_NESTED_DECL_NOT_SUPPORTED.to_string(),
                 })
             }
         }
@@ -234,7 +234,7 @@ impl<'ctx> Codegen<'ctx> {
             Ok(())
         } else {
             Err(CodegenError::Internal {
-                message: "Only direct function calls supported".to_string(),
+                message: error_messages::ERR_ONLY_DIRECT_CALLS.to_string(),
             })
         }
     }

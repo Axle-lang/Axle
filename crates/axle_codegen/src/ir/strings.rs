@@ -186,30 +186,6 @@ impl<'ctx> Codegen<'ctx> {
             error_messages::ERR_FAILED_CHAR_TO_STRING,
         )
     }
-
-    /// Extract the pointer field from a string struct value.
-    pub(crate) fn extract_string_ptr(
-        &mut self,
-        value: BasicValueEnum<'ctx>,
-        label: &str,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let string_struct = value.into_struct_value();
-        self.builder
-            .build_extract_value(string_struct, 0, label)
-            .map_err(|_| llvm_err("Failed to extract string pointer"))
-    }
-
-    /// Extract the length field from a string struct value.
-    pub(crate) fn extract_string_len(
-        &mut self,
-        value: BasicValueEnum<'ctx>,
-        label: &str,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let string_struct = value.into_struct_value();
-        self.builder
-            .build_extract_value(string_struct, 1, label)
-            .map_err(|_| llvm_err("Failed to extract string length"))
-    }
 }
 
 #[cfg(test)]

@@ -155,7 +155,7 @@ impl<'ctx> Codegen<'ctx> {
             obj_value.into_pointer_value()
         } else {
             return Err(CodegenError::Internal {
-                message: "Field access on non-pointer struct value".to_string(),
+                message: error_messages::ERR_FIELD_ON_NON_POINTER.to_string(),
             });
         };
 
@@ -194,7 +194,7 @@ impl<'ctx> Codegen<'ctx> {
             axle_ast::AxleType::Named { name, .. } => name.clone(),
             _ => {
                 return Err(CodegenError::Internal {
-                    message: "Method call on non-struct type".to_string(),
+                    message: error_messages::ERR_METHOD_ON_NON_STRUCT.to_string(),
                 })
             }
         };
@@ -228,7 +228,7 @@ impl<'ctx> Codegen<'ctx> {
             .try_as_basic_value()
             .left()
             .ok_or(CodegenError::Internal {
-                message: "Method call returned void".to_string(),
+                message: error_messages::ERR_METHOD_CALL_VOID.to_string(),
             })
     }
 
@@ -273,7 +273,7 @@ impl<'ctx> Codegen<'ctx> {
             .try_as_basic_value()
             .left()
             .ok_or(CodegenError::Internal {
-                message: "malloc should return a value".to_string(),
+                message: error_messages::ERR_MALLOC_SHOULD_RETURN.to_string(),
             })?;
 
         // Cast the raw pointer to the class type pointer
@@ -341,13 +341,13 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<(), CodegenError> {
         // Look up `self` in scope (should exist in constructors)
         let self_ptr = self.scope.lookup(labels::SELF).ok_or(CodegenError::Internal {
-            message: "super() call outside of constructor (no 'self' in scope)".to_string(),
+            message: error_messages::ERR_SUPER_NO_SELF.to_string(),
         })?;
 
         // Get the type of self from current function name
         // Constructors are named ClassName_new, so extract ClassName
         let current_fn = self.current_function.ok_or(CodegenError::Internal {
-            message: "super() call outside of function context".to_string(),
+            message: error_messages::ERR_SUPER_OUTSIDE_FUNCTION.to_string(),
         })?;
 
         let fn_name = current_fn.get_name().to_string_lossy().to_string();
@@ -357,8 +357,7 @@ impl<'ctx> Codegen<'ctx> {
             fn_name[..fn_name.len() - labels::CONSTRUCTOR_SUFFIX.len()].to_string()
         } else {
             return Err(CodegenError::Internal {
-                message: "super() call not in a constructor (function name should end with _new)"
-                    .to_string(),
+                message: error_messages::ERR_SUPER_OUTSIDE_CONSTRUCTOR.to_string(),
             });
         };
 

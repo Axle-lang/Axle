@@ -160,7 +160,7 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::RefcountIncrement { object } => self.codegen_refcount_increment(object),
             ExpressionKind::RefcountDecrement { object } => self.codegen_refcount_decrement(object),
             ExpressionKind::Error => Err(CodegenError::Internal {
-                message: "Expression parsing failed (error node)".to_string(),
+                message: error_messages::ERR_EXPRESSION_PARSING_FAILED.to_string(),
             }),
         }
     }
@@ -289,7 +289,7 @@ impl<'ctx> Codegen<'ctx> {
                 .ok_or(llvm_err("Function call returned void but value expected"))
         } else {
             Err(CodegenError::Internal {
-                message: "Only direct function calls supported (MVP limitation)".to_string(),
+                message: error_messages::ERR_ONLY_DIRECT_CALLS_MVP.to_string(),
             })
         }
     }
@@ -320,7 +320,7 @@ impl<'ctx> Codegen<'ctx> {
             Ok(ptr.into())
         } else {
             Err(CodegenError::InvalidMemoryOperation {
-                message: "Can only take address of identifiers (MVP limitation)".to_string(),
+                message: error_messages::ERR_ONLY_ADDRESS_OF_IDENTIFIERS.to_string(),
                 span: expr.span,
             })
         }
@@ -412,7 +412,7 @@ impl<'ctx> Codegen<'ctx> {
                 ns.clone()
             } else {
                 return Err(CodegenError::Internal {
-                    message: "Scoped path namespace must be identifier".to_string(),
+                    message: error_messages::ERR_SCOPED_PATH_NOT_IDENTIFIER.to_string(),
                 });
             },
             name
@@ -433,7 +433,7 @@ impl<'ctx> Codegen<'ctx> {
                     .try_as_basic_value()
                     .left()
                     .ok_or(CodegenError::Internal {
-                        message: "Variant function returned void".to_string(),
+                        message: error_messages::ERR_VARIANT_FUNC_VOID.to_string(),
                     })
             })
     }
@@ -444,7 +444,7 @@ impl<'ctx> Codegen<'ctx> {
         self.scope
             .lookup(labels::SELF)
             .ok_or(CodegenError::Internal {
-                message: "'this' used outside method context".to_string(),
+                message: error_messages::ERR_THIS_OUTSIDE_METHOD.to_string(),
             })
             .map(|ptr| ptr.into())
     }

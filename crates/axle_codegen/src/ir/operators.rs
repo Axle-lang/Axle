@@ -262,14 +262,13 @@ impl<'ctx> Codegen<'ctx> {
                 .map_err(|_| llvm_err("Failed to build float compare")),
             // Not applicable to floats
             BinaryOp::And | BinaryOp::Or => Err(CodegenError::Internal {
-                message: "Logical operators (&&, ||) on floats must be handled at sema level"
-                    .to_string(),
+                message: error_messages::ERR_LOGICAL_OPS_ON_FLOATS.to_string(),
             }),
             BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor => Err(CodegenError::Internal {
-                message: "Bitwise operators not applicable to floats".to_string(),
+                message: error_messages::ERR_BITWISE_NOT_APPLICABLE_TO_FLOATS.to_string(),
             }),
             BinaryOp::ShiftLeft | BinaryOp::ShiftRight => Err(CodegenError::Internal {
-                message: "Shift operators not applicable to floats".to_string(),
+                message: error_messages::ERR_SHIFT_NOT_APPLICABLE_TO_FLOATS.to_string(),
             }),
             BinaryOp::Range | BinaryOp::RangeInclusive => {
                 // Range on floats - convert to i64 first, then create range

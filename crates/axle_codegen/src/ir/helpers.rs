@@ -5,6 +5,7 @@
 
 use crate::codegen::Codegen;
 use crate::error::{llvm_err, CodegenError};
+use crate::ir::error_messages;
 
 impl<'ctx> Codegen<'ctx> {
     /// Ensure a block has a terminator, branching to target if needed.
@@ -27,7 +28,7 @@ impl<'ctx> Codegen<'ctx> {
             .builder
             .get_insert_block()
             .ok_or(CodegenError::Internal {
-                message: "No current block to branch from".to_string(),
+                message: error_messages::ERR_NO_INSERT_BLOCK.to_string(),
             })?;
 
         if current_block.get_terminator().is_none() {

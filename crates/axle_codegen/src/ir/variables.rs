@@ -77,7 +77,7 @@ impl<'ctx> Codegen<'ctx> {
                 Ok(())
             }
             _ => Err(CodegenError::Internal {
-                message: "Only defer free() is supported".to_string(),
+                message: error_messages::ERR_ONLY_DEFER_FREE.to_string(),
             }),
         }
     }
@@ -154,7 +154,7 @@ impl<'ctx> Codegen<'ctx> {
             Ok(null_val)
         } else {
             Err(CodegenError::Internal {
-                message: "unset only valid on variables".to_string(),
+                message: error_messages::ERR_UNSET_ONLY_VARIABLES.to_string(),
             })
         }
     }

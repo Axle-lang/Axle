@@ -48,7 +48,7 @@ impl<'ctx> Codegen<'ctx> {
                     // Non-constant case value: fallback to if/else chain
                     // For now, skip this and just use a default behavior
                     return Err(CodegenError::Internal {
-                        message: "Non-constant switch cases not yet supported".to_string(),
+                        message: error_messages::ERR_NON_CONSTANT_SWITCH.to_string(),
                     });
                 }
             }

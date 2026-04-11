@@ -112,13 +112,13 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         if args.is_empty() {
             return Err(CodegenError::Internal {
-                message: "print() requires at least one argument".to_string(),
+                message: error_messages::ERR_PRINT_NO_ARGS.to_string(),
             });
         }
 
         if args.len() > 1 {
             return Err(CodegenError::Internal {
-                message: "print() takes exactly one argument (MVP)".to_string(),
+                message: error_messages::ERR_PRINT_ONE_ARG_ONLY.to_string(),
             });
         }
 
@@ -131,7 +131,7 @@ impl<'ctx> Codegen<'ctx> {
             .get(&NodeKey::new(arg.span.start))
             .cloned()
             .ok_or(CodegenError::Internal {
-                message: "print() argument type not resolved in type map".to_string(),
+                message: error_messages::ERR_PRINT_TYPE_NOT_RESOLVED.to_string(),
             })?;
 
         let (format_str, printf_arg, printf_fn_name) =

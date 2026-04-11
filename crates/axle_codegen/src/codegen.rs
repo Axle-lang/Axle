@@ -273,51 +273,6 @@ impl<'ctx> Codegen<'ctx> {
             }]
         })
     }
-
-    /// Call a runtime function by name and return its value.
-    ///
-    /// This is the canonical way to call runtime functions (malloc, free, etc.).
-    /// It handles lookup, error reporting, and return value extraction uniformly.
-    ///
-    /// # Arguments
-    /// * `name` - Name of the runtime function (e.g., from `axle_common::abi::fn_name`)
-    /// * `args` - Arguments to pass to the function
-    /// * `label` - Human-readable label for the call instruction
-    ///
-    /// # Errors
-    /// Returns an error if the runtime function is not declared or if the call fails.
-    pub(crate) fn call_runtime(
-        &mut self,
-        name: &str,
-        args: &[inkwell::values::BasicMetadataValueEnum<'ctx>],
-        label: &str,
-    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
-        // Look up the runtime function
-        let fn_val = self
-            .runtime_fns
-            .get(name)
-            .copied()
-            .ok_or(CodegenError::Internal {
-                message: format!("{} runtime function not declared", name),
-            })?;
-
-        // Emit the call
-        let call_result = self
-            .builder
-            .build_call(fn_val, args, label)
-            .map_err(|_| CodegenError::LlvmError {
-                message: format!("Failed to emit call to {}", name),
-            })?;
-
-        // Extract the return value (fails if function returns void)
-        call_result
-            .try_as_basic_value()
-            .left()
-            .ok_or(CodegenError::Internal {
-                message: format!("{} returned void but value was expected", name),
-            })
-    }
-
 }
 
 #[cfg(test)]

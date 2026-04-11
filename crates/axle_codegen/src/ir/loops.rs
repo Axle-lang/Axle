@@ -40,7 +40,7 @@ impl<'ctx> Codegen<'ctx> {
 
         self.builder
             .build_unconditional_branch(cond_bb)
-            .map_err(|_| llvm_err("Failed to branch to loop condition"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_UNCONDITIONAL))?;
 
         // Condition block
         self.builder.position_at_end(cond_bb);
@@ -93,7 +93,7 @@ impl<'ctx> Codegen<'ctx> {
 
         self.builder
             .build_unconditional_branch(cond_bb)
-            .map_err(|_| llvm_err("Failed to branch to loop condition"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_UNCONDITIONAL))?;
 
         // Condition block
         self.builder.position_at_end(cond_bb);
@@ -223,7 +223,7 @@ impl<'ctx> Codegen<'ctx> {
         let (elem_type, array_size) = match &array_type {
             axle_ast::AxleType::Array { element_type, size } => {
                 let len = size.ok_or_else(|| CodegenError::Internal {
-                    message: "Cannot iterate over array of unknown size".to_string(),
+                    message: error_messages::ERR_CANNOT_ITERATE_UNKNOWN_SIZE.to_string(),
                 })?;
                 (element_type.as_ref().clone(), len)
             }
@@ -263,7 +263,7 @@ impl<'ctx> Codegen<'ctx> {
         // Branch to condition check
         self.builder
             .build_unconditional_branch(cond_bb)
-            .map_err(|_| llvm_err("Failed to branch to loop condition"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_UNCONDITIONAL))?;
 
         // Condition block: __index < array_size
         self.builder.position_at_end(cond_bb);
@@ -280,10 +280,10 @@ impl<'ctx> Codegen<'ctx> {
                 size_val,
                 labels::FOR_OF_COND,
             )
-            .map_err(|_| llvm_err("Failed to build condition"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BUILD_CONDITION))?;
         self.builder
             .build_conditional_branch(cond, body_bb, exit_bb)
-            .map_err(|_| llvm_err("Failed to branch on condition"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_CONDITIONAL))?;
 
         // Body block
         self.builder.position_at_end(body_bb);
@@ -398,7 +398,7 @@ impl<'ctx> Codegen<'ctx> {
         let array_size = match &array_type {
             axle_ast::AxleType::Array { size, .. } => {
                 size.ok_or_else(|| CodegenError::Internal {
-                    message: "Cannot iterate over array of unknown size".to_string(),
+                    message: error_messages::ERR_CANNOT_ITERATE_UNKNOWN_SIZE.to_string(),
                 })?
             }
             _ => {
@@ -437,7 +437,7 @@ impl<'ctx> Codegen<'ctx> {
         // Branch to condition check
         self.builder
             .build_unconditional_branch(cond_bb)
-            .map_err(|_| llvm_err("Failed to branch to loop condition"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_UNCONDITIONAL))?;
 
         // Condition block: __index < array_size
         self.builder.position_at_end(cond_bb);
@@ -454,10 +454,10 @@ impl<'ctx> Codegen<'ctx> {
                 size_val,
                 labels::FOR_IN_COND,
             )
-            .map_err(|_| llvm_err("Failed to build condition"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BUILD_CONDITION))?;
         self.builder
             .build_conditional_branch(cond, body_bb, exit_bb)
-            .map_err(|_| llvm_err("Failed to branch on condition"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_CONDITIONAL))?;
 
         // Body block
         self.builder.position_at_end(body_bb);

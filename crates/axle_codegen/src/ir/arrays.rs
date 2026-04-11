@@ -38,7 +38,7 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         if elements.is_empty() {
             return Err(CodegenError::Internal {
-                message: "Empty array initialization not yet supported".to_string(),
+                message: error_messages::ERR_EMPTY_ARRAY_INIT.to_string(),
             });
         }
 
@@ -97,7 +97,7 @@ impl<'ctx> Codegen<'ctx> {
             axle_ast::AxleType::Array { element_type, .. } => element_type.as_ref().clone(),
             _ => {
                 return Err(CodegenError::Internal {
-                    message: "Index access requires array type".to_string(),
+                    message: error_messages::ERR_INDEX_REQUIRES_ARRAY.to_string(),
                 })
             }
         };

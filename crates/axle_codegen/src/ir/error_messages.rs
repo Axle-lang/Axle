@@ -58,8 +58,6 @@ pub const ERR_FAILED_LOAD_INC_DEC: &str = "Failed to load value for increment/de
 
 pub const ERR_FAILED_GEP_FIELD: &str = "Failed to compute field pointer";
 pub const ERR_FAILED_GEP_ARRAY_ELEM: &str = "Failed to compute array element pointer";
-pub const ERR_FAILED_GEP_ASSIGN_ARRAY: &str = "Failed to GEP array element for assignment";
-pub const ERR_FAILED_GEP_LOAD_ARRAY: &str = "Failed to GEP array element";
 pub const ERR_FAILED_GEP_ARRAY: &str = "Failed to GEP array element";
 
 // ============================================================================
@@ -74,7 +72,6 @@ pub const ERR_FAILED_TRUNCATE: &str = "Failed to truncate integer";
 pub const ERR_FAILED_BITCAST: &str = "Failed to bitcast pointer";
 
 pub const ERR_FAILED_MALLOC_SIZE: &str = "Failed to calculate malloc size";
-pub const ERR_FAILED_MALLOC_CALC: &str = "Failed to calculate malloc size";
 
 // ============================================================================
 // Arithmetic & Logical Operations
@@ -95,9 +92,7 @@ pub const ERR_LOGICAL_OPS_ON_FLOATS: &str =
 pub const ERR_FAILED_BRANCH_UNCONDITIONAL: &str = "Failed to branch to loop condition";
 pub const ERR_FAILED_BUILD_CONDITION: &str = "Failed to build condition";
 pub const ERR_FAILED_BRANCH_CONDITIONAL: &str = "Failed to branch on condition";
-pub const ERR_FAILED_BRANCH_MERGE: &str = "Failed to branch to merge block";
-pub const ERR_FAILED_BRANCH_MATCH_COND: &str = "Failed to branch on match condition";
-pub const ERR_FAILED_BRANCH_MATCH_ARM: &str = "Failed to branch to matching arm";
+pub const ERR_FAILED_BRANCH_MATCHING_ARM: &str = "Failed to branch to matching arm";
 pub const ERR_FAILED_BRANCH_LAST_ARM: &str = "Failed to branch to last arm";
 
 pub const ERR_FAILED_BUILD_RETURN: &str = "Failed to build return";
@@ -203,10 +198,6 @@ pub const ERR_ARENA_ALLOC_VOID: &str = "arena_allocate returned void";
 pub const ERR_SPAWN_VOID: &str = "spawn returned void";
 pub const ERR_AWAIT_VOID: &str = "await returned void";
 pub const ERR_STRING_CONCAT_VOID: &str = "string concat returned void";
-pub const ERR_INT_TO_STRING_VOID: &str = "int to string returned void";
-pub const ERR_FLOAT_TO_STRING_VOID: &str = "float to string returned void";
-pub const ERR_BOOL_TO_STRING_VOID: &str = "bool to string returned void";
-pub const ERR_CHAR_TO_STRING_VOID: &str = "char to string returned void";
 pub const ERR_VARIANT_FUNC_VOID: &str = "Variant function returned void";
 pub const ERR_METHOD_CALL_VOID: &str = "Method call returned void";
 
@@ -231,5 +222,3 @@ pub const ERR_FAILED_COMPARE_MATCH_VAL: &str = "Failed to compare match values";
 // ============================================================================
 
 pub const ERR_FAILED_BRANCH_MATCH: &str = "Failed to branch on match condition";
-pub const ERR_FAILED_BRANCH_MATCHING_ARM: &str = "Failed to branch to matching arm";
-pub const ERR_FAILED_BRANCH_LAST_ARM_: &str = "Failed to branch to last arm";
