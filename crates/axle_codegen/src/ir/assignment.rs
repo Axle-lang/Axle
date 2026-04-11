@@ -1,5 +1,5 @@
 use crate::codegen::Codegen;
-use crate::error::{llvm_err, CodegenError};
+use crate::error::{internal_err, llvm_err, CodegenError};
 use crate::ir::{error_messages, labels};
 use axle_ast::expression::{BinaryOp, ExpressionKind};
 use axle_ast::{AxleType, Expression};
@@ -48,9 +48,7 @@ impl<'ctx> Codegen<'ctx> {
             AxleType::I32 => self.context.i32_type().const_int(1, false),
             AxleType::I64 => self.context.i64_type().const_int(1, false),
             _ => {
-                return Err(CodegenError::Internal {
-                    message: error_messages::ERR_INC_DEC_INVALID_TYPE.to_string(),
-                })
+                return Err(internal_err(error_messages::ERR_INC_DEC_INVALID_TYPE))
             }
         };
         Ok(const_val.into())
@@ -183,9 +181,7 @@ impl<'ctx> Codegen<'ctx> {
                 self.codegen_inc_dec_identifier(name, &expr_type, is_increment, is_pre, expr.span)
             }
             ExpressionKind::IndexAccess { .. } | ExpressionKind::FieldAccess { .. } => {
-                Err(CodegenError::Internal {
-                    message: error_messages::ERR_INC_DEC_ARRAY_FIELD_NOT_SUPPORTED.to_string(),
-                })
+                Err(internal_err(error_messages::ERR_INC_DEC_ARRAY_FIELD_NOT_SUPPORTED))
             }
             _ => Err(CodegenError::TypeMismatch {
                 expected: "identifier, array element, or field access".to_string(),
@@ -284,9 +280,7 @@ impl<'ctx> Codegen<'ctx> {
         let struct_name = match &obj_type {
             axle_ast::AxleType::Named { name, .. } => name.clone(),
             _ => {
-                return Err(CodegenError::Internal {
-                    message: error_messages::ERR_FIELD_ACCESS_REQUIRES_NAMED.to_string(),
-                });
+                return Err(internal_err(error_messages::ERR_FIELD_ACCESS_REQUIRES_NAMED));
             }
         };
 
@@ -296,9 +290,7 @@ impl<'ctx> Codegen<'ctx> {
         let llvm_struct = self
             .type_mapper
             .get_struct(&struct_name)
-            .ok_or(CodegenError::Internal {
-                message: format!("{}{}", error_messages::ERR_UNKNOWN_STRUCT_PREFIX, struct_name),
-            })?;
+            .ok_or(internal_err(format!("{}{}", error_messages::ERR_UNKNOWN_STRUCT_PREFIX, struct_name)))?;
 
         let field_index = self.find_field_index(&struct_name, field)?;
         let field_ptr = self

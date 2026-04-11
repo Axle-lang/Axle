@@ -104,3 +104,12 @@ pub fn emit_err(message: impl Into<String>) -> CodegenError {
         message: message.into(),
     }
 }
+
+/// Helper to create a `CodegenError::Internal` without inline struct syntax.
+///
+/// Reduces boilerplate in `.map_err(|_| internal_err("message"))` patterns.
+pub fn internal_err(message: impl Into<String>) -> CodegenError {
+    CodegenError::Internal {
+        message: message.into(),
+    }
+}

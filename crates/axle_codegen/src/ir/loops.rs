@@ -102,11 +102,11 @@ impl<'ctx> Codegen<'ctx> {
             let cond_bool = cond_val.into_int_value();
             self.builder
                 .build_conditional_branch(cond_bool, body_bb, exit_bb)
-                .map_err(|_| llvm_err("Failed to emit loop condition branch"))?;
+                .map_err(|_| llvm_err(error_messages::ERR_LOOP_BRANCH_COND))?;
         } else {
             self.builder
                 .build_unconditional_branch(body_bb)
-                .map_err(|_| llvm_err("Failed to branch to loop body"))?;
+                .map_err(|_| llvm_err(error_messages::ERR_LOOP_BRANCH_BODY))?;
         }
 
         // Body block with break/continue context
@@ -131,7 +131,7 @@ impl<'ctx> Codegen<'ctx> {
         }
         self.builder
             .build_unconditional_branch(cond_bb)
-            .map_err(|_| llvm_err("Failed to branch back to condition"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_LOOP_BRANCH_COND))?;
 
         self.builder.position_at_end(exit_bb);
         Ok(())
@@ -157,19 +157,19 @@ impl<'ctx> Codegen<'ctx> {
         let index_val = self
             .builder
             .build_load(self.context.i64_type(), index_alloca, labels::INDEX_VAL)
-            .map_err(|_| llvm_err("Failed to load loop counter for increment"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_LOAD))?;
         let one = self.context.i64_type().const_int(1, false);
         let incremented = self
             .builder
             .build_int_add(index_val.into_int_value(), one, labels::INDEX_INC)
-            .map_err(|_| llvm_err("Failed to increment loop counter"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_INT_ADD))?;
         self.builder
             .build_store(index_alloca, incremented)
-            .map_err(|_| llvm_err("Failed to store incremented counter"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_STORE))?;
 
         self.builder
             .build_unconditional_branch(cond_bb)
-            .map_err(|_| llvm_err("Failed to branch back to condition"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_LOOP_BRANCH_COND))?;
 
         // Exit block
         self.builder.position_at_end(exit_bb);
@@ -258,7 +258,7 @@ impl<'ctx> Codegen<'ctx> {
         let zero = self.context.i64_type().const_int(0, false);
         self.builder
             .build_store(index_alloca, zero)
-            .map_err(|_| llvm_err("Failed to initialize loop counter"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_INIT))?;
 
         // Branch to condition check
         self.builder
@@ -270,7 +270,7 @@ impl<'ctx> Codegen<'ctx> {
         let index_val = self
             .builder
             .build_load(self.context.i64_type(), index_alloca, labels::INDEX_VAL)
-            .map_err(|_| llvm_err("Failed to load loop counter"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_LOAD))?;
         let size_val = self.context.i64_type().const_int(array_size, false);
         let cond = self
             .builder
@@ -431,7 +431,7 @@ impl<'ctx> Codegen<'ctx> {
         let zero = self.context.i64_type().const_int(0, false);
         self.builder
             .build_store(index_alloca, zero)
-            .map_err(|_| llvm_err("Failed to initialize loop counter"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_INIT))?;
         self.scope.define(var_name.clone(), index_alloca);
 
         // Branch to condition check
@@ -444,7 +444,7 @@ impl<'ctx> Codegen<'ctx> {
         let index_val = self
             .builder
             .build_load(self.context.i64_type(), index_alloca, labels::INDEX_VAL)
-            .map_err(|_| llvm_err("Failed to load loop counter"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_LOOP_COUNTER_LOAD))?;
         let size_val = self.context.i64_type().const_int(array_size, false);
         let cond = self
             .builder

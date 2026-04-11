@@ -4,7 +4,7 @@
 //! common LLVM IR generation patterns.
 
 use crate::codegen::Codegen;
-use crate::error::{llvm_err, CodegenError};
+use crate::error::{internal_err, llvm_err, CodegenError};
 use crate::ir::error_messages;
 
 impl<'ctx> Codegen<'ctx> {
@@ -27,9 +27,7 @@ impl<'ctx> Codegen<'ctx> {
         let current_block = self
             .builder
             .get_insert_block()
-            .ok_or(CodegenError::Internal {
-                message: error_messages::ERR_NO_INSERT_BLOCK.to_string(),
-            })?;
+            .ok_or(internal_err(error_messages::ERR_NO_INSERT_BLOCK))?;
 
         if current_block.get_terminator().is_none() {
             self.builder
@@ -57,8 +55,6 @@ impl<'ctx> Codegen<'ctx> {
         self.runtime_fns
             .get(fn_key)
             .copied()
-            .ok_or(CodegenError::Internal {
-                message: format!("{} runtime function not declared", fn_key),
-            })
+            .ok_or(internal_err(format!("{} runtime function not declared", fn_key)))
     }
 }

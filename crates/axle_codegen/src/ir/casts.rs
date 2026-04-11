@@ -1,5 +1,5 @@
 use crate::codegen::Codegen;
-use crate::error::{llvm_err, CodegenError};
+use crate::error::{internal_err, llvm_err, CodegenError};
 use crate::ir::labels;
 use crate::ir::error_messages;
 use axle_ast::Expression;
@@ -16,48 +16,63 @@ impl<'ctx> Codegen<'ctx> {
         let value = self.codegen_expression(expr)?;
         let source_type = self.get_expr_type(expr)?;
 
-        match (&source_type, target_type) {
-            // Integer to integer: truncate or extend
-            (
-                axle_ast::AxleType::I8
-                | axle_ast::AxleType::I16
-                | axle_ast::AxleType::I32
-                | axle_ast::AxleType::I64,
-                axle_ast::AxleType::I8
-                | axle_ast::AxleType::I16
-                | axle_ast::AxleType::I32
-                | axle_ast::AxleType::I64,
-            ) => self.cast_int_to_int(value, &source_type, target_type),
-            // Integer to float
-            (
-                axle_ast::AxleType::I8
-                | axle_ast::AxleType::I16
-                | axle_ast::AxleType::I32
-                | axle_ast::AxleType::I64,
-                axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
-            ) => self.cast_int_to_float(value, target_type),
-            // Float to integer
-            (
-                axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
-                axle_ast::AxleType::I8
-                | axle_ast::AxleType::I16
-                | axle_ast::AxleType::I32
-                | axle_ast::AxleType::I64,
-            ) => self.cast_float_to_int(value, target_type),
-            // Float to float
-            (
-                axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
-                axle_ast::AxleType::F32 | axle_ast::AxleType::F64,
-            ) => self.cast_float_to_float(value, target_type),
-            // Pointer to pointer (no-op, opaque pointers)
-            (axle_ast::AxleType::Pointer(_), axle_ast::AxleType::Pointer(_)) => Ok(value),
-            _ => Err(CodegenError::Internal {
-                message: format!(
-                    "Unsupported cast from {:?} to {:?}",
-                    source_type, target_type
-                ),
-            }),
+        self.dispatch_cast(&source_type, target_type, value)
+    }
+
+    /// Dispatch cast to the appropriate conversion handler based on type pair.
+    fn dispatch_cast(
+        &mut self,
+        source_type: &axle_ast::AxleType,
+        target_type: &axle_ast::AxleType,
+        value: BasicValueEnum<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        // Check and dispatch based on type combinations
+        if self.is_int_to_int_cast(source_type, target_type) {
+            self.cast_int_to_int(value, source_type, target_type)
+        } else if self.is_int_to_float_cast(source_type, target_type) {
+            self.cast_int_to_float(value, target_type)
+        } else if self.is_float_to_int_cast(source_type, target_type) {
+            self.cast_float_to_int(value, target_type)
+        } else if self.is_float_to_float_cast(source_type, target_type) {
+            self.cast_float_to_float(value, target_type)
+        } else if self.is_pointer_to_pointer_cast(source_type, target_type) {
+            Ok(value) // Pointer to pointer (no-op, opaque pointers)
+        } else {
+            Err(internal_err(format!(
+                "Unsupported cast from {:?} to {:?}",
+                source_type, target_type
+            )))
         }
+    }
+
+    /// Check if cast is integer to integer.
+    fn is_int_to_int_cast(&self, source: &axle_ast::AxleType, target: &axle_ast::AxleType) -> bool {
+        self.type_mapper.is_integer_type(source) && self.type_mapper.is_integer_type(target)
+    }
+
+    /// Check if cast is integer to float.
+    fn is_int_to_float_cast(&self, source: &axle_ast::AxleType, target: &axle_ast::AxleType) -> bool {
+        self.type_mapper.is_integer_type(source) && self.type_mapper.is_float_type(target)
+    }
+
+    /// Check if cast is float to integer.
+    fn is_float_to_int_cast(&self, source: &axle_ast::AxleType, target: &axle_ast::AxleType) -> bool {
+        self.type_mapper.is_float_type(source) && self.type_mapper.is_integer_type(target)
+    }
+
+    /// Check if cast is float to float.
+    fn is_float_to_float_cast(&self, source: &axle_ast::AxleType, target: &axle_ast::AxleType) -> bool {
+        self.type_mapper.is_float_type(source) && self.type_mapper.is_float_type(target)
+    }
+
+    /// Check if cast is pointer to pointer.
+    fn is_pointer_to_pointer_cast(
+        &self,
+        source: &axle_ast::AxleType,
+        target: &axle_ast::AxleType,
+    ) -> bool {
+        matches!(source, axle_ast::AxleType::Pointer(_))
+            && matches!(target, axle_ast::AxleType::Pointer(_))
     }
 
     /// Cast between integer types (truncate or sign-extend).

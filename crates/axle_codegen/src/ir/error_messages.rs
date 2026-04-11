@@ -222,3 +222,79 @@ pub const ERR_FAILED_COMPARE_MATCH_VAL: &str = "Failed to compare match values";
 // ============================================================================
 
 pub const ERR_FAILED_BRANCH_MATCH: &str = "Failed to branch on match condition";
+
+// ============================================================================
+// Binary Operations — Integer Arithmetic
+// ============================================================================
+
+pub const ERR_INT_ADD: &str = "Failed to build int add";
+pub const ERR_INT_SUB: &str = "Failed to build int subtract";
+pub const ERR_INT_MUL: &str = "Failed to build int multiply";
+pub const ERR_INT_DIV: &str = "Failed to build int divide";
+pub const ERR_INT_MOD: &str = "Failed to build int modulo";
+
+// ============================================================================
+// Binary Operations — Integer Comparison & Logical
+// ============================================================================
+
+pub const ERR_INT_CMP: &str = "Failed to build int compare";
+pub const ERR_INT_AND: &str = "Failed to build int bitwise and";
+pub const ERR_INT_OR: &str = "Failed to build int bitwise or";
+pub const ERR_INT_XOR: &str = "Failed to build int bitwise xor";
+pub const ERR_INT_SHL: &str = "Failed to build int left shift";
+pub const ERR_INT_SHR: &str = "Failed to build int right shift";
+
+// ============================================================================
+// Binary Operations — Float Arithmetic & Comparison
+// ============================================================================
+
+pub const ERR_FLOAT_ADD: &str = "Failed to build float add";
+pub const ERR_FLOAT_SUB: &str = "Failed to build float subtract";
+pub const ERR_FLOAT_MUL: &str = "Failed to build float multiply";
+pub const ERR_FLOAT_DIV: &str = "Failed to build float divide";
+pub const ERR_FLOAT_CMP: &str = "Failed to build float compare";
+
+// ============================================================================
+// Binary Operations — Range
+// ============================================================================
+
+pub const ERR_RANGE_BUILD: &str = "Failed to build range struct field";
+
+// ============================================================================
+// Control Flow — Return Statements
+// ============================================================================
+
+pub const ERR_BUILD_RETURN_VALUE: &str = "Failed to build return with value";
+pub const ERR_BUILD_RETURN_VOID: &str = "Failed to build void return";
+pub const ERR_EMIT_COND_BRANCH: &str = "Failed to emit conditional branch";
+pub const ERR_EMIT_BREAK_BRANCH: &str = "Failed to emit break branch";
+pub const ERR_EMIT_CONTINUE_BRANCH: &str = "Failed to emit continue branch";
+
+// ============================================================================
+// Output & Printf
+// ============================================================================
+
+pub const ERR_EXTRACT_STRING_PTR: &str = "Failed to extract string pointer";
+pub const ERR_EXTRACT_FMT_PTR: &str = "Failed to extract format string pointer";
+pub const ERR_EMIT_PRINTF: &str = "Failed to emit printf call";
+pub const ERR_EXTRACT_NEWLINE_PTR: &str = "Failed to extract newline pointer";
+pub const ERR_EMIT_PRINTF_NEWLINE: &str = "Failed to emit printf_0 newline call";
+
+// ============================================================================
+// Variables & Initialization
+// ============================================================================
+
+pub const ERR_STORE_VAR_INIT: &str = "Failed to store variable initializer";
+pub const ERR_EMIT_FREE: &str = "Failed to emit free call";
+pub const ERR_EMIT_DEFERRED_FREE: &str = "Failed to emit deferred free call";
+
+// ============================================================================
+// Loop Operations
+// ============================================================================
+
+pub const ERR_LOOP_COUNTER_INIT: &str = "Failed to initialize loop counter";
+pub const ERR_LOOP_COUNTER_LOAD: &str = "Failed to load loop counter";
+pub const ERR_LOOP_COUNTER_STORE: &str = "Failed to store loop counter";
+pub const ERR_LOOP_BRANCH_COND: &str = "Failed to branch to loop condition";
+pub const ERR_LOOP_BRANCH_BODY: &str = "Failed to branch to loop body";
+

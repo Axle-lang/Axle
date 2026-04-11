@@ -3,7 +3,7 @@
 //! Handles if/else statements, return, break, continue, blocks, and nested declarations.
 
 use crate::codegen::Codegen;
-use crate::error::{llvm_err, CodegenError};
+use crate::error::{internal_err, llvm_err, CodegenError};
 use crate::ir::labels;
 use crate::ir::error_messages;
 use axle_ast::Statement;
@@ -38,9 +38,7 @@ impl<'ctx> Codegen<'ctx> {
         let cond = self.codegen_expression(condition)?;
         let cond_bool = cond.into_int_value();
 
-        let function = self.current_function.ok_or(CodegenError::Internal {
-            message: error_messages::ERR_IF_OUTSIDE_FUNCTION.to_string(),
-        })?;
+        let function = self.current_function.ok_or(internal_err(error_messages::ERR_IF_OUTSIDE_FUNCTION))?;
 
         let then_bb = self.context.append_basic_block(function, labels::THEN_BB);
         let else_bb = self.context.append_basic_block(function, labels::ELSE_BB);
@@ -92,9 +90,7 @@ impl<'ctx> Codegen<'ctx> {
         let break_target = self
             .loop_context
             .last()
-            .ok_or(CodegenError::Internal {
-                message: error_messages::ERR_BREAK_OUTSIDE_LOOP.to_string(),
-            })?
+            .ok_or(internal_err(error_messages::ERR_BREAK_OUTSIDE_LOOP))?
             .break_block;
 
         self.builder
@@ -109,9 +105,7 @@ impl<'ctx> Codegen<'ctx> {
         let continue_target = self
             .loop_context
             .last()
-            .ok_or(CodegenError::Internal {
-                message: error_messages::ERR_CONTINUE_OUTSIDE_LOOP.to_string(),
-            })?
+            .ok_or(internal_err(error_messages::ERR_CONTINUE_OUTSIDE_LOOP))?
             .continue_block;
 
         self.builder

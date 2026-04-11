@@ -1,5 +1,5 @@
 use crate::codegen::Codegen;
-use crate::error::{llvm_err, CodegenError};
+use crate::error::{internal_err, llvm_err, CodegenError};
 use crate::ir::labels;
 use crate::ir::error_messages;
 use axle_ast::expression::{BinaryOp, UnaryOp};
@@ -94,96 +94,96 @@ impl<'ctx> Codegen<'ctx> {
                 .builder
                 .build_int_add(l, r, labels::ADD)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int add")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_ADD)),
             BinaryOp::Sub => self
                 .builder
                 .build_int_sub(l, r, labels::SUB)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int sub")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_SUB)),
             BinaryOp::Mul => self
                 .builder
                 .build_int_mul(l, r, labels::MUL)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int mul")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_MUL)),
             BinaryOp::Div => self
                 .builder
                 .build_int_signed_div(l, r, labels::DIV)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int div")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_DIV)),
             BinaryOp::Mod => self
                 .builder
                 .build_int_signed_rem(l, r, labels::MOD_)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int mod")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_MOD)),
             // Comparison
             BinaryOp::Eq => self
                 .builder
                 .build_int_compare(inkwell::IntPredicate::EQ, l, r, labels::EQ)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int compare")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_CMP)),
             BinaryOp::NotEq => self
                 .builder
                 .build_int_compare(inkwell::IntPredicate::NE, l, r, labels::NE)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int compare")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_CMP)),
             BinaryOp::Less => self
                 .builder
                 .build_int_compare(inkwell::IntPredicate::SLT, l, r, labels::LT)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int compare")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_CMP)),
             BinaryOp::LessEq => self
                 .builder
                 .build_int_compare(inkwell::IntPredicate::SLE, l, r, labels::LE)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int compare")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_CMP)),
             BinaryOp::Greater => self
                 .builder
                 .build_int_compare(inkwell::IntPredicate::SGT, l, r, labels::GT)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int compare")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_CMP)),
             BinaryOp::GreaterEq => self
                 .builder
                 .build_int_compare(inkwell::IntPredicate::SGE, l, r, labels::GE)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int compare")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_CMP)),
             // Logical: && and || on ints (treat as bitwise AND/OR)
             BinaryOp::And => self
                 .builder
                 .build_and(l, r, labels::AND)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int and")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_AND)),
             BinaryOp::Or => self
                 .builder
                 .build_or(l, r, labels::OR)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int or")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_OR)),
             // Bitwise
             BinaryOp::BitAnd => self
                 .builder
                 .build_and(l, r, labels::BITAND)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int bitand")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_AND)),
             BinaryOp::BitOr => self
                 .builder
                 .build_or(l, r, labels::BITOR)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int bitor")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_OR)),
             BinaryOp::BitXor => self
                 .builder
                 .build_xor(l, r, labels::BITXOR)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int bitxor")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_XOR)),
             // Shifts
             BinaryOp::ShiftLeft => self
                 .builder
                 .build_left_shift(l, r, labels::SHL)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int left shift")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_SHL)),
             BinaryOp::ShiftRight => self
                 .builder
                 .build_right_shift(l, r, true, labels::SHR) // true = arithmetic shift
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build int right shift")),
+                .map_err(|_| llvm_err(error_messages::ERR_INT_SHR)),
             // Range operator: allocate a struct { start: i64, end: i64 }
             // RangeInclusive shares the same layout; callers interpret the `inclusive` flag.
             BinaryOp::Range | BinaryOp::RangeInclusive => {
@@ -208,22 +208,22 @@ impl<'ctx> Codegen<'ctx> {
                 .builder
                 .build_float_add(l, r, labels::FADD)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build float add")),
+                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_ADD)),
             BinaryOp::Sub => self
                 .builder
                 .build_float_sub(l, r, labels::FSUB)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build float sub")),
+                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_SUB)),
             BinaryOp::Mul => self
                 .builder
                 .build_float_mul(l, r, labels::FMUL)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build float mul")),
+                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_MUL)),
             BinaryOp::Div => self
                 .builder
                 .build_float_div(l, r, labels::FDIV)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build float div")),
+                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_DIV)),
             BinaryOp::Mod => self
                 .builder
                 .build_float_rem(l, r, labels::FREM)
@@ -234,42 +234,36 @@ impl<'ctx> Codegen<'ctx> {
                 .builder
                 .build_float_compare(inkwell::FloatPredicate::OEQ, l, r, labels::FEQ)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build float compare")),
+                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_CMP)),
             BinaryOp::NotEq => self
                 .builder
                 .build_float_compare(inkwell::FloatPredicate::ONE, l, r, labels::FNE)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build float compare")),
+                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_CMP)),
             BinaryOp::Less => self
                 .builder
                 .build_float_compare(inkwell::FloatPredicate::OLT, l, r, labels::FLT)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build float compare")),
+                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_CMP)),
             BinaryOp::LessEq => self
                 .builder
                 .build_float_compare(inkwell::FloatPredicate::OLE, l, r, labels::FLE)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build float compare")),
+                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_CMP)),
             BinaryOp::Greater => self
                 .builder
                 .build_float_compare(inkwell::FloatPredicate::OGT, l, r, labels::FGT)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build float compare")),
+                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_CMP)),
             BinaryOp::GreaterEq => self
                 .builder
                 .build_float_compare(inkwell::FloatPredicate::OGE, l, r, labels::FGE)
                 .map(|v| v.into())
-                .map_err(|_| llvm_err("Failed to build float compare")),
+                .map_err(|_| llvm_err(error_messages::ERR_FLOAT_CMP)),
             // Not applicable to floats
-            BinaryOp::And | BinaryOp::Or => Err(CodegenError::Internal {
-                message: error_messages::ERR_LOGICAL_OPS_ON_FLOATS.to_string(),
-            }),
-            BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor => Err(CodegenError::Internal {
-                message: error_messages::ERR_BITWISE_NOT_APPLICABLE_TO_FLOATS.to_string(),
-            }),
-            BinaryOp::ShiftLeft | BinaryOp::ShiftRight => Err(CodegenError::Internal {
-                message: error_messages::ERR_SHIFT_NOT_APPLICABLE_TO_FLOATS.to_string(),
-            }),
+            BinaryOp::And | BinaryOp::Or => Err(internal_err(error_messages::ERR_LOGICAL_OPS_ON_FLOATS)),
+            BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor => Err(internal_err(error_messages::ERR_BITWISE_NOT_APPLICABLE_TO_FLOATS)),
+            BinaryOp::ShiftLeft | BinaryOp::ShiftRight => Err(internal_err(error_messages::ERR_SHIFT_NOT_APPLICABLE_TO_FLOATS)),
             BinaryOp::Range | BinaryOp::RangeInclusive => {
                 // Range on floats - convert to i64 first, then create range
                 let start_i64 = self

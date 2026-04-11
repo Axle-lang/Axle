@@ -49,7 +49,7 @@ impl<'ctx> Codegen<'ctx> {
                 let ptr_val = self
                     .builder
                     .build_extract_value(string_ptr, 0, "str_ptr")
-                    .map_err(|_| llvm_err("Failed to extract string pointer"))?;
+                    .map_err(|_| llvm_err(error_messages::ERR_EXTRACT_STRING_PTR))?;
                 Ok((fmt, ptr_val, fn_name::PRINTF_S))
             }
             _ => Err(CodegenError::Internal {
@@ -70,7 +70,7 @@ impl<'ctx> Codegen<'ctx> {
         let format_ptr = self
             .builder
             .build_extract_value(format_struct, 0, "fmt_ptr")
-            .map_err(|_| llvm_err("Failed to extract format string pointer"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_EXTRACT_FMT_PTR))?;
 
         // Get the appropriate printf function using the canonical helper
         let printf_fn = self.get_runtime_function(printf_fn_name)?;
@@ -81,7 +81,7 @@ impl<'ctx> Codegen<'ctx> {
                 &[format_ptr.into(), printf_arg.into()],
                 labels::PRINTF_CALL,
             )
-            .map_err(|_| llvm_err("Failed to emit printf call"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_EMIT_PRINTF))?;
 
         Ok(())
     }
@@ -95,11 +95,11 @@ impl<'ctx> Codegen<'ctx> {
         let newline_ptr = self
             .builder
             .build_extract_value(newline_struct, 0, "nl_ptr")
-            .map_err(|_| llvm_err("Failed to extract newline pointer"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_EXTRACT_NEWLINE_PTR))?;
 
         self.builder
             .build_call(printf_0_fn, &[newline_ptr.into()], labels::PRINTF_NL_CALL)
-            .map_err(|_| llvm_err("Failed to emit printf_0 newline call"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_EMIT_PRINTF_NEWLINE))?;
 
         Ok(())
     }

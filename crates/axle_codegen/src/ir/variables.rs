@@ -3,7 +3,7 @@
 //! Handles variable declarations, defer statements, free operations, and deferred cleanup.
 
 use crate::codegen::Codegen;
-use crate::error::{llvm_err, CodegenError};
+use crate::error::{internal_err, llvm_err, CodegenError};
 use crate::ir::error_messages;
 use axle_ast::{Expression, Statement};
 use axle_common::abi::fn_name;
@@ -21,12 +21,10 @@ impl<'ctx> Codegen<'ctx> {
         self.type_map
             .get(&key)
             .cloned()
-            .ok_or(CodegenError::Internal {
-                message: format!(
-                    "Type for variable '{}' not found in type_map at span {:?}",
-                    var_name, span
-                ),
-            })
+            .ok_or(internal_err(format!(
+                "Type for variable '{}' not found in type_map at span {:?}",
+                var_name, span
+            )))
     }
 
     /// Codegen for variable declarations with optional initialization.
@@ -54,7 +52,7 @@ impl<'ctx> Codegen<'ctx> {
             let value = self.codegen_expression(init)?;
             self.builder
                 .build_store(alloca, value)
-                .map_err(|_| llvm_err("Failed to store variable initializer"))?;
+                .map_err(|_| llvm_err(error_messages::ERR_STORE_VAR_INIT))?;
         }
 
         self.scope.define(var.name.clone(), alloca);
@@ -89,7 +87,7 @@ impl<'ctx> Codegen<'ctx> {
 
         self.builder
             .build_call(free_fn, &[ptr.into()], "")
-            .map_err(|_| llvm_err("Failed to emit free call"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_EMIT_FREE))?;
 
         Ok(())
     }
@@ -105,7 +103,7 @@ impl<'ctx> Codegen<'ctx> {
 
                 self.builder
                     .build_call(free_fn, &[defer.ptr.into()], "")
-                    .map_err(|_| llvm_err("Failed to emit deferred free call"))?;
+                    .map_err(|_| llvm_err(error_messages::ERR_EMIT_DEFERRED_FREE))?;
             }
         }
         Ok(())

@@ -1,5 +1,5 @@
 use crate::codegen::Codegen;
-use crate::error::{llvm_err, CodegenError};
+use crate::error::{internal_err, llvm_err, CodegenError};
 use crate::ir::labels;
 use crate::ir::error_messages;
 use inkwell::types::BasicType;
@@ -66,12 +66,10 @@ impl<'ctx> Codegen<'ctx> {
         self.scope.push();
         for (i, param) in params.iter().enumerate() {
             if let Some(param_val) = lambda_fn.get_nth_param(i as u32) {
-                let param_type = param.param_type.as_ref().ok_or(CodegenError::Internal {
-                    message: format!(
-                        "Lambda parameter '{}' has no type annotation",
-                        param.name
-                    ),
-                })?;
+                let param_type = param.param_type.as_ref().ok_or(internal_err(format!(
+                    "Lambda parameter '{}' has no type annotation",
+                    param.name
+                )))?;
                 let alloca = self.create_entry_block_alloca(&param.name, param_type)?;
                 self.builder.build_store(alloca, param_val).map_err(|_| {
                     llvm_err(error_messages::ERR_FAILED_STORE_LAMBDA_PARAM)
@@ -94,9 +92,7 @@ impl<'ctx> Codegen<'ctx> {
                 let insert_block =
                     self.builder
                         .get_insert_block()
-                        .ok_or(CodegenError::Internal {
-                            message: error_messages::ERR_BUILDER_NO_CURRENT_BLOCK.to_string(),
-                        })?;
+                        .ok_or(internal_err(error_messages::ERR_BUILDER_NO_CURRENT_BLOCK))?;
                 if insert_block.get_terminator().is_none() {
                     self.builder
                         .build_return(None)

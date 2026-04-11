@@ -11,7 +11,7 @@
 //! - `loop_context` — break/continue target blocks (stack for nested loops)
 //! - `defer_stack` — deferred cleanup operations in LIFO order
 
-use crate::error::CodegenError;
+use crate::error::{internal_err, CodegenError};
 use crate::runtime::functions::declare_runtime_functions;
 use crate::runtime::stdlib_ffi;
 use crate::scope::ScopeStack;
@@ -241,13 +241,11 @@ impl<'ctx> Codegen<'ctx> {
     /// Helper: Format a detailed error when expression type information is missing.
     /// Includes expression kind for debugging semantic analysis issues.
     fn type_lookup_error(&self, expr: &axle_ast::Expression) -> CodegenError {
-        CodegenError::Internal {
-            message: format!(
-                "Type not found for expression at byte offset {} (kind: {:?}). \
+        internal_err(format!(
+            "Type not found for expression at byte offset {} (kind: {:?}). \
                 This usually means semantic analysis didn't populate type information.",
-                expr.span.start, expr.kind
-            ),
-        }
+            expr.span.start, expr.kind
+        ))
     }
 
     /// Compile a program and return LLVM IR as a string.
