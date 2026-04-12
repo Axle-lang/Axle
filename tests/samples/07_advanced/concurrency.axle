@@ -1,0 +1,7 @@
+async fn fetchUser(id : i32) : string {
+    return "User#123";
+}
+
+fn main() : void {
+    spawn fetchUser(1);
+}

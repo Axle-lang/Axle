@@ -1,61 +1,93 @@
 //! LLVM IR code generation for Axle language.
 //!
-//! Converts typed and safe AST into LLVM IR, then to machine code.
+//! Converts typed and safe AST into LLVM IR, then to native machine code.
 
-use axle_ast::Program;
+pub mod codegen;
+pub mod emit;
+pub mod error;
+pub(crate) mod ir;
+pub(crate) mod runtime;
+pub(crate) mod scope;
+pub mod target;
+pub(crate) mod types;
 
-/// LLVM code generator.
-pub struct CodeGen {
-    // TODO: Add LLVM context and module
+pub use codegen::Codegen;
+pub use emit::{ir_to_binary, module_to_binary};
+pub use error::CodegenError;
+pub use target::{Arch, Platform, TargetSpec};
+
+use axle_ast::{AxleType, Program};
+use axle_common::NodeKey;
+use inkwell::context::Context;
+use std::collections::HashMap;
+use std::path::Path;
+
+/// Compile an Axle program to LLVM IR.
+pub fn compile_program(program: &Program, module_name: &str) -> Result<String, Vec<CodegenError>> {
+    compile_program_with_types(program, module_name, &HashMap::new())
 }
 
-impl CodeGen {
-    /// Create a new code generator.
-    pub fn new() -> Self {
-        Self {
-            // TODO: Initialize LLVM
-        }
-    }
-
-    /// Generate LLVM IR from a program.
-    pub fn generate(&self, program: &Program) -> Result<(), String> {
-        Ok(())
-    }
+/// Compile an Axle program with type map information from semantic analysis.
+pub fn compile_program_with_types(
+    program: &Program,
+    module_name: &str,
+    type_map: &HashMap<NodeKey, AxleType>,
+) -> Result<String, Vec<CodegenError>> {
+    let context = Context::create();
+    let mut codegen = Codegen::new_with_types(&context, module_name, type_map.clone());
+    codegen.compile_to_ir(program)
 }
 
-impl Default for CodeGen {
-    fn default() -> Self {
-        Self::new()
-    }
+/// Compile directly to a binary, bypassing the IR string round-trip.
+pub fn compile_and_emit(
+    program: &Program,
+    module_name: &str,
+    type_map: &HashMap<NodeKey, AxleType>,
+    output: &Path,
+) -> Result<(), Vec<CodegenError>> {
+    let context = Context::create();
+    let mut codegen = Codegen::new_with_types(&context, module_name, type_map.clone());
+    codegen.compile(program)?;
+    codegen.verify().map_err(|e| vec![e])?;
+    module_to_binary(&context, codegen.module(), output).map_err(|e| {
+        vec![CodegenError::LlvmError {
+            message: format!("Failed to emit binary: {}", e),
+        }]
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use inkwell::context::Context;
+    use axle_ast::{Program, Span};
 
+    /// Test that we can compile an empty program without errors.
     #[test]
-    fn test_llvm_basic() {
-        let context = Context::create();
-        let module = context.create_module("test");
-        let builder = context.create_builder();
-
-        // Create a simple function main() -> i32
-        let i32_type = context.i32_type();
-        let fn_type = i32_type.fn_type(&[], false);
-        let function = module.add_function("main", fn_type, None);
-        let entry = context.append_basic_block(function, "entry");
-        builder.position_at_end(entry);
-        builder
-            .build_return(Some(&i32_type.const_int(0, false)))
-            .unwrap();
-
-        // Verify the module is valid
-        assert!(module.verify().is_ok());
+    fn test_codegen_empty_program() {
+        let program = Program::empty(Span::dummy());
+        let result = compile_program(&program, "test_empty");
+        assert!(result.is_ok());
     }
 
+    /// Test that Codegen can be instantiated and is correctly initialized.
     #[test]
     fn test_codegen_creation() {
-        let _generator = CodeGen::new();
+        let context = Context::create();
+        let codegen = Codegen::new(&context, "test");
+        assert_eq!(
+            codegen.scope.depth(),
+            1,
+            "Codegen should start with global scope"
+        );
+    }
+
+    /// Test that an empty program verifies as valid LLVM IR.
+    #[test]
+    fn test_empty_program_verifies() {
+        let context = Context::create();
+        let mut codegen = Codegen::new(&context, "test");
+        let program = Program::empty(Span::dummy());
+        assert!(codegen.compile(&program).is_ok());
+        assert!(codegen.verify().is_ok());
     }
 }

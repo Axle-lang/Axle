@@ -1,0 +1,124 @@
+//! Variable declaration parsing.
+//!
+//! Handles both:
+//! - Official syntax: `[const|shared|volatile] name [: type] [= value]`
+//! - TypeScript-like shorthand: `let name [: type] [= value]`
+
+use crate::error::ParseError;
+use crate::parser::Parser;
+use axle_ast::Token;
+use axle_ast::{Mutability, Span, VariableDecl};
+
+/// Variable declaration modifiers parsed from keyword tokens.
+/// Self-documenting alternative to (bool, bool, bool, bool) tuples.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct VariableModifiers {
+    pub(crate) is_const: bool,
+    pub(crate) is_shared: bool,
+    pub(crate) is_volatile: bool,
+}
+
+impl Parser {
+    /// Parse variable modifiers: const, shared, volatile keywords.
+    /// Note: atomic is no longer a keyword; atomic<T> is a type wrapper instead.
+    pub(crate) fn parse_variable_modifiers(&mut self) -> VariableModifiers {
+        let is_const = self.match_token(&Token::Const);
+        let is_shared = self.match_token(&Token::Shared);
+        let is_volatile = self.match_token(&Token::Volatile);
+        VariableModifiers {
+            is_const,
+            is_shared,
+            is_volatile,
+        }
+    }
+
+    /// Parse TypeScript-like `let name [: type] [= value]` shorthand declaration.
+    /// Much simpler than the official syntax — no modifiers, always mutable, always unshared.
+    pub(crate) fn parse_let_decl(&mut self, start: Span) -> Result<VariableDecl, ParseError> {
+        let name = self.expect_identifier()?;
+
+        // Type annotation is optional; can be inferred from initializer
+        let var_type = if self.match_token(&Token::Colon) {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
+
+        let initializer = if self.match_token(&Token::Assign) {
+            Some(self.parse_expression()?)
+        } else {
+            None
+        };
+
+        Ok(VariableDecl {
+            name,
+            var_type,
+            initializer,
+            mutability: Mutability::Mutable,
+            is_shared: false,
+            is_atomic: false,
+            is_volatile: false,
+            span: start,
+        })
+    }
+
+    /// Parse variable declaration (official syntax)
+    /// Handles: [const|shared|volatile] name [: type] [= value]
+    /// Returns the VariableDecl without consuming optional semicolon.
+    pub(crate) fn parse_variable_decl_inner(&mut self) -> Result<VariableDecl, ParseError> {
+        let start = self.current_span();
+
+        // Handle TypeScript-like "let" keyword shorthand
+        if self.match_token(&Token::Let) {
+            return self.parse_let_decl(start);
+        }
+
+        // Parse optional modifiers (const, shared, volatile)
+        let mods = self.parse_variable_modifiers();
+
+        // Official syntax: "name : type" or "name" with inferred type
+        let name = self.expect_identifier()?;
+
+        // Type annotation is optional in new syntax
+        let var_type = if self.match_token(&Token::Colon) {
+            let ty = self.parse_type()?;
+            // Handle C-style array declaration: int name[] or int name[size]
+            Some(self.parse_array_suffix(ty)?)
+        } else {
+            None // Type will be inferred from initializer
+        };
+
+        // Parse optional initializer
+        let initializer = if self.match_token(&Token::Assign) {
+            Some(self.parse_expression()?)
+        } else {
+            None
+        };
+
+        // Determine mutability: const = immutable, otherwise mutable
+        let mutability = if mods.is_const {
+            Mutability::Const
+        } else {
+            Mutability::Mutable
+        };
+
+        Ok(VariableDecl {
+            name,
+            var_type,
+            initializer,
+            mutability,
+            is_shared: mods.is_shared,
+            is_atomic: false, // atomic<T> is a type wrapper, not a modifier keyword
+            is_volatile: mods.is_volatile,
+            span: start,
+        })
+    }
+
+    /// Parse variable declaration with optional semicolon (at statement level)
+    pub fn parse_variable_decl(&mut self) -> Result<VariableDecl, ParseError> {
+        let decl = self.parse_variable_decl_inner()?;
+        // Semicolon is optional (for newline-based syntax)
+        self.match_token(&Token::Semicolon);
+        Ok(decl)
+    }
+}

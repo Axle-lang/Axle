@@ -8,8 +8,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Axle** is a modern programming language compiler written in Rust. This repository contains:
 - **Comprehensive technical specifications** (`.claude/docs/`)
-- **Code review guidelines** (`rules/`)
-- **Specialized agents** (`agents/`)
+- **Code review guidelines** (`.claude/rules/`)
+- **Specialized agents** (`.claude/agents/`)
 - Implementation phases for building the compiler incrementally
 
 This is a specification-first repository. All implementation decisions are documented before coding. The `.claude/docs/` files are the source of truth for each module's design.
@@ -577,7 +577,7 @@ A: No. Modules have strict dependencies. Wait for blockers to clear (previous mo
 A: Read the entire `.claude/docs/NN-MODULE.md` file carefully. If truly unclear, open an issue with the exact question.
 
 **Q: Can I change the error handling strategy (e.g., use `anyhow!` instead)?**
-A: No. Error handling is specified in `rules/core.md`. All errors return `Vec<CompileError>` with Span info.
+A: No. Error handling is specified in `.claude/rules/core.md`. All errors return `Vec<CompileError>` with Span info.
 
 **Q: What about cross-module testing?**
 A: Create integration tests in `tests/` directory (integration tests), not unit tests inside crates.
@@ -599,7 +599,7 @@ Use these to invoke specialized analysis:
 @coherence on [file or directory or whole project]
 ```
 
-Agents respect `rules/core.md` and return detailed reports with severity levels.
+Agents respect `.claude/rules/core.md` and return detailed reports with severity levels.
 
 ---
 

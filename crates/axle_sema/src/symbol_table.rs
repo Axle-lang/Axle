@@ -62,14 +62,27 @@ pub struct Scope {
     pub parent: Option<usize>,
     pub symbols: HashMap<String, Symbol>,
     pub kind: ScopeKind,
+    pub function_name: Option<String>,
 }
 
 impl Scope {
+    /// Create a new scope with given kind and parent
     pub fn new(kind: ScopeKind, parent: Option<usize>) -> Self {
         Self {
             parent,
             symbols: HashMap::new(),
             kind,
+            function_name: None,
+        }
+    }
+
+    /// Create a function scope with a name
+    pub fn function_scope(name: String, parent: Option<usize>) -> Self {
+        Self {
+            parent,
+            symbols: HashMap::new(),
+            kind: ScopeKind::Function,
+            function_name: Some(name),
         }
     }
 }
@@ -82,6 +95,7 @@ pub struct SymbolTable {
 }
 
 impl SymbolTable {
+    /// Create a new symbol table with global scope
     pub fn new() -> Self {
         let scopes = vec![Scope::new(ScopeKind::Global, None)];
         Self {
@@ -90,7 +104,7 @@ impl SymbolTable {
         }
     }
 
-    /// Define a symbol in the current scope
+    /// Define a symbol in the current scope, returning error if duplicate
     pub fn define(&mut self, symbol: Symbol) -> crate::SemanticResult<()> {
         let scope = &mut self.scopes[self.current_scope_idx];
 
@@ -128,21 +142,28 @@ impl SymbolTable {
             .cloned()
     }
 
-    /// Enter a new scope
+    /// Enter a new scope with the given kind
     pub fn enter_scope(&mut self, kind: ScopeKind) {
         let parent = Some(self.current_scope_idx);
         self.scopes.push(Scope::new(kind, parent));
         self.current_scope_idx = self.scopes.len() - 1;
     }
 
-    /// Exit current scope
+    /// Enter a function scope with a specific name
+    pub fn enter_function_scope(&mut self, name: String) {
+        let parent = Some(self.current_scope_idx);
+        self.scopes.push(Scope::function_scope(name, parent));
+        self.current_scope_idx = self.scopes.len() - 1;
+    }
+
+    /// Exit the current scope and return to parent
     pub fn exit_scope(&mut self) {
         if let Some(parent) = self.scopes[self.current_scope_idx].parent {
             self.current_scope_idx = parent;
         }
     }
 
-    /// Check if currently in a loop
+    /// Check if currently in a loop scope (at any nesting level)
     pub fn is_in_loop(&self) -> bool {
         let mut scope_idx = Some(self.current_scope_idx);
 
@@ -161,10 +182,8 @@ impl SymbolTable {
         let mut scope_idx = Some(self.current_scope_idx);
 
         while let Some(idx) = scope_idx {
-            if self.scopes[idx].kind == ScopeKind::Function {
-                // Try to find a function symbol in parent scopes
-                // This is a simplified version; full implementation would track function name
-                return None; // TODO: Track function names properly
+            if let Some(func_name) = &self.scopes[idx].function_name {
+                return Some(func_name.clone());
             }
             scope_idx = self.scopes[idx].parent;
         }
@@ -172,18 +191,23 @@ impl SymbolTable {
         None
     }
 
-    /// Mark a symbol as initialized
-    pub fn mark_initialized(&mut self, name: &str) -> crate::SemanticResult<()> {
-        if let Some(symbol) = self.scopes[self.current_scope_idx].symbols.get_mut(name) {
-            symbol.is_initialized = true;
-            Ok(())
-        } else {
-            Err(vec![SemanticError::new(
-                ErrorCode::E0002,
-                format!("Symbol not found: {}", name),
-                Span::dummy(),
-            )])
+    /// Mark a symbol as initialized, with proper error location information
+    pub fn mark_initialized(&mut self, name: &str, span: Span) -> crate::SemanticResult<()> {
+        let mut scope_idx = Some(self.current_scope_idx);
+
+        while let Some(idx) = scope_idx {
+            if let Some(symbol) = self.scopes[idx].symbols.get_mut(name) {
+                symbol.is_initialized = true;
+                return Ok(());
+            }
+            scope_idx = self.scopes[idx].parent;
         }
+
+        Err(vec![SemanticError::new(
+            ErrorCode::E0002,
+            format!("Symbol not found: {}", name),
+            span,
+        )])
     }
 }
 
@@ -212,7 +236,7 @@ mod tests {
             kind: SymbolKind::Variable,
             symbol_type: AxleType::I32,
             span: Span::dummy(),
-            mutability: Mutability::Mut,
+            mutability: Mutability::Mutable,
             is_shared: false,
             is_initialized: false,
         };
@@ -231,7 +255,7 @@ mod tests {
             kind: SymbolKind::Variable,
             symbol_type: AxleType::I32,
             span: Span::dummy(),
-            mutability: Mutability::Mut,
+            mutability: Mutability::Mutable,
             is_shared: false,
             is_initialized: false,
         };
@@ -249,7 +273,7 @@ mod tests {
             kind: SymbolKind::Variable,
             symbol_type: AxleType::I32,
             span: Span::dummy(),
-            mutability: Mutability::Mut,
+            mutability: Mutability::Mutable,
             is_shared: false,
             is_initialized: false,
         };

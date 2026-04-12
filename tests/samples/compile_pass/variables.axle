@@ -1,0 +1,5 @@
+fn main() : void {
+    let x : i32 = 42;
+    const PI : f64 = 3.14159;
+    let name : string = "Alice";
+}

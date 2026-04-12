@@ -3,4 +3,8 @@ name = "axle_runtime"
 version.workspace = true
 edition = "2021"
 
+[lib]
+crate-type = ["staticlib", "rlib"]
+
 [dependencies]
+libc = "0.2"

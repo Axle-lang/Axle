@@ -1,6 +1,22 @@
+//! Core parser infrastructure and token navigation.
+//!
+//! This module provides the `Parser` struct which maintains parsing state (position, tokens, errors).
+//! It is not responsible for syntax rules — those are implemented in specialized modules:
+//! - `declarations` — top-level declarations (functions, structs, imports, etc.)
+//! - `statements` — statement parsing (if, for, while, etc.)
+//! - `expressions` — expression parsing with Pratt precedence climbing
+//! - `types` — type annotation parsing
+//!
+//! Public methods are divided into:
+//! - **Navigation**: `peek()`, `advance()`, `check()`, `match_token()` — token-level
+//! - **Parsing entry points**: `parse_program()`, `parse_declaration()`, `parse_statement()`, `parse_expression()`, `parse_type()`
+//! - **Helpers**: `expect()`, `error()`, `with_speculation()` — used by sub-modules
+//!
+//! Error recovery: uses error accumulation (no panic) and speculative backtracking via `with_speculation()`.
+
 use crate::error::ParseError;
-use axle_ast::{BinaryOp, NodeId, Span as AstSpan};
-use axle_lexer::{SpannedToken, Token};
+use axle_ast::{BinaryOp, Expression, ExpressionKind, NodeId, Program, Span};
+use axle_ast::{SpannedToken, Token};
 
 /// Core parser structure
 pub struct Parser {
@@ -11,6 +27,34 @@ pub struct Parser {
 }
 
 impl Parser {
+    /// Convert token to binary operator with proper error handling (with span).
+    /// Internal method called from expressions.rs to ensure error spans are preserved.
+    pub fn token_to_binary_op_with_span(&self, token: &Token) -> Result<BinaryOp, ParseError> {
+        match token {
+            Token::Plus => Ok(BinaryOp::Add),
+            Token::Minus => Ok(BinaryOp::Sub),
+            Token::Star => Ok(BinaryOp::Mul),
+            Token::Slash => Ok(BinaryOp::Div),
+            Token::Percent => Ok(BinaryOp::Mod),
+            Token::EqEq => Ok(BinaryOp::Eq),
+            Token::NotEq => Ok(BinaryOp::NotEq),
+            Token::Less => Ok(BinaryOp::Less),
+            Token::LessEq => Ok(BinaryOp::LessEq),
+            Token::Greater => Ok(BinaryOp::Greater),
+            Token::GreaterEq => Ok(BinaryOp::GreaterEq),
+            Token::And => Ok(BinaryOp::And),
+            Token::Or => Ok(BinaryOp::Or),
+            Token::Ampersand => Ok(BinaryOp::BitAnd),
+            Token::Pipe => Ok(BinaryOp::BitOr),
+            Token::Caret => Ok(BinaryOp::BitXor),
+            Token::ShiftLeft => Ok(BinaryOp::ShiftLeft),
+            Token::ShiftRight => Ok(BinaryOp::ShiftRight),
+            Token::DotDot => Ok(BinaryOp::Range),
+            Token::DotDotEq => Ok(BinaryOp::RangeInclusive),
+            _ => Err(self.error(&format!("Not a binary operator: {:?}", token))),
+        }
+    }
+
     pub fn new(tokens: Vec<SpannedToken>) -> Self {
         Self {
             tokens,
@@ -22,8 +66,9 @@ impl Parser {
 
     // === Token Navigation ===
 
-    /// Current token without consuming
-    pub fn peek(&self) -> Token {
+    /// Get the current token without consuming it.
+    /// Returns `Token::Eof` if at end of input.
+    pub(crate) fn peek(&self) -> Token {
         if self.pos >= self.tokens.len() {
             Token::Eof
         } else {
@@ -31,8 +76,9 @@ impl Parser {
         }
     }
 
-    /// Lookahead at offset
-    pub fn peek_ahead(&self, offset: usize) -> Token {
+    /// Lookahead at the token `offset` positions ahead.
+    /// Returns `Token::Eof` if the offset extends past the end.
+    pub(crate) fn peek_ahead(&self, offset: usize) -> Token {
         let idx = self.pos + offset;
         if idx >= self.tokens.len() {
             Token::Eof
@@ -42,21 +88,33 @@ impl Parser {
     }
 
     /// Consume and return current token
-    pub fn advance(&mut self) -> SpannedToken {
-        let token = self.tokens[self.pos].clone();
-        if !self.is_at_end() {
+    pub(crate) fn advance(&mut self) -> SpannedToken {
+        // Explicit bounds check before accessing array to prevent panic
+        if self.pos < self.tokens.len() {
+            let token = self.tokens[self.pos].clone();
             self.pos += 1;
+            token
+        } else {
+            // If we've exhausted the token stream, return synthetic EOF with dummy span
+            SpannedToken {
+                token: Token::Eof,
+                span: Span::dummy(),
+            }
         }
-        token
     }
 
-    /// Check if current token matches without consuming
-    pub fn check(&self, expected: &Token) -> bool {
+    /// Check if the current token matches the expected token without consuming.
+    pub(crate) fn check(&self, expected: &Token) -> bool {
         std::mem::discriminant(&self.peek()) == std::mem::discriminant(expected)
     }
 
+    /// Check if current token is any identifier (without consuming)
+    pub(crate) fn check_identifier(&self) -> bool {
+        matches!(self.peek(), Token::Identifier(_))
+    }
+
     /// Match token and consume if matches
-    pub fn match_token(&mut self, expected: &Token) -> bool {
+    pub(crate) fn match_token(&mut self, expected: &Token) -> bool {
         if self.check(expected) {
             self.advance();
             true
@@ -84,6 +142,27 @@ impl Parser {
                 let name = name.clone();
                 self.advance();
                 Ok(name)
+            }
+            // Allow certain keywords to be used as identifiers
+            Token::Shared => {
+                self.advance();
+                Ok("shared".to_string())
+            }
+            Token::Ptr => {
+                self.advance();
+                Ok("ptr".to_string())
+            }
+            Token::Volatile => {
+                self.advance();
+                Ok("volatile".to_string())
+            }
+            Token::New => {
+                self.advance();
+                Ok("new".to_string())
+            }
+            Token::This => {
+                self.advance();
+                Ok("this".to_string())
             }
             _ => Err(ParseError::new(
                 format!("Expected identifier, got {:?}", self.peek()),
@@ -121,36 +200,20 @@ impl Parser {
     }
 
     /// Current token span
-    pub fn current_span(&self) -> AstSpan {
+    pub fn current_span(&self) -> Span {
         if self.is_at_end() {
-            self.tokens
-                .last()
-                .map(|t| {
-                    AstSpan::new(
-                        t.span.start.try_into().unwrap_or(0),
-                        t.span.end.try_into().unwrap_or(0),
-                    )
-                })
-                .unwrap_or(AstSpan::dummy())
+            self.tokens.last().map(|t| t.span).unwrap_or(Span::dummy())
         } else {
-            let span = self.tokens[self.pos].span;
-            AstSpan::new(
-                span.start.try_into().unwrap_or(0),
-                span.end.try_into().unwrap_or(0),
-            )
+            self.tokens[self.pos].span
         }
     }
 
     /// Previous token span
-    pub fn previous_span(&self) -> AstSpan {
+    pub fn previous_span(&self) -> Span {
         if self.pos == 0 {
-            AstSpan::dummy()
+            Span::dummy()
         } else {
-            let span = self.tokens[self.pos - 1].span;
-            AstSpan::new(
-                span.start.try_into().unwrap_or(0),
-                span.end.try_into().unwrap_or(0),
-            )
+            self.tokens[self.pos - 1].span
         }
     }
 
@@ -180,15 +243,15 @@ impl Parser {
     }
 
     /// Synchronize after error (skip to statement boundary)
-    pub fn synchronize(&mut self) {
+    pub(crate) fn synchronize(&mut self) {
         self.advance();
 
         while !self.is_at_end() {
             if matches!(
                 self.peek(),
-                Token::Function
-                    | Token::Var
-                    | Token::Struct
+                Token::Fn
+                    | Token::Const
+                    | Token::Let
                     | Token::Class
                     | Token::If
                     | Token::For
@@ -201,45 +264,30 @@ impl Parser {
         }
     }
 
-    /// Synchronize to closing brace
-    pub fn synchronize_to_rbrace(&mut self) {
-        let mut depth = 1;
-        while !self.is_at_end() && depth > 0 {
-            match self.peek() {
-                Token::LBrace => depth += 1,
-                Token::RBrace => depth -= 1,
-                _ => {}
-            }
-            if depth > 0 {
-                self.advance();
-            }
-        }
-        if self.check(&Token::RBrace) {
+    /// Skip all leading doc comments
+    pub(crate) fn skip_doc_comments(&mut self) {
+        while matches!(self.peek(), Token::DocComment(_)) {
             self.advance();
         }
     }
 
     /// Create expression helper
-    pub fn make_expr(
-        &self,
-        kind: axle_ast::ExpressionKind,
-        span: axle_ast::Span,
-    ) -> axle_ast::Expression {
-        axle_ast::Expression::new(kind, span)
+    pub(crate) fn make_expr(&self, kind: ExpressionKind, span: Span) -> Expression {
+        Expression::new(kind, span)
     }
 
     /// Get current position (for lookahead backtracking)
-    pub fn pos(&self) -> usize {
+    pub(crate) fn pos(&self) -> usize {
         self.pos
     }
 
     /// Set position (for lookahead backtracking)
-    pub fn set_pos(&mut self, pos: usize) {
+    pub(crate) fn set_pos(&mut self, pos: usize) {
         self.pos = pos;
     }
 
     /// Get token at position
-    pub fn token_at(&self, pos: usize) -> Token {
+    pub(crate) fn token_at(&self, pos: usize) -> Token {
         if pos >= self.tokens.len() {
             Token::Eof
         } else {
@@ -247,101 +295,116 @@ impl Parser {
         }
     }
 
+    /// Atomically attempt a speculative parse. On failure, rolls back position and errors.
+    /// On success, keeps all changes (position and any accumulated errors).
+    /// Usage: `self.with_speculation(|p| p.try_parse_foo())?`
+    pub(crate) fn with_speculation<F, T>(&mut self, f: F) -> Result<T, ParseError>
+    where
+        F: FnOnce(&mut Self) -> Result<T, ParseError>,
+    {
+        let saved_pos = self.pos;
+        let saved_error_count = self.errors.len();
+
+        match f(self) {
+            Ok(result) => Ok(result),
+            Err(e) => {
+                // Rollback: restore position and discard speculation errors
+                self.pos = saved_pos;
+                self.errors.truncate(saved_error_count);
+                Err(e)
+            }
+        }
+    }
+
     /// Get token count
-    pub fn token_count(&self) -> usize {
+    pub(crate) fn token_count(&self) -> usize {
         self.tokens.len()
     }
-}
 
-// === Operator Binding Powers ===
+    /// Parse entire program
+    pub fn parse_program(&mut self) -> Result<Program, ParseError> {
+        let start = self.current_span();
+        let mut declarations = vec![];
 
-/// Get infix operator binding power (left_bp, right_bp)
-pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
-    match op {
-        Token::Assign
-        | Token::PlusAssign
-        | Token::MinusAssign
-        | Token::StarAssign
-        | Token::SlashAssign
-        | Token::PercentAssign => Some((2, 1)),
-        Token::Question => Some((4, 3)),
-        Token::Or => Some((5, 6)),
-        Token::And => Some((7, 8)),
-        Token::Pipe => Some((9, 10)),
-        Token::Caret => Some((11, 12)),
-        Token::Ampersand => Some((13, 14)),
-        Token::EqEq | Token::NotEq => Some((15, 16)),
-        Token::Less | Token::LessEq | Token::Greater | Token::GreaterEq | Token::Is => {
-            Some((17, 18))
+        // Skip any leading doc comments
+        self.skip_doc_comments();
+
+        while !self.is_at_end() {
+            // Skip any doc comments before declarations
+            self.skip_doc_comments();
+
+            match self.parse_declaration() {
+                Ok(decl) => declarations.push(decl),
+                Err(e) => {
+                    self.add_error(e);
+                    self.synchronize();
+                    // Skip any doc comments after error recovery
+                    self.skip_doc_comments();
+                }
+            }
         }
-        Token::ShiftLeft | Token::ShiftRight => Some((19, 20)),
-        Token::Plus | Token::Minus => Some((21, 22)),
-        Token::Star | Token::Slash | Token::Percent => Some((23, 24)),
-        Token::As => Some((25, 26)),
-        _ => None,
+
+        let span = start.merge(self.previous_span());
+        Ok(Program::new(declarations, span))
     }
 }
 
-/// Get prefix operator binding power
-pub fn prefix_binding_power(op: &Token) -> Option<u8> {
-    match op {
-        Token::Minus | Token::Not | Token::Tilde | Token::Star | Token::Ampersand => Some(27),
-        Token::PlusPlus | Token::MinusMinus => Some(27),
-        _ => None,
+impl Parser {
+    /// Check if current token can start a variable declaration.
+    /// Rule: let keyword, const/shared/volatile keyword, OR type_token followed by identifier
+    pub fn is_variable_decl_start(&self) -> bool {
+        match self.peek() {
+            Token::Let | Token::Const | Token::Shared | Token::Volatile => true,
+            ref t if Self::is_type_token(t) => {
+                matches!(self.peek_ahead(1), Token::Identifier(_))
+            }
+            Token::Identifier(_) => {
+                // Could be plain identifier (var name) or generic type (Type<T> name)
+                match self.peek_ahead(1) {
+                    Token::Identifier(_) => true, // Type Name
+                    Token::Less => true,          // Type<...> Name (generic)
+                    _ => false,
+                }
+            }
+            Token::Ptr => true, // ptr<T> name
+            _ => false,
+        }
     }
-}
 
-/// Get postfix operator binding power
-pub fn postfix_binding_power(op: &Token) -> Option<u8> {
-    match op {
-        Token::PlusPlus | Token::MinusMinus => Some(28),
-        Token::Dot | Token::SafeNav | Token::LBracket | Token::LParen => Some(29),
-        _ => None,
+    /// Check if token is a primitive type keyword
+    // INVARIANT: this list must match all primitive type arms in types.rs::parse_base_type
+    /// Check if token is a primitive type keyword or type wrapper.
+    /// Includes: primitives (i8..i64, f32, f64, boolean, char, string, void), Auto (type inference), and Ptr (pointer wrapper).
+    pub fn is_type_token(t: &Token) -> bool {
+        matches!(
+            t,
+            Token::TypeI8
+                | Token::TypeI16
+                | Token::TypeI32
+                | Token::TypeI64
+                | Token::TypeF32
+                | Token::TypeF64
+                | Token::TypeBoolean
+                | Token::TypeChar
+                | Token::TypeString
+                | Token::Void
+                | Token::Auto
+                | Token::Ptr
+        )
     }
-}
 
-// === Token to Operator Conversion ===
-
-/// Convert token to BinaryOp
-pub fn token_to_binary_op(token: &Token) -> Result<BinaryOp, String> {
-    match token {
-        Token::Plus => Ok(BinaryOp::Add),
-        Token::Minus => Ok(BinaryOp::Sub),
-        Token::Star => Ok(BinaryOp::Mul),
-        Token::Slash => Ok(BinaryOp::Div),
-        Token::Percent => Ok(BinaryOp::Mod),
-        Token::EqEq => Ok(BinaryOp::Eq),
-        Token::NotEq => Ok(BinaryOp::NotEq),
-        Token::Less => Ok(BinaryOp::Less),
-        Token::LessEq => Ok(BinaryOp::LessEq),
-        Token::Greater => Ok(BinaryOp::Greater),
-        Token::GreaterEq => Ok(BinaryOp::GreaterEq),
-        Token::And => Ok(BinaryOp::And),
-        Token::Or => Ok(BinaryOp::Or),
-        Token::Ampersand => Ok(BinaryOp::BitAnd),
-        Token::Pipe => Ok(BinaryOp::BitOr),
-        Token::Caret => Ok(BinaryOp::BitXor),
-        Token::ShiftLeft => Ok(BinaryOp::ShiftLeft),
-        Token::ShiftRight => Ok(BinaryOp::ShiftRight),
-        _ => Err(format!("Not a binary operator: {:?}", token)),
-    }
-}
-
-/// Convert compound assignment token to BinaryOp
-pub fn compound_to_binary_op(token: &Token) -> BinaryOp {
-    match token {
-        Token::PlusAssign => BinaryOp::Add,
-        Token::MinusAssign => BinaryOp::Sub,
-        Token::StarAssign => BinaryOp::Mul,
-        Token::SlashAssign => BinaryOp::Div,
-        Token::PercentAssign => BinaryOp::Mod,
-        _ => panic!("Not a compound assignment operator: {:?}", token),
+    /// Check if the token at offset positions ahead is a type token
+    pub fn is_type_token_at(&self, offset: usize) -> bool {
+        Self::is_type_token(&self.peek_ahead(offset))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operator::{
+        compound_to_binary_op, infix_binding_power, postfix_binding_power, prefix_binding_power,
+    };
 
     #[test]
     fn test_parser_creation() {
@@ -359,10 +422,10 @@ mod tests {
 
     #[test]
     fn test_parser_with_token() {
-        use axle_lexer::{Span as LexSpan, Token};
+        use axle_ast::Token;
         let spanned = SpannedToken {
             token: Token::IntLiteral(42),
-            span: LexSpan::new(0, 2),
+            span: Span::new(0, 2),
         };
         let parser = Parser::new(vec![spanned]);
         assert_eq!(parser.pos(), 0);
@@ -370,20 +433,17 @@ mod tests {
 
     #[test]
     fn test_parse_int_literal() {
-        use axle_lexer::{Span as LexSpan, Token};
+        use axle_ast::Token;
 
         let tokens = vec![
-            SpannedToken::new(Token::IntLiteral(42), LexSpan::new(0, 2)),
-            SpannedToken::new(Token::Eof, LexSpan::new(2, 2)),
+            SpannedToken::new(Token::IntLiteral(42), Span::new(0, 2)),
+            SpannedToken::new(Token::Eof, Span::new(2, 2)),
         ];
 
         let mut parser = Parser::new(tokens);
         match parser.parse_expression() {
             Ok(expr) => {
-                assert!(matches!(
-                    expr.kind,
-                    axle_ast::ExpressionKind::IntLiteral(42)
-                ));
+                assert!(matches!(expr.kind, ExpressionKind::IntLiteral(42)));
             }
             Err(e) => {
                 panic!("Parse error: {:?}", e);
@@ -424,15 +484,127 @@ mod tests {
     }
 
     #[test]
-    fn test_token_to_binary_op() {
-        assert_eq!(token_to_binary_op(&Token::Plus).unwrap(), BinaryOp::Add);
-        assert_eq!(token_to_binary_op(&Token::Star).unwrap(), BinaryOp::Mul);
-        assert_eq!(token_to_binary_op(&Token::EqEq).unwrap(), BinaryOp::Eq);
+    fn test_token_to_binary_op_with_span() {
+        let parser = Parser::new(vec![]);
+        assert_eq!(
+            parser.token_to_binary_op_with_span(&Token::Plus).unwrap(),
+            BinaryOp::Add
+        );
+        assert_eq!(
+            parser.token_to_binary_op_with_span(&Token::Star).unwrap(),
+            BinaryOp::Mul
+        );
+        assert_eq!(
+            parser.token_to_binary_op_with_span(&Token::EqEq).unwrap(),
+            BinaryOp::Eq
+        );
     }
 
     #[test]
     fn test_compound_to_binary_op() {
-        assert_eq!(compound_to_binary_op(&Token::PlusAssign), BinaryOp::Add);
-        assert_eq!(compound_to_binary_op(&Token::StarAssign), BinaryOp::Mul);
+        assert_eq!(
+            compound_to_binary_op(&Token::PlusAssign).unwrap(),
+            BinaryOp::Add
+        );
+        assert_eq!(
+            compound_to_binary_op(&Token::StarAssign).unwrap(),
+            BinaryOp::Mul
+        );
+    }
+
+    // ============================================================================
+    // ATOMIC TYPE AND VISIBILITY TESTS
+    // ============================================================================
+
+    #[test]
+    fn test_atomic_type_parsing_i32() {
+        use axle_ast::Token;
+
+        let source = "atomic<i32>";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_type() {
+            Ok(ty) => {
+                // Verify atomic is parsed as a generic type
+                assert!(format!("{:?}", ty).contains("atomic"));
+            }
+            Err(e) => panic!("Type parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_atomic_type_parsing_i64() {
+        let source = "atomic<i64>";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_type() {
+            Ok(ty) => {
+                assert!(format!("{:?}", ty).contains("atomic"));
+            }
+            Err(e) => panic!("Type parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_atomic_type_parsing_boolean() {
+        let source = "atomic<boolean>";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_type() {
+            Ok(ty) => {
+                assert!(format!("{:?}", ty).contains("atomic"));
+            }
+            Err(e) => panic!("Type parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_atomic_type_parsing_string() {
+        let source = "atomic<string>";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_type() {
+            Ok(ty) => {
+                assert!(format!("{:?}", ty).contains("atomic"));
+            }
+            Err(e) => panic!("Type parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_visibility_public_identifier() {
+        let source = "public";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        assert_eq!(tokens.len(), 2); // public + EOF
+        assert!(matches!(tokens[0].token, Token::Public));
+    }
+
+    #[test]
+    fn test_visibility_private_identifier() {
+        let source = "private";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        assert_eq!(tokens.len(), 2); // private + EOF
+        assert!(matches!(tokens[0].token, Token::Private));
+    }
+
+    #[test]
+    fn test_visibility_protected_identifier() {
+        let source = "protected";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        assert_eq!(tokens.len(), 2); // protected + EOF
+        assert!(matches!(tokens[0].token, Token::Protected));
+    }
+
+    #[test]
+    fn test_const_volatile_keywords() {
+        let source = "const volatile";
+        let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+        assert_eq!(tokens.len(), 3); // const + volatile + EOF
+        assert!(matches!(tokens[0].token, Token::Const));
+        assert!(matches!(tokens[1].token, Token::Volatile));
     }
 }

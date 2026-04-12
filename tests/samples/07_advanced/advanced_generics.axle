@@ -1,0 +1,17 @@
+struct Pair<T, U> {
+    first : T,
+    second : U
+}
+
+fn swap<T, U>(p : Pair<T, U>) : Pair<U, T> {
+    let swapped : Pair<U, T>;
+    swapped.first = p.second;
+    swapped.second = p.first;
+    return swapped;
+}
+
+fn main() : void {
+    let p : Pair<i32, string>;
+    p.first = 42;
+    p.second = "hello";
+}

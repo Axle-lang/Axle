@@ -1,7 +1,0 @@
-function main() : void {
-    var a: char = 'A';
-    var digit: char = '5';
-    var newline: char = '\n';
-    var tab: char = '\t';
-    var quote: char = '\'';
-}

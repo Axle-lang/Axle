@@ -1,0 +1,22 @@
+fn add(a : i32, b : i32) : i32 {
+    return a + b;
+}
+
+fn multiply(x : f64, y : f64) : f64 {
+    return x * y;
+}
+
+fn divide(num : i32, den : i32) : i32 {
+    return num / den;
+}
+
+fn modulo(a : i32, b : i32) : i32 {
+    return a % b;
+}
+
+fn main() : void {
+    let sum : i32 = add(10, 20);
+    let product : f64 = multiply(3.14, 2.0);
+    let quot : i32 = divide(100, 5);
+    let rem : i32 = modulo(17, 5);
+}

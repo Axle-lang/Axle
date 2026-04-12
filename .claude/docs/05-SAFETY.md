@@ -1,10 +1,12 @@
 # 05 — MEMORY SAFETY (axle_safety)
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Implémenter toutes les analyses de sûreté mémoire à la compilation.
+> **Objectif** : Analyses de sûreté mémoire statiques à la compilation.
 > **Prérequis** : Analyse sémantique (04) complétée
 > **Crate** : `crates/axle_safety/`
-> **Estimation** : 6-10 semaines (phase la plus critique)
+> **Layer** : L2 — Analysis
+> **Dépendances** : `axle_common` (TypedProgram, SafeProgram), `axle_ast`
+> **Estimation** : 6-10 semaines
 
 ---
 
@@ -27,27 +29,79 @@
 
 ### Toutes les analyses sont statiques (compile-time)
 
-Axle ne fait PAS d'analyse à l'exécution (pas de sanitizer runtime). Tout est détecté par le compilateur. Cela signifie :
-- **Faux positifs possibles** — le compilateur peut rejeter du code correct (conservatif)
-- **Pas de faux négatifs** — si le compilateur accepte, c'est garanti safe (objectif 95%)
-- **Pas de coût runtime** — zéro overhead en performance
+- **Faux positifs possibles** — le compilateur est conservatif
+- **Zéro overhead runtime** — aucun coût sur le binaire produit
+- **Garantie partielle** — objectif 95% des erreurs détectées statiquement
 
-### Pipeline des analyses
+### Contrat architectural
+
+Ce crate est **L2 — Analysis**. Il :
+- Reçoit un `TypedProgram` depuis `axle_common` (jamais depuis `axle_sema` directement)
+- Produit un `SafeProgram` dans `axle_common`
+- Ne fait aucun I/O, aucun état global
+- Ne dépend jamais de `axle_sema`, `axle_parser`, `axle_lexer`
+
+```rust
+// axle_common/src/phase_contracts.rs
+pub struct SafeProgram {
+    pub typed:            TypedProgram,
+    pub defers_to_insert: Vec<DeferInstruction>,
+}
+
+pub struct DeferInstruction {
+    pub function_name: String,
+    pub variable:      String,
+    pub after_span:    Span,
+}
+```
+
+### Interface publique
+
+```rust
+//! Layer: L2 — Analysis
+//! Crate axle_safety — Analyses de sûreté mémoire.
+//! Depends on: axle_common, axle_ast
+
+pub fn analyze(typed: &TypedProgram) -> Result<SafeProgram, Vec<SafetyError>> {
+    let mut analyzer = SafetyAnalyzer::new(typed);
+    analyzer.run()
+}
+```
+
+### Pipeline
 
 ```
-AST annoté (types résolus)
-    │
-    ▼ Construire le CFG (Control Flow Graph)
-    │
-    ├─▶ Auto-defer analysis     → Insère les defer free() automatiques
-    ├─▶ Escape analysis         → Détermine quels pointeurs "s'échappent" du scope
-    ├─▶ Use-after-free detection → Vérifie qu'aucun pointeur freed n'est utilisé
-    ├─▶ Double-free detection   → Vérifie qu'aucun pointeur n'est freed deux fois
-    ├─▶ Null safety analysis    → Vérifie que les nullables sont vérifiés avant usage
-    ├─▶ Bounds check analysis   → Vérifie les indices de tableaux constants
-    └─▶ Data race detection     → Vérifie que shared est protégé par lock
-    │
-    ▼ AST vérifié + instructions de defer générées
+TypedProgram
+    ├─▶ Auto-defer analysis     → Insère defer free() pour les malloc locaux
+    ├─▶ Escape analysis         → Détermine quels pointeurs sortent du scope
+    ├─▶ Use-after-free          → Vérifie qu'aucun pointeur freed n'est utilisé
+    ├─▶ Double-free             → Vérifie qu'aucun pointeur n'est freed deux fois
+    ├─▶ Null safety flow        → Vérifie accès aux nullables après null check
+    ├─▶ Bounds check statique   → Vérifie indices constants sur tableaux statiques
+    └─▶ Data race detection     → Vérifie accès aux shared sans lock
+    ▼
+SafeProgram
+```
+
+### SafetyError
+
+```rust
+#[derive(Debug, Clone)]
+pub enum SafetyError {
+    UseAfterFree            { variable: String, span: Span },
+    ConditionalUseAfterFree { variable: String, span: Span },
+    DoubleFree              { variable: String, span: Span },
+    ConditionalDoubleFree   { variable: String, span: Span },
+    NullDereference         { variable: String, span: Span },
+    ConditionalNullDereference { variable: String, span: Span },
+    OutOfBounds             { index: i64, size: u64, span: Span },
+    NegativeIndex           { index: i64, span: Span },
+    DataRace                { variable: String, span: Span, access_type: AccessType },
+    InvalidMemoryModel      { reason: String, span: Span },
+}
+
+#[derive(Debug, Clone)]
+pub enum AccessType { Read, Write }
 ```
 
 ---
@@ -56,166 +110,181 @@ AST annoté (types résolus)
 
 ### Règle
 
-**Si une variable locale est allouée avec `malloc`, n'est PAS retournée, PAS partagée (shared), et PAS stockée dans une structure/champ, le compilateur insère automatiquement `defer free(variable)` juste après l'allocation.**
+Si une variable locale est allouée avec `malloc`, et qu'elle :
+- N'est PAS retournée par la fonction
+- N'est PAS stockée dans un champ d'objet
+- N'est PAS `shared`
+- N'est PAS passée à une fonction externe inconnue
 
-### Algorithme
+→ Le compilateur insère automatiquement `defer free(variable)`.
+
+### Interaction avec le système de possession
+
+**Allocation stratégies** — Le compilateur choisit entre deux stratégies :
+
+1. **Arena allocation** (recommandé pour les valeurs locales)
+   - Les ArenaAllocate (insertés par sémantique) ne nécessitent PAS de defer
+   - La mémoire est libérée automatiquement quand l'arena sort du scope
+   - Zéro overhead de defer insertion pour les allocations locales courtes
+
+2. **Malloc allocation** (pour les valeurs qui échappent)
+   - Nécessite auto-defer pour éviter les fuites
+   - Utilisé quand escape analysis détecte qu'une valeur échappe le scope
+   - L'analyse de possession (ownership) détermine si l'allocation échappe
+
+**Paramètres possédés** — Les paramètres `own<T>` :
+- Sont **consommés** à la fin de la fonction (propriété transférée)
+- N'ont **pas besoin de defer** si le paramètre lui-même était malloc'd
+- La responsabilité du free revient à **l'appelant** qui a transféré la possession
+- L'analyse de possession (sémantique) enregistre que la variable est consumée
 
 ```rust
-pub struct AutoDeferAnalysis {
-    defers_to_insert: Vec<DeferInstruction>,
+pub struct AutoDeferAnalysis<'a> {
+    typed:  &'a TypedProgram,
+    defers: Vec<DeferInstruction>,
 }
 
-pub struct DeferInstruction {
-    pub variable: String,
-    pub insert_after: NodeId,  // ID du nœud malloc
-    pub scope_end: NodeId,     // ID de fin du scope contenant
-}
+impl<'a> AutoDeferAnalysis<'a> {
+    pub fn analyze_function(&mut self, func: &FunctionDecl) {
+        // Paramètres own<T> sont excédés de l'analyse auto-defer
+        let owned_params: HashSet<String> = func.parameters.iter()
+            .filter(|p| p.ownership == OwnershipKind::Owned)
+            .map(|p| p.name.clone())
+            .collect();
 
-fn analyze_function(func: &FunctionDecl) -> Vec<DeferInstruction> {
-    let mut defers = Vec::new();
-
-    for stmt in &func.body.statements {
-        if let StatementKind::VariableDecl(var) = &stmt.kind {
-            if let Some(Expression { kind: ExpressionKind::Malloc { .. }, .. }) = &var.initializer {
-                // C'est un malloc local
-                let escapes = does_variable_escape(func, &var.name);
-
-                if !escapes {
-                    defers.push(DeferInstruction {
-                        variable: var.name.clone(),
-                        insert_after: stmt.id,
-                        scope_end: find_scope_end(func, stmt),
-                    });
+        for stmt in &func.body.statements {
+            if let StatementKind::VariableDecl(var) = &stmt.kind {
+                if let Some(init) = &var.initializer {
+                    match &init.kind {
+                        // Arena allocations n'ont pas besoin de defer
+                        ExpressionKind::ArenaAllocate { .. } => {
+                            // Rien à faire : freed automatiquement
+                        }
+                        // Malloc allocations : insérer defer si ne pas échapper
+                        ExpressionKind::Malloc { .. } => {
+                            if !owned_params.contains(&var.name)
+                                && !self.does_escape(func, &var.name)
+                            {
+                                self.defers.push(DeferInstruction {
+                                    function_name: func.name.clone(),
+                                    variable:      var.name.clone(),
+                                    after_span:    stmt.span,
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
     }
-    defers
-}
-```
 
-### does_variable_escape — Les cas
+    fn does_escape(&self, func: &FunctionDecl, var_name: &str) -> bool {
+        let mut escapes = false;
 
-```rust
-/// Vérifie si un pointeur "s'échappe" de la fonction courante.
-fn does_variable_escape(func: &FunctionDecl, var_name: &str) -> bool {
-    let mut escapes = false;
-
-    visit_expressions(&func.body, |expr| {
-        match &expr.kind {
-            // Cas 1 : retourné → escape
-            // return buffer;
-            ExpressionKind::Return(Some(inner)) if references_var(inner, var_name) => {
-                escapes = true;
-            }
-
-            // Cas 2 : stocké dans un champ → escape
-            // (*node).next = buffer;
-            // this.data = buffer;
-            ExpressionKind::Assignment { target, value } if references_var(value, var_name) => {
-                if is_field_access(target) || is_dereference_field(target) {
+        visit_all_expressions(&func.body, |expr| {
+            match &expr.kind {
+                ExpressionKind::Identifier(name) if name == var_name => {
+                    if self.is_in_return_context(expr) { escapes = true; }
+                }
+                ExpressionKind::Assignment { target, value }
+                    if references_var(value, var_name) && is_field_access(target) => {
                     escapes = true;
                 }
-            }
-
-            // Cas 3 : passé à une variable shared → escape
-            // globalBuffer = buffer;
-            ExpressionKind::Assignment { target, value } if references_var(value, var_name) => {
-                if is_shared_variable(target) {
-                    escapes = true;
-                }
-            }
-
-            // Cas 4 : passé à une fonction qui stocke (heuristique)
-            // addToList(buffer) → on ne peut pas savoir si la liste stocke
-            // → CONSERVATIF : si passé comme argument à une fonction, on check la signature
-            ExpressionKind::FunctionCall { args, .. } => {
-                for arg in args {
-                    if references_var(arg, var_name) {
-                        // Si le paramètre est ptr<T> et la fonction n'est pas connue → escape
-                        // Si la fonction est connue et ne stocke pas → ok
-                        // → Par défaut : escape = true (conservatif)
+                ExpressionKind::FunctionCall { args, .. }
+                | ExpressionKind::MethodCall { args, .. } => {
+                    // Vérifier l'ownership du paramètre correspondant
+                    // Si le param est own<T>, la variable échappe
+                    if args.iter().enumerate().any(|(i, a)| {
+                        references_var(a, var_name) && {
+                            func.parameters.get(i)
+                                .map(|p| p.ownership == OwnershipKind::Owned)
+                                .unwrap_or(true) // Conservatif si param inconnu
+                        }
+                    }) {
                         escapes = true;
                     }
                 }
+                ExpressionKind::Assignment { value, .. } if references_var(value, var_name) => {
+                    escapes = true;
+                }
+                _ => {}
             }
+        });
 
-            // Cas 5 : assigné à une autre variable locale → l'autre variable hérite du defer
-            // var other = buffer; → buffer ne reçoit PAS de defer, other oui? Non.
-            // → On ne defer que la variable originale du malloc.
-            // → Si assigné à une autre variable, c'est un alias → escape
-            ExpressionKind::Assignment { value, .. } if references_var(value, var_name) => {
-                escapes = true;
-            }
-
-            _ => {}
-        }
-    });
-
-    escapes
+        escapes
+    }
 }
 ```
 
-### Cas spéciaux
+### Cas particuliers
 
-| Situation | Auto-defer ? | Raison |
-|-----------|-------------|--------|
-| `var p = malloc<i32>(1);` + utilisation locale | ✅ Oui | N'échappe pas |
-| `var p = malloc<i32>(1); return p;` | ❌ Non | Retourné |
-| `var p = malloc<i32>(1); this.data = p;` | ❌ Non | Stocké dans champ |
-| `var p = malloc<i32>(1); shared_global = p;` | ❌ Non | Variable shared |
-| `var p = malloc<i32>(1); someFunction(p);` | ❌ Non (conservatif) | Pourrait être stocké |
-| `var p = malloc<i32>(1); var q = p;` | ❌ Non | Alias créé |
-| `var p = malloc<i32>(1); free(p);` | ❌ Non | Déjà freed manuellement |
-| `var p = malloc<i32>(1); defer free(p);` | ❌ Non | Déjà defer manuel |
+| Situation | Auto-defer | Raison |
+|-----------|-----------|--------|
+| `const u: User = arena_new User()` | ❌ Non | Arena allocation — freed auto |
+| `const p: ptr<i32> = malloc<i32>(1)` utilisation locale | ✅ Oui | Malloc local → defer inséré |
+| `const p: ptr<i32> = malloc<i32>(1); return p` | ❌ Non | Échappe (retourné) |
+| `const p: ptr<i32> = malloc<i32>(1); this.data = p` | ❌ Non | Échappe (stocké dans champ) |
+| `let shared p: ptr<i32> = malloc<i32>(1)` | ❌ Non | Partagé → responsabilité appelant |
+| `fn process(user: own<User>) { ... }` appel avec `process(u)` | ❌ Non | Possession transférée → libre à l'appelant |
+| `const p: ptr<i32> = malloc<i32>(1); process(p)` où `process` prend `own<ptr<i32>>` | ❌ Non | Paramètre owned → libre dans callee |
 
 ---
 
 ## 3. Escape Analysis
 
-### Objectif
+### Détermine la stratégie d'allocation
 
-Déterminer pour chaque allocation si le pointeur reste local au scope ou s'échappe. Utilisé par auto-defer et par les optimisations LLVM.
-
-### Implémentation : Data Flow Analysis
+L'escape analysis est exécutée **en sémantique** pour décider si une nouvelle allocation doit être :
+- **Arena** — si la valeur reste locale (n'échappe pas)
+- **Malloc** — si la valeur échappe (retournée, stockée, ou passée à `own<T>`)
 
 ```rust
 #[derive(Debug, Clone, PartialEq)]
-enum EscapeState {
-    Local,          // Ne quitte jamais le scope
-    MayEscape,      // Pourrait s'échapper (conservatif)
-    Escaped,        // S'échappe définitivement
+pub enum EscapeStatus {
+    Local,    // Reste local au scope → peut utiliser Arena
+    Returned, // Retourné → doit utiliser Malloc
+    Stored,   // Stocké dans un champ/struct → doit utiliser Malloc
+    Passed,   // Passé à une fonction → dépend du ownership du param
+    Unknown,  // Conservatif : traité comme Escaped → Malloc
 }
 
-struct EscapeAnalyzer {
-    states: HashMap<String, EscapeState>,
+#[derive(Debug, Clone, PartialEq)]
+pub enum AllocationStrategy {
+    Arena,   // Allouée sur l'arena de la requête, freed auto
+    Malloc,  // Allouée sur le heap, necessité defer ou ownership transfer
+}
+```
+
+### Interaction avec la possession
+
+Quand une valeur est passée à une fonction :
+- Si le paramètre est `own<T>` → la valeur **échappe** (possession transférée)
+- Si le paramètre est `mut<T>` → la valeur **n'échappe pas** (peut rester arena)
+- Si le paramètre est `shared<T>` → la valeur **échappe** (enregistrée dans refcount)
+- Si le paramètre est `borrowed` (défaut) → la valeur **n'échappe pas** (reference only)
+
+```rust
+// Exemple : allocation strategy
+fn new_user(name: &str) -> User {
+    // Escape analysis : return User → ESCAPES
+    // Stratégie : MALLOC (parce que retourné)
+    let user: User = malloc<User>(); // Devient ExpressionKind::Malloc
+    user.name = name;
+    return user; // Possession transférée à l'appelant
 }
 
-impl EscapeAnalyzer {
-    fn analyze_block(&mut self, block: &Block) {
-        for stmt in &block.statements {
-            self.analyze_statement(stmt);
-        }
-    }
+fn process_user(mut<user>: User) {
+    // Escape analysis : mut<user> dans param → NE PEUT PAS ÉCHAPPER
+    // Le param lui-même peut être Arena si interne au scope
+    let id: i64 = user.id;
+    // Fin de scope : ownership mutable retourne à l'appelant
+}
 
-    fn analyze_statement(&mut self, stmt: &Statement) {
-        match &stmt.kind {
-            StatementKind::VariableDecl(v) => {
-                if is_malloc_init(&v.initializer) {
-                    self.states.insert(v.name.clone(), EscapeState::Local);
-                }
-            }
-            StatementKind::Return(Some(expr)) => {
-                for var in extract_variable_refs(expr) {
-                    if let Some(state) = self.states.get_mut(&var) {
-                        *state = EscapeState::Escaped;
-                    }
-                }
-            }
-            // ... analyser chaque statement pour les cas d'escape
-            _ => {}
-        }
-    }
+fn store_user(user: User) {
+    // Paramètre implicite borrowed → pas d'ownership transfer
+    let shared users: ArrayList<User> = []; // Wraps en ArrayList<shared<User>>
+    users.add(user); // Copie + RefcountIncrement inséré
 }
 ```
 
@@ -223,216 +292,177 @@ impl EscapeAnalyzer {
 
 ## 4. Use-After-Free Detection
 
-### Algorithme
-
-Sur le CFG, tracker l'état de chaque pointeur : `Alive` / `Freed` / `MaybeFreed`.
-
 ```rust
 #[derive(Debug, Clone, PartialEq)]
-enum PointerState {
-    Uninitialized,
-    Alive,
-    Freed,         // free() explicite ou defer free() exécuté
-    MaybeFreed,    // freed dans une branche d'un if, mais pas l'autre
-}
+enum PointerState { Valid, Freed, Unset, Unknown }
 
-fn check_use_after_free(func: &FunctionDecl) -> Vec<SafetyError> {
-    let cfg = build_cfg(func);
+fn detect_use_after_free(func: &FunctionDecl, cfg: &CFG) -> Vec<SafetyError> {
     let mut errors = Vec::new();
+    let mut states: HashMap<String, PointerState> = HashMap::new();
+    let mut worklist: VecDeque<BlockId> = VecDeque::from([cfg.entry]);
+    let mut visited: HashSet<BlockId>   = HashSet::new();
 
-    // Pour chaque variable pointeur, tracker son état à travers le CFG
-    for (var, alloc_node) in find_all_pointer_vars(func) {
-        let mut states: HashMap<CfgNodeId, PointerState> = HashMap::new();
-        states.insert(alloc_node, PointerState::Alive);
+    while let Some(block_id) = worklist.pop_front() {
+        if !visited.insert(block_id) { continue; }
+        let block = &cfg.blocks[&block_id];
 
-        // Propagation forward sur le CFG
-        for node in cfg.topological_order() {
-            let incoming_states: Vec<PointerState> = cfg.predecessors(node)
-                .map(|pred| states.get(&pred).cloned().unwrap_or(PointerState::Uninitialized))
-                .collect();
-
-            // Merge : si un prédécesseur est Freed et un autre Alive → MaybeFreed
-            let merged = merge_states(&incoming_states);
-
-            // Vérifier les usages dans ce nœud
-            if uses_variable(cfg.node(node), &var) {
-                if merged == PointerState::Freed || merged == PointerState::MaybeFreed {
-                    errors.push(SafetyError::UseAfterFree {
-                        variable: var.clone(),
-                        use_span: cfg.node(node).span,
-                        free_span: find_free_span(func, &var),
+        for stmt in &block.statements {
+            match &stmt.kind {
+                StatementKind::VariableDecl(var) if is_malloc(&var.initializer) => {
+                    states.insert(var.name.clone(), PointerState::Valid);
+                }
+                StatementKind::Free(expr) => {
+                    if let ExpressionKind::Identifier(name) = &expr.kind {
+                        match states.get(name) {
+                            Some(PointerState::Freed) => {
+                                errors.push(SafetyError::DoubleFree { variable: name.clone(), span: stmt.span });
+                            }
+                            Some(PointerState::Unset) => {
+                                errors.push(SafetyError::UseAfterFree { variable: name.clone(), span: stmt.span });
+                            }
+                            _ => {}
+                        }
+                        states.insert(name.clone(), PointerState::Freed);
+                    }
+                }
+                StatementKind::Unset(name) => {
+                    states.insert(name.clone(), PointerState::Unset);
+                }
+                _ => {
+                    visit_expressions_in_stmt(stmt, |expr| {
+                        if let ExpressionKind::Identifier(name) = &expr.kind {
+                            match states.get(name) {
+                                Some(PointerState::Freed | PointerState::Unset) => {
+                                    errors.push(SafetyError::UseAfterFree { variable: name.clone(), span: expr.span });
+                                }
+                                _ => {}
+                            }
+                        }
                     });
                 }
             }
-
-            // Mettre à jour l'état si ce nœud contient free(var)
-            if frees_variable(cfg.node(node), &var) {
-                states.insert(node, PointerState::Freed);
-            } else {
-                states.insert(node, merged);
-            }
         }
+
+        for &succ in &block.successors { worklist.push_back(succ); }
     }
+
     errors
 }
-```
 
-### Exemples
-
-```axle
-var p = malloc<i32>(1);
-free(p);
-print(*p);  // ❌ E1001: Use of 'p' after free at line 2
-
-var p = malloc<i32>(1);
-if (condition) {
-    free(p);
+fn merge_states(a: &PointerState, b: &PointerState) -> PointerState {
+    match (a, b) {
+        (PointerState::Valid, PointerState::Valid) => PointerState::Valid,
+        (PointerState::Freed, PointerState::Freed) => PointerState::Freed,
+        _ => PointerState::Unknown,
+    }
 }
-print(*p);  // ❌ E1002: 'p' may have been freed at line 3 (conditional free)
-
-var p = malloc<i32>(1);
-if (condition) {
-    free(p);
-} else {
-    free(p);
-}
-// OK : p freed dans les deux branches, pas d'usage après
 ```
 
 ---
 
 ## 5. Double-Free Detection
 
-### Algorithme
-
-Similaire à UAF mais on vérifie qu'un pointeur `Freed` n'est pas freed à nouveau.
-
-```rust
-fn check_double_free(func: &FunctionDecl) -> Vec<SafetyError> {
-    // Même approche CFG que UAF
-    // Si un free() est atteint quand l'état est déjà Freed → erreur
-    let cfg = build_cfg(func);
-    let mut errors = Vec::new();
-
-    for (var, _) in find_all_pointer_vars(func) {
-        let mut state = PointerState::Alive;
-
-        for node in cfg.topological_order() {
-            if frees_variable(cfg.node(node), &var) {
-                if state == PointerState::Freed {
-                    errors.push(SafetyError::DoubleFree {
-                        variable: var.clone(),
-                        first_free: find_first_free_span(func, &var),
-                        second_free: cfg.node(node).span,
-                    });
-                }
-                state = PointerState::Freed;
-            }
-        }
-    }
-    errors
-}
-```
+Intégrée dans `detect_use_after_free` — si `free(p)` est appelé quand l'état de `p` est déjà `Freed`.
 
 ---
 
 ## 6. Null Safety Flow Analysis
 
-### Algorithme
-
-Après un `if (x != null)`, dans le then-block, `x` est garanti non-null.
-
 ```rust
+#[derive(Debug, Clone, PartialEq)]
+enum NullState { MaybeNull, NotNull, Null, Unknown }
+
 struct NullFlowAnalysis {
-    // Pour chaque variable nullable, son état dans le scope courant
-    null_states: HashMap<String, NullState>,
+    states: HashMap<String, NullState>,
+    errors: Vec<SafetyError>,
 }
 
-#[derive(Clone)]
-enum NullState {
-    MaybeNull,     // Pas encore vérifié
-    NotNull,       // Vérifié non-null (dans un if branch)
-    Null,          // Vérifié null
-    Unknown,       // Après un merge de branches
-}
-
-fn check_null_safety(&mut self, stmt: &Statement) {
-    match &stmt.kind {
-        StatementKind::If { condition, then_block, else_block, .. } => {
-            // Analyser la condition pour le null narrowing
-            if let Some((var, is_not_null)) = extract_null_check(condition) {
-                if is_not_null {
-                    // Dans then_block, var est NotNull
-                    self.null_states.insert(var.clone(), NullState::NotNull);
-                    self.check_block(then_block);
-                    // Restaurer l'état après le bloc
-                    self.null_states.insert(var, NullState::MaybeNull);
-                }
-            }
-        }
-        _ => {
-            // Vérifier les accès à des variables nullables
-            visit_expressions(stmt, |expr| {
-                if let ExpressionKind::FieldAccess { object, .. } = &expr.kind {
-                    if let ExpressionKind::Identifier(name) = &object.kind {
-                        if let Some(NullState::MaybeNull) = self.null_states.get(name) {
-                            if is_nullable_type(&object.resolved_type) {
-                                self.errors.push(SafetyError::NullAccess {
-                                    variable: name.clone(),
-                                    span: expr.span,
-                                });
-                            }
-                        }
+impl NullFlowAnalysis {
+    fn check_expression(&mut self, expr: &Expression) {
+        match &expr.kind {
+            // Accès de champ sur une variable nullable sans null check
+            ExpressionKind::FieldAccess { object, .. }
+            | ExpressionKind::MethodCall { object, .. } => {
+                if let ExpressionKind::Identifier(name) = &object.kind {
+                    if let Some(NullState::MaybeNull | NullState::Null) = self.states.get(name) {
+                        self.errors.push(SafetyError::NullDereference {
+                            variable: name.clone(), span: object.span,
+                        });
                     }
                 }
-            });
+            }
+            _ => {}
+        }
+    }
+
+    fn process_if(&mut self, condition: &Expression, then_block: &Block, else_block: Option<&Block>) {
+        // Extraire le null check : if (x != null) ou if (x == null)
+        if let Some((var_name, check)) = extract_null_check(condition) {
+            // Then branch : appliquer narrowing
+            let then_state = match check {
+                IsNullCheck::NotNull => NullState::NotNull,
+                IsNullCheck::IsNull  => NullState::Null,
+            };
+            let saved_state = self.states.get(&var_name).cloned();
+            self.states.insert(var_name.clone(), then_state);
+            for stmt in &then_block.statements { self.check_statement(stmt); }
+
+            // Else branch : état opposé
+            if let Some(else_b) = else_block {
+                let else_state = match check {
+                    IsNullCheck::NotNull => NullState::MaybeNull,
+                    IsNullCheck::IsNull  => NullState::NotNull,
+                };
+                self.states.insert(var_name.clone(), else_state);
+                for stmt in &else_b.statements { self.check_statement(stmt); }
+            }
+
+            // Après le if : restaurer à Unknown (merge)
+            self.states.insert(var_name, saved_state.unwrap_or(NullState::Unknown));
         }
     }
 }
 
-/// Extrait un null check : `x != null` → Some(("x", true))
-/// `x == null` → Some(("x", false))
-fn extract_null_check(expr: &Expression) -> Option<(String, bool)> {
+fn extract_null_check(expr: &Expression) -> Option<(String, IsNullCheck)> {
     if let ExpressionKind::Binary { left, op, right } = &expr.kind {
-        match (left.as_ref(), op, right.as_ref()) {
-            (Expression { kind: ExpressionKind::Identifier(name), .. },
-             BinaryOp::NotEq,
-             Expression { kind: ExpressionKind::NullLiteral, .. })
-                => Some((name.clone(), true)),  // x != null → not null in then
-            (Expression { kind: ExpressionKind::Identifier(name), .. },
-             BinaryOp::Eq,
-             Expression { kind: ExpressionKind::NullLiteral, .. })
-                => Some((name.clone(), false)), // x == null → null in then
+        let var_name = match (&left.kind, &right.kind) {
+            (ExpressionKind::Identifier(name), ExpressionKind::NullLiteral)
+            | (ExpressionKind::NullLiteral, ExpressionKind::Identifier(name)) => name.clone(),
+            _ => return None,
+        };
+        match op {
+            BinaryOp::Ne => Some((var_name, IsNullCheck::NotNull)),
+            BinaryOp::Eq => Some((var_name, IsNullCheck::IsNull)),
             _ => None,
         }
-    } else {
-        None
-    }
+    } else { None }
 }
+
+enum IsNullCheck { IsNull, NotNull }
 ```
 
 ---
 
 ## 7. Bounds Checking Statique
 
-### Algorithme
-
-Si un index est une constante connue à la compilation et que la taille du tableau est connue, vérifier que l'index est dans les bornes.
+Uniquement si l'index ET la taille sont connus à la compilation.
 
 ```rust
-fn check_bounds(expr: &Expression) -> Option<SafetyError> {
+fn check_bounds(expr: &Expression, type_map: &TypeMap) -> Option<SafetyError> {
     if let ExpressionKind::IndexAccess { object, index } = &expr.kind {
-        let array_size = get_static_array_size(object);  // None si taille dynamique
-        let index_value = get_constant_value(index);      // None si pas constant
-
-        if let (Some(size), Some(idx)) = (array_size, index_value) {
-            if idx < 0 || idx >= size as i64 {
-                return Some(SafetyError::OutOfBounds {
-                    index: idx,
-                    size,
-                    span: expr.span,
-                });
-            }
+        let array_size = match type_map.get(&node_key(object)) {
+            Some(AxleType::Array { size: Some(n), .. }) => *n,
+            _ => return None,
+        };
+        let index_value = match &index.kind {
+            ExpressionKind::IntLiteral(v) => *v,
+            _ => return None,
+        };
+        if index_value < 0 {
+            return Some(SafetyError::NegativeIndex { index: index_value, span: expr.span });
+        }
+        if index_value >= array_size as i64 {
+            return Some(SafetyError::OutOfBounds { index: index_value, size: array_size, span: expr.span });
         }
     }
     None
@@ -443,106 +473,192 @@ fn check_bounds(expr: &Expression) -> Option<SafetyError> {
 
 ## 8. Data Race Detection
 
-### Règle
+### Règles fondamentales
 
-**Toute variable `shared` accédée en écriture DOIT être protégée par un lock (Mutex, RWLock, ou synchronized).**
+Toute variable `shared` écrite **hors d'un bloc `synchronized`** est une data race.
+
+```axle
+let shared counter: i64 = 0
+
+// ❌ E0303 — data race
+public increment(): void {
+    counter++  // Hors synchronized
+}
+
+// ✅ OK
+public increment(): void {
+    synchronized (lockObj) { counter++ }
+}
+
+// ✅ OK aussi — atomic n'a pas besoin de lock
+let atomic requests: i64 = 0
+public handle(): void {
+    requests++  // Atomic → OK
+}
+```
+
+### Refcount operations avec shared<T>
+
+Collections qui contiennent `shared<T>` doivent synchroniser les opérations de refcount :
+
+```axle
+let shared users: ArrayList<User> = []
+
+// ✅ RefcountIncrement est implicite et synchronisé
+public addUser(user: User): void {
+    synchronized (users) {
+        users.add(user)  // Insère RefcountIncrement sous lock
+    }
+}
+
+// ✅ RefcountDecrement est implicite et synchronisé lors du removal
+public removeUser(idx: i64): void {
+    synchronized (users) {
+        users.removeAt(idx)  // Insère RefcountDecrement sous lock
+    }
+}
+```
+
+### Implémentation
 
 ```rust
-fn check_data_races(func: &FunctionDecl) -> Vec<SafetyError> {
+fn check_data_races(func: &FunctionDecl, symbols: &SymbolTable) -> Vec<SafetyError> {
     let mut errors = Vec::new();
+    let mut lock_depth = 0i32;
 
-    visit_expressions(&func.body, |expr, context| {
-        match &expr.kind {
-            // Écriture à une variable shared
-            ExpressionKind::Assignment { target, .. } |
-            ExpressionKind::CompoundAssignment { target, .. } => {
-                if is_shared_variable(target) && !context.is_inside_lock() {
-                    errors.push(SafetyError::DataRace {
-                        variable: extract_var_name(target),
-                        span: expr.span,
-                        hint: "Wrap access in synchronized(lock) { ... }".into(),
-                    });
-                }
+    visit_statements_recursive(&func.body, |stmt| {
+        match &stmt.kind {
+            StatementKind::Synchronized { .. } => { lock_depth += 1; }
+            _ => {
+                visit_expressions_in_stmt(stmt, |expr| {
+                    match &expr.kind {
+                        // Vérifier les écritures non synchronisées
+                        ExpressionKind::Assignment { target, .. }
+                        | ExpressionKind::CompoundAssignment { target, .. } => {
+                            if let ExpressionKind::Identifier(name) = &target.kind {
+                                if is_shared_variable(name, symbols)
+                                    && !is_atomic_variable(name, symbols)
+                                    && lock_depth == 0
+                                {
+                                    errors.push(SafetyError::DataRace {
+                                        variable:    name.clone(),
+                                        span:        expr.span,
+                                        access_type: AccessType::Write,
+                                    });
+                                }
+                            }
+                        }
+                        // RefcountIncrement/Decrement : vérifier contexte synchronized
+                        ExpressionKind::RefcountIncrement { object, .. }
+                        | ExpressionKind::RefcountDecrement { object, .. } => {
+                            // Ces opérations accèdent à la refcount du shared<T>
+                            // Vérifier que le conteneur (ArrayList, etc.) est sous lock
+                            if let ExpressionKind::Identifier(name) = &object.kind {
+                                if is_shared_variable(name, symbols) && lock_depth == 0 {
+                                    errors.push(SafetyError::DataRace {
+                                        variable:    name.clone(),
+                                        span:        expr.span,
+                                        access_type: AccessType::Write, // Modifie refcount
+                                    });
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                });
             }
-            // Lecture d'une variable shared (aussi dangereux si autre thread écrit)
-            ExpressionKind::Identifier(name) if is_shared(name) => {
-                if !context.is_inside_lock() && used_in_expression_context(expr) {
-                    errors.push(SafetyError::DataRace {
-                        variable: name.clone(),
-                        span: expr.span,
-                        hint: "Use atomic operations or synchronized block".into(),
-                    });
-                }
-            }
-            _ => {}
         }
     });
+
     errors
 }
 ```
+
+**Notes** :
+- Les variables `atomic` ne nécessitent pas de `synchronized` — leurs opérations sont atomiques
+- Les `RefcountIncrement` et `RefcountDecrement` modifient la refcount (écritures) → doivent être synchronisées
+- Les collections qui contiennent `shared<T>` s'auto-wrappent, donc `add` et `remove` insèrent implicitement ces opérations
+- La sémantique insère `RefcountIncrement` quand `shared<T>` est stocké, et `RefcountDecrement` quand retiré
 
 ---
 
 ## 9. Architecture CFG
 
-### Control Flow Graph
-
-Le CFG est la fondation de toutes les analyses de safety. Chaque nœud = un basic block (séquence d'instructions sans branchement).
-
 ```rust
+pub type BlockId = usize;
+
 pub struct CFG {
-    pub blocks: Vec<BasicBlock>,
-    pub entry: BlockId,
-    pub exit: BlockId,
+    pub blocks: HashMap<BlockId, BasicBlock>,
+    pub entry:  BlockId,
+    pub exit:   BlockId,
 }
 
 pub struct BasicBlock {
-    pub id: BlockId,
-    pub statements: Vec<Statement>,
-    pub successors: Vec<BlockId>,
+    pub id:           BlockId,
+    pub statements:   Vec<Statement>,
+    pub successors:   Vec<BlockId>,
     pub predecessors: Vec<BlockId>,
 }
 
-/// Construire le CFG depuis une fonction
-pub fn build_cfg(func: &FunctionDecl) -> CFG {
-    let mut builder = CfgBuilder::new();
-
-    let entry = builder.new_block();
-    builder.set_current(entry);
-
-    for stmt in &func.body.statements {
-        builder.add_statement(stmt);
-
-        match &stmt.kind {
-            StatementKind::If { .. } => {
-                let then_block = builder.new_block();
-                let else_block = builder.new_block();
-                let merge_block = builder.new_block();
-                builder.add_edge(builder.current(), then_block);
-                builder.add_edge(builder.current(), else_block);
-                // Recurse into then/else, connect to merge
-                builder.add_edge(then_block, merge_block);
-                builder.add_edge(else_block, merge_block);
-                builder.set_current(merge_block);
-            }
-            StatementKind::While { .. } => {
-                let cond_block = builder.new_block();
-                let body_block = builder.new_block();
-                let exit_block = builder.new_block();
-                builder.add_edge(builder.current(), cond_block);
-                builder.add_edge(cond_block, body_block);
-                builder.add_edge(cond_block, exit_block);
-                builder.add_edge(body_block, cond_block); // Back edge
-                builder.set_current(exit_block);
-            }
-            StatementKind::Return(_) => {
-                builder.add_edge(builder.current(), builder.exit());
-            }
-            _ => {}
-        }
+impl CfgBuilder {
+    pub fn build_from_function(func: &FunctionDecl) -> CFG {
+        let mut builder = Self::new();
+        let entry = builder.new_block();
+        builder.current = entry;
+        for stmt in &func.body.statements { builder.process_stmt(stmt); }
+        CFG { blocks: builder.blocks, entry, exit: builder.current }
     }
 
-    builder.build()
+    fn process_stmt(&mut self, stmt: &Statement) {
+        match &stmt.kind {
+            StatementKind::If { then_block, else_block, .. } => {
+                let then_b  = self.new_block();
+                let merge_b = self.new_block();
+                self.add_edge(self.current, then_b);
+
+                let saved = self.current;
+                self.current = then_b;
+                for s in &then_block.statements { self.process_stmt(s); }
+                self.add_edge(self.current, merge_b);
+
+                if let Some(else_ast) = else_block {
+                    let else_b = self.new_block();
+                    self.add_edge(saved, else_b);
+                    self.current = else_b;
+                    for s in &else_ast.statements { self.process_stmt(s); }
+                    self.add_edge(self.current, merge_b);
+                } else {
+                    self.add_edge(saved, merge_b);
+                }
+                self.current = merge_b;
+            }
+
+            StatementKind::While { body, .. }
+            | StatementKind::ForEach { body, .. }
+            | StatementKind::ForIn  { body, .. } => {
+                let cond_b = self.new_block();
+                let body_b = self.new_block();
+                let exit_b = self.new_block();
+                self.add_edge(self.current, cond_b);
+                self.add_edge(cond_b, body_b);
+                self.add_edge(cond_b, exit_b);
+                self.current = body_b;
+                for s in &body.statements { self.process_stmt(s); }
+                self.add_edge(self.current, cond_b); // Back edge
+                self.current = exit_b;
+            }
+
+            StatementKind::Return(_) => {
+                self.blocks.get_mut(&self.current).unwrap().statements.push(stmt.clone());
+                let dead = self.new_block();
+                self.current = dead;
+            }
+
+            _ => {
+                self.blocks.get_mut(&self.current).unwrap().statements.push(stmt.clone());
+            }
+        }
+    }
 }
 ```
 
@@ -550,16 +666,43 @@ pub fn build_cfg(func: &FunctionDecl) -> CFG {
 
 ## 10. Critères de Validation
 
-### Cette phase est terminée quand :
+### Analyses de mémoire
 
-- [ ] Auto-defer insère `defer free()` pour les malloc locaux non-escapés
-- [ ] Use-after-free détecté : `free(p); *p;` → erreur
-- [ ] Double-free détecté : `free(p); free(p);` → erreur
-- [ ] Null safety : `var x: T|null; x.field;` → erreur
-- [ ] Null narrowing : `if (x != null) { x.field; }` → OK
-- [ ] Bounds checking : `var a: i32[5]; a[10];` → erreur
-- [ ] Data race : `shared var c; c++;` sans lock → erreur
-- [ ] Tous les cas conditionnels (if/else) sont gérés via le CFG
-- [ ] Tests : au moins 100 programmes compile_fail avec chaque type d'erreur safety
+- [ ] `cargo test -p axle_safety` — tous les tests passent
+- [ ] Auto-defer : `const p: ptr<i32> = malloc<i32>(1)` sans escape → defer inséré
+- [ ] Arena allocation : `const u: User = arena_new User()` → aucun defer inséré
+- [ ] Use-after-free : `free(p); *p` → `SafetyError::UseAfterFree`
+- [ ] Double-free : `free(p); free(p)` → `SafetyError::DoubleFree`
+- [ ] Null safety : `let x: string | null; x.length()` → `SafetyError::NullDereference`
+- [ ] Null narrowing : `if (x != null) { x.length() }` → OK
+- [ ] Bounds check : `const arr: i32[5]; arr[10]` → `SafetyError::OutOfBounds`
 
-### Prochaine étape → `06-CODEGEN.md`
+### Système de possession
+
+- [ ] Paramètres `own<T>` ne nécessitent pas auto-defer (possession transférée)
+- [ ] Escape analysis considère ownership qualifiers des paramètres
+- [ ] Valeurs passées à `own<T>` marquées comme Escaped
+- [ ] Valeurs passées à `mut<T>` ou `borrowed` ne marquées comme Escaped
+- [ ] Collections auto-wrap en `ArrayList<shared<T>>`
+
+### Data race avec refcount
+
+- [ ] Data race : `let shared c: i64; c++` sans synchronized → `SafetyError::DataRace`
+- [ ] `let atomic requests: i64` : `requests++` sans synchronized → OK (pas d'erreur)
+- [ ] RefcountIncrement dans collections synchronized → OK
+- [ ] RefcountIncrement hors synchronized → `SafetyError::DataRace`
+- [ ] RefcountDecrement hors synchronized → `SafetyError::DataRace`
+
+### Intégrité générale
+
+- [ ] Branches if/else gérées via CFG avec merge des états
+- [ ] `SafeProgram` dans `axle_common` (pas dans `axle_safety`)
+- [ ] Zéro dépendance vers `axle_sema`, `axle_parser`, `axle_lexer`
+- [ ] Tous les ExpressionKind (malloc, arena_allocate, refcount_*) gérés
+- [ ] Validation critères de 04-SEMA satisfaits (allocation strategy, ownership types)
+
+**Prochaine étape** → [06-CODEGEN.md](06-CODEGEN.md)
+
+---
+
+*Last Updated : 2026-04-09*

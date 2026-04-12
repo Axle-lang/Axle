@@ -8,14 +8,12 @@ use logos::Logos;
 #[logos(skip r"/\*([^*]|\*[^/])*\*/")]
 pub enum Token {
     // === KEYWORDS: DECLARATIONS ===
-    #[token("var")]
-    Var,
-    #[token("immut")]
-    Immut,
-    #[token("mut")]
-    Mut,
-    #[token("function")]
-    Function,
+    #[token("fn")]
+    Fn,
+    #[token("const")]
+    Const,
+    #[token("let")]
+    Let,
     #[token("class")]
     Class,
     #[token("struct")]
@@ -63,6 +61,26 @@ pub enum Token {
     #[token("void")]
     Void,
 
+    // === KEYWORDS: QUALIFIERS ===
+    #[token("static")]
+    Static,
+    #[token("inline")]
+    Inline,
+    #[token("abstract")]
+    Abstract,
+    #[token("mut")]
+    Mut,
+    #[token("own")]
+    Own,
+
+    // === KEYWORDS: VISIBILITY ===
+    #[token("public")]
+    Public,
+    #[token("private")]
+    Private,
+    #[token("protected")]
+    Protected,
+
     // === KEYWORDS: OOP ===
     #[token("new")]
     New,
@@ -74,6 +92,8 @@ pub enum Token {
     Extends,
     #[token("implements")]
     Implements,
+    #[token("impl")]
+    Impl,
     #[token("constructor")]
     Constructor,
 
@@ -92,10 +112,12 @@ pub enum Token {
     // === KEYWORDS: CONCURRENCY ===
     #[token("spawn")]
     Spawn,
+    #[token("async")]
+    Async,
+    #[token("await")]
+    Await,
     #[token("shared")]
     Shared,
-    #[token("atomic")]
-    Atomic,
     #[token("volatile")]
     Volatile,
     #[token("synchronized")]
@@ -110,6 +132,8 @@ pub enum Token {
     Throw,
     #[token("throws")]
     Throws,
+    #[token("finally")]
+    Finally,
 
     // === KEYWORDS: MODULES ===
     #[token("import")]
@@ -124,12 +148,14 @@ pub enum Token {
     As,
     #[token("is")]
     Is,
+    #[token("auto")]
+    Auto,
     #[token("of")]
     Of,
     #[token("in")]
     In,
 
-    // === PRIMITIVE TYPES ===
+    // === PRIMITIVE TYPES (Axle low-level) ===
     #[token("i8")]
     TypeI8,
     #[token("i16")]
@@ -138,20 +164,12 @@ pub enum Token {
     TypeI32,
     #[token("i64")]
     TypeI64,
-    #[token("u8")]
-    TypeU8,
-    #[token("u16")]
-    TypeU16,
-    #[token("u32")]
-    TypeU32,
-    #[token("u64")]
-    TypeU64,
     #[token("f32")]
     TypeF32,
     #[token("f64")]
     TypeF64,
-    #[token("bool")]
-    TypeBool,
+    #[token("boolean")]
+    TypeBoolean,
     #[token("char")]
     TypeChar,
     #[token("string")]
@@ -192,6 +210,8 @@ pub enum Token {
     // === MULTI-CHAR OPERATORS (must come before single-char) ===
     #[token("==")]
     EqEq,
+    #[token("!is")]
+    NotIs,
     #[token("!=")]
     NotEq,
     #[token("<=")]
@@ -220,8 +240,12 @@ pub enum Token {
     SlashAssign,
     #[token("%=")]
     PercentAssign,
+    #[token("..=")]
+    DotDotEq,
     #[token("..")]
     DotDot,
+    #[token("::")]
+    ColonColon,
 
     // === SINGLE-CHAR OPERATORS ===
     #[token("+")]
@@ -287,17 +311,19 @@ pub enum Token {
 impl std::fmt::Display for Token {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Token::Var => write!(f, "var"),
-            Token::Immut => write!(f, "immut"),
-            Token::Mut => write!(f, "mut"),
-            Token::Function => write!(f, "function"),
-            Token::Identifier(s) => write!(f, "identifier({})", s),
-            Token::IntLiteral(n) => write!(f, "int({})", n),
-            Token::FloatLiteral(n) => write!(f, "float({})", n),
-            Token::StringLiteral(s) => write!(f, "string({})", s),
-            Token::CharLiteral(c) => write!(f, "char({})", c),
+            // Literals: show their values
+            Token::Identifier(s) => write!(f, "'{}'", s),
+            Token::IntLiteral(n) => write!(f, "{}", n),
+            Token::FloatLiteral(n) => write!(f, "{}", n),
+            Token::StringLiteral(s) => write!(f, "\"{}\"", s.escape_default()),
+            Token::CharLiteral(c) => write!(f, "'{}'", c.escape_default()),
+            Token::DocComment(s) => write!(f, "///{}", s),
+
+            // Special
             Token::Eof => write!(f, "EOF"),
-            _ => write!(f, "{:?}", self),
+
+            // Everything else: debug representation
+            other => write!(f, "{:?}", other),
         }
     }
 }

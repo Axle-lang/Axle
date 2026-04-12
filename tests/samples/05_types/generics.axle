@@ -1,0 +1,14 @@
+struct Box<T> {
+    value : T
+}
+
+fn getBoxValue<T>(box : Box<T>) : T {
+    return box.value;
+}
+
+fn main() : void {
+    let intBox : Box<i32>;
+    intBox.value = 42;
+
+    let result : i32 = getBoxValue(intBox);
+}

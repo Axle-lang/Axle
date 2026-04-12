@@ -3,6 +3,10 @@ name = "axle_cli"
 version.workspace = true
 edition = "2021"
 
+[lib]
+name = "axle_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "axle"
 path = "src/main.rs"

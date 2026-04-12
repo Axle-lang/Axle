@@ -1,0 +1,31 @@
+interface Drawable {
+    draw() : void;
+}
+
+struct Circle implements Drawable {
+    x : f64,
+    y : f64,
+    radius : f64,
+
+    fn draw() : void {
+        print("Drawing circle");
+    }
+
+    fn area() : f64 {
+        return 3.14159 * radius * radius;
+    }
+}
+
+fn processShape(shape : Drawable) : void {
+    shape.draw();
+}
+
+fn main() : void {
+    let circle : Circle;
+    circle.x = 10.0;
+    circle.y = 20.0;
+    circle.radius = 5.0;
+
+    processShape(circle);
+    let a : f64 = circle.area();
+}

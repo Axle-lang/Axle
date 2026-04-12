@@ -1,0 +1,18 @@
+class File {
+    path : string,
+
+    fn exists() : boolean {
+        return true;
+    }
+}
+
+fn fileNew(path : string) : File {
+    let f : File = new File();
+    f.path = path;
+    return f;
+}
+
+fn main() : void {
+    let f : File = fileNew("test.txt");
+    print("done");
+}

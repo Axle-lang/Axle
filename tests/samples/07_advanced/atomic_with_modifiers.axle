@@ -1,0 +1,46 @@
+/// Test atomic<T> types combined with field modifiers
+
+struct ThreadSafeRegistry {
+    public final globalId : atomic<i64>,
+    private final internalVersion : atomic<i32>,
+    protected volatile activeSessions : atomic<i32>,
+    public readonly : atomic<i32>
+}
+
+class AtomicCounter {
+    public final counter : atomic<i64>,
+    private volatile accessCount : atomic<i32>,
+    protected final maxValue : atomic<i64>
+}
+
+struct ConcurrentDict {
+    public entries : atomic<i32>,
+    public final capacity : atomic<i32>,
+    private volatile evictionCount : atomic<i64>
+}
+
+fn createRegistry() : void {
+    let reg : ThreadSafeRegistry;
+}
+
+fn createCounter() : void {
+    let cnt : AtomicCounter;
+}
+
+fn createDict() : void {
+    let dict : ConcurrentDict;
+}
+
+fn testAtomicVariables() : void {
+    let var1 : atomic<i32>;
+    let var2 : atomic<i64>;
+    let var3 : atomic<boolean>;
+    let var4 : atomic<f64>;
+}
+
+fn main() : void {
+    createRegistry();
+    createCounter();
+    createDict();
+    testAtomicVariables();
+}

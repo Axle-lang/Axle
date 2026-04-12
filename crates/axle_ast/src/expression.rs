@@ -1,5 +1,6 @@
-use crate::span::Span;
+use crate::statement::{Block, MatchArm};
 use crate::types::AxleType;
+use axle_common::Span;
 
 #[derive(Debug, Clone)]
 pub struct Expression {
@@ -79,6 +80,12 @@ pub enum ExpressionKind {
         index: Box<Expression>,
     },
 
+    /// Namespace::name (scoped path access like Color::Red)
+    ScopedPath {
+        namespace: Box<Expression>,
+        name: String,
+    },
+
     // === Calls ===
     /// func(args)
     FunctionCall {
@@ -109,9 +116,31 @@ pub enum ExpressionKind {
         generic_args: Vec<AxleType>,
     },
 
+    // === Ownership & Memory ===
+    /// Compiler-inserted: arena-allocated object (replaces New when escape analysis confirms local)
+    ArenaAllocate {
+        class_name: String,
+        args: Vec<Expression>,
+        generic_args: Vec<AxleType>,
+    },
+
+    /// Compiler-inserted: increment reference count when shared<T> stored in collection
+    RefcountIncrement {
+        object: Box<Expression>,
+    },
+
+    /// Compiler-inserted: decrement reference count when shared<T> removed from collection
+    RefcountDecrement {
+        object: Box<Expression>,
+    },
+
     // === Concurrency ===
     /// spawn expression
     Spawn(Box<Expression>),
+
+    /// async { block } — creates a Future without explicit function
+    /// TODO(axle_parser): not yet parsed — planned for async block support
+    AsyncBlock(Block),
 
     // === Struct/class initialization ===
     /// StructName { field1: val1, field2: val2 }
@@ -147,6 +176,7 @@ pub enum ExpressionKind {
     },
 
     /// expr !is Type
+    /// TODO(axle_parser): not yet parsed — negated type check support planned
     TypeCheckNot {
         expr: Box<Expression>,
         check_type: AxleType,
@@ -162,9 +192,11 @@ pub enum ExpressionKind {
 
     // === Lambda ===
     /// (params) => expr or (params) => { block }
+    /// Optional async keyword: async (params) => expr
     Lambda {
         params: Vec<LambdaParam>,
         body: LambdaBody,
+        is_async: bool,
     },
 
     // === Assignment ===
@@ -198,6 +230,16 @@ pub enum ExpressionKind {
         timeout: Option<Box<Expression>>,
     },
 
+    // === Match expression ===
+    /// match value { arm1, arm2, ... }
+    /// In Axle, match is an expression (returns a value) like Rust.
+    /// StatementKind::Match exists for parser compatibility but semantically
+    /// wraps this ExpressionKind::Match inside StatementKind::Expression.
+    Match {
+        value: Box<Expression>,
+        arms: Vec<MatchArm>,
+    },
+
     /// Parsing error — placeholder
     Error,
 }
@@ -226,6 +268,9 @@ pub enum BinaryOp {
     BitXor,
     ShiftLeft,
     ShiftRight,
+    // Range
+    Range,
+    RangeInclusive,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -257,7 +302,7 @@ pub struct LambdaParam {
 #[derive(Debug, Clone)]
 pub enum LambdaBody {
     Expression(Box<Expression>),
-    Block(Vec<crate::statement::Statement>),
+    Block(Block),
 }
 
 #[cfg(test)]

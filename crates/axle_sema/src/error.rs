@@ -16,6 +16,7 @@ pub enum ErrorCode {
     E0010, // Non-nullable used without check
     E0011, // Cannot dereference non-pointer
     E0012, // Shared without lock
+    E0013, // Continue outside loop
 }
 
 impl fmt::Display for ErrorCode {
@@ -34,6 +35,7 @@ pub struct SemanticError {
 }
 
 impl SemanticError {
+    /// Create a new semantic error with given code, message, and source location
     pub fn new(code: ErrorCode, message: impl Into<String>, span: Span) -> Self {
         Self {
             code,
@@ -43,6 +45,7 @@ impl SemanticError {
         }
     }
 
+    /// Create a new semantic error with code, message, source location, and helpful hint
     pub fn with_hint(
         code: ErrorCode,
         message: impl Into<String>,
@@ -57,11 +60,12 @@ impl SemanticError {
         }
     }
 
-    // Specific error constructors
+    /// Create a type mismatch error
     pub fn type_mismatch(message: impl Into<String>, span: Span) -> Self {
         Self::new(ErrorCode::E0001, message, span)
     }
 
+    /// Create an undefined variable error
     pub fn undefined_variable(name: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0002,
@@ -70,6 +74,8 @@ impl SemanticError {
         )
     }
 
+    /// Create a duplicate declaration error
+    /// TODO(04-SEMA): Not yet integrated into analyzer
     pub fn duplicate_declaration(name: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0003,
@@ -78,6 +84,8 @@ impl SemanticError {
         )
     }
 
+    /// Create an immutable assignment error
+    /// TODO(04-SEMA): Not yet integrated into analyzer
     pub fn cannot_assign_immutable(name: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0004,
@@ -86,6 +94,8 @@ impl SemanticError {
         )
     }
 
+    /// Create an unhandled exception error with recovery hint
+    /// TODO(04-SEMA): Not yet integrated into analyzer
     pub fn unhandled_exception(exception: &str, span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0005,
@@ -101,6 +111,7 @@ impl SemanticError {
         )
     }
 
+    /// Create a wrong argument count error
     pub fn wrong_argument_count(expected: usize, found: usize, span: Span) -> Self {
         Self::new(
             ErrorCode::E0006,
@@ -112,19 +123,28 @@ impl SemanticError {
         )
     }
 
+    /// Create a type inference error with hint
+    /// TODO(04-SEMA): Not yet integrated into analyzer
     pub fn cannot_infer_type(span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0007,
             "Cannot infer type: variable must have initializer or explicit type",
             span,
-            "Add explicit type annotation: var x: i32",
+            "Add explicit type annotation: int x",
         )
     }
 
+    /// Create a break-outside-loop error
     pub fn break_outside_loop(span: Span) -> Self {
         Self::new(ErrorCode::E0008, "break outside loop", span)
     }
 
+    /// Create a continue-outside-loop error
+    pub fn continue_outside_loop(span: Span) -> Self {
+        Self::new(ErrorCode::E0013, "continue outside loop", span)
+    }
+
+    /// Create a return type mismatch error
     pub fn return_type_mismatch(
         expected: impl fmt::Display,
         found: impl fmt::Display,
@@ -140,6 +160,8 @@ impl SemanticError {
         )
     }
 
+    /// Create a non-nullable-without-check error with hint
+    /// TODO(04-SEMA): Used when safety analysis is integrated
     pub fn non_nullable_without_check(name: &str, span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0010,
@@ -149,6 +171,8 @@ impl SemanticError {
         )
     }
 
+    /// Create a non-pointer dereference error
+    /// TODO(04-SEMA): Used when safety analysis is integrated
     pub fn cannot_dereference_non_pointer(span: Span) -> Self {
         Self::new(
             ErrorCode::E0011,
@@ -157,6 +181,8 @@ impl SemanticError {
         )
     }
 
+    /// Create a shared-without-lock error with hint
+    /// TODO(04-SEMA): Used when safety analysis is integrated
     pub fn shared_without_lock(span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0012,
@@ -176,3 +202,5 @@ impl fmt::Display for SemanticError {
         Ok(())
     }
 }
+
+impl std::error::Error for SemanticError {}

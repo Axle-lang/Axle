@@ -1,4 +1,0 @@
-/// Classic Hello World program
-function main() : void {
-    print("Hello, Axle!");
-}

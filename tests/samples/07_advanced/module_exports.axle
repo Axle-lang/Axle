@@ -1,0 +1,15 @@
+export fn publicFunction() : void {
+    print("This is public");
+}
+
+export struct PublicStruct {
+    field : i32
+}
+
+fn internalFunction() : void {
+    print("This is internal");
+}
+
+export fn main() : void {
+    publicFunction();
+}

@@ -1,0 +1,282 @@
+/// Concurrency primitives - threads, channels, locks
+/// Real implementations in axle_stdlib Rust crate
+
+interface Runnable {
+    function run() : void;
+}
+
+class Thread {
+    object runnable,
+    string name,
+    bool started,
+    bool alive,
+
+    void start() {
+        // FFI
+        started = true;
+        alive = true;
+    }
+
+    function join() : void throws InterruptedException {
+        // FFI
+    }
+
+    function join_with_timeout(long millis) : void throws InterruptedException {
+        // FFI
+    }
+
+    string get_name() {
+        return name;
+    }
+
+    function is_alive() : bool {
+        return alive;
+    }
+
+    long get_id() {
+        return 0;  // FFI
+    }
+
+    function is_daemon() : bool {
+        return false;
+    }
+
+    void set_daemon(bool daemon) {
+        // FFI
+    }
+}
+
+class ReentrantLock {
+    bool locked,
+    object owner,
+
+    void lock() {
+        // FFI
+        locked = true;
+    }
+
+    function try_lock() : bool {
+        if (!locked) {
+            locked = true;
+            return true;
+        }
+        return false;
+    }
+
+    void unlock() {
+        // FFI
+        locked = false;
+    }
+
+    function is_locked() : bool {
+        return locked;
+    }
+}
+
+interface Condition {
+    function wait_for() : void throws InterruptedException;
+    function wait_for_millis(long millis) : void throws InterruptedException;
+    function signal() : void;
+    function signal_all() : void;
+}
+
+interface Channel {
+    function send(object value) : void throws InterruptedException;
+    function receive() : object throws InterruptedException;
+    function try_send(object value) : bool;
+    function try_receive() : object;
+    function close() : void;
+}
+
+class UnboundedChannel implements Channel {
+    object queue,
+    bool closed,
+
+    function send(object value) : void throws InterruptedException {
+        if (closed) {
+            throw new RuntimeException("Channel is closed");
+        }
+        // FFI
+    }
+
+    function receive() : object throws InterruptedException {
+        // FFI
+        return null;
+    }
+
+    function try_send(object value) : bool {
+        if (closed) {
+            return false;
+        }
+        return true;  // FFI
+    }
+
+    function try_receive() : object {
+        return null;  // FFI
+    }
+
+    void close() {
+        // FFI
+        closed = true;
+    }
+}
+
+class BoundedChannel implements Channel {
+    object queue,
+    int capacity,
+    int size,
+    bool closed,
+
+    function send(object value) : void throws InterruptedException {
+        if (closed) {
+            throw new RuntimeException("Channel is closed");
+        }
+        if (size >= capacity) {
+            // Would block
+        }
+        size = size + 1;
+        // FFI
+    }
+
+    function receive() : object throws InterruptedException {
+        if (size == 0 && closed) {
+            return null;
+        }
+        if (size == 0) {
+            // Would block
+        }
+        size = size - 1;
+        // FFI
+        return null;
+    }
+
+    function try_send(object value) : bool {
+        if (closed || size >= capacity) {
+            return false;
+        }
+        size = size + 1;
+        return true;
+    }
+
+    function try_receive() : object {
+        if (size == 0) {
+            return null;
+        }
+        size = size - 1;
+        return null;  // FFI
+    }
+
+    void close() {
+        // FFI
+        closed = true;
+    }
+}
+
+interface Executor {
+    function execute(Runnable task) : void;
+}
+
+class ThreadPoolExecutor implements Executor {
+    int core_threads,
+    int max_threads,
+    object queue,
+
+    void execute(Runnable task) {
+        // FFI
+    }
+
+    void shutdown() {
+        // FFI
+    }
+
+    function await_termination() : void throws InterruptedException {
+        // FFI
+    }
+}
+
+class AtomicInteger {
+    int value,
+
+    int get() {
+        return value;  // FFI
+    }
+
+    void set(int new_value) {
+        // FFI
+        value = new_value;
+    }
+
+    int increment() {
+        value = value + 1;
+        // FFI
+        return value;
+    }
+
+    int decrement() {
+        value = value - 1;
+        // FFI
+        return value;
+    }
+
+    int add_and_get(int delta) {
+        value = value + delta;
+        // FFI
+        return value;
+    }
+}
+
+/// Factory functions
+function thread_new(object task) : Thread {
+    Thread t = new Thread();
+    t.runnable = task;
+    t.name = "Thread";
+    t.started = false;
+    t.alive = false;
+    return t;
+}
+
+function thread_new_with_name(object task, string thread_name) : Thread {
+    Thread t = new Thread();
+    t.runnable = task;
+    t.name = thread_name;
+    t.started = false;
+    t.alive = false;
+    return t;
+}
+
+function reentrant_lock_new() : ReentrantLock {
+    ReentrantLock lock = new ReentrantLock();
+    lock.locked = false;
+    return lock;
+}
+
+function unbounded_channel_new() : UnboundedChannel {
+    UnboundedChannel ch = new UnboundedChannel();
+    ch.closed = false;
+    return ch;
+}
+
+function bounded_channel_new(int cap) : BoundedChannel {
+    BoundedChannel ch = new BoundedChannel();
+    ch.capacity = cap;
+    ch.size = 0;
+    ch.closed = false;
+    return ch;
+}
+
+function thread_pool_executor_new(int core, int max) : ThreadPoolExecutor {
+    ThreadPoolExecutor pool = new ThreadPoolExecutor();
+    pool.core_threads = core;
+    pool.max_threads = max;
+    return pool;
+}
+
+function atomic_integer_new(int initial) : AtomicInteger {
+    AtomicInteger ai = new AtomicInteger();
+    ai.value = initial;
+    return ai;
+}
+
+void main() {
+    // Stdlib module
+}

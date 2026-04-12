@@ -1,5 +1,5 @@
-#![doc = "Axle Lexer — Tokenizer for the Axle Programming Language"]
-
+//! Axle Lexer — Tokenizer for the Axle Programming Language
+//!
 //! This crate provides lexical analysis (tokenization) for Axle source code.
 //! It supports 80+ keywords, operators, literals, and generates spanned tokens
 //! with position information for error reporting.
@@ -17,7 +17,7 @@
 //! ```ignore
 //! use axle_lexer::tokenize;
 //!
-//! let source = "function main() { return 42; }";
+//! let source = "fn main() : i32 { return 42; }";
 //! let tokens = tokenize(source)?;
 //!
 //! for token in tokens {
@@ -29,5 +29,5 @@ pub mod lexer;
 mod literals;
 pub mod token;
 
-pub use lexer::{offset_to_line_col, tokenize, LexError, Span, SpannedToken};
+pub use lexer::{offset_to_line_col, tokenize, LexError, SpannedToken};
 pub use token::Token;

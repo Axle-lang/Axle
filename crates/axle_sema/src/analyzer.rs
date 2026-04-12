@@ -1,30 +1,119 @@
+//! Semantic analyzer module dispatcher.
+//!
+//! Coordinator that runs four passes of semantic analysis:
+//! - Pass 1: Declaration collection (declarations module)
+//! - Pass 2: Type checking (type_check module)
+//! - Pass 3: Type inference (type_infer module)
+//! - Pass 4: Exception checking (type_infer module)
+
+#[path = "analyzer/declarations.rs"]
+pub mod declarations;
+#[path = "analyzer/messages.rs"]
+pub mod messages;
+#[path = "analyzer/type_check.rs"]
+pub mod type_check;
+#[path = "analyzer/type_infer.rs"]
+pub mod type_infer;
+
 use crate::{
-    ScopeKind, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable, TypeChecker,
-    TypedProgram,
+    NodeKey, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable, TypedProgram,
 };
-use axle_ast::{
-    AxleType, BinaryOp, Block, Declaration, DeclarationKind, Expression, ExpressionKind,
-    Mutability, Program, Statement, StatementKind,
-};
+use axle_ast::{AxleType, Mutability, Program};
+use axle_common::abi::fn_name;
 use std::collections::HashMap;
 
+/// Semantic analyzer for the Axle compiler.
+///
+/// Performs four passes of semantic analysis:
+/// 1. Declaration collection: gather all top-level declarations
+/// 2. Type checking: verify type consistency
+/// 3. Type inference: infer types for untyped declarations (`auto x = expr`)
+/// 4. Exception checking: validate exception handling (currently a no-op stub)
+///
+/// Errors are accumulated across passes so multiple diagnostics can be
+/// reported in a single compilation attempt. Call [`Analyzer::analyze`] to
+/// run all passes and obtain a [`TypedProgram`] or the accumulated errors.
 pub struct Analyzer {
-    symbol_table: SymbolTable,
-    type_map: HashMap<u32, AxleType>, // Span start position as key
-    errors: Vec<SemanticError>,
-    current_function_return_type: Option<AxleType>,
+    pub(crate) symbol_table: SymbolTable,
+    /// Maps each visited expression node (by span start offset) to its inferred type.
+    pub(crate) type_map: HashMap<NodeKey, AxleType>,
+    pub(crate) errors: Vec<SemanticError>,
+    /// Return type of the function currently being type-checked, or `None` at
+    /// global scope.
+    pub(crate) current_function_return_type: Option<AxleType>,
 }
 
 impl Analyzer {
+    /// Create a new analyzer with built-in functions pre-registered.
+    ///
+    /// Registers the `print` built-in into the global scope. This is the only
+    /// place where a define error would be catastrophic and impossible to handle
+    /// gracefully — the global scope is always empty at construction, so a
+    /// duplicate cannot occur. Any failure here is a programming error, not a
+    /// user error.
     pub fn new() -> Self {
+        let mut symbol_table = SymbolTable::new();
+        Self::register_builtins(&mut symbol_table);
         Self {
-            symbol_table: SymbolTable::new(),
+            symbol_table,
             type_map: HashMap::new(),
             errors: Vec::new(),
             current_function_return_type: None,
         }
     }
 
+    /// Register built-in functions into a freshly created global scope.
+    ///
+    /// # Panics
+    /// Panics only if two built-ins share the same name, which is a
+    /// compile-time programming error in this module, not a user error.
+    fn register_builtins(symbol_table: &mut SymbolTable) {
+        let builtins: &[(&str, Vec<AxleType>, AxleType)] = &[
+            // I/O
+            (fn_name::PRINT, vec![AxleType::Inferred], AxleType::Void),
+            (fn_name::PRINTLN, vec![AxleType::Inferred], AxleType::Void),
+            // System
+            (fn_name::EXIT, vec![AxleType::I32], AxleType::Void),
+            (fn_name::SLEEP, vec![AxleType::I64], AxleType::Void),
+            (fn_name::NOW, vec![], AxleType::I64),
+        ];
+
+        for (name, params, return_type) in builtins {
+            let symbol = Symbol {
+                name: (*name).to_string(),
+                kind: SymbolKind::Function {
+                    params: params.clone(),
+                    return_type: Box::new(return_type.clone()),
+                    throws: vec![],
+                },
+                symbol_type: AxleType::Void,
+                span: axle_ast::Span::new(0, 0),
+                mutability: Mutability::Const,
+                is_shared: false,
+                is_initialized: true,
+            };
+            // Panic is acceptable here: duplicate built-in names are a
+            // programming error in this file, caught immediately in tests.
+            symbol_table.define(symbol).unwrap_or_else(|_| {
+                panic!(
+                    "Built-in '{}' registered twice — fix register_builtins()",
+                    name
+                )
+            });
+        }
+    }
+
+    /// Perform complete semantic analysis on a program.
+    ///
+    /// Runs four passes in order:
+    /// 1. Declaration collection — all top-level symbols registered
+    /// 2. Type checking — statement and expression types verified
+    /// 3. Type inference — `auto` variable types resolved (stub, phase 05)
+    /// 4. Exception checking — throw/catch consistency (stub, phase 05)
+    ///
+    /// # Errors
+    /// Returns all accumulated [`SemanticError`]s if any pass produced errors.
+    /// Errors from different passes can be returned together.
     pub fn analyze(&mut self, program: &Program) -> SemanticResult<TypedProgram> {
         self.collect_declarations(program)?;
         self.check_types(program)?;
@@ -32,528 +121,16 @@ impl Analyzer {
         self.check_exceptions(program)?;
 
         if self.errors.is_empty() {
+            // Clone is required: program is borrowed from the caller and must
+            // remain valid independently; type_map is moved out to avoid a
+            // second allocation.
             Ok(TypedProgram {
                 program: program.clone(),
-                type_map: self.type_map.clone(),
+                type_map: std::mem::take(&mut self.type_map),
             })
         } else {
-            Err(self.errors.clone())
+            Err(std::mem::take(&mut self.errors))
         }
-    }
-
-    fn collect_declarations(&mut self, program: &Program) -> SemanticResult<()> {
-        for decl in &program.declarations {
-            self.collect_declaration(decl)?;
-        }
-        Ok(())
-    }
-
-    fn collect_declaration(&mut self, decl: &Declaration) -> SemanticResult<()> {
-        match &decl.kind {
-            DeclarationKind::Function(func) => {
-                // Extract exception names from AxleType declarations
-                let throws = func
-                    .throws
-                    .iter()
-                    .filter_map(|t| {
-                        if let AxleType::Named { name, .. } = t {
-                            Some(name.clone())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect();
-
-                let symbol = Symbol {
-                    name: func.name.clone(),
-                    kind: SymbolKind::Function {
-                        params: func.params.iter().map(|p| p.param_type.clone()).collect(),
-                        return_type: Box::new(func.return_type.clone()),
-                        throws,
-                    },
-                    symbol_type: AxleType::Void,
-                    span: decl.span,
-                    mutability: Mutability::Immut,
-                    is_shared: false,
-                    is_initialized: true,
-                };
-                self.symbol_table.define(symbol)?;
-            }
-            DeclarationKind::Struct(s) => {
-                let fields = s
-                    .fields
-                    .iter()
-                    .map(|f| (f.name.clone(), f.field_type.clone()))
-                    .collect();
-                let symbol = Symbol {
-                    name: s.name.clone(),
-                    kind: SymbolKind::Struct { fields },
-                    symbol_type: AxleType::Named {
-                        name: s.name.clone(),
-                        generic_args: vec![],
-                    },
-                    span: decl.span,
-                    mutability: Mutability::Immut,
-                    is_shared: false,
-                    is_initialized: true,
-                };
-                self.symbol_table.define(symbol)?;
-            }
-            DeclarationKind::Class(c) => {
-                let fields = c
-                    .members
-                    .iter()
-                    .filter_map(|m| {
-                        if let axle_ast::ClassMember::Field(f) = m {
-                            Some((f.name.clone(), f.field_type.clone()))
-                        } else {
-                            None
-                        }
-                    })
-                    .collect();
-                let methods = c
-                    .members
-                    .iter()
-                    .filter_map(|m| {
-                        if let axle_ast::ClassMember::Method(f) = m {
-                            Some(f.name.clone())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect();
-                let symbol = Symbol {
-                    name: c.name.clone(),
-                    kind: SymbolKind::Class {
-                        fields,
-                        methods,
-                        base: c.base_class.clone(),
-                    },
-                    symbol_type: AxleType::Named {
-                        name: c.name.clone(),
-                        generic_args: vec![],
-                    },
-                    span: decl.span,
-                    mutability: Mutability::Immut,
-                    is_shared: false,
-                    is_initialized: true,
-                };
-                self.symbol_table.define(symbol)?;
-            }
-            DeclarationKind::Interface(i) => {
-                let methods = i
-                    .methods
-                    .iter()
-                    .map(|m| {
-                        (
-                            m.name.clone(),
-                            m.params.iter().map(|p| p.param_type.clone()).collect(),
-                            m.return_type.clone(),
-                        )
-                    })
-                    .collect();
-                let symbol = Symbol {
-                    name: i.name.clone(),
-                    kind: SymbolKind::Interface { methods },
-                    symbol_type: AxleType::Named {
-                        name: i.name.clone(),
-                        generic_args: vec![],
-                    },
-                    span: decl.span,
-                    mutability: Mutability::Immut,
-                    is_shared: false,
-                    is_initialized: true,
-                };
-                self.symbol_table.define(symbol)?;
-            }
-            DeclarationKind::Enum(e) => {
-                let variants = e.variants.iter().map(|v| v.name.clone()).collect();
-                let symbol = Symbol {
-                    name: e.name.clone(),
-                    kind: SymbolKind::Enum { variants },
-                    symbol_type: AxleType::Named {
-                        name: e.name.clone(),
-                        generic_args: vec![],
-                    },
-                    span: decl.span,
-                    mutability: Mutability::Immut,
-                    is_shared: false,
-                    is_initialized: true,
-                };
-                self.symbol_table.define(symbol)?;
-            }
-            DeclarationKind::TypeAlias(ta) => {
-                let symbol = Symbol {
-                    name: ta.name.clone(),
-                    kind: SymbolKind::TypeAlias {
-                        target: Box::new(ta.target.clone()),
-                    },
-                    symbol_type: ta.target.clone(),
-                    span: decl.span,
-                    mutability: Mutability::Immut,
-                    is_shared: false,
-                    is_initialized: true,
-                };
-                self.symbol_table.define(symbol)?;
-            }
-            DeclarationKind::Import(imp) => {
-                for item in &imp.items {
-                    let name = item.alias.clone().unwrap_or_else(|| item.name.clone());
-                    let symbol = Symbol {
-                        name,
-                        kind: SymbolKind::Import {
-                            source: imp.source.clone(),
-                        },
-                        symbol_type: AxleType::Inferred,
-                        span: decl.span,
-                        mutability: Mutability::Immut,
-                        is_shared: false,
-                        is_initialized: true,
-                    };
-                    self.symbol_table.define(symbol)?;
-                }
-            }
-            DeclarationKind::Variable(v) => {
-                let symbol_type = v.var_type.clone().unwrap_or(AxleType::Inferred);
-                let symbol = Symbol {
-                    name: v.name.clone(),
-                    kind: SymbolKind::Variable,
-                    symbol_type,
-                    span: decl.span,
-                    mutability: v.mutability.clone(),
-                    is_shared: v.is_shared,
-                    is_initialized: v.initializer.is_some(),
-                };
-                self.symbol_table.define(symbol)?;
-            }
-            DeclarationKind::ExportList(_) => {
-                // ExportList is processed in Pass 1 but doesn't create symbols
-            }
-        }
-        Ok(())
-    }
-
-    fn check_types(&mut self, program: &Program) -> SemanticResult<()> {
-        for decl in &program.declarations {
-            if let DeclarationKind::Function(func) = &decl.kind {
-                self.current_function_return_type = Some(func.return_type.clone());
-                self.check_block(&func.body)?;
-                self.current_function_return_type = None;
-            }
-        }
-        Ok(())
-    }
-
-    fn check_block(&mut self, block: &Block) -> SemanticResult<()> {
-        self.symbol_table.enter_scope(ScopeKind::Block);
-        for stmt in &block.statements {
-            self.check_statement(stmt)?;
-        }
-        self.symbol_table.exit_scope();
-        Ok(())
-    }
-
-    fn check_statement(&mut self, stmt: &Statement) -> SemanticResult<()> {
-        match &stmt.kind {
-            StatementKind::VariableDecl(v) => {
-                // Validate initializer type against declared type
-                if let Some(init) = &v.initializer {
-                    let init_type = self.infer_expr_type(init)?;
-                    if let Some(declared_type) = &v.var_type {
-                        if !TypeChecker::is_assignable(declared_type, &init_type) {
-                            self.errors.push(SemanticError::type_mismatch(
-                                format!(
-                                    "Type mismatch: expected {}, found {}",
-                                    TypeChecker::type_display(declared_type),
-                                    TypeChecker::type_display(&init_type)
-                                ),
-                                init.span,
-                            ));
-                        }
-                    }
-                }
-
-                // Define the variable in current scope
-                let symbol_type = v.var_type.clone().unwrap_or(AxleType::Inferred);
-                let symbol = Symbol {
-                    name: v.name.clone(),
-                    kind: SymbolKind::Variable,
-                    symbol_type,
-                    span: stmt.span,
-                    mutability: v.mutability.clone(),
-                    is_shared: v.is_shared,
-                    is_initialized: v.initializer.is_some(),
-                };
-                if let Err(e) = self.symbol_table.define(symbol) {
-                    self.errors.extend(e);
-                }
-            }
-            StatementKind::Expression(expr) => {
-                let _ = self.infer_expr_type(expr)?;
-            }
-            StatementKind::Return(expr_opt) => {
-                if let Some(expr) = expr_opt {
-                    let expr_type = self.infer_expr_type(expr)?;
-                    if let Some(return_type) = &self.current_function_return_type {
-                        if !TypeChecker::is_assignable(return_type, &expr_type) {
-                            self.errors.push(SemanticError::return_type_mismatch(
-                                TypeChecker::type_display(return_type),
-                                TypeChecker::type_display(&expr_type),
-                                expr.span,
-                            ));
-                        }
-                    }
-                } else if let Some(return_type) = &self.current_function_return_type {
-                    if *return_type != AxleType::Void {
-                        self.errors.push(SemanticError::new(
-                            crate::error::ErrorCode::E0009,
-                            "Missing return value",
-                            stmt.span,
-                        ));
-                    }
-                }
-            }
-            StatementKind::If {
-                condition,
-                then_block,
-                else_block,
-                else_if,
-            } => {
-                let cond_type = self.infer_expr_type(condition)?;
-                if cond_type != AxleType::Bool {
-                    self.errors.push(SemanticError::new(
-                        crate::error::ErrorCode::E0001,
-                        "If condition must be bool",
-                        condition.span,
-                    ));
-                }
-                self.check_block(then_block)?;
-                if let Some(else_b) = else_block {
-                    self.check_block(else_b)?;
-                }
-                if let Some(else_if_stmt) = else_if {
-                    self.check_statement(else_if_stmt)?;
-                }
-            }
-            StatementKind::ForLoop { .. } | StatementKind::ForEach { .. } => {
-                self.symbol_table.enter_scope(ScopeKind::Loop);
-                // TODO: Check loop body
-                self.symbol_table.exit_scope();
-            }
-            StatementKind::Break => {
-                if !self.symbol_table.is_in_loop() {
-                    self.errors
-                        .push(SemanticError::break_outside_loop(stmt.span));
-                }
-            }
-            StatementKind::Continue => {
-                if !self.symbol_table.is_in_loop() {
-                    self.errors
-                        .push(SemanticError::break_outside_loop(stmt.span)); // TODO: separate error
-                }
-            }
-            StatementKind::Block(block) => {
-                self.check_block(block)?;
-            }
-            _ => {
-                // Other statements: simplified handling
-            }
-        }
-        Ok(())
-    }
-
-    fn infer_expr_type(&self, expr: &Expression) -> SemanticResult<AxleType> {
-        match &expr.kind {
-            ExpressionKind::IntLiteral(_) => Ok(AxleType::I32),
-            ExpressionKind::FloatLiteral(_) => Ok(AxleType::F64),
-            ExpressionKind::StringLiteral(_) => Ok(AxleType::StringType),
-            ExpressionKind::StringInterpolation(_) => Ok(AxleType::StringType),
-            ExpressionKind::BoolLiteral(_) => Ok(AxleType::Bool),
-            ExpressionKind::CharLiteral(_) => Ok(AxleType::Char),
-            ExpressionKind::NullLiteral => Ok(AxleType::Nullable(Box::new(AxleType::Inferred))),
-            ExpressionKind::Identifier(name) => {
-                if let Some(symbol) = self.symbol_table.lookup(name) {
-                    Ok(symbol.symbol_type)
-                } else {
-                    Err(vec![SemanticError::undefined_variable(name, expr.span)])
-                }
-            }
-            ExpressionKind::Binary { left, op, right } => {
-                let left_type = self.infer_expr_type(left)?;
-                let right_type = self.infer_expr_type(right)?;
-                self.check_binary_op(&left_type, op, &right_type, expr.span)
-            }
-            ExpressionKind::Ternary {
-                condition,
-                then_expr,
-                else_expr,
-            } => {
-                let cond_type = self.infer_expr_type(condition)?;
-                if cond_type != AxleType::Bool {
-                    return Err(vec![SemanticError::new(
-                        crate::error::ErrorCode::E0001,
-                        "Ternary condition must be bool",
-                        condition.span,
-                    )]);
-                }
-                let then_type = self.infer_expr_type(then_expr)?;
-                let _else_type = self.infer_expr_type(else_expr)?;
-                Ok(then_type)
-            }
-            ExpressionKind::FunctionCall { callee, args, .. } => {
-                // Validate function exists
-                if let ExpressionKind::Identifier(func_name) = &callee.kind {
-                    if let Some(symbol) = self.symbol_table.lookup(func_name) {
-                        if let crate::SymbolKind::Function { return_type, .. } = symbol.kind {
-                            // Validate arguments count matches
-                            let _ = args
-                                .iter()
-                                .map(|arg| self.infer_expr_type(arg))
-                                .collect::<Result<Vec<_>, _>>()?;
-                            return Ok(*return_type);
-                        }
-                    }
-                    return Err(vec![SemanticError::undefined_variable(
-                        func_name,
-                        callee.span,
-                    )]);
-                }
-                // For complex callees (e.g., method calls), just infer args
-                let _ = args
-                    .iter()
-                    .map(|arg| self.infer_expr_type(arg))
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(AxleType::Inferred)
-            }
-            ExpressionKind::Assignment { target, value } => {
-                // Validate target is mutable
-                if let ExpressionKind::Identifier(name) = &target.kind {
-                    if let Some(symbol) = self.symbol_table.lookup(name) {
-                        if symbol.mutability == Mutability::Immut {
-                            return Err(vec![SemanticError::new(
-                                crate::error::ErrorCode::E0004,
-                                format!("Cannot assign to immutable variable '{}'", name).as_str(),
-                                expr.span,
-                            )]);
-                        }
-                    }
-                }
-                self.infer_expr_type(value)
-            }
-            _ => Ok(AxleType::Inferred),
-        }
-    }
-
-    fn check_binary_op(
-        &self,
-        left: &AxleType,
-        op: &BinaryOp,
-        right: &AxleType,
-        span: axle_ast::Span,
-    ) -> SemanticResult<AxleType> {
-        match op {
-            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
-                if !TypeChecker::is_numeric(left) || !TypeChecker::is_numeric(right) {
-                    return Err(vec![SemanticError::type_mismatch(
-                        "Arithmetic operator requires numeric types",
-                        span,
-                    )]);
-                }
-                Ok(TypeChecker::promote_numeric(left, right))
-            }
-            BinaryOp::Eq | BinaryOp::NotEq => {
-                if !TypeChecker::are_comparable(left, right) {
-                    return Err(vec![SemanticError::type_mismatch(
-                        "Cannot compare incompatible types",
-                        span,
-                    )]);
-                }
-                Ok(AxleType::Bool)
-            }
-            BinaryOp::Less | BinaryOp::LessEq | BinaryOp::Greater | BinaryOp::GreaterEq => {
-                if !TypeChecker::is_ordered(left) || !TypeChecker::is_ordered(right) {
-                    return Err(vec![SemanticError::type_mismatch(
-                        "Comparison requires ordered types",
-                        span,
-                    )]);
-                }
-                Ok(AxleType::Bool)
-            }
-            BinaryOp::And | BinaryOp::Or => {
-                if *left != AxleType::Bool || *right != AxleType::Bool {
-                    return Err(vec![SemanticError::type_mismatch(
-                        "Logical operator requires bool types",
-                        span,
-                    )]);
-                }
-                Ok(AxleType::Bool)
-            }
-            _ => Ok(AxleType::Inferred),
-        }
-    }
-
-    fn infer_types(&mut self, _program: &Program) -> SemanticResult<()> {
-        // TODO: Implement type inference for var x = expr;
-        Ok(())
-    }
-
-    fn check_exceptions(&mut self, _program: &Program) -> SemanticResult<()> {
-        // TODO: Implement exception checking
-        Ok(())
-    }
-
-    /// Check the type of an expression
-    #[allow(dead_code)]
-    fn check_expression(
-        &mut self,
-        expr: &Expression,
-        expected: Option<&AxleType>,
-    ) -> SemanticResult<AxleType> {
-        let expr_type = self.infer_expression_type(expr)?;
-
-        // Validate against expected type if provided
-        if let Some(expected_type) = expected {
-            if !TypeChecker::is_assignable(expected_type, &expr_type) {
-                self.errors.push(SemanticError::type_mismatch(
-                    format!(
-                        "Type mismatch: expected {}, found {}",
-                        TypeChecker::type_display(expected_type),
-                        TypeChecker::type_display(&expr_type)
-                    ),
-                    expr.span,
-                ));
-            }
-        }
-
-        self.type_map.insert(expr.span.start, expr_type.clone());
-        Ok(expr_type)
-    }
-
-    /// Infer the type of an expression without validation
-    #[allow(dead_code)]
-    fn infer_expression_type(&self, expr: &Expression) -> SemanticResult<AxleType> {
-        match &expr.kind {
-            ExpressionKind::IntLiteral(_) => Ok(AxleType::I32),
-            ExpressionKind::FloatLiteral(_) => Ok(AxleType::F64),
-            ExpressionKind::StringLiteral(_) => Ok(AxleType::StringType),
-            ExpressionKind::BoolLiteral(_) => Ok(AxleType::Bool),
-            ExpressionKind::CharLiteral(_) => Ok(AxleType::Char),
-            ExpressionKind::NullLiteral => Ok(AxleType::Nullable(Box::new(AxleType::Inferred))),
-            ExpressionKind::Identifier(name) => {
-                if let Some(symbol) = self.symbol_table.lookup(name) {
-                    Ok(symbol.symbol_type)
-                } else {
-                    Err(vec![SemanticError::undefined_variable(name, expr.span)])
-                }
-            }
-            _ => Ok(AxleType::Inferred), // TODO: implement other expression types
-        }
-    }
-
-    /// Mark a variable as initialized
-    pub fn mark_initialized(&mut self, _name: &str) -> SemanticResult<()> {
-        // TODO: implement
-        Ok(())
     }
 }
 

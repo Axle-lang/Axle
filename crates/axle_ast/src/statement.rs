@@ -1,7 +1,8 @@
-use crate::declaration::Declaration;
+use crate::declaration::{Declaration, VariableDecl};
 use crate::expression::Expression;
-use crate::span::Span;
+use crate::pattern::ForPattern;
 use crate::types::AxleType;
+use axle_common::Span;
 
 #[derive(Debug, Clone)]
 pub struct Block {
@@ -37,7 +38,7 @@ impl Statement {
 #[derive(Debug, Clone)]
 pub enum StatementKind {
     /// Local variable declaration
-    VariableDecl(crate::declaration::VariableDecl),
+    VariableDecl(VariableDecl),
 
     /// Expression as statement (ex: foo(), x++, spawn foo())
     Expression(Expression),
@@ -61,9 +62,16 @@ pub enum StatementKind {
         body: Block,
     },
 
-    /// for (var item in collection) { body }
-    ForEach {
-        variable: String,
+    /// for item of collection { body }  — iterate over values
+    ForOf {
+        pattern: ForPattern,
+        iterable: Expression,
+        body: Block,
+    },
+
+    /// for index in collection { body }  — iterate over indices
+    ForIn {
+        pattern: ForPattern,
         iterable: Expression,
         body: Block,
     },
@@ -82,6 +90,7 @@ pub enum StatementKind {
     },
 
     /// match (expr) { Pattern => expr, ... }
+    /// In Axle, match is an expression (like Rust). Use ExpressionKind::Match.
     Match {
         value: Expression,
         arms: Vec<MatchArm>,
@@ -105,6 +114,9 @@ pub enum StatementKind {
     /// throw ExceptionType { fields };
     Throw(Expression),
 
+    /// super(args);
+    SuperCall { args: Vec<Expression> },
+
     /// try { ... } catch (Type name) { ... }
     TryCatch {
         try_block: Block,
@@ -117,8 +129,11 @@ pub enum StatementKind {
         body: Block,
     },
 
-    /// synchronized (lock) { body }
-    Synchronized { lock: Expression, body: Block },
+    /// synchronized (lock) { body } or synchronized { body }
+    Synchronized {
+        lock: Option<Box<Expression>>,
+        body: Block,
+    },
 
     /// A block of statements { ... }
     Block(Box<Block>),
@@ -202,21 +217,57 @@ mod tests {
     }
 
     #[test]
-    fn test_for_each() {
+    fn test_for_of() {
         let iterable = Expression::new(
             crate::expression::ExpressionKind::Identifier("items".to_string()),
             Span::new(13, 18),
         );
         let body = Block::empty(Span::new(20, 22));
         let stmt = Statement::new(
-            StatementKind::ForEach {
-                variable: "item".to_string(),
+            StatementKind::ForOf {
+                pattern: ForPattern::Identifier("item".to_string()),
                 iterable,
                 body,
             },
             Span::new(0, 22),
         );
-        assert!(matches!(stmt.kind, StatementKind::ForEach { .. }));
+        assert!(matches!(stmt.kind, StatementKind::ForOf { .. }));
+    }
+
+    #[test]
+    fn test_for_in() {
+        let iterable = Expression::new(
+            crate::expression::ExpressionKind::Identifier("items".to_string()),
+            Span::new(12, 17),
+        );
+        let body = Block::empty(Span::new(19, 21));
+        let stmt = Statement::new(
+            StatementKind::ForIn {
+                pattern: ForPattern::Identifier("i".to_string()),
+                iterable,
+                body,
+            },
+            Span::new(0, 21),
+        );
+        assert!(matches!(stmt.kind, StatementKind::ForIn { .. }));
+    }
+
+    #[test]
+    fn test_for_of_destructure() {
+        let iterable = Expression::new(
+            crate::expression::ExpressionKind::Identifier("entries".to_string()),
+            Span::new(20, 27),
+        );
+        let body = Block::empty(Span::new(29, 31));
+        let stmt = Statement::new(
+            StatementKind::ForOf {
+                pattern: ForPattern::Destructure(vec!["key".to_string(), "value".to_string()]),
+                iterable,
+                body,
+            },
+            Span::new(0, 31),
+        );
+        assert!(matches!(stmt.kind, StatementKind::ForOf { .. }));
     }
 
     #[test]

@@ -1,0 +1,8 @@
+# Rust formatting rules for Axle compiler
+# Configuration using only stable rustfmt features
+
+max_width = 100
+edition = "2021"
+tab_spaces = 4
+hard_tabs = false
+reorder_imports = true

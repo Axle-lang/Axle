@@ -3,18 +3,20 @@
 //! Combines recursive descent for declarations/statements with
 //! Pratt parsing (top-down operator precedence) for expressions.
 
-pub mod declarations;
-pub mod error;
-pub mod expressions;
-pub mod parser;
-pub mod statements;
-pub mod types;
+pub(crate) mod declarations;
+pub(crate) mod error;
+pub(crate) mod expressions;
+pub(crate) mod messages;
+pub(crate) mod operator;
+pub(crate) mod parser;
+pub(crate) mod patterns;
+pub(crate) mod statements;
+pub(crate) mod types;
 
 pub use error::ParseError;
 pub use parser::Parser;
 
-use axle_ast::Program;
-use axle_lexer::SpannedToken;
+use axle_ast::{Program, SpannedToken};
 
 /// Main parsing entry point
 /// Input: tokens from lexer
@@ -34,44 +36,6 @@ pub fn parse(tokens: Vec<SpannedToken>) -> Result<Program, Vec<ParseError>> {
             let mut errors = parser.take_errors();
             errors.push(e);
             Err(errors)
-        }
-    }
-}
-
-impl Parser {
-    /// Parse entire program
-    pub fn parse_program(&mut self) -> Result<Program, ParseError> {
-        let start = self.current_span();
-        let mut declarations = vec![];
-
-        while !self.is_at_end() {
-            match self.parse_declaration() {
-                Ok(decl) => declarations.push(decl),
-                Err(e) => {
-                    self.add_error(e);
-                    self.synchronize();
-                }
-            }
-        }
-
-        let span = start.merge(self.previous_span());
-        Ok(Program::new(declarations, span))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_parse_empty_program() {
-        let tokens = vec![];
-        let result = parse(tokens);
-        match result {
-            Ok(program) => {
-                assert_eq!(program.declarations.len(), 0);
-            }
-            Err(_) => panic!("Failed to parse empty program"),
         }
     }
 }

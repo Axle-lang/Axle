@@ -1,0 +1,9 @@
+fn main() : void {
+    let x : i32 = 42;
+    let ptr : ptr<i32> = &x;
+
+    let value : i32 = *ptr;
+    *ptr = 100;
+
+    let ptr_ptr : ptr<ptr<i32>> = &ptr;
+}

@@ -1,0 +1,29 @@
+// Test all arithmetic and comparison operators
+
+fn add(a : i32, b : i32) : i32 {
+    return a + b;
+}
+
+fn subtract(a : i32, b : i32) : i32 {
+    return a - b;
+}
+
+fn multiply(a : i32, b : i32) : i32 {
+    return a * b;
+}
+
+fn divide(a : i32, b : i32) : i32 {
+    return a / b;
+}
+
+fn modulo(a : i32, b : i32) : i32 {
+    return a % b;
+}
+
+fn main() : void {
+    let a : i32 = add(10, 20);
+    let b : i32 = subtract(50, 30);
+    let c : i32 = multiply(7, 6);
+    let d : i32 = divide(100, 5);
+    let e : i32 = modulo(17, 5);
+}

@@ -1,29 +1,30 @@
 # 08 — BIBLIOTHÈQUE STANDARD (axle_stdlib)
 
 > **Destinataire** : Agent Claude Code
-> **Objectif** : Implémenter la stdlib de Axle — les modules fournis avec le langage.
-> **Prérequis** : Compilateur fonctionnel (phases 01-07 complétées)
-> **Crate** : `crates/axle_stdlib/` + fichiers `.nx` dans `stdlib/`
+> **Objectif** : Implémenter la stdlib Axle — modules fournis avec le langage.
+> **Prérequis** : Compilateur fonctionnel (phases 01-07)
+> **Crate** : `crates/axle_runtime/` (Rust) + fichiers `.axle` dans `stdlib/std/`
 > **Estimation** : 1.5-2 mois
 
 ---
 
 ## SOMMAIRE
 
-1. [Architecture de la stdlib](#1-architecture)
-2. [std/memory](#2-stdmemory)
-3. [std/collections](#3-stdcollections)
-4. [std/io](#4-stdio)
-5. [std/thread](#5-stdthread)
-6. [std/http](#6-stdhttp)
-7. [std/json](#7-stdjson)
-8. [std/crypto](#8-stdcrypto)
-9. [std/datetime](#9-stddatetime)
-10. [std/database](#10-stddatabase)
-11. [std/ffi](#11-stdffi)
-12. [std/testing](#12-stdtesting)
-13. [Ordre d'implémentation](#13-ordre)
-14. [Critères de validation](#14-validation)
+1. [Architecture deux couches](#1-architecture)
+2. [Convention d'import](#2-convention-dimport)
+3. [std/memory](#3-stdmemory)
+4. [std/collections](#4-stdcollections)
+5. [std/io](#5-stdio)
+6. [std/thread](#6-stdthread)
+7. [std/http](#7-stdhttp)
+8. [std/json](#8-stdjson)
+9. [std/crypto](#9-stdcrypto)
+10. [std/datetime](#10-stddatetime)
+11. [std/database](#11-stddatabase)
+12. [std/ffi](#12-stdffi)
+13. [std/testing](#13-stdtesting)
+14. [Ordre d'implémentation](#14-ordre)
+15. [Critères de validation](#15-validation)
 
 ---
 
@@ -33,588 +34,575 @@
 
 ```
 Couche 1 : Runtime Rust (crates/axle_runtime/)
-  → Code Rust compilé et linké au binaire Axle
-  → Thread pool, allocateur, FFI bridge, OS wrappers
+  → Compilé en libaxle_runtime.a
+  → Linké statiquement dans chaque binaire Axle
+  → Thread pool, allocateur, Future, Channel, Mutex, I/O OS
 
-Couche 2 : Code Axle (stdlib/std/*.nx)
-  → Écrit en Axle, utilise les builtins de la couche 1
-  → Collections, HTTP, JSON, etc.
-  → Compilé et distribué avec le compilateur
+Couche 2 : Code Axle (stdlib/std/*.axle)
+  → Écrits en Axle, compilés par le compilateur lui-même
+  → Collections, HTTP, JSON, DateTime, etc.
+  → Pré-parsés et injectés par axle_cli avant axle_sema
 ```
 
-### Builtins (fonctions intrinsèques)
+### Builtins (intrinsèques du codegen)
 
-Ces fonctions sont codées en dur dans le codegen LLVM. Elles n'existent pas en source Axle.
+Ces fonctions sont hardcodées dans `axle_codegen`. Elles n'ont pas de fichier `.axle`.
 
 ```
-print(msg: string) : void          → appel printf / write(stdout)
-sizeof<T>() : i64                  → constante LLVM
-memcpy(dst, src, n) : void         → llvm.memcpy
-memset(dst, val, n) : void         → llvm.memset
-memcmp(a, b, n) : i32              → llvm.memcmp
+print(msg: string): void        → llvm printf / write(stdout)
+sizeof<T>(): i64                → constante LLVM sizeof
+memcpy(dst, src, n): void       → llvm.memcpy intrinsic
+memset(dst, val, n): void       → llvm.memset intrinsic
 ```
-
-### Convention d'import
-
-```axle
-import { ArrayList, HashMap } from "std/collections";
-import { Thread, Mutex, Channel } from "std/thread";
-import { malloc, free } from "std/memory";
-```
-
-Le compilateur résout `"std/collections"` vers `stdlib/std/collections.nx` (ou le builtin correspondant).
 
 ---
 
-## 2. std/memory
-
-**Priorité : P0 (indispensable)**
-
-### API publique
+## 2. Convention d'Import
 
 ```axle
-/// Alloue sizeof(T) * count bytes sur le heap.
-/// Retourne ptr<T> ou null si échec.
-export function malloc<T>(count: i64) : ptr<T> | null;
+import { ArrayList, HashMap }         from "std/collections";
+import { Thread, Mutex, Channel }     from "std/thread";
+import { HttpServer, Request, Response } from "std/http";
+import { JSON, JsonValue }            from "std/json";
+import { DateTime }                   from "std/datetime";
+import { Hash, Random }               from "std/crypto";
+import { Database, Connection }       from "std/database";
+import { assert, assertEqual }        from "std/testing";
 
-/// Libère la mémoire pointée par ptr.
-export function free<T>(ptr: ptr<T>) : void;
+// Fichier local
+import { User, Role }                 from "./models";
 
-/// Copie n bytes de src vers dst.
-export function memcpy(dst: ptr<u8>, src: ptr<u8>, n: i64) : void;
-
-/// Initialise n bytes à la valeur val.
-export function memset(dst: ptr<u8>, val: u8, n: i64) : void;
-
-/// Compare n bytes. Retourne 0 si identiques.
-export function memcmp(a: ptr<u8>, b: ptr<u8>, n: i64) : i32;
+// Avec alias
+import { ArrayList as List }          from "std/collections";
 ```
 
-### Implémentation Rust (runtime)
+Le compilateur résout `"std/collections"` → `stdlib/std/collections.axle`.
+
+---
+
+## 3. std/memory
+
+**Priorité : P0 — Indispensable**
+
+```axle
+// stdlib/std/memory.axle
+// Builtin : mappés directement sur axle_malloc() / axle_free() du runtime
+
+public malloc<T>(count: i64): ptr<T> | null { }
+public free<T>(p: ptr<T>): void { }
+public memcpy(dst: ptr<byte>, src: ptr<byte>, n: i64): void { }
+public memset(dst: ptr<byte>, val: byte, n: i64): void { }
+```
+
+### Runtime Rust
 
 ```rust
 // crates/axle_runtime/src/allocator.rs
-use std::alloc::{alloc, dealloc, Layout};
 
 #[no_mangle]
-pub extern "C" fn axle_malloc(size: i64, align: i64) -> *mut u8 {
+pub extern "C" fn axle_malloc(size: i64) -> *mut u8 {
     if size <= 0 { return std::ptr::null_mut(); }
-    unsafe {
-        let layout = Layout::from_size_align(size as usize, align as usize).unwrap();
-        let ptr = alloc(layout);
-        if ptr.is_null() { return std::ptr::null_mut(); }
-        ptr
-    }
+    let layout = std::alloc::Layout::from_size_align(size as usize, 8).unwrap();
+    unsafe { std::alloc::alloc(layout) }
 }
 
 #[no_mangle]
-pub extern "C" fn axle_free(ptr: *mut u8, size: i64, align: i64) {
+pub extern "C" fn axle_free(ptr: *mut u8) {
     if ptr.is_null() { return; }
-    unsafe {
-        let layout = Layout::from_size_align(size as usize, align as usize).unwrap();
-        dealloc(ptr, layout);
-    }
+    unsafe { libc::free(ptr as *mut libc::c_void); }
 }
-```
-
-### Mapping LLVM
-
-Dans le codegen, `malloc<T>(n)` est traduit en :
-
-```llvm
-%size = mul i64 %n, sizeof(T)
-%ptr = call ptr @axle_malloc(i64 %size, i64 alignof(T))
 ```
 
 ---
 
-## 3. std/collections
+## 4. std/collections
 
 **Priorité : P0**
 
 ### ArrayList<T>
 
 ```axle
-export class ArrayList<T> {
-    data: ptr<T>;
-    size: i64;
-    capacity: i64;
+public class ArrayList<T> {
+    private final data: ptr<T> | null
+    private size: i64
+    private capacity: i64
 
-    constructor() {
-        this.capacity = 16;
-        this.data = malloc<T>(this.capacity);
-        this.size = 0;
+    public constructor()) {
+        this.capacity = 16
+        this.data = malloc<T>(this.capacity)
+        this.size = 0
     }
 
-    /// Ajoute un élément à la fin. O(1) amorti.
-    add(item: T) : void {
-        if (this.size >= this.capacity) {
-            this.grow();
-        }
-        *(this.data + this.size) = item;
-        this.size++;
+    public add(item: T): void {
+        if (this.size >= this.capacity) { this.grow() }
+        // *this.data + this.size = item  (pointer arithmetic)
+        this.size++
     }
 
-    /// Retourne l'élément à l'index. O(1).
-    get(index: i64) : T {
+    public get(index: i64): T throws IndexOutOfBoundsException {
         if (index < 0 || index >= this.size) {
-            throw IndexOutOfBoundsException { index: index, size: this.size };
+            throw new IndexOutOfBoundsException { index: index, size: this.size }
         }
-        return *(this.data + index);
+        // return *(this.data + index)
     }
 
-    /// Supprime l'élément à l'index. O(n).
-    remove(index: i64) : void {
+    public remove(index: i64) throws IndexOutOfBoundsException {
         if (index < 0 || index >= this.size) {
-            throw IndexOutOfBoundsException { index: index, size: this.size };
+            throw new IndexOutOfBoundsException { index: index, size: this.size }
         }
-        // Shift left
-        for (mut i = index; i < this.size - 1; i++) {
-            *(this.data + i) = *(this.data + i + 1);
+        for (const i of [index..(this.size - 1)]) {
+            // *(this.data + i) = *(this.data + i + 1)
         }
-        this.size--;
+        this.size--
     }
 
-    size() : i64 { return this.size; }
-    isEmpty() : bool { return this.size == 0; }
-    clear() : void { this.size = 0; }
+    public size(): i64 { return this.size }
+    public isEmpty(): boolean { return this.size == 0 }
+    public clear(): void { this.size = 0 }
 
-    contains(item: T) : bool {
-        for (mut i: i64 = 0; i < this.size; i++) {
-            if (*(this.data + i) == item) { return true; }
+    public contains(item: T): boolean {
+        for (const i of [0..this.size]) {
+            // if (*(this.data + i) == item) { return true }
         }
-        return false;
+        return false
     }
 
-    /// Double la capacité.
-    grow() : void {
-        this.capacity = this.capacity * 2;
-        var newData = malloc<T>(this.capacity);
-        memcpy(newData as ptr<u8>, this.data as ptr<u8>, this.size * sizeof<T>());
-        free(this.data);
-        this.data = newData;
+    private grow(): void {
+        this.capacity = this.capacity * 2
+        const newData: ptr<T> | null = malloc<T>(this.capacity)
+        memcpy(newData as ptr<byte>, this.data as ptr<byte>, this.size * sizeof<T>())
+        free<T>(this.data)
+        this.data = newData
     }
 
-    ~destructor() {
-        if (this.data != null) { free(this.data); }
+    destructor {
+        if (this.data != null) { free<T>(this.data) }
     }
 }
 ```
 
 ### HashMap<K, V>
 
-Implémentation : open addressing avec linear probing (simple, cache-friendly).
-
 ```axle
-export class HashMap<K, V> {
-    keys: ptr<K>;
-    values: ptr<V>;
-    occupied: ptr<bool>;        // Slot occupé ?
-    capacity: i64;
-    size: i64;
-    loadFactorThreshold: f64;   // Default 0.75
+public class HashMap<K, V> {
+    private final keys: ptr<K> | null
+    private final values: ptr<V> | null
+    private final occupied: ptr<boolean> | null
+    private capacity: i64
+    private size: i64
+    private loadFactorThreshold: f64
 
-    constructor() {
-        this.capacity = 16;
-        this.size = 0;
-        this.loadFactorThreshold = 0.75;
-        this.keys = malloc<K>(this.capacity);
-        this.values = malloc<V>(this.capacity);
-        this.occupied = malloc<bool>(this.capacity);
-        memset(this.occupied as ptr<u8>, 0, this.capacity);
+    public constructor()) {
+        this.capacity = 16
+        this.size = 0
+        this.loadFactorThreshold = 0.75
+        this.keys = malloc<K>(this.capacity)
+        this.values = malloc<V>(this.capacity)
+        this.occupied = malloc<boolean>(this.capacity)
+        memset(this.occupied as ptr<byte>, 0, this.capacity)
     }
 
-    put(key: K, value: V) : void { /* hash, probe, insert, resize if needed */ }
-    get(key: K) : V | null { /* hash, probe, return */ }
-    containsKey(key: K) : bool { /* hash, probe */ }
-    remove(key: K) : void { /* hash, probe, mark deleted */ }
-    size() : i64 { return this.size; }
-    entries() : ArrayList<(K, V)> { /* iterate occupied slots */ }
+    public put(key: K, value: V): void { /* hash + linear probe + resize si load > threshold */ }
+    public get(key: K): V | null { /* hash + probe, retourne null si absent */ }
+    public containsKey(key: K): boolean { /* hash + probe */ }
+    public remove(key: K): void { /* hash + probe + tombstone */ }
+    public size(): i64 { return this.size }
 
-    ~destructor() {
-        free(this.keys); free(this.values); free(this.occupied);
+    destructor {
+        free<K>(this.keys)
+        free<V>(this.values)
+        free<boolean>(this.occupied)
     }
 }
 ```
 
-**Hash function** : FNV-1a pour les strings, identity hash pour les entiers.
+Hash : FNV-1a pour les strings, identity pour les entiers.
 
 ---
 
-## 4. std/io
+## 5. std/io
 
 **Priorité : P0**
 
 ```axle
-/// Ouvre un fichier. Retourne un FileHandle.
-export function openFile(path: string, mode: string) : FileHandle throws IOException;
+public openFile(string path, string mode) : FileHandle throws IOException;
 
-export class FileHandle implements Closable {
-    fd: i32;
-    path: string;
+public class FileHandle implements Closable {
+    private final i32    fd;
+    private final string path;
 
-    read() : string throws IOException;
-    readBytes(n: i64) : ptr<u8> throws IOException;
-    readLine() : string | null throws IOException;
-    write(data: string) : void throws IOException;
-    writeBytes(data: ptr<u8>, n: i64) : void throws IOException;
-    close() : void;
-    size() : i64;
-    
-    ~destructor() { this.close(); }
+    string      read()                          throws IOException;
+    ptr<byte>?  readBytes(i64 n)               throws IOException;
+    string?     readLine()                      throws IOException;
+    void        write(string data)              throws IOException;
+    void        writeBytes(ptr<byte> data, i64 n) throws IOException;
+    void        close();
+    i64        size();
+
+    destructor { this.close(); }
 }
 
-/// Lecture complète d'un fichier.
-export function readFile(path: string) : string throws IOException;
-
-/// Écriture complète dans un fichier.
-export function writeFile(path: string, content: string) : void throws IOException;
-
-/// Vérifie si un fichier existe.
-export function fileExists(path: string) : bool;
-
-/// Liste les fichiers d'un répertoire.
-export function listDir(path: string) : ArrayList<string> throws IOException;
-```
-
-### Implémentation Rust (wrappers OS)
-
-```rust
-// crates/axle_runtime/src/io.rs
-#[no_mangle]
-pub extern "C" fn axle_open_file(path: *const u8, path_len: i64, mode: *const u8, mode_len: i64) -> i32 {
-    // Convertir les pointeurs en &str Rust, puis std::fs::File::open()
-    // Retourner un file descriptor (i32)
-}
-
-#[no_mangle]
-pub extern "C" fn axle_read_file(fd: i32, buffer: *mut u8, n: i64) -> i64 {
-    // std::io::Read, retourner le nombre de bytes lus
-}
-
-#[no_mangle]
-pub extern "C" fn axle_write_file(fd: i32, data: *const u8, n: i64) -> i64 { }
-
-#[no_mangle]
-pub extern "C" fn axle_close_file(fd: i32) { }
+public readFile(string path)                       : string  throws IOException;
+public writeFile(string path, string content)      : void    throws IOException;
+public fileExists(string path)                     : boolean;
+public listDir(string path)  : ArrayList<string>   throws IOException;
+public deleteFile(string path)                     : void    throws IOException;
+public createDir(string path)                      : void    throws IOException;
 ```
 
 ---
 
-## 5. std/thread
+## 6. std/thread
 
-**Priorité : P0 (lié à la phase concurrence)**
+**Priorité : P0**
 
 ```axle
-export class Thread {
-    /// Lance une fonction dans un nouveau thread OS.
-    static spawn(func: fn() : void) : Thread;
-    join() : void;
-    static sleep(ms: i64) : void;
-    static yield() : void;
+// Thread dédié (hors thread pool) — pour boucles longues durée
+public class Thread {
+    constructor()fn() : void task);
+    void start();
+    void join();
+    boolean isAlive();
+    static void sleep(i64 ms);
+    static i64 currentId();
 }
 
-export class Mutex {
-    lock() : void;
-    unlock() : void;
-    tryLock() : bool;
+public class Mutex {
+    void    lock();
+    void    unlock();
+    boolean tryLock();
+    destructor { this.unlock(); }
 }
 
-export class RWLock {
-    readLock() : void;
-    readUnlock() : void;
-    writeLock() : void;
-    writeUnlock() : void;
+public class RWLock {
+    void readLock();
+    void readUnlock();
+    void writeLock();
+    void writeUnlock();
 }
 
-export class Semaphore {
-    constructor(permits: i32);
-    wait() : void;      // Acquiert un permit (bloque si 0)
-    signal() : void;    // Relâche un permit
+public class Semaphore {
+    constructor()i32 permits);
+    void wait();    // Acquiert un permit (bloque si 0)
+    void signal();  // Relâche un permit
 }
 
-export class Channel<T> {
-    constructor(bufferSize: i64);
-    send(value: T) : void;                   // Bloquant si plein
-    receive() : T throws ChannelClosedException;  // Bloquant si vide
-    close() : void;
-    isClosed() : bool;
+public class Channel<T> {
+    constructor()i64 bufferSize);
+    void send(T value);
+    T    receive()  throws ChannelClosedException;
+    void close();
+    boolean isClosed();
+    boolean isEmpty();
 }
 ```
 
-### Runtime Rust
+### Runtime Rust — Thread Pool
 
 ```rust
-// Thread pool pour spawn
 // crates/axle_runtime/src/thread_pool.rs
-use std::sync::{Arc, Mutex};
-use std::collections::VecDeque;
+
+type Task = Box<dyn FnOnce() + Send + 'static>;
 
 pub struct ThreadPool {
     workers: Vec<std::thread::JoinHandle<()>>,
-    task_queue: Arc<Mutex<VecDeque<Box<dyn FnOnce() + Send>>>>,
+    sender:  std::sync::mpsc::Sender<Task>,
 }
 
 impl ThreadPool {
-    pub fn new(size: usize) -> Self { /* Crée size threads qui attendent des tâches */ }
-    pub fn submit(&self, task: Box<dyn FnOnce() + Send>) { /* Ajoute à la queue */ }
+    pub fn new(size: usize) -> Self {
+        let (sender, receiver)     = std::sync::mpsc::channel::<Task>();
+        let receiver = std::sync::Arc::new(std::sync::Mutex::new(receiver));
+        let workers  = (0..size).map(|_| {
+            let rx = std::sync::Arc::clone(&receiver);
+            std::thread::spawn(move || {
+                loop {
+                    match rx.lock().unwrap().recv() {
+                        Ok(task) => task(),
+                        Err(_)   => break,
+                    }
+                }
+            })
+        }).collect();
+        Self { workers, sender }
+    }
+    pub fn submit(&self, task: Task) {
+        self.sender.send(task).expect("Thread pool channel closed");
+    }
 }
 
-// Future<T> implementation
-// crates/axle_runtime/src/future.rs
-pub struct AxleFuture<T> {
-    result: Arc<Mutex<Option<Result<T, String>>>>,
-    completed: Arc<std::sync::atomic::AtomicBool>,
-    condvar: Arc<std::sync::Condvar>,
-}
+static THREAD_POOL: once_cell::sync::Lazy<ThreadPool> =
+    once_cell::sync::Lazy::new(|| ThreadPool::new(num_cpus::get()));
 
-impl<T> AxleFuture<T> {
-    pub fn await_result(&self, timeout_ms: Option<i64>) -> Result<T, String> { }
-    pub fn then<U>(&self, callback: impl FnOnce(T) -> U) -> AxleFuture<U> { }
+#[no_mangle]
+pub extern "C" fn axle_spawn(fn_ptr: *const u8) -> *mut u8 {
+    // Créer un AxleFuture et soumettre fn_ptr au thread pool
+    std::ptr::null_mut() // placeholder
 }
 ```
 
 ---
 
-## 6. std/http
+## 7. std/http
 
-**Priorité : P0 (cas d'usage principal)**
+**Priorité : P0 — Cas d'usage principal d'Axle**
 
 ```axle
-export class HttpServer {
-    constructor(port: i32);
-
-    get(path: string, handler: fn(Request, Response) : void) : void;
-    post(path: string, handler: fn(Request, Response) : void) : void;
-    put(path: string, handler: fn(Request, Response) : void) : void;
-    delete(path: string, handler: fn(Request, Response) : void) : void;
-
-    start() : void;   // Bloquant, lance le serveur
-    stop() : void;
+public class HttpServer {
+    constructor()i32 port);
+    void get(string path,    fn(Request, Response) : void handler);
+    void post(string path,   fn(Request, Response) : void handler);
+    void put(string path,    fn(Request, Response) : void handler);
+    void delete(string path, fn(Request, Response) : void handler);
+    void start();   // Bloquant
+    void stop();
 }
 
 export struct Request {
-    method: string,
-    path: string,
+    method:  string,
+    path:    string,
     headers: HashMap<string, string>,
-    body: string,
-    params: HashMap<string, string>,    // Route params (:id)
-    query: HashMap<string, string>,     // Query params (?key=val)
+    body:    string,
+    params:  HashMap<string, string>,
+    query:   HashMap<string, string>,
 }
 
-export class Response {
-    status(code: i32) : Response;
-    header(key: string, value: string) : Response;
-    json(code: i32, data: any) : void;
-    text(code: i32, body: string) : void;
-    send(code: i32, body: ptr<u8>, length: i64) : void;
+public class Response {
+    Response status(i32 code);
+    Response header(string key, string value);
+    void json(i32 code, string jsonBody);
+    void text(i32 code, string body);
+    void send(i32 code, ptr<byte>? body, i64 length);
+}
+
+public class HttpClient {
+    static async string get(string url)               throws HttpException;
+    static async string post(string url, string body) throws HttpException;
+    static async string put(string url, string body)  throws HttpException;
+    static async string delete(string url)            throws HttpException;
 }
 ```
 
-### Implémentation Runtime
+**Exemple d'usage :**
 
-Le serveur HTTP est implémenté en Rust (epoll/kqueue pour l'I/O multiplexing) et exposé via FFI.
+```axle
+import { HttpServer, Request, Response } from "std/http";
 
-```rust
-// crates/axle_runtime/src/http.rs
-// Utilise soit un serveur custom minimal, soit hyper
-// Chaque requête est dispatchée dans le thread pool
-// Le handler Axle est un pointeur de fonction appelé via FFI
-```
+public void main() {
+    HttpServer server = new HttpServer(8080);
 
-### Routing
+    server.get("/users/:id", (Request req, Response res) => {
+        string id = req.params.get("id");
+        res.json(200, "{ \"id\": \"${id}\" }");
+    });
 
-Pattern matching simple sur les paths :
+    server.post("/users", (Request req, Response res) => {
+        res.json(201, req.body);
+    });
 
-```
-"/users"      → exact match
-"/users/:id"  → capture :id dans params
-"/files/*"    → wildcard
+    print("Server started on port 8080");
+    server.start();
+}
 ```
 
 ---
 
-## 7. std/json
+## 8. std/json
 
 **Priorité : P1**
 
 ```axle
-export class JSON {
-    /// Parse un string JSON en valeur dynamique.
-    static parse(input: string) : JsonValue throws JsonParseException;
-
-    /// Sérialise une valeur en string JSON.
-    static stringify(value: JsonValue) : string;
-    static stringify(value: JsonValue, indent: i32) : string;  // Pretty print
+public class JSON {
+    static JsonValue parse(string input)            throws JsonParseException;
+    static string    stringify(JsonValue value);
+    static string    stringify(JsonValue value, i32 indent);
 }
 
 export enum JsonValue {
     Null,
-    Bool(bool),
-    Int(i64),
-    Float(f64),
-    Str(string),
-    Array(ArrayList<JsonValue>),
-    Object(HashMap<string, JsonValue>),
+    Bool(value: boolean),
+    Number(value: double),
+    Str(value: string),
+    Array(items: ArrayList<JsonValue>),
+    Object(fields: HashMap<string, JsonValue>)
 }
 
-// Accès facile
-export function JsonValue.get(key: string) : JsonValue | null;   // Pour Object
-export function JsonValue.getAt(index: i64) : JsonValue | null;  // Pour Array
-export function JsonValue.asString() : string | null;
-export function JsonValue.asInt() : i64 | null;
-export function JsonValue.asBool() : bool | null;
+// Méthodes sur JsonValue
+public class JsonValueHelper {
+    static JsonValue? get(JsonValue v, string key);
+    static JsonValue? getAt(JsonValue v, i64 index);
+    static string?    asString(JsonValue v);
+    static double?    asNumber(JsonValue v);
+    static boolean?   asBool(JsonValue v);
+    static boolean    isNull(JsonValue v);
+}
 ```
-
-### Implémentation
-
-Parser JSON recursive descent (simple, ~300 lignes Axle). Pas besoin de dépendance externe.
 
 ---
 
-## 8. std/crypto
+## 9. std/crypto
 
 **Priorité : P1**
 
 ```axle
-export class Hash {
-    static sha256(data: string) : string;      // Retourne hex
-    static sha256(data: ptr<u8>, n: i64) : string;
-    static md5(data: string) : string;
+public class Hash {
+    static string sha256(string data);
+    static string sha512(string data);
+    static string md5(string data);
+    static string hmacSha256(string key, string data);
 }
 
-export class Random {
-    static int(min: i64, max: i64) : i64;
-    static float() : f64;                       // [0.0, 1.0)
-    static bytes(n: i64) : ptr<u8>;            // n bytes aléatoires
-    static uuid() : string;                     // UUID v4
+public class Random {
+    static i64   nextInt(i64 min, i64 max);
+    static f64 nextDouble();
+    static string uuid();
 }
 
-export class Base64 {
-    static encode(data: string) : string;
-    static decode(data: string) : string throws Base64Exception;
+public class Base64 {
+    static string encode(string data);
+    static string decode(string data) throws Base64Exception;
+}
+
+public class AES {
+    static string encrypt(string data, string key) throws CryptoException;
+    static string decrypt(string data, string key) throws CryptoException;
 }
 ```
 
 ---
 
-## 9. std/datetime
+## 10. std/datetime
 
 **Priorité : P1**
 
 ```axle
-export class DateTime {
-    year: i32;
-    month: i32;
-    day: i32;
-    hour: i32;
-    minute: i32;
-    second: i32;
-    millisecond: i32;
+public class DateTime {
+    private final i32 year;
+    private final i32 month;        // 1-12
+    private final i32 day;          // 1-31
+    private final i32 hour;         // 0-23
+    private final i32 minute;       // 0-59
+    private final i32 second;       // 0-59
+    private final i32 millisecond;  // 0-999
 
-    static now() : DateTime;
-    static fromTimestamp(ms: i64) : DateTime;
-    toTimestamp() : i64;
-    format(pattern: string) : string;           // "YYYY-MM-DD HH:mm:ss"
-    add(ms: i64) : DateTime;
-    diff(other: DateTime) : i64;               // Différence en ms
+    static DateTime now();
+    static DateTime fromTimestamp(i64 ms);
+    static DateTime parse(string s, string format) throws ParseException;
+
+    i64    toTimestamp();
+    string  format(string pattern);
+    DateTime add(i64 ms);
+    i64    diff(DateTime other);
+    boolean isBefore(DateTime other);
+    boolean isAfter(DateTime other);
 }
 
-export function sleep(ms: i64) : void;          // Déjà dans std/thread mais re-exporté
+public sleep(i64 ms) : void;
 ```
 
 ---
 
-## 10. std/database
+## 11. std/database
 
 **Priorité : P1**
 
 ```axle
-export class Database {
-    static connect(connectionString: string) : Connection throws DatabaseException;
+public class Database {
+    static Connection connect(string connectionString) throws DatabaseException;
 }
 
-export class Connection implements Closable {
-    query(sql: string, params: ArrayList<any>) : ResultSet throws DatabaseException;
-    execute(sql: string, params: ArrayList<any>) : i64 throws DatabaseException;  // Rows affected
-    close() : void;
-    beginTransaction() : Transaction throws DatabaseException;
+public class Connection implements Closable {
+    ResultSet query(string sql, ArrayList<string> params)  throws DatabaseException;
+    i64 execute(string sql, ArrayList<string> params)     throws DatabaseException;
+    void close();
+    Transaction beginTransaction() throws DatabaseException;
 }
 
-export class ResultSet {
-    next() : bool;
-    getString(column: string) : string | null;
-    getInt(column: string) : i64 | null;
-    getFloat(column: string) : f64 | null;
-    getBool(column: string) : bool | null;
+public class ResultSet {
+    boolean  next();
+    string?  getString(string column);
+    long?    getLong(string column);
+    double?  getDouble(string column);
+    boolean? getBoolean(string column);
+    void     close();
 }
 
-export class Transaction {
-    commit() : void throws DatabaseException;
-    rollback() : void;
+public class Transaction {
+    void commit()   throws DatabaseException;
+    void rollback();
 }
 ```
 
-Driver initial : PostgreSQL via libpq (FFI C).
+Driver initial : PostgreSQL via `libpq` (FFI C).
 
 ---
 
-## 11. std/ffi
+## 12. std/ffi
 
 **Priorité : P1**
 
 ```axle
-export function loadLibrary(path: string) : DynamicLibrary throws FFIException;
+public loadLibrary(string path) : DynamicLibrary throws FFIException;
 
-export class DynamicLibrary {
-    getFunction(name: string) : ptr<void>;
-    close() : void;
+public class DynamicLibrary {
+    ptr<void>? getFunction(string name);
+    void close();
+    destructor { this.close(); }
 }
 ```
 
-Implémentation via `dlopen`/`LoadLibrary` en Rust.
-
 ---
 
-## 12. std/testing
+## 13. std/testing
 
 **Priorité : P1**
 
 ```axle
-export function assert(condition: bool) : void throws AssertionException;
-export function assert(condition: bool, message: string) : void throws AssertionException;
-export function assertEqual<T>(expected: T, actual: T) : void throws AssertionException;
-export function assertNotNull<T>(value: T | null) : void throws AssertionException;
-export function assertThrows<E>(func: fn() : void) : void throws AssertionException;
+public assert(boolean condition)                    : void throws AssertionException;
+public assert(boolean condition, string message)    : void throws AssertionException;
+public assertEqual<T>(T expected, T actual)         : void throws AssertionException;
+public assertNotNull<T>(T? value)                   : void throws AssertionException;
+public assertNull<T>(T? value)                      : void throws AssertionException;
+public assertThrows(fn() : void func)               : void throws AssertionException;
+
+public class TestSuite {
+    void addTest(string name, fn() : void test);
+    void run();
+    void printResults();
+}
 ```
 
 ---
 
-## 13. Ordre d'Implémentation
+## 14. Ordre d'Implémentation
 
 ```
-Semaine 1-2 : std/memory (builtins, déjà fait dans le codegen)
-Semaine 2-3 : std/collections (ArrayList, HashMap)
-Semaine 3-4 : std/io (FileHandle, readFile, writeFile)
-Semaine 4-5 : std/thread (Thread, Mutex, Channel — lié phase 07)
-Semaine 5-6 : std/http (HttpServer, Request, Response)
-Semaine 6-7 : std/json (parser, stringify)
-Semaine 7-8 : std/testing, std/crypto, std/datetime, std/ffi, std/database
+Sem. 1-2  : std/memory       (malloc/free builtins)
+Sem. 2-3  : std/collections  (ArrayList, HashMap)
+Sem. 3-4  : std/io           (FileHandle, read/write)
+Sem. 4-5  : std/thread       (Thread, Mutex, Channel + runtime thread pool)
+Sem. 5-6  : std/http         (HttpServer, HttpClient)
+Sem. 6-7  : std/json         (~300 lignes Axle)
+Sem. 7-8  : std/testing, std/crypto, std/datetime, std/ffi, std/database
 ```
 
 ---
 
-## 14. Critères de Validation
+## 15. Critères de Validation
 
 - [ ] `import { ArrayList } from "std/collections";` fonctionne
 - [ ] ArrayList : add, get, remove, size, contains, for-each
-- [ ] HashMap : put, get, remove, containsKey, entries
-- [ ] FileHandle : open, read, write, close — avec RAII (destructor close)
+- [ ] HashMap : put, get, remove, containsKey, size
+- [ ] FileHandle : open, read, write, close — RAII via `destructor`
 - [ ] HttpServer : routes GET/POST, sert des requêtes HTTP réelles
-- [ ] JSON : parse et stringify un document complexe
-- [ ] spawn intégré avec le thread pool du runtime
-- [ ] Channel : producer-consumer fonctionne sans deadlock
-- [ ] Tests : chaque module a au moins 20 tests unitaires
-- [ ] Un programme complet "API REST avec DB" compile et tourne
+- [ ] JSON : parse et stringify avec nested objects
+- [ ] `spawn` intégré avec le thread pool du runtime
+- [ ] Channel : producer-consumer sans deadlock
+- [ ] Chaque module a au moins 20 tests unitaires
+- [ ] Un programme "API REST + DB" compile et tourne
 
-### Prochaine étape → `09-TOOLING-LSP.md` (quand prêt)
+**Prochaine étape** → [09-CONCURRENCY.md](09-CONCURRENCY.md)
+
+---
+
+*Last Updated : 2026-04-07*

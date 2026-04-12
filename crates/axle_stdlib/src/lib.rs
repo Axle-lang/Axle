@@ -1,18 +1,29 @@
-//! Standard library for Axle language.
+//! Axle Standard Library — Rust Runtime
 //!
-//! Provides bindings to standard library functions like print, file I/O, etc.
+//! Real implementations of I/O, networking, concurrency, and collections.
+//! Types are opaque handles passed between Axle code and Rust.
 
-/// Print a value to stdout.
+pub mod collections;
+pub mod concurrent;
+pub mod errors;
+pub mod io;
+pub mod net;
+
+pub use errors::{AxleError, AxleResult};
+
+/// Print a value to stdout (builtin)
 pub fn print(value: &str) {
     println!("{}", value);
 }
+
+pub const STDLIB_VERSION: &str = "0.1.0";
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn test_print_function() {
-        print("test");
+    fn test_stdlib_available() {
+        assert_eq!(STDLIB_VERSION, "0.1.0");
     }
 }

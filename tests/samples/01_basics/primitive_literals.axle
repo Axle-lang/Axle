@@ -1,0 +1,10 @@
+fn main() : void {
+    let decimal : i32 = 1_000_000;
+    let hex : i32 = 0xFF_FF;
+    let binary : i32 = 0b1010_1010;
+    let octal : i32 = 0o777;
+
+    let pi : f64 = 3.14159;
+    let scientific : f64 = 1.5e10;
+    let small : f64 = 2.5e-3;
+}

@@ -1,0 +1,348 @@
+//! Axle Runtime ABI — Centralized function symbols and names.
+//!
+//! Defines all function names and LLVM symbols used in the Axle runtime,
+//! ensuring consistency between:
+//! - Axle-visible names (map keys in codegen)
+//! - LLVM symbol names (what the linker resolves)
+//! - C runtime implementations (in axle_runtime and standard C library)
+
+/// Axle-visible function names (used as HashMap keys in code generation).
+pub mod fn_name {
+    // Standard C library functions
+    pub const MALLOC: &str = "malloc";
+    pub const FREE: &str = "free";
+    pub const MEMCPY: &str = "memcpy";
+    pub const MEMSET: &str = "memset";
+
+    // Axle printf variants (format string + typed arguments)
+    pub const PRINTF_0: &str = "axle_printf_0"; // format only
+    pub const PRINTF_S: &str = "axle_printf_s"; // format + string
+    pub const PRINTF_D: &str = "axle_printf_d"; // format + int
+    pub const PRINTF_F: &str = "axle_printf_f"; // format + float
+
+    // I/O functions (builtins, not extern C — handled directly by codegen)
+    pub const PRINT: &str = "print";
+    pub const PRINTLN: &str = "println";
+
+    // Axle runtime functions (may have different LLVM symbols for namespace)
+    pub const EXIT: &str = "exit";
+    pub const SLEEP: &str = "sleep";
+    pub const NOW: &str = "now";
+
+    // Concurrency functions
+    pub const SPAWN: &str = "spawn";
+    pub const FUTURE_GET: &str = "future_get";
+
+    // Exception functions
+    pub const THROW: &str = "throw";
+
+    // String functions
+    pub const STRING_CONCAT: &str = "axle_string_concat";
+    pub const I64_TO_STRING: &str = "axle_i64_to_string";
+    pub const F64_TO_STRING: &str = "axle_f64_to_string";
+    pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
+    pub const CHAR_TO_STRING: &str = "axle_char_to_string";
+
+    // Memory/ownership functions
+    pub const ARENA_ALLOCATE: &str = "arena_allocate";
+    pub const ARENA_RESET: &str = "arena_reset";
+    pub const REFCOUNT_INCREMENT: &str = "refcount_increment";
+    pub const REFCOUNT_DECREMENT: &str = "refcount_decrement";
+}
+
+/// LLVM symbol names (what the linker resolves to C implementations).
+///
+/// Standard C functions use their standard names (malloc, free, etc.).
+/// Axle-specific functions are prefixed with `__axle_` to avoid collisions.
+pub mod symbol {
+    // Standard C library symbols (use standard names)
+    pub const MALLOC: &str = "malloc";
+    pub const FREE: &str = "free";
+    pub const MEMCPY: &str = "memcpy";
+    pub const MEMSET: &str = "memset";
+
+    // Axle printf variants (also standard names, just typed versions)
+    pub const PRINTF_0: &str = "axle_printf_0";
+    pub const PRINTF_S: &str = "axle_printf_s";
+    pub const PRINTF_D: &str = "axle_printf_d";
+    pub const PRINTF_F: &str = "axle_printf_f";
+
+    // Axle runtime functions (prefixed with __axle_ to avoid collisions)
+    pub const EXIT: &str = "__axle_exit";
+    pub const SLEEP: &str = "__axle_sleep";
+    pub const NOW: &str = "__axle_now";
+
+    // Concurrency functions
+    pub const SPAWN: &str = "__axle_spawn";
+    pub const FUTURE_GET: &str = "__axle_future_get";
+
+    // Exception functions
+    pub const THROW: &str = "__axle_throw";
+
+    // String functions
+    pub const STRING_CONCAT: &str = "axle_string_concat";
+    pub const I64_TO_STRING: &str = "axle_i64_to_string";
+    pub const F64_TO_STRING: &str = "axle_f64_to_string";
+    pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
+    pub const CHAR_TO_STRING: &str = "axle_char_to_string";
+
+    // Memory/ownership functions
+    pub const ARENA_ALLOCATE: &str = "axle_arena_allocate";
+    pub const ARENA_RESET: &str = "axle_arena_reset";
+    pub const REFCOUNT_INCREMENT: &str = "axle_refcount_increment";
+    pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";
+}
+
+/// Abstract LLVM parameter type independent of inkwell Context.
+///
+/// Used in `RUNTIME_FUNCTIONS` to abstractly describe function signatures
+/// without depending on LLVM's runtime types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamTy {
+    Ptr, // opaque pointer
+    I32, // 32-bit integer
+    I64, // 64-bit integer
+    F64, // 64-bit float
+}
+
+/// Abstract LLVM return type independent of inkwell Context.
+///
+/// Used in `RUNTIME_FUNCTIONS` to abstractly describe function signatures
+/// without depending on LLVM's runtime types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReturnTy {
+    Void,
+    Ptr,
+    I32,
+    I64,
+    StringStruct, // { ptr<i8>, i64 } — used by string conversion functions
+}
+
+/// Static descriptor of one runtime function.
+///
+/// This is the source of truth for all 23 runtime function signatures.
+/// Adding or modifying a runtime function requires only updating this table.
+#[derive(Debug)]
+pub struct RuntimeFnDef {
+    /// Axle-visible name (used as HashMap key in codegen).
+    pub axle_name: &'static str,
+    /// LLVM symbol name (what the linker resolves).
+    pub llvm_symbol: &'static str,
+    /// Parameter types in order.
+    pub params: &'static [ParamTy],
+    /// Return type.
+    pub ret: ReturnTy,
+}
+
+/// Catalog of all 23 runtime functions.
+///
+/// This is the single source of truth for runtime function declarations.
+/// The codegen's `declare_runtime_functions()` iterates over this table
+/// to create LLVM function declarations.
+pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
+    // --- Memory Management (4) ---
+    RuntimeFnDef {
+        axle_name: fn_name::MALLOC,
+        llvm_symbol: symbol::MALLOC,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::FREE,
+        llvm_symbol: symbol::FREE,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::MEMCPY,
+        llvm_symbol: symbol::MEMCPY,
+        params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::MEMSET,
+        llvm_symbol: symbol::MEMSET,
+        params: &[ParamTy::Ptr, ParamTy::I32, ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    // --- I/O / Printf (4) ---
+    RuntimeFnDef {
+        axle_name: fn_name::PRINTF_0,
+        llvm_symbol: symbol::PRINTF_0,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::I32,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::PRINTF_S,
+        llvm_symbol: symbol::PRINTF_S,
+        params: &[ParamTy::Ptr, ParamTy::Ptr],
+        ret: ReturnTy::I32,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::PRINTF_D,
+        llvm_symbol: symbol::PRINTF_D,
+        params: &[ParamTy::Ptr, ParamTy::I32],
+        ret: ReturnTy::I32,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::PRINTF_F,
+        llvm_symbol: symbol::PRINTF_F,
+        params: &[ParamTy::Ptr, ParamTy::F64],
+        ret: ReturnTy::I32,
+    },
+    // --- System Functions (3) ---
+    RuntimeFnDef {
+        axle_name: fn_name::EXIT,
+        llvm_symbol: symbol::EXIT,
+        params: &[ParamTy::I32],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::SLEEP,
+        llvm_symbol: symbol::SLEEP,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::NOW,
+        llvm_symbol: symbol::NOW,
+        params: &[],
+        ret: ReturnTy::I64,
+    },
+    // --- Concurrency (2) ---
+    RuntimeFnDef {
+        axle_name: fn_name::SPAWN,
+        llvm_symbol: symbol::SPAWN,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::FUTURE_GET,
+        llvm_symbol: symbol::FUTURE_GET,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Ptr,
+    },
+    // --- Exception Handling (1) ---
+    RuntimeFnDef {
+        axle_name: fn_name::THROW,
+        llvm_symbol: symbol::THROW,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    // --- String Conversions (5) ---
+    RuntimeFnDef {
+        axle_name: fn_name::STRING_CONCAT,
+        llvm_symbol: symbol::STRING_CONCAT,
+        params: &[ParamTy::Ptr, ParamTy::I64, ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::StringStruct,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::I64_TO_STRING,
+        llvm_symbol: symbol::I64_TO_STRING,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::StringStruct,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::F64_TO_STRING,
+        llvm_symbol: symbol::F64_TO_STRING,
+        params: &[ParamTy::F64],
+        ret: ReturnTy::StringStruct,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::BOOL_TO_STRING,
+        llvm_symbol: symbol::BOOL_TO_STRING,
+        params: &[ParamTy::I32],
+        ret: ReturnTy::StringStruct,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::CHAR_TO_STRING,
+        llvm_symbol: symbol::CHAR_TO_STRING,
+        params: &[ParamTy::I32],
+        ret: ReturnTy::StringStruct,
+    },
+    // --- Memory/Ownership (4) ---
+    RuntimeFnDef {
+        axle_name: fn_name::ARENA_ALLOCATE,
+        llvm_symbol: symbol::ARENA_ALLOCATE,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::ARENA_RESET,
+        llvm_symbol: symbol::ARENA_RESET,
+        params: &[],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::REFCOUNT_INCREMENT,
+        llvm_symbol: symbol::REFCOUNT_INCREMENT,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::REFCOUNT_DECREMENT,
+        llvm_symbol: symbol::REFCOUNT_DECREMENT,
+        params: &[ParamTy::Ptr],
+        ret: ReturnTy::Void,
+    },
+];
+
+/// Resolve an Axle function name to its LLVM symbol name.
+///
+/// Returns `None` if the function is not in the known set of runtime functions.
+///
+/// This is derived from the `RUNTIME_FUNCTIONS` catalog, ensuring consistency
+/// between function descriptors and symbol resolution.
+pub fn resolve_symbol(axle_name: &str) -> Option<&'static str> {
+    RUNTIME_FUNCTIONS
+        .iter()
+        .find(|def| def.axle_name == axle_name)
+        .map(|def| def.llvm_symbol)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_runtime_functions_count() {
+        // Should always have exactly 23 runtime functions declared.
+        assert_eq!(RUNTIME_FUNCTIONS.len(), 23);
+    }
+
+    #[test]
+    fn test_all_runtime_functions_resolvable() {
+        // Every function in the catalog must be resolvable via resolve_symbol().
+        for def in RUNTIME_FUNCTIONS {
+            let resolved = resolve_symbol(def.axle_name);
+            assert_eq!(
+                resolved,
+                Some(def.llvm_symbol),
+                "resolve_symbol failed for '{}'",
+                def.axle_name
+            );
+        }
+    }
+
+    #[test]
+    fn test_axle_runtime_functions_prefixed() {
+        // Verify that Axle-specific functions have proper namespacing prefixes.
+        let prefixed = [
+            fn_name::EXIT,
+            fn_name::SLEEP,
+            fn_name::NOW,
+            fn_name::SPAWN,
+            fn_name::FUTURE_GET,
+            fn_name::THROW,
+        ];
+        for name in &prefixed {
+            let sym = resolve_symbol(name).expect("function not found");
+            assert!(
+                sym.starts_with("__axle_") || sym.starts_with("axle_"),
+                "Expected axle prefix for '{}', got '{}'",
+                name,
+                sym
+            );
+        }
+    }
+}

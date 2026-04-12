@@ -1,0 +1,104 @@
+/// Network I/O - TCP sockets and HTTP
+/// Real implementations in axle_stdlib Rust crate
+
+class Socket {
+    string host,
+    int port,
+    bool connected,
+
+    function connect() : void throws IOException {
+        // FFI: calls axle_stdlib::net::Socket::connect
+        connected = true;
+    }
+
+    function get_input_stream() : object throws IOException {
+        return null;  // FFI
+    }
+
+    function get_output_stream() : object throws IOException {
+        return null;  // FFI
+    }
+
+    function is_connected() : bool {
+        return connected;
+    }
+
+    string get_inet_address() {
+        return host;
+    }
+
+    int get_port() {
+        return port;
+    }
+
+    function close() : void throws IOException {
+        // FFI
+        connected = false;
+    }
+}
+
+class ServerSocket {
+    int port,
+    bool listening,
+
+    function bind() : void throws IOException {
+        // FFI
+        listening = true;
+    }
+
+    function accept() : Socket throws IOException {
+        return null;  // FFI
+    }
+
+    int get_local_port() {
+        return port;
+    }
+
+    function close() : void throws IOException {
+        // FFI
+        listening = false;
+    }
+}
+
+class HttpClient {
+    function get(string url) : string throws IOException {
+        return "";  // FFI
+    }
+
+    function post(string url, string body) : string throws IOException {
+        return "";  // FFI
+    }
+
+    function put(string url, string body) : string throws IOException {
+        return "";  // FFI
+    }
+
+    function delete(string url) : string throws IOException {
+        return "";  // FFI
+    }
+}
+
+/// Factory functions
+function socket_new(string hostname, int port_num) : Socket {
+    Socket s = new Socket();
+    s.host = hostname;
+    s.port = port_num;
+    s.connected = false;
+    return s;
+}
+
+function server_socket_new(int port_num) : ServerSocket {
+    ServerSocket ss = new ServerSocket();
+    ss.port = port_num;
+    ss.listening = false;
+    return ss;
+}
+
+function http_client_new() : HttpClient {
+    HttpClient client = new HttpClient();
+    return client;
+}
+
+void main() {
+    // Stdlib module
+}

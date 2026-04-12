@@ -5,8 +5,10 @@
 //! - MayEscape: might escape (conservative estimate)
 //! - Escaped: definitely escapes
 
-use axle_ast::FunctionDecl;
+use super::expr_walker;
 use crate::cfg::CFG;
+use axle_ast::visitor::StatementVisitor;
+use axle_ast::FunctionDecl;
 use std::collections::HashMap;
 
 /// Escape state of a pointer allocation.
@@ -33,9 +35,8 @@ impl std::fmt::Display for EscapeState {
 }
 
 /// Results of escape analysis: map from variable name to escape state.
-#[allow(dead_code)]
 pub struct EscapeAnalysis {
-    pub states: HashMap<String, EscapeState>,
+    states: HashMap<String, EscapeState>,
 }
 
 impl EscapeAnalysis {
@@ -51,6 +52,11 @@ impl EscapeAnalysis {
     pub fn escapes(&self, var_name: &str) -> bool {
         self.get(var_name) != EscapeState::Local
     }
+
+    #[cfg(test)]
+    fn with_states(states: HashMap<String, EscapeState>) -> Self {
+        Self { states }
+    }
 }
 
 /// Analyze a function for pointer escape.
@@ -62,112 +68,33 @@ pub fn analyze(_cfg: &CFG, func: &FunctionDecl) -> EscapeAnalysis {
     }
 }
 
-struct EscapeAnalyzer {
+struct EscapeAnalyzer<'a> {
     states: HashMap<String, EscapeState>,
-    func: std::ptr::NonNull<FunctionDecl>,
+    func: &'a FunctionDecl,
 }
 
-impl EscapeAnalyzer {
-    fn new(func: &FunctionDecl) -> Self {
+impl<'a> EscapeAnalyzer<'a> {
+    fn new(func: &'a FunctionDecl) -> Self {
         Self {
             states: HashMap::new(),
-            func: std::ptr::NonNull::from(func),
+            func,
         }
     }
 
     fn analyze(&mut self) {
-        // SAFETY: func pointer is valid for the lifetime of this analyzer
-        let func = unsafe { self.func.as_ref() };
-
-        // Find all pointer variables and their initializers
-        self.analyze_block(&func.body);
-    }
-
-    fn analyze_block(&mut self, block: &axle_ast::Block) {
-        for stmt in &block.statements {
-            self.analyze_statement(stmt);
+        for param in &self.func.params {
+            if self.is_pointer(&param.param_type) {
+                self.states.insert(param.name.clone(), EscapeState::Local);
+            }
         }
-    }
-
-    fn analyze_statement(&mut self, stmt: &axle_ast::Statement) {
-        use axle_ast::{StatementKind, ExpressionKind};
-
-        match &stmt.kind {
-            StatementKind::VariableDecl(var) => {
-                // Initialize pointer variables as Local
-                if let Some(init) = &var.initializer {
-                    if self.is_pointer_type(&var) {
-                        // Check if initializer causes escape
-                        if self.init_causes_escape(init, &var.name) {
-                            self.states.insert(var.name.clone(), EscapeState::Escaped);
-                        } else {
-                            self.states.insert(var.name.clone(), EscapeState::Local);
-                        }
-                    }
-                }
-            }
-
-            StatementKind::Return(Some(expr)) => {
-                // Find any variable references that are returned
-                let vars = self.extract_variable_refs(expr);
-                for var in vars {
-                    if self.is_pointer_variable(&var) {
-                        self.states.insert(var, EscapeState::Escaped);
-                    }
-                }
-            }
-
-            StatementKind::Block(block) => {
-                self.analyze_block(block);
-            }
-
-            StatementKind::If {
-                then_block,
-                else_block,
-                else_if,
-                ..
-            } => {
-                self.analyze_block(then_block);
-                if let Some(else_b) = else_block {
-                    self.analyze_block(else_b);
-                }
-                if let Some(else_if_stmt) = else_if {
-                    self.analyze_statement(else_if_stmt);
-                }
-            }
-
-            StatementKind::While { body, .. }
-            | StatementKind::ForLoop { body, .. }
-            | StatementKind::ForEach { body, .. } => {
-                self.analyze_block(body);
-            }
-
-            StatementKind::TryCatch { try_block, .. } => {
-                self.analyze_block(try_block);
-            }
-
-            StatementKind::Expression(expr) => {
-                // Check for escape in function calls
-                if let ExpressionKind::FunctionCall { args, .. } = &expr.kind {
-                    for arg in args {
-                        let vars = self.extract_variable_refs(arg);
-                        for var in vars {
-                            if self.is_pointer_variable(&var) {
-                                // Conservative: function calls cause escape
-                                self.states.insert(var, EscapeState::MayEscape);
-                            }
-                        }
-                    }
-                }
-            }
-
-            _ => {}
+        for stmt in &self.func.body.statements {
+            axle_ast::visitor::walk_stmt_tree_with_recursion(self, stmt);
         }
     }
 
     fn is_pointer_type(&self, var: &axle_ast::declaration::VariableDecl) -> bool {
         // Check if declared type is a pointer
-        matches!(var.var_type.as_ref(), Some(t) if self.is_pointer(&t))
+        matches!(var.var_type.as_ref(), Some(t) if self.is_pointer(t))
     }
 
     fn is_pointer(&self, ty: &axle_ast::types::AxleType) -> bool {
@@ -198,75 +125,40 @@ impl EscapeAnalyzer {
             _ => false,
         }
     }
+}
 
-    fn extract_variable_refs(&self, expr: &axle_ast::Expression) -> Vec<String> {
-        use axle_ast::ExpressionKind;
-
-        match &expr.kind {
-            ExpressionKind::Identifier(name) => vec![name.clone()],
-
-            ExpressionKind::Binary { left, right, .. } => {
-                let mut vars = self.extract_variable_refs(left);
-                vars.extend(self.extract_variable_refs(right));
-                vars
-            }
-
-            ExpressionKind::Unary { operand, .. } => self.extract_variable_refs(operand),
-
-            ExpressionKind::FunctionCall { callee, args, .. } => {
-                let mut vars = self.extract_variable_refs(callee);
-                for arg in args {
-                    vars.extend(self.extract_variable_refs(arg));
+impl<'a> StatementVisitor for EscapeAnalyzer<'a> {
+    fn visit_variable_decl(&mut self, var: &axle_ast::declaration::VariableDecl) {
+        if let Some(init) = &var.initializer {
+            if self.is_pointer_type(var) {
+                if self.init_causes_escape(init, &var.name) {
+                    self.states.insert(var.name.clone(), EscapeState::Escaped);
+                } else {
+                    self.states.insert(var.name.clone(), EscapeState::Local);
                 }
-                vars
             }
+        }
+    }
 
-            ExpressionKind::FieldAccess { object, .. } => self.extract_variable_refs(object),
-
-            ExpressionKind::IndexAccess { object, index } => {
-                let mut vars = self.extract_variable_refs(object);
-                vars.extend(self.extract_variable_refs(index));
-                vars
+    fn visit_return_some(&mut self, expr: &axle_ast::Expression) {
+        let vars = expr_walker::extract_variable_refs(expr);
+        for var in vars {
+            if self.is_pointer_variable(&var) {
+                self.states.insert(var, EscapeState::Escaped);
             }
+        }
+    }
 
-            ExpressionKind::Dereference(operand) => self.extract_variable_refs(operand),
-
-            ExpressionKind::AddressOf(operand) => self.extract_variable_refs(operand),
-
-            ExpressionKind::Ternary {
-                condition,
-                then_expr,
-                else_expr,
-            } => {
-                let mut vars = self.extract_variable_refs(condition);
-                vars.extend(self.extract_variable_refs(then_expr));
-                vars.extend(self.extract_variable_refs(else_expr));
-                vars
-            }
-
-            ExpressionKind::Assignment { target, value } => {
-                let mut vars = self.extract_variable_refs(target);
-                vars.extend(self.extract_variable_refs(value));
-                vars
-            }
-
-            ExpressionKind::ArrayInit(exprs) => {
-                let mut vars = Vec::new();
-                for e in exprs {
-                    vars.extend(self.extract_variable_refs(e));
+    fn visit_expression_stmt(&mut self, expr: &axle_ast::Expression) {
+        if let axle_ast::ExpressionKind::FunctionCall { args, .. } = &expr.kind {
+            for arg in args {
+                let vars = expr_walker::extract_variable_refs(arg);
+                for var in vars {
+                    if self.is_pointer_variable(&var) {
+                        self.states.insert(var, EscapeState::MayEscape);
+                    }
                 }
-                vars
             }
-
-            ExpressionKind::StructInit { fields, .. } => {
-                let mut vars = Vec::new();
-                for field in fields {
-                    vars.extend(self.extract_variable_refs(&field.value));
-                }
-                vars
-            }
-
-            _ => Vec::new(),
         }
     }
 }

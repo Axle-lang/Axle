@@ -1,27 +1,14 @@
 use crate::expression::Expression;
-use crate::node_id::NodeId;
-use crate::span::Span;
 use crate::statement::Block;
 use crate::types::AxleType;
+use axle_common::{NodeId, Span};
 
-/// Root of the AST: a program is a list of top-level declarations.
-#[derive(Debug, Clone)]
-pub struct Program {
-    pub declarations: Vec<Declaration>,
-    pub span: Span,
-}
-
-impl Program {
-    pub fn new(declarations: Vec<Declaration>, span: Span) -> Self {
-        Self { declarations, span }
-    }
-
-    pub fn empty(span: Span) -> Self {
-        Self {
-            declarations: vec![],
-            span,
-        }
-    }
+/// Field visibility: public, private, or protected
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Visibility {
+    Public,
+    Private,
+    Protected,
 }
 
 /// Top-level or block-scoped declaration.
@@ -73,7 +60,10 @@ pub enum DeclarationKind {
     Import(ImportDecl),
 
     /// export { X, Y };
-    ExportList(Vec<String>),
+    ExportList(Vec<ExportItem>),
+
+    /// impl TypeName { methods }
+    ImplBlock(ImplBlockDecl),
 }
 
 #[derive(Debug, Clone)]
@@ -85,6 +75,7 @@ pub struct FunctionDecl {
     /// Exception types that can be thrown (must be classes extending Exception)
     pub throws: Vec<AxleType>,
     pub is_synchronized: bool,
+    pub is_async: bool,
     pub generic_params: Vec<GenericParam>,
 }
 
@@ -92,6 +83,7 @@ pub struct FunctionDecl {
 pub struct Parameter {
     pub name: String,
     pub param_type: AxleType,
+    pub ownership: OwnershipKind,
     pub span: Span,
 }
 
@@ -111,20 +103,37 @@ pub struct VariableDecl {
     pub is_shared: bool,
     pub is_atomic: bool,
     pub is_volatile: bool,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mutability {
-    Var,   // var (mutable by default)
-    Immut, // immut (constant)
-    Mut,   // mut (explicitly mutable)
+    Mutable, // mutable by default
+    Const,   // immutable with const keyword
+}
+
+/// Ownership kind for function parameters.
+/// Inferred from qualifier syntax: `mut<T>`, `own<T>`, `shared<T>`, or default (Borrowed).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum OwnershipKind {
+    /// Default — read-only borrow, caller retains ownership
+    #[default]
+    Borrowed,
+    /// `mut<T>` — mutable borrow, caller retains ownership
+    Mutable,
+    /// `own<T>` — ownership transfer, caller loses variable after call
+    Owned,
+    /// `shared<T>` — reference-counted, multi-accessor
+    Shared,
 }
 
 #[derive(Debug, Clone)]
 pub struct StructDecl {
     pub name: String,
     pub fields: Vec<StructField>,
+    pub methods: Vec<FunctionDecl>,
     pub generic_params: Vec<GenericParam>,
+    pub implements: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -132,7 +141,10 @@ pub struct StructField {
     pub name: String,
     pub field_type: AxleType,
     pub annotations: Vec<Annotation>,
+    pub visibility: Visibility,
     pub is_shared: bool,
+    pub mutability: Mutability,
+    pub is_volatile: bool,
     pub span: Span,
 }
 
@@ -206,6 +218,14 @@ pub struct ImportDecl {
 pub struct ImportItem {
     pub name: String,
     pub alias: Option<String>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct ExportItem {
+    pub name: String,
+    pub alias: Option<String>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -223,15 +243,16 @@ pub enum AnnotationArg {
     Positional(Expression),
 }
 
+#[derive(Debug, Clone)]
+pub struct ImplBlockDecl {
+    pub type_name: String,
+    pub methods: Vec<FunctionDecl>,
+    pub span: Span,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_program_creation() {
-        let program = Program::empty(Span::new(0, 0));
-        assert!(program.declarations.is_empty());
-    }
 
     #[test]
     fn test_declaration_creation() {
@@ -242,6 +263,7 @@ mod tests {
             body: Block::empty(Span::new(0, 0)),
             throws: vec![],
             is_synchronized: false,
+            is_async: false,
             generic_params: vec![],
         };
         let decl = Declaration::new(
@@ -259,13 +281,14 @@ mod tests {
             name: "x".to_string(),
             var_type: Some(AxleType::I32),
             initializer: None,
-            mutability: Mutability::Var,
+            mutability: Mutability::Mutable,
             is_shared: false,
             is_atomic: false,
             is_volatile: false,
+            span: Span::dummy(),
         };
         assert_eq!(var.name, "x");
-        assert_eq!(var.mutability, Mutability::Var);
+        assert_eq!(var.mutability, Mutability::Mutable);
     }
 
     #[test]
@@ -273,7 +296,9 @@ mod tests {
         let strct = StructDecl {
             name: "Point".to_string(),
             fields: vec![],
+            methods: vec![],
             generic_params: vec![],
+            implements: vec![],
         };
         assert_eq!(strct.name, "Point");
     }
@@ -286,11 +311,13 @@ mod tests {
                 Parameter {
                     name: "a".to_string(),
                     param_type: AxleType::I32,
+                    ownership: OwnershipKind::Borrowed,
                     span: Span::new(0, 1),
                 },
                 Parameter {
                     name: "b".to_string(),
                     param_type: AxleType::I32,
+                    ownership: OwnershipKind::Borrowed,
                     span: Span::new(2, 3),
                 },
             ],
@@ -298,6 +325,7 @@ mod tests {
             body: Block::empty(Span::new(0, 0)),
             throws: vec![],
             is_synchronized: false,
+            is_async: false,
             generic_params: vec![],
         };
         assert_eq!(func.name, "add");
@@ -323,6 +351,7 @@ mod tests {
             items: vec![ImportItem {
                 name: "sqrt".to_string(),
                 alias: None,
+                span: Span::dummy(),
             }],
             source: "math".to_string(),
         };
@@ -353,9 +382,9 @@ mod tests {
 
     #[test]
     fn test_mutability_variants() {
-        assert_eq!(Mutability::Var, Mutability::Var);
-        assert_ne!(Mutability::Var, Mutability::Mut);
-        assert_ne!(Mutability::Immut, Mutability::Mut);
+        assert_eq!(Mutability::Mutable, Mutability::Mutable);
+        assert_eq!(Mutability::Const, Mutability::Const);
+        assert_ne!(Mutability::Const, Mutability::Mutable);
     }
 
     #[test]

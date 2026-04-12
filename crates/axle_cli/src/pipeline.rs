@@ -1,0 +1,183 @@
+//! Compilation pipeline orchestration.
+//!
+//! Chains all compilation passes:
+//! 1. Lexical analysis (tokenize)
+//! 2. Parsing (tokens → AST)
+//! 3. Semantic analysis (type checking, name resolution)
+//! 4. Memory safety analysis
+//! 5. Code generation (AST → LLVM IR)
+
+use crate::errors;
+use axle_ast::{tokenize, Program};
+use axle_codegen;
+use axle_parser;
+use axle_safety::SafetyAnalyzer;
+use axle_sema::{self, TypedProgram};
+
+/// Run passes 1-4 (lex, parse, sema, safety) and return both programs.
+///
+/// # Arguments
+/// * `source` - Raw Axle source code
+/// * `path` - File path (for error reporting)
+///
+/// # Returns
+/// `Ok((program, typed_program))` if all passes succeed
+/// `Err(())` if any pass fails (errors already printed to stderr)
+#[allow(clippy::result_unit_err)]
+fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, TypedProgram), ()> {
+    // Pass 1: Tokenize
+    let tokens = match tokenize(source) {
+        Ok(t) => t,
+        Err(lex_errors) => {
+            errors::print_lex_errors(path, source, &lex_errors);
+            return Err(());
+        }
+    };
+
+    // Pass 2: Parse
+    let program = match axle_parser::parse(tokens) {
+        Ok(p) => p,
+        Err(parse_errors) => {
+            errors::print_parse_errors(path, source, &parse_errors);
+            return Err(());
+        }
+    };
+
+    // Pass 3: Semantic analysis
+    let typed_program = match axle_sema::analyze(&program) {
+        Ok(tp) => tp,
+        Err(sema_errors) => {
+            errors::print_semantic_errors(path, source, &sema_errors);
+            return Err(());
+        }
+    };
+
+    // Pass 4: Memory safety analysis
+    let mut safety_analyzer = SafetyAnalyzer::new();
+    if let Err(safety_errors) = safety_analyzer.analyze(&typed_program) {
+        errors::print_safety_errors(path, source, &safety_errors);
+        return Err(());
+    }
+
+    Ok((program, typed_program))
+}
+
+/// Run the complete compilation pipeline.
+///
+/// Executes passes 1-5 (lex, parse, sema, safety, codegen).
+/// Returns LLVM IR on success, or prints errors to stderr and returns Err on failure.
+///
+/// # Arguments
+/// * `source` - Raw Axle source code
+/// * `path` - File path (for error reporting)
+///
+/// # Returns
+/// `Ok(ir)` if compilation succeeds (LLVM IR as string)
+/// `Err(())` if any pass fails (errors already printed to stderr)
+#[allow(clippy::result_unit_err)]
+pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
+    let (_program, typed_program) = run_analysis_pipeline(source, path)?;
+
+    // Pass 5: Code generation (uses typed program for type information)
+    let ir = match axle_codegen::compile_program_with_types(
+        &typed_program.program,
+        path,
+        &typed_program.type_map,
+    ) {
+        Ok(llvm_ir) => llvm_ir,
+        Err(codegen_errors) => {
+            errors::print_codegen_errors(path, source, &codegen_errors);
+            return Err(());
+        }
+    };
+
+    Ok(ir)
+}
+
+/// Run a partial pipeline for type checking and semantic analysis (no codegen).
+///
+/// Executes passes 1-4 only. Useful for `axle check` command.
+///
+/// # Returns
+/// `Ok(())` if checks pass
+/// `Err(())` if any pass fails (errors already printed to stderr)
+#[allow(clippy::result_unit_err)]
+pub fn run_check_pipeline(source: &str, path: &str) -> Result<(), ()> {
+    run_analysis_pipeline(source, path)?;
+    Ok(())
+}
+
+/// Compile directly to a binary without IR string round-trip.
+///
+/// Executes passes 1-5 (lex, parse, sema, safety, codegen) and emits to binary directly.
+/// This avoids parsing errors from IR export/import cycles.
+///
+/// # Arguments
+/// * `source` - Raw Axle source code
+/// * `path` - File path (for error reporting)
+/// * `output` - Output binary path
+///
+/// # Returns
+/// `Ok(())` if compilation succeeds
+/// `Err(())` if any pass fails (errors already printed to stderr)
+#[allow(clippy::result_unit_err)]
+pub fn compile_to_binary(source: &str, path: &str, output: &str) -> Result<(), ()> {
+    let (_program, typed_program) = run_analysis_pipeline(source, path)?;
+
+    // Pass 5: Code generation and emit directly to binary
+    let output_path = std::path::PathBuf::from(output);
+    match axle_codegen::compile_and_emit(
+        &typed_program.program,
+        path,
+        &typed_program.type_map,
+        &output_path,
+    ) {
+        Ok(()) => Ok(()),
+        Err(codegen_errors) => {
+            errors::print_codegen_errors(path, source, &codegen_errors);
+            Err(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_pipeline_empty_program() {
+        let source = "// empty";
+        let result = run_pipeline(source, "test.axle");
+        // Empty program should succeed (no declarations)
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_check_pipeline_empty_program() {
+        let source = "// empty";
+        let result = run_check_pipeline(source, "test.axle");
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_pipeline_lex_error() {
+        // Invalid token
+        let source = "@@@";
+        let result = run_pipeline(source, "test.axle");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_pipeline_parse_error() {
+        let source = "void main() { return"; // Missing ;
+        let result = run_pipeline(source, "test.axle");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_check_pipeline_parse_error() {
+        let source = "void main() {";
+        let result = run_check_pipeline(source, "test.axle");
+        assert!(result.is_err());
+    }
+}

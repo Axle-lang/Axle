@@ -1,6 +1,0 @@
-function main() : void {
-    var x: i32 = 42;
-    immut PI: f64 = 3.14159;
-    var name: string = "Alice";
-    var active: bool = true;
-}

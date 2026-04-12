@@ -1,27 +1,14 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::AxleType;
-use axle_lexer::Token;
+use axle_ast::Token;
+use axle_ast::{AxleType, GenericParam};
 
 impl Parser {
     /// Parse type annotation (with suffixes like [] and | null)
     pub fn parse_type(&mut self) -> Result<AxleType, ParseError> {
         let mut ty = self.parse_base_type()?;
 
-        // Array suffix: T[10], T[]
-        while self.match_token(&Token::LBracket) {
-            let size = if let Token::IntLiteral(n) = self.peek() {
-                self.advance();
-                Some(n as u64)
-            } else {
-                None
-            };
-            self.expect(Token::RBracket)?;
-            ty = AxleType::Array {
-                element_type: Box::new(ty),
-                size,
-            };
-        }
+        ty = self.parse_array_suffix(ty)?;
 
         // Nullable suffix: T | null
         if self.match_token(&Token::Pipe) {
@@ -51,22 +38,6 @@ impl Parser {
                 self.advance();
                 Ok(AxleType::I64)
             }
-            Token::TypeU8 => {
-                self.advance();
-                Ok(AxleType::U8)
-            }
-            Token::TypeU16 => {
-                self.advance();
-                Ok(AxleType::U16)
-            }
-            Token::TypeU32 => {
-                self.advance();
-                Ok(AxleType::U32)
-            }
-            Token::TypeU64 => {
-                self.advance();
-                Ok(AxleType::U64)
-            }
             Token::TypeF32 => {
                 self.advance();
                 Ok(AxleType::F32)
@@ -75,9 +46,9 @@ impl Parser {
                 self.advance();
                 Ok(AxleType::F64)
             }
-            Token::TypeBool => {
+            Token::TypeBoolean => {
                 self.advance();
-                Ok(AxleType::Bool)
+                Ok(AxleType::Boolean)
             }
             Token::TypeChar => {
                 self.advance();
@@ -85,18 +56,30 @@ impl Parser {
             }
             Token::TypeString => {
                 self.advance();
-                Ok(AxleType::StringType)
+                Ok(AxleType::String)
             }
             Token::Void => {
                 self.advance();
                 Ok(AxleType::Void)
             }
-            Token::Ptr => {
+            Token::Auto => {
                 self.advance();
-                self.expect(Token::Less)?;
-                let inner = self.parse_type()?;
-                self.expect(Token::Greater)?;
-                Ok(AxleType::Pointer(Box::new(inner)))
+                // Type inference: use Inferred to indicate type should be inferred from initializer
+                Ok(AxleType::Inferred)
+            }
+            Token::Ptr => {
+                // Only parse as ptr<T> type if actually followed by <
+                // Otherwise, it's not a type (maybe a variable name)
+                if matches!(self.peek_ahead(1), Token::Less) {
+                    self.advance();
+                    self.expect(Token::Less)?;
+                    let inner = self.parse_type()?;
+                    self.expect(Token::Greater)?;
+                    Ok(AxleType::Pointer(Box::new(inner)))
+                } else {
+                    // Ptr is not followed by <, so it's not a valid type here
+                    Err(self.error("Expected type"))
+                }
             }
             Token::LParen => {
                 // Tuple type: (i32, f64)
@@ -136,9 +119,7 @@ impl Parser {
     }
 
     /// Parse optional generic parameters: <T, U: Comparable>
-    pub fn maybe_parse_generic_params(
-        &mut self,
-    ) -> Result<Vec<axle_ast::GenericParam>, ParseError> {
+    pub fn maybe_parse_generic_params(&mut self) -> Result<Vec<GenericParam>, ParseError> {
         if !self.match_token(&Token::Less) {
             return Ok(vec![]);
         }
@@ -152,7 +133,7 @@ impl Parser {
             } else {
                 vec![]
             };
-            params.push(axle_ast::GenericParam {
+            params.push(GenericParam {
                 name,
                 constraints,
                 span,
@@ -173,12 +154,42 @@ impl Parser {
         }
         Ok(list)
     }
+
+    /// Parse C-style array suffix: type[] or type[size]
+    /// Consumes [size] and returns updated type with Array wrapper
+    pub fn parse_array_suffix(&mut self, mut base_type: AxleType) -> Result<AxleType, ParseError> {
+        use axle_ast::ExpressionKind;
+
+        while self.check(&Token::LBracket) {
+            self.advance();
+            let size = if !self.check(&Token::RBracket) {
+                let size_expr = self.parse_expression()?;
+                match &size_expr.kind {
+                    ExpressionKind::IntLiteral(n) => u64::try_from(*n)
+                        .map_err(|_| self.error("Array size must be non-negative"))?,
+                    _ => {
+                        return Err(self.error(
+                            "Array size must be an integer literal, not a computed expression",
+                        ));
+                    }
+                }
+            } else {
+                0 // Marker for unsized array
+            };
+            self.expect(Token::RBracket)?;
+            base_type = AxleType::Array {
+                element_type: Box::new(base_type),
+                size: if size > 0 { Some(size) } else { None },
+            };
+        }
+        Ok(base_type)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_lexer::tokenize;
+    use axle_ast::tokenize;
 
     fn parse_type_ok(source: &str) -> AxleType {
         let tokens = tokenize(source).expect("Lexer failed");
@@ -187,7 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_i32() {
+    fn test_parse_int() {
         let ty = parse_type_ok("i32");
         assert_eq!(ty, AxleType::I32);
     }
@@ -212,7 +223,7 @@ mod tests {
 
     #[test]
     fn test_parse_generic_type() {
-        let ty = parse_type_ok("ArrayList<i32>");
+        let ty = parse_type_ok("ArrayList<int>");
         match ty {
             AxleType::Named { generic_args, .. } => {
                 assert_eq!(generic_args.len(), 1);

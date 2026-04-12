@@ -1,0 +1,6 @@
+fn main() : void {
+    let c : char = 'A';
+    let space : char = ' ';
+    let newline : char = '\n';
+    let tab : char = '\t';
+}

@@ -1,0 +1,113 @@
+/// File I/O with stream abstractions
+/// Real implementations in axle_stdlib Rust crate
+
+class File {
+    string path,
+
+    function exists() : bool {
+        return true;  // FFI: calls axle_stdlib::io::File::exists
+    }
+
+    long length() {
+        return 0;  // FFI: calls axle_stdlib::io::File::len
+    }
+
+    function delete() : void throws IOException {
+        // FFI: calls axle_stdlib::io::File::delete
+    }
+
+    function read_all() : string throws IOException {
+        return "";  // FFI: calls axle_stdlib::io::File::read_all
+    }
+
+    function write_all(string content) : void throws IOException {
+        // FFI: calls axle_stdlib::io::File::write_all
+    }
+}
+
+class BufferedReader {
+    object inner,
+
+    function read_line() : string throws IOException {
+        return "";  // FFI: calls axle_stdlib::io::BufferedReader::read_line
+    }
+
+    function read_all() : string throws IOException {
+        return "";  // FFI: calls axle_stdlib::io::BufferedReader::read_all
+    }
+
+    function close() : void throws IOException {
+        // FFI: calls axle_stdlib::io::BufferedReader::close
+    }
+}
+
+class BufferedWriter {
+    object inner,
+
+    function write_string(string content) : void throws IOException {
+        // FFI: calls axle_stdlib::io::BufferedWriter::write_string
+    }
+
+    function write_line(string content) : void throws IOException {
+        // FFI: calls axle_stdlib::io::BufferedWriter::write_line
+    }
+
+    function flush() : void throws IOException {
+        // FFI: calls axle_stdlib::io::BufferedWriter::flush
+    }
+
+    function close() : void throws IOException {
+        // FFI: calls axle_stdlib::io::BufferedWriter::close
+    }
+}
+
+class PrintWriter {
+    object inner,
+
+    function print(string text) : void throws IOException {
+        // FFI: calls axle_stdlib::io::PrintWriter::print
+    }
+
+    function println(string text) : void throws IOException {
+        // FFI: calls axle_stdlib::io::PrintWriter::println
+    }
+
+    function printf(string format) : void throws IOException {
+        // FFI: calls axle_stdlib::io::PrintWriter::printf
+    }
+
+    function close() : void throws IOException {
+        // FFI
+    }
+}
+
+/// Factory functions (parsed as top-level)
+function file_new(string path) : File {
+    File f = new File();
+    f.path = path;
+    return f;
+}
+
+function buffered_reader_new(object stream) : BufferedReader {
+    BufferedReader br = new BufferedReader();
+    br.inner = stream;
+    return br;
+}
+
+function buffered_writer_new(object stream) : BufferedWriter {
+    BufferedWriter bw = new BufferedWriter();
+    bw.inner = stream;
+    return bw;
+}
+
+function print_writer_new() : PrintWriter {
+    PrintWriter pw = new PrintWriter();
+    return pw;
+}
+
+/// Exceptions would be defined here (parser doesn't support exception declarations yet)
+/// IOException, FileNotFoundException are implicit when methods throw them
+
+void main() {
+    // Stdlib module - not meant to be executed
+}

@@ -12,18 +12,17 @@
 //! - Manually freed
 //! - Already has defer
 
-use axle_ast::{FunctionDecl, Statement, StatementKind, ExpressionKind};
-use crate::cfg::CFG;
+use super::expr_walker;
+use crate::cfg::{BlockId, CFG};
+use axle_ast::visitor::StatementVisitor;
+use axle_ast::{ExpressionKind, FunctionDecl, Statement, StatementKind};
 
 /// Instruction to defer a free() call for a variable.
+/// TODO(05-SAFETY.md): Will be used when codegen integrates defers into AST.
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct DeferInstruction {
-    /// Variable name to free
     pub variable: String,
-
-    /// The block ID where this defer should be inserted
-    pub block_id: usize,
+    pub block_id: BlockId,
 }
 
 /// Analyze a function and determine which allocations should have automatic defer free().
@@ -42,118 +41,82 @@ pub fn analyze(_cfg: &CFG, func: &FunctionDecl) -> Vec<DeferInstruction> {
     defers
 }
 
-fn find_defers_in_statement(stmt: &Statement, func: &FunctionDecl) -> Option<Vec<DeferInstruction>> {
-    match &stmt.kind {
-        StatementKind::VariableDecl(var) => {
-            // Check if initialized with malloc
-            if let Some(init) = &var.initializer {
-                if is_malloc_expression(init) {
-                    // Check if variable escapes
-                    if !does_variable_escape(func, &var.name) {
-                        // Does not escape: auto-defer!
-                        return Some(vec![DeferInstruction {
-                            variable: var.name.clone(),
-                            block_id: 0, // Placeholder; actual block ID assigned during CFG traversal
-                        }]);
-                    }
-                }
-            }
-            None
-        }
+/// Helper to convert non-empty defers list to Some, empty to None.
+fn defers_or_none(defers: Vec<DeferInstruction>) -> Option<Vec<DeferInstruction>> {
+    if defers.is_empty() {
+        None
+    } else {
+        Some(defers)
+    }
+}
 
-        StatementKind::Block(block) => {
-            // Recursively process nested blocks
-            let mut all_defers = Vec::new();
-            for stmt in &block.statements {
-                if let Some(mut defers) = find_defers_in_statement(stmt, func) {
-                    all_defers.append(&mut defers);
-                }
-            }
-            if all_defers.is_empty() {
-                None
-            } else {
-                Some(all_defers)
-            }
+/// Check if a variable declaration should have automatic defer.
+fn check_malloc_defer(
+    var: &axle_ast::declaration::VariableDecl,
+    func: &FunctionDecl,
+) -> Option<Vec<DeferInstruction>> {
+    let init = var.initializer.as_ref()?;
+    if !is_malloc_expression(init) {
+        return None;
+    }
+    if does_variable_escape(func, &var.name) {
+        return None;
+    }
+    // Does not escape: auto-defer!
+    // TODO(05-SAFETY): BlockId::new(0) is a placeholder.
+    // Must be resolved by codegen to the actual block where the variable goes out of scope.
+    Some(vec![DeferInstruction {
+        variable: var.name.clone(),
+        block_id: BlockId::new(0),
+    }])
+}
+
+/// Collect defers from an if statement and all its branches.
+fn collect_if_defers(
+    then_block: &axle_ast::Block,
+    else_block: &Option<axle_ast::Block>,
+    else_if: &Option<Box<Statement>>,
+    func: &FunctionDecl,
+) -> Option<Vec<DeferInstruction>> {
+    let mut all_defers = scan_block_for_defers(then_block, func);
+    if let Some(else_b) = else_block {
+        all_defers.extend(scan_block_for_defers(else_b, func));
+    }
+    if let Some(else_if_stmt) = else_if {
+        if let Some(mut defers) = find_defers_in_statement(else_if_stmt, func) {
+            all_defers.append(&mut defers);
         }
+    }
+    defers_or_none(all_defers)
+}
+
+fn find_defers_in_statement(
+    stmt: &Statement,
+    func: &FunctionDecl,
+) -> Option<Vec<DeferInstruction>> {
+    match &stmt.kind {
+        StatementKind::VariableDecl(var) => check_malloc_defer(var, func),
+
+        StatementKind::Block(block) => defers_or_none(scan_block_for_defers(block, func)),
 
         StatementKind::If {
             then_block,
             else_block,
             else_if,
             ..
-        } => {
-            let mut all_defers = Vec::new();
+        } => collect_if_defers(then_block, else_block, else_if, func),
 
-            // Check then block
-            for stmt in &then_block.statements {
-                if let Some(mut defers) = find_defers_in_statement(stmt, func) {
-                    all_defers.append(&mut defers);
-                }
-            }
+        StatementKind::While { body, .. }
+        | StatementKind::ForLoop { body, .. }
+        | StatementKind::ForOf { body, .. }
+        | StatementKind::ForIn { body, .. } => defers_or_none(scan_block_for_defers(body, func)),
 
-            // Check else block
-            if let Some(else_b) = else_block {
-                for stmt in &else_b.statements {
-                    if let Some(mut defers) = find_defers_in_statement(stmt, func) {
-                        all_defers.append(&mut defers);
-                    }
-                }
+        StatementKind::TryCatch { try_block, catches } => {
+            let mut all_defers = scan_block_for_defers(try_block, func);
+            for catch in catches {
+                all_defers.extend(scan_block_for_defers(&catch.body, func));
             }
-
-            // Check else_if
-            if let Some(else_if_stmt) = else_if {
-                if let Some(mut defers) = find_defers_in_statement(else_if_stmt, func) {
-                    all_defers.append(&mut defers);
-                }
-            }
-
-            if all_defers.is_empty() {
-                None
-            } else {
-                Some(all_defers)
-            }
-        }
-
-        StatementKind::While { body, .. } | StatementKind::ForLoop { body, .. } => {
-            let mut all_defers = Vec::new();
-            for stmt in &body.statements {
-                if let Some(mut defers) = find_defers_in_statement(stmt, func) {
-                    all_defers.append(&mut defers);
-                }
-            }
-            if all_defers.is_empty() {
-                None
-            } else {
-                Some(all_defers)
-            }
-        }
-
-        StatementKind::ForEach { body, .. } => {
-            let mut all_defers = Vec::new();
-            for stmt in &body.statements {
-                if let Some(mut defers) = find_defers_in_statement(stmt, func) {
-                    all_defers.append(&mut defers);
-                }
-            }
-            if all_defers.is_empty() {
-                None
-            } else {
-                Some(all_defers)
-            }
-        }
-
-        StatementKind::TryCatch { try_block, .. } => {
-            let mut all_defers = Vec::new();
-            for stmt in &try_block.statements {
-                if let Some(mut defers) = find_defers_in_statement(stmt, func) {
-                    all_defers.append(&mut defers);
-                }
-            }
-            if all_defers.is_empty() {
-                None
-            } else {
-                Some(all_defers)
-            }
+            defers_or_none(all_defers)
         }
 
         _ => None,
@@ -164,9 +127,9 @@ fn find_defers_in_statement(stmt: &Statement, func: &FunctionDecl) -> Option<Vec
 pub fn is_malloc_expression(expr: &axle_ast::Expression) -> bool {
     match &expr.kind {
         ExpressionKind::FunctionCall { callee, .. } => {
-            // Check if calling malloc
+            // Check if calling malloc (exact match only)
             if let ExpressionKind::Identifier(name) = &callee.kind {
-                name == "malloc" || name.contains("malloc")
+                ["malloc", "calloc", "realloc"].contains(&name.as_str())
             } else {
                 false
             }
@@ -175,171 +138,73 @@ pub fn is_malloc_expression(expr: &axle_ast::Expression) -> bool {
     }
 }
 
-/// Check if a variable "escapes" the function.
-fn does_variable_escape(func: &FunctionDecl, var_name: &str) -> bool {
-    escape_check_in_block(&func.body, var_name)
+/// Scan a block for deferrables and return collected instructions.
+fn scan_block_for_defers(block: &axle_ast::Block, func: &FunctionDecl) -> Vec<DeferInstruction> {
+    let mut defers = Vec::new();
+    for stmt in &block.statements {
+        if let Some(mut stmt_defers) = find_defers_in_statement(stmt, func) {
+            defers.append(&mut stmt_defers);
+        }
+    }
+    defers
 }
 
-fn escape_check_in_block(block: &axle_ast::Block, var_name: &str) -> bool {
-    for stmt in &block.statements {
-        if escape_check_in_statement(stmt, var_name) {
+/// Check if a variable "escapes" the function.
+fn does_variable_escape(func: &FunctionDecl, var_name: &str) -> bool {
+    let mut checker = EscapeChecker::new(var_name);
+    for stmt in &func.body.statements {
+        axle_ast::visitor::walk_stmt_tree_with_recursion(&mut checker, stmt);
+        if checker.escapes {
             return true;
         }
     }
-    false
+    checker.escapes
 }
 
-fn escape_check_in_statement(stmt: &Statement, var_name: &str) -> bool {
-    match &stmt.kind {
-        // Case 1: Variable is returned
-        StatementKind::Return(Some(expr)) => {
-            variable_referenced_in_expr(expr, var_name)
-        }
+/// Visitor for detecting variable escape paths.
+struct EscapeChecker<'a> {
+    var_name: &'a str,
+    escapes: bool,
+}
 
-        // Case 2: Variable is assigned to something that escapes
-        StatementKind::VariableDecl(var) => {
-            if let Some(init) = &var.initializer {
-                if variable_referenced_in_expr(init, var_name) {
-                    // Assignment to another variable is an escape
-                    return true;
-                }
-            }
-            false
+impl<'a> EscapeChecker<'a> {
+    fn new(var_name: &'a str) -> Self {
+        Self {
+            var_name,
+            escapes: false,
         }
-
-        // Case 3: Variable is explicitly freed (not auto-deferred)
-        StatementKind::Free(expr) => {
-            variable_referenced_in_expr(expr, var_name)
-        }
-
-        // Case 4: Recursive cases in nested blocks
-        StatementKind::Block(block) => {
-            escape_check_in_block(block, var_name)
-        }
-
-        StatementKind::If {
-            then_block,
-            else_block,
-            else_if,
-            ..
-        } => {
-            let mut escapes = false;
-            for stmt in &then_block.statements {
-                escapes = escapes || escape_check_in_statement(stmt, var_name);
-            }
-            if let Some(else_b) = else_block {
-                for stmt in &else_b.statements {
-                    escapes = escapes || escape_check_in_statement(stmt, var_name);
-                }
-            }
-            if let Some(else_if_stmt) = else_if {
-                escapes = escapes || escape_check_in_statement(else_if_stmt, var_name);
-            }
-            escapes
-        }
-
-        StatementKind::While { body, .. } | StatementKind::ForLoop { body, .. } => {
-            for stmt in &body.statements {
-                if escape_check_in_statement(stmt, var_name) {
-                    return true;
-                }
-            }
-            false
-        }
-
-        StatementKind::ForEach { body, .. } => {
-            for stmt in &body.statements {
-                if escape_check_in_statement(stmt, var_name) {
-                    return true;
-                }
-            }
-            false
-        }
-
-        StatementKind::TryCatch { try_block, .. } => {
-            for stmt in &try_block.statements {
-                if escape_check_in_statement(stmt, var_name) {
-                    return true;
-                }
-            }
-            false
-        }
-
-        // Case 5: Function calls (conservative: assume variable escapes)
-        StatementKind::Expression(expr) => {
-            if let ExpressionKind::FunctionCall { args, .. } = &expr.kind {
-                for arg in args {
-                    if variable_referenced_in_expr(arg, var_name) {
-                        return true;
-                    }
-                }
-            }
-            false
-        }
-
-        _ => false,
     }
 }
 
-/// Check if a variable is referenced in an expression.
-pub fn variable_referenced_in_expr(expr: &axle_ast::Expression, var_name: &str) -> bool {
-    match &expr.kind {
-        ExpressionKind::Identifier(name) => name == var_name,
-
-        ExpressionKind::Binary { left, right, .. } => {
-            variable_referenced_in_expr(left, var_name) || variable_referenced_in_expr(right, var_name)
+impl<'a> StatementVisitor for EscapeChecker<'a> {
+    fn visit_return_some(&mut self, expr: &axle_ast::Expression) {
+        if expr_walker::variable_referenced_in_expr(expr, self.var_name) {
+            self.escapes = true;
         }
+    }
 
-        ExpressionKind::Unary { operand, .. } => {
-            variable_referenced_in_expr(operand, var_name)
+    fn visit_variable_decl(&mut self, var: &axle_ast::declaration::VariableDecl) {
+        if let Some(init) = &var.initializer {
+            if expr_walker::variable_referenced_in_expr(init, self.var_name) {
+                self.escapes = true;
+            }
         }
+    }
 
-        ExpressionKind::FunctionCall { callee, args, .. } => {
-            variable_referenced_in_expr(callee, var_name)
-                || args.iter().any(|arg| variable_referenced_in_expr(arg, var_name))
+    fn visit_free(&mut self, expr: &axle_ast::Expression) {
+        if expr_walker::variable_referenced_in_expr(expr, self.var_name) {
+            self.escapes = true;
         }
+    }
 
-        ExpressionKind::FieldAccess { object, .. } => {
-            variable_referenced_in_expr(object, var_name)
+    fn visit_expression_stmt(&mut self, expr: &axle_ast::Expression) {
+        if let ExpressionKind::FunctionCall { args, .. } = &expr.kind {
+            for arg in args {
+                if expr_walker::variable_referenced_in_expr(arg, self.var_name) {
+                    self.escapes = true;
+                }
+            }
         }
-
-        ExpressionKind::IndexAccess { object, index } => {
-            variable_referenced_in_expr(object, var_name) || variable_referenced_in_expr(index, var_name)
-        }
-
-        ExpressionKind::Dereference(operand) => {
-            variable_referenced_in_expr(operand, var_name)
-        }
-
-        ExpressionKind::AddressOf(operand) => {
-            variable_referenced_in_expr(operand, var_name)
-        }
-
-        ExpressionKind::Ternary {
-            condition,
-            then_expr,
-            else_expr,
-        } => {
-            variable_referenced_in_expr(condition, var_name)
-                || variable_referenced_in_expr(then_expr, var_name)
-                || variable_referenced_in_expr(else_expr, var_name)
-        }
-
-        ExpressionKind::Assignment { target, value } => {
-            variable_referenced_in_expr(target, var_name) || variable_referenced_in_expr(value, var_name)
-        }
-
-        ExpressionKind::ArrayInit(exprs) => {
-            exprs.iter().any(|e| variable_referenced_in_expr(e, var_name))
-        }
-
-        ExpressionKind::StructInit { fields, .. } => {
-            fields
-                .iter()
-                .any(|field| variable_referenced_in_expr(&field.value, var_name))
-        }
-
-        _ => false,
     }
 }
 
@@ -366,12 +231,10 @@ mod tests {
 
     #[test]
     fn test_variable_referenced_in_identifier() {
-        let expr = axle_ast::Expression::new(
-            ExpressionKind::Identifier("x".to_string()),
-            Span::new(0, 1),
-        );
-        assert!(variable_referenced_in_expr(&expr, "x"));
-        assert!(!variable_referenced_in_expr(&expr, "y"));
+        let expr =
+            axle_ast::Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1));
+        assert!(expr_walker::variable_referenced_in_expr(&expr, "x"));
+        assert!(!expr_walker::variable_referenced_in_expr(&expr, "y"));
     }
 
     #[test]
@@ -390,7 +253,7 @@ mod tests {
             },
             Span::new(0, 5),
         );
-        assert!(variable_referenced_in_expr(&expr, "x"));
-        assert!(!variable_referenced_in_expr(&expr, "y"));
+        assert!(expr_walker::variable_referenced_in_expr(&expr, "x"));
+        assert!(!expr_walker::variable_referenced_in_expr(&expr, "y"));
     }
 }

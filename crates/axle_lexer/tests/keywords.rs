@@ -1,39 +1,34 @@
 use axle_lexer::{tokenize, Token};
 
 #[test]
-fn test_var_keyword() {
-    let tokens = tokenize("var").unwrap();
-    assert_eq!(tokens[0].token, Token::Var);
+fn test_const_keyword() {
+    let tokens = tokenize("const").unwrap();
+    assert_eq!(tokens[0].token, Token::Const);
 }
 
 #[test]
-fn test_immut_keyword() {
-    let tokens = tokenize("immut").unwrap();
-    assert_eq!(tokens[0].token, Token::Immut);
+fn test_fn_keyword() {
+    let tokens = tokenize("fn").unwrap();
+    assert_eq!(tokens[0].token, Token::Fn);
 }
 
 #[test]
-fn test_mut_keyword() {
-    let tokens = tokenize("mut").unwrap();
-    assert_eq!(tokens[0].token, Token::Mut);
-}
-
-#[test]
-fn test_function_keyword() {
+fn test_function_is_identifier() {
+    // In TS-like syntax, "function" is not a keyword, it's an identifier
     let tokens = tokenize("function").unwrap();
-    assert_eq!(tokens[0].token, Token::Function);
+    assert_eq!(tokens[0].token, Token::Identifier("function".to_string()));
+}
+
+#[test]
+fn test_let_keyword() {
+    let tokens = tokenize("let").unwrap();
+    assert_eq!(tokens[0].token, Token::Let);
 }
 
 #[test]
 fn test_class_keyword() {
     let tokens = tokenize("class").unwrap();
     assert_eq!(tokens[0].token, Token::Class);
-}
-
-#[test]
-fn test_struct_keyword() {
-    let tokens = tokenize("struct").unwrap();
-    assert_eq!(tokens[0].token, Token::Struct);
 }
 
 #[test]
@@ -67,21 +62,17 @@ fn test_literal_keywords() {
 }
 
 #[test]
-fn test_type_keywords() {
-    let tokens = tokenize("i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool char string").unwrap();
+fn test_axle_primitive_types() {
+    let tokens = tokenize("i8 i16 i32 i64 f32 f64 boolean char string").unwrap();
     assert_eq!(tokens[0].token, Token::TypeI8);
     assert_eq!(tokens[1].token, Token::TypeI16);
     assert_eq!(tokens[2].token, Token::TypeI32);
     assert_eq!(tokens[3].token, Token::TypeI64);
-    assert_eq!(tokens[4].token, Token::TypeU8);
-    assert_eq!(tokens[5].token, Token::TypeU16);
-    assert_eq!(tokens[6].token, Token::TypeU32);
-    assert_eq!(tokens[7].token, Token::TypeU64);
-    assert_eq!(tokens[8].token, Token::TypeF32);
-    assert_eq!(tokens[9].token, Token::TypeF64);
-    assert_eq!(tokens[10].token, Token::TypeBool);
-    assert_eq!(tokens[11].token, Token::TypeChar);
-    assert_eq!(tokens[12].token, Token::TypeString);
+    assert_eq!(tokens[4].token, Token::TypeF32);
+    assert_eq!(tokens[5].token, Token::TypeF64);
+    assert_eq!(tokens[6].token, Token::TypeBoolean);
+    assert_eq!(tokens[7].token, Token::TypeChar);
+    assert_eq!(tokens[8].token, Token::TypeString);
 }
 
 #[test]
@@ -96,12 +87,13 @@ fn test_memory_keywords() {
 
 #[test]
 fn test_concurrency_keywords() {
-    let tokens = tokenize("spawn shared atomic volatile synchronized").unwrap();
+    let tokens = tokenize("spawn async await shared volatile synchronized").unwrap();
     assert_eq!(tokens[0].token, Token::Spawn);
-    assert_eq!(tokens[1].token, Token::Shared);
-    assert_eq!(tokens[2].token, Token::Atomic);
-    assert_eq!(tokens[3].token, Token::Volatile);
-    assert_eq!(tokens[4].token, Token::Synchronized);
+    assert_eq!(tokens[1].token, Token::Async);
+    assert_eq!(tokens[2].token, Token::Await);
+    assert_eq!(tokens[3].token, Token::Shared);
+    assert_eq!(tokens[4].token, Token::Volatile);
+    assert_eq!(tokens[5].token, Token::Synchronized);
 }
 
 #[test]
@@ -140,4 +132,39 @@ fn test_misc_keywords() {
     assert_eq!(tokens[2].token, Token::Of);
     assert_eq!(tokens[3].token, Token::In);
     assert_eq!(tokens[4].token, Token::Match);
+}
+
+#[test]
+fn test_async_keyword() {
+    let tokens = tokenize("async").unwrap();
+    assert_eq!(tokens[0].token, Token::Async);
+}
+
+#[test]
+fn test_await_keyword() {
+    let tokens = tokenize("await").unwrap();
+    assert_eq!(tokens[0].token, Token::Await);
+}
+
+#[test]
+fn test_qualifier_keywords() {
+    let tokens = tokenize("const static inline abstract").unwrap();
+    assert_eq!(tokens[0].token, Token::Const);
+    assert_eq!(tokens[1].token, Token::Static);
+    assert_eq!(tokens[2].token, Token::Inline);
+    assert_eq!(tokens[3].token, Token::Abstract);
+}
+
+#[test]
+fn test_visibility_keywords() {
+    let tokens = tokenize("public private protected").unwrap();
+    assert_eq!(tokens[0].token, Token::Public);
+    assert_eq!(tokens[1].token, Token::Private);
+    assert_eq!(tokens[2].token, Token::Protected);
+}
+
+#[test]
+fn test_finally_keyword() {
+    let tokens = tokenize("finally").unwrap();
+    assert_eq!(tokens[0].token, Token::Finally);
 }

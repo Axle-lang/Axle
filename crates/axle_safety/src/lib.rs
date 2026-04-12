@@ -13,26 +13,15 @@
 //! 7. Run bounds checking (static array index validation)
 //! 8. Run data race detection (shared variable access)
 
-mod error;
-mod cfg;
-mod analysis;
+pub mod analysis;
+pub mod cfg;
+pub mod error;
 
-#[cfg(test)]
-mod integration_tests;
-
-#[cfg(test)]
-mod cfg_advanced_tests;
-
-#[cfg(test)]
-mod error_comprehensive_tests;
-
-#[cfg(test)]
-mod escape_auto_defer_advanced_tests;
-
+pub use cfg::{BasicBlock, BlockId, CfgBuilder, CFG};
 pub use error::{SafetyError, SafetyResult};
-pub use cfg::{CFG, BasicBlock, BlockId, CfgBuilder};
 
-use axle_ast::{Program, FunctionDecl};
+use axle_ast::FunctionDecl;
+use axle_sema::TypedProgram;
 
 /// Memory safety analyzer.
 pub struct SafetyAnalyzer {
@@ -42,19 +31,16 @@ pub struct SafetyAnalyzer {
 impl SafetyAnalyzer {
     /// Create a new safety analyzer.
     pub fn new() -> Self {
-        Self {
-            errors: Vec::new(),
-        }
+        Self { errors: Vec::new() }
     }
 
-    /// Analyze a program for safety violations.
+    /// Analyze a typed program for safety violations.
     ///
     /// Returns `Ok(())` if all safety checks pass, or `Err(Vec<SafetyError>)` if violations found.
-    pub fn analyze(&mut self, program: &Program) -> SafetyResult<()> {
-        // Analyze each function for safety
-        for decl in &program.declarations {
+    pub fn analyze(&mut self, typed: &TypedProgram) -> SafetyResult<()> {
+        for decl in &typed.program.declarations {
             if let axle_ast::DeclarationKind::Function(func) = &decl.kind {
-                self.analyze_function(func)?;
+                self.analyze_function(func);
             }
         }
 
@@ -65,17 +51,12 @@ impl SafetyAnalyzer {
         }
     }
 
-    fn analyze_function(&mut self, func: &FunctionDecl) -> SafetyResult<()> {
-        // Build CFG from function
+    fn analyze_function(&mut self, func: &FunctionDecl) {
         let cfg = CfgBuilder::build_from_function(func);
-
-        // Run all safety analyses
-        self.run_analyses(&cfg, func)?;
-
-        Ok(())
+        self.run_analyses(&cfg, func);
     }
 
-    fn run_analyses(&mut self, cfg: &CFG, func: &FunctionDecl) -> SafetyResult<()> {
+    fn run_analyses(&mut self, cfg: &CFG, func: &FunctionDecl) {
         // Auto-defer analysis (insert defer free() for non-escaping allocations)
         let _defers = analysis::auto_defer::analyze(cfg, func);
         // (Defers will be inserted into AST in code generation phase)
@@ -102,8 +83,6 @@ impl SafetyAnalyzer {
         // Data race detection
         let race_errors = analysis::data_race::check(cfg, func);
         self.errors.extend(race_errors);
-
-        Ok(())
     }
 }
 

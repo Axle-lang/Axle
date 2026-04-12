@@ -1,17 +1,17 @@
-use axle_ast::Span as AstSpan;
-use axle_lexer::LexError;
+use axle_ast::LexError;
+use axle_ast::Span;
 use std::fmt;
 
 /// Parse error with position information
 #[derive(Debug, Clone)]
 pub struct ParseError {
     pub message: String,
-    pub span: AstSpan,
+    pub span: Span,
     pub hint: Option<String>,
 }
 
 impl ParseError {
-    pub fn new(message: impl Into<String>, span: AstSpan) -> Self {
+    pub fn new(message: impl Into<String>, span: Span) -> Self {
         Self {
             message: message.into(),
             span,
@@ -19,7 +19,7 @@ impl ParseError {
         }
     }
 
-    pub fn with_hint(message: impl Into<String>, span: AstSpan, hint: impl Into<String>) -> Self {
+    pub fn with_hint(message: impl Into<String>, span: Span, hint: impl Into<String>) -> Self {
         Self {
             message: message.into(),
             span,
@@ -44,20 +44,34 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-impl From<String> for ParseError {
-    fn from(msg: String) -> Self {
-        Self::new(msg, AstSpan::dummy())
+/// Convert Vec<LexError> to Vec<ParseError>, preserving all error locations
+pub fn lex_errors_to_parse_errors(errors: Vec<LexError>) -> Vec<ParseError> {
+    if errors.is_empty() {
+        vec![ParseError::new("Unknown lexer error", Span::dummy())]
+    } else {
+        errors
+            .into_iter()
+            .map(|e| ParseError::new(e.message, e.span))
+            .collect()
     }
 }
 
-impl From<Vec<LexError>> for ParseError {
-    fn from(errors: Vec<LexError>) -> Self {
-        let message = if errors.is_empty() {
-            "Unknown lexer error".to_string()
+/// Convert Vec<LexError> to a single ParseError, aggregating all errors in the message
+pub fn lex_errors_to_parse_error(errors: Vec<LexError>) -> ParseError {
+    if errors.is_empty() {
+        ParseError::new("Unknown lexer error", Span::dummy())
+    } else {
+        let first_error = &errors[0];
+        let message = if errors.len() == 1 {
+            first_error.message.clone()
         } else {
-            format!("Lexer error: {}", errors[0].message)
+            let mut msg = format!("Lexer errors:\n  {}", first_error.message);
+            for error in &errors[1..] {
+                msg.push_str(&format!("\n  {}", error.message));
+            }
+            msg
         };
-        Self::new(message, AstSpan::dummy())
+        ParseError::new(message, first_error.span)
     }
 }
 
@@ -67,7 +81,7 @@ mod tests {
 
     #[test]
     fn test_parse_error_creation() {
-        let error = ParseError::new("test error", AstSpan::new(0, 10));
+        let error = ParseError::new("test error", Span::new(0, 10));
         assert_eq!(error.message, "test error");
         assert_eq!(error.span.start, 0);
         assert_eq!(error.span.end, 10);
@@ -76,7 +90,7 @@ mod tests {
 
     #[test]
     fn test_parse_error_with_hint() {
-        let error = ParseError::with_hint("test error", AstSpan::new(0, 10), "try this");
+        let error = ParseError::with_hint("test error", Span::new(0, 10), "try this");
         assert_eq!(error.message, "test error");
         assert_eq!(error.hint, Some("try this".to_string()));
     }

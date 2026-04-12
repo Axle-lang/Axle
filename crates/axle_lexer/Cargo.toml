@@ -5,4 +5,4 @@ edition = "2021"
 
 [dependencies]
 logos.workspace = true
-ariadne.workspace = true
+axle_common = { path = "../axle_common" }

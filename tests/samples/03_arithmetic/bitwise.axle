@@ -1,0 +1,15 @@
+fn main() : void {
+    let a : i32 = 0xFF;
+    let b : i32 = 0x0F;
+
+    let and : i32 = a & b;
+    let or : i32 = a | b;
+    let xor : i32 = a ^ b;
+    let not : i32 = ~a;
+
+    let left : i32 = a << 4;
+    let right : i32 = a >> 2;
+
+    a++;
+    b--;
+}

@@ -3,4 +3,14 @@ name = "axle_stdlib"
 version.workspace = true
 edition = "2021"
 
+[lib]
+crate-type = ["staticlib", "rlib"]
+
 [dependencies]
+axle_runtime = { path = "../axle_runtime" }
+tokio = { version = "1", features = ["full"] }
+crossbeam-channel = "0.5"
+reqwest = { version = "0.11", features = ["json", "blocking"] }
+parking_lot = "0.12"
+thiserror = "1"
+libc = "0.2"

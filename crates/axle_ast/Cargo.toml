@@ -4,8 +4,5 @@ version.workspace = true
 edition = "2021"
 
 [dependencies]
-serde = { workspace = true, optional = true }
-
-[features]
-default = []
-serde = ["dep:serde"]
+axle_common = { path = "../axle_common" }
+axle_lexer = { path = "../axle_lexer" }
