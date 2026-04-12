@@ -26,6 +26,19 @@ impl crate::Analyzer {
     /// Type-check a single function declaration: open a named scope, bind
     /// parameters, check the body, then restore the enclosing context.
     fn check_function_body(&mut self, func: &axle_ast::FunctionDecl) -> SemanticResult<()> {
+        // Validate return type exists (span: use first param if available, else dummy)
+        let ret_span = func.params.first().map(|p| p.span).unwrap_or(axle_ast::Span::new(0, 0));
+        if let Err(e) = self.type_exists(&func.return_type, ret_span) {
+            self.errors.push(e);
+        }
+
+        // Validate parameter types exist
+        for param in &func.params {
+            if let Err(e) = self.type_exists(&param.param_type, param.span) {
+                self.errors.push(e);
+            }
+        }
+
         self.current_function_return_type = Some(func.return_type.clone());
         // Use a named function scope so `current_function()` resolves correctly.
         self.symbol_table.enter_function_scope(func.name.clone());
@@ -135,6 +148,13 @@ impl crate::Analyzer {
 
     /// Resolve the type of a variable declaration: explicit type or inferred from initializer.
     fn resolve_variable_type(&mut self, v: &axle_ast::VariableDecl) -> SemanticResult<AxleType> {
+        // Validate declared type exists (if present)
+        if let Some(declared_type) = &v.var_type {
+            if let Err(e) = self.type_exists(declared_type, v.span) {
+                self.errors.push(e);
+            }
+        }
+
         let mut symbol_type = v.var_type.clone().unwrap_or(AxleType::Inferred);
 
         if let Some(init) = &v.initializer {

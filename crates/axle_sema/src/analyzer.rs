@@ -147,6 +147,46 @@ impl Analyzer {
         }
     }
 
+    /// Extract inner type from Pointer/Nullable/Future/AsyncFuture.
+    fn extract_inner(ty: &AxleType) -> Option<&AxleType> {
+        match ty {
+            AxleType::Pointer(i) | AxleType::Nullable(i)
+            | AxleType::Future(i) | AxleType::AsyncFuture(i) => Some(i),
+            _ => None,
+        }
+    }
+
+    /// Check if a type exists: built-in types valid, Named types validated against symbol table.
+    fn type_exists(&self, ty: &AxleType, span: axle_ast::Span) -> Result<(), SemanticError> {
+        if ty.is_builtin() {
+            return Ok(());
+        }
+
+        if let AxleType::Named { name, .. } = ty {
+            return self.symbol_table.lookup(name).map(|_| ())
+                .ok_or_else(|| SemanticError::undefined_type(name, span));
+        }
+
+        if let AxleType::Array { element_type, .. } = ty {
+            return self.type_exists(element_type, span);
+        }
+
+        if let AxleType::Tuple(types) = ty {
+            return types.iter().try_for_each(|t| self.type_exists(t, span));
+        }
+
+        if let AxleType::Function { params, return_type, .. } = ty {
+            params.iter().try_for_each(|p| self.type_exists(p, span))?;
+            return self.type_exists(return_type, span);
+        }
+
+        if let Some(inner) = Self::extract_inner(ty) {
+            return self.type_exists(inner, span);
+        }
+
+        unreachable!()
+    }
+
     /// Infer the element type of an iterable for loop iteration.
     ///
     /// Extracts the element type from:

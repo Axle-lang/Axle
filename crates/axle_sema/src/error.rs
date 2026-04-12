@@ -17,6 +17,7 @@ pub enum ErrorCode {
     E0011, // Cannot dereference non-pointer
     E0012, // Shared without lock
     E0013, // Continue outside loop
+    E0014, // Undefined type
 }
 
 impl fmt::Display for ErrorCode {
@@ -189,6 +190,15 @@ impl SemanticError {
             "Cannot access shared variable without synchronized block",
             span,
             "Wrap access in: synchronized { ... }",
+        )
+    }
+
+    /// Create an undefined type error
+    pub fn undefined_type(type_name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0014,
+            format!("Undefined type: {}", type_name),
+            span,
         )
     }
 }

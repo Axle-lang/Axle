@@ -271,6 +271,30 @@ mod comprehensive_tests {
         assert!(result.is_err());
     }
 
+    #[test]
+    fn test_undefined_type_in_variable_declaration() {
+        let result = analyze_code("fn main() : void { let x : int = 42; }");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_undefined_type_in_function_parameter() {
+        let result = analyze_code("fn add(a : int, b : i32) : i32 { return a + b; }");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_undefined_type_in_function_return() {
+        let result = analyze_code("fn getValue() : int { return 42; }");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_user_defined_struct_type_is_valid() {
+        let result = analyze_code("struct Point { x : i32, y : i32 } fn main() : void { let p : Point = new Point(); }");
+        assert!(result.is_ok());
+    }
+
     // ============ ADDITIONAL ERROR CASE TESTS (for comprehensive coverage) ============
 
     #[test]
