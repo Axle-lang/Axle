@@ -2,112 +2,80 @@
 /// Real implementations in axle_stdlib Rust crate
 
 class File {
-    string path,
+    path : string,
 
-    function exists() : bool {
-        return true;  // FFI: calls axle_stdlib::io::File::exists
-    }
+    native fn exists() : bool;
 
-    long length() {
-        return 0;  // FFI: calls axle_stdlib::io::File::len
-    }
+    native fn length() : long;
 
-    function delete() : void throws IOException {
-        // FFI: calls axle_stdlib::io::File::delete
-    }
+    native fn delete() : void throws IOException;
 
-    function read_all() : string throws IOException {
-        return "";  // FFI: calls axle_stdlib::io::File::read_all
-    }
+    native fn readAll() : string throws IOException;
 
-    function write_all(string content) : void throws IOException {
-        // FFI: calls axle_stdlib::io::File::write_all
-    }
+    native fn writeAll(content : string) : void throws IOException;
 }
 
 class BufferedReader {
-    object inner,
+    inner : object,
 
-    function read_line() : string throws IOException {
-        return "";  // FFI: calls axle_stdlib::io::BufferedReader::read_line
-    }
+    native fn readLine() : string throws IOException;
 
-    function read_all() : string throws IOException {
-        return "";  // FFI: calls axle_stdlib::io::BufferedReader::read_all
-    }
+    native fn readAll() : string throws IOException;
 
-    function close() : void throws IOException {
-        // FFI: calls axle_stdlib::io::BufferedReader::close
-    }
+    native fn close() : void throws IOException;
 }
 
 class BufferedWriter {
-    object inner,
+    inner : object,
 
-    function write_string(string content) : void throws IOException {
-        // FFI: calls axle_stdlib::io::BufferedWriter::write_string
-    }
+    native fn writeString(content : string) : void throws IOException;
 
-    function write_line(string content) : void throws IOException {
-        // FFI: calls axle_stdlib::io::BufferedWriter::write_line
-    }
+    native fn writeLine(content : string) : void throws IOException;
 
-    function flush() : void throws IOException {
-        // FFI: calls axle_stdlib::io::BufferedWriter::flush
-    }
+    native fn flush() : void throws IOException;
 
-    function close() : void throws IOException {
-        // FFI: calls axle_stdlib::io::BufferedWriter::close
-    }
+    native fn close() : void throws IOException;
 }
 
 class PrintWriter {
-    object inner,
+    inner : object,
 
-    function print(string text) : void throws IOException {
-        // FFI: calls axle_stdlib::io::PrintWriter::print
-    }
+    native fn print(text : string) : void throws IOException;
 
-    function println(string text) : void throws IOException {
-        // FFI: calls axle_stdlib::io::PrintWriter::println
-    }
+    native fn println(text : string) : void throws IOException;
 
-    function printf(string format) : void throws IOException {
-        // FFI: calls axle_stdlib::io::PrintWriter::printf
-    }
+    native fn printf(format : string) : void throws IOException;
 
-    function close() : void throws IOException {
-        // FFI
-    }
+    native fn close() : void throws IOException;
 }
 
 /// Factory functions (parsed as top-level)
-function file_new(string path) : File {
-    File f = new File();
+fn fileNew(path : string) : File {
+    let f : File = new File();
     f.path = path;
     return f;
 }
 
-function buffered_reader_new(object stream) : BufferedReader {
-    BufferedReader br = new BufferedReader();
+fn bufferedReaderNew(stream : object) : BufferedReader {
+    let br : BufferedReader = new BufferedReader();
     br.inner = stream;
     return br;
 }
 
-function buffered_writer_new(object stream) : BufferedWriter {
-    BufferedWriter bw = new BufferedWriter();
+fn bufferedWriterNew(stream : object) : BufferedWriter {
+    let bw : BufferedWriter = new BufferedWriter();
     bw.inner = stream;
     return bw;
 }
 
-function print_writer_new() : PrintWriter {
-    PrintWriter pw = new PrintWriter();
+fn printWriterNew() : PrintWriter {
+    let pw : PrintWriter = new PrintWriter();
     return pw;
 }
 
 /// Exceptions would be defined here (parser doesn't support exception declarations yet)
 /// IOException, FileNotFoundException are implicit when methods throw them
 
-void main() {
+fn main() : void {
     // Stdlib module - not meant to be executed
 }

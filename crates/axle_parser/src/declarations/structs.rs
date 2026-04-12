@@ -43,19 +43,26 @@ impl Parser {
             } else {
                 // Check for async before function
                 let is_async = self.match_token(&Token::Async);
-                if self.is_function_declaration() {
-                    match self.parse_function_decl(is_async)? {
-                        DeclarationKind::Function(method) => {
-                            members.push(ClassMember::Method(method));
-                        }
-                        _ => {
-                            return Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS));
-                        }
-                    }
+
+                // Use fn syntax if we see 'native' or 'fn', otherwise try type-first syntax
+                let decl = if self.check(&Token::Native) || self.check(&Token::Fn) {
+                    self.parse_fn_function_decl(is_async)?
+                } else if self.is_function_declaration() {
+                    self.parse_function_decl(is_async)?
                 } else {
                     self.deny_async(is_async, "field")?;
                     let field = self.parse_class_field()?;
                     members.push(ClassMember::Field(field));
+                    continue;
+                };
+
+                match decl {
+                    DeclarationKind::Function(method) => {
+                        members.push(ClassMember::Method(method));
+                    }
+                    _ => {
+                        return Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS));
+                    }
                 }
             }
         }

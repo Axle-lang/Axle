@@ -17,6 +17,7 @@ impl Parser {
         return_type: AxleType,
         generic_params: Vec<axle_ast::GenericParam>,
         is_async: bool,
+        is_native: bool,
         check_where: bool,
     ) -> Result<DeclarationKind, ParseError> {
         let throws = if self.match_token(&Token::Throws) {
@@ -35,7 +36,13 @@ impl Parser {
             }
         }
 
-        let body = self.parse_block()?;
+        let body = if is_native {
+            // Native functions have empty bodies and are terminated with semicolon
+            self.expect(Token::Semicolon)?;
+            axle_ast::Block::empty(self.current_span())
+        } else {
+            self.parse_block()?
+        };
 
         Ok(DeclarationKind::Function(FunctionDecl {
             name,
@@ -45,15 +52,18 @@ impl Parser {
             throws,
             is_synchronized: false,
             is_async,
+            is_native,
             generic_params,
         }))
     }
 
     /// Example: fn add(a: i32, b: i32) : i32 { return a + b; }
+    /// Or: native fn exists() : bool;
     pub(crate) fn parse_fn_function_decl(
         &mut self,
         is_async: bool,
     ) -> Result<DeclarationKind, ParseError> {
+        let is_native = self.match_token(&Token::Native);
         self.expect(Token::Fn)?;
         let name = self.expect_identifier()?;
         let generic_params = self.maybe_parse_generic_params()?;
@@ -69,7 +79,7 @@ impl Parser {
             AxleType::Void
         };
 
-        self.build_function_decl(name, params, return_type, generic_params, is_async, false)
+        self.build_function_decl(name, params, return_type, generic_params, is_async, is_native, false)
     }
 
     /// Parse function declaration with type-first syntax.
@@ -78,6 +88,7 @@ impl Parser {
         is_async: bool,
     ) -> Result<DeclarationKind, ParseError> {
         // Type-first syntax: returnType name(params) [used for variables, class methods]
+        // Native not supported in type-first syntax; use "fn" syntax for native functions
         let return_type = self.parse_type()?;
         let name = self.expect_identifier()?;
         let generic_params = self.maybe_parse_generic_params()?;
@@ -86,7 +97,7 @@ impl Parser {
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
 
-        self.build_function_decl(name, params, return_type, generic_params, is_async, true)
+        self.build_function_decl(name, params, return_type, generic_params, is_async, false, true)
     }
 
     /// Parse parameter list

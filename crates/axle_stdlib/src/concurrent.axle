@@ -2,232 +2,130 @@
 /// Real implementations in axle_stdlib Rust crate
 
 interface Runnable {
-    function run() : void;
+    run() : void;
 }
 
 class Thread {
-    object runnable,
-    string name,
-    bool started,
-    bool alive,
+    runnable : object,
+    name : string,
+    started : bool,
+    alive : bool,
 
-    void start() {
-        // FFI
-        started = true;
-        alive = true;
-    }
+    native fn start() : void;
 
-    function join() : void throws InterruptedException {
-        // FFI
-    }
+    native fn join() : void throws InterruptedException;
 
-    function join_with_timeout(long millis) : void throws InterruptedException {
-        // FFI
-    }
+    native fn joinWithTimeout(millis : long) : void throws InterruptedException;
 
-    string get_name() {
-        return name;
-    }
+    native fn getName() : string;
 
-    function is_alive() : bool {
-        return alive;
-    }
+    native fn isAlive() : bool;
 
-    long get_id() {
-        return 0;  // FFI
-    }
+    native fn getId() : long;
 
-    function is_daemon() : bool {
-        return false;
-    }
+    native fn isDaemon() : bool;
 
-    void set_daemon(bool daemon) {
-        // FFI
-    }
+    native fn setDaemon(daemon : bool) : void;
 }
 
 class ReentrantLock {
-    bool locked,
-    object owner,
+    locked : bool,
+    owner : object,
 
-    void lock() {
-        // FFI
-        locked = true;
-    }
+    native fn lock() : void;
 
-    function try_lock() : bool {
-        if (!locked) {
-            locked = true;
-            return true;
-        }
-        return false;
-    }
+    native fn tryLock() : bool;
 
-    void unlock() {
-        // FFI
-        locked = false;
-    }
+    native fn unlock() : void;
 
-    function is_locked() : bool {
-        return locked;
-    }
+    native fn isLocked() : bool;
 }
 
 interface Condition {
-    function wait_for() : void throws InterruptedException;
-    function wait_for_millis(long millis) : void throws InterruptedException;
-    function signal() : void;
-    function signal_all() : void;
+    waitFor() : void throws InterruptedException;
+    waitForMillis(millis : long) : void throws InterruptedException;
+    signal() : void;
+    signalAll() : void;
 }
 
 interface Channel {
-    function send(object value) : void throws InterruptedException;
-    function receive() : object throws InterruptedException;
-    function try_send(object value) : bool;
-    function try_receive() : object;
-    function close() : void;
+    send(value : object) : void throws InterruptedException;
+    receive() : object throws InterruptedException;
+    trySend(value : object) : bool;
+    tryReceive() : object;
+    close() : void;
 }
 
 class UnboundedChannel implements Channel {
-    object queue,
-    bool closed,
+    queue : object,
+    closed : bool,
 
-    function send(object value) : void throws InterruptedException {
-        if (closed) {
-            throw new RuntimeException("Channel is closed");
-        }
-        // FFI
-    }
+    native fn send(value : object) : void throws InterruptedException;
 
-    function receive() : object throws InterruptedException {
-        // FFI
-        return null;
-    }
+    native fn receive() : object throws InterruptedException;
 
-    function try_send(object value) : bool {
+    fn trySend(value : object) : bool {
         if (closed) {
             return false;
         }
-        return true;  // FFI
-    }
-
-    function try_receive() : object {
-        return null;  // FFI
-    }
-
-    void close() {
-        // FFI
-        closed = true;
-    }
-}
-
-class BoundedChannel implements Channel {
-    object queue,
-    int capacity,
-    int size,
-    bool closed,
-
-    function send(object value) : void throws InterruptedException {
-        if (closed) {
-            throw new RuntimeException("Channel is closed");
-        }
-        if (size >= capacity) {
-            // Would block
-        }
-        size = size + 1;
-        // FFI
-    }
-
-    function receive() : object throws InterruptedException {
-        if (size == 0 && closed) {
-            return null;
-        }
-        if (size == 0) {
-            // Would block
-        }
-        size = size - 1;
-        // FFI
-        return null;
-    }
-
-    function try_send(object value) : bool {
-        if (closed || size >= capacity) {
-            return false;
-        }
-        size = size + 1;
         return true;
     }
 
-    function try_receive() : object {
-        if (size == 0) {
-            return null;
-        }
-        size = size - 1;
-        return null;  // FFI
-    }
+    native fn tryReceive() : object;
 
-    void close() {
-        // FFI
-        closed = true;
-    }
+    native fn close() : void;
+}
+
+class BoundedChannel implements Channel {
+    queue : object,
+    capacity : int,
+    size : int,
+    closed : bool,
+
+    native fn send(value : object) : void throws InterruptedException;
+
+    native fn receive() : object throws InterruptedException;
+
+    native fn trySend(value : object) : bool;
+
+    native fn tryReceive() : object;
+
+    native fn close() : void;
 }
 
 interface Executor {
-    function execute(Runnable task) : void;
+    execute(task : Runnable) : void;
 }
 
 class ThreadPoolExecutor implements Executor {
-    int core_threads,
-    int max_threads,
-    object queue,
+    coreThreads : int,
+    maxThreads : int,
+    queue : object,
 
-    void execute(Runnable task) {
-        // FFI
-    }
+    native fn execute(task : Runnable) : void;
 
-    void shutdown() {
-        // FFI
-    }
+    native fn shutdown() : void;
 
-    function await_termination() : void throws InterruptedException {
-        // FFI
-    }
+    native fn awaitTermination() : void throws InterruptedException;
 }
 
 class AtomicInteger {
-    int value,
+    value : int,
 
-    int get() {
-        return value;  // FFI
-    }
+    native fn get() : int;
 
-    void set(int new_value) {
-        // FFI
-        value = new_value;
-    }
+    native fn set(newValue : int) : void;
 
-    int increment() {
-        value = value + 1;
-        // FFI
-        return value;
-    }
+    native fn increment() : int;
 
-    int decrement() {
-        value = value - 1;
-        // FFI
-        return value;
-    }
+    native fn decrement() : int;
 
-    int add_and_get(int delta) {
-        value = value + delta;
-        // FFI
-        return value;
-    }
+    native fn addAndGet(delta : int) : int;
 }
 
 /// Factory functions
-function thread_new(object task) : Thread {
-    Thread t = new Thread();
+fn threadNew(task : object) : Thread {
+    let t : Thread = new Thread();
     t.runnable = task;
     t.name = "Thread";
     t.started = false;
@@ -235,48 +133,48 @@ function thread_new(object task) : Thread {
     return t;
 }
 
-function thread_new_with_name(object task, string thread_name) : Thread {
-    Thread t = new Thread();
+fn threadNewWithName(task : object, threadName : string) : Thread {
+    let t : Thread = new Thread();
     t.runnable = task;
-    t.name = thread_name;
+    t.name = threadName;
     t.started = false;
     t.alive = false;
     return t;
 }
 
-function reentrant_lock_new() : ReentrantLock {
-    ReentrantLock lock = new ReentrantLock();
+fn reentrantLockNew() : ReentrantLock {
+    let lock : ReentrantLock = new ReentrantLock();
     lock.locked = false;
     return lock;
 }
 
-function unbounded_channel_new() : UnboundedChannel {
-    UnboundedChannel ch = new UnboundedChannel();
+fn unboundedChannelNew() : UnboundedChannel {
+    let ch : UnboundedChannel = new UnboundedChannel();
     ch.closed = false;
     return ch;
 }
 
-function bounded_channel_new(int cap) : BoundedChannel {
-    BoundedChannel ch = new BoundedChannel();
+fn boundedChannelNew(cap : int) : BoundedChannel {
+    let ch : BoundedChannel = new BoundedChannel();
     ch.capacity = cap;
     ch.size = 0;
     ch.closed = false;
     return ch;
 }
 
-function thread_pool_executor_new(int core, int max) : ThreadPoolExecutor {
-    ThreadPoolExecutor pool = new ThreadPoolExecutor();
-    pool.core_threads = core;
-    pool.max_threads = max;
+fn threadPoolExecutorNew(core : int, max : int) : ThreadPoolExecutor {
+    let pool : ThreadPoolExecutor = new ThreadPoolExecutor();
+    pool.coreThreads = core;
+    pool.maxThreads = max;
     return pool;
 }
 
-function atomic_integer_new(int initial) : AtomicInteger {
-    AtomicInteger ai = new AtomicInteger();
+fn atomicIntegerNew(initial : int) : AtomicInteger {
+    let ai : AtomicInteger = new AtomicInteger();
     ai.value = initial;
     return ai;
 }
 
-void main() {
+fn main() : void {
     // Stdlib module
 }

@@ -2,103 +2,69 @@
 /// Real implementations in axle_stdlib Rust crate
 
 class Socket {
-    string host,
-    int port,
-    bool connected,
+    host : string,
+    port : int,
+    connected : bool,
 
-    function connect() : void throws IOException {
-        // FFI: calls axle_stdlib::net::Socket::connect
-        connected = true;
-    }
+    native fn connect() : void throws IOException;
 
-    function get_input_stream() : object throws IOException {
-        return null;  // FFI
-    }
+    native fn getInputStream() : object throws IOException;
 
-    function get_output_stream() : object throws IOException {
-        return null;  // FFI
-    }
+    native fn getOutputStream() : object throws IOException;
 
-    function is_connected() : bool {
-        return connected;
-    }
+    native fn isConnected() : bool;
 
-    string get_inet_address() {
-        return host;
-    }
+    native fn getInetAddress() : string;
 
-    int get_port() {
-        return port;
-    }
+    native fn getPort() : int;
 
-    function close() : void throws IOException {
-        // FFI
-        connected = false;
-    }
+    native fn close() : void throws IOException;
 }
 
 class ServerSocket {
-    int port,
-    bool listening,
+    port : int,
+    listening : bool,
 
-    function bind() : void throws IOException {
-        // FFI
-        listening = true;
-    }
+    native fn bind() : void throws IOException;
 
-    function accept() : Socket throws IOException {
-        return null;  // FFI
-    }
+    native fn accept() : Socket throws IOException;
 
-    int get_local_port() {
-        return port;
-    }
+    native fn getLocalPort() : int;
 
-    function close() : void throws IOException {
-        // FFI
-        listening = false;
-    }
+    native fn close() : void throws IOException;
 }
 
 class HttpClient {
-    function get(string url) : string throws IOException {
-        return "";  // FFI
-    }
+    native fn get(url : string) : string throws IOException;
 
-    function post(string url, string body) : string throws IOException {
-        return "";  // FFI
-    }
+    native fn post(url : string, body : string) : string throws IOException;
 
-    function put(string url, string body) : string throws IOException {
-        return "";  // FFI
-    }
+    native fn put(url : string, body : string) : string throws IOException;
 
-    function delete(string url) : string throws IOException {
-        return "";  // FFI
-    }
+    native fn delete(url : string) : string throws IOException;
 }
 
 /// Factory functions
-function socket_new(string hostname, int port_num) : Socket {
-    Socket s = new Socket();
+fn socketNew(hostname : string, portNum : int) : Socket {
+    let s : Socket = new Socket();
     s.host = hostname;
-    s.port = port_num;
+    s.port = portNum;
     s.connected = false;
     return s;
 }
 
-function server_socket_new(int port_num) : ServerSocket {
-    ServerSocket ss = new ServerSocket();
-    ss.port = port_num;
+fn serverSocketNew(portNum : int) : ServerSocket {
+    let ss : ServerSocket = new ServerSocket();
+    ss.port = portNum;
     ss.listening = false;
     return ss;
 }
 
-function http_client_new() : HttpClient {
-    HttpClient client = new HttpClient();
+fn httpClientNew() : HttpClient {
+    let client : HttpClient = new HttpClient();
     return client;
 }
 
-void main() {
+fn main() : void {
     // Stdlib module
 }

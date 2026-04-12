@@ -11,6 +11,7 @@ fn create_function_with_body(statements: Vec<Statement>) -> FunctionDecl {
         throws: vec![],
         is_synchronized: false,
         is_async: false,
+        is_native: false,
         generic_params: vec![],
     }
 }

@@ -975,6 +975,7 @@ fn test_decl_function_simple() {
         throws: vec![],
         is_synchronized: false,
         is_async: false,
+            is_native: false,
         generic_params: vec![],
     };
     let decl = Declaration::new(
@@ -1010,6 +1011,7 @@ fn test_decl_function_with_params() {
         throws: vec![],
         is_synchronized: false,
         is_async: false,
+            is_native: false,
         generic_params: vec![],
     };
     let decl = Declaration::new(

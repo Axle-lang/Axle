@@ -76,6 +76,7 @@ pub struct FunctionDecl {
     pub throws: Vec<AxleType>,
     pub is_synchronized: bool,
     pub is_async: bool,
+    pub is_native: bool,
     pub generic_params: Vec<GenericParam>,
 }
 
@@ -264,6 +265,7 @@ mod tests {
             throws: vec![],
             is_synchronized: false,
             is_async: false,
+            is_native: false,
             generic_params: vec![],
         };
         let decl = Declaration::new(
@@ -326,6 +328,7 @@ mod tests {
             throws: vec![],
             is_synchronized: false,
             is_async: false,
+            is_native: false,
             generic_params: vec![],
         };
         assert_eq!(func.name, "add");

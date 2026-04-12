@@ -5,84 +5,105 @@
 
 interface Iterator<T> {
     /// Check if more elements
-    function has_next() : bool;
+    hasNext() : bool;
 
     /// Get next element
-    function next() : T;
+    next() : T;
 
     /// Remove current element
-    function remove() : void throws UnsupportedOperationException;
+    remove() : void throws UnsupportedOperationException;
 }
 
 // ============ COLLECTION ============
 
 interface Collection<T> {
     /// Add element
-    function add(T element) : bool;
+    add(element : T) : bool;
 
     /// Remove element
-    function remove(T element) : bool;
+    remove(element : T) : bool;
 
     /// Clear all elements
-    function clear() : void;
+    clear() : void;
 
     /// Check if contains element
-    function contains(T element) : bool;
+    contains(element : T) : bool;
 
     /// Get collection size
-    function size() : int;
+    size() : int;
 
     /// Check if empty
-    function is_empty() : bool;
+    isEmpty() : bool;
 
     /// Get iterator
-    function iterator() : Iterator<T>;
+    iterator() : Iterator<T>;
 }
 
 // ============ LIST ============
 
-interface List<T> extends Collection<T> {
+interface List<T> {
+    /// Add element
+    add(element : T) : bool;
+
+    /// Remove element
+    remove(element : T) : bool;
+
+    /// Clear all elements
+    clear() : void;
+
+    /// Check if contains element
+    contains(element : T) : bool;
+
+    /// Get collection size
+    size() : int;
+
+    /// Check if empty
+    isEmpty() : bool;
+
+    /// Get iterator
+    iterator() : Iterator<T>;
+
     /// Get element at index
-    function get(int index) : T throws IndexOutOfBoundsException;
+    get(index : int) : T throws IndexOutOfBoundsException;
 
     /// Set element at index
-    function set(int index, T element) : T throws IndexOutOfBoundsException;
+    set(index : int, element : T) : T throws IndexOutOfBoundsException;
 
     /// Add at index
-    function add_at(int index, T element) : void throws IndexOutOfBoundsException;
+    addAt(index : int, element : T) : void throws IndexOutOfBoundsException;
 
     /// Remove at index
-    function remove_at(int index) : T throws IndexOutOfBoundsException;
+    removeAt(index : int) : T throws IndexOutOfBoundsException;
 
     /// Find index of element
-    function index_of(T element) : int;
+    indexOf(element : T) : int;
 
     /// Get sublist
-    function sub_list(int from, int to) : List<T> throws IndexOutOfBoundsException;
+    subList(start : int, end : int) : List<T> throws IndexOutOfBoundsException;
 }
 
 // ============ ARRAYLIST ============
 
 class ArrayList<T> implements List<T> {
-    object elements,  // Internal array
-    int size,
-    int capacity,
+    elements : object,  // Internal array
+    size : int,
+    capacity : int,
 
-    function new() : ArrayList<T> {
-        ArrayList<T> list = new ArrayList<T>();
+    fn new() : ArrayList<T> {
+        let list : ArrayList<T> = new ArrayList<T>();
         list.capacity = 10;
         list.size = 0;
         return list;
     }
 
-    function new_with_capacity(int initial_capacity) : ArrayList<T> {
-        ArrayList<T> list = new ArrayList<T>();
-        list.capacity = initial_capacity;
+    fn newWithCapacity(initialCapacity : int) : ArrayList<T> {
+        let list : ArrayList<T> = new ArrayList<T>();
+        list.capacity = initialCapacity;
         list.size = 0;
         return list;
     }
 
-    function add(T element) : bool {
+    fn add(element : T) : bool {
         // Grow capacity if needed
         if (size >= capacity) {
             capacity = capacity * 2;
@@ -91,31 +112,31 @@ class ArrayList<T> implements List<T> {
         return true;
     }
 
-    function remove(T element) : bool {
+    fn remove(T element) : bool {
         return false;  // Stub
     }
 
-    void clear() {
+    fn clear() : void {
         size = 0;
     }
 
-    function contains(T element) : bool {
+    fn contains(element : T) : bool {
         return false;  // Stub
     }
 
-    int size() {
+    fn size() : int {
         return size;
     }
 
-    function is_empty() : bool {
+    fn isEmpty() : bool {
         return size == 0;
     }
 
-    function iterator() : Iterator<T> {
+    fn iterator() : Iterator<T> {
         return null;  // Stub
     }
 
-    function get(int index) : T throws IndexOutOfBoundsException {
+    fn get(index : int) : T throws IndexOutOfBoundsException {
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException(
                 "Index " + index + " out of bounds for size " + size
@@ -124,21 +145,21 @@ class ArrayList<T> implements List<T> {
         return null;  // Stub - would access elements[index]
     }
 
-    function set(int index, T element) : T throws IndexOutOfBoundsException {
+    fn set(index : int, element : T) : T throws IndexOutOfBoundsException {
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException("");
         }
         return null;  // Stub - would return old value
     }
 
-    function add_at(int index, T element) : void throws IndexOutOfBoundsException {
+    fn addAt(index : int, element : T) : void throws IndexOutOfBoundsException {
         if (index < 0 || index > size) {
             throw new IndexOutOfBoundsException("");
         }
         size = size + 1;
     }
 
-    function remove_at(int index) : T throws IndexOutOfBoundsException {
+    fn removeAt(index : int) : T throws IndexOutOfBoundsException {
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException("");
         }
@@ -146,11 +167,11 @@ class ArrayList<T> implements List<T> {
         return null;  // Stub
     }
 
-    int index_of(T element) {
+    fn indexOf(element : T) : int {
         return -1;  // Stub
     }
 
-    function sub_list(int from, int to) : List<T> throws IndexOutOfBoundsException {
+    fn subList(start : int, end : int) : List<T> throws IndexOutOfBoundsException {
         return null;  // Stub
     }
 }
@@ -158,65 +179,65 @@ class ArrayList<T> implements List<T> {
 // ============ LINKEDLIST ============
 
 class LinkedList<T> implements List<T> {
-    object head,  // Node pointer
-    int size,
+    head : object,  // Node pointer
+    size : int,
 
-    function new() : LinkedList<T> {
-        LinkedList<T> list = new LinkedList<T>();
+    fn new() : LinkedList<T> {
+        let list : LinkedList<T> = new LinkedList<T>();
         list.head = null;
         list.size = 0;
         return list;
     }
 
-    function add(T element) : bool {
+    fn add(element : T) : bool {
         size = size + 1;
         return true;
     }
 
-    function remove(T element) : bool {
+    fn remove(element : T) : bool {
         return false;  // Stub
     }
 
-    void clear() {
+    fn clear() : void {
         head = null;
         size = 0;
     }
 
-    function contains(T element) : bool {
+    fn contains(element : T) : bool {
         return false;  // Stub
     }
 
-    int size() {
+    fn size() : int {
         return size;
     }
 
-    function is_empty() : bool {
+    fn isEmpty() : bool {
         return size == 0;
     }
 
-    function iterator() : Iterator<T> {
+    fn iterator() : Iterator<T> {
         return null;  // Stub
     }
 
-    function get(int index) : T throws IndexOutOfBoundsException {
+    fn get(index : int) : T throws IndexOutOfBoundsException {
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException("");
         }
         return null;  // Stub
     }
 
-    function set(int index, T element) : T throws IndexOutOfBoundsException {
+    fn set(index : int, element : T) : T throws IndexOutOfBoundsException {
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException("");
         }
         return null;  // Stub
     }
 
-    function add_at(int index, T element) : void throws IndexOutOfBoundsException {
+    fn addAt(index : int, element : T) : void throws IndexOutOfBoundsException {
         size = size + 1;
     }
 
-    function remove_at(int index) : T throws IndexOutOfBoundsException {
+    fn removeAt(index : int) : T throws IndexOutOfBoundsException {
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException("");
         }
@@ -224,11 +245,11 @@ class LinkedList<T> implements List<T> {
         return null;  // Stub
     }
 
-    int index_of(T element) {
+    fn indexOf(element : T) : int {
         return -1;  // Stub
     }
 
-    function sub_list(int from, int to) : List<T> throws IndexOutOfBoundsException {
+    fn subList(start : int, end : int) : List<T> throws IndexOutOfBoundsException {
         return null;  // Stub
     }
 }
@@ -237,138 +258,153 @@ class LinkedList<T> implements List<T> {
 
 interface Map<K, V> {
     /// Add key-value pair
-    function put(K key, V value) : V;
+    put(key : K, value : V) : V;
 
     /// Get value by key
-    function get(K key) : V;
+    get(key : K) : V;
 
     /// Remove by key
-    function remove(K key) : V;
+    remove(key : K) : V;
 
     /// Check if key exists
-    function contains_key(K key) : bool;
+    containsKey(key : K) : bool;
 
     /// Get all keys
-    function key_set() : Set<K>;
+    keySet() : Set<K>;
 
     /// Get all values
-    function values() : Collection<V>;
+    values() : Collection<V>;
 
     /// Get entries
-    function entry_set() : Set<object>;
+    entrySet() : Set<object>;
 
     /// Clear map
-    function clear() : void;
+    clear() : void;
 
     /// Size
-    function size() : int;
+    size() : int;
 
     /// Check if empty
-    function is_empty() : bool;
+    isEmpty() : bool;
 }
 
 // ============ HASHMAP ============
 
 class HashMap<K, V> implements Map<K, V> {
-    object buckets,  // Hash table
-    int size,
-    int capacity,
+    buckets : object,  // Hash table
+    size : int,
+    capacity : int,
 
-    function new() : HashMap<K, V> {
-        HashMap<K, V> map = new HashMap<K, V>();
+    fn new() : HashMap<K, V> {
+        let map : HashMap<K, V> = new HashMap<K, V>();
         map.capacity = 16;
         map.size = 0;
         return map;
     }
 
-    function put(K key, V value) : V {
+    fn put(key : K, value : V) : V {
         size = size + 1;
         return null;  // Stub - would return old value or null
     }
 
-    function get(K key) : V {
+    fn get(key : K) : V {
         return null;  // Stub
     }
 
-    function remove(K key) : V {
+    fn remove(key : K) : V {
         size = size - 1;
         return null;  // Stub
     }
 
-    function contains_key(K key) : bool {
+    fn containsKey(key : K) : bool {
         return false;  // Stub
     }
 
-    function key_set() : Set<K> {
+    fn keySet() : Set<K> {
         return null;  // Stub
     }
 
-    function values() : Collection<V> {
+    fn values() : Collection<V> {
         return null;  // Stub
     }
 
-    function entry_set() : Set<object> {
+    fn entrySet() : Set<object> {
         return null;  // Stub
     }
 
-    void clear() {
+    fn clear() : void {
         size = 0;
     }
 
-    int size() {
+    fn size() : int {
         return size;
     }
 
-    function is_empty() : bool {
+    fn isEmpty() : bool {
         return size == 0;
     }
 }
 
 // ============ SET ============
 
-interface Set<T> extends Collection<T> {
-    /// Check if contains
-    function contains(T element) : bool;
+interface Set<T> {
+    /// Add element
+    add(element : T) : bool;
+
+    /// Remove element
+    remove(element : T) : bool;
+
+    /// Clear all elements
+    clear() : void;
+
+    /// Check if contains element
+    contains(element : T) : bool;
+
+    /// Get collection size
+    size() : int;
+
+    /// Check if empty
+    isEmpty() : bool;
 
     /// Get iterator
-    function iterator() : Iterator<T>;
+    iterator() : Iterator<T>;
 }
 
 // ============ HASHSET ============
 
 class HashSet<T> implements Set<T> {
-    object map,  // Use HashMap internally
+    map : object,  // Use HashMap internally
 
-    function new() : HashSet<T> {
-        HashSet<T> set = new HashSet<T>();
+    fn new() : HashSet<T> {
+        let set : HashSet<T> = new HashSet<T>();
         return set;
     }
 
-    function add(T element) : bool {
+    fn add(element : T) : bool {
         return true;  // Stub
     }
 
-    function remove(T element) : bool {
+    fn remove(element : T) : bool {
         return false;  // Stub
     }
 
-    void clear() {
+    fn clear() : void {
         // Stub
     }
 
-    function contains(T element) : bool {
+    fn contains(element : T) : bool {
         return false;  // Stub
     }
 
-    int size() {
+    fn size() : int {
         return 0;  // Stub
     }
 
-    function is_empty() : bool {
+    fn isEmpty() : bool {
         return true;  // Stub
     }
 
-    function iterator() : Iterator<T> {
+    fn iterator() : Iterator<T> {
         return null;  // Stub
     }
 }
@@ -376,13 +412,13 @@ class HashSet<T> implements Set<T> {
 // ============ EXCEPTION TYPES ============
 
 exception IndexOutOfBoundsException {
-    string message,
+    message : string,
 }
 
 exception UnsupportedOperationException {
-    string message,
+    message : string,
 }
 
 exception NoSuchElementException {
-    string message,
+    message : string,
 }

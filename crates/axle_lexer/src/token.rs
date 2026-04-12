@@ -72,6 +72,8 @@ pub enum Token {
     Mut,
     #[token("own")]
     Own,
+    #[token("native")]
+    Native,
 
     // === KEYWORDS: VISIBILITY ===
     #[token("public")]
