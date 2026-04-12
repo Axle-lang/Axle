@@ -103,6 +103,83 @@ impl Analyzer {
         }
     }
 
+    /// Register function parameters in the current scope (strict mode for Pass 2).
+    ///
+    /// Propagates errors if duplicate parameter names are found.
+    /// Used in Pass 2 (type checking) where duplicates must fail immediately.
+    pub(crate) fn register_function_params_strict(
+        &mut self,
+        func: &axle_ast::FunctionDecl,
+    ) -> SemanticResult<()> {
+        for param in &func.params {
+            let param_symbol = Symbol {
+                name: param.name.clone(),
+                kind: SymbolKind::Parameter,
+                symbol_type: param.param_type.clone(),
+                span: param.span,
+                mutability: Mutability::Const,
+                is_shared: false,
+                is_initialized: true,
+            };
+            self.symbol_table.define(param_symbol)?;
+        }
+        Ok(())
+    }
+
+    /// Register function parameters in the current scope (lenient mode for Pass 3).
+    ///
+    /// Silently skips duplicate parameter names (expected when re-registering in Pass 3).
+    /// Used in Pass 3 (type inference) where parameters have already been registered in Pass 2.
+    pub(crate) fn register_function_params_lenient(&mut self, func: &axle_ast::FunctionDecl) {
+        for param in &func.params {
+            let param_symbol = Symbol {
+                name: param.name.clone(),
+                kind: SymbolKind::Parameter,
+                symbol_type: param.param_type.clone(),
+                span: param.span,
+                mutability: Mutability::Const,
+                is_shared: false,
+                is_initialized: true,
+            };
+            // Pass 3 re-defines parameters already registered in Pass 2;
+            // use define_if_absent to skip silently
+            self.symbol_table.define_if_absent(param_symbol);
+        }
+    }
+
+    /// Infer the element type of an iterable for loop iteration.
+    ///
+    /// Extracts the element type from:
+    /// - Range expressions: the type of the left operand (e.g., `0..10` → i32)
+    /// - Named types with generic args: the first type argument (e.g., `ArrayList<String>` → String)
+    /// - Other types: the iterable type itself
+    pub(crate) fn infer_iter_element_type(
+        &mut self,
+        iterable: &axle_ast::Expression,
+        iterable_type: AxleType,
+    ) -> SemanticResult<AxleType> {
+        let element_type = match &iterable.kind {
+            // For range expressions (e.g., 0..10), infer from the left operand
+            axle_ast::ExpressionKind::Binary {
+                left,
+                op: axle_ast::BinaryOp::Range,
+                ..
+            } => self.infer_expr_type(left)?,
+            // For arrays/collections, try to extract the element type
+            _ => {
+                // If the iterable type is a generic type like ArrayList<T> or similar,
+                // try to extract the generic parameter
+                match &iterable_type {
+                    AxleType::Named { generic_args, .. } if !generic_args.is_empty() => {
+                        generic_args[0].clone()
+                    }
+                    _ => iterable_type,
+                }
+            }
+        };
+        Ok(element_type)
+    }
+
     /// Perform complete semantic analysis on a program.
     ///
     /// Runs four passes in order:

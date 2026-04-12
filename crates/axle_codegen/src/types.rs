@@ -7,6 +7,9 @@ use inkwell::types::{BasicType, BasicTypeEnum, FunctionType};
 use inkwell::values::BasicValueEnum;
 use std::collections::HashMap;
 
+/// Size of String struct in bytes: { ptr<i8> (8 bytes) + i64 length (8 bytes) }
+const STRING_STRUCT_SIZE: u64 = 16;
+
 /// Maps Axle types to LLVM types.
 pub struct TypeMapper<'ctx> {
     context: &'ctx Context,
@@ -227,7 +230,7 @@ impl<'ctx> TypeMapper<'ctx> {
             AxleType::F64 => 8,
             AxleType::Boolean => 1,
             AxleType::Char => 4,
-            AxleType::String => 16, // 8 bytes ptr + 8 bytes len
+            AxleType::String => STRING_STRUCT_SIZE,
             AxleType::Pointer(_) => 8,
             AxleType::Nullable(_) => 8, // Either a ptr (null) or a struct with bool + value
             AxleType::Array {

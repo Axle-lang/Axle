@@ -261,7 +261,7 @@ impl<'ctx> Codegen<'ctx> {
             call_site
                 .try_as_basic_value()
                 .left()
-                .ok_or(llvm_err("Function call returned void but value expected"))
+                .ok_or(CodegenError::VoidValueExpected { span: expr.span })
         } else {
             Err(CodegenError::Internal {
                 message: error_messages::ERR_ONLY_DIRECT_CALLS_MVP.to_string(),
@@ -362,16 +362,17 @@ impl<'ctx> Codegen<'ctx> {
     /// Full implementation would create a state machine and return AsyncFuture<T>.
     fn codegen_async_block(
         &mut self,
-        block: &axle_ast::Block,
+        _block: &axle_ast::Block,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        // MVP: Execute the block inline (async execution is not yet implemented).
-        // TODO: When async is complete, create a closure from the block and pass it to spawn().
-        // spawn() requires one pointer argument (function pointer), but full implementation
-        // would involve state machines and proper async/await integration.
-
-        // For now, just execute the block and return unit (0)
-        self.codegen_block(block)?;
-        Ok(self.context.i32_type().const_int(0, false).into())
+        // Async blocks are not yet supported in this compiler version.
+        // TODO(07-CONCURRENCY.md): Implement async blocks with state machine codegen
+        // when async/await infrastructure is complete. This would require:
+        // - Creating a closure from the block
+        // - Building a state machine for yield points
+        // - Implementing proper Future trait integration
+        Err(CodegenError::Unsupported {
+            feature: "async blocks".into(),
+        })
     }
 
     /// Codegen scoped path (namespace::name): look up and call an enum variant or constant.

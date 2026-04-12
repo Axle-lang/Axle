@@ -1,3 +1,5 @@
+use std::fmt;
+
 /// Representation of an Axle type in the AST.
 /// At this stage, types are NOT yet resolved (no type-checking).
 #[derive(Debug, Clone, PartialEq)]
@@ -107,6 +109,80 @@ impl AxleType {
         match self {
             AxleType::Future(inner) => Some(inner),
             _ => None,
+        }
+    }
+}
+
+impl fmt::Display for AxleType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AxleType::I8 => write!(f, "i8"),
+            AxleType::I16 => write!(f, "i16"),
+            AxleType::I32 => write!(f, "i32"),
+            AxleType::I64 => write!(f, "i64"),
+            AxleType::F32 => write!(f, "f32"),
+            AxleType::F64 => write!(f, "f64"),
+            AxleType::Boolean => write!(f, "boolean"),
+            AxleType::Char => write!(f, "char"),
+            AxleType::String => write!(f, "String"),
+            AxleType::Void => write!(f, "void"),
+            AxleType::Named { name, generic_args } => {
+                write!(f, "{}", name)?;
+                if !generic_args.is_empty() {
+                    write!(f, "<")?;
+                    for (i, arg) in generic_args.iter().enumerate() {
+                        if i > 0 {
+                            write!(f, ", ")?;
+                        }
+                        write!(f, "{}", arg)?;
+                    }
+                    write!(f, ">")?;
+                }
+                Ok(())
+            }
+            AxleType::Pointer(inner) => write!(f, "ptr<{}>", inner),
+            AxleType::Array { element_type, size } => {
+                if let Some(sz) = size {
+                    write!(f, "{}[{}]", element_type, sz)?;
+                } else {
+                    write!(f, "{}[]", element_type)?;
+                }
+                Ok(())
+            }
+            AxleType::Nullable(inner) => write!(f, "{}?", inner),
+            AxleType::Tuple(types) => {
+                write!(f, "(")?;
+                for (i, ty) in types.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{}", ty)?;
+                }
+                write!(f, ")")?;
+                Ok(())
+            }
+            AxleType::Future(inner) => write!(f, "Future<{}>", inner),
+            AxleType::AsyncFuture(inner) => write!(f, "AsyncFuture<{}>", inner),
+            AxleType::Function {
+                params,
+                return_type,
+                is_async,
+            } => {
+                if *is_async {
+                    write!(f, "async ")?;
+                }
+                write!(f, "fn(")?;
+                for (i, param) in params.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{}", param)?;
+                }
+                write!(f, "): {}", return_type)?;
+                Ok(())
+            }
+            AxleType::Inferred => write!(f, "inferred"),
+            AxleType::Error => write!(f, "error"),
         }
     }
 }

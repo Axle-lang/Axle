@@ -6,7 +6,7 @@
 //! - Variable initializers match declared types
 
 use crate::{NodeKey, ScopeKind, SemanticError, SemanticResult, Symbol, SymbolKind, TypeChecker};
-use axle_ast::{AxleType, Block, Expression, Mutability, Program, Statement, StatementKind};
+use axle_ast::{AxleType, Block, Mutability, Program, Statement, StatementKind};
 
 /// Pass 2 implementation: type-check statements and expressions.
 impl crate::Analyzer {
@@ -30,18 +30,8 @@ impl crate::Analyzer {
         // Use a named function scope so `current_function()` resolves correctly.
         self.symbol_table.enter_function_scope(func.name.clone());
 
-        for param in &func.params {
-            let param_symbol = Symbol {
-                name: param.name.clone(),
-                kind: SymbolKind::Variable,
-                symbol_type: param.param_type.clone(),
-                span: param.span,
-                mutability: Mutability::Const,
-                is_shared: false,
-                is_initialized: true,
-            };
-            self.symbol_table.define(param_symbol)?;
-        }
+        // Register parameters as Parameter symbols (not Variable)
+        self.register_function_params_strict(func)?;
 
         self.check_block(&func.body)?;
 
@@ -154,8 +144,8 @@ impl crate::Analyzer {
                     self.errors.push(SemanticError::type_mismatch(
                         format!(
                             "Type mismatch: expected {}, found {}",
-                            TypeChecker::type_display(declared_type),
-                            TypeChecker::type_display(&init_type)
+                            declared_type,
+                            init_type
                         ),
                         init.span,
                     ));
@@ -220,8 +210,8 @@ impl crate::Analyzer {
             if let Some(return_type) = &self.current_function_return_type {
                 if !TypeChecker::is_assignable(return_type, &expr_type) {
                     self.errors.push(SemanticError::return_type_mismatch(
-                        TypeChecker::type_display(return_type),
-                        TypeChecker::type_display(&expr_type),
+                        return_type.to_string(),
+                        expr_type.to_string(),
                         expr.span,
                     ));
                 }
@@ -365,26 +355,8 @@ impl crate::Analyzer {
         // Type-check iterable and infer element type
         let iterable_type = self.infer_expr_type(iterable)?;
 
-        // Extract element type from iterable
-        let element_type = match &iterable.kind {
-            // For range expressions (e.g., 0..10), infer from the left operand
-            axle_ast::ExpressionKind::Binary {
-                left,
-                op: axle_ast::BinaryOp::Range,
-                ..
-            } => self.infer_expr_type(left)?,
-            // For arrays/collections, try to extract the element type
-            _ => {
-                // If the iterable type is a generic type like ArrayList<T> or similar,
-                // try to extract the generic parameter
-                match &iterable_type {
-                    AxleType::Named { generic_args, .. } if !generic_args.is_empty() => {
-                        generic_args[0].clone()
-                    }
-                    _ => iterable_type,
-                }
-            }
-        };
+        // Extract element type from iterable (shared with type_infer.rs)
+        let element_type = self.infer_iter_element_type(iterable, iterable_type)?;
 
         // Bind loop variable(s) into scope
         // FIX: Propagate errors instead of silently ignoring them

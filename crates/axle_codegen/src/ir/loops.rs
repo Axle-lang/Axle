@@ -161,7 +161,7 @@ impl<'ctx> Codegen<'ctx> {
         CodegenError,
     > {
         let function = self.current_function.ok_or(CodegenError::Internal {
-            message: "Array loop outside function context".to_string(),
+            message: error_messages::ERR_ARRAY_LOOP_OUTSIDE_FUNCTION.to_string(),
         })?;
 
         // Create basic blocks
@@ -283,7 +283,7 @@ impl<'ctx> Codegen<'ctx> {
         F: FnOnce(&mut Self, inkwell::values::IntValue<'ctx>) -> Result<(), CodegenError>,
     {
         let function = self.current_function.ok_or(CodegenError::Internal {
-            message: "Range loop outside function context".to_string(),
+            message: error_messages::ERR_RANGE_LOOP_OUTSIDE_FUNCTION.to_string(),
         })?;
 
         // Create basic blocks
@@ -592,11 +592,11 @@ impl<'ctx> Codegen<'ctx> {
         let start_i64 = self
             .builder
             .build_int_cast(start_val.into_int_value(), i64_type, labels::START_I64)
-            .map_err(|_| llvm_err("Failed to cast range start to i64"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_CAST_RANGE_START_I64))?;
         let end_i64 = self
             .builder
             .build_int_cast(end_val.into_int_value(), i64_type, labels::END_I64)
-            .map_err(|_| llvm_err("Failed to cast range end to i64"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_CAST_RANGE_END_I64))?;
 
         // Use shared range loop scaffolding, binding loop var to counter value
         // scope_define_counter=false: counter is internal, var_name is bound in body
@@ -640,11 +640,11 @@ impl<'ctx> Codegen<'ctx> {
         let start_i64 = self
             .builder
             .build_int_cast(start_val.into_int_value(), i64_type, labels::START_I64)
-            .map_err(|_| llvm_err("Failed to cast range start to i64"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_CAST_RANGE_START_I64))?;
         let end_i64 = self
             .builder
             .build_int_cast(end_val.into_int_value(), i64_type, labels::END_I64)
-            .map_err(|_| llvm_err("Failed to cast range end to i64"))?;
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_CAST_RANGE_END_I64))?;
 
         // Use shared range loop scaffolding
         // scope_define_counter=true: counter is the loop variable itself (var_name)

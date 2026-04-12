@@ -46,6 +46,29 @@ pub struct Symbol {
     pub is_initialized: bool,
 }
 
+impl Symbol {
+    /// Create a new declaration symbol with standard defaults.
+    ///
+    /// Declaration symbols (functions, structs, types, imports) are immutable,
+    /// non-shared, and assumed initialized at declaration.
+    pub fn new_declaration(
+        name: String,
+        kind: SymbolKind,
+        symbol_type: AxleType,
+        span: Span,
+    ) -> Self {
+        Self {
+            name,
+            kind,
+            symbol_type,
+            span,
+            mutability: Mutability::Const,
+            is_shared: false,
+            is_initialized: true,
+        }
+    }
+}
+
 /// Kind of scope
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScopeKind {
@@ -118,6 +141,15 @@ impl SymbolTable {
 
         scope.symbols.insert(symbol.name.clone(), symbol);
         Ok(())
+    }
+
+    /// Define a symbol if it doesn't already exist, silently ignoring if present.
+    /// Used during Pass 3 when parameters are re-registered (already exists from Pass 2).
+    pub fn define_if_absent(&mut self, symbol: Symbol) {
+        let scope = &mut self.scopes[self.current_scope_idx];
+        if !scope.symbols.contains_key(&symbol.name) {
+            scope.symbols.insert(symbol.name.clone(), symbol);
+        }
     }
 
     /// Lookup a symbol in current scope and parent scopes

@@ -21,15 +21,13 @@ impl<'ctx> Codegen<'ctx> {
                 // We still try to codegen them for their side effects
                 match self.codegen_expression(expr) {
                     Ok(_) => Ok(()),
-                    Err(CodegenError::LlvmError { message })
-                        if message.contains("void but value expected") =>
-                    {
+                    Err(CodegenError::VoidValueExpected { .. }) => {
                         // This is a void function call in expression statement context
                         // which is valid - emit the call without a return value
                         if let ExpressionKind::FunctionCall { callee, args, .. } = &expr.kind {
                             self.emit_void_function_call(callee, args, expr.span)
                         } else {
-                            Err(CodegenError::LlvmError { message })
+                            Err(CodegenError::VoidValueExpected { span: expr.span })
                         }
                     }
                     Err(e) => Err(e),

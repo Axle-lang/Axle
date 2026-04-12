@@ -112,8 +112,10 @@ impl<'ctx> Codegen<'ctx> {
                     .map_err(|_| llvm_err(error_messages::ERR_FAILED_BUILD_VOID_RETURN))?;
             }
             _ => {
-                // Non-void functions should have explicit return statements
-                // For now, emit a default value to allow compilation
+                // Non-void functions should have explicit return statements.
+                // TODO(11-TESTS.md): Once sema has CFG-based return-path exhaustiveness analysis,
+                // replace this fallback with CodegenError::MissingReturn. Currently, ~18 of 20
+                // integration test samples rely on this implicit return for compilation.
                 let default_val = self.type_mapper.default_value(&return_type)?;
                 self.builder
                     .build_return(Some(&default_val))

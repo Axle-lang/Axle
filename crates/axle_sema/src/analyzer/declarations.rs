@@ -8,7 +8,8 @@ use crate::{
     stdlib_loader::{StdlibDecl, StdlibDeclKind},
     SemanticResult, Symbol, SymbolKind,
 };
-use axle_ast::{AxleType, Declaration, DeclarationKind, Mutability, Program};
+use axle_ast::{AxleType, Declaration, DeclarationKind, Program};
+use axle_common::STDLIB_MODULES;
 use once_cell::sync::Lazy;
 use std::collections::HashMap;
 
@@ -18,8 +19,7 @@ pub(crate) static STDLIB_CACHE: Lazy<HashMap<String, Vec<StdlibDecl>>> = Lazy::n
     let mut loader = StdlibLoader::new();
 
     // Load all known stdlib modules once at first access
-    let stdlib_modules = ["std/io", "std/concurrent", "std/collections"];
-    for module in &stdlib_modules {
+    for module in STDLIB_MODULES {
         if let Ok(program) = loader.load_module(module) {
             let decls = StdlibLoader::extract_declarations(program);
             cache.insert(module.to_string(), decls);
@@ -85,19 +85,16 @@ impl crate::Analyzer {
             })
             .collect();
 
-        let symbol = Symbol {
-            name: func.name.clone(),
-            kind: SymbolKind::Function {
+        let symbol = Symbol::new_declaration(
+            func.name.clone(),
+            SymbolKind::Function {
                 params: func.params.iter().map(|p| p.param_type.clone()).collect(),
                 return_type: Box::new(func.return_type.clone()),
                 throws,
             },
-            symbol_type: AxleType::Void,
+            AxleType::Void,
             span,
-            mutability: Mutability::Const,
-            is_shared: false,
-            is_initialized: true,
-        };
+        );
         self.symbol_table.define(symbol)
     }
 
@@ -111,18 +108,15 @@ impl crate::Analyzer {
             .iter()
             .map(|f| (f.name.clone(), f.field_type.clone()))
             .collect();
-        let symbol = Symbol {
-            name: s.name.clone(),
-            kind: SymbolKind::Struct { fields },
-            symbol_type: AxleType::Named {
+        let symbol = Symbol::new_declaration(
+            s.name.clone(),
+            SymbolKind::Struct { fields },
+            AxleType::Named {
                 name: s.name.clone(),
                 generic_args: vec![],
             },
             span,
-            mutability: Mutability::Const,
-            is_shared: false,
-            is_initialized: true,
-        };
+        );
         self.symbol_table.define(symbol)
     }
 
@@ -149,22 +143,19 @@ impl crate::Analyzer {
                     }
                     (fields, methods)
                 });
-        let symbol = Symbol {
-            name: c.name.clone(),
-            kind: SymbolKind::Class {
+        let symbol = Symbol::new_declaration(
+            c.name.clone(),
+            SymbolKind::Class {
                 fields,
                 methods,
                 base: c.base_class.clone(),
             },
-            symbol_type: AxleType::Named {
+            AxleType::Named {
                 name: c.name.clone(),
                 generic_args: vec![],
             },
             span,
-            mutability: Mutability::Const,
-            is_shared: false,
-            is_initialized: true,
-        };
+        );
         self.symbol_table.define(symbol)
     }
 
@@ -184,35 +175,29 @@ impl crate::Analyzer {
                 )
             })
             .collect();
-        let symbol = Symbol {
-            name: i.name.clone(),
-            kind: SymbolKind::Interface { methods },
-            symbol_type: AxleType::Named {
+        let symbol = Symbol::new_declaration(
+            i.name.clone(),
+            SymbolKind::Interface { methods },
+            AxleType::Named {
                 name: i.name.clone(),
                 generic_args: vec![],
             },
             span,
-            mutability: Mutability::Const,
-            is_shared: false,
-            is_initialized: true,
-        };
+        );
         self.symbol_table.define(symbol)
     }
 
     fn collect_enum(&mut self, e: &axle_ast::EnumDecl, span: axle_ast::Span) -> SemanticResult<()> {
         let variants = e.variants.iter().map(|v| v.name.clone()).collect();
-        let symbol = Symbol {
-            name: e.name.clone(),
-            kind: SymbolKind::Enum { variants },
-            symbol_type: AxleType::Named {
+        let symbol = Symbol::new_declaration(
+            e.name.clone(),
+            SymbolKind::Enum { variants },
+            AxleType::Named {
                 name: e.name.clone(),
                 generic_args: vec![],
             },
             span,
-            mutability: Mutability::Const,
-            is_shared: false,
-            is_initialized: true,
-        };
+        );
         self.symbol_table.define(symbol)
     }
 
@@ -221,17 +206,14 @@ impl crate::Analyzer {
         ta: &axle_ast::TypeAliasDecl,
         span: axle_ast::Span,
     ) -> SemanticResult<()> {
-        let symbol = Symbol {
-            name: ta.name.clone(),
-            kind: SymbolKind::TypeAlias {
+        let symbol = Symbol::new_declaration(
+            ta.name.clone(),
+            SymbolKind::TypeAlias {
                 target: Box::new(ta.target.clone()),
             },
-            symbol_type: ta.target.clone(),
+            ta.target.clone(),
             span,
-            mutability: Mutability::Const,
-            is_shared: false,
-            is_initialized: true,
-        };
+        );
         self.symbol_table.define(symbol)
     }
 
@@ -283,32 +265,26 @@ impl crate::Analyzer {
             if let Some(decl) = decls.iter().find(|d| d.name == item.name) {
                 // Create a real symbol based on the declaration kind
                 let kind = self.decl_to_symbol_kind(decl);
-                let symbol = Symbol {
-                    name: resolved_name,
+                let symbol = Symbol::new_declaration(
+                    resolved_name,
                     kind,
-                    symbol_type: AxleType::Named {
+                    AxleType::Named {
                         name: item.name.clone(),
                         generic_args: vec![],
                     },
                     span,
-                    mutability: Mutability::Const,
-                    is_shared: false,
-                    is_initialized: true,
-                };
+                );
                 self.symbol_table.define(symbol)?;
             } else {
                 // Item not found in stdlib module; define as opaque import
-                let symbol = Symbol {
-                    name: resolved_name,
-                    kind: SymbolKind::Import {
+                let symbol = Symbol::new_declaration(
+                    resolved_name,
+                    SymbolKind::Import {
                         source: imp.source.clone(),
                     },
-                    symbol_type: AxleType::Inferred,
+                    AxleType::Inferred,
                     span,
-                    mutability: Mutability::Const,
-                    is_shared: false,
-                    is_initialized: true,
-                };
+                );
                 self.symbol_table.define(symbol)?;
             }
         }
@@ -339,17 +315,14 @@ impl crate::Analyzer {
 
             // Create Import symbol for all imports (builtin and stdlib)
             // These are resolved at link time
-            let symbol = Symbol {
+            let symbol = Symbol::new_declaration(
                 name,
-                kind: SymbolKind::Import {
+                SymbolKind::Import {
                     source: imp.source.clone(),
                 },
-                symbol_type: AxleType::Inferred,
+                AxleType::Inferred,
                 span,
-                mutability: Mutability::Const,
-                is_shared: false,
-                is_initialized: true,
-            };
+            );
             self.symbol_table.define(symbol)?;
         }
         Ok(())

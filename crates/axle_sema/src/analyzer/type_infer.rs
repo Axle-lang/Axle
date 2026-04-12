@@ -5,7 +5,7 @@
 
 use crate::{NodeKey, ScopeKind, SemanticError, SemanticResult, Symbol, SymbolKind, TypeChecker};
 use axle_ast::{
-    AxleType, BinaryOp, Block, Declaration, DeclarationKind, Expression, ExpressionKind,
+    AxleType, BinaryOp, Block, DeclarationKind, Expression, ExpressionKind,
     Mutability, Program, Statement, StatementKind,
 };
 
@@ -165,8 +165,8 @@ impl crate::Analyzer {
                             format!(
                                 "Argument {} type mismatch: expected {}, found {}",
                                 i,
-                                TypeChecker::type_display(&params[i]),
-                                TypeChecker::type_display(&arg_type)
+                                params[i],
+                                arg_type
                             ),
                             arg.span,
                         ));
@@ -260,8 +260,8 @@ impl crate::Analyzer {
                 self.errors.push(SemanticError::type_mismatch(
                     format!(
                         "Match arm type mismatch: expected {}, found {}",
-                        TypeChecker::type_display(&first_arm_type),
-                        TypeChecker::type_display(&arm_type)
+                        first_arm_type,
+                        arm_type
                     ),
                     arm.span,
                 ));
@@ -290,8 +290,8 @@ impl crate::Analyzer {
                 self.errors.push(SemanticError::type_mismatch(
                     format!(
                         "Array element type mismatch: expected {}, found {}",
-                        TypeChecker::type_display(&elem_type),
-                        TypeChecker::type_display(&ty)
+                        elem_type,
+                        ty
                     ),
                     elem.span,
                 ));
@@ -475,19 +475,8 @@ impl crate::Analyzer {
     fn infer_function_types(&mut self, func: &axle_ast::FunctionDecl) -> SemanticResult<()> {
         self.symbol_table.enter_function_scope(func.name.clone());
 
-        // Re-define parameters in function scope (same as check_function_body does)
-        for param in &func.params {
-            let param_symbol = Symbol {
-                name: param.name.clone(),
-                kind: SymbolKind::Variable,
-                symbol_type: param.param_type.clone(),
-                span: param.span,
-                mutability: Mutability::Const,
-                is_shared: false,
-                is_initialized: true,
-            };
-            let _ = self.symbol_table.define(param_symbol); // Ignore duplicate errors from check_function_body
-        }
+        // Re-register parameters in function scope (lenient mode: skip silently if already defined)
+        self.register_function_params_lenient(func);
 
         self.infer_block_types(&func.body)?;
 
@@ -505,6 +494,116 @@ impl crate::Analyzer {
         Ok(())
     }
 
+    /// Infer types in a while loop.
+    fn infer_while_loop(
+        &mut self,
+        condition: &Expression,
+        body: &Block,
+    ) -> SemanticResult<()> {
+        // Infer condition type first (at parent scope level)
+        if let Err(e) = self.infer_expr_type(condition) {
+            self.errors.extend(e);
+        }
+
+        self.symbol_table.enter_scope(ScopeKind::Loop);
+        let result = self.infer_block_types(body);
+        self.symbol_table.exit_scope();
+        result
+    }
+
+    /// Infer types in a do-while loop.
+    fn infer_do_while_loop(
+        &mut self,
+        body: &Block,
+        condition: &Expression,
+    ) -> SemanticResult<()> {
+        self.symbol_table.enter_scope(ScopeKind::Loop);
+        let result = self.infer_block_types(body);
+        self.symbol_table.exit_scope();
+
+        // Infer condition type after body (at parent scope level)
+        if let Err(e) = self.infer_expr_type(condition) {
+            self.errors.extend(e);
+        }
+
+        result
+    }
+
+    /// Infer types in an if statement with optional else/else-if branches.
+    fn infer_if(
+        &mut self,
+        condition: &Expression,
+        then_block: &Block,
+        else_block: &Option<Block>,
+        else_if: &Option<Box<Statement>>,
+    ) -> SemanticResult<()> {
+        // Infer condition type first
+        if let Err(e) = self.infer_expr_type(condition) {
+            self.errors.extend(e);
+        }
+
+        self.infer_block_types(then_block)?;
+        if let Some(else_blk) = else_block {
+            self.infer_block_types(else_blk)?;
+        }
+        if let Some(else_if_stmt) = else_if {
+            self.infer_statement_types(else_if_stmt)?;
+        }
+        Ok(())
+    }
+
+    /// Infer types in a C-style for loop.
+    fn infer_for_loop(
+        &mut self,
+        init: &Option<Box<Statement>>,
+        condition: &Option<Expression>,
+        update: &Option<Expression>,
+        body: &Block,
+    ) -> SemanticResult<()> {
+        self.symbol_table.enter_scope(ScopeKind::Loop);
+
+        if let Some(init_stmt) = init {
+            self.infer_statement_types(init_stmt)?;
+        }
+
+        if let Some(cond) = condition {
+            if let Err(e) = self.infer_expr_type(cond) {
+                self.errors.extend(e);
+            }
+        }
+
+        if let Some(upd) = update {
+            if let Err(e) = self.infer_expr_type(upd) {
+                self.errors.extend(e);
+            }
+        }
+
+        let result = self.infer_block_types(body);
+        self.symbol_table.exit_scope();
+        result
+    }
+
+    /// Infer types in a switch statement.
+    fn infer_switch(
+        &mut self,
+        value: &Expression,
+        cases: &[axle_ast::SwitchCase],
+        default: &Option<Block>,
+    ) -> SemanticResult<()> {
+        // Infer switch value type
+        if let Err(e) = self.infer_expr_type(value) {
+            self.errors.extend(e);
+        }
+
+        for case in cases {
+            self.infer_block_types(&case.body)?;
+        }
+        if let Some(default_block) = default {
+            self.infer_block_types(default_block)?;
+        }
+        Ok(())
+    }
+
     /// Infer types for a for-of or for-in loop.
     /// Registers loop variables into scope to match passe 2 behavior.
     fn infer_for_iter(
@@ -518,22 +617,8 @@ impl crate::Analyzer {
         // Infer iterable and element type
         let iterable_type = self.infer_expr_type(iterable)?;
 
-        // Extract element type from iterable (same logic as type_check)
-        let element_type = match &iterable.kind {
-            axle_ast::ExpressionKind::Binary {
-                left,
-                op: axle_ast::BinaryOp::Range,
-                ..
-            } => self.infer_expr_type(left)?,
-            _ => {
-                match &iterable_type {
-                    AxleType::Named { generic_args, .. } if !generic_args.is_empty() => {
-                        generic_args[0].clone()
-                    }
-                    _ => iterable_type,
-                }
-            }
-        };
+        // Extract element type from iterable (shared with type_check.rs)
+        let element_type = self.infer_iter_element_type(iterable, iterable_type)?;
 
         // Register loop variables (same as check_for_iter)
         match pattern {
@@ -619,93 +704,29 @@ impl crate::Analyzer {
             }
             // Nested blocks and loops: recurse into their bodies and conditions to infer types within
             StatementKind::While { condition, body } => {
-                // Infer condition type first (at parent scope level)
-                if let Err(e) = self.infer_expr_type(condition) {
-                    self.errors.extend(e);
-                }
-
-                self.symbol_table.enter_scope(ScopeKind::Loop);
-                let result = self.infer_block_types(body);
-                self.symbol_table.exit_scope();
-                result
+                self.infer_while_loop(condition, body)
             }
             StatementKind::DoWhile { body, condition } => {
-                self.symbol_table.enter_scope(ScopeKind::Loop);
-                let result = self.infer_block_types(body);
-                self.symbol_table.exit_scope();
-
-                // Infer condition type after body (at parent scope level)
-                if let Err(e) = self.infer_expr_type(condition) {
-                    self.errors.extend(e);
-                }
-
-                result
+                self.infer_do_while_loop(body, condition)
             }
             StatementKind::If {
                 condition,
                 then_block,
                 else_block,
                 else_if,
-            } => {
-                // Infer condition type first
-                if let Err(e) = self.infer_expr_type(condition) {
-                    self.errors.extend(e);
-                }
-
-                self.infer_block_types(then_block)?;
-                if let Some(else_blk) = else_block {
-                    self.infer_block_types(else_blk)?;
-                }
-                if let Some(else_if_stmt) = else_if {
-                    self.infer_statement_types(else_if_stmt)?;
-                }
-                Ok(())
-            }
+            } => self.infer_if(condition, then_block, else_block, else_if),
             StatementKind::ForLoop {
                 init,
                 condition,
                 update,
                 body,
-            } => {
-                self.symbol_table.enter_scope(ScopeKind::Loop);
-
-                if let Some(init_stmt) = init {
-                    self.infer_statement_types(init_stmt)?;
-                }
-
-                if let Some(cond) = condition {
-                    if let Err(e) = self.infer_expr_type(cond) {
-                        self.errors.extend(e);
-                    }
-                }
-
-                if let Some(upd) = update {
-                    if let Err(e) = self.infer_expr_type(upd) {
-                        self.errors.extend(e);
-                    }
-                }
-
-                let result = self.infer_block_types(body);
-                self.symbol_table.exit_scope();
-                result
-            }
+            } => self.infer_for_loop(init, condition, update, body),
             StatementKind::ForOf { pattern, iterable, body }
             | StatementKind::ForIn { pattern, iterable, body } => {
                 self.infer_for_iter(pattern, iterable, body)
             }
             StatementKind::Switch { value, cases, default } => {
-                // Infer switch value type
-                if let Err(e) = self.infer_expr_type(value) {
-                    self.errors.extend(e);
-                }
-
-                for case in cases {
-                    self.infer_block_types(&case.body)?;
-                }
-                if let Some(default_block) = default {
-                    self.infer_block_types(default_block)?;
-                }
-                Ok(())
+                self.infer_switch(value, cases, default)
             }
             StatementKind::Match { .. }
             | StatementKind::TryCatch { .. }
@@ -724,8 +745,9 @@ impl crate::Analyzer {
     ///
     /// Validates that every `throw` in a function body is either caught by an
     /// enclosing `try/catch` or declared in the function's `throws` clause.
-    /// Not yet implemented; scheduled for phase 05.
+    /// Not yet implemented; scheduled for phase 12.
     pub(crate) fn check_exceptions(&mut self, _program: &Program) -> SemanticResult<()> {
+        // TODO(12-EXCEPTIONS.md): Implement exception flow analysis — check throws/catches are balanced
         Ok(())
     }
 }
