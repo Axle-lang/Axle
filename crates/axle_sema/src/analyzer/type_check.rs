@@ -48,20 +48,19 @@ impl crate::Analyzer {
 
         self.check_block(&func.body)?;
 
-        // NOTE: Do NOT call exit_scope() here. Scopes remain open for Phase 3 and codegen.
-        // Phase 2 and Phase 3 share the same scope tree; Phase 3 enters the same scopes
-        // that Phase 2 opened, allowing both passes to access and modify the symbol table.
+        // NOTE: Do NOT call exit_scope() for function scope. It remains open for Phase 3 and codegen.
         self.current_function_return_type = None;
         Ok(())
     }
 
     /// Check all statements in a block inside a new block scope.
+    /// Block scopes are closed after statements are checked to enforce scope isolation.
     pub(crate) fn check_block(&mut self, block: &Block) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Block);
         for stmt in &block.statements {
             self.check_statement(stmt)?;
         }
-        // NOTE: Do NOT call exit_scope() - scopes remain open for Phase 3 and codegen
+        self.symbol_table.exit_scope();
         Ok(())
     }
 

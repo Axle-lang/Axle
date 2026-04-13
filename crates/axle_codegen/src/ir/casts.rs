@@ -1,7 +1,6 @@
 use crate::codegen::Codegen;
 use crate::error::{internal_err, llvm_err, CodegenError};
-use crate::ir::error_messages;
-use crate::ir::labels;
+use crate::ir::{error_messages, labels};
 use axle_ast::Expression;
 use inkwell::values::BasicValueEnum;
 

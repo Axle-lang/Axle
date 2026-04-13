@@ -550,7 +550,7 @@ mod comprehensive_tests {
 
     #[test]
     fn test_nested_scope_variable_lookup() {
-        // Variable from inner scope not visible in outer scope
+        // Variable from inner scope not visible in outer scope.
         let result = analyze_code("fn main() : void { { let x : auto = 1; } let y : auto = x; }");
         assert!(result.is_err());
     }

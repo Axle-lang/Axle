@@ -5,7 +5,7 @@
 //! Populates the type_map for codegen lookups.
 
 use crate::{ScopeKind, SemanticResult, Symbol, SymbolKind};
-use axle_ast::{AxleType, Block, DeclarationKind, Expression, Mutability, Program, Statement, StatementKind};
+use axle_ast::{Block, DeclarationKind, Expression, Mutability, Program, Statement, StatementKind};
 
 /// Pass 3 implementation: type inference AST walker.
 impl crate::Analyzer {
@@ -22,25 +22,24 @@ impl crate::Analyzer {
     }
 
     /// Infer types in a function body: walk all statements and infer expression types.
-    /// NOTE: Does NOT exit scope - scopes remain open for codegen to access symbols.
     fn infer_function_types(&mut self, func: &axle_ast::FunctionDecl) -> SemanticResult<()> {
         self.symbol_table.enter_function_scope(func.name.clone());
         if let Err(e) = self.register_function_params_lenient(func) {
             self.errors.extend(e);
         }
         self.infer_block_types(&func.body)?;
-        // Do not exit: scopes remain open across passes so codegen can resolve symbols
+        // NOTE: Do NOT exit function scope - scopes remain open for codegen
         Ok(())
     }
 
     /// Infer types in all statements within a block.
-    /// NOTE: Does NOT exit scope - scopes remain open for codegen.
+    /// Block scopes are closed after statements are processed to maintain consistency with Pass 2.
     fn infer_block_types(&mut self, block: &Block) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Block);
         for stmt in &block.statements {
             self.infer_statement_types(stmt)?;
         }
-        // NOTE: Do NOT call exit_scope() - scopes remain open for codegen
+        self.symbol_table.exit_scope();
         Ok(())
     }
 
@@ -211,10 +210,58 @@ impl crate::Analyzer {
     fn infer_statement_types(&mut self, stmt: &Statement) -> SemanticResult<()> {
         match &stmt.kind {
             StatementKind::VariableDecl(v) => {
-                // Infer initializer types only; symbols already defined in Pass 2
-                if let Some(initializer) = &v.initializer {
-                    if let Err(e) = self.infer_expr_type(initializer) {
+                // Register variable in Pass 3's scope if not already defined.
+                // This is necessary because Pass 3 creates separate scope instances from Pass 2.
+                if self.symbol_table.lookup_in_current_scope(&v.name).is_none() {
+                    let mut var_type = if let Some(declared_type) = &v.var_type {
+                        declared_type.clone()
+                    } else {
+                        axle_ast::AxleType::Inferred
+                    };
+
+                    // Infer or validate initializer type
+                    if let Some(initializer) = &v.initializer {
+                        let init_type = self.infer_expr_type(initializer)?;
+
+                        if var_type == axle_ast::AxleType::Inferred {
+                            // For auto variables, use inferred type
+                            var_type = init_type;
+                        } else {
+                            // For declared types, apply class/pointer coercion if needed
+                            // (matching Pass 2's logic in resolve_variable_type)
+                            match (&var_type, &init_type) {
+                                (axle_ast::AxleType::Named { name: declared_name, .. },
+                                 axle_ast::AxleType::Pointer(ptr_inner)) => {
+                                    if let axle_ast::AxleType::Named { name: init_name, .. } = ptr_inner.as_ref() {
+                                        if declared_name == init_name {
+                                            // Class/pointer coercion: use pointer type for runtime representation
+                                            var_type = init_type;
+                                        }
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+
+                    let symbol = crate::Symbol {
+                        name: v.name.clone(),
+                        kind: crate::SymbolKind::Variable,
+                        symbol_type: var_type,
+                        span: v.span,
+                        mutability: v.mutability.clone(),
+                        is_shared: v.is_shared,
+                        is_initialized: v.initializer.is_some(),
+                    };
+                    if let Err(e) = self.symbol_table.define(symbol) {
                         self.errors.extend(e);
+                    }
+                } else {
+                    // Variable already defined, just infer initializer type
+                    if let Some(initializer) = &v.initializer {
+                        if let Err(e) = self.infer_expr_type(initializer) {
+                            self.errors.extend(e);
+                        }
                     }
                 }
                 Ok(())

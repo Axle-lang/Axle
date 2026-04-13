@@ -283,7 +283,7 @@ impl<'ctx> Codegen<'ctx> {
         &self,
         obj_type: &AxleType,
         field_name: &str,
-        span: axle_ast::Span,
+        _span: axle_ast::Span,
     ) -> Result<AxleType, CodegenError> {
         // Normalize the type (unwrap Pointer if needed)
         let normalized = match obj_type {

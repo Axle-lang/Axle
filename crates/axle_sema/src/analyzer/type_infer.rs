@@ -3,11 +3,11 @@
 //! Contains all expression type inference helpers (infer_expr_type, check_binary_op, etc.)
 //! and Pass 3 which walks the AST to populate the type_map for codegen lookups.
 
-use crate::{NodeKey, ScopeKind, SemanticError, SemanticResult, Symbol, SymbolKind, TypeChecker};
+use crate::{NodeKey, SemanticError, SemanticResult, SymbolKind, TypeChecker};
 use crate::type_inference::infer_field_type;
 use axle_ast::{
-    AxleType, BinaryOp, Block, DeclarationKind, Expression, ExpressionKind,
-    Mutability, Program, Statement, StatementKind,
+    AxleType, Expression, ExpressionKind,
+    Mutability,
 };
 
 /// Type inference implementation.
