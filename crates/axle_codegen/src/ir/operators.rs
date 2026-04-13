@@ -81,8 +81,9 @@ impl<'ctx> Codegen<'ctx> {
             .map_err(|_| llvm_err(error_msg))
     }
 
-    /// Helper: Emit a binary float operation (arithmetic), handling the common map/map_err pattern.
-    fn emit_float_binop<F>(
+    /// Helper: Emit any operation returning a BasicValue, handling the common map/map_err pattern.
+    /// Used for float arithmetic, float comparisons, and other similar patterns.
+    fn emit_float_op<F, V>(
         &self,
         f: F,
         error_msg: &str,
@@ -90,21 +91,8 @@ impl<'ctx> Codegen<'ctx> {
     where
         F: FnOnce(
             &inkwell::builder::Builder<'ctx>,
-        )
-            -> Result<inkwell::values::FloatValue<'ctx>, inkwell::builder::BuilderError>,
-    {
-        f(&self.builder)
-            .map(|v| v.into())
-            .map_err(|_| llvm_err(error_msg))
-    }
-
-    /// Helper: Emit a binary float comparison, which returns IntValue (i1), handling the common map/map_err pattern.
-    fn emit_float_cmp<F>(&self, f: F, error_msg: &str) -> Result<BasicValueEnum<'ctx>, CodegenError>
-    where
-        F: FnOnce(
-            &inkwell::builder::Builder<'ctx>,
-        )
-            -> Result<inkwell::values::IntValue<'ctx>, inkwell::builder::BuilderError>,
+        ) -> Result<V, inkwell::builder::BuilderError>,
+        V: Into<BasicValueEnum<'ctx>>,
     {
         f(&self.builder)
             .map(|v| v.into())
@@ -218,48 +206,48 @@ impl<'ctx> Codegen<'ctx> {
 
         match op {
             // Arithmetic
-            BinaryOp::Add => self.emit_float_binop(
+            BinaryOp::Add => self.emit_float_op(
                 |b| b.build_float_add(l, r, labels::FADD),
                 error_messages::ERR_FLOAT_ADD,
             ),
-            BinaryOp::Sub => self.emit_float_binop(
+            BinaryOp::Sub => self.emit_float_op(
                 |b| b.build_float_sub(l, r, labels::FSUB),
                 error_messages::ERR_FLOAT_SUB,
             ),
-            BinaryOp::Mul => self.emit_float_binop(
+            BinaryOp::Mul => self.emit_float_op(
                 |b| b.build_float_mul(l, r, labels::FMUL),
                 error_messages::ERR_FLOAT_MUL,
             ),
-            BinaryOp::Div => self.emit_float_binop(
+            BinaryOp::Div => self.emit_float_op(
                 |b| b.build_float_div(l, r, labels::FDIV),
                 error_messages::ERR_FLOAT_DIV,
             ),
-            BinaryOp::Mod => self.emit_float_binop(
+            BinaryOp::Mod => self.emit_float_op(
                 |b| b.build_float_rem(l, r, labels::FREM),
                 error_messages::ERR_FLOAT_MOD,
             ),
             // Comparison
-            BinaryOp::Eq => self.emit_float_cmp(
+            BinaryOp::Eq => self.emit_float_op(
                 |b| b.build_float_compare(inkwell::FloatPredicate::OEQ, l, r, labels::FEQ),
                 error_messages::ERR_FLOAT_CMP,
             ),
-            BinaryOp::NotEq => self.emit_float_cmp(
+            BinaryOp::NotEq => self.emit_float_op(
                 |b| b.build_float_compare(inkwell::FloatPredicate::ONE, l, r, labels::FNE),
                 error_messages::ERR_FLOAT_CMP,
             ),
-            BinaryOp::Less => self.emit_float_cmp(
+            BinaryOp::Less => self.emit_float_op(
                 |b| b.build_float_compare(inkwell::FloatPredicate::OLT, l, r, labels::FLT),
                 error_messages::ERR_FLOAT_CMP,
             ),
-            BinaryOp::LessEq => self.emit_float_cmp(
+            BinaryOp::LessEq => self.emit_float_op(
                 |b| b.build_float_compare(inkwell::FloatPredicate::OLE, l, r, labels::FLE),
                 error_messages::ERR_FLOAT_CMP,
             ),
-            BinaryOp::Greater => self.emit_float_cmp(
+            BinaryOp::Greater => self.emit_float_op(
                 |b| b.build_float_compare(inkwell::FloatPredicate::OGT, l, r, labels::FGT),
                 error_messages::ERR_FLOAT_CMP,
             ),
-            BinaryOp::GreaterEq => self.emit_float_cmp(
+            BinaryOp::GreaterEq => self.emit_float_op(
                 |b| b.build_float_compare(inkwell::FloatPredicate::OGE, l, r, labels::FGE),
                 error_messages::ERR_FLOAT_CMP,
             ),

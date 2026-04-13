@@ -4,9 +4,7 @@
 /// Acts as a checkpoint before code generation.
 
 use crate::{NodeRegistry, SemanticError, SemanticResult};
-use axle_ast::AxleType;
-
-pub mod return_types;
+use axle_ast::{AxleType, Program};
 
 /// Validate that all registered nodes have valid (non-Inferred) types
 pub fn validate_types(node_registry: &NodeRegistry) -> SemanticResult<()> {
@@ -22,6 +20,16 @@ pub fn validate_types(node_registry: &NodeRegistry) -> SemanticResult<()> {
             )]);
         }
     }
+    Ok(())
+}
+
+/// Check that all code paths in all functions return the correct type
+pub fn check_all_paths_return(_program: &Program) -> SemanticResult<()> {
+    // TODO: Implement in Phase 4
+    // This should walk the function bodies and verify that:
+    // - All paths terminate with a return statement of correct type
+    // - Void functions may omit the final return
+    // - Non-void functions must return on all paths
     Ok(())
 }
 
@@ -75,5 +83,14 @@ mod tests {
         );
 
         assert!(validate_types(&registry).is_ok());
+    }
+
+    #[test]
+    fn test_check_all_paths_return_stub() {
+        let program = Program {
+            declarations: vec![],
+            span: axle_ast::Span::dummy(),
+        };
+        assert!(check_all_paths_return(&program).is_ok());
     }
 }
