@@ -221,7 +221,7 @@ impl<'ctx> Codegen<'ctx> {
             Ok(phi.as_basic_value())
         } else {
             Err(CodegenError::Internal {
-                message: error_messages::ERR_NO_ARMS_IN_MATCH.to_string(),
+                message: error_messages::ERR_MATCH_NO_ARMS.to_string(),
             })
         }
     }

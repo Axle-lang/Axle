@@ -16,7 +16,8 @@ pub mod type_check;
 pub mod type_infer;
 
 use crate::{
-    NodeKey, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable, TypedProgram,
+    NodeKey, NodeRegistry, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
+    TypedProgram,
 };
 use axle_ast::{AxleType, Mutability, Program};
 use axle_common::abi::fn_name;
@@ -41,6 +42,8 @@ pub struct Analyzer {
     /// Return type of the function currently being type-checked, or `None` at
     /// global scope.
     pub(crate) current_function_return_type: Option<AxleType>,
+    /// Registry of all analyzed nodes with their resolved types (stable ID-based tracking).
+    pub(crate) node_registry: NodeRegistry,
 }
 
 impl Analyzer {
@@ -59,6 +62,7 @@ impl Analyzer {
             type_map: HashMap::new(),
             errors: Vec::new(),
             current_function_return_type: None,
+            node_registry: NodeRegistry::new(),
         }
     }
 
@@ -103,14 +107,12 @@ impl Analyzer {
         }
     }
 
-    /// Register function parameters in the current scope (strict mode for Pass 2).
+    /// Register function parameters in the current scope.
     ///
-    /// Propagates errors if duplicate parameter names are found.
-    /// Used in Pass 2 (type checking) where duplicates must fail immediately.
-    pub(crate) fn register_function_params_strict(
-        &mut self,
-        func: &axle_ast::FunctionDecl,
-    ) -> SemanticResult<()> {
+    /// # Arguments
+    /// * `func` - Function declaration with parameters to register
+    /// * `strict` - If true, fails on duplicates (Pass 2). If false, skips silently (Pass 3).
+    fn register_function_params(&mut self, func: &axle_ast::FunctionDecl, strict: bool) -> SemanticResult<()> {
         for param in &func.params {
             let param_symbol = Symbol {
                 name: param.name.clone(),
@@ -121,30 +123,24 @@ impl Analyzer {
                 is_shared: false,
                 is_initialized: true,
             };
-            self.symbol_table.define(param_symbol)?;
+            if strict {
+                self.symbol_table.define(param_symbol)?;
+            } else {
+                self.symbol_table.define_if_absent(param_symbol);
+            }
         }
         Ok(())
     }
 
-    /// Register function parameters in the current scope (lenient mode for Pass 3).
-    ///
-    /// Silently skips duplicate parameter names (expected when re-registering in Pass 3).
-    /// Used in Pass 3 (type inference) where parameters have already been registered in Pass 2.
-    pub(crate) fn register_function_params_lenient(&mut self, func: &axle_ast::FunctionDecl) {
-        for param in &func.params {
-            let param_symbol = Symbol {
-                name: param.name.clone(),
-                kind: SymbolKind::Parameter,
-                symbol_type: param.param_type.clone(),
-                span: param.span,
-                mutability: Mutability::Const,
-                is_shared: false,
-                is_initialized: true,
-            };
-            // Pass 3 re-defines parameters already registered in Pass 2;
-            // use define_if_absent to skip silently
-            self.symbol_table.define_if_absent(param_symbol);
-        }
+    pub(crate) fn register_function_params_strict(
+        &mut self,
+        func: &axle_ast::FunctionDecl,
+    ) -> SemanticResult<()> {
+        self.register_function_params(func, true)
+    }
+
+    pub(crate) fn register_function_params_lenient(&mut self, func: &axle_ast::FunctionDecl) -> SemanticResult<()> {
+        self.register_function_params(func, false)
     }
 
     /// Extract inner type from Pointer/Nullable/Future/AsyncFuture.
@@ -162,29 +158,31 @@ impl Analyzer {
             return Ok(());
         }
 
-        if let AxleType::Named { name, .. } = ty {
-            return self.symbol_table.lookup(name).map(|_| ())
-                .ok_or_else(|| SemanticError::undefined_type(name, span));
+        match ty {
+            AxleType::Named { name, .. } => {
+                self.symbol_table.lookup(name).map(|_| ())
+                    .ok_or_else(|| SemanticError::undefined_type(name, span))
+            }
+            AxleType::Array { element_type, .. } => {
+                self.type_exists(element_type, span)
+            }
+            AxleType::Tuple(types) => {
+                types.iter().try_for_each(|t| self.type_exists(t, span))
+            }
+            AxleType::Function { params, return_type, .. } => {
+                params.iter().try_for_each(|p| self.type_exists(p, span))?;
+                self.type_exists(return_type, span)
+            }
+            AxleType::Pointer(inner) | AxleType::Nullable(inner)
+            | AxleType::Future(inner) | AxleType::AsyncFuture(inner) => {
+                self.type_exists(inner, span)
+            }
+            _ => Err(SemanticError::new(
+                crate::error::ErrorCode::E0014,
+                format!("Unknown type: {:?}", ty),
+                span,
+            )),
         }
-
-        if let AxleType::Array { element_type, .. } = ty {
-            return self.type_exists(element_type, span);
-        }
-
-        if let AxleType::Tuple(types) = ty {
-            return types.iter().try_for_each(|t| self.type_exists(t, span));
-        }
-
-        if let AxleType::Function { params, return_type, .. } = ty {
-            params.iter().try_for_each(|p| self.type_exists(p, span))?;
-            return self.type_exists(return_type, span);
-        }
-
-        if let Some(inner) = Self::extract_inner(ty) {
-            return self.type_exists(inner, span);
-        }
-
-        unreachable!()
     }
 
     /// Infer the element type of an iterable for loop iteration.
@@ -211,6 +209,7 @@ impl Analyzer {
                 // try to extract the generic parameter
                 match &iterable_type {
                     AxleType::Named { generic_args, .. } if !generic_args.is_empty() => {
+                        // By convention, first generic arg is the element type (e.g., ArrayList<T> → T)
                         generic_args[0].clone()
                     }
                     _ => iterable_type,
@@ -239,10 +238,11 @@ impl Analyzer {
 
         if self.errors.is_empty() {
             // Clone is required: program is borrowed from the caller and must
-            // remain valid independently; type_map is moved out to avoid a
-            // second allocation.
+            // remain valid independently; type_map and node_registry are moved
+            // out to avoid a second allocation.
             Ok(TypedProgram {
                 program: program.clone(),
+                node_registry: std::mem::take(&mut self.node_registry),
                 type_map: std::mem::take(&mut self.type_map),
             })
         } else {

@@ -6,23 +6,31 @@
 /// 3. Type inference: infer types for `let x : auto = expr` without explicit annotations
 /// 4. Exception checking: validate throws are caught or declared
 pub mod analyzer;
+pub mod context;
+pub mod declaration_index;
 pub mod error;
+pub mod ir;
 pub mod messages;
+pub mod node_registry;
 pub mod stdlib_loader;
 pub mod symbol_table;
+pub mod type_inference;
 pub mod types;
+pub mod validation;
 
 #[cfg(test)]
 mod tests;
 
 pub use analyzer::Analyzer;
 pub use axle_common::NodeKey;
-pub use error::SemanticError;
+pub use context::SemanticContext;
+pub use error::{ErrorCode, SemanticError};
+pub use ir::TypedProgram;
+pub use node_registry::{ExprKey, NodeId, NodeRegistry};
 pub use symbol_table::{Scope, ScopeKind, Symbol, SymbolKind, SymbolTable};
 pub use types::TypeChecker;
 
-use axle_ast::{AxleType, Program};
-use std::collections::HashMap;
+use axle_ast::Program;
 
 /// Result type for semantic analysis.
 ///
@@ -30,22 +38,6 @@ use std::collections::HashMap;
 /// multiple independent errors in a single analysis pass, rather than
 /// aborting at the first failure.
 pub type SemanticResult<T> = Result<T, Vec<SemanticError>>;
-
-/// A type-annotated program after semantic analysis.
-///
-/// Contains the original AST unchanged alongside a map of inferred type
-/// information. Produced by a successful call to [`analyze`].
-#[derive(Debug, Clone)]
-pub struct TypedProgram {
-    /// Original AST with all declarations intact.
-    pub program: Program,
-    /// Type information for each expression node, keyed by span start offset.
-    ///
-    /// Only expressions that were explicitly visited by the type-inference pass
-    /// are present. Absence of a key means the expression type was not resolved
-    /// (e.g., method calls pending full method resolution in a later phase).
-    pub type_map: HashMap<NodeKey, AxleType>,
-}
 
 /// Main entry point for semantic analysis
 ///

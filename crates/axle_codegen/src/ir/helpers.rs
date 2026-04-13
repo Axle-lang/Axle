@@ -46,7 +46,7 @@ impl<'ctx> Codegen<'ctx> {
     /// * `ty` - The type to extract the name from
     ///
     /// # Returns
-    /// - `Ok(&str)` if the type is a Named type
+    /// - `Ok(&str)` if the type is a Named type (or Pointer to a Named type)
     /// - `Err` if the type is not a Named type
     pub(crate) fn extract_named_type_name(
         &self,
@@ -54,9 +54,21 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<String, CodegenError> {
         match ty {
             axle_ast::AxleType::Named { name, .. } => Ok(name.clone()),
-            _ => Err(internal_err(
-                error_messages::ERR_FIELD_ACCESS_REQUIRES_NAMED,
-            )),
+            axle_ast::AxleType::Pointer(inner) => {
+                match inner.as_ref() {
+                    axle_ast::AxleType::Named { name, .. } => Ok(name.clone()),
+                    _ => {
+                        Err(internal_err(
+                            error_messages::ERR_FIELD_ACCESS_REQUIRES_NAMED,
+                        ))
+                    }
+                }
+            }
+            _ => {
+                Err(internal_err(
+                    error_messages::ERR_FIELD_ACCESS_REQUIRES_NAMED,
+                ))
+            }
         }
     }
 
@@ -277,7 +289,7 @@ impl<'ctx> Codegen<'ctx> {
             Ok(())
         } else {
             Err(CodegenError::Internal {
-                message: error_messages::ERR_ONLY_DIRECT_CALLS.to_string(),
+                message: error_messages::ERR_ONLY_DIRECT_CALLS_MVP.to_string(),
             })
         }
     }

@@ -50,6 +50,11 @@ impl<'ctx> Codegen<'ctx> {
         self.scope.push();
         self.defer_stack.push(Vec::new());
 
+        // Record parameter types for type resolution (especially for synthetic functions)
+        self.current_param_types = func.params.iter()
+            .map(|p| (p.name.clone(), p.param_type.clone()))
+            .collect();
+
         // Allocate and bind parameters
         self.bind_parameters(function, func)?;
 
@@ -61,6 +66,9 @@ impl<'ctx> Codegen<'ctx> {
 
         // Pop scope
         self.scope.pop();
+
+        // Clear parameter types for next function
+        self.current_param_types.clear();
 
         // Ensure function has proper terminator
         self.ensure_function_terminator(func.return_type.clone())?;

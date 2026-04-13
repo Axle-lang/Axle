@@ -21,6 +21,8 @@ pub struct TypeMapper<'ctx> {
     struct_sizes: HashMap<String, u64>,
     /// Class inheritance: class_name → parent_class_name
     class_parents: HashMap<String, String>,
+    /// Track which named types are classes (have vtable) vs structs
+    class_names: std::collections::HashSet<String>,
 }
 
 impl<'ctx> TypeMapper<'ctx> {
@@ -32,6 +34,7 @@ impl<'ctx> TypeMapper<'ctx> {
             struct_fields: HashMap::new(),
             struct_sizes: HashMap::new(),
             class_parents: HashMap::new(),
+            class_names: std::collections::HashSet::new(),
         }
     }
 
@@ -51,19 +54,36 @@ impl<'ctx> TypeMapper<'ctx> {
 
     /// Register field metadata for a struct/class (names and types of fields).
     pub(crate) fn register_struct_fields(&mut self, name: String, fields: Vec<(String, AxleType)>) {
-        // Compute size: sum of field sizes
+        // Compute size: sum of field sizes (for structs)
         let size: u64 = fields.iter().map(|(_, ty)| self.size_of_type(ty)).sum();
         self.struct_sizes.insert(name.clone(), size);
         self.struct_fields.insert(name, fields);
     }
 
+    /// Register field metadata for a class (includes vtable pointer in size).
+    pub(crate) fn register_class_fields(&mut self, name: String, fields: Vec<(String, AxleType)>) {
+        // Compute size: vtable pointer (8) + sum of field sizes
+        let fields_size: u64 = fields.iter().map(|(_, ty)| self.size_of_type(ty)).sum();
+        let total_size = 8 + fields_size;  // 8 bytes for vtable pointer
+        self.struct_sizes.insert(name.clone(), total_size);
+        self.struct_fields.insert(name, fields);
+    }
+
     /// Find the index of a field by name in a struct/class.
+    /// For classes, adds 1 to account for the vtable pointer at index 0.
     pub(crate) fn get_field_index(&self, struct_name: &str, field_name: &str) -> Option<u32> {
-        self.struct_fields
+        let field_pos = self.struct_fields
             .get(struct_name)?
             .iter()
             .position(|(n, _)| n == field_name)
-            .map(|i| i as u32)
+            .map(|i| i as u32)?;
+
+        // For classes, add 1 to account for vtable pointer at index 0
+        if self.is_class(struct_name) {
+            Some(field_pos + 1)
+        } else {
+            Some(field_pos)
+        }
     }
 
     /// Get the type of a field by name in a struct/class.
@@ -82,6 +102,16 @@ impl<'ctx> TypeMapper<'ctx> {
     /// Register a class's parent class.
     pub(crate) fn register_class_parent(&mut self, class_name: String, parent_name: String) {
         self.class_parents.insert(class_name, parent_name);
+    }
+
+    /// Mark a named type as a class (has vtable pointer).
+    pub(crate) fn mark_as_class(&mut self, class_name: String) {
+        self.class_names.insert(class_name);
+    }
+
+    /// Check if a named type is a class (has vtable pointer).
+    pub(crate) fn is_class(&self, name: &str) -> bool {
+        self.class_names.contains(name)
     }
 
     /// Get a class's parent class name.

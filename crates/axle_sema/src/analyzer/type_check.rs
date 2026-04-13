@@ -48,7 +48,9 @@ impl crate::Analyzer {
 
         self.check_block(&func.body)?;
 
-        self.symbol_table.exit_scope();
+        // NOTE: Do NOT call exit_scope() here. Scopes remain open for Phase 3 and codegen.
+        // Phase 2 and Phase 3 share the same scope tree; Phase 3 enters the same scopes
+        // that Phase 2 opened, allowing both passes to access and modify the symbol table.
         self.current_function_return_type = None;
         Ok(())
     }
@@ -59,7 +61,7 @@ impl crate::Analyzer {
         for stmt in &block.statements {
             self.check_statement(stmt)?;
         }
-        self.symbol_table.exit_scope();
+        // NOTE: Do NOT call exit_scope() - scopes remain open for Phase 3 and codegen
         Ok(())
     }
 
@@ -169,6 +171,23 @@ impl crate::Analyzer {
                         ),
                         init.span,
                     ));
+                } else {
+                    // If assignment was accepted because of class/pointer coercion
+                    // (Named accepts Pointer(Named)), use the actual init type (which is Pointer)
+                    // for the symbol, since that's the runtime representation
+                    match (declared_type, &init_type) {
+                        (AxleType::Named { name: declared_name, .. },
+                         AxleType::Pointer(ptr_inner)) => {
+                            if let AxleType::Named { name: init_name, .. } = ptr_inner.as_ref() {
+                                if declared_name == init_name {
+                                    // Class/pointer coercion: use pointer type for runtime representation
+                                    symbol_type = init_type.clone();
+                                }
+                            }
+                        }
+                        _ => {
+                        }
+                    }
                 }
             } else if symbol_type == AxleType::Inferred {
                 // Use inferred type from initializer if no explicit type annotation
@@ -189,10 +208,27 @@ impl crate::Analyzer {
         self.type_map
             .insert(NodeKey::new(v.span.start), symbol_type.clone());
 
-        // Also store with initializer span for expression type lookups
+        // Store with initializer span ONLY for simple literals and identifiers.
+        // Avoid storing for complex expressions (field access, binary ops, etc.) to prevent
+        // span collisions where the variable type overwrites types of sub-expressions.
+        // Example: `let v: i32 = c.value` would otherwise store I32 at the span of `c.value`,
+        // causing the identifier "c" within that expression to be looked up as I32.
         if let Some(init) = &v.initializer {
-            self.type_map
-                .insert(NodeKey::new(init.span.start), symbol_type.clone());
+            let is_simple = matches!(
+                &init.kind,
+                axle_ast::ExpressionKind::IntLiteral(_)
+                    | axle_ast::ExpressionKind::FloatLiteral(_)
+                    | axle_ast::ExpressionKind::StringLiteral(_)
+                    | axle_ast::ExpressionKind::CharLiteral(_)
+                    | axle_ast::ExpressionKind::BoolLiteral(_)
+                    | axle_ast::ExpressionKind::NullLiteral
+                    | axle_ast::ExpressionKind::Identifier(_)
+                    | axle_ast::ExpressionKind::ArrayInit(_)
+            );
+            if is_simple {
+                self.type_map
+                    .insert(NodeKey::new(init.span.start), symbol_type.clone());
+            }
         }
     }
 
@@ -206,7 +242,7 @@ impl crate::Analyzer {
         let symbol = Symbol {
             name: v.name.clone(),
             kind: SymbolKind::Variable,
-            symbol_type,
+            symbol_type: symbol_type.clone(),
             span: stmt_span,
             mutability: v.mutability.clone(),
             is_shared: v.is_shared,

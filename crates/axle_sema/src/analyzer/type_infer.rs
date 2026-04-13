@@ -4,6 +4,7 @@
 //! and Pass 3 which walks the AST to populate the type_map for codegen lookups.
 
 use crate::{NodeKey, ScopeKind, SemanticError, SemanticResult, Symbol, SymbolKind, TypeChecker};
+use crate::type_inference::infer_field_type;
 use axle_ast::{
     AxleType, BinaryOp, Block, DeclarationKind, Expression, ExpressionKind,
     Mutability, Program, Statement, StatementKind,
@@ -22,8 +23,8 @@ impl crate::Analyzer {
         let ty = self.infer_expr_type_inner(expr)?;
 
         // IMPORTANT: Only record types for "simple" expressions (literals, identifiers, function calls)
-        // NOT for compound expressions (binary, unary, ternary) which may have the same span.start
-        // as their operands. This prevents compound expression types from overwriting operand types.
+        // NOT for compound expressions (binary, unary, ternary, field access) which may have overlapping
+        // span.start values as their operands. Field access types will be computed on-the-fly in codegen.
         let should_record = matches!(
             &expr.kind,
             ExpressionKind::IntLiteral(_)
@@ -47,6 +48,12 @@ impl crate::Analyzer {
         Ok(ty)
     }
 
+    /// Check expression types for errors WITHOUT modifying type_map.
+    /// Used by Phase 3 to avoid overwriting Phase 2's type_map entries.
+    fn check_expr_type_errors(&mut self, expr: &Expression) -> SemanticResult<AxleType> {
+        self.infer_expr_type_inner(expr)
+    }
+
     /// Inner dispatch for expression type inference (does not write type_map).
     fn infer_expr_type_inner(&mut self, expr: &Expression) -> SemanticResult<AxleType> {
         match &expr.kind {
@@ -59,9 +66,8 @@ impl crate::Analyzer {
             ExpressionKind::CharLiteral(_) => Ok(AxleType::Char),
             ExpressionKind::NullLiteral => Ok(AxleType::Nullable(Box::new(AxleType::Inferred))),
             ExpressionKind::Identifier(name) => {
-                let symbol_type = self
-                    .symbol_table
-                    .lookup(name)
+                let sym = self.symbol_table.lookup(name);
+                let symbol_type = sym
                     .map(|s| s.symbol_type)
                     .ok_or_else(|| vec![SemanticError::undefined_variable(name, expr.span)])?;
                 // Record the identifier's type in type_map so codegen can find it
@@ -86,6 +92,10 @@ impl crate::Analyzer {
             ExpressionKind::Assignment { target, value } => {
                 self.infer_assignment(target, value, expr.span)
             }
+            ExpressionKind::FieldAccess { object, field } => {
+                let obj_type = self.infer_expr_type(object)?;
+                infer_field_type(field, &obj_type, &self.symbol_table, expr.span)
+            }
             ExpressionKind::Unary { op, operand } => self.infer_unary(op, operand, expr.span),
             ExpressionKind::Match { value: _, arms } => self.infer_match(arms),
             ExpressionKind::ArrayInit(elements) => self.infer_array_init(elements, expr.span),
@@ -93,6 +103,17 @@ impl crate::Analyzer {
             ExpressionKind::Await { future, .. } => {
                 // Delegate to future's type; real async resolution deferred to phase 07.
                 self.infer_expr_type(future)
+            }
+            ExpressionKind::New { class_name, args, .. } => {
+                // Type-check constructor arguments
+                for arg in args {
+                    self.infer_expr_type(arg).map(|_| ())?;
+                }
+                // `new ClassName(args)` returns a pointer to the class
+                Ok(AxleType::Pointer(Box::new(AxleType::Named {
+                    name: class_name.clone(),
+                    generic_args: vec![],
+                })))
             }
             _ => Ok(AxleType::Inferred),
         }
@@ -194,15 +215,26 @@ impl crate::Analyzer {
         value: &Expression,
         assign_span: axle_ast::Span,
     ) -> SemanticResult<AxleType> {
-        if let ExpressionKind::Identifier(name) = &target.kind {
-            if let Some(symbol) = self.symbol_table.lookup(name) {
-                if symbol.mutability == Mutability::Const {
-                    return Err(vec![SemanticError::new(
-                        crate::error::ErrorCode::E0004,
-                        format!("Cannot assign to immutable variable '{}'", name),
-                        assign_span,
-                    )]);
+        match &target.kind {
+            ExpressionKind::Identifier(name) => {
+                if let Some(symbol) = self.symbol_table.lookup(name) {
+                    if symbol.mutability == Mutability::Const {
+                        return Err(vec![SemanticError::new(
+                            crate::error::ErrorCode::E0004,
+                            format!("Cannot assign to immutable variable '{}'", name),
+                            assign_span,
+                        )]);
+                    }
                 }
+            }
+            ExpressionKind::FieldAccess { object, field } => {
+                // Infer the object type and field type to ensure compatibility
+                let obj_type = self.infer_expr_type(object)?;
+                let _field_type = infer_field_type(field, &obj_type, &self.symbol_table, target.span)?;
+                // Field assignment is mutable by nature (fields are always assignable if they exist)
+            }
+            _ => {
+                // Other lvalue forms (array indexing, etc.) deferred to phase 05
             }
         }
         self.infer_expr_type(value)
@@ -468,29 +500,30 @@ impl crate::Analyzer {
                 self.infer_function_types(func)?;
             }
         }
+
         Ok(())
     }
 
     /// Infer types in a function body: walk all statements and infer expression types.
+    /// NOTE: Does NOT exit scope - scopes remain open for codegen to access symbols.
     fn infer_function_types(&mut self, func: &axle_ast::FunctionDecl) -> SemanticResult<()> {
         self.symbol_table.enter_function_scope(func.name.clone());
-
-        // Re-register parameters in function scope (lenient mode: skip silently if already defined)
-        self.register_function_params_lenient(func);
-
+        if let Err(e) = self.register_function_params_lenient(func) {
+            self.errors.extend(e);
+        }
         self.infer_block_types(&func.body)?;
-
-        self.symbol_table.exit_scope();
+        // Do not exit: scopes remain open across passes so codegen can resolve symbols
         Ok(())
     }
 
     /// Infer types in all statements within a block.
+    /// NOTE: Does NOT exit scope - scopes remain open for codegen.
     fn infer_block_types(&mut self, block: &Block) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Block);
         for stmt in &block.statements {
             self.infer_statement_types(stmt)?;
         }
-        self.symbol_table.exit_scope();
+        // NOTE: Do NOT call exit_scope() - scopes remain open for codegen
         Ok(())
     }
 
@@ -605,7 +638,7 @@ impl crate::Analyzer {
     }
 
     /// Infer types for a for-of or for-in loop.
-    /// Registers loop variables into scope to match passe 2 behavior.
+    /// Registers loop variables into scope to match pass 2 behavior.
     fn infer_for_iter(
         &mut self,
         pattern: &axle_ast::pattern::ForPattern,
@@ -623,7 +656,7 @@ impl crate::Analyzer {
         // Register loop variables (same as check_for_iter)
         match pattern {
             axle_ast::pattern::ForPattern::Identifier(name) => {
-                let _ = self.symbol_table.define(Symbol {
+                self.symbol_table.define_if_absent(Symbol {
                     name: name.clone(),
                     kind: SymbolKind::Variable,
                     symbol_type: element_type,
@@ -635,7 +668,7 @@ impl crate::Analyzer {
             }
             axle_ast::pattern::ForPattern::Destructure(names) => {
                 for name in names {
-                    let _ = self.symbol_table.define(Symbol {
+                    self.symbol_table.define_if_absent(Symbol {
                         name: name.clone(),
                         kind: SymbolKind::Variable,
                         symbol_type: element_type.clone(),
@@ -649,48 +682,36 @@ impl crate::Analyzer {
         }
 
         let result = self.infer_block_types(body);
+        // Loop scope is closed (unlike block scope) because loop variables are strictly loop-scoped
         self.symbol_table.exit_scope();
         result
     }
 
     /// Dispatch a single statement to its type inference handler.
-    /// FIX: Propagate errors instead of silently ignoring (let _ = ...) them
+    ///
+    /// Error handling policy: Sub-expression errors are accumulated (continue, report all),
+    /// but block/control-flow errors propagate immediately to fail fast on structural issues.
     fn infer_statement_types(&mut self, stmt: &Statement) -> SemanticResult<()> {
         match &stmt.kind {
             StatementKind::VariableDecl(v) => {
-                // If variable has an initializer, infer its type and populate type_map
-                let symbol_type = if let Some(initializer) = &v.initializer {
+                // Infer initializer types only; symbols already defined in Pass 2
+                if let Some(initializer) = &v.initializer {
                     if let Err(e) = self.infer_expr_type(initializer) {
                         self.errors.extend(e);
                     }
-                    v.var_type.clone().unwrap_or(AxleType::Inferred)
-                } else {
-                    v.var_type.clone().unwrap_or(AxleType::Inferred)
-                };
-
-                // Register variable in symbol table (same as passe 2 does)
-                let _ = self.symbol_table.define(Symbol {
-                    name: v.name.clone(),
-                    kind: SymbolKind::Variable,
-                    symbol_type,
-                    span: stmt.span,
-                    mutability: v.mutability.clone(),
-                    is_shared: false,
-                    is_initialized: v.initializer.is_some(),
-                });
-
+                }
                 Ok(())
             }
             StatementKind::Block(block) => self.infer_block_types(block),
             StatementKind::Expression(expr) => {
-                if let Err(e) = self.infer_expr_type(expr) {
+                if let Err(e) = self.check_expr_type_errors(expr) {
                     self.errors.extend(e);
                 }
                 Ok(())
             }
             StatementKind::Return(expr_opt) => {
                 if let Some(expr) = expr_opt {
-                    if let Err(e) = self.infer_expr_type(expr) {
+                    if let Err(e) = self.check_expr_type_errors(expr) {
                         self.errors.extend(e);
                     }
                 }

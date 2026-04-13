@@ -62,15 +62,61 @@ impl<'ctx> Codegen<'ctx> {
         // Register in type mapper
         self.type_mapper
             .register_struct(c.name.clone(), struct_type);
+        // Mark as class (has vtable pointer)
+        self.type_mapper
+            .mark_as_class(c.name.clone());
 
         // Register field metadata (fields start at index 1 because index 0 is vtable ptr)
+        // Use register_class_fields to include vtable size in the total
         self.type_mapper
-            .register_struct_fields(c.name.clone(), field_metadata);
+            .register_class_fields(c.name.clone(), field_metadata);
 
         // Register parent class if present
         if let Some(parent) = &c.base_class {
             self.type_mapper
                 .register_class_parent(c.name.clone(), parent.clone());
+        }
+
+        // Declare constructor as a function with implicit first parameter for 'this'
+        for member in &c.members {
+            if let ClassMember::Constructor(ctor) = member {
+                // Create function name: ClassName_new
+                let ctor_name = format!("{}{}", c.name, crate::ir::labels::CONSTRUCTOR_SUFFIX);
+
+                // Build parameter list: first param is 'this' (pointer to the class)
+                let class_ptr_type = axle_ast::AxleType::Pointer(Box::new(axle_ast::AxleType::Named {
+                    name: c.name.clone(),
+                    generic_args: vec![],
+                }));
+
+                let mut ctor_params = vec![axle_ast::Parameter {
+                    name: crate::ir::labels::SELF.to_string(),
+                    param_type: class_ptr_type,
+                    ownership: axle_ast::declaration::OwnershipKind::Borrowed,
+                    span: axle_common::Span::dummy(),
+                }];
+
+                // Add user-provided parameters
+                ctor_params.extend(ctor.params.clone());
+
+                // Create a FunctionDecl from the constructor
+                let ctor_func = axle_ast::FunctionDecl {
+                    name: ctor_name.clone(),
+                    params: ctor_params,
+                    return_type: axle_ast::AxleType::Void,
+                    body: ctor.body.clone(),
+                    throws: vec![],
+                    is_synchronized: false,
+                    is_async: false,
+                    is_native: false,
+                    generic_params: vec![],
+                };
+
+                // Declare the constructor signature first
+                self.declare_function(&ctor_func)?;
+                // Store for codegen in Pass 3
+                self.pending_constructors.push(ctor_func);
+            }
         }
 
         // TODO: Generate vtable for methods (Phase 8 after we have function pointers)
@@ -305,7 +351,7 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Helper: Get the type of a field in a struct.
-    fn get_field_type(
+    pub(crate) fn get_field_type(
         &self,
         struct_name: &str,
         field_name: &str,

@@ -57,6 +57,24 @@ impl TypeChecker {
             (AxleType::Pointer(target_inner), AxleType::Pointer(source_inner)) => {
                 Self::is_assignable(target_inner, source_inner)
             }
+            // Class types: Named can accept Pointer(Named) with same name (classes are implicit pointers)
+            (
+                AxleType::Named {
+                    name: target_name,
+                    ..
+                },
+                AxleType::Pointer(source_inner),
+            ) => {
+                if let AxleType::Named {
+                    name: source_name,
+                    ..
+                } = source_inner.as_ref()
+                {
+                    target_name == source_name
+                } else {
+                    false
+                }
+            }
             // Array types: ignore size difference
             (
                 AxleType::Array {

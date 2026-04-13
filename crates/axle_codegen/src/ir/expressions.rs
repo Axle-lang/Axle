@@ -13,7 +13,7 @@ use crate::error::{llvm_err, CodegenError};
 use crate::ir::error_messages;
 use crate::ir::labels;
 use axle_ast::{Expression, ExpressionKind};
-use inkwell::values::BasicValueEnum;
+use inkwell::values::{BasicValueEnum, PointerValue};
 
 /// C string null terminator size (required by C string conventions)
 const C_STRING_NULL_TERMINATOR: u32 = 1;
@@ -36,7 +36,6 @@ impl<'ctx> Codegen<'ctx> {
             }
 
             ExpressionKind::CharLiteral(c) => {
-                // Character as i32 (Unicode codepoint)
                 Ok(self
                     .context
                     .i32_type()
@@ -195,25 +194,31 @@ impl<'ctx> Codegen<'ctx> {
         })
     }
 
+    fn build_string_value(
+        &self,
+        ptr: PointerValue<'ctx>,
+        len: u64,
+    ) -> BasicValueEnum<'ctx> {
+        let len_val = self.context.i64_type().const_int(len, false);
+        let string_struct = self.context.struct_type(
+            &[ptr.get_type().into(), self.context.i64_type().into()],
+            false,
+        );
+        string_struct
+            .const_named_struct(&[ptr.into(), len_val.into()])
+            .into()
+    }
+
     pub fn codegen_string_literal(
         &mut self,
         s: &str,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        // Create a global string constant
         if let Some(global) = self.string_constants.get(s) {
             let ptr = global.as_pointer_value();
-            let len = self.context.i64_type().const_int(s.len() as u64, false);
-            let string_struct = self.context.struct_type(
-                &[ptr.get_type().into(), self.context.i64_type().into()],
-                false,
-            );
-            return Ok(string_struct
-                .const_named_struct(&[ptr.into(), len.into()])
-                .into());
+            return Ok(self.build_string_value(ptr, s.len() as u64));
         }
 
         let bytes = s.as_bytes();
-        // +1 for the null terminator required by C string conventions
         let array_type = self
             .context
             .i8_type()
@@ -233,14 +238,7 @@ impl<'ctx> Codegen<'ctx> {
         self.string_constants.insert(s.to_string(), global);
 
         let ptr = global.as_pointer_value();
-        let len = self.context.i64_type().const_int(bytes.len() as u64, false);
-        let string_struct = self.context.struct_type(
-            &[ptr.get_type().into(), self.context.i64_type().into()],
-            false,
-        );
-        Ok(string_struct
-            .const_named_struct(&[ptr.into(), len.into()])
-            .into())
+        Ok(self.build_string_value(ptr, bytes.len() as u64))
     }
 
     /// Codegen for function calls (identifier must be a function).
@@ -417,12 +415,20 @@ impl<'ctx> Codegen<'ctx> {
     /// Codegen this: reference to current instance in method.
     pub fn codegen_this(&mut self) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         // Look up "self" in the current scope (first parameter of method)
-        self.scope
+        let ptr = self.scope
             .lookup(labels::SELF)
             .ok_or(CodegenError::Internal {
                 message: error_messages::ERR_THIS_OUTSIDE_METHOD.to_string(),
-            })
-            .map(|ptr| ptr.into())
+            })?;
+
+        // Load the actual *ClassName pointer from the alloca.
+        // bind_parameters stores the class pointer INTO an alloca (alloca_self → *Counter).
+        // We must load from it to get the usable *Counter pointer for struct GEP.
+        let ptr_type = self.context.ptr_type(inkwell::AddressSpace::default());
+        self.builder
+            .build_load(ptr_type, ptr, labels::SELF)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_LOAD_THIS))
+            .map(|v| v.into())
     }
 }
 

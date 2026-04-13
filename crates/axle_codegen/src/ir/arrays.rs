@@ -27,7 +27,7 @@ impl<'ctx> Codegen<'ctx> {
                     &[self.context.i32_type().const_int(0, false), index_int],
                     labels::ARR_ELEM,
                 )
-                .map_err(|_| llvm_err(error_messages::ERR_FAILED_GEP_ARRAY))
+                .map_err(|_| llvm_err(error_messages::ERR_FAILED_GEP_ARRAY_ELEM))
         }
     }
 

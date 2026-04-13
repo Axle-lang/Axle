@@ -1,0 +1,30 @@
+// Test: Class with constructor, field initialization via this
+class Counter {
+    value: i32,
+
+    constructor(initial: i32) {
+        this.value = initial
+    }
+}
+
+fn main() {
+    let c : Counter = new Counter(5)
+    if (c.value != 5) {
+        println("failed match");
+        println(c.value);
+        exit(1)
+    }
+
+    // Test overwrite field
+    c.value = 6;
+
+    // test store field in local variable
+    let v: i32 = c.value;
+
+    // test store object in other variable, change field and get from cloned var (same object)
+    let otherC: Counter = c;
+    c.value = 99;
+    v = otherC.value;
+
+    println(v);
+}

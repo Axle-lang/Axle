@@ -18,34 +18,24 @@ impl<'ctx> Codegen<'ctx> {
         let lhs = self.codegen_expression(left)?;
         let rhs = self.codegen_expression(right)?;
 
-        // Try to get result type from type_map first, but be careful about span collisions
-        // If type_map fails or gives us an identifier type, compute it from operands and operator
-        let result_type = match self.get_expr_type(expr) {
-            Ok(ty) => {
-                // Sanity check: if we got a type from type_map, make sure it's reasonable
-                // for this operator. If not, compute it instead.
-                ty
-            }
-            Err(_) => {
-                // Type not in type_map - compute it from operands and operator
-                let left_type = self.get_expr_type(left)?;
-                let _right_type = self.get_expr_type(right)?;
+        // Compute result type from operands and operator.
+        // Don't look up the binary op's own type in type_map - it's not stored there,
+        // and due to span collisions it might find a wrong type.
+        let left_type = self.get_expr_type(left)?;
+        let _right_type = self.get_expr_type(right)?;
 
-                // Use the left operand type for arithmetic, or Boolean for comparisons
-                match op {
-                    BinaryOp::Less
-                    | BinaryOp::LessEq
-                    | BinaryOp::Greater
-                    | BinaryOp::GreaterEq
-                    | BinaryOp::Eq
-                    | BinaryOp::NotEq
-                    | BinaryOp::And
-                    | BinaryOp::Or => axle_ast::AxleType::Boolean,
-                    _ => {
-                        // Arithmetic operators - use left operand type
-                        left_type
-                    }
-                }
+        let result_type = match op {
+            BinaryOp::Less
+            | BinaryOp::LessEq
+            | BinaryOp::Greater
+            | BinaryOp::GreaterEq
+            | BinaryOp::Eq
+            | BinaryOp::NotEq
+            | BinaryOp::And
+            | BinaryOp::Or => axle_ast::AxleType::Boolean,
+            _ => {
+                // Arithmetic operators - use left operand type
+                left_type
             }
         };
 

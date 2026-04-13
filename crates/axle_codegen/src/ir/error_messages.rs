@@ -47,6 +47,7 @@ pub const ERR_FAILED_STORE_UNSET: &str = "Failed to store null value for unset";
 pub const ERR_FAILED_LOAD_FIELD: &str = "Failed to load field value";
 pub const ERR_FAILED_LOAD_ARRAY_ELEM: &str = "Failed to load array element";
 pub const ERR_FAILED_LOAD_INC_DEC: &str = "Failed to load value for increment/decrement";
+pub const ERR_FAILED_LOAD_THIS: &str = "Failed to load this pointer";
 
 // ============================================================================
 // GEP (GetElementPtr) Errors
@@ -54,7 +55,6 @@ pub const ERR_FAILED_LOAD_INC_DEC: &str = "Failed to load value for increment/de
 
 pub const ERR_FAILED_GEP_FIELD: &str = "Failed to compute field pointer";
 pub const ERR_FAILED_GEP_ARRAY_ELEM: &str = "Failed to compute array element pointer";
-pub const ERR_FAILED_GEP_ARRAY: &str = "Failed to GEP array element";
 
 // ============================================================================
 // Type Operations & Casting
@@ -138,7 +138,6 @@ pub const ERR_METHOD_ON_NON_STRUCT: &str = "Method call on non-struct type";
 
 pub const ERR_ONLY_ADDRESS_OF_IDENTIFIERS: &str =
     "Can only take address of identifiers (MVP limitation)";
-pub const ERR_ONLY_DIRECT_CALLS: &str = "Only direct function calls supported";
 pub const ERR_ONLY_DIRECT_CALLS_MVP: &str = "Only direct function calls supported (MVP limitation)";
 
 // ============================================================================
@@ -147,7 +146,6 @@ pub const ERR_ONLY_DIRECT_CALLS_MVP: &str = "Only direct function calls supporte
 
 pub const ERR_EMPTY_ARRAY_INIT: &str = "Empty array initialization not yet supported";
 pub const ERR_MATCH_NO_ARMS: &str = "Match expression with no arms";
-pub const ERR_NO_ARMS_IN_MATCH: &str = "No arms in match expression";
 pub const ERR_MATCH_NO_CURRENT_BLOCK: &str = "No current basic block for match";
 pub const ERR_ENUM_VARIANT_NOT_IMPLEMENTED: &str = "Enum variant matching not yet implemented";
 pub const ERR_NON_CONSTANT_SWITCH: &str = "Non-constant switch cases not yet supported";
@@ -265,7 +263,6 @@ pub const ERR_BITWISE_NOT: &str = "Failed to bitwise not";
 // ============================================================================
 
 pub const ERR_BUILD_RETURN_VALUE: &str = "Failed to build return with value";
-pub const ERR_BUILD_RETURN_VOID: &str = "Failed to build void return";
 pub const ERR_EMIT_COND_BRANCH: &str = "Failed to emit conditional branch";
 pub const ERR_EMIT_BREAK_BRANCH: &str = "Failed to emit break branch";
 pub const ERR_EMIT_CONTINUE_BRANCH: &str = "Failed to emit continue branch";

@@ -22,7 +22,7 @@ impl<'ctx> Codegen<'ctx> {
         } else {
             self.builder
                 .build_return(None)
-                .map_err(|_| llvm_err(error_messages::ERR_BUILD_RETURN_VOID))?;
+                .map_err(|_| llvm_err(error_messages::ERR_FAILED_BUILD_VOID_RETURN))?;
         }
         Ok(())
     }

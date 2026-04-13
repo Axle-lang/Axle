@@ -19,6 +19,7 @@ use crate::target::TargetSpec;
 use crate::types::TypeMapper;
 use axle_ast::{AxleType, DeclarationKind, Program};
 use axle_common::NodeKey;
+use axle_sema::NodeRegistry;
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -60,7 +61,10 @@ pub struct Codegen<'ctx> {
     pub(crate) runtime_fns: HashMap<String, FunctionValue<'ctx>>,
     /// String literal constants (deduplicated).
     pub(crate) string_constants: HashMap<String, GlobalValue<'ctx>>,
+    /// Node registry with all inferred types (primary source of truth in new arch).
+    pub(crate) node_registry: NodeRegistry,
     /// Type information from semantic analysis (span.start → resolved type).
+    /// NOTE: Deprecated, use node_registry instead (gradual migration in progress).
     pub(crate) type_map: HashMap<NodeKey, AxleType>,
 
     /// Currently codegen'd function (None at global scope).
@@ -71,6 +75,11 @@ pub struct Codegen<'ctx> {
     pub(crate) defer_stack: Vec<Vec<DeferAction<'ctx>>>,
     /// Lambda function counter for generating unique names.
     pub(crate) lambda_counter: usize,
+    /// Constructor functions to be codegenned in Pass 3 (stored during declare_class_type).
+    pub(crate) pending_constructors: Vec<axle_ast::FunctionDecl>,
+    /// Parameter types for the current function being codegenned (name → type).
+    /// Used to resolve parameter types in synthetic functions that semantic analysis never saw.
+    pub(crate) current_param_types: HashMap<String, AxleType>,
 }
 
 impl<'ctx> Codegen<'ctx> {
@@ -110,11 +119,14 @@ impl<'ctx> Codegen<'ctx> {
             functions: HashMap::new(),
             runtime_fns,
             string_constants: HashMap::new(),
+            node_registry: NodeRegistry::new(),
             type_map: HashMap::new(),
             current_function: None,
             loop_context: Vec::new(),
             defer_stack: vec![Vec::new()], // Start with one global defer frame
             lambda_counter: 0,
+            pending_constructors: Vec::new(),
+            current_param_types: HashMap::new(),
         }
     }
 
@@ -199,6 +211,17 @@ impl<'ctx> Codegen<'ctx> {
             return Err(errors);
         }
 
+        // Pass 3b: Generate constructor bodies (stored during declare_class_type)
+        let pending = std::mem::take(&mut self.pending_constructors);
+        for ctor_func in pending {
+            if let Err(e) = self.codegen_function(&ctor_func) {
+                errors.push(e);
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+
         Ok(())
     }
 
@@ -222,9 +245,37 @@ impl<'ctx> Codegen<'ctx> {
         &self,
         expr: &axle_ast::Expression,
     ) -> Result<AxleType, CodegenError> {
+        // Special case: FieldAccess expressions compute their type from the field definition.
+        // This avoids span collisions where the field access and object have the same span.start
+        if let axle_ast::ExpressionKind::FieldAccess { object, field } = &expr.kind {
+            let obj_type = self.get_expr_type(object)?;
+            // Get the field type from the struct definition
+            return self.get_field_type_from_object(&obj_type, field, expr.span);
+        }
+
+        // Special case: This expressions resolve to the "self" parameter type
+        if let axle_ast::ExpressionKind::This = &expr.kind {
+            if let Some(ty) = self.current_param_types.get(crate::ir::labels::SELF) {
+                return Ok(ty.clone());
+            }
+        }
+
+        // Special case: Identifier expressions prefer resolved_type.
+        // This is for future use when semantic analysis sets resolved_type on identifiers.
+        if let axle_ast::ExpressionKind::Identifier(name) = &expr.kind {
+            if let Some(ty) = &expr.resolved_type {
+                return Ok(ty.clone());
+            }
+            // For synthetic functions (like constructors), check parameter types
+            if let Some(ty) = self.current_param_types.get(name) {
+                return Ok(ty.clone());
+            }
+            // Fall through to type_map lookup if resolved_type and param type are missing
+        }
+
         let key = NodeKey::new(expr.span.start);
 
-        // Try type_map first (primary source of truth from semantic analysis)
+        // Try type_map (primary source of truth from semantic analysis)
         if let Some(ty) = self.type_map.get(&key) {
             return Ok(ty.clone());
         }
@@ -236,6 +287,31 @@ impl<'ctx> Codegen<'ctx> {
 
         // Type information missing: likely a semantic analysis error
         Err(crate::error::type_not_found_err(expr))
+    }
+
+    /// Helper: Get the type of a field from an object type.
+    fn get_field_type_from_object(
+        &self,
+        obj_type: &AxleType,
+        field_name: &str,
+        span: axle_ast::Span,
+    ) -> Result<AxleType, CodegenError> {
+        // Normalize the type (unwrap Pointer if needed)
+        let normalized = match obj_type {
+            AxleType::Pointer(inner) => inner.as_ref(),
+            other => other,
+        };
+
+        // Extract struct name
+        let struct_name = match normalized {
+            AxleType::Named { name, .. } => name,
+            _ => return Err(CodegenError::Internal {
+                message: format!("Cannot access field on non-struct type: {:?}", obj_type),
+            }),
+        };
+
+        // Look up the field type from the struct definition
+        self.get_field_type(struct_name, field_name)
     }
 
     /// Compile a program and return LLVM IR as a string.

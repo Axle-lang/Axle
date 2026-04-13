@@ -8,7 +8,6 @@ use crate::ir::error_messages;
 use crate::ir::labels;
 use axle_ast::{AxleType, Expression};
 use axle_common::abi::fn_name;
-use axle_common::NodeKey;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
@@ -125,14 +124,8 @@ impl<'ctx> Codegen<'ctx> {
         let arg = &args[0];
         let arg_value = self.codegen_expression(arg)?;
 
-        // Look up the type from the type_map using the expression's span
-        let arg_type = self
-            .type_map
-            .get(&NodeKey::new(arg.span.start))
-            .cloned()
-            .ok_or(CodegenError::Internal {
-                message: error_messages::ERR_PRINT_TYPE_NOT_RESOLVED.to_string(),
-            })?;
+        // Get the argument type using get_expr_type, which handles field access properly
+        let arg_type = self.get_expr_type(arg)?;
 
         let (format_str, printf_arg, printf_fn_name) =
             self.resolve_printf_variant(&arg_type, arg_value)?;
