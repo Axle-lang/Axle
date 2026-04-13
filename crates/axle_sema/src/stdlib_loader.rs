@@ -1,6 +1,7 @@
 //! Stdlib module loader - loads and caches .axle files from the stdlib directory
 
-use axle_ast::{DeclarationKind, Program};
+use axle_ast::{AxleType, DeclarationKind, Program};
+use crate::SymbolKind;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -114,6 +115,37 @@ impl StdlibLoader {
         }
 
         decls
+    }
+}
+
+/// Convert a StdlibDecl to a SymbolKind for injection into the symbol table.
+pub fn decl_to_symbol_kind(decl: &StdlibDecl) -> SymbolKind {
+    match &decl.kind {
+        StdlibDeclKind::Class { method_names } => SymbolKind::Class {
+            fields: vec![], // Fields will be resolved later if needed
+            methods: method_names.clone(),
+            base: None,
+        },
+        StdlibDeclKind::Interface { method_names } => SymbolKind::Interface {
+            methods: method_names
+                .iter()
+                .map(|name| {
+                    (
+                        name.clone(),
+                        vec![],             // param types unknown
+                        AxleType::Inferred, // return type unknown
+                    )
+                })
+                .collect(),
+        },
+        StdlibDeclKind::Struct => SymbolKind::Struct {
+            fields: vec![], // Fields will be resolved later if needed
+        },
+        StdlibDeclKind::Function => SymbolKind::Function {
+            params: vec![],
+            return_type: Box::new(AxleType::Inferred),
+            throws: vec![],
+        },
     }
 }
 

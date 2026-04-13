@@ -12,6 +12,12 @@ pub mod declarations;
 pub mod type_check;
 #[path = "analyzer/type_infer.rs"]
 pub mod type_infer;
+#[path = "analyzer/type_walk.rs"]
+pub mod type_walk;
+#[path = "analyzer/exception_check.rs"]
+pub mod exception_check;
+#[path = "analyzer/iter_element.rs"]
+pub mod iter_element;
 
 use crate::{
     NodeKey, NodeRegistry, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
@@ -181,40 +187,6 @@ impl Analyzer {
                 span,
             )),
         }
-    }
-
-    /// Infer the element type of an iterable for loop iteration.
-    ///
-    /// Extracts the element type from:
-    /// - Range expressions: the type of the left operand (e.g., `0..10` → i32)
-    /// - Named types with generic args: the first type argument (e.g., `ArrayList<String>` → String)
-    /// - Other types: the iterable type itself
-    pub(crate) fn infer_iter_element_type(
-        &mut self,
-        iterable: &axle_ast::Expression,
-        iterable_type: AxleType,
-    ) -> SemanticResult<AxleType> {
-        let element_type = match &iterable.kind {
-            // For range expressions (e.g., 0..10), infer from the left operand
-            axle_ast::ExpressionKind::Binary {
-                left,
-                op: axle_ast::BinaryOp::Range,
-                ..
-            } => self.infer_expr_type(left)?,
-            // For arrays/collections, try to extract the element type
-            _ => {
-                // If the iterable type is a generic type like ArrayList<T> or similar,
-                // try to extract the generic parameter
-                match &iterable_type {
-                    AxleType::Named { generic_args, .. } if !generic_args.is_empty() => {
-                        // By convention, first generic arg is the element type (e.g., ArrayList<T> → T)
-                        generic_args[0].clone()
-                    }
-                    _ => iterable_type,
-                }
-            }
-        };
-        Ok(element_type)
     }
 
     /// Perform complete semantic analysis on a program.

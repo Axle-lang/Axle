@@ -5,7 +5,7 @@ use crate::ir::labels;
 use axle_ast::expression::StringPart;
 use axle_ast::Expression;
 use axle_common::abi::fn_name;
-use inkwell::values::BasicValueEnum;
+use inkwell::values::{BasicValueEnum, PointerValue};
 
 impl<'ctx> Codegen<'ctx> {
     /// Codegen string interpolation: "Hello ${name}!".
@@ -188,6 +188,55 @@ impl<'ctx> Codegen<'ctx> {
             "char_to_string",
             error_messages::ERR_FAILED_CHAR_TO_STRING,
         )
+    }
+
+    fn build_string_value(
+        &self,
+        ptr: PointerValue<'ctx>,
+        len: u64,
+    ) -> BasicValueEnum<'ctx> {
+        let len_val = self.context.i64_type().const_int(len, false);
+        let string_struct = self.context.struct_type(
+            &[ptr.get_type().into(), self.context.i64_type().into()],
+            false,
+        );
+        string_struct
+            .const_named_struct(&[ptr.into(), len_val.into()])
+            .into()
+    }
+
+    pub fn codegen_string_literal(
+        &mut self,
+        s: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        const C_STRING_NULL_TERMINATOR: u32 = 1;
+
+        if let Some(global) = self.string_constants.get(s) {
+            let ptr = global.as_pointer_value();
+            return Ok(self.build_string_value(ptr, s.len() as u64));
+        }
+
+        let bytes = s.as_bytes();
+        let array_type = self
+            .context
+            .i8_type()
+            .array_type(bytes.len() as u32 + C_STRING_NULL_TERMINATOR);
+        let global = self.module.add_global(
+            array_type,
+            None,
+            &format!(
+                "{}{}",
+                labels::STRING_GLOBAL_PREFIX,
+                self.string_constants.len()
+            ),
+        );
+        global.set_initializer(&self.context.const_string(bytes, true));
+        global.set_constant(true);
+
+        self.string_constants.insert(s.to_string(), global);
+
+        let ptr = global.as_pointer_value();
+        Ok(self.build_string_value(ptr, bytes.len() as u64))
     }
 }
 

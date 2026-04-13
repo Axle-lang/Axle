@@ -314,3 +314,15 @@ pub const ERR_FAILED_DEREF_POINTER: &str = "Failed to dereference pointer";
 pub const ERR_FAILED_BUILD_TERNARY: &str = "Failed to build ternary select";
 pub const ERR_FAILED_ALLOC_TUPLE: &str = "Failed to allocate tuple";
 pub const ERR_FAILED_NEGATE_TYPE_CHECK: &str = "Failed to negate type check";
+
+// ============================================================================
+// Destructuring Errors
+// ============================================================================
+
+pub const ERR_DESTRUCTURE_MISMATCH: &str = "Destructuring mismatch";
+pub const ERR_DESTRUCTURE_UNKNOWN_STRUCT: &str = "Unknown struct type for destructuring";
+pub const ERR_DESTRUCTURE_UNKNOWN_FIELD: &str = "Unknown field on struct";
+pub const ERR_DESTRUCTURE_EXTRACT_FIELD: &str = "Failed to extract destructure field";
+pub const ERR_DESTRUCTURE_LOAD_FIELD: &str = "Failed to load destructure field";
+pub const ERR_DESTRUCTURE_STORE_FIELD: &str = "Failed to store destructure field";
+pub const ERR_DESTRUCTURE_NON_TUPLE: &str = "Cannot destructure non-tuple type";

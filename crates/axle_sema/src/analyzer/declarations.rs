@@ -5,7 +5,7 @@
 
 use crate::stdlib_loader::StdlibLoader;
 use crate::{
-    stdlib_loader::{StdlibDecl, StdlibDeclKind},
+    stdlib_loader::StdlibDecl,
     SemanticResult, Symbol, SymbolKind,
 };
 use axle_ast::{AxleType, Declaration, DeclarationKind, Program};
@@ -264,7 +264,7 @@ impl crate::Analyzer {
             // Find the declaration in the loaded module
             if let Some(decl) = decls.iter().find(|d| d.name == item.name) {
                 // Create a real symbol based on the declaration kind
-                let kind = self.decl_to_symbol_kind(decl);
+                let kind = crate::stdlib_loader::decl_to_symbol_kind(decl);
                 let symbol = Symbol::new_declaration(
                     resolved_name,
                     kind,
@@ -326,37 +326,6 @@ impl crate::Analyzer {
             self.symbol_table.define(symbol)?;
         }
         Ok(())
-    }
-
-    /// Convert a StdlibDecl to a SymbolKind for injection into the symbol table.
-    fn decl_to_symbol_kind(&self, decl: &StdlibDecl) -> SymbolKind {
-        match &decl.kind {
-            StdlibDeclKind::Class { method_names } => SymbolKind::Class {
-                fields: vec![], // Fields will be resolved later if needed
-                methods: method_names.clone(),
-                base: None,
-            },
-            StdlibDeclKind::Interface { method_names } => SymbolKind::Interface {
-                methods: method_names
-                    .iter()
-                    .map(|name| {
-                        (
-                            name.clone(),
-                            vec![],             // param types unknown
-                            AxleType::Inferred, // return type unknown
-                        )
-                    })
-                    .collect(),
-            },
-            StdlibDeclKind::Struct => SymbolKind::Struct {
-                fields: vec![], // Fields will be resolved later if needed
-            },
-            StdlibDeclKind::Function => SymbolKind::Function {
-                params: vec![],
-                return_type: Box::new(AxleType::Inferred),
-                throws: vec![],
-            },
-        }
     }
 
     fn collect_global_variable(
