@@ -108,4 +108,33 @@ impl<'ctx> Codegen<'ctx> {
 
         Ok(())
     }
+
+    /// Ensure a block has a terminator, branching to target if needed.
+    ///
+    /// If the current insert block has no terminator, emit an unconditional
+    /// branch to the target block. This is a common cleanup pattern after
+    /// generating code that doesn't explicitly branch.
+    ///
+    /// # Arguments
+    /// * `target_bb` - The block to branch to if needed
+    ///
+    /// # Returns
+    /// - `Ok(())` if the block already has a terminator or branch was emitted
+    /// - `Err` if retrieving the current block fails or branch emission fails
+    pub(crate) fn ensure_block_branches_to(
+        &self,
+        target_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    ) -> Result<(), CodegenError> {
+        let current_block = self
+            .builder
+            .get_insert_block()
+            .ok_or(internal_err(error_messages::ERR_NO_INSERT_BLOCK))?;
+
+        if current_block.get_terminator().is_none() {
+            self.builder
+                .build_unconditional_branch(target_bb)
+                .map_err(|_| llvm_err(error_messages::ERR_FAILED_EMIT_BRANCH_TARGET))?;
+        }
+        Ok(())
+    }
 }

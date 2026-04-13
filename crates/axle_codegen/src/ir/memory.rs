@@ -120,6 +120,71 @@ impl<'ctx> Codegen<'ctx> {
 
         Ok(obj_val)
     }
+
+    /// Emit a free() call for a pointer value.
+    ///
+    /// Used by both direct `codegen_free` and deferred cleanup in `emit_defers`.
+    /// This helper consolidates the LLVM IR emission for freeing memory.
+    ///
+    /// # Arguments
+    /// * `ptr` - Pointer to free
+    /// * `call_label` - Label for the call instruction
+    /// * `err_msg` - Error message if the call fails
+    ///
+    /// # Returns
+    /// - `Ok(())` if the free call was emitted successfully
+    /// - `Err` if the free call fails
+    pub(crate) fn emit_free_ptr(
+        &mut self,
+        ptr: inkwell::values::PointerValue<'ctx>,
+        call_label: &str,
+        err_msg: &str,
+    ) -> Result<(), CodegenError> {
+        let free_fn = self.get_runtime_function(fn_name::FREE)?;
+        self.builder
+            .build_call(free_fn, &[ptr.into()], call_label)
+            .map_err(|_| llvm_err(err_msg))?;
+        Ok(())
+    }
+
+    /// Allocate space in the entry block of the current function.
+    ///
+    /// This helper ensures that allocations are placed in the function's entry block
+    /// (not in conditional branches), which is important for LLVM optimization and correctness.
+    /// Used for variable storage, parameter binding, and temporary allocations.
+    ///
+    /// # Arguments
+    /// * `name` - Debug name for the allocated memory
+    /// * `ty` - Axle type to allocate
+    ///
+    /// # Returns
+    /// Pointer to the allocated memory, or error if no current function exists.
+    pub(crate) fn create_entry_block_alloca(
+        &self,
+        name: &str,
+        ty: &axle_ast::types::AxleType,
+    ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
+        let function = self.current_function.ok_or(CodegenError::Internal {
+            message: error_messages::ERR_NO_CURRENT_FUNCTION.to_string(),
+        })?;
+
+        let entry = function
+            .get_first_basic_block()
+            .ok_or(CodegenError::Internal {
+                message: error_messages::ERR_NO_ENTRY_BLOCK.to_string(),
+            })?;
+
+        let builder = self.context.create_builder();
+        match entry.get_first_instruction() {
+            Some(first_instr) => builder.position_before(&first_instr),
+            None => builder.position_at_end(entry),
+        }
+
+        let llvm_type = self.type_mapper.map_type(ty)?;
+        builder
+            .build_alloca(llvm_type, name)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOCA))
+    }
 }
 
 #[cfg(test)]

@@ -310,6 +310,81 @@ impl<'ctx> Codegen<'ctx> {
         self.verify().map_err(|e| vec![e])?;
         Ok(self.module().print_to_string().to_string())
     }
+
+    /// Retrieve a runtime function by key from the runtime functions map.
+    ///
+    /// Consolidates the pattern `runtime_fns.get(key).copied().ok_or(...)` into
+    /// a single lookup with standardized error handling.
+    ///
+    /// # Arguments
+    /// * `fn_key` - The key identifying the runtime function (e.g., `fn_name::MALLOC`)
+    ///
+    /// # Returns
+    /// - `Ok(FunctionValue)` if the function is declared
+    /// - `Err(CodegenError::Internal)` if the function is not found
+    pub(crate) fn get_runtime_function(
+        &self,
+        fn_key: &str,
+    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+        self.runtime_fns
+            .get(fn_key)
+            .copied()
+            .ok_or(CodegenError::Internal {
+                message: format!("{} runtime function not declared", fn_key),
+            })
+    }
+
+    /// Call a runtime function and extract the return value.
+    ///
+    /// Consolidates the pattern `get_runtime_function + build_call + try_as_basic_value`.
+    /// This is used when we expect a function to return a value (not void).
+    ///
+    /// # Arguments
+    /// * `fn_key` - The key identifying the runtime function
+    /// * `args` - Arguments to pass to the function
+    /// * `call_label` - Label for the call instruction
+    /// * `error_msg` - Error message if the call fails
+    ///
+    /// # Returns
+    /// - `Ok(BasicValueEnum)` with the function's return value
+    /// - `Err` if the function call fails or returns void
+    pub(crate) fn call_runtime_fn_returning_value(
+        &mut self,
+        fn_key: &str,
+        args: &[inkwell::values::BasicMetadataValueEnum<'ctx>],
+        call_label: &str,
+        error_msg: &str,
+    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+        let func = self.get_runtime_function(fn_key)?;
+        self.builder
+            .build_call(func, args, call_label)
+            .map_err(|_| crate::error::llvm_err(error_msg))?
+            .try_as_basic_value()
+            .left()
+            .ok_or_else(|| CodegenError::Internal {
+                message: format!("{} returned void unexpectedly", fn_key),
+            })
+    }
+
+    /// Require current function context, or return a contextual error.
+    ///
+    /// Used throughout the codegen to enforce that certain operations (loops,
+    /// control flow) can only be performed inside a function body.
+    ///
+    /// # Arguments
+    /// * `context` - Error message explaining what operation failed
+    ///
+    /// # Returns
+    /// - `Ok(FunctionValue)` if we're currently inside a function
+    /// - `Err` if no current function is set
+    pub(crate) fn require_current_function(
+        &self,
+        context: &str,
+    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+        self.current_function.ok_or(CodegenError::Internal {
+            message: context.to_string(),
+        })
+    }
 }
 
 #[cfg(test)]

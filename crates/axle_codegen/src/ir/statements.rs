@@ -107,4 +107,22 @@ impl<'ctx> Codegen<'ctx> {
             StatementKind::SuperCall { args } => self.codegen_super_call(args, stmt.span),
         }
     }
+
+    /// Codegen all statements in a block without managing scope.
+    ///
+    /// Convenience helper to reduce boilerplate for the common pattern:
+    /// `for stmt in &stmts { self.codegen_statement(stmt)?; }`
+    ///
+    /// # Arguments
+    /// * `stmts` - The statements to codegen
+    ///
+    /// # Returns
+    /// - `Ok(())` if all statements were codegenned successfully
+    /// - `Err` if any statement fails
+    pub(crate) fn codegen_statements(&mut self, stmts: &[Statement]) -> Result<(), CodegenError> {
+        for stmt in stmts {
+            self.codegen_statement(stmt)?;
+        }
+        Ok(())
+    }
 }

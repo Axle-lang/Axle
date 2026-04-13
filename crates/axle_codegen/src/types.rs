@@ -1,6 +1,7 @@
 //! Type mapping between Axle types and LLVM types.
 
-use crate::error::CodegenError;
+use crate::error::{CodegenError, internal_err};
+use crate::ir::error_messages;
 use axle_ast::types::AxleType;
 use inkwell::context::Context;
 use inkwell::types::{BasicType, BasicTypeEnum, FunctionType};
@@ -345,6 +346,30 @@ impl<'ctx> TypeMapper<'ctx> {
         let i64_type = self.context.i64_type();
         self.context
             .struct_type(&[ptr_type.into(), i64_type.into()], false)
+    }
+
+    /// Extract name from a Named type or return an error.
+    ///
+    /// # Arguments
+    /// * `ty` - The type to extract the name from
+    ///
+    /// # Returns
+    /// - `Ok(String)` if the type is a Named type (or Pointer to a Named type)
+    /// - `Err` if the type is not a Named type
+    pub(crate) fn extract_named_type_name(
+        &self,
+        ty: &AxleType,
+    ) -> Result<String, CodegenError> {
+        match ty {
+            AxleType::Named { name, .. } => Ok(name.clone()),
+            AxleType::Pointer(inner) => {
+                match inner.as_ref() {
+                    AxleType::Named { name, .. } => Ok(name.clone()),
+                    _ => Err(internal_err(error_messages::ERR_FIELD_ACCESS_REQUIRES_NAMED)),
+                }
+            }
+            _ => Err(internal_err(error_messages::ERR_FIELD_ACCESS_REQUIRES_NAMED)),
+        }
     }
 }
 

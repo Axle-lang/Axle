@@ -10,7 +10,6 @@ pub mod error_messages;
 pub mod exceptions;
 pub mod expressions;
 pub mod functions;
-pub mod helpers;
 pub mod labels;
 pub mod loops;
 pub mod memory;

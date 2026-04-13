@@ -174,7 +174,7 @@ impl<'ctx> Codegen<'ctx> {
         let obj_value = self.codegen_expression(object)?;
 
         // Get the struct name from the type
-        let struct_name = self.extract_named_type_name(struct_type)?;
+        let struct_name = self.type_mapper.extract_named_type_name(struct_type)?;
 
         // Get the LLVM struct type
         let llvm_struct =
