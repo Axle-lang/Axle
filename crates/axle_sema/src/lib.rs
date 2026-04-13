@@ -21,10 +21,10 @@ pub mod validation;
 mod tests;
 
 pub use analyzer::Analyzer;
-pub use axle_common::NodeKey;
+pub use axle_common::{NodeId, NodeKey};
 pub use error::{ErrorCode, SemanticError};
 pub use ir::TypedProgram;
-pub use node_registry::{ExprKey, NodeId, NodeRegistry};
+pub use node_registry::{ExprKey, NodeRegistry};
 pub use symbol_table::{Scope, ScopeKind, Symbol, SymbolKind, SymbolTable};
 pub use types::TypeChecker;
 

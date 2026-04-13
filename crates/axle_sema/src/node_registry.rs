@@ -7,23 +7,7 @@
 
 use std::collections::HashMap;
 use axle_ast::{AxleType, Span};
-
-/// Unique identifier for a program node (expression or statement).
-/// Assigned sequentially by the registry during semantic analysis.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct NodeId(pub u32);
-
-impl NodeId {
-    /// Create a new NodeId with the given value.
-    pub fn new(id: u32) -> Self {
-        NodeId(id)
-    }
-
-    /// Get the raw u32 value.
-    pub fn raw(self) -> u32 {
-        self.0
-    }
-}
+use axle_common::NodeId;
 
 /// Stable key for deduplication: distinguishes semantically different expressions
 /// even if they occur at the same source location.
@@ -167,7 +151,7 @@ impl NodeRegistry {
         }
 
         // Allocate new ID
-        let id = NodeId(self.next_id);
+        let id = NodeId::new(self.next_id);
         self.next_id += 1;
 
         // Create and store node info
@@ -187,12 +171,12 @@ impl NodeRegistry {
 
     /// Retrieve node information by ID.
     pub fn get(&self, id: NodeId) -> Option<&NodeInfo> {
-        self.entries.get(id.0 as usize)
+        self.entries.get(id.raw() as usize)
     }
 
     /// Retrieve mutable node information by ID.
     pub fn get_mut(&mut self, id: NodeId) -> Option<&mut NodeInfo> {
-        self.entries.get_mut(id.0 as usize)
+        self.entries.get_mut(id.raw() as usize)
     }
 
     /// Get the inferred type for a node (never returns Inferred from registry).
@@ -202,7 +186,7 @@ impl NodeRegistry {
 
     /// Update the type for a node (useful for refinement passes).
     pub fn set_type(&mut self, id: NodeId, ty: AxleType) -> Result<(), String> {
-        if let Some(entry) = self.entries.get_mut(id.0 as usize) {
+        if let Some(entry) = self.entries.get_mut(id.raw() as usize) {
             entry.inferred_type = ty;
             Ok(())
         } else {

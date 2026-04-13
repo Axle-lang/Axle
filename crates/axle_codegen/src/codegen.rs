@@ -19,7 +19,6 @@ use crate::target::TargetSpec;
 use crate::types::TypeMapper;
 use axle_ast::{AxleType, DeclarationKind, Program};
 use axle_common::NodeKey;
-use axle_sema::NodeRegistry;
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -61,10 +60,7 @@ pub struct Codegen<'ctx> {
     pub(crate) runtime_fns: HashMap<String, FunctionValue<'ctx>>,
     /// String literal constants (deduplicated).
     pub(crate) string_constants: HashMap<String, GlobalValue<'ctx>>,
-    /// Node registry with all inferred types (primary source of truth in new arch).
-    pub(crate) node_registry: NodeRegistry,
     /// Type information from semantic analysis (span.start → resolved type).
-    /// NOTE: Deprecated, use node_registry instead (gradual migration in progress).
     pub(crate) type_map: HashMap<NodeKey, AxleType>,
 
     /// Currently codegen'd function (None at global scope).
@@ -119,7 +115,6 @@ impl<'ctx> Codegen<'ctx> {
             functions: HashMap::new(),
             runtime_fns,
             string_constants: HashMap::new(),
-            node_registry: NodeRegistry::new(),
             type_map: HashMap::new(),
             current_function: None,
             loop_context: Vec::new(),
