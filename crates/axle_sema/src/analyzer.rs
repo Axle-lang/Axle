@@ -8,8 +8,6 @@
 
 #[path = "analyzer/declarations.rs"]
 pub mod declarations;
-#[path = "analyzer/messages.rs"]
-pub mod messages;
 #[path = "analyzer/type_check.rs"]
 pub mod type_check;
 #[path = "analyzer/type_infer.rs"]

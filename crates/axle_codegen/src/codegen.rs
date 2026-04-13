@@ -260,28 +260,22 @@ impl<'ctx> Codegen<'ctx> {
             }
         }
 
-        // Special case: Identifier expressions prefer resolved_type.
-        // This is for future use when semantic analysis sets resolved_type on identifiers.
+        // Early exit: check resolved_type first for all expressions
+        if let Some(ty) = &expr.resolved_type {
+            return Ok(ty.clone());
+        }
+
+        // Special case: Identifier expressions check parameter types
         if let axle_ast::ExpressionKind::Identifier(name) = &expr.kind {
-            if let Some(ty) = &expr.resolved_type {
-                return Ok(ty.clone());
-            }
-            // For synthetic functions (like constructors), check parameter types
             if let Some(ty) = self.current_param_types.get(name) {
                 return Ok(ty.clone());
             }
-            // Fall through to type_map lookup if resolved_type and param type are missing
         }
 
         let key = NodeKey::new(expr.span.start);
 
         // Try type_map (primary source of truth from semantic analysis)
         if let Some(ty) = self.type_map.get(&key) {
-            return Ok(ty.clone());
-        }
-
-        // Fallback to Expression's resolved_type (for unit tests and standalone expressions)
-        if let Some(ty) = &expr.resolved_type {
             return Ok(ty.clone());
         }
 

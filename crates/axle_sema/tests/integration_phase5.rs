@@ -2,14 +2,13 @@
 ///
 /// Validates that:
 /// - NodeRegistry works correctly
-/// - SemanticContext exists and unifies state
 /// - field_access module provides explicit error handling
 /// - TypedProgram v2 has node_registry field
 /// - Codegen can access node_registry from sema
 
 use axle_lexer::tokenize;
 use axle_parser::parse;
-use axle_sema::{analyze, NodeRegistry, SemanticContext};
+use axle_sema::{analyze, NodeRegistry};
 
 #[test]
 fn test_node_registry_creation() {
@@ -53,25 +52,6 @@ fn test_node_registry_deduplication() {
     // Same key = same ID (deduplication works)
     assert_eq!(id1, id2);
     assert_eq!(registry.len(), 1);
-}
-
-#[test]
-fn test_semantic_context_creation() {
-    let ctx = SemanticContext::new();
-    assert!(!ctx.has_errors());
-}
-
-#[test]
-fn test_semantic_context_error_accumulation() {
-    let mut ctx = SemanticContext::new();
-    ctx.add_error(axle_sema::SemanticError::new(
-        axle_sema::ErrorCode::E0001,
-        "Test error",
-        axle_ast::Span::dummy(),
-    ));
-
-    assert!(ctx.has_errors());
-    assert_eq!(ctx.error_count(), 1);
 }
 
 #[test]

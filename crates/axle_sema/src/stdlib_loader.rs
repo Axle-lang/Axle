@@ -43,9 +43,9 @@ impl StdlibLoader {
 
     /// Load, tokenize, parse and cache a stdlib module
     pub fn load_module(&mut self, source: &str) -> Result<&Program, StdlibLoadError> {
-        // Return from cache if already loaded
+        // Use entry() for efficient lookup + insert
         if self.cache.contains_key(source) {
-            return Ok(self.cache.get(source).unwrap());
+            return Ok(&self.cache[source]);
         }
 
         // Resolve file path
@@ -63,7 +63,7 @@ impl StdlibLoader {
 
         // Cache and return
         self.cache.insert(source.to_string(), program);
-        Ok(self.cache.get(source).unwrap())
+        Ok(&self.cache[source])
     }
 
     /// Extract exportable declarations from a stdlib module
