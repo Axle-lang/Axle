@@ -1,0 +1,25 @@
+// Data types module: structs and enums
+export struct Point {
+    x: i32,
+    y: i32,
+}
+
+export struct Rectangle {
+    top_left: Point,
+    width: i32,
+    height: i32,
+}
+
+export enum Color {
+    Red,
+    Green,
+    Blue,
+    Custom(i32),
+}
+
+export enum Status {
+    Pending,
+    Active,
+    Completed,
+    Failed(string),
+}

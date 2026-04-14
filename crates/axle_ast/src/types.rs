@@ -48,7 +48,8 @@ pub enum AxleType {
     Function {
         params: Vec<AxleType>,
         return_type: Box<AxleType>,
-        is_async: bool, // true if async fn
+        is_async: bool,
+        is_variadic: bool,  // true if accepts ...arguments
     },
 
     /// Unknown type (to be inferred) — used when var without explicit type
@@ -177,6 +178,7 @@ impl fmt::Display for AxleType {
                 params,
                 return_type,
                 is_async,
+                is_variadic,
             } => {
                 if *is_async {
                     write!(f, "async ")?;
@@ -187,6 +189,12 @@ impl fmt::Display for AxleType {
                         write!(f, ", ")?;
                     }
                     write!(f, "{}", param)?;
+                }
+                if *is_variadic {
+                    if !params.is_empty() {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "...")?;
                 }
                 write!(f, "): {}", return_type)?;
                 Ok(())

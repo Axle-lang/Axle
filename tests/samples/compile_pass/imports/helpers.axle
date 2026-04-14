@@ -1,0 +1,23 @@
+// Helper functions module
+export fn min(a: i32, b: i32) : i32 {
+    if a < b {
+        return a;
+    }
+    return b;
+}
+
+export fn max(a: i32, b: i32) : i32 {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+
+export fn clamp(value: i32, min_val: i32, max_val: i32) : i32 {
+    return max(min_val, min(value, max_val));
+}
+
+export fn swap(a: i32, b: i32) : void {
+    // Note: would need proper pointer support for actual swap
+    println("Swap operation");
+}

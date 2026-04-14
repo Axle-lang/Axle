@@ -20,7 +20,8 @@ use std::collections::HashMap;
 const STDLIB_SOURCE_PREFIX: &str = "std/";
 
 /// Prefix for stdlib FFI function names (e.g., "__axle_stdlib_io_file_read_all")
-const STDLIB_FFI_PREFIX: &str = "__axle_stdlib_";
+/// Canonical location for this constant (also removes duplicate from labels.rs)
+pub(crate) const STDLIB_FFI_PREFIX: &str = "__axle_stdlib_";
 
 /// Declare LLVM extern functions for all stdlib imports in the program.
 ///

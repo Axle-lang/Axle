@@ -17,7 +17,7 @@ impl crate::Analyzer {
     pub(crate) fn check_types(&mut self, program: &Program) -> SemanticResult<()> {
         for decl in &program.declarations {
             if let axle_ast::DeclarationKind::Function(func) = &decl.kind {
-                self.check_function_body(func)?;
+                self.check_function_body(func, decl.span)?;
             }
         }
         Ok(())
@@ -25,10 +25,9 @@ impl crate::Analyzer {
 
     /// Type-check a single function declaration: open a named scope, bind
     /// parameters, check the body, then restore the enclosing context.
-    fn check_function_body(&mut self, func: &axle_ast::FunctionDecl) -> SemanticResult<()> {
-        // Validate return type exists (span: use first param if available, else dummy)
-        let ret_span = func.params.first().map(|p| p.span).unwrap_or(axle_ast::Span::new(0, 0));
-        if let Err(e) = self.type_exists(&func.return_type, ret_span) {
+    fn check_function_body(&mut self, func: &axle_ast::FunctionDecl, decl_span: axle_ast::Span) -> SemanticResult<()> {
+        // Validate return type exists (use the function declaration's span for error location)
+        if let Err(e) = self.type_exists(&func.return_type, decl_span) {
             self.errors.push(e);
         }
 
@@ -48,7 +47,8 @@ impl crate::Analyzer {
 
         self.check_block(&func.body)?;
 
-        // NOTE: Do NOT call exit_scope() for function scope. It remains open for Phase 3 and codegen.
+        // Close the function scope: codegen does not read SymbolTable after analyze()
+        self.symbol_table.exit_scope();
         self.current_function_return_type = None;
         Ok(())
     }
@@ -65,6 +65,10 @@ impl crate::Analyzer {
     }
 
     /// Dispatch a single statement to its type-checking handler.
+    /// Dispatch a single statement to its type checking handler.
+    ///
+    /// Error handling policy: Sub-expression errors are accumulated (continue, report all),
+    /// but block/control-flow errors propagate immediately to fail fast on structural issues.
     fn check_statement(&mut self, stmt: &Statement) -> SemanticResult<()> {
         match &stmt.kind {
             StatementKind::VariableDecl(v) => self.check_variable_decl_stmt(v, stmt.span),
@@ -116,18 +120,70 @@ impl crate::Analyzer {
             StatementKind::Block(block) => self.check_block(block),
             StatementKind::While { condition, body } => self.check_while_loop(condition, body),
             StatementKind::DoWhile { body, condition } => self.check_do_while_loop(body, condition),
-            StatementKind::Switch { .. }
-            | StatementKind::Match { .. }
-            | StatementKind::Defer(_)
-            | StatementKind::Unset(_)
-            | StatementKind::Free(_)
-            | StatementKind::Throw(_)
-            | StatementKind::TryCatch { .. }
-            | StatementKind::TryResources { .. }
-            | StatementKind::Synchronized { .. }
-            | StatementKind::Declaration(_)
-            | StatementKind::SuperCall { .. } => {
-                // Statements not yet handled will be implemented in phase 05 (Safety analysis).
+            StatementKind::Declaration(decl) => self.check_nested_declaration(&decl.kind, stmt.span),
+            StatementKind::Switch { value, cases, default } => {
+                if let Err(e) = self.infer_expr_type(value) {
+                    self.errors.extend(e);
+                }
+                for case in cases {
+                    self.check_block(&case.body)?;
+                }
+                if let Some(default_block) = default {
+                    self.check_block(default_block)?;
+                }
+                Ok(())
+            }
+            StatementKind::Match { value: _, arms } => {
+                for arm in arms {
+                    if let Err(e) = self.infer_expr_type(&arm.body) {
+                        self.errors.extend(e);
+                    }
+                }
+                Ok(())
+            }
+            StatementKind::Throw(expr) => {
+                if let Err(e) = self.infer_expr_type(expr) {
+                    self.errors.extend(e);
+                }
+                Ok(())
+            }
+            StatementKind::Defer(stmt) => self.check_statement(stmt),
+            StatementKind::Free(expr) => {
+                if let Err(e) = self.infer_expr_type(expr) {
+                    self.errors.extend(e);
+                }
+                Ok(())
+            }
+            StatementKind::TryCatch { try_block, catches } => {
+                self.check_block(try_block)?;
+                for catch_clause in catches {
+                    self.check_block(&catch_clause.body)?;
+                }
+                Ok(())
+            }
+            StatementKind::TryResources { resources: _, body } => {
+                self.check_block(body)?;
+                Ok(())
+            }
+            StatementKind::Synchronized { lock, body } => {
+                if let Some(lock_expr) = lock {
+                    if let Err(e) = self.infer_expr_type(lock_expr) {
+                        self.errors.extend(e);
+                    }
+                }
+                self.check_block(body)?;
+                Ok(())
+            }
+            StatementKind::SuperCall { args } => {
+                for arg in args {
+                    if let Err(e) = self.infer_expr_type(arg) {
+                        self.errors.extend(e);
+                    }
+                }
+                Ok(())
+            }
+            StatementKind::Unset(_name) => {
+                // Unset just removes a variable from scope; no expression type checking needed
                 Ok(())
             }
         }
@@ -198,7 +254,7 @@ impl crate::Analyzer {
     }
 
     /// Record variable type in type_map for codegen lookups.
-    fn record_variable_in_type_map(&mut self, v: &axle_ast::VariableDecl, symbol_type: &AxleType) {
+    pub(crate) fn record_variable_in_type_map(&mut self, v: &axle_ast::VariableDecl, symbol_type: &AxleType) {
         if symbol_type == &AxleType::Inferred {
             return; // Cannot record inferred-but-unresolved types
         }
@@ -449,5 +505,117 @@ impl crate::Analyzer {
         self.check_block(body)?;
         self.symbol_table.exit_scope();
         Ok(())
+    }
+
+    /// Handle nested declarations (functions, structs, etc. declared inside functions).
+    fn check_nested_declaration(
+        &mut self,
+        decl: &axle_ast::DeclarationKind,
+        span: axle_ast::Span,
+    ) -> SemanticResult<()> {
+        match decl {
+            axle_ast::DeclarationKind::Function(func) => {
+                // Register the nested function in current scope
+                let throws = func.throws.iter()
+                    .filter_map(|t| match t {
+                        AxleType::Named { name, .. } => Some(name.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                let symbol = Symbol {
+                    name: func.name.clone(),
+                    kind: SymbolKind::Function {
+                        params: func.params.iter().map(|p| p.param_type.clone()).collect(),
+                        return_type: Box::new(func.return_type.clone()),
+                        throws,
+                        is_variadic: false,
+                    },
+                    symbol_type: AxleType::Function {
+                        params: func.params.iter().map(|p| p.param_type.clone()).collect(),
+                        return_type: Box::new(func.return_type.clone()),
+                        is_async: func.is_async,
+                        is_variadic: false,
+                    },
+                    span,
+                    mutability: axle_ast::Mutability::Const,
+                    is_shared: false,
+                    is_initialized: true,
+                };
+
+                if let Err(e) = self.symbol_table.define(symbol) {
+                    self.errors.extend(e);
+                }
+
+                // Type-check the nested function body
+                self.check_function_body(func, span)?;
+                Ok(())
+            }
+            axle_ast::DeclarationKind::Struct(s) => {
+                // Register nested struct with populated field information
+                let fields = s.fields
+                    .iter()
+                    .map(|f| (f.name.clone(), f.field_type.clone()))
+                    .collect();
+
+                let symbol = Symbol {
+                    name: s.name.clone(),
+                    kind: SymbolKind::Struct { fields },
+                    symbol_type: AxleType::Named {
+                        name: s.name.clone(),
+                        generic_args: vec![],
+                    },
+                    span,
+                    mutability: axle_ast::Mutability::Const,
+                    is_shared: false,
+                    is_initialized: true,
+                };
+
+                if let Err(e) = self.symbol_table.define(symbol) {
+                    self.errors.extend(e);
+                }
+                Ok(())
+            }
+            axle_ast::DeclarationKind::Class(c) => {
+                // Register nested class with populated field and method information
+                let mut fields = Vec::new();
+                let mut methods = Vec::new();
+
+                for member in &c.members {
+                    match member {
+                        axle_ast::ClassMember::Field(f) => {
+                            fields.push((f.name.clone(), f.field_type.clone()));
+                        }
+                        axle_ast::ClassMember::Method(m) => {
+                            methods.push(m.name.clone());
+                        }
+                        _ => {} // Constructor, Destructor handled separately
+                    }
+                }
+
+                let symbol = Symbol {
+                    name: c.name.clone(),
+                    kind: SymbolKind::Class {
+                        fields,
+                        methods,
+                        base: c.base_class.clone(),
+                    },
+                    symbol_type: AxleType::Named {
+                        name: c.name.clone(),
+                        generic_args: vec![],
+                    },
+                    span,
+                    mutability: axle_ast::Mutability::Const,
+                    is_shared: false,
+                    is_initialized: true,
+                };
+
+                if let Err(e) = self.symbol_table.define(symbol) {
+                    self.errors.extend(e);
+                }
+                Ok(())
+            }
+            // Other declarations in nested contexts not yet supported
+            _ => Ok(()),
+        }
     }
 }

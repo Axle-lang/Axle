@@ -23,8 +23,9 @@ impl crate::Analyzer {
         let ty = self.infer_expr_type_inner(expr)?;
 
         // IMPORTANT: Only record types for "simple" expressions (literals, identifiers, function calls)
-        // NOT for compound expressions (binary, unary, ternary, field access) which may have overlapping
-        // span.start values as their operands. Field access types will be computed on-the-fly in codegen.
+        // NOT for compound expressions (binary, unary, ternary, field access, method call) which may have
+        // overlapping span.start values as their operands. Field access/method call types will be
+        // computed on-the-fly in codegen or via the symbol table.
         let should_record = matches!(
             &expr.kind,
             ExpressionKind::IntLiteral(_)
@@ -48,9 +49,9 @@ impl crate::Analyzer {
         Ok(ty)
     }
 
-    /// Check expression types for errors WITHOUT modifying type_map.
+    /// Infer expression type WITHOUT recording in type_map.
     /// Used by Phase 3 to avoid overwriting Phase 2's type_map entries.
-    pub(crate) fn check_expr_type_errors(&mut self, expr: &Expression) -> SemanticResult<AxleType> {
+    pub(crate) fn infer_expr_type_no_record(&mut self, expr: &Expression) -> SemanticResult<AxleType> {
         self.infer_expr_type_inner(expr)
     }
 
@@ -79,7 +80,14 @@ impl crate::Analyzer {
             ExpressionKind::Binary { left, op, right } => {
                 let left_type = self.infer_expr_type(left)?;
                 let right_type = self.infer_expr_type(right)?;
-                crate::type_inference::check_binary_op(&left_type, op, &right_type, expr.span)
+
+                // Dispatcher: + operator is overloaded (addition vs concatenation)
+                // Determine which based on operand types
+                if matches!(op, axle_ast::BinaryOp::Add) {
+                    crate::type_inference::check_add_op(&left_type, &right_type, expr.span)
+                } else {
+                    crate::type_inference::check_binary_op(&left_type, op, &right_type, expr.span)
+                }
             }
             ExpressionKind::Ternary {
                 condition,
@@ -115,6 +123,10 @@ impl crate::Analyzer {
                     generic_args: vec![],
                 })))
             }
+            // Catch-all for expression kinds deferred to later phases:
+            // - Lambda functions (Phase 14: Generics)
+            // - Spawn/await details (Phase 07: Concurrency)
+            // - Other unimplemented variants
             _ => Ok(AxleType::Inferred),
         }
     }
@@ -134,9 +146,16 @@ impl crate::Analyzer {
             )]);
         }
         let then_type = self.infer_expr_type(then_expr)?;
-        // Type-check the else branch for errors even though the result type
-        // is taken from the then branch (full unification is phase 05).
-        self.infer_expr_type(else_expr).map(|_| ())?;
+        let else_type = self.infer_expr_type(else_expr)?;
+
+        // Verify that both branches have compatible types
+        if !TypeChecker::is_assignable(&then_type, &else_type) {
+            return Err(vec![SemanticError::new(
+                crate::error::ErrorCode::E0001,
+                format!("Ternary branches have incompatible types: {} vs {}", then_type, else_type),
+                else_expr.span,
+            )]);
+        }
         Ok(then_type)
     }
 
@@ -169,10 +188,12 @@ impl crate::Analyzer {
             if let SymbolKind::Function {
                 return_type,
                 params,
+                is_variadic,
                 ..
             } = symbol.kind
             {
-                if args.len() != params.len() {
+                // Check argument count unless function is variadic (print, println, etc.)
+                if !is_variadic && args.len() != params.len() {
                     self.errors.push(SemanticError::wrong_argument_count(
                         params.len(),
                         args.len(),
@@ -202,6 +223,12 @@ impl crate::Analyzer {
                 }
                 return Ok(AxleType::Inferred);
             }
+            // Symbol exists but is not a function
+            return Err(vec![SemanticError::new(
+                crate::error::ErrorCode::E0001,
+                format!("'{}' is not a function or import", func_name),
+                callee_span,
+            )]);
         }
         Err(vec![SemanticError::undefined_variable(
             func_name,
@@ -288,7 +315,8 @@ impl crate::Analyzer {
         let first_arm_type = self.infer_expr_type(&arms[0].body)?;
         for arm in arms.iter().skip(1) {
             let arm_type = self.infer_expr_type(&arm.body)?;
-            if !TypeChecker::is_assignable(&first_arm_type, &arm_type) {
+            // Match arms must have compatible types (use assignability to allow some promotion)
+            if arm_type != first_arm_type && !TypeChecker::is_assignable(&first_arm_type, &arm_type) {
                 self.errors.push(SemanticError::type_mismatch(
                     format!(
                         "Match arm type mismatch: expected {}, found {}",

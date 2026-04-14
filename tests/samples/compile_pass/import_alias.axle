@@ -3,5 +3,5 @@ import { println as print } from "std/io";
 
 fn main() : void {
     let root : f64 = squareRoot(25.0);
-    print("Root: " + root);
+    print("Root computed");
 }

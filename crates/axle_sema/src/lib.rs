@@ -21,6 +21,7 @@ pub mod validation;
 mod tests;
 
 pub use analyzer::Analyzer;
+pub use analyzer::imports::{ImportSource, parse_import_source};
 pub use axle_common::{NodeId, NodeKey};
 pub use error::{ErrorCode, SemanticError};
 pub use ir::TypedProgram;

@@ -1,11 +1,17 @@
 //! Pass 3: Type inference for expressions and statements.
+//! Post-processing: Backfill identifier types from variable declarations into type_map.
 //!
 //! Walks the entire AST to infer and record types for expressions,
 //! especially variable initializers that lack explicit type annotations.
 //! Populates the type_map for codegen lookups.
+//!
+//! After all passes complete, the backfill step (complete_identifier_type_map) ensures
+//! that all identifier usages have their types recorded in type_map so codegen can
+//! find them by span without re-analyzing.
 
-use crate::{ScopeKind, SemanticResult, Symbol, SymbolKind};
-use axle_ast::{Block, DeclarationKind, Expression, Mutability, Program, Statement, StatementKind};
+use crate::{NodeKey, ScopeKind, SemanticResult, Symbol, SymbolKind};
+use axle_ast::{AxleType, Block, DeclarationKind, Expression, Mutability, Program, Statement, StatementKind};
+use std::collections::HashMap;
 
 /// Pass 3 implementation: type inference AST walker.
 impl crate::Analyzer {
@@ -28,7 +34,7 @@ impl crate::Analyzer {
             self.errors.extend(e);
         }
         self.infer_block_types(&func.body)?;
-        // NOTE: Do NOT exit function scope - scopes remain open for codegen
+        self.symbol_table.exit_scope();
         Ok(())
     }
 
@@ -244,6 +250,9 @@ impl crate::Analyzer {
                         }
                     }
 
+                    // Record in type_map for codegen lookups
+                    self.record_variable_in_type_map(v, &var_type);
+
                     let symbol = crate::Symbol {
                         name: v.name.clone(),
                         kind: crate::SymbolKind::Variable,
@@ -257,7 +266,13 @@ impl crate::Analyzer {
                         self.errors.extend(e);
                     }
                 } else {
-                    // Variable already defined, just infer initializer type
+                    // Variable already defined in Pass 2, but we need to record it in the type_map
+                    // for Pass 3 (which has separate scope instances from Pass 2)
+                    if let Some(symbol) = self.symbol_table.lookup(&v.name) {
+                        self.record_variable_in_type_map(v, &symbol.symbol_type);
+                    }
+
+                    // Infer initializer type for type checking
                     if let Some(initializer) = &v.initializer {
                         if let Err(e) = self.infer_expr_type(initializer) {
                             self.errors.extend(e);
@@ -268,14 +283,14 @@ impl crate::Analyzer {
             }
             StatementKind::Block(block) => self.infer_block_types(block),
             StatementKind::Expression(expr) => {
-                if let Err(e) = self.check_expr_type_errors(expr) {
+                if let Err(e) = self.infer_expr_type_no_record(expr) {
                     self.errors.extend(e);
                 }
                 Ok(())
             }
             StatementKind::Return(expr_opt) => {
                 if let Some(expr) = expr_opt {
-                    if let Err(e) = self.check_expr_type_errors(expr) {
+                    if let Err(e) = self.infer_expr_type_no_record(expr) {
                         self.errors.extend(e);
                     }
                 }
@@ -313,16 +328,410 @@ impl crate::Analyzer {
             StatementKind::Switch { value, cases, default } => {
                 self.infer_switch(value, cases, default)
             }
-            StatementKind::Match { .. }
-            | StatementKind::TryCatch { .. }
-            | StatementKind::TryResources { .. }
-            | StatementKind::Synchronized { .. } => {
-                // Complex structures: recursion into blocks requires better pattern matching
-                // For now, these are deferred to phase 05 when full CFG is available
+            StatementKind::Declaration(decl) => {
+                // Handle nested declarations (functions, structs, etc. in function bodies)
+                match &decl.kind {
+                    axle_ast::DeclarationKind::Function(func) => {
+                        // Register nested function in current scope
+                        let throws = func.throws.iter()
+                            .filter_map(|t| match t {
+                                axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
+                                _ => None,
+                            })
+                            .collect();
+                        let symbol = crate::Symbol {
+                            name: func.name.clone(),
+                            kind: crate::SymbolKind::Function {
+                                params: func.params.iter().map(|p| p.param_type.clone()).collect(),
+                                return_type: Box::new(func.return_type.clone()),
+                                throws,
+                                is_variadic: false,
+                            },
+                            symbol_type: axle_ast::AxleType::Function {
+                                params: func.params.iter().map(|p| p.param_type.clone()).collect(),
+                                return_type: Box::new(func.return_type.clone()),
+                                is_async: func.is_async,
+                                is_variadic: false,
+                            },
+                            span: stmt.span,
+                            mutability: axle_ast::Mutability::Const,
+                            is_shared: false,
+                            is_initialized: true,
+                        };
+
+                        if let Err(e) = self.symbol_table.define(symbol) {
+                            self.errors.extend(e);
+                        }
+
+                        // Infer types in the nested function body
+                        self.symbol_table.enter_function_scope(func.name.clone());
+
+                        // Register function parameters in the nested scope
+                        for param in &func.params {
+                            let symbol = crate::Symbol {
+                                name: param.name.clone(),
+                                kind: crate::SymbolKind::Parameter,
+                                symbol_type: param.param_type.clone(),
+                                span: param.span,
+                                mutability: axle_ast::Mutability::Const,
+                                is_shared: false,
+                                is_initialized: true,
+                            };
+                            if let Err(e) = self.symbol_table.define(symbol) {
+                                self.errors.extend(e);
+                            }
+                        }
+
+                        for stmt in &func.body.statements {
+                            self.infer_statement_types(stmt)?;
+                        }
+                        self.symbol_table.exit_scope();
+                        Ok(())
+                    }
+                    axle_ast::DeclarationKind::Struct(s) => {
+                        // Register nested struct with populated field information
+                        let fields = s.fields
+                            .iter()
+                            .map(|f| (f.name.clone(), f.field_type.clone()))
+                            .collect();
+
+                        let symbol = crate::Symbol {
+                            name: s.name.clone(),
+                            kind: crate::SymbolKind::Struct { fields },
+                            symbol_type: axle_ast::AxleType::Named {
+                                name: s.name.clone(),
+                                generic_args: vec![],
+                            },
+                            span: stmt.span,
+                            mutability: axle_ast::Mutability::Const,
+                            is_shared: false,
+                            is_initialized: true,
+                        };
+
+                        if let Err(e) = self.symbol_table.define(symbol) {
+                            self.errors.extend(e);
+                        }
+                        Ok(())
+                    }
+                    axle_ast::DeclarationKind::Class(c) => {
+                        // Register nested class with populated field and method information
+                        let mut fields = Vec::new();
+                        let mut methods = Vec::new();
+
+                        for member in &c.members {
+                            match member {
+                                axle_ast::ClassMember::Field(f) => {
+                                    fields.push((f.name.clone(), f.field_type.clone()));
+                                }
+                                axle_ast::ClassMember::Method(m) => {
+                                    methods.push(m.name.clone());
+                                }
+                                _ => {} // Constructor, Destructor handled separately
+                            }
+                        }
+
+                        let symbol = crate::Symbol {
+                            name: c.name.clone(),
+                            kind: crate::SymbolKind::Class {
+                                fields,
+                                methods,
+                                base: c.base_class.clone(),
+                            },
+                            symbol_type: axle_ast::AxleType::Named {
+                                name: c.name.clone(),
+                                generic_args: vec![],
+                            },
+                            span: stmt.span,
+                            mutability: axle_ast::Mutability::Const,
+                            is_shared: false,
+                            is_initialized: true,
+                        };
+
+                        if let Err(e) = self.symbol_table.define(symbol) {
+                            self.errors.extend(e);
+                        }
+                        Ok(())
+                    }
+                    // Other declarations not yet supported
+                    _ => Ok(()),
+                }
+            }
+            StatementKind::Match { value: _, arms } => {
+                for arm in arms {
+                    if let Err(e) = self.infer_expr_type(&arm.body) {
+                        self.errors.extend(e);
+                    }
+                }
                 Ok(())
             }
-            // All other statements: no recursion needed
-            _ => Ok(()),
+            StatementKind::TryCatch { try_block, catches } => {
+                self.infer_block_types(try_block)?;
+                for catch_clause in catches {
+                    self.infer_block_types(&catch_clause.body)?;
+                }
+                Ok(())
+            }
+            StatementKind::TryResources { resources: _, body } => {
+                self.infer_block_types(body)?;
+                Ok(())
+            }
+            StatementKind::Synchronized { lock, body } => {
+                if let Some(lock_expr) = lock {
+                    if let Err(e) = self.infer_expr_type(lock_expr) {
+                        self.errors.extend(e);
+                    }
+                }
+                self.infer_block_types(body)?;
+                Ok(())
+            }
+            StatementKind::Defer(stmt) => self.infer_statement_types(stmt),
+            StatementKind::Free(expr) => {
+                if let Err(e) = self.infer_expr_type(expr) {
+                    self.errors.extend(e);
+                }
+                Ok(())
+            }
+            StatementKind::SuperCall { args } => {
+                for arg in args {
+                    if let Err(e) = self.infer_expr_type(arg) {
+                        self.errors.extend(e);
+                    }
+                }
+                Ok(())
+            }
+            StatementKind::Unset(_name) => {
+                // Unset just removes a variable from scope; no expression type checking needed
+                Ok(())
+            }
+            StatementKind::Break => {
+                // Break is valid only in loops, but type-wise it doesn't produce an error here.
+                // Loop context validation is handled elsewhere.
+                Ok(())
+            }
+            StatementKind::Continue => {
+                // Continue is valid only in loops, but type-wise it doesn't produce an error here.
+                // Loop context validation is handled elsewhere.
+                Ok(())
+            }
+        }
+    }
+
+    /// Populate type_map with identifier types so codegen can find them by their usage span.
+    /// Collects variable declarations from each function and records types for identifier usages.
+    pub(crate) fn complete_identifier_type_map(&mut self, program: &Program) {
+        for decl in &program.declarations {
+            if let axle_ast::DeclarationKind::Function(func) = &decl.kind {
+                // Collect all variable declarations in this function
+                let mut var_types: HashMap<String, AxleType> = HashMap::new();
+                self.collect_variables_from_function(func, &mut var_types);
+
+                // Now walk the function and record types for identifier usages
+                self.walk_function_for_identifiers(func, &var_types);
+            }
+        }
+    }
+
+    /// Collect all variable declarations in a function into a map of name -> type
+    fn collect_variables_from_function(&self, func: &axle_ast::FunctionDecl, var_types: &mut HashMap<String, AxleType>) {
+        // Add function parameters
+        for param in &func.params {
+            var_types.insert(param.name.clone(), param.param_type.clone());
+        }
+
+        // Walk the function body to collect variable declarations
+        // Use the type_map that was already populated by Pass 3
+        self.collect_variables_from_block(&func.body, var_types);
+    }
+
+    /// Recursively collect variable declarations from a block
+    fn collect_variables_from_block(&self, block: &axle_ast::Block, var_types: &mut HashMap<String, AxleType>) {
+        for stmt in &block.statements {
+            self.collect_variables_from_statement(stmt, var_types);
+        }
+    }
+
+    /// Recursively collect variable declarations from a statement
+    fn collect_variables_from_statement(&self, stmt: &axle_ast::Statement, var_types: &mut HashMap<String, AxleType>) {
+        match &stmt.kind {
+            axle_ast::StatementKind::VariableDecl(v) => {
+                // Try to look up the variable's type from the type_map (populated by Pass 3)
+                let key = NodeKey::new(v.span.start);
+                if let Some(ty) = self.type_map.get(&key) {
+                    var_types.insert(v.name.clone(), ty.clone());
+                } else if let Some(declared_type) = &v.var_type {
+                    // Fallback: use the declared type if available
+                    var_types.insert(v.name.clone(), declared_type.clone());
+                }
+            }
+            axle_ast::StatementKind::Block(block) => {
+                self.collect_variables_from_block(block, var_types);
+            }
+            axle_ast::StatementKind::If { then_block, else_block, else_if, .. } => {
+                self.collect_variables_from_block(then_block, var_types);
+                if let Some(else_blk) = else_block {
+                    self.collect_variables_from_block(else_blk, var_types);
+                }
+                if let Some(else_if_stmt) = else_if {
+                    self.collect_variables_from_statement(else_if_stmt, var_types);
+                }
+            }
+            axle_ast::StatementKind::While { body, .. } => {
+                self.collect_variables_from_block(body, var_types);
+            }
+            axle_ast::StatementKind::DoWhile { body, .. } => {
+                self.collect_variables_from_block(body, var_types);
+            }
+            axle_ast::StatementKind::ForLoop { init, body, .. } => {
+                if let Some(init_stmt) = init {
+                    self.collect_variables_from_statement(init_stmt, var_types);
+                }
+                self.collect_variables_from_block(body, var_types);
+            }
+            axle_ast::StatementKind::ForOf { body, .. } | axle_ast::StatementKind::ForIn { body, .. } => {
+                self.collect_variables_from_block(body, var_types);
+            }
+            axle_ast::StatementKind::Switch { cases, default, .. } => {
+                for case in cases {
+                    self.collect_variables_from_block(&case.body, var_types);
+                }
+                if let Some(default_block) = default {
+                    self.collect_variables_from_block(default_block, var_types);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Walk a function and record types for all identifier expressions.
+    fn walk_function_for_identifiers(&mut self, func: &axle_ast::FunctionDecl, var_types: &HashMap<String, AxleType>) {
+        self.walk_block_for_identifiers(&func.body, var_types);
+    }
+
+    /// Walk a block and record types for all identifier expressions.
+    fn walk_block_for_identifiers(&mut self, block: &axle_ast::Block, var_types: &HashMap<String, AxleType>) {
+        for stmt in &block.statements {
+            self.walk_statement_for_identifiers(stmt, var_types);
+        }
+    }
+
+    /// Walk a statement and record types for all identifier expressions.
+    fn walk_statement_for_identifiers(&mut self, stmt: &axle_ast::Statement, var_types: &HashMap<String, AxleType>) {
+        match &stmt.kind {
+            axle_ast::StatementKind::VariableDecl(v) => {
+                if let Some(init) = &v.initializer {
+                    self.walk_expression_for_identifiers(init, var_types);
+                }
+            }
+            axle_ast::StatementKind::Expression(expr) => {
+                self.walk_expression_for_identifiers(expr, var_types);
+            }
+            axle_ast::StatementKind::Return(Some(expr)) => {
+                self.walk_expression_for_identifiers(expr, var_types);
+            }
+            axle_ast::StatementKind::Block(block) => {
+                self.walk_block_for_identifiers(block, var_types);
+            }
+            axle_ast::StatementKind::If { condition, then_block, else_block, else_if } => {
+                self.walk_expression_for_identifiers(condition, var_types);
+                self.walk_block_for_identifiers(then_block, var_types);
+                if let Some(else_blk) = else_block {
+                    self.walk_block_for_identifiers(else_blk, var_types);
+                }
+                if let Some(else_if_stmt) = else_if {
+                    self.walk_statement_for_identifiers(else_if_stmt, var_types);
+                }
+            }
+            axle_ast::StatementKind::While { condition, body } => {
+                self.walk_expression_for_identifiers(condition, var_types);
+                self.walk_block_for_identifiers(body, var_types);
+            }
+            axle_ast::StatementKind::DoWhile { body, condition } => {
+                self.walk_block_for_identifiers(body, var_types);
+                self.walk_expression_for_identifiers(condition, var_types);
+            }
+            axle_ast::StatementKind::ForLoop { init, condition, update, body } => {
+                if let Some(init_stmt) = init {
+                    self.walk_statement_for_identifiers(init_stmt, var_types);
+                }
+                if let Some(cond) = condition {
+                    self.walk_expression_for_identifiers(cond, var_types);
+                }
+                if let Some(upd) = update {
+                    self.walk_expression_for_identifiers(upd, var_types);
+                }
+                self.walk_block_for_identifiers(body, var_types);
+            }
+            axle_ast::StatementKind::ForOf { pattern: _, iterable, body }
+            | axle_ast::StatementKind::ForIn { pattern: _, iterable, body } => {
+                self.walk_expression_for_identifiers(iterable, var_types);
+                self.walk_block_for_identifiers(body, var_types);
+            }
+            axle_ast::StatementKind::Switch { value, cases, default } => {
+                self.walk_expression_for_identifiers(value, var_types);
+                for case in cases {
+                    self.walk_block_for_identifiers(&case.body, var_types);
+                }
+                if let Some(default_block) = default {
+                    self.walk_block_for_identifiers(default_block, var_types);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Walk an expression and record types for all identifier expressions.
+    fn walk_expression_for_identifiers(&mut self, expr: &axle_ast::Expression, var_types: &HashMap<String, AxleType>) {
+        // For identifiers, check if they're known variables and record their type
+        if let axle_ast::ExpressionKind::Identifier(name) = &expr.kind {
+            if let Some(ty) = var_types.get(name) {
+                let key = crate::NodeKey::new(expr.span.start);
+                self.type_map.insert(key, ty.clone());
+            }
+        }
+
+        // Recurse into sub-expressions
+        match &expr.kind {
+            axle_ast::ExpressionKind::FunctionCall { callee, args, .. } => {
+                self.walk_expression_for_identifiers(callee, var_types);
+                for arg in args {
+                    self.walk_expression_for_identifiers(arg, var_types);
+                }
+            }
+            axle_ast::ExpressionKind::MethodCall { object, args, .. } => {
+                self.walk_expression_for_identifiers(object, var_types);
+                for arg in args {
+                    self.walk_expression_for_identifiers(arg, var_types);
+                }
+            }
+            axle_ast::ExpressionKind::Binary { left, op: _, right } => {
+                self.walk_expression_for_identifiers(left, var_types);
+                self.walk_expression_for_identifiers(right, var_types);
+            }
+            axle_ast::ExpressionKind::Unary { op: _, operand } => {
+                self.walk_expression_for_identifiers(operand, var_types);
+            }
+            axle_ast::ExpressionKind::IndexAccess { object, index } => {
+                self.walk_expression_for_identifiers(object, var_types);
+                self.walk_expression_for_identifiers(index, var_types);
+            }
+            axle_ast::ExpressionKind::FieldAccess { object, field: _ } => {
+                self.walk_expression_for_identifiers(object, var_types);
+            }
+            axle_ast::ExpressionKind::SafeFieldAccess { object, field: _ } => {
+                self.walk_expression_for_identifiers(object, var_types);
+            }
+            axle_ast::ExpressionKind::Cast { expr: inner, target_type: _ } => {
+                self.walk_expression_for_identifiers(inner, var_types);
+            }
+            axle_ast::ExpressionKind::TypeCheck { expr: inner, check_type: _ } => {
+                self.walk_expression_for_identifiers(inner, var_types);
+            }
+            axle_ast::ExpressionKind::ArrayInit(elements) => {
+                for elem in elements {
+                    self.walk_expression_for_identifiers(elem, var_types);
+                }
+            }
+            _ => {}
         }
     }
 }

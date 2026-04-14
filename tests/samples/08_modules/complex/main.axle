@@ -1,0 +1,10 @@
+// Main module with complex imports
+import { format_title, format_lowercase, format_full_name } from "./formatting";
+
+fn main() : void {
+    let title : string = format_title("welcome");
+    let lower : string = format_lowercase("HELLO");
+    let full_name : string = format_full_name("John", "M", "Doe");
+
+    println("Complex import test passed");
+}

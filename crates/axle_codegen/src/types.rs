@@ -8,6 +8,9 @@ use inkwell::types::{BasicType, BasicTypeEnum, FunctionType};
 use inkwell::values::BasicValueEnum;
 use std::collections::HashMap;
 
+/// Size of a pointer in bytes (64-bit architecture)
+const PTR_SIZE_BYTES: u64 = 8;
+
 /// Size of String struct in bytes: { ptr<i8> (8 bytes) + i64 length (8 bytes) }
 const STRING_STRUCT_SIZE: u64 = 16;
 
@@ -63,9 +66,9 @@ impl<'ctx> TypeMapper<'ctx> {
 
     /// Register field metadata for a class (includes vtable pointer in size).
     pub(crate) fn register_class_fields(&mut self, name: String, fields: Vec<(String, AxleType)>) {
-        // Compute size: vtable pointer (8) + sum of field sizes
+        // Compute size: vtable pointer + sum of field sizes
         let fields_size: u64 = fields.iter().map(|(_, ty)| self.size_of_type(ty)).sum();
-        let total_size = 8 + fields_size;  // 8 bytes for vtable pointer
+        let total_size = PTR_SIZE_BYTES + fields_size;
         self.struct_sizes.insert(name.clone(), total_size);
         self.struct_fields.insert(name, fields);
     }
@@ -262,8 +265,8 @@ impl<'ctx> TypeMapper<'ctx> {
             AxleType::Boolean => 1,
             AxleType::Char => 4,
             AxleType::String => STRING_STRUCT_SIZE,
-            AxleType::Pointer(_) => 8,
-            AxleType::Nullable(_) => 8, // Either a ptr (null) or a struct with bool + value
+            AxleType::Pointer(_) => PTR_SIZE_BYTES,
+            AxleType::Nullable(_) => PTR_SIZE_BYTES, // Simplified: could be ptr or bool+value struct (TODO: fix in Phase 9)
             AxleType::Array {
                 element_type,
                 size: Some(n),

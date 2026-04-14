@@ -11,6 +11,7 @@ pub enum SymbolKind {
         params: Vec<AxleType>,
         return_type: Box<AxleType>,
         throws: Vec<String>,
+        is_variadic: bool,  // true if accepts variable arguments (print, println)
     },
     Struct {
         fields: Vec<(String, AxleType)>,
@@ -223,7 +224,10 @@ impl SymbolTable {
         None
     }
 
-    /// Mark a symbol as initialized, with proper error location information
+    /// Mark a symbol as initialized, with proper error location information.
+    ///
+    /// TODO(phase-05): Called by safety pass when memory safety checks are implemented.
+    #[allow(dead_code)]
     pub fn mark_initialized(&mut self, name: &str, span: Span) -> crate::SemanticResult<()> {
         let mut scope_idx = Some(self.current_scope_idx);
 

@@ -173,6 +173,7 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
             params,
             return_type,
             is_async: _,
+            is_variadic: _,
         } => {
             for param in params {
                 walk_type(visitor, param);

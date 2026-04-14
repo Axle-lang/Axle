@@ -2,36 +2,13 @@
 //!
 //! Gathers all top-level declarations (functions, structs, classes, interfaces, enums,
 //! type aliases, imports, and global variables) and registers them in the symbol table.
+//!
+//! Import-specific logic is delegated to the `imports` module.
 
-use crate::stdlib_loader::StdlibLoader;
 use crate::{
-    stdlib_loader::StdlibDecl,
     SemanticResult, Symbol, SymbolKind,
 };
 use axle_ast::{AxleType, Declaration, DeclarationKind, Program};
-use axle_common::STDLIB_MODULES;
-use once_cell::sync::Lazy;
-use std::collections::HashMap;
-
-/// Lazy-loaded stdlib declarations (cached after first load).
-pub(crate) static STDLIB_CACHE: Lazy<HashMap<String, Vec<StdlibDecl>>> = Lazy::new(|| {
-    let mut cache = HashMap::new();
-    let mut loader = StdlibLoader::new();
-
-    // Load all known stdlib modules once at first access
-    for module in STDLIB_MODULES {
-        if let Ok(program) = loader.load_module(module) {
-            let decls = StdlibLoader::extract_declarations(program);
-            cache.insert(module.to_string(), decls);
-        }
-    }
-    cache
-});
-
-/// Get stdlib declarations for a module (cached).
-pub(crate) fn get_stdlib_declarations(module: &str) -> Option<Vec<StdlibDecl>> {
-    STDLIB_CACHE.get(module).cloned()
-}
 
 /// Pass 1 implementation: collect all top-level declarations.
 impl crate::Analyzer {
@@ -91,6 +68,7 @@ impl crate::Analyzer {
                 params: func.params.iter().map(|p| p.param_type.clone()).collect(),
                 return_type: Box::new(func.return_type.clone()),
                 throws,
+                is_variadic: false,  // User-defined functions don't support variadic args yet
             },
             AxleType::Void,
             span,
@@ -217,116 +195,6 @@ impl crate::Analyzer {
         self.symbol_table.define(symbol)
     }
 
-    fn collect_import(
-        &mut self,
-        imp: &axle_ast::ImportDecl,
-        span: axle_ast::Span,
-    ) -> SemanticResult<()> {
-        // Check if this is a stdlib import (source starts with "std/")
-        if imp.source.starts_with("std/") {
-            return self.collect_stdlib_import(imp, span);
-        }
-
-        // Otherwise, use opaque import (current behavior)
-        self.collect_opaque_import(imp, span)
-    }
-
-    /// Collect a stdlib import by loading the .axle file and extracting real declarations.
-    fn collect_stdlib_import(
-        &mut self,
-        imp: &axle_ast::ImportDecl,
-        span: axle_ast::Span,
-    ) -> SemanticResult<()> {
-        // Load stdlib declarations (cached after first access)
-        let decls = match get_stdlib_declarations(&imp.source) {
-            Some(d) => d,
-            None => {
-                // Module not found; fall back to opaque import
-                return self.collect_opaque_import(imp, span);
-            }
-        };
-
-        for item in &imp.items {
-            let resolved_name = item
-                .alias
-                .as_deref()
-                .unwrap_or(item.name.as_str())
-                .to_string();
-
-            // Check if symbol already exists
-            if let Some(existing) = self.symbol_table.lookup_in_current_scope(&resolved_name) {
-                if matches!(existing.kind, SymbolKind::Function { .. }) {
-                    // Skip builtins
-                    continue;
-                }
-            }
-
-            // Find the declaration in the loaded module
-            if let Some(decl) = decls.iter().find(|d| d.name == item.name) {
-                // Create a real symbol based on the declaration kind
-                let kind = crate::stdlib_loader::decl_to_symbol_kind(decl);
-                let symbol = Symbol::new_declaration(
-                    resolved_name,
-                    kind,
-                    AxleType::Named {
-                        name: item.name.clone(),
-                        generic_args: vec![],
-                    },
-                    span,
-                );
-                self.symbol_table.define(symbol)?;
-            } else {
-                // Item not found in stdlib module; define as opaque import
-                let symbol = Symbol::new_declaration(
-                    resolved_name,
-                    SymbolKind::Import {
-                        source: imp.source.clone(),
-                    },
-                    AxleType::Inferred,
-                    span,
-                );
-                self.symbol_table.define(symbol)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Collect an opaque import (current behavior for non-stdlib imports).
-    fn collect_opaque_import(
-        &mut self,
-        imp: &axle_ast::ImportDecl,
-        span: axle_ast::Span,
-    ) -> SemanticResult<()> {
-        for item in &imp.items {
-            let name = item
-                .alias
-                .as_deref()
-                .unwrap_or(item.name.as_str())
-                .to_string();
-
-            // Check if symbol already exists - if it's a builtin function, allow re-import silently
-            if let Some(existing) = self.symbol_table.lookup_in_current_scope(&name) {
-                if matches!(existing.kind, SymbolKind::Function { .. }) {
-                    // Skip only if it's a builtin (print, etc) that matches what we're importing
-                    continue;
-                }
-                // Otherwise (e.g., duplicate import), define will fail appropriately
-            }
-
-            // Create Import symbol for all imports (builtin and stdlib)
-            // These are resolved at link time
-            let symbol = Symbol::new_declaration(
-                name,
-                SymbolKind::Import {
-                    source: imp.source.clone(),
-                },
-                AxleType::Inferred,
-                span,
-            );
-            self.symbol_table.define(symbol)?;
-        }
-        Ok(())
-    }
 
     fn collect_global_variable(
         &mut self,

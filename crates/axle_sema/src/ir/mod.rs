@@ -17,6 +17,11 @@ use std::collections::HashMap;
 /// - A registry of all expression nodes with their inferred types
 /// - (temporarily) The legacy type_map for backward compatibility
 ///
+/// **Validity by Construction**: A `TypedProgram` is guaranteed to be semantically valid
+/// by its type alone. If `analyze()` returns `Ok(TypedProgram)`, all semantic checks have
+/// passed. There is no need for an `is_valid()` method—the `Result` type itself is the
+/// contract.
+///
 /// The registry is the primary source of truth going forward. The type_map
 /// is retained temporarily to support gradual migration to the new architecture.
 #[derive(Debug, Clone)]
@@ -27,10 +32,10 @@ pub struct TypedProgram {
     /// All expression nodes and their inferred types (primary source of truth)
     pub node_registry: NodeRegistry,
 
-    /// (Temporary) Type information keyed by span start offset
+    /// Type information keyed by span start offset
     ///
-    /// This is deprecated and will be removed in Phase 6 of the migration.
-    /// Use `node_registry` instead for new code.
+    /// Retained for compatibility with codegen during the transition to node_registry.
+    /// New code should use `node_registry` instead.
     pub type_map: HashMap<NodeKey, AxleType>,
 }
 
@@ -56,11 +61,6 @@ impl TypedProgram {
             type_map,
         }
     }
-
-    /// Check if the program has valid semantic analysis (no errors reported).
-    pub fn is_valid(&self) -> bool {
-        true // Errors are returned separately by analyze()
-    }
 }
 
 #[cfg(test)]
@@ -76,8 +76,8 @@ mod tests {
         let registry = NodeRegistry::new();
         let typed = TypedProgram::new(program, registry);
 
-        assert!(typed.is_valid());
         assert_eq!(typed.node_registry.len(), 0);
+        assert!(typed.type_map.is_empty());
     }
 
     #[test]

@@ -1,0 +1,16 @@
+// Basic operations module
+export fn sum(a: i32, b: i32) : i32 {
+    return a + b;
+}
+
+export fn product(x: i32, y: i32) : i32 {
+    return x * y;
+}
+
+export fn divide(a: i32, b: i32) : i32 {
+    return a / b;
+}
+
+export fn modulo(a: i32, b: i32) : i32 {
+    return a % b;
+}

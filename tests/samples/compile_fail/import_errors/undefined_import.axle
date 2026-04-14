@@ -1,0 +1,6 @@
+// This should fail: importing from non-existent module
+import { add } from "./nonexistent_module";
+
+fn main() : void {
+    println("This should not compile");
+}

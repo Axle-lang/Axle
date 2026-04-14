@@ -6,6 +6,8 @@
 //! - Pass 3: Type inference (type_infer module)
 //! - Pass 4: Exception checking (type_infer module)
 
+#[path = "analyzer/imports.rs"]
+pub mod imports;
 #[path = "analyzer/declarations.rs"]
 pub mod declarations;
 #[path = "analyzer/type_check.rs"]
@@ -18,13 +20,14 @@ pub mod type_walk;
 pub mod exception_check;
 #[path = "analyzer/iter_element.rs"]
 pub mod iter_element;
+#[path = "analyzer/builtins.rs"]
+pub mod builtins;
 
 use crate::{
     NodeKey, NodeRegistry, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
-    TypedProgram,
+    TypedProgram, declaration_index::DeclarationIndex,
 };
 use axle_ast::{AxleType, Mutability, Program};
-use axle_common::abi::fn_name;
 use std::collections::HashMap;
 
 /// Semantic analyzer for the Axle compiler.
@@ -53,14 +56,17 @@ pub struct Analyzer {
 impl Analyzer {
     /// Create a new analyzer with built-in functions pre-registered.
     ///
-    /// Registers the `print` built-in into the global scope. This is the only
-    /// place where a define error would be catastrophic and impossible to handle
-    /// gracefully — the global scope is always empty at construction, so a
-    /// duplicate cannot occur. Any failure here is a programming error, not a
-    /// user error.
+    /// Registers all standard built-in functions (print, println, exit, sleep, now)
+    /// into the global scope. This is the only place where a define error would be
+    /// catastrophic and impossible to handle gracefully — the global scope is always
+    /// empty at construction, so a duplicate cannot occur. Any failure here is a
+    /// programming error, not a user error.
     pub fn new() -> Self {
         let mut symbol_table = SymbolTable::new();
-        Self::register_builtins(&mut symbol_table);
+        // Builtin registration must succeed; any failure is a programming error.
+        if let Err(e) = self::builtins::register_builtins(&mut symbol_table) {
+            panic!("Failed to register built-in functions: {:?}", e);
+        }
         Self {
             symbol_table,
             type_map: HashMap::new(),
@@ -70,53 +76,12 @@ impl Analyzer {
         }
     }
 
-    /// Register built-in functions into a freshly created global scope.
-    ///
-    /// # Panics
-    /// Panics only if two built-ins share the same name, which is a
-    /// compile-time programming error in this module, not a user error.
-    fn register_builtins(symbol_table: &mut SymbolTable) {
-        let builtins: &[(&str, Vec<AxleType>, AxleType)] = &[
-            // I/O
-            (fn_name::PRINT, vec![AxleType::Inferred], AxleType::Void),
-            (fn_name::PRINTLN, vec![AxleType::Inferred], AxleType::Void),
-            // System
-            (fn_name::EXIT, vec![AxleType::I32], AxleType::Void),
-            (fn_name::SLEEP, vec![AxleType::I64], AxleType::Void),
-            (fn_name::NOW, vec![], AxleType::I64),
-        ];
-
-        for (name, params, return_type) in builtins {
-            let symbol = Symbol {
-                name: (*name).to_string(),
-                kind: SymbolKind::Function {
-                    params: params.clone(),
-                    return_type: Box::new(return_type.clone()),
-                    throws: vec![],
-                },
-                symbol_type: AxleType::Void,
-                span: axle_ast::Span::new(0, 0),
-                mutability: Mutability::Const,
-                is_shared: false,
-                is_initialized: true,
-            };
-            // Panic is acceptable here: duplicate built-in names are a
-            // programming error in this file, caught immediately in tests.
-            symbol_table.define(symbol).unwrap_or_else(|_| {
-                panic!(
-                    "Built-in '{}' registered twice — fix register_builtins()",
-                    name
-                )
-            });
-        }
-    }
-
-    /// Register function parameters in the current scope.
-    ///
-    /// # Arguments
-    /// * `func` - Function declaration with parameters to register
-    /// * `strict` - If true, fails on duplicates (Pass 2). If false, skips silently (Pass 3).
-    fn register_function_params(&mut self, func: &axle_ast::FunctionDecl, strict: bool) -> SemanticResult<()> {
+    /// Register function parameters in the current scope, failing on duplicates.
+    /// Used during Pass 2 (type checking) when strict validation is required.
+    pub(crate) fn register_function_params_strict(
+        &mut self,
+        func: &axle_ast::FunctionDecl,
+    ) -> SemanticResult<()> {
         for param in &func.params {
             let param_symbol = Symbol {
                 name: param.name.clone(),
@@ -127,33 +92,27 @@ impl Analyzer {
                 is_shared: false,
                 is_initialized: true,
             };
-            if strict {
-                self.symbol_table.define(param_symbol)?;
-            } else {
-                self.symbol_table.define_if_absent(param_symbol);
-            }
+            self.symbol_table.define(param_symbol)?;
         }
         Ok(())
     }
 
-    pub(crate) fn register_function_params_strict(
-        &mut self,
-        func: &axle_ast::FunctionDecl,
-    ) -> SemanticResult<()> {
-        self.register_function_params(func, true)
-    }
-
+    /// Register function parameters in the current scope, silently skipping duplicates.
+    /// Used during Pass 3 (type inference) when parameters were already registered.
     pub(crate) fn register_function_params_lenient(&mut self, func: &axle_ast::FunctionDecl) -> SemanticResult<()> {
-        self.register_function_params(func, false)
-    }
-
-    /// Extract inner type from Pointer/Nullable/Future/AsyncFuture.
-    fn extract_inner(ty: &AxleType) -> Option<&AxleType> {
-        match ty {
-            AxleType::Pointer(i) | AxleType::Nullable(i)
-            | AxleType::Future(i) | AxleType::AsyncFuture(i) => Some(i),
-            _ => None,
+        for param in &func.params {
+            let param_symbol = Symbol {
+                name: param.name.clone(),
+                kind: SymbolKind::Parameter,
+                symbol_type: param.param_type.clone(),
+                span: param.span,
+                mutability: Mutability::Const,
+                is_shared: false,
+                is_initialized: true,
+            };
+            self.symbol_table.define_if_absent(param_symbol);
         }
+        Ok(())
     }
 
     /// Check if a type exists: built-in types valid, Named types validated against symbol table.
@@ -191,20 +150,37 @@ impl Analyzer {
 
     /// Perform complete semantic analysis on a program.
     ///
-    /// Runs four passes in order:
+    /// Runs passes in order:
+    /// 0. Pre-flight validation — detect duplicate top-level declarations early
     /// 1. Declaration collection — all top-level symbols registered
     /// 2. Type checking — statement and expression types verified
     /// 3. Type inference — `auto` variable types resolved (stub, phase 05)
     /// 4. Exception checking — throw/catch consistency (stub, phase 05)
+    /// 5. Backfill identifier types — populate type_map for codegen
     ///
     /// # Errors
     /// Returns all accumulated [`SemanticError`]s if any pass produced errors.
     /// Errors from different passes can be returned together.
     pub fn analyze(&mut self, program: &Program) -> SemanticResult<TypedProgram> {
+        // Phase 0: Pre-flight validation — detect duplicates before heavy lifting
+        DeclarationIndex::build(program)?;
+
         self.collect_declarations(program)?;
         self.check_types(program)?;
         self.infer_types(program)?;
+
+        // Populate type_map with identifier types before validation (exception checking may need them)
+        self.complete_identifier_type_map(program);
+
         self.check_exceptions(program)?;
+
+        // Run post-analysis validators
+        if let Err(validation_errors) = crate::validation::validate_types(&self.node_registry) {
+            self.errors.extend(validation_errors);
+        }
+        if let Err(path_errors) = crate::validation::check_all_paths_return(program) {
+            self.errors.extend(path_errors);
+        }
 
         if self.errors.is_empty() {
             // Clone is required: program is borrowed from the caller and must

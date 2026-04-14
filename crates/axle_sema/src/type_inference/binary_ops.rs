@@ -1,7 +1,17 @@
-//! Binary operator type checking.
+//! Binary operator type checking (arithmetic and bitwise operations).
 //!
 //! Pure stateless functions for validating operator type compatibility.
 //! Used by both Pass 2 (type checking) and Pass 3 (type inference).
+//!
+//! This module handles:
+//! - Arithmetic operators: -, *, /, %
+//! - Bitwise operators: &, |, ^, <<, >>
+//! - Range operators: .., ..=
+//! - Comparison and equality operators
+//! - Logical operators: &&, ||
+//!
+//! Note: The `+` operator is dispatched at the caller level (`type_infer.rs`),
+//! where operand types are known. This function does NOT handle `BinaryOp::Add`.
 
 use crate::{SemanticError, SemanticResult, TypeChecker};
 use axle_ast::{AxleType, BinaryOp, Span};
@@ -14,53 +24,25 @@ pub fn check_binary_op(
     span: Span,
 ) -> SemanticResult<AxleType> {
     match op {
-        BinaryOp::Add => check_arithmetic_op(left, right, span),
-        BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
-            check_other_arithmetic_op(left, right, span)
+        BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
+            check_numeric_arithmetic_op(left, right, span)
         }
         BinaryOp::Eq | BinaryOp::NotEq => check_equality_op(left, right, span),
         BinaryOp::Less | BinaryOp::LessEq | BinaryOp::Greater | BinaryOp::GreaterEq => {
             check_comparison_op(left, right, span)
         }
         BinaryOp::And | BinaryOp::Or => check_logical_op(left, right, span),
-        _ => Ok(AxleType::Inferred),
+        BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight => {
+            check_bitwise_op(left, right, span)
+        }
+        BinaryOp::Range | BinaryOp::RangeInclusive => {
+            check_range_op(left, right, span)
+        }
     }
 }
 
-fn check_arithmetic_op(
-    left: &AxleType,
-    right: &AxleType,
-    span: Span,
-) -> SemanticResult<AxleType> {
-    let left_norm = TypeChecker::normalize(left);
-    let right_norm = TypeChecker::normalize(right);
-
-    // String + String = concatenation
-    if left_norm == AxleType::String && right_norm == AxleType::String {
-        return Ok(AxleType::String);
-    }
-    // Numeric addition (allow Inferred since it can be any type)
-    let left_is_numeric =
-        TypeChecker::is_numeric(&left_norm) || matches!(left_norm, AxleType::Inferred);
-    let right_is_numeric =
-        TypeChecker::is_numeric(&right_norm) || matches!(right_norm, AxleType::Inferred);
-    if left_is_numeric && right_is_numeric {
-        // Prefer the non-inferred type
-        if matches!(left_norm, AxleType::Inferred) {
-            return Ok(right_norm);
-        }
-        if matches!(right_norm, AxleType::Inferred) {
-            return Ok(left_norm);
-        }
-        return Ok(TypeChecker::promote_numeric(&left_norm, &right_norm));
-    }
-    Err(vec![SemanticError::type_mismatch(
-        "Arithmetic operator requires numeric or string types",
-        span,
-    )])
-}
-
-fn check_other_arithmetic_op(
+/// Check numeric-only operators: -, *, /, %
+fn check_numeric_arithmetic_op(
     left: &AxleType,
     right: &AxleType,
     span: Span,
@@ -82,6 +64,44 @@ fn check_other_arithmetic_op(
         return Ok(left.clone());
     }
     Ok(TypeChecker::promote_numeric(left, right))
+}
+
+/// Check bitwise operators: &, |, ^, <<, >>
+fn check_bitwise_op(
+    left: &AxleType,
+    right: &AxleType,
+    span: Span,
+) -> SemanticResult<AxleType> {
+    let left_is_integer = TypeChecker::is_integer(left) || matches!(left, AxleType::Inferred);
+    let right_is_integer = TypeChecker::is_integer(right) || matches!(right, AxleType::Inferred);
+
+    if !left_is_integer || !right_is_integer {
+        return Err(vec![SemanticError::type_mismatch(
+            "Bitwise operator requires integer types",
+            span,
+        )]);
+    }
+
+    // Prefer the non-inferred type
+    if matches!(left, AxleType::Inferred) {
+        return Ok(right.clone());
+    }
+    if matches!(right, AxleType::Inferred) {
+        return Ok(left.clone());
+    }
+    // Bitwise ops preserve the type of the operands
+    Ok(TypeChecker::promote_numeric(left, right))
+}
+
+/// Check range operators: .., ..=
+fn check_range_op(
+    _left: &AxleType,
+    _right: &AxleType,
+    _span: Span,
+) -> SemanticResult<AxleType> {
+    // TODO: Implement AxleType::Range once type system supports it
+    // For now, ranges are treated as Inferred and handled by loop codegen
+    Ok(AxleType::Inferred)
 }
 
 fn check_equality_op(

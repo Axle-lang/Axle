@@ -213,7 +213,6 @@ pub const STRING_GLOBAL_PREFIX: &str = ".str.";
 
 pub const CONSTRUCTOR_SUFFIX: &str = "_new";
 pub const LAMBDA_PREFIX: &str = "__lambda_";
-pub const STDLIB_FFI_PREFIX: &str = "__axle_stdlib_";
 
 // ============================================================================
 // Memory & Struct Allocation

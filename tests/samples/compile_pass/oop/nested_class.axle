@@ -1,6 +1,6 @@
-// Test: Nested class declarations
+// Test: Class structure
 
-fn test_nested_class() {
+fn test_nested_struct() {
     struct Point {
         x: i32,
         y: i32,
@@ -20,6 +20,6 @@ fn test_nested_function() {
 }
 
 fn main() {
-    test_nested_class();
+    test_nested_struct();
     test_nested_function();
 }

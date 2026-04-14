@@ -1,0 +1,40 @@
+// Person class module
+export class Person {
+    name: string,
+    age: i32,
+}
+
+impl Person {
+    fn new(name: string, age: i32) {
+        this.name = name;
+        this.age = age;
+    }
+
+    fn get_name() : string {
+        return this.name;
+    }
+
+    fn get_age() : i32 {
+        return this.age;
+    }
+
+    fn is_adult() : boolean {
+        return this.age >= 18;
+    }
+}
+
+export class Company {
+    name: string,
+    employees: i32,
+}
+
+impl Company {
+    fn new(name: string, employees: i32) {
+        this.name = name;
+        this.employees = employees;
+    }
+
+    fn get_employee_count() : i32 {
+        return this.employees;
+    }
+}

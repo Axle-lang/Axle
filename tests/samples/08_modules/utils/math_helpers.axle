@@ -1,0 +1,26 @@
+// Utility module: Math helper functions
+// Located in utils subdirectory
+
+export fn square(n: i32) : i32 {
+    return n * n;
+}
+
+export fn double(x: i32) : i32 {
+    return x + x;
+}
+
+export fn abs(n: i32) : i32 {
+    if n < 0 {
+        return -n;
+    } else {
+        return n;
+    }
+}
+
+export fn factorial(n: i32) : i32 {
+    if n <= 1 {
+        return 1;
+    } else {
+        return n * factorial(n - 1);
+    }
+}

@@ -36,7 +36,6 @@ pub const ERR_MISSING_RETURN_VALUE: &str = "Missing return value";
 pub const ERR_ARITHMETIC_REQUIRES_NUMERIC: &str = "Arithmetic operator requires numeric types";
 pub const ERR_ARITHMETIC_REQUIRES_NUMERIC_OR_STRING: &str =
     "Arithmetic operator requires numeric or string types";
-pub const ERR_ARITHMETIC_INT_ONLY: &str = "Arithmetic operator requires numeric types";
 pub const ERR_LOGICAL_REQUIRES_BOOL: &str = "Logical operator requires bool types";
 
 // ============================================================================
@@ -56,6 +55,7 @@ pub const ERR_COMPARISON_REQUIRES_ORDERED: &str = "Comparison requires ordered t
 pub const ERR_ARRAY_SIZE_EXCEEDS_U64: &str = "Array size exceeds u64 range";
 pub const ERR_CANNOT_ITERATE_UNKNOWN_ARRAY_SIZE: &str = "Cannot iterate over array of unknown size";
 pub const ERR_CANNOT_ITERATE_NON_ARRAY: &str = "For-of can only iterate over arrays, got: {}";
+pub const ERR_CANNOT_ITERATE_NON_ITERABLE: &str = "Cannot iterate over non-iterable type: {}";
 
 // ============================================================================
 // Memory Operations

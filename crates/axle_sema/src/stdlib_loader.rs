@@ -145,6 +145,7 @@ pub fn decl_to_symbol_kind(decl: &StdlibDecl) -> SymbolKind {
             params: vec![],
             return_type: Box::new(AxleType::Inferred),
             throws: vec![],
+            is_variadic: false,
         },
     }
 }

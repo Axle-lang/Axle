@@ -240,7 +240,7 @@ fn configure_windows_linker(
     cmd.arg(LINKER_LIB_ADVAPI32); // Registry
     cmd.arg(LINKER_LIB_USERENV); // User environment
     cmd.arg(LINKER_LIB_UCRT); // Universal C runtime
-    cmd.arg(LINKER_LIB_LIBCMT); // C runtime static
+    // NOTE: LINKER_LIB_LIBCMT intentionally excluded; mutually exclusive with MSVCRT
     cmd.arg(LINKER_LIB_MSVCRT); // C runtime dynamic
     cmd.arg(LINKER_LIB_VCRUNTIME); // C++ runtime
 }
