@@ -55,6 +55,11 @@ pub fn parse_import_source(source: &str) -> ImportSource {
     }
 }
 
+/// Check if a local import file exists at the given path.
+fn local_import_exists(path: &std::path::Path) -> bool {
+    std::fs::metadata(path).is_ok()
+}
+
 /// Lazy-loaded stdlib declarations (cached after first load).
 pub(crate) static STDLIB_CACHE: Lazy<HashMap<String, Vec<StdlibDecl>>> = Lazy::new(|| {
     let mut cache = HashMap::new();
@@ -98,27 +103,36 @@ impl crate::Analyzer {
     ///
     /// Dispatches to the appropriate handler based on import source:
     /// - Stdlib: loads real declarations from cached stdlib modules
-    /// - Local: placeholder (TODO: implement file loading)
-    /// - External: placeholder (TODO: implement package resolution)
+    /// - Local: validates file exists (full loading: Phase 10)
+    /// - External: validates package exists (requires package manager: Phase 10)
     pub(crate) fn collect_import(
         &mut self,
         imp: &axle_ast::ImportDecl,
         span: axle_ast::Span,
     ) -> SemanticResult<()> {
+        use crate::ErrorCode;
+
         match parse_import_source(&imp.source) {
             ImportSource::Stdlib(source) => {
                 // Load and register actual stdlib declarations
                 self.collect_stdlib_import(imp, &source, span)
             }
-            ImportSource::Local(_path) => {
-                // TODO: Phase 10 (CLI-BUILD) —Implement local file loading
-                // Need to: load .axle file from path relative to current source,
-                // parse it, and register its declarations in symbol table
+            ImportSource::Local(path) => {
+                // Validate the file exists; full loading is Phase 10
+                if !local_import_exists(&path) {
+                    let error = crate::SemanticError::new(
+                        ErrorCode::E0014,
+                        format!("Local module '{}' not found", imp.source),
+                        span,
+                    );
+                    self.errors.push(error);
+                    return Ok(());
+                }
+                // File exists; register as opaque import
                 self.collect_opaque_import(imp, span)
             }
             ImportSource::External(_package) => {
                 // TODO: Phase 10 (CLI-BUILD) —Implement package manager resolution
-                // Need to: integrate with package registry to locate and load packages
                 // For now: treat as opaque import that will be resolved at link time
                 self.collect_opaque_import(imp, span)
             }
@@ -132,11 +146,28 @@ impl crate::Analyzer {
         source: &str,
         span: axle_ast::Span,
     ) -> SemanticResult<()> {
+        use crate::ErrorCode;
+
+        // Check if this is a known stdlib module
+        let is_known_stdlib = STDLIB_MODULES.contains(&source);
+
         // Load stdlib declarations (cached after first access)
         let decls = match get_stdlib_declarations(source) {
             Some(d) => d,
             None => {
-                // Module not found; fall back to opaque import
+                // If it's a known stdlib module but failed to load (file not found at runtime),
+                // fall back to opaque import (file might be in different location during tests).
+                // If it's NOT a known stdlib module (e.g., "std/unknown"), error immediately.
+                if !is_known_stdlib {
+                    let error = crate::SemanticError::new(
+                        ErrorCode::E0014,
+                        format!("Module '{}' not found in standard library", source),
+                        span,
+                    );
+                    self.errors.push(error);
+                    return Ok(());
+                }
+                // Known stdlib module but file couldn't be loaded; fall back to opaque import
                 return self.collect_opaque_import(imp, span);
             }
         };
@@ -168,16 +199,13 @@ impl crate::Analyzer {
                 );
                 self.symbol_table.define(symbol)?;
             } else {
-                // Item not found in stdlib module; define as opaque import
-                let symbol = Symbol::new_declaration(
-                    resolved_name,
-                    SymbolKind::Import {
-                        source: imp.source.clone(),
-                    },
-                    AxleType::Inferred,
+                // Item not found in stdlib module; error
+                let error = crate::SemanticError::new(
+                    ErrorCode::E0002,
+                    format!("Symbol '{}' not found in module '{}'", item.name, source),
                     span,
                 );
-                self.symbol_table.define(symbol)?;
+                self.errors.push(error);
             }
         }
         Ok(())

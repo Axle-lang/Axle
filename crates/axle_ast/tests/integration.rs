@@ -752,6 +752,7 @@ fn test_type_function() {
         params: vec![AxleType::I32, AxleType::I32],
         return_type: Box::new(AxleType::I32),
         is_async: false,
+        is_variadic: false,
     };
 
     assert!(matches!(func_type, AxleType::Function { .. }));

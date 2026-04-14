@@ -165,6 +165,7 @@ fn test_type_function() {
         params: vec![AxleType::I32, AxleType::Boolean],
         return_type: Box::new(AxleType::String),
         is_async: false,
+        is_variadic: false,
     };
     assert!(matches!(ty, AxleType::Function { .. }));
 }
