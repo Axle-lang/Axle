@@ -1775,6 +1775,25 @@ mod comprehensive_tests {
         );
     }
 
+    /// T2: duplicate parameter names raise exactly one diagnostic,
+    /// regardless of how many passes the analyzer runs.
+    #[test]
+    fn test_duplicate_param_names_emit_one_error() {
+        let result = analyze_code("fn f(x : i32, x : i32) : void { }");
+        assert!(result.is_err());
+        let errs = result.unwrap_err();
+        let dup_errors: Vec<_> = errs
+            .iter()
+            .filter(|e| e.message.contains("Duplicate parameter name"))
+            .collect();
+        assert_eq!(
+            dup_errors.len(),
+            1,
+            "expected exactly one duplicate-param error, got {:?}",
+            errs
+        );
+    }
+
     /// G3: every `new T(...)` expression has a Storage entry after sema.
     /// Current MVP policy assigns Heap to all allocations; future escape
     /// analysis will refine this to Stack/Arena where safe.

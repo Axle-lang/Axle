@@ -60,7 +60,8 @@ impl crate::Analyzer {
         }
 
         // Register parameters as Parameter symbols (not Variable)
-        self.register_function_params_strict(func)?;
+        self.check_unique_param_names(func);
+        self.register_function_params(func);
 
         // Check for missing return statement BEFORE walking the body (immutable read)
         // This does not handle all cases (e.g., if/else with returns), but catches obvious cases.

@@ -160,30 +160,17 @@ impl Analyzer {
         self.class_ctx_stack.last().map(|c| c.name.as_str())
     }
 
-    /// Register function parameters in the current scope, failing on duplicates.
-    /// Used during Pass 2 (type checking) when strict validation is required.
-    pub(crate) fn register_function_params_strict(
+    /// Register function parameters in the current scope.
+    ///
+    /// Duplicates are tolerated silently (via `define_if_absent`) so that
+    /// Pass 2 and Pass 3 can share the same helper without cascading
+    /// duplicate-name errors across passes. A separate
+    /// [`Self::check_unique_param_names`] emits E0001 exactly once per
+    /// duplicate, from Pass 2 only.
+    pub(crate) fn register_function_params(
         &mut self,
         func: &axle_ast::FunctionDecl,
-    ) -> SemanticResult<()> {
-        for param in &func.params {
-            let param_symbol = Symbol {
-                name: param.name.clone(),
-                kind: SymbolKind::Parameter,
-                symbol_type: param.param_type.clone(),
-                span: param.span,
-                mutability: Mutability::Const,
-                is_shared: false,
-                is_initialized: true,
-            };
-            self.symbol_table.define(param_symbol)?;
-        }
-        Ok(())
-    }
-
-    /// Register function parameters in the current scope, silently skipping duplicates.
-    /// Used during Pass 3 (type inference) when parameters were already registered.
-    pub(crate) fn register_function_params_lenient(&mut self, func: &axle_ast::FunctionDecl) -> SemanticResult<()> {
+    ) {
         for param in &func.params {
             let param_symbol = Symbol {
                 name: param.name.clone(),
@@ -196,7 +183,23 @@ impl Analyzer {
             };
             self.symbol_table.define_if_absent(param_symbol);
         }
-        Ok(())
+    }
+
+    /// Emit E0001 for any duplicate parameter name in `func.params`.
+    ///
+    /// Runs only from Pass 2 — Pass 3 trusts Pass 2 to have validated.
+    pub(crate) fn check_unique_param_names(&mut self, func: &axle_ast::FunctionDecl) {
+        use std::collections::HashSet;
+        let mut seen: HashSet<&str> = HashSet::new();
+        for param in &func.params {
+            if !seen.insert(param.name.as_str()) {
+                self.errors.push(SemanticError::new(
+                    crate::error::ErrorCode::E0001,
+                    format!("Duplicate parameter name '{}'", param.name),
+                    param.span,
+                ));
+            }
+        }
     }
 
     /// Check if a type exists: built-in types valid, Named types validated against symbol table.

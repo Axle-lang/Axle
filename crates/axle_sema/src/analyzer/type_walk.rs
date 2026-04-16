@@ -44,9 +44,7 @@ impl crate::Analyzer {
             self.symbol_table.define_if_absent(gp_symbol);
         }
 
-        if let Err(e) = self.register_function_params_lenient(func) {
-            self.errors.extend(e);
-        }
+        self.register_function_params(func);
         self.infer_block_types(&mut func.body)?;
         self.symbol_table.exit_scope();
         Ok(())
