@@ -164,15 +164,37 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Codegen FieldAccess: load a field from a struct/class.
+    ///
+    /// Preferred path: `access_id` is looked up in
+    /// `self.field_resolution`, giving (owner, index, type) without any
+    /// string lookups. Falls back to the legacy name-based
+    /// `find_field_index` / `get_field_type` path for synthetic field
+    /// accesses that sema never saw (e.g. constructor bodies until T10
+    /// lands).
     pub fn codegen_field_access(
         &mut self,
+        access_id: axle_common::NodeId,
         object: &Expression,
         field_name: &str,
         struct_type: &axle_ast::AxleType,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        // Get the struct name and class flag first so we can pick the right load strategy.
-        let struct_name = self.type_mapper.extract_named_type_name(struct_type)?;
-        let is_class = self.type_mapper.is_class(&struct_name);
+        // Try the sema-produced FieldResolution first.
+        let resolved = self.field_resolution.get(access_id).cloned();
+
+        let (owner_name, field_index, field_type, is_class) = match &resolved {
+            Some(r) => {
+                let is_class = self.type_mapper.is_class(&r.owner_name);
+                (r.owner_name.clone(), r.field_index, r.field_type.clone(), is_class)
+            }
+            None => {
+                // Legacy fallback (synthetic expressions).
+                let name = self.type_mapper.extract_named_type_name(struct_type)?;
+                let is_class = self.type_mapper.is_class(&name);
+                let idx = self.find_field_index(&name, field_name)?;
+                let ty = self.get_field_type(&name, field_name)?;
+                (name, idx, ty, is_class)
+            }
+        };
 
         // Codegen the object expression to get the struct pointer.
         // - Struct (value type): alloca IS the struct → use alloca directly.
@@ -181,7 +203,6 @@ impl<'ctx> Codegen<'ctx> {
             axle_ast::ExpressionKind::Identifier(name) => {
                 let alloca = self.scope.lookup_required(name, object.span)?;
                 if is_class {
-                    // Load the heap instance pointer from the alloca
                     let ptr_type = self.context.ptr_type(inkwell::AddressSpace::default());
                     self.builder
                         .build_load(ptr_type, alloca, name)
@@ -194,20 +215,13 @@ impl<'ctx> Codegen<'ctx> {
             _ => self.codegen_expression(object)?,
         };
 
-        // Get the LLVM struct type
         let llvm_struct =
             self.type_mapper
-                .get_struct(&struct_name)
+                .get_struct(&owner_name)
                 .ok_or(CodegenError::Internal {
-                    message: format!("Unknown struct type: '{}'", struct_name),
+                    message: format!("Unknown struct type: '{}'", owner_name),
                 })?;
 
-        // Find field index by name (look up in struct declaration)
-        // For now, we'll assume fields are indexed in order
-        // TODO: Better: cache field index mapping in TypeMapper
-        let field_index = self.find_field_index(&struct_name, field_name)?;
-
-        // Convert object to pointer if it's a struct value
         let obj_ptr = if obj_value.is_pointer_value() {
             obj_value.into_pointer_value()
         } else {
@@ -216,7 +230,6 @@ impl<'ctx> Codegen<'ctx> {
             });
         };
 
-        // GEP to the field
         let field_ptr = self
             .builder
             .build_struct_gep(llvm_struct, obj_ptr, field_index, field_name)
@@ -224,8 +237,6 @@ impl<'ctx> Codegen<'ctx> {
                 message: format!("Failed to get field pointer: {}", field_name),
             })?;
 
-        // Load the field value
-        let field_type = self.get_field_type(&struct_name, field_name)?;
         let llvm_field_type = self.type_mapper.map_type(&field_type)?;
 
         self.builder

@@ -68,7 +68,7 @@ impl<'ctx> Codegen<'ctx> {
 
             ExpressionKind::FieldAccess { object, field } => {
                 let obj_type = self.get_expr_type(object)?;
-                self.codegen_field_access(object, field, &obj_type)
+                self.codegen_field_access(expr.id, object, field, &obj_type)
             }
 
             ExpressionKind::IndexAccess { object, index } => {
@@ -90,7 +90,7 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::SafeFieldAccess { object, field } => {
                 // MVP: Same as regular field access (full null safety checking deferred)
                 let obj_type = self.get_expr_type(object)?;
-                self.codegen_field_access(object, field, &obj_type)
+                self.codegen_field_access(expr.id, object, field, &obj_type)
             }
             ExpressionKind::ScopedPath { namespace, name } => {
                 self.codegen_scoped_path(namespace, name)

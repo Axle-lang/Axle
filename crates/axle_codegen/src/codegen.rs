@@ -18,6 +18,7 @@ use crate::scope::ScopeStack;
 use crate::target::TargetSpec;
 use crate::types::TypeMapper;
 use axle_ast::{AxleType, DeclarationKind, Program};
+use axle_sema::ir::{CallGraph, FieldResolution, OwnershipMap};
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -72,6 +73,15 @@ pub struct Codegen<'ctx> {
     /// Parameter types for the current function being codegenned (name → type).
     /// Used to resolve parameter types in synthetic functions that semantic analysis never saw.
     pub(crate) current_param_types: HashMap<String, AxleType>,
+    /// Sema-produced FieldAccess resolutions keyed by NodeId. Fed from
+    /// `TypedProgram.field_resolution` via [`Codegen::load_typed_program`].
+    pub(crate) field_resolution: FieldResolution,
+    /// Sema-produced CallGraph keyed by NodeId. Fed from
+    /// `TypedProgram.call_graph` via [`Codegen::load_typed_program`].
+    pub(crate) call_graph: CallGraph,
+    /// Sema-produced ownership decisions keyed by NodeId. Fed from
+    /// `TypedProgram.ownership_map`.
+    pub(crate) ownership_map: OwnershipMap,
 }
 
 impl<'ctx> Codegen<'ctx> {
@@ -117,7 +127,19 @@ impl<'ctx> Codegen<'ctx> {
             lambda_counter: 0,
             pending_constructors: Vec::new(),
             current_param_types: HashMap::new(),
+            field_resolution: FieldResolution::new(),
+            call_graph: CallGraph::new(),
+            ownership_map: OwnershipMap::new(),
         }
+    }
+
+    /// Load sema auxiliary maps from a [`TypedProgram`] so codegen can
+    /// resolve FieldAccess / FunctionCall / allocation decisions via
+    /// NodeId lookups instead of re-walking the AST.
+    pub fn load_typed_program(&mut self, typed: &axle_sema::TypedProgram) {
+        self.field_resolution = typed.field_resolution.clone();
+        self.call_graph = typed.call_graph.clone();
+        self.ownership_map = typed.ownership_map.clone();
     }
 
     /// Compile a program to LLVM IR via a four-pass approach.
