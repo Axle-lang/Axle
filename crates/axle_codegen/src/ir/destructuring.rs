@@ -32,10 +32,10 @@ impl<'ctx> Codegen<'ctx> {
             elem_value.into_pointer_value()
         } else {
             // If it's not a pointer, we need to allocate and store it
-            let alloca = self
-                .builder
-                .build_alloca(tuple_struct, labels::DESTRUCTURE_TUPLE_ALLOCA)
-                .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOC_DESTRUCTURE_TUPLE))?;
+            let alloca = self.create_entry_block_alloca_llvm(
+                tuple_struct.into(),
+                labels::DESTRUCTURE_TUPLE_ALLOCA,
+            )?;
             self.builder
                 .build_store(alloca, elem_value)
                 .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_TUPLE_DESTRUCTURE))?;
@@ -88,10 +88,10 @@ impl<'ctx> Codegen<'ctx> {
             elem_value.into_pointer_value()
         } else {
             // If it's not a pointer, allocate and store it
-            let alloca = self
-                .builder
-                .build_alloca(struct_type, labels::DESTRUCTURE_STRUCT_ALLOCA)
-                .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOC_DESTRUCTURE_STRUCT))?;
+            let alloca = self.create_entry_block_alloca_llvm(
+                struct_type.into(),
+                labels::DESTRUCTURE_STRUCT_ALLOCA,
+            )?;
             self.builder
                 .build_store(alloca, elem_value)
                 .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_STRUCT_DESTRUCTURE))?;

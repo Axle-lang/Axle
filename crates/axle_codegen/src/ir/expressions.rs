@@ -319,11 +319,10 @@ impl<'ctx> Codegen<'ctx> {
         // Create anonymous struct type for tuple
         let tuple_type = self.context.struct_type(&field_types, false);
 
-        // Allocate tuple on stack
-        let alloca = self
-            .builder
-            .build_alloca(tuple_type, labels::TUPLE_ALLOCA)
-            .map_err(|_| llvm_err("Failed to allocate tuple"))?;
+        // Allocate tuple on stack — entry-block helper avoids stack
+        // growth when the tuple literal appears inside a loop.
+        let alloca =
+            self.create_entry_block_alloca_llvm(tuple_type.into(), labels::TUPLE_ALLOCA)?;
 
         // Initialize each element
         for (i, elem_expr) in elements.iter().enumerate() {

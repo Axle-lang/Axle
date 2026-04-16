@@ -138,11 +138,10 @@ impl<'ctx> Codegen<'ctx> {
                 message: format!("Unknown struct type: '{}'", name),
             })?;
 
-        // Allocate struct on the stack
-        let alloca = self
-            .builder
-            .build_alloca(struct_type, labels::STRUCT_ALLOCA)
-            .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOC_STRUCT))?;
+        // Allocate struct on the stack — entry-block helper so a literal
+        // in a loop body doesn't grow the stack every iteration.
+        let alloca =
+            self.create_entry_block_alloca_llvm(struct_type.into(), labels::STRUCT_ALLOCA)?;
 
         // Initialize each field
         for (i, field_init) in fields.iter().enumerate() {

@@ -55,12 +55,11 @@ impl<'ctx> Codegen<'ctx> {
         let elem_type = self.get_expr_type(&elements[0])?;
         let llvm_elem_type = self.type_mapper.map_type(&elem_type)?;
 
-        // Allocate array on stack
+        // Allocate array on stack — routed through entry-block helper to
+        // prevent stack growth when this expression appears in a loop.
         let array_type = llvm_elem_type.array_type(elements.len() as u32);
-        let array_ptr = self
-            .builder
-            .build_alloca(array_type, labels::ARRAY_ALLOCA)
-            .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOC_ARRAY))?;
+        let array_ptr =
+            self.create_entry_block_alloca_llvm(array_type.into(), labels::ARRAY_ALLOCA)?;
 
         // Initialize each element
         for (i, elem_expr) in elements.iter().enumerate() {

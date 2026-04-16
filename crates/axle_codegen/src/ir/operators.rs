@@ -292,11 +292,10 @@ impl<'ctx> Codegen<'ctx> {
             .context
             .struct_type(&[i64_type.into(), i64_type.into()], false);
 
-        // Allocate the struct
-        let alloca = self
-            .builder
-            .build_alloca(range_type, labels::RANGE_ALLOCA)
-            .map_err(|_| llvm_err("Failed to allocate range struct"))?;
+        // Allocate the range struct — entry-block helper avoids stack
+        // growth when a range literal appears inside a loop body.
+        let alloca =
+            self.create_entry_block_alloca_llvm(range_type.into(), labels::RANGE_ALLOCA)?;
 
         // Store start value (field 0)
         let start_ptr = self

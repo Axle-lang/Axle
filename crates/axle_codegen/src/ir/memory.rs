@@ -185,6 +185,40 @@ impl<'ctx> Codegen<'ctx> {
             .build_alloca(llvm_type, name)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOCA))
     }
+
+    /// Same as [`Codegen::create_entry_block_alloca`] but operates on an
+    /// already-mapped LLVM type. Used by call sites that manufacture
+    /// struct / tuple / array types directly (they bypass the
+    /// AxleType → LLVM mapping).
+    ///
+    /// Routing every `build_alloca` through an entry-block helper is the
+    /// audit's BUG-C7 fix: without it, an `alloca` inside a loop body
+    /// grows the stack frame every iteration.
+    pub(crate) fn create_entry_block_alloca_llvm(
+        &self,
+        llvm_type: inkwell::types::BasicTypeEnum<'ctx>,
+        name: &str,
+    ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
+        let function = self.current_function.ok_or(CodegenError::Internal {
+            message: error_messages::ERR_NO_CURRENT_FUNCTION.to_string(),
+        })?;
+
+        let entry = function
+            .get_first_basic_block()
+            .ok_or(CodegenError::Internal {
+                message: error_messages::ERR_NO_ENTRY_BLOCK.to_string(),
+            })?;
+
+        let builder = self.context.create_builder();
+        match entry.get_first_instruction() {
+            Some(first_instr) => builder.position_before(&first_instr),
+            None => builder.position_at_end(entry),
+        }
+
+        builder
+            .build_alloca(llvm_type, name)
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_ALLOCA))
+    }
 }
 
 #[cfg(test)]
