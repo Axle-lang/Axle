@@ -14,10 +14,11 @@ impl crate::Analyzer {
     ///
     /// Global `Variable` declarations are collected in pass 1; their
     /// initializer types are not yet validated here (deferred to pass 3).
-    pub(crate) fn check_types(&mut self, program: &Program) -> SemanticResult<()> {
-        for decl in &program.declarations {
-            if let axle_ast::DeclarationKind::Function(func) = &decl.kind {
-                self.check_function_body(func, decl.span)?;
+    pub(crate) fn check_types(&mut self, program: &mut Program) -> SemanticResult<()> {
+        for decl in &mut program.declarations {
+            let decl_span = decl.span;
+            if let axle_ast::DeclarationKind::Function(func) = &mut decl.kind {
+                self.check_function_body(func, decl_span)?;
             }
         }
         Ok(())
@@ -25,7 +26,7 @@ impl crate::Analyzer {
 
     /// Type-check a single function declaration: open a named scope, bind
     /// parameters, check the body, then restore the enclosing context.
-    fn check_function_body(&mut self, func: &axle_ast::FunctionDecl, decl_span: axle_ast::Span) -> SemanticResult<()> {
+    fn check_function_body(&mut self, func: &mut axle_ast::FunctionDecl, decl_span: axle_ast::Span) -> SemanticResult<()> {
         self.current_function_return_type = Some(func.return_type.clone());
         // Use a named function scope so `current_function()` resolves correctly.
         self.symbol_table.enter_function_scope(func.name.clone());
@@ -61,14 +62,15 @@ impl crate::Analyzer {
         // Register parameters as Parameter symbols (not Variable)
         self.register_function_params_strict(func)?;
 
-        self.check_block(&func.body)?;
-
-        // Check for missing return statement in non-void functions.
-        // Simple check: if return type is non-void and no top-level return exists, emit error.
+        // Check for missing return statement BEFORE walking the body (immutable read)
         // This does not handle all cases (e.g., if/else with returns), but catches obvious cases.
-        let return_type = &func.return_type;
+        let return_type = func.return_type.clone();
         let is_non_void = !matches!(return_type, AxleType::Void | AxleType::Inferred);
-        if is_non_void && !func.is_native && !block_has_return(&func.body) {
+        let missing_return = is_non_void && !func.is_native && !block_has_return(&func.body);
+
+        self.check_block(&mut func.body)?;
+
+        if missing_return {
             self.errors.push(SemanticError::new(
                 crate::ErrorCode::E0001,
                 format!(
@@ -87,9 +89,9 @@ impl crate::Analyzer {
 
     /// Check all statements in a block inside a new block scope.
     /// Block scopes are closed after statements are checked to enforce scope isolation.
-    pub(crate) fn check_block(&mut self, block: &Block) -> SemanticResult<()> {
+    pub(crate) fn check_block(&mut self, block: &mut Block) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Block);
-        for stmt in &block.statements {
+        for stmt in &mut block.statements {
             self.check_statement(stmt)?;
         }
         self.symbol_table.exit_scope();
@@ -101,9 +103,10 @@ impl crate::Analyzer {
     ///
     /// Error handling policy: Sub-expression errors are accumulated (continue, report all),
     /// but block/control-flow errors propagate immediately to fail fast on structural issues.
-    pub(crate) fn check_statement(&mut self, stmt: &Statement) -> SemanticResult<()> {
-        match &stmt.kind {
-            StatementKind::VariableDecl(v) => self.check_variable_decl_stmt(v, stmt.span),
+    pub(crate) fn check_statement(&mut self, stmt: &mut Statement) -> SemanticResult<()> {
+        let stmt_span = stmt.span;
+        match &mut stmt.kind {
+            StatementKind::VariableDecl(v) => self.check_variable_decl_stmt(v, stmt_span),
             StatementKind::Expression(expr) => {
                 // Type-check the expression for its side effects (e.g., a call
                 // that might produce an error). Accumulate errors instead of discarding.
@@ -112,7 +115,7 @@ impl crate::Analyzer {
                 }
                 Ok(())
             }
-            StatementKind::Return(expr_opt) => self.check_return(expr_opt, stmt.span),
+            StatementKind::Return(expr_opt) => self.check_return(expr_opt, stmt_span),
             StatementKind::If {
                 condition,
                 then_block,
@@ -138,27 +141,27 @@ impl crate::Analyzer {
             StatementKind::Break => {
                 if !self.symbol_table.is_in_loop() {
                     self.errors
-                        .push(SemanticError::break_outside_loop(stmt.span));
+                        .push(SemanticError::break_outside_loop(stmt_span));
                 }
                 Ok(())
             }
             StatementKind::Continue => {
                 if !self.symbol_table.is_in_loop() {
                     self.errors
-                        .push(SemanticError::continue_outside_loop(stmt.span));
+                        .push(SemanticError::continue_outside_loop(stmt_span));
                 }
                 Ok(())
             }
             StatementKind::Block(block) => self.check_block(block),
             StatementKind::While { condition, body } => self.check_while_loop(condition, body),
             StatementKind::DoWhile { body, condition } => self.check_do_while_loop(body, condition),
-            StatementKind::Declaration(decl) => self.check_nested_declaration(&decl.kind, stmt.span),
+            StatementKind::Declaration(decl) => self.check_nested_declaration(&mut decl.kind, stmt_span),
             StatementKind::Switch { value, cases, default } => {
                 if let Err(e) = self.infer_expr_type(value) {
                     self.errors.extend(e);
                 }
                 for case in cases {
-                    self.check_block(&case.body)?;
+                    self.check_block(&mut case.body)?;
                 }
                 if let Some(default_block) = default {
                     self.check_block(default_block)?;
@@ -175,10 +178,11 @@ impl crate::Analyzer {
                 Ok(())
             }
             StatementKind::Defer(inner) => {
+                let inner_span = inner.span;
                 match &inner.kind {
                     StatementKind::Free(_) | StatementKind::Expression(_) => {}
                     _ => {
-                        self.errors.push(SemanticError::invalid_defer(inner.span));
+                        self.errors.push(SemanticError::invalid_defer(inner_span));
                     }
                 }
                 self.check_statement(inner)
@@ -205,7 +209,7 @@ impl crate::Analyzer {
                     if let Err(e) = self.symbol_table.define(catch_symbol) {
                         self.errors.extend(e);
                     }
-                    for stmt in &catch_clause.body.statements {
+                    for stmt in &mut catch_clause.body.statements {
                         self.check_statement(stmt)?;
                     }
                     self.symbol_table.exit_scope();
@@ -246,7 +250,7 @@ impl crate::Analyzer {
     /// (if present), then registers the variable in the current scope.
     fn check_variable_decl_stmt(
         &mut self,
-        v: &axle_ast::VariableDecl,
+        v: &mut axle_ast::VariableDecl,
         stmt_span: axle_ast::Span,
     ) -> SemanticResult<()> {
         let symbol_type = self.resolve_variable_type(v)?;
@@ -255,7 +259,7 @@ impl crate::Analyzer {
     }
 
     /// Resolve the type of a variable declaration: explicit type or inferred from initializer.
-    fn resolve_variable_type(&mut self, v: &axle_ast::VariableDecl) -> SemanticResult<AxleType> {
+    fn resolve_variable_type(&mut self, v: &mut axle_ast::VariableDecl) -> SemanticResult<AxleType> {
         // Validate declared type exists (if present)
         if let Some(declared_type) = &v.var_type {
             if let Err(e) = self.type_exists(declared_type, v.span) {
@@ -265,7 +269,8 @@ impl crate::Analyzer {
 
         let mut symbol_type = v.var_type.clone().unwrap_or(AxleType::Inferred);
 
-        if let Some(init) = &v.initializer {
+        if let Some(init) = &mut v.initializer {
+            let init_span = init.span;
             let init_type = self.infer_expr_type(init)?;
             if let Some(declared_type) = &v.var_type {
                 if *declared_type == AxleType::Inferred {
@@ -281,7 +286,7 @@ impl crate::Analyzer {
                             declared_type,
                             init_type
                         ),
-                        init.span,
+                        init_span,
                     ));
                 } else {
                     // If assignment was accepted because of class/pointer coercion
@@ -370,17 +375,18 @@ impl crate::Analyzer {
     /// Type-check a return statement against the enclosing function's return type.
     fn check_return(
         &mut self,
-        expr_opt: &Option<axle_ast::Expression>,
+        expr_opt: &mut Option<axle_ast::Expression>,
         stmt_span: axle_ast::Span,
     ) -> SemanticResult<()> {
         if let Some(expr) = expr_opt {
+            let expr_span = expr.span;
             let expr_type = self.infer_expr_type(expr)?;
             if let Some(return_type) = &self.current_function_return_type {
                 if !TypeChecker::is_assignable(return_type, &expr_type) {
                     self.errors.push(SemanticError::return_type_mismatch(
                         return_type.to_string(),
                         expr_type.to_string(),
-                        expr.span,
+                        expr_span,
                     ));
                 }
             }
@@ -399,17 +405,18 @@ impl crate::Analyzer {
     /// Type-check an if/else-if/else statement.
     fn check_if(
         &mut self,
-        condition: &axle_ast::Expression,
-        then_block: &Block,
-        else_block: &Option<Block>,
-        else_if: &Option<Box<Statement>>,
+        condition: &mut axle_ast::Expression,
+        then_block: &mut Block,
+        else_block: &mut Option<Block>,
+        else_if: &mut Option<Box<Statement>>,
     ) -> SemanticResult<()> {
+        let cond_span = condition.span;
         let cond_type = self.infer_expr_type(condition)?;
         if cond_type != AxleType::Boolean {
             self.errors.push(SemanticError::new(
                 crate::error::ErrorCode::E0001,
                 "If condition must be bool",
-                condition.span,
+                cond_span,
             ));
         }
         self.check_block(then_block)?;
@@ -425,10 +432,10 @@ impl crate::Analyzer {
     /// Type-check a C-style `for` loop.
     fn check_for_loop(
         &mut self,
-        init: &Option<Box<Statement>>,
-        condition: &Option<axle_ast::Expression>,
-        update: &Option<axle_ast::Expression>,
-        body: &Block,
+        init: &mut Option<Box<Statement>>,
+        condition: &mut Option<axle_ast::Expression>,
+        update: &mut Option<axle_ast::Expression>,
+        body: &mut Block,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
 
@@ -437,12 +444,13 @@ impl crate::Analyzer {
         }
 
         if let Some(cond) = condition {
+            let cond_span = cond.span;
             let cond_type = self.infer_expr_type(cond)?;
             if cond_type != AxleType::Boolean {
                 self.errors.push(SemanticError::new(
                     crate::error::ErrorCode::E0001,
                     "For loop condition must be bool",
-                    cond.span,
+                    cond_span,
                 ));
             }
         }
@@ -462,8 +470,8 @@ impl crate::Analyzer {
     /// Ensures loop scope is properly entered/exited and condition is boolean.
     fn check_while_loop(
         &mut self,
-        condition: &axle_ast::Expression,
-        body: &Block,
+        condition: &mut axle_ast::Expression,
+        body: &mut Block,
     ) -> SemanticResult<()> {
         // Analyze condition BEFORE entering loop scope so identifier types are recorded
         // in the correct context (the outer scope where variables are defined)
@@ -479,8 +487,8 @@ impl crate::Analyzer {
     /// Ensures loop scope is properly entered/exited and condition is boolean.
     fn check_do_while_loop(
         &mut self,
-        body: &Block,
-        condition: &axle_ast::Expression,
+        body: &mut Block,
+        condition: &mut axle_ast::Expression,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
         let body_result = self.check_block(body);
@@ -497,16 +505,17 @@ impl crate::Analyzer {
     /// Reports type mismatch error if condition is not boolean (Inferred is allowed).
     fn check_loop_condition(
         &mut self,
-        condition: &axle_ast::Expression,
+        condition: &mut axle_ast::Expression,
         loop_kind: &str,
     ) -> SemanticResult<()> {
+        let cond_span = condition.span;
         let cond_type = self.infer_expr_type(condition)?;
 
         // Boolean and Inferred are both acceptable (Inferred = will be resolved later)
         if cond_type != AxleType::Boolean && cond_type != AxleType::Inferred {
             self.errors.push(SemanticError::type_mismatch(
                 &format!("{} condition must be bool", loop_kind),
-                condition.span,
+                cond_span,
             ));
         }
         Ok(())
@@ -516,11 +525,12 @@ impl crate::Analyzer {
     pub(crate) fn check_for_iter(
         &mut self,
         pattern: &axle_ast::pattern::ForPattern,
-        iterable: &axle_ast::Expression,
-        body: &Block,
+        iterable: &mut axle_ast::Expression,
+        body: &mut Block,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
         // Type-check iterable and infer element type
+        let iterable_span = iterable.span;
         let iterable_type = self.infer_expr_type(iterable)?;
 
         // Extract element type from iterable (shared with type_infer.rs)
@@ -534,7 +544,7 @@ impl crate::Analyzer {
                     name: name.clone(),
                     kind: SymbolKind::Variable,
                     symbol_type: element_type,
-                    span: iterable.span,
+                    span: iterable_span,
                     mutability: Mutability::Mutable,
                     is_shared: false,
                     is_initialized: true,
@@ -548,7 +558,7 @@ impl crate::Analyzer {
                         name: name.clone(),
                         kind: SymbolKind::Variable,
                         symbol_type: element_type.clone(),
-                        span: iterable.span,
+                        span: iterable_span,
                         mutability: Mutability::Mutable,
                         is_shared: false,
                         is_initialized: true,
@@ -567,7 +577,7 @@ impl crate::Analyzer {
     /// Handle nested declarations (functions, structs, etc. declared inside functions).
     fn check_nested_declaration(
         &mut self,
-        decl: &axle_ast::DeclarationKind,
+        decl: &mut axle_ast::DeclarationKind,
         span: axle_ast::Span,
     ) -> SemanticResult<()> {
         match decl {

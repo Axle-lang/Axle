@@ -17,9 +17,9 @@ use std::collections::HashMap;
 impl crate::Analyzer {
     /// Walks the entire AST to infer and record types for expressions, especially
     /// variable initializers that lack explicit type annotations.
-    pub(crate) fn infer_types(&mut self, program: &Program) -> SemanticResult<()> {
-        for decl in &program.declarations {
-            if let DeclarationKind::Function(func) = &decl.kind {
+    pub(crate) fn infer_types(&mut self, program: &mut Program) -> SemanticResult<()> {
+        for decl in &mut program.declarations {
+            if let DeclarationKind::Function(func) = &mut decl.kind {
                 self.infer_function_types(func)?;
             }
         }
@@ -28,7 +28,7 @@ impl crate::Analyzer {
     }
 
     /// Infer types in a function body: walk all statements and infer expression types.
-    fn infer_function_types(&mut self, func: &axle_ast::FunctionDecl) -> SemanticResult<()> {
+    fn infer_function_types(&mut self, func: &mut axle_ast::FunctionDecl) -> SemanticResult<()> {
         self.symbol_table.enter_function_scope(func.name.clone());
 
         // Register generic type params as TypeAlias so T/etc. are valid types within this function.
@@ -51,16 +51,16 @@ impl crate::Analyzer {
         if let Err(e) = self.register_function_params_lenient(func) {
             self.errors.extend(e);
         }
-        self.infer_block_types(&func.body)?;
+        self.infer_block_types(&mut func.body)?;
         self.symbol_table.exit_scope();
         Ok(())
     }
 
     /// Infer types in all statements within a block.
     /// Block scopes are closed after statements are processed to maintain consistency with Pass 2.
-    fn infer_block_types(&mut self, block: &Block) -> SemanticResult<()> {
+    fn infer_block_types(&mut self, block: &mut Block) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Block);
-        for stmt in &block.statements {
+        for stmt in &mut block.statements {
             self.infer_statement_types(stmt)?;
         }
         self.symbol_table.exit_scope();
@@ -70,8 +70,8 @@ impl crate::Analyzer {
     /// Infer types in a while loop.
     fn infer_while_loop(
         &mut self,
-        condition: &Expression,
-        body: &Block,
+        condition: &mut Expression,
+        body: &mut Block,
     ) -> SemanticResult<()> {
         // Infer condition type first (at parent scope level)
         if let Err(e) = self.infer_expr_type(condition) {
@@ -87,8 +87,8 @@ impl crate::Analyzer {
     /// Infer types in a do-while loop.
     fn infer_do_while_loop(
         &mut self,
-        body: &Block,
-        condition: &Expression,
+        body: &mut Block,
+        condition: &mut Expression,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
         let result = self.infer_block_types(body);
@@ -105,10 +105,10 @@ impl crate::Analyzer {
     /// Infer types in an if statement with optional else/else-if branches.
     fn infer_if(
         &mut self,
-        condition: &Expression,
-        then_block: &Block,
-        else_block: &Option<Block>,
-        else_if: &Option<Box<Statement>>,
+        condition: &mut Expression,
+        then_block: &mut Block,
+        else_block: &mut Option<Block>,
+        else_if: &mut Option<Box<Statement>>,
     ) -> SemanticResult<()> {
         // Infer condition type first
         if let Err(e) = self.infer_expr_type(condition) {
@@ -128,10 +128,10 @@ impl crate::Analyzer {
     /// Infer types in a C-style for loop.
     fn infer_for_loop(
         &mut self,
-        init: &Option<Box<Statement>>,
-        condition: &Option<Expression>,
-        update: &Option<Expression>,
-        body: &Block,
+        init: &mut Option<Box<Statement>>,
+        condition: &mut Option<Expression>,
+        update: &mut Option<Expression>,
+        body: &mut Block,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
 
@@ -159,9 +159,9 @@ impl crate::Analyzer {
     /// Infer types in a switch statement.
     fn infer_switch(
         &mut self,
-        value: &Expression,
-        cases: &[axle_ast::SwitchCase],
-        default: &Option<Block>,
+        value: &mut Expression,
+        cases: &mut [axle_ast::SwitchCase],
+        default: &mut Option<Block>,
     ) -> SemanticResult<()> {
         // Infer switch value type
         if let Err(e) = self.infer_expr_type(value) {
@@ -169,7 +169,7 @@ impl crate::Analyzer {
         }
 
         for case in cases {
-            self.infer_block_types(&case.body)?;
+            self.infer_block_types(&mut case.body)?;
         }
         if let Some(default_block) = default {
             self.infer_block_types(default_block)?;
@@ -182,12 +182,13 @@ impl crate::Analyzer {
     fn infer_for_iter(
         &mut self,
         pattern: &axle_ast::pattern::ForPattern,
-        iterable: &axle_ast::Expression,
-        body: &Block,
+        iterable: &mut axle_ast::Expression,
+        body: &mut Block,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
 
         // Infer iterable and element type
+        let iterable_span = iterable.span;
         let iterable_type = self.infer_expr_type(iterable)?;
 
         // Extract element type from iterable (shared with type_check.rs)
@@ -200,7 +201,7 @@ impl crate::Analyzer {
                     name: name.clone(),
                     kind: SymbolKind::Variable,
                     symbol_type: element_type,
-                    span: iterable.span,
+                    span: iterable_span,
                     mutability: Mutability::Mutable,
                     is_shared: false,
                     is_initialized: true,
@@ -212,7 +213,7 @@ impl crate::Analyzer {
                         name: name.clone(),
                         kind: SymbolKind::Variable,
                         symbol_type: element_type.clone(),
-                        span: iterable.span,
+                        span: iterable_span,
                         mutability: Mutability::Mutable,
                         is_shared: false,
                         is_initialized: true,
@@ -231,8 +232,9 @@ impl crate::Analyzer {
     ///
     /// Error handling policy: Sub-expression errors are accumulated (continue, report all),
     /// but block/control-flow errors propagate immediately to fail fast on structural issues.
-    fn infer_statement_types(&mut self, stmt: &Statement) -> SemanticResult<()> {
-        match &stmt.kind {
+    fn infer_statement_types(&mut self, stmt: &mut Statement) -> SemanticResult<()> {
+        let stmt_span = stmt.span;
+        match &mut stmt.kind {
             StatementKind::VariableDecl(v) => {
                 // Register variable in Pass 3's scope if not already defined.
                 // This is necessary because Pass 3 creates separate scope instances from Pass 2.
@@ -244,7 +246,7 @@ impl crate::Analyzer {
                     };
 
                     // Infer or validate initializer type
-                    if let Some(initializer) = &v.initializer {
+                    if let Some(initializer) = &mut v.initializer {
                         let init_type = self.infer_expr_type(initializer)?;
 
                         if var_type == axle_ast::AxleType::Inferred {
@@ -291,7 +293,7 @@ impl crate::Analyzer {
                     }
 
                     // Infer initializer type for type checking
-                    if let Some(initializer) = &v.initializer {
+                    if let Some(initializer) = &mut v.initializer {
                         if let Err(e) = self.infer_expr_type(initializer) {
                             self.errors.extend(e);
                         }
@@ -350,7 +352,7 @@ impl crate::Analyzer {
             }
             StatementKind::Declaration(decl) => {
                 // Handle nested declarations (functions, structs, etc. in function bodies)
-                match &decl.kind {
+                match &mut decl.kind {
                     axle_ast::DeclarationKind::Function(func) => {
                         // Register nested function in current scope
                         let throws = func.throws.iter()
@@ -373,7 +375,7 @@ impl crate::Analyzer {
                                 is_async: func.is_async,
                                 is_variadic: false,
                             },
-                            span: stmt.span,
+                            span: stmt_span,
                             mutability: axle_ast::Mutability::Const,
                             is_shared: false,
                             is_initialized: true,
@@ -402,7 +404,7 @@ impl crate::Analyzer {
                             }
                         }
 
-                        for stmt in &func.body.statements {
+                        for stmt in &mut func.body.statements {
                             self.infer_statement_types(stmt)?;
                         }
                         self.symbol_table.exit_scope();
@@ -422,7 +424,7 @@ impl crate::Analyzer {
                                 name: s.name.clone(),
                                 generic_args: vec![],
                             },
-                            span: stmt.span,
+                            span: stmt_span,
                             mutability: axle_ast::Mutability::Const,
                             is_shared: false,
                             is_initialized: true,
@@ -468,7 +470,7 @@ impl crate::Analyzer {
                                 name: c.name.clone(),
                                 generic_args: vec![],
                             },
-                            span: stmt.span,
+                            span: stmt_span,
                             mutability: axle_ast::Mutability::Const,
                             is_shared: false,
                             is_initialized: true,
@@ -499,7 +501,7 @@ impl crate::Analyzer {
                     if let Err(e) = self.symbol_table.define(catch_symbol) {
                         self.errors.extend(e);
                     }
-                    for stmt in &catch_clause.body.statements {
+                    for stmt in &mut catch_clause.body.statements {
                         self.infer_statement_types(stmt)?;
                     }
                     self.symbol_table.exit_scope();

@@ -18,15 +18,16 @@ impl crate::Analyzer {
     /// Returns error if the iterable type is not iterable (not an array, collection, or range).
     pub(crate) fn infer_iter_element_type(
         &mut self,
-        iterable: &axle_ast::Expression,
+        iterable: &mut axle_ast::Expression,
         iterable_type: AxleType,
     ) -> SemanticResult<AxleType> {
+        let iterable_span = iterable.span;
         // Handle range expressions: infer element type from left operand
         if let axle_ast::ExpressionKind::Binary {
             left,
             op: axle_ast::BinaryOp::Range | axle_ast::BinaryOp::RangeInclusive,
             ..
-        } = &iterable.kind
+        } = &mut iterable.kind
         {
             return self.infer_expr_type(left);
         }
@@ -37,7 +38,7 @@ impl crate::Analyzer {
                 vec![crate::SemanticError::new(
                     crate::ErrorCode::E0001,
                     format!("Cannot iterate over non-iterable type: {}", iterable_type),
-                    iterable.span,
+                    iterable_span,
                 )]
             })
     }

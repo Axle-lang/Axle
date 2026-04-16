@@ -161,29 +161,32 @@ impl Analyzer {
     /// Runs passes in order:
     /// 0. Pre-flight validation — detect duplicate top-level declarations early
     /// 1. Declaration collection — all top-level symbols registered
-    /// 2. Type checking — statement and expression types verified
+    /// 2. Type checking — statement and expression types verified + resolved_type populated
     /// 3. Type inference — `auto` variable types resolved (stub, phase 05)
     /// 4. Exception checking — throw/catch consistency (stub, phase 05)
     /// 5. Backfill identifier types — populate type_map for codegen
+    ///
+    /// Sema mutates a local clone of the input program so that the owned
+    /// `TypedProgram.program` carries `resolved_type` on every expression
+    /// (Phase A invariant: `resolved_type` is the primary source of truth).
     ///
     /// # Errors
     /// Returns all accumulated [`SemanticError`]s if any pass produced errors.
     /// Errors from different passes can be returned together.
     pub fn analyze(&mut self, program: &Program) -> SemanticResult<TypedProgram> {
-        self.collect_declarations(program)?;
-        self.check_types(program)?;
-        self.infer_types(program)?;
+        let mut program = program.clone();
+        self.collect_declarations(&program)?;
+        self.check_types(&mut program)?;
+        self.infer_types(&mut program)?;
 
         // Populate type_map with identifier types before exception checking
-        self.complete_identifier_type_map(program);
+        self.complete_identifier_type_map(&program);
 
-        self.check_exceptions(program)?;
+        self.check_exceptions(&program)?;
 
         if self.errors.is_empty() {
-            // Clone is required: program is borrowed from the caller and must
-            // remain valid independently; type_map is moved out to avoid a second allocation.
             Ok(TypedProgram {
-                program: program.clone(),
+                program,
                 type_map: std::mem::take(&mut self.type_map),
             })
         } else {
