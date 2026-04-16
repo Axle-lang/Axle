@@ -29,6 +29,7 @@ use crate::{
     NodeKey, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
     TypedProgram,
 };
+use crate::ir::CallGraph;
 use axle_ast::{AxleType, Mutability, Program};
 use std::collections::HashMap;
 
@@ -54,6 +55,8 @@ pub struct Analyzer {
     /// Whether we're currently inside a `throw` expression context.
     /// In this context, undefined function calls are treated as implicit exception constructors.
     pub(crate) in_throw_context: bool,
+    /// Call graph populated during Pass 2 (one entry per FunctionCall NodeId).
+    pub(crate) call_graph: CallGraph,
 }
 
 impl Analyzer {
@@ -76,6 +79,7 @@ impl Analyzer {
             errors: Vec::new(),
             current_function_return_type: None,
             in_throw_context: false,
+            call_graph: CallGraph::new(),
         }
     }
 
@@ -187,10 +191,11 @@ impl Analyzer {
         self.check_exceptions(&program)?;
 
         if self.errors.is_empty() {
-            Ok(TypedProgram {
+            Ok(TypedProgram::with_call_graph(
                 program,
-                type_map: std::mem::take(&mut self.type_map),
-            })
+                std::mem::take(&mut self.type_map),
+                std::mem::take(&mut self.call_graph),
+            ))
         } else {
             Err(std::mem::take(&mut self.errors))
         }

@@ -1722,6 +1722,26 @@ mod comprehensive_tests {
     }
 
     #[test]
+    fn test_call_graph_populated_for_function_call() {
+        let tp = analyze_code(
+            "fn greet(name : string) : void { println(name); } \
+             fn main() : void { greet(\"world\"); }"
+        ).unwrap();
+
+        // Find the greet() call NodeId by walking the AST.
+        let call = find_expr(&tp.program, &|e| {
+            matches!(&e.kind, axle_ast::ExpressionKind::FunctionCall { callee, .. }
+                if matches!(&callee.kind, axle_ast::ExpressionKind::Identifier(n) if n == "greet"))
+        })
+        .expect("greet() call not found");
+
+        match tp.call_graph.get(call.id) {
+            Some(crate::ir::ResolvedCallTarget::Free { name }) => assert_eq!(name, "greet"),
+            other => panic!("expected Free(greet), got {:?}", other),
+        }
+    }
+
+    #[test]
     fn test_resolved_type_populated_on_identifier() {
         let tp = analyze_code(
             "fn main() : void { let a : i32 = 7; let b : i32 = a; }"

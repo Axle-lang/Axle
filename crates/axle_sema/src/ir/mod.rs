@@ -1,6 +1,10 @@
-/// Symbolic Intermediate Representation (IR)
-///
-/// Output of semantic analysis, input to code generation.
+//! Symbolic Intermediate Representation (IR)
+//!
+//! Output of semantic analysis, input to code generation.
+
+pub mod call_graph;
+
+pub use call_graph::{CallGraph, ResolvedCallTarget};
 
 use axle_ast::Program;
 use axle_common::NodeKey;
@@ -10,26 +14,47 @@ use std::collections::HashMap;
 /// A type-annotated program after semantic analysis.
 ///
 /// This is the output of a successful semantic analysis pass. It contains:
-/// - The original AST (unchanged from parser output)
-/// - A type map keyed by span start offset, mapping expressions to their inferred types
+/// - The original AST with each `Expression.resolved_type` populated
+/// - A type map keyed by span start offset (legacy, to be removed in Phase F)
+/// - A [`CallGraph`] mapping each call expression's `NodeId` to the callable
+///   it resolved to
 ///
-/// **Validity by Construction**: A `TypedProgram` is guaranteed to be semantically valid
-/// by its type alone. If `analyze()` returns `Ok(TypedProgram)`, all semantic checks have
-/// passed. There is no need for an `is_valid()` method—the `Result` type itself is the
-/// contract.
+/// **Validity by Construction**: A `TypedProgram` is guaranteed to be
+/// semantically valid by its type alone. If `analyze()` returns
+/// `Ok(TypedProgram)`, all semantic checks have passed.
 #[derive(Debug, Clone)]
 pub struct TypedProgram {
-    /// Original AST with all declarations intact
+    /// Original AST with `resolved_type` annotated on every expression.
     pub program: Program,
 
-    /// Type information keyed by span start offset (primary source of truth for codegen)
+    /// Legacy span-keyed type map (BUG-S1 workaround, removed in Phase F).
     pub type_map: HashMap<NodeKey, AxleType>,
+
+    /// Per-call resolution keyed by NodeId.
+    pub call_graph: CallGraph,
 }
 
 impl TypedProgram {
-    /// Create a new TypedProgram with the given program and type map.
+    /// Create a new TypedProgram with an empty call graph.
     pub fn new(program: Program, type_map: HashMap<NodeKey, AxleType>) -> Self {
-        Self { program, type_map }
+        Self {
+            program,
+            type_map,
+            call_graph: CallGraph::new(),
+        }
+    }
+
+    /// Create a TypedProgram with an explicit call graph.
+    pub fn with_call_graph(
+        program: Program,
+        type_map: HashMap<NodeKey, AxleType>,
+        call_graph: CallGraph,
+    ) -> Self {
+        Self {
+            program,
+            type_map,
+            call_graph,
+        }
     }
 }
 
@@ -45,6 +70,7 @@ mod tests {
         };
         let typed = TypedProgram::new(program, HashMap::new());
         assert!(typed.type_map.is_empty());
+        assert!(typed.call_graph.is_empty());
     }
 
     #[test]

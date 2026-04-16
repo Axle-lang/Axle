@@ -69,6 +69,7 @@ impl crate::Analyzer {
     /// Inner dispatch for expression type inference (does not write type_map).
     fn infer_expr_type_inner(&mut self, expr: &mut Expression) -> SemanticResult<AxleType> {
         let expr_span = expr.span;
+        let expr_id = expr.id;
         match &mut expr.kind {
             ExpressionKind::IntLiteral(_) => Ok(expr_literals::int_literal()),
             ExpressionKind::FloatLiteral(_) => Ok(expr_literals::float_literal()),
@@ -94,7 +95,7 @@ impl crate::Analyzer {
                 else_expr,
             } => self.infer_ternary_expr(condition, then_expr, else_expr),
             ExpressionKind::FunctionCall { callee, args, .. } => {
-                self.infer_function_call_expr(callee, args, expr_span)
+                self.infer_function_call_expr(expr_id, callee, args, expr_span)
             }
             ExpressionKind::Assignment { target, value } => {
                 self.infer_assignment_expr(target, value, expr_span)
@@ -125,7 +126,7 @@ impl crate::Analyzer {
             }
             ExpressionKind::New { class_name, args, .. } => {
                 let class_name = class_name.clone();
-                self.infer_new_expr(&class_name, args)
+                self.infer_new_expr(expr_id, &class_name, args)
             }
             ExpressionKind::Block(block) => {
                 // Block expression: type-check all statements, return Void (no value produced)

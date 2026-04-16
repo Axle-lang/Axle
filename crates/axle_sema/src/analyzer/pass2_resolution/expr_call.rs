@@ -7,14 +7,21 @@
 //!   - [`infer_named_call_expr`] — resolves an identifier-callee against
 //!     the symbol table (Function / Class constructor / Import) and
 //!     validates arity + argument types.
+//!
+//! Both paths feed the [`CallGraph`](crate::ir::CallGraph) with a
+//! `ResolvedCallTarget` keyed by the call expression's `NodeId` — the
+//! Phase D contract for codegen consumption.
 
+use crate::ir::ResolvedCallTarget;
 use crate::{SemanticError, SemanticResult, SymbolKind};
 use axle_ast::{AxleType, Expression, ExpressionKind, Span};
+use axle_common::NodeId;
 
 impl crate::Analyzer {
     /// Resolve the type of a `callee(args)` expression.
     pub(crate) fn infer_function_call_expr(
         &mut self,
+        call_id: NodeId,
         callee: &mut Expression,
         args: &mut [Expression],
         call_span: Span,
@@ -25,7 +32,7 @@ impl crate::Analyzer {
             if let Some(sym) = self.symbol_table.lookup(&func_name) {
                 callee.resolved_type = Some(sym.symbol_type);
             }
-            return self.infer_named_call_expr(&func_name, args, callee_span, call_span);
+            return self.infer_named_call_expr(call_id, &func_name, args, callee_span, call_span);
         }
 
         // Complex callee (method call, closure call, ...): type-check args
@@ -41,6 +48,7 @@ impl crate::Analyzer {
     /// Resolve a call whose callee is a bare identifier (`foo(args)`).
     pub(crate) fn infer_named_call_expr(
         &mut self,
+        call_id: NodeId,
         func_name: &str,
         args: &mut [Expression],
         callee_span: Span,
@@ -74,6 +82,12 @@ impl crate::Analyzer {
                             ));
                         }
                     }
+                    self.call_graph.insert(
+                        call_id,
+                        ResolvedCallTarget::Free {
+                            name: func_name.to_string(),
+                        },
+                    );
                     // Generic return type: let the caller widen to any concrete type.
                     let resolved_return = if self.is_unresolved_named(&return_type) {
                         AxleType::Inferred
@@ -89,6 +103,12 @@ impl crate::Analyzer {
                             self.errors.extend(e);
                         }
                     }
+                    self.call_graph.insert(
+                        call_id,
+                        ResolvedCallTarget::Constructor {
+                            class_name: func_name.to_string(),
+                        },
+                    );
                     Ok(AxleType::Named {
                         name: func_name.to_string(),
                         generic_args: vec![],
@@ -100,6 +120,12 @@ impl crate::Analyzer {
                     for arg in args {
                         self.infer_expr_type(arg).map(|_| ())?;
                     }
+                    self.call_graph.insert(
+                        call_id,
+                        ResolvedCallTarget::Import {
+                            name: func_name.to_string(),
+                        },
+                    );
                     Ok(AxleType::Inferred)
                 }
                 _ => Err(vec![SemanticError::new(
