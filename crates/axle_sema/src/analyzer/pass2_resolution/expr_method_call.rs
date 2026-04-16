@@ -32,9 +32,12 @@ impl crate::Analyzer {
         call_span: Span,
     ) -> SemanticResult<AxleType> {
         let obj_type = self.infer_expr_type(object)?;
-        for arg in args.iter_mut() {
-            self.infer_expr_type(arg).map(|_| ())?;
-        }
+        // Walk each argument, capturing its inferred type so we can
+        // cross-check against the method's declared parameter types.
+        let arg_types: Vec<AxleType> = args
+            .iter_mut()
+            .map(|a| self.infer_expr_type(a))
+            .collect::<SemanticResult<_>>()?;
 
         // Extract the class / struct name from the receiver type.
         let class_name = match &obj_type {
@@ -81,6 +84,22 @@ impl crate::Analyzer {
                 args.len(),
                 call_span,
             ));
+        } else if !is_variadic {
+            // Arity matched: check each user argument against the
+            // declared parameter type (skipping `params[0]`, which is
+            // the synthetic `self`).
+            for (i, arg_ty) in arg_types.iter().enumerate() {
+                let expected_ty = &params[i + 1];
+                if !self.is_type_compatible(expected_ty, arg_ty) {
+                    self.errors.push(SemanticError::type_mismatch(
+                        format!(
+                            "Method argument {} type mismatch: expected {}, found {}",
+                            i, expected_ty, arg_ty
+                        ),
+                        args[i].span,
+                    ));
+                }
+            }
         }
 
         self.call_graph
