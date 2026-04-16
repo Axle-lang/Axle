@@ -1775,6 +1775,30 @@ mod comprehensive_tests {
         );
     }
 
+    /// T9: `mut<T>` parameter never mutated → diagnostic.
+    #[test]
+    fn test_mut_param_never_mutated_rejected() {
+        let result = analyze_code(
+            "fn f(x : mut<i32>) : void { let a : i32 = x; }"
+        );
+        assert!(result.is_err(), "expected mut<> warning, got {:?}", result);
+        let errs = result.unwrap_err();
+        assert!(
+            errs.iter().any(|e| e.message.contains("never mutated")),
+            "expected 'never mutated' diagnostic in {:?}",
+            errs
+        );
+    }
+
+    /// T9: `mut<T>` parameter assigned to in the body is accepted.
+    #[test]
+    fn test_mut_param_mutated_ok() {
+        let result = analyze_code(
+            "fn f(x : mut<i32>) : void { x = 42; }"
+        );
+        assert!(result.is_ok(), "expected ok, got {:?}", result);
+    }
+
     /// T5: non-void function with an if/else where only one branch
     /// returns must be rejected (missing return on the other path).
     #[test]

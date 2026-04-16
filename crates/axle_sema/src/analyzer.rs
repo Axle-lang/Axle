@@ -167,17 +167,26 @@ impl Analyzer {
     /// duplicate-name errors across passes. A separate
     /// [`Self::check_unique_param_names`] emits E0001 exactly once per
     /// duplicate, from Pass 2 only.
+    ///
+    /// The parameter's `OwnershipKind` drives its mutability:
+    ///   - `mut<T>`    → Mutable (caller granted exclusive write access)
+    ///   - anything else (Borrowed / Owned / Shared) → Const
     pub(crate) fn register_function_params(
         &mut self,
         func: &axle_ast::FunctionDecl,
     ) {
+        use axle_ast::OwnershipKind;
         for param in &func.params {
+            let mutability = match param.ownership {
+                OwnershipKind::Mutable => Mutability::Mutable,
+                _ => Mutability::Const,
+            };
             let param_symbol = Symbol {
                 name: param.name.clone(),
                 kind: SymbolKind::Parameter,
                 symbol_type: param.param_type.clone(),
                 span: param.span,
-                mutability: Mutability::Const,
+                mutability,
                 is_shared: false,
                 is_initialized: true,
             };
