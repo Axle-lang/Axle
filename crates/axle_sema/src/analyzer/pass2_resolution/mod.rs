@@ -1,0 +1,14 @@
+//! Pass 2: Type resolution — one module per ExpressionKind theme.
+//!
+//! Each submodule hosts the `impl crate::Analyzer` block that handles a
+//! single expression theme (literals, binary arithmetic, comparisons, ...).
+//! The top-level dispatcher in `analyzer/type_infer.rs` matches on
+//! `ExpressionKind` and delegates to the appropriate helper — keeping the
+//! dispatch exhaustive and concentrated in one place.
+//!
+//! This layout mirrors §6.1 of the rearchitecture audit
+//! (`.claude/audit/AXLE_SEMA_CODEGEN_REARCHITECTURE.md`): one theme = one
+//! file, trivially unit-testable in isolation.
+
+pub mod expr_literals;
+pub mod expr_identifier;

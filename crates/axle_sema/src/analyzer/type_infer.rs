@@ -4,6 +4,7 @@
 //! and Pass 3 which walks the AST to populate the type_map for codegen lookups.
 
 use crate::{NodeKey, SemanticError, SemanticResult, SymbolKind, TypeChecker};
+use crate::analyzer::pass2_resolution::expr_literals;
 use crate::type_inference::infer_field_type;
 use axle_ast::{
     AxleType, Expression, ExpressionKind,
@@ -66,24 +67,17 @@ impl crate::Analyzer {
     fn infer_expr_type_inner(&mut self, expr: &mut Expression) -> SemanticResult<AxleType> {
         let expr_span = expr.span;
         match &mut expr.kind {
-            ExpressionKind::IntLiteral(_) => Ok(AxleType::I32),
-            ExpressionKind::FloatLiteral(_) => Ok(AxleType::F64),
+            ExpressionKind::IntLiteral(_) => Ok(expr_literals::int_literal()),
+            ExpressionKind::FloatLiteral(_) => Ok(expr_literals::float_literal()),
             ExpressionKind::StringLiteral(_) | ExpressionKind::StringInterpolation(_) => {
-                Ok(AxleType::String)
+                Ok(expr_literals::string_literal())
             }
-            ExpressionKind::BoolLiteral(_) => Ok(AxleType::Boolean),
-            ExpressionKind::CharLiteral(_) => Ok(AxleType::Char),
-            ExpressionKind::NullLiteral => Ok(AxleType::Nullable(Box::new(AxleType::Inferred))),
+            ExpressionKind::BoolLiteral(_) => Ok(expr_literals::bool_literal()),
+            ExpressionKind::CharLiteral(_) => Ok(expr_literals::char_literal()),
+            ExpressionKind::NullLiteral => Ok(expr_literals::null_literal()),
             ExpressionKind::Identifier(name) => {
-                let sym = self.symbol_table.lookup(name);
-                let symbol_type = sym
-                    .map(|s| s.symbol_type)
-                    .ok_or_else(|| vec![SemanticError::undefined_variable(name, expr_span)])?;
-                // Record the identifier's type in type_map so codegen can find it
-                // even if the identifier appears in different contexts
-                self.type_map
-                    .insert(NodeKey::new(expr_span.start), symbol_type.clone());
-                Ok(symbol_type)
+                let name = name.clone();
+                self.infer_identifier_type(&name, expr_span)
             }
             ExpressionKind::Binary { left, op, right } => {
                 let left_type = self.infer_expr_type(left)?;

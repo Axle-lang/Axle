@@ -22,6 +22,8 @@ pub mod exception_check;
 pub mod iter_element;
 #[path = "analyzer/builtins.rs"]
 pub mod builtins;
+#[path = "analyzer/pass2_resolution/mod.rs"]
+pub mod pass2_resolution;
 
 use crate::{
     NodeKey, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
