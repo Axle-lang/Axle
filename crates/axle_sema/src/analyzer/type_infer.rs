@@ -76,10 +76,15 @@ impl crate::Analyzer {
                 let operand_type = self.infer_expr_type(operand)?;
                 expr_unary::check(&op, &operand_type, expr_span)
             }
-            ExpressionKind::Match { value: _, arms } => self.infer_match_expr(arms),
+            ExpressionKind::Match { value, arms } => self.infer_match_expr(value, arms),
             ExpressionKind::ArrayInit(elements) => self.infer_array_init_expr(elements, expr_span),
-            ExpressionKind::IndexAccess { object, .. } => {
+            ExpressionKind::IndexAccess { object, index } => {
                 let array_type = self.infer_expr_type(object)?;
+                // Walk the index too so its sub-expressions carry
+                // resolved_type (numeric-index validation is still the
+                // caller's responsibility — today we only type-check
+                // the element access).
+                let _ = self.infer_expr_type(index)?;
                 expr_index_access::check(&array_type)
             }
             ExpressionKind::Malloc { target_type, count } => {

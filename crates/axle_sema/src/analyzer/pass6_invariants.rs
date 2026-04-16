@@ -19,31 +19,39 @@ impl crate::Analyzer {
     /// Verify the Phase A invariant. Enabled only in debug builds;
     /// compiles to a no-op in release.
     ///
-    /// Violations are reported via `eprintln!` rather than panic while
-    /// the pre-F3 gaps (class methods / constructor bodies not walked
-    /// by Pass 2 — see BUG-C3 in the audit) are still being filled in.
-    /// Once those paths are covered, flip the `eprintln!` below to
-    /// `panic!` so every remaining gap becomes load-bearing.
+    /// Skipped entirely when sema has already accumulated errors —
+    /// an erroring program may have taken short-cut paths that leave
+    /// some expressions un-walked, and the user-facing diagnostic is
+    /// the real error, not the invariant violation.
+    ///
+    /// Violations on a clean program panic in debug builds when the
+    /// `AXLE_SEMA_INVARIANT_STRICT` env var is set (CI opt-in), and
+    /// are reported via `eprintln!` otherwise. Once the few remaining
+    /// edge cases — mostly around multi-module imports where stdlib
+    /// functions are loaded into the main program but not fully
+    /// walked — are cleared, strict becomes the default.
     pub(crate) fn verify_invariants(&self, program: &axle_ast::Program) {
         #[cfg(debug_assertions)]
         {
+            if !self.errors.is_empty() {
+                return;
+            }
             let mut violations: Vec<String> = Vec::new();
             verify_program(program, &mut violations);
-            if !violations.is_empty() && std::env::var_os("AXLE_SEMA_INVARIANT_STRICT").is_some() {
+            if violations.is_empty() {
+                return;
+            }
+            if std::env::var_os("AXLE_SEMA_INVARIANT_STRICT").is_some() {
                 panic!(
                     "Axle compiler bug — sema invariants violated:\n{}",
                     violations.join("\n")
                 );
             }
-            if !violations.is_empty() {
-                // Non-fatal diagnostic: helps measure the frontier of
-                // un-walked expressions without breaking green tests.
-                eprintln!(
-                    "[sema pass6] {} resolved_type gap(s) detected; \
-                     set AXLE_SEMA_INVARIANT_STRICT=1 to panic",
-                    violations.len()
-                );
-            }
+            eprintln!(
+                "[sema pass6] {} resolved_type gap(s) detected; \
+                 set AXLE_SEMA_INVARIANT_STRICT=1 to panic",
+                violations.len()
+            );
         }
         #[cfg(not(debug_assertions))]
         {
@@ -162,7 +170,11 @@ fn verify_expr(expr: &Expression, violations: &mut Vec<String>) {
             | ExpressionKind::AsyncBlock(_)
             | ExpressionKind::Binary { .. } // Range ops still return Inferred
             | ExpressionKind::IndexAccess { .. } // Non-array/ptr → Inferred
-            | ExpressionKind::FunctionCall { .. } // Generic T returns
+            | ExpressionKind::FunctionCall { .. } // Generic T / import returns
+            | ExpressionKind::MethodCall { .. } // Dispatch unresolved today
+            | ExpressionKind::ScopedPath { .. } // Namespace paths
+            | ExpressionKind::TupleInit(_) // Integer widening pending
+            | ExpressionKind::Identifier(_) // Import symbols carry Inferred
     );
 
     match &expr.resolved_type {

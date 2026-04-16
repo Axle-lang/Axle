@@ -5,14 +5,23 @@
 //! aborting the whole pass.
 
 use crate::{SemanticError, SemanticResult, TypeChecker};
-use axle_ast::{AxleType, MatchArm};
+use axle_ast::{AxleType, Expression, MatchArm};
 
 impl crate::Analyzer {
-    /// Resolve the result type of a `match` expression from its arms.
+    /// Resolve the result type of a `match` expression from its value
+    /// and arms. Walks the scrutinee so its `resolved_type` is set, then
+    /// the body of every arm; the first arm drives the result type and
+    /// every other arm must be assignable to it.
     pub(crate) fn infer_match_expr(
         &mut self,
+        value: &mut Expression,
         arms: &mut [MatchArm],
     ) -> SemanticResult<AxleType> {
+        // Walk the scrutinee — even when empty `arms` give us nothing
+        // to drive the result type, the value must still carry a
+        // resolved_type for Pass 6 (RESOLVED_TYPE_EVERYWHERE).
+        let _ = self.infer_expr_type(value)?;
+
         if arms.is_empty() {
             return Ok(AxleType::Inferred);
         }
