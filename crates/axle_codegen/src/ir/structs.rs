@@ -206,7 +206,13 @@ impl<'ctx> Codegen<'ctx> {
         let (owner_name, field_index, field_type, is_class) = match &resolved {
             Some(r) => {
                 let is_class = self.type_mapper.is_class(&r.owner_name);
-                (r.owner_name.clone(), r.field_index, r.field_type.clone(), is_class)
+                // Sema's ResolvedField.field_index is the source-order
+                // position (zero-based). Classes in LLVM carry a vtable
+                // pointer at index 0, so shift every field index by 1
+                // to match the struct layout `find_field_index` would
+                // have returned.
+                let llvm_index = if is_class { r.field_index + 1 } else { r.field_index };
+                (r.owner_name.clone(), llvm_index, r.field_type.clone(), is_class)
             }
             None => {
                 // Legacy fallback (synthetic expressions).
