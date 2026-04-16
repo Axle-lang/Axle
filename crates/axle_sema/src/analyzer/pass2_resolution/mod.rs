@@ -27,4 +27,5 @@ pub mod expr_malloc;
 pub mod expr_match;
 pub mod expr_assignment;
 pub mod expr_call;
+pub mod expr_method_call;
 pub mod expr_new;

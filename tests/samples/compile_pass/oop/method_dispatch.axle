@@ -1,0 +1,48 @@
+// Test: method-call dispatch resolves to the synthesised ClassName_method
+// function, so return types flow through to typed variables and arity is
+// validated by sema (no more `Inferred` fallthrough).
+
+class Accumulator {
+    total : i32,
+
+    constructor(start : i32) {
+        this.total = start
+    }
+
+    fn add(x : i32) : i32 {
+        this.total = this.total + x;
+        return this.total;
+    }
+
+    fn times(factor : i32) : i32 {
+        return this.total * factor;
+    }
+
+    fn reset() : void {
+        this.total = 0;
+    }
+}
+
+fn main() : void {
+    let acc : Accumulator = new Accumulator(3)
+
+    println("after constructor(3), total expected 3:")
+    println(acc.total)
+
+    // Return type of add() is i32; assigning into an i32 local must type-check.
+    let step1 : i32 = acc.add(5);
+    println("after add(5), step1 expected 8:")
+    println(step1)
+
+    // Use the return value directly in arithmetic (proves it's really i32).
+    let plus_ten : i32 = acc.times(2) + 10;
+    println("times(2) + 10, expected 26:")
+    println(plus_ten)
+
+    // Void method round-trip.
+    acc.reset();
+    println("after reset(), total expected 0:")
+    println(acc.total)
+
+    println("Ended successfully")
+}

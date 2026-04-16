@@ -161,12 +161,9 @@ impl crate::Analyzer {
                 }
                 Ok(AxleType::Inferred)
             }
-            ExpressionKind::MethodCall { object, args, .. } => {
-                let _ = self.infer_expr_type(object)?;
-                for arg in args.iter_mut() {
-                    self.infer_expr_type(arg).map(|_| ())?;
-                }
-                Ok(AxleType::Inferred)
+            ExpressionKind::MethodCall { object, method, args, .. } => {
+                let method = method.clone();
+                self.infer_method_call_expr(expr_id, object, &method, args, expr_span)
             }
             ExpressionKind::ScopedPath { namespace, .. } => {
                 let _ = self.infer_expr_type(namespace)?;

@@ -288,12 +288,15 @@ impl<'ctx> Codegen<'ctx> {
             .build_call(func, &arg_refs, method_name)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_CALL_METHOD))?;
 
-        call_site
+        // Void methods (e.g. `fn reset() : void`) have no LLVM return
+        // value; statement-position calls (`acc.reset();`) happily
+        // discard the placeholder below, and codegen never reaches
+        // here from a value-consuming context for a void method
+        // because sema types the overall expression as Void.
+        Ok(call_site
             .try_as_basic_value()
             .left()
-            .ok_or(CodegenError::Internal {
-                message: error_messages::ERR_METHOD_CALL_VOID.to_string(),
-            })
+            .unwrap_or_else(|| self.context.i32_type().const_zero().into()))
     }
 
     /// Codegen New: allocate and construct a new instance on the heap.
