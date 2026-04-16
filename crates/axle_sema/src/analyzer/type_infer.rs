@@ -92,7 +92,7 @@ impl crate::Analyzer {
                 condition,
                 then_expr,
                 else_expr,
-            } => self.infer_ternary(condition, then_expr, else_expr),
+            } => self.infer_ternary_expr(condition, then_expr, else_expr),
             ExpressionKind::FunctionCall { callee, args, .. } => {
                 self.infer_function_call(callee, args, expr_span)
             }
@@ -108,15 +108,15 @@ impl crate::Analyzer {
                 let operand_type = self.infer_expr_type(operand)?;
                 expr_unary::check(&op, &operand_type, expr_span)
             }
-            ExpressionKind::Match { value: _, arms } => self.infer_match(arms),
-            ExpressionKind::ArrayInit(elements) => self.infer_array_init(elements, expr_span),
+            ExpressionKind::Match { value: _, arms } => self.infer_match_expr(arms),
+            ExpressionKind::ArrayInit(elements) => self.infer_array_init_expr(elements, expr_span),
             ExpressionKind::IndexAccess { object, .. } => {
                 let array_type = self.infer_expr_type(object)?;
                 expr_index_access::check(&array_type)
             }
             ExpressionKind::Malloc { target_type, count } => {
                 let target_type = target_type.clone();
-                self.infer_malloc(&target_type, count)
+                self.infer_malloc_expr(&target_type, count)
             }
             ExpressionKind::Await { future, .. } => {
                 // Delegate to future's type; real async resolution deferred to phase 07.
@@ -147,35 +147,6 @@ impl crate::Analyzer {
             // - Other unimplemented variants
             _ => Ok(AxleType::Inferred),
         }
-    }
-
-    fn infer_ternary(
-        &mut self,
-        condition: &mut Expression,
-        then_expr: &mut Expression,
-        else_expr: &mut Expression,
-    ) -> SemanticResult<AxleType> {
-        let cond_type = self.infer_expr_type(condition)?;
-        if cond_type != AxleType::Boolean {
-            return Err(vec![SemanticError::new(
-                crate::error::ErrorCode::E0001,
-                "Ternary condition must be bool",
-                condition.span,
-            )]);
-        }
-        let then_type = self.infer_expr_type(then_expr)?;
-        let else_span = else_expr.span;
-        let else_type = self.infer_expr_type(else_expr)?;
-
-        // Verify that both branches have compatible types
-        if !TypeChecker::is_assignable(&then_type, &else_type) {
-            return Err(vec![SemanticError::new(
-                crate::error::ErrorCode::E0001,
-                format!("Ternary branches have incompatible types: {} vs {}", then_type, else_type),
-                else_span,
-            )]);
-        }
-        Ok(then_type)
     }
 
     fn infer_function_call(
@@ -406,93 +377,6 @@ impl crate::Analyzer {
             }
         }
         self.infer_expr_type(value)
-    }
-
-    /// Infer the result type of a `match` expression from its arms.
-    fn infer_match(&mut self, arms: &mut [axle_ast::MatchArm]) -> SemanticResult<AxleType> {
-        if arms.is_empty() {
-            return Ok(AxleType::Inferred);
-        }
-        let (first, rest) = arms.split_first_mut().expect("arms is non-empty");
-        let first_arm_type = self.infer_expr_type(&mut first.body)?;
-        for arm in rest.iter_mut() {
-            let arm_span = arm.span;
-            let arm_type = self.infer_expr_type(&mut arm.body)?;
-            // Match arms must have compatible types (use assignability to allow some promotion)
-            if arm_type != first_arm_type && !TypeChecker::is_assignable(&first_arm_type, &arm_type) {
-                self.errors.push(SemanticError::type_mismatch(
-                    format!(
-                        "Match arm type mismatch: expected {}, found {}",
-                        first_arm_type,
-                        arm_type
-                    ),
-                    arm_span,
-                ));
-            }
-        }
-        Ok(first_arm_type)
-    }
-
-    /// Infer the type of an array literal from its elements.
-    fn infer_array_init(
-        &mut self,
-        elements: &mut [Expression],
-        array_span: axle_ast::Span,
-    ) -> SemanticResult<AxleType> {
-        if elements.is_empty() {
-            return Ok(AxleType::Array {
-                element_type: Box::new(AxleType::Inferred),
-                size: None,
-            });
-        }
-
-        let (first, rest) = elements.split_first_mut().expect("non-empty");
-        let elem_type = self.infer_expr_type(first)?;
-        for elem in rest.iter_mut() {
-            let elem_span = elem.span;
-            let ty = self.infer_expr_type(elem)?;
-            if !TypeChecker::is_assignable(&elem_type, &ty) {
-                self.errors.push(SemanticError::type_mismatch(
-                    format!(
-                        "Array element type mismatch: expected {}, found {}",
-                        elem_type,
-                        ty
-                    ),
-                    elem_span,
-                ));
-            }
-        }
-
-        // `usize` can exceed `u64` only on hypothetical >64-bit targets.
-        // `try_from` makes this explicit and avoids a truncating `as` cast.
-        let size_u64 = u64::try_from(elements.len()).map_err(|_| {
-            vec![SemanticError::type_mismatch(
-                "Array size exceeds u64 range",
-                array_span,
-            )]
-        })?;
-
-        Ok(AxleType::Array {
-            element_type: Box::new(elem_type),
-            size: Some(size_u64),
-        })
-    }
-
-    /// Infer the result type of a `malloc` expression.
-    fn infer_malloc(
-        &mut self,
-        target_type: &AxleType,
-        count: &mut Expression,
-    ) -> SemanticResult<AxleType> {
-        let count_span = count.span;
-        let count_type = self.infer_expr_type(count)?;
-        if !TypeChecker::is_numeric(&count_type) {
-            return Err(vec![SemanticError::type_mismatch(
-                "Malloc count must be numeric",
-                count_span,
-            )]);
-        }
-        Ok(AxleType::Pointer(Box::new(target_type.clone())))
     }
 
 }

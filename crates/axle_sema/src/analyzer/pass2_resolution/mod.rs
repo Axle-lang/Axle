@@ -21,3 +21,7 @@ pub mod expr_string_concat;
 pub mod expr_field_access;
 pub mod expr_index_access;
 pub mod expr_unary;
+pub mod expr_ternary;
+pub mod expr_array_init;
+pub mod expr_malloc;
+pub mod expr_match;
