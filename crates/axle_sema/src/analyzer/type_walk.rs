@@ -553,11 +553,12 @@ impl crate::Analyzer {
         }
     }
 
-    /// Populate type_map with identifier types so codegen can find them by their usage span.
-    /// Collects variable declarations from each function and records types for identifier usages.
-    pub(crate) fn complete_identifier_type_map(&mut self, program: &Program) {
-        for decl in &program.declarations {
-            if let axle_ast::DeclarationKind::Function(func) = &decl.kind {
+    /// Populate type_map + resolved_type for identifier usages so codegen can
+    /// find them without re-analyzing. Also ensures `Expression.resolved_type`
+    /// is populated on identifier nodes that sema didn't annotate earlier.
+    pub(crate) fn complete_identifier_type_map(&mut self, program: &mut Program) {
+        for decl in &mut program.declarations {
+            if let axle_ast::DeclarationKind::Function(func) = &mut decl.kind {
                 // Collect all variable declarations in this function
                 let mut var_types: HashMap<String, AxleType> = HashMap::new();
                 self.collect_variables_from_function(func, &mut var_types);
@@ -640,22 +641,22 @@ impl crate::Analyzer {
     }
 
     /// Walk a function and record types for all identifier expressions.
-    fn walk_function_for_identifiers(&mut self, func: &axle_ast::FunctionDecl, var_types: &HashMap<String, AxleType>) {
-        self.walk_block_for_identifiers(&func.body, var_types);
+    fn walk_function_for_identifiers(&mut self, func: &mut axle_ast::FunctionDecl, var_types: &HashMap<String, AxleType>) {
+        self.walk_block_for_identifiers(&mut func.body, var_types);
     }
 
     /// Walk a block and record types for all identifier expressions.
-    fn walk_block_for_identifiers(&mut self, block: &axle_ast::Block, var_types: &HashMap<String, AxleType>) {
-        for stmt in &block.statements {
+    fn walk_block_for_identifiers(&mut self, block: &mut axle_ast::Block, var_types: &HashMap<String, AxleType>) {
+        for stmt in &mut block.statements {
             self.walk_statement_for_identifiers(stmt, var_types);
         }
     }
 
     /// Walk a statement and record types for all identifier expressions.
-    fn walk_statement_for_identifiers(&mut self, stmt: &axle_ast::Statement, var_types: &HashMap<String, AxleType>) {
-        match &stmt.kind {
+    fn walk_statement_for_identifiers(&mut self, stmt: &mut axle_ast::Statement, var_types: &HashMap<String, AxleType>) {
+        match &mut stmt.kind {
             axle_ast::StatementKind::VariableDecl(v) => {
-                if let Some(init) = &v.initializer {
+                if let Some(init) = &mut v.initializer {
                     self.walk_expression_for_identifiers(init, var_types);
                 }
             }
@@ -706,7 +707,7 @@ impl crate::Analyzer {
             axle_ast::StatementKind::Switch { value, cases, default } => {
                 self.walk_expression_for_identifiers(value, var_types);
                 for case in cases {
-                    self.walk_block_for_identifiers(&case.body, var_types);
+                    self.walk_block_for_identifiers(&mut case.body, var_types);
                 }
                 if let Some(default_block) = default {
                     self.walk_block_for_identifiers(default_block, var_types);
@@ -717,17 +718,28 @@ impl crate::Analyzer {
     }
 
     /// Walk an expression and record types for all identifier expressions.
-    fn walk_expression_for_identifiers(&mut self, expr: &axle_ast::Expression, var_types: &HashMap<String, AxleType>) {
+    ///
+    /// Writes both `expr.resolved_type` (primary source of truth) and the legacy
+    /// span-keyed type_map (to be removed in Phase F) when a matching var_type
+    /// binding is found.
+    fn walk_expression_for_identifiers(&mut self, expr: &mut axle_ast::Expression, var_types: &HashMap<String, AxleType>) {
         // For identifiers, check if they're known variables and record their type
         if let axle_ast::ExpressionKind::Identifier(name) = &expr.kind {
             if let Some(ty) = var_types.get(name) {
                 let key = crate::NodeKey::new(expr.span.start);
                 self.type_map.insert(key, ty.clone());
+                // Also strengthen resolved_type if sema hadn't already set it
+                // to something more specific.
+                if expr.resolved_type.is_none()
+                    || matches!(expr.resolved_type, Some(AxleType::Inferred))
+                {
+                    expr.resolved_type = Some(ty.clone());
+                }
             }
         }
 
         // Recurse into sub-expressions
-        match &expr.kind {
+        match &mut expr.kind {
             axle_ast::ExpressionKind::FunctionCall { callee, args, .. } => {
                 self.walk_expression_for_identifiers(callee, var_types);
                 for arg in args {

@@ -179,8 +179,8 @@ impl Analyzer {
         self.check_types(&mut program)?;
         self.infer_types(&mut program)?;
 
-        // Populate type_map with identifier types before exception checking
-        self.complete_identifier_type_map(&program);
+        // Populate type_map + resolved_type for identifier usages before exception checking
+        self.complete_identifier_type_map(&mut program);
 
         self.check_exceptions(&program)?;
 
