@@ -1775,6 +1775,29 @@ mod comprehensive_tests {
         );
     }
 
+    /// G3: every `new T(...)` expression has a Storage entry after sema.
+    /// Current MVP policy assigns Heap to all allocations; future escape
+    /// analysis will refine this to Stack/Arena where safe.
+    #[test]
+    fn test_storage_strategy_populated_for_new_expressions() {
+        let tp = analyze_code(
+            "class Point { x : i32, y : i32 } \
+             fn main() : void { let p = new Point(); }"
+        )
+        .unwrap();
+
+        let new_expr = find_expr(&tp.program, &|e| {
+            matches!(e.kind, axle_ast::ExpressionKind::New { .. })
+        })
+        .expect("new expression not found");
+
+        assert_eq!(
+            tp.ownership_map.storage(new_expr.id),
+            Some(crate::ir::Storage::Heap),
+            "expected Heap for `new Point()`"
+        );
+    }
+
     /// G2: using an `own<T>` parameter exactly once is fine.
     #[test]
     fn test_owned_param_used_once_ok() {

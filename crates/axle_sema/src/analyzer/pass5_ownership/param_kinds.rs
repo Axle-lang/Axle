@@ -19,6 +19,7 @@ impl crate::Analyzer {
             }
         }
         self.check_owned_params(program)?;
+        self.assign_storage_strategy(program);
         Ok(())
     }
 }
