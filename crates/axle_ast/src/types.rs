@@ -44,6 +44,9 @@ pub enum AxleType {
     /// AsyncFuture<T> — return type of async fn (state machine, I/O-bound)
     AsyncFuture(Box<AxleType>),
 
+    /// Range<T> — result of `a..b` / `a..=b`. Iterable in for-loops.
+    Range(Box<AxleType>),
+
     /// Function type: fn(T1, T2) : R or async fn(...)
     Function {
         params: Vec<AxleType>,
@@ -174,6 +177,7 @@ impl fmt::Display for AxleType {
             }
             AxleType::Future(inner) => write!(f, "Future<{}>", inner),
             AxleType::AsyncFuture(inner) => write!(f, "AsyncFuture<{}>", inner),
+            AxleType::Range(inner) => write!(f, "Range<{}>", inner),
             AxleType::Function {
                 params,
                 return_type,

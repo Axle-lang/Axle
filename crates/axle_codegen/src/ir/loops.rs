@@ -367,14 +367,16 @@ impl<'ctx> Codegen<'ctx> {
             ForPattern::Destructure(_) => labels::FOR_OF_DESTRUCTURE.to_string(),
         };
 
-        // Check if iterable is a Range expression (start..end)
+        // Check if iterable is a Range expression (start..end or start..=end)
         if let ExpressionKind::Binary { left, op, right } = &iterable.kind {
             if matches!(
                 op,
                 axle_ast::expression::BinaryOp::Range
                     | axle_ast::expression::BinaryOp::RangeInclusive
             ) {
-                return self.codegen_for_of_range(&var_name, left, right, body);
+                let inclusive =
+                    matches!(op, axle_ast::expression::BinaryOp::RangeInclusive);
+                return self.codegen_for_of_range(&var_name, left, right, body, inclusive);
             }
         }
 
@@ -508,7 +510,9 @@ impl<'ctx> Codegen<'ctx> {
                 axle_ast::expression::BinaryOp::Range
                     | axle_ast::expression::BinaryOp::RangeInclusive
             ) {
-                return self.codegen_for_in_range(&var_name, left, right, body);
+                let inclusive =
+                    matches!(op, axle_ast::expression::BinaryOp::RangeInclusive);
+                return self.codegen_for_in_range(&var_name, left, right, body, inclusive);
             }
         }
 
@@ -578,12 +582,17 @@ impl<'ctx> Codegen<'ctx> {
 
     /// Helper: Codegen for-of loop over a Range expression (start..end).
     /// Binds the loop index value directly (not array elements).
+    ///
+    /// `inclusive` is true for `start..=end` — in that case we bump the
+    /// upper bound by 1 before handing it to the shared exclusive-range
+    /// scaffolding so the last iteration covers `end` itself.
     pub fn codegen_for_of_range(
         &mut self,
         var_name: &str,
         start_expr: &axle_ast::Expression,
         end_expr: &axle_ast::Expression,
         body: &axle_ast::Block,
+        inclusive: bool,
     ) -> Result<(), CodegenError> {
         // Codegen start and end expressions and cast to i64
         let start_val = self.codegen_expression(start_expr)?;
@@ -598,6 +607,14 @@ impl<'ctx> Codegen<'ctx> {
             .builder
             .build_int_cast(end_val.into_int_value(), i64_type, labels::END_I64)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_CAST_RANGE_END_I64))?;
+        let end_i64 = if inclusive {
+            let one = i64_type.const_int(1, false);
+            self.builder
+                .build_int_add(end_i64, one, "range_incl_end")
+                .map_err(|_| llvm_err("Failed to bump inclusive range end"))?
+        } else {
+            end_i64
+        };
 
         // Use shared range loop scaffolding, binding loop var to counter value
         // scope_define_counter=false: counter is internal, var_name is bound in body
@@ -626,12 +643,16 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Helper: Codegen for-in loop over a Range expression (start..end).
+    ///
+    /// `inclusive` handles `start..=end` by bumping the upper bound
+    /// before delegating to the shared exclusive scaffolding.
     pub fn codegen_for_in_range(
         &mut self,
         var_name: &str,
         start_expr: &axle_ast::Expression,
         end_expr: &axle_ast::Expression,
         body: &axle_ast::Block,
+        inclusive: bool,
     ) -> Result<(), CodegenError> {
         // Codegen start and end expressions and cast to i64
         let start_val = self.codegen_expression(start_expr)?;
@@ -646,6 +667,14 @@ impl<'ctx> Codegen<'ctx> {
             .builder
             .build_int_cast(end_val.into_int_value(), i64_type, labels::END_I64)
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_CAST_RANGE_END_I64))?;
+        let end_i64 = if inclusive {
+            let one = i64_type.const_int(1, false);
+            self.builder
+                .build_int_add(end_i64, one, "range_incl_end")
+                .map_err(|_| llvm_err("Failed to bump inclusive range end"))?
+        } else {
+            end_i64
+        };
 
         // Use shared range loop scaffolding
         // scope_define_counter=true: counter is the loop variable itself (var_name)

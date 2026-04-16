@@ -168,7 +168,6 @@ fn verify_expr(expr: &Expression, violations: &mut Vec<String>) {
             | ExpressionKind::Spawn(_)
             | ExpressionKind::Await { .. }
             | ExpressionKind::AsyncBlock(_)
-            | ExpressionKind::Binary { .. } // Range ops still return Inferred
             | ExpressionKind::IndexAccess { .. } // Non-array/ptr → Inferred
             | ExpressionKind::FunctionCall { .. } // Generic T / import returns
             | ExpressionKind::MethodCall { .. } // Dispatch unresolved today

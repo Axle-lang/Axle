@@ -186,6 +186,7 @@ impl TypeChecker {
             AxleType::Tuple(_) => 0,
             AxleType::Future(_) => 0,
             AxleType::AsyncFuture(_) => 0,
+            AxleType::Range(_) => 0,
             AxleType::Inferred => 0,
             AxleType::Function { .. } => 0,
             AxleType::Error => 0,

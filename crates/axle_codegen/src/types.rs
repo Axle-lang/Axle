@@ -206,6 +206,14 @@ impl<'ctx> TypeMapper<'ctx> {
             // AsyncFuture types (represented as opaque pointers to state machine)
             AxleType::AsyncFuture(_) => Ok(self.context.ptr_type(Default::default()).into()),
 
+            // Range<T> — { start: T, end: T } packed struct. Element type
+            // `T` drives both fields; matches the (i64, i64) layout
+            // emitted by `codegen_range` for today's for-of loops.
+            AxleType::Range(inner) => {
+                let elem = self.map_type(inner)?;
+                Ok(self.context.struct_type(&[elem, elem], false).into())
+            }
+
             // Unsupported types
             AxleType::Inferred => Err(CodegenError::TypeMappingError {
                 message: "Inferred types must be resolved before codegen".to_string(),
@@ -312,6 +320,11 @@ impl<'ctx> TypeMapper<'ctx> {
                     message: format!("Unknown struct type for default value: '{}'", name),
                     span: None,
                 }),
+            AxleType::Range(inner) => {
+                let elem = self.map_type(inner)?;
+                let rng_ty = self.context.struct_type(&[elem, elem], false);
+                Ok(rng_ty.const_zero().into())
+            }
             AxleType::Void
             | AxleType::Inferred
             | AxleType::Tuple(_)
