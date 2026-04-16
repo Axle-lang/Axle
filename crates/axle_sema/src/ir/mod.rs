@@ -3,8 +3,10 @@
 //! Output of semantic analysis, input to code generation.
 
 pub mod call_graph;
+pub mod field_resolution;
 
 pub use call_graph::{CallGraph, ResolvedCallTarget};
+pub use field_resolution::{FieldResolution, ResolvedField};
 
 use axle_ast::Program;
 use axle_common::NodeKey;
@@ -32,28 +34,34 @@ pub struct TypedProgram {
 
     /// Per-call resolution keyed by NodeId.
     pub call_graph: CallGraph,
+
+    /// Per-FieldAccess resolution keyed by NodeId.
+    pub field_resolution: FieldResolution,
 }
 
 impl TypedProgram {
-    /// Create a new TypedProgram with an empty call graph.
+    /// Create a new TypedProgram with empty auxiliary maps.
     pub fn new(program: Program, type_map: HashMap<NodeKey, AxleType>) -> Self {
         Self {
             program,
             type_map,
             call_graph: CallGraph::new(),
+            field_resolution: FieldResolution::new(),
         }
     }
 
-    /// Create a TypedProgram with an explicit call graph.
-    pub fn with_call_graph(
+    /// Create a TypedProgram with explicit auxiliary maps.
+    pub fn with_aux(
         program: Program,
         type_map: HashMap<NodeKey, AxleType>,
         call_graph: CallGraph,
+        field_resolution: FieldResolution,
     ) -> Self {
         Self {
             program,
             type_map,
             call_graph,
+            field_resolution,
         }
     }
 }

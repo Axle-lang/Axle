@@ -1,32 +1,51 @@
-/// Field Access Type Inference (CRITICAL for Phase 3)
-///
-/// Infers the type of `object.field` expressions with explicit error handling.
-/// **Guarantees:** Never returns `AxleType::Inferred` silently. Returns error or correct type.
+//! Field Access Type Inference
+//!
+//! Infers the type of `object.field` expressions with explicit error
+//! handling. **Guarantees:** never returns `AxleType::Inferred` silently.
+//! Returns either an error or the exact field type.
 
 use crate::{SemanticError, SemanticResult, SymbolKind, SymbolTable};
+use crate::ir::ResolvedField;
 use axle_ast::{AxleType, Span};
 
-/// Infer the type of a field access expression: `object.field`
+/// Infer the type of a field access expression: `object.field`.
 ///
-/// # Arguments
-/// * `field_name` - The name of the accessed field
-/// * `struct_type` - The inferred type of the object being accessed
-/// * `symbol_table` - The symbol table for struct definition lookup
-/// * `span` - Source location for error reporting
-///
-/// # Returns
-/// - `Ok(AxleType)` — the type of the field (never `Inferred`)
-/// - `Err(Vec<SemanticError>)` — field not found, wrong type, etc.
+/// Thin wrapper around [`resolve_field_full`] that keeps only the type
+/// component of the resolution (preserves the pre-D2 public API).
 pub fn infer_field_type(
     field_name: &str,
     struct_type: &AxleType,
     symbol_table: &SymbolTable,
     span: Span,
 ) -> SemanticResult<AxleType> {
-    // Step 1: Normalize type (unwrap one level of Pointer if needed)
+    resolve_field_full(field_name, struct_type, symbol_table, span)
+        .map(|rf| rf.field_type)
+}
+
+/// Full resolution of a field access: owner, index, type, inheritance origin.
+///
+/// Returns a [`ResolvedField`] suitable for insertion into
+/// [`FieldResolution`](crate::ir::FieldResolution). Walks the class
+/// hierarchy so inherited fields resolve to the declaring base with
+/// `inherited_from = Some(child_name)`.
+pub fn resolve_field_full(
+    field_name: &str,
+    struct_type: &AxleType,
+    symbol_table: &SymbolTable,
+    span: Span,
+) -> SemanticResult<ResolvedField> {
+    resolve_field_inner(field_name, struct_type, symbol_table, span, None)
+}
+
+fn resolve_field_inner(
+    field_name: &str,
+    struct_type: &AxleType,
+    symbol_table: &SymbolTable,
+    span: Span,
+    inherited_from: Option<String>,
+) -> SemanticResult<ResolvedField> {
     let normalized_type = normalize_type(struct_type);
 
-    // Step 2: Extract struct name from AxleType::Named
     let struct_name = match &normalized_type {
         AxleType::Named { name, .. } => name.clone(),
         AxleType::Pointer(inner) => match inner.as_ref() {
@@ -54,7 +73,6 @@ pub fn infer_field_type(
         }
     };
 
-    // Step 3: Lookup struct definition in symbol table
     let struct_symbol = symbol_table.lookup(&struct_name).ok_or_else(|| {
         vec![SemanticError::new(
             crate::ErrorCode::E0014,
@@ -63,7 +81,6 @@ pub fn infer_field_type(
         )]
     })?;
 
-    // Step 4: Extract fields from struct definition (and base class name if any)
     let (fields, base_name) = match &struct_symbol.kind {
         SymbolKind::Struct { fields, .. } => (fields.clone(), None),
         SymbolKind::Class { fields, base, .. } => (fields.clone(), base.clone()),
@@ -76,21 +93,40 @@ pub fn infer_field_type(
         }
     };
 
-    // Step 5: Find field by name in this class
-    if let Some((_, ftype)) = fields.iter().find(|(fname, _)| fname == field_name) {
-        return Ok(ftype.clone());
+    // Find field in this class/struct by position in declaration order.
+    for (idx, (fname, ftype)) in fields.iter().enumerate() {
+        if fname == field_name {
+            let field_index = u32::try_from(idx).map_err(|_| {
+                vec![SemanticError::new(
+                    crate::ErrorCode::E0001,
+                    format!("Field index overflow on '{}'", field_name),
+                    span,
+                )]
+            })?;
+            return Ok(ResolvedField {
+                owner_name: struct_name.clone(),
+                field_index,
+                field_type: ftype.clone(),
+                inherited_from,
+            });
+        }
     }
 
-    // Step 6: If class has a base, search parent class recursively
+    // Walk to the base class (inherited field), tagging the origin.
     if let Some(parent_name) = base_name {
         let parent_type = AxleType::Named {
             name: parent_name,
             generic_args: vec![],
         };
-        return infer_field_type(field_name, &parent_type, symbol_table, span);
+        return resolve_field_inner(
+            field_name,
+            &parent_type,
+            symbol_table,
+            span,
+            Some(struct_name),
+        );
     }
 
-    // Field not found in this class or any parent
     Err(vec![SemanticError::new(
         crate::ErrorCode::E0014,
         format!(

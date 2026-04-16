@@ -29,7 +29,7 @@ use crate::{
     NodeKey, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
     TypedProgram,
 };
-use crate::ir::CallGraph;
+use crate::ir::{CallGraph, FieldResolution};
 use axle_ast::{AxleType, Mutability, Program};
 use std::collections::HashMap;
 
@@ -57,6 +57,8 @@ pub struct Analyzer {
     pub(crate) in_throw_context: bool,
     /// Call graph populated during Pass 2 (one entry per FunctionCall NodeId).
     pub(crate) call_graph: CallGraph,
+    /// Field resolution populated during Pass 2 (one entry per FieldAccess NodeId).
+    pub(crate) field_resolution: FieldResolution,
 }
 
 impl Analyzer {
@@ -80,6 +82,7 @@ impl Analyzer {
             current_function_return_type: None,
             in_throw_context: false,
             call_graph: CallGraph::new(),
+            field_resolution: FieldResolution::new(),
         }
     }
 
@@ -191,10 +194,11 @@ impl Analyzer {
         self.check_exceptions(&program)?;
 
         if self.errors.is_empty() {
-            Ok(TypedProgram::with_call_graph(
+            Ok(TypedProgram::with_aux(
                 program,
                 std::mem::take(&mut self.type_map),
                 std::mem::take(&mut self.call_graph),
+                std::mem::take(&mut self.field_resolution),
             ))
         } else {
             Err(std::mem::take(&mut self.errors))

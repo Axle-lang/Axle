@@ -7,7 +7,7 @@
 //! type in contexts like `let x = (y = 1);`.
 
 use crate::{SemanticError, SemanticResult};
-use crate::analyzer::pass2_resolution::expr_field_access::infer_field_type;
+use crate::analyzer::pass2_resolution::expr_field_access::resolve_field_full;
 use axle_ast::{AxleType, Expression, ExpressionKind, Mutability, Span};
 
 impl crate::Analyzer {
@@ -19,6 +19,7 @@ impl crate::Analyzer {
         assign_span: Span,
     ) -> SemanticResult<AxleType> {
         let target_span = target.span;
+        let target_id = target.id;
         match &mut target.kind {
             ExpressionKind::Identifier(name) => {
                 if let Some(symbol) = self.symbol_table.lookup(name) {
@@ -33,10 +34,11 @@ impl crate::Analyzer {
                 }
             }
             ExpressionKind::FieldAccess { object, field } => {
+                let field = field.clone();
                 let obj_type = self.infer_expr_type(object)?;
-                let field_type =
-                    infer_field_type(field, &obj_type, &self.symbol_table, target_span)?;
-                target.resolved_type = Some(field_type);
+                let resolved = resolve_field_full(&field, &obj_type, &self.symbol_table, target_span)?;
+                target.resolved_type = Some(resolved.field_type.clone());
+                self.field_resolution.insert(target_id, resolved);
             }
             _ => {
                 // Other lvalue forms (array indexing, pointer deref, …) deferred

@@ -6,7 +6,7 @@
 use crate::{NodeKey, SemanticError, SemanticResult, SymbolKind, TypeChecker};
 use crate::analyzer::pass2_resolution::{
     expr_binary_arith, expr_binary_bitwise, expr_binary_cmp, expr_binary_logic,
-    expr_binary_range, expr_field_access::infer_field_type, expr_index_access,
+    expr_binary_range, expr_field_access::resolve_field_full, expr_index_access,
     expr_literals, expr_string_concat, expr_unary,
 };
 use axle_ast::{
@@ -103,7 +103,10 @@ impl crate::Analyzer {
             ExpressionKind::FieldAccess { object, field } => {
                 let field = field.clone();
                 let obj_type = self.infer_expr_type(object)?;
-                infer_field_type(&field, &obj_type, &self.symbol_table, expr_span)
+                let resolved = resolve_field_full(&field, &obj_type, &self.symbol_table, expr_span)?;
+                let field_type = resolved.field_type.clone();
+                self.field_resolution.insert(expr_id, resolved);
+                Ok(field_type)
             }
             ExpressionKind::Unary { op, operand } => {
                 let op = op.clone();

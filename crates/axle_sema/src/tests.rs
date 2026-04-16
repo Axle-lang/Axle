@@ -1742,6 +1742,28 @@ mod comprehensive_tests {
     }
 
     #[test]
+    fn test_field_resolution_populated_for_field_access() {
+        let tp = analyze_code(
+            "struct Point { x : i32, y : i32 } \
+             fn main() : void { let p : Point = Point { x: 1, y: 2 }; let v : i32 = p.x; }"
+        ).unwrap();
+
+        let access = find_expr(&tp.program, &|e| {
+            matches!(&e.kind, axle_ast::ExpressionKind::FieldAccess { field, .. } if field == "x")
+        })
+        .expect("field access p.x not found");
+
+        let r = tp
+            .field_resolution
+            .get(access.id)
+            .expect("field_resolution entry missing for p.x");
+        assert_eq!(r.owner_name, "Point");
+        assert_eq!(r.field_index, 0);
+        assert_eq!(r.field_type, axle_ast::AxleType::I32);
+        assert!(r.inherited_from.is_none());
+    }
+
+    #[test]
     fn test_resolved_type_populated_on_identifier() {
         let tp = analyze_code(
             "fn main() : void { let a : i32 = 7; let b : i32 = a; }"
