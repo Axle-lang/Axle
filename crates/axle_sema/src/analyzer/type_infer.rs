@@ -107,6 +107,14 @@ impl crate::Analyzer {
             ExpressionKind::Unary { op, operand } => self.infer_unary(op, operand, expr.span),
             ExpressionKind::Match { value: _, arms } => self.infer_match(arms),
             ExpressionKind::ArrayInit(elements) => self.infer_array_init(elements, expr.span),
+            ExpressionKind::IndexAccess { object, .. } => {
+                let array_type = self.infer_expr_type(object)?;
+                match array_type {
+                    AxleType::Array { element_type, .. } => Ok(*element_type),
+                    AxleType::Pointer(inner) => Ok(*inner),
+                    _ => Ok(AxleType::Inferred),
+                }
+            }
             ExpressionKind::Malloc { target_type, count } => self.infer_malloc(target_type, count),
             ExpressionKind::Await { future, .. } => {
                 // Delegate to future's type; real async resolution deferred to phase 07.
@@ -122,6 +130,13 @@ impl crate::Analyzer {
                     name: class_name.clone(),
                     generic_args: vec![],
                 })))
+            }
+            ExpressionKind::Block(block) => {
+                // Block expression: type-check all statements, return Void (no value produced)
+                for stmt in &block.statements {
+                    self.check_statement(stmt)?;
+                }
+                Ok(AxleType::Void)
             }
             // Catch-all for expression kinds deferred to later phases:
             // - Lambda functions (Phase 14: Generics)
@@ -185,55 +200,164 @@ impl crate::Analyzer {
         call_span: axle_ast::Span,
     ) -> SemanticResult<AxleType> {
         if let Some(symbol) = self.symbol_table.lookup(func_name) {
-            if let SymbolKind::Function {
-                return_type,
-                params,
-                is_variadic,
-                ..
-            } = symbol.kind
-            {
-                // Check argument count unless function is variadic (print, println, etc.)
-                if !is_variadic && args.len() != params.len() {
-                    self.errors.push(SemanticError::wrong_argument_count(
-                        params.len(),
-                        args.len(),
-                        call_span,
-                    ));
-                }
-                for (i, arg) in args.iter().enumerate() {
-                    let arg_type = self.infer_expr_type(arg)?;
-                    if i < params.len() && !TypeChecker::is_assignable(&params[i], &arg_type) {
-                        self.errors.push(SemanticError::type_mismatch(
-                            format!(
-                                "Argument {} type mismatch: expected {}, found {}",
-                                i,
-                                params[i],
-                                arg_type
-                            ),
-                            arg.span,
+            match symbol.kind {
+                SymbolKind::Function {
+                    return_type,
+                    params,
+                    is_variadic,
+                    ..
+                } => {
+                    // Check argument count unless function is variadic (print, println, etc.)
+                    if !is_variadic && args.len() != params.len() {
+                        self.errors.push(SemanticError::wrong_argument_count(
+                            params.len(),
+                            args.len(),
+                            call_span,
                         ));
                     }
+                    for (i, arg) in args.iter().enumerate() {
+                        let arg_type = self.infer_expr_type(arg)?;
+                        if i < params.len() && !self.is_type_compatible(&params[i], &arg_type) {
+                            self.errors.push(SemanticError::type_mismatch(
+                                format!(
+                                    "Argument {} type mismatch: expected {}, found {}",
+                                    i,
+                                    params[i],
+                                    arg_type
+                                ),
+                                arg.span,
+                            ));
+                        }
+                    }
+                    // If the return type is a generic type param (e.g. T from fn<T>), return Inferred
+                    // so callers can assign the result to any concrete type without a false mismatch.
+                    let resolved_return = if self.is_unresolved_named(&return_type) {
+                        AxleType::Inferred
+                    } else {
+                        *return_type
+                    };
+                    return Ok(resolved_return);
                 }
-                return Ok(*return_type);
-            }
-            // Imported symbol: callable with inferred return type (resolved at link time)
-            if matches!(symbol.kind, SymbolKind::Import { .. }) {
-                for arg in args {
-                    self.infer_expr_type(arg).map(|_| ())?;
+                SymbolKind::Class { .. } => {
+                    // Constructor call without 'new': e.g. DivisionByZeroException(args)
+                    for arg in args {
+                        if let Err(e) = self.infer_expr_type(arg) {
+                            self.errors.extend(e);
+                        }
+                    }
+                    return Ok(AxleType::Named {
+                        name: func_name.to_string(),
+                        generic_args: vec![],
+                    });
                 }
-                return Ok(AxleType::Inferred);
+                SymbolKind::Import { .. } => {
+                    // Imported symbol: callable with inferred return type (resolved at link time)
+                    for arg in args {
+                        self.infer_expr_type(arg).map(|_| ())?;
+                    }
+                    return Ok(AxleType::Inferred);
+                }
+                _ => {
+                    // Symbol exists but is not a function
+                    return Err(vec![SemanticError::new(
+                        crate::error::ErrorCode::E0001,
+                        format!("'{}' is not a function or import", func_name),
+                        callee_span,
+                    )]);
+                }
             }
-            // Symbol exists but is not a function
-            return Err(vec![SemanticError::new(
-                crate::error::ErrorCode::E0001,
-                format!("'{}' is not a function or import", func_name),
-                callee_span,
-            )]);
         }
-        Err(vec![SemanticError::undefined_variable(
-            func_name,
-            callee_span,
-        )])
+        // Undefined symbol: in a throw context (exception constructors), suppress the error.
+        // Otherwise, report an undefined variable error.
+        if !self.in_throw_context {
+            return Err(vec![SemanticError::undefined_variable(func_name, callee_span)]);
+        }
+        // In throw context: type-check args but don't error on the undefined callee itself
+        for arg in args {
+            if let Err(e) = self.infer_expr_type(arg) {
+                self.errors.extend(e);
+            }
+        }
+        Ok(AxleType::Inferred)
+    }
+
+    /// Check if a type is a generic type parameter (TypeAlias with Inferred target).
+    /// Used to skip type-mismatch errors when a generic return type is assigned to a concrete type.
+    pub(crate) fn is_generic_type_param(&self, ty: &AxleType) -> bool {
+        if let AxleType::Named { name, .. } = ty {
+            if let Some(sym) = self.symbol_table.lookup(name) {
+                if let SymbolKind::TypeAlias { target } = &sym.kind {
+                    return matches!(target.as_ref(), AxleType::Inferred);
+                }
+            }
+        }
+        false
+    }
+
+    /// Check if a Named type is unresolved at the current call site — i.e. it's not in scope.
+    /// Used to detect generic type params like `T` that appear in function return types
+    /// but are not valid concrete types at the call site.
+    fn is_unresolved_named(&self, ty: &AxleType) -> bool {
+        if let AxleType::Named { name, .. } = ty {
+            return self.symbol_table.lookup(name).is_none();
+        }
+        false
+    }
+
+    /// Check if `actual` type is compatible with `expected` type, including subtype polymorphism.
+    pub(crate) fn is_type_compatible(&self, expected: &AxleType, actual: &AxleType) -> bool {
+        if TypeChecker::is_assignable(expected, actual) {
+            return true;
+        }
+        // Check subtype: actual is a class that implements/extends expected
+        let expected_name = match expected {
+            AxleType::Named { name, .. } => name.as_str(),
+            _ => return false,
+        };
+        let actual_name = match actual {
+            AxleType::Named { name, .. } => name.as_str(),
+            AxleType::Pointer(inner) => match inner.as_ref() {
+                AxleType::Named { name, .. } => name.as_str(),
+                _ => return false,
+            },
+            _ => return false,
+        };
+        self.class_is_subtype_of(actual_name, expected_name)
+    }
+
+    /// Check if a class or struct is a subtype of another (via inheritance or interface impl).
+    fn class_is_subtype_of(&self, type_name: &str, super_name: &str) -> bool {
+        if type_name == super_name {
+            return true;
+        }
+        if let Some(symbol) = self.symbol_table.lookup(type_name) {
+            match &symbol.kind {
+                SymbolKind::Class { base, interfaces, .. } => {
+                    // Check extends
+                    if let Some(b) = base {
+                        if b == super_name || self.class_is_subtype_of(b, super_name) {
+                            return true;
+                        }
+                    }
+                    // Check implements
+                    for iface in interfaces {
+                        if iface == super_name || self.class_is_subtype_of(iface, super_name) {
+                            return true;
+                        }
+                    }
+                }
+                SymbolKind::Struct { implements, .. } => {
+                    // Check implements (structs can implement interfaces)
+                    for iface in implements {
+                        if iface == super_name || self.class_is_subtype_of(iface, super_name) {
+                            return true;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
     }
 
     fn infer_assignment(

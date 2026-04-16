@@ -26,8 +26,8 @@ fn test_create_simple_program() {
 
 #[test]
 fn test_create_expression_tree() {
-    let left = Expression::new(ExpressionKind::IntLiteral(10), Span::new(0, 2));
-    let right = Expression::new(ExpressionKind::IntLiteral(20), Span::new(5, 7));
+    let left = Expression::new(ExpressionKind::IntLiteral(10), Span::new(0, 2), NodeId::new(0));
+    let right = Expression::new(ExpressionKind::IntLiteral(20), Span::new(5, 7), NodeId::new(0));
 
     let add = Expression::new(
         ExpressionKind::Binary {
@@ -36,6 +36,7 @@ fn test_create_expression_tree() {
             right: Box::new(right),
         },
         Span::new(0, 7),
+        NodeId::new(0),
     );
 
     assert!(matches!(
@@ -93,7 +94,8 @@ fn test_create_class_with_members() {
     };
 
     let class = ClassDecl {
-        name: "Point".to_string(),
+        is_abstract: false,
+            name: "Point".to_string(),
         base_class: None,
         interfaces: vec![],
         members: vec![ClassMember::Field(field)],
@@ -185,9 +187,9 @@ fn test_generic_types() {
 
 #[test]
 fn test_statement_construction() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2));
+    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
 
-    let stmt = Statement::new(StatementKind::Expression(expr), Span::new(0, 2));
+    let stmt = Statement::new(StatementKind::Expression(expr), Span::new(0, 2), NodeId::new(0));
 
     assert!(matches!(stmt.kind, StatementKind::Expression(_)));
 }
@@ -196,37 +198,39 @@ fn test_statement_construction() {
 
 #[test]
 fn test_expression_literals() {
-    let int_lit = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2));
+    let int_lit = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
     assert!(matches!(int_lit.kind, ExpressionKind::IntLiteral(42)));
 
-    let float_lit = Expression::new(ExpressionKind::FloatLiteral(3.14), Span::new(0, 4));
+    let float_lit = Expression::new(ExpressionKind::FloatLiteral(3.14), Span::new(0, 4), NodeId::new(0));
     assert!(matches!(float_lit.kind, ExpressionKind::FloatLiteral(_)));
 
     let string_lit = Expression::new(
         ExpressionKind::StringLiteral("hello".to_string()),
         Span::new(0, 7),
+        NodeId::new(0),
     );
     assert!(matches!(string_lit.kind, ExpressionKind::StringLiteral(_)));
 
-    let bool_lit = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4));
+    let bool_lit = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4), NodeId::new(0));
     assert!(matches!(bool_lit.kind, ExpressionKind::BoolLiteral(true)));
 
-    let char_lit = Expression::new(ExpressionKind::CharLiteral('a'), Span::new(0, 3));
+    let char_lit = Expression::new(ExpressionKind::CharLiteral('a'), Span::new(0, 3), NodeId::new(0));
     assert!(matches!(char_lit.kind, ExpressionKind::CharLiteral('a')));
 
-    let null_lit = Expression::new(ExpressionKind::NullLiteral, Span::new(0, 4));
+    let null_lit = Expression::new(ExpressionKind::NullLiteral, Span::new(0, 4), NodeId::new(0));
     assert!(matches!(null_lit.kind, ExpressionKind::NullLiteral));
 }
 
 #[test]
 fn test_expression_unary_operations() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(5), Span::new(0, 1));
+    let expr = Expression::new(ExpressionKind::IntLiteral(5), Span::new(0, 1), NodeId::new(0));
     let negate = Expression::new(
         ExpressionKind::Unary {
             op: UnaryOp::Negate,
             operand: Box::new(expr),
         },
         Span::new(0, 2),
+        NodeId::new(0),
     );
     assert!(matches!(
         negate.kind,
@@ -239,9 +243,9 @@ fn test_expression_unary_operations() {
 
 #[test]
 fn test_expression_ternary() {
-    let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4));
-    let then_expr = Expression::new(ExpressionKind::IntLiteral(1), Span::new(7, 8));
-    let else_expr = Expression::new(ExpressionKind::IntLiteral(2), Span::new(11, 12));
+    let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4), NodeId::new(0));
+    let then_expr = Expression::new(ExpressionKind::IntLiteral(1), Span::new(7, 8), NodeId::new(0));
+    let else_expr = Expression::new(ExpressionKind::IntLiteral(2), Span::new(11, 12), NodeId::new(0));
 
     let ternary = Expression::new(
         ExpressionKind::Ternary {
@@ -250,6 +254,7 @@ fn test_expression_ternary() {
             else_expr: Box::new(else_expr),
         },
         Span::new(0, 12),
+        NodeId::new(0),
     );
 
     assert!(matches!(ternary.kind, ExpressionKind::Ternary { .. }));
@@ -260,9 +265,10 @@ fn test_expression_function_call() {
     let callee = Expression::new(
         ExpressionKind::Identifier("foo".to_string()),
         Span::new(0, 3),
+        NodeId::new(0),
     );
-    let arg1 = Expression::new(ExpressionKind::IntLiteral(1), Span::new(4, 5));
-    let arg2 = Expression::new(ExpressionKind::IntLiteral(2), Span::new(7, 8));
+    let arg1 = Expression::new(ExpressionKind::IntLiteral(1), Span::new(4, 5), NodeId::new(0));
+    let arg2 = Expression::new(ExpressionKind::IntLiteral(2), Span::new(7, 8), NodeId::new(0));
 
     let call = Expression::new(
         ExpressionKind::FunctionCall {
@@ -271,6 +277,7 @@ fn test_expression_function_call() {
             generic_args: vec![],
         },
         Span::new(0, 9),
+        NodeId::new(0),
     );
 
     assert!(matches!(call.kind, ExpressionKind::FunctionCall { .. }));
@@ -278,12 +285,13 @@ fn test_expression_function_call() {
 
 #[test]
 fn test_expression_array_init() {
-    let elem1 = Expression::new(ExpressionKind::IntLiteral(1), Span::new(1, 2));
-    let elem2 = Expression::new(ExpressionKind::IntLiteral(2), Span::new(4, 5));
+    let elem1 = Expression::new(ExpressionKind::IntLiteral(1), Span::new(1, 2), NodeId::new(0));
+    let elem2 = Expression::new(ExpressionKind::IntLiteral(2), Span::new(4, 5), NodeId::new(0));
 
     let array = Expression::new(
         ExpressionKind::ArrayInit(vec![elem1, elem2]),
         Span::new(0, 6),
+        NodeId::new(0),
     );
 
     assert!(matches!(array.kind, ExpressionKind::ArrayInit(_)));
@@ -293,7 +301,7 @@ fn test_expression_array_init() {
 fn test_expression_struct_init() {
     let field_init = FieldInit {
         name: "x".to_string(),
-        value: Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2)),
+        value: Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0)),
         span: Span::new(0, 2),
     };
 
@@ -303,6 +311,7 @@ fn test_expression_struct_init() {
             fields: vec![field_init],
         },
         Span::new(0, 10),
+        NodeId::new(0),
     );
 
     assert!(matches!(
@@ -322,6 +331,7 @@ fn test_statement_variable_decl() {
         initializer: Some(Expression::new(
             ExpressionKind::IntLiteral(42),
             Span::new(0, 2),
+        NodeId::new(0),
         )),
         is_shared: false,
         is_atomic: false,
@@ -329,13 +339,13 @@ fn test_statement_variable_decl() {
         span: Span::dummy(),
     };
 
-    let stmt = Statement::new(StatementKind::VariableDecl(var_decl), Span::new(0, 10));
+    let stmt = Statement::new(StatementKind::VariableDecl(var_decl), Span::new(0, 10), NodeId::new(0));
     assert!(matches!(stmt.kind, StatementKind::VariableDecl(_)));
 }
 
 #[test]
 fn test_statement_if_else() {
-    let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4));
+    let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4), NodeId::new(0));
     let then_block = Block::empty(Span::new(5, 7));
     let else_block = Block::empty(Span::new(10, 12));
 
@@ -347,6 +357,7 @@ fn test_statement_if_else() {
             else_if: None,
         },
         Span::new(0, 12),
+        NodeId::new(0),
     );
 
     assert!(matches!(if_stmt.kind, StatementKind::If { .. }));
@@ -358,10 +369,12 @@ fn test_statement_for_loop() {
         StatementKind::Expression(Expression::new(
             ExpressionKind::IntLiteral(0),
             Span::new(0, 1),
+        NodeId::new(0),
         )),
         Span::new(0, 1),
+        NodeId::new(0),
     );
-    let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4));
+    let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4), NodeId::new(0));
     let body = Block::empty(Span::new(0, 2));
 
     let for_stmt = Statement::new(
@@ -372,6 +385,7 @@ fn test_statement_for_loop() {
             body,
         },
         Span::new(0, 10),
+        NodeId::new(0),
     );
 
     assert!(matches!(for_stmt.kind, StatementKind::ForLoop { .. }));
@@ -382,6 +396,7 @@ fn test_statement_for_of_loop() {
     let iterable = Expression::new(
         ExpressionKind::Identifier("items".to_string()),
         Span::new(0, 5),
+        NodeId::new(0),
     );
     let body = Block::empty(Span::new(0, 2));
 
@@ -392,6 +407,7 @@ fn test_statement_for_of_loop() {
             body,
         },
         Span::new(0, 10),
+        NodeId::new(0),
     );
 
     assert!(matches!(for_of_stmt.kind, StatementKind::ForOf { .. }));
@@ -402,6 +418,7 @@ fn test_statement_for_in_loop() {
     let iterable = Expression::new(
         ExpressionKind::Identifier("items".to_string()),
         Span::new(0, 5),
+        NodeId::new(0),
     );
     let body = Block::empty(Span::new(0, 2));
 
@@ -412,6 +429,7 @@ fn test_statement_for_in_loop() {
             body,
         },
         Span::new(0, 10),
+        NodeId::new(0),
     );
 
     assert!(matches!(for_in_stmt.kind, StatementKind::ForIn { .. }));
@@ -422,6 +440,7 @@ fn test_statement_for_of_destructure() {
     let iterable = Expression::new(
         ExpressionKind::Identifier("entries".to_string()),
         Span::new(0, 7),
+        NodeId::new(0),
     );
     let body = Block::empty(Span::new(0, 2));
 
@@ -432,6 +451,7 @@ fn test_statement_for_of_destructure() {
             body,
         },
         Span::new(0, 10),
+        NodeId::new(0),
     );
 
     assert!(matches!(for_of_stmt.kind, StatementKind::ForOf { .. }));
@@ -439,7 +459,7 @@ fn test_statement_for_of_destructure() {
 
 #[test]
 fn test_statement_while_loop() {
-    let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4));
+    let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4), NodeId::new(0));
     let body = Block::empty(Span::new(0, 2));
 
     let while_stmt = Statement::new(
@@ -448,6 +468,7 @@ fn test_statement_while_loop() {
             body,
         },
         Span::new(0, 10),
+        NodeId::new(0),
     );
 
     assert!(matches!(while_stmt.kind, StatementKind::While { .. }));
@@ -455,18 +476,18 @@ fn test_statement_while_loop() {
 
 #[test]
 fn test_statement_return() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2));
-    let return_stmt = Statement::new(StatementKind::Return(Some(expr)), Span::new(0, 8));
+    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
+    let return_stmt = Statement::new(StatementKind::Return(Some(expr)), Span::new(0, 8), NodeId::new(0));
 
     assert!(matches!(return_stmt.kind, StatementKind::Return(Some(_))));
 }
 
 #[test]
 fn test_statement_break_continue() {
-    let break_stmt = Statement::new(StatementKind::Break, Span::new(0, 5));
+    let break_stmt = Statement::new(StatementKind::Break, Span::new(0, 5), NodeId::new(0));
     assert!(matches!(break_stmt.kind, StatementKind::Break));
 
-    let continue_stmt = Statement::new(StatementKind::Continue, Span::new(0, 8));
+    let continue_stmt = Statement::new(StatementKind::Continue, Span::new(0, 8), NodeId::new(0));
     assert!(matches!(continue_stmt.kind, StatementKind::Continue));
 }
 
@@ -477,18 +498,22 @@ fn test_statement_defer() {
             callee: Box::new(Expression::new(
                 ExpressionKind::Identifier("cleanup".to_string()),
                 Span::new(0, 7),
+        NodeId::new(0),
             )),
             args: vec![],
             generic_args: vec![],
         },
         Span::new(0, 9),
+        NodeId::new(0),
     );
     let defer_stmt = Statement::new(
         StatementKind::Defer(Box::new(Statement::new(
             StatementKind::Expression(expr),
             Span::new(0, 9),
+        NodeId::new(0),
         ))),
         Span::new(0, 9),
+        NodeId::new(0),
     );
 
     assert!(matches!(defer_stmt.kind, StatementKind::Defer(_)));
@@ -499,8 +524,9 @@ fn test_statement_throw() {
     let expr = Expression::new(
         ExpressionKind::Identifier("error".to_string()),
         Span::new(0, 5),
+        NodeId::new(0),
     );
-    let throw_stmt = Statement::new(StatementKind::Throw(expr), Span::new(0, 10));
+    let throw_stmt = Statement::new(StatementKind::Throw(expr), Span::new(0, 10), NodeId::new(0));
 
     assert!(matches!(throw_stmt.kind, StatementKind::Throw(_)));
 }
@@ -526,6 +552,7 @@ fn test_statement_try_catch() {
             catches: vec![catch_clause],
         },
         Span::new(0, 10),
+        NodeId::new(0),
     );
 
     assert!(matches!(
@@ -536,11 +563,11 @@ fn test_statement_try_catch() {
 
 #[test]
 fn test_statement_block() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2));
-    let stmt = Statement::new(StatementKind::Expression(expr), Span::new(0, 2));
+    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
+    let stmt = Statement::new(StatementKind::Expression(expr), Span::new(0, 2), NodeId::new(0));
     let block = Block::new(vec![stmt], Span::new(0, 4));
 
-    let block_stmt = Statement::new(StatementKind::Block(Box::new(block)), Span::new(0, 4));
+    let block_stmt = Statement::new(StatementKind::Block(Box::new(block)), Span::new(0, 4), NodeId::new(0));
 
     assert!(matches!(block_stmt.kind, StatementKind::Block(_)));
 }
@@ -601,7 +628,8 @@ fn test_declaration_struct() {
 #[test]
 fn test_declaration_class() {
     let class = ClassDecl {
-        name: "MyClass".to_string(),
+        is_abstract: false,
+            name: "MyClass".to_string(),
         base_class: None,
         interfaces: vec![],
         members: vec![],
@@ -687,6 +715,7 @@ fn test_declaration_variable() {
         initializer: Some(Expression::new(
             ExpressionKind::IntLiteral(42),
             Span::new(0, 2),
+        NodeId::new(0),
         )),
         is_shared: false,
         is_atomic: false,
@@ -762,7 +791,7 @@ fn test_type_function() {
 
 #[test]
 fn test_clone_expression() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2));
+    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
     let cloned = expr.clone();
 
     assert_eq!(expr.span, cloned.span);
@@ -771,7 +800,7 @@ fn test_clone_expression() {
 
 #[test]
 fn test_clone_statement() {
-    let stmt = Statement::new(StatementKind::Break, Span::new(0, 5));
+    let stmt = Statement::new(StatementKind::Break, Span::new(0, 5), NodeId::new(0));
     let cloned = stmt.clone();
 
     assert_eq!(stmt.span, cloned.span);

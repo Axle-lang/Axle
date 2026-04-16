@@ -24,7 +24,7 @@ impl<'ctx> Codegen<'ctx> {
             }
             AxleType::I64 => {
                 let fmt = self.codegen_string_literal(labels::FMT_INT64)?;
-                Ok((fmt, arg_value, fn_name::PRINTF_D))
+                Ok((fmt, arg_value, fn_name::PRINTF_LD))
             }
             AxleType::F32 => {
                 let fmt = self.codegen_string_literal(labels::FMT_FLOAT)?;

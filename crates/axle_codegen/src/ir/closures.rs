@@ -119,6 +119,7 @@ impl<'ctx> Codegen<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_ast::NodeId;
     use inkwell::context::Context;
 
     #[test]
@@ -137,6 +138,7 @@ mod tests {
             axle_ast::ExpressionKind::Identifier("x".to_string()),
             axle_ast::Span::new(0, 1),
             axle_ast::AxleType::I32,
+            NodeId::new(0),
         );
         let body = axle_ast::LambdaBody::Expression(Box::new(body_expr));
 

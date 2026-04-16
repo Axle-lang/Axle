@@ -211,7 +211,7 @@ impl<'a> StatementVisitor for EscapeChecker<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::Span;
+    use axle_ast::{NodeId, Span};
 
     #[test]
     fn test_is_malloc_expression() {
@@ -220,11 +220,13 @@ mod tests {
                 callee: Box::new(axle_ast::Expression::new(
                     ExpressionKind::Identifier("malloc".to_string()),
                     Span::new(0, 6),
+                    NodeId::new(0),
                 )),
                 args: vec![],
                 generic_args: vec![],
             },
             Span::new(0, 10),
+            NodeId::new(0),
         );
         assert!(is_malloc_expression(&malloc_call));
     }
@@ -232,7 +234,7 @@ mod tests {
     #[test]
     fn test_variable_referenced_in_identifier() {
         let expr =
-            axle_ast::Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1));
+            axle_ast::Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1), NodeId::new(0));
         assert!(expr_walker::variable_referenced_in_expr(&expr, "x"));
         assert!(!expr_walker::variable_referenced_in_expr(&expr, "y"));
     }
@@ -244,14 +246,17 @@ mod tests {
                 left: Box::new(axle_ast::Expression::new(
                     ExpressionKind::Identifier("x".to_string()),
                     Span::new(0, 1),
+                    NodeId::new(0),
                 )),
                 op: axle_ast::expression::BinaryOp::Add,
                 right: Box::new(axle_ast::Expression::new(
                     ExpressionKind::IntLiteral(5),
                     Span::new(4, 5),
+                    NodeId::new(0),
                 )),
             },
             Span::new(0, 5),
+            NodeId::new(0),
         );
         assert!(expr_walker::variable_referenced_in_expr(&expr, "x"));
         assert!(!expr_walker::variable_referenced_in_expr(&expr, "y"));

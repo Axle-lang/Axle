@@ -190,7 +190,7 @@ impl<'ctx> Codegen<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::{Expression, ExpressionKind, Span};
+    use axle_ast::{Expression, ExpressionKind, NodeId, Span};
     use inkwell::context::Context;
 
     #[test]
@@ -212,6 +212,7 @@ mod tests {
             ExpressionKind::IntLiteral(10),
             Span::dummy(),
             axle_ast::AxleType::I32,
+            NodeId::new(0),
         );
 
         let result = codegen.codegen_malloc(&axle_ast::AxleType::I32, &count);
@@ -237,6 +238,7 @@ mod tests {
             ExpressionKind::IntLiteral(5),
             Span::dummy(),
             axle_ast::AxleType::I64,
+            NodeId::new(0),
         );
 
         let result = codegen.codegen_malloc(&axle_ast::AxleType::I64, &count);

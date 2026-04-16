@@ -74,12 +74,32 @@ impl StdlibLoader {
         for decl in &program.declarations {
             match &decl.kind {
                 DeclarationKind::Class(c) => {
-                    let method_names: Vec<String> = c
+                    let fields: Vec<(String, AxleType)> = c
+                        .members
+                        .iter()
+                        .filter_map(|m| {
+                            if let axle_ast::ClassMember::Field(f) = m {
+                                Some((f.name.clone(), f.field_type.clone()))
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    let methods: Vec<(String, Vec<AxleType>, AxleType)> = c
                         .members
                         .iter()
                         .filter_map(|m| {
                             if let axle_ast::ClassMember::Method(method) = m {
-                                Some(method.name.clone())
+                                let param_types = method
+                                    .params
+                                    .iter()
+                                    .map(|p| p.param_type.clone())
+                                    .collect();
+                                Some((
+                                    method.name.clone(),
+                                    param_types,
+                                    method.return_type.clone(),
+                                ))
                             } else {
                                 None
                             }
@@ -87,27 +107,58 @@ impl StdlibLoader {
                         .collect();
                     decls.push(StdlibDecl {
                         name: c.name.clone(),
-                        kind: StdlibDeclKind::Class { method_names },
+                        kind: StdlibDeclKind::Class { fields, methods },
                     });
                 }
                 DeclarationKind::Function(f) => {
+                    let param_types = f.params.iter().map(|p| p.param_type.clone()).collect();
+                    let throws: Vec<String> = f
+                        .throws
+                        .iter()
+                        .map(|t| format!("{}", t))
+                        .collect();
                     decls.push(StdlibDecl {
                         name: f.name.clone(),
-                        kind: StdlibDeclKind::Function,
+                        kind: StdlibDeclKind::Function {
+                            params: param_types,
+                            return_type: f.return_type.clone(),
+                            throws,
+                        },
                     });
                 }
                 DeclarationKind::Interface(iface) => {
-                    let method_names: Vec<String> =
-                        iface.methods.iter().map(|m| m.name.clone()).collect();
+                    let methods: Vec<(String, Vec<AxleType>, AxleType)> = iface
+                        .methods
+                        .iter()
+                        .map(|m| {
+                            let param_types =
+                                m.params.iter().map(|p| p.param_type.clone()).collect();
+                            (m.name.clone(), param_types, m.return_type.clone())
+                        })
+                        .collect();
                     decls.push(StdlibDecl {
                         name: iface.name.clone(),
-                        kind: StdlibDeclKind::Interface { method_names },
+                        kind: StdlibDeclKind::Interface { methods },
                     });
                 }
                 DeclarationKind::Struct(s) => {
+                    let fields: Vec<(String, AxleType)> = s
+                        .fields
+                        .iter()
+                        .map(|f| (f.name.clone(), f.field_type.clone()))
+                        .collect();
+                    let methods: Vec<(String, Vec<AxleType>, AxleType)> = s
+                        .methods
+                        .iter()
+                        .map(|m| {
+                            let param_types =
+                                m.params.iter().map(|p| p.param_type.clone()).collect();
+                            (m.name.clone(), param_types, m.return_type.clone())
+                        })
+                        .collect();
                     decls.push(StdlibDecl {
                         name: s.name.clone(),
-                        kind: StdlibDeclKind::Struct,
+                        kind: StdlibDeclKind::Struct { fields, methods },
                     });
                 }
                 _ => {} // Ignore imports, variables, etc.
@@ -121,30 +172,26 @@ impl StdlibLoader {
 /// Convert a StdlibDecl to a SymbolKind for injection into the symbol table.
 pub fn decl_to_symbol_kind(decl: &StdlibDecl) -> SymbolKind {
     match &decl.kind {
-        StdlibDeclKind::Class { method_names } => SymbolKind::Class {
-            fields: vec![], // Fields will be resolved later if needed
-            methods: method_names.clone(),
+        StdlibDeclKind::Class { fields, methods } => SymbolKind::Class {
+            fields: fields.iter().map(|(name, ty)| (name.clone(), ty.clone())).collect(),
+            methods: methods.iter().map(|(name, _, _)| name.clone()).collect(),
             base: None,
+            interfaces: vec![],
         },
-        StdlibDeclKind::Interface { method_names } => SymbolKind::Interface {
-            methods: method_names
+        StdlibDeclKind::Interface { methods } => SymbolKind::Interface {
+            methods: methods
                 .iter()
-                .map(|name| {
-                    (
-                        name.clone(),
-                        vec![],             // param types unknown
-                        AxleType::Inferred, // return type unknown
-                    )
-                })
+                .map(|(name, params, ret)| (name.clone(), params.clone(), ret.clone()))
                 .collect(),
         },
-        StdlibDeclKind::Struct => SymbolKind::Struct {
-            fields: vec![], // Fields will be resolved later if needed
+        StdlibDeclKind::Struct { fields, methods: _ } => SymbolKind::Struct {
+            fields: fields.iter().map(|(name, ty)| (name.clone(), ty.clone())).collect(),
+            implements: vec![],
         },
-        StdlibDeclKind::Function => SymbolKind::Function {
-            params: vec![],
-            return_type: Box::new(AxleType::Inferred),
-            throws: vec![],
+        StdlibDeclKind::Function { params, return_type, throws } => SymbolKind::Function {
+            params: params.clone(),
+            return_type: Box::new(return_type.clone()),
+            throws: throws.clone(),
             is_variadic: false,
         },
     }
@@ -166,10 +213,26 @@ pub struct StdlibDecl {
 /// Kind of declaration in stdlib module
 #[derive(Debug, Clone)]
 pub enum StdlibDeclKind {
-    Class { method_names: Vec<String> },
-    Interface { method_names: Vec<String> },
-    Struct,
-    Function,
+    /// Class with (field_name, field_type) pairs and (method_name, param_types, return_type) triples.
+    Class {
+        fields: Vec<(String, AxleType)>,
+        methods: Vec<(String, Vec<AxleType>, AxleType)>,
+    },
+    /// Interface with (method_name, param_types, return_type) triples.
+    Interface {
+        methods: Vec<(String, Vec<AxleType>, AxleType)>,
+    },
+    /// Struct with (field_name, field_type) pairs and method signatures.
+    Struct {
+        fields: Vec<(String, AxleType)>,
+        methods: Vec<(String, Vec<AxleType>, AxleType)>,
+    },
+    /// Top-level function with full signature.
+    Function {
+        params: Vec<AxleType>,
+        return_type: AxleType,
+        throws: Vec<String>,
+    },
 }
 
 /// Errors when loading a stdlib module

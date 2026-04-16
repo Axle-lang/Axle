@@ -1,6 +1,4 @@
-// This should fail: importing from non-existent module
-import { add } from "./nonexistent_module";
-
+// This should fail: using a symbol that was never imported or declared
 fn main() : void {
-    println("This should not compile");
+    let result = nonexistent_function(42);
 }

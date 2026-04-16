@@ -122,6 +122,8 @@ pub enum Token {
     Shared,
     #[token("volatile")]
     Volatile,
+    #[token("final")]
+    Final,
     #[token("synchronized")]
     Synchronized,
 

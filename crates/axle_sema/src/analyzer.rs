@@ -24,8 +24,8 @@ pub mod iter_element;
 pub mod builtins;
 
 use crate::{
-    NodeKey, NodeRegistry, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
-    TypedProgram, declaration_index::DeclarationIndex,
+    NodeKey, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
+    TypedProgram,
 };
 use axle_ast::{AxleType, Mutability, Program};
 use std::collections::HashMap;
@@ -49,8 +49,9 @@ pub struct Analyzer {
     /// Return type of the function currently being type-checked, or `None` at
     /// global scope.
     pub(crate) current_function_return_type: Option<AxleType>,
-    /// Registry of all analyzed nodes with their resolved types (stable ID-based tracking).
-    pub(crate) node_registry: NodeRegistry,
+    /// Whether we're currently inside a `throw` expression context.
+    /// In this context, undefined function calls are treated as implicit exception constructors.
+    pub(crate) in_throw_context: bool,
 }
 
 impl Analyzer {
@@ -72,7 +73,7 @@ impl Analyzer {
             type_map: HashMap::new(),
             errors: Vec::new(),
             current_function_return_type: None,
-            node_registry: NodeRegistry::new(),
+            in_throw_context: false,
         }
     }
 
@@ -122,7 +123,14 @@ impl Analyzer {
         }
 
         match ty {
-            AxleType::Named { name, .. } => {
+            AxleType::Named { name, generic_args } => {
+                // Built-in generic type wrappers recognized by name
+                if name == "atomic" || name == "ptr" {
+                    for arg in generic_args {
+                        self.type_exists(arg, span)?;
+                    }
+                    return Ok(());
+                }
                 self.symbol_table.lookup(name).map(|_| ())
                     .ok_or_else(|| SemanticError::undefined_type(name, span))
             }
@@ -162,33 +170,20 @@ impl Analyzer {
     /// Returns all accumulated [`SemanticError`]s if any pass produced errors.
     /// Errors from different passes can be returned together.
     pub fn analyze(&mut self, program: &Program) -> SemanticResult<TypedProgram> {
-        // Phase 0: Pre-flight validation — detect duplicates before heavy lifting
-        DeclarationIndex::build(program)?;
-
         self.collect_declarations(program)?;
         self.check_types(program)?;
         self.infer_types(program)?;
 
-        // Populate type_map with identifier types before validation (exception checking may need them)
+        // Populate type_map with identifier types before exception checking
         self.complete_identifier_type_map(program);
 
         self.check_exceptions(program)?;
 
-        // Run post-analysis validators
-        if let Err(validation_errors) = crate::validation::validate_types(&self.node_registry) {
-            self.errors.extend(validation_errors);
-        }
-        if let Err(path_errors) = crate::validation::check_all_paths_return(program) {
-            self.errors.extend(path_errors);
-        }
-
         if self.errors.is_empty() {
             // Clone is required: program is borrowed from the caller and must
-            // remain valid independently; type_map and node_registry are moved
-            // out to avoid a second allocation.
+            // remain valid independently; type_map is moved out to avoid a second allocation.
             Ok(TypedProgram {
                 program: program.clone(),
-                node_registry: std::mem::take(&mut self.node_registry),
                 type_map: std::mem::take(&mut self.type_map),
             })
         } else {

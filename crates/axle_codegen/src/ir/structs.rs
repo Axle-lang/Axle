@@ -74,7 +74,7 @@ impl<'ctx> Codegen<'ctx> {
         // Register parent class if present
         if let Some(parent) = &c.base_class {
             self.type_mapper
-                .register_class_parent(c.name.clone(), parent.clone());
+                .register_class_parent(c.name.clone(), parent.to_string());
         }
 
         // Declare constructor as a function with implicit first parameter for 'this'
@@ -170,11 +170,29 @@ impl<'ctx> Codegen<'ctx> {
         field_name: &str,
         struct_type: &axle_ast::AxleType,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        // Codegen the object expression
-        let obj_value = self.codegen_expression(object)?;
-
-        // Get the struct name from the type
+        // Get the struct name and class flag first so we can pick the right load strategy.
         let struct_name = self.type_mapper.extract_named_type_name(struct_type)?;
+        let is_class = self.type_mapper.is_class(&struct_name);
+
+        // Codegen the object expression to get the struct pointer.
+        // - Struct (value type): alloca IS the struct → use alloca directly.
+        // - Class (reference type): alloca holds a heap pointer → load the pointer first.
+        let obj_value = match &object.kind {
+            axle_ast::ExpressionKind::Identifier(name) => {
+                let alloca = self.scope.lookup_required(name, object.span)?;
+                if is_class {
+                    // Load the heap instance pointer from the alloca
+                    let ptr_type = self.context.ptr_type(inkwell::AddressSpace::default());
+                    self.builder
+                        .build_load(ptr_type, alloca, name)
+                        .map_err(|_| crate::error::llvm_err("Failed to load class instance pointer"))?
+                        .into()
+                } else {
+                    alloca.into()
+                }
+            }
+            _ => self.codegen_expression(object)?,
+        };
 
         // Get the LLVM struct type
         let llvm_struct =
@@ -439,7 +457,7 @@ impl<'ctx> Codegen<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::{Expression, ExpressionKind, Span, StructDecl, StructField, Visibility};
+    use axle_ast::{Expression, ExpressionKind, NodeId, Span, StructDecl, StructField, Visibility};
     use inkwell::context::Context;
 
     #[test]
@@ -486,6 +504,7 @@ mod tests {
         let mut codegen = Codegen::new(&context, "test");
 
         let cls = ClassDecl {
+            is_abstract: false,
             name: "Animal".to_string(),
             base_class: None,
             interfaces: vec![],
@@ -537,6 +556,7 @@ mod tests {
                 ExpressionKind::IntLiteral(42),
                 Span::new(0, 2),
                 axle_ast::AxleType::I32,
+        NodeId::new(0),
             ),
             span: Span::dummy(),
         };

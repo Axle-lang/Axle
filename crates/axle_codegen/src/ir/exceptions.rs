@@ -39,12 +39,18 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Codegen try-catch statement.
+    ///
+    /// # Known Limitation (B91)
+    /// TODO: catch clauses are not implemented — only the try block is executed.
+    /// Exceptions thrown inside the try block will propagate uncaught at runtime.
+    /// Full exception handling requires setjmp/longjmp or LLVM personality functions.
     pub fn codegen_try_catch(
         &mut self,
         try_block: &axle_ast::Block,
         _catches: &[axle_ast::CatchClause],
     ) -> Result<(), CodegenError> {
-        // MVP: Just execute try block (full exception handling requires setjmp/longjmp)
+        // MVP: Only the try block is emitted; catch clauses are silently ignored.
+        eprintln!("warning: try-catch not fully implemented (catch clauses ignored)");
         self.codegen_block(try_block)?;
         Ok(())
     }
@@ -88,12 +94,14 @@ impl<'ctx> Codegen<'ctx> {
                     object: Box::new(axle_ast::Expression::new(
                         axle_ast::ExpressionKind::Identifier(resource.name.clone()),
                         resource.span,
+                        axle_common::NodeId::synthetic(),
                     )),
                     method: "close".to_string(),
                     args: vec![],
                     generic_args: vec![],
                 },
                 resource.span,
+                axle_common::NodeId::synthetic(),
             );
 
             // Execute the close method call

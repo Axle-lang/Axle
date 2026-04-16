@@ -3,33 +3,33 @@
 
 class Socket {
     host : string,
-    port : int,
-    connected : bool,
+    port : i32,
+    connected : boolean,
 
     native fn connect() : void throws IOException;
 
-    native fn getInputStream() : object throws IOException;
+    native fn getInputStream() : i32 throws IOException;
 
-    native fn getOutputStream() : object throws IOException;
+    native fn getOutputStream() : i32 throws IOException;
 
-    native fn isConnected() : bool;
+    native fn isConnected() : boolean;
 
     native fn getInetAddress() : string;
 
-    native fn getPort() : int;
+    native fn getPort() : i32;
 
     native fn close() : void throws IOException;
 }
 
 class ServerSocket {
-    port : int,
-    listening : bool,
+    port : i32,
+    listening : boolean,
 
     native fn bind() : void throws IOException;
 
     native fn accept() : Socket throws IOException;
 
-    native fn getLocalPort() : int;
+    native fn getLocalPort() : i32;
 
     native fn close() : void throws IOException;
 }
@@ -45,7 +45,7 @@ class HttpClient {
 }
 
 /// Factory functions
-fn socketNew(hostname : string, portNum : int) : Socket {
+fn socketNew(hostname : string, portNum : i32) : Socket {
     let s : Socket = new Socket();
     s.host = hostname;
     s.port = portNum;
@@ -53,7 +53,7 @@ fn socketNew(hostname : string, portNum : int) : Socket {
     return s;
 }
 
-fn serverSocketNew(portNum : int) : ServerSocket {
+fn serverSocketNew(portNum : i32) : ServerSocket {
     let ss : ServerSocket = new ServerSocket();
     ss.port = portNum;
     ss.listening = false;

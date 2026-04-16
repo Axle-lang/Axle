@@ -1,6 +1,6 @@
 use crate::pattern::Pattern;
 use crate::statement::{
-    Block, CatchClause, MatchArm, ResourceDecl, Statement, StatementKind, SwitchCase,
+    Block, CatchClause, ResourceDecl, Statement, StatementKind, SwitchCase,
 };
 
 use super::{walk_declaration, walk_expression, walk_type, AstVisitor};
@@ -69,7 +69,6 @@ pub trait StatementVisitor {
         _default: &Option<Block>,
     ) {
     }
-    fn visit_match(&mut self, _value: &crate::Expression, _arms: &[MatchArm]) {}
     fn visit_defer(&mut self, _deferred: &Statement) {}
     fn visit_free(&mut self, _expr: &crate::Expression) {}
     fn visit_throw(&mut self, _expr: &crate::Expression) {}
@@ -170,13 +169,6 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
                 walk_block(visitor, default_block);
             }
         }
-        StatementKind::Match { value, arms } => {
-            walk_expression(visitor, value);
-            for arm in arms {
-                walk_pattern(visitor, &arm.pattern);
-                walk_expression(visitor, &arm.body);
-            }
-        }
         StatementKind::Defer(deferred) => {
             walk_statement(visitor, deferred);
         }
@@ -231,6 +223,15 @@ pub fn walk_pattern(visitor: &mut dyn AstVisitor, pattern: &Pattern) {
             walk_expression(visitor, expr);
         }
         Pattern::Binding(_) | Pattern::Wildcard => {}
+        Pattern::Or(alternatives) => {
+            for alt in alternatives {
+                walk_pattern(visitor, alt);
+            }
+        }
+        Pattern::Range { start, end, .. } => {
+            walk_expression(visitor, start);
+            walk_expression(visitor, end);
+        }
     }
 }
 
@@ -324,7 +325,6 @@ pub fn walk_stmt_tree_with_recursion(visitor: &mut dyn StatementVisitor, stmt: &
         | StatementKind::Break
         | StatementKind::Continue
         | StatementKind::Unset(_)
-        | StatementKind::Match { .. }
         | StatementKind::Declaration(_)
         | StatementKind::SuperCall { .. } => {}
     }
@@ -390,9 +390,6 @@ pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
             default,
         } => {
             visitor.visit_switch(value, cases, default);
-        }
-        StatementKind::Match { value, arms } => {
-            visitor.visit_match(value, arms);
         }
         StatementKind::Defer(deferred) => {
             visitor.visit_defer(deferred);

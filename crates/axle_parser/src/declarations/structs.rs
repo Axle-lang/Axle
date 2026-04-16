@@ -16,18 +16,19 @@ use axle_ast::{
 impl Parser {
     /// Parse class declaration
     pub(crate) fn parse_class_decl(&mut self) -> Result<DeclarationKind, ParseError> {
+        let is_abstract = self.match_token(&Token::Abstract);
         self.expect(Token::Class)?;
         let name = self.expect_identifier()?;
 
         let generic_params = self.maybe_parse_generic_params()?;
 
         let base_class = if self.match_token(&Token::Extends) {
-            Some(self.expect_identifier()?)
+            Some(self.parse_type()?)
         } else {
             None
         };
 
-        let interfaces = self.parse_implements_list()?;
+        let interfaces = self.parse_implements_list_as_types()?;
 
         self.expect(Token::LBrace)?;
         let mut members = vec![];
@@ -71,6 +72,7 @@ impl Parser {
 
         Ok(DeclarationKind::Class(ClassDecl {
             name,
+            is_abstract,
             base_class,
             interfaces,
             members,
@@ -155,21 +157,47 @@ impl Parser {
         })
     }
 
-    /// Parse struct declaration: struct Name { field: type, ... }
+    /// Parse struct declaration: struct Name [implements Interface, ...] { field: type, ... }
+    /// Also supports method declarations inside the struct body.
     pub(crate) fn parse_struct_decl(&mut self) -> Result<DeclarationKind, ParseError> {
         self.expect(Token::Struct)?;
         let name = self.expect_identifier()?;
 
         let generic_params = self.maybe_parse_generic_params()?;
 
+        // Parse optional implements list
+        let implements = self.parse_implements_list()?;
+
         self.expect(Token::LBrace)?;
         let mut fields = vec![];
+        let mut methods = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            // Skip doc comments and parse annotations before each field
+            // Skip doc comments and parse annotations before each member
             self.skip_doc_comments();
-            let field_annotations = self.parse_annotations()?;
-            fields.push(self.parse_struct_field(field_annotations)?);
+            let member_annotations = self.parse_annotations()?;
+
+            // Check for method declaration: native, fn, or async keyword
+            if self.check(&Token::Native) || self.check(&Token::Fn) {
+                let is_async = false;
+                let decl = self.parse_fn_function_decl(is_async)?;
+                if let DeclarationKind::Function(method) = decl {
+                    methods.push(method);
+                }
+            } else if self.check(&Token::Async) {
+                let _ = self.match_token(&Token::Async);
+                let decl = self.parse_fn_function_decl(true)?;
+                if let DeclarationKind::Function(method) = decl {
+                    methods.push(method);
+                }
+            } else if self.is_function_declaration() {
+                let decl = self.parse_function_decl(false)?;
+                if let DeclarationKind::Function(method) = decl {
+                    methods.push(method);
+                }
+            } else {
+                fields.push(self.parse_struct_field(member_annotations)?);
+            }
         }
 
         self.expect(Token::RBrace)?;
@@ -177,9 +205,9 @@ impl Parser {
         Ok(DeclarationKind::Struct(StructDecl {
             name,
             fields,
-            methods: vec![],
+            methods,
             generic_params,
-            implements: vec![],
+            implements,
         }))
     }
 
@@ -345,6 +373,10 @@ impl Parser {
             Mutability::Mutable
         };
         let is_volatile = self.match_token(&Token::Volatile);
+        // Consume `final` modifier (immutability semantics handled in Phase 05+)
+        let _is_final = self.match_token(&Token::Final);
+        // `volatile` may also appear after `final`
+        let is_volatile = is_volatile || self.match_token(&Token::Volatile);
 
         (visibility, mutability, is_volatile)
     }
@@ -362,12 +394,28 @@ impl Parser {
         Ok(())
     }
 
-    /// Parse implements list (interfaces implemented by a class)
+    /// Parse implements list (interfaces implemented by a class) — returns strings (legacy)
     pub(crate) fn parse_implements_list(&mut self) -> Result<Vec<String>, ParseError> {
         let mut list = vec![];
         if self.match_token(&Token::Implements) {
             loop {
                 list.push(self.expect_identifier()?);
+                if !self.match_token(&Token::Comma) {
+                    break;
+                }
+            }
+        }
+        Ok(list)
+    }
+
+    /// Parse implements list as AxleType (for ClassDecl)
+    pub(crate) fn parse_implements_list_as_types(
+        &mut self,
+    ) -> Result<Vec<axle_ast::AxleType>, ParseError> {
+        let mut list = vec![];
+        if self.match_token(&Token::Implements) {
+            loop {
+                list.push(self.parse_type()?);
                 if !self.match_token(&Token::Comma) {
                     break;
                 }

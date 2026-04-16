@@ -9,22 +9,50 @@ class Counter {
 
 fn main() {
     let c : Counter = new Counter(5)
+
+    // Debug print
+    println("value of c.value below must be 5");
+    println(c.value);
+
     if (c.value != 5) {
-        println("failed match");
-        println(c.value);
+        println("failed match to supposed value 5, exit.");
         exit(1)
     }
 
     // Test overwrite field
     c.value = 6;
+    println("Overwritten field, now supposed c.value to be 6");
+    println(c.value)
+
+    if (c.value != 6) {
+        println("failed match to supposed value 6, exit.");
+        exit(1)
+    }
 
     // test store field in local variable
     let v: i32 = c.value;
+    println("set v to c.value, supposed v to be 6");
+    println(v)
+
+    if (v != 6) {
+        println("failed match to supposed value 6, exit.");
+        exit(1)
+    }
 
     // test store object in other variable, change field and get from cloned var (same object)
     let otherC: Counter = c;
     c.value = 99;
     v = otherC.value;
+    println("Copy c reference to otherC. Set c.value to 99, and supposed otherC.value is same 99")
+    println(v)
 
+    if (v != 99) {
+        println("failed match to supposed value 99, exit.");
+        exit(1)
+    }
+
+    println("final value printed below, must be 99.");
     println(v);
+
+    println("Ended successfully");
 }

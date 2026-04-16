@@ -15,11 +15,13 @@ pub enum SymbolKind {
     },
     Struct {
         fields: Vec<(String, AxleType)>,
+        implements: Vec<String>,
     },
     Class {
         fields: Vec<(String, AxleType)>,
         methods: Vec<String>,
         base: Option<String>,
+        interfaces: Vec<String>,
     },
     Interface {
         methods: Vec<(String, Vec<AxleType>, AxleType)>,

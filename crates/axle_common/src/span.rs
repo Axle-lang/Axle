@@ -25,6 +25,7 @@ impl fmt::Display for Span {
 
 impl Span {
     pub fn new(start: u32, end: u32) -> Self {
+        debug_assert!(start <= end, "Span::new: start ({start}) > end ({end})");
         Self { start, end }
     }
 

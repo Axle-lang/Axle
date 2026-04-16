@@ -99,11 +99,17 @@ impl<'ctx> Codegen<'ctx> {
         };
 
         // Extract and bind each field in order
-        for (i, name) in names.iter().enumerate() {
+        for name in names.iter() {
             // Lookup the field type by name
             let field_type = self
                 .type_mapper
                 .get_field_type_by_name(struct_name, name)
+                .ok_or_else(|| internal_err(format!("{}: '{}' on struct '{}'", error_messages::ERR_DESTRUCTURE_UNKNOWN_FIELD, name, struct_name)))?;
+
+            // Use the actual field index from the struct definition (not the loop index)
+            let field_idx = self
+                .type_mapper
+                .get_field_index(struct_name, name)
                 .ok_or_else(|| internal_err(format!("{}: '{}' on struct '{}'", error_messages::ERR_DESTRUCTURE_UNKNOWN_FIELD, name, struct_name)))?;
 
             let field_ptr = self
@@ -111,7 +117,7 @@ impl<'ctx> Codegen<'ctx> {
                 .build_struct_gep(
                     struct_type,
                     struct_ptr,
-                    i as u32,
+                    field_idx,
                     &format!("destructure_{}", name),
                 )
                 .map_err(|_| llvm_err(format!("{}: {}", error_messages::ERR_DESTRUCTURE_EXTRACT_FIELD, name)))?;

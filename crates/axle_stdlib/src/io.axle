@@ -4,9 +4,9 @@
 class File {
     path : string,
 
-    native fn exists() : bool;
+    native fn exists() : boolean;
 
-    native fn length() : long;
+    native fn length() : i64;
 
     native fn delete() : void throws IOException;
 
@@ -16,7 +16,7 @@ class File {
 }
 
 class BufferedReader {
-    inner : object,
+    inner : i32,
 
     native fn readLine() : string throws IOException;
 
@@ -26,7 +26,7 @@ class BufferedReader {
 }
 
 class BufferedWriter {
-    inner : object,
+    inner : i32,
 
     native fn writeString(content : string) : void throws IOException;
 
@@ -38,7 +38,7 @@ class BufferedWriter {
 }
 
 class PrintWriter {
-    inner : object,
+    inner : i32,
 
     native fn print(text : string) : void throws IOException;
 
@@ -56,13 +56,13 @@ fn fileNew(path : string) : File {
     return f;
 }
 
-fn bufferedReaderNew(stream : object) : BufferedReader {
+fn bufferedReaderNew(stream : i32) : BufferedReader {
     let br : BufferedReader = new BufferedReader();
     br.inner = stream;
     return br;
 }
 
-fn bufferedWriterNew(stream : object) : BufferedWriter {
+fn bufferedWriterNew(stream : i32) : BufferedWriter {
     let bw : BufferedWriter = new BufferedWriter();
     bw.inner = stream;
     return bw;

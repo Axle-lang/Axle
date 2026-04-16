@@ -26,6 +26,26 @@ impl crate::Analyzer {
     /// Type-check a single function declaration: open a named scope, bind
     /// parameters, check the body, then restore the enclosing context.
     fn check_function_body(&mut self, func: &axle_ast::FunctionDecl, decl_span: axle_ast::Span) -> SemanticResult<()> {
+        self.current_function_return_type = Some(func.return_type.clone());
+        // Use a named function scope so `current_function()` resolves correctly.
+        self.symbol_table.enter_function_scope(func.name.clone());
+
+        // Register generic type params as TypeAlias so T/etc. are valid types within this function.
+        for gp in &func.generic_params {
+            let gp_symbol = Symbol::new_declaration(
+                gp.name.clone(),
+                SymbolKind::TypeAlias {
+                    target: Box::new(axle_ast::AxleType::Inferred),
+                },
+                axle_ast::AxleType::Named {
+                    name: gp.name.clone(),
+                    generic_args: vec![],
+                },
+                decl_span,
+            );
+            self.symbol_table.define_if_absent(gp_symbol);
+        }
+
         // Validate return type exists (use the function declaration's span for error location)
         if let Err(e) = self.type_exists(&func.return_type, decl_span) {
             self.errors.push(e);
@@ -38,14 +58,26 @@ impl crate::Analyzer {
             }
         }
 
-        self.current_function_return_type = Some(func.return_type.clone());
-        // Use a named function scope so `current_function()` resolves correctly.
-        self.symbol_table.enter_function_scope(func.name.clone());
-
         // Register parameters as Parameter symbols (not Variable)
         self.register_function_params_strict(func)?;
 
         self.check_block(&func.body)?;
+
+        // Check for missing return statement in non-void functions.
+        // Simple check: if return type is non-void and no top-level return exists, emit error.
+        // This does not handle all cases (e.g., if/else with returns), but catches obvious cases.
+        let return_type = &func.return_type;
+        let is_non_void = !matches!(return_type, AxleType::Void | AxleType::Inferred);
+        if is_non_void && !func.is_native && !block_has_return(&func.body) {
+            self.errors.push(SemanticError::new(
+                crate::ErrorCode::E0001,
+                format!(
+                    "Function '{}' with return type '{}' is missing a return statement",
+                    func.name, return_type
+                ),
+                decl_span,
+            ));
+        }
 
         // Close the function scope: codegen does not read SymbolTable after analyze()
         self.symbol_table.exit_scope();
@@ -69,7 +101,7 @@ impl crate::Analyzer {
     ///
     /// Error handling policy: Sub-expression errors are accumulated (continue, report all),
     /// but block/control-flow errors propagate immediately to fail fast on structural issues.
-    fn check_statement(&mut self, stmt: &Statement) -> SemanticResult<()> {
+    pub(crate) fn check_statement(&mut self, stmt: &Statement) -> SemanticResult<()> {
         match &stmt.kind {
             StatementKind::VariableDecl(v) => self.check_variable_decl_stmt(v, stmt.span),
             StatementKind::Expression(expr) => {
@@ -133,21 +165,24 @@ impl crate::Analyzer {
                 }
                 Ok(())
             }
-            StatementKind::Match { value: _, arms } => {
-                for arm in arms {
-                    if let Err(e) = self.infer_expr_type(&arm.body) {
-                        self.errors.extend(e);
-                    }
-                }
-                Ok(())
-            }
             StatementKind::Throw(expr) => {
+                // Set throw context so undefined exception constructors don't produce errors
+                self.in_throw_context = true;
                 if let Err(e) = self.infer_expr_type(expr) {
                     self.errors.extend(e);
                 }
+                self.in_throw_context = false;
                 Ok(())
             }
-            StatementKind::Defer(stmt) => self.check_statement(stmt),
+            StatementKind::Defer(inner) => {
+                match &inner.kind {
+                    StatementKind::Free(_) | StatementKind::Expression(_) => {}
+                    _ => {
+                        self.errors.push(SemanticError::invalid_defer(inner.span));
+                    }
+                }
+                self.check_statement(inner)
+            }
             StatementKind::Free(expr) => {
                 if let Err(e) = self.infer_expr_type(expr) {
                     self.errors.extend(e);
@@ -157,7 +192,23 @@ impl crate::Analyzer {
             StatementKind::TryCatch { try_block, catches } => {
                 self.check_block(try_block)?;
                 for catch_clause in catches {
-                    self.check_block(&catch_clause.body)?;
+                    self.symbol_table.enter_scope(ScopeKind::Block);
+                    let catch_symbol = Symbol {
+                        name: catch_clause.variable_name.clone(),
+                        kind: SymbolKind::Variable,
+                        symbol_type: catch_clause.exception_type.clone(),
+                        span: catch_clause.span,
+                        mutability: Mutability::Mutable,
+                        is_shared: false,
+                        is_initialized: true,
+                    };
+                    if let Err(e) = self.symbol_table.define(catch_symbol) {
+                        self.errors.extend(e);
+                    }
+                    for stmt in &catch_clause.body.statements {
+                        self.check_statement(stmt)?;
+                    }
+                    self.symbol_table.exit_scope();
                 }
                 Ok(())
             }
@@ -217,7 +268,13 @@ impl crate::Analyzer {
         if let Some(init) = &v.initializer {
             let init_type = self.infer_expr_type(init)?;
             if let Some(declared_type) = &v.var_type {
-                if !TypeChecker::is_assignable(declared_type, &init_type) {
+                if *declared_type == AxleType::Inferred {
+                    // `auto` or explicit `Inferred`: use initializer type for the symbol
+                    symbol_type = init_type.clone();
+                } else if !self.is_type_compatible(declared_type, &init_type)
+                    && !self.is_generic_type_param(&init_type)
+                    && !self.is_generic_type_param(declared_type)
+                {
                     self.errors.push(SemanticError::type_mismatch(
                         format!(
                             "Type mismatch: expected {}, found {}",
@@ -559,7 +616,7 @@ impl crate::Analyzer {
 
                 let symbol = Symbol {
                     name: s.name.clone(),
-                    kind: SymbolKind::Struct { fields },
+                    kind: SymbolKind::Struct { fields, implements: s.implements.clone() },
                     symbol_type: AxleType::Named {
                         name: s.name.clone(),
                         generic_args: vec![],
@@ -592,12 +649,19 @@ impl crate::Analyzer {
                     }
                 }
 
+                let interfaces: Vec<String> = c.interfaces.iter()
+                    .filter_map(|t| match t {
+                        AxleType::Named { name, .. } => Some(name.clone()),
+                        _ => None,
+                    })
+                    .collect();
                 let symbol = Symbol {
                     name: c.name.clone(),
                     kind: SymbolKind::Class {
                         fields,
                         methods,
-                        base: c.base_class.clone(),
+                        base: c.base_class.as_ref().map(|t| t.to_string()),
+                        interfaces,
                     },
                     symbol_type: AxleType::Named {
                         name: c.name.clone(),
@@ -618,4 +682,36 @@ impl crate::Analyzer {
             _ => Ok(()),
         }
     }
+}
+
+/// Check if a block contains a reachable return or implicit-return expression.
+///
+/// Returns `true` if:
+/// - Any statement is an explicit `return`
+/// - The last statement is an expression (implicit return)
+/// - An if/else covers both branches with returns
+///
+/// This is a conservative check: we return `true` (no error) when unsure.
+fn block_has_return(block: &Block) -> bool {
+    let stmts = &block.statements;
+    if stmts.is_empty() {
+        return false;
+    }
+    // If any statement is a return, the block returns
+    if stmts.iter().any(|s| matches!(s.kind, StatementKind::Return(_))) {
+        return true;
+    }
+    // If the last statement is an expression, it may be an implicit return
+    if matches!(stmts.last().map(|s| &s.kind), Some(StatementKind::Expression(_))) {
+        return true;
+    }
+    // If the last statement is an if/else with returns in both branches, block returns
+    if let Some(last) = stmts.last() {
+        if let StatementKind::If { then_block, else_block: Some(else_block), .. } = &last.kind {
+            if block_has_return(then_block) && block_has_return(else_block) {
+                return true;
+            }
+        }
+    }
+    false
 }

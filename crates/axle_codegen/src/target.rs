@@ -77,6 +77,7 @@ impl TargetSpec {
     ///
     /// # Example
     /// ```
+    /// use axle_codegen::{TargetSpec, Platform, Arch};
     /// let spec = TargetSpec::new(Platform::Linux, Arch::Aarch64);
     /// assert_eq!(spec.triple(), "aarch64-unknown-linux-gnu");
     /// ```

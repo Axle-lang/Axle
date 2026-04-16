@@ -30,7 +30,7 @@ impl Parser {
         match self.peek() {
             Token::LBrace => {
                 let block = self.parse_block()?;
-                Ok(Statement::new(StatementKind::Block(Box::new(block)), start))
+                Ok(self.make_stmt(StatementKind::Block(Box::new(block)), start.merge(self.previous_span())))
             }
             Token::If => self.parse_if(),
             Token::For => self.parse_for_or_foreach(),
@@ -41,12 +41,12 @@ impl Parser {
             Token::Break => {
                 self.advance();
                 self.match_token(&Token::Semicolon);
-                Ok(Statement::new(StatementKind::Break, start))
+                Ok(self.make_stmt(StatementKind::Break, start.merge(self.previous_span())))
             }
             Token::Continue => {
                 self.advance();
                 self.match_token(&Token::Semicolon);
-                Ok(Statement::new(StatementKind::Continue, start))
+                Ok(self.make_stmt(StatementKind::Continue, start.merge(self.previous_span())))
             }
             Token::Return => self.parse_return(),
             Token::Defer => self.parse_defer(),
@@ -59,11 +59,11 @@ impl Parser {
                 self.advance();
                 let args = self.parse_call_args()?;
                 self.match_token(&Token::Semicolon);
-                Ok(Statement::new(StatementKind::SuperCall { args }, start))
+                Ok(self.make_stmt(StatementKind::SuperCall { args }, start.merge(self.previous_span())))
             }
             _ if self.is_variable_decl_start() => {
                 let decl = self.parse_variable_decl()?;
-                Ok(Statement::new(StatementKind::VariableDecl(decl), start))
+                Ok(self.make_stmt(StatementKind::VariableDecl(decl), start.merge(self.previous_span())))
             }
             Token::Fn
             | Token::Class
@@ -72,12 +72,12 @@ impl Parser {
             | Token::Enum
             | Token::TypeAlias => {
                 let decl = self.parse_declaration()?;
-                Ok(Statement::new(StatementKind::Declaration(decl), start))
+                Ok(self.make_stmt(StatementKind::Declaration(decl), start.merge(self.previous_span())))
             }
             _ => {
                 let expr = self.parse_expression()?;
                 self.match_token(&Token::Semicolon);
-                Ok(Statement::new(StatementKind::Expression(expr), start))
+                Ok(self.make_stmt(StatementKind::Expression(expr), start.merge(self.previous_span())))
             }
         }
     }
@@ -93,16 +93,19 @@ impl Parser {
         }
 
         self.expect(Token::RBrace)?;
-        Ok(Block::new(statements, start))
+        Ok(Block::new(statements, start.merge(self.previous_span())))
     }
 
     /// Parse if statement
     fn parse_if(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
         self.expect(Token::If)?;
-        self.expect(Token::LParen)?;
+        // Parentheses around condition are optional: `if (cond) {` and `if cond {` both work.
+        let has_paren = self.match_token(&Token::LParen);
         let condition = self.parse_expression()?;
-        self.expect(Token::RParen)?;
+        if has_paren {
+            self.expect(Token::RParen)?;
+        }
         let then_block = self.parse_block()?;
 
         let (else_block, else_if) = if self.match_token(&Token::Else) {
@@ -119,7 +122,7 @@ impl Parser {
             (None, None)
         };
 
-        Ok(Statement::new(
+        Ok(self.make_stmt(
             StatementKind::If {
                 condition,
                 then_block,
@@ -144,24 +147,29 @@ impl Parser {
         }
 
         // Try: for (type pattern of/in expr) or for (pattern of/in expr) or classic for
-        self.expect(Token::LParen)?;
+        // Parentheses are optional for the classic form: `for i = 0; i < 10; i = i + 1 {`
+        let has_paren = self.match_token(&Token::LParen);
 
-        // Try pattern without type first (e.g., for ([x, y] of pairs) or for (n of nums))
-        if self.check(&Token::LBracket) || self.check(&Token::LParen) || self.check_identifier() {
-            if let Ok(stmt) = self.with_speculation(|p| p.try_parse_for_of_or_in_untyped(start)) {
-                return Ok(stmt);
+        if has_paren {
+            // Try pattern without type first (e.g., for ([x, y] of pairs) or for (n of nums))
+            if self.check(&Token::LBracket) || self.check(&Token::LParen) || self.check_identifier() {
+                if let Ok(stmt) = self.with_speculation(|p| p.try_parse_for_of_or_in_untyped(start)) {
+                    return Ok(stmt);
+                }
             }
+
+            // Try type + pattern (e.g., for (i64 x of nums))
+            if self.is_variable_decl_start() {
+                if let Ok(stmt) = self.with_speculation(|p| p.try_parse_for_of_or_in_typed(start)) {
+                    return Ok(stmt);
+                }
+            }
+        } else {
+            // No paren: only classic for is possible here
         }
 
-        // Try type + pattern (e.g., for (i64 x of nums))
-        if self.is_variable_decl_start() {
-            if let Ok(stmt) = self.with_speculation(|p| p.try_parse_for_of_or_in_typed(start)) {
-                return Ok(stmt);
-            }
-        }
-
-        // Not for-of/in, parse classic for loop
-        self.parse_for_classic(start)
+        // Classic for loop: init; cond; update (paren already consumed if present)
+        self.parse_for_classic(start, has_paren)
     }
 
     /// Parse: for pattern of/in expression { body }
@@ -222,12 +230,12 @@ impl Parser {
                 body,
             }
         };
-        Ok(Statement::new(kind, start))
+        Ok(self.make_stmt(kind, start.merge(self.previous_span())))
     }
 
     /// Parse classic C-style for loop: for (init; cond; update) { body }
-    /// Assumes opening paren already consumed
-    fn parse_for_classic(&mut self, start: Span) -> Result<Statement, ParseError> {
+    /// `has_paren` indicates whether an opening `(` was already consumed.
+    fn parse_for_classic(&mut self, start: Span, has_paren: bool) -> Result<Statement, ParseError> {
         let init = if self.check(&Token::Semicolon) {
             None
         } else {
@@ -242,15 +250,19 @@ impl Parser {
         };
         self.expect(Token::Semicolon)?;
 
-        let update = if self.check(&Token::RParen) {
+        let update = if has_paren && self.check(&Token::RParen) {
+            None
+        } else if !has_paren && self.check(&Token::LBrace) {
             None
         } else {
             Some(self.parse_expression()?)
         };
-        self.expect(Token::RParen)?;
+        if has_paren {
+            self.expect(Token::RParen)?;
+        }
         let body = self.parse_block()?;
 
-        Ok(Statement::new(
+        Ok(self.make_stmt(
             StatementKind::ForLoop {
                 init,
                 condition,
@@ -311,10 +323,10 @@ impl Parser {
         let start = self.current_span();
         if self.is_variable_decl_start() {
             let decl = self.parse_variable_decl_inner()?;
-            Ok(Statement::new(StatementKind::VariableDecl(decl), start))
+            Ok(self.make_stmt(StatementKind::VariableDecl(decl), start.merge(self.previous_span())))
         } else {
             let expr = self.parse_expression()?;
-            Ok(Statement::new(StatementKind::Expression(expr), start))
+            Ok(self.make_stmt(StatementKind::Expression(expr), start.merge(self.previous_span())))
         }
     }
 
@@ -322,12 +334,15 @@ impl Parser {
     fn parse_while(&mut self) -> Result<Statement, ParseError> {
         let start = self.current_span();
         self.expect(Token::While)?;
-        self.expect(Token::LParen)?;
+        // Parentheses around condition are optional.
+        let has_paren = self.match_token(&Token::LParen);
         let condition = self.parse_expression()?;
-        self.expect(Token::RParen)?;
+        if has_paren {
+            self.expect(Token::RParen)?;
+        }
         let body = self.parse_block()?;
 
-        Ok(Statement::new(
+        Ok(self.make_stmt(
             StatementKind::While { condition, body },
             start,
         ))
@@ -339,12 +354,15 @@ impl Parser {
         self.expect(Token::Do)?;
         let body = self.parse_block()?;
         self.expect(Token::While)?;
-        self.expect(Token::LParen)?;
+        // Parentheses around condition are optional.
+        let has_paren = self.match_token(&Token::LParen);
         let condition = self.parse_expression()?;
-        self.expect(Token::RParen)?;
+        if has_paren {
+            self.expect(Token::RParen)?;
+        }
         self.expect(Token::Semicolon)?;
 
-        Ok(Statement::new(
+        Ok(self.make_stmt(
             StatementKind::DoWhile { body, condition },
             start,
         ))
@@ -400,7 +418,7 @@ impl Parser {
 
         self.expect(Token::RBrace)?;
 
-        Ok(Statement::new(
+        Ok(self.make_stmt(
             StatementKind::Switch {
                 value,
                 cases,
@@ -426,7 +444,15 @@ impl Parser {
         let arms = self.parse_match_arms(true)?;
         self.expect(Token::RBrace)?;
 
-        Ok(Statement::new(StatementKind::Match { value, arms }, start))
+        let span = start.merge(self.previous_span());
+        let match_expr = self.make_expr(
+            axle_ast::ExpressionKind::Match {
+                value: Box::new(value),
+                arms,
+            },
+            span,
+        );
+        Ok(self.make_stmt(StatementKind::Expression(match_expr), span))
     }
 
     /// Parse return statement
@@ -441,7 +467,7 @@ impl Parser {
         };
 
         self.expect(Token::Semicolon)?;
-        Ok(Statement::new(StatementKind::Return(expr), start))
+        Ok(self.make_stmt(StatementKind::Return(expr), start.merge(self.previous_span())))
     }
 
     /// Parse defer statement
@@ -453,12 +479,12 @@ impl Parser {
         let stmt = if self.check(&Token::LBrace) {
             let block = self.parse_block()?;
             // Wrap block in a Block statement
-            Box::new(Statement::new(StatementKind::Block(Box::new(block)), start))
+            Box::new(self.make_stmt(StatementKind::Block(Box::new(block)), start.merge(self.previous_span())))
         } else {
             Box::new(self.parse_statement()?)
         };
 
-        Ok(Statement::new(StatementKind::Defer(stmt), start))
+        Ok(self.make_stmt(StatementKind::Defer(stmt), start.merge(self.previous_span())))
     }
 
     /// Parse unset statement
@@ -468,7 +494,7 @@ impl Parser {
         let var_name = self.expect_identifier()?;
         // Semicolon is optional (for newline-based syntax)
         self.match_token(&Token::Semicolon);
-        Ok(Statement::new(StatementKind::Unset(var_name), start))
+        Ok(self.make_stmt(StatementKind::Unset(var_name), start.merge(self.previous_span())))
     }
 
     /// Parse throw statement
@@ -478,7 +504,7 @@ impl Parser {
         let expr = self.parse_expression()?;
         // Semicolon is optional (for newline-based syntax)
         self.match_token(&Token::Semicolon);
-        Ok(Statement::new(StatementKind::Throw(expr), start))
+        Ok(self.make_stmt(StatementKind::Throw(expr), start.merge(self.previous_span())))
     }
 
     /// Parse try-catch or try-with-resources
@@ -514,7 +540,7 @@ impl Parser {
             self.expect(Token::RParen)?;
             let body = self.parse_block()?;
 
-            return Ok(Statement::new(
+            return Ok(self.make_stmt(
                 StatementKind::TryResources { resources, body },
                 start,
             ));
@@ -544,7 +570,7 @@ impl Parser {
             return Err(self.error(ERR_TRY_MUST_HAVE_CATCH));
         }
 
-        Ok(Statement::new(
+        Ok(self.make_stmt(
             StatementKind::TryCatch { try_block, catches },
             start,
         ))
@@ -566,7 +592,7 @@ impl Parser {
 
         let body = self.parse_block()?;
 
-        Ok(Statement::new(
+        Ok(self.make_stmt(
             StatementKind::Synchronized { lock, body },
             start,
         ))
@@ -581,7 +607,7 @@ impl Parser {
         self.expect(Token::RParen)?;
         self.expect(Token::Semicolon)?;
 
-        Ok(Statement::new(StatementKind::Free(expr), start))
+        Ok(self.make_stmt(StatementKind::Free(expr), start.merge(self.previous_span())))
     }
 }
 

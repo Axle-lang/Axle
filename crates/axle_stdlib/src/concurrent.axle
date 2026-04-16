@@ -6,89 +6,89 @@ interface Runnable {
 }
 
 class Thread {
-    runnable : object,
+    runnable : i32,
     name : string,
-    started : bool,
-    alive : bool,
+    started : boolean,
+    alive : boolean,
 
     native fn start() : void;
 
     native fn join() : void throws InterruptedException;
 
-    native fn joinWithTimeout(millis : long) : void throws InterruptedException;
+    native fn joinWithTimeout(millis : i64) : void throws InterruptedException;
 
     native fn getName() : string;
 
-    native fn isAlive() : bool;
+    native fn isAlive() : boolean;
 
-    native fn getId() : long;
+    native fn getId() : i64;
 
-    native fn isDaemon() : bool;
+    native fn isDaemon() : boolean;
 
-    native fn setDaemon(daemon : bool) : void;
+    native fn setDaemon(daemon : boolean) : void;
 }
 
 class ReentrantLock {
-    locked : bool,
-    owner : object,
+    locked : boolean,
+    owner : i32,
 
     native fn lock() : void;
 
-    native fn tryLock() : bool;
+    native fn tryLock() : boolean;
 
     native fn unlock() : void;
 
-    native fn isLocked() : bool;
+    native fn isLocked() : boolean;
 }
 
 interface Condition {
     waitFor() : void throws InterruptedException;
-    waitForMillis(millis : long) : void throws InterruptedException;
+    waitForMillis(millis : i64) : void throws InterruptedException;
     signal() : void;
     signalAll() : void;
 }
 
 interface Channel {
-    send(value : object) : void throws InterruptedException;
-    receive() : object throws InterruptedException;
-    trySend(value : object) : bool;
-    tryReceive() : object;
+    send(value : i32) : void throws InterruptedException;
+    receive() : i32 throws InterruptedException;
+    trySend(value : i32) : boolean;
+    tryReceive() : i32;
     close() : void;
 }
 
 class UnboundedChannel implements Channel {
-    queue : object,
-    closed : bool,
+    queue : i32,
+    closed : boolean,
 
-    native fn send(value : object) : void throws InterruptedException;
+    native fn send(value : i32) : void throws InterruptedException;
 
-    native fn receive() : object throws InterruptedException;
+    native fn receive() : i32 throws InterruptedException;
 
-    fn trySend(value : object) : bool {
+    fn trySend(value : i32) : boolean {
         if (closed) {
             return false;
         }
         return true;
     }
 
-    native fn tryReceive() : object;
+    native fn tryReceive() : i32;
 
     native fn close() : void;
 }
 
 class BoundedChannel implements Channel {
-    queue : object,
-    capacity : int,
-    size : int,
-    closed : bool,
+    queue : i32,
+    capacity : i32,
+    size : i32,
+    closed : boolean,
 
-    native fn send(value : object) : void throws InterruptedException;
+    native fn send(value : i32) : void throws InterruptedException;
 
-    native fn receive() : object throws InterruptedException;
+    native fn receive() : i32 throws InterruptedException;
 
-    native fn trySend(value : object) : bool;
+    native fn trySend(value : i32) : boolean;
 
-    native fn tryReceive() : object;
+    native fn tryReceive() : i32;
 
     native fn close() : void;
 }
@@ -98,9 +98,9 @@ interface Executor {
 }
 
 class ThreadPoolExecutor implements Executor {
-    coreThreads : int,
-    maxThreads : int,
-    queue : object,
+    coreThreads : i32,
+    maxThreads : i32,
+    queue : i32,
 
     native fn execute(task : Runnable) : void;
 
@@ -110,21 +110,21 @@ class ThreadPoolExecutor implements Executor {
 }
 
 class AtomicInteger {
-    value : int,
+    value : i32,
 
-    native fn get() : int;
+    native fn get() : i32;
 
-    native fn set(newValue : int) : void;
+    native fn set(newValue : i32) : void;
 
-    native fn increment() : int;
+    native fn increment() : i32;
 
-    native fn decrement() : int;
+    native fn decrement() : i32;
 
-    native fn addAndGet(delta : int) : int;
+    native fn addAndGet(delta : i32) : i32;
 }
 
 /// Factory functions
-fn threadNew(task : object) : Thread {
+fn threadNew(task : i32) : Thread {
     let t : Thread = new Thread();
     t.runnable = task;
     t.name = "Thread";
@@ -133,7 +133,7 @@ fn threadNew(task : object) : Thread {
     return t;
 }
 
-fn threadNewWithName(task : object, threadName : string) : Thread {
+fn threadNewWithName(task : i32, threadName : string) : Thread {
     let t : Thread = new Thread();
     t.runnable = task;
     t.name = threadName;
@@ -154,7 +154,7 @@ fn unboundedChannelNew() : UnboundedChannel {
     return ch;
 }
 
-fn boundedChannelNew(cap : int) : BoundedChannel {
+fn boundedChannelNew(cap : i32) : BoundedChannel {
     let ch : BoundedChannel = new BoundedChannel();
     ch.capacity = cap;
     ch.size = 0;
@@ -162,14 +162,14 @@ fn boundedChannelNew(cap : int) : BoundedChannel {
     return ch;
 }
 
-fn threadPoolExecutorNew(core : int, max : int) : ThreadPoolExecutor {
+fn threadPoolExecutorNew(core : i32, max : i32) : ThreadPoolExecutor {
     let pool : ThreadPoolExecutor = new ThreadPoolExecutor();
     pool.coreThreads = core;
     pool.maxThreads = max;
     return pool;
 }
 
-fn atomicIntegerNew(initial : int) : AtomicInteger {
+fn atomicIntegerNew(initial : i32) : AtomicInteger {
     let ai : AtomicInteger = new AtomicInteger();
     ai.value = initial;
     return ai;

@@ -63,10 +63,10 @@ pub fn infer_field_type(
         )]
     })?;
 
-    // Step 4: Extract fields from struct definition
-    let fields = match &struct_symbol.kind {
-        SymbolKind::Struct { fields } => fields.clone(),
-        SymbolKind::Class { fields, .. } => fields.clone(),
+    // Step 4: Extract fields from struct definition (and base class name if any)
+    let (fields, base_name) = match &struct_symbol.kind {
+        SymbolKind::Struct { fields, .. } => (fields.clone(), None),
+        SymbolKind::Class { fields, base, .. } => (fields.clone(), base.clone()),
         _ => {
             return Err(vec![SemanticError::new(
                 crate::ErrorCode::E0001,
@@ -76,21 +76,29 @@ pub fn infer_field_type(
         }
     };
 
-    // Step 5: Find field by name
-    fields
-        .iter()
-        .find(|(fname, _)| fname == field_name)
-        .map(|(_, ftype)| ftype.clone())
-        .ok_or_else(|| {
-            vec![SemanticError::new(
-                crate::ErrorCode::E0014,
-                format!(
-                    "Field '{}' not found in struct '{}'",
-                    field_name, struct_name
-                ),
-                span,
-            )]
-        })
+    // Step 5: Find field by name in this class
+    if let Some((_, ftype)) = fields.iter().find(|(fname, _)| fname == field_name) {
+        return Ok(ftype.clone());
+    }
+
+    // Step 6: If class has a base, search parent class recursively
+    if let Some(parent_name) = base_name {
+        let parent_type = AxleType::Named {
+            name: parent_name,
+            generic_args: vec![],
+        };
+        return infer_field_type(field_name, &parent_type, symbol_table, span);
+    }
+
+    // Field not found in this class or any parent
+    Err(vec![SemanticError::new(
+        crate::ErrorCode::E0014,
+        format!(
+            "Field '{}' not found in struct '{}'",
+            field_name, struct_name
+        ),
+        span,
+    )])
 }
 
 /// Normalize a type by unwrapping one level of nullable or pointer
@@ -130,6 +138,7 @@ mod tests {
                     ("x".to_string(), AxleType::I32),
                     ("y".to_string(), AxleType::I32),
                 ],
+                implements: vec![],
             },
             symbol_type: AxleType::Named {
                 name: "Point".to_string(),
@@ -167,6 +176,7 @@ mod tests {
                     ("x".to_string(), AxleType::I32),
                     ("y".to_string(), AxleType::F64),
                 ],
+                implements: vec![],
             },
             symbol_type: AxleType::Named {
                 name: "Point".to_string(),

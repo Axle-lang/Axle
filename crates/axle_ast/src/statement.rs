@@ -2,7 +2,7 @@ use crate::declaration::{Declaration, VariableDecl};
 use crate::expression::Expression;
 use crate::pattern::ForPattern;
 use crate::types::AxleType;
-use axle_common::Span;
+use axle_common::{NodeId, Span};
 
 #[derive(Debug, Clone)]
 pub struct Block {
@@ -27,11 +27,13 @@ impl Block {
 pub struct Statement {
     pub kind: StatementKind,
     pub span: Span,
+    /// Stable unique identifier assigned by the parser.
+    pub id: NodeId,
 }
 
 impl Statement {
-    pub fn new(kind: StatementKind, span: Span) -> Self {
-        Self { kind, span }
+    pub fn new(kind: StatementKind, span: Span, id: NodeId) -> Self {
+        Self { kind, span, id }
     }
 }
 
@@ -87,13 +89,6 @@ pub enum StatementKind {
         value: Expression,
         cases: Vec<SwitchCase>,
         default: Option<Block>,
-    },
-
-    /// match (expr) { Pattern => expr, ... }
-    /// In Axle, match is an expression (like Rust). Use ExpressionKind::Match.
-    Match {
-        value: Expression,
-        arms: Vec<MatchArm>,
     },
 
     /// break;
@@ -188,20 +183,21 @@ mod tests {
         let expr = Expression::new(
             crate::expression::ExpressionKind::IntLiteral(42),
             Span::new(0, 2),
+        NodeId::new(0),
         );
-        let stmt = Statement::new(StatementKind::Expression(expr), Span::new(0, 2));
+        let stmt = Statement::new(StatementKind::Expression(expr), Span::new(0, 2), NodeId::new(0));
         assert!(matches!(stmt.kind, StatementKind::Expression(_)));
     }
 
     #[test]
     fn test_statement_break() {
-        let stmt = Statement::new(StatementKind::Break, Span::new(0, 5));
+        let stmt = Statement::new(StatementKind::Break, Span::new(0, 5), NodeId::new(0));
         assert!(matches!(stmt.kind, StatementKind::Break));
     }
 
     #[test]
     fn test_statement_continue() {
-        let stmt = Statement::new(StatementKind::Continue, Span::new(0, 8));
+        let stmt = Statement::new(StatementKind::Continue, Span::new(0, 8), NodeId::new(0));
         assert!(matches!(stmt.kind, StatementKind::Continue));
     }
 
@@ -210,9 +206,10 @@ mod tests {
         let condition = Expression::new(
             crate::expression::ExpressionKind::BoolLiteral(true),
             Span::new(7, 11),
+        NodeId::new(0),
         );
         let body = Block::empty(Span::new(13, 15));
-        let stmt = Statement::new(StatementKind::While { condition, body }, Span::new(0, 15));
+        let stmt = Statement::new(StatementKind::While { condition, body }, Span::new(0, 15), NodeId::new(0));
         assert!(matches!(stmt.kind, StatementKind::While { .. }));
     }
 
@@ -221,6 +218,7 @@ mod tests {
         let iterable = Expression::new(
             crate::expression::ExpressionKind::Identifier("items".to_string()),
             Span::new(13, 18),
+        NodeId::new(0),
         );
         let body = Block::empty(Span::new(20, 22));
         let stmt = Statement::new(
@@ -230,6 +228,7 @@ mod tests {
                 body,
             },
             Span::new(0, 22),
+        NodeId::new(0),
         );
         assert!(matches!(stmt.kind, StatementKind::ForOf { .. }));
     }
@@ -239,6 +238,7 @@ mod tests {
         let iterable = Expression::new(
             crate::expression::ExpressionKind::Identifier("items".to_string()),
             Span::new(12, 17),
+        NodeId::new(0),
         );
         let body = Block::empty(Span::new(19, 21));
         let stmt = Statement::new(
@@ -248,6 +248,7 @@ mod tests {
                 body,
             },
             Span::new(0, 21),
+        NodeId::new(0),
         );
         assert!(matches!(stmt.kind, StatementKind::ForIn { .. }));
     }
@@ -257,6 +258,7 @@ mod tests {
         let iterable = Expression::new(
             crate::expression::ExpressionKind::Identifier("entries".to_string()),
             Span::new(20, 27),
+        NodeId::new(0),
         );
         let body = Block::empty(Span::new(29, 31));
         let stmt = Statement::new(
@@ -266,6 +268,7 @@ mod tests {
                 body,
             },
             Span::new(0, 31),
+        NodeId::new(0),
         );
         assert!(matches!(stmt.kind, StatementKind::ForOf { .. }));
     }
@@ -275,6 +278,7 @@ mod tests {
         let value = Expression::new(
             crate::expression::ExpressionKind::Identifier("x".to_string()),
             Span::new(8, 9),
+        NodeId::new(0),
         );
         let stmt = Statement::new(
             StatementKind::Switch {
@@ -283,14 +287,15 @@ mod tests {
                 default: None,
             },
             Span::new(0, 10),
+        NodeId::new(0),
         );
         assert!(matches!(stmt.kind, StatementKind::Switch { .. }));
     }
 
     #[test]
     fn test_defer() {
-        let inner = Statement::new(StatementKind::Break, Span::new(6, 11));
-        let stmt = Statement::new(StatementKind::Defer(Box::new(inner)), Span::new(0, 11));
+        let inner = Statement::new(StatementKind::Break, Span::new(6, 11), NodeId::new(0));
+        let stmt = Statement::new(StatementKind::Defer(Box::new(inner)), Span::new(0, 11), NodeId::new(0));
         assert!(matches!(stmt.kind, StatementKind::Defer(_)));
     }
 
@@ -299,8 +304,9 @@ mod tests {
         let expr = Expression::new(
             crate::expression::ExpressionKind::Identifier("ptr".to_string()),
             Span::new(5, 8),
+        NodeId::new(0),
         );
-        let stmt = Statement::new(StatementKind::Free(expr), Span::new(0, 9));
+        let stmt = Statement::new(StatementKind::Free(expr), Span::new(0, 9), NodeId::new(0));
         assert!(matches!(stmt.kind, StatementKind::Free(_)));
     }
 
@@ -309,8 +315,9 @@ mod tests {
         let expr = Expression::new(
             crate::expression::ExpressionKind::IntLiteral(42),
             Span::new(7, 9),
+        NodeId::new(0),
         );
-        let stmt = Statement::new(StatementKind::Return(Some(expr)), Span::new(0, 9));
+        let stmt = Statement::new(StatementKind::Return(Some(expr)), Span::new(0, 9), NodeId::new(0));
         assert!(matches!(stmt.kind, StatementKind::Return(Some(_))));
     }
 }

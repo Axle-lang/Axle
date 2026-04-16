@@ -108,9 +108,9 @@ mod tests {
             );
         }
 
-        // Verify we have exactly 23 functions
+        // Verify we have exactly 24 functions (updated when PRINTF_LD was added)
         assert_eq!(funcs.len(), RUNTIME_FUNCTIONS.len());
-        assert_eq!(funcs.len(), 23);
+        assert_eq!(funcs.len(), 24);
     }
 
     /// Test that malloc has the correct signature (1 parameter).

@@ -17,7 +17,8 @@ pub mod fn_name {
     // Axle printf variants (format string + typed arguments)
     pub const PRINTF_0: &str = "axle_printf_0"; // format only
     pub const PRINTF_S: &str = "axle_printf_s"; // format + string
-    pub const PRINTF_D: &str = "axle_printf_d"; // format + int
+    pub const PRINTF_D: &str = "axle_printf_d"; // format + i32
+    pub const PRINTF_LD: &str = "axle_printf_ld"; // format + i64
     pub const PRINTF_F: &str = "axle_printf_f"; // format + float
 
     // I/O functions (builtins, not extern C — handled directly by codegen)
@@ -65,6 +66,7 @@ pub mod symbol {
     pub const PRINTF_0: &str = "axle_printf_0";
     pub const PRINTF_S: &str = "axle_printf_s";
     pub const PRINTF_D: &str = "axle_printf_d";
+    pub const PRINTF_LD: &str = "axle_printf_ld";
     pub const PRINTF_F: &str = "axle_printf_f";
 
     // Axle runtime functions (prefixed with __axle_ to avoid collisions)
@@ -182,6 +184,12 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         axle_name: fn_name::PRINTF_D,
         llvm_symbol: symbol::PRINTF_D,
         params: &[ParamTy::Ptr, ParamTy::I32],
+        ret: ReturnTy::I32,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::PRINTF_LD,
+        llvm_symbol: symbol::PRINTF_LD,
+        params: &[ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::I32,
     },
     RuntimeFnDef {
@@ -307,7 +315,7 @@ mod tests {
     #[test]
     fn test_runtime_functions_count() {
         // Should always have exactly 23 runtime functions declared.
-        assert_eq!(RUNTIME_FUNCTIONS.len(), 23);
+        assert_eq!(RUNTIME_FUNCTIONS.len(), 24);
     }
 
     #[test]

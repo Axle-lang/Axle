@@ -42,7 +42,18 @@ impl<'ctx> Codegen<'ctx> {
             self.lookup_inferred_type(&var.name, var.span)?
         };
 
-        let alloca = self.create_entry_block_alloca(&var.name, &var_type)?;
+        // Class instances are reference types (like Java): store as pointer alloca.
+        // `new ClassName(...)` returns a heap pointer; the alloca must hold a ptr.
+        let alloca_type = if let axle_ast::AxleType::Named { name, .. } = &var_type {
+            if self.type_mapper.is_class(name) {
+                axle_ast::AxleType::Pointer(Box::new(var_type.clone()))
+            } else {
+                var_type.clone()
+            }
+        } else {
+            var_type.clone()
+        };
+        let alloca = self.create_entry_block_alloca(&var.name, &alloca_type)?;
 
         if let Some(init) = &var.initializer {
             let value = self.codegen_expression(init)?;
@@ -104,7 +115,7 @@ impl<'ctx> Codegen<'ctx> {
         let _ptr = self.scope.lookup_required(name, span)?;
 
         // Store null/zero value
-        let expr = Expression::new(axle_ast::ExpressionKind::Identifier(name.to_string()), span);
+        let expr = Expression::new(axle_ast::ExpressionKind::Identifier(name.to_string()), span, axle_common::NodeId::synthetic());
         self.codegen_unset(&expr)?;
         Ok(())
     }

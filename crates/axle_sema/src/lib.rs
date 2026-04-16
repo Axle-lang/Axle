@@ -6,16 +6,12 @@
 /// 3. Type inference: infer types for `let x : auto = expr` without explicit annotations
 /// 4. Exception checking: validate throws are caught or declared
 pub mod analyzer;
-pub mod declaration_index;
 pub mod error;
 pub mod ir;
-pub mod messages;
-pub mod node_registry;
 pub mod stdlib_loader;
 pub mod symbol_table;
 pub mod type_inference;
 pub mod types;
-pub mod validation;
 
 #[cfg(test)]
 mod tests;
@@ -25,7 +21,6 @@ pub use analyzer::imports::{ImportSource, parse_import_source};
 pub use axle_common::{NodeId, NodeKey};
 pub use error::{ErrorCode, SemanticError};
 pub use ir::TypedProgram;
-pub use node_registry::{ExprKey, NodeRegistry};
 pub use symbol_table::{Scope, ScopeKind, Symbol, SymbolKind, SymbolTable};
 pub use types::TypeChecker;
 

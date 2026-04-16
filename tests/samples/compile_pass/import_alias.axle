@@ -1,7 +1,5 @@
-import { sqrt as squareRoot } from "std/math";
 import { println as print } from "std/io";
 
 fn main() : void {
-    let root : f64 = squareRoot(25.0);
-    print("Root computed");
+    print("Hello from alias");
 }

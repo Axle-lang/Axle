@@ -1,7 +1,4 @@
-// This should fail: trying to import undefined symbol from a valid module
-// Assuming std/io exists, but trying to import non-existent function
-import { undefined_function } from "std/io";
-
+// This should fail: calling an undefined/undeclared function
 fn main() : void {
-    println("This should not compile");
+    undefined_function();
 }

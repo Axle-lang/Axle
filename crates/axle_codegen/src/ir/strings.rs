@@ -243,7 +243,7 @@ impl<'ctx> Codegen<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::{Expression, ExpressionKind, Span};
+    use axle_ast::{Expression, ExpressionKind, NodeId, Span};
     use inkwell::context::Context;
 
     #[test]
@@ -282,6 +282,7 @@ mod tests {
             ExpressionKind::IntLiteral(42),
             Span::dummy(),
             axle_ast::AxleType::I32,
+        NodeId::new(0),
         );
 
         let parts = vec![

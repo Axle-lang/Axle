@@ -148,59 +148,53 @@ impl<'ctx> Codegen<'ctx> {
 
             let is_last = i == arms.len() - 1;
 
-            if is_last {
-                // Last arm, always jump to it
-                self.builder
-                    .build_unconditional_branch(arm_bbs[i])
-                    .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_LAST_ARM))?;
-            } else {
-                // Match condition
-                match &arm.pattern {
-                    axle_ast::Pattern::Literal(expr) => {
-                        // Compare with pattern value
-                        let pattern_val = self.codegen_expression(expr)?;
-                        let cond = self
-                            .builder
-                            .build_int_compare(
-                                inkwell::IntPredicate::EQ,
-                                test_val.into_int_value(),
-                                pattern_val.into_int_value(),
-                                labels::MATCH_COND,
-                            )
-                            .map_err(|_| llvm_err(error_messages::ERR_FAILED_COMPARE_MATCH_VAL))?;
+            // Match condition — all arms test their pattern (no special-casing the last arm)
+            match &arm.pattern {
+                axle_ast::Pattern::Literal(expr) => {
+                    let pattern_val = self.codegen_expression(expr)?;
+                    let cond = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::EQ,
+                            test_val.into_int_value(),
+                            pattern_val.into_int_value(),
+                            labels::MATCH_COND,
+                        )
+                        .map_err(|_| llvm_err(error_messages::ERR_FAILED_COMPARE_MATCH_VAL))?;
 
-                        // Create block for next condition check
+                    if is_last {
+                        // Last literal arm: no match → fall through to merge (undefined behavior
+                        // in non-exhaustive match, but emit a fallthrough rather than crash)
+                        self.builder
+                            .build_conditional_branch(cond, arm_bbs[i], merge_bb)
+                            .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_MATCH))?;
+                    } else {
                         let next_bb = self.context.append_basic_block(
                             function,
                             &format!("{}{}", labels::MATCH_CHECK_PREFIX, i + 1),
                         );
-
                         self.builder
                             .build_conditional_branch(cond, arm_bbs[i], next_bb)
                             .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_MATCH))?;
-
                         current_bb = next_bb;
                     }
-                    axle_ast::Pattern::Wildcard => {
-                        // Wildcard always matches
-                        self.builder
-                            .build_unconditional_branch(arm_bbs[i])
-                            .map_err(|_| {
-                                llvm_err(error_messages::ERR_FAILED_BRANCH_MATCHING_ARM)
-                            })?;
-                    }
-                    axle_ast::Pattern::Binding(_) => {
-                        // Named bindings not yet implemented in match expressions
-                        return Err(CodegenError::Internal {
-                            message: "Named bindings in match expressions not yet implemented"
-                                .to_string(),
-                        });
-                    }
-                    axle_ast::Pattern::Variant { .. } => {
-                        return Err(CodegenError::Internal {
-                            message: error_messages::ERR_ENUM_VARIANT_NOT_IMPLEMENTED.to_string(),
-                        });
-                    }
+                }
+                axle_ast::Pattern::Wildcard | axle_ast::Pattern::Binding(_) => {
+                    // Wildcard / binding always matches — unconditional branch
+                    self.builder
+                        .build_unconditional_branch(arm_bbs[i])
+                        .map_err(|_| llvm_err(error_messages::ERR_FAILED_BRANCH_MATCHING_ARM))?;
+                }
+                axle_ast::Pattern::Variant { .. } => {
+                    return Err(CodegenError::Internal {
+                        message: error_messages::ERR_ENUM_VARIANT_NOT_IMPLEMENTED.to_string(),
+                    });
+                }
+                axle_ast::Pattern::Or(_) | axle_ast::Pattern::Range { .. } => {
+                    // TODO(codegen): implement Or/Range pattern lowering
+                    return Err(CodegenError::Internal {
+                        message: "Or/Range patterns not yet implemented in codegen".to_string(),
+                    });
                 }
             }
         }
@@ -230,6 +224,7 @@ impl<'ctx> Codegen<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axle_ast::NodeId;
     use inkwell::context::Context;
 
     #[test]
@@ -250,6 +245,7 @@ mod tests {
             axle_ast::ExpressionKind::IntLiteral(42),
             axle_ast::Span::new(0, 2),
             axle_ast::AxleType::I32,
+        NodeId::new(0),
         );
 
         // Create a simple case
@@ -257,6 +253,7 @@ mod tests {
             axle_ast::ExpressionKind::IntLiteral(42),
             axle_ast::Span::new(0, 2),
             axle_ast::AxleType::I32,
+        NodeId::new(0),
         );
         let case = axle_ast::SwitchCase {
             value: case_expr,
@@ -293,6 +290,7 @@ mod tests {
             axle_ast::ExpressionKind::IntLiteral(1),
             axle_ast::Span::new(0, 1),
             axle_ast::AxleType::I32,
+        NodeId::new(0),
         );
 
         // Create one arm with a literal pattern
@@ -300,12 +298,14 @@ mod tests {
             axle_ast::ExpressionKind::IntLiteral(1),
             axle_ast::Span::new(0, 1),
             axle_ast::AxleType::I32,
+        NodeId::new(0),
         );
         let arm_pattern = axle_ast::Pattern::Literal(pattern_expr);
         let arm_expr = Expression::with_type(
             axle_ast::ExpressionKind::IntLiteral(100),
             axle_ast::Span::new(0, 3),
             axle_ast::AxleType::I32,
+        NodeId::new(0),
         );
 
         let arm = axle_ast::MatchArm {

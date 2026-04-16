@@ -201,6 +201,16 @@ impl SemanticError {
             span,
         )
     }
+
+    /// Create an invalid defer error (defer only wraps Free or Expression statements)
+    pub fn invalid_defer(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            "defer must wrap a free() or expression statement",
+            span,
+            "Use: defer free(ptr); or defer expr();",
+        )
+    }
 }
 
 impl fmt::Display for SemanticError {

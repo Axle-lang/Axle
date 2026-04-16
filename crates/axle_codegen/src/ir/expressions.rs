@@ -155,6 +155,13 @@ impl<'ctx> Codegen<'ctx> {
             }
             ExpressionKind::RefcountIncrement { object } => self.codegen_refcount_increment(object),
             ExpressionKind::RefcountDecrement { object } => self.codegen_refcount_decrement(object),
+            ExpressionKind::Block(block) => {
+                // Block expression: evaluate all statements and return a unit/void value.
+                // Used in match arm bodies: `1 => { println("one"); }`.
+                self.codegen_block(block)?;
+                // Return a zero i32 as the block expression value (void context)
+                Ok(self.context.i32_type().const_zero().into())
+            }
             ExpressionKind::Error => Err(CodegenError::Internal {
                 message: error_messages::ERR_EXPRESSION_PARSING_FAILED.to_string(),
             }),
@@ -182,7 +189,20 @@ impl<'ctx> Codegen<'ctx> {
                 ),
             })?;
 
-        let llvm_type = self.type_mapper.map_type(&resolved_type)?;
+        // Class instances are stored as pointers in scope (reference semantics).
+        // Load as `ptr` instead of as the full struct type.
+        let llvm_type = if let axle_ast::AxleType::Named { name: type_name, .. } = &resolved_type {
+            if self.type_mapper.is_class(type_name) {
+                // Class instances are stored as pointers; load the ptr, not the struct
+                inkwell::types::BasicTypeEnum::PointerType(
+                    self.context.ptr_type(inkwell::AddressSpace::default()),
+                )
+            } else {
+                self.type_mapper.map_type(&resolved_type)?
+            }
+        } else {
+            self.type_mapper.map_type(&resolved_type)?
+        };
         self.builder.build_load(llvm_type, ptr, name).map_err(|_| {
             llvm_err(format!(
                 "Failed to load variable '{}' of type {:?}",
@@ -386,7 +406,7 @@ impl<'ctx> Codegen<'ctx> {
 mod tests {
     use super::*;
     use axle_ast::types::AxleType;
-    use axle_ast::{Expression, ExpressionKind};
+    use axle_ast::{Expression, ExpressionKind, NodeId};
     use axle_common::Span;
     use inkwell::context::Context;
 
@@ -397,7 +417,7 @@ mod tests {
         let mut codegen = Codegen::new(context, "test");
 
         let expr =
-            Expression::with_type(ExpressionKind::IntLiteral(42), Span::dummy(), AxleType::I32);
+            Expression::with_type(ExpressionKind::IntLiteral(42), Span::dummy(), AxleType::I32, NodeId::new(0));
 
         let result = codegen.codegen_expression(&expr);
         assert!(result.is_ok());
@@ -413,6 +433,7 @@ mod tests {
             ExpressionKind::FloatLiteral(3.14),
             Span::dummy(),
             AxleType::F64,
+        NodeId::new(0),
         );
 
         let result = codegen.codegen_expression(&expr);
@@ -429,6 +450,7 @@ mod tests {
             ExpressionKind::BoolLiteral(true),
             Span::dummy(),
             AxleType::Boolean,
+            NodeId::new(0),
         );
 
         let result = codegen.codegen_expression(&expr);

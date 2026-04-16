@@ -119,6 +119,17 @@ impl TypeChecker {
         if left == right {
             return true;
         }
+        // Allow Inferred (unresolved) types to compare with anything
+        if matches!(left, AxleType::Inferred) || matches!(right, AxleType::Inferred) {
+            return true;
+        }
+        // Allow null literal (Nullable(Inferred)) comparison with any type
+        let is_null_literal = |t: &AxleType| {
+            matches!(t, AxleType::Nullable(inner) if matches!(inner.as_ref(), AxleType::Inferred))
+        };
+        if is_null_literal(&left) || is_null_literal(&right) {
+            return true;
+        }
         if Self::is_numeric(&left) && Self::is_numeric(&right) {
             return true;
         }

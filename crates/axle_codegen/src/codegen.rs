@@ -248,6 +248,17 @@ impl<'ctx> Codegen<'ctx> {
             return self.get_field_type_from_object(&obj_type, field, expr.span);
         }
 
+        // Special case: IndexAccess expressions derive their type from the array element type.
+        // Avoids span collisions where arr[0].span.start == arr.span.start (same byte offset).
+        if let axle_ast::ExpressionKind::IndexAccess { object, .. } = &expr.kind {
+            let obj_type = self.get_expr_type(object)?;
+            return match obj_type {
+                AxleType::Array { element_type, .. } => Ok(*element_type),
+                AxleType::Pointer(inner) => Ok(*inner),
+                other => Ok(other),
+            };
+        }
+
         // Special case: This expressions resolve to the "self" parameter type
         if let axle_ast::ExpressionKind::This = &expr.kind {
             if let Some(ty) = self.current_param_types.get(crate::ir::labels::SELF) {

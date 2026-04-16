@@ -164,13 +164,17 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Codegen type check: expr is Type.
+    ///
+    /// # Known Limitation (B94)
+    /// This always returns `true` — runtime type tags are not yet implemented.
+    /// The `is` operator is a no-op at runtime; use explicit casts or sema-level type checks instead.
     pub fn codegen_type_check(
         &mut self,
         _expr: &Expression,
         _check_type: &axle_ast::AxleType,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        // For now, always return true for MVP
-        // Real implementation would check type tags at runtime
+        // TODO: implement runtime type tag checks
+        eprintln!("warning: `is` type-check always returns true (not yet implemented)");
         Ok(self.context.bool_type().const_int(1, false).into())
     }
 
@@ -191,7 +195,7 @@ impl<'ctx> Codegen<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::{Expression, ExpressionKind, Span};
+    use axle_ast::{Expression, ExpressionKind, NodeId, Span};
     use inkwell::context::Context;
 
     #[test]
@@ -211,6 +215,7 @@ mod tests {
             ExpressionKind::IntLiteral(42),
             Span::dummy(),
             axle_ast::AxleType::I32,
+        NodeId::new(0),
         );
 
         let result = codegen.codegen_cast(&expr, &axle_ast::AxleType::I64);
@@ -234,6 +239,7 @@ mod tests {
             ExpressionKind::IntLiteral(100),
             Span::dummy(),
             axle_ast::AxleType::I64,
+            NodeId::new(0),
         );
 
         let result = codegen.codegen_cast(&expr, &axle_ast::AxleType::I32);
@@ -257,6 +263,7 @@ mod tests {
             ExpressionKind::IntLiteral(42),
             Span::dummy(),
             axle_ast::AxleType::I32,
+            NodeId::new(0),
         );
 
         let result = codegen.codegen_cast(&expr, &axle_ast::AxleType::F64);
@@ -280,6 +287,7 @@ mod tests {
             ExpressionKind::FloatLiteral(3.14),
             Span::dummy(),
             axle_ast::AxleType::F64,
+            NodeId::new(0),
         );
 
         let result = codegen.codegen_cast(&expr, &axle_ast::AxleType::I32);
@@ -295,6 +303,7 @@ mod tests {
             ExpressionKind::IntLiteral(42),
             Span::dummy(),
             axle_ast::AxleType::I32,
+            NodeId::new(0),
         );
 
         let result = codegen.codegen_type_check(&expr, &axle_ast::AxleType::I32);

@@ -88,7 +88,7 @@ impl crate::Analyzer {
             .collect();
         let symbol = Symbol::new_declaration(
             s.name.clone(),
-            SymbolKind::Struct { fields },
+            SymbolKind::Struct { fields, implements: s.implements.clone() },
             AxleType::Named {
                 name: s.name.clone(),
                 generic_args: vec![],
@@ -121,12 +121,19 @@ impl crate::Analyzer {
                     }
                     (fields, methods)
                 });
+        let interfaces: Vec<String> = c.interfaces.iter()
+            .filter_map(|t| match t {
+                AxleType::Named { name, .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
         let symbol = Symbol::new_declaration(
             c.name.clone(),
             SymbolKind::Class {
                 fields,
                 methods,
-                base: c.base_class.clone(),
+                base: c.base_class.as_ref().map(|t| t.to_string()),
+                interfaces,
             },
             AxleType::Named {
                 name: c.name.clone(),

@@ -152,8 +152,9 @@ pub struct StructField {
 #[derive(Debug, Clone)]
 pub struct ClassDecl {
     pub name: String,
-    pub base_class: Option<String>,
-    pub interfaces: Vec<String>,
+    pub is_abstract: bool,
+    pub base_class: Option<AxleType>,
+    pub interfaces: Vec<AxleType>,
     pub members: Vec<ClassMember>,
     pub generic_params: Vec<GenericParam>,
 }
@@ -339,6 +340,7 @@ mod tests {
     #[test]
     fn test_class_decl() {
         let class = ClassDecl {
+            is_abstract: false,
             name: "Animal".to_string(),
             base_class: None,
             interfaces: vec![],

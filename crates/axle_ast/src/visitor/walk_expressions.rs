@@ -108,7 +108,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         ExpressionKind::ScopedPath { namespace, name: _ } => {
             walk_expression(visitor, namespace);
         }
-        ExpressionKind::AsyncBlock(block) => {
+        ExpressionKind::AsyncBlock(block) | ExpressionKind::Block(block) => {
             walk_block(visitor, block);
         }
         ExpressionKind::Lambda {
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn test_walk_expression() {
-        let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2));
+        let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
         let mut visitor = CountingVisitor {
             expression_count: 0,
             type_count: 0,

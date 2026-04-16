@@ -8,10 +8,15 @@ use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
     /// Codegen spawn: launch an async task.
+    ///
+    /// # Known Limitation
+    /// `spawn` calls `__axle_spawn` at runtime which is a stub — linker errors expected
+    /// until the runtime thread pool is implemented.
     pub fn codegen_spawn(
         &mut self,
         expr: &Expression,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        eprintln!("warning: `spawn` not fully implemented (runtime stub, linker error may occur)");
         let task = self.codegen_expression(expr)?;
 
         // MVP: Call runtime spawn function with the task function pointer
@@ -31,11 +36,16 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Codegen synchronized block: mutual exclusion.
+    ///
+    /// # Known Limitation
+    /// `synchronized` is a no-op — no mutex acquire/release is emitted.
+    /// The body executes without any locking guarantees.
     pub fn codegen_synchronized(
         &mut self,
         lock: &Expression,
         body: &axle_ast::Block,
     ) -> Result<(), CodegenError> {
+        eprintln!("warning: `synchronized` is a no-op (mutex not yet implemented)");
         let _lock_val = self.codegen_expression(lock)?;
 
         // MVP: Just execute body (no actual locking)
@@ -45,11 +55,16 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Codegen await: wait for future completion.
+    ///
+    /// # Known Limitation
+    /// `await` calls `__axle_future_get` at runtime which is a stub — linker errors expected
+    /// until the runtime future executor is implemented.
     pub fn codegen_await(
         &mut self,
         future: &Expression,
         timeout: &Option<Box<Expression>>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        eprintln!("warning: `await` not fully implemented (runtime stub, linker error may occur)");
         let future_val = self.codegen_expression(future)?;
         let _timeout = timeout;
 

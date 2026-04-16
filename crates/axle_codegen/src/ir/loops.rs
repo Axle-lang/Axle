@@ -379,8 +379,14 @@ impl<'ctx> Codegen<'ctx> {
             }
         }
 
-        // Evaluate the iterable (array)
-        let array = self.codegen_expression(iterable)?;
+        // Evaluate the iterable (array) — get the alloca pointer, NOT the loaded array value.
+        let array = match &iterable.kind {
+            ExpressionKind::Identifier(name) => {
+                let ptr = self.scope.lookup_required(name, iterable.span)?;
+                ptr.into()
+            }
+            _ => self.codegen_expression(iterable)?,
+        };
 
         // Get the array type from the expression's span in type_map
         let array_type = self

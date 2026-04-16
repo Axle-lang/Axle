@@ -82,10 +82,6 @@ impl<'ctx> Codegen<'ctx> {
                 cases,
                 default,
             } => self.codegen_switch(value, cases, default),
-            StatementKind::Match { value, arms } => {
-                self.codegen_match(value, arms)?;
-                Ok(())
-            }
             StatementKind::Throw(expr) => self.codegen_throw(expr),
             StatementKind::TryCatch { try_block, catches } => {
                 self.codegen_try_catch(try_block, catches)

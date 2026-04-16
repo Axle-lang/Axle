@@ -79,13 +79,14 @@ impl Parser {
         let then_expr = self.parse_expression_bp(0)?;
         self.expect(Token::Colon)?;
         let else_expr = self.parse_expression_bp(r_bp)?;
+        let span = start.merge(self.previous_span());
         Ok(self.make_expr(
             ExpressionKind::Ternary {
                 condition: Box::new(condition),
                 then_expr: Box::new(then_expr),
                 else_expr: Box::new(else_expr),
             },
-            start,
+            span,
         ))
     }
 
@@ -96,12 +97,13 @@ impl Parser {
     ) -> Result<Expression, ParseError> {
         self.advance(); // consume 'as'
         let target_type = self.parse_type()?;
+        let span = start.merge(self.previous_span());
         Ok(self.make_expr(
             ExpressionKind::Cast {
                 expr: Box::new(expr),
                 target_type,
             },
-            start,
+            span,
         ))
     }
 
@@ -114,12 +116,13 @@ impl Parser {
     ) -> Result<Expression, ParseError> {
         self.advance(); // consume 'is' or '!is'
         let check_type = self.parse_type()?;
+        let span = start.merge(self.previous_span());
         let type_check = self.make_expr(
             ExpressionKind::TypeCheck {
                 expr: Box::new(expr),
                 check_type,
             },
-            start,
+            span,
         );
         if negated {
             Ok(self.make_expr(
@@ -127,7 +130,7 @@ impl Parser {
                     op: UnaryOp::LogicalNot,
                     operand: Box::new(type_check),
                 },
-                start,
+                span,
             ))
         } else {
             Ok(type_check)
@@ -142,12 +145,13 @@ impl Parser {
     ) -> Result<Expression, ParseError> {
         self.advance(); // consume '='
         let value = self.parse_expression_bp(r_bp)?;
+        let span = start.merge(self.previous_span());
         Ok(self.make_expr(
             ExpressionKind::Assignment {
                 target: Box::new(target),
                 value: Box::new(value),
             },
-            start,
+            span,
         ))
     }
 
@@ -162,13 +166,14 @@ impl Parser {
         let op = compound_to_binary_op(&token).expect("token is compound-assign");
         self.advance();
         let value = self.parse_expression_bp(r_bp)?;
+        let span = start.merge(self.previous_span());
         Ok(self.make_expr(
             ExpressionKind::CompoundAssignment {
                 target: Box::new(target),
                 op,
                 value: Box::new(value),
             },
-            start,
+            span,
         ))
     }
 
@@ -182,13 +187,14 @@ impl Parser {
         self.advance();
         let op = self.token_to_binary_op_with_span(&token)?;
         let right = self.parse_expression_bp(r_bp)?;
+        let span = start.merge(self.previous_span());
         Ok(self.make_expr(
             ExpressionKind::Binary {
                 left: Box::new(left),
                 op,
                 right: Box::new(right),
             },
-            start,
+            span,
         ))
     }
 
@@ -423,6 +429,7 @@ impl Parser {
         // Check if method call
         if self.check(&Token::LParen) {
             let args = self.parse_call_args()?;
+            let span = start.merge(self.previous_span());
             Ok(self.make_expr(
                 ExpressionKind::MethodCall {
                     object: Box::new(left),
@@ -430,15 +437,16 @@ impl Parser {
                     args,
                     generic_args: vec![],
                 },
-                start,
+                span,
             ))
         } else {
+            let span = start.merge(self.previous_span());
             Ok(self.make_expr(
                 ExpressionKind::FieldAccess {
                     object: Box::new(left),
                     field,
                 },
-                start,
+                span,
             ))
         }
     }
@@ -451,56 +459,62 @@ impl Parser {
             Token::SafeNav => {
                 self.advance();
                 let field = self.expect_identifier()?;
+                let span = start.merge(self.previous_span());
                 Ok(self.make_expr(
                     ExpressionKind::SafeFieldAccess {
                         object: Box::new(left),
                         field,
                     },
-                    start,
+                    span,
                 ))
             }
             Token::LBracket => {
                 self.advance();
                 let index = self.parse_expression()?;
                 self.expect(Token::RBracket)?;
+                let span = start.merge(self.previous_span());
                 Ok(self.make_expr(
                     ExpressionKind::IndexAccess {
                         object: Box::new(left),
                         index: Box::new(index),
                     },
-                    start,
+                    span,
                 ))
             }
             Token::LParen => {
                 self.advance(); // consume LParen
                 let args = self.parse_call_args_content()?;
                 // parse_call_args_content already expects and consumes RParen
+                let span = start.merge(self.previous_span());
                 Ok(self.make_expr(
                     ExpressionKind::FunctionCall {
                         callee: Box::new(left),
                         args,
                         generic_args: vec![],
                     },
-                    start,
+                    span,
                 ))
             }
             Token::PlusPlus => {
                 self.advance();
-                Ok(self.make_expr(ExpressionKind::PostIncrement(Box::new(left)), start))
+                let span = start.merge(self.previous_span());
+                Ok(self.make_expr(ExpressionKind::PostIncrement(Box::new(left)), span))
             }
             Token::MinusMinus => {
                 self.advance();
-                Ok(self.make_expr(ExpressionKind::PostDecrement(Box::new(left)), start))
+                let span = start.merge(self.previous_span());
+                Ok(self.make_expr(ExpressionKind::PostDecrement(Box::new(left)), span))
             }
             Token::ColonColon => {
                 self.advance();
                 let name = self.expect_identifier()?;
+                let span = start.merge(self.previous_span());
                 Ok(self.make_expr(
                     ExpressionKind::ScopedPath {
                         namespace: Box::new(left),
                         name,
                     },
-                    start,
+                    span,
                 ))
             }
             _ => Err(self.error(crate::messages::ERR_UNEXPECTED_POSTFIX)),

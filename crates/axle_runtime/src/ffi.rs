@@ -148,6 +148,17 @@ pub extern "C" fn axle_printf_d(format: *const c_char, arg: i32) -> c_int {
     format_and_print(&fmt, args)
 }
 
+/// printf(format, i64_arg) - format string with one i64 argument
+#[no_mangle]
+pub extern "C" fn axle_printf_ld(format: *const c_char, arg: i64) -> c_int {
+    let fmt = match decode_format(format) {
+        Some(s) => s,
+        None => return -1,
+    };
+    let args: &[&dyn std::fmt::Display] = &[&arg];
+    format_and_print(&fmt, args)
+}
+
 /// printf(format, float_arg) - format string with one f64 argument
 #[no_mangle]
 pub extern "C" fn axle_printf_f(format: *const c_char, arg: f64) -> c_int {
@@ -168,4 +179,136 @@ pub extern "C" fn axle_printf_0(format: *const c_char) -> c_int {
     };
     let args: &[&dyn std::fmt::Display] = &[];
     format_and_print(&fmt, args)
+}
+
+// ============ String Conversions ============
+
+/// A heap-allocated string returned from runtime conversion functions.
+///
+/// The caller (generated Axle code) is responsible for freeing this memory.
+/// Matches the { ptr: *mut i8, len: i64 } struct layout expected by codegen.
+#[repr(C)]
+pub struct StringStruct {
+    pub ptr: *mut c_char,
+    pub len: i64,
+}
+
+/// Allocate a C string from a Rust String and return a StringStruct.
+fn to_string_struct(s: String) -> StringStruct {
+    let bytes = s.into_bytes();
+    let len = bytes.len() as i64;
+    // Allocate len+1 bytes (null terminator)
+    // SAFETY: len+1 is always > 0; malloc returns null on OOM which we propagate.
+    let ptr = unsafe {
+        let raw = libc::malloc(bytes.len() + 1) as *mut c_char;
+        if raw.is_null() {
+            return StringStruct { ptr: std::ptr::null_mut(), len: 0 };
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), raw as *mut u8, bytes.len());
+        *raw.add(bytes.len()) = 0; // null terminator
+        raw
+    };
+    StringStruct { ptr, len }
+}
+
+/// string_concat(a_ptr, a_len, b_ptr, b_len) → StringStruct
+#[no_mangle]
+pub extern "C" fn axle_string_concat(
+    a: *const c_char,
+    a_len: i64,
+    b: *const c_char,
+    b_len: i64,
+) -> StringStruct {
+    if a.is_null() || b.is_null() {
+        return StringStruct { ptr: std::ptr::null_mut(), len: 0 };
+    }
+    let a_len = a_len as usize;
+    let b_len = b_len as usize;
+    let mut result = Vec::with_capacity(a_len + b_len);
+    // SAFETY: pointers are non-null and lengths are provided by Axle codegen.
+    unsafe {
+        result.extend_from_slice(std::slice::from_raw_parts(a as *const u8, a_len));
+        result.extend_from_slice(std::slice::from_raw_parts(b as *const u8, b_len));
+    }
+    to_string_struct(String::from_utf8_lossy(&result).into_owned())
+}
+
+/// i64_to_string(v) → StringStruct
+#[no_mangle]
+pub extern "C" fn axle_i64_to_string(v: i64) -> StringStruct {
+    to_string_struct(v.to_string())
+}
+
+/// f64_to_string(v) → StringStruct
+#[no_mangle]
+pub extern "C" fn axle_f64_to_string(v: f64) -> StringStruct {
+    to_string_struct(v.to_string())
+}
+
+/// bool_to_string(v: i32) → StringStruct  (0=false, non-zero=true)
+#[no_mangle]
+pub extern "C" fn axle_bool_to_string(v: i32) -> StringStruct {
+    to_string_struct(if v != 0 { "true".to_string() } else { "false".to_string() })
+}
+
+/// char_to_string(v: i32 as Unicode codepoint) → StringStruct
+#[no_mangle]
+pub extern "C" fn axle_char_to_string(v: i32) -> StringStruct {
+    let ch = char::from_u32(v as u32).unwrap_or(char::REPLACEMENT_CHARACTER);
+    to_string_struct(ch.to_string())
+}
+
+// ============ Memory / Ownership ============
+
+/// arena_allocate(size) → *mut u8
+/// Simple bump allocator stub: delegates to malloc for MVP.
+#[no_mangle]
+pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
+    if size == 0 {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: size > 0; libc::malloc returns null on failure.
+    unsafe { libc::malloc(size) as *mut u8 }
+}
+
+/// arena_reset() — no-op for the malloc-backed MVP arena.
+#[no_mangle]
+pub extern "C" fn axle_arena_reset() {}
+
+/// refcount_increment(ptr) — no-op stub (refcounting deferred to Phase 05).
+#[no_mangle]
+pub extern "C" fn axle_refcount_increment(_ptr: *mut u8) {}
+
+/// refcount_decrement(ptr) — no-op stub (refcounting deferred to Phase 05).
+#[no_mangle]
+pub extern "C" fn axle_refcount_decrement(_ptr: *mut u8) {}
+
+// ============ Concurrency (stubs) ============
+
+/// __axle_spawn(fn_ptr) → *mut u8 (opaque future handle)
+/// Stub: runs synchronously for MVP (no thread pool yet).
+#[no_mangle]
+pub extern "C" fn __axle_spawn(_fn_ptr: *mut u8) -> *mut u8 {
+    eprintln!("warning: __axle_spawn not fully implemented (runs synchronously)");
+    std::ptr::null_mut()
+}
+
+/// __axle_future_get(future) → *mut u8
+/// Stub: returns null since __axle_spawn returns null.
+#[no_mangle]
+pub extern "C" fn __axle_future_get(_future: *mut u8) -> *mut u8 {
+    std::ptr::null_mut()
+}
+
+// ============ Exception Handling ============
+
+/// __axle_throw(exception_ptr) — terminate with a panic message.
+/// Full exception propagation is deferred to Phase 12.
+#[no_mangle]
+pub extern "C" fn __axle_throw(exception: *mut u8) -> ! {
+    eprintln!(
+        "Axle runtime: unhandled exception at {:p}",
+        exception
+    );
+    std::process::exit(1)
 }

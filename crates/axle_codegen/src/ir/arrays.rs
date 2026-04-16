@@ -15,7 +15,16 @@ impl<'ctx> Codegen<'ctx> {
         let obj_type = self.get_expr_type(object)?;
         let array_llvm_type = self.type_mapper.map_type(&obj_type)?;
 
-        let array_ptr = self.codegen_expression(object)?;
+        // For array GEP we need the alloca pointer, NOT the loaded array value.
+        // Load the pointer directly from scope when the object is an identifier.
+        let array_ptr = match &object.kind {
+            axle_ast::ExpressionKind::Identifier(name) => {
+                self.scope.lookup_required(name, object.span)?
+                // PointerValue directly (alloca pointer)
+            }
+            _ => self.codegen_expression(object)?.into_pointer_value(),
+        };
+
         let index_val = self.codegen_expression(index)?;
         let index_int = index_val.into_int_value();
 
@@ -23,7 +32,7 @@ impl<'ctx> Codegen<'ctx> {
             self.builder
                 .build_in_bounds_gep(
                     array_llvm_type,
-                    array_ptr.into_pointer_value(),
+                    array_ptr,
                     &[self.context.i32_type().const_int(0, false), index_int],
                     labels::ARR_ELEM,
                 )
@@ -130,7 +139,7 @@ impl<'ctx> Codegen<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::{Expression, ExpressionKind, Span};
+    use axle_ast::{Expression, ExpressionKind, NodeId, Span};
     use inkwell::context::Context;
 
     #[test]
@@ -159,6 +168,7 @@ mod tests {
             ExpressionKind::IntLiteral(42),
             Span::dummy(),
             axle_ast::AxleType::I32,
+            NodeId::new(0),
         );
 
         let result = codegen.codegen_array_init(&[elem]);
@@ -183,16 +193,19 @@ mod tests {
                 ExpressionKind::IntLiteral(1),
                 Span::dummy(),
                 axle_ast::AxleType::I32,
+                NodeId::new(0),
             ),
             Expression::with_type(
                 ExpressionKind::IntLiteral(2),
                 Span::dummy(),
                 axle_ast::AxleType::I32,
+                NodeId::new(0),
             ),
             Expression::with_type(
                 ExpressionKind::IntLiteral(3),
                 Span::dummy(),
                 axle_ast::AxleType::I32,
+                NodeId::new(0),
             ),
         ];
 

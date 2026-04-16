@@ -14,6 +14,7 @@ impl<'ctx> Codegen<'ctx> {
         &mut self,
         expr: &Option<axle_ast::Expression>,
     ) -> Result<(), CodegenError> {
+        self.emit_defers()?;
         if let Some(e) = expr {
             let val = self.codegen_expression(e)?;
             self.builder
@@ -87,6 +88,7 @@ impl<'ctx> Codegen<'ctx> {
             .ok_or(internal_err(error_messages::ERR_BREAK_OUTSIDE_LOOP))?
             .break_block;
 
+        self.emit_defers()?;
         self.builder
             .build_unconditional_branch(break_target)
             .map_err(|_| llvm_err(error_messages::ERR_EMIT_BREAK_BRANCH))?;
@@ -102,6 +104,7 @@ impl<'ctx> Codegen<'ctx> {
             .ok_or(internal_err(error_messages::ERR_CONTINUE_OUTSIDE_LOOP))?
             .continue_block;
 
+        self.emit_defers()?;
         self.builder
             .build_unconditional_branch(continue_target)
             .map_err(|_| llvm_err(error_messages::ERR_EMIT_CONTINUE_BRANCH))?;

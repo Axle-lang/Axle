@@ -271,9 +271,16 @@ impl Parser {
         }
     }
 
-    /// Create expression helper
-    pub(crate) fn make_expr(&self, kind: ExpressionKind, span: Span) -> Expression {
-        Expression::new(kind, span)
+    /// Create expression helper — assigns a fresh NodeId
+    pub(crate) fn make_expr(&mut self, kind: ExpressionKind, span: Span) -> Expression {
+        let id = self.next_id();
+        Expression::new(kind, span, id)
+    }
+
+    /// Create statement helper — assigns a fresh NodeId
+    pub(crate) fn make_stmt(&mut self, kind: axle_ast::StatementKind, span: Span) -> axle_ast::Statement {
+        let id = self.next_id();
+        axle_ast::Statement::new(kind, span, id)
     }
 
     /// Get current position (for lookahead backtracking)
