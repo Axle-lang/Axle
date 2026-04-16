@@ -10,7 +10,7 @@
 //! find them by span without re-analyzing.
 
 use crate::{NodeKey, ScopeKind, SemanticResult, Symbol, SymbolKind};
-use axle_ast::{AxleType, Block, DeclarationKind, Expression, Mutability, Program, Statement, StatementKind};
+use axle_ast::{AxleType, Block, DeclarationKind, Expression, Mutability, Program, Span, Statement, StatementKind};
 use std::collections::HashMap;
 
 /// Pass 3 implementation: type inference AST walker.
@@ -30,6 +30,24 @@ impl crate::Analyzer {
     /// Infer types in a function body: walk all statements and infer expression types.
     fn infer_function_types(&mut self, func: &axle_ast::FunctionDecl) -> SemanticResult<()> {
         self.symbol_table.enter_function_scope(func.name.clone());
+
+        // Register generic type params as TypeAlias so T/etc. are valid types within this function.
+        // Mirrors what Pass 2 (check_function_body) does so both passes see the same scope.
+        for gp in &func.generic_params {
+            let gp_symbol = Symbol::new_declaration(
+                gp.name.clone(),
+                SymbolKind::TypeAlias {
+                    target: Box::new(AxleType::Inferred),
+                },
+                AxleType::Named {
+                    name: gp.name.clone(),
+                    generic_args: vec![],
+                },
+                Span::dummy(),
+            );
+            self.symbol_table.define_if_absent(gp_symbol);
+        }
+
         if let Err(e) = self.register_function_params_lenient(func) {
             self.errors.extend(e);
         }
@@ -297,9 +315,11 @@ impl crate::Analyzer {
                 Ok(())
             }
             StatementKind::Throw(expr) => {
+                self.in_throw_context = true;
                 if let Err(e) = self.infer_expr_type(expr) {
                     self.errors.extend(e);
                 }
+                self.in_throw_context = false;
                 Ok(())
             }
             // Nested blocks and loops: recurse into their bodies and conditions to infer types within
@@ -397,7 +417,7 @@ impl crate::Analyzer {
 
                         let symbol = crate::Symbol {
                             name: s.name.clone(),
-                            kind: crate::SymbolKind::Struct { fields },
+                            kind: crate::SymbolKind::Struct { fields, implements: s.implements.clone() },
                             symbol_type: axle_ast::AxleType::Named {
                                 name: s.name.clone(),
                                 generic_args: vec![],
@@ -430,12 +450,19 @@ impl crate::Analyzer {
                             }
                         }
 
+                        let interfaces: Vec<String> = c.interfaces.iter()
+                            .filter_map(|t| match t {
+                                axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
+                                _ => None,
+                            })
+                            .collect();
                         let symbol = crate::Symbol {
                             name: c.name.clone(),
                             kind: crate::SymbolKind::Class {
                                 fields,
                                 methods,
-                                base: c.base_class.clone(),
+                                base: c.base_class.as_ref().map(|t| t.to_string()),
+                                interfaces,
                             },
                             symbol_type: axle_ast::AxleType::Named {
                                 name: c.name.clone(),
@@ -456,18 +483,26 @@ impl crate::Analyzer {
                     _ => Ok(()),
                 }
             }
-            StatementKind::Match { value: _, arms } => {
-                for arm in arms {
-                    if let Err(e) = self.infer_expr_type(&arm.body) {
-                        self.errors.extend(e);
-                    }
-                }
-                Ok(())
-            }
             StatementKind::TryCatch { try_block, catches } => {
                 self.infer_block_types(try_block)?;
                 for catch_clause in catches {
-                    self.infer_block_types(&catch_clause.body)?;
+                    self.symbol_table.enter_scope(crate::ScopeKind::Block);
+                    let catch_symbol = crate::Symbol {
+                        name: catch_clause.variable_name.clone(),
+                        kind: crate::SymbolKind::Variable,
+                        symbol_type: catch_clause.exception_type.clone(),
+                        span: catch_clause.span,
+                        mutability: axle_ast::Mutability::Mutable,
+                        is_shared: false,
+                        is_initialized: true,
+                    };
+                    if let Err(e) = self.symbol_table.define(catch_symbol) {
+                        self.errors.extend(e);
+                    }
+                    for stmt in &catch_clause.body.statements {
+                        self.infer_statement_types(stmt)?;
+                    }
+                    self.symbol_table.exit_scope();
                 }
                 Ok(())
             }
