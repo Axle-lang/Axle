@@ -94,14 +94,15 @@ impl crate::Analyzer {
                 else_expr,
             } => self.infer_ternary_expr(condition, then_expr, else_expr),
             ExpressionKind::FunctionCall { callee, args, .. } => {
-                self.infer_function_call(callee, args, expr_span)
+                self.infer_function_call_expr(callee, args, expr_span)
             }
             ExpressionKind::Assignment { target, value } => {
-                self.infer_assignment(target, value, expr_span)
+                self.infer_assignment_expr(target, value, expr_span)
             }
             ExpressionKind::FieldAccess { object, field } => {
+                let field = field.clone();
                 let obj_type = self.infer_expr_type(object)?;
-                infer_field_type(field, &obj_type, &self.symbol_table, expr_span)
+                infer_field_type(&field, &obj_type, &self.symbol_table, expr_span)
             }
             ExpressionKind::Unary { op, operand } => {
                 let op = op.clone();
@@ -124,15 +125,7 @@ impl crate::Analyzer {
             }
             ExpressionKind::New { class_name, args, .. } => {
                 let class_name = class_name.clone();
-                // Type-check constructor arguments
-                for arg in args {
-                    self.infer_expr_type(arg).map(|_| ())?;
-                }
-                // `new ClassName(args)` returns a pointer to the class
-                Ok(AxleType::Pointer(Box::new(AxleType::Named {
-                    name: class_name,
-                    generic_args: vec![],
-                })))
+                self.infer_new_expr(&class_name, args)
             }
             ExpressionKind::Block(block) => {
                 // Block expression: type-check all statements, return Void (no value produced)
@@ -149,121 +142,6 @@ impl crate::Analyzer {
         }
     }
 
-    fn infer_function_call(
-        &mut self,
-        callee: &mut Expression,
-        args: &mut [Expression],
-        call_span: axle_ast::Span,
-    ) -> SemanticResult<AxleType> {
-        if let ExpressionKind::Identifier(func_name) = &callee.kind {
-            let func_name = func_name.clone();
-            let callee_span = callee.span;
-            // Annotate callee with its symbol type when it resolves to a function.
-            if let Some(sym) = self.symbol_table.lookup(&func_name) {
-                callee.resolved_type = Some(sym.symbol_type);
-            }
-            return self.infer_named_call(&func_name, args, callee_span, call_span);
-        }
-
-        // Complex callee (method call, closure call, etc.): type-check args for
-        // errors but defer callee resolution to phase 05 method resolution.
-        let _ = self.infer_expr_type(callee)?;
-        for arg in args {
-            self.infer_expr_type(arg).map(|_| ())?;
-        }
-        Ok(AxleType::Inferred)
-    }
-
-    fn infer_named_call(
-        &mut self,
-        func_name: &str,
-        args: &mut [Expression],
-        callee_span: axle_ast::Span,
-        call_span: axle_ast::Span,
-    ) -> SemanticResult<AxleType> {
-        if let Some(symbol) = self.symbol_table.lookup(func_name) {
-            match symbol.kind {
-                SymbolKind::Function {
-                    return_type,
-                    params,
-                    is_variadic,
-                    ..
-                } => {
-                    // Check argument count unless function is variadic (print, println, etc.)
-                    if !is_variadic && args.len() != params.len() {
-                        self.errors.push(SemanticError::wrong_argument_count(
-                            params.len(),
-                            args.len(),
-                            call_span,
-                        ));
-                    }
-                    for (i, arg) in args.iter_mut().enumerate() {
-                        let arg_span = arg.span;
-                        let arg_type = self.infer_expr_type(arg)?;
-                        if i < params.len() && !self.is_type_compatible(&params[i], &arg_type) {
-                            self.errors.push(SemanticError::type_mismatch(
-                                format!(
-                                    "Argument {} type mismatch: expected {}, found {}",
-                                    i,
-                                    params[i],
-                                    arg_type
-                                ),
-                                arg_span,
-                            ));
-                        }
-                    }
-                    // If the return type is a generic type param (e.g. T from fn<T>), return Inferred
-                    // so callers can assign the result to any concrete type without a false mismatch.
-                    let resolved_return = if self.is_unresolved_named(&return_type) {
-                        AxleType::Inferred
-                    } else {
-                        *return_type
-                    };
-                    return Ok(resolved_return);
-                }
-                SymbolKind::Class { .. } => {
-                    // Constructor call without 'new': e.g. DivisionByZeroException(args)
-                    for arg in args {
-                        if let Err(e) = self.infer_expr_type(arg) {
-                            self.errors.extend(e);
-                        }
-                    }
-                    return Ok(AxleType::Named {
-                        name: func_name.to_string(),
-                        generic_args: vec![],
-                    });
-                }
-                SymbolKind::Import { .. } => {
-                    // Imported symbol: callable with inferred return type (resolved at link time)
-                    for arg in args {
-                        self.infer_expr_type(arg).map(|_| ())?;
-                    }
-                    return Ok(AxleType::Inferred);
-                }
-                _ => {
-                    // Symbol exists but is not a function
-                    return Err(vec![SemanticError::new(
-                        crate::error::ErrorCode::E0001,
-                        format!("'{}' is not a function or import", func_name),
-                        callee_span,
-                    )]);
-                }
-            }
-        }
-        // Undefined symbol: in a throw context (exception constructors), suppress the error.
-        // Otherwise, report an undefined variable error.
-        if !self.in_throw_context {
-            return Err(vec![SemanticError::undefined_variable(func_name, callee_span)]);
-        }
-        // In throw context: type-check args but don't error on the undefined callee itself
-        for arg in args {
-            if let Err(e) = self.infer_expr_type(arg) {
-                self.errors.extend(e);
-            }
-        }
-        Ok(AxleType::Inferred)
-    }
-
     /// Check if a type is a generic type parameter (TypeAlias with Inferred target).
     /// Used to skip type-mismatch errors when a generic return type is assigned to a concrete type.
     pub(crate) fn is_generic_type_param(&self, ty: &AxleType) -> bool {
@@ -273,16 +151,6 @@ impl crate::Analyzer {
                     return matches!(target.as_ref(), AxleType::Inferred);
                 }
             }
-        }
-        false
-    }
-
-    /// Check if a Named type is unresolved at the current call site — i.e. it's not in scope.
-    /// Used to detect generic type params like `T` that appear in function return types
-    /// but are not valid concrete types at the call site.
-    fn is_unresolved_named(&self, ty: &AxleType) -> bool {
-        if let AxleType::Named { name, .. } = ty {
-            return self.symbol_table.lookup(name).is_none();
         }
         false
     }
@@ -341,42 +209,6 @@ impl crate::Analyzer {
             }
         }
         false
-    }
-
-    fn infer_assignment(
-        &mut self,
-        target: &mut Expression,
-        value: &mut Expression,
-        assign_span: axle_ast::Span,
-    ) -> SemanticResult<AxleType> {
-        // Resolve target type (also populates resolved_type on sub-expressions).
-        let target_span = target.span;
-        match &mut target.kind {
-            ExpressionKind::Identifier(name) => {
-                if let Some(symbol) = self.symbol_table.lookup(name) {
-                    if symbol.mutability == Mutability::Const {
-                        return Err(vec![SemanticError::new(
-                            crate::error::ErrorCode::E0004,
-                            format!("Cannot assign to immutable variable '{}'", name),
-                            assign_span,
-                        )]);
-                    }
-                    target.resolved_type = Some(symbol.symbol_type);
-                }
-            }
-            ExpressionKind::FieldAccess { object, field } => {
-                // Infer the object type and field type to ensure compatibility
-                let obj_type = self.infer_expr_type(object)?;
-                let field_type = infer_field_type(field, &obj_type, &self.symbol_table, target_span)?;
-                target.resolved_type = Some(field_type);
-                // Field assignment is mutable by nature (fields are always assignable if they exist)
-            }
-            _ => {
-                // Other lvalue forms (array indexing, etc.) deferred to phase 05
-                let _ = self.infer_expr_type(target)?;
-            }
-        }
-        self.infer_expr_type(value)
     }
 
 }
