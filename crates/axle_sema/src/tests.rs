@@ -1775,6 +1775,31 @@ mod comprehensive_tests {
         );
     }
 
+    /// T5: non-void function with an if/else where only one branch
+    /// returns must be rejected (missing return on the other path).
+    #[test]
+    fn test_if_only_one_branch_returns_rejected() {
+        let result = analyze_code(
+            "fn f(x : boolean) : i32 { if (x) { return 1; } }"
+        );
+        assert!(result.is_err(), "expected missing-return error, got {:?}", result);
+        let errs = result.unwrap_err();
+        assert!(
+            errs.iter().any(|e| e.message.contains("missing a return")),
+            "expected missing-return diagnostic in {:?}",
+            errs
+        );
+    }
+
+    /// T5: if/else where both branches return is accepted.
+    #[test]
+    fn test_if_else_both_branches_return_ok() {
+        let result = analyze_code(
+            "fn f(x : boolean) : i32 { if (x) { return 1; } else { return 2; } }"
+        );
+        assert!(result.is_ok(), "expected ok, got {:?}", result);
+    }
+
     /// T2: duplicate parameter names raise exactly one diagnostic,
     /// regardless of how many passes the analyzer runs.
     #[test]
