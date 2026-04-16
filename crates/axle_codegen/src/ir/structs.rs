@@ -100,47 +100,12 @@ impl<'ctx> Codegen<'ctx> {
                 .register_class_parent(c.name.clone(), parent.to_string());
         }
 
-        // Declare constructor as a function with implicit first parameter for 'this'
-        for member in &c.members {
-            if let ClassMember::Constructor(ctor) = member {
-                // Create function name: ClassName_new
-                let ctor_name = format!("{}{}", c.name, crate::ir::labels::CONSTRUCTOR_SUFFIX);
-
-                // Build parameter list: first param is 'this' (pointer to the class)
-                let class_ptr_type = axle_ast::AxleType::Pointer(Box::new(axle_ast::AxleType::Named {
-                    name: c.name.clone(),
-                    generic_args: vec![],
-                }));
-
-                let mut ctor_params = vec![axle_ast::Parameter {
-                    name: crate::ir::labels::SELF.to_string(),
-                    param_type: class_ptr_type,
-                    ownership: axle_ast::declaration::OwnershipKind::Borrowed,
-                    span: axle_common::Span::dummy(),
-                }];
-
-                // Add user-provided parameters
-                ctor_params.extend(ctor.params.clone());
-
-                // Create a FunctionDecl from the constructor
-                let ctor_func = axle_ast::FunctionDecl {
-                    name: ctor_name.clone(),
-                    params: ctor_params,
-                    return_type: axle_ast::AxleType::Void,
-                    body: ctor.body.clone(),
-                    throws: vec![],
-                    is_synchronized: false,
-                    is_async: false,
-                    is_native: false,
-                    generic_params: vec![],
-                };
-
-                // Declare the constructor signature first
-                self.declare_function(&ctor_func)?;
-                // Store for codegen in Pass 3
-                self.pending_constructors.push(ctor_func);
-            }
-        }
+        // Constructors are synthesised by sema as top-level FunctionDecls
+        // (see axle_sema::analyzer::synthesize_class_members). They land
+        // in `program.declarations` and are picked up by the regular
+        // function-signature / function-body passes in `compile`, so
+        // codegen no longer maintains a `pending_constructors` side-band
+        // (BUG-C3 / BUG-C4).
 
         // TODO: Generate vtable for methods (Phase 8 after we have function pointers)
 

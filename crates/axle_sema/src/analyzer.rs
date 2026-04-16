@@ -30,6 +30,8 @@ pub mod pass5_ownership;
 pub mod pass6_invariants;
 #[path = "analyzer/context.rs"]
 pub mod context;
+#[path = "analyzer/synthesize_class_members.rs"]
+pub mod synthesize_class_members;
 
 use crate::{
     SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
@@ -270,10 +272,11 @@ impl Analyzer {
     /// Errors from different passes can be returned together.
     pub fn analyze(&mut self, program: &Program) -> SemanticResult<TypedProgram> {
         let mut program = program.clone();
+
         self.collect_declarations(&program)?;
+        self.synthesize_and_register_class_members(&mut program);
         self.check_types(&mut program)?;
         self.infer_types(&mut program)?;
-
         self.check_exceptions(&program)?;
         self.run_ownership_pass(&program)?;
         self.verify_invariants(&program);

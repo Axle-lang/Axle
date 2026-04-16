@@ -195,14 +195,18 @@ impl crate::Analyzer {
                 Ok(AxleType::Inferred)
             }
             ExpressionKind::This => {
-                // Resolve `this` from the enclosing class context when
-                // available; otherwise fall back to Inferred (caught
-                // downstream).
+                // Prefer the enclosing class context (set by T1 when we
+                // descend into a class body), but also fall back to the
+                // `self` parameter that synthesized constructors/methods
+                // carry — keeps behaviour correct even before class
+                // bodies are walked with an active ClassCtx.
                 if let Some(class_name) = self.current_class_name() {
                     Ok(AxleType::Pointer(Box::new(AxleType::Named {
                         name: class_name.to_string(),
                         generic_args: vec![],
                     })))
+                } else if let Some(self_sym) = self.symbol_table.lookup("self") {
+                    Ok(self_sym.symbol_type)
                 } else {
                     Ok(AxleType::Inferred)
                 }

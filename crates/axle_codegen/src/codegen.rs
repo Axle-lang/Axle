@@ -68,8 +68,6 @@ pub struct Codegen<'ctx> {
     pub(crate) defer_stack: Vec<Vec<DeferAction<'ctx>>>,
     /// Lambda function counter for generating unique names.
     pub(crate) lambda_counter: usize,
-    /// Constructor functions to be codegenned in Pass 3 (stored during declare_class_type).
-    pub(crate) pending_constructors: Vec<axle_ast::FunctionDecl>,
     /// Parameter types for the current function being codegenned (name → type).
     /// Used to resolve parameter types in synthetic functions that semantic analysis never saw.
     pub(crate) current_param_types: HashMap<String, AxleType>,
@@ -125,7 +123,6 @@ impl<'ctx> Codegen<'ctx> {
             loop_context: Vec::new(),
             defer_stack: vec![Vec::new()], // Start with one global defer frame
             lambda_counter: 0,
-            pending_constructors: Vec::new(),
             current_param_types: HashMap::new(),
             field_resolution: FieldResolution::new(),
             call_graph: CallGraph::new(),
@@ -204,13 +201,11 @@ impl<'ctx> Codegen<'ctx> {
             return Err(errors);
         }
 
-        // Pass 3b: Generate constructor bodies (stored during declare_class_type)
-        let pending = std::mem::take(&mut self.pending_constructors);
-        for ctor_func in pending {
-            if let Err(e) = self.codegen_function(&ctor_func) {
-                errors.push(e);
-            }
-        }
+        // Pass 3b: historically codegenned the side-band
+        // `pending_constructors`. Since T10 sema synthesises constructors
+        // as top-level FunctionDecls, they are handled by the main
+        // Pass 3 loop above. This block is left as a placeholder so
+        // the error propagation shape downstream is unchanged.
         if !errors.is_empty() {
             return Err(errors);
         }
