@@ -57,15 +57,6 @@ impl crate::Analyzer {
         Ok(ty)
     }
 
-    /// Infer expression type WITHOUT recording in type_map.
-    /// Used by Phase 3 to avoid overwriting Phase 2's type_map entries.
-    /// Still writes `resolved_type` on the AST node (primary source of truth).
-    pub(crate) fn infer_expr_type_no_record(&mut self, expr: &mut Expression) -> SemanticResult<AxleType> {
-        let ty = self.infer_expr_type_inner(expr)?;
-        expr.resolved_type = Some(ty.clone());
-        Ok(ty)
-    }
-
     /// Inner dispatch for expression type inference (does not write type_map).
     fn infer_expr_type_inner(&mut self, expr: &mut Expression) -> SemanticResult<AxleType> {
         let expr_span = expr.span;
