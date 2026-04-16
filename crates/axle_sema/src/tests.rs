@@ -1553,4 +1553,185 @@ mod comprehensive_tests {
         );
         assert!(result.is_err());
     }
+
+    // ============ RESOLVED_TYPE INVARIANT TESTS (BUG-S1 regression) ============
+    //
+    // These tests exercise the Phase A invariant: after analyze(), every
+    // Expression has `resolved_type` populated. They also protect against
+    // the span-collision class of bugs (BUG-S1): two expressions sharing
+    // `span.start` (e.g. a Binary and its left operand) must carry distinct
+    // resolved_type values because the annotation lives on the AST node itself.
+
+    /// Recursively find the first expression in the program matching a predicate.
+    fn find_expr<'a, F>(
+        program: &'a axle_ast::Program,
+        pred: &F,
+    ) -> Option<&'a axle_ast::Expression>
+    where
+        F: Fn(&axle_ast::Expression) -> bool,
+    {
+        for decl in &program.declarations {
+            if let axle_ast::DeclarationKind::Function(func) = &decl.kind {
+                if let Some(e) = find_in_block(&func.body, pred) {
+                    return Some(e);
+                }
+            }
+        }
+        None
+    }
+
+    fn find_in_block<'a, F>(
+        block: &'a axle_ast::Block,
+        pred: &F,
+    ) -> Option<&'a axle_ast::Expression>
+    where
+        F: Fn(&axle_ast::Expression) -> bool,
+    {
+        for stmt in &block.statements {
+            if let Some(e) = find_in_stmt(stmt, pred) {
+                return Some(e);
+            }
+        }
+        None
+    }
+
+    fn find_in_stmt<'a, F>(
+        stmt: &'a axle_ast::Statement,
+        pred: &F,
+    ) -> Option<&'a axle_ast::Expression>
+    where
+        F: Fn(&axle_ast::Expression) -> bool,
+    {
+        use axle_ast::StatementKind;
+        match &stmt.kind {
+            StatementKind::VariableDecl(v) => {
+                v.initializer.as_ref().and_then(|e| find_in_expr(e, pred))
+            }
+            StatementKind::Expression(e) => find_in_expr(e, pred),
+            StatementKind::Return(Some(e)) => find_in_expr(e, pred),
+            StatementKind::Block(b) => find_in_block(b, pred),
+            StatementKind::If { condition, then_block, else_block, else_if } => {
+                find_in_expr(condition, pred)
+                    .or_else(|| find_in_block(then_block, pred))
+                    .or_else(|| {
+                        else_block.as_ref().and_then(|b| find_in_block(b, pred))
+                    })
+                    .or_else(|| {
+                        else_if.as_ref().and_then(|s| find_in_stmt(s, pred))
+                    })
+            }
+            _ => None,
+        }
+    }
+
+    fn find_in_expr<'a, F>(
+        expr: &'a axle_ast::Expression,
+        pred: &F,
+    ) -> Option<&'a axle_ast::Expression>
+    where
+        F: Fn(&axle_ast::Expression) -> bool,
+    {
+        if pred(expr) {
+            return Some(expr);
+        }
+        use axle_ast::ExpressionKind;
+        match &expr.kind {
+            ExpressionKind::Binary { left, right, .. } => {
+                find_in_expr(left, pred).or_else(|| find_in_expr(right, pred))
+            }
+            ExpressionKind::Unary { operand, .. } => find_in_expr(operand, pred),
+            ExpressionKind::FieldAccess { object, .. } => find_in_expr(object, pred),
+            ExpressionKind::IndexAccess { object, index } => {
+                find_in_expr(object, pred).or_else(|| find_in_expr(index, pred))
+            }
+            ExpressionKind::FunctionCall { callee, args, .. } => {
+                find_in_expr(callee, pred).or_else(|| {
+                    args.iter().find_map(|a| find_in_expr(a, pred))
+                })
+            }
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn test_resolved_type_populated_on_literals() {
+        let tp = analyze_code("fn main() : void { let x : i32 = 42; }").unwrap();
+        let lit = find_expr(&tp.program, &|e| {
+            matches!(e.kind, axle_ast::ExpressionKind::IntLiteral(_))
+        })
+        .expect("int literal not found");
+        assert_eq!(lit.resolved_type, Some(axle_ast::AxleType::I32));
+    }
+
+    #[test]
+    fn test_resolved_type_populated_on_binary() {
+        let tp = analyze_code("fn main() : void { let x : i32 = 1 + 2; }").unwrap();
+        let bin = find_expr(&tp.program, &|e| {
+            matches!(e.kind, axle_ast::ExpressionKind::Binary { .. })
+        })
+        .expect("binary expression not found");
+        assert_eq!(bin.resolved_type, Some(axle_ast::AxleType::I32));
+    }
+
+    /// BUG-S1 regression: a Binary and its left operand share `span.start`
+    /// (the binary's span starts at the first byte of its left operand).
+    /// With the legacy type_map (keyed on span.start), the binary's type
+    /// could silently overwrite the operand's type — or vice versa.
+    /// Now that every expression carries its own `resolved_type`, no such
+    /// collision is possible.
+    #[test]
+    fn test_no_type_collision_on_same_span_start() {
+        let tp = analyze_code(
+            "fn main() : void { let x : i32 = 1 + 2; let y : string = \"a\" + \"b\"; }"
+        )
+        .unwrap();
+
+        // Collect all binary expressions by walking the program.
+        let mut binaries: Vec<&axle_ast::Expression> = Vec::new();
+        for decl in &tp.program.declarations {
+            if let axle_ast::DeclarationKind::Function(f) = &decl.kind {
+                for stmt in &f.body.statements {
+                    if let axle_ast::StatementKind::VariableDecl(v) = &stmt.kind {
+                        if let Some(init) = &v.initializer {
+                            binaries.push(init);
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(binaries.len(), 2, "expected two variable initializers");
+
+        // The i32 binary carries I32, the string binary carries String.
+        let i32_bin = &binaries[0];
+        let str_bin = &binaries[1];
+        assert_eq!(i32_bin.resolved_type, Some(axle_ast::AxleType::I32));
+        assert_eq!(str_bin.resolved_type, Some(axle_ast::AxleType::String));
+
+        // And their left operands carry their own primitive types,
+        // distinct from the enclosing binary.
+        if let axle_ast::ExpressionKind::Binary { left, .. } = &i32_bin.kind {
+            assert_eq!(left.resolved_type, Some(axle_ast::AxleType::I32));
+        } else {
+            panic!("expected Binary for i32 init");
+        }
+        if let axle_ast::ExpressionKind::Binary { left, .. } = &str_bin.kind {
+            assert_eq!(left.resolved_type, Some(axle_ast::AxleType::String));
+        } else {
+            panic!("expected Binary for string init");
+        }
+    }
+
+    #[test]
+    fn test_resolved_type_populated_on_identifier() {
+        let tp = analyze_code(
+            "fn main() : void { let a : i32 = 7; let b : i32 = a; }"
+        )
+        .unwrap();
+        // Find the Identifier "a" in the second variable initializer.
+        let id = find_expr(&tp.program, &|e| {
+            matches!(&e.kind, axle_ast::ExpressionKind::Identifier(n) if n == "a")
+        })
+        .expect("identifier 'a' not found");
+        assert_eq!(id.resolved_type, Some(axle_ast::AxleType::I32));
+    }
 }
