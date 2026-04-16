@@ -36,7 +36,7 @@ use crate::{
     TypedProgram,
 };
 use crate::ir::{CallGraph, FieldResolution, OwnershipMap};
-use crate::analyzer::context::{FunctionCtx, ThrowCtx};
+use crate::analyzer::context::{ClassCtx, FunctionCtx, LoopCtx, ThrowCtx};
 use axle_ast::{AxleType, Mutability, Program};
 
 /// Semantic analyzer for the Axle compiler.
@@ -59,6 +59,12 @@ pub struct Analyzer {
     /// Enclosing `throw` expression contexts. When non-empty, undefined
     /// function calls are tolerated as implicit exception constructors.
     pub(crate) throw_ctx_stack: Vec<ThrowCtx>,
+    /// Enclosing loop contexts. When non-empty, `break` / `continue`
+    /// are legal.
+    pub(crate) loop_ctx_stack: Vec<LoopCtx>,
+    /// Enclosing class contexts. When non-empty, `this` resolves to
+    /// `Pointer(Named { name: top.name, .. })`.
+    pub(crate) class_ctx_stack: Vec<ClassCtx>,
     /// Call graph populated during Pass 2 (one entry per FunctionCall NodeId).
     pub(crate) call_graph: CallGraph,
     /// Field resolution populated during Pass 2 (one entry per FieldAccess NodeId).
@@ -86,6 +92,8 @@ impl Analyzer {
             errors: Vec::new(),
             function_ctx_stack: Vec::new(),
             throw_ctx_stack: Vec::new(),
+            loop_ctx_stack: Vec::new(),
+            class_ctx_stack: Vec::new(),
             call_graph: CallGraph::new(),
             field_resolution: FieldResolution::new(),
             ownership_map: OwnershipMap::new(),
@@ -120,6 +128,36 @@ impl Analyzer {
     /// True when at least one `throw` context frame is active.
     pub(crate) fn in_throw_context(&self) -> bool {
         !self.throw_ctx_stack.is_empty()
+    }
+
+    /// Enter a loop body — enables `break` / `continue`.
+    pub(crate) fn push_loop_ctx(&mut self) {
+        self.loop_ctx_stack.push(LoopCtx);
+    }
+
+    /// Leave the innermost loop body.
+    pub(crate) fn pop_loop_ctx(&mut self) {
+        self.loop_ctx_stack.pop();
+    }
+
+    /// True when at least one loop frame is active.
+    pub(crate) fn in_loop(&self) -> bool {
+        !self.loop_ctx_stack.is_empty()
+    }
+
+    /// Enter a class declaration / method body.
+    pub(crate) fn push_class_ctx(&mut self, name: String) {
+        self.class_ctx_stack.push(ClassCtx { name });
+    }
+
+    /// Leave the innermost class context.
+    pub(crate) fn pop_class_ctx(&mut self) {
+        self.class_ctx_stack.pop();
+    }
+
+    /// Name of the innermost enclosing class, if any.
+    pub(crate) fn current_class_name(&self) -> Option<&str> {
+        self.class_ctx_stack.last().map(|c| c.name.as_str())
     }
 
     /// Register function parameters in the current scope, failing on duplicates.

@@ -75,7 +75,9 @@ impl crate::Analyzer {
         }
 
         self.symbol_table.enter_scope(ScopeKind::Loop);
+        self.push_loop_ctx();
         let result = self.infer_block_types(body);
+        self.pop_loop_ctx();
         self.symbol_table.exit_scope();
         result
     }
@@ -87,7 +89,9 @@ impl crate::Analyzer {
         condition: &mut Expression,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
+        self.push_loop_ctx();
         let result = self.infer_block_types(body);
+        self.pop_loop_ctx();
         self.symbol_table.exit_scope();
 
         // Infer condition type after body (at parent scope level)
@@ -130,6 +134,7 @@ impl crate::Analyzer {
         body: &mut Block,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
+        self.push_loop_ctx();
 
         if let Some(init_stmt) = init {
             self.infer_statement_types(init_stmt)?;
@@ -148,6 +153,7 @@ impl crate::Analyzer {
         }
 
         let result = self.infer_block_types(body);
+        self.pop_loop_ctx();
         self.symbol_table.exit_scope();
         result
     }
@@ -182,6 +188,7 @@ impl crate::Analyzer {
         body: &mut Block,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
+        self.push_loop_ctx();
 
         // Infer iterable and element type
         let iterable_span = iterable.span;
@@ -219,6 +226,7 @@ impl crate::Analyzer {
         }
 
         let result = self.infer_block_types(body);
+        self.pop_loop_ctx();
         // Loop scope is closed (unlike block scope) because loop variables are strictly loop-scoped
         self.symbol_table.exit_scope();
         result

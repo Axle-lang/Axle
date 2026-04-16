@@ -139,14 +139,14 @@ impl crate::Analyzer {
                 body,
             } => self.check_for_iter(pattern, iterable, body),
             StatementKind::Break => {
-                if !self.symbol_table.is_in_loop() {
+                if !self.in_loop() {
                     self.errors
                         .push(SemanticError::break_outside_loop(stmt_span));
                 }
                 Ok(())
             }
             StatementKind::Continue => {
-                if !self.symbol_table.is_in_loop() {
+                if !self.in_loop() {
                     self.errors
                         .push(SemanticError::continue_outside_loop(stmt_span));
                 }
@@ -404,6 +404,7 @@ impl crate::Analyzer {
         body: &mut Block,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
+        self.push_loop_ctx();
 
         if let Some(init_stmt) = init {
             self.check_statement(init_stmt)?;
@@ -428,6 +429,7 @@ impl crate::Analyzer {
             self.infer_expr_type(upd).map(|_| ())?;
         }
 
+        self.pop_loop_ctx();
         self.symbol_table.exit_scope();
         Ok(())
     }
@@ -444,7 +446,9 @@ impl crate::Analyzer {
         self.check_loop_condition(condition, "While")?;
 
         self.symbol_table.enter_scope(ScopeKind::Loop);
+        self.push_loop_ctx();
         let result = self.check_block(body);
+        self.pop_loop_ctx();
         self.symbol_table.exit_scope();
         result
     }
@@ -457,7 +461,9 @@ impl crate::Analyzer {
         condition: &mut axle_ast::Expression,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
+        self.push_loop_ctx();
         let body_result = self.check_block(body);
+        self.pop_loop_ctx();
         self.symbol_table.exit_scope();
 
         // Analyze condition AFTER exiting loop scope so identifier types are recorded
@@ -495,6 +501,7 @@ impl crate::Analyzer {
         body: &mut Block,
     ) -> SemanticResult<()> {
         self.symbol_table.enter_scope(ScopeKind::Loop);
+        self.push_loop_ctx();
         // Type-check iterable and infer element type
         let iterable_span = iterable.span;
         let iterable_type = self.infer_expr_type(iterable)?;
@@ -536,6 +543,7 @@ impl crate::Analyzer {
         }
 
         self.check_block(body)?;
+        self.pop_loop_ctx();
         self.symbol_table.exit_scope();
         Ok(())
     }
