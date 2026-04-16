@@ -7,6 +7,24 @@ use axle_ast::{ClassDecl, ClassMember, Expression, StructDecl};
 use axle_common::abi::fn_name;
 use inkwell::values::BasicValueEnum;
 
+/// Mangle an Axle type name into a module-qualified LLVM type name.
+///
+/// `struct Point` declared in module `axle_main` becomes the LLVM type
+/// `axle_main::Point`. Two modules defining the same `struct Point`
+/// therefore produce distinct LLVM types, fixing the cross-module
+/// collision described in BUG-C6 of the audit.
+///
+/// When the module name is empty (shouldn't happen in practice, but
+/// cheap to guard) we return the bare name so behaviour matches the
+/// pre-T7 codepath.
+pub(crate) fn mangle_type_name(module_name: &str, type_name: &str) -> String {
+    if module_name.is_empty() {
+        type_name.to_string()
+    } else {
+        format!("{}::{}", module_name, type_name)
+    }
+}
+
 impl<'ctx> Codegen<'ctx> {
     /// Declare a struct type: create LLVM struct type and register it.
     pub fn declare_struct_type(&mut self, s: &StructDecl) -> Result<(), CodegenError> {
@@ -18,11 +36,15 @@ impl<'ctx> Codegen<'ctx> {
             .collect();
         let field_types = field_types?;
 
-        // Create opaque struct type and set body
-        let struct_type = self.context.opaque_struct_type(&s.name);
+        // LLVM type name is mangled with the module name to avoid
+        // cross-module collisions (BUG-C6 of the audit). The TypeMapper
+        // still keys on the bare Axle name, so lookups and callers
+        // remain source-level.
+        let mangled = mangle_type_name(self.module.get_name().to_str().unwrap_or(""), &s.name);
+        let struct_type = self.context.opaque_struct_type(&mangled);
         struct_type.set_body(&field_types, false); // false = not packed
 
-        // Register in type mapper
+        // Register in type mapper under the Axle-visible name.
         self.type_mapper
             .register_struct(s.name.clone(), struct_type);
 
@@ -55,8 +77,9 @@ impl<'ctx> Codegen<'ctx> {
             }
         }
 
-        // Create opaque struct type and set body
-        let struct_type = self.context.opaque_struct_type(&c.name);
+        // Mangled LLVM name; TypeMapper still keys on the bare class name.
+        let mangled = mangle_type_name(self.module.get_name().to_str().unwrap_or(""), &c.name);
+        let struct_type = self.context.opaque_struct_type(&mangled);
         struct_type.set_body(&field_types, false);
 
         // Register in type mapper
