@@ -10,13 +10,15 @@ use axle_ast::{DeclarationKind, Program};
 use axle_common::NodeId;
 
 impl crate::Analyzer {
-    /// Pass 5 entry point — lift parameter ownership metadata.
+    /// Pass 5 entry point — lift parameter ownership metadata + run
+    /// the current ownership checks (move analysis on `own<T>` params).
     pub(crate) fn run_ownership_pass(&mut self, program: &Program) -> SemanticResult<()> {
         for decl in &program.declarations {
             if let DeclarationKind::Function(func) = &decl.kind {
                 collect_function_param_kinds(func, &mut self.ownership_map);
             }
         }
+        self.check_owned_params(program)?;
         Ok(())
     }
 }

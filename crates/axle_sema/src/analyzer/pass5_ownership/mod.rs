@@ -12,3 +12,4 @@
 //! without re-walking the AST.
 
 pub mod param_kinds;
+pub mod move_analysis;

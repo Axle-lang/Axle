@@ -1759,6 +1759,31 @@ mod comprehensive_tests {
         assert!(result.is_ok(), "expected ok, got {:?}", result);
     }
 
+    /// G2: using an `own<T>` parameter twice must produce a semantic error
+    /// (ownership consumed more than once).
+    #[test]
+    fn test_owned_param_used_twice_rejected() {
+        let result = analyze_code(
+            "fn take(x : own<i32>) : void { let a : i32 = x; let b : i32 = x; }"
+        );
+        assert!(result.is_err(), "expected an ownership error, got {:?}", result);
+        let errs = result.unwrap_err();
+        assert!(
+            errs.iter().any(|e| e.message.contains("own<") || e.message.contains("ownership")),
+            "expected an ownership-related error in {:?}",
+            errs
+        );
+    }
+
+    /// G2: using an `own<T>` parameter exactly once is fine.
+    #[test]
+    fn test_owned_param_used_once_ok() {
+        let result = analyze_code(
+            "fn take(x : own<i32>) : void { let a : i32 = x; }"
+        );
+        assert!(result.is_ok(), "expected ok, got {:?}", result);
+    }
+
     #[test]
     fn test_field_resolution_populated_for_field_access() {
         let tp = analyze_code(
