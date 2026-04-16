@@ -24,12 +24,15 @@ pub mod iter_element;
 pub mod builtins;
 #[path = "analyzer/pass2_resolution/mod.rs"]
 pub mod pass2_resolution;
+#[path = "analyzer/context.rs"]
+pub mod context;
 
 use crate::{
     NodeKey, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
     TypedProgram,
 };
 use crate::ir::{CallGraph, FieldResolution};
+use crate::analyzer::context::{FunctionCtx, ThrowCtx};
 use axle_ast::{AxleType, Mutability, Program};
 use std::collections::HashMap;
 
@@ -49,12 +52,12 @@ pub struct Analyzer {
     /// Maps each visited expression node (by span start offset) to its inferred type.
     pub(crate) type_map: HashMap<NodeKey, AxleType>,
     pub(crate) errors: Vec<SemanticError>,
-    /// Return type of the function currently being type-checked, or `None` at
-    /// global scope.
-    pub(crate) current_function_return_type: Option<AxleType>,
-    /// Whether we're currently inside a `throw` expression context.
-    /// In this context, undefined function calls are treated as implicit exception constructors.
-    pub(crate) in_throw_context: bool,
+    /// Enclosing-function contexts (top = innermost function being analysed).
+    /// Empty at global scope. See [`FunctionCtx`](context::FunctionCtx).
+    pub(crate) function_ctx_stack: Vec<FunctionCtx>,
+    /// Enclosing `throw` expression contexts. When non-empty, undefined
+    /// function calls are tolerated as implicit exception constructors.
+    pub(crate) throw_ctx_stack: Vec<ThrowCtx>,
     /// Call graph populated during Pass 2 (one entry per FunctionCall NodeId).
     pub(crate) call_graph: CallGraph,
     /// Field resolution populated during Pass 2 (one entry per FieldAccess NodeId).
@@ -79,11 +82,41 @@ impl Analyzer {
             symbol_table,
             type_map: HashMap::new(),
             errors: Vec::new(),
-            current_function_return_type: None,
-            in_throw_context: false,
+            function_ctx_stack: Vec::new(),
+            throw_ctx_stack: Vec::new(),
             call_graph: CallGraph::new(),
             field_resolution: FieldResolution::new(),
         }
+    }
+
+    /// Push a new function-context frame (entering a function body).
+    pub(crate) fn push_function_ctx(&mut self, return_type: AxleType) {
+        self.function_ctx_stack.push(FunctionCtx { return_type });
+    }
+
+    /// Pop the innermost function-context frame.
+    pub(crate) fn pop_function_ctx(&mut self) {
+        self.function_ctx_stack.pop();
+    }
+
+    /// Return type expected by the currently-analysed function, if any.
+    pub(crate) fn current_return_type(&self) -> Option<&AxleType> {
+        self.function_ctx_stack.last().map(|f| &f.return_type)
+    }
+
+    /// Enter a `throw` expression context.
+    pub(crate) fn push_throw_ctx(&mut self) {
+        self.throw_ctx_stack.push(ThrowCtx);
+    }
+
+    /// Leave the innermost `throw` expression context.
+    pub(crate) fn pop_throw_ctx(&mut self) {
+        self.throw_ctx_stack.pop();
+    }
+
+    /// True when at least one `throw` context frame is active.
+    pub(crate) fn in_throw_context(&self) -> bool {
+        !self.throw_ctx_stack.is_empty()
     }
 
     /// Register function parameters in the current scope, failing on duplicates.

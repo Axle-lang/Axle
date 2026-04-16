@@ -27,7 +27,7 @@ impl crate::Analyzer {
     /// Type-check a single function declaration: open a named scope, bind
     /// parameters, check the body, then restore the enclosing context.
     fn check_function_body(&mut self, func: &mut axle_ast::FunctionDecl, decl_span: axle_ast::Span) -> SemanticResult<()> {
-        self.current_function_return_type = Some(func.return_type.clone());
+        self.push_function_ctx(func.return_type.clone());
         // Use a named function scope so `current_function()` resolves correctly.
         self.symbol_table.enter_function_scope(func.name.clone());
 
@@ -83,7 +83,7 @@ impl crate::Analyzer {
 
         // Close the function scope: codegen does not read SymbolTable after analyze()
         self.symbol_table.exit_scope();
-        self.current_function_return_type = None;
+        self.pop_function_ctx();
         Ok(())
     }
 
@@ -170,11 +170,11 @@ impl crate::Analyzer {
             }
             StatementKind::Throw(expr) => {
                 // Set throw context so undefined exception constructors don't produce errors
-                self.in_throw_context = true;
+                self.push_throw_ctx();
                 if let Err(e) = self.infer_expr_type(expr) {
                     self.errors.extend(e);
                 }
-                self.in_throw_context = false;
+                self.pop_throw_ctx();
                 Ok(())
             }
             StatementKind::Defer(inner) => {
@@ -381,16 +381,17 @@ impl crate::Analyzer {
         if let Some(expr) = expr_opt {
             let expr_span = expr.span;
             let expr_type = self.infer_expr_type(expr)?;
-            if let Some(return_type) = &self.current_function_return_type {
+            if let Some(return_type) = self.current_return_type() {
                 if !TypeChecker::is_assignable(return_type, &expr_type) {
+                    let expected = return_type.to_string();
                     self.errors.push(SemanticError::return_type_mismatch(
-                        return_type.to_string(),
+                        expected,
                         expr_type.to_string(),
                         expr_span,
                     ));
                 }
             }
-        } else if let Some(return_type) = &self.current_function_return_type {
+        } else if let Some(return_type) = self.current_return_type() {
             if *return_type != AxleType::Void {
                 self.errors.push(SemanticError::new(
                     crate::error::ErrorCode::E0009,

@@ -1741,6 +1741,24 @@ mod comprehensive_tests {
         }
     }
 
+    /// E1 regression: the outer function's return-type must be restored
+    /// after a nested function has been analysed. Before E1, the flat
+    /// `current_function_return_type: Option<AxleType>` was overwritten
+    /// by the nested function and left `None` for the outer body.
+    #[test]
+    fn test_nested_function_preserves_outer_return_type() {
+        // Outer returns i32, inner returns void; the outer `return 1;` must
+        // still validate as i32 even though inner was analysed in between.
+        let result = analyze_code(
+            "fn outer() : i32 { \
+               fn inner() : void { } \
+               inner(); \
+               return 1; \
+             }"
+        );
+        assert!(result.is_ok(), "expected ok, got {:?}", result);
+    }
+
     #[test]
     fn test_field_resolution_populated_for_field_access() {
         let tp = analyze_code(

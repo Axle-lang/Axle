@@ -134,7 +134,7 @@ impl crate::Analyzer {
                     callee_span,
                 )]),
             }
-        } else if !self.in_throw_context {
+        } else if !self.in_throw_context() {
             Err(vec![SemanticError::undefined_variable(
                 func_name,
                 callee_span,

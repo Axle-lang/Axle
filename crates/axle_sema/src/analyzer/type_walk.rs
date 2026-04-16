@@ -317,11 +317,11 @@ impl crate::Analyzer {
                 Ok(())
             }
             StatementKind::Throw(expr) => {
-                self.in_throw_context = true;
+                self.push_throw_ctx();
                 if let Err(e) = self.infer_expr_type(expr) {
                     self.errors.extend(e);
                 }
-                self.in_throw_context = false;
+                self.pop_throw_ctx();
                 Ok(())
             }
             // Nested blocks and loops: recurse into their bodies and conditions to infer types within
