@@ -1,20 +1,38 @@
 //! Variable scope stack — manages variable bindings with proper shadowing.
 //!
-//! This module provides a stack-based scope system where each scope frame
-//! is a HashMap of variable names → LLVM pointers (allocas).
-//! This supports proper variable shadowing and scope isolation.
+//! Each scope frame maps `name → VariableBinding` so callers can recover
+//! the Axle type of a variable directly from the scope, without having
+//! to re-resolve it through `Expression.resolved_type` or the type_map.
+//! This is the codegen side of BUG-S9 in the audit.
+//!
+//! The primary lookup API returns the full binding. A convenience
+//! [`ScopeStack::lookup`] returning only the `PointerValue` is kept for
+//! call sites that only need the alloca; it simply drills into the
+//! binding for the pointer.
 
 use crate::error::CodegenError;
+use axle_ast::{AxleType, Mutability};
 use axle_common::Span;
 use inkwell::values::PointerValue;
 use std::collections::HashMap;
 
-/// Stack of variable scopes. Each frame is a HashMap of name → pointer.
-/// Scopes follow lexical nesting: inner scopes can shadow outer names.
+/// Full binding information for a variable in scope.
+#[derive(Clone)]
+pub struct VariableBinding<'ctx> {
+    /// LLVM alloca (or equivalent pointer) holding the variable's storage.
+    pub alloca: PointerValue<'ctx>,
+    /// Axle type of the variable — avoids a separate type lookup at every
+    /// identifier-load site (BUG-S9).
+    pub ty: AxleType,
+    /// Mutability qualifier (Const / Mutable) — drives `=` legality.
+    pub mutability: Mutability,
+}
+
+/// Stack of variable scopes. Each frame maps `name → VariableBinding`.
 pub struct ScopeStack<'ctx> {
     /// Stack of scope frames; frames.is_empty() is an error state.
-    /// frames[0] is the global scope, frames.last() is current scope.
-    frames: Vec<HashMap<String, PointerValue<'ctx>>>,
+    /// frames[0] is the global scope, frames.last() is the current scope.
+    frames: Vec<HashMap<String, VariableBinding<'ctx>>>,
 }
 
 impl<'ctx> ScopeStack<'ctx> {
@@ -31,8 +49,8 @@ impl<'ctx> ScopeStack<'ctx> {
     }
 
     /// Pop the current scope frame (e.g., on block exit).
-    /// Returns the popped frame or None if only global frame remains.
-    pub(crate) fn pop(&mut self) -> Option<HashMap<String, PointerValue<'ctx>>> {
+    /// Returns the popped frame or None if only the global frame remains.
+    pub(crate) fn pop(&mut self) -> Option<HashMap<String, VariableBinding<'ctx>>> {
         if self.frames.len() > 1 {
             self.frames.pop()
         } else {
@@ -40,21 +58,40 @@ impl<'ctx> ScopeStack<'ctx> {
         }
     }
 
-    /// Define a variable in the current (top) scope frame.
-    /// If the name already exists in the current frame, it is overwritten
-    /// (allowing redefinition within a scope, though sema should prevent this).
+    /// Legacy helper: define a variable by pointer only.
+    ///
+    /// Stores an `Inferred` placeholder type and `Const` mutability. New
+    /// call sites should prefer [`Self::define_binding`] so type info is
+    /// visible without re-lookup.
     pub(crate) fn define(&mut self, name: String, ptr: PointerValue<'ctx>) {
+        self.define_binding(
+            name,
+            VariableBinding {
+                alloca: ptr,
+                ty: AxleType::Inferred,
+                mutability: Mutability::Mutable,
+            },
+        );
+    }
+
+    /// Define a variable with its full binding information.
+    pub(crate) fn define_binding(&mut self, name: String, binding: VariableBinding<'ctx>) {
         if let Some(frame) = self.frames.last_mut() {
-            frame.insert(name, ptr);
+            frame.insert(name, binding);
         }
     }
 
     /// Look up a variable, searching from the current scope up to global.
     /// Returns the first match found (innermost scope takes precedence).
     pub(crate) fn lookup(&self, name: &str) -> Option<PointerValue<'ctx>> {
+        self.lookup_binding(name).map(|b| b.alloca)
+    }
+
+    /// Look up the full binding for a variable.
+    pub(crate) fn lookup_binding(&self, name: &str) -> Option<&VariableBinding<'ctx>> {
         for frame in self.frames.iter().rev() {
-            if let Some(&ptr) = frame.get(name) {
-                return Some(ptr);
+            if let Some(b) = frame.get(name) {
+                return Some(b);
             }
         }
         None
@@ -73,6 +110,20 @@ impl<'ctx> ScopeStack<'ctx> {
             })
     }
 
+    /// Look up a full binding, returning an error if not found.
+    #[allow(dead_code)]
+    pub(crate) fn lookup_binding_required(
+        &self,
+        name: &str,
+        span: Span,
+    ) -> Result<&VariableBinding<'ctx>, CodegenError> {
+        self.lookup_binding(name)
+            .ok_or_else(|| CodegenError::UndefinedVariable {
+                variable_name: name.to_string(),
+                span,
+            })
+    }
+
     /// Return the depth of the scope stack (useful for debugging).
     pub(crate) fn depth(&self) -> usize {
         self.frames.len()
@@ -82,6 +133,14 @@ impl<'ctx> ScopeStack<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn make_binding<'ctx>(ptr: PointerValue<'ctx>, ty: AxleType) -> VariableBinding<'ctx> {
+        VariableBinding {
+            alloca: ptr,
+            ty,
+            mutability: Mutability::Mutable,
+        }
+    }
 
     /// Test basic variable definition and lookup.
     #[test]
@@ -97,26 +156,22 @@ mod tests {
         let builder = context.create_builder();
         builder.position_at_end(entry_bb);
 
-        // Create a dummy PointerValue via alloca
         let dummy_val = builder
             .build_alloca(i32_type, "x")
             .map_err(|_| ())
-            .unwrap()
-            .into();
+            .unwrap();
 
         let mut scope: ScopeStack = ScopeStack::new();
-        scope.define("x".to_string(), dummy_val);
-
-        // Lookup should find the defined variable
-        let result = scope.lookup("x");
-        assert!(
-            result.is_some(),
-            "Variable 'x' should be found after define"
+        scope.define_binding(
+            "x".to_string(),
+            make_binding(dummy_val, AxleType::I32),
         );
 
-        // Lookup an undefined variable should return None
-        let result = scope.lookup("undefined");
-        assert!(result.is_none(), "Undefined variable should not be found");
+        assert!(scope.lookup("x").is_some());
+        assert!(scope.lookup("undefined").is_none());
+
+        let b = scope.lookup_binding("x").unwrap();
+        assert_eq!(b.ty, AxleType::I32);
     }
 
     /// Test that shadowing works correctly.
@@ -133,49 +188,25 @@ mod tests {
         let builder = context.create_builder();
         builder.position_at_end(entry_bb);
 
-        // Create two PointerValues via alloca
         let val1 = builder
             .build_alloca(i32_type, "x_outer")
             .map_err(|_| ())
-            .unwrap()
-            .into();
+            .unwrap();
         let val2 = builder
             .build_alloca(i32_type, "x_inner")
             .map_err(|_| ())
-            .unwrap()
-            .into();
+            .unwrap();
 
         let mut scope: ScopeStack = ScopeStack::new();
-        scope.define("x".to_string(), val1);
+        scope.define_binding("x".to_string(), make_binding(val1, AxleType::I32));
+        assert!(scope.lookup("x").is_some());
 
-        // First lookup should return val1
-        let result1 = scope.lookup("x");
-        assert!(
-            result1.is_some(),
-            "Variable 'x' should be found in outer scope"
-        );
-
-        // Push new scope and shadow 'x'
         scope.push();
-        scope.define("x".to_string(), val2);
+        scope.define_binding("x".to_string(), make_binding(val2, AxleType::I64));
+        assert_eq!(scope.lookup_binding("x").unwrap().ty, AxleType::I64);
 
-        // Lookup should find val2 (inner scope)
-        let result2 = scope.lookup("x");
-        assert!(
-            result2.is_some(),
-            "Variable 'x' should be found in inner scope"
-        );
-
-        // Pop inner scope
-        let pop_result = scope.pop();
-        assert!(pop_result.is_some(), "Pop should succeed");
-
-        // Lookup should find val1 again (outer scope)
-        let result3 = scope.lookup("x");
-        assert!(
-            result3.is_some(),
-            "Variable 'x' should be found back in outer scope after pop"
-        );
+        scope.pop();
+        assert_eq!(scope.lookup_binding("x").unwrap().ty, AxleType::I32);
     }
 
     /// Test push and pop frame management.

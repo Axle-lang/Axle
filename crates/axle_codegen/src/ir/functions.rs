@@ -95,7 +95,20 @@ impl<'ctx> Codegen<'ctx> {
                 .build_store(alloca, param_value)
                 .map_err(|_| llvm_err(error_messages::ERR_FAILED_STORE_PARAMETER))?;
 
-            self.scope.define(param.name.clone(), alloca);
+            // Bind with full info: parameter type + mutability derived
+            // from the ownership qualifier (mut<T> → Mutable).
+            let mutability = match param.ownership {
+                axle_ast::OwnershipKind::Mutable => axle_ast::Mutability::Mutable,
+                _ => axle_ast::Mutability::Const,
+            };
+            self.scope.define_binding(
+                param.name.clone(),
+                crate::scope::VariableBinding {
+                    alloca,
+                    ty: param.param_type.clone(),
+                    mutability,
+                },
+            );
         }
         Ok(())
     }

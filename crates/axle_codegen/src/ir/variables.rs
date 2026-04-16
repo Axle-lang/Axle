@@ -65,7 +65,16 @@ impl<'ctx> Codegen<'ctx> {
                 .map_err(|_| llvm_err(error_messages::ERR_STORE_VAR_INIT))?;
         }
 
-        self.scope.define(var.name.clone(), alloca);
+        // Store the full binding so identifier-load sites don't need to
+        // re-resolve the variable's type via get_expr_type.
+        self.scope.define_binding(
+            var.name.clone(),
+            crate::scope::VariableBinding {
+                alloca,
+                ty: alloca_type.clone(),
+                mutability: var.mutability.clone(),
+            },
+        );
         Ok(())
     }
 
