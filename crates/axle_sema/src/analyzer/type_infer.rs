@@ -101,11 +101,128 @@ impl crate::Analyzer {
                 }
                 Ok(AxleType::Void)
             }
-            // Catch-all for expression kinds deferred to later phases:
-            // - Lambda functions (Phase 14: Generics)
-            // - Spawn/await details (Phase 07: Concurrency)
-            // - Other unimplemented variants
-            _ => Ok(AxleType::Inferred),
+
+            // === Expression kinds that walk a sub-expression and adopt its type.
+            ExpressionKind::SafeFieldAccess { object, field } => {
+                let field = field.clone();
+                let obj_type = self.infer_expr_type(object)?;
+                let resolved =
+                    resolve_field_full(
+                        &field,
+                        &obj_type,
+                        &self.symbol_table,
+                        expr_span,
+                    )?;
+                let field_type = resolved.field_type.clone();
+                self.field_resolution.insert(expr_id, resolved);
+                Ok(AxleType::Nullable(Box::new(field_type)))
+            }
+            ExpressionKind::Cast { expr: inner, target_type } => {
+                let target_type = target_type.clone();
+                let _ = self.infer_expr_type(inner)?;
+                Ok(target_type)
+            }
+            ExpressionKind::TypeCheck { expr: inner, .. }
+            | ExpressionKind::TypeCheckNot { expr: inner, .. } => {
+                let _ = self.infer_expr_type(inner)?;
+                Ok(AxleType::Boolean)
+            }
+            ExpressionKind::AddressOf(inner) => {
+                let ty = self.infer_expr_type(inner)?;
+                Ok(AxleType::Pointer(Box::new(ty)))
+            }
+            ExpressionKind::Dereference(inner) => {
+                let ty = self.infer_expr_type(inner)?;
+                match ty {
+                    AxleType::Pointer(t) => Ok(*t),
+                    _ => Ok(AxleType::Inferred),
+                }
+            }
+            ExpressionKind::CompoundAssignment { target, value, .. } => {
+                let _ = self.infer_expr_type(target)?;
+                self.infer_expr_type(value)
+            }
+            ExpressionKind::PostIncrement(inner)
+            | ExpressionKind::PostDecrement(inner)
+            | ExpressionKind::PreIncrement(inner)
+            | ExpressionKind::PreDecrement(inner) => self.infer_expr_type(inner),
+            ExpressionKind::Spawn(inner) => {
+                let inner_ty = self.infer_expr_type(inner)?;
+                Ok(AxleType::Future(Box::new(inner_ty)))
+            }
+            ExpressionKind::AsyncBlock(block) => {
+                for stmt in &mut block.statements {
+                    self.check_statement(stmt)?;
+                }
+                Ok(AxleType::Inferred)
+            }
+            ExpressionKind::MethodCall { object, args, .. } => {
+                let _ = self.infer_expr_type(object)?;
+                for arg in args.iter_mut() {
+                    self.infer_expr_type(arg).map(|_| ())?;
+                }
+                Ok(AxleType::Inferred)
+            }
+            ExpressionKind::ScopedPath { namespace, .. } => {
+                let _ = self.infer_expr_type(namespace)?;
+                Ok(AxleType::Inferred)
+            }
+            ExpressionKind::StructInit { name, fields } => {
+                let name = name.clone();
+                for field in fields.iter_mut() {
+                    self.infer_expr_type(&mut field.value).map(|_| ())?;
+                }
+                Ok(AxleType::Named {
+                    name,
+                    generic_args: vec![],
+                })
+            }
+            ExpressionKind::TupleInit(elements) => {
+                // Walk sub-expressions so their resolved_type is set,
+                // but leave the tuple's own type as Inferred — the
+                // current type system has no integer-widening rule, so
+                // binding precisely would mis-reject `(1, 2)` against a
+                // declared `(i64, i64)`. Tighten in a follow-up.
+                for e in elements.iter_mut() {
+                    self.infer_expr_type(e).map(|_| ())?;
+                }
+                Ok(AxleType::Inferred)
+            }
+            ExpressionKind::Lambda { .. } => {
+                // TODO(Phase 14 Generics): walk the lambda body and
+                // synthesise a Function type. For now we leave the body
+                // un-walked and return Inferred.
+                Ok(AxleType::Inferred)
+            }
+            ExpressionKind::This => {
+                // Resolve `this` from the enclosing class context when
+                // available; otherwise fall back to Inferred (caught
+                // downstream).
+                if let Some(class_name) = self.current_class_name() {
+                    Ok(AxleType::Pointer(Box::new(AxleType::Named {
+                        name: class_name.to_string(),
+                        generic_args: vec![],
+                    })))
+                } else {
+                    Ok(AxleType::Inferred)
+                }
+            }
+
+            // === Compiler-inserted nodes. Pass 5 is the only producer;
+            //     Pass 2 should never see them. Still exhaustive so a
+            //     future pass synthesising one of these at the wrong
+            //     time doesn't silently pass here.
+            ExpressionKind::ArenaAllocate { class_name, .. } => {
+                Ok(AxleType::Pointer(Box::new(AxleType::Named {
+                    name: class_name.clone(),
+                    generic_args: vec![],
+                })))
+            }
+            ExpressionKind::RefcountIncrement { object }
+            | ExpressionKind::RefcountDecrement { object } => self.infer_expr_type(object),
+
+            // === Parser-produced error placeholder — already reported.
+            ExpressionKind::Error => Ok(AxleType::Error),
         }
     }
 
