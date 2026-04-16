@@ -266,9 +266,6 @@ impl crate::Analyzer {
                         }
                     }
 
-                    // Record in type_map for codegen lookups
-                    self.record_variable_in_type_map(v, &var_type);
-
                     let symbol = crate::Symbol {
                         name: v.name.clone(),
                         kind: crate::SymbolKind::Variable,
@@ -282,13 +279,8 @@ impl crate::Analyzer {
                         self.errors.extend(e);
                     }
                 } else {
-                    // Variable already defined in Pass 2, but we need to record it in the type_map
-                    // for Pass 3 (which has separate scope instances from Pass 2)
-                    if let Some(symbol) = self.symbol_table.lookup(&v.name) {
-                        self.record_variable_in_type_map(v, &symbol.symbol_type);
-                    }
-
-                    // Infer initializer type for type checking
+                    // Variable already defined in Pass 2: just walk the
+                    // initializer so its sub-expressions get resolved_type.
                     if let Some(initializer) = &mut v.initializer {
                         if let Err(e) = self.infer_expr_type(initializer) {
                             self.errors.extend(e);

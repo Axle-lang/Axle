@@ -47,7 +47,7 @@ fn collect_samples() -> Vec<(String, PathBuf)> {
 #[test]
 fn test_codegen_compile_pass_samples() {
     use axle_ast::tokenize;
-    use axle_codegen::compile_program_with_types;
+    use axle_codegen::compile_program;
     use axle_parser::Parser;
     use axle_sema::analyze;
 
@@ -72,10 +72,12 @@ fn test_codegen_compile_pass_samples() {
                             Ok(program) => {
                                 match analyze(&program) {
                                     Ok(typed_program) => {
-                                        match compile_program_with_types(
-                                            &program,
+                                        // Feed codegen the sema-annotated AST
+                                        // (typed_program.program) — NOT the raw
+                                        // parser output, which lacks resolved_type.
+                                        match compile_program(
+                                            &typed_program.program,
                                             "sample",
-                                            &typed_program.type_map,
                                         ) {
                                             Ok(_) => {
                                                 println!("✓ {}", name);

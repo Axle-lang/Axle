@@ -16,25 +16,18 @@ pub use emit::{ir_to_binary, module_to_binary};
 pub use error::CodegenError;
 pub use target::{Arch, Platform, TargetSpec};
 
-use axle_ast::{AxleType, Program};
-use axle_common::NodeKey;
+use axle_ast::Program;
 use inkwell::context::Context;
-use std::collections::HashMap;
 use std::path::Path;
 
-/// Compile an Axle program to LLVM IR.
+/// Compile an Axle program (already annotated by sema) to LLVM IR.
+///
+/// The program must carry `Expression.resolved_type` populated by
+/// `axle_sema::analyze`. Codegen no longer accepts a span-keyed
+/// type_map — that legacy index was removed in Phase F.
 pub fn compile_program(program: &Program, module_name: &str) -> Result<String, Vec<CodegenError>> {
-    compile_program_with_types(program, module_name, &HashMap::new())
-}
-
-/// Compile an Axle program with type map information from semantic analysis.
-pub fn compile_program_with_types(
-    program: &Program,
-    module_name: &str,
-    type_map: &HashMap<NodeKey, AxleType>,
-) -> Result<String, Vec<CodegenError>> {
     let context = Context::create();
-    let mut codegen = Codegen::new_with_types(&context, module_name, type_map.clone());
+    let mut codegen = Codegen::new(&context, module_name);
     codegen.compile_to_ir(program)
 }
 
@@ -42,11 +35,10 @@ pub fn compile_program_with_types(
 pub fn compile_and_emit(
     program: &Program,
     module_name: &str,
-    type_map: &HashMap<NodeKey, AxleType>,
     output: &Path,
 ) -> Result<(), Vec<CodegenError>> {
     let context = Context::create();
-    let mut codegen = Codegen::new_with_types(&context, module_name, type_map.clone());
+    let mut codegen = Codegen::new(&context, module_name);
     codegen.compile(program)?;
     codegen.verify().map_err(|e| vec![e])?;
     module_to_binary(&context, codegen.module(), output).map_err(|e| {

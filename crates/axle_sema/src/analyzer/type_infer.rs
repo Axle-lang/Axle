@@ -3,7 +3,7 @@
 //! Contains all expression type inference helpers (infer_expr_type, check_binary_op, etc.)
 //! and Pass 3 which walks the AST to populate the type_map for codegen lookups.
 
-use crate::{NodeKey, SemanticError, SemanticResult, SymbolKind, TypeChecker};
+use crate::{SemanticError, SemanticResult, SymbolKind, TypeChecker};
 use crate::analyzer::pass2_resolution::{
     expr_binary_arith, expr_binary_bitwise, expr_binary_cmp, expr_binary_logic,
     expr_binary_range, expr_field_access::resolve_field_full, expr_index_access,
@@ -16,48 +16,20 @@ use axle_ast::{
 
 /// Type inference implementation.
 impl crate::Analyzer {
-    /// Infer the type of an expression, record it on the AST node, and (for
-    /// backwards compatibility) also record it in the span-keyed type_map.
+    /// Infer the type of an expression and record it on the AST node.
     ///
-    /// The primary source of truth is `expr.resolved_type` (written for every
-    /// visited expression kind). The parallel `type_map` is only written for
-    /// "simple" expression kinds whose spans never collide with sub-expressions;
-    /// it will be deleted in Phase F of the rearchitecture plan.
+    /// Since Phase F, the AST node's `resolved_type` is the only source of
+    /// truth — the legacy span-keyed type_map is gone.
     ///
     /// Returns the inferred [`AxleType`] for the expression, or a list of
     /// semantic errors if type inference fails.
     pub(crate) fn infer_expr_type(&mut self, expr: &mut Expression) -> SemanticResult<AxleType> {
         let ty = self.infer_expr_type_inner(expr)?;
-
-        // Primary: write on the AST node itself — no span collisions possible.
         expr.resolved_type = Some(ty.clone());
-
-        // Legacy parallel map (BUG-S1 workaround) kept only for "simple" kinds whose
-        // span.start never collides with a sub-expression. Removed in Phase F.
-        let should_record = matches!(
-            &expr.kind,
-            ExpressionKind::IntLiteral(_)
-                | ExpressionKind::FloatLiteral(_)
-                | ExpressionKind::StringLiteral(_)
-                | ExpressionKind::StringInterpolation(_)
-                | ExpressionKind::BoolLiteral(_)
-                | ExpressionKind::CharLiteral(_)
-                | ExpressionKind::NullLiteral
-                | ExpressionKind::Identifier(_)
-                | ExpressionKind::FunctionCall { .. }
-                | ExpressionKind::ArrayInit(_)
-                | ExpressionKind::Malloc { .. }
-        );
-
-        if should_record {
-            self.type_map
-                .insert(NodeKey::new(expr.span.start), ty.clone());
-        }
-
         Ok(ty)
     }
 
-    /// Inner dispatch for expression type inference (does not write type_map).
+    /// Inner dispatch for expression type inference.
     fn infer_expr_type_inner(&mut self, expr: &mut Expression) -> SemanticResult<AxleType> {
         let expr_span = expr.span;
         let expr_id = expr.id;

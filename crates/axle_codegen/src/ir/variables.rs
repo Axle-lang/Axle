@@ -6,21 +6,24 @@ use crate::codegen::Codegen;
 use crate::error::{internal_err, llvm_err, CodegenError};
 use crate::ir::error_messages;
 use axle_ast::{Expression, Statement};
-use axle_common::NodeKey;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> Codegen<'ctx> {
-    /// Look up inferred type for a variable from type_map.
+    /// Fetch the inferred type for a variable declaration from its
+    /// initializer's `resolved_type` (populated by sema).
     fn lookup_inferred_type(
         &self,
-        var_name: &str,
-        span: axle_common::Span,
+        var: &axle_ast::declaration::VariableDecl,
     ) -> Result<axle_ast::AxleType, CodegenError> {
-        let key = NodeKey::new(span.start);
-        self.type_map.get(&key).cloned().ok_or(internal_err(format!(
-            "Type for variable '{}' not found in type_map at span {:?}",
-            var_name, span
-        )))
+        var.initializer
+            .as_ref()
+            .and_then(|init| init.resolved_type.clone())
+            .ok_or_else(|| {
+                internal_err(format!(
+                    "Type for variable '{}' could not be inferred: initializer has no resolved_type",
+                    var.name
+                ))
+            })
     }
 
     /// Codegen for variable declarations with optional initialization.
@@ -31,15 +34,15 @@ impl<'ctx> Codegen<'ctx> {
         // Get variable type - explicit type annotation takes precedence
         let var_type = if let Some(ty) = &var.var_type {
             if ty == &axle_ast::AxleType::Inferred {
-                // Type is inferred, look it up from type_map
-                self.lookup_inferred_type(&var.name, var.span)?
+                // Type is inferred: read it off the initializer's resolved_type.
+                self.lookup_inferred_type(var)?
             } else {
                 // Explicit type annotation - use it directly
                 ty.clone()
             }
         } else {
             // No type annotation, must infer from initializer
-            self.lookup_inferred_type(&var.name, var.span)?
+            self.lookup_inferred_type(var)?
         };
 
         // Class instances are reference types (like Java): store as pointer alloca.

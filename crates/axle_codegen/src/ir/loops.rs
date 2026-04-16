@@ -15,7 +15,6 @@ use crate::error::{llvm_err, CodegenError};
 use crate::ir::error_messages;
 use crate::ir::labels;
 use axle_ast::{ExpressionKind, ForPattern};
-use axle_common::NodeKey;
 
 impl<'ctx> Codegen<'ctx> {
     /// Codegen for while loops with break/continue support.
@@ -388,17 +387,15 @@ impl<'ctx> Codegen<'ctx> {
             _ => self.codegen_expression(iterable)?,
         };
 
-        // Get the array type from the expression's span in type_map
-        let array_type = self
-            .type_map
-            .get(&NodeKey::new(iterable.span.start))
-            .cloned()
-            .ok_or_else(|| CodegenError::Internal {
+        // Get the array type from the iterable's resolved_type (populated by sema).
+        let array_type = iterable.resolved_type.clone().ok_or_else(|| {
+            CodegenError::Internal {
                 message: format!(
-                    "No type recorded for for-of iterable at {:?}",
+                    "No resolved_type on for-of iterable at {:?}",
                     iterable.span
                 ),
-            })?;
+            }
+        })?;
 
         // Extract array length and element type
         let (elem_type, array_size) = match &array_type {
@@ -518,17 +515,15 @@ impl<'ctx> Codegen<'ctx> {
         // Evaluate the iterable (just to check type)
         let _array = self.codegen_expression(iterable)?;
 
-        // Get the array type from the expression's span in type_map
-        let array_type = self
-            .type_map
-            .get(&NodeKey::new(iterable.span.start))
-            .cloned()
-            .ok_or_else(|| CodegenError::Internal {
+        // Get the array type from the iterable's resolved_type.
+        let array_type = iterable.resolved_type.clone().ok_or_else(|| {
+            CodegenError::Internal {
                 message: format!(
-                    "No type recorded for for-in iterable at {:?}",
+                    "No resolved_type on for-in iterable at {:?}",
                     iterable.span
                 ),
-            })?;
+            }
+        })?;
 
         // Extract array length
         let array_size = match &array_type {

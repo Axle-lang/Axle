@@ -28,13 +28,12 @@ pub mod pass2_resolution;
 pub mod context;
 
 use crate::{
-    NodeKey, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
+    SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
     TypedProgram,
 };
 use crate::ir::{CallGraph, FieldResolution};
 use crate::analyzer::context::{FunctionCtx, ThrowCtx};
 use axle_ast::{AxleType, Mutability, Program};
-use std::collections::HashMap;
 
 /// Semantic analyzer for the Axle compiler.
 ///
@@ -49,8 +48,6 @@ use std::collections::HashMap;
 /// run all passes and obtain a [`TypedProgram`] or the accumulated errors.
 pub struct Analyzer {
     pub(crate) symbol_table: SymbolTable,
-    /// Maps each visited expression node (by span start offset) to its inferred type.
-    pub(crate) type_map: HashMap<NodeKey, AxleType>,
     pub(crate) errors: Vec<SemanticError>,
     /// Enclosing-function contexts (top = innermost function being analysed).
     /// Empty at global scope. See [`FunctionCtx`](context::FunctionCtx).
@@ -80,7 +77,6 @@ impl Analyzer {
         }
         Self {
             symbol_table,
-            type_map: HashMap::new(),
             errors: Vec::new(),
             function_ctx_stack: Vec::new(),
             throw_ctx_stack: Vec::new(),
@@ -224,9 +220,8 @@ impl Analyzer {
         self.check_exceptions(&program)?;
 
         if self.errors.is_empty() {
-            Ok(TypedProgram::with_aux(
+            Ok(TypedProgram::new(
                 program,
-                std::mem::take(&mut self.type_map),
                 std::mem::take(&mut self.call_graph),
                 std::mem::take(&mut self.field_resolution),
             ))

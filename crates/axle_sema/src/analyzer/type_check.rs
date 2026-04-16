@@ -5,7 +5,7 @@
 //! - Loop conditions are boolean
 //! - Variable initializers match declared types
 
-use crate::{NodeKey, ScopeKind, SemanticError, SemanticResult, Symbol, SymbolKind, TypeChecker};
+use crate::{ScopeKind, SemanticError, SemanticResult, Symbol, SymbolKind, TypeChecker};
 use axle_ast::{AxleType, Block, Mutability, Program, Statement, StatementKind};
 
 /// Pass 2 implementation: type-check statements and expressions.
@@ -254,7 +254,6 @@ impl crate::Analyzer {
         stmt_span: axle_ast::Span,
     ) -> SemanticResult<()> {
         let symbol_type = self.resolve_variable_type(v)?;
-        self.record_variable_in_type_map(v, &symbol_type);
         self.define_variable_symbol(v, symbol_type, stmt_span)
     }
 
@@ -313,40 +312,6 @@ impl crate::Analyzer {
         }
 
         Ok(symbol_type)
-    }
-
-    /// Record variable type in type_map for codegen lookups.
-    pub(crate) fn record_variable_in_type_map(&mut self, v: &axle_ast::VariableDecl, symbol_type: &AxleType) {
-        if symbol_type == &AxleType::Inferred {
-            return; // Cannot record inferred-but-unresolved types
-        }
-
-        // Store with variable declaration span for codegen_variable_decl lookup
-        self.type_map
-            .insert(NodeKey::new(v.span.start), symbol_type.clone());
-
-        // Store with initializer span ONLY for simple literals and identifiers.
-        // Avoid storing for complex expressions (field access, binary ops, etc.) to prevent
-        // span collisions where the variable type overwrites types of sub-expressions.
-        // Example: `let v: i32 = c.value` would otherwise store I32 at the span of `c.value`,
-        // causing the identifier "c" within that expression to be looked up as I32.
-        if let Some(init) = &v.initializer {
-            let is_simple = matches!(
-                &init.kind,
-                axle_ast::ExpressionKind::IntLiteral(_)
-                    | axle_ast::ExpressionKind::FloatLiteral(_)
-                    | axle_ast::ExpressionKind::StringLiteral(_)
-                    | axle_ast::ExpressionKind::CharLiteral(_)
-                    | axle_ast::ExpressionKind::BoolLiteral(_)
-                    | axle_ast::ExpressionKind::NullLiteral
-                    | axle_ast::ExpressionKind::Identifier(_)
-                    | axle_ast::ExpressionKind::ArrayInit(_)
-            );
-            if is_simple {
-                self.type_map
-                    .insert(NodeKey::new(init.span.start), symbol_type.clone());
-            }
-        }
     }
 
     /// Define the variable symbol in the symbol table.

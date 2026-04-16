@@ -18,7 +18,6 @@ use crate::scope::ScopeStack;
 use crate::target::TargetSpec;
 use crate::types::TypeMapper;
 use axle_ast::{AxleType, DeclarationKind, Program};
-use axle_common::NodeKey;
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -60,9 +59,6 @@ pub struct Codegen<'ctx> {
     pub(crate) runtime_fns: HashMap<String, FunctionValue<'ctx>>,
     /// String literal constants (deduplicated).
     pub(crate) string_constants: HashMap<String, GlobalValue<'ctx>>,
-    /// Type information from semantic analysis (span.start → resolved type).
-    pub(crate) type_map: HashMap<NodeKey, AxleType>,
-
     /// Currently codegen'd function (None at global scope).
     pub(crate) current_function: Option<FunctionValue<'ctx>>,
     /// Break/continue targets (stack for nested loops).
@@ -115,7 +111,6 @@ impl<'ctx> Codegen<'ctx> {
             functions: HashMap::new(),
             runtime_fns,
             string_constants: HashMap::new(),
-            type_map: HashMap::new(),
             current_function: None,
             loop_context: Vec::new(),
             defer_stack: vec![Vec::new()], // Start with one global defer frame
@@ -123,25 +118,6 @@ impl<'ctx> Codegen<'ctx> {
             pending_constructors: Vec::new(),
             current_param_types: HashMap::new(),
         }
-    }
-
-    /// Create a new code generator with preloaded type information.
-    ///
-    /// Use this when you have type information from semantic analysis and want to
-    /// set it up atomically instead of assigning after construction.
-    ///
-    /// # Arguments
-    /// * `context` - LLVM context
-    /// * `module_name` - Name for the generated module
-    /// * `type_map` - Type information from semantic analysis
-    pub fn new_with_types(
-        context: &'ctx Context,
-        module_name: &str,
-        type_map: HashMap<NodeKey, AxleType>,
-    ) -> Self {
-        let mut codegen = Self::new(context, module_name);
-        codegen.type_map = type_map;
-        codegen
     }
 
     /// Compile a program to LLVM IR via a four-pass approach.
@@ -280,12 +256,6 @@ impl<'ctx> Codegen<'ctx> {
             if let Some(ty) = self.current_param_types.get(name) {
                 return Ok(ty.clone());
             }
-        }
-
-        // 3) Legacy span-keyed type_map (to be removed in Phase F).
-        let key = NodeKey::new(expr.span.start);
-        if let Some(ty) = self.type_map.get(&key) {
-            return Ok(ty.clone());
         }
 
         Err(crate::error::type_not_found_err(expr))
