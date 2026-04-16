@@ -250,9 +250,16 @@ impl<'ctx> Codegen<'ctx> {
         // Get the object's type
         let obj_type = self.get_expr_type(object)?;
 
-        // Extract struct name from the type
+        // Extract struct/class name. Class instances are typed
+        // `Pointer<Named { ClassName }>` in Axle's runtime representation
+        // (reference semantics), so we accept both the direct Named form
+        // and the Pointer wrapper.
         let struct_name = match &obj_type {
             axle_ast::AxleType::Named { name, .. } => name.clone(),
+            axle_ast::AxleType::Pointer(inner) => match inner.as_ref() {
+                axle_ast::AxleType::Named { name, .. } => name.clone(),
+                _ => return Err(internal_err(error_messages::ERR_METHOD_ON_NON_STRUCT)),
+            },
             _ => return Err(internal_err(error_messages::ERR_METHOD_ON_NON_STRUCT)),
         };
 
