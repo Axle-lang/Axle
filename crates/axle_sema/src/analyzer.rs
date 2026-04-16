@@ -24,6 +24,8 @@ pub mod iter_element;
 pub mod builtins;
 #[path = "analyzer/pass2_resolution/mod.rs"]
 pub mod pass2_resolution;
+#[path = "analyzer/pass5_ownership/mod.rs"]
+pub mod pass5_ownership;
 #[path = "analyzer/context.rs"]
 pub mod context;
 
@@ -31,7 +33,7 @@ use crate::{
     SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
     TypedProgram,
 };
-use crate::ir::{CallGraph, FieldResolution};
+use crate::ir::{CallGraph, FieldResolution, OwnershipMap};
 use crate::analyzer::context::{FunctionCtx, ThrowCtx};
 use axle_ast::{AxleType, Mutability, Program};
 
@@ -59,6 +61,8 @@ pub struct Analyzer {
     pub(crate) call_graph: CallGraph,
     /// Field resolution populated during Pass 2 (one entry per FieldAccess NodeId).
     pub(crate) field_resolution: FieldResolution,
+    /// Ownership decisions populated during Pass 5.
+    pub(crate) ownership_map: OwnershipMap,
 }
 
 impl Analyzer {
@@ -82,6 +86,7 @@ impl Analyzer {
             throw_ctx_stack: Vec::new(),
             call_graph: CallGraph::new(),
             field_resolution: FieldResolution::new(),
+            ownership_map: OwnershipMap::new(),
         }
     }
 
@@ -218,12 +223,14 @@ impl Analyzer {
         self.infer_types(&mut program)?;
 
         self.check_exceptions(&program)?;
+        self.run_ownership_pass(&program)?;
 
         if self.errors.is_empty() {
             Ok(TypedProgram::new(
                 program,
                 std::mem::take(&mut self.call_graph),
                 std::mem::take(&mut self.field_resolution),
+                std::mem::take(&mut self.ownership_map),
             ))
         } else {
             Err(std::mem::take(&mut self.errors))

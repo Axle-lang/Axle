@@ -4,9 +4,11 @@
 
 pub mod call_graph;
 pub mod field_resolution;
+pub mod ownership_map;
 
 pub use call_graph::{CallGraph, ResolvedCallTarget};
 pub use field_resolution::{FieldResolution, ResolvedField};
+pub use ownership_map::{OwnershipMap, Storage};
 
 use axle_ast::Program;
 
@@ -30,6 +32,8 @@ pub struct TypedProgram {
     pub call_graph: CallGraph,
     /// Per-FieldAccess resolution keyed by NodeId.
     pub field_resolution: FieldResolution,
+    /// Pass 5 ownership decisions keyed by NodeId.
+    pub ownership_map: OwnershipMap,
 }
 
 impl TypedProgram {
@@ -38,11 +42,13 @@ impl TypedProgram {
         program: Program,
         call_graph: CallGraph,
         field_resolution: FieldResolution,
+        ownership_map: OwnershipMap,
     ) -> Self {
         Self {
             program,
             call_graph,
             field_resolution,
+            ownership_map,
         }
     }
 }
@@ -57,8 +63,14 @@ mod tests {
             declarations: vec![],
             span: axle_ast::Span::dummy(),
         };
-        let typed = TypedProgram::new(program, CallGraph::new(), FieldResolution::new());
+        let typed = TypedProgram::new(
+            program,
+            CallGraph::new(),
+            FieldResolution::new(),
+            OwnershipMap::new(),
+        );
         assert!(typed.call_graph.is_empty());
         assert!(typed.field_resolution.is_empty());
+        assert!(typed.ownership_map.is_empty());
     }
 }
