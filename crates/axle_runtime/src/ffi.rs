@@ -77,6 +77,23 @@ fn interpolate_format(fmt: &str, args: &[&dyn std::fmt::Display]) -> String {
                     }
                     i += 2;
                 }
+                // C-style length modifiers: `%ld`, `%lld`, `%lf`, …
+                // We treat them as the same slot as `%d`/`%f` because
+                // Rust's Display already renders the value correctly
+                // for whichever width codegen picked.
+                b'l' if i + 2 < bytes.len() => {
+                    let spec = bytes[i + 2];
+                    if matches!(spec, b'd' | b'u' | b'x' | b'f') {
+                        if arg_idx < args.len() {
+                            output.push_str(&format!("{}", args[arg_idx]));
+                            arg_idx += 1;
+                        }
+                        i += 3;
+                    } else {
+                        output.push(bytes[i] as char);
+                        i += 1;
+                    }
+                }
                 b'%' => {
                     output.push('%');
                     i += 2;

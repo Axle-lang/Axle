@@ -23,7 +23,15 @@ impl<'ctx> Codegen<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         match &expr.kind {
             ExpressionKind::IntLiteral(v) => {
-                Ok(self.context.i32_type().const_int(*v as u64, true).into())
+                // Literals that fit in i32 stay i32; anything wider is
+                // emitted as i64 so the value survives the LLVM const
+                // constructor and later widening coercions land on the
+                // correct type.
+                if (i32::MIN as i64) <= *v && *v <= (i32::MAX as i64) {
+                    Ok(self.context.i32_type().const_int(*v as u64, true).into())
+                } else {
+                    Ok(self.context.i64_type().const_int(*v as u64, true).into())
+                }
             }
 
             ExpressionKind::FloatLiteral(v) => Ok(self.context.f64_type().const_float(*v).into()),

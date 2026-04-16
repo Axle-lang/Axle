@@ -26,6 +26,52 @@ impl<'ctx> Codegen<'ctx> {
             })
     }
 
+    /// Widen / narrow an integer value to match the alloca's declared
+    /// integer type. Axle's parser always types a bare integer literal
+    /// as i32, so `let x : i64 = 42` would otherwise store an i32 into
+    /// an i64 slot. We detect the size mismatch and emit a sext (for
+    /// signed widening) or trunc (narrowing) before the store.
+    ///
+    /// Non-integer types fall through unchanged — float, pointer,
+    /// struct stores are handled by the normal build_store path.
+    pub(crate) fn coerce_int_to_declared(
+        &self,
+        value: BasicValueEnum<'ctx>,
+        declared: &axle_ast::AxleType,
+        debug_name: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        if !value.is_int_value() {
+            return Ok(value);
+        }
+        if !self.type_mapper.is_integer_type(declared) {
+            return Ok(value);
+        }
+        let src = value.into_int_value();
+        let src_ty = src.get_type();
+        let dst_basic = self.type_mapper.map_type(declared)?;
+        let dst_ty = match dst_basic {
+            inkwell::types::BasicTypeEnum::IntType(t) => t,
+            _ => return Ok(value),
+        };
+        let src_bits = src_ty.get_bit_width();
+        let dst_bits = dst_ty.get_bit_width();
+        if src_bits == dst_bits {
+            return Ok(value);
+        }
+        if src_bits < dst_bits {
+            let ext = self
+                .builder
+                .build_int_s_extend(src, dst_ty, &format!("{}_sext", debug_name))
+                .map_err(|_| llvm_err("Failed to sign-extend integer"))?;
+            return Ok(ext.into());
+        }
+        let trunc = self
+            .builder
+            .build_int_truncate(src, dst_ty, &format!("{}_trunc", debug_name))
+            .map_err(|_| llvm_err("Failed to truncate integer"))?;
+        Ok(trunc.into())
+    }
+
     /// Codegen for variable declarations with optional initialization.
     pub(crate) fn codegen_variable_decl(
         &mut self,
@@ -60,6 +106,10 @@ impl<'ctx> Codegen<'ctx> {
 
         if let Some(init) = &var.initializer {
             let value = self.codegen_expression(init)?;
+            // Integer-literal widening: `let x : i64 = 42` parses the
+            // literal as i32 but we must sign-extend before storing
+            // into an i64 alloca. Same for narrower→wider int casts.
+            let value = self.coerce_int_to_declared(value, &alloca_type, &var.name)?;
             self.builder
                 .build_store(alloca, value)
                 .map_err(|_| llvm_err(error_messages::ERR_STORE_VAR_INIT))?;
