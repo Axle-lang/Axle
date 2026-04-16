@@ -4,10 +4,13 @@
 //! and Pass 3 which walks the AST to populate the type_map for codegen lookups.
 
 use crate::{NodeKey, SemanticError, SemanticResult, SymbolKind, TypeChecker};
-use crate::analyzer::pass2_resolution::expr_literals;
+use crate::analyzer::pass2_resolution::{
+    expr_binary_arith, expr_binary_bitwise, expr_binary_cmp, expr_binary_logic,
+    expr_binary_range, expr_literals, expr_string_concat,
+};
 use crate::type_inference::infer_field_type;
 use axle_ast::{
-    AxleType, Expression, ExpressionKind,
+    AxleType, BinaryOp, Expression, ExpressionKind,
     Mutability,
 };
 
@@ -80,16 +83,10 @@ impl crate::Analyzer {
                 self.infer_identifier_type(&name, expr_span)
             }
             ExpressionKind::Binary { left, op, right } => {
+                let op = op.clone();
                 let left_type = self.infer_expr_type(left)?;
                 let right_type = self.infer_expr_type(right)?;
-
-                // Dispatcher: + operator is overloaded (addition vs concatenation)
-                // Determine which based on operand types
-                if matches!(op, axle_ast::BinaryOp::Add) {
-                    crate::type_inference::check_add_op(&left_type, &right_type, expr_span)
-                } else {
-                    crate::type_inference::check_binary_op(&left_type, op, &right_type, expr_span)
-                }
+                dispatch_binary(&op, &left_type, &right_type, expr_span)
             }
             ExpressionKind::Ternary {
                 condition,
@@ -541,4 +538,32 @@ impl crate::Analyzer {
         Ok(AxleType::Pointer(Box::new(target_type.clone())))
     }
 
+}
+
+/// Exhaustive binary-operator dispatcher: one branch per thematic module.
+/// The `+` operator is overloaded: if either operand is a string, the
+/// dispatch routes to string concatenation; otherwise arithmetic.
+fn dispatch_binary(
+    op: &BinaryOp,
+    left: &AxleType,
+    right: &AxleType,
+    span: axle_ast::Span,
+) -> SemanticResult<AxleType> {
+    match op {
+        BinaryOp::Add => expr_string_concat::check(left, right, span),
+        BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
+            expr_binary_arith::check(left, right, span)
+        }
+        BinaryOp::Eq | BinaryOp::NotEq => expr_binary_cmp::check_equality(left, right, span),
+        BinaryOp::Less | BinaryOp::LessEq | BinaryOp::Greater | BinaryOp::GreaterEq => {
+            expr_binary_cmp::check_ordering(left, right, span)
+        }
+        BinaryOp::And | BinaryOp::Or => expr_binary_logic::check(left, right, span),
+        BinaryOp::BitAnd
+        | BinaryOp::BitOr
+        | BinaryOp::BitXor
+        | BinaryOp::ShiftLeft
+        | BinaryOp::ShiftRight => expr_binary_bitwise::check(left, right, span),
+        BinaryOp::Range | BinaryOp::RangeInclusive => expr_binary_range::check(left, right, span),
+    }
 }

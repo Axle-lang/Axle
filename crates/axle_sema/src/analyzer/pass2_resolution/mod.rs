@@ -12,3 +12,9 @@
 
 pub mod expr_literals;
 pub mod expr_identifier;
+pub mod expr_binary_arith;
+pub mod expr_binary_cmp;
+pub mod expr_binary_logic;
+pub mod expr_binary_bitwise;
+pub mod expr_binary_range;
+pub mod expr_string_concat;
