@@ -1,0 +1,21 @@
+// Test: constructor accepts exactly its declared arity and types.
+// A wrong-arity / wrong-type call is covered by a compile_fail sibling.
+
+class Pair {
+    a : i32,
+    b : i32,
+
+    constructor(first : i32, second : i32) {
+        this.a = first;
+        this.b = second;
+    }
+}
+
+fn main() : void {
+    let p : Pair = new Pair(7, 5)
+    println("p.a expected 7:")
+    println(p.a)
+    println("p.b expected 5:")
+    println(p.b)
+    println("Ended successfully")
+}

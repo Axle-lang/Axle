@@ -97,7 +97,7 @@ impl crate::Analyzer {
             }
             ExpressionKind::New { class_name, args, .. } => {
                 let class_name = class_name.clone();
-                self.infer_new_expr(expr_id, &class_name, args)
+                self.infer_new_expr(expr_id, &class_name, args, expr_span)
             }
             ExpressionKind::Block(block) => {
                 // Block expression: type-check all statements, return Void (no value produced)
