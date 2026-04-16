@@ -26,6 +26,8 @@ pub mod builtins;
 pub mod pass2_resolution;
 #[path = "analyzer/pass5_ownership/mod.rs"]
 pub mod pass5_ownership;
+#[path = "analyzer/pass6_invariants.rs"]
+pub mod pass6_invariants;
 #[path = "analyzer/context.rs"]
 pub mod context;
 
@@ -224,6 +226,7 @@ impl Analyzer {
 
         self.check_exceptions(&program)?;
         self.run_ownership_pass(&program)?;
+        self.verify_invariants(&program);
 
         if self.errors.is_empty() {
             Ok(TypedProgram::new(
