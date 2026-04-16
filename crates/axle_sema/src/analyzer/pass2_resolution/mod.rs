@@ -18,3 +18,6 @@ pub mod expr_binary_logic;
 pub mod expr_binary_bitwise;
 pub mod expr_binary_range;
 pub mod expr_string_concat;
+pub mod expr_field_access;
+pub mod expr_index_access;
+pub mod expr_unary;

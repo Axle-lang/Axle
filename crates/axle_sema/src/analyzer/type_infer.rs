@@ -6,9 +6,9 @@
 use crate::{NodeKey, SemanticError, SemanticResult, SymbolKind, TypeChecker};
 use crate::analyzer::pass2_resolution::{
     expr_binary_arith, expr_binary_bitwise, expr_binary_cmp, expr_binary_logic,
-    expr_binary_range, expr_literals, expr_string_concat,
+    expr_binary_range, expr_field_access::infer_field_type, expr_index_access,
+    expr_literals, expr_string_concat, expr_unary,
 };
-use crate::type_inference::infer_field_type;
 use axle_ast::{
     AxleType, BinaryOp, Expression, ExpressionKind,
     Mutability,
@@ -105,17 +105,14 @@ impl crate::Analyzer {
             }
             ExpressionKind::Unary { op, operand } => {
                 let op = op.clone();
-                self.infer_unary(&op, operand, expr_span)
+                let operand_type = self.infer_expr_type(operand)?;
+                expr_unary::check(&op, &operand_type, expr_span)
             }
             ExpressionKind::Match { value: _, arms } => self.infer_match(arms),
             ExpressionKind::ArrayInit(elements) => self.infer_array_init(elements, expr_span),
             ExpressionKind::IndexAccess { object, .. } => {
                 let array_type = self.infer_expr_type(object)?;
-                match array_type {
-                    AxleType::Array { element_type, .. } => Ok(*element_type),
-                    AxleType::Pointer(inner) => Ok(*inner),
-                    _ => Ok(AxleType::Inferred),
-                }
+                expr_index_access::check(&array_type)
             }
             ExpressionKind::Malloc { target_type, count } => {
                 let target_type = target_type.clone();
@@ -409,46 +406,6 @@ impl crate::Analyzer {
             }
         }
         self.infer_expr_type(value)
-    }
-
-    fn infer_unary(
-        &mut self,
-        op: &axle_ast::UnaryOp,
-        operand: &mut Expression,
-        expr_span: axle_ast::Span,
-    ) -> SemanticResult<AxleType> {
-        use axle_ast::UnaryOp;
-        let operand_type = self.infer_expr_type(operand)?;
-        match op {
-            UnaryOp::LogicalNot => {
-                let normalized = TypeChecker::normalize(&operand_type);
-                if normalized != AxleType::Boolean && normalized != AxleType::Inferred {
-                    return Err(vec![SemanticError::type_mismatch(
-                        "Logical not requires bool type",
-                        expr_span,
-                    )]);
-                }
-                Ok(AxleType::Boolean)
-            }
-            UnaryOp::Negate => {
-                if !TypeChecker::is_numeric(&operand_type) {
-                    return Err(vec![SemanticError::type_mismatch(
-                        "Negation requires numeric type",
-                        expr_span,
-                    )]);
-                }
-                Ok(operand_type)
-            }
-            UnaryOp::BitNot => {
-                if !TypeChecker::is_integer(&operand_type) {
-                    return Err(vec![SemanticError::type_mismatch(
-                        "Bitwise not requires integer type",
-                        expr_span,
-                    )]);
-                }
-                Ok(operand_type)
-            }
-        }
     }
 
     /// Infer the result type of a `match` expression from its arms.
