@@ -7,6 +7,7 @@
 //! rest of the tree can still be walked.
 
 pub mod literals;
+pub mod unary;
 
 use super::ctx::SemaCtx;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
@@ -24,6 +25,8 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
         ExpressionKind::CharLiteral(c) => literals::char_literal(ctx, *c, expr.span),
         ExpressionKind::StringLiteral(s) => literals::string_literal(ctx, s, expr.span),
         ExpressionKind::NullLiteral => literals::null_literal(ctx, expr.span),
+
+        ExpressionKind::Unary { op, operand } => unary::check(ctx, op, operand, expr.span),
 
         // Variants not yet converted fall through to an Error
         // placeholder. Each subsequent commit replaces one of these
