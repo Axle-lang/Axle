@@ -237,36 +237,52 @@ impl<'ctx> Codegen<'ctx> {
         iterable: &axle_ast::Expression,
         body: &axle_ast::Block,
     ) -> Result<(), CodegenError> {
-        // Check for destructuring pattern first
-        let is_destructure = matches!(pattern, ForPattern::Destructure(_));
-        let var_name = match pattern {
-            ForPattern::Identifier(name) => name.clone(),
-            ForPattern::Destructure(_) => labels::FOR_OF_DESTRUCTURE.to_string(),
-        };
-
-        // Check if iterable is a Range expression (start..end or start..=end)
-        if let ExpressionKind::Binary { left, op, right } = &iterable.kind {
-            if matches!(
-                op,
-                axle_ast::expression::BinaryOp::Range
-                    | axle_ast::expression::BinaryOp::RangeInclusive
-            ) {
-                let inclusive =
-                    matches!(op, axle_ast::expression::BinaryOp::RangeInclusive);
-                return self.codegen_for_of_range(&var_name, left, right, body, inclusive);
-            }
+        // 1. `start..end` or `start..=end` → range-specialised path.
+        if let Some((left, right, inclusive)) = match_range_expr(iterable) {
+            let var_name = resolve_for_pattern_name(pattern);
+            return self.codegen_for_of_range(&var_name, left, right, body, inclusive);
         }
 
-        // Evaluate the iterable (array) — get the alloca pointer, NOT the loaded array value.
-        let array = match &iterable.kind {
-            ExpressionKind::Identifier(name) => {
-                let ptr = self.scope.lookup_required(name, iterable.span)?;
-                ptr.into()
-            }
-            _ => self.codegen_expression(iterable)?,
-        };
+        // 2. Array iteration: resolve the layout…
+        let layout = self.prepare_array_iteration_layout(iterable)?;
 
-        // Get the array type from the iterable's resolved_type (populated by sema).
+        // 3. …stand up the counted-loop scaffolding…
+        let (index_alloca, index_val, cond_bb, update_bb, exit_bb) = self
+            .setup_array_loop_blocks(
+                labels::FOR_OF_INDEX,
+                layout.size,
+                labels::FOR_OF_COND,
+                labels::FOR_OF_BODY,
+                labels::FOR_OF_UPDATE,
+                labels::FOR_OF_EXIT,
+                false, // counter is not scoped (used only for iteration).
+            )?;
+
+        // 4. …load the current element and bind it to the pattern.
+        let elem_val =
+            self.load_array_element_at_index(layout.base, &layout.elem_type, index_val)?;
+        self.bind_for_of_loop_variable(pattern, &layout.elem_type, elem_val)?;
+
+        // 5. Push break/continue context, emit body, pop.
+        self.loop_context.push(LoopContext {
+            continue_block: update_bb,
+            break_block: exit_bb,
+        });
+        self.codegen_statements(&body.statements)?;
+        self.loop_context.pop();
+
+        // 6. Ensure the body branches to update, then emit update+exit.
+        self.ensure_block_branches_to(update_bb)?;
+        self.emit_counted_loop_update(index_alloca, cond_bb, update_bb, exit_bb)
+    }
+
+    /// Resolve the array base pointer, array size, and element type
+    /// from the iterable expression.
+    fn prepare_array_iteration_layout(
+        &mut self,
+        iterable: &axle_ast::Expression,
+    ) -> Result<ArrayIterationLayout<'ctx>, CodegenError> {
+        let base = self.codegen_iterable_base_pointer(iterable)?;
         let array_type = iterable.resolved_type.clone().ok_or_else(|| {
             CodegenError::Internal {
                 message: format!(
@@ -275,85 +291,88 @@ impl<'ctx> Codegen<'ctx> {
                 ),
             }
         })?;
+        let (elem_type, size) = decompose_array_type(&array_type)?;
+        Ok(ArrayIterationLayout {
+            base,
+            size,
+            elem_type,
+        })
+    }
 
-        // Extract array length and element type
-        let (elem_type, array_size) = match &array_type {
-            axle_ast::AxleType::Array { element_type, size } => {
-                let len = size.ok_or_else(|| CodegenError::Internal {
-                    message: error_messages::ERR_CANNOT_ITERATE_UNKNOWN_SIZE.to_string(),
-                })?;
-                (element_type.as_ref().clone(), len)
+    /// Get the array pointer to iterate over. For an identifier, that's
+    /// the alloca itself (no load — we need the array storage, not the
+    /// first element). For any other expression, fall back to the
+    /// standard expression codegen.
+    fn codegen_iterable_base_pointer(
+        &mut self,
+        iterable: &axle_ast::Expression,
+    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+        match &iterable.kind {
+            ExpressionKind::Identifier(name) => {
+                let ptr = self.scope.lookup_required(name, iterable.span)?;
+                Ok(ptr.into())
             }
-            _ => {
-                return Err(CodegenError::Internal {
-                    message: format!("For-of can only iterate over arrays, got: {:?}", array_type),
-                })
-            }
-        };
+            _ => self.codegen_expression(iterable),
+        }
+    }
 
-        // Set up loop blocks and counter
-        let (index_alloca, index_val, cond_bb, update_bb, exit_bb) = self.setup_array_loop_blocks(
-            labels::FOR_OF_INDEX,
-            array_size,
-            labels::FOR_OF_COND,
-            labels::FOR_OF_BODY,
-            labels::FOR_OF_UPDATE,
-            labels::FOR_OF_EXIT,
-            false, // counter is not scoped (just used for iteration)
-        )?;
-
-        // Load current element: array[__index]
-        let index_for_gep = index_val.into_int_value();
-        // SAFETY: `array` pointer is guaranteed to be a valid array of `elem_type` because
-        // it comes from the typed codegen of the for-of loop expression. The index is a loop
-        // counter starting at 0 and bounded by array_size (checked above). Out-of-bounds access
-        // is a runtime error, not a codegen safety violation.
+    /// Emit `GEP base, index` followed by a load — returning the element
+    /// value at that index.
+    ///
+    /// SAFETY: `base` is a valid array of `elem_type` because it comes
+    /// from the typed codegen of the for-of loop expression; the index
+    /// is a counter bounded by `layout.size` (checked at the
+    /// condition block). Out-of-bounds access would be a runtime error,
+    /// not a codegen safety violation.
+    fn load_array_element_at_index(
+        &mut self,
+        base: inkwell::values::BasicValueEnum<'ctx>,
+        elem_type: &axle_ast::AxleType,
+        index: inkwell::values::BasicValueEnum<'ctx>,
+    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+        let llvm_elem = self.type_mapper.map_type(elem_type)?;
+        let index_int = index.into_int_value();
         let elem_ptr = unsafe {
             self.builder
-                .build_gep(
-                    self.type_mapper.map_type(&elem_type)?,
-                    array.into_pointer_value(),
-                    &[index_for_gep],
-                    "elem_ptr",
-                )
+                .build_gep(llvm_elem, base.into_pointer_value(), &[index_int], "elem_ptr")
                 .map_err(|_| llvm_err("Failed to compute array element address"))?
         };
-        let elem_val = self
-            .builder
-            .build_load(self.type_mapper.map_type(&elem_type)?, elem_ptr, &var_name)
-            .map_err(|_| llvm_err("Failed to load array element"))?;
+        self.builder
+            .build_load(llvm_elem, elem_ptr, "elem_val")
+            .map_err(|_| llvm_err("Failed to load array element"))
+    }
 
-        // Handle destructuring or simple binding
-        if is_destructure {
-            if let ForPattern::Destructure(names) = pattern {
-                // Bind each destructured element
-                self.bind_destructured_value(&elem_type, elem_val, names)?;
+    /// Bind the loaded element to the loop pattern — either a simple
+    /// identifier or a destructure list.
+    fn bind_for_of_loop_variable(
+        &mut self,
+        pattern: &ForPattern,
+        elem_type: &axle_ast::AxleType,
+        elem_val: inkwell::values::BasicValueEnum<'ctx>,
+    ) -> Result<(), CodegenError> {
+        match pattern {
+            ForPattern::Identifier(name) => {
+                self.bind_simple_loop_var(name, elem_type, elem_val)
             }
-        } else {
-            // Simple identifier binding
-            let var_alloca = self.create_entry_block_alloca(&var_name, &elem_type)?;
-            self.builder
-                .build_store(var_alloca, elem_val)
-                .map_err(|_| llvm_err("Failed to store loop variable"))?;
-            self.scope.define(var_name.clone(), var_alloca);
+            ForPattern::Destructure(names) => {
+                self.bind_destructured_value(elem_type, elem_val, names)
+            }
         }
+    }
 
-        // Set up loop context for break/continue
-        self.loop_context.push(LoopContext {
-            continue_block: update_bb,
-            break_block: exit_bb,
-        });
-
-        // Codegen body statements
-        self.codegen_statements(&body.statements)?;
-
-        self.loop_context.pop();
-
-        // Ensure body block branches to update block if not already terminated
-        self.ensure_block_branches_to(update_bb)?;
-
-        // Emit update and exit blocks (shared with for-in)
-        self.emit_counted_loop_update(index_alloca, cond_bb, update_bb, exit_bb)
+    /// Allocate + store + scope-define for a simple `for x of …` binding.
+    fn bind_simple_loop_var(
+        &mut self,
+        name: &str,
+        elem_type: &axle_ast::AxleType,
+        elem_val: inkwell::values::BasicValueEnum<'ctx>,
+    ) -> Result<(), CodegenError> {
+        let alloca = self.create_entry_block_alloca(name, elem_type)?;
+        self.builder
+            .build_store(alloca, elem_val)
+            .map_err(|_| llvm_err("Failed to store loop variable"))?;
+        self.scope.define(name.to_string(), alloca);
+        Ok(())
     }
 
     /// Codegen for for-in loops (for index in collection).
@@ -620,6 +639,59 @@ impl<'ctx> Codegen<'ctx> {
 
         self.builder.position_at_end(exit_bb);
         Ok(())
+    }
+}
+
+/// Resolved shape of the array being iterated in a for-of loop:
+/// base pointer, static size, and element type.
+struct ArrayIterationLayout<'ctx> {
+    base: inkwell::values::BasicValueEnum<'ctx>,
+    size: u64,
+    elem_type: axle_ast::AxleType,
+}
+
+/// If `expr` is a `Binary { Range | RangeInclusive }`, return
+/// `Some((left, right, inclusive))` so the caller can dispatch to
+/// `codegen_for_of_range`.
+fn match_range_expr(
+    expr: &axle_ast::Expression,
+) -> Option<(&axle_ast::Expression, &axle_ast::Expression, bool)> {
+    let ExpressionKind::Binary { left, op, right } = &expr.kind else {
+        return None;
+    };
+    match op {
+        axle_ast::expression::BinaryOp::Range => Some((left, right, false)),
+        axle_ast::expression::BinaryOp::RangeInclusive => Some((left, right, true)),
+        _ => None,
+    }
+}
+
+/// Resolve the variable name a for-of loop binds to. For a
+/// destructure pattern we use the placeholder label; the real bindings
+/// happen in `bind_for_of_loop_variable`.
+fn resolve_for_pattern_name(pattern: &ForPattern) -> String {
+    match pattern {
+        ForPattern::Identifier(name) => name.clone(),
+        ForPattern::Destructure(_) => labels::FOR_OF_DESTRUCTURE.to_string(),
+    }
+}
+
+/// Decompose an `AxleType::Array` into `(element type, size)`.
+/// Errors cleanly for dynamic-size arrays and for non-array types.
+fn decompose_array_type(
+    ty: &axle_ast::AxleType,
+) -> Result<(axle_ast::AxleType, u64), CodegenError> {
+    match ty {
+        axle_ast::AxleType::Array {
+            element_type,
+            size: Some(n),
+        } => Ok(((**element_type).clone(), *n)),
+        axle_ast::AxleType::Array { size: None, .. } => Err(CodegenError::Internal {
+            message: error_messages::ERR_CANNOT_ITERATE_UNKNOWN_SIZE.to_string(),
+        }),
+        other => Err(CodegenError::Internal {
+            message: format!("For-of can only iterate over arrays, got: {:?}", other),
+        }),
     }
 }
 
