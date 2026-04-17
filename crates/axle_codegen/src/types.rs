@@ -75,32 +75,63 @@ impl<'ctx> TypeMapper<'ctx> {
 
     /// Find the index of a field by name in a struct/class.
     /// For classes, adds 1 to account for the vtable pointer at index 0.
+    ///
+    /// Walks the inheritance chain (`class_parents`) when the field
+    /// isn't declared directly on `struct_name`, so inherited fields
+    /// resolve transparently. The returned index is always interpreted
+    /// against the class whose body was used to declare the field
+    /// (i.e. it addresses that class's LLVM struct, not the derived
+    /// one). Callers that need the owner name should use
+    /// [`Self::resolve_owner_and_index`].
     pub(crate) fn get_field_index(&self, struct_name: &str, field_name: &str) -> Option<u32> {
-        let field_pos = self.struct_fields
-            .get(struct_name)?
-            .iter()
-            .position(|(n, _)| n == field_name)
-            .map(|i| i as u32)?;
+        self.resolve_owner_and_index(struct_name, field_name)
+            .map(|(_, idx)| idx)
+    }
 
-        // For classes, add 1 to account for vtable pointer at index 0
-        if self.is_class(struct_name) {
-            Some(field_pos + 1)
-        } else {
-            Some(field_pos)
+    /// Walk the inheritance chain and return `(owner_class, index)` for
+    /// the first class in the chain that declares `field_name`.
+    pub(crate) fn resolve_owner_and_index(
+        &self,
+        struct_name: &str,
+        field_name: &str,
+    ) -> Option<(String, u32)> {
+        let mut current = Some(struct_name.to_string());
+        while let Some(name) = current {
+            if let Some(pos) = self
+                .struct_fields
+                .get(&name)
+                .and_then(|fs| fs.iter().position(|(n, _)| n == field_name))
+            {
+                let idx = pos as u32;
+                let offset = if self.is_class(&name) { idx + 1 } else { idx };
+                return Some((name, offset));
+            }
+            current = self.get_class_parent(&name);
         }
+        None
     }
 
     /// Get the type of a field by name in a struct/class.
+    ///
+    /// Walks the inheritance chain so inherited fields resolve.
     pub(crate) fn get_field_type_by_name(
         &self,
         struct_name: &str,
         field_name: &str,
     ) -> Option<AxleType> {
-        self.struct_fields
-            .get(struct_name)?
-            .iter()
-            .find(|(n, _)| n == field_name)
-            .map(|(_, t)| t.clone())
+        let mut current = Some(struct_name.to_string());
+        while let Some(name) = current {
+            if let Some(ty) = self
+                .struct_fields
+                .get(&name)
+                .and_then(|fs| fs.iter().find(|(n, _)| n == field_name))
+                .map(|(_, t)| t.clone())
+            {
+                return Some(ty);
+            }
+            current = self.get_class_parent(&name);
+        }
+        None
     }
 
     /// Register a class's parent class.

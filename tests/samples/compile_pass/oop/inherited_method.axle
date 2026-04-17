@@ -1,0 +1,36 @@
+// Test: methods declared on a base class are reachable on the derived
+// class via the inheritance-chain lookup that sema and codegen now
+// both perform.
+//
+// NOTE: Axle's class layout doesn't yet embed base-class fields, so
+// this sample deliberately keeps the state (`value`) on the derived
+// class and only inherits a method that doesn't touch fields.
+
+class Greeter {
+    // Static-like behaviour: returns a stable handle callers can
+    // cross-reference. The method doesn't access `this.*` so it works
+    // regardless of which derived class holds the receiver.
+    fn handle() : i32 {
+        return 7;
+    }
+}
+
+class Bot extends Greeter {
+    value : i32,
+
+    constructor(v : i32) {
+        this.value = v;
+    }
+}
+
+fn main() : void {
+    let b : Bot = new Bot(123)
+    println("b.value expected 123:")
+    println(b.value)
+
+    println("b.handle() inherited from Greeter, expected 7:")
+    let h : i32 = b.handle();
+    println(h)
+
+    println("Ended successfully")
+}

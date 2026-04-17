@@ -49,12 +49,11 @@ impl crate::Analyzer {
             _ => return Ok(AxleType::Inferred),
         };
 
-        // Look up the synthesised method by its mangled name.
-        let mangled = format!("{}_{}", class_name, method);
-        let Some(sym) = self.symbol_table.lookup(&mangled) else {
-            // Method isn't registered — likely parser-supported but
-            // sema doesn't know about it yet. Defer to Inferred rather
-            // than hard-erroring.
+        // Look up the synthesised method by its mangled name, walking
+        // up the inheritance chain if the method isn't defined directly
+        // on `class_name`. Returns None → silently defer (method not
+        // known to sema yet, parser/codegen may still handle it).
+        let Some((mangled, sym)) = self.lookup_method_symbol(&class_name, method) else {
             return Ok(AxleType::Inferred);
         };
 
@@ -106,5 +105,30 @@ impl crate::Analyzer {
             .insert(call_id, ResolvedCallTarget::Free { name: mangled });
 
         Ok(*return_type)
+    }
+
+    /// Walk the receiver's class inheritance chain looking for a
+    /// synthesised method whose mangled name matches `BaseName_method`.
+    ///
+    /// Returns `Some((mangled_name, symbol))` for the first hit, or
+    /// `None` when no class in the chain declares the method.
+    fn lookup_method_symbol(
+        &self,
+        class_name: &str,
+        method: &str,
+    ) -> Option<(String, crate::Symbol)> {
+        let mut current = Some(class_name.to_string());
+        while let Some(name) = current {
+            let mangled = format!("{}_{}", name, method);
+            if let Some(sym) = self.symbol_table.lookup(&mangled) {
+                return Some((mangled, sym));
+            }
+            // Not declared on this class — continue to its base, if any.
+            current = match self.symbol_table.lookup(&name)?.kind {
+                SymbolKind::Class { base, .. } => base,
+                _ => None,
+            };
+        }
+        None
     }
 }

@@ -263,16 +263,13 @@ impl<'ctx> Codegen<'ctx> {
             _ => return Err(internal_err(error_messages::ERR_METHOD_ON_NON_STRUCT)),
         };
 
-        // Mangle method name: StructName_methodName
-        let mangled_name = format!("{}_{}", struct_name, method_name);
-
-        // Look up the function
+        // Walk the inheritance chain to resolve the method, matching
+        // the sema-side lookup in
+        // `infer_method_call_expr::lookup_method_symbol`.
         let func = self
-            .functions
-            .get(&mangled_name)
-            .copied()
+            .resolve_inherited_method(&struct_name, method_name)
             .ok_or(CodegenError::Internal {
-                message: format!("Unknown method: {}", mangled_name),
+                message: format!("Unknown method: {}_{}", struct_name, method_name),
             })?;
 
         // Codegen arguments (with self as first argument)
@@ -365,6 +362,28 @@ impl<'ctx> Codegen<'ctx> {
         }
 
         Ok(class_ptr.into())
+    }
+
+    /// Walk the inheritance chain to resolve a method's LLVM function.
+    ///
+    /// Starts at `struct_name` and, for each class in the chain,
+    /// looks for `ClassName_method` in the codegen's `functions` map.
+    /// Returns the first hit — mirrors
+    /// `axle_sema::analyzer::pass2_resolution::expr_method_call::lookup_method_symbol`.
+    fn resolve_inherited_method(
+        &self,
+        struct_name: &str,
+        method_name: &str,
+    ) -> Option<inkwell::values::FunctionValue<'ctx>> {
+        let mut current = Some(struct_name.to_string());
+        while let Some(name) = current {
+            let candidate = format!("{}_{}", name, method_name);
+            if let Some(f) = self.functions.get(&candidate).copied() {
+                return Some(f);
+            }
+            current = self.type_mapper.get_class_parent(&name);
+        }
+        None
     }
 
     /// Helper: Find field index by name in a struct declaration.
