@@ -25,7 +25,7 @@ impl<'ctx> Codegen<'ctx> {
         // cross-module collisions (BUG-C6 of the audit). The TypeMapper
         // still keys on the bare Axle name, so lookups and callers
         // remain source-level.
-        let mangled = mangle_type_name(self.module.get_name().to_str().unwrap_or(""), &s.name);
+        let mangled = mangle_type_name(self.module_name(), &s.name);
         let struct_type = self.context.opaque_struct_type(&mangled);
         struct_type.set_body(&field_types, false); // false = not packed
 
@@ -63,7 +63,7 @@ impl<'ctx> Codegen<'ctx> {
         }
 
         // Mangled LLVM name; TypeMapper still keys on the bare class name.
-        let mangled = mangle_type_name(self.module.get_name().to_str().unwrap_or(""), &c.name);
+        let mangled = mangle_type_name(self.module_name(), &c.name);
         let struct_type = self.context.opaque_struct_type(&mangled);
         struct_type.set_body(&field_types, false);
 

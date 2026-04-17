@@ -218,6 +218,20 @@ impl<'ctx> Codegen<'ctx> {
         &self.module
     }
 
+    /// The module's name, as an `&str`.
+    ///
+    /// LLVM stores the module name as a C string; we passed an `&str`
+    /// to `create_module` at construction, so the bytes are valid
+    /// UTF-8 by invariant — this helper encodes that invariant in one
+    /// place rather than each call site doing a defensive `unwrap_or("")`
+    /// that silently hides any real corruption.
+    pub(crate) fn module_name(&self) -> &str {
+        self.module
+            .get_name()
+            .to_str()
+            .expect("module name is valid UTF-8 by construction")
+    }
+
     /// Verify that the generated LLVM module is well-formed.
     /// Verify the generated LLVM module is valid.
     pub fn verify(&self) -> Result<(), CodegenError> {
