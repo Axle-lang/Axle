@@ -5,6 +5,7 @@
 pub mod codegen;
 pub mod emit;
 pub mod error;
+pub(crate) mod helpers;
 pub(crate) mod ir;
 pub(crate) mod runtime;
 pub(crate) mod scope;
