@@ -7,6 +7,7 @@
 //! rest of the tree can still be walked.
 
 pub mod arith_binary;
+pub mod assignment;
 pub mod bit_binary;
 pub mod cmp_binary;
 pub mod collections;
@@ -14,6 +15,7 @@ pub mod control;
 pub mod identifier;
 pub mod literals;
 pub mod logic_binary;
+pub mod lvalue;
 pub mod pointer_ops;
 pub mod range_binary;
 pub mod scoped_path;
@@ -26,7 +28,7 @@ use super::ctx::SemaCtx;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::Span;
-use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, LogicOp};
+use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, IncDecOp, LogicOp};
 
 /// Convert an AST expression to its HIR counterpart.
 pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
@@ -90,6 +92,25 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
             expr: inner,
             check_type,
         } => type_ops::type_check(ctx, inner, check_type, true, expr.span),
+
+        ExpressionKind::Assignment { target, value } => {
+            assignment::assign(ctx, target, value, expr.span)
+        }
+        ExpressionKind::CompoundAssignment { target, op, value } => {
+            assignment::compound(ctx, target, op, value, expr.span)
+        }
+        ExpressionKind::PostIncrement(inner) => {
+            assignment::inc_dec(ctx, inner, IncDecOp::PostInc, expr.span)
+        }
+        ExpressionKind::PostDecrement(inner) => {
+            assignment::inc_dec(ctx, inner, IncDecOp::PostDec, expr.span)
+        }
+        ExpressionKind::PreIncrement(inner) => {
+            assignment::inc_dec(ctx, inner, IncDecOp::PreInc, expr.span)
+        }
+        ExpressionKind::PreDecrement(inner) => {
+            assignment::inc_dec(ctx, inner, IncDecOp::PreDec, expr.span)
+        }
 
         // Variants not yet converted fall through to an Error
         // placeholder.
