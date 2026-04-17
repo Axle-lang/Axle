@@ -6,9 +6,12 @@
 //! [`error_placeholder`] which produces a `HirExpr::Error` so the
 //! rest of the tree can still be walked.
 
+pub mod access;
+pub mod allocation;
 pub mod arith_binary;
 pub mod assignment;
 pub mod bit_binary;
+pub mod calls;
 pub mod cmp_binary;
 pub mod collections;
 pub mod control;
@@ -16,6 +19,7 @@ pub mod identifier;
 pub mod literals;
 pub mod logic_binary;
 pub mod lvalue;
+pub mod match_expr;
 pub mod pointer_ops;
 pub mod range_binary;
 pub mod scoped_path;
@@ -112,8 +116,46 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
             assignment::inc_dec(ctx, inner, IncDecOp::PreDec, expr.span)
         }
 
+        ExpressionKind::FieldAccess { object, field }
+        | ExpressionKind::SafeFieldAccess { object, field } => {
+            access::field_access(ctx, object, field, expr.span)
+        }
+        ExpressionKind::Await { future, timeout } => {
+            access::await_expr(ctx, future, timeout.as_deref(), expr.span)
+        }
+
+        ExpressionKind::FunctionCall { callee, args, .. } => {
+            calls::function_call(ctx, callee, args, expr.span)
+        }
+        ExpressionKind::MethodCall {
+            object,
+            method,
+            args,
+            ..
+        } => calls::method_call(ctx, object, method, args, expr.span),
+
+        ExpressionKind::New {
+            class_name, args, ..
+        } => allocation::new_expr(ctx, class_name, args, expr.span),
+        ExpressionKind::ArenaAllocate {
+            class_name, args, ..
+        } => allocation::arena_allocate(ctx, class_name, args, expr.span),
+        ExpressionKind::Malloc {
+            target_type,
+            count,
+        } => allocation::malloc(ctx, target_type, count, expr.span),
+        ExpressionKind::StructInit { name, fields } => {
+            allocation::struct_init(ctx, name, fields, expr.span)
+        }
+
+        ExpressionKind::Match { value, arms } => match_expr::check(ctx, value, arms, expr.span),
+
+        ExpressionKind::Error => error_placeholder(ctx, expr),
+
         // Variants not yet converted fall through to an Error
-        // placeholder.
+        // placeholder. At this point only `Lambda` remains — it
+        // needs the `HirProgram.lambdas` table populated which is a
+        // follow-up commit.
         _ => error_placeholder(ctx, expr),
     }
 }

@@ -1,0 +1,85 @@
+//! `match value { arm1, arm2, ... }` — match expression.
+//!
+//! The HIR's `HirMatchArm` still carries the AST `Pattern` verbatim
+//! (see the `NOTE` on `HirMatchArm` in `axle_hir::expr`): there is
+//! no `HirPattern` yet, so pattern matching semantics remain an
+//! AST-level concern for now. We walk each arm's guard and body,
+//! but leave the pattern untouched. The result type is taken from
+//! the first arm's body (MVP).
+
+use super::super::ctx::SemaCtx;
+use super::convert_expression;
+use axle_ast::statement::MatchArm;
+use axle_ast::Expression as AstExpression;
+use axle_common::Span;
+use axle_hir::{HirExpr, HirExprKind, HirMatchArm, HirType};
+
+pub fn check(
+    ctx: &mut SemaCtx,
+    value: &AstExpression,
+    arms: &[MatchArm],
+    span: Span,
+) -> HirExpr {
+    let scrutinee = convert_expression(ctx, value);
+    let hir_arms: Vec<HirMatchArm> = arms
+        .iter()
+        .map(|arm| HirMatchArm {
+            pattern: arm.pattern.clone(),
+            guard: None,
+            body: convert_expression(ctx, &arm.body),
+            span: arm.span,
+        })
+        .collect();
+    let ty = hir_arms
+        .first()
+        .map(|a| a.body.ty.clone())
+        .unwrap_or(HirType::Unit);
+    HirExpr::new(
+        ctx.alloc_hir_node_id(),
+        span,
+        ty,
+        HirExprKind::Match {
+            scrutinee: Box::new(scrutinee),
+            arms: hir_arms,
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::pattern::Pattern;
+    use axle_ast::{Expression, ExpressionKind, NodeId};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn int(v: i64) -> Expression {
+        Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
+    }
+
+    #[test]
+    fn match_with_one_arm_takes_that_arm_type() {
+        let mut ctx = SemaCtx::new();
+        let scrut = int(1);
+        let arm = MatchArm {
+            pattern: Pattern::Wildcard,
+            body: int(42),
+            span: sp(),
+        };
+        let e = check(&mut ctx, &scrut, &[arm], sp());
+        assert_eq!(e.ty, HirType::I32);
+        let HirExprKind::Match { arms, .. } = e.kind else {
+            panic!();
+        };
+        assert_eq!(arms.len(), 1);
+    }
+
+    #[test]
+    fn match_with_zero_arms_defaults_to_unit() {
+        let mut ctx = SemaCtx::new();
+        let e = check(&mut ctx, &int(1), &[], sp());
+        assert_eq!(e.ty, HirType::Unit);
+    }
+}
