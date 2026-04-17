@@ -10,7 +10,7 @@
 pub mod imports;
 #[path = "analyzer/declarations.rs"]
 pub mod declarations;
-#[path = "analyzer/type_check.rs"]
+#[path = "analyzer/type_check/mod.rs"]
 pub mod type_check;
 #[path = "analyzer/type_infer.rs"]
 pub mod type_infer;
