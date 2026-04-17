@@ -16,6 +16,7 @@ pub mod field_resolution;
 pub mod ids;
 pub mod ops;
 pub mod ownership_map;
+pub mod program;
 pub mod stmt;
 pub mod ty;
 
@@ -30,6 +31,10 @@ pub use ids::{
 };
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use ownership_map::{OwnershipMap, Storage};
+pub use program::{
+    HirEnumVariant, HirField, HirFunction, HirInterfaceMethod, HirLambda, HirLocal, HirParameter,
+    HirProgram, HirTypeDef,
+};
 pub use stmt::{
     HirBlock, HirCatchClause, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind, HirSwitchCase,
     NestedItemRef,
