@@ -1,76 +1,28 @@
-//! Symbolic Intermediate Representation (IR)
+//! Symbolic Intermediate Representation (IR) — thin re-export layer
+//! on top of [`axle_hir`].
 //!
-//! Output of semantic analysis, input to code generation.
+//! The concrete types (TypedProgram, CallGraph, FieldResolution,
+//! OwnershipMap, etc.) now live in the `axle_hir` crate so both sema
+//! (producer) and codegen / safety (consumers) can depend on the HIR
+//! without codegen needing to depend on sema. See audit §S1.8.
+//!
+//! This module preserves the historical `axle_sema::ir::*` surface
+//! for existing callers; new code should import from `axle_hir`
+//! directly.
 
-pub mod call_graph;
-pub mod field_resolution;
-pub mod ownership_map;
+pub use axle_hir::{
+    CallGraph, FieldResolution, OwnershipMap, ResolvedCallTarget, ResolvedField, Storage,
+    TypedProgram,
+};
 
-pub use call_graph::{CallGraph, ResolvedCallTarget};
-pub use field_resolution::{FieldResolution, ResolvedField};
-pub use ownership_map::{OwnershipMap, Storage};
-
-use axle_ast::Program;
-
-/// A type-annotated program after semantic analysis.
-///
-/// This is the output of a successful semantic analysis pass. It contains:
-/// - The original AST with each `Expression.resolved_type` populated
-/// - A [`CallGraph`] mapping each call expression's `NodeId` to the callable
-///   it resolved to
-/// - A [`FieldResolution`] mapping each FieldAccess `NodeId` to the owning
-///   struct/class, field index, type, and inheritance origin
-///
-/// **Validity by Construction**: A `TypedProgram` is guaranteed to be
-/// semantically valid by its type alone. If `analyze()` returns
-/// `Ok(TypedProgram)`, all semantic checks have passed.
-#[derive(Debug, Clone)]
-pub struct TypedProgram {
-    /// Original AST with `resolved_type` annotated on every expression.
-    pub program: Program,
-    /// Per-call resolution keyed by NodeId.
-    pub call_graph: CallGraph,
-    /// Per-FieldAccess resolution keyed by NodeId.
-    pub field_resolution: FieldResolution,
-    /// Pass 5 ownership decisions keyed by NodeId.
-    pub ownership_map: OwnershipMap,
+pub mod call_graph {
+    pub use axle_hir::call_graph::*;
 }
 
-impl TypedProgram {
-    /// Construct a TypedProgram from sema outputs.
-    pub fn new(
-        program: Program,
-        call_graph: CallGraph,
-        field_resolution: FieldResolution,
-        ownership_map: OwnershipMap,
-    ) -> Self {
-        Self {
-            program,
-            call_graph,
-            field_resolution,
-            ownership_map,
-        }
-    }
+pub mod field_resolution {
+    pub use axle_hir::field_resolution::*;
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_typed_program_creation() {
-        let program = Program {
-            declarations: vec![],
-            span: axle_ast::Span::dummy(),
-        };
-        let typed = TypedProgram::new(
-            program,
-            CallGraph::new(),
-            FieldResolution::new(),
-            OwnershipMap::new(),
-        );
-        assert!(typed.call_graph.is_empty());
-        assert!(typed.field_resolution.is_empty());
-        assert!(typed.ownership_map.is_empty());
-    }
+pub mod ownership_map {
+    pub use axle_hir::ownership_map::*;
 }

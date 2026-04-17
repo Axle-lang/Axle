@@ -24,7 +24,7 @@ use crate::codegen::Codegen;
 use crate::error::CodegenError;
 use crate::target::TargetSpec;
 use axle_ast::Program;
-use axle_sema::TypedProgram;
+use axle_hir::TypedProgram;
 use inkwell::context::Context;
 use std::path::Path;
 

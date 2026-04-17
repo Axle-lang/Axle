@@ -24,9 +24,9 @@ impl<'ctx> Codegen<'ctx> {
                 .call_graph
                 .get(expr.id)
                 .map(|target| match target {
-                    axle_sema::ir::ResolvedCallTarget::Free { name }
-                    | axle_sema::ir::ResolvedCallTarget::Constructor { class_name: name }
-                    | axle_sema::ir::ResolvedCallTarget::Import { name } => name.clone(),
+                    axle_hir::ResolvedCallTarget::Free { name }
+                    | axle_hir::ResolvedCallTarget::Constructor { class_name: name }
+                    | axle_hir::ResolvedCallTarget::Import { name } => name.clone(),
                 })
                 .unwrap_or_else(|| name.clone());
             // Resolve and call function, extract return value

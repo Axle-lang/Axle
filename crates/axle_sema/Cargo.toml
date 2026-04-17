@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 axle_ast = { path = "../axle_ast" }
 axle_common = { path = "../axle_common" }
+axle_hir = { path = "../axle_hir" }
 axle_parser = { path = "../axle_parser" }  # for stdlib module loading
 axle_lexer = { path = "../axle_lexer" }    # for stdlib module loading
 once_cell = "1"

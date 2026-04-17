@@ -5,6 +5,7 @@ members = [
     "crates/axle_lexer",
     "crates/axle_parser",
     "crates/axle_ast",
+    "crates/axle_hir",
     "crates/axle_sema",
     "crates/axle_safety",
     "crates/axle_codegen",

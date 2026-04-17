@@ -18,7 +18,7 @@ use crate::scope::ScopeStack;
 use crate::target::TargetSpec;
 use crate::types::TypeMapper;
 use axle_ast::{AxleType, DeclarationKind, Program};
-use axle_sema::ir::{CallGraph, FieldResolution, OwnershipMap};
+use axle_hir::{CallGraph, FieldResolution, OwnershipMap};
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
@@ -133,7 +133,7 @@ impl<'ctx> Codegen<'ctx> {
     /// Load sema auxiliary maps from a [`TypedProgram`] so codegen can
     /// resolve FieldAccess / FunctionCall / allocation decisions via
     /// NodeId lookups instead of re-walking the AST.
-    pub fn load_typed_program(&mut self, typed: &axle_sema::TypedProgram) {
+    pub fn load_typed_program(&mut self, typed: &axle_hir::TypedProgram) {
         self.field_resolution = typed.field_resolution.clone();
         self.call_graph = typed.call_graph.clone();
         self.ownership_map = typed.ownership_map.clone();
