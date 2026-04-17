@@ -9,9 +9,11 @@
 pub mod arith_binary;
 pub mod bit_binary;
 pub mod cmp_binary;
+pub mod collections;
 pub mod identifier;
 pub mod literals;
 pub mod logic_binary;
+pub mod pointer_ops;
 pub mod range_binary;
 pub mod scoped_path;
 pub mod string_concat;
@@ -48,6 +50,22 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
 
         ExpressionKind::StringInterpolation(parts) => {
             string_concat::from_interpolation(ctx, parts, expr.span)
+        }
+
+        ExpressionKind::ArrayInit(elems) => collections::array_init(ctx, elems, expr.span),
+        ExpressionKind::TupleInit(elems) => collections::tuple_init(ctx, elems, expr.span),
+        ExpressionKind::IndexAccess { object, index } => {
+            collections::index_access(ctx, object, index, expr.span)
+        }
+
+        ExpressionKind::AddressOf(inner) => pointer_ops::address_of(ctx, inner, expr.span),
+        ExpressionKind::Dereference(inner) => pointer_ops::dereference(ctx, inner, expr.span),
+        ExpressionKind::Spawn(inner) => pointer_ops::spawn(ctx, inner, expr.span),
+        ExpressionKind::RefcountIncrement { object } => {
+            pointer_ops::refcount_inc(ctx, object, expr.span)
+        }
+        ExpressionKind::RefcountDecrement { object } => {
+            pointer_ops::refcount_dec(ctx, object, expr.span)
         }
 
         // Variants not yet converted fall through to an Error
