@@ -1,0 +1,270 @@
+//! Expression AST nodes.
+//!
+//! `Expression` carries a span, a node id, and an optional resolved type
+//! (filled by `axle_sema`). `ExpressionKind` enumerates every expression
+//! shape the parser can produce — plus a few compiler-inserted variants
+//! (`ArenaAllocate`, `RefcountIncrement`, `RefcountDecrement`) produced
+//! by ownership/escape analysis.
+
+mod lambda;
+mod operators;
+mod parts;
+#[cfg(test)]
+mod tests;
+
+pub use lambda::{LambdaBody, LambdaParam};
+pub use operators::{BinaryOp, UnaryOp};
+pub use parts::{FieldInit, StringPart};
+
+use crate::statement::{Block, MatchArm};
+use crate::types::AxleType;
+use axle_common::{NodeId, Span};
+
+#[derive(Debug, Clone)]
+pub struct Expression {
+    pub kind: ExpressionKind,
+    pub span: Span,
+    /// Stable unique identifier assigned by the parser.
+    pub id: NodeId,
+    /// Type resolved — filled by axle_sema, None before.
+    pub resolved_type: Option<AxleType>,
+}
+
+impl Expression {
+    pub fn new(kind: ExpressionKind, span: Span, id: NodeId) -> Self {
+        Self {
+            kind,
+            span,
+            id,
+            resolved_type: None,
+        }
+    }
+
+    pub fn with_type(kind: ExpressionKind, span: Span, ty: AxleType, id: NodeId) -> Self {
+        Self {
+            kind,
+            span,
+            id,
+            resolved_type: Some(ty),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum ExpressionKind {
+    // === Literals ===
+    IntLiteral(i64),
+    FloatLiteral(f64),
+    StringLiteral(String),
+    CharLiteral(char),
+    BoolLiteral(bool),
+    NullLiteral,
+
+    /// String interpolation: "Hello ${name}!"
+    /// Decomposed into concatenation by parser
+    StringInterpolation(Vec<StringPart>),
+
+    // === Identifiers ===
+    Identifier(String),
+
+    /// this
+    This,
+
+    // === Binary operators ===
+    Binary {
+        left: Box<Expression>,
+        op: BinaryOp,
+        right: Box<Expression>,
+    },
+
+    // === Unary operators ===
+    Unary {
+        op: UnaryOp,
+        operand: Box<Expression>,
+    },
+
+    // === Access ===
+    /// expr.field
+    FieldAccess {
+        object: Box<Expression>,
+        field: String,
+    },
+
+    /// expr?.field (safe navigation)
+    SafeFieldAccess {
+        object: Box<Expression>,
+        field: String,
+    },
+
+    /// expr[index]
+    IndexAccess {
+        object: Box<Expression>,
+        index: Box<Expression>,
+    },
+
+    /// Namespace::name (scoped path access like Color::Red)
+    ScopedPath {
+        namespace: Box<Expression>,
+        name: String,
+    },
+
+    // === Calls ===
+    /// func(args)
+    FunctionCall {
+        callee: Box<Expression>,
+        args: Vec<Expression>,
+        generic_args: Vec<AxleType>,
+    },
+
+    /// object.method(args)
+    MethodCall {
+        object: Box<Expression>,
+        method: String,
+        args: Vec<Expression>,
+        generic_args: Vec<AxleType>,
+    },
+
+    // === Allocation ===
+    /// malloc<T>(count)
+    Malloc {
+        target_type: AxleType,
+        count: Box<Expression>,
+    },
+
+    /// new ClassName(args)
+    New {
+        class_name: String,
+        args: Vec<Expression>,
+        generic_args: Vec<AxleType>,
+    },
+
+    // === Ownership & Memory ===
+    /// Compiler-inserted: arena-allocated object (replaces New when escape analysis confirms local)
+    ArenaAllocate {
+        class_name: String,
+        args: Vec<Expression>,
+        generic_args: Vec<AxleType>,
+    },
+
+    /// Compiler-inserted: increment reference count when shared<T> stored in collection
+    RefcountIncrement {
+        object: Box<Expression>,
+    },
+
+    /// Compiler-inserted: decrement reference count when shared<T> removed from collection
+    RefcountDecrement {
+        object: Box<Expression>,
+    },
+
+    // === Concurrency ===
+    /// spawn expression
+    Spawn(Box<Expression>),
+
+    /// async { block } — creates a Future without explicit function
+    /// TODO(axle_parser): not yet parsed — planned for async block support
+    AsyncBlock(Block),
+
+    /// { statements... } — block expression (e.g., match arm body, inline block)
+    Block(Block),
+
+    // === Struct/class initialization ===
+    /// StructName { field1: val1, field2: val2 }
+    StructInit {
+        name: String,
+        fields: Vec<FieldInit>,
+    },
+
+    /// [expr1, expr2, ...]
+    ArrayInit(Vec<Expression>),
+
+    /// (expr1, expr2) — tuple
+    TupleInit(Vec<Expression>),
+
+    // === Pointers ===
+    /// &expr (address of)
+    AddressOf(Box<Expression>),
+
+    /// *expr (dereference)
+    Dereference(Box<Expression>),
+
+    // === Type operations ===
+    /// expr as Type
+    Cast {
+        expr: Box<Expression>,
+        target_type: AxleType,
+    },
+
+    /// expr is Type
+    TypeCheck {
+        expr: Box<Expression>,
+        check_type: AxleType,
+    },
+
+    /// expr !is Type
+    /// TODO(axle_parser): not yet parsed — negated type check support planned
+    TypeCheckNot {
+        expr: Box<Expression>,
+        check_type: AxleType,
+    },
+
+    // === Ternary ===
+    /// cond ? then : else
+    Ternary {
+        condition: Box<Expression>,
+        then_expr: Box<Expression>,
+        else_expr: Box<Expression>,
+    },
+
+    // === Lambda ===
+    /// (params) => expr or (params) => { block }
+    /// Optional async keyword: async (params) => expr
+    Lambda {
+        params: Vec<LambdaParam>,
+        body: LambdaBody,
+        is_async: bool,
+    },
+
+    // === Assignment ===
+    /// variable = expr
+    Assignment {
+        target: Box<Expression>,
+        value: Box<Expression>,
+    },
+
+    /// variable += expr (and other compound)
+    CompoundAssignment {
+        target: Box<Expression>,
+        op: BinaryOp,
+        value: Box<Expression>,
+    },
+
+    // === Post/Pre increment ===
+    /// expr++
+    PostIncrement(Box<Expression>),
+    /// expr--
+    PostDecrement(Box<Expression>),
+    /// ++expr
+    PreIncrement(Box<Expression>),
+    /// --expr
+    PreDecrement(Box<Expression>),
+
+    // === Future operations ===
+    /// future.await() or future.await(timeout: 2000)
+    Await {
+        future: Box<Expression>,
+        timeout: Option<Box<Expression>>,
+    },
+
+    // === Match expression ===
+    /// match value { arm1, arm2, ... }
+    /// In Axle, match is an expression (returns a value) like Rust.
+    /// StatementKind::Match exists for parser compatibility but semantically
+    /// wraps this ExpressionKind::Match inside StatementKind::Expression.
+    Match {
+        value: Box<Expression>,
+        arms: Vec<MatchArm>,
+    },
+
+    /// Parsing error — placeholder
+    Error,
+}
