@@ -320,6 +320,143 @@ mod tests {
     }
 
     #[test]
+    fn analyze_populates_hir_types_and_resolves_call_targets() {
+        // Program with a struct, a callee, and a caller:
+        //   struct Point { x: int, y: int }
+        //   fn helper() : void {}
+        //   fn main() : int { helper(); return 0; }
+        use axle_ast::declaration::{
+            Declaration, DeclarationKind, FunctionDecl, StructDecl, StructField, Visibility,
+        };
+        use axle_ast::expression::{Expression, ExpressionKind};
+        use axle_ast::statement::{Block, Statement, StatementKind};
+        use axle_ast::types::AxleType;
+        use axle_ast::Mutability;
+        use axle_common::{NodeId, Span};
+        use axle_hir::{HirCallTarget, HirExprKind, HirTypeDef};
+
+        let sp = || Span::new(0, 1);
+
+        let struct_decl = StructDecl {
+            name: "Point".into(),
+            fields: vec![
+                StructField {
+                    name: "x".into(),
+                    field_type: AxleType::I32,
+                    annotations: vec![],
+                    visibility: Visibility::Public,
+                    is_shared: false,
+                    mutability: Mutability::Mutable,
+                    is_volatile: false,
+                    span: sp(),
+                },
+                StructField {
+                    name: "y".into(),
+                    field_type: AxleType::I32,
+                    annotations: vec![],
+                    visibility: Visibility::Public,
+                    is_shared: false,
+                    mutability: Mutability::Mutable,
+                    is_volatile: false,
+                    span: sp(),
+                },
+            ],
+            methods: vec![],
+            generic_params: vec![],
+            implements: vec![],
+        };
+        let helper_fn = FunctionDecl {
+            name: "helper".into(),
+            params: vec![],
+            return_type: AxleType::Void,
+            body: Block::empty(sp()),
+            throws: vec![],
+            is_synchronized: false,
+            is_async: false,
+            is_native: false,
+            generic_params: vec![],
+        };
+        let call = Expression::new(
+            ExpressionKind::FunctionCall {
+                callee: Box::new(Expression::new(
+                    ExpressionKind::Identifier("helper".into()),
+                    sp(),
+                    NodeId::new(0),
+                )),
+                args: vec![],
+                generic_args: vec![],
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let main_fn = FunctionDecl {
+            name: "main".into(),
+            params: vec![],
+            return_type: AxleType::I32,
+            body: Block::new(
+                vec![
+                    Statement::new(StatementKind::Expression(call), sp(), NodeId::new(0)),
+                    Statement::new(
+                        StatementKind::Return(Some(Expression::new(
+                            ExpressionKind::IntLiteral(0),
+                            sp(),
+                            NodeId::new(0),
+                        ))),
+                        sp(),
+                        NodeId::new(0),
+                    ),
+                ],
+                sp(),
+            ),
+            throws: vec![],
+            is_synchronized: false,
+            is_async: false,
+            is_native: false,
+            generic_params: vec![],
+        };
+        let program = Program::new(
+            vec![
+                Declaration::new(DeclarationKind::Struct(struct_decl), sp(), NodeId::new(0)),
+                Declaration::new(DeclarationKind::Function(helper_fn), sp(), NodeId::new(0)),
+                Declaration::new(DeclarationKind::Function(main_fn), sp(), NodeId::new(0)),
+            ],
+            sp(),
+        );
+
+        let mut analyzer = Analyzer::new().unwrap();
+        let tp = analyzer.analyze(&program).expect("analyze should succeed");
+        let hir = tp.hir.as_ref().expect("HIR must be attached");
+
+        // Struct landed on the types table.
+        assert_eq!(hir.types.len(), 1);
+        let (_, def) = &hir.types[0];
+        let HirTypeDef::Struct { name, fields, .. } = def else {
+            panic!("expected Struct def");
+        };
+        assert_eq!(name, "Point");
+        assert_eq!(fields.len(), 2);
+
+        // Functions landed too.
+        assert_eq!(hir.functions.len(), 2);
+        let main = hir.functions.iter().find(|f| f.name == "main").unwrap();
+        let helper_id = hir.functions.iter().find(|f| f.name == "helper").unwrap().id;
+
+        // Main's first statement is the call; its target must be
+        // `HirCallTarget::Function(helper_id)` — not the placeholder 0.
+        let first = &main.body.stmts[0];
+        let axle_hir::HirStmtKind::Expression(e) = &first.kind else {
+            panic!();
+        };
+        let HirExprKind::Call { target, .. } = &e.kind else {
+            panic!();
+        };
+        let HirCallTarget::Function(fid) = target else {
+            panic!();
+        };
+        assert_eq!(*fid, helper_id);
+    }
+
+    #[test]
     fn analyze_attaches_hir_for_simple_program() {
         // Minimal program: `fn main() : int { return 0; }`
         // Built directly from AST so we don't depend on the parser.

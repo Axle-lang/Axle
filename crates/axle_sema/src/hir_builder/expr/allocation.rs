@@ -24,17 +24,22 @@ use axle_hir::{ArenaId, HirExpr, HirExprKind, HirFieldInit, HirType, TypeId};
 /// `new ClassName(args)` → heap-allocated object with a known type.
 pub fn new_expr(
     ctx: &mut SemaCtx,
-    _class_name: &str,
+    class_name: &str,
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
+    let ty_id = ctx
+        .types_by_name
+        .get(class_name)
+        .copied()
+        .unwrap_or(TypeId::new(0));
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
     HirExpr::new(
         ctx.alloc_hir_node_id(),
         span,
-        HirType::Unit,
+        HirType::HeapOwned(Box::new(HirType::User(ty_id))),
         HirExprKind::HeapAlloc {
-            ty: TypeId::new(0),
+            ty: ty_id,
             args: hir_args,
         },
     )
@@ -44,17 +49,22 @@ pub fn new_expr(
 /// object stack-local in its arena).
 pub fn arena_allocate(
     ctx: &mut SemaCtx,
-    _class_name: &str,
+    class_name: &str,
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
+    let ty_id = ctx
+        .types_by_name
+        .get(class_name)
+        .copied()
+        .unwrap_or(TypeId::new(0));
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
     HirExpr::new(
         ctx.alloc_hir_node_id(),
         span,
-        HirType::Unit,
+        HirType::ArenaRef(Box::new(HirType::User(ty_id)), ArenaId::new(0)),
         HirExprKind::ArenaAlloc {
-            ty: TypeId::new(0),
+            ty: ty_id,
             args: hir_args,
             arena: ArenaId::new(0),
         },
@@ -84,10 +94,15 @@ pub fn malloc(
 /// `StructName { field: value, ... }` — struct literal.
 pub fn struct_init(
     ctx: &mut SemaCtx,
-    _name: &str,
+    name: &str,
     fields: &[FieldInit],
     span: Span,
 ) -> HirExpr {
+    let ty_id = ctx
+        .types_by_name
+        .get(name)
+        .copied()
+        .unwrap_or(TypeId::new(0));
     let hir_fields = fields
         .iter()
         .enumerate()
@@ -100,9 +115,9 @@ pub fn struct_init(
     HirExpr::new(
         ctx.alloc_hir_node_id(),
         span,
-        HirType::Unit,
+        HirType::User(ty_id),
         HirExprKind::StructInit {
-            ty: TypeId::new(0),
+            ty: ty_id,
             fields: hir_fields,
         },
     )

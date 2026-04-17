@@ -9,22 +9,34 @@
 //! correct even if the target id isn't.
 
 use super::super::ctx::SemaCtx;
-use axle_ast::Expression as AstExpression;
+use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType, TypeId};
 
 pub fn check(
     ctx: &mut SemaCtx,
-    _namespace: &AstExpression,
+    namespace: &AstExpression,
     name: &str,
     span: Span,
 ) -> HirExpr {
+    // Typical shape is `Color::Red` — a bare `Identifier` holding
+    // the enum / class name. We look that up in the type table;
+    // anything more structured (`Module::Color::Red`) stays on the
+    // placeholder for now.
+    let ns_id = match &namespace.kind {
+        ExpressionKind::Identifier(ns_name) => ctx
+            .types_by_name
+            .get(ns_name)
+            .copied()
+            .unwrap_or(TypeId::new(0)),
+        _ => TypeId::new(0),
+    };
     HirExpr::new(
         ctx.alloc_hir_node_id(),
         span,
-        HirType::Unit,
+        HirType::User(ns_id),
         HirExprKind::ScopedPath {
-            namespace: TypeId::new(0),
+            namespace: ns_id,
             name: name.to_string(),
         },
     )

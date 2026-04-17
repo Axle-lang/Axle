@@ -8,10 +8,11 @@
 //!   between `HeapOwned` / `HeapShared` / `Borrow` is a Pass-6
 //!   (memory) decision that the type-level annotation alone can't
 //!   give us; until Pass 6 runs, every pointer is treated as owning.
-//! - `AxleType::Named { name, .. }` currently resolves to
-//!   `HirType::User(TypeId::new(0))` as a placeholder. A proper
-//!   `HirTypeEnv` lookup lands when the type environment is built
-//!   by Pass 1 (a future commit).
+//! - `AxleType::Named { name, .. }` looks up the name in
+//!   `ctx.types_by_name` (populated by `build_hir`'s pre-pass).
+//!   A miss falls back to `HirType::User(TypeId::new(0))` so the
+//!   tree stays typed; legacy passes handle the "unknown type"
+//!   diagnostic.
 //! - `AxleType::Inferred` is a hard error — it must not reach HIR
 //!   construction.
 //! - `AxleType::Error` silently becomes `HirType::Unit`: the parser
@@ -86,11 +87,15 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
             is_variadic: *is_variadic,
         }),
 
-        // MVP placeholder: real resolution via HirTypeEnv lands with
-        // the Pass-1 type environment. For now we emit User(0) so the
-        // tree stays typed while conversion is being built up theme
-        // by theme.
-        AxleType::Named { name: _, .. } => HirType::User(TypeId::new(0)),
+        // Look up the name in the top-level type table populated by
+        // `build_hir`'s pre-pass. An unknown name still builds a
+        // `User(TypeId(0))` — the caller's legacy passes will already
+        // have reported the underlying "unknown type" issue and our
+        // builder stays non-blocking.
+        AxleType::Named { name, .. } => match ctx.types_by_name.get(name).copied() {
+            Some(id) => HirType::User(id),
+            None => HirType::User(TypeId::new(0)),
+        },
 
         AxleType::Inferred => {
             ctx.err(SemanticError::type_mismatch(
@@ -232,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn named_resolves_to_placeholder_type_id() {
+    fn named_unknown_falls_back_to_placeholder_type_id() {
         let mut c = ctx();
         let r = resolve_type(
             &mut c,
@@ -242,9 +247,22 @@ mod tests {
             },
             sp(),
         );
-        // MVP: every Named resolves to the placeholder TypeId(0)
-        // until the HirTypeEnv from Pass 1 is wired up.
         assert_eq!(r, HirType::User(TypeId::new(0)));
+    }
+
+    #[test]
+    fn named_known_resolves_from_table() {
+        let mut c = ctx();
+        c.types_by_name.insert("Point".into(), TypeId::new(7));
+        let r = resolve_type(
+            &mut c,
+            &AxleType::Named {
+                name: "Point".into(),
+                generic_args: vec![],
+            },
+            sp(),
+        );
+        assert_eq!(r, HirType::User(TypeId::new(7)));
     }
 
     #[test]

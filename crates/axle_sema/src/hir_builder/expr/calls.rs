@@ -10,7 +10,7 @@
 
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
-use axle_ast::Expression as AstExpression;
+use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::Span;
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId};
 
@@ -20,17 +20,30 @@ pub fn function_call(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    // Walk the callee expression for side effects and diagnostics,
-    // but the target slot is a placeholder until the function table
-    // lookup is wired.
-    let _ = convert_expression(ctx, callee);
+    // Prefer looking the callee up by name: `Identifier(name)` is
+    // by far the common case (`foo(x)`) and maps straight to a
+    // `FunctionId`. Anything more exotic (lambda in a variable,
+    // `obj.field(x)` routed through FieldAccess + call, …) stays
+    // on a placeholder FunctionId(0) — walking the callee still
+    // lowers any side-expressions for diagnostics.
+    let function_id = match &callee.kind {
+        ExpressionKind::Identifier(name) => ctx
+            .functions_by_name
+            .get(name)
+            .copied()
+            .unwrap_or(FunctionId::new(0)),
+        _ => {
+            let _ = convert_expression(ctx, callee);
+            FunctionId::new(0)
+        }
+    };
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
     HirExpr::new(
         ctx.alloc_hir_node_id(),
         span,
         HirType::Unit,
         HirExprKind::Call {
-            target: HirCallTarget::Function(FunctionId::new(0)),
+            target: HirCallTarget::Function(function_id),
             args: hir_args,
         },
     )

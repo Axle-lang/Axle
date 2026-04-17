@@ -18,6 +18,7 @@ pub mod expr;
 pub mod function;
 pub mod scope;
 pub mod stmt;
+pub mod type_def;
 pub mod types;
 
 pub use ctx::SemaCtx;
@@ -25,42 +26,134 @@ pub use scope::{ScopeEnv, Symbol, SymbolKind};
 pub use types::resolve_type;
 
 use crate::SemanticError;
-use axle_ast::{declaration::DeclarationKind, Program};
-use axle_hir::HirProgram;
+use axle_ast::{declaration::ClassMember, declaration::DeclarationKind, Program};
+use axle_hir::{FunctionId, HirProgram, HirTypeDef, TypeId};
 
 /// Entry point — convert an AST program to a `HirProgram`.
 ///
-/// Walks the top-level declarations. For each `DeclarationKind` we
-/// delegate to the matching thematic builder:
+/// Two-pass so declaration order does not constrain references
+/// (an `impl`-of-Interface struct may precede the interface; a
+/// function may call another defined below it):
 ///
-/// - `Function` → [`function::convert`], then
-///   [`HirProgram::push_function`] to register it.
-/// - Other item kinds (struct, class, interface, enum, type alias,
-///   import, export, impl block, top-level variable) fall through
-///   for now; each will wire in as the corresponding builder
-///   lands (follow-up sessions).
+/// 1. **Pre-pass** — walk the AST, assign a `TypeId` to every
+///    `StructDecl` / `ClassDecl` / `InterfaceDecl` / `EnumDecl` /
+///    `TypeAliasDecl` and a `FunctionId` to every `FunctionDecl`
+///    (plus class methods under `Class::method` mangled names).
+///    No body is walked; only names. IDs are recorded in
+///    `ctx.types_by_name` / `ctx.functions_by_name` so every
+///    subsequent resolver step is position-independent.
+///
+/// 2. **Conversion pass** — walk again and convert each declaration
+///    to its HIR counterpart. Stubs pushed in the same order slot
+///    into the IDs allocated in pre-pass.
 ///
 /// Errors accumulated in `ctx` become the `Err` variant; otherwise
 /// we hand back the populated program.
 pub fn build_hir(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
     let mut ctx = SemaCtx::new();
-    for decl in &ast.declarations {
-        match &decl.kind {
-            DeclarationKind::Function(f) => {
-                let hf = function::convert(&mut ctx, f, decl.span);
-                ctx.program.push_function(hf);
-            }
-            // Remaining declaration kinds will plug in with their
-            // own thematic builders in upcoming sessions.
-            _ => {}
-        }
-    }
+
+    preregister_ids(&mut ctx, ast);
+    lower_declarations(&mut ctx, ast);
+
     let errors = ctx.take_errors();
     if errors.is_empty() {
         Ok(ctx.program)
     } else {
         Err(errors)
     }
+}
+
+fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
+    let mut next_type: u32 = 0;
+    let mut next_fn: u32 = 0;
+    for decl in &ast.declarations {
+        match &decl.kind {
+            DeclarationKind::Function(f) => {
+                ctx.functions_by_name
+                    .insert(f.name.clone(), FunctionId::new(next_fn));
+                next_fn += 1;
+            }
+            DeclarationKind::Struct(s) => {
+                ctx.types_by_name.insert(s.name.clone(), TypeId::new(next_type));
+                next_type += 1;
+            }
+            DeclarationKind::Class(c) => {
+                ctx.types_by_name.insert(c.name.clone(), TypeId::new(next_type));
+                next_type += 1;
+                for m in &c.members {
+                    if let ClassMember::Method(meth) = m {
+                        let key = format!("{}::{}", c.name, meth.name);
+                        ctx.functions_by_name
+                            .insert(key, FunctionId::new(next_fn));
+                        next_fn += 1;
+                    }
+                }
+            }
+            DeclarationKind::Interface(i) => {
+                ctx.types_by_name.insert(i.name.clone(), TypeId::new(next_type));
+                next_type += 1;
+            }
+            DeclarationKind::Enum(e) => {
+                ctx.types_by_name.insert(e.name.clone(), TypeId::new(next_type));
+                next_type += 1;
+            }
+            DeclarationKind::TypeAlias(a) => {
+                ctx.types_by_name.insert(a.name.clone(), TypeId::new(next_type));
+                next_type += 1;
+            }
+            // Variable / Import / ExportList / ImplBlock don't
+            // introduce a new type or function id at the HIR level
+            // (or not yet).
+            _ => {}
+        }
+    }
+}
+
+fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
+    for decl in &ast.declarations {
+        match &decl.kind {
+            DeclarationKind::Function(f) => {
+                let hf = function::convert(ctx, f, decl.span);
+                ctx.program.push_function(hf);
+            }
+            DeclarationKind::Struct(s) => {
+                let def = type_def::struct_def(ctx, s, decl.span);
+                push_type(ctx, def);
+            }
+            DeclarationKind::Class(c) => {
+                let def = type_def::class_def(ctx, c, decl.span);
+                push_type(ctx, def);
+                // Class methods still need to land in
+                // `program.functions` so the ids allocated in the
+                // pre-pass resolve to real bodies. MVP: lower each
+                // `ClassMember::Method` as a top-level function.
+                for m in &c.members {
+                    if let ClassMember::Method(fd) = m {
+                        let hf = function::convert(ctx, fd, decl.span);
+                        ctx.program.push_function(hf);
+                    }
+                }
+            }
+            DeclarationKind::Interface(i) => {
+                let def = type_def::interface_def(ctx, i, decl.span);
+                push_type(ctx, def);
+            }
+            DeclarationKind::Enum(e) => {
+                let def = type_def::enum_def(ctx, e, decl.span);
+                push_type(ctx, def);
+            }
+            DeclarationKind::TypeAlias(a) => {
+                let def = type_def::alias_def(ctx, a, decl.span);
+                push_type(ctx, def);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn push_type(ctx: &mut SemaCtx, def: HirTypeDef) {
+    let expected_id = TypeId::new(ctx.program.types.len() as u32);
+    ctx.program.types.push((expected_id, def));
 }
 
 #[cfg(test)]

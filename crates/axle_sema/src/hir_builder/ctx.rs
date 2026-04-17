@@ -14,7 +14,8 @@
 
 use super::scope::ScopeEnv;
 use crate::SemanticError;
-use axle_hir::{HirLocal, HirNodeId, HirProgram, LocalId, ParamId, StringId};
+use axle_hir::{FunctionId, HirLocal, HirNodeId, HirProgram, LocalId, ParamId, StringId, TypeId};
+use std::collections::HashMap;
 
 /// Context threaded through every AST→HIR conversion function.
 pub struct SemaCtx {
@@ -28,6 +29,12 @@ pub struct SemaCtx {
     /// Drained and attached to the resulting `HirFunction` at the
     /// end of function assembly.
     pub current_locals: Vec<HirLocal>,
+    /// Top-level type name → `TypeId`. Populated by the pre-pass
+    /// in `build_hir` so declaration order no longer matters.
+    pub types_by_name: HashMap<String, TypeId>,
+    /// Top-level function name → `FunctionId`. Same pre-pass as
+    /// `types_by_name`.
+    pub functions_by_name: HashMap<String, FunctionId>,
 
     next_hir_node_id: u32,
     next_local_id: u32,
@@ -41,6 +48,8 @@ impl SemaCtx {
             errors: Vec::new(),
             scope: ScopeEnv::new(),
             current_locals: Vec::new(),
+            types_by_name: HashMap::new(),
+            functions_by_name: HashMap::new(),
             next_hir_node_id: 0,
             next_local_id: 0,
             next_param_id: 0,
