@@ -80,7 +80,7 @@ pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
 
     // Pass 5: Code generation (the typed program carries resolved_type
     // and the NodeId-keyed auxiliary maps consumed by codegen).
-    let ir = match axle_codegen::compile_typed_program(&typed_program, path) {
+    let ir = match axle_codegen::Compiler::new(path).compile_to_ir(&typed_program) {
         Ok(llvm_ir) => llvm_ir,
         Err(codegen_errors) => {
             errors::print_codegen_errors(path, source, &codegen_errors);
@@ -123,7 +123,7 @@ pub fn compile_to_binary(source: &str, path: &str, output: &str) -> Result<(), (
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = std::path::PathBuf::from(output);
-    match axle_codegen::compile_typed_program_to_binary(&typed_program, path, &output_path) {
+    match axle_codegen::Compiler::new(path).compile_to_binary(&typed_program, &output_path) {
         Ok(()) => Ok(()),
         Err(codegen_errors) => {
             errors::print_codegen_errors(path, source, &codegen_errors);

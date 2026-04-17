@@ -47,7 +47,7 @@ fn collect_samples() -> Vec<(String, PathBuf)> {
 #[test]
 fn test_codegen_compile_pass_samples() {
     use axle_ast::tokenize;
-    use axle_codegen::compile_typed_program;
+    use axle_codegen::Compiler;
     use axle_parser::Parser;
     use axle_sema::analyze;
 
@@ -75,10 +75,9 @@ fn test_codegen_compile_pass_samples() {
                                         // Feed codegen the full TypedProgram so
                                         // it consumes field_resolution and
                                         // call_graph directly.
-                                        match compile_typed_program(
-                                            &typed_program,
-                                            "sample",
-                                        ) {
+                                        match Compiler::new("sample")
+                                            .compile_to_ir(&typed_program)
+                                        {
                                             Ok(_) => {
                                                 println!("✓ {}", name);
                                                 passed += 1;

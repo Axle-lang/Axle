@@ -1,0 +1,133 @@
+//! The public `Compiler` builder — single entry point for running
+//! codegen.
+//!
+//! Replaces the four `compile_*` free functions that used to live in
+//! `lib.rs` (audit §4.6). Configuration is set via chainable
+//! `with_*` methods; the final step is one of:
+//!
+//! - [`Compiler::compile_ast_to_ir`] — pure AST → LLVM IR text
+//! - [`Compiler::compile_to_ir`] — `TypedProgram` → LLVM IR text
+//!   (preferred; consumes sema's CallGraph / FieldResolution /
+//!   OwnershipMap directly)
+//! - [`Compiler::compile_ast_to_binary`] — pure AST → native binary
+//! - [`Compiler::compile_to_binary`] — `TypedProgram` → native binary
+//!
+//! Example:
+//! ```no_run
+//! use axle_codegen::Compiler;
+//! # let typed = unimplemented!();
+//! let ir = Compiler::new("main").compile_to_ir(&typed).unwrap();
+//! ```
+
+use crate::binary::module_to_binary;
+use crate::codegen::Codegen;
+use crate::error::CodegenError;
+use crate::target::TargetSpec;
+use axle_ast::Program;
+use axle_sema::TypedProgram;
+use inkwell::context::Context;
+use std::path::Path;
+
+/// Configuration for a single codegen run.
+///
+/// Construct with [`Compiler::new`], tweak with `with_*` methods,
+/// then hand an AST or TypedProgram to one of the `compile_*`
+/// methods. A new LLVM `Context` is created internally per
+/// compilation — no shared state between runs.
+#[derive(Debug, Clone)]
+pub struct Compiler {
+    module_name: String,
+    target: Option<TargetSpec>,
+}
+
+impl Compiler {
+    /// Create a new Compiler with default configuration (native target,
+    /// verification enabled).
+    pub fn new(module_name: impl Into<String>) -> Self {
+        Self {
+            module_name: module_name.into(),
+            target: None,
+        }
+    }
+
+    /// Override the target platform (cross-compilation).
+    pub fn with_target(mut self, target: TargetSpec) -> Self {
+        self.target = Some(target);
+        self
+    }
+
+    /// Compile a sema-annotated `Program` (no aux maps) to LLVM IR text.
+    ///
+    /// This is the legacy path — prefer [`compile_to_ir`] when you have
+    /// a [`TypedProgram`]. See `axle_sema::analyze` for how to produce
+    /// one.
+    pub fn compile_ast_to_ir(
+        &self,
+        program: &Program,
+    ) -> Result<String, Vec<CodegenError>> {
+        let context = Context::create();
+        let mut codegen = self.codegen(&context);
+        codegen.compile_to_ir(program)
+    }
+
+    /// Compile a [`TypedProgram`] (AST + NodeId-keyed aux maps) to
+    /// LLVM IR text.
+    ///
+    /// Preferred entry point: codegen consumes FieldResolution and
+    /// CallGraph directly, avoiding the string-based re-lookups
+    /// performed by [`compile_ast_to_ir`].
+    pub fn compile_to_ir(&self, typed: &TypedProgram) -> Result<String, Vec<CodegenError>> {
+        let context = Context::create();
+        let mut codegen = self.codegen(&context);
+        codegen.load_typed_program(typed);
+        codegen.compile_to_ir(&typed.program)
+    }
+
+    /// Compile a sema-annotated `Program` directly to a native binary.
+    pub fn compile_ast_to_binary(
+        &self,
+        program: &Program,
+        output: &Path,
+    ) -> Result<(), Vec<CodegenError>> {
+        let context = Context::create();
+        let mut codegen = self.codegen(&context);
+        codegen.compile(program)?;
+        self.finalize_to_binary(&context, &codegen, output)
+    }
+
+    /// Compile a [`TypedProgram`] directly to a native binary.
+    pub fn compile_to_binary(
+        &self,
+        typed: &TypedProgram,
+        output: &Path,
+    ) -> Result<(), Vec<CodegenError>> {
+        let context = Context::create();
+        let mut codegen = self.codegen(&context);
+        codegen.load_typed_program(typed);
+        codegen.compile(&typed.program)?;
+        self.finalize_to_binary(&context, &codegen, output)
+    }
+
+    /// Build the underlying [`Codegen`] with this compiler's settings.
+    fn codegen<'ctx>(&self, context: &'ctx Context) -> Codegen<'ctx> {
+        match self.target.clone() {
+            Some(target) => Codegen::with_target(context, &self.module_name, target),
+            None => Codegen::new(context, &self.module_name),
+        }
+    }
+
+    /// Shared verify + emit-binary step used by the `*_to_binary` paths.
+    fn finalize_to_binary<'ctx>(
+        &self,
+        context: &'ctx Context,
+        codegen: &Codegen<'ctx>,
+        output: &Path,
+    ) -> Result<(), Vec<CodegenError>> {
+        codegen.verify().map_err(|e| vec![e])?;
+        module_to_binary(context, codegen.module(), output).map_err(|e| {
+            vec![CodegenError::LlvmError {
+                message: format!("Failed to emit binary: {}", e),
+            }]
+        })
+    }
+}
