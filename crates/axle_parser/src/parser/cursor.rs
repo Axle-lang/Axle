@@ -1,0 +1,264 @@
+//! Token-stream navigation: `peek`, `advance`, `check`, `match_token`,
+//! `expect`, span helpers, and type/variable-decl predicates.
+
+use super::Parser;
+use crate::error::ParseError;
+use axle_ast::{BinaryOp, Span, SpannedToken, Token};
+
+impl Parser {
+    /// Convert token to binary operator with proper error handling (with span).
+    ///
+    /// Internal method called from expression parsing to ensure error
+    /// spans are preserved when a token is unexpectedly used as a
+    /// binary operator.
+    pub fn token_to_binary_op_with_span(&self, token: &Token) -> Result<BinaryOp, ParseError> {
+        match token {
+            Token::Plus => Ok(BinaryOp::Add),
+            Token::Minus => Ok(BinaryOp::Sub),
+            Token::Star => Ok(BinaryOp::Mul),
+            Token::Slash => Ok(BinaryOp::Div),
+            Token::Percent => Ok(BinaryOp::Mod),
+            Token::EqEq => Ok(BinaryOp::Eq),
+            Token::NotEq => Ok(BinaryOp::NotEq),
+            Token::Less => Ok(BinaryOp::Less),
+            Token::LessEq => Ok(BinaryOp::LessEq),
+            Token::Greater => Ok(BinaryOp::Greater),
+            Token::GreaterEq => Ok(BinaryOp::GreaterEq),
+            Token::And => Ok(BinaryOp::And),
+            Token::Or => Ok(BinaryOp::Or),
+            Token::Ampersand => Ok(BinaryOp::BitAnd),
+            Token::Pipe => Ok(BinaryOp::BitOr),
+            Token::Caret => Ok(BinaryOp::BitXor),
+            Token::ShiftLeft => Ok(BinaryOp::ShiftLeft),
+            Token::ShiftRight => Ok(BinaryOp::ShiftRight),
+            Token::DotDot => Ok(BinaryOp::Range),
+            Token::DotDotEq => Ok(BinaryOp::RangeInclusive),
+            _ => Err(self.error(&format!("Not a binary operator: {:?}", token))),
+        }
+    }
+
+    // === Token Navigation ===
+
+    /// Get the current token without consuming it.
+    /// Returns `Token::Eof` if at end of input.
+    pub(crate) fn peek(&self) -> Token {
+        if self.pos >= self.tokens.len() {
+            Token::Eof
+        } else {
+            self.tokens[self.pos].token.clone()
+        }
+    }
+
+    /// Lookahead at the token `offset` positions ahead.
+    /// Returns `Token::Eof` if the offset extends past the end.
+    pub(crate) fn peek_ahead(&self, offset: usize) -> Token {
+        let idx = self.pos + offset;
+        if idx >= self.tokens.len() {
+            Token::Eof
+        } else {
+            self.tokens[idx].token.clone()
+        }
+    }
+
+    /// Consume and return current token.
+    pub(crate) fn advance(&mut self) -> SpannedToken {
+        if self.pos < self.tokens.len() {
+            let token = self.tokens[self.pos].clone();
+            self.pos += 1;
+            token
+        } else {
+            // If we've exhausted the token stream, return synthetic EOF with dummy span.
+            SpannedToken {
+                token: Token::Eof,
+                span: Span::dummy(),
+            }
+        }
+    }
+
+    /// Check if the current token matches the expected token without consuming.
+    pub(crate) fn check(&self, expected: &Token) -> bool {
+        std::mem::discriminant(&self.peek()) == std::mem::discriminant(expected)
+    }
+
+    /// Check if current token is any identifier (without consuming).
+    pub(crate) fn check_identifier(&self) -> bool {
+        matches!(self.peek(), Token::Identifier(_))
+    }
+
+    /// Match token and consume if matches.
+    pub(crate) fn match_token(&mut self, expected: &Token) -> bool {
+        if self.check(expected) {
+            self.advance();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Expect specific token or error.
+    pub fn expect(&mut self, expected: Token) -> Result<SpannedToken, ParseError> {
+        if self.check(&expected) {
+            Ok(self.advance())
+        } else {
+            Err(ParseError::new(
+                format!("Expected {:?}, got {:?}", expected, self.peek()),
+                self.current_span(),
+            ))
+        }
+    }
+
+    /// Expect identifier token.
+    pub fn expect_identifier(&mut self) -> Result<String, ParseError> {
+        match &self.peek() {
+            Token::Identifier(name) => {
+                let name = name.clone();
+                self.advance();
+                Ok(name)
+            }
+            // Allow certain keywords to be used as identifiers.
+            Token::Shared => {
+                self.advance();
+                Ok("shared".to_string())
+            }
+            Token::Ptr => {
+                self.advance();
+                Ok("ptr".to_string())
+            }
+            Token::Volatile => {
+                self.advance();
+                Ok("volatile".to_string())
+            }
+            Token::New => {
+                self.advance();
+                Ok("new".to_string())
+            }
+            Token::This => {
+                self.advance();
+                Ok("this".to_string())
+            }
+            _ => Err(ParseError::new(
+                format!("Expected identifier, got {:?}", self.peek()),
+                self.current_span(),
+            )),
+        }
+    }
+
+    /// Expect specific identifier value.
+    pub fn expect_identifier_value(&mut self, expected: &str) -> Result<String, ParseError> {
+        match &self.peek() {
+            Token::Identifier(name) if name == expected => {
+                let name = name.clone();
+                self.advance();
+                Ok(name)
+            }
+            Token::Identifier(name) => Err(ParseError::new(
+                format!("Expected identifier '{}', got '{}'", expected, name),
+                self.current_span(),
+            )),
+            _ => Err(ParseError::new(
+                format!("Expected identifier '{}', got {:?}", expected, self.peek()),
+                self.current_span(),
+            )),
+        }
+    }
+
+    // === Span helpers / position ===
+
+    /// Current token span.
+    pub fn current_span(&self) -> Span {
+        if self.is_at_end() {
+            self.tokens.last().map(|t| t.span).unwrap_or(Span::dummy())
+        } else {
+            self.tokens[self.pos].span
+        }
+    }
+
+    /// Previous token span.
+    pub fn previous_span(&self) -> Span {
+        if self.pos == 0 {
+            Span::dummy()
+        } else {
+            self.tokens[self.pos - 1].span
+        }
+    }
+
+    /// Check if at end of tokens.
+    pub fn is_at_end(&self) -> bool {
+        self.peek() == Token::Eof
+    }
+
+    /// Get current position (for lookahead backtracking).
+    pub(crate) fn pos(&self) -> usize {
+        self.pos
+    }
+
+    /// Set position (for lookahead backtracking).
+    pub(crate) fn set_pos(&mut self, pos: usize) {
+        self.pos = pos;
+    }
+
+    /// Get token at position.
+    pub(crate) fn token_at(&self, pos: usize) -> Token {
+        if pos >= self.tokens.len() {
+            Token::Eof
+        } else {
+            self.tokens[pos].token.clone()
+        }
+    }
+
+    /// Get token count.
+    pub(crate) fn token_count(&self) -> usize {
+        self.tokens.len()
+    }
+
+    // === Type / variable-decl predicates ===
+
+    /// Check if current token can start a variable declaration.
+    ///
+    /// Rule: `let`/`const`/`shared`/`volatile` keyword, OR a type
+    /// token followed by identifier, OR an identifier followed by an
+    /// identifier / `<` (generic type, e.g. `ArrayList<T> xs`).
+    pub fn is_variable_decl_start(&self) -> bool {
+        match self.peek() {
+            Token::Let | Token::Const | Token::Shared | Token::Volatile => true,
+            ref t if Self::is_type_token(t) => matches!(self.peek_ahead(1), Token::Identifier(_)),
+            Token::Identifier(_) => match self.peek_ahead(1) {
+                Token::Identifier(_) => true, // `Type Name`
+                Token::Less => true,          // `Type<...> Name` (generic)
+                _ => false,
+            },
+            Token::Ptr => true, // `ptr<T> name`
+            _ => false,
+        }
+    }
+
+    /// Check if token is a primitive type keyword or type wrapper.
+    ///
+    /// Includes: primitives (i8..i64, f32, f64, boolean, char, string,
+    /// void), Auto (type inference), and Ptr (pointer wrapper).
+    ///
+    /// INVARIANT: this list must match all primitive-type arms in
+    /// `types.rs::parse_base_type`.
+    pub fn is_type_token(t: &Token) -> bool {
+        matches!(
+            t,
+            Token::TypeI8
+                | Token::TypeI16
+                | Token::TypeI32
+                | Token::TypeI64
+                | Token::TypeF32
+                | Token::TypeF64
+                | Token::TypeBoolean
+                | Token::TypeChar
+                | Token::TypeString
+                | Token::Void
+                | Token::Auto
+                | Token::Ptr
+        )
+    }
+
+    /// Check if the token at `offset` positions ahead is a type token.
+    pub fn is_type_token_at(&self, offset: usize) -> bool {
+        Self::is_type_token(&self.peek_ahead(offset))
+    }
+}

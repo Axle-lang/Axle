@@ -1,0 +1,204 @@
+//! Parser infrastructure tests.
+
+use super::Parser;
+use crate::operator::{
+    compound_to_binary_op, infix_binding_power, postfix_binding_power, prefix_binding_power,
+};
+use axle_ast::{BinaryOp, ExpressionKind, Span, SpannedToken, Token};
+
+#[test]
+fn test_parser_creation() {
+    let tokens = vec![];
+    let parser = Parser::new(tokens);
+    assert_eq!(parser.pos, 0);
+    assert_eq!(parser.errors.len(), 0);
+}
+
+#[test]
+fn test_simple_parser() {
+    let parser = Parser::new(vec![]);
+    assert_eq!(parser.pos(), 0);
+}
+
+#[test]
+fn test_parser_with_token() {
+    let spanned = SpannedToken {
+        token: Token::IntLiteral(42),
+        span: Span::new(0, 2),
+    };
+    let parser = Parser::new(vec![spanned]);
+    assert_eq!(parser.pos(), 0);
+}
+
+#[test]
+fn test_parse_int_literal() {
+    let tokens = vec![
+        SpannedToken::new(Token::IntLiteral(42), Span::new(0, 2)),
+        SpannedToken::new(Token::Eof, Span::new(2, 2)),
+    ];
+
+    let mut parser = Parser::new(tokens);
+    match parser.parse_expression() {
+        Ok(expr) => {
+            assert!(matches!(expr.kind, ExpressionKind::IntLiteral(42)));
+        }
+        Err(e) => {
+            panic!("Parse error: {:?}", e);
+        }
+    }
+}
+
+#[test]
+fn test_binding_power_assignment() {
+    assert_eq!(infix_binding_power(&Token::Assign), Some((2, 1)));
+}
+
+#[test]
+fn test_binding_power_add() {
+    assert_eq!(infix_binding_power(&Token::Plus), Some((21, 22)));
+}
+
+#[test]
+fn test_binding_power_multiply() {
+    assert_eq!(infix_binding_power(&Token::Star), Some((23, 24)));
+}
+
+#[test]
+fn test_binding_power_or() {
+    assert_eq!(infix_binding_power(&Token::Or), Some((5, 6)));
+}
+
+#[test]
+fn test_prefix_binding_power() {
+    assert_eq!(prefix_binding_power(&Token::Minus), Some(27));
+    assert_eq!(prefix_binding_power(&Token::Not), Some(27));
+}
+
+#[test]
+fn test_postfix_binding_power() {
+    assert_eq!(postfix_binding_power(&Token::PlusPlus), Some(28));
+    assert_eq!(postfix_binding_power(&Token::Dot), Some(29));
+}
+
+#[test]
+fn test_token_to_binary_op_with_span() {
+    let parser = Parser::new(vec![]);
+    assert_eq!(
+        parser.token_to_binary_op_with_span(&Token::Plus).unwrap(),
+        BinaryOp::Add
+    );
+    assert_eq!(
+        parser.token_to_binary_op_with_span(&Token::Star).unwrap(),
+        BinaryOp::Mul
+    );
+    assert_eq!(
+        parser.token_to_binary_op_with_span(&Token::EqEq).unwrap(),
+        BinaryOp::Eq
+    );
+}
+
+#[test]
+fn test_compound_to_binary_op() {
+    assert_eq!(
+        compound_to_binary_op(&Token::PlusAssign).unwrap(),
+        BinaryOp::Add
+    );
+    assert_eq!(
+        compound_to_binary_op(&Token::StarAssign).unwrap(),
+        BinaryOp::Mul
+    );
+}
+
+// ============================================================================
+// ATOMIC TYPE AND VISIBILITY TESTS
+// ============================================================================
+
+#[test]
+fn test_atomic_type_parsing_i32() {
+    let source = "atomic<i32>";
+    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    let mut parser = Parser::new(tokens);
+
+    match parser.parse_type() {
+        Ok(ty) => {
+            // Verify atomic is parsed as a generic type.
+            assert!(format!("{:?}", ty).contains("atomic"));
+        }
+        Err(e) => panic!("Type parse error: {:?}", e),
+    }
+}
+
+#[test]
+fn test_atomic_type_parsing_i64() {
+    let source = "atomic<i64>";
+    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    let mut parser = Parser::new(tokens);
+
+    match parser.parse_type() {
+        Ok(ty) => {
+            assert!(format!("{:?}", ty).contains("atomic"));
+        }
+        Err(e) => panic!("Type parse error: {:?}", e),
+    }
+}
+
+#[test]
+fn test_atomic_type_parsing_boolean() {
+    let source = "atomic<boolean>";
+    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    let mut parser = Parser::new(tokens);
+
+    match parser.parse_type() {
+        Ok(ty) => {
+            assert!(format!("{:?}", ty).contains("atomic"));
+        }
+        Err(e) => panic!("Type parse error: {:?}", e),
+    }
+}
+
+#[test]
+fn test_atomic_type_parsing_string() {
+    let source = "atomic<string>";
+    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    let mut parser = Parser::new(tokens);
+
+    match parser.parse_type() {
+        Ok(ty) => {
+            assert!(format!("{:?}", ty).contains("atomic"));
+        }
+        Err(e) => panic!("Type parse error: {:?}", e),
+    }
+}
+
+#[test]
+fn test_visibility_public_identifier() {
+    let source = "public";
+    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    assert_eq!(tokens.len(), 2); // public + EOF
+    assert!(matches!(tokens[0].token, Token::Public));
+}
+
+#[test]
+fn test_visibility_private_identifier() {
+    let source = "private";
+    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    assert_eq!(tokens.len(), 2); // private + EOF
+    assert!(matches!(tokens[0].token, Token::Private));
+}
+
+#[test]
+fn test_visibility_protected_identifier() {
+    let source = "protected";
+    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    assert_eq!(tokens.len(), 2); // protected + EOF
+    assert!(matches!(tokens[0].token, Token::Protected));
+}
+
+#[test]
+fn test_const_volatile_keywords() {
+    let source = "const volatile";
+    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    assert_eq!(tokens.len(), 3); // const + volatile + EOF
+    assert!(matches!(tokens[0].token, Token::Const));
+    assert!(matches!(tokens[1].token, Token::Volatile));
+}
