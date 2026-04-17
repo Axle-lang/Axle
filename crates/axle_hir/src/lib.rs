@@ -1,5 +1,5 @@
 //! High-level IR — the typed contract between `axle_sema` (producer)
-//! and `axle_codegen` / `axle_safety` (consumers).
+//! and `axle_codegen` / `axle_memory` (consumers).
 //!
 //! Today, the HIR is a thin bundle: the annotated AST plus three
 //! NodeId-keyed maps produced by Pass 2 / Pass 5. A future phase will

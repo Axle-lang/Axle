@@ -11,7 +11,7 @@ use crate::errors;
 use axle_ast::{tokenize, Program};
 use axle_codegen;
 use axle_parser;
-use axle_safety::SafetyAnalyzer;
+use axle_memory::SafetyAnalyzer;
 use axle_sema::{self, TypedProgram};
 
 /// Run passes 1-4 (lex, parse, sema, safety) and return both programs.

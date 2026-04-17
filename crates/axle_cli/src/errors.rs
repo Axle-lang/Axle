@@ -35,7 +35,7 @@ pub fn print_semantic_errors(path: &str, source: &str, errors: &[axle_sema::Sema
     }
 }
 
-pub fn print_safety_errors(path: &str, source: &str, errors: &[axle_safety::SafetyError]) {
+pub fn print_safety_errors(path: &str, source: &str, errors: &[axle_memory::SafetyError]) {
     for error in errors {
         let message = error.message();
         let span = error.span();

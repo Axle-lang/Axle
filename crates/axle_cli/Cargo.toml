@@ -16,7 +16,7 @@ axle_lexer = { path = "../axle_lexer" }
 axle_parser = { path = "../axle_parser" }
 axle_ast = { path = "../axle_ast" }
 axle_sema = { path = "../axle_sema" }
-axle_safety = { path = "../axle_safety" }
+axle_memory = { path = "../axle_memory" }
 axle_codegen = { path = "../axle_codegen" }
 clap.workspace = true
 colored.workspace = true

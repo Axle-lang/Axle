@@ -1,6 +1,6 @@
 use axle_ast::types::AxleType;
 use axle_ast::{Block, Expression, ExpressionKind, FunctionDecl, NodeId, Span, Statement, StatementKind};
-use axle_safety::cfg::CfgBuilder;
+use axle_memory::cfg::CfgBuilder;
 
 fn create_function_with_body(statements: Vec<Statement>) -> FunctionDecl {
     FunctionDecl {

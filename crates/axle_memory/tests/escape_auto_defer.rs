@@ -1,6 +1,6 @@
 use axle_ast::{Expression, ExpressionKind, NodeId, Span};
-use axle_safety::analysis::auto_defer::is_malloc_expression;
-use axle_safety::analysis::expr_walker::variable_referenced_in_expr;
+use axle_memory::analysis::auto_defer::is_malloc_expression;
+use axle_memory::analysis::expr_walker::variable_referenced_in_expr;
 
 #[test]
 fn test_var_ref_in_unary_negate() {

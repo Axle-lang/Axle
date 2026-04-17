@@ -1,5 +1,5 @@
 use axle_ast::Span;
-use axle_safety::error::{AccessType, SafetyError};
+use axle_memory::error::{AccessType, SafetyError};
 
 #[test]
 fn test_error_use_after_free_message() {

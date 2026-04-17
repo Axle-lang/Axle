@@ -1,5 +1,5 @@
 [package]
-name = "axle_safety"
+name = "axle_memory"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
