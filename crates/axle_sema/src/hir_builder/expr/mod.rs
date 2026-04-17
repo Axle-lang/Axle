@@ -6,17 +6,21 @@
 //! [`error_placeholder`] which produces a `HirExpr::Error` so the
 //! rest of the tree can still be walked.
 
+pub mod arith_binary;
+pub mod bit_binary;
+pub mod cmp_binary;
 pub mod literals;
+pub mod logic_binary;
+pub mod range_binary;
 pub mod unary;
 
 use super::ctx::SemaCtx;
+use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_hir::{HirExpr, HirType};
+use axle_common::Span;
+use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, LogicOp};
 
 /// Convert an AST expression to its HIR counterpart.
-///
-/// Each `ExpressionKind` variant delegates to a thematic module.
-/// Variants not yet covered fall through to [`error_placeholder`].
 pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
     match &expr.kind {
         ExpressionKind::IntLiteral(v) => literals::int_literal(ctx, *v, expr.span),
@@ -28,16 +32,60 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
 
         ExpressionKind::Unary { op, operand } => unary::check(ctx, op, operand, expr.span),
 
+        ExpressionKind::Binary { left, op, right } => {
+            dispatch_binary(ctx, left, op, right, expr.span)
+        }
+
         // Variants not yet converted fall through to an Error
-        // placeholder. Each subsequent commit replaces one of these
-        // with a real call into a thematic module.
+        // placeholder.
         _ => error_placeholder(ctx, expr),
     }
 }
 
+/// Classify a binary operator and dispatch to its thematic module.
+fn dispatch_binary(
+    ctx: &mut SemaCtx,
+    left: &AstExpression,
+    op: &AstBinaryOp,
+    right: &AstExpression,
+    span: Span,
+) -> HirExpr {
+    let lhs = convert_expression(ctx, left);
+    let rhs = convert_expression(ctx, right);
+
+    match op {
+        // `+` is ambiguous until P.6 wires string-concat classification;
+        // for now, route every `+` to arithmetic.
+        AstBinaryOp::Add => arith_binary::check(ctx, ArithOp::Add, lhs, rhs, span),
+
+        AstBinaryOp::Sub => arith_binary::check(ctx, ArithOp::Sub, lhs, rhs, span),
+        AstBinaryOp::Mul => arith_binary::check(ctx, ArithOp::Mul, lhs, rhs, span),
+        AstBinaryOp::Div => arith_binary::check(ctx, ArithOp::Div, lhs, rhs, span),
+        AstBinaryOp::Mod => arith_binary::check(ctx, ArithOp::Mod, lhs, rhs, span),
+
+        AstBinaryOp::Eq => cmp_binary::equality(ctx, CmpOp::Eq, lhs, rhs, span),
+        AstBinaryOp::NotEq => cmp_binary::equality(ctx, CmpOp::NotEq, lhs, rhs, span),
+        AstBinaryOp::Less => cmp_binary::ordering(ctx, CmpOp::Less, lhs, rhs, span),
+        AstBinaryOp::LessEq => cmp_binary::ordering(ctx, CmpOp::LessEq, lhs, rhs, span),
+        AstBinaryOp::Greater => cmp_binary::ordering(ctx, CmpOp::Greater, lhs, rhs, span),
+        AstBinaryOp::GreaterEq => cmp_binary::ordering(ctx, CmpOp::GreaterEq, lhs, rhs, span),
+
+        AstBinaryOp::And => logic_binary::check(ctx, LogicOp::And, lhs, rhs, span),
+        AstBinaryOp::Or => logic_binary::check(ctx, LogicOp::Or, lhs, rhs, span),
+
+        AstBinaryOp::BitAnd => bit_binary::check(ctx, BitOp::And, lhs, rhs, span),
+        AstBinaryOp::BitOr => bit_binary::check(ctx, BitOp::Or, lhs, rhs, span),
+        AstBinaryOp::BitXor => bit_binary::check(ctx, BitOp::Xor, lhs, rhs, span),
+        AstBinaryOp::ShiftLeft => bit_binary::check(ctx, BitOp::Shl, lhs, rhs, span),
+        AstBinaryOp::ShiftRight => bit_binary::check(ctx, BitOp::Shr, lhs, rhs, span),
+
+        AstBinaryOp::Range => range_binary::check(ctx, false, lhs, rhs, span),
+        AstBinaryOp::RangeInclusive => range_binary::check(ctx, true, lhs, rhs, span),
+    }
+}
+
 /// Emit a `HirExpr::Error` placeholder for a not-yet-converted
-/// expression variant. Sema doesn't push a diagnostic here — the
-/// caller is expected to have reported the failure if it is one.
+/// expression variant.
 pub(super) fn error_placeholder(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
     HirExpr::error(ctx.alloc_hir_node_id(), expr.span, HirType::Unit)
 }
@@ -46,52 +94,132 @@ pub(super) fn error_placeholder(ctx: &mut SemaCtx, expr: &AstExpression) -> HirE
 mod tests {
     use super::*;
     use axle_ast::{Expression, NodeId};
-    use axle_common::Span;
     use axle_hir::HirExprKind;
 
     fn sp() -> Span {
         Span::new(0, 1)
     }
 
-    fn ast_expr(kind: ExpressionKind) -> Expression {
-        Expression::new(kind, sp(), NodeId::new(0))
+    fn int_ast(v: i64) -> Expression {
+        Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
+    }
+
+    fn bool_ast(b: bool) -> Expression {
+        Expression::new(ExpressionKind::BoolLiteral(b), sp(), NodeId::new(0))
     }
 
     #[test]
-    fn int_literal_routes_to_literals_module() {
+    fn add_two_ints_produces_arith_binary() {
         let mut ctx = SemaCtx::new();
-        let hir = convert_expression(&mut ctx, &ast_expr(ExpressionKind::IntLiteral(7)));
-        assert!(matches!(hir.kind, HirExprKind::IntLiteral(7)));
+        let e = Expression::new(
+            ExpressionKind::Binary {
+                left: Box::new(int_ast(1)),
+                op: AstBinaryOp::Add,
+                right: Box::new(int_ast(2)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let hir = convert_expression(&mut ctx, &e);
         assert_eq!(hir.ty, HirType::I32);
+        assert!(matches!(
+            hir.kind,
+            HirExprKind::ArithBinary {
+                op: ArithOp::Add,
+                ..
+            }
+        ));
     }
 
     #[test]
-    fn bool_literal_routes_to_literals_module() {
+    fn less_than_produces_cmp_binary_of_bool() {
         let mut ctx = SemaCtx::new();
-        let hir = convert_expression(&mut ctx, &ast_expr(ExpressionKind::BoolLiteral(true)));
-        assert!(matches!(hir.kind, HirExprKind::BoolLiteral(true)));
+        let e = Expression::new(
+            ExpressionKind::Binary {
+                left: Box::new(int_ast(1)),
+                op: AstBinaryOp::Less,
+                right: Box::new(int_ast(2)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let hir = convert_expression(&mut ctx, &e);
         assert_eq!(hir.ty, HirType::Bool);
+        assert!(matches!(
+            hir.kind,
+            HirExprKind::CmpBinary {
+                op: CmpOp::Less,
+                ..
+            }
+        ));
     }
 
     #[test]
-    fn string_literal_routes_to_literals_module() {
+    fn and_produces_logic_binary() {
         let mut ctx = SemaCtx::new();
-        let hir = convert_expression(
-            &mut ctx,
-            &ast_expr(ExpressionKind::StringLiteral("hi".into())),
+        let e = Expression::new(
+            ExpressionKind::Binary {
+                left: Box::new(bool_ast(true)),
+                op: AstBinaryOp::And,
+                right: Box::new(bool_ast(false)),
+            },
+            sp(),
+            NodeId::new(0),
         );
-        assert_eq!(hir.ty, HirType::String);
-        assert!(matches!(hir.kind, HirExprKind::StringLiteral(_)));
+        let hir = convert_expression(&mut ctx, &e);
+        assert_eq!(hir.ty, HirType::Bool);
+        assert!(matches!(
+            hir.kind,
+            HirExprKind::LogicBinary {
+                op: LogicOp::And,
+                ..
+            }
+        ));
     }
 
     #[test]
-    fn unhandled_variant_falls_through_to_error() {
+    fn bit_or_produces_bit_binary() {
         let mut ctx = SemaCtx::new();
-        // Identifier isn't converted yet — expect Error placeholder.
-        let hir = convert_expression(
-            &mut ctx,
-            &ast_expr(ExpressionKind::Identifier("x".into())),
+        let e = Expression::new(
+            ExpressionKind::Binary {
+                left: Box::new(int_ast(0xff)),
+                op: AstBinaryOp::BitOr,
+                right: Box::new(int_ast(0x0f)),
+            },
+            sp(),
+            NodeId::new(0),
         );
-        assert!(matches!(hir.kind, HirExprKind::Error));
+        let hir = convert_expression(&mut ctx, &e);
+        assert_eq!(hir.ty, HirType::I32);
+        assert!(matches!(
+            hir.kind,
+            HirExprKind::BitBinary {
+                op: BitOp::Or,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn exclusive_range_produces_range_binary() {
+        let mut ctx = SemaCtx::new();
+        let e = Expression::new(
+            ExpressionKind::Binary {
+                left: Box::new(int_ast(0)),
+                op: AstBinaryOp::Range,
+                right: Box::new(int_ast(10)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let hir = convert_expression(&mut ctx, &e);
+        assert_eq!(hir.ty, HirType::Range(Box::new(HirType::I32)));
+        assert!(matches!(
+            hir.kind,
+            HirExprKind::RangeBinary {
+                inclusive: false,
+                ..
+            }
+        ));
     }
 }
