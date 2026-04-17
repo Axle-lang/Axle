@@ -9,13 +9,38 @@ use crate::ir::{error_messages, labels};
 use axle_ast::declaration::FunctionDecl;
 use axle_ast::types::AxleType;
 
+/// Return type promotion for `fn main`.
+///
+/// The C runtime on every supported platform expects `int main(...)`.
+/// Axle lets users write `fn main() : void` (or no explicit return type,
+/// which the parser also maps to Void). We promote that to `i32` at the
+/// LLVM level and pair it with a `ret i32 0` terminator inserted by
+/// `ensure_function_terminator` when the user doesn't return explicitly.
+///
+/// Non-main functions and mains that already declare a concrete return
+/// type (e.g. `fn main() : i32`) are passed through untouched.
+fn effective_return_type(func: &FunctionDecl) -> AxleType {
+    if func.name == "main" && matches!(func.return_type, AxleType::Void | AxleType::Inferred) {
+        AxleType::I32
+    } else {
+        func.return_type.clone()
+    }
+}
+
 impl<'ctx> Codegen<'ctx> {
     /// Declare a function signature (without body).
     ///
     /// Creates the LLVM function type and registers it in the functions map.
+    ///
+    /// Special case: an Axle `fn main` whose declared return type is
+    /// void or Inferred is promoted to an `i32` return at the LLVM
+    /// level so the C runtime sees a well-defined exit code. The
+    /// matching `ret i32 0` terminator is inserted by
+    /// [`Self::ensure_function_terminator`].
     pub fn declare_function(&mut self, func: &FunctionDecl) -> Result<(), CodegenError> {
+        let effective_return_type = effective_return_type(func);
         let fn_type = self.type_mapper.function_type(
-            &func.return_type,
+            &effective_return_type,
             &func
                 .params
                 .iter()
@@ -70,8 +95,10 @@ impl<'ctx> Codegen<'ctx> {
         // Clear parameter types for next function
         self.current_param_types.clear();
 
-        // Ensure function has proper terminator
-        self.ensure_function_terminator(func.return_type.clone())?;
+        // Ensure function has proper terminator. For `fn main` we use
+        // the promoted i32 signature so the emitted terminator matches
+        // the LLVM function type chosen in `declare_function`.
+        self.ensure_function_terminator(effective_return_type(func))?;
 
         self.current_function = None;
         Ok(())
