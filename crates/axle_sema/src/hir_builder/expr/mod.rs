@@ -12,6 +12,7 @@ pub mod cmp_binary;
 pub mod literals;
 pub mod logic_binary;
 pub mod range_binary;
+pub mod string_concat;
 pub mod unary;
 
 use super::ctx::SemaCtx;
@@ -36,6 +37,10 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
             dispatch_binary(ctx, left, op, right, expr.span)
         }
 
+        ExpressionKind::StringInterpolation(parts) => {
+            string_concat::from_interpolation(ctx, parts, expr.span)
+        }
+
         // Variants not yet converted fall through to an Error
         // placeholder.
         _ => error_placeholder(ctx, expr),
@@ -54,9 +59,15 @@ fn dispatch_binary(
     let rhs = convert_expression(ctx, right);
 
     match op {
-        // `+` is ambiguous until P.6 wires string-concat classification;
-        // for now, route every `+` to arithmetic.
-        AstBinaryOp::Add => arith_binary::check(ctx, ArithOp::Add, lhs, rhs, span),
+        // `+` is overloaded: if either operand is a `String`, we lower
+        // to `StringConcat`; otherwise it is arithmetic addition.
+        AstBinaryOp::Add => {
+            if matches!(lhs.ty, HirType::String) || matches!(rhs.ty, HirType::String) {
+                string_concat::concat_two(ctx, lhs, rhs, span)
+            } else {
+                arith_binary::check(ctx, ArithOp::Add, lhs, rhs, span)
+            }
+        }
 
         AstBinaryOp::Sub => arith_binary::check(ctx, ArithOp::Sub, lhs, rhs, span),
         AstBinaryOp::Mul => arith_binary::check(ctx, ArithOp::Mul, lhs, rhs, span),
@@ -221,5 +232,87 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    fn str_ast(s: &str) -> Expression {
+        Expression::new(
+            ExpressionKind::StringLiteral(s.to_string()),
+            sp(),
+            NodeId::new(0),
+        )
+    }
+
+    #[test]
+    fn add_two_strings_produces_string_concat() {
+        let mut ctx = SemaCtx::new();
+        let e = Expression::new(
+            ExpressionKind::Binary {
+                left: Box::new(str_ast("a")),
+                op: AstBinaryOp::Add,
+                right: Box::new(str_ast("b")),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let hir = convert_expression(&mut ctx, &e);
+        assert_eq!(hir.ty, HirType::String);
+        let HirExprKind::StringConcat { parts } = hir.kind else {
+            panic!("expected StringConcat");
+        };
+        assert_eq!(parts.len(), 2);
+    }
+
+    #[test]
+    fn add_string_and_int_still_string_concat() {
+        let mut ctx = SemaCtx::new();
+        let e = Expression::new(
+            ExpressionKind::Binary {
+                left: Box::new(str_ast("x")),
+                op: AstBinaryOp::Add,
+                right: Box::new(int_ast(1)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let hir = convert_expression(&mut ctx, &e);
+        assert_eq!(hir.ty, HirType::String);
+        assert!(matches!(hir.kind, HirExprKind::StringConcat { .. }));
+    }
+
+    #[test]
+    fn add_two_ints_is_not_string_concat() {
+        let mut ctx = SemaCtx::new();
+        let e = Expression::new(
+            ExpressionKind::Binary {
+                left: Box::new(int_ast(1)),
+                op: AstBinaryOp::Add,
+                right: Box::new(int_ast(2)),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let hir = convert_expression(&mut ctx, &e);
+        assert!(matches!(hir.kind, HirExprKind::ArithBinary { .. }));
+    }
+
+    #[test]
+    fn interpolation_lowers_to_string_concat() {
+        use axle_ast::expression::StringPart;
+        let mut ctx = SemaCtx::new();
+        let parts = vec![
+            StringPart::Literal("hello ".to_string()),
+            StringPart::Expression(Box::new(int_ast(42))),
+        ];
+        let e = Expression::new(
+            ExpressionKind::StringInterpolation(parts),
+            sp(),
+            NodeId::new(0),
+        );
+        let hir = convert_expression(&mut ctx, &e);
+        assert_eq!(hir.ty, HirType::String);
+        let HirExprKind::StringConcat { parts } = hir.kind else {
+            panic!("expected StringConcat");
+        };
+        assert_eq!(parts.len(), 2);
     }
 }
