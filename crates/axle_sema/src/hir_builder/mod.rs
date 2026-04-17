@@ -16,6 +16,7 @@
 pub mod ctx;
 pub mod expr;
 pub mod scope;
+pub mod stmt;
 pub mod types;
 
 pub use ctx::SemaCtx;
