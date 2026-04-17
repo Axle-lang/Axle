@@ -10,7 +10,6 @@ pub mod error;
 pub mod ir;
 pub mod stdlib_loader;
 pub mod symbol_table;
-pub mod type_inference;
 pub mod types;
 
 #[cfg(test)]

@@ -89,7 +89,7 @@ Scopes are opened via `symbol_table.enter_scope()` but **NEVER closed**. This is
 - Infer types of all expressions bottom-up
 - Populate `type_map: HashMap<NodeKey, AxleType>` for codegen lookups
 - Handle numeric widening: i32→i64→f64, f32→f64
-- Resolve field access types via `type_inference/field_access.rs`
+- Resolve field access types via `pass2_resolution/expr_field_access.rs`
 - Infer iterator element types via `iter_element.rs`
 
 **Key Functions (Expression Inference Engine):**
@@ -98,7 +98,7 @@ Scopes are opened via `symbol_table.enter_scope()` but **NEVER closed**. This is
 - `infer_ternary()`: ternary operator
 - `infer_function_call()`: function call resolution
 - `infer_assignment()`: assignment type checking
-- `infer_binary_op()`: delegates to `type_inference/binary_ops.rs` for type-specific checks
+- `infer_binary_op()`: delegates to `pass2_resolution/expr_binary_*.rs` for type-specific checks
 - `infer_array_init()`, `infer_malloc()`, `infer_match()`: specific expressions
 
 **Key Functions (AST Walker):**
