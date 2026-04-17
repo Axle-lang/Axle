@@ -76,7 +76,6 @@ impl<'ctx> Codegen<'ctx> {
 
             StatementKind::Free(expr) => self.codegen_free(expr),
 
-            // Out of MVP scope
             StatementKind::Switch {
                 value,
                 cases,
