@@ -12,10 +12,15 @@
 
 pub mod call_graph;
 pub mod field_resolution;
+pub mod ids;
 pub mod ownership_map;
 
 pub use call_graph::{CallGraph, ResolvedCallTarget};
 pub use field_resolution::{FieldResolution, ResolvedField};
+pub use ids::{
+    ArenaId, BuiltinId, FunctionId, HirNodeId, ImportId, LambdaId, LocalId, MethodId, ParamId,
+    StringId, TypeId,
+};
 pub use ownership_map::{OwnershipMap, Storage};
 
 use axle_ast::Program;
