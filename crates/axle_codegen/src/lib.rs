@@ -2,8 +2,8 @@
 //!
 //! Converts typed and safe AST into LLVM IR, then to native machine code.
 
+pub mod binary;
 pub mod codegen;
-pub mod emit;
 pub mod error;
 pub(crate) mod helpers;
 pub(crate) mod ir;
@@ -12,8 +12,8 @@ pub(crate) mod scope;
 pub mod target;
 pub(crate) mod types;
 
+pub use binary::{ir_to_binary, module_to_binary};
 pub use codegen::Codegen;
-pub use emit::{ir_to_binary, module_to_binary};
 pub use error::CodegenError;
 pub use target::{Arch, Platform, TargetSpec};
 
