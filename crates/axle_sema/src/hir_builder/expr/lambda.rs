@@ -1,0 +1,177 @@
+//! `(params) => body` and `async (params) => body`.
+//!
+//! A lambda's body is compiled into a `HirLambda` that lives on
+//! `HirProgram.lambdas`; the expression node itself is just
+//! `HirExprKind::Lambda(LambdaId)`. The lambda body uses the same
+//! machinery as a regular function — we push a fresh scope frame
+//! for the parameters, walk the body, then pop. The current outer
+//! function's locals buffer is not touched: locals declared
+//! *inside* the lambda end up on the lambda's own local list (for
+//! MVP we leave that list empty since block::convert doesn't
+//! currently track per-scope locals separately).
+
+use super::super::ctx::SemaCtx;
+use super::super::scope::{Symbol, SymbolKind};
+use super::super::stmt::block;
+use super::super::types::resolve_type;
+use super::convert_expression;
+use axle_ast::expression::{LambdaBody, LambdaParam};
+use axle_common::Span;
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLambda, HirParameter, HirType, LambdaId};
+
+pub fn check(
+    ctx: &mut SemaCtx,
+    params: &[LambdaParam],
+    body: &LambdaBody,
+    is_async: bool,
+    span: Span,
+) -> HirExpr {
+    ctx.scope.push();
+    let hir_params = lower_params(ctx, params, span);
+    let (hir_body, return_type) = lower_body(ctx, body);
+    ctx.scope.pop();
+
+    let lambda = HirLambda {
+        id: LambdaId::new(0),
+        params: hir_params,
+        return_type: return_type.clone(),
+        body: hir_body,
+        is_async,
+        span,
+    };
+    let id = ctx.program.push_lambda(lambda);
+
+    let ty = if is_async {
+        HirType::AsyncFuture(Box::new(return_type))
+    } else {
+        HirType::Unit
+    };
+    HirExpr::new(
+        ctx.alloc_hir_node_id(),
+        span,
+        ty,
+        HirExprKind::Lambda(id),
+    )
+}
+
+fn lower_params(
+    ctx: &mut SemaCtx,
+    params: &[LambdaParam],
+    span: Span,
+) -> Vec<HirParameter> {
+    params
+        .iter()
+        .map(|p| {
+            let ty = p
+                .param_type
+                .as_ref()
+                .map(|t| resolve_type(ctx, t, span))
+                .unwrap_or(HirType::Unit);
+            let id = ctx.alloc_param_id();
+            ctx.scope.declare(
+                p.name.clone(),
+                Symbol {
+                    kind: SymbolKind::Param(id),
+                    ty: ty.clone(),
+                },
+            );
+            HirParameter {
+                id,
+                name: p.name.clone(),
+                ty,
+                ownership: Default::default(),
+                span,
+            }
+        })
+        .collect()
+}
+
+fn lower_body(ctx: &mut SemaCtx, body: &LambdaBody) -> (HirBlock, HirType) {
+    match body {
+        LambdaBody::Expression(e) => {
+            let hir_expr = convert_expression(ctx, e);
+            let ty = hir_expr.ty.clone();
+            let span = hir_expr.span;
+            let block = HirBlock::with_result(vec![], hir_expr, span);
+            (block, ty)
+        }
+        LambdaBody::Block(b) => {
+            let hb = block::convert(ctx, b);
+            let ty = HirType::Unit;
+            (hb, ty)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::statement::Block as AstBlock;
+    use axle_ast::types::AxleType;
+    use axle_common::NodeId;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    #[test]
+    fn expression_body_produces_block_with_result() {
+        let mut ctx = SemaCtx::new();
+        let body_expr = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
+        let body = LambdaBody::Expression(Box::new(body_expr));
+        let params = vec![LambdaParam {
+            name: "x".into(),
+            param_type: Some(AxleType::I32),
+        }];
+        let e = check(&mut ctx, &params, &body, false, sp());
+        let HirExprKind::Lambda(id) = e.kind else {
+            panic!();
+        };
+        // The pushed lambda must have its body carry a `result`
+        // expression (invariant I11).
+        let lambda = &ctx.program.lambdas[id.0 as usize];
+        assert!(lambda.body.result.is_some());
+        assert_eq!(lambda.params.len(), 1);
+    }
+
+    #[test]
+    fn block_body_lambda_has_no_result() {
+        let mut ctx = SemaCtx::new();
+        let body = LambdaBody::Block(AstBlock::empty(sp()));
+        let e = check(&mut ctx, &[], &body, false, sp());
+        let HirExprKind::Lambda(id) = e.kind else {
+            panic!();
+        };
+        let lambda = &ctx.program.lambdas[id.0 as usize];
+        assert!(lambda.body.result.is_none());
+    }
+
+    #[test]
+    fn async_lambda_has_async_future_type() {
+        let mut ctx = SemaCtx::new();
+        let body_expr = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
+        let body = LambdaBody::Expression(Box::new(body_expr));
+        let e = check(&mut ctx, &[], &body, true, sp());
+        let HirType::AsyncFuture(inner) = e.ty else {
+            panic!("expected AsyncFuture");
+        };
+        assert_eq!(*inner, HirType::I32);
+    }
+
+    #[test]
+    fn lambda_params_scoped_to_body_only() {
+        let mut ctx = SemaCtx::new();
+        let body = LambdaBody::Expression(Box::new(Expression::new(
+            ExpressionKind::IntLiteral(0),
+            sp(),
+            NodeId::new(0),
+        )));
+        let params = vec![LambdaParam {
+            name: "p".into(),
+            param_type: Some(AxleType::I32),
+        }];
+        let _ = check(&mut ctx, &params, &body, false, sp());
+        assert!(ctx.scope.lookup("p").is_none());
+    }
+}

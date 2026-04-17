@@ -16,6 +16,7 @@ pub mod cmp_binary;
 pub mod collections;
 pub mod control;
 pub mod identifier;
+pub mod lambda;
 pub mod literals;
 pub mod logic_binary;
 pub mod lvalue;
@@ -150,13 +151,13 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
 
         ExpressionKind::Match { value, arms } => match_expr::check(ctx, value, arms, expr.span),
 
-        ExpressionKind::Error => error_placeholder(ctx, expr),
+        ExpressionKind::Lambda {
+            params,
+            body,
+            is_async,
+        } => lambda::check(ctx, params, body, *is_async, expr.span),
 
-        // Variants not yet converted fall through to an Error
-        // placeholder. At this point only `Lambda` remains — it
-        // needs the `HirProgram.lambdas` table populated which is a
-        // follow-up commit.
-        _ => error_placeholder(ctx, expr),
+        ExpressionKind::Error => error_placeholder(ctx, expr),
     }
 }
 
