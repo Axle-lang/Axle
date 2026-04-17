@@ -377,15 +377,7 @@ impl crate::Analyzer {
         else_block: &mut Option<Block>,
         else_if: &mut Option<Box<Statement>>,
     ) -> SemanticResult<()> {
-        let cond_span = condition.span;
-        let cond_type = self.infer_expr_type(condition)?;
-        if cond_type != AxleType::Boolean {
-            self.errors.push(SemanticError::new(
-                crate::error::ErrorCode::E0001,
-                "If condition must be bool",
-                cond_span,
-            ));
-        }
+        self.check_boolean_condition_strict(condition, "If")?;
         self.check_block(then_block)?;
         if let Some(else_b) = else_block {
             self.check_block(else_b)?;
@@ -412,15 +404,7 @@ impl crate::Analyzer {
         }
 
         if let Some(cond) = condition {
-            let cond_span = cond.span;
-            let cond_type = self.infer_expr_type(cond)?;
-            if cond_type != AxleType::Boolean {
-                self.errors.push(SemanticError::new(
-                    crate::error::ErrorCode::E0001,
-                    "For loop condition must be bool",
-                    cond_span,
-                ));
-            }
+            self.check_boolean_condition_strict(cond, "For loop")?;
         }
 
         self.check_block(body)?;
@@ -474,8 +458,35 @@ impl crate::Analyzer {
         body_result
     }
 
-    /// Helper: Validate that a loop condition is boolean.
-    /// Reports type mismatch error if condition is not boolean (Inferred is allowed).
+    /// Helper: Validate that a loop condition is boolean — strict form.
+    ///
+    /// Used by `if` and C-style `for`: the condition must be exactly
+    /// `AxleType::Boolean`. Anything else — including `Inferred` —
+    /// yields a diagnostic.
+    fn check_boolean_condition_strict(
+        &mut self,
+        condition: &mut axle_ast::Expression,
+        context_label: &str,
+    ) -> SemanticResult<()> {
+        let cond_span = condition.span;
+        let cond_type = self.infer_expr_type(condition)?;
+        if cond_type != AxleType::Boolean {
+            self.errors.push(SemanticError::new(
+                crate::error::ErrorCode::E0001,
+                &format!("{} condition must be bool", context_label),
+                cond_span,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Helper: Validate that a loop condition is boolean — tolerant
+    /// form.
+    ///
+    /// Used by `while` and `do-while`: accepts both `Boolean` and
+    /// `Inferred` (the latter gets resolved by Pass 3). The tolerance
+    /// matches the historical behaviour and shouldn't be widened
+    /// without a deliberate decision.
     fn check_loop_condition(
         &mut self,
         condition: &mut axle_ast::Expression,
@@ -484,7 +495,6 @@ impl crate::Analyzer {
         let cond_span = condition.span;
         let cond_type = self.infer_expr_type(condition)?;
 
-        // Boolean and Inferred are both acceptable (Inferred = will be resolved later)
         if cond_type != AxleType::Boolean && cond_type != AxleType::Inferred {
             self.errors.push(SemanticError::type_mismatch(
                 &format!("{} condition must be bool", loop_kind),
