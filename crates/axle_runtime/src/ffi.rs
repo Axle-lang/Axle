@@ -210,69 +210,93 @@ pub struct StringStruct {
     pub len: i64,
 }
 
-/// Allocate a C string from a Rust String and return a StringStruct.
-fn to_string_struct(s: String) -> StringStruct {
+/// Allocate a C string from Rust bytes and write a StringStruct into
+/// `out`. Used by every `axle_*_to_string` and `axle_string_concat`
+/// entry point.
+///
+/// ## Why an out-parameter (not a by-value return)
+///
+/// Rust's `extern "C" fn foo() -> StringStruct` on Windows x64 uses a
+/// hidden `sret` pointer because StringStruct is 16 bytes. LLVM, the
+/// way axle_codegen declares these functions, emits a plain
+/// `{ ptr, i64 }` value-return — the two ABIs disagree and the call
+/// segfaults. Passing the output location explicitly avoids the
+/// hidden-pointer mismatch on every platform.
+fn write_string_struct(out: *mut StringStruct, s: String) {
+    if out.is_null() {
+        return;
+    }
     let bytes = s.into_bytes();
     let len = bytes.len() as i64;
-    // Allocate len+1 bytes (null terminator)
-    // SAFETY: len+1 is always > 0; malloc returns null on OOM which we propagate.
-    let ptr = unsafe {
+    // SAFETY: `out` was checked above; malloc returns null on OOM which
+    // we propagate as an empty StringStruct.
+    unsafe {
         let raw = libc::malloc(bytes.len() + 1) as *mut c_char;
         if raw.is_null() {
-            return StringStruct { ptr: std::ptr::null_mut(), len: 0 };
+            *out = StringStruct { ptr: std::ptr::null_mut(), len: 0 };
+            return;
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), raw as *mut u8, bytes.len());
         *raw.add(bytes.len()) = 0; // null terminator
-        raw
-    };
-    StringStruct { ptr, len }
+        *out = StringStruct { ptr: raw, len };
+    }
 }
 
-/// string_concat(a_ptr, a_len, b_ptr, b_len) → StringStruct
+/// string_concat(out, a_ptr, a_len, b_ptr, b_len)
 #[no_mangle]
 pub extern "C" fn axle_string_concat(
+    out: *mut StringStruct,
     a: *const c_char,
     a_len: i64,
     b: *const c_char,
     b_len: i64,
-) -> StringStruct {
+) {
     if a.is_null() || b.is_null() {
-        return StringStruct { ptr: std::ptr::null_mut(), len: 0 };
+        if !out.is_null() {
+            // SAFETY: `out` is non-null per the guard above.
+            unsafe {
+                *out = StringStruct { ptr: std::ptr::null_mut(), len: 0 };
+            }
+        }
+        return;
     }
     let a_len = a_len as usize;
     let b_len = b_len as usize;
     let mut result = Vec::with_capacity(a_len + b_len);
-    // SAFETY: pointers are non-null and lengths are provided by Axle codegen.
+    // SAFETY: pointers are non-null and lengths are provided by codegen.
     unsafe {
         result.extend_from_slice(std::slice::from_raw_parts(a as *const u8, a_len));
         result.extend_from_slice(std::slice::from_raw_parts(b as *const u8, b_len));
     }
-    to_string_struct(String::from_utf8_lossy(&result).into_owned())
+    write_string_struct(out, String::from_utf8_lossy(&result).into_owned());
 }
 
-/// i64_to_string(v) → StringStruct
+/// i64_to_string(out, v)
 #[no_mangle]
-pub extern "C" fn axle_i64_to_string(v: i64) -> StringStruct {
-    to_string_struct(v.to_string())
+pub extern "C" fn axle_i64_to_string(out: *mut StringStruct, v: i64) {
+    write_string_struct(out, v.to_string());
 }
 
-/// f64_to_string(v) → StringStruct
+/// f64_to_string(out, v)
 #[no_mangle]
-pub extern "C" fn axle_f64_to_string(v: f64) -> StringStruct {
-    to_string_struct(v.to_string())
+pub extern "C" fn axle_f64_to_string(out: *mut StringStruct, v: f64) {
+    write_string_struct(out, v.to_string());
 }
 
-/// bool_to_string(v: i32) → StringStruct  (0=false, non-zero=true)
+/// bool_to_string(out, v)  (0=false, non-zero=true)
 #[no_mangle]
-pub extern "C" fn axle_bool_to_string(v: i32) -> StringStruct {
-    to_string_struct(if v != 0 { "true".to_string() } else { "false".to_string() })
+pub extern "C" fn axle_bool_to_string(out: *mut StringStruct, v: i32) {
+    write_string_struct(
+        out,
+        if v != 0 { "true".to_string() } else { "false".to_string() },
+    );
 }
 
-/// char_to_string(v: i32 as Unicode codepoint) → StringStruct
+/// char_to_string(out, v) — `v` is a Unicode codepoint.
 #[no_mangle]
-pub extern "C" fn axle_char_to_string(v: i32) -> StringStruct {
+pub extern "C" fn axle_char_to_string(out: *mut StringStruct, v: i32) {
     let ch = char::from_u32(v as u32).unwrap_or(char::REPLACEMENT_CHARACTER);
-    to_string_struct(ch.to_string())
+    write_string_struct(out, ch.to_string());
 }
 
 // ============ Memory / Ownership ============

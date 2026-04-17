@@ -1,13 +1,15 @@
 //! String concatenation resolution for the `+` operator.
 //!
-//! Axle overloads `+` with four flavours:
-//!   1. `String + String`   → `String`
-//!   2. `String + Numeric`  → `String` (auto-cast)
-//!   3. `Numeric + String`  → `String` (auto-cast)
-//!   4. `Numeric + Numeric` → numeric (arithmetic, delegated to
-//!      [`expr_binary_arith`](super::expr_binary_arith))
+//! Axle overloads `+` with these flavours:
+//!   1. `String + String`             → `String`
+//!   2. `String + Stringifiable`      → `String` (auto-cast via runtime)
+//!   3. `Stringifiable + String`      → `String` (auto-cast via runtime)
+//!   4. `Numeric + Numeric`           → numeric (arithmetic, delegated)
 //!
-//! This module handles flavours 1–3 and dispatches to arithmetic for 4.
+//! A "stringifiable" operand is any type the runtime knows how to
+//! render: numerics, `boolean`, `char`. Composite and class types are
+//! not (yet) stringifiable automatically — pass them through an
+//! explicit user-defined `toString()` when it lands.
 
 use crate::{SemanticError, SemanticResult, TypeChecker};
 use axle_ast::{AxleType, Span};
@@ -29,23 +31,39 @@ pub fn check(
 
     let left_is_string = left_norm == AxleType::String;
     let right_is_string = right_norm == AxleType::String;
+
+    // String + stringifiable → String. The runtime knows how to
+    // render the non-String side.
+    if (left_is_string && is_stringifiable(&right_norm))
+        || (right_is_string && is_stringifiable(&left_norm))
+    {
+        return Ok(AxleType::String);
+    }
+
     let left_is_numeric =
         TypeChecker::is_numeric(&left_norm) || matches!(left_norm, AxleType::Inferred);
     let right_is_numeric =
         TypeChecker::is_numeric(&right_norm) || matches!(right_norm, AxleType::Inferred);
-
-    if (left_is_string && right_is_numeric) || (left_is_numeric && right_is_string) {
-        return Ok(AxleType::String);
-    }
 
     if left_is_numeric && right_is_numeric {
         return expr_binary_arith::check(&left_norm, &right_norm, span);
     }
 
     Err(vec![SemanticError::type_mismatch(
-        "'+' operator requires String, Number, or compatible types (String+Number auto-casts to String)",
+        "'+' operator requires String, Number, or compatible types \
+         (String + stringifiable auto-casts to String)",
         span,
     )])
+}
+
+/// Types the runtime can convert to String when they appear opposite
+/// a String in a `+` expression.
+fn is_stringifiable(ty: &AxleType) -> bool {
+    TypeChecker::is_numeric(ty)
+        || matches!(
+            ty,
+            AxleType::Boolean | AxleType::Char | AxleType::Inferred
+        )
 }
 
 #[cfg(test)]
@@ -80,5 +98,23 @@ mod tests {
     fn bool_plus_bool_rejected() {
         let r = check(&AxleType::Boolean, &AxleType::Boolean, Span::dummy());
         assert!(r.is_err());
+    }
+
+    #[test]
+    fn string_plus_bool_auto_casts() {
+        let r = check(&AxleType::String, &AxleType::Boolean, Span::dummy()).unwrap();
+        assert_eq!(r, AxleType::String);
+    }
+
+    #[test]
+    fn string_plus_char_auto_casts() {
+        let r = check(&AxleType::String, &AxleType::Char, Span::dummy()).unwrap();
+        assert_eq!(r, AxleType::String);
+    }
+
+    #[test]
+    fn char_plus_string_auto_casts() {
+        let r = check(&AxleType::Char, &AxleType::String, Span::dummy()).unwrap();
+        assert_eq!(r, AxleType::String);
     }
 }

@@ -15,14 +15,23 @@ impl<'ctx> Codegen<'ctx> {
         right: &Expression,
         expr: &Expression,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let left_type = self.get_expr_type(left)?;
+        let right_type = self.get_expr_type(right)?;
+
+        // `+` with at least one String operand: route to the runtime
+        // concat path, stringifying the non-String side on the fly.
+        // Matches the sema rule in `pass2_resolution::expr_string_concat`.
+        if matches!(op, BinaryOp::Add)
+            && (matches!(left_type, axle_ast::AxleType::String)
+                || matches!(right_type, axle_ast::AxleType::String))
+        {
+            let lhs_str = self.codegen_expr_to_string(left)?;
+            let rhs_str = self.codegen_expr_to_string(right)?;
+            return self.codegen_string_concat(&lhs_str, &rhs_str);
+        }
+
         let lhs = self.codegen_expression(left)?;
         let rhs = self.codegen_expression(right)?;
-
-        // Compute result type from operands and operator.
-        // Don't look up the binary op's own type in type_map - it's not stored there,
-        // and due to span collisions it might find a wrong type.
-        let left_type = self.get_expr_type(left)?;
-        let _right_type = self.get_expr_type(right)?;
 
         let result_type = match op {
             BinaryOp::Less

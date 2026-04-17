@@ -41,7 +41,7 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Convert an expression to a string value.
-    fn codegen_expr_to_string(
+    pub(crate) fn codegen_expr_to_string(
         &mut self,
         expr: &Expression,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -50,11 +50,20 @@ impl<'ctx> Codegen<'ctx> {
 
         match expr_type {
             axle_ast::AxleType::String => Ok(expr_val),
-            axle_ast::AxleType::I32 | axle_ast::AxleType::I64 => {
-                self.codegen_int_to_string(&expr_val)
+            // The runtime exposes one integer-to-string entry point
+            // (`axle_i64_to_string`), so narrower integers are sign-
+            // extended to i64 before the call.
+            axle_ast::AxleType::I8
+            | axle_ast::AxleType::I16
+            | axle_ast::AxleType::I32
+            | axle_ast::AxleType::I64 => {
+                let widened = self.widen_int_to_i64(expr_val, "to_string_widen")?;
+                self.codegen_int_to_string(&widened)
             }
+            // Same story for floats: only `axle_f64_to_string` exists.
             axle_ast::AxleType::F32 | axle_ast::AxleType::F64 => {
-                self.codegen_float_to_string(&expr_val)
+                let widened = self.widen_float_to_f64(expr_val, "to_string_widen")?;
+                self.codegen_float_to_string(&widened)
             }
             axle_ast::AxleType::Boolean => self.codegen_bool_to_string(&expr_val),
             axle_ast::AxleType::Char => self.codegen_char_to_string(&expr_val),
@@ -64,58 +73,107 @@ impl<'ctx> Codegen<'ctx> {
         }
     }
 
-    /// Concatenate two strings: result = s1 + s2.
-    fn codegen_string_concat(
+    /// Sign-extend an integer value to i64 if it's narrower; no-op
+    /// when the value is already i64.
+    fn widen_int_to_i64(
+        &self,
+        v: BasicValueEnum<'ctx>,
+        name: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let i64_ty = self.context.i64_type();
+        let int_val = v.into_int_value();
+        if int_val.get_type().get_bit_width() == 64 {
+            return Ok(v);
+        }
+        let ext = self
+            .builder
+            .build_int_s_extend(int_val, i64_ty, name)
+            .map_err(|_| llvm_err("Failed to widen int to i64"))?;
+        Ok(ext.into())
+    }
+
+    /// Promote an f32 to f64; pass f64 through unchanged.
+    fn widen_float_to_f64(
+        &self,
+        v: BasicValueEnum<'ctx>,
+        name: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let f64_ty = self.context.f64_type();
+        let float_val = v.into_float_value();
+        if float_val.get_type() == f64_ty {
+            return Ok(v);
+        }
+        let ext = self
+            .builder
+            .build_float_ext(float_val, f64_ty, name)
+            .map_err(|_| llvm_err("Failed to widen float to f64"))?;
+        Ok(ext.into())
+    }
+
+    /// Concatenate two strings via `axle_string_concat`.
+    ///
+    /// The runtime uses an out-parameter for the result (see
+    /// `axle_runtime::ffi::axle_string_concat` for the ABI rationale),
+    /// so we allocate a `StringStruct` on the entry block's stack, pass
+    /// its pointer as the first argument, then load the filled-in
+    /// struct back into an LLVM value.
+    pub(crate) fn codegen_string_concat(
         &mut self,
         s1: &BasicValueEnum<'ctx>,
         s2: &BasicValueEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        // Call runtime function: axle_string_concat(s1_ptr, s1_len, s2_ptr, s2_len)
         let s1_struct = s1.into_struct_value();
         let s2_struct = s2.into_struct_value();
 
-        // Extract pointers and lengths
         let s1_ptr = self
             .builder
             .build_extract_value(s1_struct, 0, "s1_ptr")
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_EXTRACT_S1_PTR))?;
-
         let s1_len = self
             .builder
             .build_extract_value(s1_struct, 1, "s1_len")
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_EXTRACT_S1_LEN))?;
-
         let s2_ptr = self
             .builder
             .build_extract_value(s2_struct, 0, "s2_ptr")
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_EXTRACT_S2_PTR))?;
-
         let s2_len = self
             .builder
             .build_extract_value(s2_struct, 1, "s2_len")
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_EXTRACT_S2_LEN))?;
 
-        // Call concat function
+        // Allocate the out-slot and call `axle_string_concat(out, a_ptr,
+        // a_len, b_ptr, b_len)`.
+        let out = self.create_entry_block_alloca_llvm(
+            self.type_mapper.string_struct_type().into(),
+            "concat_out",
+        )?;
         let concat_fn = self.get_runtime_function(fn_name::STRING_CONCAT)?;
-
-        let result = self
-            .builder
+        self.builder
             .build_call(
                 concat_fn,
-                &[s1_ptr.into(), s1_len.into(), s2_ptr.into(), s2_len.into()],
+                &[
+                    out.into(),
+                    s1_ptr.into(),
+                    s1_len.into(),
+                    s2_ptr.into(),
+                    s2_len.into(),
+                ],
                 "string_concat",
             )
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_STRING_CONCAT))?;
 
-        result
-            .try_as_basic_value()
-            .left()
-            .ok_or(CodegenError::Internal {
-                message: error_messages::ERR_STRING_CONCAT_VOID.to_string(),
-            })
+        // Load the filled-in StringStruct back as an LLVM value.
+        self.builder
+            .build_load(self.type_mapper.string_struct_type(), out, "concat_loaded")
+            .map_err(|_| llvm_err(error_messages::ERR_FAILED_STRING_CONCAT))
     }
 
-    /// Call a to-string runtime function for a value.
+    /// Call an `axle_*_to_string` runtime function for a value.
+    ///
+    /// Matches the out-param ABI: allocate a StringStruct slot on the
+    /// entry block, pass its address as the first argument, call, then
+    /// load the filled struct.
     fn call_to_string_runtime(
         &mut self,
         fn_key: &str,
@@ -124,18 +182,22 @@ impl<'ctx> Codegen<'ctx> {
         void_err_msg: &str,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         let to_string_fn = self.get_runtime_function(fn_key)?;
-
+        let out = self.create_entry_block_alloca_llvm(
+            self.type_mapper.string_struct_type().into(),
+            &format!("{}_out", call_label),
+        )?;
+        self.builder
+            .build_call(to_string_fn, &[out.into(), (*val).into()], call_label)
+            .map_err(|_| llvm_err(void_err_msg))?;
         let result = self
             .builder
-            .build_call(to_string_fn, &[(*val).into()], call_label)
+            .build_load(
+                self.type_mapper.string_struct_type(),
+                out,
+                &format!("{}_loaded", call_label),
+            )
             .map_err(|_| llvm_err(void_err_msg))?;
-
-        result
-            .try_as_basic_value()
-            .left()
-            .ok_or(CodegenError::Internal {
-                message: void_err_msg.to_string(),
-            })
+        Ok(result)
     }
 
     /// Convert i32/i64 to string via runtime function.
@@ -165,13 +227,22 @@ impl<'ctx> Codegen<'ctx> {
     }
 
     /// Convert boolean to string via runtime function.
+    ///
+    /// `axle_bool_to_string` takes an `i32` on the ABI side (any non-
+    /// zero means "true"). Axle booleans are `i1` in LLVM, so we
+    /// zero-extend before the call.
     fn codegen_bool_to_string(
         &mut self,
         val: &BasicValueEnum<'ctx>,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let i32_ty = self.context.i32_type();
+        let widened = self
+            .builder
+            .build_int_z_extend(val.into_int_value(), i32_ty, "bool_as_i32")
+            .map_err(|_| llvm_err("Failed to widen i1 to i32 for bool_to_string"))?;
         self.call_to_string_runtime(
             fn_name::BOOL_TO_STRING,
-            val,
+            &widened.into(),
             "bool_to_string",
             error_messages::ERR_FAILED_BOOL_TO_STRING,
         )

@@ -191,7 +191,6 @@ pub const ERR_MALLOC_VOID: &str = "malloc returned void";
 pub const ERR_ARENA_ALLOC_VOID: &str = "arena_allocate returned void";
 pub const ERR_SPAWN_VOID: &str = "spawn returned void";
 pub const ERR_AWAIT_VOID: &str = "await returned void";
-pub const ERR_STRING_CONCAT_VOID: &str = "string concat returned void";
 pub const ERR_VARIANT_FUNC_VOID: &str = "Variant function returned void";
 pub const ERR_METHOD_CALL_VOID: &str = "Method call returned void";
 

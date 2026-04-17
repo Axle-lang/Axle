@@ -1,0 +1,8 @@
+// Test: `+` with string + int.
+fn main() : void {
+    let n : i32 = 42;
+    let s : string = "answer: " + n;
+    println("expected 'answer: 42':")
+    println(s);
+    println("Ended successfully")
+}
