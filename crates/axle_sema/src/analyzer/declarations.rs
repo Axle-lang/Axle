@@ -13,11 +13,21 @@ use axle_ast::{AxleType, Declaration, DeclarationKind, Program};
 /// Pass 1 implementation: collect all top-level declarations.
 impl crate::Analyzer {
     /// Pass 1: collect all top-level declarations into the global symbol table.
+    ///
+    /// Errors from individual declarations are accumulated into `self.errors`
+    /// so a single pass reports every duplicate, undefined reference, or
+    /// malformed declaration rather than stopping at the first.
     pub(crate) fn collect_declarations(&mut self, program: &Program) -> SemanticResult<()> {
         for decl in &program.declarations {
-            self.collect_declaration(decl)?;
+            if let Err(errs) = self.collect_declaration(decl) {
+                self.errors.extend(errs);
+            }
         }
-        Ok(())
+        if self.errors.is_empty() {
+            Ok(())
+        } else {
+            Err(std::mem::take(&mut self.errors))
+        }
     }
 
     /// Dispatch a single top-level declaration to the appropriate collector.
