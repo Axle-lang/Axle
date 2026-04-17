@@ -15,9 +15,11 @@
 
 pub mod ctx;
 pub mod expr;
+pub mod scope;
 pub mod types;
 
 pub use ctx::SemaCtx;
+pub use scope::{ScopeEnv, Symbol, SymbolKind};
 pub use types::resolve_type;
 
 use crate::SemanticError;

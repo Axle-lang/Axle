@@ -12,6 +12,7 @@
 //! More fields (scope tree, type environment, enclosing-function
 //! stack, etc.) will be added as subsequent conversion themes land.
 
+use super::scope::ScopeEnv;
 use crate::SemanticError;
 use axle_hir::{HirNodeId, HirProgram, LocalId, ParamId, StringId};
 
@@ -21,6 +22,8 @@ pub struct SemaCtx {
     pub program: HirProgram,
     /// Errors accumulated so far.
     pub errors: Vec<SemanticError>,
+    /// Lexical scope for name resolution (Identifier → Local/Param).
+    pub scope: ScopeEnv,
 
     next_hir_node_id: u32,
     next_local_id: u32,
@@ -32,6 +35,7 @@ impl SemaCtx {
         Self {
             program: HirProgram::new(),
             errors: Vec::new(),
+            scope: ScopeEnv::new(),
             next_hir_node_id: 0,
             next_local_id: 0,
             next_param_id: 0,
