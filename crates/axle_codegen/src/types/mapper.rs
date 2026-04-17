@@ -133,25 +133,26 @@ fn err_inferred_unresolved() -> CodegenError {
     }
 }
 
+// Tuple-type codegen is not implemented yet. Future work:
+//   (1) Define StructType for each unique tuple layout.
+//   (2) Register in struct_types map.
+//   (3) Handle element access via GEP indices.
+//   (4) Support tuple destructuring in pattern matching.
 fn err_tuple_unsupported() -> CodegenError {
     CodegenError::TypeMappingError {
-        message: "TODO(tuple-types): Tuple types not yet implemented. \
-                   Implementation plan: (1) Define StructType for each unique tuple layout, \
-                   (2) Register in struct_types map, (3) Handle element access via GEP indices, \
-                   (4) Support tuple destructuring in pattern matching"
-            .to_string(),
+        message: "Tuple types are not yet supported".to_string(),
         span: None,
     }
 }
 
+// First-class function-type codegen is not implemented yet. Future work:
+//   (1) Store function pointers as i8* or FunctionType values.
+//   (2) Support function calls through function pointers.
+//   (3) Implement closures with captured environment.
+//   (4) Handle function type inference and generic function specialization.
 fn err_first_class_fn_unsupported() -> CodegenError {
     CodegenError::TypeMappingError {
-        message: "TODO(first-class-fns): Function types (first-class functions) not yet implemented. \
-                   Implementation plan: (1) Store function pointers as i8* or FunctionType values, \
-                   (2) Support function calls through function pointers, \
-                   (3) Implement closures with captured environment, \
-                   (4) Handle function type inference and generic function specialization"
-            .to_string(),
+        message: "First-class function types are not yet supported".to_string(),
         span: None,
     }
 }
