@@ -1,14 +1,26 @@
+use crate::source::SourceId;
 use std::fmt;
 
 /// Sentinel value marking synthetic/generated AST nodes (no source location).
 /// Cannot collide with real source positions.
 const SYNTHETIC: u32 = u32::MAX;
 
-/// Byte position within source code.
-/// Used for error reporting and source mapping.
-/// Spans with start == SYNTHETIC are synthetic nodes (generated during compilation).
+/// Byte range within a source file.
+///
+/// Every Span carries a [`SourceId`] identifying which file it belongs
+/// to — callers can look up line/column via [`crate::SourceMap`]. A
+/// span with `start == SYNTHETIC` is a synthetic node (generated
+/// during compilation, not present in any source file).
+///
+/// NOTE: `Hash/Eq` are preserved for backward compatibility with
+/// existing `HashMap<Span, T>` usages; new code should key on
+/// `NodeId` instead (audit §S3.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Span {
+    /// Source file this span belongs to. Defaults to
+    /// [`SourceId::ANONYMOUS`] for spans constructed before the
+    /// SourceMap migration (see audit §4).
+    pub source: SourceId,
     pub start: u32,
     pub end: u32,
 }
@@ -24,13 +36,55 @@ impl fmt::Display for Span {
 }
 
 impl Span {
+    /// Construct a span without an explicit source id.
+    ///
+    /// The source defaults to [`SourceId::ANONYMOUS`]; use
+    /// [`Span::with_source`] when the caller has a real `SourceId` in
+    /// hand. Retained with this signature so existing call sites
+    /// continue to work while the SourceMap migration lands.
     pub fn new(start: u32, end: u32) -> Self {
         debug_assert!(start <= end, "Span::new: start ({start}) > end ({end})");
-        Self { start, end }
+        Self {
+            source: SourceId::ANONYMOUS,
+            start,
+            end,
+        }
     }
 
+    /// Construct a span with an explicit source id.
+    pub fn with_source(source: SourceId, start: u32, end: u32) -> Self {
+        debug_assert!(
+            start <= end,
+            "Span::with_source: start ({start}) > end ({end})"
+        );
+        Self {
+            source,
+            start,
+            end,
+        }
+    }
+
+    /// Merge two spans into one covering both ranges.
+    ///
+    /// Preserves the source id of `self` (the spans should belong to
+    /// the same file — a debug assertion guards that in non-anonymous
+    /// cases).
     pub fn merge(self, other: Span) -> Span {
+        debug_assert!(
+            self.source == other.source
+                || self.source.is_anonymous()
+                || other.source.is_anonymous(),
+            "Span::merge across different source files: {:?} vs {:?}",
+            self.source,
+            other.source
+        );
+        let source = if self.source.is_anonymous() {
+            other.source
+        } else {
+            self.source
+        };
         Span {
+            source,
             start: self.start.min(other.start),
             end: self.end.max(other.end),
         }
@@ -38,6 +92,7 @@ impl Span {
 
     pub fn dummy() -> Span {
         Span {
+            source: SourceId::ANONYMOUS,
             start: SYNTHETIC,
             end: SYNTHETIC,
         }
@@ -65,6 +120,14 @@ mod tests {
         let span = Span::new(0, 10);
         assert_eq!(span.start, 0);
         assert_eq!(span.end, 10);
+        assert!(span.source.is_anonymous());
+    }
+
+    #[test]
+    fn test_span_with_source() {
+        let id = SourceId::new(3);
+        let span = Span::with_source(id, 0, 10);
+        assert_eq!(span.source, id);
     }
 
     #[test]

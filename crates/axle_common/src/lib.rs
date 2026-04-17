@@ -5,10 +5,12 @@
 
 pub mod abi;
 pub mod node_id;
+pub mod source;
 pub mod span;
 pub mod stdlib;
 
 pub use abi::resolve_symbol;
 pub use node_id::NodeId;
+pub use source::{Location, SourceFile, SourceId, SourceMap};
 pub use span::Span;
 pub use stdlib::STDLIB_MODULES;
