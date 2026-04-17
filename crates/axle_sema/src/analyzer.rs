@@ -284,12 +284,26 @@ impl Analyzer {
         self.run_ownership_pass(&program)?;
 
         if self.errors.is_empty() {
-            Ok(TypedProgram::new(
+            // P.9 — build the HIR alongside the legacy maps. This is
+            // strictly additive today: the HIR builder can still
+            // flag identifiers it doesn't know how to resolve
+            // (globals, fields, methods) because those resolvers
+            // are slated for follow-up sessions. We therefore drop
+            // builder diagnostics for now — the legacy passes stay
+            // the source of truth for error reporting. Once name
+            // resolution in the builder is complete, the drop will
+            // be replaced by error propagation.
+            let hir = crate::hir_builder::build_hir(&program).ok();
+            let tp = TypedProgram::new(
                 program,
                 std::mem::take(&mut self.call_graph),
                 std::mem::take(&mut self.field_resolution),
                 std::mem::take(&mut self.ownership_map),
-            ))
+            );
+            Ok(match hir {
+                Some(h) => tp.with_hir(h),
+                None => tp,
+            })
         } else {
             Err(std::mem::take(&mut self.errors))
         }
@@ -303,5 +317,49 @@ mod tests {
     #[test]
     fn test_analyzer_creation() {
         let _analyzer = Analyzer::new().expect("builtin registration must succeed");
+    }
+
+    #[test]
+    fn analyze_attaches_hir_for_simple_program() {
+        // Minimal program: `fn main() : int { return 0; }`
+        // Built directly from AST so we don't depend on the parser.
+        use axle_ast::declaration::{Declaration, DeclarationKind, FunctionDecl};
+        use axle_ast::expression::{Expression, ExpressionKind};
+        use axle_ast::statement::{Block, Statement, StatementKind};
+        use axle_ast::types::AxleType;
+        use axle_common::{NodeId, Span};
+
+        let sp = || Span::new(0, 1);
+        let body = Block::new(
+            vec![Statement::new(
+                StatementKind::Return(Some(Expression::new(
+                    ExpressionKind::IntLiteral(0),
+                    sp(),
+                    NodeId::new(0),
+                ))),
+                sp(),
+                NodeId::new(0),
+            )],
+            sp(),
+        );
+        let func = FunctionDecl {
+            name: "main".into(),
+            params: vec![],
+            return_type: AxleType::I32,
+            body,
+            throws: vec![],
+            is_synchronized: false,
+            is_async: false,
+            is_native: false,
+            generic_params: vec![],
+        };
+        let decl = Declaration::new(DeclarationKind::Function(func), sp(), NodeId::new(0));
+        let program = Program::new(vec![decl], sp());
+
+        let mut analyzer = Analyzer::new().unwrap();
+        let tp = analyzer.analyze(&program).expect("analyze should succeed");
+        let hir = tp.hir.as_ref().expect("HIR must be attached");
+        assert_eq!(hir.functions.len(), 1);
+        assert_eq!(hir.functions[0].name, "main");
     }
 }

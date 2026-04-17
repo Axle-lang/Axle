@@ -109,6 +109,14 @@ pub struct TypedProgram {
     pub call_graph: CallGraph,
     pub field_resolution: FieldResolution,
     pub ownership_map: OwnershipMap,
+    /// Newer AST→HIR lowering result, produced alongside the legacy
+    /// maps during `axle_sema::analyze`. Optional for now — `None`
+    /// means the HIR builder has not been run yet, or aborted with
+    /// errors that are reported through the usual
+    /// `Vec<SemanticError>` channel. Once every downstream consumer
+    /// reads from here, the four legacy fields above will be
+    /// retired.
+    pub hir: Option<HirProgram>,
 }
 
 impl TypedProgram {
@@ -123,7 +131,14 @@ impl TypedProgram {
             call_graph,
             field_resolution,
             ownership_map,
+            hir: None,
         }
+    }
+
+    /// Attach a freshly-built `HirProgram` to this `TypedProgram`.
+    pub fn with_hir(mut self, hir: HirProgram) -> Self {
+        self.hir = Some(hir);
+        self
     }
 }
 
