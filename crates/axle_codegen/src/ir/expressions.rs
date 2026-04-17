@@ -22,17 +22,7 @@ impl<'ctx> Codegen<'ctx> {
         expr: &Expression,
     ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
         match &expr.kind {
-            ExpressionKind::IntLiteral(v) => {
-                // Literals that fit in i32 stay i32; anything wider is
-                // emitted as i64 so the value survives the LLVM const
-                // constructor and later widening coercions land on the
-                // correct type.
-                if (i32::MIN as i64) <= *v && *v <= (i32::MAX as i64) {
-                    Ok(self.context.i32_type().const_int(*v as u64, true).into())
-                } else {
-                    Ok(self.context.i64_type().const_int(*v as u64, true).into())
-                }
-            }
+            ExpressionKind::IntLiteral(v) => self.codegen_int_literal(*v),
 
             ExpressionKind::FloatLiteral(v) => Ok(self.context.f64_type().const_float(*v).into()),
 
@@ -126,13 +116,7 @@ impl<'ctx> Codegen<'ctx> {
                 self.codegen_type_check(expr, check_type)
             }
             ExpressionKind::TypeCheckNot { expr, check_type } => {
-                // Negate the result of type check
-                let check = self.codegen_type_check(expr, check_type)?;
-                let check_bool = check.into_int_value();
-                self.builder
-                    .build_not(check_bool, labels::TYPE_CHECK_NOT)
-                    .map(|v| v.into())
-                    .map_err(|_| llvm_err("Failed to negate type check"))
+                self.codegen_type_check_not(expr, check_type)
             }
             ExpressionKind::Lambda {
                 params,
@@ -148,32 +132,73 @@ impl<'ctx> Codegen<'ctx> {
             ExpressionKind::PreDecrement(expr) => self.codegen_pre_decrement(expr),
             ExpressionKind::Await { future, timeout } => self.codegen_await(future, timeout),
             ExpressionKind::Match { value, arms } => self.codegen_match(value, arms),
-            ExpressionKind::ArenaAllocate {
-                class_name,
-                args: _,
-                generic_args: _,
-            } => {
-                // For now, treat arena allocation like New (allocate on stack)
-                // Real arena allocation would use arena_allocate runtime function
-                let axle_type = axle_ast::AxleType::Named {
-                    name: class_name.clone(),
-                    generic_args: vec![],
-                };
-                self.codegen_arena_allocate(&axle_type)
+            ExpressionKind::ArenaAllocate { class_name, .. } => {
+                self.codegen_arena_allocate_by_name(class_name)
             }
             ExpressionKind::RefcountIncrement { object } => self.codegen_refcount_increment(object),
             ExpressionKind::RefcountDecrement { object } => self.codegen_refcount_decrement(object),
-            ExpressionKind::Block(block) => {
-                // Block expression: evaluate all statements and return a unit/void value.
-                // Used in match arm bodies: `1 => { println("one"); }`.
-                self.codegen_block(block)?;
-                // Return a zero i32 as the block expression value (void context)
-                Ok(self.context.i32_type().const_zero().into())
-            }
+            ExpressionKind::Block(block) => self.codegen_block_expression(block),
             ExpressionKind::Error => Err(CodegenError::Internal {
                 message: error_messages::ERR_EXPRESSION_PARSING_FAILED.to_string(),
             }),
         }
+    }
+
+    /// Integer literal codegen.
+    ///
+    /// Literals that fit in i32 stay i32; anything wider is emitted as
+    /// i64 so the value survives the LLVM const constructor and later
+    /// widening coercions land on the correct type.
+    fn codegen_int_literal(&self, v: i64) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let ty = if fits_in_i32(v) {
+            self.context.i32_type()
+        } else {
+            self.context.i64_type()
+        };
+        Ok(ty.const_int(v as u64, true).into())
+    }
+
+    /// `expr !is Type` — bitwise-not the `expr is Type` result.
+    fn codegen_type_check_not(
+        &mut self,
+        expr: &Expression,
+        check_type: &axle_ast::AxleType,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let check = self.codegen_type_check(expr, check_type)?;
+        let check_bool = check.into_int_value();
+        self.builder
+            .build_not(check_bool, labels::TYPE_CHECK_NOT)
+            .map(|v| v.into())
+            .map_err(|_| llvm_err("Failed to negate type check"))
+    }
+
+    /// Arena-allocated `ArenaAllocate { class_name, .. }` — builds the
+    /// Named type wrapper and delegates to the existing allocator.
+    ///
+    /// Today's MVP treats arena allocation like stack alloca; a real
+    /// arena would dispatch to a runtime function. Callers from the
+    /// main dispatcher discard `args` / `generic_args` — there's no
+    /// constructor call yet.
+    fn codegen_arena_allocate_by_name(
+        &mut self,
+        class_name: &str,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let axle_type = axle_ast::AxleType::Named {
+            name: class_name.to_string(),
+            generic_args: vec![],
+        };
+        self.codegen_arena_allocate(&axle_type)
+    }
+
+    /// Block-as-expression: emit the block for its side effects and
+    /// return a zero i32 placeholder (the block is in void context at
+    /// this call site — match arm bodies like `1 => { println(\"one\"); }`).
+    fn codegen_block_expression(
+        &mut self,
+        block: &axle_ast::Block,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        self.codegen_block(block)?;
+        Ok(self.context.i32_type().const_zero().into())
     }
 
     /// Codegen for variable identifiers - loads from scope.
@@ -468,6 +493,11 @@ impl<'ctx> Codegen<'ctx> {
             .map_err(|_| llvm_err(error_messages::ERR_FAILED_LOAD_THIS))
             .map(|v| v.into())
     }
+}
+
+/// `true` when `v` fits in a signed 32-bit integer.
+fn fits_in_i32(v: i64) -> bool {
+    (i32::MIN as i64) <= v && v <= (i32::MAX as i64)
 }
 
 #[cfg(test)]
