@@ -3,3 +3,4 @@
 //! specific to any one AST variant.
 
 pub(crate) mod block_builder;
+pub(crate) mod name_mangling;

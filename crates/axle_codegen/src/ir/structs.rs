@@ -1,29 +1,12 @@
 use crate::codegen::Codegen;
 use crate::error::{internal_err, llvm_err, CodegenError};
+use crate::helpers::name_mangling::mangle_type_name;
 use crate::ir::error_messages;
 use crate::ir::labels;
 use axle_ast::expression::FieldInit;
 use axle_ast::{ClassDecl, ClassMember, Expression, StructDecl};
 use axle_common::abi::fn_name;
 use inkwell::values::BasicValueEnum;
-
-/// Mangle an Axle type name into a module-qualified LLVM type name.
-///
-/// `struct Point` declared in module `axle_main` becomes the LLVM type
-/// `axle_main::Point`. Two modules defining the same `struct Point`
-/// therefore produce distinct LLVM types, fixing the cross-module
-/// collision described in BUG-C6 of the audit.
-///
-/// When the module name is empty (shouldn't happen in practice, but
-/// cheap to guard) we return the bare name so behaviour matches the
-/// pre-T7 codepath.
-pub(crate) fn mangle_type_name(module_name: &str, type_name: &str) -> String {
-    if module_name.is_empty() {
-        type_name.to_string()
-    } else {
-        format!("{}::{}", module_name, type_name)
-    }
-}
 
 impl<'ctx> Codegen<'ctx> {
     /// Declare a struct type: create LLVM struct type and register it.
