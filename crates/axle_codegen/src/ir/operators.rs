@@ -3,8 +3,47 @@ use crate::error::{internal_err, llvm_err, CodegenError};
 use crate::ir::error_messages;
 use crate::ir::labels;
 use axle_ast::expression::{BinaryOp, UnaryOp};
-use axle_ast::Expression;
+use axle_ast::{AxleType, Expression};
 use inkwell::values::BasicValueEnum;
+
+/// `true` when `op` is `+` and at least one operand is a String —
+/// the concat overload.
+fn is_string_concat(op: &BinaryOp, left: &AxleType, right: &AxleType) -> bool {
+    matches!(op, BinaryOp::Add)
+        && (matches!(left, AxleType::String) || matches!(right, AxleType::String))
+}
+
+/// Result type of a binary arithmetic / comparison / logical operator.
+///
+/// Comparisons (`<`, `<=`, `>`, `>=`, `==`, `!=`) and logical (`&&`,
+/// `||`) yield a boolean. Arithmetic, bitwise and range operators all
+/// preserve the left operand's type — sema is responsible for
+/// rejecting mismatched combinations.
+fn arithmetic_result_type(op: &BinaryOp, left_type: AxleType) -> AxleType {
+    match op {
+        BinaryOp::Less
+        | BinaryOp::LessEq
+        | BinaryOp::Greater
+        | BinaryOp::GreaterEq
+        | BinaryOp::Eq
+        | BinaryOp::NotEq
+        | BinaryOp::And
+        | BinaryOp::Or => AxleType::Boolean,
+
+        BinaryOp::Add
+        | BinaryOp::Sub
+        | BinaryOp::Mul
+        | BinaryOp::Div
+        | BinaryOp::Mod
+        | BinaryOp::BitAnd
+        | BinaryOp::BitOr
+        | BinaryOp::BitXor
+        | BinaryOp::ShiftLeft
+        | BinaryOp::ShiftRight
+        | BinaryOp::Range
+        | BinaryOp::RangeInclusive => left_type,
+    }
+}
 
 /// Binary operators: dispatches to integer or float handlers based on result type
 impl<'ctx> Codegen<'ctx> {
@@ -18,37 +57,27 @@ impl<'ctx> Codegen<'ctx> {
         let left_type = self.get_expr_type(left)?;
         let right_type = self.get_expr_type(right)?;
 
-        // `+` with at least one String operand: route to the runtime
-        // concat path, stringifying the non-String side on the fly.
-        // Matches the sema rule in `pass2_resolution::expr_string_concat`.
-        if matches!(op, BinaryOp::Add)
-            && (matches!(left_type, axle_ast::AxleType::String)
-                || matches!(right_type, axle_ast::AxleType::String))
-        {
-            let lhs_str = self.codegen_expr_to_string(left)?;
-            let rhs_str = self.codegen_expr_to_string(right)?;
-            return self.codegen_string_concat(&lhs_str, &rhs_str);
+        if is_string_concat(op, &left_type, &right_type) {
+            return self.codegen_add_as_string_concat(left, right);
         }
 
         let lhs = self.codegen_expression(left)?;
         let rhs = self.codegen_expression(right)?;
-
-        let result_type = match op {
-            BinaryOp::Less
-            | BinaryOp::LessEq
-            | BinaryOp::Greater
-            | BinaryOp::GreaterEq
-            | BinaryOp::Eq
-            | BinaryOp::NotEq
-            | BinaryOp::And
-            | BinaryOp::Or => axle_ast::AxleType::Boolean,
-            _ => {
-                // Arithmetic operators - use left operand type
-                left_type
-            }
-        };
-
+        let result_type = arithmetic_result_type(op, left_type);
         self.dispatch_binary_op_by_type(lhs, op, rhs, &result_type, expr.span)
+    }
+
+    /// `+` with at least one String operand: stringify both sides and
+    /// route to the runtime concat path. Mirrors the sema rule in
+    /// `pass2_resolution::expr_string_concat`.
+    fn codegen_add_as_string_concat(
+        &mut self,
+        left: &Expression,
+        right: &Expression,
+    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+        let lhs_str = self.codegen_expr_to_string(left)?;
+        let rhs_str = self.codegen_expr_to_string(right)?;
+        self.codegen_string_concat(&lhs_str, &rhs_str)
     }
 
     /// Dispatch binary operation to appropriate handler based on result type.
