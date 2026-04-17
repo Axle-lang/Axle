@@ -16,7 +16,7 @@ use super::super::scope::{Symbol, SymbolKind};
 use super::super::types::resolve_type;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_common::Span;
-use axle_hir::{HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType};
 
 pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     let init = decl
@@ -40,6 +40,12 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
             ty: ty.clone(),
         },
     );
+    ctx.current_locals.push(HirLocal {
+        id: local,
+        name: decl.name.clone(),
+        ty: ty.clone(),
+        span,
+    });
 
     HirStmt::new(
         HirStmtKind::VariableDecl {

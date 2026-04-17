@@ -15,6 +15,7 @@
 
 pub mod ctx;
 pub mod expr;
+pub mod function;
 pub mod scope;
 pub mod stmt;
 pub mod types;
@@ -24,19 +25,36 @@ pub use scope::{ScopeEnv, Symbol, SymbolKind};
 pub use types::resolve_type;
 
 use crate::SemanticError;
-use axle_ast::Program;
+use axle_ast::{declaration::DeclarationKind, Program};
 use axle_hir::HirProgram;
 
-/// Entry point — convert an AST program to a HirProgram.
+/// Entry point — convert an AST program to a `HirProgram`.
 ///
-/// Today returns an empty `HirProgram`: no declarations, no
-/// functions, no converted expressions. Each conversion theme fills
-/// in a piece; the result becomes progressively more complete as
-/// subsequent commits land.
-pub fn build_hir(_ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
+/// Walks the top-level declarations. For each `DeclarationKind` we
+/// delegate to the matching thematic builder:
+///
+/// - `Function` → [`function::convert`], then
+///   [`HirProgram::push_function`] to register it.
+/// - Other item kinds (struct, class, interface, enum, type alias,
+///   import, export, impl block, top-level variable) fall through
+///   for now; each will wire in as the corresponding builder
+///   lands (follow-up sessions).
+///
+/// Errors accumulated in `ctx` become the `Err` variant; otherwise
+/// we hand back the populated program.
+pub fn build_hir(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
     let mut ctx = SemaCtx::new();
-    // Future: walk ast.declarations, call theme-specific builders,
-    // accumulate into ctx.program. For now, nothing to do.
+    for decl in &ast.declarations {
+        match &decl.kind {
+            DeclarationKind::Function(f) => {
+                let hf = function::convert(&mut ctx, f, decl.span);
+                ctx.program.push_function(hf);
+            }
+            // Remaining declaration kinds will plug in with their
+            // own thematic builders in upcoming sessions.
+            _ => {}
+        }
+    }
     let errors = ctx.take_errors();
     if errors.is_empty() {
         Ok(ctx.program)

@@ -1,0 +1,208 @@
+//! AST `FunctionDecl` → `HirFunction`.
+//!
+//! Per-function conversion procedure:
+//!
+//! 1. Reset the scope env and the `current_locals` buffer — each
+//!    function starts with a fresh namespace and empty locals list.
+//! 2. Lower each parameter: resolve its type, mint a `ParamId`,
+//!    register the binding in the top scope frame, collect the
+//!    resulting `HirParameter`.
+//! 3. Resolve the return type and `throws` list.
+//! 4. Lower the body block (this populates `ctx.current_locals` via
+//!    `var_decl::check`).
+//! 5. Drain `current_locals` onto the emitted `HirFunction`.
+//!
+//! The `FunctionId` is assigned by `HirProgram::push_function`; we
+//! place a placeholder id in the struct until that happens.
+
+use super::ctx::SemaCtx;
+use super::scope::{Symbol, SymbolKind};
+use super::stmt::block;
+use super::types::resolve_type;
+use axle_ast::declaration::FunctionDecl as AstFunctionDecl;
+use axle_common::Span;
+use axle_hir::{FunctionId, HirFunction, HirParameter};
+
+/// Build a `HirFunction` from an AST function declaration. The
+/// caller is expected to install it on `ctx.program` via
+/// `push_function` to get a real id.
+pub fn convert(ctx: &mut SemaCtx, decl: &AstFunctionDecl, span: Span) -> HirFunction {
+    ctx.scope.reset();
+    ctx.current_locals.clear();
+
+    let params: Vec<HirParameter> = decl
+        .params
+        .iter()
+        .map(|p| {
+            let ty = resolve_type(ctx, &p.param_type, p.span);
+            let id = ctx.alloc_param_id();
+            ctx.scope.declare(
+                p.name.clone(),
+                Symbol {
+                    kind: SymbolKind::Param(id),
+                    ty: ty.clone(),
+                },
+            );
+            HirParameter {
+                id,
+                name: p.name.clone(),
+                ty,
+                ownership: p.ownership.clone(),
+                span: p.span,
+            }
+        })
+        .collect();
+
+    let return_type = resolve_type(ctx, &decl.return_type, span);
+    let throws = decl
+        .throws
+        .iter()
+        .map(|t| resolve_type(ctx, t, span))
+        .collect();
+
+    let body = block::convert(ctx, &decl.body);
+    let locals = std::mem::take(&mut ctx.current_locals);
+
+    HirFunction {
+        id: FunctionId::new(0),
+        name: decl.name.clone(),
+        params,
+        return_type,
+        body,
+        throws,
+        is_async: decl.is_async,
+        is_native: decl.is_native,
+        locals,
+        span,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::declaration::{Mutability, Parameter, VariableDecl};
+    use axle_ast::OwnershipKind;
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_ast::statement::{Block, Statement, StatementKind};
+    use axle_ast::types::AxleType;
+    use axle_common::NodeId;
+    use axle_hir::HirType;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn decl(
+        name: &str,
+        params: Vec<Parameter>,
+        return_type: AxleType,
+        body: Block,
+    ) -> AstFunctionDecl {
+        AstFunctionDecl {
+            name: name.into(),
+            params,
+            return_type,
+            body,
+            throws: vec![],
+            is_synchronized: false,
+            is_async: false,
+            is_native: false,
+            generic_params: vec![],
+        }
+    }
+
+    #[test]
+    fn empty_function_i32_noop() {
+        let mut ctx = SemaCtx::new();
+        let f = decl("main", vec![], AxleType::I32, Block::empty(sp()));
+        let hf = convert(&mut ctx, &f, sp());
+        assert_eq!(hf.name, "main");
+        assert_eq!(hf.return_type, HirType::I32);
+        assert!(hf.params.is_empty());
+        assert!(hf.body.stmts.is_empty());
+        assert!(hf.locals.is_empty());
+    }
+
+    #[test]
+    fn parameters_registered_in_scope_with_fresh_param_ids() {
+        let mut ctx = SemaCtx::new();
+        let params = vec![
+            Parameter {
+                name: "x".into(),
+                param_type: AxleType::I32,
+                ownership: OwnershipKind::default(),
+                span: sp(),
+            },
+            Parameter {
+                name: "flag".into(),
+                param_type: AxleType::Boolean,
+                ownership: OwnershipKind::default(),
+                span: sp(),
+            },
+        ];
+        let f = decl("f", params, AxleType::Void, Block::empty(sp()));
+        let hf = convert(&mut ctx, &f, sp());
+        assert_eq!(hf.params.len(), 2);
+        assert_eq!(hf.params[0].name, "x");
+        assert_eq!(hf.params[0].ty, HirType::I32);
+        assert_eq!(hf.params[1].ty, HirType::Bool);
+        assert_eq!(hf.return_type, HirType::Unit);
+    }
+
+    #[test]
+    fn body_locals_are_drained_onto_function() {
+        let mut ctx = SemaCtx::new();
+        let var = VariableDecl {
+            name: "y".into(),
+            var_type: Some(AxleType::I32),
+            initializer: Some(Expression::new(
+                ExpressionKind::IntLiteral(1),
+                sp(),
+                NodeId::new(0),
+            )),
+            mutability: Mutability::Mutable,
+            is_shared: false,
+            is_atomic: false,
+            is_volatile: false,
+            span: sp(),
+        };
+        let body = Block::new(
+            vec![Statement::new(
+                StatementKind::VariableDecl(var),
+                sp(),
+                NodeId::new(0),
+            )],
+            sp(),
+        );
+        let f = decl("with_local", vec![], AxleType::Void, body);
+        let hf = convert(&mut ctx, &f, sp());
+        assert_eq!(hf.locals.len(), 1);
+        assert_eq!(hf.locals[0].name, "y");
+        assert_eq!(hf.locals[0].ty, HirType::I32);
+        // `current_locals` is drained.
+        assert!(ctx.current_locals.is_empty());
+    }
+
+    #[test]
+    fn fresh_scope_between_functions() {
+        let mut ctx = SemaCtx::new();
+        let f1 = decl(
+            "a",
+            vec![Parameter {
+                name: "p".into(),
+                param_type: AxleType::I32,
+                ownership: OwnershipKind::default(),
+                span: sp(),
+            }],
+            AxleType::Void,
+            Block::empty(sp()),
+        );
+        convert(&mut ctx, &f1, sp());
+        assert!(ctx.scope.lookup("p").is_some());
+        let f2 = decl("b", vec![], AxleType::Void, Block::empty(sp()));
+        convert(&mut ctx, &f2, sp());
+        // After the second function, `p` from the first no longer
+        // leaks.
+        assert!(ctx.scope.lookup("p").is_none());
+    }
+}

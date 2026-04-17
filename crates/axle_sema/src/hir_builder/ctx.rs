@@ -14,7 +14,7 @@
 
 use super::scope::ScopeEnv;
 use crate::SemanticError;
-use axle_hir::{HirNodeId, HirProgram, LocalId, ParamId, StringId};
+use axle_hir::{HirLocal, HirNodeId, HirProgram, LocalId, ParamId, StringId};
 
 /// Context threaded through every AST→HIR conversion function.
 pub struct SemaCtx {
@@ -24,6 +24,10 @@ pub struct SemaCtx {
     pub errors: Vec<SemanticError>,
     /// Lexical scope for name resolution (Identifier → Local/Param).
     pub scope: ScopeEnv,
+    /// Locals introduced by the function currently being converted.
+    /// Drained and attached to the resulting `HirFunction` at the
+    /// end of function assembly.
+    pub current_locals: Vec<HirLocal>,
 
     next_hir_node_id: u32,
     next_local_id: u32,
@@ -36,6 +40,7 @@ impl SemaCtx {
             program: HirProgram::new(),
             errors: Vec::new(),
             scope: ScopeEnv::new(),
+            current_locals: Vec::new(),
             next_hir_node_id: 0,
             next_local_id: 0,
             next_param_id: 0,
