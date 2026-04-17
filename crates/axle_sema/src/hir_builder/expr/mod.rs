@@ -9,10 +9,13 @@
 pub mod arith_binary;
 pub mod bit_binary;
 pub mod cmp_binary;
+pub mod identifier;
 pub mod literals;
 pub mod logic_binary;
 pub mod range_binary;
+pub mod scoped_path;
 pub mod string_concat;
+pub mod this_expr;
 pub mod unary;
 
 use super::ctx::SemaCtx;
@@ -30,6 +33,12 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
         ExpressionKind::CharLiteral(c) => literals::char_literal(ctx, *c, expr.span),
         ExpressionKind::StringLiteral(s) => literals::string_literal(ctx, s, expr.span),
         ExpressionKind::NullLiteral => literals::null_literal(ctx, expr.span),
+
+        ExpressionKind::Identifier(name) => identifier::check(ctx, name, expr.span),
+        ExpressionKind::This => this_expr::check(ctx, expr.span),
+        ExpressionKind::ScopedPath { namespace, name } => {
+            scoped_path::check(ctx, namespace, name, expr.span)
+        }
 
         ExpressionKind::Unary { op, operand } => unary::check(ctx, op, operand, expr.span),
 
@@ -293,6 +302,72 @@ mod tests {
         );
         let hir = convert_expression(&mut ctx, &e);
         assert!(matches!(hir.kind, HirExprKind::ArithBinary { .. }));
+    }
+
+    #[test]
+    fn identifier_hits_scope_as_local() {
+        use super::super::scope::{Symbol, SymbolKind};
+        use axle_hir::LocalId;
+        let mut ctx = SemaCtx::new();
+        ctx.scope.declare(
+            "x".into(),
+            Symbol {
+                kind: SymbolKind::Local(LocalId::new(2)),
+                ty: HirType::I32,
+            },
+        );
+        let e = Expression::new(
+            ExpressionKind::Identifier("x".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let hir = convert_expression(&mut ctx, &e);
+        assert_eq!(hir.ty, HirType::I32);
+        assert!(matches!(hir.kind, HirExprKind::Local(id) if id.0 == 2));
+    }
+
+    #[test]
+    fn identifier_miss_emits_error_and_placeholder() {
+        let mut ctx = SemaCtx::new();
+        let e = Expression::new(
+            ExpressionKind::Identifier("ghost".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let hir = convert_expression(&mut ctx, &e);
+        assert!(matches!(hir.kind, HirExprKind::Error));
+        assert_eq!(ctx.take_errors().len(), 1);
+    }
+
+    #[test]
+    fn this_routes_to_this_variant() {
+        let mut ctx = SemaCtx::new();
+        let e = Expression::new(ExpressionKind::This, sp(), NodeId::new(0));
+        let hir = convert_expression(&mut ctx, &e);
+        assert!(matches!(hir.kind, HirExprKind::This));
+    }
+
+    #[test]
+    fn scoped_path_routes_to_scoped_path_variant() {
+        let mut ctx = SemaCtx::new();
+        let ns = Expression::new(
+            ExpressionKind::Identifier("Color".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let e = Expression::new(
+            ExpressionKind::ScopedPath {
+                namespace: Box::new(ns),
+                name: "Red".into(),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let hir = convert_expression(&mut ctx, &e);
+        let HirExprKind::ScopedPath { name, .. } = hir.kind else {
+            panic!("expected ScopedPath");
+        };
+        assert_eq!(name, "Red");
     }
 
     #[test]
