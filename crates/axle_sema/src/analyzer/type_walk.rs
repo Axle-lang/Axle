@@ -345,139 +345,7 @@ impl crate::Analyzer {
                 self.infer_switch(value, cases, default)
             }
             StatementKind::Declaration(decl) => {
-                // Handle nested declarations (functions, structs, etc. in function bodies)
-                match &mut decl.kind {
-                    axle_ast::DeclarationKind::Function(func) => {
-                        // Register nested function in current scope
-                        let throws = func.throws.iter()
-                            .filter_map(|t| match t {
-                                axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
-                                _ => None,
-                            })
-                            .collect();
-                        let symbol = crate::Symbol {
-                            name: func.name.clone(),
-                            kind: crate::SymbolKind::Function {
-                                params: func.params.iter().map(|p| p.param_type.clone()).collect(),
-                                return_type: Box::new(func.return_type.clone()),
-                                throws,
-                                is_variadic: false,
-                            },
-                            symbol_type: axle_ast::AxleType::Function {
-                                params: func.params.iter().map(|p| p.param_type.clone()).collect(),
-                                return_type: Box::new(func.return_type.clone()),
-                                is_async: func.is_async,
-                                is_variadic: false,
-                            },
-                            span: stmt_span,
-                            mutability: axle_ast::Mutability::Const,
-                            is_shared: false,
-                            is_initialized: true,
-                        };
-
-                        if let Err(e) = self.symbol_table.define(symbol) {
-                            self.errors.extend(e);
-                        }
-
-                        // Infer types in the nested function body
-                        self.symbol_table.enter_function_scope(func.name.clone());
-
-                        // Register function parameters in the nested scope
-                        for param in &func.params {
-                            let symbol = crate::Symbol {
-                                name: param.name.clone(),
-                                kind: crate::SymbolKind::Parameter,
-                                symbol_type: param.param_type.clone(),
-                                span: param.span,
-                                mutability: axle_ast::Mutability::Const,
-                                is_shared: false,
-                                is_initialized: true,
-                            };
-                            if let Err(e) = self.symbol_table.define(symbol) {
-                                self.errors.extend(e);
-                            }
-                        }
-
-                        for stmt in &mut func.body.statements {
-                            self.infer_statement_types(stmt)?;
-                        }
-                        self.symbol_table.exit_scope();
-                        Ok(())
-                    }
-                    axle_ast::DeclarationKind::Struct(s) => {
-                        // Register nested struct with populated field information
-                        let fields = s.fields
-                            .iter()
-                            .map(|f| (f.name.clone(), f.field_type.clone()))
-                            .collect();
-
-                        let symbol = crate::Symbol {
-                            name: s.name.clone(),
-                            kind: crate::SymbolKind::Struct { fields, implements: s.implements.clone() },
-                            symbol_type: axle_ast::AxleType::Named {
-                                name: s.name.clone(),
-                                generic_args: vec![],
-                            },
-                            span: stmt_span,
-                            mutability: axle_ast::Mutability::Const,
-                            is_shared: false,
-                            is_initialized: true,
-                        };
-
-                        if let Err(e) = self.symbol_table.define(symbol) {
-                            self.errors.extend(e);
-                        }
-                        Ok(())
-                    }
-                    axle_ast::DeclarationKind::Class(c) => {
-                        // Register nested class with populated field and method information
-                        let mut fields = Vec::new();
-                        let mut methods = Vec::new();
-
-                        for member in &c.members {
-                            match member {
-                                axle_ast::ClassMember::Field(f) => {
-                                    fields.push((f.name.clone(), f.field_type.clone()));
-                                }
-                                axle_ast::ClassMember::Method(m) => {
-                                    methods.push(m.name.clone());
-                                }
-                                _ => {} // Constructor, Destructor handled separately
-                            }
-                        }
-
-                        let interfaces: Vec<String> = c.interfaces.iter()
-                            .filter_map(|t| match t {
-                                axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
-                                _ => None,
-                            })
-                            .collect();
-                        let symbol = crate::Symbol {
-                            name: c.name.clone(),
-                            kind: crate::SymbolKind::Class {
-                                fields,
-                                methods,
-                                base: c.base_class.as_ref().map(|t| t.to_string()),
-                                interfaces,
-                            },
-                            symbol_type: axle_ast::AxleType::Named {
-                                name: c.name.clone(),
-                                generic_args: vec![],
-                            },
-                            span: stmt_span,
-                            mutability: axle_ast::Mutability::Const,
-                            is_shared: false,
-                            is_initialized: true,
-                        };
-
-                        if let Err(e) = self.symbol_table.define(symbol) {
-                            self.errors.extend(e);
-                        }
-                        Ok(())
-                    }
-                    // Other declarations not yet supported
-                    _ => Ok(()),
-                }
+                self.infer_nested_declaration_types(decl, stmt_span)
             }
             StatementKind::TryCatch { try_block, catches } => {
                 self.infer_block_types(try_block)?;
@@ -546,4 +414,197 @@ impl crate::Analyzer {
             }
         }
     }
+
+    /// Handle a nested `Declaration(…)` statement inside a function
+    /// body. Dispatch by declaration kind to per-variant helpers.
+    fn infer_nested_declaration_types(
+        &mut self,
+        decl: &mut axle_ast::Declaration,
+        stmt_span: axle_ast::Span,
+    ) -> SemanticResult<()> {
+        match &mut decl.kind {
+            axle_ast::DeclarationKind::Function(func) => {
+                self.infer_nested_function(func, stmt_span)
+            }
+            axle_ast::DeclarationKind::Struct(s) => self.register_nested_struct(s, stmt_span),
+            axle_ast::DeclarationKind::Class(c) => self.register_nested_class(c, stmt_span),
+            // Other nested declarations (Interface, Enum, TypeAlias, …)
+            // don't introduce new symbols during Pass 3.
+            _ => Ok(()),
+        }
+    }
+
+    /// Register a nested function in the current scope, then enter the
+    /// function body and recursively walk its statements.
+    fn infer_nested_function(
+        &mut self,
+        func: &mut axle_ast::FunctionDecl,
+        stmt_span: axle_ast::Span,
+    ) -> SemanticResult<()> {
+        self.register_nested_function_symbol(func, stmt_span);
+        self.symbol_table.enter_function_scope(func.name.clone());
+        self.register_function_params_in_scope(&func.params);
+
+        for stmt in &mut func.body.statements {
+            self.infer_statement_types(stmt)?;
+        }
+        self.symbol_table.exit_scope();
+        Ok(())
+    }
+
+    fn register_nested_function_symbol(
+        &mut self,
+        func: &axle_ast::FunctionDecl,
+        stmt_span: axle_ast::Span,
+    ) {
+        let throws = extract_throws_names(&func.throws);
+        let symbol = crate::Symbol {
+            name: func.name.clone(),
+            kind: crate::SymbolKind::Function {
+                params: func.params.iter().map(|p| p.param_type.clone()).collect(),
+                return_type: Box::new(func.return_type.clone()),
+                throws,
+                is_variadic: false,
+            },
+            symbol_type: axle_ast::AxleType::Function {
+                params: func.params.iter().map(|p| p.param_type.clone()).collect(),
+                return_type: Box::new(func.return_type.clone()),
+                is_async: func.is_async,
+                is_variadic: false,
+            },
+            span: stmt_span,
+            mutability: axle_ast::Mutability::Const,
+            is_shared: false,
+            is_initialized: true,
+        };
+
+        if let Err(e) = self.symbol_table.define(symbol) {
+            self.errors.extend(e);
+        }
+    }
+
+    fn register_function_params_in_scope(&mut self, params: &[axle_ast::Parameter]) {
+        for param in params {
+            let symbol = crate::Symbol {
+                name: param.name.clone(),
+                kind: crate::SymbolKind::Parameter,
+                symbol_type: param.param_type.clone(),
+                span: param.span,
+                mutability: axle_ast::Mutability::Const,
+                is_shared: false,
+                is_initialized: true,
+            };
+            if let Err(e) = self.symbol_table.define(symbol) {
+                self.errors.extend(e);
+            }
+        }
+    }
+
+    fn register_nested_struct(
+        &mut self,
+        s: &axle_ast::StructDecl,
+        stmt_span: axle_ast::Span,
+    ) -> SemanticResult<()> {
+        let fields = s
+            .fields
+            .iter()
+            .map(|f| (f.name.clone(), f.field_type.clone()))
+            .collect();
+
+        let symbol = crate::Symbol {
+            name: s.name.clone(),
+            kind: crate::SymbolKind::Struct {
+                fields,
+                implements: s.implements.clone(),
+            },
+            symbol_type: axle_ast::AxleType::Named {
+                name: s.name.clone(),
+                generic_args: vec![],
+            },
+            span: stmt_span,
+            mutability: axle_ast::Mutability::Const,
+            is_shared: false,
+            is_initialized: true,
+        };
+
+        if let Err(e) = self.symbol_table.define(symbol) {
+            self.errors.extend(e);
+        }
+        Ok(())
+    }
+
+    fn register_nested_class(
+        &mut self,
+        c: &axle_ast::ClassDecl,
+        stmt_span: axle_ast::Span,
+    ) -> SemanticResult<()> {
+        let (fields, methods) = split_class_members(&c.members);
+        let interfaces = extract_named_list(&c.interfaces);
+
+        let symbol = crate::Symbol {
+            name: c.name.clone(),
+            kind: crate::SymbolKind::Class {
+                fields,
+                methods,
+                base: c.base_class.as_ref().map(|t| t.to_string()),
+                interfaces,
+            },
+            symbol_type: axle_ast::AxleType::Named {
+                name: c.name.clone(),
+                generic_args: vec![],
+            },
+            span: stmt_span,
+            mutability: axle_ast::Mutability::Const,
+            is_shared: false,
+            is_initialized: true,
+        };
+
+        if let Err(e) = self.symbol_table.define(symbol) {
+            self.errors.extend(e);
+        }
+        Ok(())
+    }
+}
+
+/// Collect `throws` clause type names, discarding any non-Named variant.
+fn extract_throws_names(throws: &[axle_ast::AxleType]) -> Vec<String> {
+    throws
+        .iter()
+        .filter_map(|t| match t {
+            axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Partition class members into (fields, methods). Constructors and
+/// destructors are handled separately — they don't contribute to
+/// either list here.
+fn split_class_members(
+    members: &[axle_ast::ClassMember],
+) -> (Vec<(String, axle_ast::AxleType)>, Vec<String>) {
+    let mut fields = Vec::new();
+    let mut methods = Vec::new();
+    for member in members {
+        match member {
+            axle_ast::ClassMember::Field(f) => {
+                fields.push((f.name.clone(), f.field_type.clone()));
+            }
+            axle_ast::ClassMember::Method(m) => {
+                methods.push(m.name.clone());
+            }
+            axle_ast::ClassMember::Constructor(_) | axle_ast::ClassMember::Destructor(_) => {}
+        }
+    }
+    (fields, methods)
+}
+
+/// Extract the names of `AxleType::Named` entries; drop anything else.
+fn extract_named_list(tys: &[axle_ast::AxleType]) -> Vec<String> {
+    tys.iter()
+        .filter_map(|t| match t {
+            axle_ast::AxleType::Named { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
 }
