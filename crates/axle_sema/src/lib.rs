@@ -40,6 +40,6 @@ pub type SemanticResult<T> = Result<T, Vec<SemanticError>>;
 /// 3. Type inference: infer types for untyped variable declarations
 /// 4. Exception checking: validate throws are caught or declared
 pub fn analyze(program: &Program) -> SemanticResult<TypedProgram> {
-    let mut analyzer = Analyzer::new();
+    let mut analyzer = Analyzer::new()?;
     analyzer.analyze(program)
 }

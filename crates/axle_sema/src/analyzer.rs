@@ -79,17 +79,18 @@ impl Analyzer {
     /// Create a new analyzer with built-in functions pre-registered.
     ///
     /// Registers all standard built-in functions (print, println, exit, sleep, now)
-    /// into the global scope. This is the only place where a define error would be
-    /// catastrophic and impossible to handle gracefully — the global scope is always
-    /// empty at construction, so a duplicate cannot occur. Any failure here is a
-    /// programming error, not a user error.
-    pub fn new() -> Self {
+    /// into the global scope.
+    ///
+    /// # Errors
+    /// Returns accumulated [`SemanticError`]s if built-in registration fails.
+    /// Construction-time failure would indicate a compiler bug (duplicate
+    /// builtin names), but we surface it as [`SemanticResult`] rather than
+    /// panicking so the caller — typically [`crate::analyze`] — can report
+    /// it through the normal diagnostic channel.
+    pub fn new() -> SemanticResult<Self> {
         let mut symbol_table = SymbolTable::new();
-        // Builtin registration must succeed; any failure is a programming error.
-        if let Err(e) = self::builtins::register_builtins(&mut symbol_table) {
-            panic!("Failed to register built-in functions: {:?}", e);
-        }
-        Self {
+        self::builtins::register_builtins(&mut symbol_table)?;
+        Ok(Self {
             symbol_table,
             errors: Vec::new(),
             function_ctx_stack: Vec::new(),
@@ -99,7 +100,7 @@ impl Analyzer {
             call_graph: CallGraph::new(),
             field_resolution: FieldResolution::new(),
             ownership_map: OwnershipMap::new(),
-        }
+        })
     }
 
     /// Push a new function-context frame (entering a function body).
@@ -294,18 +295,12 @@ impl Analyzer {
     }
 }
 
-impl Default for Analyzer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn test_analyzer_creation() {
-        let _analyzer = Analyzer::new();
+        let _analyzer = Analyzer::new().expect("builtin registration must succeed");
     }
 }
