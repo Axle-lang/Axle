@@ -10,6 +10,7 @@ pub mod arith_binary;
 pub mod bit_binary;
 pub mod cmp_binary;
 pub mod collections;
+pub mod control;
 pub mod identifier;
 pub mod literals;
 pub mod logic_binary;
@@ -18,6 +19,7 @@ pub mod range_binary;
 pub mod scoped_path;
 pub mod string_concat;
 pub mod this_expr;
+pub mod type_ops;
 pub mod unary;
 
 use super::ctx::SemaCtx;
@@ -67,6 +69,27 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
         ExpressionKind::RefcountDecrement { object } => {
             pointer_ops::refcount_dec(ctx, object, expr.span)
         }
+
+        ExpressionKind::Block(b) => control::block_expr(ctx, b, expr.span),
+        ExpressionKind::AsyncBlock(b) => control::async_block(ctx, b, expr.span),
+        ExpressionKind::Ternary {
+            condition,
+            then_expr,
+            else_expr,
+        } => control::ternary(ctx, condition, then_expr, else_expr, expr.span),
+
+        ExpressionKind::Cast {
+            expr: inner,
+            target_type,
+        } => type_ops::cast(ctx, inner, target_type, expr.span),
+        ExpressionKind::TypeCheck {
+            expr: inner,
+            check_type,
+        } => type_ops::type_check(ctx, inner, check_type, false, expr.span),
+        ExpressionKind::TypeCheckNot {
+            expr: inner,
+            check_type,
+        } => type_ops::type_check(ctx, inner, check_type, true, expr.span),
 
         // Variants not yet converted fall through to an Error
         // placeholder.
