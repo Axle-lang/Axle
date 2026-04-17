@@ -6,23 +6,30 @@
 //! [`error_placeholder`] which produces a `HirExpr::Error` so the
 //! rest of the tree can still be walked.
 
+pub mod literals;
+
 use super::ctx::SemaCtx;
-use axle_ast::Expression as AstExpression;
+use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_hir::{HirExpr, HirType};
 
 /// Convert an AST expression to its HIR counterpart.
 ///
-/// The dispatcher is intentionally kept thin — each `ExpressionKind`
-/// variant delegates to a thematic module under [`super::expr`]. If a
-/// variant is not yet covered, we emit a `HirExpr::Error` placeholder
-/// rather than panicking so that in-flight conversion work doesn't
-/// abort the whole build.
+/// Each `ExpressionKind` variant delegates to a thematic module.
+/// Variants not yet covered fall through to [`error_placeholder`].
 pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
-    // Catch-all for variants whose theme module has not yet landed.
-    // Deliberate wildcard while the conversion is being built theme
-    // by theme; removed as each variant becomes implemented.
-    let _ = &expr.kind;
-    error_placeholder(ctx, expr)
+    match &expr.kind {
+        ExpressionKind::IntLiteral(v) => literals::int_literal(ctx, *v, expr.span),
+        ExpressionKind::FloatLiteral(v) => literals::float_literal(ctx, *v, expr.span),
+        ExpressionKind::BoolLiteral(b) => literals::bool_literal(ctx, *b, expr.span),
+        ExpressionKind::CharLiteral(c) => literals::char_literal(ctx, *c, expr.span),
+        ExpressionKind::StringLiteral(s) => literals::string_literal(ctx, s, expr.span),
+        ExpressionKind::NullLiteral => literals::null_literal(ctx, expr.span),
+
+        // Variants not yet converted fall through to an Error
+        // placeholder. Each subsequent commit replaces one of these
+        // with a real call into a thematic module.
+        _ => error_placeholder(ctx, expr),
+    }
 }
 
 /// Emit a `HirExpr::Error` placeholder for a not-yet-converted
@@ -35,20 +42,53 @@ pub(super) fn error_placeholder(ctx: &mut SemaCtx, expr: &AstExpression) -> HirE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_ast::{Expression, NodeId};
     use axle_common::Span;
     use axle_hir::HirExprKind;
 
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn ast_expr(kind: ExpressionKind) -> Expression {
+        Expression::new(kind, sp(), NodeId::new(0))
+    }
+
     #[test]
-    fn unhandled_expression_yields_error_placeholder() {
+    fn int_literal_routes_to_literals_module() {
         let mut ctx = SemaCtx::new();
-        let e = Expression::new(
-            ExpressionKind::IntLiteral(42),
-            Span::new(0, 2),
-            NodeId::new(0),
+        let hir = convert_expression(&mut ctx, &ast_expr(ExpressionKind::IntLiteral(7)));
+        assert!(matches!(hir.kind, HirExprKind::IntLiteral(7)));
+        assert_eq!(hir.ty, HirType::I32);
+    }
+
+    #[test]
+    fn bool_literal_routes_to_literals_module() {
+        let mut ctx = SemaCtx::new();
+        let hir = convert_expression(&mut ctx, &ast_expr(ExpressionKind::BoolLiteral(true)));
+        assert!(matches!(hir.kind, HirExprKind::BoolLiteral(true)));
+        assert_eq!(hir.ty, HirType::Bool);
+    }
+
+    #[test]
+    fn string_literal_routes_to_literals_module() {
+        let mut ctx = SemaCtx::new();
+        let hir = convert_expression(
+            &mut ctx,
+            &ast_expr(ExpressionKind::StringLiteral("hi".into())),
         );
-        let hir = convert_expression(&mut ctx, &e);
+        assert_eq!(hir.ty, HirType::String);
+        assert!(matches!(hir.kind, HirExprKind::StringLiteral(_)));
+    }
+
+    #[test]
+    fn unhandled_variant_falls_through_to_error() {
+        let mut ctx = SemaCtx::new();
+        // Identifier isn't converted yet — expect Error placeholder.
+        let hir = convert_expression(
+            &mut ctx,
+            &ast_expr(ExpressionKind::Identifier("x".into())),
+        );
         assert!(matches!(hir.kind, HirExprKind::Error));
-        assert_eq!(hir.ty, HirType::Unit);
     }
 }
