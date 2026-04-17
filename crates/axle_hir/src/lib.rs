@@ -13,6 +13,7 @@
 pub mod call_graph;
 pub mod field_resolution;
 pub mod ids;
+pub mod ops;
 pub mod ownership_map;
 
 pub use call_graph::{CallGraph, ResolvedCallTarget};
@@ -21,6 +22,7 @@ pub use ids::{
     ArenaId, BuiltinId, FunctionId, HirNodeId, ImportId, LambdaId, LocalId, MethodId, ParamId,
     StringId, TypeId,
 };
+pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use ownership_map::{OwnershipMap, Storage};
 
 use axle_ast::Program;
