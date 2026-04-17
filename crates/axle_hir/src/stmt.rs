@@ -13,9 +13,22 @@ use axle_common::Span;
 
 /// A sequence of statements — the body of a function, block
 /// expression, `if`-branch, loop body, etc.
+///
+/// Per audit invariant I11, `stmts` captures side-effects only and
+/// the optional tail expression in `result` carries the block's
+/// return value when it's used in expression position
+/// (e.g. `let x = { compute(); answer };`). A plain block without
+/// trailing expression has `result: None` and is typed as
+/// `HirType::Unit` by the containing expression / function.
+///
+/// Splitting them explicitly removes the `block_has_return`
+/// guess-work flagged in audit §S2.4 / §I11.
 #[derive(Debug, Clone)]
 pub struct HirBlock {
     pub stmts: Vec<HirStmt>,
+    /// Trailing expression: its value is the block's value.
+    /// `None` for statement-position blocks.
+    pub result: Option<Box<HirExpr>>,
     pub span: Span,
 }
 
@@ -23,12 +36,26 @@ impl HirBlock {
     pub fn empty(span: Span) -> Self {
         Self {
             stmts: Vec::new(),
+            result: None,
             span,
         }
     }
 
     pub fn new(stmts: Vec<HirStmt>, span: Span) -> Self {
-        Self { stmts, span }
+        Self {
+            stmts,
+            result: None,
+            span,
+        }
+    }
+
+    /// Construct a block with a trailing expression.
+    pub fn with_result(stmts: Vec<HirStmt>, result: HirExpr, span: Span) -> Self {
+        Self {
+            stmts,
+            result: Some(Box::new(result)),
+            span,
+        }
     }
 }
 

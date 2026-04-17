@@ -98,6 +98,9 @@ pub fn walk_hir_block<V: HirVisit + ?Sized>(v: &mut V, block: &HirBlock) {
     for stmt in &block.stmts {
         v.visit_stmt(stmt);
     }
+    if let Some(result) = &block.result {
+        v.visit_expr(result);
+    }
 }
 
 pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
@@ -440,6 +443,9 @@ pub fn walk_hir_lambda_mut<V: HirVisitMut + ?Sized>(v: &mut V, lambda: &mut HirL
 pub fn walk_hir_block_mut<V: HirVisitMut + ?Sized>(v: &mut V, block: &mut HirBlock) {
     for stmt in &mut block.stmts {
         v.visit_stmt(stmt);
+    }
+    if let Some(result) = &mut block.result {
+        v.visit_expr(result);
     }
 }
 
