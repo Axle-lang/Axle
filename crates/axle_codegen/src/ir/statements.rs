@@ -8,7 +8,7 @@
 
 use crate::codegen::Codegen;
 use crate::error::CodegenError;
-use axle_ast::{ExpressionKind, Statement, StatementKind};
+use axle_ast::{Block, Expression, ExpressionKind, Statement, StatementKind};
 
 impl<'ctx> Codegen<'ctx> {
     /// Dispatch statement code generation to appropriate submodule.
@@ -16,23 +16,7 @@ impl<'ctx> Codegen<'ctx> {
         match &stmt.kind {
             StatementKind::VariableDecl(v) => self.codegen_variable_decl(v),
 
-            StatementKind::Expression(expr) => {
-                // Expression statements may be void (e.g., function calls that don't return)
-                // We still try to codegen them for their side effects
-                match self.codegen_expression(expr) {
-                    Ok(_) => Ok(()),
-                    Err(CodegenError::VoidValueExpected { .. }) => {
-                        // This is a void function call in expression statement context
-                        // which is valid - emit the call without a return value
-                        if let ExpressionKind::FunctionCall { callee, args, .. } = &expr.kind {
-                            self.emit_void_function_call(callee, args, expr.span)
-                        } else {
-                            Err(CodegenError::VoidValueExpected { span: expr.span })
-                        }
-                    }
-                    Err(e) => Err(e),
-                }
-            }
+            StatementKind::Expression(expr) => self.codegen_expression_statement(expr),
 
             StatementKind::Return(expr) => self.codegen_return(expr),
 
@@ -89,17 +73,49 @@ impl<'ctx> Codegen<'ctx> {
                 self.codegen_try_resources(resources, body)
             }
             StatementKind::Synchronized { lock, body } => {
-                if let Some(lock_expr) = lock {
-                    self.codegen_synchronized(lock_expr, body)
-                } else {
-                    // No explicit lock, just execute body
-                    self.codegen_block(body)?;
-                    Ok(())
-                }
+                self.codegen_synchronized_statement(lock.as_deref(), body)
             }
             StatementKind::Unset(name) => self.codegen_unset_stmt(name, stmt.span),
             StatementKind::Declaration(decl) => self.codegen_nested_declaration(decl),
             StatementKind::SuperCall { args } => self.codegen_super_call(args, stmt.span),
+        }
+    }
+
+    /// Codegen an expression-statement: emit the expression purely for its
+    /// side effects, tolerating a `VoidValueExpected` only when the
+    /// expression was a direct function call (in which case we re-route
+    /// through [`emit_void_function_call`]).
+    fn codegen_expression_statement(&mut self, expr: &Expression) -> Result<(), CodegenError> {
+        match self.codegen_expression(expr) {
+            Ok(_) => Ok(()),
+            Err(CodegenError::VoidValueExpected { .. }) => self.recover_void_function_call(expr),
+            Err(other) => Err(other),
+        }
+    }
+
+    /// Fallback path for a void-valued function call that surfaced as
+    /// `VoidValueExpected`. Only a bare `FunctionCall` is recoverable —
+    /// any other expression shape keeps the original error.
+    fn recover_void_function_call(&mut self, expr: &Expression) -> Result<(), CodegenError> {
+        match &expr.kind {
+            ExpressionKind::FunctionCall { callee, args, .. } => {
+                self.emit_void_function_call(callee, args, expr.span)
+            }
+            _ => Err(CodegenError::VoidValueExpected { span: expr.span }),
+        }
+    }
+
+    /// Codegen a `synchronized` block, with or without an explicit lock
+    /// expression. Without a lock, the block is emitted as a plain
+    /// scope.
+    fn codegen_synchronized_statement(
+        &mut self,
+        lock: Option<&Expression>,
+        body: &Block,
+    ) -> Result<(), CodegenError> {
+        match lock {
+            Some(lock_expr) => self.codegen_synchronized(lock_expr, body),
+            None => self.codegen_block(body),
         }
     }
 
