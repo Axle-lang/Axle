@@ -1,37 +1,70 @@
 //! High-level IR — the typed contract between `axle_sema` (producer)
 //! and `axle_codegen` / `axle_memory` (consumers).
 //!
-//! Today, the HIR is a thin bundle: the annotated AST plus three
-//! NodeId-keyed maps produced by Pass 2 / Pass 5. A future phase will
-//! grow this into a fully typed IR, removing the AST-mutation pattern
-//! currently in sema (see audit §S1.3–S1.5).
+//! # Architecture
 //!
-//! Extracted from `axle_sema::ir` so both producer and consumer
-//! crates can depend on HIR types without codegen needing to depend
-//! on sema (audit §S1.8).
+//! The HIR is a fully-resolved typed representation of an Axle
+//! program. Unlike the AST, every expression carries a concrete
+//! type (no `Inferred` / `Error`), every call's target is resolved
+//! (function, method, builtin, …), and every allocation's storage is
+//! chosen (stack, arena, heap). Audit §3.1–§3.2 specifies the
+//! complete shape.
+//!
+//! # Module layout
+//!
+//! - [`ids`] — typed newtypes for every domain
+//!   (`TypeId`, `FunctionId`, `LocalId`, `ParamId`, `HirNodeId`,
+//!   `ArenaId`, `StringId`, `MethodId`, `BuiltinId`, `ImportId`,
+//!   `LambdaId`). `NodeId`/`SourceId` live in `axle_common`.
+//! - [`ops`] — operator enums partitioned by family (`ArithOp`,
+//!   `CmpOp`, `LogicOp`, `BitOp`, `UnaryOp`, `CastKind`).
+//! - [`ty`] — `HirType` and its helpers (`ArraySize`,
+//!   `FunctionSig`).
+//! - [`expr`] — `HirExpr`, `HirExprKind`, `HirLValue`,
+//!   `HirCallTarget`, `HirMatchArm`, `HirFieldInit`, `IncDecOp`.
+//! - [`stmt`] — `HirStmt`, `HirStmtKind`, `HirBlock`, plus ancillary
+//!   `HirCatchClause` / `HirSwitchCase` / `HirResourceDecl` /
+//!   `HirForPattern` / `NestedItemRef`.
+//! - [`program`] — `HirProgram` top-level container plus
+//!   `HirFunction`, `HirParameter`, `HirLocal`, `HirLambda`,
+//!   `HirField`, `HirTypeDef`, `HirInterfaceMethod`,
+//!   `HirEnumVariant`.
+//! - [`visitor`] — `HirVisit` / `HirVisitMut` traits with exhaustive
+//!   `walk_hir_*` defaults.
+//!
+//! # Transitional: `TypedProgram`
+//!
+//! The [`TypedProgram`] struct plus its three NodeId-keyed maps
+//! ([`CallGraph`], [`FieldResolution`], [`OwnershipMap`]) are the
+//! **legacy** bundle that current sema produces and current codegen
+//! consumes. They coexist with [`HirProgram`] while the migration
+//! is in flight; future phases fold the legacy contract into HIR
+//! proper. See audit §S1.3–S1.5 for the rationale and §5 / §7 for
+//! the migration plan.
 
-pub mod call_graph;
+// === New HIR modules ===
 pub mod expr;
-pub mod field_resolution;
 pub mod ids;
 pub mod ops;
-pub mod ownership_map;
 pub mod program;
 pub mod stmt;
 pub mod ty;
 pub mod visitor;
 
-pub use call_graph::{CallGraph, ResolvedCallTarget};
+// === Legacy contract modules (to be absorbed later) ===
+pub mod call_graph;
+pub mod field_resolution;
+pub mod ownership_map;
+
+// === Re-exports: new HIR ===
 pub use expr::{
     HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirLValue, HirMatchArm, IncDecOp,
 };
-pub use field_resolution::{FieldResolution, ResolvedField};
 pub use ids::{
     ArenaId, BuiltinId, FunctionId, HirNodeId, ImportId, LambdaId, LocalId, MethodId, ParamId,
     StringId, TypeId,
 };
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
-pub use ownership_map::{OwnershipMap, Storage};
 pub use program::{
     HirEnumVariant, HirField, HirFunction, HirInterfaceMethod, HirLambda, HirLocal, HirParameter,
     HirProgram, HirTypeDef,
@@ -51,35 +84,34 @@ pub use visitor::{
     HirVisitMut,
 };
 
+// === Re-exports: legacy contract ===
+pub use call_graph::{CallGraph, ResolvedCallTarget};
+pub use field_resolution::{FieldResolution, ResolvedField};
+pub use ownership_map::{OwnershipMap, Storage};
+
 use axle_ast::Program;
 
-/// A type-annotated program after semantic analysis.
+/// Legacy type-annotated program (pre-HIR).
 ///
-/// This is the output of a successful semantic analysis pass. It contains:
-/// - The original AST with each `Expression.resolved_type` populated.
-/// - A [`CallGraph`] mapping each call expression's `NodeId` to the
-///   callable it resolved to.
-/// - A [`FieldResolution`] mapping each FieldAccess `NodeId` to the
-///   owning struct/class, field index, type, and inheritance origin.
-/// - An [`OwnershipMap`] carrying Pass 5 allocation decisions.
+/// Produced by `axle_sema::analyze` today; consumed by
+/// `axle_codegen::Compiler` and `axle_memory::SafetyAnalyzer`. Fields:
 ///
-/// **Validity by Construction**: A `TypedProgram` is guaranteed to be
-/// semantically valid by its type alone. If `analyze()` returns
-/// `Ok(TypedProgram)`, all semantic checks have passed.
+/// - `program` — the AST with `Expression.resolved_type` populated.
+/// - `call_graph` — per-call resolution keyed by `NodeId`.
+/// - `field_resolution` — per-FieldAccess resolution keyed by `NodeId`.
+/// - `ownership_map` — Pass 5 allocation decisions keyed by `NodeId`.
+///
+/// This bundle will be replaced by [`HirProgram`] once the AST→HIR
+/// conversion in sema lands.
 #[derive(Debug, Clone)]
 pub struct TypedProgram {
-    /// Original AST with `resolved_type` annotated on every expression.
     pub program: Program,
-    /// Per-call resolution keyed by NodeId.
     pub call_graph: CallGraph,
-    /// Per-FieldAccess resolution keyed by NodeId.
     pub field_resolution: FieldResolution,
-    /// Pass 5 ownership decisions keyed by NodeId.
     pub ownership_map: OwnershipMap,
 }
 
 impl TypedProgram {
-    /// Construct a TypedProgram from sema outputs.
     pub fn new(
         program: Program,
         call_graph: CallGraph,
@@ -101,7 +133,7 @@ mod tests {
     use axle_common::Span;
 
     #[test]
-    fn typed_program_construction() {
+    fn legacy_typed_program_construction() {
         let program = Program::empty(Span::dummy());
         let tp = TypedProgram::new(
             program,
@@ -112,5 +144,98 @@ mod tests {
         assert!(tp.call_graph.is_empty());
         assert!(tp.field_resolution.is_empty());
         assert!(tp.ownership_map.is_empty());
+    }
+
+    /// End-to-end construction of a minimal `HirProgram`:
+    /// `fn main() { 42 }` as pure HIR.
+    #[test]
+    fn smoke_build_minimal_hir_program() {
+        let mut p = HirProgram::new();
+
+        // Body: single expression statement returning 42.
+        let body_expr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(42),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(body_expr),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+
+        // Placeholder function id; push_function overwrites it.
+        let f = HirFunction {
+            id: FunctionId::new(0),
+            name: "main".into(),
+            params: Vec::new(),
+            return_type: HirType::I32,
+            body,
+            throws: Vec::new(),
+            is_async: false,
+            is_native: false,
+            locals: Vec::new(),
+            span: Span::dummy(),
+        };
+        let fid = p.push_function(f);
+        assert_eq!(fid, FunctionId::new(0));
+        assert_eq!(p.function(fid).name, "main");
+        assert_eq!(p.functions.len(), 1);
+    }
+
+    /// The `HirVisit` trait walks an `HirProgram` end-to-end without
+    /// dropping any nodes.
+    #[test]
+    fn smoke_visit_minimal_hir_program() {
+        let mut p = HirProgram::new();
+        let e1 = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(1),
+        );
+        let e2 = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(2),
+        );
+        let body = HirBlock::new(
+            vec![
+                HirStmt::new(HirStmtKind::Expression(e1), Span::dummy()),
+                HirStmt::new(HirStmtKind::Expression(e2), Span::dummy()),
+            ],
+            Span::dummy(),
+        );
+        p.push_function(HirFunction {
+            id: FunctionId::new(0),
+            name: "main".into(),
+            params: Vec::new(),
+            return_type: HirType::Unit,
+            body,
+            throws: Vec::new(),
+            is_async: false,
+            is_native: false,
+            locals: Vec::new(),
+            span: Span::dummy(),
+        });
+
+        #[derive(Default)]
+        struct StmtCounter {
+            n: usize,
+        }
+        impl HirVisit for StmtCounter {
+            fn visit_stmt(&mut self, stmt: &HirStmt) {
+                self.n += 1;
+                walk_hir_stmt(self, stmt);
+            }
+        }
+
+        let mut counter = StmtCounter::default();
+        counter.visit_program(&p);
+        assert_eq!(counter.n, 2);
     }
 }
