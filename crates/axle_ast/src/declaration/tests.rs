@@ -1,5 +1,6 @@
 use super::*;
 use crate::statement::Block;
+use crate::types::AxleType;
 use axle_common::Span;
 
 #[test]
