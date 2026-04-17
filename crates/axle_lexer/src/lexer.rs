@@ -71,6 +71,19 @@ fn saturate_usize_to_u32(pos: usize) -> u32 {
 /// assert_eq!(tokens.last().unwrap().token, Token::Eof);
 /// ```
 pub fn tokenize(source: &str) -> Result<Vec<SpannedToken>, Vec<LexError>> {
+    tokenize_with_source(source, axle_common::SourceId::ANONYMOUS)
+}
+
+/// Tokenize `source`, tagging every emitted span with `source_id`.
+///
+/// Preferred entry point for callers that have a `SourceMap` and
+/// want diagnostics to resolve back to the right file (audit §4).
+/// `tokenize()` is a thin wrapper calling this with
+/// [`SourceId::ANONYMOUS`].
+pub fn tokenize_with_source(
+    source: &str,
+    source_id: axle_common::SourceId,
+) -> Result<Vec<SpannedToken>, Vec<LexError>> {
     let mut lexer = Token::lexer(source);
     let mut tokens = Vec::new();
     let mut errors = Vec::new();
@@ -79,7 +92,7 @@ pub fn tokenize(source: &str) -> Result<Vec<SpannedToken>, Vec<LexError>> {
         let lexer_span = lexer.span();
         let start = saturate_usize_to_u32(lexer_span.start);
         let end = saturate_usize_to_u32(lexer_span.end);
-        let span = Span::new(start, end);
+        let span = Span::with_source(source_id, start, end);
 
         match result {
             Ok(token) => {
@@ -95,9 +108,12 @@ pub fn tokenize(source: &str) -> Result<Vec<SpannedToken>, Vec<LexError>> {
         }
     }
 
-    // Add EOF token at end
+    // Add EOF token at end.
     let eof_pos = saturate_usize_to_u32(source.len());
-    tokens.push(SpannedToken::new(Token::Eof, Span::new(eof_pos, eof_pos)));
+    tokens.push(SpannedToken::new(
+        Token::Eof,
+        Span::with_source(source_id, eof_pos, eof_pos),
+    ));
 
     if errors.is_empty() {
         Ok(tokens)

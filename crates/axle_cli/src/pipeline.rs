@@ -8,11 +8,13 @@
 //! 5. Code generation (AST → LLVM IR)
 
 use crate::errors;
-use axle_ast::{tokenize, Program};
+use axle_ast::{tokenize_with_source, Program};
 use axle_codegen;
-use axle_parser;
+use axle_common::SourceMap;
 use axle_memory::SafetyAnalyzer;
+use axle_parser;
 use axle_sema::{self, TypedProgram};
+use std::path::PathBuf;
 
 /// Run passes 1-4 (lex, parse, sema, safety) and return both programs.
 ///
@@ -25,8 +27,16 @@ use axle_sema::{self, TypedProgram};
 /// `Err(())` if any pass fails (errors already printed to stderr)
 #[allow(clippy::result_unit_err)]
 fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, TypedProgram), ()> {
+    // Register the main source file so every emitted span carries a
+    // real SourceId (audit §4). The map is currently discarded after
+    // parse — diagnostic rendering still reads the raw `source`
+    // string. Future work: thread the SourceMap through error
+    // rendering instead of passing `source: &str` separately.
+    let mut source_map = SourceMap::new();
+    let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
+
     // Pass 1: Tokenize
-    let tokens = match tokenize(source) {
+    let tokens = match tokenize_with_source(source, source_id) {
         Ok(t) => t,
         Err(lex_errors) => {
             errors::print_lex_errors(path, source, &lex_errors);

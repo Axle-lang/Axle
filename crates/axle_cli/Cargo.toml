@@ -12,6 +12,7 @@ name = "axle"
 path = "src/main.rs"
 
 [dependencies]
+axle_common = { path = "../axle_common" }
 axle_lexer = { path = "../axle_lexer" }
 axle_parser = { path = "../axle_parser" }
 axle_ast = { path = "../axle_ast" }
