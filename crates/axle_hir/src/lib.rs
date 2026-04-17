@@ -15,6 +15,7 @@ pub mod field_resolution;
 pub mod ids;
 pub mod ops;
 pub mod ownership_map;
+pub mod ty;
 
 pub use call_graph::{CallGraph, ResolvedCallTarget};
 pub use field_resolution::{FieldResolution, ResolvedField};
@@ -24,6 +25,7 @@ pub use ids::{
 };
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use ownership_map::{OwnershipMap, Storage};
+pub use ty::{ArraySize, FunctionSig, HirType};
 
 use axle_ast::Program;
 
