@@ -1,0 +1,265 @@
+//! `AxleType` → `HirType` resolution.
+//!
+//! Pure structural mapping: every AST type variant becomes its HIR
+//! counterpart. A few variants need context-sensitive decisions
+//! that the MVP hard-codes and will revisit later:
+//!
+//! - `AxleType::Pointer(T)` → `HirType::HeapOwned(T)`. The split
+//!   between `HeapOwned` / `HeapShared` / `Borrow` is a Pass-6
+//!   (memory) decision that the type-level annotation alone can't
+//!   give us; until Pass 6 runs, every pointer is treated as owning.
+//! - `AxleType::Named { name, .. }` currently resolves to
+//!   `HirType::User(TypeId::new(0))` as a placeholder. A proper
+//!   `HirTypeEnv` lookup lands when the type environment is built
+//!   by Pass 1 (a future commit).
+//! - `AxleType::Inferred` is a hard error — it must not reach HIR
+//!   construction.
+//! - `AxleType::Error` silently becomes `HirType::Unit`: the parser
+//!   has already reported its syntactic issue.
+
+use super::ctx::SemaCtx;
+use crate::SemanticError;
+use axle_ast::AxleType;
+use axle_common::Span;
+use axle_hir::{ArraySize, FunctionSig, HirType, TypeId};
+
+/// Resolve an `AxleType` into its `HirType` counterpart.
+///
+/// `span` is used to locate error diagnostics (e.g. `Inferred` leak).
+/// Callers that resolve a type purely for HIR construction — where
+/// the origin span is already known — should pass it through.
+pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
+    match ty {
+        AxleType::I8 => HirType::I8,
+        AxleType::I16 => HirType::I16,
+        AxleType::I32 => HirType::I32,
+        AxleType::I64 => HirType::I64,
+        AxleType::F32 => HirType::F32,
+        AxleType::F64 => HirType::F64,
+        AxleType::Boolean => HirType::Bool,
+        AxleType::Char => HirType::Char,
+        AxleType::String => HirType::String,
+        AxleType::Void => HirType::Unit,
+
+        // MVP: every AST pointer becomes an owning heap pointer.
+        // Pass 6 (memory) narrows this to Borrow / HeapShared /
+        // ArenaRef based on escape analysis.
+        AxleType::Pointer(inner) => HirType::HeapOwned(Box::new(resolve_type(ctx, inner, span))),
+
+        AxleType::Array { element_type, size } => {
+            let elem = resolve_type(ctx, element_type, span);
+            let size = match size {
+                Some(n) => ArraySize::Static(*n),
+                None => ArraySize::Dynamic,
+            };
+            HirType::Array {
+                elem: Box::new(elem),
+                size,
+            }
+        }
+
+        AxleType::Nullable(inner) => {
+            HirType::Nullable(Box::new(resolve_type(ctx, inner, span)))
+        }
+
+        AxleType::Tuple(elems) => {
+            HirType::Tuple(elems.iter().map(|t| resolve_type(ctx, t, span)).collect())
+        }
+
+        AxleType::Range(inner) => HirType::Range(Box::new(resolve_type(ctx, inner, span))),
+
+        AxleType::Future(inner) => HirType::Future(Box::new(resolve_type(ctx, inner, span))),
+
+        AxleType::AsyncFuture(inner) => {
+            HirType::AsyncFuture(Box::new(resolve_type(ctx, inner, span)))
+        }
+
+        AxleType::Function {
+            params,
+            return_type,
+            is_async,
+            is_variadic,
+        } => HirType::Function(FunctionSig {
+            params: params.iter().map(|t| resolve_type(ctx, t, span)).collect(),
+            return_type: Box::new(resolve_type(ctx, return_type, span)),
+            is_async: *is_async,
+            is_variadic: *is_variadic,
+        }),
+
+        // MVP placeholder: real resolution via HirTypeEnv lands with
+        // the Pass-1 type environment. For now we emit User(0) so the
+        // tree stays typed while conversion is being built up theme
+        // by theme.
+        AxleType::Named { name: _, .. } => HirType::User(TypeId::new(0)),
+
+        AxleType::Inferred => {
+            ctx.err(SemanticError::type_mismatch(
+                "`Inferred` type leaked into HIR construction",
+                span,
+            ));
+            HirType::Unit
+        }
+
+        // Parser already reported its issue; keep the tree walkable.
+        AxleType::Error => HirType::Unit,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ctx() -> SemaCtx {
+        SemaCtx::new()
+    }
+
+    fn sp() -> Span {
+        Span::dummy()
+    }
+
+    #[test]
+    fn primitives_map_one_to_one() {
+        let mut c = ctx();
+        assert_eq!(resolve_type(&mut c, &AxleType::I8, sp()), HirType::I8);
+        assert_eq!(resolve_type(&mut c, &AxleType::I16, sp()), HirType::I16);
+        assert_eq!(resolve_type(&mut c, &AxleType::I32, sp()), HirType::I32);
+        assert_eq!(resolve_type(&mut c, &AxleType::I64, sp()), HirType::I64);
+        assert_eq!(resolve_type(&mut c, &AxleType::F32, sp()), HirType::F32);
+        assert_eq!(resolve_type(&mut c, &AxleType::F64, sp()), HirType::F64);
+        assert_eq!(resolve_type(&mut c, &AxleType::Boolean, sp()), HirType::Bool);
+        assert_eq!(resolve_type(&mut c, &AxleType::Char, sp()), HirType::Char);
+        assert_eq!(
+            resolve_type(&mut c, &AxleType::String, sp()),
+            HirType::String
+        );
+        assert_eq!(resolve_type(&mut c, &AxleType::Void, sp()), HirType::Unit);
+        assert!(c.errors.is_empty());
+    }
+
+    #[test]
+    fn pointer_becomes_heap_owned() {
+        let mut c = ctx();
+        let resolved =
+            resolve_type(&mut c, &AxleType::Pointer(Box::new(AxleType::I32)), sp());
+        assert_eq!(resolved, HirType::HeapOwned(Box::new(HirType::I32)));
+    }
+
+    #[test]
+    fn array_static_and_dynamic() {
+        let mut c = ctx();
+        let r = resolve_type(
+            &mut c,
+            &AxleType::Array {
+                element_type: Box::new(AxleType::I64),
+                size: Some(10),
+            },
+            sp(),
+        );
+        assert_eq!(
+            r,
+            HirType::Array {
+                elem: Box::new(HirType::I64),
+                size: ArraySize::Static(10),
+            }
+        );
+
+        let r = resolve_type(
+            &mut c,
+            &AxleType::Array {
+                element_type: Box::new(AxleType::Boolean),
+                size: None,
+            },
+            sp(),
+        );
+        assert_eq!(
+            r,
+            HirType::Array {
+                elem: Box::new(HirType::Bool),
+                size: ArraySize::Dynamic,
+            }
+        );
+    }
+
+    #[test]
+    fn nullable_range_future_recurse() {
+        let mut c = ctx();
+        let n = resolve_type(&mut c, &AxleType::Nullable(Box::new(AxleType::Char)), sp());
+        assert_eq!(n, HirType::Nullable(Box::new(HirType::Char)));
+
+        let r = resolve_type(&mut c, &AxleType::Range(Box::new(AxleType::I32)), sp());
+        assert_eq!(r, HirType::Range(Box::new(HirType::I32)));
+
+        let f = resolve_type(&mut c, &AxleType::Future(Box::new(AxleType::Boolean)), sp());
+        assert_eq!(f, HirType::Future(Box::new(HirType::Bool)));
+    }
+
+    #[test]
+    fn tuple_recurses_elementwise() {
+        let mut c = ctx();
+        let t = resolve_type(
+            &mut c,
+            &AxleType::Tuple(vec![AxleType::I32, AxleType::String, AxleType::Boolean]),
+            sp(),
+        );
+        assert_eq!(
+            t,
+            HirType::Tuple(vec![HirType::I32, HirType::String, HirType::Bool])
+        );
+    }
+
+    #[test]
+    fn function_signature_preserves_flags() {
+        let mut c = ctx();
+        let f = resolve_type(
+            &mut c,
+            &AxleType::Function {
+                params: vec![AxleType::I32, AxleType::String],
+                return_type: Box::new(AxleType::Boolean),
+                is_async: true,
+                is_variadic: false,
+            },
+            sp(),
+        );
+        match f {
+            HirType::Function(sig) => {
+                assert_eq!(sig.params, vec![HirType::I32, HirType::String]);
+                assert_eq!(*sig.return_type, HirType::Bool);
+                assert!(sig.is_async);
+                assert!(!sig.is_variadic);
+            }
+            other => panic!("expected Function, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn named_resolves_to_placeholder_type_id() {
+        let mut c = ctx();
+        let r = resolve_type(
+            &mut c,
+            &AxleType::Named {
+                name: "Point".into(),
+                generic_args: vec![],
+            },
+            sp(),
+        );
+        // MVP: every Named resolves to the placeholder TypeId(0)
+        // until the HirTypeEnv from Pass 1 is wired up.
+        assert_eq!(r, HirType::User(TypeId::new(0)));
+    }
+
+    #[test]
+    fn inferred_raises_error_and_returns_unit() {
+        let mut c = ctx();
+        let r = resolve_type(&mut c, &AxleType::Inferred, sp());
+        assert_eq!(r, HirType::Unit);
+        assert_eq!(c.errors.len(), 1);
+    }
+
+    #[test]
+    fn error_type_passes_through_silently() {
+        let mut c = ctx();
+        let r = resolve_type(&mut c, &AxleType::Error, sp());
+        assert_eq!(r, HirType::Unit);
+        assert!(c.errors.is_empty());
+    }
+}

@@ -15,8 +15,10 @@
 
 pub mod ctx;
 pub mod expr;
+pub mod types;
 
 pub use ctx::SemaCtx;
+pub use types::resolve_type;
 
 use crate::SemanticError;
 use axle_ast::Program;
