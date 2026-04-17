@@ -7,8 +7,10 @@
 //! block can still be walked.
 
 pub mod block;
+pub mod exceptions;
 pub mod if_stmt;
 pub mod loops;
+pub mod misc;
 pub mod return_stmt;
 pub mod switch;
 pub mod var_decl;
@@ -88,9 +90,26 @@ pub fn convert_statement(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirStmt {
             default,
         } => switch::check(ctx, value, cases, default.as_ref(), stmt.span),
 
-        // Variants not yet converted fall through to an Error
-        // placeholder. Each subsequent commit replaces one of these.
-        _ => error_placeholder(ctx, stmt),
+        StatementKind::Throw(e) => exceptions::throw(ctx, e, stmt.span),
+        StatementKind::TryCatch {
+            try_block,
+            catches,
+        } => exceptions::try_catch(ctx, try_block, catches, stmt.span),
+        StatementKind::TryResources { resources, body } => {
+            exceptions::try_resources(ctx, resources, body, stmt.span)
+        }
+
+        StatementKind::Synchronized { lock, body } => {
+            misc::synchronized(ctx, lock.as_deref(), body, stmt.span)
+        }
+        StatementKind::Defer(inner) => misc::defer(ctx, inner, stmt.span),
+        StatementKind::Free(e) => misc::free(ctx, e, stmt.span),
+        StatementKind::SuperCall { args } => misc::super_call(ctx, args, stmt.span),
+        StatementKind::Unset(name) => misc::unset(ctx, name, stmt.span),
+
+        // Nested declaration — P.8d will emit a real `NestedItemRef`
+        // once HirProgram.functions / .types are populated.
+        StatementKind::Declaration(_) => error_placeholder(ctx, stmt),
     }
 }
 
@@ -150,18 +169,20 @@ mod tests {
     }
 
     #[test]
-    fn unimplemented_variant_falls_through_to_error() {
+    fn nested_declaration_falls_through_to_error_until_p8d() {
+        use axle_ast::declaration::{Declaration, DeclarationKind};
         let mut ctx = SemaCtx::new();
-        let throw_stmt = AstStatement::new(
-            StatementKind::Throw(Expression::new(
-                ExpressionKind::IntLiteral(1),
-                sp(),
-                NodeId::new(0),
-            )),
+        let decl = Declaration::new(
+            DeclarationKind::ExportList(vec![]),
             sp(),
             NodeId::new(0),
         );
-        let hir = convert_statement(&mut ctx, &throw_stmt);
+        let stmt = AstStatement::new(
+            StatementKind::Declaration(decl),
+            sp(),
+            NodeId::new(0),
+        );
+        let hir = convert_statement(&mut ctx, &stmt);
         let HirStmtKind::Expression(e) = hir.kind else {
             panic!("expected placeholder Expression");
         };

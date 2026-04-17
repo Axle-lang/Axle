@@ -1,0 +1,149 @@
+//! Miscellaneous leaf statements: `synchronized`, `defer`, `free`,
+//! `super(...)`, `unset`.
+//!
+//! Each one is a thin structural wrapper. `Unset` is the only
+//! non-trivial case: it names a local by string, so we must resolve
+//! the name through `ctx.scope`. An unknown name drops a
+//! `SemanticError::undefined_variable` and the resulting HIR
+//! statement becomes an `Error`-payload `Expression` placeholder.
+//!
+//! `Declaration` (nested function / class / struct inside a block)
+//! stays on the error-placeholder path: real HIR assembly for
+//! nested items is P.8d's responsibility, once `HirProgram.functions`
+//! / `.types` are being populated.
+
+use super::super::ctx::SemaCtx;
+use super::super::expr;
+use super::super::scope::SymbolKind;
+use super::{block, convert_statement};
+use crate::error::SemanticError;
+use axle_ast::statement::Block as AstBlock;
+use axle_ast::{Expression as AstExpression, Statement as AstStatement};
+use axle_common::Span;
+use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType, LocalId};
+
+pub fn synchronized(
+    ctx: &mut SemaCtx,
+    lock: Option<&AstExpression>,
+    body: &AstBlock,
+    span: Span,
+) -> HirStmt {
+    let lock_hir = lock.map(|l| expr::convert_expression(ctx, l));
+    let body_hir = block::convert(ctx, body);
+    HirStmt::new(
+        HirStmtKind::Synchronized {
+            lock: lock_hir,
+            body: body_hir,
+        },
+        span,
+    )
+}
+
+pub fn defer(ctx: &mut SemaCtx, inner: &AstStatement, span: Span) -> HirStmt {
+    let inner_hir = Box::new(convert_statement(ctx, inner));
+    HirStmt::new(HirStmtKind::Defer(inner_hir), span)
+}
+
+pub fn free(ctx: &mut SemaCtx, value: &AstExpression, span: Span) -> HirStmt {
+    let v = expr::convert_expression(ctx, value);
+    HirStmt::new(HirStmtKind::Free(v), span)
+}
+
+pub fn super_call(ctx: &mut SemaCtx, args: &[AstExpression], span: Span) -> HirStmt {
+    let hir_args = args
+        .iter()
+        .map(|a| expr::convert_expression(ctx, a))
+        .collect();
+    HirStmt::new(HirStmtKind::SuperCall { args: hir_args }, span)
+}
+
+pub fn unset(ctx: &mut SemaCtx, name: &str, span: Span) -> HirStmt {
+    match ctx.scope.lookup(name).cloned() {
+        Some(sym) => {
+            let local = match sym.kind {
+                SymbolKind::Local(id) => id,
+                SymbolKind::Param(_) => {
+                    // Params can't be unset; emit a placeholder LocalId
+                    // with the zero id so the variant is well-formed,
+                    // plus an error.
+                    ctx.err(SemanticError::undefined_variable(name, span));
+                    LocalId::new(0)
+                }
+            };
+            HirStmt::new(HirStmtKind::Unset(local), span)
+        }
+        None => {
+            ctx.err(SemanticError::undefined_variable(name, span));
+            let err = HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+            HirStmt::new(HirStmtKind::Expression(err), span)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::super::scope::Symbol;
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_common::NodeId;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    #[test]
+    fn synchronized_with_lock() {
+        let mut ctx = SemaCtx::new();
+        let lock = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
+        let s = synchronized(&mut ctx, Some(&lock), &AstBlock::empty(sp()), sp());
+        let HirStmtKind::Synchronized { lock, .. } = s.kind else {
+            panic!();
+        };
+        assert!(lock.is_some());
+    }
+
+    #[test]
+    fn free_wraps_expression() {
+        let mut ctx = SemaCtx::new();
+        let v = Expression::new(ExpressionKind::IntLiteral(7), sp(), NodeId::new(0));
+        let s = free(&mut ctx, &v, sp());
+        assert!(matches!(s.kind, HirStmtKind::Free(_)));
+    }
+
+    #[test]
+    fn super_call_forwards_args() {
+        let mut ctx = SemaCtx::new();
+        let a = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
+        let s = super_call(&mut ctx, &[a], sp());
+        let HirStmtKind::SuperCall { args } = s.kind else {
+            panic!();
+        };
+        assert_eq!(args.len(), 1);
+    }
+
+    #[test]
+    fn unset_known_local_emits_unset() {
+        let mut ctx = SemaCtx::new();
+        ctx.scope.declare(
+            "x".into(),
+            Symbol {
+                kind: SymbolKind::Local(LocalId::new(3)),
+                ty: HirType::I32,
+            },
+        );
+        let s = unset(&mut ctx, "x", sp());
+        let HirStmtKind::Unset(id) = s.kind else {
+            panic!();
+        };
+        assert_eq!(id.0, 3);
+        assert!(ctx.errors.is_empty());
+    }
+
+    #[test]
+    fn unset_unknown_name_errors() {
+        let mut ctx = SemaCtx::new();
+        let s = unset(&mut ctx, "ghost", sp());
+        assert!(matches!(s.kind, HirStmtKind::Expression(_)));
+        assert_eq!(ctx.errors.len(), 1);
+    }
+}
