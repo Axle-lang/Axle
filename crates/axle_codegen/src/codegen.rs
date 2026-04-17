@@ -279,7 +279,7 @@ impl<'ctx> Codegen<'ctx> {
 
         // This / identifier: current function's parameter map (synthetic ctors).
         if let axle_ast::ExpressionKind::This = &expr.kind {
-            if let Some(ty) = self.current_param_types.get(crate::ir::labels::SELF) {
+            if let Some(ty) = self.current_param_types.get(crate::emit::labels::SELF) {
                 return Ok(ty.clone());
             }
         }

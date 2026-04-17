@@ -7,7 +7,7 @@
 
 use crate::codegen::Codegen;
 use crate::error::{CodegenError, llvm_err};
-use crate::ir::{error_messages, labels};
+use crate::emit::{error_messages, labels};
 
 impl<'ctx> Codegen<'ctx> {
     /// Create the `cond`/`body`/`update`/`exit` basic-block skeleton for a

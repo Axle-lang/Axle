@@ -3,7 +3,7 @@
 
 use super::TypeMapper;
 use crate::error::{CodegenError, internal_err};
-use crate::ir::error_messages;
+use crate::emit::error_messages;
 use axle_ast::types::AxleType;
 
 impl<'ctx> TypeMapper<'ctx> {
