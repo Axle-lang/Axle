@@ -30,6 +30,10 @@ pub use ids::{
 };
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use ownership_map::{OwnershipMap, Storage};
+pub use stmt::{
+    HirBlock, HirCatchClause, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind, HirSwitchCase,
+    NestedItemRef,
+};
 pub use ty::{ArraySize, FunctionSig, HirType};
 
 use axle_ast::Program;

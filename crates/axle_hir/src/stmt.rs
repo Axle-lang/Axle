@@ -1,16 +1,18 @@
-//! Placeholder for HirStmt / HirBlock — will be defined in H.5.
+//! `HirStmt` / `HirBlock` — statement-level HIR.
 //!
-//! This module exists only so `expr::HirExprKind::Block` and
-//! `AsyncBlock` can reference `HirBlock`. The full `HirStmt`
-//! enumeration lands in the next commit.
+//! Mirrors the AST's `StatementKind` variants but with fields
+//! re-typed for the HIR (locals by `LocalId`, types by `HirType`,
+//! children as `HirExpr` / `HirStmt`). Decoration like `span` stays
+//! on every node for diagnostics.
 
+use crate::expr::HirExpr;
+use crate::ids::LocalId;
+use crate::ty::HirType;
+use axle_ast::Mutability;
 use axle_common::Span;
 
-/// A block of statements — a list plus its source range.
-///
-/// The statements vector is intentionally typed as `Vec<HirStmt>`;
-/// `HirStmt` is declared as a unit placeholder here and replaced by
-/// the real enum in the next commit.
+/// A sequence of statements — the body of a function, block
+/// expression, `if`-branch, loop body, etc.
 #[derive(Debug, Clone)]
 pub struct HirBlock {
     pub stmts: Vec<HirStmt>,
@@ -24,11 +26,217 @@ impl HirBlock {
             span,
         }
     }
+
+    pub fn new(stmts: Vec<HirStmt>, span: Span) -> Self {
+        Self { stmts, span }
+    }
 }
 
-/// Placeholder — full definition arrives in H.5. Carrying a dummy
-/// unit payload so that references from `HirExpr` compile.
+/// A typed statement — carries a span plus its variant-specific data.
 #[derive(Debug, Clone)]
 pub struct HirStmt {
     pub span: Span,
+    pub kind: HirStmtKind,
+}
+
+impl HirStmt {
+    pub fn new(kind: HirStmtKind, span: Span) -> Self {
+        Self { span, kind }
+    }
+}
+
+/// Every statement shape the AST can produce. Mirror of
+/// `axle_ast::StatementKind` with fields re-typed for HIR.
+///
+/// NOTE: Nested `Declaration` statements (functions/classes/… inside
+/// a block) are represented via the `NestedItem` carrier; the full
+/// declaration types live on `HirProgram`.
+#[derive(Debug, Clone)]
+pub enum HirStmtKind {
+    /// `let x : T = init;`  /  `const x : T = init;`.
+    VariableDecl {
+        local: LocalId,
+        name: String,
+        ty: HirType,
+        init: Option<HirExpr>,
+        mutability: Mutability,
+    },
+
+    /// Expression emitted for its side effects (`call();`, `x + 1;`).
+    Expression(HirExpr),
+
+    /// `return;` / `return expr;`.
+    Return(Option<HirExpr>),
+
+    /// `if cond { then } else { else_branch }` / chained else-if.
+    If {
+        condition: HirExpr,
+        then_block: HirBlock,
+        /// `else { … }` — mutually exclusive with `else_if`.
+        else_block: Option<HirBlock>,
+        /// `else if …` — nested statement (recursive).
+        else_if: Option<Box<HirStmt>>,
+    },
+
+    /// `while cond { body }`.
+    While {
+        condition: HirExpr,
+        body: HirBlock,
+    },
+
+    /// `do { body } while cond`.
+    DoWhile {
+        body: HirBlock,
+        condition: HirExpr,
+    },
+
+    /// Classic C-style `for (init; cond; update) { body }`.
+    ForLoop {
+        init: Option<Box<HirStmt>>,
+        condition: Option<HirExpr>,
+        update: Option<HirExpr>,
+        body: HirBlock,
+    },
+
+    /// `for x of iterable { body }` — value iteration.
+    ForOf {
+        pattern: HirForPattern,
+        iterable: HirExpr,
+        body: HirBlock,
+    },
+
+    /// `for i in iterable { body }` — index/key iteration.
+    ForIn {
+        pattern: HirForPattern,
+        iterable: HirExpr,
+        body: HirBlock,
+    },
+
+    /// `switch value { cases; default }`.
+    Switch {
+        value: HirExpr,
+        cases: Vec<HirSwitchCase>,
+        default: Option<HirBlock>,
+    },
+
+    /// `break;`.
+    Break,
+
+    /// `continue;`.
+    Continue,
+
+    /// `throw expr;`.
+    Throw(HirExpr),
+
+    /// `try { try_block } catch(T e) { body } …`.
+    TryCatch {
+        try_block: HirBlock,
+        catches: Vec<HirCatchClause>,
+    },
+
+    /// `try(resources) { body }` — try-with-resources.
+    TryResources {
+        resources: Vec<HirResourceDecl>,
+        body: HirBlock,
+    },
+
+    /// `synchronized (lock) { body }` — `lock` is optional.
+    Synchronized {
+        lock: Option<HirExpr>,
+        body: HirBlock,
+    },
+
+    /// `defer stmt;` — run `stmt` at scope exit (LIFO).
+    Defer(Box<HirStmt>),
+
+    /// `free(expr);`.
+    Free(HirExpr),
+
+    /// `super(args);` — inside a derived-class constructor.
+    SuperCall { args: Vec<HirExpr> },
+
+    /// `unset(name);` — remove a variable from scope.
+    Unset(LocalId),
+
+    /// `{ nested block }`.
+    Block(HirBlock),
+
+    /// A nested declaration (`fn`, `class`, `struct`, …) appearing
+    /// inside a function body. Stored by its HirProgram index so the
+    /// statement list stays shallow.
+    NestedItem(NestedItemRef),
+}
+
+/// Pattern binding the iteration variable in a `for-of` / `for-in`.
+#[derive(Debug, Clone)]
+pub enum HirForPattern {
+    /// Single binding: `for x of items`.
+    Identifier(LocalId),
+    /// Destructure: `for [a, b] of pairs` — bindings in order.
+    Destructure(Vec<LocalId>),
+}
+
+/// One `switch` case with its guard values and body block.
+#[derive(Debug, Clone)]
+pub struct HirSwitchCase {
+    pub values: Vec<HirExpr>,
+    pub body: HirBlock,
+    pub span: Span,
+}
+
+/// One `catch(T variable) { body }` clause.
+#[derive(Debug, Clone)]
+pub struct HirCatchClause {
+    pub exception_type: HirType,
+    pub variable: LocalId,
+    pub variable_name: String,
+    pub body: HirBlock,
+    pub span: Span,
+}
+
+/// One resource binding inside a `try(…) { … }`.
+#[derive(Debug, Clone)]
+pub struct HirResourceDecl {
+    pub local: LocalId,
+    pub name: String,
+    pub ty: HirType,
+    pub init: HirExpr,
+    pub span: Span,
+}
+
+/// Reference to a declaration that appears nested inside a block.
+/// The actual declaration is stored on `HirProgram`; this carrier
+/// keeps the statement list homogeneous.
+///
+/// The specific kind (function / struct / class / …) is resolved
+/// via the respective id — only one of the optional ids is set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NestedItemRef {
+    Function(crate::ids::FunctionId),
+    Type(crate::ids::TypeId),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_block_construction() {
+        let b = HirBlock::empty(Span::dummy());
+        assert!(b.stmts.is_empty());
+    }
+
+    #[test]
+    fn break_continue_kinds() {
+        let brk = HirStmt::new(HirStmtKind::Break, Span::dummy());
+        let cont = HirStmt::new(HirStmtKind::Continue, Span::dummy());
+        assert!(matches!(brk.kind, HirStmtKind::Break));
+        assert!(matches!(cont.kind, HirStmtKind::Continue));
+    }
+
+    #[test]
+    fn for_pattern_variants() {
+        let _ = HirForPattern::Identifier(LocalId::new(0));
+        let _ = HirForPattern::Destructure(vec![LocalId::new(1), LocalId::new(2)]);
+    }
 }
