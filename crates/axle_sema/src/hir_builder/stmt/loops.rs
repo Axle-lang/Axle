@@ -1,0 +1,227 @@
+//! Loop statements: `while`, `do-while`, C-style `for`, `for-of`, `for-in`.
+//!
+//! Each variant walks its structural children (condition, update,
+//! iterable, body) and emits the matching `HirStmtKind`. The
+//! iteration variable introduced by `for-of` / `for-in` gets a
+//! fresh `LocalId` registered in `ctx.scope` **inside** the body's
+//! pushed frame so it's visible to the body statements and then
+//! cleaned up on block exit.
+
+use super::super::ctx::SemaCtx;
+use super::super::expr;
+use super::super::scope::{Symbol, SymbolKind};
+use super::{block, convert_statement};
+use axle_ast::pattern::ForPattern;
+use axle_ast::statement::Block as AstBlock;
+use axle_ast::{Expression as AstExpression, Statement as AstStatement};
+use axle_common::Span;
+use axle_hir::{HirBlock, HirForPattern, HirStmt, HirStmtKind, HirType};
+
+pub fn while_stmt(
+    ctx: &mut SemaCtx,
+    condition: &AstExpression,
+    body: &AstBlock,
+    span: Span,
+) -> HirStmt {
+    let cond = expr::convert_expression(ctx, condition);
+    let body_hir = block::convert(ctx, body);
+    HirStmt::new(
+        HirStmtKind::While {
+            condition: cond,
+            body: body_hir,
+        },
+        span,
+    )
+}
+
+pub fn do_while(
+    ctx: &mut SemaCtx,
+    body: &AstBlock,
+    condition: &AstExpression,
+    span: Span,
+) -> HirStmt {
+    let body_hir = block::convert(ctx, body);
+    let cond = expr::convert_expression(ctx, condition);
+    HirStmt::new(
+        HirStmtKind::DoWhile {
+            body: body_hir,
+            condition: cond,
+        },
+        span,
+    )
+}
+
+pub fn for_loop(
+    ctx: &mut SemaCtx,
+    init: Option<&AstStatement>,
+    condition: Option<&AstExpression>,
+    update: Option<&AstExpression>,
+    body: &AstBlock,
+    span: Span,
+) -> HirStmt {
+    // The C-style `for` body shares scope with its init: open one
+    // frame, lower init + body inside it, then close.
+    ctx.scope.push();
+    let init_hir = init.map(|s| Box::new(convert_statement(ctx, s)));
+    let cond_hir = condition.map(|c| expr::convert_expression(ctx, c));
+    let update_hir = update.map(|u| expr::convert_expression(ctx, u));
+    let body_hir = lower_body_same_scope(ctx, body);
+    ctx.scope.pop();
+    HirStmt::new(
+        HirStmtKind::ForLoop {
+            init: init_hir,
+            condition: cond_hir,
+            update: update_hir,
+            body: body_hir,
+        },
+        span,
+    )
+}
+
+pub fn for_of(
+    ctx: &mut SemaCtx,
+    pattern: &ForPattern,
+    iterable: &AstExpression,
+    body: &AstBlock,
+    span: Span,
+) -> HirStmt {
+    let iter_hir = expr::convert_expression(ctx, iterable);
+    ctx.scope.push();
+    let hir_pat = bind_pattern(ctx, pattern);
+    let body_hir = lower_body_same_scope(ctx, body);
+    ctx.scope.pop();
+    HirStmt::new(
+        HirStmtKind::ForOf {
+            pattern: hir_pat,
+            iterable: iter_hir,
+            body: body_hir,
+        },
+        span,
+    )
+}
+
+pub fn for_in(
+    ctx: &mut SemaCtx,
+    pattern: &ForPattern,
+    iterable: &AstExpression,
+    body: &AstBlock,
+    span: Span,
+) -> HirStmt {
+    let iter_hir = expr::convert_expression(ctx, iterable);
+    ctx.scope.push();
+    let hir_pat = bind_pattern(ctx, pattern);
+    let body_hir = lower_body_same_scope(ctx, body);
+    ctx.scope.pop();
+    HirStmt::new(
+        HirStmtKind::ForIn {
+            pattern: hir_pat,
+            iterable: iter_hir,
+            body: body_hir,
+        },
+        span,
+    )
+}
+
+/// Walk `body.statements` without pushing a new scope frame: the
+/// caller already did that to cover the iteration binding.
+fn lower_body_same_scope(ctx: &mut SemaCtx, body: &AstBlock) -> HirBlock {
+    let stmts = body
+        .statements
+        .iter()
+        .map(|s| convert_statement(ctx, s))
+        .collect();
+    HirBlock::new(stmts, body.span)
+}
+
+/// Register the iteration variable(s) in the current scope and
+/// return the matching `HirForPattern`. Each binding currently gets
+/// `HirType::Unit` — the real element type will be refined once a
+/// pass that knows the iterable's type is introduced.
+fn bind_pattern(ctx: &mut SemaCtx, pattern: &ForPattern) -> HirForPattern {
+    match pattern {
+        ForPattern::Identifier(name) => {
+            let id = ctx.alloc_local_id();
+            ctx.scope.declare(
+                name.clone(),
+                Symbol {
+                    kind: SymbolKind::Local(id),
+                    ty: HirType::Unit,
+                },
+            );
+            HirForPattern::Identifier(id)
+        }
+        ForPattern::Destructure(names) => {
+            let ids = names
+                .iter()
+                .map(|n| {
+                    let id = ctx.alloc_local_id();
+                    ctx.scope.declare(
+                        n.clone(),
+                        Symbol {
+                            kind: SymbolKind::Local(id),
+                            ty: HirType::Unit,
+                        },
+                    );
+                    id
+                })
+                .collect();
+            HirForPattern::Destructure(ids)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_common::NodeId;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn int(v: i64) -> Expression {
+        Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
+    }
+
+    #[test]
+    fn while_walks_cond_and_body() {
+        let mut ctx = SemaCtx::new();
+        let stmt = while_stmt(
+            &mut ctx,
+            &Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0)),
+            &AstBlock::empty(sp()),
+            sp(),
+        );
+        assert!(matches!(stmt.kind, HirStmtKind::While { .. }));
+    }
+
+    #[test]
+    fn for_of_binds_iter_variable_inside_body() {
+        let mut ctx = SemaCtx::new();
+        let pat = ForPattern::Identifier("item".into());
+        let it = int(0);
+        let stmt = for_of(&mut ctx, &pat, &it, &AstBlock::empty(sp()), sp());
+        let HirStmtKind::ForOf { pattern, .. } = stmt.kind else {
+            panic!();
+        };
+        assert!(matches!(pattern, HirForPattern::Identifier(_)));
+        // binding is scoped to the loop, so after conversion it must
+        // no longer be visible.
+        assert!(ctx.scope.lookup("item").is_none());
+    }
+
+    #[test]
+    fn for_in_destructure_binds_every_name() {
+        let mut ctx = SemaCtx::new();
+        let pat = ForPattern::Destructure(vec!["k".into(), "v".into()]);
+        let stmt = for_in(&mut ctx, &pat, &int(0), &AstBlock::empty(sp()), sp());
+        let HirStmtKind::ForIn { pattern, .. } = stmt.kind else {
+            panic!();
+        };
+        let HirForPattern::Destructure(ids) = pattern else {
+            panic!();
+        };
+        assert_eq!(ids.len(), 2);
+    }
+}

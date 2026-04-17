@@ -7,7 +7,10 @@
 //! block can still be walked.
 
 pub mod block;
+pub mod if_stmt;
+pub mod loops;
 pub mod return_stmt;
+pub mod switch;
 pub mod var_decl;
 
 use super::ctx::SemaCtx;
@@ -34,6 +37,56 @@ pub fn convert_statement(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirStmt {
             let hb = block::convert(ctx, b);
             HirStmt::new(HirStmtKind::Block(hb), stmt.span)
         }
+
+        StatementKind::If {
+            condition,
+            then_block,
+            else_block,
+            else_if,
+        } => if_stmt::check(
+            ctx,
+            condition,
+            then_block,
+            else_block.as_ref(),
+            else_if.as_deref(),
+            stmt.span,
+        ),
+
+        StatementKind::While { condition, body } => {
+            loops::while_stmt(ctx, condition, body, stmt.span)
+        }
+        StatementKind::DoWhile { body, condition } => {
+            loops::do_while(ctx, body, condition, stmt.span)
+        }
+        StatementKind::ForLoop {
+            init,
+            condition,
+            update,
+            body,
+        } => loops::for_loop(
+            ctx,
+            init.as_deref(),
+            condition.as_ref(),
+            update.as_ref(),
+            body,
+            stmt.span,
+        ),
+        StatementKind::ForOf {
+            pattern,
+            iterable,
+            body,
+        } => loops::for_of(ctx, pattern, iterable, body, stmt.span),
+        StatementKind::ForIn {
+            pattern,
+            iterable,
+            body,
+        } => loops::for_in(ctx, pattern, iterable, body, stmt.span),
+
+        StatementKind::Switch {
+            value,
+            cases,
+            default,
+        } => switch::check(ctx, value, cases, default.as_ref(), stmt.span),
 
         // Variants not yet converted fall through to an Error
         // placeholder. Each subsequent commit replaces one of these.
