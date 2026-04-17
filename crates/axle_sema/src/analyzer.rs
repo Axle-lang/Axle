@@ -1,23 +1,27 @@
 //! Semantic analyzer module dispatcher.
 //!
-//! Coordinator that runs four passes of semantic analysis:
-//! - Pass 1: Declaration collection (declarations module)
-//! - Pass 2: Type checking (type_check module)
-//! - Pass 3: Type inference (type_infer module)
-//! - Pass 4: Exception checking (type_infer module)
+//! Coordinator that runs the numbered semantic passes:
+//! - Pass 1 — declaration collection (pass1_declare module)
+//! - Pass 2 — type checking (pass2_typecheck + pass2_resolution)
+//! - Pass 3 — type inference / AST walking (pass3_typeinfer + pass3_typewalk)
+//! - Pass 4 — exception checking (pass4_exceptions — currently stub)
+//! - Pass 5 — ownership / memory (pass5_ownership)
+//!
+//! Helpers used across passes: [`builtins`], [`context`], [`imports`],
+//! [`iter_element`], [`synthesize_class_members`].
 
 #[path = "analyzer/imports.rs"]
 pub mod imports;
-#[path = "analyzer/declarations.rs"]
-pub mod declarations;
-#[path = "analyzer/type_check/mod.rs"]
-pub mod type_check;
-#[path = "analyzer/type_infer.rs"]
-pub mod type_infer;
-#[path = "analyzer/type_walk.rs"]
-pub mod type_walk;
-#[path = "analyzer/exception_check.rs"]
-pub mod exception_check;
+#[path = "analyzer/pass1_declare.rs"]
+pub mod pass1_declare;
+#[path = "analyzer/pass2_typecheck/mod.rs"]
+pub mod pass2_typecheck;
+#[path = "analyzer/pass3_typeinfer.rs"]
+pub mod pass3_typeinfer;
+#[path = "analyzer/pass3_typewalk.rs"]
+pub mod pass3_typewalk;
+#[path = "analyzer/pass4_exceptions.rs"]
+pub mod pass4_exceptions;
 #[path = "analyzer/iter_element.rs"]
 pub mod iter_element;
 #[path = "analyzer/builtins.rs"]
