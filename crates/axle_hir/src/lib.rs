@@ -11,13 +11,18 @@
 //! on sema (audit §S1.8).
 
 pub mod call_graph;
+pub mod expr;
 pub mod field_resolution;
 pub mod ids;
 pub mod ops;
 pub mod ownership_map;
+pub mod stmt;
 pub mod ty;
 
 pub use call_graph::{CallGraph, ResolvedCallTarget};
+pub use expr::{
+    HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirLValue, HirMatchArm, IncDecOp,
+};
 pub use field_resolution::{FieldResolution, ResolvedField};
 pub use ids::{
     ArenaId, BuiltinId, FunctionId, HirNodeId, ImportId, LambdaId, LocalId, MethodId, ParamId,
