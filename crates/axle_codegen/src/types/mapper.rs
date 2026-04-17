@@ -3,125 +3,89 @@
 use super::TypeMapper;
 use crate::error::CodegenError;
 use axle_ast::types::AxleType;
-use inkwell::types::{BasicType, BasicTypeEnum, FunctionType};
+use inkwell::types::{BasicType, BasicTypeEnum, FunctionType, PointerType, StructType};
 
 impl<'ctx> TypeMapper<'ctx> {
     /// Map an Axle type to an LLVM BasicType.
     pub(crate) fn map_type(&self, ty: &AxleType) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
         match ty {
-            // Axle low-level primitive integer types
+            // Primitives — one-liners.
             AxleType::I8 => Ok(self.context.i8_type().into()),
             AxleType::I16 => Ok(self.context.i16_type().into()),
             AxleType::I32 => Ok(self.context.i32_type().into()),
             AxleType::I64 => Ok(self.context.i64_type().into()),
-
-            // Axle low-level floating point types
             AxleType::F32 => Ok(self.context.f32_type().into()),
             AxleType::F64 => Ok(self.context.f64_type().into()),
-
-            // Boolean
             AxleType::Boolean => Ok(self.context.bool_type().into()),
-
-            // Character (Unicode codepoint as i32)
+            // Unicode codepoint as i32.
             AxleType::Char => Ok(self.context.i32_type().into()),
-
-            // String type: { ptr<i8>, i64 length }
             AxleType::String => Ok(self.string_struct_type().into()),
+            // Unit type, represented as an empty struct.
+            AxleType::Void => Ok(self.unit_struct_type().into()),
+            // All pointer shapes map to an opaque LLVM pointer.
+            AxleType::Pointer(_)
+            | AxleType::Future(_)
+            | AxleType::AsyncFuture(_) => Ok(self.opaque_ptr_type().into()),
 
-            // Void (unit type, represented as empty struct)
-            AxleType::Void => Ok(self.context.struct_type(&[], false).into()),
+            // Composites — delegate to helpers.
+            AxleType::Array { element_type, size } => self.map_array_type(element_type, *size),
+            AxleType::Nullable(inner) => self.map_nullable_type(inner),
+            AxleType::Range(inner) => self.map_range_type(inner),
+            AxleType::Named { name, .. } => self.map_named_type(name),
 
-            // Pointer types (all map to opaque pointer in LLVM 15+)
-            AxleType::Pointer(_) => Ok(self.context.ptr_type(Default::default()).into()),
-
-            // Array types (fixed size)
-            AxleType::Array {
-                element_type,
-                size: Some(n),
-            } => {
-                let elem = self.map_type(element_type)?;
-                Ok(elem.array_type(*n as u32).into())
-            }
-
-            // Dynamic arrays (size unknown at compile time) - represented as pointers
-            AxleType::Array {
-                element_type: _,
-                size: None,
-            } => {
-                // TODO(dynamic-arrays): Dynamic arrays currently represented as raw pointers.
-                // Limitation: No length tracking at codegen level — length information is lost.
-                // Future implementation: Represent as {ptr<T>, i64 length} struct similar to String,
-                // or use runtime-managed heap metadata. This requires:
-                // (1) Updating codegen for array indexing to check bounds
-                // (2) Tracking length through assignments and function calls
-                // (3) Integrating with memory management (malloc/free to include length)
-                Ok(self.context.ptr_type(Default::default()).into())
-            }
-
-            // Nullable types
-            AxleType::Nullable(inner) => {
-                if matches!(inner.as_ref(), AxleType::Pointer(_)) {
-                    // Nullable pointers are just pointers (null value = null pointer)
-                    Ok(self.context.ptr_type(Default::default()).into())
-                } else {
-                    // Nullable non-pointers: { bool has_value, T value }
-                    let inner_llvm = self.map_type(inner)?;
-                    Ok(self
-                        .context
-                        .struct_type(&[self.context.bool_type().into(), inner_llvm], false)
-                        .into())
-                }
-            }
-
-            // Named types (structs, classes)
-            AxleType::Named { name, .. } => self.get_struct(name).map(|t| t.into()).ok_or(
-                CodegenError::TypeMappingError {
-                    message: format!("Unknown named type: '{}'", name),
-                    span: None,
-                },
-            ),
-
-            // Future types (represented as opaque pointers to runtime handle)
-            AxleType::Future(_) => Ok(self.context.ptr_type(Default::default()).into()),
-
-            // AsyncFuture types (represented as opaque pointers to state machine)
-            AxleType::AsyncFuture(_) => Ok(self.context.ptr_type(Default::default()).into()),
-
-            // Range<T> — { start: T, end: T } packed struct. Element type
-            // `T` drives both fields; matches the (i64, i64) layout emitted
-            // by `codegen_range` for today's for-of loops.
-            AxleType::Range(inner) => {
-                let elem = self.map_type(inner)?;
-                Ok(self.context.struct_type(&[elem, elem], false).into())
-            }
-
-            // Unsupported types
-            AxleType::Inferred => Err(CodegenError::TypeMappingError {
-                message: "Inferred types must be resolved before codegen".to_string(),
-                span: None,
-            }),
-            AxleType::Tuple(_) => Err(CodegenError::TypeMappingError {
-                message: "TODO(tuple-types): Tuple types not yet implemented. \
-                           Implementation plan: (1) Define StructType for each unique tuple layout, \
-                           (2) Register in struct_types map, (3) Handle element access via GEP indices, \
-                           (4) Support tuple destructuring in pattern matching"
-                    .to_string(),
-                span: None,
-            }),
-            AxleType::Function { .. } => Err(CodegenError::TypeMappingError {
-                message: "TODO(first-class-fns): Function types (first-class functions) not yet implemented. \
-                           Implementation plan: (1) Store function pointers as i8* or FunctionType values, \
-                           (2) Support function calls through function pointers, \
-                           (3) Implement closures with captured environment, \
-                           (4) Handle function type inference and generic function specialization"
-                    .to_string(),
-                span: None,
-            }),
-            AxleType::Error => Err(CodegenError::TypeMappingError {
-                message: "Error type should not reach codegen".to_string(),
-                span: None,
-            }),
+            // Unsupported today — shaped errors rather than inline strings.
+            AxleType::Inferred => Err(err_inferred_unresolved()),
+            AxleType::Tuple(_) => Err(err_tuple_unsupported()),
+            AxleType::Function { .. } => Err(err_first_class_fn_unsupported()),
+            AxleType::Error => Err(err_error_type_in_codegen()),
         }
+    }
+
+    fn map_array_type(
+        &self,
+        element_type: &AxleType,
+        size: Option<u64>,
+    ) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        match size {
+            Some(n) => {
+                let elem = self.map_type(element_type)?;
+                Ok(elem.array_type(n as u32).into())
+            }
+            // TODO(dynamic-arrays): Dynamic arrays currently represented as raw
+            // pointers — length tracking is lost. Future representation should
+            // be `{ ptr<T>, i64 length }` (like String) or a runtime handle.
+            None => Ok(self.opaque_ptr_type().into()),
+        }
+    }
+
+    fn map_nullable_type(&self, inner: &AxleType) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        if matches!(inner, AxleType::Pointer(_)) {
+            // Nullable<Ptr<T>> = nullable pointer (null value = null ptr).
+            return Ok(self.opaque_ptr_type().into());
+        }
+        // Nullable<T> = { bool has_value, T value }.
+        let inner_llvm = self.map_type(inner)?;
+        Ok(self
+            .context
+            .struct_type(&[self.context.bool_type().into(), inner_llvm], false)
+            .into())
+    }
+
+    /// Range<T> — `{ start: T, end: T }` packed struct. Element type `T`
+    /// drives both fields; matches the (i64, i64) layout emitted by
+    /// `codegen_range` for today's for-of loops.
+    fn map_range_type(&self, inner: &AxleType) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        let elem = self.map_type(inner)?;
+        Ok(self.context.struct_type(&[elem, elem], false).into())
+    }
+
+    fn map_named_type(&self, name: &str) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        self.get_struct(name)
+            .map(BasicTypeEnum::StructType)
+            .ok_or_else(|| CodegenError::TypeMappingError {
+                message: format!("Unknown named type: '{}'", name),
+                span: None,
+            })
     }
 
     /// Create a function type from return type and parameter types.
@@ -142,12 +106,59 @@ impl<'ctx> TypeMapper<'ctx> {
         })
     }
 
-    /// Get the LLVM struct type for Axle strings: { ptr<i8>, i64 length }.
-    /// This is the canonical representation used everywhere strings are handled.
-    pub(crate) fn string_struct_type(&self) -> inkwell::types::StructType<'ctx> {
+    /// The LLVM struct type for Axle strings: `{ ptr<i8>, i64 length }`.
+    /// Canonical representation used everywhere strings are handled.
+    pub(crate) fn string_struct_type(&self) -> StructType<'ctx> {
         let ptr_type = self.context.ptr_type(Default::default());
         let i64_type = self.context.i64_type();
         self.context
             .struct_type(&[ptr_type.into(), i64_type.into()], false)
+    }
+
+    fn opaque_ptr_type(&self) -> PointerType<'ctx> {
+        self.context.ptr_type(Default::default())
+    }
+
+    fn unit_struct_type(&self) -> StructType<'ctx> {
+        self.context.struct_type(&[], false)
+    }
+}
+
+// === Shaped error constructors — keep the match in `map_type` clean. ===
+
+fn err_inferred_unresolved() -> CodegenError {
+    CodegenError::TypeMappingError {
+        message: "Inferred types must be resolved before codegen".to_string(),
+        span: None,
+    }
+}
+
+fn err_tuple_unsupported() -> CodegenError {
+    CodegenError::TypeMappingError {
+        message: "TODO(tuple-types): Tuple types not yet implemented. \
+                   Implementation plan: (1) Define StructType for each unique tuple layout, \
+                   (2) Register in struct_types map, (3) Handle element access via GEP indices, \
+                   (4) Support tuple destructuring in pattern matching"
+            .to_string(),
+        span: None,
+    }
+}
+
+fn err_first_class_fn_unsupported() -> CodegenError {
+    CodegenError::TypeMappingError {
+        message: "TODO(first-class-fns): Function types (first-class functions) not yet implemented. \
+                   Implementation plan: (1) Store function pointers as i8* or FunctionType values, \
+                   (2) Support function calls through function pointers, \
+                   (3) Implement closures with captured environment, \
+                   (4) Handle function type inference and generic function specialization"
+            .to_string(),
+        span: None,
+    }
+}
+
+fn err_error_type_in_codegen() -> CodegenError {
+    CodegenError::TypeMappingError {
+        message: "Error type should not reach codegen".to_string(),
+        span: None,
     }
 }
