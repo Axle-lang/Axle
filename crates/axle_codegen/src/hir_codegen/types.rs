@@ -1,0 +1,179 @@
+//! [`HirType`] → LLVM type mapping.
+//!
+//! Distinct from [`crate::types::TypeMapper`] — that one consumes
+//! [`axle_ast::AxleType`]. Having a dedicated mapper for HIR keeps
+//! the migration side-by-side and lets us retire the AST one
+//! cleanly later. LLVM types emitted here follow the same layout
+//! conventions so the two paths are binary-compatible when they
+//! overlap.
+
+use crate::error::CodegenError;
+use axle_hir::{ArraySize, FunctionSig, HirType};
+use inkwell::context::Context;
+use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
+use std::collections::HashMap;
+
+/// Mapper from [`HirType`] to LLVM [`BasicTypeEnum`]. Caches named
+/// user types (struct/class layouts) by `TypeId`.
+pub(crate) struct HirTypeMapper<'ctx> {
+    context: &'ctx Context,
+    /// Cache of declared user types — keyed by the `TypeId.0` value.
+    user_types: HashMap<u32, inkwell::types::StructType<'ctx>>,
+}
+
+impl<'ctx> HirTypeMapper<'ctx> {
+    pub(crate) fn new(context: &'ctx Context) -> Self {
+        Self {
+            context,
+            user_types: HashMap::new(),
+        }
+    }
+
+    /// Map a HIR type to its LLVM representation. `Unit` is
+    /// represented by `i8` so it has a unique size-1 footprint that
+    /// won't clash with LLVM's `void` sentinel.
+    pub(crate) fn map(&self, ty: &HirType) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        use HirType::*;
+        let out: BasicTypeEnum<'ctx> = match ty {
+            Bool => self.context.bool_type().as_basic_type_enum(),
+            I8 => self.context.i8_type().as_basic_type_enum(),
+            I16 => self.context.i16_type().as_basic_type_enum(),
+            I32 => self.context.i32_type().as_basic_type_enum(),
+            I64 => self.context.i64_type().as_basic_type_enum(),
+            F32 => self.context.f32_type().as_basic_type_enum(),
+            F64 => self.context.f64_type().as_basic_type_enum(),
+            Char => self.context.i32_type().as_basic_type_enum(),
+            String => self
+                .context
+                .ptr_type(inkwell::AddressSpace::default())
+                .as_basic_type_enum(),
+            // All pointer-shaped HIR variants lower to an opaque LLVM
+            // pointer — codegen keeps the distinction inside runtime
+            // wrappers (refcount metadata etc.) rather than the LLVM
+            // type system.
+            HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | Nullable(_) => self
+                .context
+                .ptr_type(inkwell::AddressSpace::default())
+                .as_basic_type_enum(),
+            Unit => self.context.i8_type().as_basic_type_enum(),
+            User(id) => match self.user_types.get(&id.0) {
+                Some(st) => st.as_basic_type_enum(),
+                None => {
+                    return Err(CodegenError::Internal {
+                        message: format!("unresolved user type TypeId({})", id.0),
+                    });
+                }
+            },
+            Array { elem, size } => {
+                let elem_ty = self.map(elem)?;
+                let len = match size {
+                    ArraySize::Static(n) => *n as u32,
+                    ArraySize::Dynamic => 0,
+                };
+                elem_ty.array_type(len).as_basic_type_enum()
+            }
+            Tuple(fields) => {
+                let mut lowered = Vec::with_capacity(fields.len());
+                for f in fields {
+                    lowered.push(self.map(f)?);
+                }
+                self.context
+                    .struct_type(&lowered, false)
+                    .as_basic_type_enum()
+            }
+            Range(_) | Future(_) | AsyncFuture(_) => self
+                .context
+                .ptr_type(inkwell::AddressSpace::default())
+                .as_basic_type_enum(),
+            Function(_) => self
+                .context
+                .ptr_type(inkwell::AddressSpace::default())
+                .as_basic_type_enum(),
+        };
+        Ok(out)
+    }
+
+    /// Lower a function signature into an LLVM `FunctionType`. The
+    /// return type is `void` only when the HIR says `Unit` AND the
+    /// caller flags that they want the LLVM `void` shape; for any
+    /// other shape we return the basic mapping. For now `Unit` is
+    /// always mapped to `void` at the function-type level — HIR
+    /// functions that want a "real" unit value return `i8`.
+    pub(crate) fn function_type(
+        &self,
+        return_type: &HirType,
+        params: &[HirType],
+    ) -> Result<inkwell::types::FunctionType<'ctx>, CodegenError> {
+        let mut param_tys: Vec<BasicMetadataTypeEnum<'ctx>> = Vec::with_capacity(params.len());
+        for p in params {
+            param_tys.push(self.map(p)?.into());
+        }
+        Ok(match return_type {
+            HirType::Unit => self.context.void_type().fn_type(&param_tys, false),
+            other => self.map(other)?.fn_type(&param_tys, false),
+        })
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn register_user_type(
+        &mut self,
+        id: u32,
+        st: inkwell::types::StructType<'ctx>,
+    ) {
+        self.user_types.insert(id, st);
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn _unused_sig_helper(&self, _sig: &FunctionSig) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn primitives_have_distinct_llvm_widths() {
+        let ctx = Context::create();
+        let m = HirTypeMapper::new(&ctx);
+        assert_eq!(
+            m.map(&HirType::I8).unwrap().into_int_type().get_bit_width(),
+            8
+        );
+        assert_eq!(
+            m.map(&HirType::I64)
+                .unwrap()
+                .into_int_type()
+                .get_bit_width(),
+            64
+        );
+    }
+
+    #[test]
+    fn bool_is_i1() {
+        let ctx = Context::create();
+        let m = HirTypeMapper::new(&ctx);
+        assert_eq!(
+            m.map(&HirType::Bool)
+                .unwrap()
+                .into_int_type()
+                .get_bit_width(),
+            1
+        );
+    }
+
+    #[test]
+    fn unit_function_returns_void() {
+        let ctx = Context::create();
+        let m = HirTypeMapper::new(&ctx);
+        let fty = m.function_type(&HirType::Unit, &[]).unwrap();
+        assert!(fty.get_return_type().is_none());
+    }
+
+    #[test]
+    fn i32_function_returns_i32() {
+        let ctx = Context::create();
+        let m = HirTypeMapper::new(&ctx);
+        let fty = m.function_type(&HirType::I32, &[HirType::I32]).unwrap();
+        assert!(fty.get_return_type().is_some());
+    }
+}

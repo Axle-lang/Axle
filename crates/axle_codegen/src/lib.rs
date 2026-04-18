@@ -10,6 +10,7 @@ mod compiler;
 pub mod error;
 pub(crate) mod helpers;
 pub(crate) mod emit;
+pub mod hir_codegen;
 pub(crate) mod runtime;
 pub(crate) mod scope;
 pub mod target;

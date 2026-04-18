@@ -1,0 +1,117 @@
+//! Parallel code generator that consumes [`HirProgram`] directly.
+//!
+//! Audit §7 / Migration Phase 4→5. The existing AST-based codegen
+//! in [`crate::codegen`] reads `Program` + the three NodeId-keyed
+//! sema maps; this module is the progressive replacement that
+//! reads the typed, resolved HIR instead. Both coexist during the
+//! migration — downstream consumers choose which one to call, and
+//! `Compiler::compile_ast_to_ir` keeps its behaviour untouched
+//! until the HIR path reaches feature parity.
+//!
+//! Scope today (C.HIR.0):
+//!   - Build an LLVM `Module` from an empty or trivially-shaped
+//!     `HirProgram`.
+//!   - Map every primitive `HirType` to an LLVM `BasicTypeEnum`.
+//!   - Declare every `HirFunction` signature.
+//!   - Emit a stub body (entry block + bare terminator).
+//!
+//! Expressions, statements, user types, and runtime wiring come
+//! in the subsequent C.HIR.x commits.
+
+pub mod functions;
+pub mod types;
+
+use crate::error::CodegenError;
+use axle_hir::HirProgram;
+use inkwell::context::Context;
+use inkwell::module::Module;
+
+/// Compile an HIR program into a fresh LLVM module.
+///
+/// The caller owns the [`Context`] so multiple modules can share
+/// one context (matching the AST codegen's contract).
+pub fn compile_hir_to_module<'ctx>(
+    hir: &HirProgram,
+    context: &'ctx Context,
+    module_name: &str,
+) -> Result<Module<'ctx>, Vec<CodegenError>> {
+    let mut cg = HirCodegen::new(context, module_name);
+    cg.compile(hir)?;
+    Ok(cg.into_module())
+}
+
+/// Carrier for the HIR-driven compilation state. Analogous to
+/// [`crate::codegen::Codegen`] but scoped to HIR consumption.
+pub(crate) struct HirCodegen<'ctx> {
+    pub(crate) context: &'ctx Context,
+    pub(crate) module: Module<'ctx>,
+    pub(crate) builder: inkwell::builder::Builder<'ctx>,
+    pub(crate) type_mapper: types::HirTypeMapper<'ctx>,
+    pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
+}
+
+impl<'ctx> HirCodegen<'ctx> {
+    pub(crate) fn new(context: &'ctx Context, module_name: &str) -> Self {
+        let module = context.create_module(module_name);
+        let builder = context.create_builder();
+        let type_mapper = types::HirTypeMapper::new(context);
+        Self {
+            context,
+            module,
+            builder,
+            type_mapper,
+            functions: Vec::new(),
+        }
+    }
+
+    pub(crate) fn into_module(self) -> Module<'ctx> {
+        self.module
+    }
+
+    /// Three-pass compilation mirroring the AST codegen's shape:
+    /// 1. (future) declare user types.
+    /// 2. declare every function signature.
+    /// 3. emit bodies.
+    pub(crate) fn compile(&mut self, hir: &HirProgram) -> Result<(), Vec<CodegenError>> {
+        let mut errors = Vec::new();
+
+        for f in &hir.functions {
+            if let Err(e) = functions::declare(self, f) {
+                errors.push(e);
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+
+        for (i, f) in hir.functions.iter().enumerate() {
+            if let Err(e) = functions::emit_body(self, i, f) {
+                errors.push(e);
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_hir::HirProgram;
+
+    #[test]
+    fn compile_empty_program_produces_empty_module() {
+        let context = Context::create();
+        let hir = HirProgram::new();
+        let module = compile_hir_to_module(&hir, &context, "empty").expect("must compile");
+        // Module verifies as valid LLVM IR.
+        module
+            .verify()
+            .expect("empty module must verify as valid LLVM IR");
+        // No functions emitted.
+        assert!(module.get_first_function().is_none());
+    }
+}
