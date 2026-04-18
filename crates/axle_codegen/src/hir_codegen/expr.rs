@@ -48,6 +48,8 @@ pub(super) fn lower<'ctx>(
         HirExprKind::Unary { op, operand } => super::ops::unary(cg, *op, operand, &expr.ty),
         HirExprKind::LogicBinary { op, lhs, rhs } => super::logic::logic(cg, *op, lhs, rhs),
 
+        HirExprKind::Call { target, args } => super::calls::lower_call(cg, target, args, &expr.ty),
+
         _ => Err(CodegenError::Internal {
             message: format!(
                 "hir_codegen: expression variant not yet implemented ({:?})",
