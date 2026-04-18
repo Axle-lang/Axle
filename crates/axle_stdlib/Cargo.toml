@@ -8,6 +8,7 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 axle_runtime = { path = "../axle_runtime" }
+axle_stdlib_macros = { path = "../axle_stdlib_macros" }
 tokio = { version = "1", features = ["full"] }
 crossbeam-channel = "0.5"
 reqwest = { version = "0.11", features = ["json", "blocking"] }

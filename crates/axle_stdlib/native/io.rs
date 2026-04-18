@@ -4,6 +4,45 @@
 //! Everything flows through InputStream/OutputStream abstractions.
 
 use crate::native::errors::{AxleError, AxleResult};
+use crate::native::marshal::AxleString;
+use axle_stdlib_macros::axle_native;
+
+// ============================================================================
+// FFI exports — audit AXLE_STDLIB_REFONTE.md §4.5 / §7
+// ============================================================================
+//
+// The two prelude functions `print` and `println` from `axle/io.axle`
+// become real `extern "C"` symbols here. The class-method FFI
+// (`File.readAll`, `BufferedReader.close`, …) needs a handle table
+// (`i32` Axle handle → `Arc<Mutex<…>>` Rust resource) which is a
+// separate, larger piece of infrastructure tracked in the roadmap
+// as a follow-up phase.
+
+/// `std/io::print(s : string) : void` — write a string to stdout
+/// without a trailing newline.
+#[axle_native]
+fn __axle_stdlib_io_print(s: AxleString) {
+    print!("{}", s.as_str());
+}
+
+/// `std/io::println(s : string) : void` — write a string to stdout
+/// followed by a newline.
+#[axle_native]
+fn __axle_stdlib_io_println(s: AxleString) {
+    println!("{}", s.as_str());
+}
+
+/// `std/io::__string_concat(a : string, b : string) : string` —
+/// the runtime helper that backs `a + b` when either operand is a
+/// string (audit §9.3). Returns an owned `AxleString` — the Axle
+/// runtime takes ownership.
+#[axle_native]
+fn __axle_stdlib_io___string_concat(a: AxleString, b: AxleString) -> AxleString {
+    let mut s = String::with_capacity(a.len() + b.len());
+    s.push_str(a.as_str());
+    s.push_str(b.as_str());
+    AxleString::from_rust(s)
+}
 use std::fs;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};

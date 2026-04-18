@@ -28,6 +28,7 @@ pub use native::errors;
 pub use native::io;
 pub use native::marshal;
 pub use native::net;
+pub use native::system;
 
 pub use errors::{AxleError, AxleResult};
 
