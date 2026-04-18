@@ -29,8 +29,16 @@ use crate::error::CodegenError;
 use axle_hir::HirProgram;
 use inkwell::context::Context;
 use inkwell::module::Module;
+use inkwell::basic_block::BasicBlock;
 use inkwell::values::{GlobalValue, PointerValue};
 use std::collections::HashMap;
+
+/// Break/continue targets for the currently-enclosing loop.
+#[derive(Clone, Copy)]
+pub(crate) struct LoopContext<'ctx> {
+    pub(crate) continue_block: BasicBlock<'ctx>,
+    pub(crate) break_block: BasicBlock<'ctx>,
+}
 
 /// Compile an HIR program into a fresh LLVM module.
 ///
@@ -65,6 +73,8 @@ pub(crate) struct HirCodegen<'ctx> {
     pub(crate) locals: HashMap<u32, PointerValue<'ctx>>,
     /// `ParamId.0` → alloca pointer, populated at function entry.
     pub(crate) params: HashMap<u32, PointerValue<'ctx>>,
+    /// Stack of loop contexts for `break` / `continue` resolution.
+    pub(crate) loop_stack: Vec<LoopContext<'ctx>>,
 }
 
 impl<'ctx> HirCodegen<'ctx> {
@@ -82,6 +92,7 @@ impl<'ctx> HirCodegen<'ctx> {
             string_globals: HashMap::new(),
             locals: HashMap::new(),
             params: HashMap::new(),
+            loop_stack: Vec::new(),
         }
     }
 

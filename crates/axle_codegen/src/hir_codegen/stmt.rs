@@ -6,8 +6,9 @@
 
 use super::expr;
 use super::HirCodegen;
+use super::LoopContext;
 use crate::error::CodegenError;
-use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
 
 pub(super) fn lower_block<'ctx>(
     cg: &mut HirCodegen<'ctx>,
@@ -49,6 +50,27 @@ pub(super) fn lower<'ctx>(
             init,
             ..
         } => lower_variable_decl(cg, local.0, name, ty, init.as_ref()),
+
+        HirStmtKind::If {
+            condition,
+            then_block,
+            else_block,
+            else_if,
+        } => lower_if(
+            cg,
+            condition,
+            then_block,
+            else_block.as_ref(),
+            else_if.as_deref(),
+        ),
+
+        HirStmtKind::While { condition, body } => lower_while(cg, condition, body),
+        HirStmtKind::DoWhile { body, condition } => lower_do_while(cg, body, condition),
+
+        HirStmtKind::Break => lower_break(cg),
+        HirStmtKind::Continue => lower_continue(cg),
+
+        HirStmtKind::Block(b) => lower_block(cg, b),
 
         _ => Err(CodegenError::Internal {
             message: format!(
@@ -114,4 +136,318 @@ fn current_block_is_terminated<'ctx>(cg: &HirCodegen<'ctx>) -> bool {
         .get_insert_block()
         .and_then(|b| b.get_terminator())
         .is_some()
+}
+
+fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
+    CodegenError::LlvmError {
+        message: e.to_string(),
+    }
+}
+
+fn current_function<'ctx>(cg: &HirCodegen<'ctx>) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+    cg.builder
+        .get_insert_block()
+        .and_then(|b| b.get_parent())
+        .ok_or_else(|| CodegenError::Internal {
+            message: "no enclosing function".into(),
+        })
+}
+
+fn lower_if<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    condition: &HirExpr,
+    then_block: &HirBlock,
+    else_block: Option<&HirBlock>,
+    else_if: Option<&HirStmt>,
+) -> Result<(), CodegenError> {
+    let function = current_function(cg)?;
+    let cond = expr::lower(cg, condition)?.into_int_value();
+
+    let then_bb = cg.context.append_basic_block(function, "if.then");
+    let else_bb = cg.context.append_basic_block(function, "if.else");
+    let merge_bb = cg.context.append_basic_block(function, "if.merge");
+
+    cg.builder
+        .build_conditional_branch(cond, then_bb, else_bb)
+        .map_err(llvm_err)?;
+
+    // then
+    cg.builder.position_at_end(then_bb);
+    lower_block(cg, then_block)?;
+    if !current_block_is_terminated(cg) {
+        cg.builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(llvm_err)?;
+    }
+
+    // else / else-if
+    cg.builder.position_at_end(else_bb);
+    if let Some(eb) = else_block {
+        lower_block(cg, eb)?;
+    } else if let Some(ei) = else_if {
+        lower(cg, ei)?;
+    }
+    if !current_block_is_terminated(cg) {
+        cg.builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(llvm_err)?;
+    }
+
+    // merge — leave the builder positioned at it even if both
+    // branches returned; a later stmt will put instructions in
+    // the merge, and if it stays empty LLVM verify will catch an
+    // unterminated block. We insert an unreachable if needed.
+    cg.builder.position_at_end(merge_bb);
+    // If both branches terminated, merge is unreachable — drop it.
+    if then_is_dead(cg, then_bb, else_bb, merge_bb) {
+        // Both predecessors terminated with return/branch elsewhere;
+        // we still need merge terminated so the function verifies.
+        cg.builder
+            .build_unreachable()
+            .map_err(llvm_err)?;
+    }
+    Ok(())
+}
+
+fn then_is_dead<'ctx>(
+    _cg: &HirCodegen<'ctx>,
+    then_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    else_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    merge_bb: inkwell::basic_block::BasicBlock<'ctx>,
+) -> bool {
+    // If the merge block has no predecessors, nothing branches to
+    // it — it will never execute. Conservative check: was neither
+    // `then_bb` nor `else_bb` branched to `merge_bb` (i.e. both
+    // terminated with something else — a return, break, continue)?
+    let then_term = then_bb.get_terminator();
+    let else_term = else_bb.get_terminator();
+    // `merge_bb` is unreachable when both predecessors terminated
+    // without an unconditional branch INTO merge.
+    let branches_to_merge = |t: Option<inkwell::values::InstructionValue<'ctx>>| {
+        t.map(|ti| {
+            for i in 0..ti.get_num_operands() {
+                if let Some(op) = ti.get_operand(i) {
+                    if let Some(bb) = op.right() {
+                        if bb == merge_bb {
+                            return true;
+                        }
+                    }
+                }
+            }
+            false
+        })
+        .unwrap_or(false)
+    };
+    !(branches_to_merge(then_term) || branches_to_merge(else_term))
+}
+
+fn lower_while<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    condition: &HirExpr,
+    body: &HirBlock,
+) -> Result<(), CodegenError> {
+    let function = current_function(cg)?;
+    let header_bb = cg.context.append_basic_block(function, "while.header");
+    let body_bb = cg.context.append_basic_block(function, "while.body");
+    let exit_bb = cg.context.append_basic_block(function, "while.exit");
+
+    // Jump from the current block into the header.
+    cg.builder
+        .build_unconditional_branch(header_bb)
+        .map_err(llvm_err)?;
+
+    // Header: evaluate cond, branch to body or exit.
+    cg.builder.position_at_end(header_bb);
+    let cond = expr::lower(cg, condition)?.into_int_value();
+    cg.builder
+        .build_conditional_branch(cond, body_bb, exit_bb)
+        .map_err(llvm_err)?;
+
+    // Body — push loop context so break/continue resolve.
+    cg.builder.position_at_end(body_bb);
+    cg.loop_stack.push(LoopContext {
+        continue_block: header_bb,
+        break_block: exit_bb,
+    });
+    lower_block(cg, body)?;
+    cg.loop_stack.pop();
+    if !current_block_is_terminated(cg) {
+        cg.builder
+            .build_unconditional_branch(header_bb)
+            .map_err(llvm_err)?;
+    }
+
+    cg.builder.position_at_end(exit_bb);
+    Ok(())
+}
+
+fn lower_do_while<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    body: &HirBlock,
+    condition: &HirExpr,
+) -> Result<(), CodegenError> {
+    let function = current_function(cg)?;
+    let body_bb = cg.context.append_basic_block(function, "do.body");
+    let cond_bb = cg.context.append_basic_block(function, "do.cond");
+    let exit_bb = cg.context.append_basic_block(function, "do.exit");
+
+    cg.builder
+        .build_unconditional_branch(body_bb)
+        .map_err(llvm_err)?;
+
+    cg.builder.position_at_end(body_bb);
+    cg.loop_stack.push(LoopContext {
+        continue_block: cond_bb,
+        break_block: exit_bb,
+    });
+    lower_block(cg, body)?;
+    cg.loop_stack.pop();
+    if !current_block_is_terminated(cg) {
+        cg.builder
+            .build_unconditional_branch(cond_bb)
+            .map_err(llvm_err)?;
+    }
+
+    cg.builder.position_at_end(cond_bb);
+    let cond = expr::lower(cg, condition)?.into_int_value();
+    cg.builder
+        .build_conditional_branch(cond, body_bb, exit_bb)
+        .map_err(llvm_err)?;
+
+    cg.builder.position_at_end(exit_bb);
+    Ok(())
+}
+
+fn lower_break<'ctx>(cg: &mut HirCodegen<'ctx>) -> Result<(), CodegenError> {
+    let target = cg.loop_stack.last().copied().ok_or_else(|| CodegenError::Internal {
+        message: "break outside loop".into(),
+    })?;
+    cg.builder
+        .build_unconditional_branch(target.break_block)
+        .map_err(llvm_err)?;
+    Ok(())
+}
+
+fn lower_continue<'ctx>(cg: &mut HirCodegen<'ctx>) -> Result<(), CodegenError> {
+    let target = cg.loop_stack.last().copied().ok_or_else(|| CodegenError::Internal {
+        message: "continue outside loop".into(),
+    })?;
+    cg.builder
+        .build_unconditional_branch(target.continue_block)
+        .map_err(llvm_err)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::compile_hir_to_module;
+    use axle_common::Span;
+    use axle_hir::{
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType,
+    };
+    use inkwell::context::Context;
+
+    fn bool_lit(b: bool) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(b),
+        )
+    }
+    fn int_lit(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn run(f: HirFunction) {
+        let ctx = Context::create();
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let m = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        m.verify().expect("valid IR");
+    }
+
+    fn mk(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
+        HirFunction {
+            id: axle_hir::FunctionId::new(0),
+            name: name.into(),
+            params: vec![],
+            return_type: ret,
+            body: HirBlock::new(stmts, Span::dummy()),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        }
+    }
+
+    #[test]
+    fn if_then_else_returns_each_branch() {
+        // fn f() : i32 { if true { return 1; } else { return 2; } }
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::If {
+                condition: bool_lit(true),
+                then_block: HirBlock::new(
+                    vec![HirStmt::new(
+                        HirStmtKind::Return(Some(int_lit(1))),
+                        Span::dummy(),
+                    )],
+                    Span::dummy(),
+                ),
+                else_block: Some(HirBlock::new(
+                    vec![HirStmt::new(
+                        HirStmtKind::Return(Some(int_lit(2))),
+                        Span::dummy(),
+                    )],
+                    Span::dummy(),
+                )),
+                else_if: None,
+            },
+            Span::dummy(),
+        )];
+        run(mk("f", HirType::I32, stmts));
+    }
+
+    #[test]
+    fn while_with_break_compiles() {
+        let stmts = vec![
+            HirStmt::new(
+                HirStmtKind::While {
+                    condition: bool_lit(true),
+                    body: HirBlock::new(
+                        vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
+                        Span::dummy(),
+                    ),
+                },
+                Span::dummy(),
+            ),
+            HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), Span::dummy()),
+        ];
+        run(mk("f", HirType::I32, stmts));
+    }
+
+    #[test]
+    fn do_while_with_continue_compiles() {
+        let stmts = vec![
+            HirStmt::new(
+                HirStmtKind::DoWhile {
+                    body: HirBlock::new(
+                        vec![HirStmt::new(HirStmtKind::Continue, Span::dummy())],
+                        Span::dummy(),
+                    ),
+                    condition: bool_lit(false),
+                },
+                Span::dummy(),
+            ),
+            HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), Span::dummy()),
+        ];
+        run(mk("f", HirType::I32, stmts));
+    }
 }
