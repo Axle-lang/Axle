@@ -2,7 +2,7 @@
 //!
 //! Provides threading, channels, and synchronization primitives.
 
-use crate::errors::{AxleError, AxleResult};
+use crate::native::errors::{AxleError, AxleResult};
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 use parking_lot::Mutex;
 use std::sync::Arc;

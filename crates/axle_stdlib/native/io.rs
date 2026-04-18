@@ -3,7 +3,7 @@
 //! Provides stream-based I/O similar to Java's design.
 //! Everything flows through InputStream/OutputStream abstractions.
 
-use crate::errors::{AxleError, AxleResult};
+use crate::native::errors::{AxleError, AxleResult};
 use std::fs;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};

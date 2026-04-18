@@ -2,7 +2,7 @@
 //!
 //! Provides socket abstractions and HTTP client functionality.
 
-use crate::errors::{AxleError, AxleResult};
+use crate::native::errors::{AxleError, AxleResult};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
