@@ -157,6 +157,55 @@ impl Compiler {
         })
     }
 
+    /// Compile a user `HirProgram` and `llvm-link` its output with
+    /// the supplied stdlib bitcode, returning the merged bitcode.
+    ///
+    /// Audit `AXLE_STDLIB_REFONTE.md` §11. The end-to-end link
+    /// sequence becomes:
+    ///
+    ///   1. `stdlib_bc = include_bytes!("…/stdlib.bc")` at
+    ///      `axle.exe` build time (post-S.8 embedding).
+    ///   2. User compilation: `link_with_stdlib(user_hir, stdlib_bc)`
+    ///      emits one merged bitcode blob.
+    ///   3. `llc` / `lld` produce the native object + binary
+    ///      against `libaxle_stdlib.a` (the static-archive half of
+    ///      the stdlib artefact triple).
+    ///
+    /// Uses LLVM's in-process `Module::link_in_module` — the same
+    /// thing `llvm-link` invokes — so no external tool is required
+    /// on the machine running the compiler.
+    pub fn link_with_stdlib(
+        &self,
+        user_hir: &axle_hir::HirProgram,
+        stdlib_bitcode: &[u8],
+    ) -> Result<Vec<u8>, Vec<CodegenError>> {
+        let context = Context::create();
+        let user_module =
+            crate::hir_codegen::compile_hir_to_module(user_hir, &context, &self.module_name)?;
+
+        let stdlib_mem = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(
+            stdlib_bitcode,
+            "stdlib.bc",
+        );
+        let stdlib_module = inkwell::module::Module::parse_bitcode_from_buffer(
+            &stdlib_mem,
+            &context,
+        )
+        .map_err(|e| {
+            vec![CodegenError::LlvmError {
+                message: format!("failed to parse stdlib bitcode: {}", e),
+            }]
+        })?;
+
+        user_module.link_in_module(stdlib_module).map_err(|e| {
+            vec![CodegenError::LlvmError {
+                message: format!("llvm-link failed: {}", e),
+            }]
+        })?;
+
+        Ok(user_module.write_bitcode_to_memory().as_slice().to_vec())
+    }
+
     /// Compile a sema-annotated `Program` directly to a native binary.
     pub fn compile_ast_to_binary(
         &self,
