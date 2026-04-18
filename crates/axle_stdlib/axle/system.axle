@@ -1,0 +1,21 @@
+// std/system — process lifecycle helpers.
+//
+// Audit AXLE_STDLIB_REFONTE.md §4.2 promotes `exit`, `sleep` and
+// `now` out of the hardcoded `register_builtins` table into a real
+// stdlib module. Today the Rust-side implementations still live in
+// `crates/axle_runtime/src/ffi.rs` under `__axle_exit` / `__axle_sleep`
+// / `__axle_now` symbols — the `native/system.rs` stub that will
+// re-export them under the `__axle_stdlib_system_*` convention
+// lands with S.3. Until then, the compiler builtin short-circuit
+// keeps these callable; this file just declares the signatures so
+// the module is visible to the sema loader once it starts reading
+// `axle/` (confirmed after S.2a).
+
+// Terminate the process with the given exit code.
+native fn exit(code : i32) : void;
+
+// Sleep for `ms` milliseconds. Coarse-grained; not a real-time guarantee.
+native fn sleep(ms : i64) : void;
+
+// Current wall-clock time as a 64-bit millisecond timestamp (Unix epoch).
+native fn now() : i64;
