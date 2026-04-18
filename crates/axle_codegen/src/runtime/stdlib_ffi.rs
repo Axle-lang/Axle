@@ -46,7 +46,7 @@ pub fn declare_stdlib_imports<'ctx>(
                 continue;
             }
 
-            // For each imported item, generate an opaque extern function
+            // For each imported item, generate an extern function.
             for item in &imp.items {
                 let local_name = item
                     .alias
@@ -54,17 +54,25 @@ pub fn declare_stdlib_imports<'ctx>(
                     .unwrap_or(item.name.as_str())
                     .to_string();
 
-                // Map the item to an extern function
-                // For now, use a generic signature: (ptr, ptr) -> ptr
-                // The actual marshalling happens at the Axle→Rust boundary
                 let ffi_name = ffi_symbol_name(&imp.source, &item.name);
-                let fn_type = ptr_type.fn_type(
-                    &[
-                        BasicMetadataTypeEnum::PointerType(ptr_type),
-                        BasicMetadataTypeEnum::PointerType(ptr_type),
-                    ],
-                    false, // Not variadic
-                );
+
+                // Audit AXLE_STDLIB_REFONTE.md §14 — pick the real
+                // FFI signature when the item is a known prelude
+                // builtin. Everything else still falls back to the
+                // opaque `(ptr, ptr) -> ptr` shape; that fallback
+                // goes away with S.10b once the full StdlibMetadata
+                // path (S.7) is on the hot path and every extern
+                // derives its signature from the metadata.
+                let fn_type = match prelude_signature(context, &imp.source, &item.name) {
+                    Some(ty) => ty,
+                    None => ptr_type.fn_type(
+                        &[
+                            BasicMetadataTypeEnum::PointerType(ptr_type),
+                            BasicMetadataTypeEnum::PointerType(ptr_type),
+                        ],
+                        false,
+                    ),
+                };
                 let fn_value = module.add_function(&ffi_name, fn_type, None);
                 functions.insert(local_name, fn_value);
             }
@@ -72,6 +80,74 @@ pub fn declare_stdlib_imports<'ctx>(
     }
 
     functions
+}
+
+/// Audit AXLE_STDLIB_REFONTE.md §14 — return the *real* LLVM
+/// function type for one of the five prelude builtins when the
+/// caller references it via a stdlib import. Matches the Rust
+/// signatures exported by `crates/axle_stdlib/native/{io,system}.rs`
+/// under the `#[axle_native]` attribute.
+///
+/// Returned types:
+///   print   / println          → `(AxleString) -> void`
+///   exit                       → `(i32) -> void`
+///   sleep                      → `(i64) -> void`
+///   now                        → `() -> i64`
+///
+/// `AxleString` is `{ i8*, i64 }` per audit §8.3 — identical layout
+/// to the `#[repr(C)]` struct in `axle_stdlib::native::marshal`.
+fn prelude_signature<'ctx>(
+    context: &'ctx Context,
+    source: &str,
+    item: &str,
+) -> Option<inkwell::types::FunctionType<'ctx>> {
+    let axle_string = axle_string_type(context);
+    let ptr_type = context.ptr_type(Default::default());
+    let i32_type = context.i32_type();
+    let i64_type = context.i64_type();
+    let void_type = context.void_type();
+
+    match (source, item) {
+        ("std/io", "print") | ("std/io", "println") => {
+            // (AxleString) -> void. `AxleString` is a struct; the
+            // C ABI passes it as two fields (ptr + i64), so we
+            // surface the two fields directly in the LLVM sig —
+            // matches `pub extern "C" fn …(s: AxleString)` on the
+            // Rust side.
+            Some(void_type.fn_type(
+                &[
+                    BasicMetadataTypeEnum::PointerType(ptr_type),
+                    BasicMetadataTypeEnum::IntType(i64_type),
+                ],
+                false,
+            ))
+        }
+        ("std/system", "exit") => Some(void_type.fn_type(
+            &[BasicMetadataTypeEnum::IntType(i32_type)],
+            false,
+        )),
+        ("std/system", "sleep") => Some(void_type.fn_type(
+            &[BasicMetadataTypeEnum::IntType(i64_type)],
+            false,
+        )),
+        ("std/system", "now") => Some(i64_type.fn_type(&[], false)),
+        _ => None,
+    }
+}
+
+/// LLVM struct type for the C-level `AxleString` — a `{ i8*, i64 }`
+/// pair. Kept as a function so the legacy codegen can build one
+/// without pulling in the hir_codegen crate.
+fn axle_string_type<'ctx>(context: &'ctx Context) -> inkwell::types::StructType<'ctx> {
+    let ptr = context.ptr_type(Default::default());
+    let i64 = context.i64_type();
+    context.struct_type(
+        &[
+            inkwell::types::BasicTypeEnum::PointerType(ptr),
+            inkwell::types::BasicTypeEnum::IntType(i64),
+        ],
+        false,
+    )
 }
 
 /// Build a stdlib source path from a module name (test helper).
