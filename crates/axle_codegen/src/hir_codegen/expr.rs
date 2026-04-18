@@ -60,6 +60,18 @@ pub(super) fn lower<'ctx>(
         HirExprKind::AddrOf(inner) => super::assignment::addr_of(cg, inner),
         HirExprKind::Deref(inner) => super::assignment::deref(cg, inner, &expr.ty),
 
+        HirExprKind::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+        } => super::control::ternary(cg, cond, then_expr, else_expr, &expr.ty),
+        HirExprKind::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => super::control::if_expr(cg, cond, then_expr, else_expr, &expr.ty),
+        HirExprKind::Block(b) => super::control::block_expr(cg, b),
+
         _ => Err(CodegenError::Internal {
             message: format!(
                 "hir_codegen: expression variant not yet implemented ({:?})",

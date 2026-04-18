@@ -20,6 +20,7 @@
 
 pub mod assignment;
 pub mod calls;
+pub mod control;
 pub mod expr;
 pub mod functions;
 pub mod logic;
