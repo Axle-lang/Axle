@@ -77,6 +77,11 @@ pub(crate) struct HirCodegen<'ctx> {
     /// et al. to call the constructor after zero-init (audit §7 +
     /// C.HIR.10b).
     pub(crate) constructors: HashMap<u32, usize>,
+    /// `TypeId.0` → vec of FunctionId positions (one per
+    /// `HirTypeDef::Class.methods[i]`). Used by
+    /// `calls::lower_call` to resolve `HirCallTarget::Method`
+    /// to the actual LLVM function (audit §5.1 + C.HIR.10c).
+    pub(crate) method_tables: HashMap<u32, Vec<u32>>,
     /// Interned string literals from the current `HirProgram`.
     /// Duplicated out of the HIR so the expr walker can read by
     /// index without a borrow of the full program.
@@ -104,6 +109,7 @@ impl<'ctx> HirCodegen<'ctx> {
             type_mapper,
             functions: Vec::new(),
             constructors: HashMap::new(),
+            method_tables: HashMap::new(),
             strings: Vec::new(),
             string_globals: HashMap::new(),
             locals: HashMap::new(),
@@ -147,13 +153,21 @@ impl<'ctx> HirCodegen<'ctx> {
         // zero-init. Ctors are pushed by `hir_builder::mod` under
         // the name `ClassName::__ctor` (see
         // `function::convert_constructor`).
+        //
+        // Same walk also populates the method table: each class
+        // carries a `methods: Vec<FunctionId>`, and those raw ids
+        // are what `HirCallTarget::Method { class, method }`
+        // indexes into at call time (C.HIR.10c).
         self.constructors.clear();
+        self.method_tables.clear();
         for (type_id, def) in &hir.types {
-            if let axle_hir::HirTypeDef::Class { name, .. } = def {
+            if let axle_hir::HirTypeDef::Class { name, methods, .. } = def {
                 let ctor_name = format!("{}::__ctor", name);
                 if let Some(idx) = hir.functions.iter().position(|f| f.name == ctor_name) {
                     self.constructors.insert(type_id.0, idx);
                 }
+                self.method_tables
+                    .insert(type_id.0, methods.iter().map(|m| m.0).collect());
             }
         }
 

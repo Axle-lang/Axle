@@ -107,13 +107,21 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         !fns.is_empty(),
         "stdlib.bc must contain at least one function",
     );
+    // Runtime helpers (libc + axle runtime) aren't stdlib exports
+    // themselves — they're declared as externs by the HIR codegen
+    // so stdlib bodies can call them. The "every symbol mangled"
+    // invariant only applies to stdlib-originated functions.
+    const RUNTIME_EXTERNS: &[&str] = &["printf", "free", "axle_throw"];
     let bad: Vec<&String> = fns
         .iter()
-        .filter(|n| !n.starts_with("__axle_stdlib_"))
+        .filter(|n| {
+            !n.starts_with("__axle_stdlib_")
+                && !RUNTIME_EXTERNS.iter().any(|r| *r == n.as_str())
+        })
         .collect();
     assert!(
         bad.is_empty(),
-        "every function in stdlib.bc must use the mangled FFI name — violations: {:?}",
+        "every stdlib-originated function in stdlib.bc must use the mangled FFI name — violations: {:?}",
         bad,
     );
 }

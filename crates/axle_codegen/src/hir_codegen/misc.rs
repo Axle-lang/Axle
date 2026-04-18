@@ -185,24 +185,126 @@ pub(super) fn type_check<'ctx>(
     Ok(cg.context.bool_type().const_int(0, false).into())
 }
 
-/// `match value { ... }` — placeholder: lower `value` for side
-/// effects and return a zero of the result type. Real match dispatch
-/// lands with enum variant lowering.
+/// `match value { arm... }` — chained-compare lowering for literal
+/// patterns (audit §5.1 + C.HIR.10e). For each arm we evaluate the
+/// pattern as a constant (integer/bool literal today), compare
+/// against the scrutinee, and branch to the arm's body on match.
+/// Fall-through reaches a default block that returns a zero of
+/// the result type (mirrors the legacy match's behaviour when no
+/// arm matches).
+///
+/// Today only `Pattern::Literal(IntLiteral)`, `Pattern::Literal(BoolLiteral)`
+/// and `Pattern::Wildcard` are honoured; variant / range / or /
+/// binding patterns fall through to the default. Full pattern
+/// algebra lands once enum variant lowering is in.
 pub(super) fn match_expr<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     scrutinee: &HirExpr,
+    arms: &[axle_hir::HirMatchArm],
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let _ = super::expr::lower(cg, scrutinee)?;
-    let ty = cg.type_mapper.map(result_ty)?;
-    Ok(match ty {
+    use axle_ast::expression::ExpressionKind as Ast;
+    use axle_ast::Pattern;
+
+    let scrutinee_val = super::expr::lower(cg, scrutinee)?;
+    let llvm_result_ty = cg.type_mapper.map(result_ty)?;
+
+    let current_fn = cg
+        .builder
+        .get_insert_block()
+        .and_then(|b| b.get_parent())
+        .ok_or_else(|| CodegenError::Internal {
+            message: "match_expr: builder has no enclosing function".into(),
+        })?;
+
+    let merge_bb = cg.context.append_basic_block(current_fn, "match.merge");
+    let merge_alloca = cg
+        .builder
+        .build_alloca(llvm_result_ty, "match.slot")
+        .map_err(llvm_err)?;
+    cg.builder
+        .build_store(merge_alloca, zero_of(llvm_result_ty))
+        .map_err(llvm_err)?;
+
+    for (i, arm) in arms.iter().enumerate() {
+        let arm_body_bb = cg
+            .context
+            .append_basic_block(current_fn, &format!("match.arm{}", i));
+        let next_bb = cg
+            .context
+            .append_basic_block(current_fn, &format!("match.next{}", i));
+
+        // Pattern → predicate.
+        let matches: inkwell::values::IntValue<'ctx> = match &arm.pattern {
+            Pattern::Wildcard | Pattern::Binding(_) => cg.context.bool_type().const_int(1, false),
+            Pattern::Literal(expr) => match &expr.kind {
+                Ast::IntLiteral(n) => {
+                    let sv = scrutinee_val.into_int_value();
+                    let lit = sv.get_type().const_int(*n as u64, true);
+                    cg.builder
+                        .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, "match.eq")
+                        .map_err(llvm_err)?
+                }
+                Ast::BoolLiteral(b) => {
+                    let sv = scrutinee_val.into_int_value();
+                    let lit = sv.get_type().const_int(*b as u64, false);
+                    cg.builder
+                        .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, "match.eq")
+                        .map_err(llvm_err)?
+                }
+                Ast::CharLiteral(c) => {
+                    let sv = scrutinee_val.into_int_value();
+                    let lit = sv.get_type().const_int(*c as u64, false);
+                    cg.builder
+                        .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, "match.eq")
+                        .map_err(llvm_err)?
+                }
+                _ => cg.context.bool_type().const_int(0, false),
+            },
+            // Variant / Range / Or patterns not yet implemented —
+            // they fall through to the next arm.
+            _ => cg.context.bool_type().const_int(0, false),
+        };
+
+        cg.builder
+            .build_conditional_branch(matches, arm_body_bb, next_bb)
+            .map_err(llvm_err)?;
+
+        // Arm body: evaluate, store, branch to merge.
+        cg.builder.position_at_end(arm_body_bb);
+        let body_val = super::expr::lower(cg, &arm.body)?;
+        cg.builder
+            .build_store(merge_alloca, body_val)
+            .map_err(llvm_err)?;
+        cg.builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(llvm_err)?;
+
+        // Continue pattern cascade in the next block.
+        cg.builder.position_at_end(next_bb);
+    }
+
+    // Fall-through: no arm matched. Leave the pre-initialized zero
+    // in the slot and branch to merge.
+    cg.builder
+        .build_unconditional_branch(merge_bb)
+        .map_err(llvm_err)?;
+
+    cg.builder.position_at_end(merge_bb);
+    cg.builder
+        .build_load(llvm_result_ty, merge_alloca, "match.val")
+        .map_err(llvm_err)
+}
+
+fn zero_of(ty: inkwell::types::BasicTypeEnum) -> BasicValueEnum {
+    match ty {
         inkwell::types::BasicTypeEnum::IntType(it) => it.const_zero().into(),
         inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_zero().into(),
         inkwell::types::BasicTypeEnum::PointerType(pt) => pt.const_null().into(),
         inkwell::types::BasicTypeEnum::ArrayType(at) => at.const_zero().into(),
         inkwell::types::BasicTypeEnum::StructType(st) => st.const_zero().into(),
         inkwell::types::BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
-    })
+    }
 }
 
 /// `Lambda(LambdaId)` — placeholder: return a null pointer.
@@ -218,28 +320,73 @@ pub(super) fn lambda<'ctx>(
         .into())
 }
 
-/// `free(expr)` statement — lower the expression for side effects;
-/// the real `free(ptr)` runtime call will plug in when that FFI is
-/// reachable from hir_codegen.
+/// `free(expr)` statement — emits a real `free(ptr)` call to the
+/// libc FFI symbol (audit §7 + C.HIR.10d). Declaration is
+/// idempotent; any non-pointer operand is coerced to a pointer
+/// via `HirType::map` (pointer-shaped HIR types all lower to the
+/// opaque LLVM ptr anyway).
 pub(super) fn free_stmt<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     operand: &HirExpr,
 ) -> Result<(), CodegenError> {
-    let _ = super::expr::lower(cg, operand)?;
+    let v = super::expr::lower(cg, operand)?;
+    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
+    let free_fn = match cg.module.get_function("free") {
+        Some(f) => f,
+        None => {
+            let fn_type = cg.context.void_type().fn_type(
+                &[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)],
+                false,
+            );
+            cg.module.add_function("free", fn_type, None)
+        }
+    };
+    let arg = match v {
+        inkwell::values::BasicValueEnum::PointerValue(p) => p,
+        other => {
+            // Non-pointer operand shouldn't happen in well-typed
+            // HIR, but fall back to a null cast to keep the module
+            // verifiable.
+            let _ = other;
+            ptr_ty.const_null()
+        }
+    };
+    cg.builder
+        .build_call(free_fn, &[arg.into()], "free.call")
+        .map_err(llvm_err)?;
     Ok(())
 }
 
-/// `throw expr` — MVP: lower the expression then emit `unreachable`
-/// so the function is well-formed. The real unwind is a runtime
-/// call.
+/// `throw expr` — emits a real `axle_throw(exc)` runtime call
+/// followed by an `unreachable` (audit §7 + C.HIR.10f). The
+/// runtime is responsible for unwinding to the enclosing
+/// try/catch landing pad. For now the HIR codegen emits the
+/// call and terminates the block; proper landing-pad wiring
+/// lands with C.HIR.10f's extension for try-catch.
 pub(super) fn throw_stmt<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     value: &HirExpr,
 ) -> Result<(), CodegenError> {
-    let _ = super::expr::lower(cg, value)?;
+    let v = super::expr::lower(cg, value)?;
+    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
+    let throw_fn = match cg.module.get_function("axle_throw") {
+        Some(f) => f,
+        None => {
+            let fn_type = cg.context.void_type().fn_type(
+                &[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)],
+                false,
+            );
+            cg.module.add_function("axle_throw", fn_type, None)
+        }
+    };
+    let arg = match v {
+        inkwell::values::BasicValueEnum::PointerValue(p) => p,
+        _ => ptr_ty.const_null(),
+    };
     cg.builder
-        .build_unreachable()
+        .build_call(throw_fn, &[arg.into()], "throw.call")
         .map_err(llvm_err)?;
+    cg.builder.build_unreachable().map_err(llvm_err)?;
     Ok(())
 }
 

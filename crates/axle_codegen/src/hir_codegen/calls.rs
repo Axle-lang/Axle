@@ -35,10 +35,47 @@ pub(super) fn lower_call<'ctx>(
             lower_llvm_call(cg, fn_val, args, result_ty)
         }
         HirCallTarget::Builtin(id) => super::builtins::lower_builtin_call(cg, *id, args),
-        other => Err(CodegenError::Internal {
+        HirCallTarget::Method { class, method } => {
+            // Resolve the concrete FunctionId via the class's method
+            // table. The method table lives on `HirCodegen.method_tables`
+            // (populated at compile start from `HirTypeDef::Class.methods`);
+            // `MethodId.0` is the position in that vec.
+            let methods = cg
+                .method_tables
+                .get(&class.0)
+                .ok_or_else(|| CodegenError::Internal {
+                    message: format!("method table for TypeId({}) missing", class.0),
+                })?;
+            let fn_id = *methods
+                .get(method.0 as usize)
+                .ok_or_else(|| CodegenError::Internal {
+                    message: format!(
+                        "MethodId({}) out of range on TypeId({}) (class has {} methods)",
+                        method.0,
+                        class.0,
+                        methods.len(),
+                    ),
+                })?;
+            let fn_val = *cg.functions.get(fn_id as usize).ok_or_else(|| {
+                CodegenError::Internal {
+                    message: format!(
+                        "method target FunctionId({}) not registered",
+                        fn_id
+                    ),
+                }
+            })?;
+            lower_llvm_call(cg, fn_val, args, result_ty)
+        }
+        HirCallTarget::Constructor(ty) => {
+            // `Foo(args)` as a call expression — treat as
+            // `new Foo(args)`: allocate, then let
+            // `alloc_and_construct` invoke the ctor.
+            super::mem::heap_alloc(cg, *ty, args)
+        }
+        HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => Err(CodegenError::Internal {
             message: format!(
                 "hir_codegen: call target not yet implemented: {:?}",
-                std::mem::discriminant(other)
+                std::mem::discriminant(target)
             ),
         }),
     }

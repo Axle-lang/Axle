@@ -109,8 +109,8 @@ pub(super) fn lower<'ctx>(
 
         HirExprKind::TypeCheck { .. } => super::misc::type_check(cg),
 
-        HirExprKind::Match { scrutinee, .. } => {
-            super::misc::match_expr(cg, scrutinee, &expr.ty)
+        HirExprKind::Match { scrutinee, arms } => {
+            super::misc::match_expr(cg, scrutinee, arms, &expr.ty)
         }
 
         HirExprKind::Lambda(_) => super::misc::lambda(cg),
