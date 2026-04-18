@@ -18,13 +18,17 @@
 //! Expressions, statements, user types, and runtime wiring come
 //! in the subsequent C.HIR.x commits.
 
+pub mod expr;
 pub mod functions;
+pub mod stmt;
 pub mod types;
 
 use crate::error::CodegenError;
 use axle_hir::HirProgram;
 use inkwell::context::Context;
 use inkwell::module::Module;
+use inkwell::values::{GlobalValue, PointerValue};
+use std::collections::HashMap;
 
 /// Compile an HIR program into a fresh LLVM module.
 ///
@@ -48,6 +52,17 @@ pub(crate) struct HirCodegen<'ctx> {
     pub(crate) builder: inkwell::builder::Builder<'ctx>,
     pub(crate) type_mapper: types::HirTypeMapper<'ctx>,
     pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
+    /// Interned string literals from the current `HirProgram`.
+    /// Duplicated out of the HIR so the expr walker can read by
+    /// index without a borrow of the full program.
+    pub(crate) strings: Vec<String>,
+    /// Lazily-allocated LLVM globals backing string literals,
+    /// keyed by `StringId.0`.
+    pub(crate) string_globals: HashMap<u32, GlobalValue<'ctx>>,
+    /// `LocalId.0` → alloca pointer, populated per-function.
+    pub(crate) locals: HashMap<u32, PointerValue<'ctx>>,
+    /// `ParamId.0` → alloca pointer, populated at function entry.
+    pub(crate) params: HashMap<u32, PointerValue<'ctx>>,
 }
 
 impl<'ctx> HirCodegen<'ctx> {
@@ -61,6 +76,10 @@ impl<'ctx> HirCodegen<'ctx> {
             builder,
             type_mapper,
             functions: Vec::new(),
+            strings: Vec::new(),
+            string_globals: HashMap::new(),
+            locals: HashMap::new(),
+            params: HashMap::new(),
         }
     }
 
@@ -74,6 +93,10 @@ impl<'ctx> HirCodegen<'ctx> {
     /// 3. emit bodies.
     pub(crate) fn compile(&mut self, hir: &HirProgram) -> Result<(), Vec<CodegenError>> {
         let mut errors = Vec::new();
+
+        // Seed the string pool once per program so the expr walker
+        // can resolve `StringLiteral(id)` by index.
+        self.strings = hir.strings.clone();
 
         for f in &hir.functions {
             if let Err(e) = functions::declare(self, f) {

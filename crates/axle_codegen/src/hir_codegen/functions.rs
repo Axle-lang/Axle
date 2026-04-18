@@ -10,10 +10,10 @@
 //! `main`, `ret void` for a `Unit` return, `ret <zero-of-T>` for
 //! anything else. Real body lowering lands in C.HIR.1.
 
-use super::types;
+use super::stmt;
 use super::HirCodegen;
 use crate::error::CodegenError;
-use axle_hir::{HirFunction, HirType};
+use axle_hir::{HirFunction, HirParameter, HirType};
 
 /// Register the LLVM function for a `HirFunction`. Stores the
 /// resulting `FunctionValue` in `HirCodegen.functions`, indexed by
@@ -30,7 +30,10 @@ pub(super) fn declare<'ctx>(
     Ok(())
 }
 
-/// Emit the body of the `index`-th function. Stubs today.
+/// Emit the body of the `index`-th function. Walks `f.body.stmts`,
+/// handles the trailing `result` expression (invariant I11), and
+/// inserts a fallback terminator when the body doesn't explicitly
+/// return.
 pub(super) fn emit_body<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     index: usize,
@@ -40,11 +43,57 @@ pub(super) fn emit_body<'ctx>(
     let entry = cg.context.append_basic_block(llvm_fn, "entry");
     cg.builder.position_at_end(entry);
 
-    // C.HIR.0 stub: return a zero value matching the effective
-    // return type. Real lowering of `f.body` comes in C.HIR.1.
+    // Reset per-function state.
+    cg.locals.clear();
+    cg.params.clear();
+
+    bind_parameters(cg, llvm_fn, &f.params)?;
+
+    // Lower the body.
+    stmt::lower_block(cg, &f.body)?;
+
+    // Insert a fallback terminator if the body didn't branch/return.
+    if current_block_is_terminated(cg) {
+        return Ok(());
+    }
     let effective_return = effective_return_type(f);
     emit_default_return(cg, &effective_return)?;
     Ok(())
+}
+
+fn bind_parameters<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    llvm_fn: inkwell::values::FunctionValue<'ctx>,
+    params: &[HirParameter],
+) -> Result<(), CodegenError> {
+    for (i, p) in params.iter().enumerate() {
+        let llvm_ty = cg.type_mapper.map(&p.ty)?;
+        let alloca = cg
+            .builder
+            .build_alloca(llvm_ty, &p.name)
+            .map_err(|e| CodegenError::LlvmError {
+                message: e.to_string(),
+            })?;
+        let incoming = llvm_fn.get_nth_param(i as u32).ok_or_else(|| {
+            CodegenError::Internal {
+                message: format!("param index {} missing on LLVM function", i),
+            }
+        })?;
+        cg.builder
+            .build_store(alloca, incoming)
+            .map_err(|e| CodegenError::LlvmError {
+                message: e.to_string(),
+            })?;
+        cg.params.insert(p.id.0, alloca);
+    }
+    Ok(())
+}
+
+fn current_block_is_terminated<'ctx>(cg: &HirCodegen<'ctx>) -> bool {
+    cg.builder
+        .get_insert_block()
+        .and_then(|b| b.get_terminator())
+        .is_some()
 }
 
 /// `fn main : void` / `: inferred` is promoted to `int main()` so
@@ -144,5 +193,114 @@ mod tests {
         let noop = module.get_function("noop").expect("noop defined");
         // Non-main + Unit return stays void.
         assert!(noop.get_type().get_return_type().is_none());
+    }
+
+    // -- C.HIR.1 — exercising expression + statement lowering. --
+
+    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind};
+
+    fn fn_with_body(name: &str, ret: HirType, body: HirBlock) -> HirFunction {
+        HirFunction {
+            id: axle_hir::FunctionId::new(0),
+            name: name.to_string(),
+            params: vec![],
+            return_type: ret,
+            body,
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        }
+    }
+
+    fn int_literal(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    #[test]
+    fn main_returning_42_produces_valid_ir() {
+        let ctx = Context::create();
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(int_literal(42))),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_with_body("main", HirType::I32, body));
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+    }
+
+    #[test]
+    fn let_and_load_roundtrip_compiles() {
+        // fn f() : i32 { let x : i32 = 7; return x; }
+        let ctx = Context::create();
+        let local = axle_hir::LocalId::new(0);
+        let stmts = vec![
+            HirStmt::new(
+                HirStmtKind::VariableDecl {
+                    local,
+                    name: "x".into(),
+                    ty: HirType::I32,
+                    init: Some(int_literal(7)),
+                    mutability: axle_ast::Mutability::Mutable,
+                },
+                Span::dummy(),
+            ),
+            HirStmt::new(
+                HirStmtKind::Return(Some(HirExpr::new(
+                    HirNodeId::new(1),
+                    Span::dummy(),
+                    HirType::I32,
+                    HirExprKind::Local(local),
+                ))),
+                Span::dummy(),
+            ),
+        ];
+        let body = HirBlock::new(stmts, Span::dummy());
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_with_body("f", HirType::I32, body));
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+    }
+
+    #[test]
+    fn param_passthrough_compiles() {
+        // fn id(x: i32) : i32 { return x; }
+        let ctx = Context::create();
+        let param_id = axle_hir::ParamId::new(0);
+        let param = axle_hir::HirParameter {
+            id: param_id,
+            name: "x".into(),
+            ty: HirType::I32,
+            ownership: axle_ast::OwnershipKind::default(),
+            span: Span::dummy(),
+        };
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::I32,
+                    HirExprKind::Param(param_id),
+                ))),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        let mut f = fn_with_body("id", HirType::I32, body);
+        f.params = vec![param];
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
     }
 }

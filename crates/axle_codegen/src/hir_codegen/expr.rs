@@ -1,0 +1,149 @@
+//! HIR expression lowering.
+//!
+//! C.HIR.1 scope — leaf expressions only:
+//! `IntLiteral`, `FloatLiteral`, `BoolLiteral`, `CharLiteral`,
+//! `StringLiteral`, `NullLiteral`, `Local`, `Param`.
+//!
+//! Every other `HirExprKind` variant returns a TODO error so the
+//! builder never silently produces bad IR.
+
+use super::HirCodegen;
+use crate::error::CodegenError;
+use axle_hir::{HirExpr, HirExprKind, HirType};
+use inkwell::values::BasicValueEnum;
+
+/// Lower a `HirExpr` into an LLVM value.
+pub(super) fn lower<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    expr: &HirExpr,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    match &expr.kind {
+        HirExprKind::IntLiteral(v) => lower_int_literal(cg, *v, &expr.ty),
+        HirExprKind::FloatLiteral(v) => lower_float_literal(cg, *v, &expr.ty),
+        HirExprKind::BoolLiteral(b) => Ok(cg
+            .context
+            .bool_type()
+            .const_int(*b as u64, false)
+            .into()),
+        HirExprKind::CharLiteral(c) => Ok(cg
+            .context
+            .i32_type()
+            .const_int(*c as u64, false)
+            .into()),
+        HirExprKind::StringLiteral(id) => lower_string_literal(cg, id.0),
+        HirExprKind::NullLiteral => Ok(cg
+            .context
+            .ptr_type(inkwell::AddressSpace::default())
+            .const_null()
+            .into()),
+
+        HirExprKind::Local(id) => load_local(cg, id.0, &expr.ty),
+        HirExprKind::Param(id) => load_param(cg, id.0, &expr.ty),
+
+        _ => Err(CodegenError::Internal {
+            message: format!(
+                "hir_codegen: expression variant not yet implemented ({:?})",
+                std::mem::discriminant(&expr.kind)
+            ),
+        }),
+    }
+}
+
+fn lower_int_literal<'ctx>(
+    cg: &HirCodegen<'ctx>,
+    value: i64,
+    ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let int_ty = match ty {
+        HirType::I8 => cg.context.i8_type(),
+        HirType::I16 => cg.context.i16_type(),
+        HirType::I32 => cg.context.i32_type(),
+        HirType::I64 => cg.context.i64_type(),
+        other => {
+            return Err(CodegenError::Internal {
+                message: format!("IntLiteral with non-integer HirType: {:?}", other),
+            })
+        }
+    };
+    Ok(int_ty.const_int(value as u64, true).into())
+}
+
+fn lower_float_literal<'ctx>(
+    cg: &HirCodegen<'ctx>,
+    value: f64,
+    ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let float_ty = match ty {
+        HirType::F32 => cg.context.f32_type(),
+        HirType::F64 => cg.context.f64_type(),
+        other => {
+            return Err(CodegenError::Internal {
+                message: format!("FloatLiteral with non-float HirType: {:?}", other),
+            })
+        }
+    };
+    Ok(float_ty.const_float(value).into())
+}
+
+fn lower_string_literal<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    id: u32,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if let Some(g) = cg.string_globals.get(&id) {
+        return Ok(g.as_pointer_value().into());
+    }
+    let s = cg
+        .strings
+        .get(id as usize)
+        .ok_or_else(|| CodegenError::Internal {
+            message: format!("string id {} out of range", id),
+        })?
+        .clone();
+    let bytes = std::ffi::CString::new(s.as_bytes())
+        .map_err(|e| CodegenError::Internal {
+            message: format!("interior NUL in string literal: {}", e),
+        })?;
+    let name = format!(".str.{}", id);
+    let global = cg.builder.build_global_string_ptr(
+        bytes.to_str().unwrap_or(""),
+        &name,
+    ).map_err(|e| CodegenError::LlvmError { message: e.to_string() })?;
+    cg.string_globals.insert(id, global);
+    Ok(global.as_pointer_value().into())
+}
+
+fn load_local<'ctx>(
+    cg: &HirCodegen<'ctx>,
+    id: u32,
+    ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let ptr = cg.locals.get(&id).copied().ok_or_else(|| {
+        CodegenError::Internal {
+            message: format!("hir_codegen: LocalId({}) not bound", id),
+        }
+    })?;
+    let llvm_ty = cg.type_mapper.map(ty)?;
+    cg.builder
+        .build_load(llvm_ty, ptr, &format!("load.local.{}", id))
+        .map_err(|e| CodegenError::LlvmError {
+            message: e.to_string(),
+        })
+}
+
+fn load_param<'ctx>(
+    cg: &HirCodegen<'ctx>,
+    id: u32,
+    ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let ptr = cg.params.get(&id).copied().ok_or_else(|| {
+        CodegenError::Internal {
+            message: format!("hir_codegen: ParamId({}) not bound", id),
+        }
+    })?;
+    let llvm_ty = cg.type_mapper.map(ty)?;
+    cg.builder
+        .build_load(llvm_ty, ptr, &format!("load.param.{}", id))
+        .map_err(|e| CodegenError::LlvmError {
+            message: e.to_string(),
+        })
+}
