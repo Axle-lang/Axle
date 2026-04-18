@@ -13,6 +13,7 @@
 //! running unchanged; nothing calls `build_hir` from production
 //! code yet.
 
+pub mod builtins;
 pub mod ctx;
 pub mod expr;
 pub mod function;

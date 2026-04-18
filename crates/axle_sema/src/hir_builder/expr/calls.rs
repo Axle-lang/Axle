@@ -8,6 +8,7 @@
 //! follow-up session will replace the placeholders with true lookups
 //! once the tables exist on `HirProgram`.
 
+use super::super::builtins;
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
@@ -20,21 +21,26 @@ pub fn function_call(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    // Prefer looking the callee up by name: `Identifier(name)` is
-    // by far the common case (`foo(x)`) and maps straight to a
-    // `FunctionId`. Anything more exotic (lambda in a variable,
-    // `obj.field(x)` routed through FieldAccess + call, …) stays
-    // on a placeholder FunctionId(0) — walking the callee still
-    // lowers any side-expressions for diagnostics.
-    let function_id = match &callee.kind {
-        ExpressionKind::Identifier(name) => ctx
-            .functions_by_name
-            .get(name)
-            .copied()
-            .unwrap_or(FunctionId::new(0)),
+    // Priority for resolving a callee named `name`:
+    //   1. Builtin (print, println, exit, sleep, now) — wins first
+    //      because user programs can't shadow them.
+    //   2. User function (top-level or method mangled).
+    //   3. Otherwise fall back to `FunctionId(0)` so the tree is
+    //      still well-formed; the legacy passes still catch the
+    //      real "unknown function" diagnostic.
+    let target = match &callee.kind {
+        ExpressionKind::Identifier(name) => {
+            if let Some(id) = builtins::lookup(name) {
+                HirCallTarget::Builtin(id)
+            } else if let Some(id) = ctx.functions_by_name.get(name).copied() {
+                HirCallTarget::Function(id)
+            } else {
+                HirCallTarget::Function(FunctionId::new(0))
+            }
+        }
         _ => {
             let _ = convert_expression(ctx, callee);
-            FunctionId::new(0)
+            HirCallTarget::Function(FunctionId::new(0))
         }
     };
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
@@ -43,7 +49,7 @@ pub fn function_call(
         span,
         HirType::Unit,
         HirExprKind::Call {
-            target: HirCallTarget::Function(function_id),
+            target,
             args: hir_args,
         },
     )
