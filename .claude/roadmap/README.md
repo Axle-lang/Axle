@@ -24,20 +24,23 @@ for the phase you need to continue.
   behaviourally-vapid placeholders. See
   [`codegen-bascule.md`](codegen-bascule.md).
 
-- **Stdlib refonte** — **9 of 13 audit phases done.** 13
-  commits. Everything reachable without the codegen bascule is
-  landed: `axle_stdlib_macros` crate, directory reorg, **79
+- **Stdlib refonte** — **13 of 13 audit phases wired.** 17
+  commits. Every audit §16 phase has a working implementation:
+  `axle_stdlib_macros` crate, directory reorg, **79
   `__axle_stdlib_*` FFI symbols** exported in the staticlib
   (prelude + io/net/concurrent class methods via a handle-table
   registry), `build.rs` with enumerate + parse + FFI coherence
-  validator, `StdlibMetadata` serde type-contract, `SemaCtx`
-  consumes metadata (inline fallback until S.7 produces a real
-  blob), `Visibility::Private` + `__`-prefix + prelude-shadow
-  rules enforced. The four remaining phases (S.7 bitcode
-  emission, S.10 real FFI signatures in codegen, S.11 bitcode
-  linking, S.13 Classes 2+3 lowering consumption, S.14
-  hardcode deletion) all gate on codegen bascule progress
-  (C.HIR.10+). See [`stdlib-refonte.md`](stdlib-refonte.md).
+  validator, serde `StdlibMetadata` type-contract, `SemaCtx`
+  consumes metadata (inline fallback), `Visibility::Private` +
+  `__`-prefix + prelude-shadow rules enforced, real FFI
+  signatures for the prelude in the legacy codegen, HIR codegen
+  emits a real `__string_concat` call, `Compiler::compile_hir_to_bitcode`
+  + `link_with_stdlib` for the full bitcode → merged-bitcode
+  pipeline, shared FFI mangler in
+  `axle_common::abi::stdlib_symbol`. Only **S.14** (deletion of
+  the legacy hardcoded catalog) remains — blocked on the
+  codegen bascule flipping the HIR path into production
+  (C.HIR.12). See [`stdlib-refonte.md`](stdlib-refonte.md).
 
 - **Workspace health**: 51 test suites green, zero regression
   throughout the migration. Legacy AST codegen is untouched and
