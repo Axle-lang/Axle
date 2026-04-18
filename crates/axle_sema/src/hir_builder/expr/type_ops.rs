@@ -48,17 +48,23 @@ pub fn type_check(
     span: Span,
 ) -> HirExpr {
     let source = convert_expression(ctx, inner);
-    // The HIR variant expects a TypeId, but we don't have real name
-    // resolution yet. MVP: placeholder TypeId(0); still resolve the
-    // AST type so we observe diagnostics (e.g. Inferred leak).
-    let _resolved = resolve_type(ctx, against, span);
+    // `TypeCheck.against` is a `TypeId`, so we resolve the AST type
+    // and pull out the underlying user id when possible. Primitive
+    // or structural targets (`x is i32`, `x is (int, int)`) don't
+    // map to a `TypeId` — those stay on the placeholder, and the
+    // legacy passes already report that shape as a type error.
+    let resolved = resolve_type(ctx, against, span);
+    let against_id = match resolved {
+        HirType::User(id) => id,
+        _ => TypeId::new(0),
+    };
     HirExpr::new(
         ctx.alloc_hir_node_id(),
         span,
         HirType::Bool,
         HirExprKind::TypeCheck {
             expr: Box::new(source),
-            against: TypeId::new(0),
+            against: against_id,
             negated,
         },
     )
