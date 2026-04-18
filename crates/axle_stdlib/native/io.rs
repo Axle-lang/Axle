@@ -43,6 +43,343 @@ fn __axle_stdlib_io___string_concat(a: AxleString, b: AxleString) -> AxleString 
     s.push_str(b.as_str());
     AxleString::from_rust(s)
 }
+
+// ============================================================================
+// Class methods — handle-table FFI (audit §4.5, §8)
+// ============================================================================
+//
+// Every `native fn` declared on a class in `axle/io.axle` has a
+// corresponding `__axle_stdlib_io_<Class>_<method>` wrapper here.
+// The Axle side passes an `i32` handle registered in
+// `crate::native::handles`; the wrapper looks the real Rust
+// object up and delegates to the existing helper `impl`s.
+//
+// Functions declared `throws` on the Axle side take an
+// `out: *mut T` and `err: *mut AxleException` tail pair and
+// return `bool` (true = success, false = exception pending) —
+// matching the out-param ABI from §8.5.
+
+use crate::native::handles;
+use crate::native::marshal::AxleException;
+
+// --- File -------------------------------------------------------------------
+
+/// `File` factory — `fileNew(path) : File`. Registers a fresh
+/// `File` and returns its handle. `0` signals allocation failure
+/// (impossible today, but reserved by the registry).
+#[axle_native]
+fn __axle_stdlib_io_File_new(path: AxleString) -> i32 {
+    handles::register(File::new(path.as_str()))
+}
+
+#[axle_native]
+fn __axle_stdlib_io_File_exists(handle: i32) -> bool {
+    handles::with::<File, bool>(handle, |f| f.exists()).unwrap_or(false)
+}
+
+#[axle_native]
+fn __axle_stdlib_io_File_length(handle: i32, out: *mut i64, err: *mut AxleException) -> bool {
+    let Some(res) = handles::with::<File, AxleResult<u64>>(handle, |f| f.len()) else {
+        unsafe { *err = AxleException::io_exception("invalid File handle") };
+        return false;
+    };
+    match res {
+        Ok(len) => {
+            unsafe { *out = len as i64 };
+            true
+        }
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_io_File_delete(handle: i32, err: *mut AxleException) -> bool {
+    let Some(res) = handles::with::<File, AxleResult<()>>(handle, |f| f.delete()) else {
+        unsafe { *err = AxleException::io_exception("invalid File handle") };
+        return false;
+    };
+    match res {
+        Ok(()) => true,
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_io_File_readAll(
+    handle: i32,
+    out: *mut AxleString,
+    err: *mut AxleException,
+) -> bool {
+    let Some(res) = handles::with::<File, AxleResult<String>>(handle, |f| f.read_all()) else {
+        unsafe { *err = AxleException::io_exception("invalid File handle") };
+        return false;
+    };
+    match res {
+        Ok(s) => {
+            unsafe { *out = AxleString::from_rust(s) };
+            true
+        }
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_io_File_writeAll(
+    handle: i32,
+    content: AxleString,
+    err: *mut AxleException,
+) -> bool {
+    let Some(res) =
+        handles::with::<File, AxleResult<()>>(handle, |f| f.write_all(content.as_str()))
+    else {
+        unsafe { *err = AxleException::io_exception("invalid File handle") };
+        return false;
+    };
+    match res {
+        Ok(()) => true,
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+// --- BufferedReader ---------------------------------------------------------
+
+#[axle_native]
+fn __axle_stdlib_io_BufferedReader_new(path: AxleString) -> i32 {
+    // The `inner : i32` field on the Axle side is historically a
+    // stream handle; to keep the FFI real we instead build a
+    // `BufferedReader` over the named file and return its handle.
+    let file = File::new(path.as_str());
+    match file.reader() {
+        Ok(br) => handles::register(br),
+        Err(_) => 0,
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_io_BufferedReader_readLine(
+    handle: i32,
+    out: *mut AxleString,
+    err: *mut AxleException,
+) -> bool {
+    let Some(res) = handles::with::<BufferedReader, AxleResult<Option<String>>>(handle, |br| {
+        br.read_line()
+    }) else {
+        unsafe { *err = AxleException::io_exception("invalid BufferedReader handle") };
+        return false;
+    };
+    match res {
+        Ok(Some(s)) => {
+            unsafe { *out = AxleString::from_rust(s) };
+            true
+        }
+        Ok(None) => {
+            // EOF — surface as an empty string to preserve the
+            // Axle-visible `string` return type.
+            unsafe { *out = AxleString::from_rust(String::new()) };
+            true
+        }
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_io_BufferedReader_readAll(
+    handle: i32,
+    out: *mut AxleString,
+    err: *mut AxleException,
+) -> bool {
+    let Some(res) =
+        handles::with::<BufferedReader, AxleResult<String>>(handle, |br| br.read_all())
+    else {
+        unsafe { *err = AxleException::io_exception("invalid BufferedReader handle") };
+        return false;
+    };
+    match res {
+        Ok(s) => {
+            unsafe { *out = AxleString::from_rust(s) };
+            true
+        }
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_io_BufferedReader_close(handle: i32, _err: *mut AxleException) -> bool {
+    handles::release(handle);
+    true
+}
+
+// --- BufferedWriter ---------------------------------------------------------
+
+#[axle_native]
+fn __axle_stdlib_io_BufferedWriter_new(path: AxleString) -> i32 {
+    let file = File::new(path.as_str());
+    match file.writer(false) {
+        Ok(bw) => handles::register(bw),
+        Err(_) => 0,
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_io_BufferedWriter_writeString(
+    handle: i32,
+    content: AxleString,
+    err: *mut AxleException,
+) -> bool {
+    let Some(res) = handles::with::<BufferedWriter, AxleResult<()>>(handle, |bw| {
+        bw.write_string(content.as_str())
+    }) else {
+        unsafe { *err = AxleException::io_exception("invalid BufferedWriter handle") };
+        return false;
+    };
+    match res {
+        Ok(()) => true,
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_io_BufferedWriter_writeLine(
+    handle: i32,
+    content: AxleString,
+    err: *mut AxleException,
+) -> bool {
+    let Some(res) = handles::with::<BufferedWriter, AxleResult<()>>(handle, |bw| {
+        bw.write_line(content.as_str())
+    }) else {
+        unsafe { *err = AxleException::io_exception("invalid BufferedWriter handle") };
+        return false;
+    };
+    match res {
+        Ok(()) => true,
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_io_BufferedWriter_flush(handle: i32, err: *mut AxleException) -> bool {
+    let Some(res) =
+        handles::with::<BufferedWriter, AxleResult<()>>(handle, |bw| bw.flush())
+    else {
+        unsafe { *err = AxleException::io_exception("invalid BufferedWriter handle") };
+        return false;
+    };
+    match res {
+        Ok(()) => true,
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_io_BufferedWriter_close(handle: i32, _err: *mut AxleException) -> bool {
+    handles::release(handle);
+    true
+}
+
+// --- PrintWriter ------------------------------------------------------------
+
+#[axle_native]
+fn __axle_stdlib_io_PrintWriter_new() -> i32 {
+    handles::register(PrintWriter::new())
+}
+
+#[axle_native]
+fn __axle_stdlib_io_PrintWriter_print(
+    handle: i32,
+    text: AxleString,
+    err: *mut AxleException,
+) -> bool {
+    let Some(res) = handles::with::<PrintWriter, AxleResult<()>>(handle, |pw| {
+        pw.print(text.as_str())
+    }) else {
+        unsafe { *err = AxleException::io_exception("invalid PrintWriter handle") };
+        return false;
+    };
+    match res {
+        Ok(()) => true,
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_io_PrintWriter_println(
+    handle: i32,
+    text: AxleString,
+    err: *mut AxleException,
+) -> bool {
+    let Some(res) = handles::with::<PrintWriter, AxleResult<()>>(handle, |pw| {
+        pw.println(text.as_str())
+    }) else {
+        unsafe { *err = AxleException::io_exception("invalid PrintWriter handle") };
+        return false;
+    };
+    match res {
+        Ok(()) => true,
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_io_PrintWriter_printf(
+    handle: i32,
+    format: AxleString,
+    err: *mut AxleException,
+) -> bool {
+    // Treat `printf` as `print` — variadic arg packing is a runtime
+    // feature that arrives with the full marshalling refonte.
+    let Some(res) = handles::with::<PrintWriter, AxleResult<()>>(handle, |pw| {
+        pw.print(format.as_str())
+    }) else {
+        unsafe { *err = AxleException::io_exception("invalid PrintWriter handle") };
+        return false;
+    };
+    match res {
+        Ok(()) => true,
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_io_PrintWriter_close(handle: i32, _err: *mut AxleException) -> bool {
+    handles::release(handle);
+    true
+}
 use std::fs;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};

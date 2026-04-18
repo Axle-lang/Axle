@@ -11,6 +11,7 @@
 pub mod collections;
 pub mod concurrent;
 pub mod errors;
+pub mod handles;
 pub mod io;
 pub mod marshal;
 pub mod net;
