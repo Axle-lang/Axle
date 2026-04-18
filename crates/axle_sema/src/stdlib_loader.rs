@@ -28,12 +28,17 @@ impl StdlibLoader {
         }
     }
 
-    /// Resolve stdlib directory: AXLE_STDLIB_DIR env var → fallback to crates/axle_stdlib/src
+    /// Resolve stdlib directory: AXLE_STDLIB_DIR env var → fallback
+    /// to `crates/axle_stdlib/axle`.
+    ///
+    /// Layout reflects audit `AXLE_STDLIB_REFONTE.md` §4.2: the
+    /// `.axle` sources live under `crates/axle_stdlib/axle/`,
+    /// separated from the Rust impls under `crates/axle_stdlib/native/`.
     fn resolve_stdlib_dir() -> PathBuf {
         if let Ok(dir) = std::env::var("AXLE_STDLIB_DIR") {
             return PathBuf::from(dir);
         }
-        PathBuf::from("crates/axle_stdlib/src")
+        PathBuf::from("crates/axle_stdlib/axle")
     }
 
     /// Resolve "std/io" → PathBuf to io.axle file
