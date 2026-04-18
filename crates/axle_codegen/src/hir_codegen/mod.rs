@@ -23,9 +23,11 @@ pub mod assignment;
 pub mod calls;
 pub mod casts;
 pub mod control;
+pub mod decl_types;
 pub mod expr;
 pub mod functions;
 pub mod logic;
+pub mod mem;
 pub mod ops;
 pub mod stmt;
 pub mod types;
@@ -115,6 +117,12 @@ impl<'ctx> HirCodegen<'ctx> {
         // Seed the string pool once per program so the expr walker
         // can resolve `StringLiteral(id)` by index.
         self.strings = hir.strings.clone();
+
+        // Pass 0 — declare LLVM struct types for every user type.
+        if let Err(e) = decl_types::declare_all(self, hir) {
+            errors.push(e);
+            return Err(errors);
+        }
 
         for f in &hir.functions {
             if let Err(e) = functions::declare(self, f) {

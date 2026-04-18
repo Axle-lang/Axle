@@ -114,13 +114,16 @@ impl<'ctx> HirTypeMapper<'ctx> {
         })
     }
 
-    #[allow(dead_code)]
     pub(crate) fn register_user_type(
         &mut self,
         id: u32,
         st: inkwell::types::StructType<'ctx>,
     ) {
         self.user_types.insert(id, st);
+    }
+
+    pub(crate) fn user_type(&self, id: u32) -> Option<inkwell::types::StructType<'ctx>> {
+        self.user_types.get(&id).copied()
     }
 
     #[allow(dead_code)]

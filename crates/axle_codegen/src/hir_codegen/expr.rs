@@ -80,6 +80,17 @@ pub(super) fn lower<'ctx>(
         HirExprKind::This => super::aggregates::this_expr(cg, &expr.ty),
         HirExprKind::ScopedPath { .. } => super::aggregates::scoped_path(cg),
 
+        HirExprKind::Field { receiver, index, origin } => {
+            super::mem::field(cg, receiver, *index, *origin, &expr.ty)
+        }
+        HirExprKind::Index { receiver, idx } => {
+            super::mem::index(cg, receiver, idx, &expr.ty)
+        }
+        HirExprKind::StructInit { ty, fields } => {
+            super::mem::struct_init(cg, *ty, fields)
+        }
+        HirExprKind::HeapAlloc { ty, args } => super::mem::heap_alloc(cg, *ty, args),
+
         HirExprKind::Error => Err(CodegenError::Internal {
             message: "hir_codegen: HirExpr::Error reached codegen".into(),
         }),
