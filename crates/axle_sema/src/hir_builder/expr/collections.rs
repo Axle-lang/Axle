@@ -49,13 +49,7 @@ pub fn index_access(
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
     let idx = convert_expression(ctx, index);
-    // Element type peel: for Array / HeapOwned<Array> / similar we
-    // would want to look through the container. MVP: carry the
-    // receiver's element type if it's an Array, else Unit.
-    let ty = match &receiver.ty {
-        HirType::Array { elem, .. } => (**elem).clone(),
-        _ => HirType::Unit,
-    };
+    let ty = peel_indexable(&receiver.ty);
     HirExpr::new(
         ctx.alloc_hir_node_id(),
         span,
@@ -65,6 +59,22 @@ pub fn index_access(
             idx: Box::new(idx),
         },
     )
+}
+
+/// Walk through pointer wrappers to find an indexable inner and
+/// return the element type. An `Array<T>` yields `T`; a
+/// `HeapOwned<Array<T>>` or similar yields the same. Anything else
+/// falls back to `Unit`.
+fn peel_indexable(ty: &HirType) -> HirType {
+    match ty {
+        HirType::Array { elem, .. } => (**elem).clone(),
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner) => peel_indexable(inner),
+        HirType::ArenaRef(inner, _) => peel_indexable(inner),
+        HirType::Nullable(inner) => peel_indexable(inner),
+        _ => HirType::Unit,
+    }
 }
 
 #[cfg(test)]

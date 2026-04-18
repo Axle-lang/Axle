@@ -368,8 +368,19 @@ mod tests {
         let helper_fn = FunctionDecl {
             name: "helper".into(),
             params: vec![],
-            return_type: AxleType::Void,
-            body: Block::empty(sp()),
+            return_type: AxleType::I64,
+            body: Block::new(
+                vec![Statement::new(
+                    StatementKind::Return(Some(Expression::new(
+                        ExpressionKind::IntLiteral(0),
+                        sp(),
+                        NodeId::new(0),
+                    ))),
+                    sp(),
+                    NodeId::new(0),
+                )],
+                sp(),
+            ),
             throws: vec![],
             is_synchronized: false,
             is_async: false,
@@ -454,6 +465,8 @@ mod tests {
             panic!();
         };
         assert_eq!(*fid, helper_id);
+        // Call's own type propagates helper's return type (I64).
+        assert_eq!(e.ty, axle_hir::HirType::I64);
     }
 
     #[test]

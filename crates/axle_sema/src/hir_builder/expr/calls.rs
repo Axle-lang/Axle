@@ -44,15 +44,40 @@ pub fn function_call(
         }
     };
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    let ty = resolve_return_type(ctx, &target);
     HirExpr::new(
         ctx.alloc_hir_node_id(),
         span,
-        HirType::Unit,
+        ty,
         HirExprKind::Call {
             target,
             args: hir_args,
         },
     )
+}
+
+/// Best-effort lookup of a call's return type.
+///
+/// For a `Function(id)` target we read `program.functions[id]`
+/// directly. This works as long as the callee has already been
+/// lowered — i.e. in program order it sits before the call site.
+/// Forward references (calling a function declared later) still
+/// land on `Unit`; sharpening those is a later pass that
+/// precomputes signatures.
+fn resolve_return_type(ctx: &SemaCtx, target: &HirCallTarget) -> HirType {
+    match target {
+        HirCallTarget::Function(id) => ctx
+            .program
+            .functions
+            .get(id.0 as usize)
+            .map(|f| f.return_type.clone())
+            .unwrap_or(HirType::Unit),
+        HirCallTarget::Method { method: _, class: _ } => HirType::Unit,
+        HirCallTarget::Builtin(_) => HirType::Unit,
+        HirCallTarget::Constructor(ty_id) => HirType::User(*ty_id),
+        HirCallTarget::Lambda(_) => HirType::Unit,
+        HirCallTarget::Import(_) => HirType::Unit,
+    }
 }
 
 pub fn method_call(
@@ -68,14 +93,20 @@ pub fn method_call(
     // primitive, array, lambda, unknown — falls back to the
     // placeholder (class=0, method=0). Codegen will emit a dispatch
     // error that matches the legacy behaviour.
-    let (class, method_id) = super::access::receiver_type_id(&receiver.ty)
-        .and_then(|id| {
-            ctx.method_tables
-                .get(&id)
-                .and_then(|m| m.get(method))
-                .map(|entry| (id, entry.method))
-        })
-        .unwrap_or((TypeId::new(0), MethodId::new(0)));
+    let resolution = super::access::receiver_type_id(&receiver.ty).and_then(|id| {
+        ctx.method_tables
+            .get(&id)
+            .and_then(|m| m.get(method))
+            .map(|entry| (id, entry.method, entry.function))
+    });
+    let (class, method_id, fn_id) = resolution
+        .unwrap_or((TypeId::new(0), MethodId::new(0), FunctionId::new(0)));
+    let ty = ctx
+        .program
+        .functions
+        .get(fn_id.0 as usize)
+        .map(|f| f.return_type.clone())
+        .unwrap_or(HirType::Unit);
     let mut hir_args = Vec::with_capacity(args.len() + 1);
     hir_args.push(receiver);
     for a in args {
@@ -84,7 +115,7 @@ pub fn method_call(
     HirExpr::new(
         ctx.alloc_hir_node_id(),
         span,
-        HirType::Unit,
+        ty,
         HirExprKind::Call {
             target: HirCallTarget::Method { class, method: method_id },
             args: hir_args,
