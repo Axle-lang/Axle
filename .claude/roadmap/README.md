@@ -24,19 +24,20 @@ for the phase you need to continue.
   behaviourally-vapid placeholders. See
   [`codegen-bascule.md`](codegen-bascule.md).
 
-- **Stdlib refonte** — **6 of 13 audit phases done** (S.1-S.4,
-  S.8, S.12). 10 commits. `axle_stdlib_macros` crate with
-  `#[axle_native]` attribute; `axle_stdlib/` reorganised into
-  `axle/` + `native/` + `prelude.toml`; **79 `__axle_stdlib_*`
-  FFI symbols** exported in the staticlib (prelude + io / net /
-  concurrent class methods via a handle-table registry);
-  `StdlibMetadata` serde type-contract in `axle_hir` as the
-  on-wire format for the future `stdlib_meta.bin`; sema now
-  refuses `__`-prefixed identifiers and prelude-shadowing
-  declarations in user code. Build pipeline (S.5/S.6), metadata
-  consumption (S.9), and the codegen-bascule-gated phases
-  (S.7/S.10/S.11) still pending. See
-  [`stdlib-refonte.md`](stdlib-refonte.md).
+- **Stdlib refonte** — **9 of 13 audit phases done.** 13
+  commits. Everything reachable without the codegen bascule is
+  landed: `axle_stdlib_macros` crate, directory reorg, **79
+  `__axle_stdlib_*` FFI symbols** exported in the staticlib
+  (prelude + io/net/concurrent class methods via a handle-table
+  registry), `build.rs` with enumerate + parse + FFI coherence
+  validator, `StdlibMetadata` serde type-contract, `SemaCtx`
+  consumes metadata (inline fallback until S.7 produces a real
+  blob), `Visibility::Private` + `__`-prefix + prelude-shadow
+  rules enforced. The four remaining phases (S.7 bitcode
+  emission, S.10 real FFI signatures in codegen, S.11 bitcode
+  linking, S.13 Classes 2+3 lowering consumption, S.14
+  hardcode deletion) all gate on codegen bascule progress
+  (C.HIR.10+). See [`stdlib-refonte.md`](stdlib-refonte.md).
 
 - **Workspace health**: 51 test suites green, zero regression
   throughout the migration. Legacy AST codegen is untouched and
