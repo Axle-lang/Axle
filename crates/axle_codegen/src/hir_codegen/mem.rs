@@ -129,37 +129,62 @@ pub(super) fn struct_init<'ctx>(
         .map_err(llvm_err)
 }
 
-/// `new Foo(args)` — MVP: allocate a heap buffer sized for the
-/// struct and zero-initialize via `alloca + store zero`. Actual
-/// constructor-call wiring (invoking `Foo::__ctor(ptr, args...)`)
-/// is the follow-up to this commit; today codegen verifies but
-/// the produced pointer isn't populated from `args`.
+/// `new Foo(args)` — allocate a heap buffer sized for the
+/// struct, zero-initialize via `alloca + store zero`, then invoke
+/// `Foo::__ctor(ptr, args...)` if the class has a registered
+/// constructor (audit §7 + C.HIR.10b). Classes without an
+/// explicit constructor (or non-class user types, like structs)
+/// skip the invoke — zero-init is all they need.
+///
+/// Storage-class refinement (`HeapOwned` vs `HeapShared` vs
+/// `StackOwned` vs `ArenaRef`) lives on the HIR type itself; the
+/// `heap_alloc` / `stack_alloc` / `arena_alloc` variants all use
+/// the same alloca lowering for now — the choice is a runtime /
+/// safety concern (Pass 6) rather than an LLVM-layout one.
 pub(super) fn heap_alloc<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     ty: TypeId,
-    _args: &[HirExpr],
+    args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    alloc_zero_init(cg, ty, "heap.alloc")
+    alloc_and_construct(cg, ty, args, "heap.alloc")
 }
 
-/// `stack Foo(args)` — same MVP as heap_alloc; the storage class
-/// choice (stack vs heap vs arena) is a sema decision that's
-/// already reflected in the emit-site variant. Codegen just needs
-/// a pointer today.
 pub(super) fn stack_alloc<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     ty: TypeId,
-    _args: &[HirExpr],
+    args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    alloc_zero_init(cg, ty, "stack.alloc")
+    alloc_and_construct(cg, ty, args, "stack.alloc")
 }
 
 pub(super) fn arena_alloc<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     ty: TypeId,
-    _args: &[HirExpr],
+    args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    alloc_zero_init(cg, ty, "arena.alloc")
+    alloc_and_construct(cg, ty, args, "arena.alloc")
+}
+
+fn alloc_and_construct<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    ty: TypeId,
+    args: &[HirExpr],
+    name: &str,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let ptr = alloc_zero_init(cg, ty, name)?;
+    if let Some(&ctor_idx) = cg.constructors.get(&ty.0) {
+        let ctor = cg.functions[ctor_idx];
+        let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+            Vec::with_capacity(args.len() + 1);
+        lowered.push(ptr.into());
+        for a in args {
+            lowered.push(super::expr::lower(cg, a)?.into());
+        }
+        cg.builder
+            .build_call(ctor, &lowered, "ctor")
+            .map_err(llvm_err)?;
+    }
+    Ok(ptr)
 }
 
 /// `malloc<T>(count)` — allocate a zero-length LLVM alloca of the
@@ -296,5 +321,105 @@ mod tests {
         hir.push_function(f);
         let ctx = Context::create();
         compile_hir_to_module(&hir, &ctx, "t").unwrap().verify().unwrap();
+    }
+
+    /// Audit §7 + C.HIR.10b — `new ClassWithCtor()` must invoke
+    /// `ClassWithCtor::__ctor(ptr)` after zero-init. The test
+    /// builds a tiny class with a constructor body, calls
+    /// `new Box(7)` from a function, and asserts the emitted IR
+    /// contains a call to `Box::__ctor`.
+    #[test]
+    fn heap_alloc_invokes_registered_constructor() {
+        use axle_hir::HirParameter;
+
+        let box_id = TypeId::new(0);
+        let mut hir = HirProgram::new();
+
+        // Type def — `class Box { value : i32 }`.
+        hir.types.push((
+            box_id,
+            HirTypeDef::Class {
+                name: "Box".into(),
+                is_abstract: false,
+                base: None,
+                interfaces: vec![],
+                fields: vec![HirField {
+                    name: "value".into(),
+                    ty: HirType::I32,
+                    span: Span::dummy(),
+                }],
+                methods: vec![],
+            },
+        ));
+
+        // Ctor `Box::__ctor(self : ptr<Box>, v : i32) { }`.
+        let ctor = HirFunction {
+            id: FunctionId::new(0),
+            name: "Box::__ctor".into(),
+            params: vec![
+                HirParameter {
+                    id: axle_hir::ParamId::new(0),
+                    name: "self".into(),
+                    ty: HirType::HeapOwned(Box::new(HirType::User(box_id))),
+                    ownership: axle_ast::OwnershipKind::Borrowed,
+                    span: Span::dummy(),
+                },
+                HirParameter {
+                    id: axle_hir::ParamId::new(1),
+                    name: "v".into(),
+                    ty: HirType::I32,
+                    ownership: axle_ast::OwnershipKind::Borrowed,
+                    span: Span::dummy(),
+                },
+            ],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![], Span::dummy()),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        hir.push_function(ctor);
+
+        // Caller `fn make() { new Box(7); }`.
+        let alloc = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::HeapOwned(Box::new(HirType::User(box_id))),
+            HirExprKind::HeapAlloc {
+                ty: box_id,
+                args: vec![int(7)],
+            },
+        );
+        let make = HirFunction {
+            id: FunctionId::new(0),
+            name: "make".into(),
+            params: vec![],
+            return_type: HirType::Unit,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Expression(alloc),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        hir.push_function(make);
+
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("call") && ir.contains("Box::__ctor"),
+            "heap_alloc must emit a call to Box::__ctor — IR was:\n{}",
+            ir,
+        );
     }
 }

@@ -71,6 +71,12 @@ pub(crate) struct HirCodegen<'ctx> {
     pub(crate) builder: inkwell::builder::Builder<'ctx>,
     pub(crate) type_mapper: types::HirTypeMapper<'ctx>,
     pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
+    /// `TypeId.0` → constructor FunctionId position in `functions`.
+    /// Populated by `compile` after walking `HirProgram.functions`
+    /// for names matching `{ClassName}::__ctor`. Used by `mem::heap_alloc`
+    /// et al. to call the constructor after zero-init (audit §7 +
+    /// C.HIR.10b).
+    pub(crate) constructors: HashMap<u32, usize>,
     /// Interned string literals from the current `HirProgram`.
     /// Duplicated out of the HIR so the expr walker can read by
     /// index without a borrow of the full program.
@@ -97,6 +103,7 @@ impl<'ctx> HirCodegen<'ctx> {
             builder,
             type_mapper,
             functions: Vec::new(),
+            constructors: HashMap::new(),
             strings: Vec::new(),
             string_globals: HashMap::new(),
             locals: HashMap::new(),
@@ -133,6 +140,21 @@ impl<'ctx> HirCodegen<'ctx> {
         }
         if !errors.is_empty() {
             return Err(errors);
+        }
+
+        // Build the TypeId → constructor-fn-index map so
+        // `mem::heap_alloc` can invoke `ClassName::__ctor` after
+        // zero-init. Ctors are pushed by `hir_builder::mod` under
+        // the name `ClassName::__ctor` (see
+        // `function::convert_constructor`).
+        self.constructors.clear();
+        for (type_id, def) in &hir.types {
+            if let axle_hir::HirTypeDef::Class { name, .. } = def {
+                let ctor_name = format!("{}::__ctor", name);
+                if let Some(idx) = hir.functions.iter().position(|f| f.name == ctor_name) {
+                    self.constructors.insert(type_id.0, idx);
+                }
+            }
         }
 
         for (i, f) in hir.functions.iter().enumerate() {
