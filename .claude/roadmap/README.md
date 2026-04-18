@@ -24,6 +24,17 @@ for the phase you need to continue.
   behaviourally-vapid placeholders. See
   [`codegen-bascule.md`](codegen-bascule.md).
 
+- **Stdlib refonte** — **Phases 1-3 of 13 done** (S.1 through S.3,
+  5 commits). New `axle_stdlib_macros` crate with `#[axle_native]`
+  attribute macro; `axle_stdlib/` crate reorganised into
+  `axle/` (signatures) + `native/` (Rust FFI) + `prelude.toml`;
+  six prelude FFI symbols (`__axle_stdlib_io_print` /
+  `_println` / `___string_concat` / `__axle_stdlib_system_exit` /
+  `_sleep` / `_now`) now real exported symbols in the staticlib.
+  Class-method FFI (handle table), build.rs validator, metadata
+  artefact and embedding still pending. See
+  [`stdlib-refonte.md`](stdlib-refonte.md).
+
 - **Workspace health**: 51 test suites green, zero regression
   throughout the migration. Legacy AST codegen is untouched and
   remains the production path.
@@ -39,9 +50,11 @@ architectural audits drive the work:
 |---|---|
 | `.claude/audit/AXLE_SEMA_CODEGEN_REARCHITECTURE (2).md` | §3 HIR design · §5.1 dispatcher tree · §6 invariants (I11 etc.) · §7 migration phases |
 | `.claude/audit/AXLE_ARCHITECTURE_HIERARCHY.md` | Layer hierarchy, crate boundaries, side-effect rules |
+| `.claude/audit/AXLE_STDLIB_REFONTE.md` | §4 directory layout · §5 build pipeline · §7 FFI mangling · §8 marshalling · §16 13-phase migration plan |
 
-Two more audits exist (`AXLE_ASYNC_AUDIT.md`, `AXLE_STDLIB_REFONTE.md`) — those drive later
-chapters once the sema/codegen bascule is done.
+One more audit exists (`AXLE_ASYNC_AUDIT.md`) — drives the async
+refactor, blocked on codegen bascule (C.HIR.10+) and stdlib
+concurrent module FFI.
 
 ---
 
@@ -52,7 +65,8 @@ chapters once the sema/codegen bascule is done.
 ├── README.md               this file (overview + navigation)
 ├── hir-migration.md        P.0–P.12 — HIR construction in sema
 ├── codegen-bascule.md      C.HIR.0–C.HIR.9+ — codegen → HIR
-└── remaining.md            open chapters (runtime linking, AST retirement, async, stdlib)
+├── stdlib-refonte.md       S.1–S.3 done, S.4–S.14 remaining — stdlib precompilation
+└── remaining.md            open chapters (runtime linking, AST retirement, async)
 ```
 
 ---
@@ -100,4 +114,6 @@ chapters once the sema/codegen bascule is done.
 | `axle_sema` lib (analyzer smoke) | 2 | `46c8589` |
 | `axle_codegen` lib (`hir_codegen::`) | 30 | `40238dd` |
 | `axle_codegen` lib (AST tests) | unchanged from pre-migration | — |
-| Workspace total | 51 suites | any phase |
+| `axle_stdlib` lib (unit + marshal + system) | 18 | `ab1eba5` |
+| `axle_stdlib_macros` lib (integration) | 2 | `ab1eba5` |
+| Workspace total | **54 suites** | after S.1 onwards |
