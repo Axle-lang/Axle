@@ -41,6 +41,24 @@ pub fn print(value: &str) {
 
 pub const STDLIB_VERSION: &str = "0.1.0";
 
+/// LLVM bitcode of every non-native Axle function in the stdlib
+/// (factory fns, class method bodies) — produced by
+/// `axle_stdlib/build.rs` per audit `AXLE_STDLIB_REFONTE.md` §5.6
+/// and §6.4. `axle_cli`'s user-code pipeline links against this
+/// blob via `Compiler::link_with_stdlib` so every `std/…` symbol a
+/// user program references is resolved statically, without
+/// re-parsing any `.axle` file at user-compile time.
+pub const STDLIB_BITCODE: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/stdlib.bc"));
+
+/// `bincode`-serialized [`axle_hir::stdlib_metadata::StdlibMetadata`]
+/// describing every stdlib module (audit §6.1). Sema consumes this
+/// via `SemaCtx::with_stdlib_metadata` to populate the prelude,
+/// resolve compiler-lowered intrinsics, and enforce visibility
+/// rules.
+pub const STDLIB_METADATA: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/stdlib_meta.bin"));
+
 #[cfg(test)]
 mod tests {
     use super::*;

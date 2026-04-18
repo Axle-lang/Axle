@@ -25,6 +25,7 @@ pub use symbol_table::{Scope, ScopeKind, Symbol, SymbolKind, SymbolTable};
 pub use types::TypeChecker;
 
 use axle_ast::Program;
+use axle_hir::stdlib_metadata::StdlibMetadata;
 
 /// Result type for semantic analysis.
 ///
@@ -43,4 +44,19 @@ pub type SemanticResult<T> = Result<T, Vec<SemanticError>>;
 pub fn analyze(program: &Program) -> SemanticResult<TypedProgram> {
     let mut analyzer = Analyzer::new()?;
     analyzer.analyze(program)
+}
+
+/// Analyze a program with the caller-supplied stdlib metadata
+/// (audit §6.4). Equivalent to [`analyze`] except the HIR builder
+/// consumes `metadata` instead of the inline fallback — the
+/// preferred entry point for `axle_cli` once it `include_bytes!`s
+/// the real `stdlib_meta.bin` produced by `axle_stdlib`'s build
+/// script. The legacy passes still run unchanged; the metadata
+/// path only reaches the builder today.
+pub fn analyze_with_stdlib(
+    program: &Program,
+    metadata: StdlibMetadata,
+) -> SemanticResult<TypedProgram> {
+    let mut analyzer = Analyzer::new()?;
+    analyzer.analyze_with_stdlib(program, metadata)
 }

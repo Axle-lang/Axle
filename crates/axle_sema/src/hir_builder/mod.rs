@@ -51,8 +51,22 @@ use axle_hir::{FunctionId, HirProgram, HirTypeDef, TypeId};
 /// Errors accumulated in `ctx` become the `Err` variant; otherwise
 /// we hand back the populated program.
 pub fn build_hir(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
-    let mut ctx = SemaCtx::new();
+    build_with_ctx(ast, SemaCtx::new())
+}
 
+/// Variant of [`build_hir`] that feeds a real
+/// `axle_hir::stdlib_metadata::StdlibMetadata` into `SemaCtx`
+/// instead of the inline fallback. Used by the CLI once it
+/// loads the real `stdlib_meta.bin` emitted by the stdlib's
+/// build pipeline (audit §6.4).
+pub fn build_hir_with_stdlib(
+    ast: &Program,
+    metadata: axle_hir::stdlib_metadata::StdlibMetadata,
+) -> Result<HirProgram, Vec<SemanticError>> {
+    build_with_ctx(ast, SemaCtx::with_stdlib_metadata(metadata))
+}
+
+fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<SemanticError>> {
     preregister_ids(&mut ctx, ast);
     lower_declarations(&mut ctx, ast);
 

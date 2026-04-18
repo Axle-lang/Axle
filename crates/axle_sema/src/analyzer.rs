@@ -274,6 +274,26 @@ impl Analyzer {
     /// Returns all accumulated [`SemanticError`]s if any pass produced errors.
     /// Errors from different passes can be returned together.
     pub fn analyze(&mut self, program: &Program) -> SemanticResult<TypedProgram> {
+        self.analyze_inner(program, None)
+    }
+
+    /// Like [`Self::analyze`] but the HIR builder runs against the
+    /// supplied stdlib metadata instead of the inline fallback
+    /// (audit §6.4). Invoked from `axle_cli` once it
+    /// `include_bytes!`s the real `stdlib_meta.bin`.
+    pub fn analyze_with_stdlib(
+        &mut self,
+        program: &Program,
+        metadata: axle_hir::stdlib_metadata::StdlibMetadata,
+    ) -> SemanticResult<TypedProgram> {
+        self.analyze_inner(program, Some(metadata))
+    }
+
+    fn analyze_inner(
+        &mut self,
+        program: &Program,
+        metadata: Option<axle_hir::stdlib_metadata::StdlibMetadata>,
+    ) -> SemanticResult<TypedProgram> {
         let mut program = program.clone();
 
         self.collect_declarations(&program)?;
@@ -293,7 +313,10 @@ impl Analyzer {
             // the source of truth for error reporting. Once name
             // resolution in the builder is complete, the drop will
             // be replaced by error propagation.
-            let hir = crate::hir_builder::build_hir(&program).ok();
+            let hir = match metadata {
+                Some(m) => crate::hir_builder::build_hir_with_stdlib(&program, m).ok(),
+                None => crate::hir_builder::build_hir(&program).ok(),
+            };
             let tp = TypedProgram::new(
                 program,
                 std::mem::take(&mut self.call_graph),
