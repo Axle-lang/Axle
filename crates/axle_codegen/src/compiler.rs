@@ -73,10 +73,23 @@ impl Compiler {
     /// Compile a [`TypedProgram`] (AST + NodeId-keyed aux maps) to
     /// LLVM IR text.
     ///
-    /// Preferred entry point: codegen consumes FieldResolution and
-    /// CallGraph directly, avoiding the string-based re-lookups
-    /// performed by [`compile_ast_to_ir`].
+    /// Preferred entry point.
+    ///
+    /// Since C.HIR.12 (audit §7 Phase 5) this routes through the
+    /// HIR codegen when `typed.hir.is_some()` — the sema pipeline
+    /// attaches the HIR on every successful analyze, so this is
+    /// the common path. The legacy AST codegen is kept as a
+    /// fallback for the rare `TypedProgram` produced with no HIR
+    /// (unit-test artifacts, diagnostic flows). Setting the
+    /// `AXLE_CODEGEN=ast` env var also forces the legacy path,
+    /// used for bisecting regressions during the bascule.
     pub fn compile_to_ir(&self, typed: &TypedProgram) -> Result<String, Vec<CodegenError>> {
+        let force_ast = std::env::var("AXLE_CODEGEN")
+            .map(|v| v == "ast")
+            .unwrap_or(false);
+        if !force_ast && typed.hir.is_some() {
+            return self.compile_hir_to_ir(typed);
+        }
         let context = Context::create();
         let mut codegen = self.codegen(&context);
         codegen.load_typed_program(typed);
