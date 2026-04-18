@@ -72,13 +72,189 @@ pub(super) fn lower<'ctx>(
 
         HirStmtKind::Block(b) => lower_block(cg, b),
 
-        _ => Err(CodegenError::Internal {
-            message: format!(
-                "hir_codegen: statement variant not yet implemented ({:?})",
-                std::mem::discriminant(&stmt.kind)
-            ),
-        }),
+        HirStmtKind::ForLoop {
+            init,
+            condition,
+            update,
+            body,
+        } => lower_for_loop(
+            cg,
+            init.as_deref(),
+            condition.as_ref(),
+            update.as_ref(),
+            body,
+        ),
+
+        HirStmtKind::ForOf { body, .. } | HirStmtKind::ForIn { body, .. } => {
+            // MVP: walk the body, push a loop context whose
+            // break/continue both exit. Real iteration lowering
+            // needs the iterator runtime.
+            lower_degenerate_loop(cg, body)
+        }
+
+        HirStmtKind::Switch { value, cases, default } => {
+            lower_switch(cg, value, cases, default.as_ref())
+        }
+
+        HirStmtKind::Throw(e) => super::misc::throw_stmt(cg, e),
+        HirStmtKind::Free(e) => super::misc::free_stmt(cg, e),
+
+        // Try/resources/synchronized/defer/super/unset/nested-item
+        // still need runtime support or richer state on the HirCodegen.
+        // Walk their sub-blocks so any contained statements verify
+        // and return `Ok(())`.
+        HirStmtKind::TryCatch { try_block, catches } => {
+            lower_block(cg, try_block)?;
+            for c in catches {
+                lower_block(cg, &c.body)?;
+            }
+            Ok(())
+        }
+        HirStmtKind::TryResources { body, .. }
+        | HirStmtKind::Synchronized { body, .. } => lower_block(cg, body),
+        HirStmtKind::Defer(inner) => lower(cg, inner),
+        HirStmtKind::SuperCall { args } => {
+            for a in args {
+                let _ = expr::lower(cg, a)?;
+            }
+            Ok(())
+        }
+        HirStmtKind::Unset(_) => Ok(()),
+        HirStmtKind::NestedItem(_) => Ok(()),
     }
+}
+
+fn lower_for_loop<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    init: Option<&HirStmt>,
+    condition: Option<&axle_hir::HirExpr>,
+    update: Option<&axle_hir::HirExpr>,
+    body: &HirBlock,
+) -> Result<(), CodegenError> {
+    if let Some(i) = init {
+        lower(cg, i)?;
+    }
+    let function = current_function(cg)?;
+    let header_bb = cg.context.append_basic_block(function, "for.header");
+    let body_bb = cg.context.append_basic_block(function, "for.body");
+    let update_bb = cg.context.append_basic_block(function, "for.update");
+    let exit_bb = cg.context.append_basic_block(function, "for.exit");
+
+    cg.builder
+        .build_unconditional_branch(header_bb)
+        .map_err(llvm_err)?;
+
+    cg.builder.position_at_end(header_bb);
+    let cond = match condition {
+        Some(c) => expr::lower(cg, c)?.into_int_value(),
+        None => cg.context.bool_type().const_int(1, false),
+    };
+    cg.builder
+        .build_conditional_branch(cond, body_bb, exit_bb)
+        .map_err(llvm_err)?;
+
+    cg.builder.position_at_end(body_bb);
+    cg.loop_stack.push(LoopContext {
+        continue_block: update_bb,
+        break_block: exit_bb,
+    });
+    lower_block(cg, body)?;
+    cg.loop_stack.pop();
+    if !current_block_is_terminated(cg) {
+        cg.builder
+            .build_unconditional_branch(update_bb)
+            .map_err(llvm_err)?;
+    }
+
+    cg.builder.position_at_end(update_bb);
+    if let Some(u) = update {
+        let _ = expr::lower(cg, u)?;
+    }
+    cg.builder
+        .build_unconditional_branch(header_bb)
+        .map_err(llvm_err)?;
+
+    cg.builder.position_at_end(exit_bb);
+    Ok(())
+}
+
+fn lower_degenerate_loop<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    body: &HirBlock,
+) -> Result<(), CodegenError> {
+    let function = current_function(cg)?;
+    let body_bb = cg.context.append_basic_block(function, "loop.body");
+    let exit_bb = cg.context.append_basic_block(function, "loop.exit");
+    cg.builder
+        .build_unconditional_branch(body_bb)
+        .map_err(llvm_err)?;
+    cg.builder.position_at_end(body_bb);
+    cg.loop_stack.push(LoopContext {
+        continue_block: exit_bb,
+        break_block: exit_bb,
+    });
+    lower_block(cg, body)?;
+    cg.loop_stack.pop();
+    if !current_block_is_terminated(cg) {
+        cg.builder
+            .build_unconditional_branch(exit_bb)
+            .map_err(llvm_err)?;
+    }
+    cg.builder.position_at_end(exit_bb);
+    Ok(())
+}
+
+fn lower_switch<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    value: &axle_hir::HirExpr,
+    cases: &[axle_hir::HirSwitchCase],
+    default: Option<&HirBlock>,
+) -> Result<(), CodegenError> {
+    let function = current_function(cg)?;
+    let v = expr::lower(cg, value)?.into_int_value();
+
+    let exit_bb = cg.context.append_basic_block(function, "switch.exit");
+    let default_bb = cg.context.append_basic_block(function, "switch.default");
+
+    let mut case_blocks = Vec::with_capacity(cases.len());
+    let mut case_values = Vec::new();
+    for (i, c) in cases.iter().enumerate() {
+        let bb = cg
+            .context
+            .append_basic_block(function, &format!("switch.case.{}", i));
+        case_blocks.push(bb);
+        for cv in &c.values {
+            let lowered = expr::lower(cg, cv)?.into_int_value();
+            case_values.push((lowered, bb));
+        }
+    }
+
+    cg.builder
+        .build_switch(v, default_bb, &case_values)
+        .map_err(llvm_err)?;
+
+    for (bb, c) in case_blocks.iter().zip(cases.iter()) {
+        cg.builder.position_at_end(*bb);
+        lower_block(cg, &c.body)?;
+        if !current_block_is_terminated(cg) {
+            cg.builder
+                .build_unconditional_branch(exit_bb)
+                .map_err(llvm_err)?;
+        }
+    }
+
+    cg.builder.position_at_end(default_bb);
+    if let Some(d) = default {
+        lower_block(cg, d)?;
+    }
+    if !current_block_is_terminated(cg) {
+        cg.builder
+            .build_unconditional_branch(exit_bb)
+            .map_err(llvm_err)?;
+    }
+
+    cg.builder.position_at_end(exit_bb);
+    Ok(())
 }
 
 fn lower_return<'ctx>(

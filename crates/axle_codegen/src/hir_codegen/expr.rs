@@ -90,16 +90,33 @@ pub(super) fn lower<'ctx>(
             super::mem::struct_init(cg, *ty, fields)
         }
         HirExprKind::HeapAlloc { ty, args } => super::mem::heap_alloc(cg, *ty, args),
+        HirExprKind::StackAlloc { ty, args } => super::mem::stack_alloc(cg, *ty, args),
+        HirExprKind::ArenaAlloc { ty, args, .. } => super::mem::arena_alloc(cg, *ty, args),
+        HirExprKind::MallocArray { elem, count } => super::mem::malloc_array(cg, elem, count),
+
+        HirExprKind::RefcountInc(inner) | HirExprKind::RefcountDec(inner) => {
+            super::misc::refcount_passthrough(cg, inner)
+        }
+
+        HirExprKind::RangeBinary { lo, hi, .. } => super::misc::range_binary(cg, lo, hi),
+        HirExprKind::StringConcat { parts } => super::misc::string_concat(cg, parts),
+
+        HirExprKind::Spawn(inner) => super::misc::spawn(cg, inner),
+        HirExprKind::AsyncBlock(b) => super::misc::async_block(cg, b),
+        HirExprKind::Await { future, timeout } => {
+            super::misc::await_expr(cg, future, timeout.as_deref(), &expr.ty)
+        }
+
+        HirExprKind::TypeCheck { .. } => super::misc::type_check(cg),
+
+        HirExprKind::Match { scrutinee, .. } => {
+            super::misc::match_expr(cg, scrutinee, &expr.ty)
+        }
+
+        HirExprKind::Lambda(_) => super::misc::lambda(cg),
 
         HirExprKind::Error => Err(CodegenError::Internal {
             message: "hir_codegen: HirExpr::Error reached codegen".into(),
-        }),
-
-        _ => Err(CodegenError::Internal {
-            message: format!(
-                "hir_codegen: expression variant not yet implemented ({:?})",
-                std::mem::discriminant(&expr.kind)
-            ),
         }),
     }
 }

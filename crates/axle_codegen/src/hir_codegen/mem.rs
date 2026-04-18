@@ -139,6 +139,51 @@ pub(super) fn heap_alloc<'ctx>(
     ty: TypeId,
     _args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    alloc_zero_init(cg, ty, "heap.alloc")
+}
+
+/// `stack Foo(args)` — same MVP as heap_alloc; the storage class
+/// choice (stack vs heap vs arena) is a sema decision that's
+/// already reflected in the emit-site variant. Codegen just needs
+/// a pointer today.
+pub(super) fn stack_alloc<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    ty: TypeId,
+    _args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    alloc_zero_init(cg, ty, "stack.alloc")
+}
+
+pub(super) fn arena_alloc<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    ty: TypeId,
+    _args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    alloc_zero_init(cg, ty, "arena.alloc")
+}
+
+/// `malloc<T>(count)` — allocate a zero-length LLVM alloca of the
+/// element type sized by `count`. Still the MVP fallback; once
+/// the runtime malloc is linked we'll emit a real call.
+pub(super) fn malloc_array<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    elem: &HirType,
+    count: &HirExpr,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let count_v = super::expr::lower(cg, count)?.into_int_value();
+    let elem_ty = cg.type_mapper.map(elem)?;
+    let alloca = cg
+        .builder
+        .build_array_alloca(elem_ty, count_v, "malloc.arr")
+        .map_err(llvm_err)?;
+    Ok(alloca.into())
+}
+
+fn alloc_zero_init<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    ty: TypeId,
+    name: &str,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let st = cg
         .type_mapper
         .user_type(ty.0)
@@ -147,10 +192,8 @@ pub(super) fn heap_alloc<'ctx>(
         })?;
     let alloca = cg
         .builder
-        .build_alloca(st.as_basic_type_enum(), "heap.alloc")
+        .build_alloca(st.as_basic_type_enum(), name)
         .map_err(llvm_err)?;
-    // Zero-init the memory so reads of uninitialized fields are
-    // deterministic (matches Axle's zero-initialization rule).
     cg.builder
         .build_store(alloca, st.const_zero())
         .map_err(llvm_err)?;

@@ -28,6 +28,7 @@ pub mod expr;
 pub mod functions;
 pub mod logic;
 pub mod mem;
+pub mod misc;
 pub mod ops;
 pub mod stmt;
 pub mod types;
