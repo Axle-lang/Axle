@@ -46,6 +46,13 @@ pub struct SemaCtx {
     /// Drained and attached to the resulting `HirFunction` at the
     /// end of function assembly.
     pub current_locals: Vec<HirLocal>,
+    /// True when the current compilation target is a stdlib
+    /// `.axle` file. Audit `AXLE_STDLIB_REFONTE.md` §12.5 / §13 —
+    /// stdlib sources may reference `__`-prefixed identifiers and
+    /// declare free functions with prelude names; user code may
+    /// not. Defaulted to `false` in `SemaCtx::new()`; the stdlib
+    /// loader flips it to `true` once that path exists.
+    pub is_stdlib_module: bool,
     /// Top-level type name → `TypeId`. Populated by the pre-pass
     /// in `build_hir` so declaration order no longer matters.
     pub types_by_name: HashMap<String, TypeId>,
@@ -73,6 +80,7 @@ impl SemaCtx {
             errors: Vec::new(),
             scope: ScopeEnv::new(),
             current_locals: Vec::new(),
+            is_stdlib_module: false,
             types_by_name: HashMap::new(),
             functions_by_name: HashMap::new(),
             field_layouts: HashMap::new(),

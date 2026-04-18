@@ -13,4 +13,4 @@ pub use abi::resolve_symbol;
 pub use node_id::NodeId;
 pub use source::{Location, SourceFile, SourceId, SourceMap};
 pub use span::Span;
-pub use stdlib::STDLIB_MODULES;
+pub use stdlib::{is_prelude_name, PRELUDE_FREE_FUNCTIONS, STDLIB_MODULES};

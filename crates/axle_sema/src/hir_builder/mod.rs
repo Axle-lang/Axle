@@ -70,6 +70,22 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
     for decl in &ast.declarations {
         match &decl.kind {
             DeclarationKind::Function(f) => {
+                // Audit AXLE_STDLIB_REFONTE.md §13.1 / §13.4 — a
+                // top-level user `fn` cannot shadow a prelude name.
+                // The stdlib itself is allowed (the prelude lives
+                // inside it).
+                if !ctx.is_stdlib_module && axle_common::is_prelude_name(&f.name) {
+                    ctx.err(crate::error::SemanticError::new(
+                        crate::error::ErrorCode::E0003,
+                        format!(
+                            "`{}` is a reserved prelude function name and \
+                             cannot be redeclared at the top level. \
+                             Define a method on a class instead if you need a custom `{}`.",
+                            f.name, f.name
+                        ),
+                        decl.span,
+                    ));
+                }
                 ctx.functions_by_name
                     .insert(f.name.clone(), FunctionId::new(next_fn));
                 next_fn += 1;

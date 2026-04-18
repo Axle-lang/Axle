@@ -18,6 +18,25 @@ use axle_common::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
+    // Audit AXLE_STDLIB_REFONTE.md §12.5. `__`-prefixed identifiers
+    // are reserved for the compiler / stdlib; user code must not
+    // reference them. The stdlib itself does (e.g. `__string_concat`
+    // used by factory functions), so the rule is gated on
+    // `is_stdlib_module`.
+    if !ctx.is_stdlib_module && name.starts_with("__") {
+        ctx.err(SemanticError::new(
+            crate::error::ErrorCode::E0002,
+            format!(
+                "Identifier `{}` is reserved for the compiler and \
+                 standard library — names starting with `__` cannot \
+                 be used in user code.",
+                name
+            ),
+            span,
+        ));
+        return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+    }
+
     let resolved = ctx.scope.lookup(name).cloned();
     match resolved {
         Some(sym) => {
@@ -89,5 +108,31 @@ mod tests {
         let errs = ctx.take_errors();
         assert_eq!(errs.len(), 1);
         assert!(errs[0].message.contains("ghost"));
+    }
+
+    // S.12 — keyword reservation (audit §12.5).
+
+    #[test]
+    fn double_underscore_identifier_rejected_in_user_code() {
+        let mut ctx = SemaCtx::new();
+        // Default ctx has is_stdlib_module = false.
+        let e = check(&mut ctx, "__string_concat", sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        let errs = ctx.take_errors();
+        assert_eq!(errs.len(), 1);
+        assert!(errs[0].message.contains("reserved"));
+    }
+
+    #[test]
+    fn double_underscore_identifier_allowed_in_stdlib_module() {
+        let mut ctx = SemaCtx::new();
+        ctx.is_stdlib_module = true;
+        // Should NOT emit a reserved-identifier error. An
+        // undefined-variable diagnostic is still expected because
+        // the scope is empty, but the error text differs.
+        let _ = check(&mut ctx, "__string_concat", sp());
+        let errs = ctx.take_errors();
+        assert_eq!(errs.len(), 1);
+        assert!(!errs[0].message.contains("reserved"));
     }
 }
