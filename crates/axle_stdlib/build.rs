@@ -247,18 +247,18 @@ fn validate_coherence(
     }
 }
 
-/// Audit §7.2 — FFI mangling.
+/// Audit §7.2 — FFI mangling. Thin wrappers over
+/// `axle_common::abi::stdlib_symbol::{mangle, mangle_method}` so
+/// the build pipeline and the two codegens (hir_codegen,
+/// legacy stdlib_ffi.rs) all consume the same canonical shape.
+///
 /// `std/io::println`             → `__axle_stdlib_io_println`
 /// `std/io::File.readAll`        → `__axle_stdlib_io_File_readAll`
 /// `std/io::__string_concat`     → `__axle_stdlib_io___string_concat`
 fn mangle_axle_to_ffi(module_path: &str, class: Option<&str>, method: &str) -> String {
-    let module_flat = module_path
-        .trim_start_matches("std/")
-        .replace('/', "_")
-        .to_ascii_lowercase();
     match class {
-        Some(cls) => format!("__axle_stdlib_{}_{}_{}", module_flat, cls, method),
-        None => format!("__axle_stdlib_{}_{}", module_flat, method),
+        Some(cls) => axle_common::abi::stdlib_symbol::mangle_method(module_path, cls, method),
+        None => axle_common::abi::stdlib_symbol::mangle(module_path, method),
     }
 }
 

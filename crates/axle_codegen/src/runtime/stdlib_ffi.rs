@@ -19,9 +19,10 @@ use std::collections::HashMap;
 /// Prefix for stdlib import source paths (e.g., "std/io", "std/net")
 const STDLIB_SOURCE_PREFIX: &str = "std/";
 
-/// Prefix for stdlib FFI function names (e.g., "__axle_stdlib_io_file_read_all")
-/// Canonical location for this constant (also removes duplicate from labels.rs)
-pub(crate) const STDLIB_FFI_PREFIX: &str = "__axle_stdlib_";
+/// Prefix for stdlib FFI function names. Canonical definition
+/// lives in `axle_common::abi::stdlib_symbol::PREFIX`; re-exported
+/// here so existing call sites don't need to change their import.
+pub(crate) const STDLIB_FFI_PREFIX: &str = axle_common::abi::stdlib_symbol::PREFIX;
 
 /// Declare LLVM extern functions for all stdlib imports in the program.
 ///

@@ -44,22 +44,88 @@ pub(super) fn range_binary<'ctx>(
     Ok(cg.context.i8_type().const_zero().into())
 }
 
-/// `"a" + "b"` / interpolation — today returns a null pointer so
-/// the surrounding string-typed slot is well-formed. Once the
-/// runtime's `axle_string_concat` is linked this becomes a
-/// `build_call`.
+/// `"a" + "b"` / interpolation — audit §9.3 Class 3 lowering.
+///
+/// Reduces to repeated calls to
+/// `__axle_stdlib_io___string_concat(a, b) -> AxleString`
+/// (the symbol exported from `crates/axle_stdlib/native/io.rs` in
+/// S.3). For more than two parts we fold left-to-right so a chain
+/// of string additions compiles to one call per `+` — matches the
+/// shape a user's `"a" + "b" + "c"` would produce.
+///
+/// An empty `parts` slice produces a null pointer as the "empty
+/// string" placeholder; callers who care about identity-empty
+/// should rely on the Axle-level `""` literal instead.
 pub(super) fn string_concat<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     parts: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    for p in parts {
-        let _ = super::expr::lower(cg, p)?;
+    if parts.is_empty() {
+        return Ok(cg
+            .context
+            .ptr_type(inkwell::AddressSpace::default())
+            .const_null()
+            .into());
     }
-    Ok(cg
-        .context
-        .ptr_type(inkwell::AddressSpace::default())
-        .const_null()
-        .into())
+    let mut acc = super::expr::lower(cg, &parts[0])?;
+    for rest in &parts[1..] {
+        let next = super::expr::lower(cg, rest)?;
+        acc = emit_string_concat_pair(cg, acc, next)?;
+    }
+    Ok(acc)
+}
+
+/// Declare (idempotent) + call the runtime's
+/// `__axle_stdlib_io___string_concat`. The FFI uses a simpler
+/// signature than the `AxleString` struct-pair from §8.3:
+/// `(i8*, i8*) -> i8*`. Reason: the HIR typer flattens
+/// `HirType::String` to an opaque pointer in `types.rs::map`,
+/// and the rest of the HIR codegen threads that shape through;
+/// the `AxleString` 16-byte struct representation only re-emerges
+/// on the Rust side of the ABI. The Rust `#[axle_native]` impl
+/// has to be ABI-compatible with this flat form (follow-up
+/// commit: refit `__axle_stdlib_io___string_concat` on the Rust
+/// side to take / return plain `*const u8` once string length
+/// plumbing lands on the HIR side). Until then this is the
+/// minimal shape that lets the HIR codegen emit a verifying call
+/// to a runtime FFI symbol.
+fn emit_string_concat_pair<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    a: BasicValueEnum<'ctx>,
+    b: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    use axle_common::abi::stdlib_symbol;
+
+    // Audit §9.3 — every `+` of strings lowers into a call to
+    // `std/io::__string_concat`, whose mangled name is produced
+    // by the shared helper (single source of truth — §7).
+    let ffi_name = stdlib_symbol::mangle("std/io", "__string_concat");
+    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
+
+    let fn_val = match cg.module.get_function(&ffi_name) {
+        Some(f) => f,
+        None => {
+            let fn_type = ptr_ty.fn_type(
+                &[
+                    inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty),
+                    inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty),
+                ],
+                false,
+            );
+            cg.module.add_function(&ffi_name, fn_type, None)
+        }
+    };
+
+    let call = cg
+        .builder
+        .build_call(fn_val, &[a.into(), b.into()], "str.concat")
+        .map_err(|e| CodegenError::LlvmError {
+            message: e.to_string(),
+        })?;
+    Ok(call
+        .try_as_basic_value()
+        .left()
+        .unwrap_or_else(|| ptr_ty.const_null().into()))
 }
 
 /// `spawn e` / `async { block }` / `future.await` — placeholder
@@ -175,4 +241,74 @@ pub(super) fn throw_stmt<'ctx>(
         .build_unreachable()
         .map_err(llvm_err)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::compile_hir_to_module;
+    use axle_common::Span;
+    use axle_hir::{
+        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType,
+    };
+    use inkwell::context::Context;
+
+    fn str_literal(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::StringLiteral(axle_hir::StringId::new(id)),
+        )
+    }
+
+    #[test]
+    fn string_concat_declares_runtime_ffi_symbol() {
+        // fn f() : string { return "a" + "b"; } — the HIR
+        // `StringConcat` node must emit an extern declaration for
+        // `__axle_stdlib_io___string_concat` and a call to it.
+        let ctx = Context::create();
+        let concat = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::StringConcat {
+                parts: vec![str_literal(0), str_literal(1)],
+            },
+        );
+        let f = HirFunction {
+            id: FunctionId::new(0),
+            name: "f".into(),
+            params: vec![],
+            return_type: HirType::String,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(concat)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        let mut hir = HirProgram::new();
+        hir.strings = vec!["a".into(), "b".into()];
+        hir.push_function(f);
+
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        // The runtime symbol must be declared as an extern — its
+        // name is whatever the shared mangler produces for
+        // `std/io::__string_concat`.
+        let expected =
+            axle_common::abi::stdlib_symbol::mangle("std/io", "__string_concat");
+        assert!(
+            module.get_function(&expected).is_some(),
+            "string_concat lowering must declare `{}`",
+            expected
+        );
+        module.verify().unwrap();
+    }
 }

@@ -6,6 +6,105 @@
 //! - LLVM symbol names (what the linker resolves)
 //! - C runtime implementations (in axle_runtime and standard C library)
 
+/// Stdlib FFI symbol mangling — single source of truth for the
+/// `__axle_stdlib_*` names produced by
+/// `crates/axle_stdlib/native/*.rs` and consumed by both the
+/// legacy `axle_codegen::runtime::stdlib_ffi` and the new
+/// `axle_codegen::hir_codegen` paths.
+///
+/// Audit `AXLE_STDLIB_REFONTE.md` §7. The mangling rule is
+///
+///   `__axle_stdlib_{module_flat}_{symbol_flat}`
+///
+/// where `module_flat` is the `"std/…"` path stripped of its
+/// prefix, `/` → `_`, lowercased; and `symbol_flat` is the Axle
+/// symbol path with `.` → `_` and the original casing preserved.
+///
+/// Only the prefix is exposed as a constant — every other name
+/// is built at the call site via [`mangle`] / [`mangle_method`]
+/// so there is exactly one definition of the rule in the
+/// codebase.
+pub mod stdlib_symbol {
+    /// Shared prefix for every stdlib FFI export.
+    pub const PREFIX: &str = "__axle_stdlib_";
+
+    /// Build a stdlib FFI name from a module path and a symbol
+    /// name (free fn or `Class.method` form).
+    ///
+    /// Examples:
+    /// - `mangle("std/io", "println")` → `"__axle_stdlib_io_println"`
+    /// - `mangle("std/io", "File.readAll")` → `"__axle_stdlib_io_File_readAll"`
+    /// - `mangle("std/io", "__string_concat")` → `"__axle_stdlib_io___string_concat"`
+    pub fn mangle(module_path: &str, symbol_path: &str) -> String {
+        let module_flat = module_path
+            .trim_start_matches("std/")
+            .replace('/', "_")
+            .to_ascii_lowercase();
+        let symbol_flat = symbol_path.replace('.', "_");
+        format!("{}{}_{}", PREFIX, module_flat, symbol_flat)
+    }
+
+    /// Same as [`mangle`] but for a class method — the class name
+    /// is inserted between the module and the method name.
+    ///
+    /// `mangle_method("std/io", "File", "readAll")`
+    ///   → `"__axle_stdlib_io_File_readAll"`
+    pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
+        let module_flat = module_path
+            .trim_start_matches("std/")
+            .replace('/', "_")
+            .to_ascii_lowercase();
+        let method_flat = method.replace('.', "_");
+        format!("{}{}_{}_{}", PREFIX, module_flat, class, method_flat)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn mangles_free_function() {
+            assert_eq!(mangle("std/io", "println"), "__axle_stdlib_io_println");
+            assert_eq!(mangle("std/system", "exit"), "__axle_stdlib_system_exit");
+        }
+
+        #[test]
+        fn mangles_method_form() {
+            assert_eq!(
+                mangle_method("std/io", "File", "readAll"),
+                "__axle_stdlib_io_File_readAll"
+            );
+        }
+
+        #[test]
+        fn mangles_internal_prefix() {
+            assert_eq!(
+                mangle("std/io", "__string_concat"),
+                "__axle_stdlib_io___string_concat"
+            );
+        }
+
+        #[test]
+        fn nested_module_path_is_flattened() {
+            assert_eq!(
+                mangle("std/collections/hash", "HashMap.get"),
+                "__axle_stdlib_collections_hash_HashMap_get"
+            );
+        }
+
+        #[test]
+        fn every_mangled_name_starts_with_the_prefix() {
+            for (module, sym) in [
+                ("std/io", "print"),
+                ("std/system", "now"),
+                ("std/concurrent", "__spawn_task"),
+            ] {
+                assert!(mangle(module, sym).starts_with(PREFIX));
+            }
+        }
+    }
+}
+
 /// Axle-visible function names (used as HashMap keys in code generation).
 pub mod fn_name {
     // Standard C library functions
