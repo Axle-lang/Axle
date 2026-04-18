@@ -1,9 +1,9 @@
 //! Assignment family: `=`, compound (`+=`, …), inc/dec, AddrOf, Deref.
 //!
-//! Field/Index/Deref lvalues need struct layouts and pointer
-//! element types wired through — supported here only for
-//! Local/Param targets today. Struct-layout-dependent lvalues land
-//! in a later commit alongside `HirExprKind::Field` / `Index`.
+//! Every `HirLValue` variant produces an LLVM pointer. `Field`
+//! emits a struct-GEP against the user-type layout registered in
+//! `type_mapper.user_type`; `Index` emits an array-or-pointer GEP
+//! matching the rvalue path in `mem::index`.
 
 use super::HirCodegen;
 use crate::error::CodegenError;
@@ -16,8 +16,7 @@ fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
     }
 }
 
-/// Resolve a `HirLValue` to its backing LLVM pointer. Returns an
-/// error for variants that aren't supported yet.
+/// Resolve a `HirLValue` to its backing LLVM pointer.
 pub(super) fn lvalue_ptr<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     lv: &HirLValue,
@@ -37,13 +36,100 @@ pub(super) fn lvalue_ptr<'ctx>(
             let v = super::expr::lower(cg, expr)?;
             Ok(v.into_pointer_value())
         }
-        other => Err(CodegenError::Internal {
-            message: format!(
-                "hir_codegen: lvalue variant not yet implemented ({:?})",
-                std::mem::discriminant(other)
-            ),
-        }),
+        HirLValue::Field { receiver, index, origin } => field_lvalue_ptr(cg, receiver, *index, origin.0),
+        HirLValue::Index { receiver, idx } => index_lvalue_ptr(cg, receiver, idx),
     }
+}
+
+/// GEP that addresses `receiver.field_{index}` as a writable
+/// pointer. Mirrors the read-side pattern in `super::mem::field`
+/// but stops at the GEP — the caller stores into the returned
+/// pointer.
+///
+/// If the receiver is already a `PointerValue` (the common case
+/// for class instances via `HirType::HeapOwned`), we GEP directly.
+/// Otherwise we spill the by-value struct into a fresh alloca so
+/// the GEP has a valid base pointer. The alloca write is
+/// discarded at end of function, which mirrors the semantics of
+/// mutating a non-reference struct literal: the write compiles
+/// but has no observable effect. That's consistent with how the
+/// legacy codegen treats the same pattern.
+fn field_lvalue_ptr<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    receiver: &HirExpr,
+    index: u32,
+    origin: u32,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let st = cg
+        .type_mapper
+        .user_type(origin)
+        .ok_or_else(|| CodegenError::Internal {
+            message: format!("struct layout for TypeId({}) missing", origin),
+        })?;
+    let recv_val = super::expr::lower(cg, receiver)?;
+    let recv_ptr = match recv_val {
+        BasicValueEnum::PointerValue(p) => p,
+        other => {
+            let ty = other.get_type();
+            let tmp = cg.builder.build_alloca(ty, "lv.recv.tmp").map_err(llvm_err)?;
+            cg.builder.build_store(tmp, other).map_err(llvm_err)?;
+            tmp
+        }
+    };
+    cg.builder
+        .build_struct_gep(st, recv_ptr, index, &format!("lv.f.{}", index))
+        .map_err(llvm_err)
+}
+
+/// GEP for `receiver[idx] = …`. Mirrors `super::mem::index` up to
+/// the load.
+fn index_lvalue_ptr<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    receiver: &HirExpr,
+    idx: &HirExpr,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let recv_val = super::expr::lower(cg, receiver)?;
+    let idx_val = super::expr::lower(cg, idx)?.into_int_value();
+    let ptr: PointerValue<'ctx> = match recv_val {
+        BasicValueEnum::PointerValue(p) => p,
+        BasicValueEnum::ArrayValue(_) => {
+            let ty = recv_val.get_type();
+            let tmp = cg.builder.build_alloca(ty, "lv.arr.tmp").map_err(llvm_err)?;
+            cg.builder.build_store(tmp, recv_val).map_err(llvm_err)?;
+            tmp
+        }
+        _ => {
+            return Err(CodegenError::Internal {
+                message: "Index lvalue receiver is not an array or pointer".into(),
+            })
+        }
+    };
+    // HIR doesn't carry the element LLVM type at the lvalue site;
+    // `receiver.ty` is either `Array { elem }` or `HeapOwned(elem)`.
+    // Use the elem type for the GEP. The store will then reinterpret
+    // the pointer as the assignment's value type (which should match).
+    let elem_ty = match &receiver.ty {
+        HirType::Array { elem, .. } => cg.type_mapper.map(elem)?,
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner) => cg.type_mapper.map(inner)?,
+        other => {
+            return Err(CodegenError::Internal {
+                message: format!("Index lvalue over non-indexable type: {:?}", other),
+            })
+        }
+    };
+    let gep = unsafe {
+        let zero = cg.context.i32_type().const_int(0, false);
+        cg.builder
+            .build_in_bounds_gep(elem_ty, ptr, &[zero, idx_val], "lv.idx")
+            .or_else(|_| {
+                cg.builder
+                    .build_in_bounds_gep(elem_ty, ptr, &[idx_val], "lv.idx")
+            })
+            .map_err(llvm_err)?
+    };
+    Ok(gep)
 }
 
 pub(super) fn assign<'ctx>(
@@ -328,6 +414,70 @@ mod tests {
             span: Span::dummy(),
         };
         let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        m.verify().unwrap();
+    }
+
+    #[test]
+    fn assign_to_field_of_heap_pointer_compiles() {
+        // struct Point { x: i32 }; fn f(p : &Point) : void {
+        //   p.x = 42;
+        // }
+        use axle_ast::OwnershipKind;
+        use axle_hir::{HirField, HirParameter, HirTypeDef, ParamId, TypeId};
+        let point_id = TypeId::new(0);
+        let p_param = ParamId::new(0);
+        let body = vec![HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Assign {
+                    target: HirLValue::Field {
+                        receiver: Box::new(HirExpr::new(
+                            HirNodeId::new(0),
+                            Span::dummy(),
+                            HirType::HeapOwned(Box::new(HirType::User(point_id))),
+                            HirExprKind::Param(p_param),
+                        )),
+                        index: 0,
+                        origin: point_id,
+                    },
+                    value: Box::new(int(42)),
+                },
+            )),
+            Span::dummy(),
+        )];
+        let f = HirFunction {
+            id: FunctionId::new(0),
+            name: "f".into(),
+            params: vec![HirParameter {
+                id: p_param,
+                name: "p".into(),
+                ty: HirType::HeapOwned(Box::new(HirType::User(point_id))),
+                ownership: OwnershipKind::Borrowed,
+                span: Span::dummy(),
+            }],
+            return_type: HirType::Unit,
+            body: HirBlock::new(body, Span::dummy()),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        let mut hir = HirProgram::new();
+        hir.push_type(HirTypeDef::Struct {
+            name: "Point".into(),
+            fields: vec![HirField {
+                name: "x".into(),
+                ty: HirType::I32,
+                span: Span::dummy(),
+            }],
+            implements: vec![],
+        });
         hir.push_function(f);
         let ctx = Context::create();
         let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();

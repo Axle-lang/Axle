@@ -70,6 +70,20 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
     for decl in &ast.declarations {
         match &decl.kind {
             DeclarationKind::Function(f) => {
+                // `analyzer::synthesize_class_members` re-injects
+                // every class method as a synthetic top-level
+                // `FunctionDecl` (named `ClassName_methodName`,
+                // self prepended) for the legacy AST codegen's
+                // benefit. HIR lowering walks the class itself
+                // via `ClassMember::Method` and builds a properly
+                // qualified `ClassName.methodName` there, so the
+                // synthetic decls must be filtered out here and in
+                // `lower_declarations` — otherwise we'd allocate
+                // two FunctionIds for the same method and emit
+                // two LLVM functions with different names.
+                if decl.id.is_synthetic() {
+                    continue;
+                }
                 // Audit AXLE_STDLIB_REFONTE.md §13.1 / §13.4 — a
                 // top-level user `fn` cannot shadow a prelude name.
                 // The stdlib itself is allowed (the prelude lives
@@ -150,6 +164,12 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
 
 fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
     for decl in &ast.declarations {
+        // Skip synthetic top-level decls (see `preregister_ids`):
+        // class methods are lowered directly from `ClassMember::Method`
+        // with proper qualified names and implicit `self`.
+        if decl.id.is_synthetic() {
+            continue;
+        }
         match &decl.kind {
             DeclarationKind::Function(f) => {
                 let hf = function::convert(ctx, f, decl.span);
@@ -178,7 +198,9 @@ fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
                 for m in &c.members {
                     match m {
                         ClassMember::Method(fd) => {
-                            let hf = function::convert(ctx, fd, decl.span);
+                            let hf = function::convert_method(
+                                ctx, &c.name, id, fd, decl.span,
+                            );
                             ctx.program.push_function(hf);
                         }
                         ClassMember::Constructor(ctor) => {

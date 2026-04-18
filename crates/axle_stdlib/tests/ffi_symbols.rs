@@ -73,6 +73,51 @@ fn stdlib_exports_at_least_fifty_ffi_symbols() {
     );
 }
 
+/// Audit §5.6 — the generated `stdlib.bc` must declare every Rust
+/// `#[axle_native]` export under its mangled FFI name. Walks the
+/// bitcode emitted by the build pipeline and asserts that every
+/// function name in the resulting module starts with
+/// `__axle_stdlib_`, matching the Rust-side linker contract.
+#[test]
+fn stdlib_bc_declares_only_mangled_ffi_names() {
+    let bc_path = env!("AXLE_STDLIB_BC_PATH");
+    let bytes = fs::read(bc_path).expect("stdlib.bc must exist in OUT_DIR");
+    assert_eq!(
+        &bytes[..4],
+        &[0x42, 0x43, 0xC0, 0xDE],
+        "stdlib.bc must start with LLVM bitcode magic",
+    );
+
+    // Parse and enumerate function names via inkwell. Using a
+    // separate context keeps this test self-contained.
+    use inkwell::context::Context;
+    let ctx = Context::create();
+    let mem = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(&bytes, "stdlib.bc");
+    let module = inkwell::module::Module::parse_bitcode_from_buffer(&mem, &ctx)
+        .expect("stdlib.bc must parse as valid LLVM bitcode");
+
+    let mut fns = Vec::new();
+    let mut current = module.get_first_function();
+    while let Some(f) = current {
+        let name = f.get_name().to_string_lossy().into_owned();
+        fns.push(name);
+        current = f.get_next_function();
+    }
+    assert!(
+        !fns.is_empty(),
+        "stdlib.bc must contain at least one function",
+    );
+    let bad: Vec<&String> = fns
+        .iter()
+        .filter(|n| !n.starts_with("__axle_stdlib_"))
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "every function in stdlib.bc must use the mangled FFI name — violations: {:?}",
+        bad,
+    );
+}
+
 #[test]
 fn stdlib_exports_are_unique() {
     let exports = collect_axle_native_exports();

@@ -40,3 +40,4 @@ axle_lexer = { path = "../axle_lexer" }
 axle_parser = { path = "../axle_parser" }
 axle_sema = { path = "../axle_sema" }
 axle_codegen = { path = "../axle_codegen" }
+inkwell = { version = "0.5", features = ["llvm18-0"] }

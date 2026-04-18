@@ -64,7 +64,3 @@ fn httpClientNew() : HttpClient {
     let client : HttpClient = new HttpClient();
     return client;
 }
-
-fn main() : void {
-    // Stdlib module
-}

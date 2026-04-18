@@ -135,6 +135,15 @@ impl<'ctx> HirCodegen<'ctx> {
         }
 
         for (i, f) in hir.functions.iter().enumerate() {
+            // `native fn` bodies are extern declarations — the
+            // real implementation ships as a Rust `#[axle_native]`
+            // symbol, matched at link time through the mangled
+            // name (audit §14 + §7). Emitting a placeholder body
+            // here would either duplicate the symbol or shadow
+            // the FFI impl.
+            if f.is_native {
+                continue;
+            }
             if let Err(e) = functions::emit_body(self, i, f) {
                 errors.push(e);
             }

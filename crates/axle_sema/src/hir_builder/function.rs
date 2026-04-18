@@ -21,8 +21,9 @@ use super::stmt::block;
 use super::types::resolve_type;
 use axle_ast::declaration::{ConstructorDecl, FunctionDecl as AstFunctionDecl};
 use axle_ast::statement::Block as AstBlock;
+use axle_ast::OwnershipKind;
 use axle_common::Span;
-use axle_hir::{FunctionId, HirFunction, HirParameter, HirType};
+use axle_hir::{FunctionId, HirFunction, HirParameter, HirType, TypeId};
 
 /// Build a `HirFunction` from an AST function declaration. The
 /// caller is expected to install it on `ctx.program` via
@@ -67,6 +68,93 @@ pub fn convert(ctx: &mut SemaCtx, decl: &AstFunctionDecl, span: Span) -> HirFunc
     HirFunction {
         id: FunctionId::new(0),
         name: decl.name.clone(),
+        params,
+        return_type,
+        body,
+        throws,
+        is_async: decl.is_async,
+        is_native: decl.is_native,
+        locals,
+        span,
+    }
+}
+
+/// Build a `HirFunction` for one `ClassMember::Method`. The
+/// resulting function is named `{ClassName}.{methodName}` (audit
+/// §5.1 — qualified HIR name so cross-module class methods don't
+/// collide at LLVM-link time) and carries an implicit
+/// `self : HeapOwned<ClassType>` as its first parameter, bound to
+/// `ParamId(0)` so `HirExprKind::This` resolves to it via
+/// `cg.params[&0]` on the codegen side.
+///
+/// For `native fn` methods the body is parsed but never emitted
+/// (audit §14): the codegen treats it as an extern declaration
+/// whose LLVM name matches the mangled FFI symbol set by the
+/// post-sema `rewrite_native_names` pass in the stdlib build
+/// script.
+pub fn convert_method(
+    ctx: &mut SemaCtx,
+    class_name: &str,
+    class_type_id: TypeId,
+    decl: &AstFunctionDecl,
+    span: Span,
+) -> HirFunction {
+    ctx.scope.reset();
+    ctx.current_locals.clear();
+
+    let self_id = ctx.alloc_param_id();
+    let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_type_id)));
+    ctx.scope.declare(
+        "self".to_string(),
+        Symbol {
+            kind: SymbolKind::Param(self_id),
+            ty: self_ty.clone(),
+        },
+    );
+    let self_param = HirParameter {
+        id: self_id,
+        name: "self".to_string(),
+        ty: self_ty,
+        ownership: OwnershipKind::Borrowed,
+        span,
+    };
+
+    let mut params: Vec<HirParameter> = vec![self_param];
+    params.extend(decl.params.iter().map(|p| {
+        let ty = resolve_type(ctx, &p.param_type, p.span);
+        let id = ctx.alloc_param_id();
+        ctx.scope.declare(
+            p.name.clone(),
+            Symbol {
+                kind: SymbolKind::Param(id),
+                ty: ty.clone(),
+            },
+        );
+        HirParameter {
+            id,
+            name: p.name.clone(),
+            ty,
+            ownership: p.ownership.clone(),
+            span: p.span,
+        }
+    }));
+
+    let return_type = resolve_type(ctx, &decl.return_type, span);
+    let throws = decl
+        .throws
+        .iter()
+        .map(|t| resolve_type(ctx, t, span))
+        .collect();
+
+    // Native methods carry no user-written body; the AST has a
+    // trivial/empty block that we pass through unchanged. Codegen
+    // honours `is_native=true` by skipping body emission.
+    let body = block::convert(ctx, &decl.body);
+    let locals = std::mem::take(&mut ctx.current_locals);
+
+    HirFunction {
+        id: FunctionId::new(0),
+        name: format!("{}.{}", class_name, decl.name),
         params,
         return_type,
         body,

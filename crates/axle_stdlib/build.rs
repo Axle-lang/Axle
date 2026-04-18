@@ -151,31 +151,40 @@ fn emit_stdlib_artifacts(
 
     let out_dir = env_path("OUT_DIR")?;
 
-    // One bitcode per module, then merge into a single blob.
-    // Modules whose HIR exercises codegen features not yet
-    // implemented (e.g. LValue::Field assignment today) are
-    // skipped with a cargo warning — they'll be included
-    // automatically once the HIR codegen gap closes. The build
-    // does NOT fail on these: they're known unfinished work,
-    // tracked against chantier C.HIR.10+. A gap anywhere else in
-    // the pipeline (sema, coherence) still kills the build.
+    // One bitcode per module. A codegen failure kills the build
+    // (audit §2-P2): the stdlib must codegen cleanly to be
+    // trusted as a link-time artefact.
+    //
+    // Before handing the HIR to codegen we rewrite every
+    // top-level function's name to its mangled FFI symbol
+    // (audit §7 + §14). Reasons:
+    //
+    // - native fns point to Rust `#[axle_native]` exports whose
+    //   names are `__axle_stdlib_{module}_{symbol}` by contract.
+    // - non-native stdlib fns (factories, glue) must live in the
+    //   same namespace so two modules can reuse short names
+    //   (`fileNew`, `socketNew`) without colliding at merge time.
+    //
+    // Input names come from the HIR builder: `ClassName.methodName`
+    // for class methods, bare name for free fns. Both shapes get
+    // dispatched to `axle_common::abi::stdlib_symbol`.
     let mut per_module: Vec<(String, Vec<u8>)> = Vec::with_capacity(compiled.len());
     for (module_path, hir) in compiled {
-        match Compiler::new(module_path).compile_hir_to_bitcode(hir) {
-            Ok(bytes) => per_module.push((module_path.clone(), bytes)),
-            Err(errs) => {
+        let mut mangled = hir.clone();
+        rewrite_stdlib_names(&mut mangled, module_path);
+        let bytes = Compiler::new(module_path)
+            .compile_hir_to_bitcode(&mangled)
+            .map_err(|errs| {
                 let preview: Vec<String> =
                     errs.iter().take(3).map(|e| format!("{:?}", e)).collect();
-                println!(
-                    "cargo:warning=axle_stdlib: HIR codegen skipped `{}` \
-                     ({} errors, first {}): {}",
+                BuildError(format!(
+                    "compile_hir_to_bitcode({}) failed ({} errors): {}",
                     module_path,
                     errs.len(),
-                    preview.len(),
                     preview.join(" | "),
-                );
-            }
-        }
+                ))
+            })?;
+        per_module.push((module_path.clone(), bytes));
     }
     let refs: Vec<&[u8]> = per_module.iter().map(|(_, v)| v.as_slice()).collect();
     let merged = Compiler::new("axle_stdlib")
@@ -211,6 +220,30 @@ fn emit_stdlib_artifacts(
     );
 
     Ok(())
+}
+
+/// Audit §7 + §14 — rewrite every HIR function name in a stdlib
+/// module to its mangled FFI symbol. Applies to native and
+/// non-native functions alike: the stdlib is one flat namespace
+/// (`__axle_stdlib_{module}_*`) at link time.
+///
+/// Input shapes (as emitted by `hir_builder::function`):
+/// - `ClassName.method` — a class method (with implicit `self`
+///   parameter). Mangled via `stdlib_symbol::mangle_method`.
+/// - bare name — a top-level free function or factory. Mangled
+///   via `stdlib_symbol::mangle`.
+fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
+    for f in hir.functions.iter_mut() {
+        if let Some((class, method)) = f.name.split_once('.') {
+            f.name = axle_common::abi::stdlib_symbol::mangle_method(
+                module_path,
+                class,
+                method,
+            );
+        } else {
+            f.name = axle_common::abi::stdlib_symbol::mangle(module_path, &f.name);
+        }
+    }
 }
 
 /// Build a `StdlibMetadata` from the sema-produced HIRs. Minimal

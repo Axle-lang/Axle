@@ -73,9 +73,5 @@ fn printWriterNew() : PrintWriter {
     return pw;
 }
 
-/// Exceptions would be defined here (parser doesn't support exception declarations yet)
-/// IOException, FileNotFoundException are implicit when methods throw them
-
-fn main() : void {
-    // Stdlib module - not meant to be executed
-}
+// Exceptions would be defined here (parser doesn't support exception declarations yet)
+// IOException, FileNotFoundException are implicit when methods throw them
