@@ -77,8 +77,40 @@ pub fn class_def(
                     },
                 );
             }
-            // Constructor / destructor lowering is P.12d.
-            ClassMember::Constructor(_) | ClassMember::Destructor(_) => {}
+            ClassMember::Constructor(_) => {
+                let key = format!("{}::__ctor", decl.name);
+                let fn_id = ctx
+                    .functions_by_name
+                    .get(&key)
+                    .copied()
+                    .unwrap_or(FunctionId::new(0));
+                let meth_id = MethodId::new(method_ids.len() as u32);
+                method_ids.push(fn_id);
+                method_table.insert(
+                    "__ctor".to_string(),
+                    MethodEntry {
+                        method: meth_id,
+                        function: fn_id,
+                    },
+                );
+            }
+            ClassMember::Destructor(_) => {
+                let key = format!("{}::__dtor", decl.name);
+                let fn_id = ctx
+                    .functions_by_name
+                    .get(&key)
+                    .copied()
+                    .unwrap_or(FunctionId::new(0));
+                let meth_id = MethodId::new(method_ids.len() as u32);
+                method_ids.push(fn_id);
+                method_table.insert(
+                    "__dtor".to_string(),
+                    MethodEntry {
+                        method: meth_id,
+                        function: fn_id,
+                    },
+                );
+            }
         }
     }
 

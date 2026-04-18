@@ -19,9 +19,10 @@ use super::ctx::SemaCtx;
 use super::scope::{Symbol, SymbolKind};
 use super::stmt::block;
 use super::types::resolve_type;
-use axle_ast::declaration::FunctionDecl as AstFunctionDecl;
+use axle_ast::declaration::{ConstructorDecl, FunctionDecl as AstFunctionDecl};
+use axle_ast::statement::Block as AstBlock;
 use axle_common::Span;
-use axle_hir::{FunctionId, HirFunction, HirParameter};
+use axle_hir::{FunctionId, HirFunction, HirParameter, HirType};
 
 /// Build a `HirFunction` from an AST function declaration. The
 /// caller is expected to install it on `ctx.program` via
@@ -72,6 +73,86 @@ pub fn convert(ctx: &mut SemaCtx, decl: &AstFunctionDecl, span: Span) -> HirFunc
         throws,
         is_async: decl.is_async,
         is_native: decl.is_native,
+        locals,
+        span,
+    }
+}
+
+/// Lower a `ConstructorDecl` into a synthetic `HirFunction` named
+/// `{Class}::__ctor`. Super-call arguments (if any) aren't yet
+/// represented in the HIR signature — the legacy passes still
+/// enforce the super contract; a future commit will surface them
+/// as an implicit head statement.
+pub fn convert_constructor(
+    ctx: &mut SemaCtx,
+    class_name: &str,
+    decl: &ConstructorDecl,
+    span: Span,
+) -> HirFunction {
+    ctx.scope.reset();
+    ctx.current_locals.clear();
+
+    let params: Vec<HirParameter> = decl
+        .params
+        .iter()
+        .map(|p| {
+            let ty = resolve_type(ctx, &p.param_type, p.span);
+            let id = ctx.alloc_param_id();
+            ctx.scope.declare(
+                p.name.clone(),
+                Symbol {
+                    kind: SymbolKind::Param(id),
+                    ty: ty.clone(),
+                },
+            );
+            HirParameter {
+                id,
+                name: p.name.clone(),
+                ty,
+                ownership: p.ownership.clone(),
+                span: p.span,
+            }
+        })
+        .collect();
+
+    let body = block::convert(ctx, &decl.body);
+    let locals = std::mem::take(&mut ctx.current_locals);
+
+    HirFunction {
+        id: FunctionId::new(0),
+        name: format!("{}::__ctor", class_name),
+        params,
+        return_type: HirType::Unit,
+        body,
+        throws: vec![],
+        is_async: false,
+        is_native: false,
+        locals,
+        span,
+    }
+}
+
+/// Lower a destructor `Block` into a synthetic `HirFunction` named
+/// `{Class}::__dtor`. Destructors take no parameters.
+pub fn convert_destructor(
+    ctx: &mut SemaCtx,
+    class_name: &str,
+    body: &AstBlock,
+    span: Span,
+) -> HirFunction {
+    ctx.scope.reset();
+    ctx.current_locals.clear();
+    let body = block::convert(ctx, body);
+    let locals = std::mem::take(&mut ctx.current_locals);
+    HirFunction {
+        id: FunctionId::new(0),
+        name: format!("{}::__dtor", class_name),
+        params: vec![],
+        return_type: HirType::Unit,
+        body,
+        throws: vec![],
+        is_async: false,
+        is_native: false,
         locals,
         span,
     }

@@ -82,11 +82,26 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
                 ctx.types_by_name.insert(c.name.clone(), TypeId::new(next_type));
                 next_type += 1;
                 for m in &c.members {
-                    if let ClassMember::Method(meth) = m {
-                        let key = format!("{}::{}", c.name, meth.name);
-                        ctx.functions_by_name
-                            .insert(key, FunctionId::new(next_fn));
-                        next_fn += 1;
+                    match m {
+                        ClassMember::Method(meth) => {
+                            let key = format!("{}::{}", c.name, meth.name);
+                            ctx.functions_by_name
+                                .insert(key, FunctionId::new(next_fn));
+                            next_fn += 1;
+                        }
+                        ClassMember::Constructor(_) => {
+                            let key = format!("{}::__ctor", c.name);
+                            ctx.functions_by_name
+                                .insert(key, FunctionId::new(next_fn));
+                            next_fn += 1;
+                        }
+                        ClassMember::Destructor(_) => {
+                            let key = format!("{}::__dtor", c.name);
+                            ctx.functions_by_name
+                                .insert(key, FunctionId::new(next_fn));
+                            next_fn += 1;
+                        }
+                        ClassMember::Field(_) => {}
                     }
                 }
             }
@@ -102,9 +117,16 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
                 ctx.types_by_name.insert(a.name.clone(), TypeId::new(next_type));
                 next_type += 1;
             }
-            // Variable / Import / ExportList / ImplBlock don't
-            // introduce a new type or function id at the HIR level
-            // (or not yet).
+            DeclarationKind::ImplBlock(b) => {
+                for m in &b.methods {
+                    let key = format!("{}::{}", b.type_name, m.name);
+                    ctx.functions_by_name
+                        .insert(key, FunctionId::new(next_fn));
+                    next_fn += 1;
+                }
+            }
+            // Variable / Import / ExportList don't introduce new
+            // ids at the HIR level (or not yet).
             _ => {}
         }
     }
@@ -132,14 +154,61 @@ fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
                     .expect("pre-pass registers every class");
                 let def = type_def::class_def(ctx, id, c, decl.span);
                 push_type(ctx, def);
-                // Class methods still need to land in
-                // `program.functions` so the ids allocated in the
-                // pre-pass resolve to real bodies. MVP: lower each
-                // `ClassMember::Method` as a top-level function.
+                // Every class member that the pre-pass allocated a
+                // FunctionId for must also land in
+                // `program.functions`, in the same order. Methods
+                // become ordinary `HirFunction`s; constructors and
+                // destructors are lowered under synthetic names.
                 for m in &c.members {
-                    if let ClassMember::Method(fd) = m {
-                        let hf = function::convert(ctx, fd, decl.span);
-                        ctx.program.push_function(hf);
+                    match m {
+                        ClassMember::Method(fd) => {
+                            let hf = function::convert(ctx, fd, decl.span);
+                            ctx.program.push_function(hf);
+                        }
+                        ClassMember::Constructor(ctor) => {
+                            let hf = function::convert_constructor(
+                                ctx, &c.name, ctor, decl.span,
+                            );
+                            ctx.program.push_function(hf);
+                        }
+                        ClassMember::Destructor(body) => {
+                            let hf = function::convert_destructor(
+                                ctx, &c.name, body, decl.span,
+                            );
+                            ctx.program.push_function(hf);
+                        }
+                        ClassMember::Field(_) => {}
+                    }
+                }
+            }
+            DeclarationKind::ImplBlock(b) => {
+                // Lower each method body as a top-level function.
+                // The pre-pass already allocated FunctionIds under
+                // `TypeName::method_name`, so the push order must
+                // match that.
+                for m in &b.methods {
+                    let hf = function::convert(ctx, m, decl.span);
+                    ctx.program.push_function(hf);
+                }
+                // Also extend the method_table of the target type
+                // so method calls on that class resolve correctly.
+                if let Some(type_id) = ctx.types_by_name.get(&b.type_name).copied() {
+                    let table = ctx.method_tables.entry(type_id).or_default();
+                    for m in &b.methods {
+                        let key = format!("{}::{}", b.type_name, m.name);
+                        let fn_id = ctx
+                            .functions_by_name
+                            .get(&key)
+                            .copied()
+                            .unwrap_or(axle_hir::FunctionId::new(0));
+                        let meth_id = axle_hir::MethodId::new(table.len() as u32);
+                        table.insert(
+                            m.name.clone(),
+                            crate::hir_builder::ctx::MethodEntry {
+                                method: meth_id,
+                                function: fn_id,
+                            },
+                        );
                     }
                 }
             }

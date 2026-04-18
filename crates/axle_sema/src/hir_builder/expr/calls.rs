@@ -58,13 +58,24 @@ pub fn function_call(
 pub fn method_call(
     ctx: &mut SemaCtx,
     object: &AstExpression,
-    _method: &str,
+    method: &str,
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    // Walk the receiver; the actual (class_id, method_id) pair is a
-    // placeholder for now.
     let receiver = convert_expression(ctx, object);
+    // Peel the receiver type to a concrete `User(TypeId)` so we can
+    // look up the method table for that class. Anything else — a
+    // primitive, array, lambda, unknown — falls back to the
+    // placeholder (class=0, method=0). Codegen will emit a dispatch
+    // error that matches the legacy behaviour.
+    let (class, method_id) = super::access::receiver_type_id(&receiver.ty)
+        .and_then(|id| {
+            ctx.method_tables
+                .get(&id)
+                .and_then(|m| m.get(method))
+                .map(|entry| (id, entry.method))
+        })
+        .unwrap_or((TypeId::new(0), MethodId::new(0)));
     let mut hir_args = Vec::with_capacity(args.len() + 1);
     hir_args.push(receiver);
     for a in args {
@@ -75,10 +86,7 @@ pub fn method_call(
         span,
         HirType::Unit,
         HirExprKind::Call {
-            target: HirCallTarget::Method {
-                class: TypeId::new(0),
-                method: MethodId::new(0),
-            },
+            target: HirCallTarget::Method { class, method: method_id },
             args: hir_args,
         },
     )
@@ -123,5 +131,45 @@ mod tests {
         assert!(matches!(target, HirCallTarget::Method { .. }));
         // receiver + 1 arg.
         assert_eq!(args.len(), 2);
+    }
+
+    #[test]
+    fn method_call_resolves_class_and_method_from_tables() {
+        use super::super::super::ctx::MethodEntry;
+        use super::super::super::scope::{Symbol, SymbolKind};
+        use axle_hir::{HirType, LocalId};
+        let mut ctx = SemaCtx::new();
+        let counter_id = TypeId::new(5);
+        let mut table = std::collections::HashMap::new();
+        table.insert(
+            "inc".to_string(),
+            MethodEntry {
+                method: MethodId::new(1),
+                function: FunctionId::new(9),
+            },
+        );
+        ctx.method_tables.insert(counter_id, table);
+        // Receiver `c: Counter`.
+        ctx.scope.declare(
+            "c".into(),
+            Symbol {
+                kind: SymbolKind::Local(LocalId::new(0)),
+                ty: HirType::User(counter_id),
+            },
+        );
+        let recv = Expression::new(
+            ExpressionKind::Identifier("c".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let e = method_call(&mut ctx, &recv, "inc", &[], sp());
+        let HirExprKind::Call { target, .. } = e.kind else {
+            panic!();
+        };
+        let HirCallTarget::Method { class, method } = target else {
+            panic!("expected Method target");
+        };
+        assert_eq!(class, counter_id);
+        assert_eq!(method, MethodId::new(1));
     }
 }
