@@ -26,6 +26,34 @@ pub fn field_access(
         Some((idx, ty)) => (idx, ty),
         None => (0, HirType::Unit),
     };
+
+    // S.12b — audit §12.3 visibility enforcement. The field is
+    // reachable if either: public, we're inside the stdlib, or the
+    // owning type was declared in the current compile unit (which
+    // in today's single-file sema means `ctx.types_by_name`
+    // contains its id). The last clause will become
+    // `field.owner_module == ctx.current_module` once sema tracks
+    // multi-module state (post-S.9).
+    if let Some(id) = origin {
+        if let Some(entry) = ctx
+            .field_layouts
+            .get(&id)
+            .and_then(|layout| layout.iter().find(|e| e.name == field))
+        {
+            if !is_field_visible_here(ctx, id, entry.visibility) {
+                ctx.err(crate::error::SemanticError::new(
+                    crate::error::ErrorCode::E0004,
+                    format!(
+                        "Cannot access field `{}` — it is `{:?}` and \
+                         its owning class was not declared in this module.",
+                        field, entry.visibility
+                    ),
+                    span,
+                ));
+            }
+        }
+    }
+
     HirExpr::new(
         ctx.alloc_hir_node_id(),
         span,
@@ -36,6 +64,29 @@ pub fn field_access(
             origin: origin.unwrap_or(TypeId::new(0)),
         },
     )
+}
+
+/// Audit §12.3 access rule. Today "same module" collapses to
+/// "declared in the current compile unit" since sema is
+/// single-file; when `ctx.current_module` lands (S.9 follow-up)
+/// this turns into a real cross-module check.
+fn is_field_visible_here(
+    ctx: &SemaCtx,
+    owner: TypeId,
+    visibility: axle_ast::Visibility,
+) -> bool {
+    match visibility {
+        axle_ast::Visibility::Public => true,
+        axle_ast::Visibility::Private | axle_ast::Visibility::Protected => {
+            if ctx.is_stdlib_module {
+                return true;
+            }
+            // Locally-declared classes keep their field ids
+            // registered in `types_by_name`. A hit there means the
+            // user's own class — private access allowed.
+            ctx.types_by_name.values().any(|id| *id == owner)
+        }
+    }
 }
 
 /// Peel any pointer wrapping and return the underlying user-type id,
@@ -132,10 +183,12 @@ mod tests {
                 FieldLayoutEntry {
                     name: "x".into(),
                     ty: HirType::I32,
+                    visibility: axle_ast::Visibility::Public,
                 },
                 FieldLayoutEntry {
                     name: "y".into(),
                     ty: HirType::I64,
+                    visibility: axle_ast::Visibility::Public,
                 },
             ],
         );

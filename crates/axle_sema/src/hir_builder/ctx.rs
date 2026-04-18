@@ -25,6 +25,11 @@ use std::collections::HashMap;
 pub struct FieldLayoutEntry {
     pub name: String,
     pub ty: HirType,
+    /// Audit AXLE_STDLIB_REFONTE.md §12.3. Captured from the AST
+    /// `StructField.visibility` at registration time so
+    /// `access::field_access` can enforce the `Private` /
+    /// `Protected` rules.
+    pub visibility: axle_ast::Visibility,
 }
 
 /// One record in a class's method table.

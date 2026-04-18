@@ -28,7 +28,19 @@ pub fn struct_def(
         .iter()
         .map(|f| lower_field(ctx, f, span))
         .collect();
-    record_field_layout(ctx, id, &fields);
+    // S.12b: capture per-field visibility from the AST so
+    // `access::field_access` can enforce the audit §12 rules.
+    let layout: Vec<FieldLayoutEntry> = decl
+        .fields
+        .iter()
+        .zip(&fields)
+        .map(|(ast_field, hir_field)| FieldLayoutEntry {
+            name: hir_field.name.clone(),
+            ty: hir_field.ty.clone(),
+            visibility: ast_field.visibility,
+        })
+        .collect();
+    record_field_layout_with_vis(ctx, id, layout);
     let implements = decl
         .implements
         .iter()
@@ -53,13 +65,23 @@ pub fn class_def(
     span: Span,
 ) -> HirTypeDef {
     let mut fields: Vec<HirField> = Vec::new();
+    // S.12b — capture visibility alongside the HIR layout.
+    let mut layout: Vec<FieldLayoutEntry> = Vec::new();
     let mut method_ids: Vec<FunctionId> = Vec::new();
     let mut method_table: std::collections::HashMap<String, MethodEntry> =
         std::collections::HashMap::new();
 
     for member in &decl.members {
         match member {
-            ClassMember::Field(f) => fields.push(lower_field(ctx, f, span)),
+            ClassMember::Field(f) => {
+                let hir_field = lower_field(ctx, f, span);
+                layout.push(FieldLayoutEntry {
+                    name: hir_field.name.clone(),
+                    ty: hir_field.ty.clone(),
+                    visibility: f.visibility,
+                });
+                fields.push(hir_field);
+            }
             ClassMember::Method(m) => {
                 let key = format!("{}::{}", decl.name, m.name);
                 let fn_id = ctx
@@ -114,7 +136,7 @@ pub fn class_def(
         }
     }
 
-    record_field_layout(ctx, id, &fields);
+    record_field_layout_with_vis(ctx, id, layout);
     ctx.method_tables.insert(id, method_table);
 
     let base = decl
@@ -137,13 +159,31 @@ pub fn class_def(
 }
 
 fn record_field_layout(ctx: &mut SemaCtx, id: TypeId, fields: &[HirField]) {
+    // MVP: we don't have the AST `Visibility` for every caller
+    // (struct_def passes hir fields already lowered). `record_field_layout_with_vis`
+    // below is the real path; this shim defaults to Public for
+    // backwards compatibility with callers that haven't threaded
+    // the visibility through yet.
     let entries = fields
         .iter()
         .map(|f| FieldLayoutEntry {
             name: f.name.clone(),
             ty: f.ty.clone(),
+            visibility: axle_ast::Visibility::Public,
         })
         .collect();
+    ctx.field_layouts.insert(id, entries);
+}
+
+/// Preferred over `record_field_layout` — takes the AST fields
+/// alongside the HIR ones so `FieldLayoutEntry.visibility` is
+/// faithful. Called from `struct_def` / `class_def` now that both
+/// have the AST source handy.
+fn record_field_layout_with_vis(
+    ctx: &mut SemaCtx,
+    id: TypeId,
+    entries: Vec<FieldLayoutEntry>,
+) {
     ctx.field_layouts.insert(id, entries);
 }
 
