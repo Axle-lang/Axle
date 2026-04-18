@@ -83,6 +83,32 @@ impl Compiler {
         codegen.compile_to_ir(&typed.program)
     }
 
+    /// Compile the HIR carried by a [`TypedProgram`] directly into
+    /// LLVM IR text via the experimental HIR codegen path.
+    ///
+    /// Returns an error if `typed.hir` is `None` — callers must have
+    /// run `axle_sema::analyze` successfully (which attaches the HIR)
+    /// before reaching this entry point. Intended for A/B comparison
+    /// with [`compile_to_ir`] while the bascule is in progress; the
+    /// AST-consuming path stays the production default until the HIR
+    /// codegen reaches feature parity.
+    pub fn compile_hir_to_ir(
+        &self,
+        typed: &TypedProgram,
+    ) -> Result<String, Vec<CodegenError>> {
+        let hir = typed.hir.as_ref().ok_or_else(|| {
+            vec![CodegenError::Internal {
+                message:
+                    "compile_hir_to_ir called on a TypedProgram without hir — \
+                     did sema::analyze succeed?"
+                        .into(),
+            }]
+        })?;
+        let context = Context::create();
+        let module = crate::hir_codegen::compile_hir_to_module(hir, &context, &self.module_name)?;
+        Ok(module.print_to_string().to_string())
+    }
+
     /// Compile a sema-annotated `Program` directly to a native binary.
     pub fn compile_ast_to_binary(
         &self,

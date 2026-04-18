@@ -57,4 +57,50 @@ mod tests {
         assert!(codegen.compile(&program).is_ok());
         assert!(codegen.verify().is_ok());
     }
+
+    /// `compile_hir_to_ir` consumes an analyzed TypedProgram through
+    /// the experimental HIR codegen path and produces valid IR.
+    #[test]
+    fn compile_hir_to_ir_roundtrips_for_minimal_program() {
+        use axle_ast::declaration::{Declaration, DeclarationKind, FunctionDecl};
+        use axle_ast::expression::{Expression, ExpressionKind};
+        use axle_ast::statement::{Block, Statement, StatementKind};
+        use axle_ast::types::AxleType;
+        use axle_common::{NodeId, Span};
+
+        let sp = || Span::new(0, 1);
+        let body = Block::new(
+            vec![Statement::new(
+                StatementKind::Return(Some(Expression::new(
+                    ExpressionKind::IntLiteral(0),
+                    sp(),
+                    NodeId::new(0),
+                ))),
+                sp(),
+                NodeId::new(0),
+            )],
+            sp(),
+        );
+        let func = FunctionDecl {
+            name: "main".into(),
+            params: vec![],
+            return_type: AxleType::I32,
+            body,
+            throws: vec![],
+            is_synchronized: false,
+            is_async: false,
+            is_native: false,
+            generic_params: vec![],
+        };
+        let decl = Declaration::new(DeclarationKind::Function(func), sp(), NodeId::new(0));
+        let program = Program::new(vec![decl], sp());
+
+        let typed = axle_sema::analyze(&program).expect("sema must succeed");
+        assert!(typed.hir.is_some(), "analyze must attach HIR");
+        let ir = Compiler::new("hir_smoke")
+            .compile_hir_to_ir(&typed)
+            .expect("hir_codegen must produce IR");
+        assert!(ir.contains("define"), "IR must define at least one function");
+        assert!(ir.contains("@main"), "IR must contain main");
+    }
 }
