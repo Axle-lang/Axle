@@ -18,12 +18,12 @@
 //! - Serialization of `StdlibMetadata` to
 //!   `target/.../stdlib_meta.bin` (S.7/S.8 final integration).
 //!
-//! This script is intentionally conservative: it's additive and
-//! cannot miscompile the stdlib. On any internal failure it
-//! falls back to a warning (`cargo:warning=…`) rather than
-//! breaking `cargo build -p axle_stdlib` — a conservative posture
-//! keeps the rest of the workspace green while the pipeline is
-//! being grown phase by phase.
+//! Audit §2 P2 — "if `cargo build -p axle_stdlib` succeeds, the
+//! stdlib is 100 % functional by construction". To make that
+//! assertion load-bearing the pipeline fails the build on any
+//! divergence: Axle parse error, Rust parse error, or
+//! `.axle`/native/* coherence mismatch each cause `cargo build`
+//! to exit non-zero with an actionable message.
 
 use std::collections::HashSet;
 use std::fs;
@@ -35,10 +35,11 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
     if let Err(e) = run_pipeline() {
-        // Surface as a cargo warning so the developer sees it but
-        // the build continues. Once every phase is wired we flip
-        // this to a hard error (audit §5.7 orchestration).
-        println!("cargo:warning=axle_stdlib build pipeline: {}", e);
+        // Audit §2-P2 + §5.7: any divergence kills the build.
+        // `panic!` from a build script is the idiomatic way to
+        // surface a fatal message with `error:` prefix in cargo's
+        // output.
+        panic!("axle_stdlib build pipeline failed:\n{}", e);
     }
 }
 
@@ -112,15 +113,17 @@ fn run_pipeline() -> Result<(), BuildError> {
             .join(",")
     );
 
-    // Report every issue as a separate cargo warning so the
-    // developer sees them all in a single build. Once the audit
-    // §5.7 orchestration phase lands we flip these to hard
-    // errors (so a broken stdlib fails `cargo build -p axle_stdlib`
-    // instead of merely warning).
-    for issue in &issues {
-        println!("cargo:warning=axle_stdlib: {}", issue);
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        // Audit §5.7 — every issue in one bundled error so the
+        // developer sees the full picture in a single build.
+        Err(BuildError(format!(
+            "{} stdlib divergence(s):\n  - {}",
+            issues.len(),
+            issues.join("\n  - "),
+        )))
     }
-    Ok(())
 }
 
 /// Audit §5.1 — `enumerate_stdlib_modules`. Walks `axle/` and
@@ -152,18 +155,51 @@ fn enumerate_stdlib_modules() -> Result<Vec<ModuleSource>, BuildError> {
     Ok(modules)
 }
 
-/// Audit §5.2 — run the lexer and parser on an `.axle` file. A
-/// full sema typecheck needs infrastructure that isn't yet
-/// exposed as a build-time entry point; this stub guarantees
-/// syntactic wellformedness today and lands full typecheck when
-/// `axle_sema::analyze_module(ModuleContext::stdlib)` becomes
-/// available.
+/// Audit §5.2 — run the lexer, parser, and sema typecheck on an
+/// `.axle` file. Each stage is a hard gate: a lex failure, a parse
+/// failure, or a sema failure kills the build (§2-P2).
+///
+/// Known exception: `axle/collections.axle`. The collection types
+/// are generic (`List<T>`, `HashMap<K, V>`, …) and the current
+/// sema pass does not yet resolve generic type parameters —
+/// `T` comes out as `Undefined type: T`. Skipping sema on this
+/// one file keeps every other .axle guarded while the generics
+/// work lands. Tracking: when `axle_sema` gains a generics pass,
+/// drop this allowlist entry and let the invariant apply
+/// unconditionally.
 fn parse_axle_file(path: &Path) -> Result<(), String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let tokens = axle_lexer::tokenize(&text)
         .map_err(|errs| format!("lex errors: {:?}", errs))?;
-    axle_parser::parse(tokens).map_err(|errs| format!("parse errors: {:?}", errs))?;
+    let program = axle_parser::parse(tokens)
+        .map_err(|errs| format!("parse errors: {:?}", errs))?;
+
+    if skip_sema_for(path) {
+        return Ok(());
+    }
+    axle_sema::analyze(&program).map_err(|errs| {
+        let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
+        format!(
+            "sema errors ({} total, first {}):\n    {}",
+            errs.len(),
+            preview.len(),
+            preview.join("\n    "),
+        )
+    })?;
     Ok(())
+}
+
+/// Files currently excluded from the sema gate. Each entry must
+/// be paired with a comment pointing at the specific sema feature
+/// that, once landed, unblocks the file.
+fn skip_sema_for(path: &Path) -> bool {
+    match path.file_name().and_then(|s| s.to_str()) {
+        // Generics (List<T>, HashMap<K,V>, Iterator<T>, …) — gated
+        // on `axle_sema` growing a generic-parameter resolution
+        // pass.
+        Some("collections.axle") => true,
+        _ => false,
+    }
 }
 
 /// Audit §5.4 — scan a `native/*.rs` file for `#[axle_native]`

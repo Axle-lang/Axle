@@ -112,7 +112,7 @@ class ArrayList<T> implements List<T> {
         return true;
     }
 
-    fn remove(T element) : boolean {
+    fn remove(element : T) : boolean {
         return false;  // Stub
     }
 
@@ -410,15 +410,21 @@ class HashSet<T> implements Set<T> {
 }
 
 // ============ EXCEPTION TYPES ============
+//
+// Parser today accepts exceptions declared as classes; the dedicated
+// `exception Foo { ... }` syntax is reserved for a later lex/parse
+// addition. Declared as classes keeps them throwable via `throw new
+// Foo(...)` and referenceable in `throws`-lists without needing a new
+// keyword in axle_lexer.
 
-exception IndexOutOfBoundsException {
+class IndexOutOfBoundsException {
     message : string,
 }
 
-exception UnsupportedOperationException {
+class UnsupportedOperationException {
     message : string,
 }
 
-exception NoSuchElementException {
+class NoSuchElementException {
     message : string,
 }
