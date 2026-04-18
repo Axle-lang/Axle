@@ -24,15 +24,18 @@ for the phase you need to continue.
   behaviourally-vapid placeholders. See
   [`codegen-bascule.md`](codegen-bascule.md).
 
-- **Stdlib refonte** — **Phases 1-3 of 13 done** (S.1 through S.3,
-  5 commits). New `axle_stdlib_macros` crate with `#[axle_native]`
-  attribute macro; `axle_stdlib/` crate reorganised into
-  `axle/` (signatures) + `native/` (Rust FFI) + `prelude.toml`;
-  six prelude FFI symbols (`__axle_stdlib_io_print` /
-  `_println` / `___string_concat` / `__axle_stdlib_system_exit` /
-  `_sleep` / `_now`) now real exported symbols in the staticlib.
-  Class-method FFI (handle table), build.rs validator, metadata
-  artefact and embedding still pending. See
+- **Stdlib refonte** — **6 of 13 audit phases done** (S.1-S.4,
+  S.8, S.12). 10 commits. `axle_stdlib_macros` crate with
+  `#[axle_native]` attribute; `axle_stdlib/` reorganised into
+  `axle/` + `native/` + `prelude.toml`; **79 `__axle_stdlib_*`
+  FFI symbols** exported in the staticlib (prelude + io / net /
+  concurrent class methods via a handle-table registry);
+  `StdlibMetadata` serde type-contract in `axle_hir` as the
+  on-wire format for the future `stdlib_meta.bin`; sema now
+  refuses `__`-prefixed identifiers and prelude-shadowing
+  declarations in user code. Build pipeline (S.5/S.6), metadata
+  consumption (S.9), and the codegen-bascule-gated phases
+  (S.7/S.10/S.11) still pending. See
   [`stdlib-refonte.md`](stdlib-refonte.md).
 
 - **Workspace health**: 51 test suites green, zero regression
@@ -114,6 +117,7 @@ concurrent module FFI.
 | `axle_sema` lib (analyzer smoke) | 2 | `46c8589` |
 | `axle_codegen` lib (`hir_codegen::`) | 30 | `40238dd` |
 | `axle_codegen` lib (AST tests) | unchanged from pre-migration | — |
-| `axle_stdlib` lib (unit + marshal + system) | 18 | `ab1eba5` |
-| `axle_stdlib_macros` lib (integration) | 2 | `ab1eba5` |
+| `axle_stdlib` lib (unit + marshal + system + handles) | 22 | `3eade19` |
+| `axle_stdlib_macros` lib (integration) | 2 | `f3fe278` |
+| `axle_hir` lib (stdlib_metadata) | +6 over baseline | `462920e` |
 | Workspace total | **54 suites** | after S.1 onwards |

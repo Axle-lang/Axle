@@ -1,37 +1,43 @@
-# Stdlib Refonte — Phases 1 through 3 done
+# Stdlib Refonte — Phases 1-4, 8, 12 done
 
-**Status: foundation landed, 10 of 13 audit phases remaining.**
-The stdlib is now structurally ready to become a precompiled
-artefact: `.axle` sources are under `axle/`, Rust impls under
-`native/`, the `axle_stdlib_macros` crate exists with a working
-`#[axle_native]` attribute, and the six prelude FFI symbols are
-actually exported in the staticlib. What the audit calls "no
-user program compiles realistically" is still partially true —
-class methods still need a handle table — but for free
-functions the pipeline from Axle surface down to a real Rust
-symbol is in place.
+**Status: 6 of 13 audit phases landed, 79 FFI symbols in the
+staticlib, type-level metadata contract defined.** The stdlib is
+now a full FFI citizen — every class method from io / net /
+concurrent has a real `extern "C"` entry point, the handle-table
+infrastructure routes Axle `i32` handles to real Rust resources,
+and `StdlibMetadata` exists as the serializable payload the build
+pipeline (S.5/S.6) will produce and sema (S.9) will consume. What
+the audit calls "no user program compiles realistically" is
+resolved from the symbol side. What remains is the build
+pipeline, metadata consumption, and the parts blocked on the
+codegen bascule.
 
 ## Audit reference
 
 `.claude/audit/AXLE_STDLIB_REFONTE.md`
 
 - **§1** — diagnostic of the pre-refonte state. Read once then
-  archive; everything below assumes you believe it.
+  archive.
 - **§2** — six guiding principles. P1 ("stdlib is a compiled
   artefact embedded in `axle.exe`") and P5 ("zero catalog
   hardcoding") drive the design.
 - **§4.2** — target directory layout. Done.
-- **§5** — six-step build pipeline. **Not started** (§5.1/5.2 are
-  cheap follow-ups).
-- **§7** — FFI mangling convention. Mechanically applied in S.3;
-  unit-tested in `axle_stdlib_macros`.
+- **§5** — six-step build pipeline. **Not started.**
+- **§6.1** — StdlibMetadata on-wire format. Type contract done in
+  S.8; emitters / readers still pending.
+- **§7** — FFI mangling convention. Mechanically applied in
+  S.3/S.4.
 - **§8** — marshalling types. `AxleString` / `AxleException` done
-  in S.2b.
-- **§9** — three classes of builtins. Prelude free functions
-  (Class 1) exported; Classes 2 and 3 still hardcoded in
+  in S.2b; handle table in S.4a.
+- **§9** — three classes of builtins. Class 1 (prelude free
+  functions) exported; Classes 2 and 3 still hardcoded in
   sema/codegen.
-- **§16** — 13-phase migration plan. Phases 1, 2, 3 done. Phases
-  4–13 listed below.
+- **§12** — `Visibility::Private` + `__`-prefix rules. S.12
+  partial — `__`-prefix rejected in user code, prelude
+  shadowing rejected; full `Visibility::Private` on field access
+  still pending (needs `current_module` slot on SemaCtx).
+- **§13** — keyword reservation. Done in S.12.
+- **§16** — 13-phase migration plan.
 
 ## Phase ledger
 
@@ -39,214 +45,197 @@ Each row = one `git log --oneline | grep "Notion S\."` commit.
 
 | Phase | Commit | What landed |
 |---|---|---|
-| **S.1** | `f3fe278` | New crate `axle_stdlib_macros` with `#[axle_native]` → `#[no_mangle] pub extern "C"`. Two integration tests prove the ABI. (Audit §5.3 / §16 Phase 1.) |
-| **S.2a** | `51ff8e2` | `crates/axle_stdlib/src/*.axle` moved to `crates/axle_stdlib/axle/*.axle`. Sema loader default path updated. (Audit §4.2 / §16 Phase 2, half 1.) |
-| **S.2b** | `95fdf35` | `crates/axle_stdlib/src/*.rs` (io, collections, concurrent, net, errors) moved to `crates/axle_stdlib/native/*.rs`. New `native/marshal.rs` with `AxleString` + `AxleException` (§8.3 / §8.4). `src/lib.rs` re-export shim. (Audit §4.2 / §4.5 / §8.3-4 / §16 Phase 2, half 2.) |
-| **S.2c** | `b74017b` | `axle/prelude.toml` (free fns + types + internal fns — §4.3) + `axle/system.axle` (new `std/system` module for exit/sleep/now — §4.2). Declarative only; runtime still on hardcoded path. |
-| **S.3** | `ab1eba5` | Six real `__axle_stdlib_*` FFI symbols exported from the staticlib: `io_print`, `io_println`, `io___string_concat`, `system_exit`, `system_sleep`, `system_now`. Verified via `llvm-nm`. (Audit §16 Phase 3 for the prelude subset.) |
+| **S.1** | `f3fe278` | New crate `axle_stdlib_macros` with `#[axle_native]` attribute macro → `#[no_mangle] pub extern "C"`. |
+| **S.2a** | `51ff8e2` | `.axle` sources moved to `crates/axle_stdlib/axle/`. Sema loader path updated. |
+| **S.2b** | `95fdf35` | Rust FFI moved to `crates/axle_stdlib/native/`. New `marshal.rs` with `AxleString` + `AxleException`. `src/lib.rs` re-export shim. |
+| **S.2c** | `b74017b` | `axle/prelude.toml` + `axle/system.axle`. Declarative only. |
+| **S.3** | `ab1eba5` | 6 prelude FFI exports: `io_print/_println/___string_concat`, `system_exit/_sleep/_now`. |
+| **S.4a** | `5db365f` | Handle-table infrastructure + io class-method FFI (File / BufferedReader / BufferedWriter / PrintWriter). **6 → 26 symbols.** |
+| **S.4b** | `fd51b32` | net class-method FFI (Socket / ServerSocket / HttpClient). **26 → 44 symbols.** |
+| **S.4c** | `ef872b4` | concurrent class-method FFI (Thread / ReentrantLock / Unbounded & BoundedChannel / ThreadPoolExecutor / AtomicInteger). **44 → 79 symbols.** |
+| **S.8** | `462920e` | `StdlibMetadata` types in `axle_hir::stdlib_metadata` — `HirFunctionExport` / `HirClassExport` / `HirTypeRef` / `PreludeSpec` / `QualifiedName` / `InternalRole` / `Visibility`. All serde-derived, bincode round-trips verified. |
+| **S.12** | `3eade19` | `PRELUDE_FREE_FUNCTIONS` + `is_prelude_name` in `axle_common::stdlib`. `SemaCtx.is_stdlib_module` flag. `identifier::check` refuses `__`-prefix in user code. `preregister_ids` refuses top-level `fn <prelude_name>`. |
 
 ## Key source locations
 
 ```
 crates/axle_stdlib_macros/        proc-macro crate (axle_native)
 ├── Cargo.toml                    proc-macro = true
-├── src/lib.rs                    57 lines, one attribute macro
+├── src/lib.rs                    single attribute macro
 └── tests/expansion.rs            2 integration tests
 
 crates/axle_stdlib/
-├── Cargo.toml                    now deps on axle_stdlib_macros
+├── Cargo.toml                    deps on axle_stdlib_macros, parking_lot
 ├── axle/                         .axle signatures
-│   ├── prelude.toml              declarative prelude (not yet consumed at runtime)
-│   ├── io.axle
-│   ├── collections.axle
-│   ├── concurrent.axle
-│   ├── net.axle
-│   └── system.axle               new, declares exit/sleep/now
+│   ├── prelude.toml              declarative prelude (§4.3)
+│   ├── io.axle, collections.axle, concurrent.axle, net.axle
+│   └── system.axle               exit/sleep/now
 ├── native/                       Rust FFI
-│   ├── mod.rs                    submodules root
+│   ├── mod.rs
 │   ├── marshal.rs                AxleString + AxleException (§8)
-│   ├── system.rs                 3 #[axle_native] — exit/sleep/now
-│   ├── io.rs                     3 #[axle_native] at top — print/println/__string_concat
-│   ├── collections.rs            not yet FFI-exported (handle table pending)
-│   ├── concurrent.rs             not yet FFI-exported
-│   ├── net.rs                    not yet FFI-exported
-│   └── errors.rs                 (still Rust-only helper types)
-└── src/lib.rs                    re-export shim, `#[path = "../native/mod.rs"]`
+│   ├── handles.rs                RwLock<HashMap<i32, Arc<dyn Any>>>
+│   ├── system.rs                 3 #[axle_native]
+│   ├── io.rs                     23 #[axle_native] (3 free + 20 class methods)
+│   ├── net.rs                    18 #[axle_native] (Socket + ServerSocket + HttpClient)
+│   ├── concurrent.rs             35 #[axle_native] (6 classes)
+│   ├── collections.rs            not yet FFI-exported (no `native fn` in collections.axle)
+│   └── errors.rs                 Rust helper types
+└── src/lib.rs                    re-export shim
+
+crates/axle_hir/src/
+└── stdlib_metadata.rs            serde-derived types for stdlib_meta.bin
+
+crates/axle_common/src/
+└── stdlib.rs                     STDLIB_MODULES + PRELUDE_FREE_FUNCTIONS
+                                  + is_prelude_name helper (temporary hardcoded
+                                    fallback until S.9 consumes real metadata)
 ```
 
 ## What's exported today
 
-`llvm-nm --defined-only target/release/axle_stdlib.lib | grep " T __axle_stdlib_"`:
+**79 FFI symbols** (up from 0 before the refonte). Verified:
 
-```
-__axle_stdlib_io___string_concat
-__axle_stdlib_io_print
-__axle_stdlib_io_println
-__axle_stdlib_system_exit
-__axle_stdlib_system_now
-__axle_stdlib_system_sleep
+```bash
+cargo build --release -p axle_stdlib
+llvm-nm --defined-only target/release/axle_stdlib.lib | grep " T __axle_stdlib_" | sort -u | wc -l
+# → 79
 ```
 
-Six symbols. The audit's check-list "`nm` returns > 50 symbols"
-is **not** met — that requires the class-method handle table work
-(see below).
+Per-module breakdown:
+
+- `__axle_stdlib_system_*` — 3 (exit, sleep, now)
+- `__axle_stdlib_io_*` — 23 (3 free + 20 class methods across 4 classes)
+- `__axle_stdlib_net_*` — 18 (Socket, ServerSocket, HttpClient)
+- `__axle_stdlib_concurrent_*` — 35 (Thread, ReentrantLock, UnboundedChannel, BoundedChannel, ThreadPoolExecutor, AtomicInteger)
+
+Audit §17 annex B check "> 50 symbols" — **met** (79).
 
 ## What's next
 
-### S.4 — Handle table + class-method FFI (audit §16 Phase 3, rest)
+### S.5 — Build pipeline enumerate + typecheck (audit §5.1 / §5.2)
 
-The existing Rust impls (`File`, `BufferedReader`, `BufferedWriter`,
-`PrintWriter`, `ArrayList<T>`, `HashMap<K, V>`, `TcpStream`,
-`HttpClient`, `Channel<T>`, etc.) use real Rust types with
-`Arc<Mutex<…>>`. The Axle side refers to them through an `i32`
-handle on the class. S.4 bridges the gap:
+Create `crates/axle_stdlib/build.rs`. `enumerate_stdlib_modules`
+walks `axle/` and pairs each `.axle` with its `native/*.rs`.
+`parse_and_typecheck_module` invokes `axle_lexer::tokenize` →
+`axle_parser::parse` → `axle_sema::analyze`, fails the cargo
+build on any error. Needs build-dependencies on lexer / parser /
+ast / sema / common. One mid-sized commit.
 
-1. New `native/handles.rs`: a process-wide `OnceLock<RwLock<HashMap<i32, Arc<dyn Any>>>>`
-   with `register`, `get<T>`, and `drop` helpers.
-2. For each class in an `.axle` file:
-   - Add one `__axle_stdlib_<module>_<Class>_new(…) -> i32`
-     factory that builds the Rust struct, registers it, returns
-     the handle.
-   - For each `native fn method(…) : T` on the class, add
-     `__axle_stdlib_<module>_<Class>_<method>(self_handle: i32, …args…) -> T`
-     that looks up the handle and calls the existing Rust method.
-   - For each `native fn method(…) : T throws IOException`, use
-     the out-param pattern from §8.5.
-3. Target: **> 50 FFI symbols** in the staticlib, matching every
-   `native fn` in every `.axle`.
+### S.6 — Axle ↔ Rust coherence validator (audit §5.3 / §5.4 / §5.5)
 
-Estimated size: ~800 lines of wrapper code across io / collections
-/ concurrent / net. Mechanical. One commit per module.
-
-### S.5 — Build pipeline: enumerate + typecheck modules (audit §5.1 / §5.2)
-
-Start writing `crates/axle_stdlib/build.rs`. First the trivial
-bits:
-
-- `enumerate_stdlib_modules` — walk `axle/*.axle`, pair with
-  `native/*.rs` when present (§5.1).
-- `parse_and_typecheck_module` — call `axle_lexer::tokenize` +
-  `axle_parser::parse` + `axle_sema::analyze`, fail the cargo
-  build on any error (§5.2).
-
-This is the "shift-left validation" milestone: after S.5, breaking
-an `.axle` syntactically breaks `cargo build -p axle_stdlib`
-instead of a downstream user program.
-
-### S.6 — Validate Axle ↔ Rust coherence (audit §5.3 / §5.4 / §5.5)
-
-The real win of the refonte. The `build.rs` collects the
-`#[axle_native]` Rust symbols (via `syn`) and compares them against
-the `native fn` declarations in the `.axle` files. Misnames,
-missing impls, or signature mismatches become actionable build
-errors (audit §5.5 spec of the error messages).
-
-Depends on S.4 (so there's something to validate) and a small
-proc-macro extension in `axle_stdlib_macros` so the Rust crate
-emits a build-time manifest (audit §5.3). Plan: emit a
-`target/axle_stdlib_native_symbols.txt` during the proc-macro
-expansion (via `cargo:rerun-if-changed` tricks — or simply parse
-the `.rs` files with `syn` from `build.rs`, which is what the
-audit §5.4 sketch does).
+The real "shift-left validation" phase. `build.rs` parses each
+`native/*.rs` with `syn`, extracts `#[axle_native]` function
+signatures, compares against the `native fn` declarations in the
+matching `.axle` file. Misnames, missing impls, wrong arities
+become actionable cargo build errors with the copyable stub
+layout from §5.5.
 
 ### S.7 — Compile non-native Axle functions to bitcode (audit §5.6)
 
-Needs the HIR codegen (currently at C.HIR.9 — 60% scaffolding, see
-`codegen-bascule.md`) to be able to emit LLVM bitcode instead of
-an IR string. Plus a `Compiler::compile_stdlib_module(hir) ->
-Module` entry point. The factories in `io.axle`
-(`fileNew`, `bufferedReaderNew`, …) end up in `stdlib.bc`.
+**Blocked on codegen bascule.** Needs `axle_codegen::Compiler`
+to emit bitcode from HIR (currently at C.HIR.9, still emitting
+IR text; real bitcode emission lands with the HIR codegen's
+runtime linking phases).
 
-**Blocked on codegen bascule** until the runtime linking phases
-(C.HIR.10+) are further along.
+### S.9 — SemaCtx consumes StdlibMetadata (audit §10.5)
 
-### S.8 — Metadata artefact + embed (audit §6)
+Wire the `StdlibMetadata` contract from S.8 into `SemaCtx`. On
+`SemaCtx::new`, take an `Option<&StdlibMetadata>` argument; if
+present, call `inject_prelude` that populates the scope / type
+tables from it. This is the point where `register_builtins` and
+the legacy `STDLIB_CACHE` in `axle_sema::analyzer::imports` can
+start retiring.
 
-Define `axle_hir::StdlibMetadata` (or a new crate
-`axle_stdlib_meta`), serialise via `bincode`. `axle_cli/build.rs`
-emits `cargo:rustc-env=AXLE_STDLIB_META_PATH=…` so `include_bytes!`
-in `axle_cli/src/stdlib.rs` picks it up.
-
-### S.9 — SemaCtx consumes metadata (audit §10.5)
-
-`SemaCtx` gains `stdlib_meta: &StdlibMetadata`. `inject_prelude`
-populates the global scope from `prelude.toml`. The hardcoded
-builtins in `axle_sema::analyzer::builtins` go away.
+Implementation notes:
+- Until the build pipeline produces a real `stdlib_meta.bin`,
+  `SemaCtx::new` can build an inline `StdlibMetadata` at runtime
+  from the existing hardcoded fallback (`PRELUDE_FREE_FUNCTIONS`
+  + the stdlib loader output). Same behaviour, HIR-metadata-
+  shaped API.
+- Error propagation: prelude lookup misses become
+  `E0001`-category diagnostics instead of panics (audit §10.5
+  explicitly accepts `panic!` for "corruption of embedded
+  metadata", but until everything is embedded, lookup misses
+  are normal).
 
 ### S.10 — Real FFI signatures in codegen (audit §14)
 
-`declare_stdlib_imports` stops emitting `(ptr, ptr) -> ptr` for
-every symbol and instead derives the LLVM function type from the
-metadata (`build_llvm_function_type`, §14.2). Out-param +
-exception pattern for `throws` functions (§8.5). The audit's
-smoke test `file_read_all_signature_has_out_and_err` (§14.5)
-passes.
+**Blocked on codegen bascule.** The AST-based codegen still has
+`declare_stdlib_imports` emitting `(ptr, ptr) -> ptr`. The HIR
+codegen at C.HIR.5a already emits `HirCallTarget::Function` /
+`Builtin` / `Method` with real signatures — the bascule to
+using HIR as the sole codegen driver (C.HIR.12) has to complete
+before this phase can delete the AST shim.
 
-### S.11 — Link bitcode + staticlib into user binaries (audit §11)
+### S.11 — Link bitcode + staticlib (audit §11)
 
-`axle_cli/src/pipeline.rs` gains `run_llvm_link(main.bc, stdlib.bc)`
-and passes the materialized `libaxle_stdlib.a` to the system
-linker. A minimal `fn main() : void { println("hello"); }`
-compiles, links, runs, prints `hello`.
+**Blocked on codegen bascule** (specifically S.7 and C.HIR.11).
+Needs `axle_codegen` to produce `.bc` files + `axle_cli` to
+orchestrate `llvm-link` + the system linker.
 
-### S.12 — Visibility enforcement + keyword reservation (audit §12 / §13)
+### S.12b — Visibility::Private on field accesses
 
-Sema enforces `Visibility::Private` on field accesses (§12.3),
-refuses `__`-prefixed identifiers in user code (§12.5), refuses
-user-level `fn <prelude_name>` (§13.4). These are three small
-sema patches, non-blocking for anything else — can slot in as
-filler work.
+Partial S.12 landed here; full enforcement needs a
+`current_module: String` slot on SemaCtx and a field-access
+visitor in `hir_builder::expr::access` / `expr::lvalue`. Single
+commit once the module-tracking slot exists.
 
-### S.13 — Classes 2 + 3 lowering (audit §9.2 / §9.3 / §16 Phase 12)
+### S.13 — Classes 2 + 3 lowering (audit §9.2 / §9.3)
 
-Replace the codegen's hardcoded `emit_spawn` / `emit_await` /
-`emit_string_concat` with HIR-level lowerings that go through
-`ctx.stdlib_meta.lookup_internal(InternalRole::…)`. The `__spawn_task`
-/ `__string_concat` symbols become the sole entry point; the
-compiler no longer knows their names.
+**Depends on S.9** — once sema has a live `StdlibMetadata`, the
+hardcoded `emit_spawn` / `emit_string_concat` in codegen can
+switch to
+`ctx.stdlib_meta.internal_functions[InternalRole::StringConcat]`
+lookups.
 
 ### S.14 — Delete the hardcoded catalog (audit §10 / §16 Phase 8)
 
-Only possible once S.9 is in place. Remove:
+Depends on S.9. Remove:
 
-- `crates/axle_common/src/stdlib.rs`
-- `crates/axle_sema/src/analyzer/builtins.rs`
-- `crates/axle_sema/src/stdlib_loader.rs`
-- `axle_parser` / `axle_lexer` deps from `axle_sema/Cargo.toml`
-- All `BUILTIN_PRINT` / `FN_SPAWN` constants in `axle_codegen`
+- `crates/axle_common/src/stdlib.rs` — the hardcoded lists.
+- `crates/axle_sema/src/analyzer/builtins.rs` — `register_builtins`.
+- `crates/axle_sema/src/stdlib_loader.rs` — the disk-based loader.
+- `axle_parser` / `axle_lexer` deps from `axle_sema/Cargo.toml`.
+- All `BUILTIN_PRINT` / `FN_SPAWN` constants in `axle_codegen`.
 
 Audit §17 annex B is the final checklist.
-
-## Resumption checklist
-
-When picking this back up:
-
-- [ ] `git log --oneline | grep "Notion S\." | head` → last commit
-      should be `ab1eba5` (S.3) or later.
-- [ ] `cargo build --release -p axle_stdlib && llvm-nm --defined-only
-      target/release/axle_stdlib.lib | grep " T __axle_stdlib_"` →
-      at least the six S.3 symbols present.
-- [ ] `cargo test --workspace` → 54 suites green.
-- [ ] Pick the smallest doable S.X from the list. S.4 (handle
-      table + class methods) if you want to shrink the placeholder
-      surface; S.5 (enumerate + typecheck build.rs) if you want the
-      validation harness; S.12 (visibility/keyword rules) for a
-      parallel quick win.
 
 ## Dependency graph between S.x phases
 
 ```
 S.1 ─┐
-S.2 ─┼→ S.3 ─→ S.4 ─→ S.5 ─→ S.6 ─→ S.8 ─┐
-     │                                    │
-     │             ┌──────────────────────┘
-     │             ▼
-     └─→ S.9 ─→ S.10 ─→ S.11 ─┐
-                              ▼
-S.7 (blocked on codegen) ─→ S.11 ─→ S.13 ─→ S.14
-                                    ▲
-              S.12 (standalone) ────┘
+S.2 ─┼→ S.3 ─→ S.4 ─→ S.5 ─→ S.6 ─┬→ S.9 ─→ S.14
+     │                           │
+     │                           │
+     │                           ▼
+     │         S.7 (blocked) ─→ S.8 (done) ─→ S.13
+     │             │                            ▲
+     │             ▼                            │
+     │         S.11 (blocked)                   │
+     │                                          │
+     ▼                                          │
+  S.12 (S.12 done except Visibility::Private field-access check)
+
+       S.10 (blocked — waits for codegen bascule C.HIR.12)
 ```
 
-S.12 is genuinely parallel — it touches only sema field-access +
-parser identifier rules. Everything else is roughly linear.
+## Resumption checklist
+
+When picking this back up:
+
+- [ ] `git log --oneline | grep "Notion S\." | head` → last
+      commit should be `3eade19` (S.12) or later.
+- [ ] `cargo build --release -p axle_stdlib && llvm-nm
+      --defined-only target/release/axle_stdlib.lib | grep " T
+      __axle_stdlib_" | sort -u | wc -l` → 79 symbols.
+- [ ] `cargo test --workspace` → 54 suites green.
+- [ ] Pick the next reachable phase:
+      - **S.5** (enumerate + typecheck) — straight continuation,
+        no blockers.
+      - **S.9** (SemaCtx metadata consumption) — also unblocked;
+        bigger because it touches the analyzer startup.
+      - **S.12b** (field-access visibility) — single commit,
+        parallelisable.
+      - **S.6** (coherence validator) — requires S.5.
+      - Phases S.7 / S.10 / S.11 / S.13 remain gated on the
+        codegen bascule.
