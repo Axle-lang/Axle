@@ -18,8 +18,10 @@
 //! Expressions, statements, user types, and runtime wiring come
 //! in the subsequent C.HIR.x commits.
 
+pub mod aggregates;
 pub mod assignment;
 pub mod calls;
+pub mod casts;
 pub mod control;
 pub mod expr;
 pub mod functions;

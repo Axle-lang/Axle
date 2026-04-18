@@ -72,6 +72,18 @@ pub(super) fn lower<'ctx>(
         } => super::control::if_expr(cg, cond, then_expr, else_expr, &expr.ty),
         HirExprKind::Block(b) => super::control::block_expr(cg, b),
 
+        HirExprKind::Cast { expr: inner, to, kind } => {
+            super::casts::lower(cg, inner, to, *kind)
+        }
+        HirExprKind::TupleInit(elems) => super::aggregates::tuple_init(cg, elems, &expr.ty),
+        HirExprKind::ArrayInit(elems) => super::aggregates::array_init(cg, elems, &expr.ty),
+        HirExprKind::This => super::aggregates::this_expr(cg, &expr.ty),
+        HirExprKind::ScopedPath { .. } => super::aggregates::scoped_path(cg),
+
+        HirExprKind::Error => Err(CodegenError::Internal {
+            message: "hir_codegen: HirExpr::Error reached codegen".into(),
+        }),
+
         _ => Err(CodegenError::Internal {
             message: format!(
                 "hir_codegen: expression variant not yet implemented ({:?})",
