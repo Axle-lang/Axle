@@ -11,6 +11,7 @@ members = [
     "crates/axle_codegen",
     "crates/axle_runtime",
     "crates/axle_stdlib",
+    "crates/axle_stdlib_macros",
     "crates/axle_cli",
 ]
 
