@@ -50,6 +50,16 @@ pub(super) fn lower<'ctx>(
 
         HirExprKind::Call { target, args } => super::calls::lower_call(cg, target, args, &expr.ty),
 
+        HirExprKind::Assign { target, value } => super::assignment::assign(cg, target, value),
+        HirExprKind::Compound { op, target, value } => {
+            super::assignment::compound(cg, *op, target, value, &expr.ty)
+        }
+        HirExprKind::IncDec { target, op } => {
+            super::assignment::inc_dec(cg, target, *op, &expr.ty)
+        }
+        HirExprKind::AddrOf(inner) => super::assignment::addr_of(cg, inner),
+        HirExprKind::Deref(inner) => super::assignment::deref(cg, inner, &expr.ty),
+
         _ => Err(CodegenError::Internal {
             message: format!(
                 "hir_codegen: expression variant not yet implemented ({:?})",
