@@ -15,3 +15,15 @@ reqwest = { version = "0.11", features = ["json", "blocking"] }
 parking_lot = "0.12"
 thiserror = "1"
 libc = "0.2"
+
+# Audit AXLE_STDLIB_REFONTE.md §5 — the stdlib build pipeline
+# runs lex/parse/sema on every `axle/*.axle` file and cross-checks
+# the Rust impls in `native/*.rs` via `syn`. The fail-loud
+# validation happens here so a stdlib bug is caught at
+# `cargo build -p axle_stdlib`, not at the next user compilation.
+[build-dependencies]
+axle_common = { path = "../axle_common" }
+axle_lexer = { path = "../axle_lexer" }
+axle_parser = { path = "../axle_parser" }
+axle_ast = { path = "../axle_ast" }
+syn = { version = "2", features = ["full", "extra-traits"] }
