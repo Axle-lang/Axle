@@ -6,22 +6,29 @@
 //! AST declaration and the id its stub already occupies, so the
 //! returned `HirTypeDef` can be slotted in by index.
 
-use super::ctx::SemaCtx;
+use super::ctx::{FieldLayoutEntry, MethodEntry, SemaCtx};
 use super::types::resolve_type;
 use axle_ast::declaration::{
     ClassDecl, ClassMember, EnumDecl, InterfaceDecl, StructDecl, StructField, TypeAliasDecl,
 };
 use axle_common::Span;
 use axle_hir::{
-    FunctionId, HirEnumVariant, HirField, HirInterfaceMethod, HirParameter, HirTypeDef,
+    FunctionId, HirEnumVariant, HirField, HirInterfaceMethod, HirParameter, HirTypeDef, MethodId,
+    TypeId,
 };
 
-pub fn struct_def(ctx: &mut SemaCtx, decl: &StructDecl, span: Span) -> HirTypeDef {
-    let fields = decl
+pub fn struct_def(
+    ctx: &mut SemaCtx,
+    id: TypeId,
+    decl: &StructDecl,
+    span: Span,
+) -> HirTypeDef {
+    let fields: Vec<HirField> = decl
         .fields
         .iter()
         .map(|f| lower_field(ctx, f, span))
         .collect();
+    record_field_layout(ctx, id, &fields);
     let implements = decl
         .implements
         .iter()
@@ -29,7 +36,7 @@ pub fn struct_def(ctx: &mut SemaCtx, decl: &StructDecl, span: Span) -> HirTypeDe
             ctx.types_by_name
                 .get(name)
                 .copied()
-                .unwrap_or(axle_hir::TypeId::new(0))
+                .unwrap_or(TypeId::new(0))
         })
         .collect();
     HirTypeDef::Struct {
@@ -39,31 +46,45 @@ pub fn struct_def(ctx: &mut SemaCtx, decl: &StructDecl, span: Span) -> HirTypeDe
     }
 }
 
-pub fn class_def(ctx: &mut SemaCtx, decl: &ClassDecl, span: Span) -> HirTypeDef {
-    let mut fields = Vec::new();
-    let mut method_ids = Vec::new();
+pub fn class_def(
+    ctx: &mut SemaCtx,
+    id: TypeId,
+    decl: &ClassDecl,
+    span: Span,
+) -> HirTypeDef {
+    let mut fields: Vec<HirField> = Vec::new();
+    let mut method_ids: Vec<FunctionId> = Vec::new();
+    let mut method_table: std::collections::HashMap<String, MethodEntry> =
+        std::collections::HashMap::new();
+
     for member in &decl.members {
         match member {
             ClassMember::Field(f) => fields.push(lower_field(ctx, f, span)),
             ClassMember::Method(m) => {
-                // Method bodies are compiled into top-level HirFunction
-                // entries, addressed here by their FunctionId. The id
-                // was allocated by the pre-pass under the method's
-                // mangled name `Class::method` — fall back to 0 if we
-                // can't find it (unknown name in the table).
                 let key = format!("{}::{}", decl.name, m.name);
-                let id = ctx
+                let fn_id = ctx
                     .functions_by_name
                     .get(&key)
                     .copied()
                     .unwrap_or(FunctionId::new(0));
-                method_ids.push(id);
+                let meth_id = MethodId::new(method_ids.len() as u32);
+                method_ids.push(fn_id);
+                method_table.insert(
+                    m.name.clone(),
+                    MethodEntry {
+                        method: meth_id,
+                        function: fn_id,
+                    },
+                );
             }
-            // Constructor / destructor lowering is a follow-up; for
-            // now we drop them — the legacy passes still handle them.
+            // Constructor / destructor lowering is P.12d.
             ClassMember::Constructor(_) | ClassMember::Destructor(_) => {}
         }
     }
+
+    record_field_layout(ctx, id, &fields);
+    ctx.method_tables.insert(id, method_table);
+
     let base = decl
         .base_class
         .as_ref()
@@ -81,6 +102,17 @@ pub fn class_def(ctx: &mut SemaCtx, decl: &ClassDecl, span: Span) -> HirTypeDef 
         fields,
         methods: method_ids,
     }
+}
+
+fn record_field_layout(ctx: &mut SemaCtx, id: TypeId, fields: &[HirField]) {
+    let entries = fields
+        .iter()
+        .map(|f| FieldLayoutEntry {
+            name: f.name.clone(),
+            ty: f.ty.clone(),
+        })
+        .collect();
+    ctx.field_layouts.insert(id, entries);
 }
 
 pub fn interface_def(ctx: &mut SemaCtx, decl: &InterfaceDecl, _span: Span) -> HirTypeDef {
@@ -189,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn struct_with_two_fields() {
+    fn struct_with_two_fields_records_layout() {
         let mut ctx = SemaCtx::new();
         let decl = StructDecl {
             name: "Point".into(),
@@ -198,13 +230,19 @@ mod tests {
             generic_params: vec![],
             implements: vec![],
         };
-        let def = struct_def(&mut ctx, &decl, sp());
+        let id = TypeId::new(3);
+        let def = struct_def(&mut ctx, id, &decl, sp());
         let HirTypeDef::Struct { name, fields, .. } = def else {
             panic!();
         };
         assert_eq!(name, "Point");
         assert_eq!(fields.len(), 2);
         assert_eq!(fields[0].ty, HirType::I32);
+        // Layout registered under `id`.
+        let layout = ctx.field_layouts.get(&id).unwrap();
+        assert_eq!(layout.len(), 2);
+        assert_eq!(layout[0].name, "x");
+        assert_eq!(layout[1].name, "y");
     }
 
     #[test]

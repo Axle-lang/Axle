@@ -14,8 +14,25 @@
 
 use super::scope::ScopeEnv;
 use crate::SemanticError;
-use axle_hir::{FunctionId, HirLocal, HirNodeId, HirProgram, LocalId, ParamId, StringId, TypeId};
+use axle_hir::{
+    FunctionId, HirLocal, HirNodeId, HirProgram, HirType, LocalId, MethodId, ParamId, StringId,
+    TypeId,
+};
 use std::collections::HashMap;
+
+/// One record in a type's field layout.
+#[derive(Debug, Clone)]
+pub struct FieldLayoutEntry {
+    pub name: String,
+    pub ty: HirType,
+}
+
+/// One record in a class's method table.
+#[derive(Debug, Clone, Copy)]
+pub struct MethodEntry {
+    pub method: MethodId,
+    pub function: FunctionId,
+}
 
 /// Context threaded through every AST→HIR conversion function.
 pub struct SemaCtx {
@@ -35,6 +52,14 @@ pub struct SemaCtx {
     /// Top-level function name → `FunctionId`. Same pre-pass as
     /// `types_by_name`.
     pub functions_by_name: HashMap<String, FunctionId>,
+    /// Field layout for every struct / class TypeId. The entry's
+    /// position in the Vec is its HIR `Field.index`.
+    pub field_layouts: HashMap<TypeId, Vec<FieldLayoutEntry>>,
+    /// Method table for every class TypeId. Maps method name to
+    /// the pair `(MethodId, FunctionId)` — the `MethodId` is the
+    /// position in the class's method list; the `FunctionId` is
+    /// where the body lives on `HirProgram.functions`.
+    pub method_tables: HashMap<TypeId, HashMap<String, MethodEntry>>,
 
     next_hir_node_id: u32,
     next_local_id: u32,
@@ -50,6 +75,8 @@ impl SemaCtx {
             current_locals: Vec::new(),
             types_by_name: HashMap::new(),
             functions_by_name: HashMap::new(),
+            field_layouts: HashMap::new(),
+            method_tables: HashMap::new(),
             next_hir_node_id: 0,
             next_local_id: 0,
             next_param_id: 0,

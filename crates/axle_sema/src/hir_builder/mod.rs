@@ -118,11 +118,19 @@ fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
                 ctx.program.push_function(hf);
             }
             DeclarationKind::Struct(s) => {
-                let def = type_def::struct_def(ctx, s, decl.span);
+                let id = *ctx
+                    .types_by_name
+                    .get(&s.name)
+                    .expect("pre-pass registers every struct");
+                let def = type_def::struct_def(ctx, id, s, decl.span);
                 push_type(ctx, def);
             }
             DeclarationKind::Class(c) => {
-                let def = type_def::class_def(ctx, c, decl.span);
+                let id = *ctx
+                    .types_by_name
+                    .get(&c.name)
+                    .expect("pre-pass registers every class");
+                let def = type_def::class_def(ctx, id, c, decl.span);
                 push_type(ctx, def);
                 // Class methods still need to land in
                 // `program.functions` so the ids allocated in the

@@ -27,15 +27,14 @@ pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
                 HirLValue::Local(LocalId::new(0))
             }
         },
-        ExpressionKind::FieldAccess { object, .. } => {
-            // Real field resolution needs HirProgram.types populated —
-            // MVP: placeholder index and origin, but walk the receiver
-            // so expressions underneath still get converted.
+        ExpressionKind::FieldAccess { object, field } => {
             let receiver = convert_expression(ctx, object);
+            let origin = super::access::receiver_type_id(&receiver.ty);
+            let (index, _ty) = origin.and_then(|id| super::access::lookup_field(ctx, id, field)).unwrap_or_else(|| (0u32, axle_hir::HirType::Unit));
             HirLValue::Field {
                 receiver: Box::new(receiver),
-                index: 0,
-                origin: TypeId::new(0),
+                index,
+                origin: origin.unwrap_or(TypeId::new(0)),
             }
         }
         ExpressionKind::IndexAccess { object, index } => {
