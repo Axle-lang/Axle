@@ -40,6 +40,14 @@ pub(super) fn lower<'ctx>(
         HirExprKind::Local(id) => load_local(cg, id.0, &expr.ty),
         HirExprKind::Param(id) => load_param(cg, id.0, &expr.ty),
 
+        HirExprKind::ArithBinary { op, lhs, rhs } => {
+            super::ops::arith(cg, *op, lhs, rhs, &expr.ty)
+        }
+        HirExprKind::CmpBinary { op, lhs, rhs } => super::ops::cmp(cg, *op, lhs, rhs),
+        HirExprKind::BitBinary { op, lhs, rhs } => super::ops::bit(cg, *op, lhs, rhs),
+        HirExprKind::Unary { op, operand } => super::ops::unary(cg, *op, operand, &expr.ty),
+        HirExprKind::LogicBinary { op, lhs, rhs } => super::logic::logic(cg, *op, lhs, rhs),
+
         _ => Err(CodegenError::Internal {
             message: format!(
                 "hir_codegen: expression variant not yet implemented ({:?})",
