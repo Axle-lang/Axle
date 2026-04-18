@@ -109,6 +109,54 @@ impl Compiler {
         Ok(module.print_to_string().to_string())
     }
 
+    /// Compile an [`axle_hir::HirProgram`] straight to LLVM bitcode.
+    ///
+    /// Audit `AXLE_STDLIB_REFONTE.md` §5.6. Central entry point for
+    /// the stdlib build pipeline: `axle_stdlib/build.rs` compiles
+    /// every non-native Axle function (factories, glue) through this
+    /// method and writes the resulting `.bc` to
+    /// `target/.../stdlib.bc`, which the user-program pipeline
+    /// `llvm-link`s against at S.11 time.
+    ///
+    /// Takes a raw `HirProgram` (not a `TypedProgram`) because the
+    /// stdlib build runs sema internally and produces a standalone
+    /// HIR — there's no user AST involved.
+    pub fn compile_hir_to_bitcode(
+        &self,
+        hir: &axle_hir::HirProgram,
+    ) -> Result<Vec<u8>, Vec<CodegenError>> {
+        let context = Context::create();
+        let module =
+            crate::hir_codegen::compile_hir_to_module(hir, &context, &self.module_name)?;
+        let buf = module.write_bitcode_to_memory();
+        Ok(buf.as_slice().to_vec())
+    }
+
+    /// Convenience: run [`compile_hir_to_bitcode`] and write the
+    /// resulting bytes to `output`. Creates parent directories as
+    /// needed.
+    pub fn compile_hir_to_bitcode_file(
+        &self,
+        hir: &axle_hir::HirProgram,
+        output: &Path,
+    ) -> Result<(), Vec<CodegenError>> {
+        let bytes = self.compile_hir_to_bitcode(hir)?;
+        if let Some(parent) = output.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    vec![CodegenError::LlvmError {
+                        message: format!("failed to create {}: {}", parent.display(), e),
+                    }]
+                })?;
+            }
+        }
+        std::fs::write(output, &bytes).map_err(|e| {
+            vec![CodegenError::LlvmError {
+                message: format!("failed to write {}: {}", output.display(), e),
+            }]
+        })
+    }
+
     /// Compile a sema-annotated `Program` directly to a native binary.
     pub fn compile_ast_to_binary(
         &self,

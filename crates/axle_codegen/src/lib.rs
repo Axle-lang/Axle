@@ -103,4 +103,58 @@ mod tests {
         assert!(ir.contains("define"), "IR must define at least one function");
         assert!(ir.contains("@main"), "IR must contain main");
     }
+
+    /// Audit AXLE_STDLIB_REFONTE.md §5.6 — `compile_hir_to_bitcode`
+    /// accepts a raw `HirProgram` and returns LLVM bitcode bytes.
+    /// Bitcode blobs all start with the 4-byte magic `BC\xC0\xDE`
+    /// (little-endian `0xDEC0C5BC`) — asserting on that catches
+    /// "accidentally returned IR text" regressions.
+    #[test]
+    fn compile_hir_to_bitcode_emits_bitcode_magic() {
+        use axle_common::Span;
+        use axle_hir::{
+            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
+            HirStmt, HirStmtKind, HirType,
+        };
+
+        let sp = Span::dummy();
+        let main = HirFunction {
+            id: FunctionId::new(0),
+            name: "main".into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(HirExpr::new(
+                        HirNodeId::new(0),
+                        sp,
+                        HirType::I32,
+                        HirExprKind::IntLiteral(0),
+                    ))),
+                    sp,
+                )],
+                sp,
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: sp,
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(main);
+
+        let bytes = Compiler::new("bc_smoke")
+            .compile_hir_to_bitcode(&hir)
+            .expect("bitcode emission must succeed");
+        assert!(
+            bytes.len() > 4,
+            "bitcode must be more than the magic header"
+        );
+        assert_eq!(
+            &bytes[..4],
+            &[0x42, 0x43, 0xC0, 0xDE],
+            "bytes must start with LLVM bitcode magic `BC\\xc0\\xde`"
+        );
+    }
 }
