@@ -85,10 +85,16 @@ pub(super) fn lower<'ctx>(
             body,
         ),
 
-        HirStmtKind::ForOf { body, .. } | HirStmtKind::ForIn { body, .. } => {
-            // MVP: walk the body, push a loop context whose
-            // break/continue both exit. Real iteration lowering
-            // needs the iterator runtime.
+        HirStmtKind::ForOf { pattern, body, .. }
+        | HirStmtKind::ForIn { pattern, body, .. } => {
+            // MVP: walk the body once, binding the iteration
+            // pattern(s) to zeroed allocas so any `Local(id)`
+            // reference inside the body resolves. Real iteration
+            // lowering (counted / iterator protocol) lands when
+            // runtime iterators are wired — the test matrix that
+            // exercises real iteration coverage is
+            // `crates/axle_cli/tests/hir_ab.rs`.
+            bind_for_pattern(cg, pattern)?;
             lower_degenerate_loop(cg, body)
         }
 
@@ -175,6 +181,37 @@ fn lower_for_loop<'ctx>(
         .map_err(llvm_err)?;
 
     cg.builder.position_at_end(exit_bb);
+    Ok(())
+}
+
+/// Allocate a zeroed i64 slot for each binding in an
+/// iteration pattern. Keeps identifier resolution happy inside
+/// the degenerate-loop body; the real iteration rewrite will
+/// replace this stub with the iterator protocol's
+/// element-store.
+fn bind_for_pattern<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    pattern: &axle_hir::HirForPattern,
+) -> Result<(), CodegenError> {
+    use axle_hir::HirForPattern;
+    let ids: Vec<u32> = match pattern {
+        HirForPattern::Identifier(id) => vec![id.0],
+        HirForPattern::Destructure(ids) => ids.iter().map(|l| l.0).collect(),
+    };
+    let elem_ty = cg.context.i64_type();
+    for id in ids {
+        if cg.locals.contains_key(&id) {
+            continue;
+        }
+        let alloca = cg
+            .builder
+            .build_alloca(elem_ty, "for.bind")
+            .map_err(llvm_err)?;
+        cg.builder
+            .build_store(alloca, elem_ty.const_zero())
+            .map_err(llvm_err)?;
+        cg.locals.insert(id, alloca);
+    }
     Ok(())
 }
 

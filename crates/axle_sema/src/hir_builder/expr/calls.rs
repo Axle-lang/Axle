@@ -93,12 +93,13 @@ pub fn method_call(
     // primitive, array, lambda, unknown — falls back to the
     // placeholder (class=0, method=0). Codegen will emit a dispatch
     // error that matches the legacy behaviour.
-    let resolution = super::access::receiver_type_id(&receiver.ty).and_then(|id| {
-        ctx.method_tables
-            .get(&id)
-            .and_then(|m| m.get(method))
-            .map(|entry| (id, entry.method, entry.function))
-    });
+    // Look up the method on the receiver's concrete class, then
+    // walk the `extends` chain if the class didn't declare it
+    // locally — so `derived.handle()` calls `Base::handle` when
+    // the derived class inherits without overriding (audit §5.1 +
+    // inherited_method sample).
+    let resolution =
+        super::access::receiver_type_id(&receiver.ty).and_then(|id| resolve_method(ctx, id, method));
     let (class, method_id, fn_id) = resolution
         .unwrap_or((TypeId::new(0), MethodId::new(0), FunctionId::new(0)));
     let ty = ctx
@@ -121,6 +122,37 @@ pub fn method_call(
             args: hir_args,
         },
     )
+}
+
+/// Look up a method on `class`, falling through to its base
+/// classes if not declared locally. Returns the `(defining_class,
+/// MethodId, FunctionId)` triple the codegen expects. Walking the
+/// chain here (rather than copying base methods into derived
+/// tables at registration time) keeps class_def order-independent:
+/// a derived class can be declared before its base and still
+/// resolve its inherited methods.
+fn resolve_method(
+    ctx: &SemaCtx,
+    class: TypeId,
+    method: &str,
+) -> Option<(TypeId, MethodId, FunctionId)> {
+    if let Some(entry) = ctx
+        .method_tables
+        .get(&class)
+        .and_then(|m| m.get(method))
+    {
+        return Some((class, entry.method, entry.function));
+    }
+    // No local entry — recurse into the base class if any.
+    let base = ctx.program.types.iter().find_map(|(id, def)| {
+        if *id == class {
+            if let axle_hir::HirTypeDef::Class { base, .. } = def {
+                return *base;
+            }
+        }
+        None
+    })?;
+    resolve_method(ctx, base, method)
 }
 
 #[cfg(test)]

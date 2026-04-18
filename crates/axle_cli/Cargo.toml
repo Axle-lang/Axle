@@ -26,3 +26,8 @@ axle_stdlib = { path = "../axle_stdlib" }
 bincode = "1"
 clap.workspace = true
 colored.workspace = true
+
+[dev-dependencies]
+# `hir_ab.rs` test reconstructs the pipeline to compare AST vs HIR
+# codegens — needs access to the individual stages.
+axle_stdlib = { path = "../axle_stdlib" }

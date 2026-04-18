@@ -161,10 +161,17 @@ pub fn convert_method(
 }
 
 /// Lower a `ConstructorDecl` into a synthetic `HirFunction` named
-/// `{Class}::__ctor`. Super-call arguments (if any) aren't yet
-/// represented in the HIR signature — the legacy passes still
-/// enforce the super contract; a future commit will surface them
-/// as an implicit head statement.
+/// `{Class}::__ctor`. Shape matches `convert_method`: a leading
+/// `self : HeapOwned<ClassType>` bound to `Param(0)` so
+/// `HirExprKind::This` resolves via `cg.params[&0]` in the
+/// codegen, followed by the user-declared arguments. The body is
+/// lowered with `ctx.current_class` pinned so `this.field` and
+/// bare-name self-field references work inside the body.
+///
+/// Super-call arguments (if any) aren't yet represented in the
+/// HIR signature — the legacy passes still enforce the super
+/// contract; a future commit will surface them as an implicit
+/// head statement.
 pub fn convert_constructor(
     ctx: &mut SemaCtx,
     class_name: &str,
@@ -175,10 +182,33 @@ pub fn convert_constructor(
     ctx.current_locals.clear();
     ctx.reset_function_ids();
 
-    let params: Vec<HirParameter> =
-        decl.params.iter().map(|p| lower_param(ctx, p)).collect();
+    let class_type_id = ctx
+        .types_by_name
+        .get(class_name)
+        .copied()
+        .unwrap_or(TypeId::new(0));
+    let self_id = ctx.alloc_param_id();
+    let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_type_id)));
+    ctx.scope.declare(
+        "self".to_string(),
+        Symbol {
+            kind: SymbolKind::Param(self_id),
+            ty: self_ty.clone(),
+        },
+    );
+    let self_param = HirParameter {
+        id: self_id,
+        name: "self".to_string(),
+        ty: self_ty,
+        ownership: OwnershipKind::Borrowed,
+        span,
+    };
+    let mut params: Vec<HirParameter> = vec![self_param];
+    params.extend(decl.params.iter().map(|p| lower_param(ctx, p)));
 
+    let prev_class = ctx.current_class.replace(class_type_id);
     let body = block::convert(ctx, &decl.body);
+    ctx.current_class = prev_class;
     let locals = std::mem::take(&mut ctx.current_locals);
 
     HirFunction {
