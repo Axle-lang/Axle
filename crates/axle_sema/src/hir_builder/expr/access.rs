@@ -12,7 +12,7 @@ use super::super::ctx::SemaCtx;
 use super::convert_expression;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirType, ParamId, TypeId};
 
 pub fn field_access(
     ctx: &mut SemaCtx,
@@ -116,6 +116,45 @@ pub(super) fn lookup_field(
         .enumerate()
         .find(|(_, e)| e.name == name)
         .map(|(idx, e)| (idx as u32, e.ty.clone()))
+}
+
+/// Resolved form of `ctx.current_class.<name>` — the building
+/// blocks that both `identifier::check` (rvalue) and
+/// `lvalue::convert` (lvalue) need to rewrite a bare name into an
+/// implicit `self.field` reference. Factored here so the two call
+/// sites don't duplicate the field lookup + self-receiver synthesis.
+pub(super) struct SelfFieldRef {
+    pub class_id: TypeId,
+    pub index: u32,
+    pub field_ty: HirType,
+    pub receiver: HirExpr,
+}
+
+/// If `ctx.current_class` is set and the enclosing class declares a
+/// field named `name`, return everything a caller needs to build an
+/// implicit `self.field` access. Honours the audit §5.1 convention
+/// that the first parameter of every class method is the `self`
+/// pointer bound to `ParamId(0)`.
+pub(super) fn self_field_ref(
+    ctx: &mut SemaCtx,
+    name: &str,
+    span: Span,
+) -> Option<SelfFieldRef> {
+    let class_id = ctx.current_class?;
+    let (index, field_ty) = lookup_field(ctx, class_id, name)?;
+    let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
+    let receiver = HirExpr::new(
+        ctx.alloc_hir_node_id(),
+        span,
+        self_ty,
+        HirExprKind::Param(ParamId::new(0)),
+    );
+    Some(SelfFieldRef {
+        class_id,
+        index,
+        field_ty,
+        receiver,
+    })
 }
 
 pub fn await_expr(

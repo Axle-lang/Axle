@@ -19,11 +19,33 @@ use super::ctx::SemaCtx;
 use super::scope::{Symbol, SymbolKind};
 use super::stmt::block;
 use super::types::resolve_type;
-use axle_ast::declaration::{ConstructorDecl, FunctionDecl as AstFunctionDecl};
+use axle_ast::declaration::{ConstructorDecl, FunctionDecl as AstFunctionDecl, Parameter};
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::OwnershipKind;
 use axle_common::Span;
 use axle_hir::{FunctionId, HirFunction, HirParameter, HirType, TypeId};
+
+/// Lower one AST `Parameter` into a `HirParameter` and register
+/// it in the current scope frame. Shared by `convert`,
+/// `convert_method`, and `convert_constructor`.
+fn lower_param(ctx: &mut SemaCtx, p: &Parameter) -> HirParameter {
+    let ty = resolve_type(ctx, &p.param_type, p.span);
+    let id = ctx.alloc_param_id();
+    ctx.scope.declare(
+        p.name.clone(),
+        Symbol {
+            kind: SymbolKind::Param(id),
+            ty: ty.clone(),
+        },
+    );
+    HirParameter {
+        id,
+        name: p.name.clone(),
+        ty,
+        ownership: p.ownership.clone(),
+        span: p.span,
+    }
+}
 
 /// Build a `HirFunction` from an AST function declaration. The
 /// caller is expected to install it on `ctx.program` via
@@ -31,29 +53,10 @@ use axle_hir::{FunctionId, HirFunction, HirParameter, HirType, TypeId};
 pub fn convert(ctx: &mut SemaCtx, decl: &AstFunctionDecl, span: Span) -> HirFunction {
     ctx.scope.reset();
     ctx.current_locals.clear();
+    ctx.reset_function_ids();
 
-    let params: Vec<HirParameter> = decl
-        .params
-        .iter()
-        .map(|p| {
-            let ty = resolve_type(ctx, &p.param_type, p.span);
-            let id = ctx.alloc_param_id();
-            ctx.scope.declare(
-                p.name.clone(),
-                Symbol {
-                    kind: SymbolKind::Param(id),
-                    ty: ty.clone(),
-                },
-            );
-            HirParameter {
-                id,
-                name: p.name.clone(),
-                ty,
-                ownership: p.ownership.clone(),
-                span: p.span,
-            }
-        })
-        .collect();
+    let params: Vec<HirParameter> =
+        decl.params.iter().map(|p| lower_param(ctx, p)).collect();
 
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = decl
@@ -101,6 +104,7 @@ pub fn convert_method(
 ) -> HirFunction {
     ctx.scope.reset();
     ctx.current_locals.clear();
+    ctx.reset_function_ids();
 
     let self_id = ctx.alloc_param_id();
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_type_id)));
@@ -120,24 +124,7 @@ pub fn convert_method(
     };
 
     let mut params: Vec<HirParameter> = vec![self_param];
-    params.extend(decl.params.iter().map(|p| {
-        let ty = resolve_type(ctx, &p.param_type, p.span);
-        let id = ctx.alloc_param_id();
-        ctx.scope.declare(
-            p.name.clone(),
-            Symbol {
-                kind: SymbolKind::Param(id),
-                ty: ty.clone(),
-            },
-        );
-        HirParameter {
-            id,
-            name: p.name.clone(),
-            ty,
-            ownership: p.ownership.clone(),
-            span: p.span,
-        }
-    }));
+    params.extend(decl.params.iter().map(|p| lower_param(ctx, p)));
 
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = decl
@@ -149,7 +136,14 @@ pub fn convert_method(
     // Native methods carry no user-written body; the AST has a
     // trivial/empty block that we pass through unchanged. Codegen
     // honours `is_native=true` by skipping body emission.
+    //
+    // During the body walk we pin `current_class` so bare-name
+    // references to class fields (`closed`, `size`, …) resolve
+    // as implicit `this.field` access — audit §5.1 invariant that
+    // in-method scope includes enclosing-class fields.
+    let prev_class = ctx.current_class.replace(class_type_id);
     let body = block::convert(ctx, &decl.body);
+    ctx.current_class = prev_class;
     let locals = std::mem::take(&mut ctx.current_locals);
 
     HirFunction {
@@ -179,29 +173,10 @@ pub fn convert_constructor(
 ) -> HirFunction {
     ctx.scope.reset();
     ctx.current_locals.clear();
+    ctx.reset_function_ids();
 
-    let params: Vec<HirParameter> = decl
-        .params
-        .iter()
-        .map(|p| {
-            let ty = resolve_type(ctx, &p.param_type, p.span);
-            let id = ctx.alloc_param_id();
-            ctx.scope.declare(
-                p.name.clone(),
-                Symbol {
-                    kind: SymbolKind::Param(id),
-                    ty: ty.clone(),
-                },
-            );
-            HirParameter {
-                id,
-                name: p.name.clone(),
-                ty,
-                ownership: p.ownership.clone(),
-                span: p.span,
-            }
-        })
-        .collect();
+    let params: Vec<HirParameter> =
+        decl.params.iter().map(|p| lower_param(ctx, p)).collect();
 
     let body = block::convert(ctx, &decl.body);
     let locals = std::mem::take(&mut ctx.current_locals);
@@ -230,6 +205,7 @@ pub fn convert_destructor(
 ) -> HirFunction {
     ctx.scope.reset();
     ctx.current_locals.clear();
+    ctx.reset_function_ids();
     let body = block::convert(ctx, body);
     let locals = std::mem::take(&mut ctx.current_locals);
     HirFunction {

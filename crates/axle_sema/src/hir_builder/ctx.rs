@@ -91,6 +91,13 @@ pub struct SemaCtx {
     /// directly.
     pub stdlib_meta: StdlibMetadata,
 
+    /// `Some(class_id)` while lowering the body of a class method,
+    /// else `None`. Set by `function::convert_method` around the
+    /// body walk so `identifier::check` can resolve a bare name
+    /// (`closed`) as an implicit `self.closed` when the
+    /// current class has a field of that name.
+    pub current_class: Option<TypeId>,
+
     next_hir_node_id: u32,
     next_local_id: u32,
     next_param_id: u32,
@@ -109,6 +116,7 @@ impl SemaCtx {
             field_layouts: HashMap::new(),
             method_tables: HashMap::new(),
             stdlib_meta: fallback_stdlib_metadata(),
+            current_class: None,
             next_hir_node_id: 0,
             next_local_id: 0,
             next_param_id: 0,
@@ -276,6 +284,18 @@ impl SemaCtx {
         let id = ParamId::new(self.next_param_id);
         self.next_param_id += 1;
         id
+    }
+
+    /// Reset the per-function id counters. Called by
+    /// `function::convert{,_method}` at entry so every function
+    /// starts from `ParamId(0)` / `LocalId(0)`. That convention is
+    /// load-bearing on the codegen side: `hir_codegen::bind_parameters`
+    /// indexes `cg.params` by raw `ParamId.0`, and
+    /// `hir_codegen::aggregates::this_expr` hardcodes `Param(0)` as
+    /// the implicit `self`.
+    pub fn reset_function_ids(&mut self) {
+        self.next_param_id = 0;
+        self.next_local_id = 0;
     }
 
     /// Push an error onto the sink without aborting.

@@ -13,6 +13,7 @@
 
 use super::super::ctx::SemaCtx;
 use super::super::scope::SymbolKind;
+use super::access::self_field_ref;
 use crate::error::SemanticError;
 use axle_common::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
@@ -47,10 +48,38 @@ pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
             HirExpr::new(ctx.alloc_hir_node_id(), span, sym.ty, kind)
         }
         None => {
+            // Audit §5.1 — inside a class method, bare names that
+            // aren't locals / params resolve to implicit
+            // `self.field`. Class-method convert pins
+            // `ctx.current_class` to the enclosing TypeId; we look
+            // up `name` in that class's field layout and, on hit,
+            // rewrite the expression to a `Field { receiver: self,
+            // index, origin }` read.
+            if let Some(hir) = try_resolve_as_self_field(ctx, name, span) {
+                return hir;
+            }
             ctx.err(SemanticError::undefined_variable(name, span));
             HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit)
         }
     }
+}
+
+fn try_resolve_as_self_field(
+    ctx: &mut SemaCtx,
+    name: &str,
+    span: Span,
+) -> Option<HirExpr> {
+    let r = self_field_ref(ctx, name, span)?;
+    Some(HirExpr::new(
+        ctx.alloc_hir_node_id(),
+        span,
+        r.field_ty,
+        HirExprKind::Field {
+            receiver: Box::new(r.receiver),
+            index: r.index,
+            origin: r.class_id,
+        },
+    ))
 }
 
 #[cfg(test)]

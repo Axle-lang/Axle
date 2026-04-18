@@ -10,9 +10,11 @@
 
 use super::super::ctx::SemaCtx;
 use super::super::scope::SymbolKind;
+use super::access::self_field_ref;
 use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_common::Span;
 use axle_hir::{HirLValue, LocalId, TypeId};
 
 pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
@@ -23,6 +25,13 @@ pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
                 SymbolKind::Param(id) => HirLValue::Param(id),
             },
             None => {
+                // Inside a class method, a bare name that isn't a
+                // local/param may still be an implicit `self.field`
+                // write (mirror of the rvalue fallback in
+                // `identifier::check`).
+                if let Some(lv) = try_self_field_lvalue(ctx, name, expr.span) {
+                    return lv;
+                }
                 ctx.err(SemanticError::undefined_variable(name, expr.span));
                 HirLValue::Local(LocalId::new(0))
             }
@@ -58,6 +67,15 @@ pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
             HirLValue::Local(LocalId::new(0))
         }
     }
+}
+
+fn try_self_field_lvalue(ctx: &mut SemaCtx, name: &str, span: Span) -> Option<HirLValue> {
+    let r = self_field_ref(ctx, name, span)?;
+    Some(HirLValue::Field {
+        receiver: Box::new(r.receiver),
+        index: r.index,
+        origin: r.class_id,
+    })
 }
 
 #[cfg(test)]

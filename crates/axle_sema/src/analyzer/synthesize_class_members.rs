@@ -158,6 +158,16 @@ fn synth_methods_for_class(class: &ClassDecl, class_span: Span) -> Vec<Declarati
             let mut params = vec![self_param];
             params.extend(method.params.clone());
 
+            // Generic type parameters of the enclosing class are in
+            // scope for every method body (audit §5.1). Hoisting them
+            // onto the synthesized `FunctionDecl.generic_params`
+            // alongside the method's own generics is what lets
+            // `check_function_body` register `T` / `K` / `V` as a
+            // local `TypeAlias` before `type_exists` runs, so
+            // `fn add(element : T)` stops erroring with E0014.
+            let mut generic_params = class.generic_params.clone();
+            generic_params.extend(method.generic_params.clone());
+
             let func = FunctionDecl {
                 name,
                 params,
@@ -167,7 +177,7 @@ fn synth_methods_for_class(class: &ClassDecl, class_span: Span) -> Vec<Declarati
                 is_synchronized: method.is_synchronized,
                 is_async: method.is_async,
                 is_native: method.is_native,
-                generic_params: method.generic_params.clone(),
+                generic_params,
             };
 
             out.push(Declaration::new(

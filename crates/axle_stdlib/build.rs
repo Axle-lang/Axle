@@ -322,28 +322,16 @@ fn enumerate_stdlib_modules() -> Result<Vec<ModuleSource>, BuildError> {
     Ok(modules)
 }
 
-/// Audit §5.2 — run the lexer, parser, and sema typecheck on an
+/// Audit §5.2 — run lexer, parser, and sema typecheck on an
 /// `.axle` file. Each stage is a hard gate: a lex failure, a parse
 /// failure, or a sema failure kills the build (§2-P2).
-///
-/// Known exception: `axle/collections.axle`. The collection types
-/// are generic (`List<T>`, `HashMap<K, V>`, …) and the current
-/// sema pass does not yet resolve generic type parameters —
-/// `T` comes out as `Undefined type: T`. Skipping sema on this
-/// one file keeps every other .axle guarded while the generics
-/// work lands. Tracking: when `axle_sema` gains a generics pass,
-/// drop this allowlist entry and let the invariant apply
-/// unconditionally.
 fn parse_axle_file(path: &Path) -> Result<Option<axle_hir::HirProgram>, String> {
+    let _ = path; // kept for future module-context dispatch
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let tokens = axle_lexer::tokenize(&text)
         .map_err(|errs| format!("lex errors: {:?}", errs))?;
     let program = axle_parser::parse(tokens)
         .map_err(|errs| format!("parse errors: {:?}", errs))?;
-
-    if skip_sema_for(path) {
-        return Ok(None);
-    }
     let typed = axle_sema::analyze(&program).map_err(|errs| {
         let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
         format!(
@@ -356,19 +344,6 @@ fn parse_axle_file(path: &Path) -> Result<Option<axle_hir::HirProgram>, String> 
     // sema always attaches HIR on a successful analyze; if it's
     // missing that's a sema bug, not a user-facing error.
     Ok(typed.hir)
-}
-
-/// Files currently excluded from the sema gate. Each entry must
-/// be paired with a comment pointing at the specific sema feature
-/// that, once landed, unblocks the file.
-fn skip_sema_for(path: &Path) -> bool {
-    match path.file_name().and_then(|s| s.to_str()) {
-        // Generics (List<T>, HashMap<K,V>, Iterator<T>, …) — gated
-        // on `axle_sema` growing a generic-parameter resolution
-        // pass.
-        Some("collections.axle") => true,
-        _ => false,
-    }
 }
 
 /// Audit §5.4 — scan a `native/*.rs` file for `#[axle_native]`
