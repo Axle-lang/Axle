@@ -1,9 +1,11 @@
 //! Call-site lowering for `HirExprKind::Call`.
 //!
-//! Today handles `HirCallTarget::Function`. Builtin, Method,
-//! Constructor, Lambda, Import targets are follow-up commits — they
-//! need runtime-function tables / type layouts not yet plugged into
-//! the HIR codegen.
+//! `HirCallTarget::Function` dispatches to the registered user
+//! function. `HirCallTarget::Builtin` delegates to
+//! [`super::builtins::lower_builtin_call`] (audit §9.1 Class 1).
+//! Method, Constructor, Lambda, Import targets still return an
+//! Internal error — they need runtime-function tables / type
+//! layouts not yet plugged into the HIR codegen (C.HIR.10b+).
 
 use super::HirCodegen;
 use crate::error::CodegenError;
@@ -32,6 +34,7 @@ pub(super) fn lower_call<'ctx>(
                 })?;
             lower_llvm_call(cg, fn_val, args, result_ty)
         }
+        HirCallTarget::Builtin(id) => super::builtins::lower_builtin_call(cg, *id, args),
         other => Err(CodegenError::Internal {
             message: format!(
                 "hir_codegen: call target not yet implemented: {:?}",
