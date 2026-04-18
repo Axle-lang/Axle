@@ -158,6 +158,68 @@ mod tests {
         );
     }
 
+    /// Audit AXLE_STDLIB_REFONTE.md §5.6 — `merge_bitcodes` folds
+    /// an array of precompiled bitcode blobs into one. Used by the
+    /// stdlib build pipeline to collapse N per-module bitcodes
+    /// into a single `stdlib.bc`. Empty input still returns valid
+    /// bitcode so callers don't need a special case.
+    #[test]
+    fn merge_bitcodes_folds_multiple_blobs() {
+        use axle_common::Span;
+        use axle_hir::{
+            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
+            HirStmt, HirStmtKind, HirType,
+        };
+
+        fn bc_for(fn_name: &str) -> Vec<u8> {
+            let sp = Span::dummy();
+            let f = HirFunction {
+                id: FunctionId::new(0),
+                name: fn_name.into(),
+                params: vec![],
+                return_type: HirType::I32,
+                body: HirBlock::new(
+                    vec![HirStmt::new(
+                        HirStmtKind::Return(Some(HirExpr::new(
+                            HirNodeId::new(0),
+                            sp,
+                            HirType::I32,
+                            HirExprKind::IntLiteral(0),
+                        ))),
+                        sp,
+                    )],
+                    sp,
+                ),
+                throws: vec![],
+                is_async: false,
+                is_native: false,
+                locals: vec![],
+                span: sp,
+            };
+            let mut hir = HirProgram::new();
+            hir.push_function(f);
+            Compiler::new("one").compile_hir_to_bitcode(&hir).unwrap()
+        }
+
+        let a = bc_for("alpha");
+        let b = bc_for("beta");
+        let c = bc_for("gamma");
+        let merged = Compiler::new("merged")
+            .merge_bitcodes(&[&a, &b, &c])
+            .expect("merge must succeed");
+        assert_eq!(
+            &merged[..4],
+            &[0x42, 0x43, 0xC0, 0xDE],
+            "merged blob must be LLVM bitcode",
+        );
+
+        // Empty merge produces a minimal but valid bitcode module.
+        let empty = Compiler::new("empty")
+            .merge_bitcodes(&[])
+            .expect("empty merge must succeed");
+        assert_eq!(&empty[..4], &[0x42, 0x43, 0xC0, 0xDE]);
+    }
+
     /// Audit AXLE_STDLIB_REFONTE.md §11 — `link_with_stdlib` must
     /// merge a user module with a precompiled stdlib bitcode blob
     /// and return a single bitcode blob containing both. Test

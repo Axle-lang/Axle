@@ -206,6 +206,39 @@ impl Compiler {
         Ok(user_module.write_bitcode_to_memory().as_slice().to_vec())
     }
 
+    /// Merge `N` precompiled bitcode blobs into one.
+    ///
+    /// Audit `AXLE_STDLIB_REFONTE.md` §5.6 — the stdlib's
+    /// build-pipeline compiles each `.axle` module to an
+    /// independent bitcode (one per `[Context](inkwell::context::Context)`)
+    /// and then folds them into a single `stdlib.bc` artefact.
+    /// Empty input returns an empty-but-valid bitcode module so
+    /// callers don't have to special-case "no modules".
+    pub fn merge_bitcodes(
+        &self,
+        bitcodes: &[&[u8]],
+    ) -> Result<Vec<u8>, Vec<CodegenError>> {
+        let context = Context::create();
+        let accumulator = context.create_module(&self.module_name);
+
+        for (idx, bc) in bitcodes.iter().enumerate() {
+            let name = format!("merge-input-{}", idx);
+            let buf = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(bc, &name);
+            let module = inkwell::module::Module::parse_bitcode_from_buffer(&buf, &context)
+                .map_err(|e| {
+                    vec![CodegenError::LlvmError {
+                        message: format!("failed to parse {}: {}", name, e),
+                    }]
+                })?;
+            accumulator.link_in_module(module).map_err(|e| {
+                vec![CodegenError::LlvmError {
+                    message: format!("llvm-link of {} failed: {}", name, e),
+                }]
+            })?;
+        }
+        Ok(accumulator.write_bitcode_to_memory().as_slice().to_vec())
+    }
+
     /// Compile a sema-annotated `Program` directly to a native binary.
     pub fn compile_ast_to_binary(
         &self,

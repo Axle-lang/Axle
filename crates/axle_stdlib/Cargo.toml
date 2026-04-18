@@ -26,7 +26,10 @@ axle_common = { path = "../axle_common" }
 axle_lexer = { path = "../axle_lexer" }
 axle_parser = { path = "../axle_parser" }
 axle_sema = { path = "../axle_sema" }
+axle_hir = { path = "../axle_hir" }
+axle_codegen = { path = "../axle_codegen" }
 axle_ast = { path = "../axle_ast" }
+bincode = "1"
 syn = { version = "2", features = ["full", "extra-traits"] }
 
 # Audit §annexe B item 5 — tests/ffi_symbols.rs parses native/*.rs
@@ -36,3 +39,4 @@ syn = { version = "2", features = ["full", "extra-traits"] }
 axle_lexer = { path = "../axle_lexer" }
 axle_parser = { path = "../axle_parser" }
 axle_sema = { path = "../axle_sema" }
+axle_codegen = { path = "../axle_codegen" }

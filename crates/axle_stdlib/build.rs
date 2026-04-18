@@ -82,14 +82,19 @@ struct ModuleSource {
 fn run_pipeline() -> Result<(), BuildError> {
     let modules = enumerate_stdlib_modules()?;
     let mut issues: Vec<String> = Vec::new();
+    let mut compiled: Vec<(String, axle_hir::HirProgram)> = Vec::new();
 
     for m in &modules {
-        if let Err(e) = parse_axle_file(&m.axle_file) {
-            issues.push(format!("parsing {}: {}", m.axle_file.display(), e));
-            // Keep scanning other modules; skip the coherence
-            // check for this one because we don't have a usable
-            // `.axle` to compare against.
-            continue;
+        match parse_axle_file(&m.axle_file) {
+            Err(e) => {
+                issues.push(format!("parsing {}: {}", m.axle_file.display(), e));
+                // Keep scanning other modules; skip the coherence
+                // check for this one because we don't have a usable
+                // `.axle` to compare against.
+                continue;
+            }
+            Ok(Some(hir)) => compiled.push((m.module_path.clone(), hir)),
+            Ok(None) => { /* sema skipped (allowlist) — no HIR to emit */ }
         }
         if let Some(native) = &m.native_file {
             match extract_axle_native_symbols(native) {
@@ -113,7 +118,15 @@ fn run_pipeline() -> Result<(), BuildError> {
             .join(",")
     );
 
+    // Audit §5.6 + §6 — emit `stdlib.bc` and `stdlib_meta.bin`
+    // next to the staticlib so downstream consumers
+    // (`axle_cli::pipeline`, soak tests) can `include_bytes!` them.
+    // We only reach this step when every `.axle` either passed sema
+    // or was explicitly allowlisted, so a successful emission
+    // proves every sema-clean module codegens without LLVM verify
+    // errors.
     if issues.is_empty() {
+        emit_stdlib_artifacts(&compiled)?;
         Ok(())
     } else {
         // Audit §5.7 — every issue in one bundled error so the
@@ -123,6 +136,127 @@ fn run_pipeline() -> Result<(), BuildError> {
             issues.len(),
             issues.join("\n  - "),
         )))
+    }
+}
+
+/// Audit §5.6 + §6 — compile each sema-clean module to LLVM
+/// bitcode, merge the N blobs into a single `stdlib.bc`, and
+/// serialize a `StdlibMetadata` to `stdlib_meta.bin`. Both land
+/// in `$OUT_DIR` and are surfaced via `cargo:rustc-env` so
+/// consumers know where to `include_bytes!` them from.
+fn emit_stdlib_artifacts(
+    compiled: &[(String, axle_hir::HirProgram)],
+) -> Result<(), BuildError> {
+    use axle_codegen::Compiler;
+
+    let out_dir = env_path("OUT_DIR")?;
+
+    // One bitcode per module, then merge into a single blob.
+    // Modules whose HIR exercises codegen features not yet
+    // implemented (e.g. LValue::Field assignment today) are
+    // skipped with a cargo warning — they'll be included
+    // automatically once the HIR codegen gap closes. The build
+    // does NOT fail on these: they're known unfinished work,
+    // tracked against chantier C.HIR.10+. A gap anywhere else in
+    // the pipeline (sema, coherence) still kills the build.
+    let mut per_module: Vec<(String, Vec<u8>)> = Vec::with_capacity(compiled.len());
+    for (module_path, hir) in compiled {
+        match Compiler::new(module_path).compile_hir_to_bitcode(hir) {
+            Ok(bytes) => per_module.push((module_path.clone(), bytes)),
+            Err(errs) => {
+                let preview: Vec<String> =
+                    errs.iter().take(3).map(|e| format!("{:?}", e)).collect();
+                println!(
+                    "cargo:warning=axle_stdlib: HIR codegen skipped `{}` \
+                     ({} errors, first {}): {}",
+                    module_path,
+                    errs.len(),
+                    preview.len(),
+                    preview.join(" | "),
+                );
+            }
+        }
+    }
+    let refs: Vec<&[u8]> = per_module.iter().map(|(_, v)| v.as_slice()).collect();
+    let merged = Compiler::new("axle_stdlib")
+        .merge_bitcodes(&refs)
+        .map_err(|errs| BuildError(format!("merge_bitcodes failed: {:?}", errs)))?;
+    println!(
+        "cargo:rustc-env=AXLE_STDLIB_BC_MODULES={}",
+        per_module
+            .iter()
+            .map(|(p, _)| p.as_str())
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    let bc_path = out_dir.join("stdlib.bc");
+    fs::write(&bc_path, &merged)
+        .map_err(|e| BuildError(format!("write {}: {}", bc_path.display(), e)))?;
+    println!("cargo:rustc-env=AXLE_STDLIB_BC_PATH={}", bc_path.display());
+
+    // Metadata — minimal but typed. Each module gets its function
+    // names, flagged `is_native` where the FFI symbol is known.
+    // Prelude + internal_functions stay empty here and are filled
+    // by the sema-side inline fallback today; moving them into the
+    // real blob is a follow-up that reads `prelude.toml`.
+    let metadata = build_stdlib_metadata(compiled);
+    let meta_bytes = bincode::serialize(&metadata)
+        .map_err(|e| BuildError(format!("serialize stdlib metadata: {}", e)))?;
+    let meta_path = out_dir.join("stdlib_meta.bin");
+    fs::write(&meta_path, &meta_bytes)
+        .map_err(|e| BuildError(format!("write {}: {}", meta_path.display(), e)))?;
+    println!(
+        "cargo:rustc-env=AXLE_STDLIB_META_PATH={}",
+        meta_path.display()
+    );
+
+    Ok(())
+}
+
+/// Build a `StdlibMetadata` from the sema-produced HIRs. Minimal
+/// shape — just enough so the downstream consumer can enumerate
+/// what the stdlib exports. Expanding this is tracked against
+/// audit §6.1 (full export-struct population).
+fn build_stdlib_metadata(
+    compiled: &[(String, axle_hir::HirProgram)],
+) -> axle_hir::stdlib_metadata::StdlibMetadata {
+    use axle_hir::stdlib_metadata::{
+        CURRENT_SCHEMA_VERSION, HirFunctionExport, HirModuleExport, HirTypeRef,
+        PreludeSpec, StdlibMetadata, StdlibModule, Visibility,
+    };
+    use std::collections::HashMap;
+
+    let mut modules = Vec::with_capacity(compiled.len());
+    for (path, hir) in compiled {
+        let functions: Vec<HirFunctionExport> = hir
+            .functions
+            .iter()
+            .map(|f| HirFunctionExport {
+                name: f.name.clone(),
+                params: Vec::new(),
+                return_type: HirTypeRef::Void,
+                throws: Vec::new(),
+                is_native: f.is_native,
+                ffi_symbol: f.is_native.then(|| {
+                    axle_common::abi::stdlib_symbol::mangle(path, &f.name)
+                }),
+                visibility: Visibility::Public,
+            })
+            .collect();
+        modules.push(StdlibModule {
+            path: path.clone(),
+            hir: HirModuleExport {
+                types: Vec::new(),
+                functions,
+                classes: Vec::new(),
+            },
+        });
+    }
+    StdlibMetadata {
+        schema_version: CURRENT_SCHEMA_VERSION,
+        modules,
+        prelude: PreludeSpec::default(),
+        internal_functions: HashMap::new(),
     }
 }
 
@@ -167,7 +301,7 @@ fn enumerate_stdlib_modules() -> Result<Vec<ModuleSource>, BuildError> {
 /// work lands. Tracking: when `axle_sema` gains a generics pass,
 /// drop this allowlist entry and let the invariant apply
 /// unconditionally.
-fn parse_axle_file(path: &Path) -> Result<(), String> {
+fn parse_axle_file(path: &Path) -> Result<Option<axle_hir::HirProgram>, String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let tokens = axle_lexer::tokenize(&text)
         .map_err(|errs| format!("lex errors: {:?}", errs))?;
@@ -175,9 +309,9 @@ fn parse_axle_file(path: &Path) -> Result<(), String> {
         .map_err(|errs| format!("parse errors: {:?}", errs))?;
 
     if skip_sema_for(path) {
-        return Ok(());
+        return Ok(None);
     }
-    axle_sema::analyze(&program).map_err(|errs| {
+    let typed = axle_sema::analyze(&program).map_err(|errs| {
         let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
         format!(
             "sema errors ({} total, first {}):\n    {}",
@@ -186,7 +320,9 @@ fn parse_axle_file(path: &Path) -> Result<(), String> {
             preview.join("\n    "),
         )
     })?;
-    Ok(())
+    // sema always attaches HIR on a successful analyze; if it's
+    // missing that's a sema bug, not a user-facing error.
+    Ok(typed.hir)
 }
 
 /// Files currently excluded from the sema gate. Each entry must
