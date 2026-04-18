@@ -55,6 +55,7 @@ pub mod visitor;
 pub mod call_graph;
 pub mod field_resolution;
 pub mod ownership_map;
+pub mod stdlib_metadata;
 
 // === Re-exports: new HIR ===
 pub use expr::{
