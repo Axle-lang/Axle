@@ -3,6 +3,11 @@
 What's left across the whole rearchitecture effort, grouped by the
 audit chapter that owns the work.
 
+**Snapshot**: commit `a57605e`. 57 test suites green. The stdlib
+refonte is fully closed (see [`stdlib-refonte.md`](stdlib-refonte.md));
+what remains below sits on the codegen bascule plus a handful of
+deferred cleanups.
+
 ---
 
 ## Codegen bascule — C.HIR.10 through C.HIR.13
@@ -89,12 +94,13 @@ the non-async lowering first.**
 
 ## Stdlib refactor
 
-**Audit: `AXLE_STDLIB_REFONTE.md`.**
-
-The stdlib (collections, IO, HTTP, JSON) is specified in
-`.claude/docs/08-STDLIB.md` but hasn't been rebuilt against the
-new HIR. **Blocked on C.HIR.10+ runtime linking** (we need the FFI
-plumbing before we can write stdlib wrappers against it).
+**Audit: `AXLE_STDLIB_REFONTE.md`.** ✅ **DONE** (S.1 through S.14
++ S.RE.1–11). Full end-to-end pipeline: 79 FFI symbols, merged
+`stdlib.bc` + `stdlib_meta.bin` produced at stdlib build,
+embedded in axle.exe via `include_bytes!`, consumed by
+`axle_sema::analyze_with_stdlib`. See
+[`stdlib-refonte.md`](stdlib-refonte.md) for the full phase
+ledger and the final deletion work (S.14 / commit `a57605e`).
 
 ---
 
@@ -141,12 +147,12 @@ migration phases, grouped by session:
 
 When a new session starts on this work:
 
-- [ ] `git log --oneline -20` — verify last commit is `40238dd`
-      (`C.HIR.9`) or later.
-- [ ] `cargo test --workspace` → 51 suites green.
-- [ ] `cargo test -p axle_sema hir_builder` → 129 tests.
-- [ ] `cargo test -p axle_codegen hir_codegen` → 30 tests.
+- [ ] `git log --oneline -20` — verify last commit is `a57605e`
+      (`Notion S.14`) or later.
+- [ ] `cargo test --workspace` → 57 suites green.
 - [ ] Read `codegen-bascule.md` § "What's next".
 - [ ] Pick the smallest remaining C.HIR.10.x sub-task you can
-      finish in one commit. Runtime FFI first if nothing else
-      looks urgent.
+      finish in one commit. **C.HIR.10a (runtime FFI for
+      Builtin dispatch) is the next concrete milestone** — it
+      unblocks `println(…)` / `exit(…)` / `sleep(…)` from user
+      programs compiled via the HIR path.
