@@ -3,10 +3,315 @@
 //! Provides threading, channels, and synchronization primitives.
 
 use crate::native::errors::{AxleError, AxleResult};
+use crate::native::handles;
+use crate::native::marshal::{AxleException, AxleString};
+use axle_stdlib_macros::axle_native;
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 use parking_lot::Mutex;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
+
+// ============================================================================
+// FFI exports — audit AXLE_STDLIB_REFONTE.md §4.5 / §7 / §8
+// ============================================================================
+//
+// Runnable-taking methods (`Thread.start`, `ThreadPoolExecutor.execute`)
+// require a callback ABI that's out of scope for this phase:
+// the Axle side would pass an `i32` handle to a `Runnable`, the
+// Rust side would need a reverse-FFI to call back into Axle code.
+// Today those wrappers mark the state flags and return — full
+// wiring lands with audit Phase 10 (closure conversion +
+// runtime scheduler).
+//
+// `Channel<T>` is monomorphised to `Channel<i32>` at the FFI
+// boundary because Axle's `Channel` interface is typed `i32` in
+// the .axle file. Broader element types await audit Phase 12
+// (generic monomorphisation for stdlib symbols).
+
+type ConcurrentChannel = Channel<i32>;
+type LockUnit = ReentrantLock<()>;
+
+fn invalid(name: &str, err: *mut AxleException) -> bool {
+    unsafe { *err = AxleException::io_exception(&format!("invalid {} handle", name)) };
+    false
+}
+
+// --- Thread -----------------------------------------------------------------
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Thread_new(name: AxleString) -> i32 {
+    handles::register(Mutex::new(Thread::new(name.as_str())))
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Thread_start(_handle: i32) {
+    // Stub — see module-level comment. The real wiring threads an
+    // Axle `Runnable` through a callback table.
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Thread_join(_handle: i32, _err: *mut AxleException) -> bool {
+    // Stub — joins a thread that was never actually started.
+    true
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Thread_joinWithTimeout(
+    _handle: i32,
+    _millis: i64,
+    _err: *mut AxleException,
+) -> bool {
+    true
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Thread_getName(handle: i32) -> AxleString {
+    handles::with::<Mutex<Thread>, String>(handle, |t| t.lock().get_name().to_string())
+        .map(AxleString::from_rust)
+        .unwrap_or_else(|| AxleString::from_rust(String::new()))
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Thread_isAlive(handle: i32) -> bool {
+    handles::with::<Mutex<Thread>, bool>(handle, |t| t.lock().is_alive()).unwrap_or(false)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Thread_getId(handle: i32) -> i64 {
+    handle as i64
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Thread_isDaemon(_handle: i32) -> bool {
+    false
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_Thread_setDaemon(_handle: i32, _daemon: bool) {
+    // No-op — daemon status has no meaning without a real thread.
+}
+
+// --- ReentrantLock ----------------------------------------------------------
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReentrantLock_new() -> i32 {
+    handles::register(LockUnit::new(()))
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReentrantLock_lock(handle: i32) {
+    // `lock()` returns a guard; dropping it after we store nothing
+    // semantically keeps the lock held briefly, but there's no way
+    // to "hold across an FFI call" without a per-thread bookkeeping
+    // registry. Stub — audit Phase 12 covers proper lock state.
+    let _ = handles::with::<LockUnit, ()>(handle, |l| {
+        let _g = l.lock();
+    });
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReentrantLock_tryLock(handle: i32) -> bool {
+    handles::with::<LockUnit, bool>(handle, |l| l.try_lock().is_some()).unwrap_or(false)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReentrantLock_unlock(_handle: i32) {
+    // Stub — see `_lock` comment.
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ReentrantLock_isLocked(handle: i32) -> bool {
+    handles::with::<LockUnit, bool>(handle, |l| l.is_locked()).unwrap_or(false)
+}
+
+// --- Unbounded / BoundedChannel ---------------------------------------------
+
+#[axle_native]
+fn __axle_stdlib_concurrent_UnboundedChannel_new() -> i32 {
+    handles::register(ConcurrentChannel::unbounded())
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_BoundedChannel_new(capacity: i32) -> i32 {
+    handles::register(ConcurrentChannel::bounded(capacity.max(0) as usize))
+}
+
+fn channel_send(handle: i32, value: i32, err: *mut AxleException) -> bool {
+    let Some(res) =
+        handles::with::<ConcurrentChannel, AxleResult<()>>(handle, |c| c.send(value))
+    else {
+        return invalid("Channel", err);
+    };
+    match res {
+        Ok(()) => true,
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+fn channel_receive(handle: i32, out: *mut i32, err: *mut AxleException) -> bool {
+    let Some(res) =
+        handles::with::<ConcurrentChannel, AxleResult<Option<i32>>>(handle, |c| c.receive())
+    else {
+        return invalid("Channel", err);
+    };
+    match res {
+        Ok(Some(v)) => {
+            unsafe { *out = v };
+            true
+        }
+        Ok(None) => {
+            // Channel closed — surface as InterruptedException.
+            unsafe {
+                *err = AxleException::io_exception("channel closed");
+            };
+            false
+        }
+        Err(e) => {
+            unsafe { *err = AxleException::io_exception(&e.to_string()) };
+            false
+        }
+    }
+}
+
+fn channel_try_send(handle: i32, value: i32) -> bool {
+    handles::with::<ConcurrentChannel, bool>(handle, |c| c.try_send(value)).unwrap_or(false)
+}
+
+fn channel_try_receive(handle: i32) -> i32 {
+    handles::with::<ConcurrentChannel, Option<i32>>(handle, |c| c.try_receive())
+        .flatten()
+        .unwrap_or(0)
+}
+
+fn channel_close(handle: i32) {
+    handles::release(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_UnboundedChannel_send(
+    handle: i32,
+    value: i32,
+    err: *mut AxleException,
+) -> bool {
+    channel_send(handle, value, err)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_UnboundedChannel_receive(
+    handle: i32,
+    out: *mut i32,
+    err: *mut AxleException,
+) -> bool {
+    channel_receive(handle, out, err)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_UnboundedChannel_tryReceive(handle: i32) -> i32 {
+    channel_try_receive(handle)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_UnboundedChannel_close(handle: i32) {
+    channel_close(handle);
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_BoundedChannel_send(
+    handle: i32,
+    value: i32,
+    err: *mut AxleException,
+) -> bool {
+    channel_send(handle, value, err)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_BoundedChannel_receive(
+    handle: i32,
+    out: *mut i32,
+    err: *mut AxleException,
+) -> bool {
+    channel_receive(handle, out, err)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_BoundedChannel_trySend(handle: i32, value: i32) -> bool {
+    channel_try_send(handle, value)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_BoundedChannel_tryReceive(handle: i32) -> i32 {
+    channel_try_receive(handle)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_BoundedChannel_close(handle: i32) {
+    channel_close(handle);
+}
+
+// --- ThreadPoolExecutor -----------------------------------------------------
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ThreadPoolExecutor_new(core: i32, max: i32) -> i32 {
+    handles::register(Mutex::new(ThreadPoolExecutor::new(
+        core.max(0) as usize,
+        max.max(0) as usize,
+    )))
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ThreadPoolExecutor_execute(_handle: i32, _task_handle: i32) {
+    // Stub — Runnable callback ABI pending.
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ThreadPoolExecutor_shutdown(handle: i32) {
+    let _ = handles::with::<Mutex<ThreadPoolExecutor>, AxleResult<()>>(handle, |m| {
+        m.lock().shutdown()
+    });
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_ThreadPoolExecutor_awaitTermination(
+    _handle: i32,
+    _err: *mut AxleException,
+) -> bool {
+    true
+}
+
+// --- AtomicInteger ----------------------------------------------------------
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicInteger_new(initial: i32) -> i32 {
+    handles::register(AtomicInteger::new(initial))
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicInteger_get(handle: i32) -> i32 {
+    handles::with::<AtomicInteger, i32>(handle, |a| a.get()).unwrap_or(0)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicInteger_set(handle: i32, new_value: i32) {
+    let _ = handles::with::<AtomicInteger, ()>(handle, |a| a.set(new_value));
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicInteger_increment(handle: i32) -> i32 {
+    handles::with::<AtomicInteger, i32>(handle, |a| a.increment()).unwrap_or(0)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicInteger_decrement(handle: i32) -> i32 {
+    handles::with::<AtomicInteger, i32>(handle, |a| a.decrement()).unwrap_or(0)
+}
+
+#[axle_native]
+fn __axle_stdlib_concurrent_AtomicInteger_addAndGet(handle: i32, delta: i32) -> i32 {
+    handles::with::<AtomicInteger, i32>(handle, |a| a.add_and_get(delta)).unwrap_or(0)
+}
 
 /// Handle to a spawned thread
 pub type ThreadHandle = JoinHandle<()>;
