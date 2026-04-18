@@ -26,6 +26,3 @@ axle_stdlib = { path = "../axle_stdlib" }
 bincode = "1"
 clap.workspace = true
 colored.workspace = true
-
-[dev-dependencies]
-inkwell = { version = "0.5", features = ["llvm18-0"] }

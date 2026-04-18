@@ -246,16 +246,19 @@ fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
     }
 }
 
-/// Build a `StdlibMetadata` from the sema-produced HIRs. Minimal
-/// shape — just enough so the downstream consumer can enumerate
-/// what the stdlib exports. Expanding this is tracked against
-/// audit §6.1 (full export-struct population).
+/// Build a `StdlibMetadata` from the sema-produced HIRs.
+/// Populates audit §6.1 / §10.5 data: each function's real
+/// signature (params + return type), the prelude list read
+/// from `axle/prelude.toml`, and the FFI symbol for every native
+/// export. Consumers (sema, codegen) read this instead of the
+/// inline fallback once `axle_cli` embeds the bincode blob
+/// (audit §6.4).
 fn build_stdlib_metadata(
     compiled: &[(String, axle_hir::HirProgram)],
 ) -> axle_hir::stdlib_metadata::StdlibMetadata {
     use axle_hir::stdlib_metadata::{
-        CURRENT_SCHEMA_VERSION, HirFunctionExport, HirModuleExport, HirTypeRef,
-        PreludeSpec, StdlibMetadata, StdlibModule, Visibility,
+        CURRENT_SCHEMA_VERSION, HirFunctionExport, HirModuleExport, PreludeSpec,
+        QualifiedName, StdlibMetadata, StdlibModule, Visibility,
     };
     use std::collections::HashMap;
 
@@ -266,13 +269,15 @@ fn build_stdlib_metadata(
             .iter()
             .map(|f| HirFunctionExport {
                 name: f.name.clone(),
-                params: Vec::new(),
-                return_type: HirTypeRef::Void,
+                params: f.params.iter().map(|p| hir_type_to_ref(&p.ty)).collect(),
+                return_type: hir_type_to_ref(&f.return_type),
+                // `throws` list is `Vec<String>` in the metadata
+                // (a bag of type names); mapping full HirType there
+                // is deferred until sema exposes exception classes
+                // by name.
                 throws: Vec::new(),
                 is_native: f.is_native,
-                ffi_symbol: f.is_native.then(|| {
-                    axle_common::abi::stdlib_symbol::mangle(path, &f.name)
-                }),
+                ffi_symbol: Some(f.name.clone()),
                 visibility: Visibility::Public,
             })
             .collect();
@@ -285,12 +290,163 @@ fn build_stdlib_metadata(
             },
         });
     }
+
+    // `axle/prelude.toml` is the single source of truth for the
+    // prelude + internal-role tables (audit §9.1 + §9.2). The
+    // build script parses it once and folds every entry into the
+    // metadata — no hardcoded list survives in the Rust source.
+    let prelude_toml = load_prelude_toml().unwrap_or_else(|e| {
+        panic!(
+            "axle_stdlib build pipeline: failed to load axle/prelude.toml: {}",
+            e
+        )
+    });
+    let mut prelude = PreludeSpec::default();
+    for (name, module) in prelude_toml.free_fns {
+        prelude
+            .free_functions
+            .insert(name.clone(), QualifiedName::new(module, name));
+    }
+    for (name, module) in prelude_toml.types {
+        prelude.types.insert(name, module);
+    }
+
+    let mut internal_functions = HashMap::new();
+    for (name, module) in &prelude_toml.internals {
+        let Some(role) = internal_role_for(name) else {
+            panic!(
+                "axle_stdlib build pipeline: [internal] entry `{}` has no \
+                 corresponding `InternalRole` variant — add one to \
+                 `internal_role_for` in build.rs",
+                name,
+            );
+        };
+        internal_functions.insert(role, QualifiedName::new(module.clone(), name.clone()));
+    }
+
     StdlibMetadata {
         schema_version: CURRENT_SCHEMA_VERSION,
         modules,
-        prelude: PreludeSpec::default(),
-        internal_functions: HashMap::new(),
+        prelude,
+        internal_functions,
     }
+}
+
+/// Lower a compile-time `HirType` into the shallow serializable
+/// `HirTypeRef` used by `StdlibMetadata`. `User(TypeId)` loses the
+/// numeric id (which is session-local) and falls back to an empty
+/// name — downstream consumers only care about primitive /
+/// pointer / array shapes today.
+fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirTypeRef {
+    use axle_hir::stdlib_metadata::HirTypeRef as R;
+    use axle_hir::HirType as T;
+    match ty {
+        T::I8 => R::I8,
+        T::I16 => R::I16,
+        T::I32 => R::I32,
+        T::I64 => R::I64,
+        T::F32 => R::F32,
+        T::F64 => R::F64,
+        T::Bool => R::Bool,
+        T::Char => R::Char,
+        T::String => R::String,
+        T::Unit => R::Void,
+        T::HeapOwned(inner) => R::HeapOwned(Box::new(hir_type_to_ref(inner))),
+        T::HeapShared(inner) => R::HeapShared(Box::new(hir_type_to_ref(inner))),
+        T::Borrow(inner) => R::Borrow(Box::new(hir_type_to_ref(inner))),
+        T::ArenaRef(inner, _) => R::ArenaRef(Box::new(hir_type_to_ref(inner))),
+        T::Nullable(inner) => R::Nullable(Box::new(hir_type_to_ref(inner))),
+        T::Array { elem, size } => {
+            let size = match size {
+                axle_hir::ArraySize::Static(n) => Some(*n),
+                axle_hir::ArraySize::Dynamic => None,
+            };
+            R::Array {
+                elem: Box::new(hir_type_to_ref(elem)),
+                size,
+            }
+        }
+        T::Tuple(ts) => R::Tuple(ts.iter().map(hir_type_to_ref).collect()),
+        T::Range(inner) => R::Range(Box::new(hir_type_to_ref(inner))),
+        T::Future(inner) => R::Future(Box::new(hir_type_to_ref(inner))),
+        T::AsyncFuture(inner) => R::AsyncFuture(Box::new(hir_type_to_ref(inner))),
+        // `User(TypeId)` loses its numeric id at the serialization
+        // boundary — the id is session-local — and `Function`
+        // signatures are represented structurally elsewhere.
+        T::User(_) | T::Function(_) => R::Void,
+    }
+}
+
+/// Parsed `axle/prelude.toml`. Three lists of `(name, module)`
+/// tuples, one per declared section.
+struct PreludeToml {
+    free_fns: Vec<(String, String)>,
+    types: Vec<(String, String)>,
+    internals: Vec<(String, String)>,
+}
+
+/// Read `axle/prelude.toml` and split it by section. Mini-parser
+/// on purpose: the build script can't pull the full `toml` crate
+/// without adding a dep, and the file format is trivially
+/// regular (header + `k = "v"` lines).
+fn load_prelude_toml() -> Result<PreludeToml, String> {
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
+        .map_err(|_| "CARGO_MANIFEST_DIR not set".to_string())?;
+    let path = PathBuf::from(manifest_dir).join("axle").join("prelude.toml");
+    let text = fs::read_to_string(&path)
+        .map_err(|e| format!("{}: {}", path.display(), e))?;
+    let mut out = PreludeToml {
+        free_fns: Vec::new(),
+        types: Vec::new(),
+        internals: Vec::new(),
+    };
+    let mut current: Option<&'static str> = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        current = match line {
+            "[free_functions]" => Some("free_functions"),
+            "[types]" => Some("types"),
+            "[internal]" => Some("internal"),
+            s if s.starts_with('[') => None,
+            _ => {
+                // `name = "std/module"` — split on first `=` and
+                // strip quotes from both sides.
+                if let Some((lhs, rhs)) = line.split_once('=') {
+                    let name = lhs.trim().trim_matches('"').to_string();
+                    let module = rhs.trim().trim_matches('"').to_string();
+                    match current {
+                        Some("free_functions") => out.free_fns.push((name, module)),
+                        Some("types") => out.types.push((name, module)),
+                        Some("internal") => out.internals.push((name, module)),
+                        _ => {}
+                    }
+                }
+                current
+            }
+        };
+    }
+    Ok(out)
+}
+
+/// Map a `[internal]` name (the `__axle_…` intrinsic) to its
+/// corresponding `InternalRole`. The set is fixed per audit §9.2;
+/// any future intrinsic needs both a TOML entry and a match arm
+/// here — the build fails fast if a TOML entry has no
+/// corresponding role.
+fn internal_role_for(name: &str) -> Option<axle_hir::stdlib_metadata::InternalRole> {
+    use axle_hir::stdlib_metadata::InternalRole as R;
+    Some(match name {
+        "__spawn_task" => R::SpawnTask,
+        "__await_future" => R::AwaitFuture,
+        "__make_async_future" => R::MakeAsyncFuture,
+        "__string_concat" => R::StringConcat,
+        "__array_index_get" => R::ArrayIndexGet,
+        "__array_index_set" => R::ArrayIndexSet,
+        _ => return None,
+    })
 }
 
 /// Audit §5.1 — `enumerate_stdlib_modules`. Walks `axle/` and
@@ -391,6 +547,9 @@ fn validate_coherence(
 ) -> Result<(), BuildError> {
     let text = fs::read_to_string(axle_file)?;
     let axle_natives = collect_axle_native_names(&text);
+    let prelude_names: HashSet<String> = load_prelude_toml()
+        .map(|p| p.free_fns.into_iter().map(|(n, _)| n).collect())
+        .unwrap_or_default();
 
     let mut issues = Vec::new();
     for (class_or_free, method) in &axle_natives {
@@ -402,7 +561,10 @@ fn validate_coherence(
         // or free-function mangling for prelude names.
         let class_qualified = mangle_axle_to_ffi(module_path, class_or_free.as_deref(), method);
         let free_style = mangle_axle_to_ffi(module_path, None, method);
-        let is_prelude = axle_common::is_prelude_name(method);
+        // Prelude membership comes from `axle/prelude.toml` — the
+        // stdlib's own source of truth. Lookup is O(prelude size),
+        // i.e. trivial.
+        let is_prelude = prelude_names.contains(&method.to_string());
 
         let hit = rust_symbols.contains(&class_qualified)
             || (is_prelude && rust_symbols.contains(&free_style));

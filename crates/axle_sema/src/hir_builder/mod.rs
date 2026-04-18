@@ -102,7 +102,7 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
                 // top-level user `fn` cannot shadow a prelude name.
                 // The stdlib itself is allowed (the prelude lives
                 // inside it).
-                if !ctx.is_stdlib_module && axle_common::is_prelude_name(&f.name) {
+                if !ctx.is_stdlib_module && ctx.prelude_has(&f.name) {
                     ctx.err(crate::error::SemanticError::new(
                         crate::error::ErrorCode::E0003,
                         format!(

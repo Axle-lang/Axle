@@ -14,10 +14,7 @@
 
 use super::scope::ScopeEnv;
 use crate::SemanticError;
-use axle_hir::stdlib_metadata::{
-    HirFunctionExport, HirTypeRef, InternalRole, PreludeSpec, QualifiedName, StdlibMetadata,
-    Visibility as MetaVisibility,
-};
+use axle_hir::stdlib_metadata::{HirFunctionExport, InternalRole, StdlibMetadata};
 use axle_hir::{
     FunctionId, HirLocal, HirNodeId, HirProgram, HirType, LocalId, MethodId, ParamId, StringId,
     TypeId,
@@ -77,18 +74,19 @@ pub struct SemaCtx {
     /// where the body lives on `HirProgram.functions`.
     pub method_tables: HashMap<TypeId, HashMap<String, MethodEntry>>,
     /// Audit `AXLE_STDLIB_REFONTE.md` §6.1 / §10.5 — serialized
-    /// stdlib shape. Sema consumes this for:
+    /// stdlib shape used for:
     ///   1. Prelude injection (free fns like `println`, `exit`
     ///      auto-visible in every user file).
     ///   2. Internal-role lookups (`spawn` → `__spawn_task` etc.,
     ///      audit §9.2).
-    /// Today the value is built inline by `SemaCtx::new()` from
-    /// `axle_common::PRELUDE_FREE_FUNCTIONS` — a behavioural
-    /// fallback until the stdlib `build.rs` serializes a real
-    /// `stdlib_meta.bin`. Callers that already have a full
-    /// `StdlibMetadata` (tests, `axle.exe` once S.7/S.8 land) can
-    /// use [`SemaCtx::with_stdlib_metadata`] to inject it
-    /// directly.
+    ///
+    /// `SemaCtx::new()` leaves this empty — the single source of
+    /// truth is `axle_stdlib/axle/prelude.toml`, serialized into
+    /// `stdlib_meta.bin` at stdlib-build time and injected by
+    /// callers through [`SemaCtx::with_stdlib_metadata`]
+    /// (production path: `axle_cli::pipeline::stdlib_metadata`).
+    /// Tests that need prelude behaviour must inject their own
+    /// metadata; there is no hardcoded fallback list in sema.
     pub stdlib_meta: StdlibMetadata,
 
     /// `Some(class_id)` while lowering the body of a class method,
@@ -115,7 +113,7 @@ impl SemaCtx {
             functions_by_name: HashMap::new(),
             field_layouts: HashMap::new(),
             method_tables: HashMap::new(),
-            stdlib_meta: fallback_stdlib_metadata(),
+            stdlib_meta: StdlibMetadata::empty(),
             current_class: None,
             next_hir_node_id: 0,
             next_local_id: 0,
@@ -150,114 +148,6 @@ impl SemaCtx {
         let qn = self.stdlib_meta.internal_functions.get(&role)?;
         self.stdlib_meta.lookup_function(&qn.module, &qn.name)
     }
-}
-
-/// Build a best-effort `StdlibMetadata` from the hardcoded
-/// constants in `axle_common::stdlib`. Stays in sync with
-/// `axle/prelude.toml` by hand — the real metadata emitter
-/// (audit §5.6 / S.7) will replace this fallback entirely.
-fn fallback_stdlib_metadata() -> StdlibMetadata {
-    let mut meta = StdlibMetadata::empty();
-
-    // Prelude free functions — mirrors `PRELUDE_FREE_FUNCTIONS`.
-    // Every prelude free fn also gets a stub `HirFunctionExport`
-    // on a synthetic `std/prelude` module so `lookup_function`
-    // returns something; tiny cost, big convenience.
-    let mut prelude_module = axle_hir::stdlib_metadata::StdlibModule {
-        path: "std/prelude".to_string(),
-        hir: axle_hir::stdlib_metadata::HirModuleExport::default(),
-    };
-
-    for name in axle_common::PRELUDE_FREE_FUNCTIONS {
-        // Source module comes from `prelude.toml`'s assignments
-        // (kept in a small table here as the shim until a real
-        // prelude parser lands).
-        let source_module = match *name {
-            "print" | "println" => "std/io",
-            "exit" | "sleep" | "now" => "std/system",
-            _ => "std/prelude",
-        };
-        meta.prelude.free_functions.insert(
-            (*name).to_string(),
-            QualifiedName::new(source_module, *name),
-        );
-        prelude_module.hir.functions.push(HirFunctionExport {
-            name: (*name).to_string(),
-            params: Vec::new(),
-            return_type: HirTypeRef::Void,
-            throws: Vec::new(),
-            is_native: true,
-            ffi_symbol: Some(format!(
-                "__axle_stdlib_{}_{}",
-                source_module.trim_start_matches("std/"),
-                name
-            )),
-            visibility: MetaVisibility::Public,
-        });
-    }
-    meta.modules.push(prelude_module);
-
-    // Internal roles — kept in sync with `axle/prelude.toml`
-    // `[internal]`. For each role we also push a stub
-    // `HirFunctionExport` onto the declaring module so
-    // `StdlibMetadata::lookup_function(module, name)` (and
-    // therefore `lookup_internal`) returns a useful handle.
-    let internals: &[(InternalRole, &str, &str)] = &[
-        (InternalRole::SpawnTask, "std/concurrent", "__spawn_task"),
-        (InternalRole::AwaitFuture, "std/concurrent", "__await_future"),
-        (
-            InternalRole::MakeAsyncFuture,
-            "std/concurrent",
-            "__make_async_future",
-        ),
-        (InternalRole::StringConcat, "std/io", "__string_concat"),
-        (
-            InternalRole::ArrayIndexGet,
-            "std/collections",
-            "__array_index_get",
-        ),
-        (
-            InternalRole::ArrayIndexSet,
-            "std/collections",
-            "__array_index_set",
-        ),
-    ];
-
-    for (role, module, name) in internals {
-        meta.internal_functions
-            .insert(*role, QualifiedName::new(*module, *name));
-
-        // Ensure the target module exists, then append the fn stub.
-        let module_path = module.to_string();
-        let entry_idx = meta
-            .modules
-            .iter()
-            .position(|m| m.path == module_path)
-            .unwrap_or_else(|| {
-                meta.modules.push(axle_hir::stdlib_metadata::StdlibModule {
-                    path: module_path.clone(),
-                    hir: axle_hir::stdlib_metadata::HirModuleExport::default(),
-                });
-                meta.modules.len() - 1
-            });
-        meta.modules[entry_idx].hir.functions.push(HirFunctionExport {
-            name: (*name).to_string(),
-            params: Vec::new(),
-            return_type: HirTypeRef::Void,
-            throws: Vec::new(),
-            is_native: true,
-            ffi_symbol: Some(format!(
-                "__axle_stdlib_{}_{}",
-                module.trim_start_matches("std/"),
-                name
-            )),
-            visibility: MetaVisibility::Public,
-        });
-    }
-
-    // Unused in the shim, silence the warning.
-    let _ = PreludeSpec::default;
-    meta
 }
 
 impl SemaCtx {
@@ -341,35 +231,51 @@ mod tests {
         assert_eq!(a, b);
     }
 
-    // S.9 — fallback stdlib metadata.
+    // Audit §10 — no hardcoded stdlib fallback in sema.
+    // `SemaCtx::new()` starts with `StdlibMetadata::empty()`;
+    // callers inject the real blob via `with_stdlib_metadata`.
 
     #[test]
-    fn default_ctx_knows_every_prelude_name() {
+    fn default_ctx_has_no_prelude_or_internals() {
         let ctx = SemaCtx::new();
-        for name in axle_common::PRELUDE_FREE_FUNCTIONS {
-            assert!(
-                ctx.prelude_has(name),
-                "prelude fallback missing `{}`",
-                name
-            );
-        }
-    }
-
-    #[test]
-    fn default_ctx_maps_string_concat_to_std_io() {
-        let ctx = SemaCtx::new();
-        let f = ctx
-            .lookup_internal(InternalRole::StringConcat)
-            .expect("StringConcat must resolve via fallback");
-        assert_eq!(f.name, "__string_concat");
-    }
-
-    #[test]
-    fn custom_metadata_replaces_fallback() {
-        let meta = StdlibMetadata::empty();
-        let ctx = SemaCtx::with_stdlib_metadata(meta);
-        // Empty metadata → no prelude entries.
         assert!(!ctx.prelude_has("println"));
         assert!(ctx.lookup_internal(InternalRole::StringConcat).is_none());
+    }
+
+    #[test]
+    fn injected_metadata_drives_prelude_and_internal_lookups() {
+        use axle_hir::stdlib_metadata::QualifiedName;
+
+        let mut meta = StdlibMetadata::empty();
+        meta.prelude
+            .free_functions
+            .insert("println".into(), QualifiedName::new("std/io", "println"));
+        meta.internal_functions.insert(
+            InternalRole::StringConcat,
+            QualifiedName::new("std/io", "__string_concat"),
+        );
+        // `lookup_internal` also needs the function listed on the
+        // declaring module.
+        let mut io = axle_hir::stdlib_metadata::StdlibModule {
+            path: "std/io".into(),
+            hir: axle_hir::stdlib_metadata::HirModuleExport::default(),
+        };
+        io.hir.functions.push(HirFunctionExport {
+            name: "__string_concat".into(),
+            params: Vec::new(),
+            return_type: axle_hir::stdlib_metadata::HirTypeRef::String,
+            throws: Vec::new(),
+            is_native: true,
+            ffi_symbol: Some("__axle_stdlib_io___string_concat".into()),
+            visibility: axle_hir::stdlib_metadata::Visibility::Public,
+        });
+        meta.modules.push(io);
+
+        let ctx = SemaCtx::with_stdlib_metadata(meta);
+        assert!(ctx.prelude_has("println"));
+        let f = ctx
+            .lookup_internal(InternalRole::StringConcat)
+            .expect("StringConcat must resolve from injected metadata");
+        assert_eq!(f.name, "__string_concat");
     }
 }

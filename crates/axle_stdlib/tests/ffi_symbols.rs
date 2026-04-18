@@ -118,6 +118,30 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     );
 }
 
+/// Audit §6.1 / §6.4 — the embedded `stdlib_meta.bin` must
+/// deserialize with the current schema version and list every
+/// stdlib module that has a compiled `.axle`. Catches a schema
+/// bump without a corresponding metadata rebuild, or a module
+/// disappearing from the build.
+#[test]
+fn stdlib_meta_deserializes_with_current_schema() {
+    use axle_hir::stdlib_metadata::{StdlibMetadata, CURRENT_SCHEMA_VERSION};
+
+    let bytes = axle_stdlib::STDLIB_METADATA;
+    let meta: StdlibMetadata = bincode::deserialize(bytes)
+        .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
+    assert_eq!(meta.schema_version, CURRENT_SCHEMA_VERSION);
+    let paths: Vec<&str> = meta.modules.iter().map(|m| m.path.as_str()).collect();
+    for required in ["std/system", "std/io", "std/net", "std/concurrent"] {
+        assert!(
+            paths.iter().any(|p| *p == required),
+            "embedded metadata missing expected module `{}` — found {:?}",
+            required,
+            paths,
+        );
+    }
+}
+
 #[test]
 fn stdlib_exports_are_unique() {
     let exports = collect_axle_native_exports();

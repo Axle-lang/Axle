@@ -75,6 +75,13 @@ pub struct Analyzer {
     pub(crate) field_resolution: FieldResolution,
     /// Ownership decisions populated during Pass 5.
     pub(crate) ownership_map: OwnershipMap,
+    /// Caller-supplied stdlib metadata (audit §6.4 / §10). When
+    /// present, `collect_stdlib_import` uses its module list to
+    /// validate `import X from "std/foo"` — no hardcoded module
+    /// list survives in sema. `None` means no metadata was
+    /// injected (typical unit-test setup); import validation is
+    /// skipped in that case.
+    pub(crate) stdlib_meta: Option<axle_hir::stdlib_metadata::StdlibMetadata>,
 }
 
 impl Analyzer {
@@ -102,6 +109,7 @@ impl Analyzer {
             call_graph: CallGraph::new(),
             field_resolution: FieldResolution::new(),
             ownership_map: OwnershipMap::new(),
+            stdlib_meta: None,
         })
     }
 
@@ -294,6 +302,13 @@ impl Analyzer {
         program: &Program,
         metadata: Option<axle_hir::stdlib_metadata::StdlibMetadata>,
     ) -> SemanticResult<TypedProgram> {
+        // Pin the metadata on `self` so the legacy passes (notably
+        // `imports::collect_stdlib_import`) can validate module
+        // names against the embedded catalog. A clone keeps the
+        // HIR-builder invocation below independent — it still owns
+        // its own copy.
+        self.stdlib_meta = metadata.clone();
+
         let mut program = program.clone();
 
         self.collect_declarations(&program)?;
