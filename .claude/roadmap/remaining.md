@@ -3,30 +3,115 @@
 What's left across the whole rearchitecture effort, grouped by the
 audit chapter that owns the work.
 
-**Snapshot**: commit `ea16b49`. 57 test suites green. The stdlib
+**Snapshot**: commit `8283cb1`. 57 test suites green. The stdlib
 refonte is fully closed (see [`stdlib-refonte.md`](stdlib-refonte.md));
-what remains below sits on the final codegen retirement plus a
-handful of deferred cleanups.
+what remains below sits on the final codegen retirement plus the
+open SUIT audit red flags (R-01 to R-10).
 
 ---
 
-## Codegen bascule — C.HIR.13 (only remaining)
+## Codegen bascule — C.HIR.13b (AST retirement, only remaining)
 
 Source of truth: [`codegen-bascule.md`](codegen-bascule.md).
 
-C.HIR.10a–e, C.HIR.11, and C.HIR.12 are **DONE**:
+C.HIR.10a–e, C.HIR.11, C.HIR.12, and **C.HIR.13a** are **DONE**:
 - All runtime FFI calls are wired (builtins, ctor dispatch, string concat, free/throw, match).
 - A/B comparison (`hir_ab` test suite) passes every compile-pass sample via both paths.
 - `Compiler::compile_to_ir` and `compile_to_binary` both route through HIR when
   `typed.hir.is_some()` (every successful `analyze` call).
+- C.HIR.13a (`8283cb1`): all ABI strings centralized into `axle_common::abi::mod_path`,
+  `fn_name` (extended), `axle_hir::naming`. No more hardcoded `"std/io"`, `"axle_throw"`,
+  `"__ctor"` etc. across hir_codegen and sema.
 
 Remaining:
 
-- **C.HIR.13** ✋: delete the AST codegen (~8 500 lines across
+- **C.HIR.13b** ✋: delete the AST codegen (~8 500 lines across
   `codegen.rs` + `emit/`). Drop the three aux maps from
   `TypedProgram`. Remove `load_typed_program` and the legacy
   `compile_ast_to_binary` entry point. **Blocked only by willingness
   to do a large deletion commit.**
+
+---
+
+---
+
+## SUIT audit open red flags (R-01 to R-10)
+
+Source of truth: `.claude/audit/AXLE_SUIT_AUDIT_REPORT.md`.
+
+These were identified against `hir_plus_stdlib.diff` and remain open
+after commit `8283cb1`. Ordered by severity (audit §1).
+
+### R-01 — Sentinel fallbacks without diagnostics (D-02 open) 🔴
+
+`grep 'unwrap_or(TypeId::new(0))'` in `hir_builder/expr/` returns 6+
+production hits: `access.rs:70`, `lvalue.rs:55`, `scoped_path.rs:33/39`,
+`function.rs:189`, `types.rs:105`, `type_ops.rs:59`. None emit a
+`SemanticError`. A failed method/field/type resolution silently produces
+`TypeId(0)`, which the codegen may treat as the first declared class.
+
+**Fix (D-02)**: replace each `unwrap_or(TypeId::new(0))` with an
+`Option`-returning pattern + `ctx.err(SemanticError::…(…))` + early
+`return HirExpr::error(…)`. Add error codes E0015–E0018 to `axle_sema/src/error.rs`.
+
+### R-03 — `program.clone()` at `analyzer.rs:312` 🔴
+
+`let mut program = program.clone();` still present. Clones the entire
+AST on every `analyze` call. Blocked on C.HIR.13b (AST codegen
+retirement): once `analyze` produces only `HirProgram`, the input
+`Program` can be consumed.
+
+### R-06 — Dead HIR variants (`ArenaAllocate`, `RefcountInc/Dec`) 🟠
+
+`HirExprKind::ArenaAllocate` / `RefcountInc` / `RefcountDec` are declared
+in `axle_hir/src/expr.rs` but never emitted by the sema HIR builder
+(`hir_builder/expr/allocation.rs` emits `HeapAlloc` for everything).
+Dead enum variants are misleading and prevent exhaustive match in
+downstream consumers.
+
+**Fix**: either wire the arena/refcount paths in sema, or remove the
+variants if the feature is deferred (document with a `// TODO(arena):`
+comment).
+
+### R-07 — `build.rs` parses `.axle` via regex, not `axle_parser` 🟠
+
+`crates/axle_stdlib/build.rs::collect_axle_native_names` uses
+`strip_prefix` / string matching to extract native function names
+instead of calling `axle_lexer::tokenize` + `axle_parser::parse`.
+Fragile and a violation of SSOT (audit §1.1 / §5.1).
+
+**Fix**: add `axle_parser` as a build-dep of `axle_stdlib` and parse
+each `.axle` file properly. Wire native function names through
+`StdlibMetadata` instead of a parallel ad-hoc scan.
+
+### R-08 — `method_tables` duplicated in sema and codegen 🟠
+
+`SemaCtx.method_tables: HashMap<TypeId, HashMap<String, MethodEntry>>`
+and `HirCodegen.method_tables: HashMap<u32, Vec<u32>>` coexist. Two
+tables for the same concept; an update to one does not propagate.
+
+**Fix**: `HirProgram` should carry the authoritative method table
+(already has `HirTypeDef::Class { methods: Vec<FunctionId> }`).
+Codegen reads from `HirProgram.types`, not from a parallel cache.
+
+### R-09 — 72 `TODO/FIXME/MVP` comments, 15 active `MVP` 🟡
+
+Audit §4 found 72 occurrences in `axle_sema` + `axle_codegen` +
+`axle_hir`. The 15 marked `MVP` are the highest-risk: they mark known
+incorrect behaviour (e.g., `storage_strategy` always returning `Heap`,
+`throw_ctx_stack` being a stub).
+
+**Fix**: track each in `remaining.md` or in Notion tasks; replace
+the comments with proper implementation or an issue reference.
+
+### R-10 — No uniqueness check in `types_by_name` / `functions_by_name` 🟡
+
+`preregister_ids` in `hir_builder/mod.rs` does `HashMap::insert`
+without checking for pre-existing keys. Two functions with the same
+name silently overwrite each other; the second one is unreachable.
+
+**Fix**: `if ctx.functions_by_name.insert(name, id).is_some() { ctx.err(…duplicate…) }`
+at each insertion site.
 
 ---
 
@@ -143,9 +228,11 @@ migration phases, grouped by session:
 
 When a new session starts on this work:
 
-- [ ] `git log --oneline -5` — verify last commit is `ea16b49` or later.
+- [ ] `git log --oneline -5` — verify last commit is `8283cb1` or later.
 - [ ] `cargo test --workspace` → 57 suites green.
-- [ ] Next milestone: **C.HIR.13** (AST codegen retirement).
-      Start with `cargo test -p axle_codegen` to confirm test baseline,
+- [ ] Next milestone: **D-02** (sentinel diagnostics) or **C.HIR.13b** (AST codegen retirement).
+      For D-02: add E0015–E0018 to `axle_sema/src/error.rs`, then fix
+      each `unwrap_or(TypeId::new(0))` site in `hir_builder/expr/`.
+      For C.HIR.13b: `cargo test -p axle_codegen` to confirm test baseline,
       then delete `crates/axle_codegen/src/codegen.rs` +
       `crates/axle_codegen/src/emit/` and fix compilation.

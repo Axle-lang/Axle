@@ -1,11 +1,12 @@
 # Codegen Bascule — AST → HIR
 
-**Status: production path flipped (C.HIR.0 through C.HIR.12 complete).**
+**Status: production path flipped (C.HIR.0 through C.HIR.13a complete).**
 Both `Compiler::compile_to_ir` and `compile_to_binary` route through
 `hir_codegen` when `typed.hir.is_some()` — which is every successful
 `analyze` call. All runtime FFI calls are wired. The A/B comparison
-test suite passes every compile-pass sample. Only C.HIR.13 remains:
-deleting the AST codegen (~8 500 lines).
+test suite passes every compile-pass sample. ABI strings are fully
+centralized (C.HIR.13a). Only C.HIR.13b remains: deleting the AST
+codegen (~8 500 lines).
 
 ## Audit reference
 
@@ -56,6 +57,7 @@ the AST tree becomes dead code; removing it is the final phase.
 | **C.HIR.10c/d/e** | `fb1bf81` | Method dispatch (vtable-style), ctor dispatch from `New` expr, `Free` → `free(ptr)`, `Throw` → `__axle_throw` FFI + `unreachable`, `Match` with literal patterns (chained comparisons). |
 | **C.HIR.11** | `f579964` | `hir_ab` test suite: compile every `compile_pass_samples/*.axle` via both AST and HIR paths, assert `module.verify()` on both. All samples green. |
 | **C.HIR.12** | `ee5e6fd` | `Compiler::compile_to_ir` flips to `compile_hir_to_ir` when `typed.hir.is_some()`. `AXLE_CODEGEN=ast` env var forces legacy fallback for bisection. `compile_to_binary` also routes via HIR (D-08). |
+| **C.HIR.13a** | `8283cb1` | ABI string centralization: `axle_common::abi::mod_path` module (`IO/SYSTEM/COLLECTIONS/CONCURRENT`), `fn_name::AXLE_THROW` + `STRING_CONCAT_INTERNAL`, `axle_hir::naming::CTOR_NAME`/`DTOR_NAME`. All `format!("{}::__ctor", ...)` patterns replaced with `naming::ctor_of/dtor_of()`. All hardcoded `"std/io"`, `"axle_throw"`, `"free"` etc. replaced with constants at every call site. `axle_hir::builtins` optimized (42 lines, merged tests). Class reference-type semantics fix: `AxleType::Named` for class names now resolves to `HirType::HeapOwned(User(id))` via `SemaCtx::class_type_ids`. |
 
 ---
 
@@ -125,7 +127,7 @@ landing pad, `Free`).
 
 ## What's next
 
-### C.HIR.13 — AST codegen retirement ✋ (only remaining task)
+### C.HIR.13b — AST codegen retirement ✋ (only remaining task)
 
 Delete `crates/axle_codegen/src/codegen.rs` +
 `crates/axle_codegen/src/emit/` (~8 500 lines). Concretely:

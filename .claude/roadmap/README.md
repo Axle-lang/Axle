@@ -6,29 +6,32 @@ for the phase you need to continue.
 
 ---
 
-## Current state (snapshot: post-audit D-01/D-02/D-03/D-05/D-06/D-07/D-08/D-12)
+## Current state (snapshot: post-commit `8283cb1` — ABI centralization)
 
-- **HIR construction in sema** — **DONE structurally; all sentinels carry diagnostics**.
+- **HIR construction in sema** — **structurally done; sentinels NOT yet diagnosed**.
   Every `ExpressionKind` and `StatementKind` produces a real HIR
   node. The two-pass `build_hir` populates name tables before
   lowering bodies. Class methods lower via `function::convert_method`
   with qualified names + implicit `self`. **Impl-block fix**: `ImplBlock`
   methods also use `convert_method` when the target class is known
   (sets `ctx.current_class` so `this.field` resolves correctly).
-  **Sentinel fix (D-02)**: all `unwrap_or(TypeId::new(0))` / `FunctionId::new(0)`
-  fallbacks in `expr/` and `type_def.rs` now emit a `SemanticError` first
-  (or use `.expect()` when the pre-pass guarantees presence); the HIR
-  builder only returns `Ok` when `ctx.errors` is empty.
+  **⚠️ D-02 NOT done**: `grep 'unwrap_or(TypeId::new(0))'` still returns
+  6+ production sites in `access.rs`, `lvalue.rs`, `scoped_path.rs`,
+  `function.rs`, `types.rs`, `type_ops.rs`. None emit a `SemanticError`
+  first. The SUIT audit (R-01) confirmed this. See [`remaining.md`](remaining.md).
   See [`hir-migration.md`](hir-migration.md).
 
-- **Codegen bascule to HIR** — **COMPLETE through C.HIR.12**.
+- **Codegen bascule to HIR** — **COMPLETE through C.HIR.13a (ABI centralization)**.
   `Compiler::compile_to_ir` and `compile_to_binary` both route through
   the HIR codegen when `typed.hir.is_some()` (D-08 / C.HIR.12).
   C.HIR.10a–e delivered all runtime FFI calls (builtins, ctor dispatch,
   string concat, free, match). C.HIR.11 A/B comparison confirmed every
-  compile-pass sample produces valid IR via both paths. Remaining:
-  C.HIR.13 (AST codegen retirement, ~8 500 lines) and D-04
-  (`program.clone()` removal, blocked on C.HIR.13).
+  compile-pass sample produces valid IR via both paths.
+  C.HIR.13a (commit `8283cb1`): all hardcoded ABI strings (`"std/io"`,
+  `"std/system"`, `"__ctor"`, `"axle_throw"`, `"free"`, etc.) replaced
+  with constants in `axle_common::abi::mod_path` / `fn_name` /
+  `axle_hir::naming`. Remaining: **C.HIR.13b** (AST codegen retirement,
+  ~8 500 lines) and D-04 (`program.clone()` removal, blocked on C.HIR.13b).
   See [`codegen-bascule.md`](codegen-bascule.md).
 
 - **Builtin prelude unified (D-03)** — `axle_hir::builtins` is now the
@@ -39,8 +42,9 @@ for the phase you need to continue.
 
 - **Stdlib refonte** — **DONE structurally; metadata failure now fatal (D-12)**.
   `prelude.toml` drives `stdlib_meta.bin`; `axle_cli` embeds both.
-  `axle_sema::analyze_with_stdlib` is always called (no silent fallback
-  to `analyze()` if metadata fails — the binary panics loudly instead).
+  `axle_sema::analyze_with_stdlib` is always called unconditionally
+  (D-12 verified: `stdlib_metadata()` panics loudly if deserialization
+  fails; no silent fallback to `analyze()` remains in pipeline.rs).
   79 `__axle_stdlib_*` FFI symbols exported. See [`stdlib-refonte.md`](stdlib-refonte.md).
 
 - **Workspace health**: **57 test suites green**. HIR codegen is the
@@ -108,12 +112,11 @@ non-async runtime linking first.
   legacy fallbacks yet. That drop goes away once runtime linking
   lands in `hir_codegen` and we start trusting the HIR over the
   legacy maps (C.HIR.12).
-- **Sentinels carry diagnostics (D-02).** Every `TypeId::new(0)` /
-  `FunctionId::new(0)` remaining in the HIR builder is accompanied by
-  a `ctx.err(...)` call. `grep 'TypeId::new(0)' crates/axle_sema/src/hir_builder/`
-  must only appear alongside an immediately preceding `ctx.err`.
-  Pre-pass–guaranteed lookups (class method/ctor/dtor FunctionIds in
-  `type_def.rs`) use `.expect()` instead.
+- **Sentinels (D-02 — OPEN).** Multiple `TypeId::new(0)` / `FunctionId::new(0)`
+  sites in `hir_builder/expr/` still silently fall back with no diagnostic.
+  See `remaining.md` §R-01 for the list. Until D-02 is done,
+  `grep 'unwrap_or(TypeId::new(0))'` in `crates/axle_sema/src/hir_builder/`
+  will find live hits. Do not assume absence of sentinels.
 - **Stdlib metadata is load-bearing.** `stdlib_meta.bin` deserialization
   failure panics the binary (D-12). The `prelude.toml` → `stdlib_meta.bin`
   path is authoritative for what `analyze_with_stdlib` sees.
