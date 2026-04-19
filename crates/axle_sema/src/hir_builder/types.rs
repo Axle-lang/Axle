@@ -92,7 +92,15 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
         // `User(TypeId(0))` — the caller's legacy passes will already
         // have reported the underlying "unknown type" issue and our
         // builder stays non-blocking.
+        //
+        // Classes are reference types in Axle: `let c : Counter`
+        // means "a pointer to a heap Counter", not an inline value.
+        // Emit `HeapOwned(User(id))` for class types so downstream
+        // alloca sizes and load types are pointer-sized throughout.
         AxleType::Named { name, .. } => match ctx.types_by_name.get(name).copied() {
+            Some(id) if ctx.class_type_ids.contains(&id) => {
+                HirType::HeapOwned(Box::new(HirType::User(id)))
+            }
             Some(id) => HirType::User(id),
             None => HirType::User(TypeId::new(0)),
         },
@@ -263,6 +271,42 @@ mod tests {
             sp(),
         );
         assert_eq!(r, HirType::User(TypeId::new(7)));
+    }
+
+    #[test]
+    fn named_class_resolves_to_heap_owned() {
+        // Classes are reference types — `Counter` → `HeapOwned(User(id))`.
+        let mut c = ctx();
+        let id = TypeId::new(3);
+        c.types_by_name.insert("Counter".into(), id);
+        c.class_type_ids.insert(id);
+        let r = resolve_type(
+            &mut c,
+            &AxleType::Named {
+                name: "Counter".into(),
+                generic_args: vec![],
+            },
+            sp(),
+        );
+        assert_eq!(r, HirType::HeapOwned(Box::new(HirType::User(id))));
+    }
+
+    #[test]
+    fn named_struct_stays_user_type() {
+        // Structs are value types — `Point` → `User(id)` (no HeapOwned wrapper).
+        let mut c = ctx();
+        let id = TypeId::new(4);
+        c.types_by_name.insert("Point".into(), id);
+        // NOT inserted into class_type_ids → treated as a value type.
+        let r = resolve_type(
+            &mut c,
+            &AxleType::Named {
+                name: "Point".into(),
+                generic_args: vec![],
+            },
+            sp(),
+        );
+        assert_eq!(r, HirType::User(id));
     }
 
     #[test]

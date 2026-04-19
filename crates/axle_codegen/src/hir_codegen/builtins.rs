@@ -5,11 +5,11 @@
 //! `axle_sema::hir_builder::builtins::BUILTIN_NAMES` get routed to
 //! concrete LLVM calls:
 //!
-//! - `print` / `println` → `printf("%…", arg[, …])` — matches the
-//!   legacy `codegen_print_builtin` to keep user-visible output
-//!   identical across the AST and HIR codegen paths. Format string
-//!   depends on the argument type (`%d`, `%ld`, `%f`, `%s`, …).
-//!   `println` appends a `"\n"` via a second `printf` call.
+//! - `print` / `println` → `axle_printf_d/ld/f/s(fmt, arg)` — typed
+//!   wrappers from `axle_runtime.lib` that mirror the AST codegen
+//!   path (`codegen_print_builtin`). Using typed wrappers instead of
+//!   raw `printf` keeps the linker satisfied without needing ucrt.lib
+//!   in the search path. `println` appends `"\n"` via `axle_printf_0`.
 //! - `exit` → extern FFI `__axle_stdlib_system_exit(i32) -> void`.
 //! - `sleep` → extern FFI `__axle_stdlib_system_sleep(i64) -> void`.
 //! - `now` → extern FFI `__axle_stdlib_system_now() -> i64`.
@@ -20,9 +20,9 @@
 
 use super::HirCodegen;
 use crate::error::CodegenError;
-use axle_common::abi::stdlib_symbol;
+use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_hir::{BuiltinId, HirExpr, HirType};
-use inkwell::types::{BasicMetadataTypeEnum, BasicTypeEnum};
+use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
 use inkwell::AddressSpace;
 
@@ -81,11 +81,10 @@ pub(super) fn lower_builtin_call<'ctx>(
     }
 }
 
-/// `print(x)` / `println(x)` — emit a `printf` call with a format
-/// string derived from the HIR type of the argument. Mirrors the
-/// legacy `codegen_print_builtin` behaviour (see
-/// `crate::emit::output::codegen_print_builtin`) so user-visible
-/// output is byte-identical between the AST and HIR codegens.
+/// `print(x)` / `println(x)` — emit a typed `axle_printf_*` call
+/// (from `axle_runtime.lib`) to avoid a direct dependency on
+/// `printf` which requires ucrt.lib to be in the linker search path.
+/// Mirrors `crate::emit::output::codegen_print_builtin` exactly.
 fn emit_print<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     args: &[HirExpr],
@@ -100,22 +99,75 @@ fn emit_print<'ctx>(
         });
     }
     let value = super::expr::lower(cg, &args[0])?;
-    let fmt = format_for(&args[0].ty).ok_or_else(|| CodegenError::Internal {
-        message: format!("print: no printf format for HIR type {:?}", args[0].ty),
-    })?;
+    let ty = &args[0].ty;
+    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let i32_ty = cg.context.i32_type();
+    let i64_ty = cg.context.i64_type();
+    let f64_ty = cg.context.f64_type();
+
+    // Each arm produces (format-string, wrapper-symbol, coerced-value).
+    // Coercions: sub-i32 ints → sext i32; f32 → fpext f64; pointers → ptrtoint i64.
+    // intern_cstring / declare_axle_printf / build_call run once below.
+    let (fmt, sym, call_val): (&str, &str, BasicValueEnum) = match ty {
+        HirType::I8 | HirType::I16 | HirType::I32 | HirType::Bool => {
+            let v = match value {
+                BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
+                    .builder
+                    .build_int_s_extend(iv, i32_ty, "print.sext")
+                    .map_err(llvm_err)?
+                    .into(),
+                other => other,
+            };
+            ("%d", fn_name::PRINTF_D, v)
+        }
+        HirType::I64 => ("%ld", fn_name::PRINTF_LD, value),
+        HirType::F32 => {
+            let v = match value {
+                BasicValueEnum::FloatValue(fv) => cg
+                    .builder
+                    .build_float_ext(fv, f64_ty, "print.fpext")
+                    .map_err(llvm_err)?
+                    .into(),
+                other => other,
+            };
+            ("%f", fn_name::PRINTF_F, v)
+        }
+        HirType::F64 => ("%f", fn_name::PRINTF_F, value),
+        // Char is i32 in HIR (types.rs maps Char → i32).
+        HirType::Char => ("%c", fn_name::PRINTF_D, value),
+        // String is an opaque pointer to a C string in HIR.
+        HirType::String => ("%s", fn_name::PRINTF_S, value),
+        // Class instances / borrows / nullable: ptrtoint so the typed
+        // wrapper receives an i64, avoiding variadic-boundary UB.
+        HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::Borrow(_)
+        | HirType::Nullable(_) => {
+            let as_int = cg
+                .builder
+                .build_ptr_to_int(value.into_pointer_value(), i64_ty, "ptr.int")
+                .map_err(llvm_err)?;
+            ("%ld", fn_name::PRINTF_LD, as_int.into())
+        }
+        _ => return Err(CodegenError::Internal {
+            message: format!("print: unsupported HIR type {:?}", ty),
+        }),
+    };
     let fmt_ptr = intern_cstring(cg, fmt)?;
-    let printf = declare_variadic_printf(cg);
+    let fn_val = declare_axle_printf(cg, sym, &[ptr_ty.into(), call_val.get_type().into()]);
     cg.builder
-        .build_call(
-            printf,
-            &[fmt_ptr.into(), coerce_print_arg(cg, value)],
-            "print",
-        )
+        .build_call(fn_val, &[fmt_ptr.into(), call_val.into()], "print")
         .map_err(llvm_err)?;
+
     if append_newline {
         let nl = intern_cstring(cg, "\n")?;
+        let printf_0 = declare_axle_printf(
+            cg,
+            fn_name::PRINTF_0,
+            &[ptr_ty.into()],
+        );
         cg.builder
-            .build_call(printf, &[nl.into()], "println.nl")
+            .build_call(printf_0, &[nl.into()], "println.nl")
             .map_err(llvm_err)?;
     }
     // print/println return void at the source level; HIR models the
@@ -124,77 +176,19 @@ fn emit_print<'ctx>(
     Ok(cg.context.i8_type().const_zero().into())
 }
 
-/// Map a HIR argument type to the printf format specifier used by
-/// the legacy codegen — keeps behaviour identical so A/B
-/// comparisons (C.HIR.11) diff cleanly.
-fn format_for(ty: &HirType) -> Option<&'static str> {
-    Some(match ty {
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::Bool => "%d",
-        HirType::I64 => "%ld",
-        HirType::F32 | HirType::F64 => "%f",
-        HirType::Char => "%c",
-        HirType::String => "%s",
-        // Opaque pointers print as hex — useful for debugging
-        // class instances even before toString() lands.
-        HirType::HeapOwned(_)
-        | HirType::HeapShared(_)
-        | HirType::Borrow(_)
-        | HirType::Nullable(_) => "%p",
-        _ => return None,
-    })
-}
-
-/// LLVM doesn't let us pass `i8` / `i16` / `f32` through the
-/// variadic boundary — they're promoted to `i32` / `double` per
-/// the C ABI. Handle the two common promotions explicitly.
-fn coerce_print_arg<'ctx>(
+/// Declare (idempotently) a typed `axle_printf_*` function from
+/// `axle_runtime.lib`. `params` must match the runtime signature:
+/// `(i8* fmt, T arg) -> i32` (or just `(i8* fmt) -> i32` for `_0`).
+fn declare_axle_printf<'ctx>(
     cg: &HirCodegen<'ctx>,
-    v: BasicValueEnum<'ctx>,
-) -> BasicMetadataValueEnum<'ctx> {
-    let i32_ty = cg.context.i32_type();
-    let f64_ty = cg.context.f64_type();
-    match v {
-        BasicValueEnum::IntValue(iv) => {
-            let width = iv.get_type().get_bit_width();
-            if width < 32 {
-                // Sign-extend small ints to i32 for printf.
-                cg.builder
-                    .build_int_s_extend(iv, i32_ty, "print.sext")
-                    .map(BasicValueEnum::from)
-                    .unwrap_or(v)
-                    .into()
-            } else {
-                v.into()
-            }
-        }
-        BasicValueEnum::FloatValue(fv) => {
-            if fv.get_type() == cg.context.f32_type() {
-                cg.builder
-                    .build_float_ext(fv, f64_ty, "print.fpext")
-                    .map(BasicValueEnum::from)
-                    .unwrap_or(v)
-                    .into()
-            } else {
-                v.into()
-            }
-        }
-        _ => v.into(),
-    }
-}
-
-/// Declare (idempotently) an `i32 printf(i8*, ...)` in the current
-/// module and hand back its `FunctionValue`. Matches the C/POSIX
-/// signature the runtime provides.
-fn declare_variadic_printf<'ctx>(cg: &HirCodegen<'ctx>) -> FunctionValue<'ctx> {
-    if let Some(f) = cg.module.get_function("printf") {
+    name: &str,
+    params: &[BasicMetadataTypeEnum<'ctx>],
+) -> FunctionValue<'ctx> {
+    if let Some(f) = cg.module.get_function(name) {
         return f;
     }
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
-    let fn_ty = cg
-        .context
-        .i32_type()
-        .fn_type(&[BasicMetadataTypeEnum::PointerType(ptr_ty)], true);
-    cg.module.add_function("printf", fn_ty, None)
+    let fn_ty = cg.context.i32_type().fn_type(params, false);
+    cg.module.add_function(name, fn_ty, None)
 }
 
 /// Intern a `\0`-terminated C string literal as a private
@@ -220,7 +214,7 @@ fn emit_stdlib_system_call<'ctx>(
     short_name: &str,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let mangled = stdlib_symbol::mangle("std/system", short_name);
+    let mangled = stdlib_symbol::mangle(mod_path::SYSTEM, short_name);
     let fn_val = match cg.module.get_function(&mangled) {
         Some(f) => f,
         None => {
@@ -261,16 +255,10 @@ fn system_signature<'ctx>(
     })
 }
 
-// Silence the unused-import lint on BasicTypeEnum; kept available
-// for when string builtins grow an AxleString struct argument.
-#[allow(dead_code)]
-fn _keep_basic_type_enum_in_scope() -> Option<BasicTypeEnum<'static>> {
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::compile_hir_to_module;
+    use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
     use axle_common::Span;
     use axle_hir::{
         BuiltinId, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction,
@@ -328,8 +316,8 @@ mod tests {
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
         assert!(
-            module.get_function("printf").is_some(),
-            "println must declare printf",
+            module.get_function(fn_name::PRINTF_D).is_some(),
+            "println must declare axle_printf_d",
         );
     }
 
@@ -352,7 +340,7 @@ mod tests {
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
         assert!(
-            module.get_function("__axle_stdlib_system_exit").is_some(),
+            module.get_function(&stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::EXIT)).is_some(),
             "exit must declare the FFI symbol",
         );
     }
@@ -367,7 +355,7 @@ mod tests {
         let ctx = Context::create();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
-        assert!(module.get_function("__axle_stdlib_system_now").is_some());
+        assert!(module.get_function(&stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::NOW)).is_some());
     }
 
     #[test]

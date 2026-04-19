@@ -104,7 +104,7 @@ pub fn class_def(
                 );
             }
             ClassMember::Constructor(_) => {
-                let key = format!("{}::__ctor", decl.name);
+                let key = axle_hir::naming::ctor_of(&decl.name);
                 let fn_id = ctx
                     .functions_by_name
                     .get(&key)
@@ -113,7 +113,7 @@ pub fn class_def(
                 let meth_id = MethodId::new(method_ids.len() as u32);
                 method_ids.push(fn_id);
                 method_table.insert(
-                    "__ctor".to_string(),
+                    axle_hir::naming::CTOR_NAME.to_string(),
                     MethodEntry {
                         method: meth_id,
                         function: fn_id,
@@ -121,7 +121,7 @@ pub fn class_def(
                 );
             }
             ClassMember::Destructor(_) => {
-                let key = format!("{}::__dtor", decl.name);
+                let key = axle_hir::naming::dtor_of(&decl.name);
                 let fn_id = ctx
                     .functions_by_name
                     .get(&key)
@@ -130,7 +130,7 @@ pub fn class_def(
                 let meth_id = MethodId::new(method_ids.len() as u32);
                 method_ids.push(fn_id);
                 method_table.insert(
-                    "__dtor".to_string(),
+                    axle_hir::naming::DTOR_NAME.to_string(),
                     MethodEntry {
                         method: meth_id,
                         function: fn_id,
@@ -142,6 +142,7 @@ pub fn class_def(
 
     record_field_layout_with_vis(ctx, id, layout);
     ctx.method_tables.insert(id, method_table);
+    ctx.class_type_ids.insert(id);
 
     let base = decl
         .base_class

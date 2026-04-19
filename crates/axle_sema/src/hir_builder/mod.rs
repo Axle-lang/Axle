@@ -136,13 +136,13 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
                             next_fn += 1;
                         }
                         ClassMember::Constructor(_) => {
-                            let key = format!("{}::__ctor", c.name);
+                            let key = axle_hir::naming::ctor_of(&c.name);
                             ctx.functions_by_name
                                 .insert(key, FunctionId::new(next_fn));
                             next_fn += 1;
                         }
                         ClassMember::Destructor(_) => {
-                            let key = format!("{}::__dtor", c.name);
+                            let key = axle_hir::naming::dtor_of(&c.name);
                             ctx.functions_by_name
                                 .insert(key, FunctionId::new(next_fn));
                             next_fn += 1;

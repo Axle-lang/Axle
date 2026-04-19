@@ -39,6 +39,7 @@ use axle_hir::HirProgram;
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::basic_block::BasicBlock;
+use inkwell::targets::{InitializationConfig, Target, TargetMachine};
 use inkwell::values::{GlobalValue, PointerValue};
 use std::collections::HashMap;
 
@@ -99,7 +100,12 @@ pub(crate) struct HirCodegen<'ctx> {
 
 impl<'ctx> HirCodegen<'ctx> {
     pub(crate) fn new(context: &'ctx Context, module_name: &str) -> Self {
+        // Initialize the native target so the module carries a valid
+        // triple for `binary::compile_module_to_object`.
+        Target::initialize_native(&InitializationConfig::default())
+            .expect("Failed to initialize native LLVM target");
         let module = context.create_module(module_name);
+        module.set_triple(&TargetMachine::get_default_triple());
         let builder = context.create_builder();
         let type_mapper = types::HirTypeMapper::new(context);
         Self {
@@ -162,7 +168,7 @@ impl<'ctx> HirCodegen<'ctx> {
         self.method_tables.clear();
         for (type_id, def) in &hir.types {
             if let axle_hir::HirTypeDef::Class { name, methods, .. } = def {
-                let ctor_name = format!("{}::__ctor", name);
+                let ctor_name = axle_hir::naming::ctor_of(name);
                 if let Some(idx) = hir.functions.iter().position(|f| f.name == ctor_name) {
                     self.constructors.insert(type_id.0, idx);
                 }

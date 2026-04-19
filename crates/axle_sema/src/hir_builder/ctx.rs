@@ -19,7 +19,7 @@ use axle_hir::{
     FunctionId, HirLocal, HirNodeId, HirProgram, HirType, LocalId, MethodId, ParamId, StringId,
     TypeId,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// One record in a type's field layout.
 #[derive(Debug, Clone)]
@@ -73,6 +73,11 @@ pub struct SemaCtx {
     /// position in the class's method list; the `FunctionId` is
     /// where the body lives on `HirProgram.functions`.
     pub method_tables: HashMap<TypeId, HashMap<String, MethodEntry>>,
+    /// TypeIds that correspond to `class` declarations (as opposed
+    /// to `struct`). Used by `resolve_type` to emit
+    /// `HeapOwned(User(id))` instead of bare `User(id)` for named
+    /// class types — classes are always reference types in Axle.
+    pub class_type_ids: HashSet<TypeId>,
     /// Audit `AXLE_STDLIB_REFONTE.md` §6.1 / §10.5 — serialized
     /// stdlib shape used for:
     ///   1. Prelude injection (free fns like `println`, `exit`
@@ -113,6 +118,7 @@ impl SemaCtx {
             functions_by_name: HashMap::new(),
             field_layouts: HashMap::new(),
             method_tables: HashMap::new(),
+            class_type_ids: HashSet::new(),
             stdlib_meta: StdlibMetadata::empty(),
             current_class: None,
             next_hir_node_id: 0,

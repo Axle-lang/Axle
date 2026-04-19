@@ -105,6 +105,15 @@ pub mod stdlib_symbol {
     }
 }
 
+/// Standard stdlib module path strings — single source of truth for
+/// every `stdlib_symbol::mangle(module, ...)` call site.
+pub mod mod_path {
+    pub const IO: &str = "std/io";
+    pub const SYSTEM: &str = "std/system";
+    pub const COLLECTIONS: &str = "std/collections";
+    pub const CONCURRENT: &str = "std/concurrent";
+}
+
 /// Axle-visible function names (used as HashMap keys in code generation).
 pub mod fn_name {
     // Standard C library functions
@@ -135,9 +144,15 @@ pub mod fn_name {
 
     // Exception functions
     pub const THROW: &str = "throw";
+    /// C-level FFI symbol emitted by throw lowering in codegen.
+    /// Distinct from the user-level `THROW = "throw"` and from
+    /// the Rust internal `__axle_throw` in axle_runtime.
+    pub const AXLE_THROW: &str = "axle_throw";
 
     // String functions
     pub const STRING_CONCAT: &str = "axle_string_concat";
+    /// Internal stdlib name passed to `stdlib_symbol::mangle(mod_path::IO, …)`.
+    pub const STRING_CONCAT_INTERNAL: &str = "__string_concat";
     pub const I64_TO_STRING: &str = "axle_i64_to_string";
     pub const F64_TO_STRING: &str = "axle_f64_to_string";
     pub const BOOL_TO_STRING: &str = "axle_bool_to_string";

@@ -14,9 +14,13 @@ pub const QUALIFIED_SEP: &str = "::";
 
 /// Suffix appended to the class name to form the constructor's HIR key.
 pub const CTOR_SUFFIX: &str = "::__ctor";
+/// Bare constructor name used as method-table key (without class qualifier).
+pub const CTOR_NAME: &str = "__ctor";
 
 /// Suffix appended to the class name to form the destructor's HIR key.
 pub const DTOR_SUFFIX: &str = "::__dtor";
+/// Bare destructor name used as method-table key (without class qualifier).
+pub const DTOR_NAME: &str = "__dtor";
 
 /// Return the HIR function key for the constructor of `class`.
 ///

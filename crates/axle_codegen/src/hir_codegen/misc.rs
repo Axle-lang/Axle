@@ -9,6 +9,7 @@
 
 use super::HirCodegen;
 use crate::error::CodegenError;
+use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -94,12 +95,10 @@ fn emit_string_concat_pair<'ctx>(
     a: BasicValueEnum<'ctx>,
     b: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    use axle_common::abi::stdlib_symbol;
-
     // Audit §9.3 — every `+` of strings lowers into a call to
     // `std/io::__string_concat`, whose mangled name is produced
     // by the shared helper (single source of truth — §7).
-    let ffi_name = stdlib_symbol::mangle("std/io", "__string_concat");
+    let ffi_name = stdlib_symbol::mangle(mod_path::IO, fn_name::STRING_CONCAT_INTERNAL);
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
 
     let fn_val = match cg.module.get_function(&ffi_name) {
@@ -331,7 +330,7 @@ pub(super) fn free_stmt<'ctx>(
 ) -> Result<(), CodegenError> {
     let v = super::expr::lower(cg, operand)?;
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
-    let free_fn = match cg.module.get_function("free") {
+    let free_fn = match cg.module.get_function(fn_name::FREE) {
         Some(f) => f,
         None => {
             let fn_type = cg.context.void_type().fn_type(
@@ -369,14 +368,14 @@ pub(super) fn throw_stmt<'ctx>(
 ) -> Result<(), CodegenError> {
     let v = super::expr::lower(cg, value)?;
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
-    let throw_fn = match cg.module.get_function("axle_throw") {
+    let throw_fn = match cg.module.get_function(fn_name::AXLE_THROW) {
         Some(f) => f,
         None => {
             let fn_type = cg.context.void_type().fn_type(
                 &[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)],
                 false,
             );
-            cg.module.add_function("axle_throw", fn_type, None)
+            cg.module.add_function(fn_name::AXLE_THROW, fn_type, None)
         }
     };
     let arg = match v {
@@ -393,6 +392,7 @@ pub(super) fn throw_stmt<'ctx>(
 #[cfg(test)]
 mod tests {
     use super::super::compile_hir_to_module;
+    use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
     use axle_common::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
@@ -450,7 +450,7 @@ mod tests {
         // name is whatever the shared mangler produces for
         // `std/io::__string_concat`.
         let expected =
-            axle_common::abi::stdlib_symbol::mangle("std/io", "__string_concat");
+            stdlib_symbol::mangle(mod_path::IO, fn_name::STRING_CONCAT_INTERNAL);
         assert!(
             module.get_function(&expected).is_some(),
             "string_concat lowering must declare `{}`",

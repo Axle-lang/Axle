@@ -6,6 +6,7 @@
 //! Example: `"std/io"` module + `file_read_all` function → `__axle_stdlib_io_file_read_all`
 
 use axle_ast::{DeclarationKind, Program};
+use axle_common::abi::{fn_name, mod_path};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::types::BasicMetadataTypeEnum;
@@ -109,7 +110,7 @@ fn prelude_signature<'ctx>(
     let void_type = context.void_type();
 
     match (source, item) {
-        ("std/io", "print") | ("std/io", "println") => {
+        (mod_path::IO, fn_name::PRINT) | (mod_path::IO, fn_name::PRINTLN) => {
             // (AxleString) -> void. `AxleString` is a struct; the
             // C ABI passes it as two fields (ptr + i64), so we
             // surface the two fields directly in the LLVM sig —
@@ -123,15 +124,15 @@ fn prelude_signature<'ctx>(
                 false,
             ))
         }
-        ("std/system", "exit") => Some(void_type.fn_type(
+        (mod_path::SYSTEM, fn_name::EXIT) => Some(void_type.fn_type(
             &[BasicMetadataTypeEnum::IntType(i32_type)],
             false,
         )),
-        ("std/system", "sleep") => Some(void_type.fn_type(
+        (mod_path::SYSTEM, fn_name::SLEEP) => Some(void_type.fn_type(
             &[BasicMetadataTypeEnum::IntType(i64_type)],
             false,
         )),
-        ("std/system", "now") => Some(i64_type.fn_type(&[], false)),
+        (mod_path::SYSTEM, fn_name::NOW) => Some(i64_type.fn_type(&[], false)),
         _ => None,
     }
 }
@@ -139,7 +140,7 @@ fn prelude_signature<'ctx>(
 /// LLVM struct type for the C-level `AxleString` — a `{ i8*, i64 }`
 /// pair. Kept as a function so the legacy codegen can build one
 /// without pulling in the hir_codegen crate.
-fn axle_string_type<'ctx>(context: &'ctx Context) -> inkwell::types::StructType<'ctx> {
+fn axle_string_type(context: &'_ Context) -> inkwell::types::StructType<'_> {
     let ptr = context.ptr_type(Default::default());
     let i64 = context.i64_type();
     context.struct_type(

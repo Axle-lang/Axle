@@ -213,7 +213,7 @@ pub fn convert_constructor(
 
     HirFunction {
         id: FunctionId::new(0),
-        name: format!("{}::__ctor", class_name),
+        name: axle_hir::naming::ctor_of(class_name),
         params,
         return_type: HirType::Unit,
         body,
@@ -240,7 +240,7 @@ pub fn convert_destructor(
     let locals = std::mem::take(&mut ctx.current_locals);
     HirFunction {
         id: FunctionId::new(0),
-        name: format!("{}::__dtor", class_name),
+        name: axle_hir::naming::dtor_of(class_name),
         params: vec![],
         return_type: HirType::Unit,
         body,
