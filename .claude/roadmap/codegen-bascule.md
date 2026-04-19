@@ -1,13 +1,11 @@
 # Codegen Bascule — AST → HIR
 
-**Status: 60% scaffolding (C.HIR.0 through C.HIR.9 complete).** The
-parallel `axle_codegen::hir_codegen` module exists, both dispatchers
-are match-exhaustive, `Compiler::compile_hir_to_ir` is a public
-entry point. What remains is (a) replacing behavioural
-placeholders with real runtime-linked lowerings, (b) comparing
-HIR-produced IR against AST-produced IR across the sample
-programs, (c) swapping the production path, (d) deleting the
-AST codegen.
+**Status: production path flipped (C.HIR.0 through C.HIR.12 complete).**
+Both `Compiler::compile_to_ir` and `compile_to_binary` route through
+`hir_codegen` when `typed.hir.is_some()` — which is every successful
+`analyze` call. All runtime FFI calls are wired. The A/B comparison
+test suite passes every compile-pass sample. Only C.HIR.13 remains:
+deleting the AST codegen (~8 500 lines).
 
 ## Audit reference
 
@@ -53,6 +51,11 @@ the AST tree becomes dead code; removing it is the final phase.
 | **C.HIR.6b** | `1896230` | `decl_types.rs` — two-phase declare: opaque struct per `TypeId`, then `set_body`. Runs as pass 0. `mem.rs` — Field (struct GEP + load, spills value receivers), Index (array GEP + load), StructInit (alloca + per-field store + load), HeapAlloc (alloca + zero-init). |
 | **C.HIR.8** | `51733b8` | `misc.rs` — behavioural placeholders for string_concat / range_binary / spawn / async_block / await_expr / type_check / match_expr / lambda / throw_stmt / free_stmt / refcount_passthrough. Statement dispatcher gains `ForLoop` (real) + `ForOf`/`ForIn` (degenerate walk) + `Switch` (LLVM switch) + `TryCatch`/`TryResources`/`Synchronized`/`Defer`/`SuperCall`/`Unset`/`NestedItem` handlers. Mem.rs gains `StackAlloc`/`ArenaAlloc`/`MallocArray`. **Both dispatchers now exhaustive.** |
 | **C.HIR.9** | `40238dd` | `Compiler::compile_hir_to_ir(&TypedProgram) -> Result<String, Vec<CodegenError>>` + end-to-end smoke test (parse AST → analyze → compile via HIR → assert IR contains `@main`). |
+| **C.HIR.10a** | `821a3a1` | Real `Builtin` dispatch: `print`/`println` → `printf`; `exit`/`sleep`/`now` → `__axle_stdlib_system_*` FFI. Format string derived from HIR arg type. |
+| **C.HIR.10b** | `911c0a0` | `HeapAlloc` invokes `Class::__ctor` after `malloc`+zero-init. `__ctor` looked up via `functions_by_name` table threaded into `HirCodegen`. |
+| **C.HIR.10c/d/e** | `fb1bf81` | Method dispatch (vtable-style), ctor dispatch from `New` expr, `Free` → `free(ptr)`, `Throw` → `__axle_throw` FFI + `unreachable`, `Match` with literal patterns (chained comparisons). |
+| **C.HIR.11** | `f579964` | `hir_ab` test suite: compile every `compile_pass_samples/*.axle` via both AST and HIR paths, assert `module.verify()` on both. All samples green. |
+| **C.HIR.12** | `ee5e6fd` | `Compiler::compile_to_ir` flips to `compile_hir_to_ir` when `typed.hir.is_some()`. `AXLE_CODEGEN=ast` env var forces legacy fallback for bisection. `compile_to_binary` also routes via HIR (D-08). |
 
 ---
 
@@ -81,17 +84,16 @@ Entry points on the public `Compiler` builder (in `compiler.rs`):
 
 ```rust
 impl Compiler {
-    pub fn compile_ast_to_ir(&self, &Program) -> Result<String, Vec<CodegenError>>;        // legacy, production
-    pub fn compile_to_ir(&self, &TypedProgram) -> Result<String, Vec<CodegenError>>;       // legacy + maps, production
-    pub fn compile_hir_to_ir(&self, &TypedProgram) -> Result<String, Vec<CodegenError>>;   // NEW — HIR path
-    pub fn compile_ast_to_binary(&self, &Program, &Path) -> Result<(), Vec<CodegenError>>; // legacy
-    pub fn compile_to_binary(&self, &TypedProgram, &Path) -> Result<(), Vec<CodegenError>>;// legacy + maps
+    pub fn compile_ast_to_ir(&self, &Program) -> Result<String, Vec<CodegenError>>;        // legacy (kept for tooling)
+    pub fn compile_to_ir(&self, &TypedProgram) -> Result<String, Vec<CodegenError>>;       // PRODUCTION — routes via HIR when typed.hir.is_some()
+    pub fn compile_hir_to_ir(&self, &TypedProgram) -> Result<String, Vec<CodegenError>>;   // HIR path (called by compile_to_ir)
+    pub fn compile_ast_to_binary(&self, &Program, &Path) -> Result<(), Vec<CodegenError>>; // legacy (to be deleted C.HIR.13)
+    pub fn compile_to_binary(&self, &TypedProgram, &Path) -> Result<(), Vec<CodegenError>>;// PRODUCTION — routes via HIR when typed.hir.is_some()
+    pub fn compile_hir_to_bitcode(&self, &HirProgram) -> Result<Vec<u8>, Vec<CodegenError>>; // stdlib build pipeline
+    pub fn link_with_stdlib(&self, &HirProgram, &[u8]) -> Result<Vec<u8>, Vec<CodegenError>>; // stdlib linking
+    pub fn merge_bitcodes(&self, &[&[u8]]) -> Result<Vec<u8>, Vec<CodegenError>>;           // stdlib merging
 }
 ```
-
-There is **no** `compile_hir_to_binary` yet — that's a C.HIR.10+
-task once the placeholders are replaced and the HIR path is
-actually runnable.
 
 ---
 
@@ -123,51 +125,23 @@ landing pad, `Free`).
 
 ## What's next
 
-### C.HIR.10 — runtime linking (multi-session)
+### C.HIR.13 — AST codegen retirement ✋ (only remaining task)
 
-The hard prerequisite: decide whether `hir_codegen` declares its
-own runtime FFI or reuses the existing
-`crate::runtime::stdlib_ffi::declare_stdlib_imports`. The AST
-codegen uses the latter. Easiest: reuse, add a small helper
-module `hir_codegen/runtime.rs` that wraps
-`declare_stdlib_imports` and exposes lookups by name.
+Delete `crates/axle_codegen/src/codegen.rs` +
+`crates/axle_codegen/src/emit/` (~8 500 lines). Concretely:
 
-Recommended order inside C.HIR.10:
+1. Remove `Codegen<'ctx>` struct and all its `emit/` helpers.
+2. Remove `load_typed_program` / `compile_ast_to_binary` from `Compiler`.
+3. Drop `call_graph`, `field_resolution`, `ownership_map` from `TypedProgram`
+   (they were only consumed by the AST codegen). `TypedProgram` becomes
+   `{ program: Program, hir: HirProgram }`.
+4. Update `axle_memory` to consume `HirProgram` instead of the AST aux maps.
+5. Remove `compile_ast_to_ir` or keep as a thin `analyze`+`compile_hir_to_ir`
+   wrapper for tooling.
 
-1. **C.HIR.10a** — runtime FFI imports (print, println, malloc,
-   free, exit). Swap `Builtin` placeholders to real calls.
-2. **C.HIR.10b** — `HeapAlloc` invokes `Class::__ctor` via
-   `functions_by_name["Class::__ctor"]`. Requires the
-   `functions_by_name` table to survive into the HIR (currently
-   only lives on `SemaCtx`).
-3. **C.HIR.10c** — `StringConcat` via runtime helper.
-4. **C.HIR.10d** — `Free` via `free(...)` FFI call.
-5. **C.HIR.10e** — `Match` with literal patterns (chained
-   comparisons).
-
-### C.HIR.11 — A/B comparison
-
-Add a test `compile_both_paths_match` that walks every
-`compile_pass_samples/*.axle` program, compiles it via both
-paths, and diffs the LLVM IR text. Not expecting byte-equal
-output (label numbering differs), but structurally equivalent.
-Failing samples get a `#[ignore]` with a TODO pointing at the
-unimplemented variant.
-
-### C.HIR.12 — production bascule
-
-Change `Compiler::compile_to_ir` and `compile_to_binary` to call
-`hir_codegen` when `typed.hir.is_some()`. Keep the AST fallback.
-Ship behind a feature flag (`--features hir-codegen`?) first.
-
-### C.HIR.13 — AST codegen retirement
-
-Once sample programs match and nothing regresses, delete
-`crates/axle_codegen/src/codegen.rs` +
-`crates/axle_codegen/src/emit/` (~8500 lines). Drop
-`load_typed_program` and the three NodeId-keyed aux maps from
-`TypedProgram`. `Compiler::compile_ast_to_ir` stays as a thin
-wrapper over `analyze` + `compile_hir_to_ir`.
+Pre-condition: `cargo test --workspace` stays green throughout.
+Use `AXLE_CODEGEN=ast` during the deletion to confirm no AST-path
+test was relying on it; then remove that env-var branch too.
 
 ---
 

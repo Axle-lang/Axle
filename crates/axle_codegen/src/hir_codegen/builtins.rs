@@ -32,8 +32,9 @@ fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
     }
 }
 
-/// Which builtin a `BuiltinId` refers to. Must stay in sync with
-/// `axle_sema::hir_builder::builtins::BUILTIN_NAMES`.
+/// Which builtin a `BuiltinId` refers to. Resolved by name via
+/// `axle_hir::builtins::name_for` (audit D-03) so reordering
+/// `BUILTIN_NAMES` never silently breaks this match.
 #[derive(Clone, Copy)]
 enum Builtin {
     Print,
@@ -44,13 +45,20 @@ enum Builtin {
 }
 
 fn classify(id: BuiltinId) -> Option<Builtin> {
-    match id.0 {
-        0 => Some(Builtin::Print),
-        1 => Some(Builtin::Println),
-        2 => Some(Builtin::Exit),
-        3 => Some(Builtin::Sleep),
-        4 => Some(Builtin::Now),
-        _ => None,
+    use axle_common::abi::fn_name;
+    let name = axle_hir::builtins::name_for(id)?;
+    if name == fn_name::PRINT {
+        Some(Builtin::Print)
+    } else if name == fn_name::PRINTLN {
+        Some(Builtin::Println)
+    } else if name == fn_name::EXIT {
+        Some(Builtin::Exit)
+    } else if name == fn_name::SLEEP {
+        Some(Builtin::Sleep)
+    } else if name == fn_name::NOW {
+        Some(Builtin::Now)
+    } else {
+        None
     }
 }
 

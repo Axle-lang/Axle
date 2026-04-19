@@ -8,6 +8,7 @@
 
 use super::ctx::{FieldLayoutEntry, MethodEntry, SemaCtx};
 use super::types::resolve_type;
+use crate::error::SemanticError;
 use axle_ast::declaration::{
     ClassDecl, ClassMember, EnumDecl, InterfaceDecl, StructDecl, StructField, TypeAliasDecl,
 };
@@ -45,10 +46,13 @@ pub fn struct_def(
         .implements
         .iter()
         .map(|name| {
-            ctx.types_by_name
-                .get(name)
-                .copied()
-                .unwrap_or(TypeId::new(0))
+            match ctx.types_by_name.get(name).copied() {
+                Some(id) => id,
+                None => {
+                    ctx.err(SemanticError::undefined_type(name, span));
+                    TypeId::new(0)
+                }
+            }
         })
         .collect();
     HirTypeDef::Struct {
@@ -88,7 +92,7 @@ pub fn class_def(
                     .functions_by_name
                     .get(&key)
                     .copied()
-                    .unwrap_or(FunctionId::new(0));
+                    .expect("pre-pass registers every class method");
                 let meth_id = MethodId::new(method_ids.len() as u32);
                 method_ids.push(fn_id);
                 method_table.insert(
@@ -105,7 +109,7 @@ pub fn class_def(
                     .functions_by_name
                     .get(&key)
                     .copied()
-                    .unwrap_or(FunctionId::new(0));
+                    .expect("pre-pass registers every class constructor");
                 let meth_id = MethodId::new(method_ids.len() as u32);
                 method_ids.push(fn_id);
                 method_table.insert(
@@ -122,7 +126,7 @@ pub fn class_def(
                     .functions_by_name
                     .get(&key)
                     .copied()
-                    .unwrap_or(FunctionId::new(0));
+                    .expect("pre-pass registers every class destructor");
                 let meth_id = MethodId::new(method_ids.len() as u32);
                 method_ids.push(fn_id);
                 method_table.insert(

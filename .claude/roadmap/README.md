@@ -6,31 +6,36 @@ for the phase you need to continue.
 
 ---
 
-## Current state (snapshot: post-audit D-01/D-02/D-05/D-06/D-07/D-08/D-12)
+## Current state (snapshot: post-audit D-01/D-02/D-03/D-05/D-06/D-07/D-08/D-12)
 
-- **HIR construction in sema** — **DONE structurally; sentinels eliminated**.
+- **HIR construction in sema** — **DONE structurally; all sentinels carry diagnostics**.
   Every `ExpressionKind` and `StatementKind` produces a real HIR
   node. The two-pass `build_hir` populates name tables before
   lowering bodies. Class methods lower via `function::convert_method`
-  with qualified names + implicit `self`. **Sentinel fix (D-02)**: all
-  10 `unwrap_or(TypeId::new(0))` / `FunctionId::new(0)` fallbacks now
-  emit a `SemanticError` first; the HIR builder only returns `Ok` when
-  `ctx.errors` is empty, so codegen never sees a corrupted HIR.
+  with qualified names + implicit `self`. **Impl-block fix**: `ImplBlock`
+  methods also use `convert_method` when the target class is known
+  (sets `ctx.current_class` so `this.field` resolves correctly).
+  **Sentinel fix (D-02)**: all `unwrap_or(TypeId::new(0))` / `FunctionId::new(0)`
+  fallbacks in `expr/` and `type_def.rs` now emit a `SemanticError` first
+  (or use `.expect()` when the pre-pass guarantees presence); the HIR
+  builder only returns `Ok` when `ctx.errors` is empty.
   See [`hir-migration.md`](hir-migration.md).
 
-- **Codegen bascule to HIR** — **60% scaffolding + field lvalue +
-  native-skip**. `Compiler::compile_to_ir` and **`compile_to_binary`**
-  both route through the HIR codegen when `typed.hir.is_some()` (D-08).
-  `LValue::Field` / `LValue::Index` assignments work. `is_native`
-  functions emit as extern declarations only. Runtime-dependent
-  variants (Spawn, Lambda, ForOf/In, TryCatch) still stub.
+- **Codegen bascule to HIR** — **COMPLETE through C.HIR.12**.
+  `Compiler::compile_to_ir` and `compile_to_binary` both route through
+  the HIR codegen when `typed.hir.is_some()` (D-08 / C.HIR.12).
+  C.HIR.10a–e delivered all runtime FFI calls (builtins, ctor dispatch,
+  string concat, free, match). C.HIR.11 A/B comparison confirmed every
+  compile-pass sample produces valid IR via both paths. Remaining:
+  C.HIR.13 (AST codegen retirement, ~8 500 lines) and D-04
+  (`program.clone()` removal, blocked on C.HIR.13).
   See [`codegen-bascule.md`](codegen-bascule.md).
 
-  ⚠️ **Open gaps** (per `AXLE_SUIT_AUDIT_REPORT.md`):
-  - Builtin prelude hardcoded in two places: `hir_builder/builtins.rs::BUILTIN_NAMES`
-    and `hir_codegen/builtins.rs::classify()`. D-03 (prelude unification) not yet done.
-  - `emit/*` AST codegen still present alongside `hir_codegen/`. D-16/D-17 retirement pending.
-  - `program.clone()` in `analyzer.rs:312` still present. D-04 pending D-17.
+- **Builtin prelude unified (D-03)** — `axle_hir::builtins` is now the
+  single source of truth for `BUILTIN_NAMES`. Both `axle_sema`
+  (which assigns `BuiltinId`s) and `axle_codegen` (which dispatches on
+  them via name-based matching in `classify()`) delegate to it. Adding a
+  new builtin requires editing one slice in one crate.
 
 - **Stdlib refonte** — **DONE structurally; metadata failure now fatal (D-12)**.
   `prelude.toml` drives `stdlib_meta.bin`; `axle_cli` embeds both.
@@ -38,12 +43,7 @@ for the phase you need to continue.
   to `analyze()` if metadata fails — the binary panics loudly instead).
   79 `__axle_stdlib_*` FFI symbols exported. See [`stdlib-refonte.md`](stdlib-refonte.md).
 
-  ⚠️ **Open gap**: `prelude.toml` is NOT yet the single source of truth for
-  the sema/codegen builtin lookup. `BUILTIN_NAMES` in `hir_builder/builtins.rs`
-  and `classify()` in `hir_codegen/builtins.rs` are still hardcoded duplicates.
-  D-03 will fix this once `stdlib_meta` is threaded into `HirCodegen`.
-
-- **Workspace health**: **57 test suites green**. HIR codegen is now the
+- **Workspace health**: **57 test suites green**. HIR codegen is the
   production path for both `compile_to_ir` and `compile_to_binary` when
   `typed.hir` is present (which is every successful `analyze` call).
 
@@ -112,11 +112,14 @@ non-async runtime linking first.
   `FunctionId::new(0)` remaining in the HIR builder is accompanied by
   a `ctx.err(...)` call. `grep 'TypeId::new(0)' crates/axle_sema/src/hir_builder/`
   must only appear alongside an immediately preceding `ctx.err`.
+  Pre-pass–guaranteed lookups (class method/ctor/dtor FunctionIds in
+  `type_def.rs`) use `.expect()` instead.
 - **Stdlib metadata is load-bearing.** `stdlib_meta.bin` deserialization
   failure panics the binary (D-12). The `prelude.toml` → `stdlib_meta.bin`
-  path is authoritative for what `analyze_with_stdlib` sees. The sema
-  HIR builder's `BUILTIN_NAMES` and codegen's `classify()` are
-  **acknowledged duplicates** pending D-03.
+  path is authoritative for what `analyze_with_stdlib` sees.
+- **Builtin registry is centralised (D-03).** `axle_hir::builtins`
+  owns `BUILTIN_NAMES`; sema and codegen delegate to it. `classify()` in
+  `hir_codegen/builtins.rs` matches on names, not raw indices.
 
 ---
 

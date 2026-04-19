@@ -43,6 +43,7 @@
 //! the migration plan.
 
 // === New HIR modules ===
+pub mod builtins;
 pub mod expr;
 pub mod ids;
 pub mod naming;

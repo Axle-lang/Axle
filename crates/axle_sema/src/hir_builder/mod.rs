@@ -268,7 +268,7 @@ fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
                             .functions_by_name
                             .get(&key)
                             .copied()
-                            .unwrap_or(axle_hir::FunctionId::new(0));
+                            .expect("pre-pass registers every impl-block method");
                         let meth_id = axle_hir::MethodId::new(table.len() as u32);
                         table.insert(
                             m.name.clone(),

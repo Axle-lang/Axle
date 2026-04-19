@@ -3,34 +3,30 @@
 What's left across the whole rearchitecture effort, grouped by the
 audit chapter that owns the work.
 
-**Snapshot**: commit `a57605e`. 57 test suites green. The stdlib
+**Snapshot**: commit `ea16b49`. 57 test suites green. The stdlib
 refonte is fully closed (see [`stdlib-refonte.md`](stdlib-refonte.md));
-what remains below sits on the codegen bascule plus a handful of
-deferred cleanups.
+what remains below sits on the final codegen retirement plus a
+handful of deferred cleanups.
 
 ---
 
-## Codegen bascule — C.HIR.10 through C.HIR.13
+## Codegen bascule — C.HIR.13 (only remaining)
 
-Source of truth: [`codegen-bascule.md`](codegen-bascule.md)
-§ "What's next". Brief summary:
+Source of truth: [`codegen-bascule.md`](codegen-bascule.md).
 
-- **C.HIR.10** (multi-session): replace the behavioural
-  placeholders in `hir_codegen/misc.rs` + `mem.rs` with real
-  runtime calls. Ten variants, each one commit.
-- **C.HIR.11**: A/B test — compile every `compile_pass_samples/`
-  program via both paths, assert structural equivalence on the
-  LLVM IR.
-- **C.HIR.12**: flip `Compiler::compile_to_ir` / `compile_to_binary`
-  to prefer the HIR path when `typed.hir.is_some()`.
-  Feature-flagged initially.
-- **C.HIR.13**: delete the AST codegen (~8 500 lines across
+C.HIR.10a–e, C.HIR.11, and C.HIR.12 are **DONE**:
+- All runtime FFI calls are wired (builtins, ctor dispatch, string concat, free/throw, match).
+- A/B comparison (`hir_ab` test suite) passes every compile-pass sample via both paths.
+- `Compiler::compile_to_ir` and `compile_to_binary` both route through HIR when
+  `typed.hir.is_some()` (every successful `analyze` call).
+
+Remaining:
+
+- **C.HIR.13** ✋: delete the AST codegen (~8 500 lines across
   `codegen.rs` + `emit/`). Drop the three aux maps from
-  `TypedProgram`.
-
-This is the critical path — nothing else can really move until
-the codegen is runnable from HIR. Expect ~15–20 commits across
-several sessions.
+  `TypedProgram`. Remove `load_typed_program` and the legacy
+  `compile_ast_to_binary` entry point. **Blocked only by willingness
+  to do a large deletion commit.**
 
 ---
 
@@ -147,12 +143,9 @@ migration phases, grouped by session:
 
 When a new session starts on this work:
 
-- [ ] `git log --oneline -20` — verify last commit is `a57605e`
-      (`Notion S.14`) or later.
+- [ ] `git log --oneline -5` — verify last commit is `ea16b49` or later.
 - [ ] `cargo test --workspace` → 57 suites green.
-- [ ] Read `codegen-bascule.md` § "What's next".
-- [ ] Pick the smallest remaining C.HIR.10.x sub-task you can
-      finish in one commit. **C.HIR.10a (runtime FFI for
-      Builtin dispatch) is the next concrete milestone** — it
-      unblocks `println(…)` / `exit(…)` / `sleep(…)` from user
-      programs compiled via the HIR path.
+- [ ] Next milestone: **C.HIR.13** (AST codegen retirement).
+      Start with `cargo test -p axle_codegen` to confirm test baseline,
+      then delete `crates/axle_codegen/src/codegen.rs` +
+      `crates/axle_codegen/src/emit/` and fix compilation.
