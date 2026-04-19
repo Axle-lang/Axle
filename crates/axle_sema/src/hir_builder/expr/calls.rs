@@ -11,6 +11,7 @@
 use super::super::builtins;
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
+use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::Span;
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId};
@@ -25,9 +26,9 @@ pub fn function_call(
     //   1. Builtin (print, println, exit, sleep, now) — wins first
     //      because user programs can't shadow them.
     //   2. User function (top-level or method mangled).
-    //   3. Otherwise fall back to `FunctionId(0)` so the tree is
-    //      still well-formed; the legacy passes still catch the
-    //      real "unknown function" diagnostic.
+    //   3. Otherwise emit a diagnostic and return HirExpr::error so
+    //      the HIR builder can keep accumulating further errors
+    //      without generating corrupted call targets.
     let target = match &callee.kind {
         ExpressionKind::Identifier(name) => {
             if let Some(id) = builtins::lookup(name) {
@@ -35,12 +36,20 @@ pub fn function_call(
             } else if let Some(id) = ctx.functions_by_name.get(name).copied() {
                 HirCallTarget::Function(id)
             } else {
-                HirCallTarget::Function(FunctionId::new(0))
+                ctx.err(SemanticError::undefined_variable(name, callee.span));
+                for a in args {
+                    let _ = convert_expression(ctx, a);
+                }
+                return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
             }
         }
         _ => {
             let _ = convert_expression(ctx, callee);
-            HirCallTarget::Function(FunctionId::new(0))
+            ctx.err(SemanticError::callee_not_callable(callee.span));
+            for a in args {
+                let _ = convert_expression(ctx, a);
+            }
+            return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
         }
     };
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
@@ -100,8 +109,17 @@ pub fn method_call(
     // inherited_method sample).
     let resolution =
         super::access::receiver_type_id(&receiver.ty).and_then(|id| resolve_method(ctx, id, method));
-    let (class, method_id, fn_id) = resolution
-        .unwrap_or((TypeId::new(0), MethodId::new(0), FunctionId::new(0)));
+    let (class, method_id, fn_id) = match resolution {
+        Some(r) => r,
+        None => {
+            let recv_ty = format!("{:?}", receiver.ty);
+            ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
+            for a in args {
+                let _ = convert_expression(ctx, a);
+            }
+            return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+        }
+    };
     let ty = ctx
         .program
         .functions
@@ -169,8 +187,10 @@ mod tests {
     }
 
     #[test]
-    fn function_call_with_two_args() {
+    fn function_call_with_two_args_resolves_known_function() {
         let mut ctx = SemaCtx::new();
+        // Pre-register "f" so the callee resolves.
+        ctx.functions_by_name.insert("f".into(), axle_hir::FunctionId::new(0));
         let callee = Expression::new(
             ExpressionKind::Identifier("f".into()),
             sp(),
@@ -178,22 +198,42 @@ mod tests {
         );
         let e = function_call(&mut ctx, &callee, &[int(1), int(2)], sp());
         let HirExprKind::Call { target, args } = e.kind else {
-            panic!();
+            panic!("expected Call node");
         };
         assert!(matches!(target, HirCallTarget::Function(id) if id.0 == 0));
         assert_eq!(args.len(), 2);
+        assert!(ctx.errors.is_empty(), "no errors for a known function");
     }
 
     #[test]
-    fn method_call_prepends_receiver() {
+    fn function_call_emits_error_for_unknown_function() {
         let mut ctx = SemaCtx::new();
+        let callee = Expression::new(
+            ExpressionKind::Identifier("ghost".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let e = function_call(&mut ctx, &callee, &[int(1)], sp());
+        assert!(matches!(e.kind, HirExprKind::Error), "must return error node");
+        assert_eq!(ctx.errors.len(), 1, "one error emitted");
+    }
+
+    #[test]
+    fn function_call_emits_error_for_non_identifier_callee() {
+        let mut ctx = SemaCtx::new();
+        // An integer literal is not a callable expression.
+        let e = function_call(&mut ctx, &int(1), &[], sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1);
+    }
+
+    #[test]
+    fn method_call_emits_error_when_receiver_has_no_method() {
+        let mut ctx = SemaCtx::new();
+        // Receiver is i32 — no method table → error.
         let e = method_call(&mut ctx, &int(1), "inc", &[int(2)], sp());
-        let HirExprKind::Call { target, args } = e.kind else {
-            panic!();
-        };
-        assert!(matches!(target, HirCallTarget::Method { .. }));
-        // receiver + 1 arg.
-        assert_eq!(args.len(), 2);
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1);
     }
 
     #[test]

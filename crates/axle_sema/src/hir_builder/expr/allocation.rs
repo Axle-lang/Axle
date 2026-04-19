@@ -15,6 +15,7 @@
 use super::super::ctx::SemaCtx;
 use super::super::types::resolve_type;
 use super::convert_expression;
+use crate::error::SemanticError;
 use axle_ast::expression::FieldInit;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
@@ -28,11 +29,16 @@ pub fn new_expr(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    let ty_id = ctx
-        .types_by_name
-        .get(class_name)
-        .copied()
-        .unwrap_or(TypeId::new(0));
+    let ty_id = match ctx.types_by_name.get(class_name).copied() {
+        Some(id) => id,
+        None => {
+            ctx.err(SemanticError::undefined_type(class_name, span));
+            for a in args {
+                let _ = convert_expression(ctx, a);
+            }
+            return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+        }
+    };
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
     HirExpr::new(
         ctx.alloc_hir_node_id(),
@@ -53,11 +59,16 @@ pub fn arena_allocate(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    let ty_id = ctx
-        .types_by_name
-        .get(class_name)
-        .copied()
-        .unwrap_or(TypeId::new(0));
+    let ty_id = match ctx.types_by_name.get(class_name).copied() {
+        Some(id) => id,
+        None => {
+            ctx.err(SemanticError::undefined_type(class_name, span));
+            for a in args {
+                let _ = convert_expression(ctx, a);
+            }
+            return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+        }
+    };
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
     HirExpr::new(
         ctx.alloc_hir_node_id(),
@@ -98,11 +109,16 @@ pub fn struct_init(
     fields: &[FieldInit],
     span: Span,
 ) -> HirExpr {
-    let ty_id = ctx
-        .types_by_name
-        .get(name)
-        .copied()
-        .unwrap_or(TypeId::new(0));
+    let ty_id = match ctx.types_by_name.get(name).copied() {
+        Some(id) => id,
+        None => {
+            ctx.err(SemanticError::undefined_type(name, span));
+            for f in fields {
+                let _ = convert_expression(ctx, &f.value);
+            }
+            return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+        }
+    };
     let hir_fields = fields
         .iter()
         .enumerate()
@@ -139,11 +155,23 @@ mod tests {
     #[test]
     fn new_emits_heap_alloc() {
         let mut ctx = SemaCtx::new();
+        let point_id = TypeId::new(0);
+        ctx.types_by_name.insert("Point".into(), point_id);
         let e = new_expr(&mut ctx, "Point", &[int(1), int(2)], sp());
-        let HirExprKind::HeapAlloc { args, .. } = e.kind else {
-            panic!();
+        let HirExprKind::HeapAlloc { ty, args } = e.kind else {
+            panic!("expected HeapAlloc node");
         };
+        assert_eq!(ty, point_id);
         assert_eq!(args.len(), 2);
+        assert!(ctx.errors.is_empty());
+    }
+
+    #[test]
+    fn new_emits_error_for_unknown_type() {
+        let mut ctx = SemaCtx::new();
+        let e = new_expr(&mut ctx, "Ghost", &[int(1)], sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1);
     }
 
     #[test]
@@ -160,6 +188,7 @@ mod tests {
     #[test]
     fn struct_init_indexes_fields_in_order() {
         let mut ctx = SemaCtx::new();
+        ctx.types_by_name.insert("Point".into(), TypeId::new(0));
         let fields = vec![
             FieldInit {
                 name: "x".into(),
@@ -174,16 +203,36 @@ mod tests {
         ];
         let e = struct_init(&mut ctx, "Point", &fields, sp());
         let HirExprKind::StructInit { fields, .. } = e.kind else {
-            panic!();
+            panic!("expected StructInit node");
         };
         assert_eq!(fields[0].index, 0);
         assert_eq!(fields[1].index, 1);
+        assert!(ctx.errors.is_empty());
+    }
+
+    #[test]
+    fn struct_init_emits_error_for_unknown_type() {
+        let mut ctx = SemaCtx::new();
+        let fields = vec![FieldInit { name: "x".into(), value: int(1), span: sp() }];
+        let e = struct_init(&mut ctx, "Ghost", &fields, sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1);
     }
 
     #[test]
     fn arena_allocate_carries_arena_id() {
         let mut ctx = SemaCtx::new();
+        ctx.types_by_name.insert("Point".into(), TypeId::new(0));
         let e = arena_allocate(&mut ctx, "Point", &[int(1)], sp());
         assert!(matches!(e.kind, HirExprKind::ArenaAlloc { .. }));
+        assert!(ctx.errors.is_empty());
+    }
+
+    #[test]
+    fn arena_allocate_emits_error_for_unknown_type() {
+        let mut ctx = SemaCtx::new();
+        let e = arena_allocate(&mut ctx, "Ghost", &[], sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1);
     }
 }

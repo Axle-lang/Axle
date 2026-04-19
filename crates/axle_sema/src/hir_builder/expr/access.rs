@@ -10,6 +10,7 @@
 
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
+use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType, ParamId, TypeId};
@@ -24,7 +25,12 @@ pub fn field_access(
     let origin = receiver_type_id(&receiver.ty);
     let (index, ty) = match origin.and_then(|id| lookup_field(ctx, id, field)) {
         Some((idx, ty)) => (idx, ty),
-        None => (0, HirType::Unit),
+        None => {
+            let type_desc = origin
+                .map_or_else(|| "(non-object type)".to_string(), |id| format!("{:?}", id));
+            ctx.err(SemanticError::field_not_found(&type_desc, field, span));
+            (0, HirType::Unit)
+        }
     };
 
     // S.12b — audit §12.3 visibility enforcement. The field is
@@ -197,17 +203,18 @@ mod tests {
     }
 
     #[test]
-    fn field_access_without_layout_uses_fallback_ids() {
-        // Receiver is an i32 literal; no user type means no layout
-        // and the field access degrades gracefully to index 0.
+    fn field_access_without_layout_emits_error_and_uses_fallback_ids() {
+        // Receiver is an i32 literal; no user type means no layout.
+        // An error is emitted and the HIR node uses sentinel ids.
         let mut ctx = SemaCtx::new();
         let obj = int(1);
         let e = field_access(&mut ctx, &obj, "x", sp());
         let HirExprKind::Field { index, origin, .. } = e.kind else {
-            panic!();
+            panic!("expected Field node");
         };
         assert_eq!(index, 0);
         assert_eq!(origin.0, 0);
+        assert_eq!(ctx.errors.len(), 1, "field-not-found error must be emitted");
     }
 
     #[test]

@@ -270,6 +270,12 @@ impl Compiler {
         typed: &TypedProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
+        if let Some(hir) = &typed.hir {
+            let context = Context::create();
+            let module =
+                crate::hir_codegen::compile_hir_to_module(hir, &context, &self.module_name)?;
+            return self.finalize_module_to_binary(&context, &module, output);
+        }
         let context = Context::create();
         let mut codegen = self.codegen(&context);
         codegen.load_typed_program(typed);
@@ -283,6 +289,20 @@ impl Compiler {
             Some(target) => Codegen::with_target(context, &self.module_name, target),
             None => Codegen::new(context, &self.module_name),
         }
+    }
+
+    /// Verify + emit-binary for an already-compiled `Module` (HIR path).
+    fn finalize_module_to_binary<'ctx>(
+        &self,
+        context: &'ctx Context,
+        module: &inkwell::module::Module<'ctx>,
+        output: &Path,
+    ) -> Result<(), Vec<CodegenError>> {
+        module_to_binary(context, module, output).map_err(|e| {
+            vec![CodegenError::LlvmError {
+                message: format!("Failed to emit binary: {}", e),
+            }]
+        })
     }
 
     /// Shared verify + emit-binary step used by the `*_to_binary` paths.

@@ -39,7 +39,16 @@ pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
         ExpressionKind::FieldAccess { object, field } => {
             let receiver = convert_expression(ctx, object);
             let origin = super::access::receiver_type_id(&receiver.ty);
-            let (index, _ty) = origin.and_then(|id| super::access::lookup_field(ctx, id, field)).unwrap_or_else(|| (0u32, axle_hir::HirType::Unit));
+            let (index, _ty) = origin
+                .and_then(|id| super::access::lookup_field(ctx, id, field))
+                .unwrap_or_else(|| {
+                    let type_desc = origin.map_or_else(
+                        || "(non-object type)".to_string(),
+                        |id| format!("{:?}", id),
+                    );
+                    ctx.err(SemanticError::field_not_found(&type_desc, field, expr.span));
+                    (0u32, axle_hir::HirType::Unit)
+                });
             HirLValue::Field {
                 receiver: Box::new(receiver),
                 index,

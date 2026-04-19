@@ -45,6 +45,7 @@
 // === New HIR modules ===
 pub mod expr;
 pub mod ids;
+pub mod naming;
 pub mod ops;
 pub mod program;
 pub mod stmt;

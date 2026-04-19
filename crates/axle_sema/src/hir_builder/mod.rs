@@ -72,6 +72,8 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
 
     let errors = ctx.take_errors();
     if errors.is_empty() {
+        #[cfg(debug_assertions)]
+        ctx.program.assert_well_formed();
         Ok(ctx.program)
     } else {
         Err(errors)
@@ -238,8 +240,22 @@ fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
                 // The pre-pass already allocated FunctionIds under
                 // `TypeName::method_name`, so the push order must
                 // match that.
+                //
+                // Use `convert_method` when the impl target is a known
+                // class so that `ctx.current_class` is pinned during
+                // body lowering. This allows `this.field` references
+                // (the normal pattern for impl-block methods) to
+                // resolve correctly via `self_field_ref`. Without it,
+                // `this_expr::check` produces `HirType::Unit` and every
+                // field access on `this` emits a spurious field-not-found
+                // diagnostic.
+                let class_type_id = ctx.types_by_name.get(&b.type_name).copied();
                 for m in &b.methods {
-                    let hf = function::convert(ctx, m, decl.span);
+                    let hf = if let Some(id) = class_type_id {
+                        function::convert_method(ctx, &b.type_name, id, m, decl.span)
+                    } else {
+                        function::convert(ctx, m, decl.span)
+                    };
                     ctx.program.push_function(hf);
                 }
                 // Also extend the method_table of the target type

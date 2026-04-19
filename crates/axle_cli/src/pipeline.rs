@@ -21,16 +21,16 @@ use std::sync::OnceLock;
 /// Deserialize the embedded `stdlib_meta.bin` (audit §6.4) once
 /// per process. The bytes live in `axle_stdlib::STDLIB_METADATA`
 /// — produced by `axle_stdlib/build.rs` and linked in through
-/// `include_bytes!`. On a schema-version mismatch or any other
-/// decode failure we fall back to `None` so the pipeline can use
-/// the inline fallback; a panic here would make a broken stdlib
-/// kill every user compilation.
-fn stdlib_metadata() -> Option<&'static StdlibMetadata> {
-    static CELL: OnceLock<Option<StdlibMetadata>> = OnceLock::new();
+/// `include_bytes!`. Panics on failure: a corrupt stdlib binary
+/// must not silently degrade to the inline shim and emit wrong code.
+fn stdlib_metadata() -> &'static StdlibMetadata {
+    static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
-        bincode::deserialize::<StdlibMetadata>(axle_stdlib::STDLIB_METADATA).ok()
+        bincode::deserialize::<StdlibMetadata>(axle_stdlib::STDLIB_METADATA).expect(
+            "stdlib_meta.bin embedded in this binary failed to deserialize. \
+             The axle binary is corrupted — please reinstall.",
+        )
     })
-    .as_ref()
 }
 
 /// Run passes 1-4 (lex, parse, sema, safety) and return both programs.
@@ -76,10 +76,7 @@ fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, TypedProg
     // §6.4 + §10.5). Otherwise we fall back to the hardcoded
     // shim so broken stdlib metadata doesn't stop user
     // compilation.
-    let sema_result = match stdlib_metadata() {
-        Some(meta) => axle_sema::analyze_with_stdlib(&program, meta.clone()),
-        None => axle_sema::analyze(&program),
-    };
+    let sema_result = axle_sema::analyze_with_stdlib(&program, stdlib_metadata().clone());
     let typed_program = match sema_result {
         Ok(tp) => tp,
         Err(sema_errors) => {
