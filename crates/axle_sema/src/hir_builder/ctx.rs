@@ -16,8 +16,8 @@ use super::scope::ScopeEnv;
 use crate::SemanticError;
 use axle_hir::stdlib_metadata::{HirFunctionExport, InternalRole, StdlibMetadata};
 use axle_hir::{
-    FunctionId, HirLocal, HirNodeId, HirProgram, HirType, LocalId, MethodId, ParamId, StringId,
-    TypeId,
+    FunctionId, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirType, LocalId,
+    MethodId, ParamId, StringId, TypeId,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -207,6 +207,21 @@ impl SemaCtx {
     /// Drain the accumulated errors, leaving `self.errors` empty.
     pub fn take_errors(&mut self) -> Vec<SemanticError> {
         std::mem::take(&mut self.errors)
+    }
+
+    /// Convenience: allocate a fresh [`HirNodeId`] and wrap `kind` + `ty` + `span`
+    /// into a [`HirExpr`]. Removes the recurring
+    /// `HirExpr::new(ctx.alloc_hir_node_id(), span, ty, kind)` boilerplate
+    /// (audit V3 Phase 7 / C-14 helper extraction).
+    pub fn make_expr(&mut self, span: axle_common::Span, ty: HirType, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(self.alloc_hir_node_id(), span, ty, kind)
+    }
+
+    /// Convenience: allocate a fresh [`HirNodeId`] and produce an
+    /// `HirExpr::Error` placeholder — used when an expression cannot be
+    /// lowered (undefined type, missing symbol, …).
+    pub fn make_error(&mut self, span: axle_common::Span, ty: HirType) -> HirExpr {
+        HirExpr::error(self.alloc_hir_node_id(), span, ty)
     }
 }
 
