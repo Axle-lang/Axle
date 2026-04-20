@@ -101,6 +101,11 @@ pub struct SemaCtx {
     /// current class has a field of that name.
     pub current_class: Option<TypeId>,
 
+    /// `ParamId` of the implicit `self` parameter injected by
+    /// `function::convert_method`. Used by `access::self_field_ref`
+    /// so the `this` receiver is never hardcoded as `ParamId(0)`.
+    pub current_self_param: Option<axle_hir::ParamId>,
+
     next_hir_node_id: u32,
     next_local_id: u32,
     next_param_id: u32,
@@ -121,6 +126,7 @@ impl SemaCtx {
             class_type_ids: HashSet::new(),
             stdlib_meta: StdlibMetadata::empty(),
             current_class: None,
+            current_self_param: None,
             next_hir_node_id: 0,
             next_local_id: 0,
             next_param_id: 0,

@@ -137,18 +137,19 @@ pub(super) struct SelfFieldRef {
 
 /// If `ctx.current_class` is set and the enclosing class declares a
 /// field named `name`, return everything a caller needs to build an
-/// implicit `self.field` access. Honours the audit §5.1 convention
-/// that the first parameter of every class method is the `self`
-/// pointer bound to `ParamId(0)`.
+/// implicit `self.field` access. Uses `ctx.current_self_param` — set by
+/// `function::convert_method` — so the `self` receiver is never hardcoded
+/// as `ParamId(0)`.
 pub(super) fn self_field_ref(
     ctx: &mut SemaCtx,
     name: &str,
     span: Span,
 ) -> Option<SelfFieldRef> {
     let class_id = ctx.current_class?;
+    let self_id = ctx.current_self_param?;
     let (index, field_ty) = lookup_field(ctx, class_id, name)?;
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
-    let receiver = ctx.make_expr(span, self_ty, HirExprKind::Param(ParamId::new(0)));
+    let receiver = ctx.make_expr(span, self_ty, HirExprKind::Param(self_id));
     Some(SelfFieldRef {
         class_id,
         index,

@@ -138,13 +138,15 @@ pub fn convert_method(
     // trivial/empty block that we pass through unchanged. Codegen
     // honours `is_native=true` by skipping body emission.
     //
-    // During the body walk we pin `current_class` so bare-name
-    // references to class fields (`closed`, `size`, …) resolve
+    // During the body walk we pin `current_class` and `current_self_param`
+    // so bare-name references to class fields (`closed`, `size`, …) resolve
     // as implicit `this.field` access — audit §5.1 invariant that
     // in-method scope includes enclosing-class fields.
     let prev_class = ctx.current_class.replace(class_type_id);
+    let prev_self = ctx.current_self_param.replace(self_id);
     let body = block::convert(ctx, &decl.body);
     ctx.current_class = prev_class;
+    ctx.current_self_param = prev_self;
     let locals = std::mem::take(&mut ctx.current_locals);
 
     HirFunction {
