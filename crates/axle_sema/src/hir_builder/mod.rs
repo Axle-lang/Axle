@@ -15,6 +15,7 @@
 
 pub mod builtins;
 pub mod ctx;
+pub mod escape;
 pub mod expr;
 pub mod function;
 pub mod scope;
@@ -96,6 +97,10 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
 
     let errors = ctx.take_errors();
     if errors.is_empty() {
+        // HIR-based escape analysis: rewrite non-escaping HeapAlloc → StackAlloc.
+        // This disconnects storage decisions from the AST-based pass5_ownership
+        // and grounds them in the HIR itself (audit V3 §15).
+        escape::promote_stack_allocations(&mut ctx.program);
         #[cfg(debug_assertions)]
         ctx.program.assert_well_formed();
         Ok(ctx.program)
