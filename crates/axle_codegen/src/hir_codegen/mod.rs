@@ -35,6 +35,7 @@ pub mod stmt;
 pub mod types;
 
 use crate::error::CodegenError;
+use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 use inkwell::context::Context;
 use inkwell::module::Module;
@@ -50,7 +51,7 @@ pub(crate) struct LoopContext<'ctx> {
     pub(crate) break_block: BasicBlock<'ctx>,
 }
 
-/// Compile an HIR program into a fresh LLVM module.
+/// Compile an HIR program into a fresh LLVM module (empty stdlib metadata).
 ///
 /// The caller owns the [`Context`] so multiple modules can share
 /// one context (matching the AST codegen's contract).
@@ -59,7 +60,19 @@ pub fn compile_hir_to_module<'ctx>(
     context: &'ctx Context,
     module_name: &str,
 ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-    let mut cg = HirCodegen::new(context, module_name);
+    compile_hir_to_module_with_meta(hir, context, module_name, &StdlibMetadata::with_defaults())
+}
+
+/// Like [`compile_hir_to_module`] but with explicit stdlib metadata so the
+/// [`crate::abi_resolver::AbiResolver`] can route internal roles through the
+/// metadata's `internal_functions` map (audit V3 Phase 4).
+pub fn compile_hir_to_module_with_meta<'ctx>(
+    hir: &HirProgram,
+    context: &'ctx Context,
+    module_name: &str,
+    meta: &StdlibMetadata,
+) -> Result<Module<'ctx>, Vec<CodegenError>> {
+    let mut cg = HirCodegen::new(context, module_name, meta.clone());
     cg.compile(hir)?;
     Ok(cg.into_module())
 }
@@ -96,10 +109,13 @@ pub(crate) struct HirCodegen<'ctx> {
     pub(crate) params: HashMap<u32, PointerValue<'ctx>>,
     /// Stack of loop contexts for `break` / `continue` resolution.
     pub(crate) loop_stack: Vec<LoopContext<'ctx>>,
+    /// Stdlib metadata used by [`crate::abi_resolver::AbiResolver`] to
+    /// resolve internal roles to LLVM symbol names (audit V3 Phase 4).
+    pub(crate) stdlib_meta: StdlibMetadata,
 }
 
 impl<'ctx> HirCodegen<'ctx> {
-    pub(crate) fn new(context: &'ctx Context, module_name: &str) -> Self {
+    pub(crate) fn new(context: &'ctx Context, module_name: &str, stdlib_meta: StdlibMetadata) -> Self {
         // Initialize the native target so the module carries a valid
         // triple for `binary::compile_module_to_object`.
         Target::initialize_native(&InitializationConfig::default())
@@ -121,6 +137,7 @@ impl<'ctx> HirCodegen<'ctx> {
             locals: HashMap::new(),
             params: HashMap::new(),
             loop_stack: Vec::new(),
+            stdlib_meta,
         }
     }
 

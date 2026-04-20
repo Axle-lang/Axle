@@ -30,6 +30,7 @@
 //! phases (S.5/S.6 for emission, S.9 for consumption) can be
 //! developed in parallel.
 
+use axle_common::abi::{fn_name, mod_path, symbol};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -66,6 +67,52 @@ impl StdlibMetadata {
             prelude: PreludeSpec::default(),
             internal_functions: HashMap::new(),
         }
+    }
+
+    /// Build metadata with all standard internal-role bindings
+    /// pre-populated from `axle_common::abi` constants. This is
+    /// the default used by `compile_hir_to_module` so that
+    /// `AbiResolver::resolve_internal` never needs a hardcoded
+    /// fallback (audit V3 Phase 4).
+    ///
+    /// Runtime-primitive roles (Throw, Free, …) are stored with
+    /// an empty module string; `AbiResolver` treats an empty module
+    /// as "use the name directly, no stdlib mangling".
+    pub fn with_defaults() -> Self {
+        let mut m = Self::empty();
+        // Stdlib roles — resolved via stdlib_symbol::mangle(module, name).
+        let stdlib_roles: &[(InternalRole, &str, &str)] = &[
+            (InternalRole::StringConcat,       mod_path::IO,          fn_name::STRING_CONCAT_INTERNAL),
+            (InternalRole::StringifyAndConcat, mod_path::IO,          fn_name::STRING_CONCAT_INTERNAL),
+            (InternalRole::SpawnTask,          mod_path::CONCURRENT,  fn_name::SPAWN_TASK_INTERNAL),
+            (InternalRole::MakeAsyncFuture,    mod_path::CONCURRENT,  fn_name::SPAWN_TASK_INTERNAL),
+            (InternalRole::AwaitFuture,        mod_path::CONCURRENT,  fn_name::FUTURE_GET_INTERNAL),
+            (InternalRole::FutureGet,          mod_path::CONCURRENT,  fn_name::FUTURE_GET_INTERNAL),
+            (InternalRole::ArrayIndexGet,      mod_path::COLLECTIONS, fn_name::ARRAY_INDEX_GET),
+            (InternalRole::ArrayIndexSet,      mod_path::COLLECTIONS, fn_name::ARRAY_INDEX_SET),
+            (InternalRole::RangeExclusive,     mod_path::COLLECTIONS, fn_name::RANGE_EXCLUSIVE),
+            (InternalRole::RangeInclusive,     mod_path::COLLECTIONS, fn_name::RANGE_INCLUSIVE),
+        ];
+        for (role, module, name) in stdlib_roles {
+            m.internal_functions
+                .insert(*role, QualifiedName::new(*module, *name));
+        }
+        // Runtime-primitive roles — empty module signals "direct symbol, no mangle".
+        let runtime_roles: &[(InternalRole, &str)] = &[
+            (InternalRole::Throw,          symbol::THROW),
+            (InternalRole::Free,           symbol::FREE),
+            (InternalRole::ArenaAllocate,  symbol::ARENA_ALLOCATE),
+            (InternalRole::ArenaReset,     symbol::ARENA_RESET),
+            (InternalRole::SharedAllocate, symbol::SHARED_ALLOC),
+            (InternalRole::SharedFree,     symbol::SHARED_FREE),
+            (InternalRole::RefcountInc,    symbol::REFCOUNT_INCREMENT),
+            (InternalRole::RefcountDec,    symbol::REFCOUNT_DECREMENT),
+        ];
+        for (role, sym) in runtime_roles {
+            m.internal_functions
+                .insert(*role, QualifiedName::new("", *sym));
+        }
+        m
     }
 
     /// Locate a function by its fully-qualified name. Returns
@@ -269,6 +316,17 @@ pub enum InternalRole {
     ArrayIndexSet,
     RangeExclusive,
     RangeInclusive,
+    // Runtime primitives exposed as internal roles so AbiResolver can
+    // route them through StdlibMetadata when a custom stdlib overrides them.
+    Throw,
+    Free,
+    ArenaAllocate,
+    ArenaReset,
+    SharedAllocate,
+    SharedFree,
+    RefcountInc,
+    RefcountDec,
+    FutureGet,
 }
 
 #[cfg(test)]

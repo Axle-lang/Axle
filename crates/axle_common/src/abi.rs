@@ -141,6 +141,10 @@ pub mod fn_name {
     // Concurrency functions
     pub const SPAWN: &str = "spawn";
     pub const FUTURE_GET: &str = "future_get";
+    /// Internal stdlib symbol for spawning a task (mangled via mod_path::CONCURRENT).
+    pub const SPAWN_TASK_INTERNAL: &str = "__spawn_task";
+    /// Internal stdlib symbol for awaiting a future (mangled via mod_path::CONCURRENT).
+    pub const FUTURE_GET_INTERNAL: &str = "__future_get";
 
     // Exception functions
     pub const THROW: &str = "throw";
@@ -157,6 +161,12 @@ pub mod fn_name {
     pub const F64_TO_STRING: &str = "axle_f64_to_string";
     pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
     pub const CHAR_TO_STRING: &str = "axle_char_to_string";
+
+    // Collection / range internal symbols (mangled via mod_path::COLLECTIONS).
+    pub const ARRAY_INDEX_GET: &str = "__array_index_get";
+    pub const ARRAY_INDEX_SET: &str = "__array_index_set";
+    pub const RANGE_EXCLUSIVE: &str = "__range_exclusive";
+    pub const RANGE_INCLUSIVE: &str = "__range_inclusive";
 
     // Memory/ownership functions
     pub const ARENA_ALLOCATE: &str = "arena_allocate";

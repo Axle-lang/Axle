@@ -8,8 +8,10 @@
 //! scaffolding is done.
 
 use super::HirCodegen;
+use crate::abi_resolver::AbiResolver;
 use crate::error::CodegenError;
-use axle_common::abi::{fn_name, mod_path, stdlib_symbol, symbol};
+use axle_common::abi::{fn_name, symbol};
+use axle_hir::stdlib_metadata::InternalRole;
 use axle_hir::{HirExpr, HirType};
 use crate::labels;
 use inkwell::values::BasicValueEnum;
@@ -91,10 +93,10 @@ fn emit_string_concat_pair<'ctx>(
     a: BasicValueEnum<'ctx>,
     b: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    // Audit §9.3 — every `+` of strings lowers into a call to
-    // `std/io::__string_concat`, whose mangled name is produced
-    // by the shared helper (single source of truth — §7).
-    let ffi_name = stdlib_symbol::mangle(mod_path::IO, fn_name::STRING_CONCAT_INTERNAL);
+    // Audit §9.3 / V3 Phase 4 — route through AbiResolver so a custom
+    // stdlib can override the symbol via StdlibMetadata::internal_functions.
+    let ffi_name = AbiResolver::new(&cg.stdlib_meta)
+        .resolve_internal(InternalRole::StringConcat)?;
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
 
     let fn_val = match cg.module.get_function(&ffi_name) {

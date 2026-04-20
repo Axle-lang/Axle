@@ -4,6 +4,7 @@
 //! native machine code. The public entry point is the [`Compiler`] builder.
 
 mod compiler;
+pub mod abi_resolver;
 pub mod binary;
 pub mod error;
 pub mod hir_codegen;
