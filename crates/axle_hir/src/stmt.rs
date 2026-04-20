@@ -192,6 +192,12 @@ pub enum HirStmtKind {
     /// inside a function body. Stored by its HirProgram index so the
     /// statement list stays shallow.
     NestedItem(NestedItemRef),
+
+    /// Sema emitted a diagnostic on this statement but kept the block
+    /// walkable for further error collection. Codegen must not see this
+    /// in a valid compilation — encountering it is an ICE analogous to
+    /// `HirExprKind::Error` (C-06 / V3.1 §33.2).
+    Error,
 }
 
 /// Pattern binding the iteration variable in a `for-of` / `for-in`.

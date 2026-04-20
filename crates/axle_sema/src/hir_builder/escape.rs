@@ -168,7 +168,7 @@ fn collect_stmt(stmt: &HirStmt, escaped: &mut HashSet<HirNodeId>) {
         HirStmtKind::Defer(inner) => collect_stmt(inner, escaped),
         HirStmtKind::Block(b) => collect_block(b, escaped),
         HirStmtKind::Break | HirStmtKind::Continue | HirStmtKind::Unset(_) => {}
-        HirStmtKind::NestedItem(_) => {}
+        HirStmtKind::NestedItem(_) | HirStmtKind::Error => {}
     }
 }
 

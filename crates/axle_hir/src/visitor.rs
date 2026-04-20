@@ -212,6 +212,7 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
         }
         HirStmtKind::Block(b) => v.visit_block(b),
         HirStmtKind::NestedItem(item) => v.visit_nested_item(item),
+        HirStmtKind::Error => {}
     }
 }
 
@@ -558,6 +559,7 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
         }
         HirStmtKind::Block(b) => v.visit_block(b),
         HirStmtKind::NestedItem(item) => v.visit_nested_item(item),
+        HirStmtKind::Error => {}
     }
 }
 

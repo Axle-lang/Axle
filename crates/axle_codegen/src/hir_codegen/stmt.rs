@@ -128,14 +128,18 @@ pub(super) fn lower<'ctx>(
         }
         HirStmtKind::Unset(_) => Ok(()),
         HirStmtKind::NestedItem(_) => Ok(()),
+        HirStmtKind::Error => Err(CodegenError::Internal {
+            message: "HirStmtKind::Error reached codegen — sema should have stopped compilation"
+                .into(),
+        }),
     }
 }
 
 fn lower_for_loop<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     init: Option<&HirStmt>,
-    condition: Option<&axle_hir::HirExpr>,
-    update: Option<&axle_hir::HirExpr>,
+    condition: Option<&HirExpr>,
+    update: Option<&HirExpr>,
     body: &HirBlock,
 ) -> Result<(), CodegenError> {
     if let Some(i) = init {
