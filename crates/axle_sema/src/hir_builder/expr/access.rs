@@ -1,9 +1,9 @@
 //! Member access and futures: `obj.field`, `obj?.field`,
 //! `future.await(timeout)`.
 //!
-//! `FieldAccess` lowers to `HirExprKind::Field` with placeholder
-//! `index` / `origin` IDs until the type table is populated — the
-//! receiver is still walked so children type correctly.
+//! `FieldAccess` lowers to `HirExprKind::Field` when the field is
+//! found in `ctx.field_layouts`; unknown fields emit a diagnostic and
+//! return `HirExpr::Error` (no sentinel `TypeId(0)` — C-06).
 //! `SafeFieldAccess` (the `?.` operator) has no dedicated HIR
 //! variant; it shares the same `Field` lowering for now. A later
 //! pass will desugar the null check properly.
@@ -23,13 +23,19 @@ pub fn field_access(
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
     let origin = receiver_type_id(&receiver.ty);
-    let (index, ty) = match origin.and_then(|id| lookup_field(ctx, id, field)) {
-        Some((idx, ty)) => (idx, ty),
+    // If the field isn't found on the receiver type, emit a diagnostic
+    // and return an error node immediately — no Field node with a
+    // sentinel TypeId(0) that would silently reach codegen (C-06).
+    let (index, ty, class_id) = match origin.and_then(|id| lookup_field(ctx, id, field)) {
+        Some((idx, ty)) => {
+            // origin is guaranteed Some here since lookup_field requires it.
+            (idx, ty, origin.unwrap())
+        }
         None => {
             let type_desc = origin
                 .map_or_else(|| "(non-object type)".to_string(), |id| format!("{:?}", id));
             ctx.err(SemanticError::field_not_found(&type_desc, field, span));
-            (0, HirType::Unit)
+            return ctx.make_error(span, HirType::Unit);
         }
     };
 
@@ -40,30 +46,28 @@ pub fn field_access(
     // contains its id). The last clause will become
     // `field.owner_module == ctx.current_module` once sema tracks
     // multi-module state (post-S.9).
-    if let Some(id) = origin {
-        if let Some(entry) = ctx
-            .field_layouts
-            .get(&id)
-            .and_then(|layout| layout.iter().find(|e| e.name == field))
-        {
-            if !is_field_visible_here(ctx, id, entry.visibility) {
-                ctx.err(crate::error::SemanticError::new(
-                    crate::error::ErrorCode::E0004,
-                    format!(
-                        "Cannot access field `{}` — it is `{:?}` and \
-                         its owning class was not declared in this module.",
-                        field, entry.visibility
-                    ),
-                    span,
-                ));
-            }
+    if let Some(entry) = ctx
+        .field_layouts
+        .get(&class_id)
+        .and_then(|layout| layout.iter().find(|e| e.name == field))
+    {
+        if !is_field_visible_here(ctx, class_id, entry.visibility) {
+            ctx.err(crate::error::SemanticError::new(
+                crate::error::ErrorCode::E0004,
+                format!(
+                    "Cannot access field `{}` — it is `{:?}` and \
+                     its owning class was not declared in this module.",
+                    field, entry.visibility
+                ),
+                span,
+            ));
         }
     }
 
     ctx.make_expr(span, ty, HirExprKind::Field {
         receiver: Box::new(receiver),
         index,
-        origin: origin.unwrap_or(TypeId::new(0)),
+        origin: class_id,
     })
 }
 
@@ -188,17 +192,13 @@ mod tests {
     }
 
     #[test]
-    fn field_access_without_layout_emits_error_and_uses_fallback_ids() {
-        // Receiver is an i32 literal; no user type means no layout.
-        // An error is emitted and the HIR node uses sentinel ids.
+    fn field_access_without_layout_emits_error_and_returns_error_node() {
+        // Receiver is an i32 literal — no user type, no layout.
+        // Now returns HirExpr::Error (not a Field node with sentinel ids).
         let mut ctx = SemaCtx::new();
         let obj = int(1);
         let e = field_access(&mut ctx, &obj, "x", sp());
-        let HirExprKind::Field { index, origin, .. } = e.kind else {
-            panic!("expected Field node");
-        };
-        assert_eq!(index, 0);
-        assert_eq!(origin.0, 0);
+        assert!(matches!(e.kind, HirExprKind::Error), "must return Error node");
         assert_eq!(ctx.errors.len(), 1, "field-not-found error must be emitted");
     }
 
