@@ -9,7 +9,7 @@
 
 use super::HirCodegen;
 use crate::error::CodegenError;
-use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
+use axle_common::abi::{fn_name, mod_path, stdlib_symbol, symbol};
 use axle_hir::{HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -368,14 +368,14 @@ pub(super) fn throw_stmt<'ctx>(
 ) -> Result<(), CodegenError> {
     let v = super::expr::lower(cg, value)?;
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
-    let throw_fn = match cg.module.get_function(fn_name::AXLE_THROW) {
+    let throw_fn = match cg.module.get_function(symbol::THROW) {
         Some(f) => f,
         None => {
             let fn_type = cg.context.void_type().fn_type(
                 &[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)],
                 false,
             );
-            cg.module.add_function(fn_name::AXLE_THROW, fn_type, None)
+            cg.module.add_function(symbol::THROW, fn_type, None)
         }
     };
     let arg = match v {

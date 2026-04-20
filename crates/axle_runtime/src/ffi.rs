@@ -300,29 +300,13 @@ pub extern "C" fn axle_char_to_string(out: *mut StringStruct, v: i32) {
 }
 
 // ============ Memory / Ownership ============
-
-/// arena_allocate(size) → *mut u8
-/// Simple bump allocator stub: delegates to malloc for MVP.
-#[no_mangle]
-pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
-    if size == 0 {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: size > 0; libc::malloc returns null on failure.
-    unsafe { libc::malloc(size) as *mut u8 }
-}
-
-/// arena_reset() — no-op for the malloc-backed MVP arena.
-#[no_mangle]
-pub extern "C" fn axle_arena_reset() {}
-
-/// refcount_increment(ptr) — no-op stub (refcounting deferred to Phase 05).
-#[no_mangle]
-pub extern "C" fn axle_refcount_increment(_ptr: *mut u8) {}
-
-/// refcount_decrement(ptr) — no-op stub (refcounting deferred to Phase 05).
-#[no_mangle]
-pub extern "C" fn axle_refcount_decrement(_ptr: *mut u8) {}
+// Real implementations live in axle_runtime::arena and axle_runtime::refcount.
+// Re-exported here for documentation coherence.
+pub use crate::arena::{axle_arena_allocate, axle_arena_reset};
+pub use crate::refcount::{
+    axle_refcount_increment, axle_refcount_decrement,
+    axle_shared_alloc, axle_shared_free,
+};
 
 // ============ Concurrency (stubs) ============
 

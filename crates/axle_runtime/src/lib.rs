@@ -3,7 +3,11 @@
 //! Provides runtime support for concurrent programs, memory management, and standard operations.
 
 #[allow(unsafe_code)]
+pub mod arena;
+#[allow(unsafe_code)]
 pub mod ffi;
+#[allow(unsafe_code)]
+pub mod refcount;
 
 /// Initialize the Axle runtime.
 pub fn init() {

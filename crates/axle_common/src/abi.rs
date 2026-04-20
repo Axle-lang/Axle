@@ -163,6 +163,8 @@ pub mod fn_name {
     pub const ARENA_RESET: &str = "arena_reset";
     pub const REFCOUNT_INCREMENT: &str = "refcount_increment";
     pub const REFCOUNT_DECREMENT: &str = "refcount_decrement";
+    pub const SHARED_ALLOC: &str = "shared_alloc";
+    pub const SHARED_FREE: &str = "shared_free";
 }
 
 /// LLVM symbol names (what the linker resolves to C implementations).
@@ -207,6 +209,8 @@ pub mod symbol {
     pub const ARENA_RESET: &str = "axle_arena_reset";
     pub const REFCOUNT_INCREMENT: &str = "axle_refcount_increment";
     pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";
+    pub const SHARED_ALLOC: &str = "axle_shared_alloc";
+    pub const SHARED_FREE: &str = "axle_shared_free";
 }
 
 /// Abstract LLVM parameter type independent of inkwell Context.
@@ -412,6 +416,19 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         axle_name: fn_name::REFCOUNT_DECREMENT,
         llvm_symbol: symbol::REFCOUNT_DECREMENT,
         params: &[ParamTy::Ptr],
+        ret: ReturnTy::I32,
+    },
+    // --- Shared (refcounted) allocation (2) ---
+    RuntimeFnDef {
+        axle_name: fn_name::SHARED_ALLOC,
+        llvm_symbol: symbol::SHARED_ALLOC,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::SHARED_FREE,
+        llvm_symbol: symbol::SHARED_FREE,
+        params: &[ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::Void,
     },
 ];
@@ -435,8 +452,8 @@ mod tests {
 
     #[test]
     fn test_runtime_functions_count() {
-        // Should always have exactly 23 runtime functions declared.
-        assert_eq!(RUNTIME_FUNCTIONS.len(), 24);
+        // 24 original + 2 shared alloc/free = 26 total.
+        assert_eq!(RUNTIME_FUNCTIONS.len(), 26);
     }
 
     #[test]
