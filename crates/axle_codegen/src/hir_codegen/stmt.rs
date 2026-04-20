@@ -461,9 +461,9 @@ fn lower_do_while<'ctx>(
     condition: &HirExpr,
 ) -> Result<(), CodegenError> {
     let function = current_function(cg)?;
-    let body_bb = cg.context.append_basic_block(function, "do.body");
-    let cond_bb = cg.context.append_basic_block(function, "do.cond");
-    let exit_bb = cg.context.append_basic_block(function, "do.exit");
+    let body_bb = cg.context.append_basic_block(function, labels::LL_DO_BODY);
+    let cond_bb = cg.context.append_basic_block(function, labels::LL_DO_COND);
+    let exit_bb = cg.context.append_basic_block(function, labels::LL_DO_EXIT);
 
     cg.builder.build_unconditional_branch(body_bb)?;
 

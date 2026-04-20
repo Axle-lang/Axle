@@ -233,7 +233,7 @@ fn runtime_alloc<'ctx>(
     // Cast size from i64 (LLVM `sizeof` gives a constant i64 expression).
     let size_i64 = cg
         .builder
-        .build_int_z_extend_or_bit_cast(size, i64_ty, "alloc.size")?;
+        .build_int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?;
     let call = cg.builder.build_call(alloc_fn, &[size_i64.into()], label)?;
     let ptr = call
         .try_as_basic_value()

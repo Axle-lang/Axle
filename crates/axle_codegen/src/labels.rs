@@ -55,6 +55,9 @@ pub const LL_FOR_EXIT: &str = "for.exit";
 pub const LL_FOR_BIND: &str = "for.bind";
 pub const LL_LOOP_BODY: &str = "loop.body";
 pub const LL_LOOP_EXIT: &str = "loop.exit";
+pub const LL_DO_BODY: &str = "do.body";
+pub const LL_DO_COND: &str = "do.cond";
+pub const LL_DO_EXIT: &str = "do.exit";
 pub const LL_SWITCH_EXIT: &str = "switch.exit";
 pub const LL_SWITCH_DEFAULT: &str = "switch.default";
 pub const LL_LOGIC_RHS: &str = "logic.rhs";
@@ -69,6 +72,7 @@ pub const LL_PRINTLN_NL: &str = "println.nl";
 
 // ── Assignment / lvalue ──────────────────────────────────────────────────────
 pub const LL_LV_IDX: &str = "lv.idx";
+pub const LL_ALLOC_SIZE: &str = "alloc.size";
 pub const LL_CPD_LOAD: &str = "cpd.load";
 pub const LL_ID_LOAD: &str = "id.load";
 pub const LL_ADDROF_TMP: &str = "addrof.tmp";
