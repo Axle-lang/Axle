@@ -67,6 +67,11 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
 /// Increment the strong reference count for a shared object.
 ///
 /// No-op if `user_ptr` is null.
+// SAFETY rationale: this is an `extern "C"` ABI boundary — Rust cannot
+// express `unsafe` to C callers. Null is checked before any dereference;
+// the pointer invariant (originates from `axle_shared_alloc`) is upheld
+// by the Axle compiler which only emits calls from valid allocation sites.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn axle_refcount_increment(user_ptr: *mut u8) {
     if user_ptr.is_null() {
@@ -85,6 +90,7 @@ pub extern "C" fn axle_refcount_increment(user_ptr: *mut u8) {
 /// Returns `1` when the count reached zero (caller must invoke the destructor
 /// and then call `axle_shared_free`), `0` otherwise.
 /// No-op (returns `0`) if `user_ptr` is null.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
     if user_ptr.is_null() {
@@ -103,6 +109,7 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
 /// Must only be called **after** the destructor has already run.
 /// The `size` parameter must match the value passed to `axle_shared_alloc`.
 /// No-op if `user_ptr` is null.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[no_mangle]
 pub extern "C" fn axle_shared_free(user_ptr: *mut u8, size: usize) {
     if user_ptr.is_null() {

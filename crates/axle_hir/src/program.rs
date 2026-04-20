@@ -244,7 +244,10 @@ impl HirProgram {
     pub fn class_base(&self, id: TypeId) -> Option<TypeId> {
         match self.types.get(id.0 as usize)?.1 {
             HirTypeDef::Class { base, .. } => base,
-            _ => None,
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Interface { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => None,
         }
     }
 

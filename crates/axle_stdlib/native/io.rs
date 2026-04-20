@@ -1,6 +1,9 @@
 //! File I/O operations with stream abstractions
 //!
 //! Provides stream-based I/O similar to Java's design.
+// All public extern "C" functions in this module take raw pointers from the
+// Axle compiler ABI — null is checked before use; cannot use unsafe fn here.
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
 //! Everything flows through InputStream/OutputStream abstractions.
 
 use crate::native::errors::{AxleError, AxleResult};

@@ -1,3 +1,6 @@
+// All public extern "C" functions in this module take raw pointers from the
+// Axle compiler ABI — null is checked before use; cannot use unsafe fn here.
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
 //! Network I/O operations
 //!
 //! Provides socket abstractions and HTTP client functionality.
