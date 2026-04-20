@@ -10,9 +10,8 @@
 //!   give us; until Pass 6 runs, every pointer is treated as owning.
 //! - `AxleType::Named { name, .. }` looks up the name in
 //!   `ctx.types_by_name` (populated by `build_hir`'s pre-pass).
-//!   A miss falls back to `HirType::User(TypeId::new(0))` so the
-//!   tree stays typed; legacy passes handle the "unknown type"
-//!   diagnostic.
+//!   A miss emits `E0014` (undefined type) and returns `HirType::Unit`
+//!   so the tree stays walkable without a silent sentinel.
 //! - `AxleType::Inferred` is a hard error — it must not reach HIR
 //!   construction.
 //! - `AxleType::Error` silently becomes `HirType::Unit`: the parser
@@ -88,10 +87,8 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
         }),
 
         // Look up the name in the top-level type table populated by
-        // `build_hir`'s pre-pass. An unknown name still builds a
-        // `User(TypeId(0))` — the caller's legacy passes will already
-        // have reported the underlying "unknown type" issue and our
-        // builder stays non-blocking.
+        // `build_hir`'s pre-pass. An unknown name emits E0014 and
+        // returns `HirType::Unit` so the rest of the tree stays walkable.
         //
         // Classes are reference types in Axle: `let c : Counter`
         // means "a pointer to a heap Counter", not an inline value.
@@ -102,7 +99,10 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
                 HirType::HeapOwned(Box::new(HirType::User(id)))
             }
             Some(id) => HirType::User(id),
-            None => HirType::User(TypeId::new(0)),
+            None => {
+                ctx.err(SemanticError::undefined_type(name, span));
+                HirType::Unit
+            }
         },
 
         AxleType::Inferred => {
@@ -245,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn named_unknown_falls_back_to_placeholder_type_id() {
+    fn named_unknown_emits_e0014_and_returns_unit() {
         let mut c = ctx();
         let r = resolve_type(
             &mut c,
@@ -255,7 +255,11 @@ mod tests {
             },
             sp(),
         );
-        assert_eq!(r, HirType::User(TypeId::new(0)));
+        assert_eq!(r, HirType::Unit, "unknown type must resolve to Unit");
+        assert!(
+            !c.errors.is_empty(),
+            "E0014 must have been emitted for unknown type"
+        );
     }
 
     #[test]

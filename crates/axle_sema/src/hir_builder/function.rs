@@ -24,6 +24,7 @@ use axle_ast::statement::Block as AstBlock;
 use axle_ast::OwnershipKind;
 use axle_common::Span;
 use axle_hir::{naming, FunctionId, HirFunction, HirParameter, HirType, TypeId};
+use crate::SemanticError;
 
 /// Lower one AST `Parameter` into a `HirParameter` and register
 /// it in the current scope frame. Shared by `convert`,
@@ -182,11 +183,15 @@ pub fn convert_constructor(
     ctx.current_locals.clear();
     ctx.reset_function_ids();
 
-    let class_type_id = ctx
-        .types_by_name
-        .get(class_name)
-        .copied()
-        .unwrap_or(TypeId::new(0));
+    let class_type_id = match ctx.types_by_name.get(class_name).copied() {
+        Some(id) => id,
+        None => {
+            ctx.err(SemanticError::undefined_type(class_name, span));
+            // Emit a zero-sentinel only after the diagnostic so downstream
+            // lowering can continue without a second panic (Phase 5).
+            TypeId::new(0)
+        }
+    };
     let self_id = ctx.alloc_param_id();
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_type_id)));
     ctx.scope.declare(
