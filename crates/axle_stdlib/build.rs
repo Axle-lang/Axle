@@ -488,7 +488,7 @@ fn parse_axle_file(path: &Path) -> Result<Option<axle_hir::HirProgram>, String> 
         .map_err(|errs| format!("lex errors: {:?}", errs))?;
     let program = axle_parser::parse(tokens)
         .map_err(|errs| format!("parse errors: {:?}", errs))?;
-    let typed = axle_sema::analyze(&program).map_err(|errs| {
+    let typed = axle_sema::analyze_stdlib_module(&program).map_err(|errs| {
         let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
         format!(
             "sema errors ({} total, first {}):\n    {}",

@@ -112,7 +112,10 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     // so stdlib bodies can call them. The "every symbol mangled"
     // invariant only applies to stdlib-originated functions.
     // `__axle_throw` is the canonical runtime symbol (axle_common::abi::symbol::THROW).
-    const RUNTIME_EXTERNS: &[&str] = &["printf", "free", "__axle_throw"];
+    // Runtime helpers declared as externs by the HIR codegen so stdlib
+    // bodies can call them. `malloc` comes from build_malloc (heap alloc);
+    // the others are libc + axle runtime.
+    const RUNTIME_EXTERNS: &[&str] = &["printf", "free", "malloc", "__axle_throw"];
     let bad: Vec<&String> = fns
         .iter()
         .filter(|n| {

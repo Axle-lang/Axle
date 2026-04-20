@@ -100,7 +100,12 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
             }
             Some(id) => HirType::User(id),
             None => {
-                ctx.err(SemanticError::undefined_type(name, span));
+                // Stdlib files reference implicit exception types (IOException, …)
+                // that are not declared as classes in the same file. Suppress E0014
+                // there; user code always sees the diagnostic.
+                if !ctx.is_stdlib_module {
+                    ctx.err(SemanticError::undefined_type(name, span));
+                }
                 HirType::Unit
             }
         },

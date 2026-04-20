@@ -59,11 +59,35 @@ pub fn build_hir(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
 /// instead of the inline fallback. Used by the CLI once it
 /// loads the real `stdlib_meta.bin` emitted by the stdlib's
 /// build pipeline (audit §6.4).
+///
+/// Takes `&StdlibMetadata` so callers do not need to pre-clone when
+/// they also store the metadata elsewhere (audit V3 Phase 10).
 pub fn build_hir_with_stdlib(
     ast: &Program,
-    metadata: axle_hir::stdlib_metadata::StdlibMetadata,
+    metadata: &axle_hir::stdlib_metadata::StdlibMetadata,
 ) -> Result<HirProgram, Vec<SemanticError>> {
-    build_with_ctx(ast, SemaCtx::with_stdlib_metadata(metadata))
+    build_with_ctx(ast, SemaCtx::with_stdlib_metadata(metadata.clone()))
+}
+
+/// Variant of [`build_hir`] used when compiling a stdlib `.axle` source.
+/// Sets `is_stdlib_module = true` in the `SemaCtx` so E0014 is not emitted
+/// for exception types like `IOException` that are "implicit" in stdlib
+/// (referenced in `throws` clauses but not declared as classes in the same file).
+pub fn build_hir_for_stdlib(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
+    let mut ctx = SemaCtx::new();
+    ctx.is_stdlib_module = true;
+    build_with_ctx(ast, ctx)
+}
+
+/// Combination of [`build_hir_for_stdlib`] and [`build_hir_with_stdlib`]:
+/// stdlib context + real `StdlibMetadata`.
+pub fn build_hir_for_stdlib_with_metadata(
+    ast: &Program,
+    metadata: &axle_hir::stdlib_metadata::StdlibMetadata,
+) -> Result<HirProgram, Vec<SemanticError>> {
+    let mut ctx = SemaCtx::with_stdlib_metadata(metadata.clone());
+    ctx.is_stdlib_module = true;
+    build_with_ctx(ast, ctx)
 }
 
 fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<SemanticError>> {
@@ -105,7 +129,7 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
                 // The stdlib itself is allowed (the prelude lives
                 // inside it).
                 if !ctx.is_stdlib_module && ctx.prelude_has(&f.name) {
-                    ctx.err(crate::error::SemanticError::new(
+                    ctx.err(SemanticError::new(
                         crate::error::ErrorCode::E0003,
                         format!(
                             "`{}` is a reserved prelude function name and \

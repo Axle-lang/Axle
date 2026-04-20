@@ -82,6 +82,12 @@ pub struct Analyzer {
     /// injected (typical unit-test setup); import validation is
     /// skipped in that case.
     pub(crate) stdlib_meta: Option<axle_hir::stdlib_metadata::StdlibMetadata>,
+    /// True when compiling a stdlib `.axle` source file. Suppresses
+    /// the E0014 diagnostic in the HIR builder for exception types
+    /// like `IOException` that are "implicit" in stdlib modules
+    /// (declared semantically but not as explicit class declarations
+    /// in the same file). User code always has this false.
+    pub(crate) is_stdlib_module: bool,
 }
 
 impl Analyzer {
@@ -110,6 +116,7 @@ impl Analyzer {
             field_resolution: FieldResolution::new(),
             ownership_map: OwnershipMap::new(),
             stdlib_meta: None,
+            is_stdlib_module: false,
         })
     }
 
@@ -304,11 +311,15 @@ impl Analyzer {
     ) -> SemanticResult<TypedProgram> {
         // Pin the metadata on `self` so the legacy passes (notably
         // `imports::collect_stdlib_import`) can validate module
-        // names against the embedded catalog. A clone keeps the
-        // HIR-builder invocation below independent — it still owns
-        // its own copy.
-        self.stdlib_meta = metadata.clone();
+        // names against the embedded catalog.
+        if let Some(ref m) = metadata {
+            self.stdlib_meta = Some(m.clone());
+        }
 
+        // Clone needed: legacy passes mutate the AST (synthesize_class_members
+        // appends synthetic FunctionDecls) while callers keep the original.
+        // Once TypedProgram no longer holds the Program (Phase 13), the public
+        // API can take Program by value and this clone disappears (audit V3 §10).
         let mut program = program.clone();
 
         self.collect_declarations(&program)?;
@@ -326,9 +337,18 @@ impl Analyzer {
             // HIR (Phase 7+). Once the HIR builder is generic-aware, the
             // `.ok()` here becomes a real propagation (audit V3 Phase 6
             // deferred until generics are supported).
-            let hir = match metadata {
-                Some(m) => crate::hir_builder::build_hir_with_stdlib(&program, m).ok(),
-                None => crate::hir_builder::build_hir(&program).ok(),
+            // build_hir_with_stdlib takes &StdlibMetadata so we reference
+            // the already-stored copy instead of taking ownership from `metadata`.
+            let hir = if self.is_stdlib_module {
+                match &self.stdlib_meta {
+                    Some(m) => crate::hir_builder::build_hir_for_stdlib_with_metadata(&program, m).ok(),
+                    None => crate::hir_builder::build_hir_for_stdlib(&program).ok(),
+                }
+            } else {
+                match &self.stdlib_meta {
+                    Some(m) => crate::hir_builder::build_hir_with_stdlib(&program, m).ok(),
+                    None => crate::hir_builder::build_hir(&program).ok(),
+                }
             };
             let tp = TypedProgram::new(program);
             Ok(match hir {

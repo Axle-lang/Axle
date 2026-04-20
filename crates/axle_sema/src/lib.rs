@@ -59,3 +59,13 @@ pub fn analyze_with_stdlib(
     let mut analyzer = Analyzer::new()?;
     analyzer.analyze_with_stdlib(program, metadata)
 }
+
+/// Analyze a stdlib `.axle` source file. Behaves like [`analyze`] except the
+/// HIR builder suppresses E0014 for implicit exception types (IOException, …)
+/// that are referenced in `throws` clauses but not declared in the same file.
+/// Call this from the `axle_stdlib` build script instead of [`analyze`].
+pub fn analyze_stdlib_module(program: &Program) -> SemanticResult<TypedProgram> {
+    let mut analyzer = Analyzer::new()?;
+    analyzer.is_stdlib_module = true;
+    analyzer.analyze(program)
+}
