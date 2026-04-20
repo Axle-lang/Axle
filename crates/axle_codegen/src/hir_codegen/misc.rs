@@ -125,45 +125,40 @@ fn emit_string_concat_pair<'ctx>(
         .unwrap_or_else(|| ptr_ty.const_null().into()))
 }
 
-/// `spawn e` / `async { block }` / `future.await` — placeholder
-/// returning a zero pointer (the future's opaque handle). Real
-/// scheduler hookup comes with runtime linking.
+/// `spawn e` — concurrency not yet lowered (audit V3 Phase 9).
+///
+/// Returning a silent null would let concurrency-heavy programs compile
+/// and silently produce wrong results. An explicit error is surfaced
+/// instead so callers know the feature boundary.
 pub(super) fn spawn<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
-    inner: &HirExpr,
+    _cg: &mut HirCodegen<'ctx>,
+    _inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let _ = super::expr::lower(cg, inner)?;
-    Ok(cg
-        .context
-        .ptr_type(inkwell::AddressSpace::default())
-        .const_null()
-        .into())
+    Err(CodegenError::Unsupported {
+        feature: "spawn — concurrency lowering not yet implemented (Phase 11)".into(),
+    })
 }
 
+/// `async { block }` — async blocks not yet lowered (audit V3 Phase 9).
 pub(super) fn async_block<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
-    block: &axle_hir::HirBlock,
+    _cg: &mut HirCodegen<'ctx>,
+    _block: &axle_hir::HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    super::stmt::lower_block(cg, block)?;
-    Ok(cg
-        .context
-        .ptr_type(inkwell::AddressSpace::default())
-        .const_null()
-        .into())
+    Err(CodegenError::Unsupported {
+        feature: "async block — concurrency lowering not yet implemented (Phase 11)".into(),
+    })
 }
 
+/// `future.await` — await not yet lowered (audit V3 Phase 9).
 pub(super) fn await_expr<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
-    future: &HirExpr,
-    timeout: Option<&HirExpr>,
-    result_ty: &HirType,
+    _cg: &mut HirCodegen<'ctx>,
+    _future: &HirExpr,
+    _timeout: Option<&HirExpr>,
+    _result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let _ = super::expr::lower(cg, future)?;
-    if let Some(t) = timeout {
-        let _ = super::expr::lower(cg, t)?;
-    }
-    let ty = cg.type_mapper.map(result_ty)?;
-    Ok(cg.zero_of(ty))
+    Err(CodegenError::Unsupported {
+        feature: "await — concurrency lowering not yet implemented (Phase 11)".into(),
+    })
 }
 
 /// `x is T` — placeholder returns `i1 false`. Real RTTI comes when
@@ -289,14 +284,16 @@ pub(super) fn match_expr<'ctx>(
 /// `Lambda(LambdaId)` — placeholder: return a null pointer.
 /// Real lambda lowering walks `HirProgram.lambdas[id]` and emits
 /// an LLVM function plus a closure struct.
+/// Lambda expressions not yet lowered (audit V3 Phase 9).
+///
+/// A silent null pointer here would be indistinguishable from a valid
+/// function pointer at runtime, hiding the missing feature.
 pub(super) fn lambda<'ctx>(
-    cg: &HirCodegen<'ctx>,
+    _cg: &HirCodegen<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Ok(cg
-        .context
-        .ptr_type(inkwell::AddressSpace::default())
-        .const_null()
-        .into())
+    Err(CodegenError::Unsupported {
+        feature: "lambda — closure lowering not yet implemented".into(),
+    })
 }
 
 /// `free(expr)` statement — emits a real `free(ptr)` call to the
