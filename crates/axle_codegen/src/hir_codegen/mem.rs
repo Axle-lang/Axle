@@ -132,7 +132,7 @@ pub(super) fn heap_alloc<'ctx>(
     let ptr = cg
         .builder
         .build_malloc(st.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
-    cg.builder.build_store(ptr, st.const_zero())?;
+    cg.emit_memset_zero(ptr, st)?;
     invoke_ctor(cg, ty, ptr, args)?;
     Ok(ptr.into())
 }
@@ -148,7 +148,7 @@ pub(super) fn stack_alloc<'ctx>(
     let alloca = cg
         .builder
         .build_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?;
-    cg.builder.build_store(alloca, st.const_zero())?;
+    cg.emit_memset_zero(alloca, st)?;
     invoke_ctor(cg, ty, alloca, args)?;
     Ok(alloca.into())
 }
@@ -242,7 +242,7 @@ fn runtime_alloc<'ctx>(
             message: format!("runtime allocator `{}` returned void", runtime_sym),
         })?
         .into_pointer_value();
-    cg.builder.build_store(ptr, st.const_zero())?;
+    cg.emit_memset_zero(ptr, st)?;
     Ok(ptr)
 }
 

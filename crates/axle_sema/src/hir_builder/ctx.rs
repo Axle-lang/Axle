@@ -16,8 +16,8 @@ use super::scope::ScopeEnv;
 use crate::SemanticError;
 use axle_hir::stdlib_metadata::{HirFunctionExport, InternalRole, StdlibMetadata};
 use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirType, LocalId,
-    MethodId, ParamId, StringId, TypeId,
+    FunctionId, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+    HirType, LocalId, MethodId, ParamId, StringId, TypeId,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -228,6 +228,13 @@ impl SemaCtx {
     /// lowered (undefined type, missing symbol, …).
     pub fn make_error(&mut self, span: axle_common::Span, ty: HirType) -> HirExpr {
         HirExpr::error(self.alloc_hir_node_id(), span, ty)
+    }
+
+    /// Convenience: wrap a `HirStmtKind` with a span into a `HirStmt`.
+    /// Parallel to `make_expr` — removes the recurring `HirStmt::new(kind, span)`
+    /// boilerplate at call sites (C-14 / §22.3).
+    pub fn make_stmt(&self, span: axle_common::Span, kind: HirStmtKind) -> HirStmt {
+        HirStmt::new(kind, span)
     }
 
     /// Look up a type by name, emitting `E0009` and returning

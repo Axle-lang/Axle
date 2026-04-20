@@ -184,6 +184,19 @@ impl<'ctx> HirCodegen<'ctx> {
         }
     }
 
+    /// Zero-initialise a pointer target via a single `store`.
+    /// Equivalent to `memset(ptr, 0, sizeof(*ptr))` for LLVM structs.
+    /// Used by all four alloc paths before invoking the constructor
+    /// (audit §22.4 — centralise the pattern).
+    pub(crate) fn emit_memset_zero(
+        &mut self,
+        ptr: PointerValue<'ctx>,
+        st: inkwell::types::StructType<'ctx>,
+    ) -> Result<(), CodegenError> {
+        self.builder.build_store(ptr, st.const_zero())?;
+        Ok(())
+    }
+
     /// Three-pass compilation mirroring the AST codegen's shape:
     /// 1. (future) declare user types.
     /// 2. declare every function signature.
