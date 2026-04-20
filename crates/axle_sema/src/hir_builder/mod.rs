@@ -103,7 +103,10 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
         // and grounds them in the HIR itself (audit V3 §15).
         escape::promote_stack_allocations(&mut ctx.program);
         #[cfg(debug_assertions)]
-        ctx.program.assert_well_formed();
+        {
+            ctx.program.assert_well_formed();
+            ctx.program.validate_references();
+        }
         Ok(ctx.program)
     } else {
         Err(errors)

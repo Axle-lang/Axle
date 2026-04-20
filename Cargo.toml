@@ -47,11 +47,10 @@ opt-level = 0
 [profile.test]
 opt-level = 1
 
-# Workspace-wide lints. Strict on `unsafe` and the easy wins, `warn`
-# (not `deny`) on the wildcards until the §H2 audit cleanup lands.
+# Workspace-wide lints. Strict on `unsafe` and wildcards (§H2 audit completed).
 [workspace.lints.clippy]
-wildcard_enum_match_arm = "warn"
-match_wildcard_for_single_variants = "warn"
+wildcard_enum_match_arm = "deny"
+match_wildcard_for_single_variants = "deny"
 
 [workspace.lints.rust]
 unreachable_patterns = "deny"
