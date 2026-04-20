@@ -319,15 +319,13 @@ impl Analyzer {
         self.run_ownership_pass(&program)?;
 
         if self.errors.is_empty() {
-            // P.9 — build the HIR alongside the legacy maps. This is
-            // strictly additive today: the HIR builder can still
-            // flag identifiers it doesn't know how to resolve
-            // (globals, fields, methods) because those resolvers
-            // are slated for follow-up sessions. We therefore drop
-            // builder diagnostics for now — the legacy passes stay
-            // the source of truth for error reporting. Once name
-            // resolution in the builder is complete, the drop will
-            // be replaced by error propagation.
+            // P.9 — build the HIR alongside the legacy maps. HIR builder
+            // errors are intentionally not propagated yet: the builder
+            // emits E0014 for generic type parameters (T, K, V …) that
+            // the type table doesn't know about until generics land in the
+            // HIR (Phase 7+). Once the HIR builder is generic-aware, the
+            // `.ok()` here becomes a real propagation (audit V3 Phase 6
+            // deferred until generics are supported).
             let hir = match metadata {
                 Some(m) => crate::hir_builder::build_hir_with_stdlib(&program, m).ok(),
                 None => crate::hir_builder::build_hir(&program).ok(),
