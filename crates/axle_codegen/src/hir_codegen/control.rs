@@ -9,11 +9,6 @@ use crate::error::CodegenError;
 use axle_hir::{HirBlock, HirExpr, HirType};
 use inkwell::values::{BasicValue, BasicValueEnum};
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
 pub(super) fn ternary<'ctx>(
     cg: &mut HirCodegen<'ctx>,
@@ -56,28 +51,28 @@ fn diamond<'ctx>(
 
     cg.builder
         .build_conditional_branch(c, then_bb, else_bb)
-        .map_err(llvm_err)?;
+        ?;
 
     cg.builder.position_at_end(then_bb);
     let t_val = super::expr::lower(cg, then_expr)?;
     let t_exit = cg.builder.get_insert_block().unwrap();
     cg.builder
         .build_unconditional_branch(merge_bb)
-        .map_err(llvm_err)?;
+        ?;
 
     cg.builder.position_at_end(else_bb);
     let e_val = super::expr::lower(cg, else_expr)?;
     let e_exit = cg.builder.get_insert_block().unwrap();
     cg.builder
         .build_unconditional_branch(merge_bb)
-        .map_err(llvm_err)?;
+        ?;
 
     cg.builder.position_at_end(merge_bb);
     let ty = cg.type_mapper.map(result_ty)?;
     let phi = cg
         .builder
         .build_phi(ty, labels::LL_IFX_PHI)
-        .map_err(llvm_err)?;
+        ?;
     phi.add_incoming(&[
         (&t_val as &dyn BasicValue<'ctx>, t_exit),
         (&e_val as &dyn BasicValue<'ctx>, e_exit),

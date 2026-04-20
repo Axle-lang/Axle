@@ -11,11 +11,6 @@ use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, UnaryOp};
 use inkwell::values::{BasicValueEnum, FloatValue, IntValue};
 use inkwell::{FloatPredicate, IntPredicate};
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
 /// Lower an arithmetic binary op. Dispatches on whether both
 /// operands are floats; integer ops use signed semantics.
@@ -47,11 +42,11 @@ fn arith_int<'ctx>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let b = &cg.builder;
     Ok(match op {
-        ArithOp::Add => b.build_int_add(l, r, "add").map_err(llvm_err)?,
-        ArithOp::Sub => b.build_int_sub(l, r, "sub").map_err(llvm_err)?,
-        ArithOp::Mul => b.build_int_mul(l, r, "mul").map_err(llvm_err)?,
-        ArithOp::Div => b.build_int_signed_div(l, r, "sdiv").map_err(llvm_err)?,
-        ArithOp::Mod => b.build_int_signed_rem(l, r, "srem").map_err(llvm_err)?,
+        ArithOp::Add => b.build_int_add(l, r, "add")?,
+        ArithOp::Sub => b.build_int_sub(l, r, "sub")?,
+        ArithOp::Mul => b.build_int_mul(l, r, "mul")?,
+        ArithOp::Div => b.build_int_signed_div(l, r, "sdiv")?,
+        ArithOp::Mod => b.build_int_signed_rem(l, r, "srem")?,
     })
 }
 
@@ -63,11 +58,11 @@ fn arith_float<'ctx>(
 ) -> Result<FloatValue<'ctx>, CodegenError> {
     let b = &cg.builder;
     Ok(match op {
-        ArithOp::Add => b.build_float_add(l, r, "fadd").map_err(llvm_err)?,
-        ArithOp::Sub => b.build_float_sub(l, r, "fsub").map_err(llvm_err)?,
-        ArithOp::Mul => b.build_float_mul(l, r, "fmul").map_err(llvm_err)?,
-        ArithOp::Div => b.build_float_div(l, r, "fdiv").map_err(llvm_err)?,
-        ArithOp::Mod => b.build_float_rem(l, r, "frem").map_err(llvm_err)?,
+        ArithOp::Add => b.build_float_add(l, r, "fadd")?,
+        ArithOp::Sub => b.build_float_sub(l, r, "fsub")?,
+        ArithOp::Mul => b.build_float_mul(l, r, "fmul")?,
+        ArithOp::Div => b.build_float_div(l, r, "fdiv")?,
+        ArithOp::Mod => b.build_float_rem(l, r, "frem")?,
     })
 }
 
@@ -98,7 +93,7 @@ pub(super) fn cmp<'ctx>(
                 r.into_float_value(),
                 "fcmp",
             )
-            .map_err(llvm_err)?
+            ?
             .into())
     } else {
         let pred = match op {
@@ -112,7 +107,7 @@ pub(super) fn cmp<'ctx>(
         Ok(cg
             .builder
             .build_int_compare(pred, l.into_int_value(), r.into_int_value(), "icmp")
-            .map_err(llvm_err)?
+            ?
             .into())
     }
 }
@@ -128,11 +123,11 @@ pub(super) fn bit<'ctx>(
     let r = super::expr::lower(cg, rhs)?.into_int_value();
     let b = &cg.builder;
     Ok(match op {
-        BitOp::And => b.build_and(l, r, "and").map_err(llvm_err)?.into(),
-        BitOp::Or => b.build_or(l, r, "or").map_err(llvm_err)?.into(),
-        BitOp::Xor => b.build_xor(l, r, "xor").map_err(llvm_err)?.into(),
-        BitOp::Shl => b.build_left_shift(l, r, "shl").map_err(llvm_err)?.into(),
-        BitOp::Shr => b.build_right_shift(l, r, true, "ashr").map_err(llvm_err)?.into(),
+        BitOp::And => b.build_and(l, r, "and")?.into(),
+        BitOp::Or => b.build_or(l, r, "or")?.into(),
+        BitOp::Xor => b.build_xor(l, r, "xor")?.into(),
+        BitOp::Shl => b.build_left_shift(l, r, "shl")?.into(),
+        BitOp::Shr => b.build_right_shift(l, r, true, "ashr")?.into(),
     })
 }
 
@@ -148,21 +143,21 @@ pub(super) fn unary<'ctx>(
         UnaryOp::Neg => {
             if is_float(result_ty) {
                 b.build_float_neg(v.into_float_value(), "fneg")
-                    .map_err(llvm_err)?
+                    ?
                     .into()
             } else {
                 b.build_int_neg(v.into_int_value(), "neg")
-                    .map_err(llvm_err)?
+                    ?
                     .into()
             }
         }
         UnaryOp::LogicalNot => b
             .build_not(v.into_int_value(), "lnot")
-            .map_err(llvm_err)?
+            ?
             .into(),
         UnaryOp::BitNot => b
             .build_not(v.into_int_value(), "bnot")
-            .map_err(llvm_err)?
+            ?
             .into(),
     })
 }

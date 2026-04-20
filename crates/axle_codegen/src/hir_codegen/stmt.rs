@@ -147,18 +147,14 @@ fn lower_for_loop<'ctx>(
     let update_bb = cg.context.append_basic_block(function, labels::LL_FOR_UPDATE);
     let exit_bb = cg.context.append_basic_block(function, labels::LL_FOR_EXIT);
 
-    cg.builder
-        .build_unconditional_branch(header_bb)
-        .map_err(llvm_err)?;
+    cg.builder.build_unconditional_branch(header_bb)?;
 
     cg.builder.position_at_end(header_bb);
     let cond = match condition {
         Some(c) => expr::lower(cg, c)?.into_int_value(),
         None => cg.context.bool_type().const_int(1, false),
     };
-    cg.builder
-        .build_conditional_branch(cond, body_bb, exit_bb)
-        .map_err(llvm_err)?;
+    cg.builder.build_conditional_branch(cond, body_bb, exit_bb)?;
 
     cg.builder.position_at_end(body_bb);
     cg.loop_stack.push(LoopContext {
@@ -168,19 +164,14 @@ fn lower_for_loop<'ctx>(
     lower_block(cg, body)?;
     cg.loop_stack.pop();
     if !current_block_is_terminated(cg) {
-        cg.builder
-            .build_unconditional_branch(update_bb)
-            .map_err(llvm_err)?;
+        cg.builder.build_unconditional_branch(update_bb)?;
     }
 
     cg.builder.position_at_end(update_bb);
     if let Some(u) = update {
         let _ = expr::lower(cg, u)?;
     }
-    cg.builder
-        .build_unconditional_branch(header_bb)
-        .map_err(llvm_err)?;
-
+    cg.builder.build_unconditional_branch(header_bb)?;
     cg.builder.position_at_end(exit_bb);
     Ok(())
 }
@@ -204,13 +195,8 @@ fn bind_for_pattern<'ctx>(
         if cg.locals.contains_key(&id) {
             continue;
         }
-        let alloca = cg
-            .builder
-            .build_alloca(elem_ty, labels::LL_FOR_BIND)
-            .map_err(llvm_err)?;
-        cg.builder
-            .build_store(alloca, elem_ty.const_zero())
-            .map_err(llvm_err)?;
+        let alloca = cg.builder.build_alloca(elem_ty, labels::LL_FOR_BIND)?;
+        cg.builder.build_store(alloca, elem_ty.const_zero())?;
         cg.locals.insert(id, alloca);
     }
     Ok(())
@@ -223,9 +209,7 @@ fn lower_degenerate_loop<'ctx>(
     let function = current_function(cg)?;
     let body_bb = cg.context.append_basic_block(function, labels::LL_LOOP_BODY);
     let exit_bb = cg.context.append_basic_block(function, labels::LL_LOOP_EXIT);
-    cg.builder
-        .build_unconditional_branch(body_bb)
-        .map_err(llvm_err)?;
+    cg.builder.build_unconditional_branch(body_bb)?;
     cg.builder.position_at_end(body_bb);
     cg.loop_stack.push(LoopContext {
         continue_block: exit_bb,
@@ -234,9 +218,7 @@ fn lower_degenerate_loop<'ctx>(
     lower_block(cg, body)?;
     cg.loop_stack.pop();
     if !current_block_is_terminated(cg) {
-        cg.builder
-            .build_unconditional_branch(exit_bb)
-            .map_err(llvm_err)?;
+        cg.builder.build_unconditional_branch(exit_bb)?;
     }
     cg.builder.position_at_end(exit_bb);
     Ok(())
@@ -267,17 +249,13 @@ fn lower_switch<'ctx>(
         }
     }
 
-    cg.builder
-        .build_switch(v, default_bb, &case_values)
-        .map_err(llvm_err)?;
+    cg.builder.build_switch(v, default_bb, &case_values)?;
 
     for (bb, c) in case_blocks.iter().zip(cases.iter()) {
         cg.builder.position_at_end(*bb);
         lower_block(cg, &c.body)?;
         if !current_block_is_terminated(cg) {
-            cg.builder
-                .build_unconditional_branch(exit_bb)
-                .map_err(llvm_err)?;
+            cg.builder.build_unconditional_branch(exit_bb)?;
         }
     }
 
@@ -286,9 +264,7 @@ fn lower_switch<'ctx>(
         lower_block(cg, d)?;
     }
     if !current_block_is_terminated(cg) {
-        cg.builder
-            .build_unconditional_branch(exit_bb)
-            .map_err(llvm_err)?;
+        cg.builder.build_unconditional_branch(exit_bb)?;
     }
 
     cg.builder.position_at_end(exit_bb);
@@ -345,17 +321,11 @@ fn lower_variable_decl<'ctx>(
     Ok(())
 }
 
-fn current_block_is_terminated<'ctx>(cg: &HirCodegen<'ctx>) -> bool {
+fn current_block_is_terminated(cg: &HirCodegen) -> bool {
     cg.builder
         .get_insert_block()
         .and_then(|b| b.get_terminator())
         .is_some()
-}
-
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
 }
 
 fn current_function<'ctx>(cg: &HirCodegen<'ctx>) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
@@ -381,17 +351,13 @@ fn lower_if<'ctx>(
     let else_bb = cg.context.append_basic_block(function, labels::LL_IF_ELSE);
     let merge_bb = cg.context.append_basic_block(function, labels::LL_IF_MERGE);
 
-    cg.builder
-        .build_conditional_branch(cond, then_bb, else_bb)
-        .map_err(llvm_err)?;
+    cg.builder.build_conditional_branch(cond, then_bb, else_bb)?;
 
     // then
     cg.builder.position_at_end(then_bb);
     lower_block(cg, then_block)?;
     if !current_block_is_terminated(cg) {
-        cg.builder
-            .build_unconditional_branch(merge_bb)
-            .map_err(llvm_err)?;
+        cg.builder.build_unconditional_branch(merge_bb)?;
     }
 
     // else / else-if
@@ -402,9 +368,7 @@ fn lower_if<'ctx>(
         lower(cg, ei)?;
     }
     if !current_block_is_terminated(cg) {
-        cg.builder
-            .build_unconditional_branch(merge_bb)
-            .map_err(llvm_err)?;
+        cg.builder.build_unconditional_branch(merge_bb)?;
     }
 
     // merge — leave the builder positioned at it even if both
@@ -416,9 +380,7 @@ fn lower_if<'ctx>(
     if then_is_dead(cg, then_bb, else_bb, merge_bb) {
         // Both predecessors terminated with return/branch elsewhere;
         // we still need merge terminated so the function verifies.
-        cg.builder
-            .build_unreachable()
-            .map_err(llvm_err)?;
+        cg.builder.build_unreachable()?;
     }
     Ok(())
 }
@@ -466,16 +428,12 @@ fn lower_while<'ctx>(
     let exit_bb = cg.context.append_basic_block(function, labels::LL_WHILE_EXIT);
 
     // Jump from the current block into the header.
-    cg.builder
-        .build_unconditional_branch(header_bb)
-        .map_err(llvm_err)?;
+    cg.builder.build_unconditional_branch(header_bb)?;
 
     // Header: evaluate cond, branch to body or exit.
     cg.builder.position_at_end(header_bb);
     let cond = expr::lower(cg, condition)?.into_int_value();
-    cg.builder
-        .build_conditional_branch(cond, body_bb, exit_bb)
-        .map_err(llvm_err)?;
+    cg.builder.build_conditional_branch(cond, body_bb, exit_bb)?;
 
     // Body — push loop context so break/continue resolve.
     cg.builder.position_at_end(body_bb);
@@ -486,9 +444,7 @@ fn lower_while<'ctx>(
     lower_block(cg, body)?;
     cg.loop_stack.pop();
     if !current_block_is_terminated(cg) {
-        cg.builder
-            .build_unconditional_branch(header_bb)
-            .map_err(llvm_err)?;
+        cg.builder.build_unconditional_branch(header_bb)?;
     }
 
     cg.builder.position_at_end(exit_bb);
@@ -505,9 +461,7 @@ fn lower_do_while<'ctx>(
     let cond_bb = cg.context.append_basic_block(function, "do.cond");
     let exit_bb = cg.context.append_basic_block(function, "do.exit");
 
-    cg.builder
-        .build_unconditional_branch(body_bb)
-        .map_err(llvm_err)?;
+    cg.builder.build_unconditional_branch(body_bb)?;
 
     cg.builder.position_at_end(body_bb);
     cg.loop_stack.push(LoopContext {
@@ -517,28 +471,22 @@ fn lower_do_while<'ctx>(
     lower_block(cg, body)?;
     cg.loop_stack.pop();
     if !current_block_is_terminated(cg) {
-        cg.builder
-            .build_unconditional_branch(cond_bb)
-            .map_err(llvm_err)?;
+        cg.builder.build_unconditional_branch(cond_bb)?;
     }
 
     cg.builder.position_at_end(cond_bb);
     let cond = expr::lower(cg, condition)?.into_int_value();
-    cg.builder
-        .build_conditional_branch(cond, body_bb, exit_bb)
-        .map_err(llvm_err)?;
+    cg.builder.build_conditional_branch(cond, body_bb, exit_bb)?;
 
     cg.builder.position_at_end(exit_bb);
     Ok(())
 }
 
-fn lower_break<'ctx>(cg: &mut HirCodegen<'ctx>) -> Result<(), CodegenError> {
+fn lower_break(cg: &mut HirCodegen) -> Result<(), CodegenError> {
     let target = cg.loop_stack.last().copied().ok_or_else(|| CodegenError::Internal {
         message: "break outside loop".into(),
     })?;
-    cg.builder
-        .build_unconditional_branch(target.break_block)
-        .map_err(llvm_err)?;
+    cg.builder.build_unconditional_branch(target.break_block)?;
     Ok(())
 }
 
@@ -546,9 +494,7 @@ fn lower_continue<'ctx>(cg: &mut HirCodegen<'ctx>) -> Result<(), CodegenError> {
     let target = cg.loop_stack.last().copied().ok_or_else(|| CodegenError::Internal {
         message: "continue outside loop".into(),
     })?;
-    cg.builder
-        .build_unconditional_branch(target.continue_block)
-        .map_err(llvm_err)?;
+    cg.builder.build_unconditional_branch(target.continue_block)?;
     Ok(())
 }
 

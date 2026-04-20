@@ -128,6 +128,39 @@ impl<'ctx> HirCodegen<'ctx> {
         self.module
     }
 
+    /// Return the zero / null constant for `ty`.
+    pub(crate) fn zero_of(
+        &self,
+        ty: inkwell::types::BasicTypeEnum<'ctx>,
+    ) -> inkwell::values::BasicValueEnum<'ctx> {
+        match ty {
+            inkwell::types::BasicTypeEnum::IntType(it) => it.const_zero().into(),
+            inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_zero().into(),
+            inkwell::types::BasicTypeEnum::PointerType(pt) => pt.const_null().into(),
+            inkwell::types::BasicTypeEnum::ArrayType(at) => at.const_zero().into(),
+            inkwell::types::BasicTypeEnum::StructType(st) => st.const_zero().into(),
+            inkwell::types::BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
+        }
+    }
+
+    /// Return `val` as a pointer, spilling into a fresh alloca if it is a
+    /// non-pointer value (e.g. a struct value from `StructInit`).
+    pub(crate) fn as_ptr_or_spill(
+        &mut self,
+        val: inkwell::values::BasicValueEnum<'ctx>,
+        label: &str,
+    ) -> Result<inkwell::values::PointerValue<'ctx>, crate::error::CodegenError> {
+        match val {
+            inkwell::values::BasicValueEnum::PointerValue(p) => Ok(p),
+            other => {
+                let ty = other.get_type();
+                let tmp = self.builder.build_alloca(ty, label)?;
+                self.builder.build_store(tmp, other)?;
+                Ok(tmp)
+            }
+        }
+    }
+
     /// Three-pass compilation mirroring the AST codegen's shape:
     /// 1. (future) declare user types.
     /// 2. declare every function signature.

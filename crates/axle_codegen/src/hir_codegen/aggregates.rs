@@ -11,11 +11,6 @@ use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
 pub(super) fn tuple_init<'ctx>(
     cg: &mut HirCodegen<'ctx>,
@@ -26,19 +21,19 @@ pub(super) fn tuple_init<'ctx>(
     let alloca = cg
         .builder
         .build_alloca(llvm_ty, "tuple")
-        .map_err(llvm_err)?;
+        ?;
     let struct_ty = llvm_ty.into_struct_type();
     for (i, e) in elements.iter().enumerate() {
         let v = super::expr::lower(cg, e)?;
         let gep = cg
             .builder
             .build_struct_gep(struct_ty, alloca, i as u32, &format!("t.{}", i))
-            .map_err(llvm_err)?;
-        cg.builder.build_store(gep, v).map_err(llvm_err)?;
+            ?;
+        cg.builder.build_store(gep, v)?;
     }
     cg.builder
         .build_load(llvm_ty, alloca, labels::LL_TUPLE_LOAD)
-        .map_err(llvm_err)
+        .map_err(Into::into)
 }
 
 pub(super) fn array_init<'ctx>(
@@ -50,7 +45,7 @@ pub(super) fn array_init<'ctx>(
     let alloca = cg
         .builder
         .build_alloca(llvm_ty, "arr")
-        .map_err(llvm_err)?;
+        ?;
 
     // Determine the element type and index it with GEP.
     let arr_ty = llvm_ty.into_array_type();
@@ -68,15 +63,15 @@ pub(super) fn array_init<'ctx>(
                     &[idx0, idx_i],
                     &format!("a.{}", i),
                 )
-                .map_err(llvm_err)?
+                ?
         };
         // Store element; suppress the unused-elem warning by using it.
         let _ = elem_ty;
-        cg.builder.build_store(gep, v).map_err(llvm_err)?;
+        cg.builder.build_store(gep, v)?;
     }
     cg.builder
         .build_load(llvm_ty, alloca, labels::LL_ARR_LOAD)
-        .map_err(llvm_err)
+        .map_err(Into::into)
 }
 
 /// `this` — MVP: behaves like `Param(0)` (the receiver is always
@@ -98,7 +93,7 @@ pub(super) fn this_expr<'ctx>(
     let ty = cg.type_mapper.map(result_ty)?;
     cg.builder
         .build_load(ty, ptr, labels::LL_THIS_LOAD)
-        .map_err(llvm_err)
+        .map_err(Into::into)
 }
 
 /// `ScopedPath { namespace, name }` — at HIR level this is an enum

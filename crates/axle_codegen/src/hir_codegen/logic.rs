@@ -11,11 +11,6 @@ use crate::error::CodegenError;
 use axle_hir::{HirExpr, LogicOp};
 use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
 pub(super) fn logic<'ctx>(
     cg: &mut HirCodegen<'ctx>,
@@ -51,12 +46,12 @@ pub(super) fn logic<'ctx>(
         LogicOp::And => {
             cg.builder
                 .build_conditional_branch(l, rhs_block, merge_block)
-                .map_err(llvm_err)?;
+                ?;
         }
         LogicOp::Or => {
             cg.builder
                 .build_conditional_branch(l, merge_block, rhs_block)
-                .map_err(llvm_err)?;
+                ?;
         }
     }
 
@@ -66,14 +61,14 @@ pub(super) fn logic<'ctx>(
     let rhs_exit = cg.builder.get_insert_block().unwrap();
     cg.builder
         .build_unconditional_branch(merge_block)
-        .map_err(llvm_err)?;
+        ?;
 
     // Merge with phi.
     cg.builder.position_at_end(merge_block);
     let phi: PhiValue<'ctx> = cg
         .builder
         .build_phi(cg.context.bool_type(), labels::LL_LOGIC_PHI)
-        .map_err(llvm_err)?;
+        ?;
     phi.add_incoming(&[
         (&lhs_shortcircuit_value as &dyn BasicValue<'ctx>, lhs_block),
         (&r as &dyn BasicValue<'ctx>, rhs_exit),

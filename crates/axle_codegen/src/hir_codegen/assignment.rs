@@ -11,11 +11,6 @@ use crate::error::CodegenError;
 use axle_hir::{ArithOp, HirExpr, HirLValue, HirType, IncDecOp};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
 /// Resolve a `HirLValue` to its backing LLVM pointer.
 pub(super) fn lvalue_ptr<'ctx>(
@@ -68,18 +63,10 @@ fn field_lvalue_ptr<'ctx>(
             message: format!("struct layout for TypeId({}) missing", origin),
         })?;
     let recv_val = super::expr::lower(cg, receiver)?;
-    let recv_ptr = match recv_val {
-        BasicValueEnum::PointerValue(p) => p,
-        other => {
-            let ty = other.get_type();
-            let tmp = cg.builder.build_alloca(ty, labels::LL_LV_RECV_TMP).map_err(llvm_err)?;
-            cg.builder.build_store(tmp, other).map_err(llvm_err)?;
-            tmp
-        }
-    };
+    let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_LV_RECV_TMP)?;
     cg.builder
         .build_struct_gep(st, recv_ptr, index, &format!("lv.f.{}", index))
-        .map_err(llvm_err)
+        .map_err(Into::into)
 }
 
 /// GEP for `receiver[idx] = …`. Mirrors `super::mem::index` up to
@@ -95,8 +82,8 @@ fn index_lvalue_ptr<'ctx>(
         BasicValueEnum::PointerValue(p) => p,
         BasicValueEnum::ArrayValue(_) => {
             let ty = recv_val.get_type();
-            let tmp = cg.builder.build_alloca(ty, labels::LL_LV_ARR_TMP).map_err(llvm_err)?;
-            cg.builder.build_store(tmp, recv_val).map_err(llvm_err)?;
+            let tmp = cg.builder.build_alloca(ty, labels::LL_LV_ARR_TMP)?;
+            cg.builder.build_store(tmp, recv_val)?;
             tmp
         }
         _ => {
@@ -128,7 +115,7 @@ fn index_lvalue_ptr<'ctx>(
                 cg.builder
                     .build_in_bounds_gep(elem_ty, ptr, &[idx_val], "lv.idx")
             })
-            .map_err(llvm_err)?
+            ?
     };
     Ok(gep)
 }
@@ -140,7 +127,7 @@ pub(super) fn assign<'ctx>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = lvalue_ptr(cg, target)?;
     let v = super::expr::lower(cg, value)?;
-    cg.builder.build_store(ptr, v).map_err(llvm_err)?;
+    cg.builder.build_store(ptr, v)?;
     Ok(v)
 }
 
@@ -156,18 +143,18 @@ pub(super) fn compound<'ctx>(
     let current = cg
         .builder
         .build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)
-        .map_err(llvm_err)?;
+        ?;
     let rhs = super::expr::lower(cg, value)?;
     let combined = if matches!(result_ty, HirType::F32 | HirType::F64) {
         let b = &cg.builder;
         let l = current.into_float_value();
         let r = rhs.into_float_value();
         let out = match op {
-            ArithOp::Add => b.build_float_add(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Sub => b.build_float_sub(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Mul => b.build_float_mul(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Div => b.build_float_div(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Mod => b.build_float_rem(l, r, "cpd").map_err(llvm_err)?,
+            ArithOp::Add => b.build_float_add(l, r, "cpd")?,
+            ArithOp::Sub => b.build_float_sub(l, r, "cpd")?,
+            ArithOp::Mul => b.build_float_mul(l, r, "cpd")?,
+            ArithOp::Div => b.build_float_div(l, r, "cpd")?,
+            ArithOp::Mod => b.build_float_rem(l, r, "cpd")?,
         };
         out.into()
     } else {
@@ -175,15 +162,15 @@ pub(super) fn compound<'ctx>(
         let l = current.into_int_value();
         let r = rhs.into_int_value();
         let out: IntValue<'ctx> = match op {
-            ArithOp::Add => b.build_int_add(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Sub => b.build_int_sub(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Mul => b.build_int_mul(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Div => b.build_int_signed_div(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Mod => b.build_int_signed_rem(l, r, "cpd").map_err(llvm_err)?,
+            ArithOp::Add => b.build_int_add(l, r, "cpd")?,
+            ArithOp::Sub => b.build_int_sub(l, r, "cpd")?,
+            ArithOp::Mul => b.build_int_mul(l, r, "cpd")?,
+            ArithOp::Div => b.build_int_signed_div(l, r, "cpd")?,
+            ArithOp::Mod => b.build_int_signed_rem(l, r, "cpd")?,
         };
         out.into()
     };
-    cg.builder.build_store(ptr, combined).map_err(llvm_err)?;
+    cg.builder.build_store(ptr, combined)?;
     Ok(combined)
 }
 
@@ -198,7 +185,7 @@ pub(super) fn inc_dec<'ctx>(
     let current = cg
         .builder
         .build_load(llvm_ty, ptr, labels::LL_ID_LOAD)
-        .map_err(llvm_err)?;
+        ?;
     let one = match llvm_ty {
         inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
         inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),
@@ -214,8 +201,8 @@ pub(super) fn inc_dec<'ctx>(
         let r: inkwell::values::FloatValue<'ctx> =
             <BasicValueEnum<'ctx> as Into<BasicValueEnum>>::into(one).into_float_value();
         let out = match op {
-            IncDecOp::PreInc | IncDecOp::PostInc => b.build_float_add(l, r, "id").map_err(llvm_err)?,
-            IncDecOp::PreDec | IncDecOp::PostDec => b.build_float_sub(l, r, "id").map_err(llvm_err)?,
+            IncDecOp::PreInc | IncDecOp::PostInc => b.build_float_add(l, r, "id")?,
+            IncDecOp::PreDec | IncDecOp::PostDec => b.build_float_sub(l, r, "id")?,
         };
         out.into()
     } else {
@@ -224,12 +211,12 @@ pub(super) fn inc_dec<'ctx>(
         let r: IntValue<'ctx> =
             <BasicValueEnum<'ctx> as Into<BasicValueEnum>>::into(one).into_int_value();
         let out = match op {
-            IncDecOp::PreInc | IncDecOp::PostInc => b.build_int_add(l, r, "id").map_err(llvm_err)?,
-            IncDecOp::PreDec | IncDecOp::PostDec => b.build_int_sub(l, r, "id").map_err(llvm_err)?,
+            IncDecOp::PreInc | IncDecOp::PostInc => b.build_int_add(l, r, "id")?,
+            IncDecOp::PreDec | IncDecOp::PostDec => b.build_int_sub(l, r, "id")?,
         };
         out.into()
     };
-    cg.builder.build_store(ptr, new_val).map_err(llvm_err)?;
+    cg.builder.build_store(ptr, new_val)?;
     // Post-fix returns the old value, pre-fix the new one.
     Ok(match op {
         IncDecOp::PostInc | IncDecOp::PostDec => current,
@@ -270,8 +257,8 @@ pub(super) fn addr_of<'ctx>(
             let tmp = cg
                 .builder
                 .build_alloca(ty, labels::LL_ADDROF_TMP)
-                .map_err(llvm_err)?;
-            cg.builder.build_store(tmp, v).map_err(llvm_err)?;
+                ?;
+            cg.builder.build_store(tmp, v)?;
             Ok(tmp.into())
         }
     }
@@ -286,7 +273,7 @@ pub(super) fn deref<'ctx>(
     let ty = cg.type_mapper.map(result_ty)?;
     cg.builder
         .build_load(ty, ptr, "deref")
-        .map_err(llvm_err)
+        .map_err(Into::into)
 }
 
 #[cfg(test)]

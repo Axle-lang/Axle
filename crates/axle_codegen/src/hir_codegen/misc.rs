@@ -14,11 +14,6 @@ use axle_hir::{HirExpr, HirType};
 use crate::labels;
 use inkwell::values::BasicValueEnum;
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
 /// `RefcountInc(e)` / `RefcountDec(e)` — compiler-inserted
 /// reference-counting glue. We evaluate the inner expression for
@@ -165,16 +160,8 @@ pub(super) fn await_expr<'ctx>(
     if let Some(t) = timeout {
         let _ = super::expr::lower(cg, t)?;
     }
-    // Return a zero-of-result-type.
     let ty = cg.type_mapper.map(result_ty)?;
-    Ok(match ty {
-        inkwell::types::BasicTypeEnum::IntType(it) => it.const_zero().into(),
-        inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_zero().into(),
-        inkwell::types::BasicTypeEnum::PointerType(pt) => pt.const_null().into(),
-        inkwell::types::BasicTypeEnum::ArrayType(at) => at.const_zero().into(),
-        inkwell::types::BasicTypeEnum::StructType(st) => st.const_zero().into(),
-        inkwell::types::BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
-    })
+    Ok(cg.zero_of(ty))
 }
 
 /// `x is T` — placeholder returns `i1 false`. Real RTTI comes when
@@ -221,10 +208,10 @@ pub(super) fn match_expr<'ctx>(
     let merge_alloca = cg
         .builder
         .build_alloca(llvm_result_ty, labels::LL_MATCH_SLOT)
-        .map_err(llvm_err)?;
+        ?;
     cg.builder
-        .build_store(merge_alloca, zero_of(llvm_result_ty))
-        .map_err(llvm_err)?;
+        .build_store(merge_alloca, cg.zero_of(llvm_result_ty))
+        ?;
 
     for (i, arm) in arms.iter().enumerate() {
         let arm_body_bb = cg
@@ -243,21 +230,21 @@ pub(super) fn match_expr<'ctx>(
                     let lit = sv.get_type().const_int(*n as u64, true);
                     cg.builder
                         .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
-                        .map_err(llvm_err)?
+                        ?
                 }
                 Ast::BoolLiteral(b) => {
                     let sv = scrutinee_val.into_int_value();
                     let lit = sv.get_type().const_int(*b as u64, false);
                     cg.builder
                         .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
-                        .map_err(llvm_err)?
+                        ?
                 }
                 Ast::CharLiteral(c) => {
                     let sv = scrutinee_val.into_int_value();
                     let lit = sv.get_type().const_int(*c as u64, false);
                     cg.builder
                         .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
-                        .map_err(llvm_err)?
+                        ?
                 }
                 _ => cg.context.bool_type().const_int(0, false),
             },
@@ -268,17 +255,17 @@ pub(super) fn match_expr<'ctx>(
 
         cg.builder
             .build_conditional_branch(matches, arm_body_bb, next_bb)
-            .map_err(llvm_err)?;
+            ?;
 
         // Arm body: evaluate, store, branch to merge.
         cg.builder.position_at_end(arm_body_bb);
         let body_val = super::expr::lower(cg, &arm.body)?;
         cg.builder
             .build_store(merge_alloca, body_val)
-            .map_err(llvm_err)?;
+            ?;
         cg.builder
             .build_unconditional_branch(merge_bb)
-            .map_err(llvm_err)?;
+            ?;
 
         // Continue pattern cascade in the next block.
         cg.builder.position_at_end(next_bb);
@@ -288,24 +275,14 @@ pub(super) fn match_expr<'ctx>(
     // in the slot and branch to merge.
     cg.builder
         .build_unconditional_branch(merge_bb)
-        .map_err(llvm_err)?;
+        ?;
 
     cg.builder.position_at_end(merge_bb);
     cg.builder
         .build_load(llvm_result_ty, merge_alloca, labels::LL_MATCH_VAL)
-        .map_err(llvm_err)
+        .map_err(Into::into)
 }
 
-fn zero_of(ty: inkwell::types::BasicTypeEnum) -> BasicValueEnum {
-    match ty {
-        inkwell::types::BasicTypeEnum::IntType(it) => it.const_zero().into(),
-        inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_zero().into(),
-        inkwell::types::BasicTypeEnum::PointerType(pt) => pt.const_null().into(),
-        inkwell::types::BasicTypeEnum::ArrayType(at) => at.const_zero().into(),
-        inkwell::types::BasicTypeEnum::StructType(st) => st.const_zero().into(),
-        inkwell::types::BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
-    }
-}
 
 /// `Lambda(LambdaId)` — placeholder: return a null pointer.
 /// Real lambda lowering walks `HirProgram.lambdas[id]` and emits
@@ -353,7 +330,7 @@ pub(super) fn free_stmt<'ctx>(
     };
     cg.builder
         .build_call(free_fn, &[arg.into()], labels::LL_FREE_CALL)
-        .map_err(llvm_err)?;
+        ?;
     Ok(())
 }
 
@@ -385,8 +362,8 @@ pub(super) fn throw_stmt<'ctx>(
     };
     cg.builder
         .build_call(throw_fn, &[arg.into()], labels::LL_THROW_CALL)
-        .map_err(llvm_err)?;
-    cg.builder.build_unreachable().map_err(llvm_err)?;
+        ?;
+    cg.builder.build_unreachable()?;
     Ok(())
 }
 

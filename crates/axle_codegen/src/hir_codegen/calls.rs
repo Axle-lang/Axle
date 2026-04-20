@@ -12,11 +12,6 @@ use crate::error::CodegenError;
 use axle_hir::{HirCallTarget, HirExpr, HirType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
 pub(super) fn lower_call<'ctx>(
     cg: &mut HirCodegen<'ctx>,
@@ -94,7 +89,7 @@ fn lower_llvm_call<'ctx>(
     let site = cg
         .builder
         .build_call(fn_val, &lowered, "call")
-        .map_err(llvm_err)?;
+        ?;
     match site.try_as_basic_value().left() {
         Some(v) => Ok(v),
         // Callee returned void — produce a unit placeholder so the

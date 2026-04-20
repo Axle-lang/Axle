@@ -27,11 +27,6 @@ use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
 use inkwell::AddressSpace;
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
 /// Which builtin a `BuiltinId` refers to. Resolved by name via
 /// `axle_hir::builtins::name_for` (audit D-03) so reordering
@@ -115,7 +110,7 @@ fn emit_print<'ctx>(
                 BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
                     .builder
                     .build_int_s_extend(iv, i32_ty, labels::LL_PRINT_SEXT)
-                    .map_err(llvm_err)?
+                    ?
                     .into(),
                 other => other,
             };
@@ -127,7 +122,7 @@ fn emit_print<'ctx>(
                 BasicValueEnum::FloatValue(fv) => cg
                     .builder
                     .build_float_ext(fv, f64_ty, labels::LL_PRINT_FPEXT)
-                    .map_err(llvm_err)?
+                    ?
                     .into(),
                 other => other,
             };
@@ -147,7 +142,7 @@ fn emit_print<'ctx>(
             let as_int = cg
                 .builder
                 .build_ptr_to_int(value.into_pointer_value(), i64_ty, labels::LL_PTR_INT)
-                .map_err(llvm_err)?;
+                ?;
             ("%ld", fn_name::PRINTF_LD, as_int.into())
         }
         _ => return Err(CodegenError::Internal {
@@ -158,7 +153,7 @@ fn emit_print<'ctx>(
     let fn_val = declare_axle_printf(cg, sym, &[ptr_ty.into(), call_val.get_type().into()]);
     cg.builder
         .build_call(fn_val, &[fmt_ptr.into(), call_val.into()], "print")
-        .map_err(llvm_err)?;
+        ?;
 
     if append_newline {
         let nl = intern_cstring(cg, "\n")?;
@@ -169,7 +164,7 @@ fn emit_print<'ctx>(
         );
         cg.builder
             .build_call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)
-            .map_err(llvm_err)?;
+            ?;
     }
     // print/println return void at the source level; HIR models the
     // call as having `Unit` type, represented as an `i8` value so
@@ -201,7 +196,7 @@ fn intern_cstring<'ctx>(
     let global = cg
         .builder
         .build_global_string_ptr(text, "cstr")
-        .map_err(llvm_err)?;
+        ?;
     Ok(global.as_pointer_value())
 }
 
@@ -230,7 +225,7 @@ fn emit_stdlib_system_call<'ctx>(
     let site = cg
         .builder
         .build_call(fn_val, &lowered, &format!("call.{}", short_name))
-        .map_err(llvm_err)?;
+        ?;
     Ok(site
         .try_as_basic_value()
         .left()

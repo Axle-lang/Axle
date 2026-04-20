@@ -14,11 +14,6 @@ use axle_hir::{HirExpr, HirFieldInit, HirType, TypeId};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, PointerValue};
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
 /// `obj.field` — receiver must resolve to a value-or-pointer of a
 /// user type. We GEP at the given field index on the struct layout
@@ -37,26 +32,14 @@ pub(super) fn field<'ctx>(
             message: format!("struct layout for TypeId({}) missing", origin.0),
         })?;
     let recv_val = super::expr::lower(cg, receiver)?;
-    let recv_ptr = match recv_val {
-        BasicValueEnum::PointerValue(p) => p,
-        other => {
-            // Spill the struct value into a fresh alloca so we can
-            // GEP into it. Values coming from `StructInit` / tuple
-            // loads arrive this way.
-            let ty = other.get_type();
-            let tmp = cg.builder.build_alloca(ty, labels::LL_RECV_TMP).map_err(llvm_err)?;
-            cg.builder.build_store(tmp, other).map_err(llvm_err)?;
-            tmp
-        }
-    };
+    let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
     let gep = cg
         .builder
-        .build_struct_gep(st, recv_ptr, index, &format!("f.{}", index))
-        .map_err(llvm_err)?;
+        .build_struct_gep(st, recv_ptr, index, &format!("f.{}", index))?;
     let llvm_ty = cg.type_mapper.map(result_ty)?;
     cg.builder
         .build_load(llvm_ty, gep, labels::LL_FIELD_LOAD)
-        .map_err(llvm_err)
+        .map_err(Into::into)
 }
 
 /// `arr[i]` — peel pointer if the receiver is heap-owned, then GEP.
@@ -73,8 +56,8 @@ pub(super) fn index<'ctx>(
         BasicValueEnum::ArrayValue(_) => {
             // Spill to memory to index.
             let ty = recv_val.get_type();
-            let tmp = cg.builder.build_alloca(ty, labels::LL_ARR_TMP).map_err(llvm_err)?;
-            cg.builder.build_store(tmp, recv_val).map_err(llvm_err)?;
+            let tmp = cg.builder.build_alloca(ty, labels::LL_ARR_TMP)?;
+            cg.builder.build_store(tmp, recv_val)?;
             tmp
         }
         _ => {
@@ -93,11 +76,11 @@ pub(super) fn index<'ctx>(
                 cg.builder
                     .build_in_bounds_gep(elem_ty, ptr, &[idx_val], "idx")
             })
-            .map_err(llvm_err)?
+            ?
     };
     cg.builder
         .build_load(elem_ty, gep, labels::LL_IDX_LOAD)
-        .map_err(llvm_err)
+        .map_err(Into::into)
 }
 
 /// `StructName { field: value, ... }` — allocate, populate in
@@ -116,18 +99,18 @@ pub(super) fn struct_init<'ctx>(
     let alloca = cg
         .builder
         .build_alloca(st.as_basic_type_enum(), labels::LL_STRUCT_INIT)
-        .map_err(llvm_err)?;
+        ?;
     for f in fields {
         let v = super::expr::lower(cg, &f.value)?;
         let gep = cg
             .builder
             .build_struct_gep(st, alloca, f.index, &format!("init.{}", f.index))
-            .map_err(llvm_err)?;
-        cg.builder.build_store(gep, v).map_err(llvm_err)?;
+            ?;
+        cg.builder.build_store(gep, v)?;
     }
     cg.builder
         .build_load(st.as_basic_type_enum(), alloca, labels::LL_STRUCT_LOAD)
-        .map_err(llvm_err)
+        .map_err(Into::into)
 }
 
 /// `new Foo(args)` — allocate a heap buffer sized for the
@@ -183,7 +166,7 @@ fn alloc_and_construct<'ctx>(
         }
         cg.builder
             .build_call(ctor, &lowered, labels::LL_CTOR_CALL)
-            .map_err(llvm_err)?;
+            ?;
     }
     Ok(ptr)
 }
@@ -201,7 +184,7 @@ pub(super) fn malloc_array<'ctx>(
     let alloca = cg
         .builder
         .build_array_alloca(elem_ty, count_v, labels::LL_MALLOC_ARR)
-        .map_err(llvm_err)?;
+        ?;
     Ok(alloca.into())
 }
 
@@ -219,10 +202,10 @@ fn alloc_zero_init<'ctx>(
     let alloca = cg
         .builder
         .build_alloca(st.as_basic_type_enum(), name)
-        .map_err(llvm_err)?;
+        ?;
     cg.builder
         .build_store(alloca, st.const_zero())
-        .map_err(llvm_err)?;
+        ?;
     Ok(alloca.into())
 }
 
