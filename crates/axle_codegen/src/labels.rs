@@ -76,6 +76,8 @@ pub const LL_ADDROF_TMP: &str = "addrof.tmp";
 // ── Memory ───────────────────────────────────────────────────────────────────
 pub const LL_FREE_CALL: &str = "free.call";
 pub const LL_THROW_CALL: &str = "throw.call";
+pub const LL_REFCOUNT_INC: &str = "rc.inc";
+pub const LL_REFCOUNT_DEC: &str = "rc.dec";
 
 // ── Aggregates ───────────────────────────────────────────────────────────────
 pub const LL_TUPLE_LOAD: &str = "tuple.load";

@@ -14,19 +14,57 @@ use axle_common::abi::{fn_name, symbol};
 use axle_hir::stdlib_metadata::InternalRole;
 use axle_hir::{HirExpr, HirType};
 use crate::labels;
+use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::BasicValueEnum;
 
-
-/// `RefcountInc(e)` / `RefcountDec(e)` — compiler-inserted
-/// reference-counting glue. We evaluate the inner expression for
-/// its side effects and pass its value through unchanged; the
-/// actual refcount manipulation is a call to the runtime that
-/// lands later.
-pub(super) fn refcount_passthrough<'ctx>(
+/// `RefcountInc(e)` — emit `axle_refcount_increment(ptr)` then return the
+/// pointer value unchanged. The runtime increments the `AtomicU64` strong
+/// count in the header that precedes the user allocation.
+pub(super) fn refcount_inc<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    super::expr::lower(cg, inner)
+    let val = super::expr::lower(cg, inner)?;
+    let sym = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(fn_name::REFCOUNT_INCREMENT);
+    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
+    let fn_val = match cg.module.get_function(&sym) {
+        Some(f) => f,
+        None => {
+            let ft = cg.context.void_type().fn_type(
+                &[BasicMetadataTypeEnum::PointerType(ptr_ty)],
+                false,
+            );
+            cg.module.add_function(&sym, ft, None)
+        }
+    };
+    cg.builder.build_call(fn_val, &[val.into()], labels::LL_REFCOUNT_INC)?;
+    Ok(val)
+}
+
+/// `RefcountDec(e)` — emit `axle_refcount_decrement(ptr)` then return the
+/// pointer unchanged. The runtime decrements the strong count; when it
+/// reaches zero the caller is responsible for running the destructor and
+/// calling `axle_shared_free` (drop insertion, a later pass). For now we
+/// surface the side-effecting call so the count is correct at runtime.
+pub(super) fn refcount_dec<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    inner: &HirExpr,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let val = super::expr::lower(cg, inner)?;
+    let sym = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(fn_name::REFCOUNT_DECREMENT);
+    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
+    let fn_val = match cg.module.get_function(&sym) {
+        Some(f) => f,
+        None => {
+            let ft = cg.context.i32_type().fn_type(
+                &[BasicMetadataTypeEnum::PointerType(ptr_ty)],
+                false,
+            );
+            cg.module.add_function(&sym, ft, None)
+        }
+    };
+    cg.builder.build_call(fn_val, &[val.into()], labels::LL_REFCOUNT_DEC)?;
+    Ok(val)
 }
 
 /// `a..b` / `a..=b` — today returns `i8 0` (Unit placeholder).
@@ -161,12 +199,14 @@ pub(super) fn await_expr<'ctx>(
     })
 }
 
-/// `x is T` — placeholder returns `i1 false`. Real RTTI comes when
-/// class vtables land.
+/// `x is T` — RTTI not yet implemented; returns `Unsupported` so callers
+/// cannot silently depend on a wrong `false` result.
 pub(super) fn type_check<'ctx>(
-    cg: &HirCodegen<'ctx>,
+    _cg: &HirCodegen<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Ok(cg.context.bool_type().const_int(0, false).into())
+    Err(CodegenError::Unsupported {
+        feature: "is-check (RTTI) — vtable lowering not yet implemented".into(),
+    })
 }
 
 /// `match value { arm... }` — chained-compare lowering for literal

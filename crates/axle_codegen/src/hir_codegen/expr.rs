@@ -94,9 +94,8 @@ pub(super) fn lower<'ctx>(
         HirExprKind::ArenaAlloc { ty, args, .. } => super::mem::arena_alloc(cg, *ty, args),
         HirExprKind::MallocArray { elem, count } => super::mem::malloc_array(cg, elem, count),
 
-        HirExprKind::RefcountInc(inner) | HirExprKind::RefcountDec(inner) => {
-            super::misc::refcount_passthrough(cg, inner)
-        }
+        HirExprKind::RefcountInc(inner) => super::misc::refcount_inc(cg, inner),
+        HirExprKind::RefcountDec(inner) => super::misc::refcount_dec(cg, inner),
 
         HirExprKind::RangeBinary { lo, hi, .. } => super::misc::range_binary(cg, lo, hi),
         HirExprKind::StringConcat { parts } => super::misc::string_concat(cg, parts),

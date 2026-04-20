@@ -19,9 +19,10 @@
 //! compilation unit.
 
 use super::HirCodegen;
+use crate::abi_resolver::AbiResolver;
 use crate::labels;
 use crate::error::CodegenError;
-use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
+use axle_common::abi::fn_name;
 use axle_hir::{BuiltinId, HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
@@ -210,7 +211,7 @@ fn emit_stdlib_system_call<'ctx>(
     short_name: &str,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let mangled = stdlib_symbol::mangle(mod_path::SYSTEM, short_name);
+    let mangled = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(short_name);
     let fn_val = match cg.module.get_function(&mangled) {
         Some(f) => f,
         None => {
