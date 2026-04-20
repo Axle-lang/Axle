@@ -75,8 +75,9 @@ refactor, blocked on HIR builder error propagation landing first.
 ├── hir-migration.md        P.0–P.12 — HIR construction in sema
 ├── codegen-bascule.md      C.HIR.0–C.HIR.13b all done
 ├── stdlib-refonte.md       S.1–S.14 + S.RE.1–11 all done
-└── remaining.md            open work: D-02, HIR error propagation,
-                            memory migration, async, SUIT flags R-03–R-10
+├── remaining.md            open work: D-02, HIR error propagation,
+│                           memory migration, async, SUIT flags R-03–R-10
+└── lsp-roadmap.md          L.PRE.1–3 + L.0–L.4 — axle_lsp chapter
 ```
 
 ---
@@ -89,8 +90,13 @@ refactor, blocked on HIR builder error propagation landing first.
 3. Highest-priority next steps (in order):
    - **Lift the `.ok()` drop** in `analyzer.rs` — bubble HIR builder
      errors through `analyze()` to the user. Unblocks reliable HIR path.
+     **Also required before any LSP work can start (L.PRE.1).**
    - **D-02** — emit `SemanticError` at every `unwrap_or(TypeId::new(0))`
      site. Unblocks correct error messages when code doesn't compile.
+   - **L.PRE.2 + L.PRE.3** — `span_to_lsp_range` helper + `SpanIndex`
+     builder. Both are small, self-contained additions.
+   - **`axle_lsp` scaffold (L.0)** — `tower-lsp` crate, `initialize`,
+     empty diagnostics. See [`lsp-roadmap.md`](lsp-roadmap.md).
    - **Memory pass migration** — port `axle_memory` from AST to HIR.
 
 ---

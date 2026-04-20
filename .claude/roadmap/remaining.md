@@ -153,10 +153,36 @@ S.1–S.14 + S.RE.1–11. See [`stdlib-refonte.md`](stdlib-refonte.md).
 
 ---
 
+## LSP prerequisites (in dependency order)
+
+See [`lsp-roadmap.md`](lsp-roadmap.md) for full detail.
+
+1. **L.PRE.1 = Priority 1 above** — HIR error propagation in `analyzer.rs`.
+   Blocking: without this, LSP shows `"TypedProgram without hir"` for any
+   source with a semantic error.
+
+2. **L.PRE.2** — `SourceMap::span_to_lsp_range` in `axle_common/src/source.rs`.
+   Tiny: wraps existing `locate()` to 0-based LSP `Position`. One commit,
+   no tests affected.
+
+3. **L.PRE.3** — `SpanIndex` in `axle_sema/src/span_index.rs`.
+   `BTreeMap<(SourceId, u32), HirNodeRef>` built after analysis; enables
+   hover + go-to-definition. One commit.
+
+4. **L.0** — `axle_lsp` crate scaffold (`tower-lsp`, `tokio`, `ropey`, `dashmap`).
+   Depends on L.PRE.1–3. Delivers: `initialize` responds, empty diagnostics pushed.
+
+Stdlib resolution in the LSP **must** use `axle_stdlib::STDLIB_METADATA` +
+`bincode::deserialize` + `axle_sema::analyze_with_stdlib`. Never a hardcoded
+`Vec<axle_ast::Declaration>`.
+
+---
+
 ## Resumption checklist
 
 - [ ] `git log --oneline -5` — last commit is `dcab07e` or later.
 - [ ] `cargo test --workspace` → 57 suites green.
-- [ ] Next: **HIR builder error propagation** (Priority 1 above).
+- [ ] Next: **HIR builder error propagation** (Priority 1 above, also L.PRE.1).
       Then **D-02** (sentinel diagnostics).
+      Then **L.PRE.2 + L.PRE.3** (LSP foundations, each one commit).
       Then **memory pass migration**.
