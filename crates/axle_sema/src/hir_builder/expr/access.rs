@@ -60,16 +60,11 @@ pub fn field_access(
         }
     }
 
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Field {
-            receiver: Box::new(receiver),
-            index,
-            origin: origin.unwrap_or(TypeId::new(0)),
-        },
-    )
+    ctx.make_expr(span, ty, HirExprKind::Field {
+        receiver: Box::new(receiver),
+        index,
+        origin: origin.unwrap_or(TypeId::new(0)),
+    })
 }
 
 /// Audit §12.3 access rule. Today "same module" collapses to
@@ -149,12 +144,7 @@ pub(super) fn self_field_ref(
     let class_id = ctx.current_class?;
     let (index, field_ty) = lookup_field(ctx, class_id, name)?;
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_id)));
-    let receiver = HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        self_ty,
-        HirExprKind::Param(ParamId::new(0)),
-    );
+    let receiver = ctx.make_expr(span, self_ty, HirExprKind::Param(ParamId::new(0)));
     Some(SelfFieldRef {
         class_id,
         index,
@@ -177,15 +167,10 @@ pub fn await_expr(
         _ => HirType::Unit,
     };
     let timeout_hir = timeout.map(|t| Box::new(convert_expression(ctx, t)));
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Await {
-            future: Box::new(fut),
-            timeout: timeout_hir,
-        },
-    )
+    ctx.make_expr(span, ty, HirExprKind::Await {
+        future: Box::new(fut),
+        timeout: timeout_hir,
+    })
 }
 
 #[cfg(test)]

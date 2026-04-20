@@ -212,7 +212,7 @@ fn dispatch_binary(
 /// Emit a `HirExpr::Error` placeholder for a not-yet-converted
 /// expression variant.
 pub(super) fn error_placeholder(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
-    HirExpr::error(ctx.alloc_hir_node_id(), expr.span, HirType::Unit)
+    ctx.make_error(expr.span, HirType::Unit)
 }
 
 #[cfg(test)]

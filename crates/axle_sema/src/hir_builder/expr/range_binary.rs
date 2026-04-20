@@ -16,16 +16,11 @@ pub fn check(
     span: Span,
 ) -> HirExpr {
     let ty = HirType::Range(Box::new(lo.ty.clone()));
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::RangeBinary {
-            inclusive,
-            lo: Box::new(lo),
-            hi: Box::new(hi),
-        },
-    )
+    ctx.make_expr(span, ty, HirExprKind::RangeBinary {
+        inclusive,
+        lo: Box::new(lo),
+        hi: Box::new(hi),
+    })
 }
 
 #[cfg(test)]

@@ -24,15 +24,10 @@ pub fn check(
     let hir_operand = super::convert_expression(ctx, operand);
     let hir_op = translate_op(op);
     let ty = hir_operand.ty.clone();
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Unary {
-            op: hir_op,
-            operand: Box::new(hir_operand),
-        },
-    )
+    ctx.make_expr(span, ty, HirExprKind::Unary {
+        op: hir_op,
+        operand: Box::new(hir_operand),
+    })
 }
 
 fn translate_op(op: &AstUnaryOp) -> UnaryOp {

@@ -25,15 +25,10 @@ pub fn assign(
     let lv = lvalue::convert(ctx, target);
     let rhs = convert_expression(ctx, value);
     let ty = rhs.ty.clone();
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Assign {
-            target: lv,
-            value: Box::new(rhs),
-        },
-    )
+    ctx.make_expr(span, ty, HirExprKind::Assign {
+        target: lv,
+        value: Box::new(rhs),
+    })
 }
 
 pub fn compound(
@@ -48,16 +43,11 @@ pub fn compound(
 
     if let Some(arith) = classify_arith(op) {
         let ty = rhs.ty.clone();
-        return HirExpr::new(
-            ctx.alloc_hir_node_id(),
-            span,
-            ty,
-            HirExprKind::Compound {
-                op: arith,
-                target: lv,
-                value: Box::new(rhs),
-            },
-        );
+        return ctx.make_expr(span, ty, HirExprKind::Compound {
+            op: arith,
+            target: lv,
+            value: Box::new(rhs),
+        });
     }
 
     if let Some(bit) = classify_bit(op) {
@@ -66,30 +56,20 @@ pub fn compound(
         // version of the target; re-convert by hand.
         let target_expr = convert_expression(ctx, target);
         let ty = target_expr.ty.clone();
-        let bit_binop = HirExpr::new(
-            ctx.alloc_hir_node_id(),
-            span,
-            ty.clone(),
-            HirExprKind::BitBinary {
-                op: bit,
-                lhs: Box::new(target_expr),
-                rhs: Box::new(rhs),
-            },
-        );
-        return HirExpr::new(
-            ctx.alloc_hir_node_id(),
-            span,
-            ty,
-            HirExprKind::Assign {
-                target: lv,
-                value: Box::new(bit_binop),
-            },
-        );
+        let bit_binop = ctx.make_expr(span, ty.clone(), HirExprKind::BitBinary {
+            op: bit,
+            lhs: Box::new(target_expr),
+            rhs: Box::new(rhs),
+        });
+        return ctx.make_expr(span, ty, HirExprKind::Assign {
+            target: lv,
+            value: Box::new(bit_binop),
+        });
     }
 
     // Any operator that isn't arith or bit is not a legal compound
     // form; emit an error expression.
-    HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit)
+    ctx.make_error(span, HirType::Unit)
 }
 
 pub fn inc_dec(
@@ -100,12 +80,7 @@ pub fn inc_dec(
 ) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
     let ty = lvalue_type(&lv);
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::IncDec { target: lv, op },
-    )
+    ctx.make_expr(span, ty, HirExprKind::IncDec { target: lv, op })
 }
 
 fn classify_arith(op: &AstBinaryOp) -> Option<ArithOp> {

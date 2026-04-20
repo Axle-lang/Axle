@@ -35,7 +35,7 @@ pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
             ),
             span,
         ));
-        return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+        return ctx.make_error(span, HirType::Unit);
     }
 
     let resolved = ctx.scope.lookup(name).cloned();
@@ -45,7 +45,7 @@ pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
                 SymbolKind::Local(id) => HirExprKind::Local(id),
                 SymbolKind::Param(id) => HirExprKind::Param(id),
             };
-            HirExpr::new(ctx.alloc_hir_node_id(), span, sym.ty, kind)
+            ctx.make_expr(span, sym.ty, kind)
         }
         None => {
             // Audit §5.1 — inside a class method, bare names that
@@ -59,7 +59,7 @@ pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
                 return hir;
             }
             ctx.err(SemanticError::undefined_variable(name, span));
-            HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit)
+            ctx.make_error(span, HirType::Unit)
         }
     }
 }
@@ -70,16 +70,11 @@ fn try_resolve_as_self_field(
     span: Span,
 ) -> Option<HirExpr> {
     let r = self_field_ref(ctx, name, span)?;
-    Some(HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        r.field_ty,
-        HirExprKind::Field {
-            receiver: Box::new(r.receiver),
-            index: r.index,
-            origin: r.class_id,
-        },
-    ))
+    Some(ctx.make_expr(span, r.field_ty, HirExprKind::Field {
+        receiver: Box::new(r.receiver),
+        index: r.index,
+        origin: r.class_id,
+    }))
 }
 
 #[cfg(test)]

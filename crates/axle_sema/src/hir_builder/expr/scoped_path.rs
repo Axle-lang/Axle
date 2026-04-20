@@ -39,15 +39,10 @@ pub fn check(
             TypeId::new(0)
         }
     };
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        HirType::User(ns_id),
-        HirExprKind::ScopedPath {
-            namespace: ns_id,
-            name: name.to_string(),
-        },
-    )
+    ctx.make_expr(span, HirType::User(ns_id), HirExprKind::ScopedPath {
+        namespace: ns_id,
+        name: name.to_string(),
+    })
 }
 
 #[cfg(test)]

@@ -20,56 +20,31 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 pub fn address_of(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     let ty = HirType::HeapOwned(Box::new(inner.ty.clone()));
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::AddrOf(Box::new(inner)),
-    )
+    ctx.make_expr(span, ty, HirExprKind::AddrOf(Box::new(inner)))
 }
 
 pub fn dereference(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     let ty = peel_pointer(&inner.ty);
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Deref(Box::new(inner)),
-    )
+    ctx.make_expr(span, ty, HirExprKind::Deref(Box::new(inner)))
 }
 
 pub fn spawn(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     let ty = HirType::Future(Box::new(inner.ty.clone()));
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Spawn(Box::new(inner)),
-    )
+    ctx.make_expr(span, ty, HirExprKind::Spawn(Box::new(inner)))
 }
 
 pub fn refcount_inc(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     let ty = inner.ty.clone();
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::RefcountInc(Box::new(inner)),
-    )
+    ctx.make_expr(span, ty, HirExprKind::RefcountInc(Box::new(inner)))
 }
 
 pub fn refcount_dec(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     let ty = inner.ty.clone();
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::RefcountDec(Box::new(inner)),
-    )
+    ctx.make_expr(span, ty, HirExprKind::RefcountDec(Box::new(inner)))
 }
 
 /// Peel one level of pointer wrapping. Keeps the type unchanged
@@ -111,12 +86,7 @@ mod tests {
         // &1 then *(&1)
         let addr = address_of(&mut ctx, &int(1), sp());
         let inner_ty = addr.ty.clone();
-        let e = HirExpr::new(
-            ctx.alloc_hir_node_id(),
-            sp(),
-            peel_pointer(&inner_ty),
-            HirExprKind::Deref(Box::new(addr)),
-        );
+        let e = ctx.make_expr(sp(), peel_pointer(&inner_ty), HirExprKind::Deref(Box::new(addr)));
         assert_eq!(e.ty, HirType::I32);
     }
 

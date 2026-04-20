@@ -36,16 +36,11 @@ fn build(
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        HirType::Bool,
-        HirExprKind::CmpBinary {
-            op,
-            lhs: Box::new(lhs),
-            rhs: Box::new(rhs),
-        },
-    )
+    ctx.make_expr(span, HirType::Bool, HirExprKind::CmpBinary {
+        op,
+        lhs: Box::new(lhs),
+        rhs: Box::new(rhs),
+    })
 }
 
 #[cfg(test)]

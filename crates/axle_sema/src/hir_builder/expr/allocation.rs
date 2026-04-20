@@ -36,18 +36,14 @@ pub fn new_expr(
             for a in args {
                 let _ = convert_expression(ctx, a);
             }
-            return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+            return ctx.make_error(span, HirType::Unit);
         }
     };
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
+    ctx.make_expr(
         span,
         HirType::HeapOwned(Box::new(HirType::User(ty_id))),
-        HirExprKind::HeapAlloc {
-            ty: ty_id,
-            args: hir_args,
-        },
+        HirExprKind::HeapAlloc { ty: ty_id, args: hir_args },
     )
 }
 
@@ -66,19 +62,14 @@ pub fn arena_allocate(
             for a in args {
                 let _ = convert_expression(ctx, a);
             }
-            return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+            return ctx.make_error(span, HirType::Unit);
         }
     };
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
+    ctx.make_expr(
         span,
         HirType::ArenaRef(Box::new(HirType::User(ty_id)), ArenaId::new(0)),
-        HirExprKind::ArenaAlloc {
-            ty: ty_id,
-            args: hir_args,
-            arena: ArenaId::new(0),
-        },
+        HirExprKind::ArenaAlloc { ty: ty_id, args: hir_args, arena: ArenaId::new(0) },
     )
 }
 
@@ -91,14 +82,10 @@ pub fn malloc(
 ) -> HirExpr {
     let elem = resolve_type(ctx, target, span);
     let count_hir = convert_expression(ctx, count);
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
+    ctx.make_expr(
         span,
         HirType::HeapOwned(Box::new(elem.clone())),
-        HirExprKind::MallocArray {
-            elem,
-            count: Box::new(count_hir),
-        },
+        HirExprKind::MallocArray { elem, count: Box::new(count_hir) },
     )
 }
 
@@ -116,7 +103,7 @@ pub fn struct_init(
             for f in fields {
                 let _ = convert_expression(ctx, &f.value);
             }
-            return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+            return ctx.make_error(span, HirType::Unit);
         }
     };
     let hir_fields = fields
@@ -128,15 +115,10 @@ pub fn struct_init(
             span: f.span,
         })
         .collect();
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        HirType::User(ty_id),
-        HirExprKind::StructInit {
-            ty: ty_id,
-            fields: hir_fields,
-        },
-    )
+    ctx.make_expr(span, HirType::User(ty_id), HirExprKind::StructInit {
+        ty: ty_id,
+        fields: hir_fields,
+    })
 }
 
 #[cfg(test)]

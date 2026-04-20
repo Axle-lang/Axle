@@ -34,15 +34,10 @@ pub fn check(
         .first()
         .map(|a| a.body.ty.clone())
         .unwrap_or(HirType::Unit);
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Match {
-            scrutinee: Box::new(scrutinee),
-            arms: hir_arms,
-        },
-    )
+    ctx.make_expr(span, ty, HirExprKind::Match {
+        scrutinee: Box::new(scrutinee),
+        arms: hir_arms,
+    })
 }
 
 #[cfg(test)]

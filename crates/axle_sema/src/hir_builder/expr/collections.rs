@@ -22,23 +22,13 @@ pub fn array_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> 
         elem: Box::new(elem_ty),
         size: ArraySize::Static(hir_elems.len() as u64),
     };
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::ArrayInit(hir_elems),
-    )
+    ctx.make_expr(span, ty, HirExprKind::ArrayInit(hir_elems))
 }
 
 pub fn tuple_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     let hir_elems: Vec<HirExpr> = elements.iter().map(|e| convert_expression(ctx, e)).collect();
     let ty = HirType::Tuple(hir_elems.iter().map(|e| e.ty.clone()).collect());
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::TupleInit(hir_elems),
-    )
+    ctx.make_expr(span, ty, HirExprKind::TupleInit(hir_elems))
 }
 
 pub fn index_access(
@@ -50,15 +40,10 @@ pub fn index_access(
     let receiver = convert_expression(ctx, object);
     let idx = convert_expression(ctx, index);
     let ty = peel_indexable(&receiver.ty);
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Index {
-            receiver: Box::new(receiver),
-            idx: Box::new(idx),
-        },
-    )
+    ctx.make_expr(span, ty, HirExprKind::Index {
+        receiver: Box::new(receiver),
+        idx: Box::new(idx),
+    })
 }
 
 /// Walk through pointer wrappers to find an indexable inner and
@@ -133,18 +118,14 @@ mod tests {
         // Build `[1, 2, 3][0]`.
         let arr = array_init(&mut ctx, &[int_ast(1), int_ast(2), int_ast(3)], sp());
         let idx = literals::int_literal(&mut ctx, 0, sp());
-        let e = HirExpr::new(
-            ctx.alloc_hir_node_id(),
-            sp(),
-            match &arr.ty {
-                HirType::Array { elem, .. } => (**elem).clone(),
-                _ => HirType::Unit,
-            },
-            HirExprKind::Index {
-                receiver: Box::new(arr),
-                idx: Box::new(idx),
-            },
-        );
+        let elem_ty = match &arr.ty {
+            HirType::Array { elem, .. } => (**elem).clone(),
+            _ => HirType::Unit,
+        };
+        let e = ctx.make_expr(sp(), elem_ty, HirExprKind::Index {
+            receiver: Box::new(arr),
+            idx: Box::new(idx),
+        });
         assert_eq!(e.ty, HirType::I32);
     }
 }

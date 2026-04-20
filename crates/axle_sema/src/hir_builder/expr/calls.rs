@@ -40,7 +40,7 @@ pub fn function_call(
                 for a in args {
                     let _ = convert_expression(ctx, a);
                 }
-                return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+                return ctx.make_error(span, HirType::Unit);
             }
         }
         _ => {
@@ -49,20 +49,12 @@ pub fn function_call(
             for a in args {
                 let _ = convert_expression(ctx, a);
             }
-            return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+            return ctx.make_error(span, HirType::Unit);
         }
     };
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
     let ty = resolve_return_type(ctx, &target);
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Call {
-            target,
-            args: hir_args,
-        },
-    )
+    ctx.make_expr(span, ty, HirExprKind::Call { target, args: hir_args })
 }
 
 /// Best-effort lookup of a call's return type.
@@ -117,7 +109,7 @@ pub fn method_call(
             for a in args {
                 let _ = convert_expression(ctx, a);
             }
-            return HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+            return ctx.make_error(span, HirType::Unit);
         }
     };
     let ty = ctx
@@ -131,15 +123,10 @@ pub fn method_call(
     for a in args {
         hir_args.push(convert_expression(ctx, a));
     }
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Call {
-            target: HirCallTarget::Method { class, method: method_id },
-            args: hir_args,
-        },
-    )
+    ctx.make_expr(span, ty, HirExprKind::Call {
+        target: HirCallTarget::Method { class, method: method_id },
+        args: hir_args,
+    })
 }
 
 /// Look up a method on `class`, falling through to its base

@@ -18,18 +18,12 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 
 pub fn block_expr(ctx: &mut SemaCtx, body: &AstBlock, span: Span) -> HirExpr {
     let hb = block::convert(ctx, body);
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        HirType::Unit,
-        HirExprKind::Block(Box::new(hb)),
-    )
+    ctx.make_expr(span, HirType::Unit, HirExprKind::Block(Box::new(hb)))
 }
 
 pub fn async_block(ctx: &mut SemaCtx, body: &AstBlock, span: Span) -> HirExpr {
     let hb = block::convert(ctx, body);
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
+    ctx.make_expr(
         span,
         HirType::AsyncFuture(Box::new(HirType::Unit)),
         HirExprKind::AsyncBlock(Box::new(hb)),
@@ -47,16 +41,11 @@ pub fn ternary(
     let t = convert_expression(ctx, then_expr);
     let e = convert_expression(ctx, else_expr);
     let ty = t.ty.clone();
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Ternary {
-            cond: Box::new(cond),
-            then_expr: Box::new(t),
-            else_expr: Box::new(e),
-        },
-    )
+    ctx.make_expr(span, ty, HirExprKind::Ternary {
+        cond: Box::new(cond),
+        then_expr: Box::new(t),
+        else_expr: Box::new(e),
+    })
 }
 
 #[cfg(test)]

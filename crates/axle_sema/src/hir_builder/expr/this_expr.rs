@@ -17,12 +17,7 @@ pub fn check(ctx: &mut SemaCtx, span: Span) -> HirExpr {
         Some(class_id) => HirType::HeapOwned(Box::new(HirType::User(class_id))),
         None => HirType::Unit,
     };
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::This,
-    )
+    ctx.make_expr(span, ty, HirExprKind::This)
 }
 
 #[cfg(test)]

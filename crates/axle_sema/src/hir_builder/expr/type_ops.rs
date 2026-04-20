@@ -28,16 +28,11 @@ pub fn cast(
     let source = convert_expression(ctx, inner);
     let to = resolve_type(ctx, target, span);
     let kind = classify_cast(&source.ty, &to);
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        to.clone(),
-        HirExprKind::Cast {
-            expr: Box::new(source),
-            to,
-            kind,
-        },
-    )
+    ctx.make_expr(span, to.clone(), HirExprKind::Cast {
+        expr: Box::new(source),
+        to,
+        kind,
+    })
 }
 
 pub fn type_check(
@@ -58,16 +53,11 @@ pub fn type_check(
         HirType::User(id) => id,
         _ => TypeId::new(0),
     };
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        HirType::Bool,
-        HirExprKind::TypeCheck {
-            expr: Box::new(source),
-            against: against_id,
-            negated,
-        },
-    )
+    ctx.make_expr(span, HirType::Bool, HirExprKind::TypeCheck {
+        expr: Box::new(source),
+        against: against_id,
+        negated,
+    })
 }
 
 fn classify_cast(from: &HirType, to: &HirType) -> CastKind {
