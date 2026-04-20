@@ -251,7 +251,10 @@ fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
                     match m {
                         ClassMember::Method(fd) => {
                             let hf = function::convert_method(
-                                ctx, &c.name, id, fd, decl.span,
+                                ctx,
+                                &function::MethodCtx { class_name: &c.name, class_type_id: id },
+                                fd,
+                                decl.span,
                             );
                             ctx.program.push_function(hf);
                         }
@@ -288,7 +291,12 @@ fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
                 let class_type_id = ctx.types_by_name.get(&b.type_name).copied();
                 for m in &b.methods {
                     let hf = if let Some(id) = class_type_id {
-                        function::convert_method(ctx, &b.type_name, id, m, decl.span)
+                        function::convert_method(
+                            ctx,
+                            &function::MethodCtx { class_name: &b.type_name, class_type_id: id },
+                            m,
+                            decl.span,
+                        )
                     } else {
                         function::convert(ctx, m, decl.span)
                     };

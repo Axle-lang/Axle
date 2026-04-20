@@ -229,6 +229,23 @@ impl SemaCtx {
     pub fn make_error(&mut self, span: axle_common::Span, ty: HirType) -> HirExpr {
         HirExpr::error(self.alloc_hir_node_id(), span, ty)
     }
+
+    /// Look up a type by name, emitting `E0009` and returning
+    /// `TypeId::new(0)` as a sentinel when it is not found.
+    ///
+    /// The zero sentinel is only safe to use **after** a diagnostic has
+    /// been emitted (compilation will abort before codegen). This helper
+    /// centralises the pattern so every call-site stops duplicating
+    /// the `ctx.err(...)` / `TypeId::new(0)` pair (C-06 / V3 §22.3).
+    pub fn lookup_type_or_err(&mut self, name: &str, span: axle_common::Span) -> TypeId {
+        match self.types_by_name.get(name).copied() {
+            Some(id) => id,
+            None => {
+                self.err(SemanticError::undefined_type(name, span));
+                TypeId::new(0)
+            }
+        }
+    }
 }
 
 impl Default for SemaCtx {

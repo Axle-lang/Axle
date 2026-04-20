@@ -24,7 +24,13 @@ use axle_ast::statement::Block as AstBlock;
 use axle_ast::OwnershipKind;
 use axle_common::Span;
 use axle_hir::{naming, FunctionId, HirFunction, HirParameter, HirType, TypeId};
-use crate::SemanticError;
+
+/// Bundles the class-specific inputs to `convert_method` so the
+/// function stays under the 4-argument limit (C-15 / audit §17).
+pub struct MethodCtx<'a> {
+    pub class_name: &'a str,
+    pub class_type_id: TypeId,
+}
 
 /// Lower one AST `Parameter` into a `HirParameter` and register
 /// it in the current scope frame. Shared by `convert`,
@@ -98,11 +104,12 @@ pub fn convert(ctx: &mut SemaCtx, decl: &AstFunctionDecl, span: Span) -> HirFunc
 /// script.
 pub fn convert_method(
     ctx: &mut SemaCtx,
-    class_name: &str,
-    class_type_id: TypeId,
+    mc: &MethodCtx<'_>,
     decl: &AstFunctionDecl,
     span: Span,
 ) -> HirFunction {
+    let class_name = mc.class_name;
+    let class_type_id = mc.class_type_id;
     ctx.scope.reset();
     ctx.current_locals.clear();
     ctx.reset_function_ids();
@@ -185,15 +192,7 @@ pub fn convert_constructor(
     ctx.current_locals.clear();
     ctx.reset_function_ids();
 
-    let class_type_id = match ctx.types_by_name.get(class_name).copied() {
-        Some(id) => id,
-        None => {
-            ctx.err(SemanticError::undefined_type(class_name, span));
-            // Emit a zero-sentinel only after the diagnostic so downstream
-            // lowering can continue without a second panic (Phase 5).
-            TypeId::new(0)
-        }
-    };
+    let class_type_id = ctx.lookup_type_or_err(class_name, span);
     let self_id = ctx.alloc_param_id();
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_type_id)));
     ctx.scope.declare(
