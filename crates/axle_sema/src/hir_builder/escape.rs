@@ -183,7 +183,8 @@ fn collect_expr(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
         }
         HirExprKind::HeapAlloc { args, .. }
         | HirExprKind::StackAlloc { args, .. }
-        | HirExprKind::ArenaAlloc { args, .. } => {
+        | HirExprKind::ArenaAlloc { args, .. }
+        | HirExprKind::SharedAlloc { args, .. } => {
             // Constructor arguments may be stored in the newly allocated object.
             for a in args {
                 mark_if_heap(a, escaped);

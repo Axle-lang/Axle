@@ -263,7 +263,8 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         }
         HirExprKind::StackAlloc { args, .. }
         | HirExprKind::ArenaAlloc { args, .. }
-        | HirExprKind::HeapAlloc { args, .. } => {
+        | HirExprKind::HeapAlloc { args, .. }
+        | HirExprKind::SharedAlloc { args, .. } => {
             for a in args {
                 v.visit_expr(a);
             }
@@ -608,7 +609,8 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         }
         HirExprKind::StackAlloc { args, .. }
         | HirExprKind::ArenaAlloc { args, .. }
-        | HirExprKind::HeapAlloc { args, .. } => {
+        | HirExprKind::HeapAlloc { args, .. }
+        | HirExprKind::SharedAlloc { args, .. } => {
             for a in args {
                 v.visit_expr(a);
             }

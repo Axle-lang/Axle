@@ -163,6 +163,13 @@ pub enum HirExprKind {
         ty: TypeId,
         args: Vec<HirExpr>,
     },
+    /// `shared<T>` — reference-counted allocation via `axle_shared_alloc`.
+    /// The runtime prepends a 16-byte `{strong, weak}` header before user
+    /// data; dropping decrements the strong count and frees when it hits 0.
+    SharedAlloc {
+        ty: TypeId,
+        args: Vec<HirExpr>,
+    },
     /// `malloc<T>(count)` — typed-count array allocation.
     MallocArray {
         elem: HirType,
