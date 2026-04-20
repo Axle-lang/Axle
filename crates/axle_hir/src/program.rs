@@ -238,6 +238,53 @@ impl HirProgram {
             );
         }
     }
+
+    /// Return the direct base-class `TypeId` of a class type, if any.
+    /// Returns `None` for non-class types and root classes.
+    pub fn class_base(&self, id: TypeId) -> Option<TypeId> {
+        match self.types.get(id.0 as usize)?.1 {
+            HirTypeDef::Class { base, .. } => base,
+            _ => None,
+        }
+    }
+
+    /// Return the `FunctionId` of the first method named `method_name`
+    /// on class `class_id`. Checks `methods` on the `Class` variant;
+    /// returns `None` if the type is not a class or has no such method.
+    pub fn method_fn_id(&self, class_id: TypeId, method_name: &str) -> Option<FunctionId> {
+        let HirTypeDef::Class { methods, .. } = &self.types.get(class_id.0 as usize)?.1 else {
+            return None;
+        };
+        methods.iter().copied().find(|&fid| {
+            self.functions
+                .get(fid.0 as usize)
+                .map(|f| f.name.ends_with(&format!(".{}", method_name)))
+                .unwrap_or(false)
+        })
+    }
+
+    /// Verify that every `FunctionId` referenced inside type definitions
+    /// points to a valid entry in `self.functions`.
+    ///
+    /// Only active in debug builds; called by the HIR builder after
+    /// construction to catch dangling references early.
+    #[cfg(debug_assertions)]
+    pub fn validate_references(&self) {
+        for (type_id, def) in &self.types {
+            if let HirTypeDef::Class { methods, .. } = def {
+                for &mid in methods {
+                    assert!(
+                        (mid.0 as usize) < self.functions.len(),
+                        "Class TypeId({}) references FunctionId({}) which is out of range \
+                         (program has {} functions)",
+                        type_id.0,
+                        mid.0,
+                        self.functions.len()
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
