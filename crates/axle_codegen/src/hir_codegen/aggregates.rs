@@ -74,21 +74,25 @@ pub(super) fn array_init<'ctx>(
         .map_err(Into::into)
 }
 
-/// `this` — MVP: behaves like `Param(0)` (the receiver is always
-/// the first parameter of a method). A cleaner long-term design
-/// will bind `this` at method entry and look it up in a dedicated
-/// slot; until method lowering wires that, using param 0 matches
-/// the convention the hir_builder sets up.
+/// `this` — loads the implicit receiver pointer.
+///
+/// `convert_method` injects a compiler-generated `"self"` parameter
+/// at position 0 of every method (invisible to the user who writes
+/// `this`). `emit_body` records its `ParamId` in `cg.current_this`
+/// so this function never needs to assume a fixed index (audit §7.5).
 pub(super) fn this_expr<'ctx>(
     cg: &HirCodegen<'ctx>,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let self_id = cg.current_this.ok_or_else(|| CodegenError::Internal {
+        message: "`this` used outside a method (no self parameter in current function)".into(),
+    })?;
     let ptr = cg
         .params
-        .get(&0)
+        .get(&self_id)
         .copied()
         .ok_or_else(|| CodegenError::Internal {
-            message: "`this` used outside a method (no Param(0) bound)".into(),
+            message: format!("`this` param id {} not found in params map", self_id),
         })?;
     let ty = cg.type_mapper.map(result_ty)?;
     cg.builder

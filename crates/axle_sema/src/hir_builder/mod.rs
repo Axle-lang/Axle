@@ -29,6 +29,7 @@ pub use types::resolve_type;
 
 use crate::SemanticError;
 use axle_ast::{declaration::ClassMember, declaration::DeclarationKind, Program};
+use axle_common::Span;
 use axle_hir::{naming, FunctionId, HirProgram, HirTypeDef, TypeId};
 
 /// Entry point — convert an AST program to a `HirProgram`.
@@ -110,6 +111,18 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
 }
 
 fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
+    // Helpers — insert + duplicate check in one place.
+    fn reg_fn(ctx: &mut SemaCtx, key: String, id: FunctionId, span: Span) {
+        if ctx.functions_by_name.insert(key.clone(), id).is_some() {
+            ctx.err(SemanticError::duplicate_declaration(&key, span));
+        }
+    }
+    fn reg_type(ctx: &mut SemaCtx, name: String, id: TypeId, span: Span) {
+        if ctx.types_by_name.insert(name.clone(), id).is_some() {
+            ctx.err(SemanticError::duplicate_declaration(&name, span));
+        }
+    }
+
     let mut next_type: u32 = 0;
     let mut next_fn: u32 = 0;
     for decl in &ast.declarations {
@@ -145,35 +158,28 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
                         decl.span,
                     ));
                 }
-                ctx.functions_by_name
-                    .insert(f.name.clone(), FunctionId::new(next_fn));
+                reg_fn(ctx, f.name.clone(), FunctionId::new(next_fn), decl.span);
                 next_fn += 1;
             }
             DeclarationKind::Struct(s) => {
-                ctx.types_by_name.insert(s.name.clone(), TypeId::new(next_type));
+                reg_type(ctx, s.name.clone(), TypeId::new(next_type), decl.span);
                 next_type += 1;
             }
             DeclarationKind::Class(c) => {
-                ctx.types_by_name.insert(c.name.clone(), TypeId::new(next_type));
+                reg_type(ctx, c.name.clone(), TypeId::new(next_type), decl.span);
                 next_type += 1;
                 for m in &c.members {
                     match m {
                         ClassMember::Method(meth) => {
-                            let key = naming::qualify(&c.name, &meth.name);
-                            ctx.functions_by_name
-                                .insert(key, FunctionId::new(next_fn));
+                            reg_fn(ctx, naming::qualify(&c.name, &meth.name), FunctionId::new(next_fn), decl.span);
                             next_fn += 1;
                         }
                         ClassMember::Constructor(_) => {
-                            let key = axle_hir::naming::ctor_of(&c.name);
-                            ctx.functions_by_name
-                                .insert(key, FunctionId::new(next_fn));
+                            reg_fn(ctx, axle_hir::naming::ctor_of(&c.name), FunctionId::new(next_fn), decl.span);
                             next_fn += 1;
                         }
                         ClassMember::Destructor(_) => {
-                            let key = axle_hir::naming::dtor_of(&c.name);
-                            ctx.functions_by_name
-                                .insert(key, FunctionId::new(next_fn));
+                            reg_fn(ctx, axle_hir::naming::dtor_of(&c.name), FunctionId::new(next_fn), decl.span);
                             next_fn += 1;
                         }
                         ClassMember::Field(_) => {}
@@ -181,22 +187,20 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
                 }
             }
             DeclarationKind::Interface(i) => {
-                ctx.types_by_name.insert(i.name.clone(), TypeId::new(next_type));
+                reg_type(ctx, i.name.clone(), TypeId::new(next_type), decl.span);
                 next_type += 1;
             }
             DeclarationKind::Enum(e) => {
-                ctx.types_by_name.insert(e.name.clone(), TypeId::new(next_type));
+                reg_type(ctx, e.name.clone(), TypeId::new(next_type), decl.span);
                 next_type += 1;
             }
             DeclarationKind::TypeAlias(a) => {
-                ctx.types_by_name.insert(a.name.clone(), TypeId::new(next_type));
+                reg_type(ctx, a.name.clone(), TypeId::new(next_type), decl.span);
                 next_type += 1;
             }
             DeclarationKind::ImplBlock(b) => {
                 for m in &b.methods {
-                    let key = naming::qualify(&b.type_name, &m.name);
-                    ctx.functions_by_name
-                        .insert(key, FunctionId::new(next_fn));
+                    reg_fn(ctx, naming::qualify(&b.type_name, &m.name), FunctionId::new(next_fn), decl.span);
                     next_fn += 1;
                 }
             }

@@ -112,6 +112,11 @@ pub(crate) struct HirCodegen<'ctx> {
     /// Stdlib metadata used by [`crate::abi_resolver::AbiResolver`] to
     /// resolve internal roles to LLVM symbol names (audit V3 Phase 4).
     pub(crate) stdlib_meta: StdlibMetadata,
+    /// `ParamId` of `self` within the current method, `None` outside
+    /// methods. Set by `functions::emit_body` and consumed by
+    /// `aggregates::this_expr` (audit §7.5 — eliminates the
+    /// hardcoded `ParamId(0)` assumption).
+    pub(crate) current_this: Option<u32>,
 }
 
 impl<'ctx> HirCodegen<'ctx> {
@@ -138,6 +143,7 @@ impl<'ctx> HirCodegen<'ctx> {
             params: HashMap::new(),
             loop_stack: Vec::new(),
             stdlib_meta,
+            current_this: None,
         }
     }
 

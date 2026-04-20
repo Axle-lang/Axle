@@ -46,6 +46,12 @@ pub(super) fn emit_body<'ctx>(
     // Reset per-function state.
     cg.locals.clear();
     cg.params.clear();
+    // Track the `self` param id for methods so `this_expr` doesn't
+    // need to hardcode ParamId(0) (audit §7.5).
+    cg.current_this = f.params
+        .first()
+        .filter(|p| p.name == "self")
+        .map(|p| p.id.0);
 
     bind_parameters(cg, llvm_fn, &f.params)?;
 
