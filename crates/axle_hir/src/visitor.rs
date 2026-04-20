@@ -326,7 +326,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
 
 pub fn walk_hir_lvalue<V: HirVisit + ?Sized>(v: &mut V, lvalue: &HirLValue) {
     match lvalue {
-        HirLValue::Local(_) | HirLValue::Param(_) => {}
+        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
         HirLValue::Field { receiver, .. } => v.visit_expr(receiver),
         HirLValue::Index { receiver, idx } => {
             v.visit_expr(receiver);
@@ -670,7 +670,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
 
 pub fn walk_hir_lvalue_mut<V: HirVisitMut + ?Sized>(v: &mut V, lvalue: &mut HirLValue) {
     match lvalue {
-        HirLValue::Local(_) | HirLValue::Param(_) => {}
+        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
         HirLValue::Field { receiver, .. } => v.visit_expr(receiver),
         HirLValue::Index { receiver, idx } => {
             v.visit_expr(receiver);

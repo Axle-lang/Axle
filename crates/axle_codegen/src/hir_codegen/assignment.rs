@@ -34,6 +34,9 @@ pub(super) fn lvalue_ptr<'ctx>(
         }
         HirLValue::Field { receiver, index, origin } => field_lvalue_ptr(cg, receiver, *index, origin.0),
         HirLValue::Index { receiver, idx } => index_lvalue_ptr(cg, receiver, idx),
+        HirLValue::Error => Err(CodegenError::Internal {
+            message: "HirLValue::Error reached codegen — sema should have stopped compilation".into(),
+        }),
     }
 }
 
