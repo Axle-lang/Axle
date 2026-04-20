@@ -142,8 +142,8 @@ fn emit_string_concat_pair<'ctx>(
         None => {
             let fn_type = ptr_ty.fn_type(
                 &[
-                    inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty),
-                    inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty),
+                    BasicMetadataTypeEnum::PointerType(ptr_ty),
+                    BasicMetadataTypeEnum::PointerType(ptr_ty),
                 ],
                 false,
             );
@@ -157,10 +157,11 @@ fn emit_string_concat_pair<'ctx>(
         .map_err(|e| CodegenError::LlvmError {
             message: e.to_string(),
         })?;
-    Ok(call
-        .try_as_basic_value()
+    call.try_as_basic_value()
         .left()
-        .unwrap_or_else(|| ptr_ty.const_null().into()))
+        .ok_or_else(|| CodegenError::Internal {
+            message: "string_concat runtime call returned void — expected ptr".into(),
+        })
 }
 
 /// `spawn e` — concurrency not yet lowered (audit V3 Phase 9).
@@ -360,11 +361,12 @@ pub(super) fn free_stmt<'ctx>(
     let arg = match v {
         inkwell::values::BasicValueEnum::PointerValue(p) => p,
         other => {
-            // Non-pointer operand shouldn't happen in well-typed
-            // HIR, but fall back to a null cast to keep the module
-            // verifiable.
-            let _ = other;
-            ptr_ty.const_null()
+            return Err(CodegenError::Internal {
+                message: format!(
+                    "free operand is not a pointer — got {:?}; sema should have rejected this",
+                    other.get_type()
+                ),
+            });
         }
     };
     cg.builder
@@ -397,7 +399,14 @@ pub(super) fn throw_stmt<'ctx>(
     };
     let arg = match v {
         inkwell::values::BasicValueEnum::PointerValue(p) => p,
-        _ => ptr_ty.const_null(),
+        other => {
+            return Err(CodegenError::Internal {
+                message: format!(
+                    "throw operand is not a pointer — got {:?}; sema should have rejected this",
+                    other.get_type()
+                ),
+            });
+        }
     };
     cg.builder
         .build_call(throw_fn, &[arg.into()], labels::LL_THROW_CALL)
