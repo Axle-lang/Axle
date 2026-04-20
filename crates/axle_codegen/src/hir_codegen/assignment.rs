@@ -6,6 +6,7 @@
 //! matching the rvalue path in `mem::index`.
 
 use super::HirCodegen;
+use crate::labels;
 use crate::error::CodegenError;
 use axle_hir::{ArithOp, HirExpr, HirLValue, HirType, IncDecOp};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
@@ -71,7 +72,7 @@ fn field_lvalue_ptr<'ctx>(
         BasicValueEnum::PointerValue(p) => p,
         other => {
             let ty = other.get_type();
-            let tmp = cg.builder.build_alloca(ty, "lv.recv.tmp").map_err(llvm_err)?;
+            let tmp = cg.builder.build_alloca(ty, labels::LL_LV_RECV_TMP).map_err(llvm_err)?;
             cg.builder.build_store(tmp, other).map_err(llvm_err)?;
             tmp
         }
@@ -94,7 +95,7 @@ fn index_lvalue_ptr<'ctx>(
         BasicValueEnum::PointerValue(p) => p,
         BasicValueEnum::ArrayValue(_) => {
             let ty = recv_val.get_type();
-            let tmp = cg.builder.build_alloca(ty, "lv.arr.tmp").map_err(llvm_err)?;
+            let tmp = cg.builder.build_alloca(ty, labels::LL_LV_ARR_TMP).map_err(llvm_err)?;
             cg.builder.build_store(tmp, recv_val).map_err(llvm_err)?;
             tmp
         }
@@ -154,7 +155,7 @@ pub(super) fn compound<'ctx>(
     let llvm_ty = cg.type_mapper.map(result_ty)?;
     let current = cg
         .builder
-        .build_load(llvm_ty, ptr, "cpd.load")
+        .build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)
         .map_err(llvm_err)?;
     let rhs = super::expr::lower(cg, value)?;
     let combined = if matches!(result_ty, HirType::F32 | HirType::F64) {
@@ -196,7 +197,7 @@ pub(super) fn inc_dec<'ctx>(
     let llvm_ty = cg.type_mapper.map(result_ty)?;
     let current = cg
         .builder
-        .build_load(llvm_ty, ptr, "id.load")
+        .build_load(llvm_ty, ptr, labels::LL_ID_LOAD)
         .map_err(llvm_err)?;
     let one = match llvm_ty {
         inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
@@ -268,7 +269,7 @@ pub(super) fn addr_of<'ctx>(
             let ty = cg.type_mapper.map(&operand.ty)?;
             let tmp = cg
                 .builder
-                .build_alloca(ty, "addrof.tmp")
+                .build_alloca(ty, labels::LL_ADDROF_TMP)
                 .map_err(llvm_err)?;
             cg.builder.build_store(tmp, v).map_err(llvm_err)?;
             Ok(tmp.into())

@@ -6,6 +6,7 @@
 
 use super::expr;
 use super::HirCodegen;
+use crate::labels;
 use super::LoopContext;
 use crate::error::CodegenError;
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
@@ -141,10 +142,10 @@ fn lower_for_loop<'ctx>(
         lower(cg, i)?;
     }
     let function = current_function(cg)?;
-    let header_bb = cg.context.append_basic_block(function, "for.header");
-    let body_bb = cg.context.append_basic_block(function, "for.body");
-    let update_bb = cg.context.append_basic_block(function, "for.update");
-    let exit_bb = cg.context.append_basic_block(function, "for.exit");
+    let header_bb = cg.context.append_basic_block(function, labels::LL_FOR_HEADER);
+    let body_bb = cg.context.append_basic_block(function, labels::LL_FOR_BODY);
+    let update_bb = cg.context.append_basic_block(function, labels::LL_FOR_UPDATE);
+    let exit_bb = cg.context.append_basic_block(function, labels::LL_FOR_EXIT);
 
     cg.builder
         .build_unconditional_branch(header_bb)
@@ -205,7 +206,7 @@ fn bind_for_pattern<'ctx>(
         }
         let alloca = cg
             .builder
-            .build_alloca(elem_ty, "for.bind")
+            .build_alloca(elem_ty, labels::LL_FOR_BIND)
             .map_err(llvm_err)?;
         cg.builder
             .build_store(alloca, elem_ty.const_zero())
@@ -220,8 +221,8 @@ fn lower_degenerate_loop<'ctx>(
     body: &HirBlock,
 ) -> Result<(), CodegenError> {
     let function = current_function(cg)?;
-    let body_bb = cg.context.append_basic_block(function, "loop.body");
-    let exit_bb = cg.context.append_basic_block(function, "loop.exit");
+    let body_bb = cg.context.append_basic_block(function, labels::LL_LOOP_BODY);
+    let exit_bb = cg.context.append_basic_block(function, labels::LL_LOOP_EXIT);
     cg.builder
         .build_unconditional_branch(body_bb)
         .map_err(llvm_err)?;
@@ -250,8 +251,8 @@ fn lower_switch<'ctx>(
     let function = current_function(cg)?;
     let v = expr::lower(cg, value)?.into_int_value();
 
-    let exit_bb = cg.context.append_basic_block(function, "switch.exit");
-    let default_bb = cg.context.append_basic_block(function, "switch.default");
+    let exit_bb = cg.context.append_basic_block(function, labels::LL_SWITCH_EXIT);
+    let default_bb = cg.context.append_basic_block(function, labels::LL_SWITCH_DEFAULT);
 
     let mut case_blocks = Vec::with_capacity(cases.len());
     let mut case_values = Vec::new();
@@ -376,9 +377,9 @@ fn lower_if<'ctx>(
     let function = current_function(cg)?;
     let cond = expr::lower(cg, condition)?.into_int_value();
 
-    let then_bb = cg.context.append_basic_block(function, "if.then");
-    let else_bb = cg.context.append_basic_block(function, "if.else");
-    let merge_bb = cg.context.append_basic_block(function, "if.merge");
+    let then_bb = cg.context.append_basic_block(function, labels::LL_IF_THEN);
+    let else_bb = cg.context.append_basic_block(function, labels::LL_IF_ELSE);
+    let merge_bb = cg.context.append_basic_block(function, labels::LL_IF_MERGE);
 
     cg.builder
         .build_conditional_branch(cond, then_bb, else_bb)
@@ -460,9 +461,9 @@ fn lower_while<'ctx>(
     body: &HirBlock,
 ) -> Result<(), CodegenError> {
     let function = current_function(cg)?;
-    let header_bb = cg.context.append_basic_block(function, "while.header");
-    let body_bb = cg.context.append_basic_block(function, "while.body");
-    let exit_bb = cg.context.append_basic_block(function, "while.exit");
+    let header_bb = cg.context.append_basic_block(function, labels::LL_WHILE_HEADER);
+    let body_bb = cg.context.append_basic_block(function, labels::LL_WHILE_BODY);
+    let exit_bb = cg.context.append_basic_block(function, labels::LL_WHILE_EXIT);
 
     // Jump from the current block into the header.
     cg.builder

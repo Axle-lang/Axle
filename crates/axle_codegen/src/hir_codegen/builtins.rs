@@ -19,6 +19,7 @@
 //! compilation unit.
 
 use super::HirCodegen;
+use crate::labels;
 use crate::error::CodegenError;
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_hir::{BuiltinId, HirExpr, HirType};
@@ -113,7 +114,7 @@ fn emit_print<'ctx>(
             let v = match value {
                 BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
                     .builder
-                    .build_int_s_extend(iv, i32_ty, "print.sext")
+                    .build_int_s_extend(iv, i32_ty, labels::LL_PRINT_SEXT)
                     .map_err(llvm_err)?
                     .into(),
                 other => other,
@@ -125,7 +126,7 @@ fn emit_print<'ctx>(
             let v = match value {
                 BasicValueEnum::FloatValue(fv) => cg
                     .builder
-                    .build_float_ext(fv, f64_ty, "print.fpext")
+                    .build_float_ext(fv, f64_ty, labels::LL_PRINT_FPEXT)
                     .map_err(llvm_err)?
                     .into(),
                 other => other,
@@ -145,7 +146,7 @@ fn emit_print<'ctx>(
         | HirType::Nullable(_) => {
             let as_int = cg
                 .builder
-                .build_ptr_to_int(value.into_pointer_value(), i64_ty, "ptr.int")
+                .build_ptr_to_int(value.into_pointer_value(), i64_ty, labels::LL_PTR_INT)
                 .map_err(llvm_err)?;
             ("%ld", fn_name::PRINTF_LD, as_int.into())
         }
@@ -167,7 +168,7 @@ fn emit_print<'ctx>(
             &[ptr_ty.into()],
         );
         cg.builder
-            .build_call(printf_0, &[nl.into()], "println.nl")
+            .build_call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)
             .map_err(llvm_err)?;
     }
     // print/println return void at the source level; HIR models the

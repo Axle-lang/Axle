@@ -28,7 +28,7 @@ pub use types::resolve_type;
 
 use crate::SemanticError;
 use axle_ast::{declaration::ClassMember, declaration::DeclarationKind, Program};
-use axle_hir::{FunctionId, HirProgram, HirTypeDef, TypeId};
+use axle_hir::{naming, FunctionId, HirProgram, HirTypeDef, TypeId};
 
 /// Entry point — convert an AST program to a `HirProgram`.
 ///
@@ -130,7 +130,7 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
                 for m in &c.members {
                     match m {
                         ClassMember::Method(meth) => {
-                            let key = format!("{}::{}", c.name, meth.name);
+                            let key = naming::qualify(&c.name, &meth.name);
                             ctx.functions_by_name
                                 .insert(key, FunctionId::new(next_fn));
                             next_fn += 1;
@@ -165,7 +165,7 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
             }
             DeclarationKind::ImplBlock(b) => {
                 for m in &b.methods {
-                    let key = format!("{}::{}", b.type_name, m.name);
+                    let key = naming::qualify(&b.type_name, &m.name);
                     ctx.functions_by_name
                         .insert(key, FunctionId::new(next_fn));
                     next_fn += 1;
@@ -263,7 +263,7 @@ fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
                 if let Some(type_id) = ctx.types_by_name.get(&b.type_name).copied() {
                     let table = ctx.method_tables.entry(type_id).or_default();
                     for m in &b.methods {
-                        let key = format!("{}::{}", b.type_name, m.name);
+                        let key = naming::qualify(&b.type_name, &m.name);
                         let fn_id = ctx
                             .functions_by_name
                             .get(&key)

@@ -14,8 +14,8 @@ use axle_ast::declaration::{
 };
 use axle_common::Span;
 use axle_hir::{
-    FunctionId, HirEnumVariant, HirField, HirInterfaceMethod, HirParameter, HirTypeDef, MethodId,
-    TypeId,
+    naming, FunctionId, HirEnumVariant, HirField, HirInterfaceMethod, HirParameter, HirTypeDef,
+    MethodId, TypeId,
 };
 
 pub fn struct_def(
@@ -87,7 +87,7 @@ pub fn class_def(
                 fields.push(hir_field);
             }
             ClassMember::Method(m) => {
-                let key = format!("{}::{}", decl.name, m.name);
+                let key = naming::qualify(&decl.name, &m.name);
                 let fn_id = ctx
                     .functions_by_name
                     .get(&key)

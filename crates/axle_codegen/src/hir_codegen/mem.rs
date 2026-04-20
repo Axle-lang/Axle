@@ -9,6 +9,7 @@
 
 use super::HirCodegen;
 use crate::error::CodegenError;
+use crate::labels;
 use axle_hir::{HirExpr, HirFieldInit, HirType, TypeId};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, PointerValue};
@@ -43,7 +44,7 @@ pub(super) fn field<'ctx>(
             // GEP into it. Values coming from `StructInit` / tuple
             // loads arrive this way.
             let ty = other.get_type();
-            let tmp = cg.builder.build_alloca(ty, "recv.tmp").map_err(llvm_err)?;
+            let tmp = cg.builder.build_alloca(ty, labels::LL_RECV_TMP).map_err(llvm_err)?;
             cg.builder.build_store(tmp, other).map_err(llvm_err)?;
             tmp
         }
@@ -54,7 +55,7 @@ pub(super) fn field<'ctx>(
         .map_err(llvm_err)?;
     let llvm_ty = cg.type_mapper.map(result_ty)?;
     cg.builder
-        .build_load(llvm_ty, gep, "f.load")
+        .build_load(llvm_ty, gep, labels::LL_FIELD_LOAD)
         .map_err(llvm_err)
 }
 
@@ -72,7 +73,7 @@ pub(super) fn index<'ctx>(
         BasicValueEnum::ArrayValue(_) => {
             // Spill to memory to index.
             let ty = recv_val.get_type();
-            let tmp = cg.builder.build_alloca(ty, "arr.tmp").map_err(llvm_err)?;
+            let tmp = cg.builder.build_alloca(ty, labels::LL_ARR_TMP).map_err(llvm_err)?;
             cg.builder.build_store(tmp, recv_val).map_err(llvm_err)?;
             tmp
         }
@@ -95,7 +96,7 @@ pub(super) fn index<'ctx>(
             .map_err(llvm_err)?
     };
     cg.builder
-        .build_load(elem_ty, gep, "idx.load")
+        .build_load(elem_ty, gep, labels::LL_IDX_LOAD)
         .map_err(llvm_err)
 }
 
@@ -114,7 +115,7 @@ pub(super) fn struct_init<'ctx>(
         })?;
     let alloca = cg
         .builder
-        .build_alloca(st.as_basic_type_enum(), "struct.init")
+        .build_alloca(st.as_basic_type_enum(), labels::LL_STRUCT_INIT)
         .map_err(llvm_err)?;
     for f in fields {
         let v = super::expr::lower(cg, &f.value)?;
@@ -125,7 +126,7 @@ pub(super) fn struct_init<'ctx>(
         cg.builder.build_store(gep, v).map_err(llvm_err)?;
     }
     cg.builder
-        .build_load(st.as_basic_type_enum(), alloca, "struct.load")
+        .build_load(st.as_basic_type_enum(), alloca, labels::LL_STRUCT_LOAD)
         .map_err(llvm_err)
 }
 
@@ -146,7 +147,7 @@ pub(super) fn heap_alloc<'ctx>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    alloc_and_construct(cg, ty, args, "heap.alloc")
+    alloc_and_construct(cg, ty, args, labels::LL_HEAP_ALLOC)
 }
 
 pub(super) fn stack_alloc<'ctx>(
@@ -154,7 +155,7 @@ pub(super) fn stack_alloc<'ctx>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    alloc_and_construct(cg, ty, args, "stack.alloc")
+    alloc_and_construct(cg, ty, args, labels::LL_STACK_ALLOC)
 }
 
 pub(super) fn arena_alloc<'ctx>(
@@ -162,7 +163,7 @@ pub(super) fn arena_alloc<'ctx>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    alloc_and_construct(cg, ty, args, "arena.alloc")
+    alloc_and_construct(cg, ty, args, labels::LL_ARENA_ALLOC)
 }
 
 fn alloc_and_construct<'ctx>(
@@ -181,7 +182,7 @@ fn alloc_and_construct<'ctx>(
             lowered.push(super::expr::lower(cg, a)?.into());
         }
         cg.builder
-            .build_call(ctor, &lowered, "ctor")
+            .build_call(ctor, &lowered, labels::LL_CTOR_CALL)
             .map_err(llvm_err)?;
     }
     Ok(ptr)
@@ -199,7 +200,7 @@ pub(super) fn malloc_array<'ctx>(
     let elem_ty = cg.type_mapper.map(elem)?;
     let alloca = cg
         .builder
-        .build_array_alloca(elem_ty, count_v, "malloc.arr")
+        .build_array_alloca(elem_ty, count_v, labels::LL_MALLOC_ARR)
         .map_err(llvm_err)?;
     Ok(alloca.into())
 }

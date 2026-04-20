@@ -11,6 +11,7 @@ use super::HirCodegen;
 use crate::error::CodegenError;
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol, symbol};
 use axle_hir::{HirExpr, HirType};
+use crate::labels;
 use inkwell::values::BasicValueEnum;
 
 fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
@@ -117,7 +118,7 @@ fn emit_string_concat_pair<'ctx>(
 
     let call = cg
         .builder
-        .build_call(fn_val, &[a.into(), b.into()], "str.concat")
+        .build_call(fn_val, &[a.into(), b.into()], labels::LL_STR_CONCAT)
         .map_err(|e| CodegenError::LlvmError {
             message: e.to_string(),
         })?;
@@ -216,10 +217,10 @@ pub(super) fn match_expr<'ctx>(
             message: "match_expr: builder has no enclosing function".into(),
         })?;
 
-    let merge_bb = cg.context.append_basic_block(current_fn, "match.merge");
+    let merge_bb = cg.context.append_basic_block(current_fn, labels::LL_MATCH_MERGE);
     let merge_alloca = cg
         .builder
-        .build_alloca(llvm_result_ty, "match.slot")
+        .build_alloca(llvm_result_ty, labels::LL_MATCH_SLOT)
         .map_err(llvm_err)?;
     cg.builder
         .build_store(merge_alloca, zero_of(llvm_result_ty))
@@ -241,21 +242,21 @@ pub(super) fn match_expr<'ctx>(
                     let sv = scrutinee_val.into_int_value();
                     let lit = sv.get_type().const_int(*n as u64, true);
                     cg.builder
-                        .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, "match.eq")
+                        .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
                         .map_err(llvm_err)?
                 }
                 Ast::BoolLiteral(b) => {
                     let sv = scrutinee_val.into_int_value();
                     let lit = sv.get_type().const_int(*b as u64, false);
                     cg.builder
-                        .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, "match.eq")
+                        .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
                         .map_err(llvm_err)?
                 }
                 Ast::CharLiteral(c) => {
                     let sv = scrutinee_val.into_int_value();
                     let lit = sv.get_type().const_int(*c as u64, false);
                     cg.builder
-                        .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, "match.eq")
+                        .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
                         .map_err(llvm_err)?
                 }
                 _ => cg.context.bool_type().const_int(0, false),
@@ -291,7 +292,7 @@ pub(super) fn match_expr<'ctx>(
 
     cg.builder.position_at_end(merge_bb);
     cg.builder
-        .build_load(llvm_result_ty, merge_alloca, "match.val")
+        .build_load(llvm_result_ty, merge_alloca, labels::LL_MATCH_VAL)
         .map_err(llvm_err)
 }
 
@@ -351,7 +352,7 @@ pub(super) fn free_stmt<'ctx>(
         }
     };
     cg.builder
-        .build_call(free_fn, &[arg.into()], "free.call")
+        .build_call(free_fn, &[arg.into()], labels::LL_FREE_CALL)
         .map_err(llvm_err)?;
     Ok(())
 }
@@ -383,7 +384,7 @@ pub(super) fn throw_stmt<'ctx>(
         _ => ptr_ty.const_null(),
     };
     cg.builder
-        .build_call(throw_fn, &[arg.into()], "throw.call")
+        .build_call(throw_fn, &[arg.into()], labels::LL_THROW_CALL)
         .map_err(llvm_err)?;
     cg.builder.build_unreachable().map_err(llvm_err)?;
     Ok(())

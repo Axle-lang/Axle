@@ -5,6 +5,7 @@
 //! field-by-field via GEPs, then loaded as a basic value.
 
 use super::HirCodegen;
+use crate::labels;
 use crate::error::CodegenError;
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicType;
@@ -36,7 +37,7 @@ pub(super) fn tuple_init<'ctx>(
         cg.builder.build_store(gep, v).map_err(llvm_err)?;
     }
     cg.builder
-        .build_load(llvm_ty, alloca, "tuple.load")
+        .build_load(llvm_ty, alloca, labels::LL_TUPLE_LOAD)
         .map_err(llvm_err)
 }
 
@@ -74,7 +75,7 @@ pub(super) fn array_init<'ctx>(
         cg.builder.build_store(gep, v).map_err(llvm_err)?;
     }
     cg.builder
-        .build_load(llvm_ty, alloca, "arr.load")
+        .build_load(llvm_ty, alloca, labels::LL_ARR_LOAD)
         .map_err(llvm_err)
 }
 
@@ -96,7 +97,7 @@ pub(super) fn this_expr<'ctx>(
         })?;
     let ty = cg.type_mapper.map(result_ty)?;
     cg.builder
-        .build_load(ty, ptr, "this.load")
+        .build_load(ty, ptr, labels::LL_THIS_LOAD)
         .map_err(llvm_err)
 }
 

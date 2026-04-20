@@ -4,6 +4,7 @@
 //! diamonds with a phi at the merge.
 
 use super::HirCodegen;
+use crate::labels;
 use crate::error::CodegenError;
 use axle_hir::{HirBlock, HirExpr, HirType};
 use inkwell::values::{BasicValue, BasicValueEnum};
@@ -49,9 +50,9 @@ fn diamond<'ctx>(
             message: "no enclosing function for if-expr".into(),
         })?;
     let c = super::expr::lower(cg, cond)?.into_int_value();
-    let then_bb = cg.context.append_basic_block(function, "ifx.then");
-    let else_bb = cg.context.append_basic_block(function, "ifx.else");
-    let merge_bb = cg.context.append_basic_block(function, "ifx.merge");
+    let then_bb = cg.context.append_basic_block(function, labels::LL_IFX_THEN);
+    let else_bb = cg.context.append_basic_block(function, labels::LL_IFX_ELSE);
+    let merge_bb = cg.context.append_basic_block(function, labels::LL_IFX_MERGE);
 
     cg.builder
         .build_conditional_branch(c, then_bb, else_bb)
@@ -75,7 +76,7 @@ fn diamond<'ctx>(
     let ty = cg.type_mapper.map(result_ty)?;
     let phi = cg
         .builder
-        .build_phi(ty, "ifx.phi")
+        .build_phi(ty, labels::LL_IFX_PHI)
         .map_err(llvm_err)?;
     phi.add_incoming(&[
         (&t_val as &dyn BasicValue<'ctx>, t_exit),

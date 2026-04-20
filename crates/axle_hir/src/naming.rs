@@ -50,6 +50,26 @@ pub fn strip_qualifier(qualified: &str) -> Option<(&str, &str)> {
     qualified.split_once(QUALIFIED_SEP)
 }
 
+/// Separator used in LLVM symbol names for class methods (`"Class.method"`).
+pub const LLVM_SEP: &str = ".";
+
+/// Prefix shared by all synthetic/internal Axle names (`__ctor`, `__dtor`, …).
+pub const INTERNAL_PREFIX: &str = "__";
+
+/// Return the LLVM symbol name for a class method.
+///
+/// Uses `.` as separator (distinct from the HIR key which uses `::`).
+///
+/// Example: `llvm_name("Counter", "inc")` → `"Counter.inc"`.
+pub fn llvm_name(class: &str, member: &str) -> String {
+    format!("{}{}{}", class, LLVM_SEP, member)
+}
+
+/// Return `true` if `name` is an internal/synthetic name (starts with `__`).
+pub fn is_internal(name: &str) -> bool {
+    name.starts_with(INTERNAL_PREFIX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,5 +95,19 @@ mod tests {
         assert_eq!(strip_qualifier("Counter::inc"), Some(("Counter", "inc")));
         assert_eq!(strip_qualifier("Box::__ctor"), Some(("Box", "__ctor")));
         assert_eq!(strip_qualifier("noqual"), None);
+    }
+
+    #[test]
+    fn llvm_name_uses_dot_separator() {
+        assert_eq!(llvm_name("Counter", "inc"), "Counter.inc");
+        assert_eq!(llvm_name("Box", "__ctor"), "Box.__ctor");
+    }
+
+    #[test]
+    fn is_internal_detects_double_underscore_prefix() {
+        assert!(is_internal("__ctor"));
+        assert!(is_internal("__axle_throw"));
+        assert!(!is_internal("inc"));
+        assert!(!is_internal("_single"));
     }
 }

@@ -7,6 +7,7 @@ mod compiler;
 pub mod binary;
 pub mod error;
 pub mod hir_codegen;
+pub mod labels;
 pub(crate) mod runtime;
 pub mod target;
 

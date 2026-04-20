@@ -23,7 +23,7 @@ use axle_ast::declaration::{ConstructorDecl, FunctionDecl as AstFunctionDecl, Pa
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::OwnershipKind;
 use axle_common::Span;
-use axle_hir::{FunctionId, HirFunction, HirParameter, HirType, TypeId};
+use axle_hir::{naming, FunctionId, HirFunction, HirParameter, HirType, TypeId};
 
 /// Lower one AST `Parameter` into a `HirParameter` and register
 /// it in the current scope frame. Shared by `convert`,
@@ -148,7 +148,7 @@ pub fn convert_method(
 
     HirFunction {
         id: FunctionId::new(0),
-        name: format!("{}.{}", class_name, decl.name),
+        name: naming::llvm_name(class_name, &decl.name),
         params,
         return_type,
         body,

@@ -6,6 +6,7 @@
 //! incoming bools in `merge`.
 
 use super::HirCodegen;
+use crate::labels;
 use crate::error::CodegenError;
 use axle_hir::{HirExpr, LogicOp};
 use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
@@ -32,8 +33,8 @@ pub(super) fn logic<'ctx>(
             message: "no enclosing function at logic op".into(),
         })?;
 
-    let rhs_block = cg.context.append_basic_block(function, "logic.rhs");
-    let merge_block = cg.context.append_basic_block(function, "logic.merge");
+    let rhs_block = cg.context.append_basic_block(function, labels::LL_LOGIC_RHS);
+    let merge_block = cg.context.append_basic_block(function, labels::LL_LOGIC_MERGE);
 
     // Short-circuit rules:
     //   `&&` — if lhs is true, need to evaluate rhs; else skip to
@@ -71,7 +72,7 @@ pub(super) fn logic<'ctx>(
     cg.builder.position_at_end(merge_block);
     let phi: PhiValue<'ctx> = cg
         .builder
-        .build_phi(cg.context.bool_type(), "logic.phi")
+        .build_phi(cg.context.bool_type(), labels::LL_LOGIC_PHI)
         .map_err(llvm_err)?;
     phi.add_incoming(&[
         (&lhs_shortcircuit_value as &dyn BasicValue<'ctx>, lhs_block),
