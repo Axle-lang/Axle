@@ -174,26 +174,6 @@ use super::analyze_code;
         }
     }
 
-    #[test]
-    fn test_call_graph_populated_for_function_call() {
-        let tp = analyze_code(
-            "fn greet(name : string) : void { println(name); } \
-             fn main() : void { greet(\"world\"); }"
-        ).unwrap();
-
-        // Find the greet() call NodeId by walking the AST.
-        let call = find_expr(&tp.program, &|e| {
-            matches!(&e.kind, axle_ast::ExpressionKind::FunctionCall { callee, .. }
-                if matches!(&callee.kind, axle_ast::ExpressionKind::Identifier(n) if n == "greet"))
-        })
-        .expect("greet() call not found");
-
-        match tp.call_graph.get(call.id) {
-            Some(crate::ir::ResolvedCallTarget::Free { name }) => assert_eq!(name, "greet"),
-            other => panic!("expected Free(greet), got {:?}", other),
-        }
-    }
-
     /// E1 regression: the outer function's return-type must be restored
     /// after a nested function has been analysed. Before E1, the flat
     /// `current_function_return_type: Option<AxleType>` was overwritten
@@ -296,29 +276,6 @@ use super::analyze_code;
         );
     }
 
-    /// G3: every `new T(...)` expression has a Storage entry after sema.
-    /// Current MVP policy assigns Heap to all allocations; future escape
-    /// analysis will refine this to Stack/Arena where safe.
-    #[test]
-    fn test_storage_strategy_populated_for_new_expressions() {
-        let tp = analyze_code(
-            "class Point { x : i32, y : i32 } \
-             fn main() : void { let p = new Point(); }"
-        )
-        .unwrap();
-
-        let new_expr = find_expr(&tp.program, &|e| {
-            matches!(e.kind, axle_ast::ExpressionKind::New { .. })
-        })
-        .expect("new expression not found");
-
-        assert_eq!(
-            tp.ownership_map.storage(new_expr.id),
-            Some(crate::ir::Storage::Heap),
-            "expected Heap for `new Point()`"
-        );
-    }
-
     /// G2: using an `own<T>` parameter exactly once is fine.
     #[test]
     fn test_owned_param_used_once_ok() {
@@ -326,28 +283,6 @@ use super::analyze_code;
             "fn take(x : own<i32>) : void { let a : i32 = x; }"
         );
         assert!(result.is_ok(), "expected ok, got {:?}", result);
-    }
-
-    #[test]
-    fn test_field_resolution_populated_for_field_access() {
-        let tp = analyze_code(
-            "struct Point { x : i32, y : i32 } \
-             fn main() : void { let p : Point = Point { x: 1, y: 2 }; let v : i32 = p.x; }"
-        ).unwrap();
-
-        let access = find_expr(&tp.program, &|e| {
-            matches!(&e.kind, axle_ast::ExpressionKind::FieldAccess { field, .. } if field == "x")
-        })
-        .expect("field access p.x not found");
-
-        let r = tp
-            .field_resolution
-            .get(access.id)
-            .expect("field_resolution entry missing for p.x");
-        assert_eq!(r.owner_name, "Point");
-        assert_eq!(r.field_index, 0);
-        assert_eq!(r.field_type, axle_ast::AxleType::I32);
-        assert!(r.inherited_from.is_none());
     }
 
     #[test]

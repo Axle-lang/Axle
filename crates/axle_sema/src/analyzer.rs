@@ -332,12 +332,7 @@ impl Analyzer {
                 Some(m) => crate::hir_builder::build_hir_with_stdlib(&program, m).ok(),
                 None => crate::hir_builder::build_hir(&program).ok(),
             };
-            let tp = TypedProgram::new(
-                program,
-                std::mem::take(&mut self.call_graph),
-                std::mem::take(&mut self.field_resolution),
-                std::mem::take(&mut self.ownership_map),
-            );
+            let tp = TypedProgram::new(program);
             Ok(match hir {
                 Some(h) => tp.with_hir(h),
                 None => tp,

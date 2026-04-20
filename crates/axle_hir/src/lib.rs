@@ -87,55 +87,30 @@ pub use visitor::{
     HirVisitMut,
 };
 
-// === Re-exports: legacy contract ===
+// === Re-exports: legacy sema-internal types (not part of TypedProgram) ===
 pub use call_graph::{CallGraph, ResolvedCallTarget};
 pub use field_resolution::{FieldResolution, ResolvedField};
 pub use ownership_map::{OwnershipMap, Storage};
 
 use axle_ast::Program;
 
-/// Legacy type-annotated program (pre-HIR).
-///
-/// Produced by `axle_sema::analyze` today; consumed by
-/// `axle_codegen::Compiler` and `axle_memory::SafetyAnalyzer`. Fields:
+/// Type-annotated program bundle produced by `axle_sema::analyze`.
 ///
 /// - `program` — the AST with `Expression.resolved_type` populated.
-/// - `call_graph` — per-call resolution keyed by `NodeId`.
-/// - `field_resolution` — per-FieldAccess resolution keyed by `NodeId`.
-/// - `ownership_map` — Pass 5 allocation decisions keyed by `NodeId`.
-///
-/// This bundle will be replaced by [`HirProgram`] once the AST→HIR
-/// conversion in sema lands.
+///   Still consumed by `axle_memory::SafetyAnalyzer`.
+/// - `hir` — HIR produced by the HIR builder; `None` only if the builder
+///   errored (rare: the builder's errors are currently dropped by `analyze`,
+///   so `None` means an internal panic or a program the builder can't
+///   handle yet).
 #[derive(Debug, Clone)]
 pub struct TypedProgram {
     pub program: Program,
-    pub call_graph: CallGraph,
-    pub field_resolution: FieldResolution,
-    pub ownership_map: OwnershipMap,
-    /// Newer AST→HIR lowering result, produced alongside the legacy
-    /// maps during `axle_sema::analyze`. Optional for now — `None`
-    /// means the HIR builder has not been run yet, or aborted with
-    /// errors that are reported through the usual
-    /// `Vec<SemanticError>` channel. Once every downstream consumer
-    /// reads from here, the four legacy fields above will be
-    /// retired.
     pub hir: Option<HirProgram>,
 }
 
 impl TypedProgram {
-    pub fn new(
-        program: Program,
-        call_graph: CallGraph,
-        field_resolution: FieldResolution,
-        ownership_map: OwnershipMap,
-    ) -> Self {
-        Self {
-            program,
-            call_graph,
-            field_resolution,
-            ownership_map,
-            hir: None,
-        }
+    pub fn new(program: Program) -> Self {
+        Self { program, hir: None }
     }
 
     /// Attach a freshly-built `HirProgram` to this `TypedProgram`.
@@ -151,17 +126,10 @@ mod tests {
     use axle_common::Span;
 
     #[test]
-    fn legacy_typed_program_construction() {
+    fn typed_program_construction() {
         let program = Program::empty(Span::dummy());
-        let tp = TypedProgram::new(
-            program,
-            CallGraph::new(),
-            FieldResolution::new(),
-            OwnershipMap::new(),
-        );
-        assert!(tp.call_graph.is_empty());
-        assert!(tp.field_resolution.is_empty());
-        assert!(tp.ownership_map.is_empty());
+        let tp = TypedProgram::new(program);
+        assert!(tp.hir.is_none());
     }
 
     /// End-to-end construction of a minimal `HirProgram`:
