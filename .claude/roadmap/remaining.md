@@ -2,21 +2,29 @@
 
 What's left across the whole rearchitecture effort.
 
-**Snapshot**: commit `f125bd6`. 58 test suites green.
+**Snapshot**: commit `2798627`. 58 test suites green.
 `axle_codegen` is now HIR-only (C.HIR.13b + D-04 done).
 The codegen bascule is **closed** — see [`codegen-bascule.md`](codegen-bascule.md).
 
-Audit V4 Phase A **DONE** (9 commits: A.1 through A.9). The
-chirurgical cleanup landed: `fn_name::FREE/EXIT/SLEEP/NOW` used
-consistently, `naming::SELF_PARAM_NAME` added, `current_block_is_terminated`
-method on `HirCodegen`, `emit_default_return` delegates to `zero_of`,
-`to_err` and `.map_err(LlvmError)` duplicates dropped (10 sites migrated
-to `?` via `From<BuilderError>`), `labels::ll_match_arm/next/switch_case/load_*`
-factories, `ErrorCode::E0280/E0281/E0282` for ownership, stale C.HIR.0
-docstrings refreshed.
+## Audit V4 progress
 
-Next: Phase B (4 `TypeId(0)` sentinels). See `.claude/plans/groovy-growing-axolotl.md`
-for the full Phase A→I roadmap.
+| Phase | Items | Status |
+|-------|-------|--------|
+| **A** Chirurgical | A.1–A.9 | **DONE** — 9 commits |
+| **B** TypeId(0) sentinels | 4 sites | **DONE** — already migrated in earlier commits; Phase B added two compile_fail samples for regression coverage (`field_not_found.axle`, `undefined_namespace.axle`) |
+| **C** SemaCtx helpers | C.1–C.4 | **DONE** — `lookup_type_or_err` returns `Option<TypeId>`, `walk_args_for_errors`, `lookup_function_or_err` + applied to 5 call sites |
+| **D.1** Payload structs | alloc variants | **PARTIAL** — HeapAlloc/StackAlloc/SharedAlloc/ArenaAlloc regrouped; remaining (binary families, call, field, index, if/ternary/match) deferred |
+| **F** HIR error propagation | F.1 | **BLOCKED** on Phase G — propagating `build_hir` errors surfaces 7 real HIR builder gaps (globals, imports, nested fns). `var_decl` auto-routing landed as prep. |
+| **H.2** Stmt no-ops | 6 stmts → Unsupported | **DONE** — TryCatch/Synchronized/Defer/SuperCall/Unset/NestedItem now fail loudly |
+| **H.3** range_binary | InternalRole lowering | **DEFERRED** — needs stdlib `Range<T>` struct; current placeholder preserved so `range.axle` keeps compiling |
+| **I** Dynamisation finale | I.1–I.3 | **DONE** — `exception_class_name` module, audit of `format!("{}::{}")` / `format!("{}.{}")` clean |
+| **E** Builders | HirFunctionBuilder etc. | **TODO** |
+| **G** Legacy retirement | Remove 5 passes | **TODO** (biggest remaining) |
+| **H.1/4/5/6** | Defer / Synchronized / SuperCall / TryCatch real impls | **TODO** |
+
+Session wrap: 21 commits between `3ee6352` and `2798627`. All green
+throughout. See `.claude/plans/groovy-growing-axolotl.md` for the
+master plan.
 
 ---
 
