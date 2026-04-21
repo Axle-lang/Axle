@@ -249,7 +249,6 @@ use super::analyze_code;
 
     // ============ GLOBAL SCOPE TESTS ============
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_global_variable() {
         assert!(analyze_code(
@@ -960,7 +959,6 @@ use super::analyze_code;
 
     // ============ NESTED DECLARATION TESTS ============
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_nested_function_declaration() {
         assert!(analyze_code(

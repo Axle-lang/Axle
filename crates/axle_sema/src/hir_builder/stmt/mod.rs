@@ -107,9 +107,17 @@ pub fn convert_statement(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirStmt {
         StatementKind::SuperCall { args } => misc::super_call(ctx, args, stmt.span),
         StatementKind::Unset(name) => misc::unset(ctx, name, stmt.span),
 
-        // Nested declaration — P.8d will emit a real `NestedItemRef`
-        // once HirProgram.functions / .types are populated.
-        StatementKind::Declaration(_) => error_placeholder(ctx, stmt),
+        // Nested declaration — MVP: register a nested `fn name()` in
+        // `imports_by_name` so a subsequent `name(…)` inside the
+        // enclosing body resolves to `HirCallTarget::Import`
+        // (link-time placeholder). The actual body isn't lowered yet
+        // — a real `NestedItemRef` will come in a follow-up.
+        StatementKind::Declaration(decl) => {
+            if let axle_ast::DeclarationKind::Function(f) = &decl.kind {
+                ctx.imports_by_name.insert(f.name.clone(), f.name.clone());
+            }
+            error_placeholder(ctx, stmt)
+        }
     }
 }
 

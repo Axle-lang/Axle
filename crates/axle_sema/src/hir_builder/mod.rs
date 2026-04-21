@@ -237,8 +237,18 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
                     ctx.imports_by_name.insert(alias, item.name.clone());
                 }
             }
-            // Variable / ExportList don't introduce new ids at the
-            // HIR level (or not yet).
+            // Top-level `let global_x : T = …;` — seed
+            // `globals_by_name` with the declared type. Identifier
+            // resolution inside inner functions falls back to this
+            // map so global references don't surface as undefined.
+            DeclarationKind::Variable(v) => {
+                let ty = match &v.var_type {
+                    Some(axle_ast::AxleType::Inferred) | None => axle_hir::HirType::Unit,
+                    Some(t) => types::resolve_type(ctx, t, decl.span),
+                };
+                ctx.globals_by_name.insert(v.name.clone(), ty);
+            }
+            // ExportList doesn't introduce new ids at the HIR level.
             _ => {}
         }
     }
