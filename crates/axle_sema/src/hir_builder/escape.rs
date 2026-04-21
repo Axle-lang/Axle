@@ -54,7 +54,7 @@ fn collect_escaped_block(block: &HirBlock) -> HashSet<HirNodeId> {
 /// escaped.
 fn mark_if_heap(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
     match &expr.kind {
-        HirExprKind::HeapAlloc { .. } => {
+        HirExprKind::HeapAlloc(_) => {
             escaped.insert(expr.id);
         }
         HirExprKind::Cast { expr: inner, .. } => mark_if_heap(inner, escaped),
@@ -181,14 +181,19 @@ fn collect_expr(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
                 collect_expr(a, escaped);
             }
         }
-        HirExprKind::HeapAlloc { args, .. }
-        | HirExprKind::StackAlloc { args, .. }
-        | HirExprKind::ArenaAlloc { args, .. }
-        | HirExprKind::SharedAlloc { args, .. } => {
+        HirExprKind::HeapAlloc(a)
+        | HirExprKind::StackAlloc(a)
+        | HirExprKind::SharedAlloc(a) => {
             // Constructor arguments may be stored in the newly allocated object.
-            for a in args {
-                mark_if_heap(a, escaped);
-                collect_expr(a, escaped);
+            for arg in &a.args {
+                mark_if_heap(arg, escaped);
+                collect_expr(arg, escaped);
+            }
+        }
+        HirExprKind::ArenaAlloc(a) => {
+            for arg in &a.args {
+                mark_if_heap(arg, escaped);
+                collect_expr(arg, escaped);
             }
         }
         HirExprKind::StructInit { fields, .. } => {
@@ -303,14 +308,14 @@ impl HirVisitMut for StackPromoter {
         // Walk children first so inner HeapAlloc nodes are also considered.
         walk_hir_expr_mut(self, expr);
 
-        let is_promotable = matches!(&expr.kind, HirExprKind::HeapAlloc { .. })
+        let is_promotable = matches!(&expr.kind, HirExprKind::HeapAlloc(_))
             && !self.escaped.contains(&expr.id);
 
         if is_promotable {
-            // Swap out the kind in-place, extracting ty + args.
+            // Swap out the kind in-place, carrying the shared alloc payload.
             let old = std::mem::replace(&mut expr.kind, HirExprKind::Error);
-            if let HirExprKind::HeapAlloc { ty, args } = old {
-                expr.kind = HirExprKind::StackAlloc { ty, args };
+            if let HirExprKind::HeapAlloc(alloc) = old {
+                expr.kind = HirExprKind::StackAlloc(alloc);
                 // Type annotation is intentionally kept as HeapOwned: codegen
                 // dispatches on kind (not ty), and stack-allocated class
                 // instances are semantically still "owned" values.
@@ -334,7 +339,7 @@ mod tests {
             HirNodeId::new(id),
             sp(),
             HirType::HeapOwned(Box::new(HirType::User(ty))),
-            HirExprKind::HeapAlloc { ty, args: vec![] },
+            HirExprKind::HeapAlloc(axle_hir::HirAllocation { ty, args: vec![] }),
         )
     }
 
@@ -369,7 +374,7 @@ mod tests {
         let stmt = &prog.functions[0].body.stmts[0];
         if let HirStmtKind::Expression(e) = &stmt.kind {
             assert!(
-                matches!(e.kind, HirExprKind::StackAlloc { .. }),
+                matches!(e.kind, HirExprKind::StackAlloc(_)),
                 "expected StackAlloc, got {:?}",
                 e.kind
             );
@@ -391,7 +396,7 @@ mod tests {
         let stmt = &prog.functions[0].body.stmts[0];
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
             assert!(
-                matches!(e.kind, HirExprKind::HeapAlloc { .. }),
+                matches!(e.kind, HirExprKind::HeapAlloc(_)),
                 "returned alloc must remain HeapAlloc"
             );
         } else {
@@ -424,7 +429,7 @@ mod tests {
         if let HirStmtKind::Expression(e) = &stmt.kind {
             if let HirExprKind::Call { args, .. } = &e.kind {
                 assert!(
-                    matches!(args[0].kind, HirExprKind::HeapAlloc { .. }),
+                    matches!(args[0].kind, HirExprKind::HeapAlloc(_)),
                     "call arg must remain HeapAlloc"
                 );
             } else {

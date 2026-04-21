@@ -90,10 +90,10 @@ pub(super) fn lower<'ctx>(
         HirExprKind::StructInit { ty, fields } => {
             super::mem::struct_init(cg, *ty, fields)
         }
-        HirExprKind::HeapAlloc { ty, args } => super::mem::heap_alloc(cg, *ty, args),
-        HirExprKind::StackAlloc { ty, args } => super::mem::stack_alloc(cg, *ty, args),
-        HirExprKind::ArenaAlloc { ty, args, .. } => super::mem::arena_alloc(cg, *ty, args),
-        HirExprKind::SharedAlloc { ty, args } => super::mem::shared_alloc(cg, *ty, args),
+        HirExprKind::HeapAlloc(a) => super::mem::heap_alloc(cg, a.ty, &a.args),
+        HirExprKind::StackAlloc(a) => super::mem::stack_alloc(cg, a.ty, &a.args),
+        HirExprKind::ArenaAlloc(a) => super::mem::arena_alloc(cg, a.ty, &a.args),
+        HirExprKind::SharedAlloc(a) => super::mem::shared_alloc(cg, a.ty, &a.args),
         HirExprKind::MallocArray { elem, count } => super::mem::malloc_array(cg, elem, count),
 
         HirExprKind::RefcountInc(inner) => super::misc::refcount_inc(cg, inner),

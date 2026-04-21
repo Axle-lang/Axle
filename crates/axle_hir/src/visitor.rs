@@ -261,12 +261,16 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
                 v.visit_expr(a);
             }
         }
-        HirExprKind::StackAlloc { args, .. }
-        | HirExprKind::ArenaAlloc { args, .. }
-        | HirExprKind::HeapAlloc { args, .. }
-        | HirExprKind::SharedAlloc { args, .. } => {
-            for a in args {
-                v.visit_expr(a);
+        HirExprKind::StackAlloc(a)
+        | HirExprKind::HeapAlloc(a)
+        | HirExprKind::SharedAlloc(a) => {
+            for arg in &a.args {
+                v.visit_expr(arg);
+            }
+        }
+        HirExprKind::ArenaAlloc(a) => {
+            for arg in &a.args {
+                v.visit_expr(arg);
             }
         }
         HirExprKind::MallocArray { count, .. } => v.visit_expr(count),
@@ -607,12 +611,16 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
                 v.visit_expr(a);
             }
         }
-        HirExprKind::StackAlloc { args, .. }
-        | HirExprKind::ArenaAlloc { args, .. }
-        | HirExprKind::HeapAlloc { args, .. }
-        | HirExprKind::SharedAlloc { args, .. } => {
-            for a in args {
-                v.visit_expr(a);
+        HirExprKind::StackAlloc(a)
+        | HirExprKind::HeapAlloc(a)
+        | HirExprKind::SharedAlloc(a) => {
+            for arg in a.args.iter_mut() {
+                v.visit_expr(arg);
+            }
+        }
+        HirExprKind::ArenaAlloc(a) => {
+            for arg in a.args.iter_mut() {
+                v.visit_expr(arg);
             }
         }
         HirExprKind::MallocArray { count, .. } => v.visit_expr(count),

@@ -19,7 +19,7 @@ use axle_ast::expression::FieldInit;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{ArenaId, HirExpr, HirExprKind, HirFieldInit, HirType, TypeId};
+use axle_hir::{ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirFieldInit, HirType, TypeId};
 
 /// `new ClassName(args)` → heap-allocated object with a known type.
 pub fn new_expr(
@@ -36,7 +36,7 @@ pub fn new_expr(
     ctx.make_expr(
         span,
         HirType::HeapOwned(Box::new(HirType::User(ty_id))),
-        HirExprKind::HeapAlloc { ty: ty_id, args: hir_args },
+        HirExprKind::HeapAlloc(HirAllocation { ty: ty_id, args: hir_args }),
     )
 }
 
@@ -56,7 +56,7 @@ pub fn arena_allocate(
     ctx.make_expr(
         span,
         HirType::ArenaRef(Box::new(HirType::User(ty_id)), ArenaId::new(0)),
-        HirExprKind::ArenaAlloc { ty: ty_id, args: hir_args, arena: ArenaId::new(0) },
+        HirExprKind::ArenaAlloc(HirArenaAllocation { ty: ty_id, args: hir_args, arena: ArenaId::new(0) }),
     )
 }
 
@@ -123,11 +123,11 @@ mod tests {
         let point_id = TypeId::new(0);
         ctx.types_by_name.insert("Point".into(), point_id);
         let e = new_expr(&mut ctx, "Point", &[int(1), int(2)], sp());
-        let HirExprKind::HeapAlloc { ty, args } = e.kind else {
+        let HirExprKind::HeapAlloc(alloc) = e.kind else {
             panic!("expected HeapAlloc node");
         };
-        assert_eq!(ty, point_id);
-        assert_eq!(args.len(), 2);
+        assert_eq!(alloc.ty, point_id);
+        assert_eq!(alloc.args.len(), 2);
         assert!(ctx.errors.is_empty());
     }
 

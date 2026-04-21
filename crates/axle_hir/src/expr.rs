@@ -148,28 +148,15 @@ pub enum HirExprKind {
 
     // === Allocation (storage chosen by sema / pass5) ===
     /// Allocate on the stack (alloca). Dropped at function return.
-    StackAlloc {
-        ty: TypeId,
-        args: Vec<HirExpr>,
-    },
+    StackAlloc(HirAllocation),
     /// Allocate in an arena scope.
-    ArenaAlloc {
-        ty: TypeId,
-        args: Vec<HirExpr>,
-        arena: ArenaId,
-    },
+    ArenaAlloc(HirArenaAllocation),
     /// malloc'd; refcount-init emitted elsewhere for shared allocations.
-    HeapAlloc {
-        ty: TypeId,
-        args: Vec<HirExpr>,
-    },
+    HeapAlloc(HirAllocation),
     /// `shared<T>` — reference-counted allocation via `axle_shared_alloc`.
     /// The runtime prepends a 16-byte `{strong, weak}` header before user
     /// data; dropping decrements the strong count and frees when it hits 0.
-    SharedAlloc {
-        ty: TypeId,
-        args: Vec<HirExpr>,
-    },
+    SharedAlloc(HirAllocation),
     /// `malloc<T>(count)` — typed-count array allocation.
     MallocArray {
         elem: HirType,
@@ -269,6 +256,24 @@ pub struct HirFieldInit {
     pub index: u32,
     pub value: HirExpr,
     pub span: Span,
+}
+
+/// Payload shared by `HeapAlloc`, `StackAlloc`, `SharedAlloc` — the
+/// allocation kind is discriminated by the enclosing `HirExprKind`
+/// variant (audit V4 §15.5).
+#[derive(Debug, Clone)]
+pub struct HirAllocation {
+    pub ty: TypeId,
+    pub args: Vec<HirExpr>,
+}
+
+/// Payload for `ArenaAlloc` — like `HirAllocation` plus the arena id
+/// the object is pinned to (audit V4 §15.5).
+#[derive(Debug, Clone)]
+pub struct HirArenaAllocation {
+    pub ty: TypeId,
+    pub args: Vec<HirExpr>,
+    pub arena: ArenaId,
 }
 
 /// Which callable a `Call` resolves to.

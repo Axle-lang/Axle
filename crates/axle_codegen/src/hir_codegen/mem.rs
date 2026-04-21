@@ -428,10 +428,10 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::HeapOwned(Box::new(HirType::User(box_id))),
-            HirExprKind::HeapAlloc {
+            HirExprKind::HeapAlloc(axle_hir::HirAllocation {
                 ty: box_id,
                 args: vec![int(7)],
-            },
+            }),
         );
         let make = HirFunction {
             id: FunctionId::new(0),
