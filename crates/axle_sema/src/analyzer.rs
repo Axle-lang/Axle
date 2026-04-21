@@ -164,17 +164,14 @@ impl Analyzer {
         !self.loop_ctx_stack.is_empty()
     }
 
-    /// Enter a class declaration / method body.
-    pub(crate) fn push_class_ctx(&mut self, name: String) {
-        self.class_ctx_stack.push(ClassCtx { name });
-    }
-
-    /// Leave the innermost class context.
-    pub(crate) fn pop_class_ctx(&mut self) {
-        self.class_ctx_stack.pop();
-    }
-
     /// Name of the innermost enclosing class, if any.
+    ///
+    /// `class_ctx_stack` is currently never pushed — the legacy passes
+    /// that would have maintained it (check_types inside a ClassDecl
+    /// body) have been rewritten to use symbol-table lookups instead.
+    /// Retained because `pass3_typeinfer::infer_expression_type` still
+    /// queries this when resolving `this.field` references — removing
+    /// it is a sub-task of the Phase G pass3 retirement.
     pub(crate) fn current_class_name(&self) -> Option<&str> {
         self.class_ctx_stack.last().map(|c| c.name.as_str())
     }
