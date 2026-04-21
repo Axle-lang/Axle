@@ -1,14 +1,17 @@
-/// Semantic Analysis (Phase 04)
+/// Semantic Analysis (Phase 04, post-audit V4 §18 G.6).
 ///
-/// Performs four passes on the AST:
-/// 1. Declaration collection: gather all function/struct/class/etc declarations
-/// 2. Type checking: verify type consistency for statements and expressions
-/// 3. Type inference: infer types for `let x : auto = expr` without explicit annotations
-/// 4. Exception checking: validate throws are caught or declared
+/// Pipeline:
+/// 1. Declaration collection — gather all top-level declarations.
+/// 2. HIR construction — `hir_builder` lowers the AST to typed HIR
+///    and runs every type / ownership / exception diagnostic inline.
+///
+/// The historical `ir/` shim that re-exported `TypedProgram` etc.
+/// from `axle_hir` was retired in G.6.5; consumers now import from
+/// `axle_hir` directly, and `TypedProgram` is re-exported below for
+/// the remaining in-crate callers.
 pub mod analyzer;
 pub mod error;
 pub mod hir_builder;
-pub mod ir;
 pub mod symbol_table;
 pub mod types;
 
@@ -18,8 +21,8 @@ mod tests;
 pub use analyzer::Analyzer;
 pub use analyzer::imports::{ImportSource, parse_import_source};
 pub use axle_common::NodeId;
+pub use axle_hir::TypedProgram;
 pub use error::{ErrorCode, SemanticError};
-pub use ir::TypedProgram;
 pub use symbol_table::{Scope, ScopeKind, Symbol, SymbolKind, SymbolTable};
 pub use types::TypeChecker;
 
