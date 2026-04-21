@@ -184,6 +184,17 @@ impl<'ctx> HirCodegen<'ctx> {
         }
     }
 
+    /// `true` iff the builder's current insertion block already carries
+    /// a terminator (`ret`, `br`, `unreachable`, …). Callers consult this
+    /// before emitting a fall-through branch that LLVM would reject on a
+    /// block that is already sealed (audit V4 §14.1).
+    pub(crate) fn current_block_is_terminated(&self) -> bool {
+        self.builder
+            .get_insert_block()
+            .and_then(|b| b.get_terminator())
+            .is_some()
+    }
+
     /// Zero-initialise a pointer target via a single `store`.
     /// Equivalent to `memset(ptr, 0, sizeof(*ptr))` for LLVM structs.
     /// Used by all four alloc paths before invoking the constructor

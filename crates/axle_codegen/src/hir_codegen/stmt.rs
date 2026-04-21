@@ -17,7 +17,7 @@ pub(super) fn lower_block<'ctx>(
 ) -> Result<(), CodegenError> {
     for stmt in &block.stmts {
         lower(cg, stmt)?;
-        if current_block_is_terminated(cg) {
+        if cg.current_block_is_terminated() {
             // Further statements are dead code — the HIR may still
             // carry them, but LLVM requires a fresh block before
             // more instructions can be emitted.
@@ -167,7 +167,7 @@ fn lower_for_loop<'ctx>(
     });
     lower_block(cg, body)?;
     cg.loop_stack.pop();
-    if !current_block_is_terminated(cg) {
+    if !cg.current_block_is_terminated() {
         cg.builder.build_unconditional_branch(update_bb)?;
     }
 
@@ -221,7 +221,7 @@ fn lower_degenerate_loop<'ctx>(
     });
     lower_block(cg, body)?;
     cg.loop_stack.pop();
-    if !current_block_is_terminated(cg) {
+    if !cg.current_block_is_terminated() {
         cg.builder.build_unconditional_branch(exit_bb)?;
     }
     cg.builder.position_at_end(exit_bb);
@@ -258,7 +258,7 @@ fn lower_switch<'ctx>(
     for (bb, c) in case_blocks.iter().zip(cases.iter()) {
         cg.builder.position_at_end(*bb);
         lower_block(cg, &c.body)?;
-        if !current_block_is_terminated(cg) {
+        if !cg.current_block_is_terminated() {
             cg.builder.build_unconditional_branch(exit_bb)?;
         }
     }
@@ -267,7 +267,7 @@ fn lower_switch<'ctx>(
     if let Some(d) = default {
         lower_block(cg, d)?;
     }
-    if !current_block_is_terminated(cg) {
+    if !cg.current_block_is_terminated() {
         cg.builder.build_unconditional_branch(exit_bb)?;
     }
 
@@ -325,13 +325,6 @@ fn lower_variable_decl<'ctx>(
     Ok(())
 }
 
-fn current_block_is_terminated(cg: &HirCodegen) -> bool {
-    cg.builder
-        .get_insert_block()
-        .and_then(|b| b.get_terminator())
-        .is_some()
-}
-
 fn current_function<'ctx>(cg: &HirCodegen<'ctx>) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
     cg.builder
         .get_insert_block()
@@ -360,7 +353,7 @@ fn lower_if<'ctx>(
     // then
     cg.builder.position_at_end(then_bb);
     lower_block(cg, then_block)?;
-    if !current_block_is_terminated(cg) {
+    if !cg.current_block_is_terminated() {
         cg.builder.build_unconditional_branch(merge_bb)?;
     }
 
@@ -371,7 +364,7 @@ fn lower_if<'ctx>(
     } else if let Some(ei) = else_if {
         lower(cg, ei)?;
     }
-    if !current_block_is_terminated(cg) {
+    if !cg.current_block_is_terminated() {
         cg.builder.build_unconditional_branch(merge_bb)?;
     }
 
@@ -447,7 +440,7 @@ fn lower_while<'ctx>(
     });
     lower_block(cg, body)?;
     cg.loop_stack.pop();
-    if !current_block_is_terminated(cg) {
+    if !cg.current_block_is_terminated() {
         cg.builder.build_unconditional_branch(header_bb)?;
     }
 
@@ -474,7 +467,7 @@ fn lower_do_while<'ctx>(
     });
     lower_block(cg, body)?;
     cg.loop_stack.pop();
-    if !current_block_is_terminated(cg) {
+    if !cg.current_block_is_terminated() {
         cg.builder.build_unconditional_branch(cond_bb)?;
     }
 

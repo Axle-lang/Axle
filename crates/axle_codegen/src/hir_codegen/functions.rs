@@ -59,7 +59,7 @@ pub(super) fn emit_body<'ctx>(
     stmt::lower_block(cg, &f.body)?;
 
     // Insert a fallback terminator if the body didn't branch/return.
-    if current_block_is_terminated(cg) {
+    if cg.current_block_is_terminated() {
         return Ok(());
     }
     let effective_return = effective_return_type(f);
@@ -93,13 +93,6 @@ fn bind_parameters<'ctx>(
         cg.params.insert(p.id.0, alloca);
     }
     Ok(())
-}
-
-fn current_block_is_terminated<'ctx>(cg: &HirCodegen<'ctx>) -> bool {
-    cg.builder
-        .get_insert_block()
-        .and_then(|b| b.get_terminator())
-        .is_some()
 }
 
 /// `fn main : void` / `: inferred` is promoted to `int main()` so
