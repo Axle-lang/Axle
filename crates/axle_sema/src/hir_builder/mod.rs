@@ -227,8 +227,18 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
                     next_fn += 1;
                 }
             }
-            // Variable / Import / ExportList don't introduce new
-            // ids at the HIR level (or not yet).
+            // `import { a, b as c } from "…"` — record each alias
+            // in `imports_by_name` so `function_call` can resolve
+            // `a(…)` / `c(…)` to either a builtin (when the original
+            // name is one) or an opaque `HirCallTarget::Import`.
+            DeclarationKind::Import(imp) => {
+                for item in &imp.items {
+                    let alias = item.alias.clone().unwrap_or_else(|| item.name.clone());
+                    ctx.imports_by_name.insert(alias, item.name.clone());
+                }
+            }
+            // Variable / ExportList don't introduce new ids at the
+            // HIR level (or not yet).
             _ => {}
         }
     }

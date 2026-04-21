@@ -65,6 +65,14 @@ pub struct SemaCtx {
     /// Top-level function name → `FunctionId`. Same pre-pass as
     /// `types_by_name`.
     pub functions_by_name: HashMap<String, FunctionId>,
+    /// Top-level imported name (either raw or `as`-aliased) →
+    /// original name. `import { println as log } from "std/io"`
+    /// registers `"log" → "println"`; subsequent `log(…)` calls
+    /// in `function_call` lookup their target through this map
+    /// before surfacing an undefined-variable diagnostic.
+    /// Non-stdlib imports stay opaque — the target resolves to a
+    /// placeholder `HirCallTarget::Import` at link time.
+    pub imports_by_name: HashMap<String, String>,
     /// Field layout for every struct / class TypeId. The entry's
     /// position in the Vec is its HIR `Field.index`.
     pub field_layouts: HashMap<TypeId, Vec<FieldLayoutEntry>>,
@@ -121,6 +129,7 @@ impl SemaCtx {
             is_stdlib_module: false,
             types_by_name: HashMap::new(),
             functions_by_name: HashMap::new(),
+            imports_by_name: HashMap::new(),
             field_layouts: HashMap::new(),
             method_tables: HashMap::new(),
             class_type_ids: HashSet::new(),

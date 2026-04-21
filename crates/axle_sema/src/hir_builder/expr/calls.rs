@@ -35,6 +35,18 @@ pub fn function_call(
                 HirCallTarget::Builtin(id)
             } else if let Some(id) = ctx.functions_by_name.get(name).copied() {
                 HirCallTarget::Function(id)
+            } else if let Some(orig) = ctx.imports_by_name.get(name).cloned() {
+                // `import { println as log }` → calling `log` resolves
+                // to the original `println` builtin. A non-stdlib
+                // import stays opaque — surfaces as
+                // `HirCallTarget::Import` with a placeholder id.
+                if let Some(id) = builtins::lookup(&orig) {
+                    HirCallTarget::Builtin(id)
+                } else if let Some(id) = ctx.functions_by_name.get(&orig).copied() {
+                    HirCallTarget::Function(id)
+                } else {
+                    HirCallTarget::Import(axle_hir::ImportId::new(0))
+                }
             } else {
                 ctx.err(SemanticError::undefined_variable(name, callee.span));
                 ctx.walk_args_for_errors(args);

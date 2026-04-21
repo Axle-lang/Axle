@@ -1061,7 +1061,6 @@ use super::analyze_code;
         assert!(result.is_ok());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_stdlib_import_multiple_with_aliases() {
         // Test importing multiple items with mixed aliases
@@ -1095,7 +1094,6 @@ use super::analyze_code;
         assert!(result.is_ok() || result.is_err()); // Opaque imports may not fully resolve
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_import_with_underscore_rename() {
         // Test importing and immediately using with alias
@@ -1145,7 +1143,6 @@ use super::analyze_code;
         assert!(result.is_ok());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_import_nonexistent_stdlib_module() {
         // Importing from a non-existent stdlib module
@@ -1157,7 +1154,6 @@ use super::analyze_code;
         assert!(result.is_ok());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_import_undefined_symbol_from_stdlib() {
         // Importing a symbol that doesn't exist in the module
@@ -1195,7 +1191,6 @@ use super::analyze_code;
         assert!(result.is_ok());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_import_wrong_argument_count() {
         // Test that argument count checking works for imported functions
@@ -1209,7 +1204,6 @@ use super::analyze_code;
         assert!(result.is_err());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_import_wrong_argument_type() {
         // Test that type checking works for imported function arguments
