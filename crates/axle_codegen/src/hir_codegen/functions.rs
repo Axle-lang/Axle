@@ -53,16 +53,27 @@ pub(super) fn emit_body<'ctx>(
 
     bind_parameters(cg, llvm_fn, &f.params)?;
 
+    // Push a fresh defer frame for this function. `HirStmtKind::Defer`
+    // appends onto `.last_mut()` and both `lower_return` and the
+    // fallback below flush the frame in LIFO before the terminator
+    // (audit V4 §18 Phase H.1).
+    cg.defer_stack.push(Vec::new());
+
     // Lower the body.
-    stmt::lower_block(cg, &f.body)?;
+    let body_result = stmt::lower_block(cg, &f.body);
 
     // Insert a fallback terminator if the body didn't branch/return.
-    if cg.current_block_is_terminated() {
-        return Ok(());
+    if body_result.is_ok() && !cg.current_block_is_terminated() {
+        cg.flush_pending_defers()?;
+        let effective_return = effective_return_type(f);
+        emit_default_return(cg, &effective_return)?;
     }
-    let effective_return = effective_return_type(f);
-    emit_default_return(cg, &effective_return)?;
-    Ok(())
+
+    cg.defer_stack.pop();
+    body_result
+    // NOTE: early-return paths inside the body already flushed their
+    // own defers via `lower_return`; the fallback branch above covers
+    // the "body falls off the end" case.
 }
 
 fn bind_parameters<'ctx>(

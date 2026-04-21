@@ -111,6 +111,13 @@ pub(crate) struct HirCodegen<'ctx> {
     /// `aggregates::this_expr` (audit §7.5 — eliminates the
     /// hardcoded `ParamId(0)` assumption).
     pub(crate) current_this: Option<u32>,
+    /// LIFO stack of statements registered by `defer stmt;` during the
+    /// current function's lowering. Each `emit_body` pushes a fresh
+    /// frame, every `HirStmtKind::Defer(s)` appends `s` to the top
+    /// frame, and `lower_return` / `emit_default_return` flush the
+    /// frame in reverse order before emitting the terminator
+    /// (audit V4 §18 Phase H.1).
+    pub(crate) defer_stack: Vec<Vec<axle_hir::HirStmt>>,
 }
 
 impl<'ctx> HirCodegen<'ctx> {
@@ -138,6 +145,7 @@ impl<'ctx> HirCodegen<'ctx> {
             loop_stack: Vec::new(),
             stdlib_meta,
             current_this: None,
+            defer_stack: Vec::new(),
         }
     }
 
@@ -188,6 +196,30 @@ impl<'ctx> HirCodegen<'ctx> {
         expr: &axle_hir::HirExpr,
     ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
         expr::lower(self, expr)
+    }
+
+    /// Emit any deferred statements registered in the current function
+    /// frame in LIFO order, without popping the frame (`return` may be
+    /// the first of several terminators in a body). Returns early on
+    /// the first error so partial emission stays consistent.
+    ///
+    /// Callers:
+    ///   - `return_stmt::lower` — before `build_return`.
+    ///   - `functions::emit_body` fallback — before the default
+    ///     terminator.
+    /// Audit V4 §18 Phase H.1.
+    pub(crate) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
+        let Some(frame) = self.defer_stack.last() else {
+            return Ok(());
+        };
+        // Clone the frame so we can iterate while lowering (which may
+        // mutate `defer_stack` itself — nested defers are rare but
+        // allowed).
+        let snapshot = frame.clone();
+        for stmt in snapshot.iter().rev() {
+            stmt::lower(self, stmt)?;
+        }
+        Ok(())
     }
 
     /// `true` iff the builder's current insertion block already carries

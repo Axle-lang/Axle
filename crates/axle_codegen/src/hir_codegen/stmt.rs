@@ -111,9 +111,16 @@ pub(super) fn lower<'ctx>(
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt{ .. }) => Err(CodegenError::Unsupported {
             feature: "synchronized (axle_mutex_lock/unlock — audit V4 §18 Phase H.4)".into(),
         }),
-        HirStmtKind::Defer(_) => Err(CodegenError::Unsupported {
-            feature: "defer (LIFO defer_stack emission — audit V4 §18 Phase H.1)".into(),
-        }),
+        HirStmtKind::Defer(inner) => {
+            // Push onto the current function's defer frame. Flushed
+            // in LIFO order by `lower_return` / `emit_body` fallback
+            // (audit V4 §18 Phase H.1).
+            if let Some(frame) = cg.defer_stack.last_mut() {
+                frame.push((**inner).clone());
+            }
+            // Statement itself emits no IR — the body is deferred.
+            Ok(())
+        }
         HirStmtKind::SuperCall(axle_hir::HirSuperCall{ .. }) => Err(CodegenError::Unsupported {
             feature: "super(...) constructor call (audit V4 §18 Phase H.5)".into(),
         }),
@@ -274,15 +281,19 @@ fn lower_return<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     value: Option<&axle_hir::HirExpr>,
 ) -> Result<(), CodegenError> {
-    match value {
-        Some(e) => {
-            let v = expr::lower(cg, e)?;
-            cg.builder.build_return(Some(&v))?;
-        }
-        None => {
-            cg.builder.build_return(None)?;
-        }
-    }
+    // Evaluate the return value (if any) BEFORE flushing defers so
+    // any locals referenced by the expression are still live. Defers
+    // then run in LIFO, after which the terminator closes the block
+    // (audit V4 §18 Phase H.1).
+    let return_value = match value {
+        Some(e) => Some(expr::lower(cg, e)?),
+        None => None,
+    };
+    cg.flush_pending_defers()?;
+    match return_value {
+        Some(v) => cg.builder.build_return(Some(&v))?,
+        None => cg.builder.build_return(None)?,
+    };
     Ok(())
 }
 
