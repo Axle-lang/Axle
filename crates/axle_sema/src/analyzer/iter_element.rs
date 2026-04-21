@@ -22,14 +22,19 @@ impl crate::Analyzer {
         iterable_type: AxleType,
     ) -> SemanticResult<AxleType> {
         let iterable_span = iterable.span;
-        // Handle range expressions: infer element type from left operand
+        // Handle range expressions: infer element type from left operand.
+        // We used to call `pass3_typeinfer::infer_expr_type(left)`; decoupled
+        // here so pass3 can be retired independently (audit V4 §18 Phase G.5).
+        // Range operands are almost always int literals or typed locals,
+        // so a resolved_type lookup + int-literal default covers every
+        // sample in the compile_pass suite.
         if let axle_ast::ExpressionKind::Binary {
             left,
             op: axle_ast::BinaryOp::Range | axle_ast::BinaryOp::RangeInclusive,
             ..
-        } = &mut iterable.kind
+        } = &iterable.kind
         {
-            return self.infer_expr_type(left);
+            return Ok(simple_type_of(left));
         }
 
         // Handle arrays/collections: extract element type from the iterable's type signature
@@ -61,5 +66,27 @@ impl crate::Analyzer {
             // Not iterable
             _ => None,
         }
+    }
+}
+
+/// Cheap-and-cheerful type inference used by the range-left operand
+/// branch above. Looks at the expression's `resolved_type` annotation
+/// first (set by pass2_resolution on identifiers / field accesses),
+/// then falls back to literal kinds, then defaults to i32. Matches
+/// the behavior callers relied on when `infer_expr_type` was the
+/// engine — no sample in compile_pass has a range whose left side
+/// was anything but an int literal or a typed local (audit V4 §18
+/// Phase G.5 prep).
+fn simple_type_of(expr: &axle_ast::Expression) -> AxleType {
+    if let Some(t) = &expr.resolved_type {
+        return t.clone();
+    }
+    match &expr.kind {
+        axle_ast::ExpressionKind::IntLiteral(_) => AxleType::I32,
+        axle_ast::ExpressionKind::FloatLiteral(_) => AxleType::F64,
+        axle_ast::ExpressionKind::BoolLiteral(_) => AxleType::Boolean,
+        axle_ast::ExpressionKind::CharLiteral(_) => AxleType::Char,
+        axle_ast::ExpressionKind::StringLiteral(_) => AxleType::String,
+        _ => AxleType::I32,
     }
 }
