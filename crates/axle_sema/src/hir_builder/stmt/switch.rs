@@ -32,11 +32,11 @@ pub fn check(
         .collect();
     let default_hir = default.map(|b| block::convert(ctx, b));
     HirStmt::new(
-        HirStmtKind::Switch {
+        HirStmtKind::Switch(axle_hir::HirSwitchStmt {
             value: value_hir,
             cases: hir_cases,
             default: default_hir,
-        },
+        }),
         span,
     )
 }
@@ -57,14 +57,11 @@ mod tests {
         let v = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         let def = AstBlock::empty(sp());
         let stmt = check(&mut ctx, &v, &[], Some(&def), sp());
-        let HirStmtKind::Switch {
-            cases, default, ..
-        } = stmt.kind
-        else {
+        let HirStmtKind::Switch(sw) = stmt.kind else {
             panic!();
         };
-        assert!(cases.is_empty());
-        assert!(default.is_some());
+        assert!(sw.cases.is_empty());
+        assert!(sw.default.is_some());
     }
 
     #[test]
@@ -77,10 +74,10 @@ mod tests {
             span: sp(),
         };
         let stmt = check(&mut ctx, &v, &[case], None, sp());
-        let HirStmtKind::Switch { cases, .. } = stmt.kind else {
+        let HirStmtKind::Switch(sw) = stmt.kind else {
             panic!();
         };
-        assert_eq!(cases.len(), 1);
-        assert_eq!(cases[0].values.len(), 1);
+        assert_eq!(sw.cases.len(), 1);
+        assert_eq!(sw.cases[0].values.len(), 1);
     }
 }

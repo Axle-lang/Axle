@@ -102,25 +102,13 @@ pub enum HirStmtKind {
     ForLoop(HirForLoopStmt),
 
     /// `for x of iterable { body }` — value iteration.
-    ForOf {
-        pattern: HirForPattern,
-        iterable: HirExpr,
-        body: HirBlock,
-    },
+    ForOf(HirForOfStmt),
 
     /// `for i in iterable { body }` — index/key iteration.
-    ForIn {
-        pattern: HirForPattern,
-        iterable: HirExpr,
-        body: HirBlock,
-    },
+    ForIn(HirForInStmt),
 
     /// `switch value { cases; default }`.
-    Switch {
-        value: HirExpr,
-        cases: Vec<HirSwitchCase>,
-        default: Option<HirBlock>,
-    },
+    Switch(HirSwitchStmt),
 
     /// `break;`.
     Break,
@@ -132,22 +120,13 @@ pub enum HirStmtKind {
     Throw(HirExpr),
 
     /// `try { try_block } catch(T e) { body } …`.
-    TryCatch {
-        try_block: HirBlock,
-        catches: Vec<HirCatchClause>,
-    },
+    TryCatch(HirTryCatchStmt),
 
     /// `try(resources) { body }` — try-with-resources.
-    TryResources {
-        resources: Vec<HirResourceDecl>,
-        body: HirBlock,
-    },
+    TryResources(HirTryResourcesStmt),
 
     /// `synchronized (lock) { body }` — `lock` is optional.
-    Synchronized {
-        lock: Option<HirExpr>,
-        body: HirBlock,
-    },
+    Synchronized(HirSynchronizedStmt),
 
     /// `defer stmt;` — run `stmt` at scope exit (LIFO).
     Defer(Box<HirStmt>),
@@ -156,7 +135,7 @@ pub enum HirStmtKind {
     Free(HirExpr),
 
     /// `super(args);` — inside a derived-class constructor.
-    SuperCall { args: Vec<HirExpr> },
+    SuperCall(HirSuperCall),
 
     /// `unset(name);` — remove a variable from scope.
     Unset(LocalId),
@@ -216,6 +195,57 @@ pub struct HirForLoopStmt {
     pub condition: Option<HirExpr>,
     pub update: Option<HirExpr>,
     pub body: HirBlock,
+}
+
+/// `for x of iterable { body }` payload.
+#[derive(Debug, Clone)]
+pub struct HirForOfStmt {
+    pub pattern: HirForPattern,
+    pub iterable: HirExpr,
+    pub body: HirBlock,
+}
+
+/// `for i in iterable { body }` payload.
+#[derive(Debug, Clone)]
+pub struct HirForInStmt {
+    pub pattern: HirForPattern,
+    pub iterable: HirExpr,
+    pub body: HirBlock,
+}
+
+/// `switch value { cases; default }` payload.
+#[derive(Debug, Clone)]
+pub struct HirSwitchStmt {
+    pub value: HirExpr,
+    pub cases: Vec<HirSwitchCase>,
+    pub default: Option<HirBlock>,
+}
+
+/// `try { try_block } catch(T e) { body } …` payload.
+#[derive(Debug, Clone)]
+pub struct HirTryCatchStmt {
+    pub try_block: HirBlock,
+    pub catches: Vec<HirCatchClause>,
+}
+
+/// `try(resources) { body }` payload — try-with-resources.
+#[derive(Debug, Clone)]
+pub struct HirTryResourcesStmt {
+    pub resources: Vec<HirResourceDecl>,
+    pub body: HirBlock,
+}
+
+/// `synchronized (lock) { body }` payload.
+#[derive(Debug, Clone)]
+pub struct HirSynchronizedStmt {
+    pub lock: Option<HirExpr>,
+    pub body: HirBlock,
+}
+
+/// `super(args);` payload — inside a derived-class constructor.
+#[derive(Debug, Clone)]
+pub struct HirSuperCall {
+    pub args: Vec<HirExpr>,
 }
 
 /// Pattern binding the iteration variable in a `for-of` / `for-in`.

@@ -86,7 +86,7 @@ fn collect_stmt(stmt: &HirStmt, escaped: &mut HashSet<HirNodeId>) {
             collect_expr(e, escaped);
         }
         HirStmtKind::Free(e) => collect_expr(e, escaped),
-        HirStmtKind::SuperCall { args } => {
+        HirStmtKind::SuperCall(axle_hir::HirSuperCall{ args }) => {
             for a in args {
                 mark_if_heap(a, escaped);
                 collect_expr(a, escaped);
@@ -127,12 +127,12 @@ fn collect_stmt(stmt: &HirStmt, escaped: &mut HashSet<HirNodeId>) {
             }
             collect_block(&fl.body, escaped);
         }
-        HirStmtKind::ForOf { iterable, body, .. }
-        | HirStmtKind::ForIn { iterable, body, .. } => {
+        HirStmtKind::ForOf(axle_hir::HirForOfStmt{ iterable, body, .. })
+        | HirStmtKind::ForIn(axle_hir::HirForInStmt{ iterable, body, .. }) => {
             collect_expr(iterable, escaped);
             collect_block(body, escaped);
         }
-        HirStmtKind::Switch { value, cases, default } => {
+        HirStmtKind::Switch(axle_hir::HirSwitchStmt{ value, cases, default }) => {
             collect_expr(value, escaped);
             for case in cases {
                 for v in &case.values {
@@ -144,13 +144,13 @@ fn collect_stmt(stmt: &HirStmt, escaped: &mut HashSet<HirNodeId>) {
                 collect_block(d, escaped);
             }
         }
-        HirStmtKind::TryCatch { try_block, catches } => {
+        HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt{ try_block, catches }) => {
             collect_block(try_block, escaped);
             for c in catches {
                 collect_block(&c.body, escaped);
             }
         }
-        HirStmtKind::TryResources { resources, body } => {
+        HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt{ resources, body }) => {
             for r in resources {
                 // Resource init is bound to a RAII scope — treat as escaping
                 // (ownership transferred to the try-with-resources machinery).
@@ -159,7 +159,7 @@ fn collect_stmt(stmt: &HirStmt, escaped: &mut HashSet<HirNodeId>) {
             }
             collect_block(body, escaped);
         }
-        HirStmtKind::Synchronized { lock, body } => {
+        HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt{ lock, body }) => {
             if let Some(l) = lock {
                 collect_expr(l, escaped);
             }

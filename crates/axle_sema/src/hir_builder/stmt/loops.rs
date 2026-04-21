@@ -95,11 +95,11 @@ pub fn for_of(
     let body_hir = lower_body_same_scope(ctx, body);
     ctx.scope.pop();
     HirStmt::new(
-        HirStmtKind::ForOf {
+        HirStmtKind::ForOf(axle_hir::HirForOfStmt{
             pattern: hir_pat,
             iterable: iter_hir,
             body: body_hir,
-        },
+        }),
         span,
     )
 }
@@ -118,11 +118,11 @@ pub fn for_in(
     let body_hir = lower_body_same_scope(ctx, body);
     ctx.scope.pop();
     HirStmt::new(
-        HirStmtKind::ForIn {
+        HirStmtKind::ForIn(axle_hir::HirForInStmt{
             pattern: hir_pat,
             iterable: iter_hir,
             body: body_hir,
-        },
+        }),
         span,
     )
 }
@@ -226,7 +226,7 @@ mod tests {
         let pat = ForPattern::Identifier("item".into());
         let it = int(0);
         let stmt = for_of(&mut ctx, &pat, &it, &AstBlock::empty(sp()), sp());
-        let HirStmtKind::ForOf { pattern, .. } = stmt.kind else {
+        let HirStmtKind::ForOf(axle_hir::HirForOfStmt{ pattern, .. }) = stmt.kind else {
             panic!();
         };
         assert!(matches!(pattern, HirForPattern::Identifier(_)));
@@ -240,7 +240,7 @@ mod tests {
         let mut ctx = SemaCtx::new();
         let pat = ForPattern::Destructure(vec!["k".into(), "v".into()]);
         let stmt = for_in(&mut ctx, &pat, &int(0), &AstBlock::empty(sp()), sp());
-        let HirStmtKind::ForIn { pattern, .. } = stmt.kind else {
+        let HirStmtKind::ForIn(axle_hir::HirForInStmt{ pattern, .. }) = stmt.kind else {
             panic!();
         };
         let HirForPattern::Destructure(ids) = pattern else {

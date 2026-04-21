@@ -72,8 +72,8 @@ pub(super) fn lower<'ctx>(
             &fl.body,
         ),
 
-        HirStmtKind::ForOf { pattern, body, .. }
-        | HirStmtKind::ForIn { pattern, body, .. } => {
+        HirStmtKind::ForOf(axle_hir::HirForOfStmt{ pattern, body, .. })
+        | HirStmtKind::ForIn(axle_hir::HirForInStmt{ pattern, body, .. }) => {
             // MVP: walk the body once, binding the iteration
             // pattern(s) to zeroed allocas so any `Local(id)`
             // reference inside the body resolves. Real iteration
@@ -85,7 +85,7 @@ pub(super) fn lower<'ctx>(
             lower_degenerate_loop(cg, body)
         }
 
-        HirStmtKind::Switch { value, cases, default } => {
+        HirStmtKind::Switch(axle_hir::HirSwitchStmt{ value, cases, default }) => {
             lower_switch(cg, value, cases, default.as_ref())
         }
 
@@ -104,17 +104,17 @@ pub(super) fn lower<'ctx>(
         // TryResources keeps the walk-body fallback because
         // `tests/samples/compile_pass/control_flow/try_resources.axle`
         // still relies on it; moving that sample is a separate commit.
-        HirStmtKind::TryCatch { .. } => Err(CodegenError::Unsupported {
+        HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt{ .. }) => Err(CodegenError::Unsupported {
             feature: "try/catch (LLVM landing pads — audit V4 §18 Phase H.6)".into(),
         }),
-        HirStmtKind::TryResources { body, .. } => lower_block(cg, body),
-        HirStmtKind::Synchronized { .. } => Err(CodegenError::Unsupported {
+        HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt{ body, .. }) => lower_block(cg, body),
+        HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt{ .. }) => Err(CodegenError::Unsupported {
             feature: "synchronized (axle_mutex_lock/unlock — audit V4 §18 Phase H.4)".into(),
         }),
         HirStmtKind::Defer(_) => Err(CodegenError::Unsupported {
             feature: "defer (LIFO defer_stack emission — audit V4 §18 Phase H.1)".into(),
         }),
-        HirStmtKind::SuperCall { .. } => Err(CodegenError::Unsupported {
+        HirStmtKind::SuperCall(axle_hir::HirSuperCall{ .. }) => Err(CodegenError::Unsupported {
             feature: "super(...) constructor call (audit V4 §18 Phase H.5)".into(),
         }),
         HirStmtKind::Unset(_) => Err(CodegenError::Unsupported {

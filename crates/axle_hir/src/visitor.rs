@@ -146,57 +146,49 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             }
             v.visit_block(&fl.body);
         }
-        HirStmtKind::ForOf {
-            pattern,
-            iterable,
-            body,
+        HirStmtKind::ForOf(fo) => {
+            v.visit_for_pattern(&fo.pattern);
+            v.visit_expr(&fo.iterable);
+            v.visit_block(&fo.body);
         }
-        | HirStmtKind::ForIn {
-            pattern,
-            iterable,
-            body,
-        } => {
-            v.visit_for_pattern(pattern);
-            v.visit_expr(iterable);
-            v.visit_block(body);
+        HirStmtKind::ForIn(fi) => {
+            v.visit_for_pattern(&fi.pattern);
+            v.visit_expr(&fi.iterable);
+            v.visit_block(&fi.body);
         }
-        HirStmtKind::Switch {
-            value,
-            cases,
-            default,
-        } => {
-            v.visit_expr(value);
-            for case in cases {
+        HirStmtKind::Switch(sw) => {
+            v.visit_expr(&sw.value);
+            for case in &sw.cases {
                 v.visit_switch_case(case);
             }
-            if let Some(d) = default {
+            if let Some(d) = &sw.default {
                 v.visit_block(d);
             }
         }
         HirStmtKind::Break | HirStmtKind::Continue | HirStmtKind::Unset(_) => {}
         HirStmtKind::Throw(e) => v.visit_expr(e),
-        HirStmtKind::TryCatch { try_block, catches } => {
-            v.visit_block(try_block);
-            for clause in catches {
+        HirStmtKind::TryCatch(tc) => {
+            v.visit_block(&tc.try_block);
+            for clause in &tc.catches {
                 v.visit_catch_clause(clause);
             }
         }
-        HirStmtKind::TryResources { resources, body } => {
-            for r in resources {
+        HirStmtKind::TryResources(tr) => {
+            for r in &tr.resources {
                 v.visit_resource_decl(r);
             }
-            v.visit_block(body);
+            v.visit_block(&tr.body);
         }
-        HirStmtKind::Synchronized { lock, body } => {
-            if let Some(l) = lock {
+        HirStmtKind::Synchronized(s) => {
+            if let Some(l) = &s.lock {
                 v.visit_expr(l);
             }
-            v.visit_block(body);
+            v.visit_block(&s.body);
         }
         HirStmtKind::Defer(inner) => v.visit_stmt(inner),
         HirStmtKind::Free(e) => v.visit_expr(e),
-        HirStmtKind::SuperCall { args } => {
-            for a in args {
+        HirStmtKind::SuperCall(sc) => {
+            for a in &sc.args {
                 v.visit_expr(a);
             }
         }
@@ -488,57 +480,49 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
             }
             v.visit_block(&mut fl.body);
         }
-        HirStmtKind::ForOf {
-            pattern,
-            iterable,
-            body,
+        HirStmtKind::ForOf(fo) => {
+            v.visit_for_pattern(&mut fo.pattern);
+            v.visit_expr(&mut fo.iterable);
+            v.visit_block(&mut fo.body);
         }
-        | HirStmtKind::ForIn {
-            pattern,
-            iterable,
-            body,
-        } => {
-            v.visit_for_pattern(pattern);
-            v.visit_expr(iterable);
-            v.visit_block(body);
+        HirStmtKind::ForIn(fi) => {
+            v.visit_for_pattern(&mut fi.pattern);
+            v.visit_expr(&mut fi.iterable);
+            v.visit_block(&mut fi.body);
         }
-        HirStmtKind::Switch {
-            value,
-            cases,
-            default,
-        } => {
-            v.visit_expr(value);
-            for case in cases {
+        HirStmtKind::Switch(sw) => {
+            v.visit_expr(&mut sw.value);
+            for case in sw.cases.iter_mut() {
                 v.visit_switch_case(case);
             }
-            if let Some(d) = default {
+            if let Some(d) = &mut sw.default {
                 v.visit_block(d);
             }
         }
         HirStmtKind::Break | HirStmtKind::Continue | HirStmtKind::Unset(_) => {}
         HirStmtKind::Throw(e) => v.visit_expr(e),
-        HirStmtKind::TryCatch { try_block, catches } => {
-            v.visit_block(try_block);
-            for clause in catches {
+        HirStmtKind::TryCatch(tc) => {
+            v.visit_block(&mut tc.try_block);
+            for clause in tc.catches.iter_mut() {
                 v.visit_catch_clause(clause);
             }
         }
-        HirStmtKind::TryResources { resources, body } => {
-            for r in resources {
+        HirStmtKind::TryResources(tr) => {
+            for r in tr.resources.iter_mut() {
                 v.visit_resource_decl(r);
             }
-            v.visit_block(body);
+            v.visit_block(&mut tr.body);
         }
-        HirStmtKind::Synchronized { lock, body } => {
-            if let Some(l) = lock {
+        HirStmtKind::Synchronized(s) => {
+            if let Some(l) = &mut s.lock {
                 v.visit_expr(l);
             }
-            v.visit_block(body);
+            v.visit_block(&mut s.body);
         }
         HirStmtKind::Defer(inner) => v.visit_stmt(inner),
         HirStmtKind::Free(e) => v.visit_expr(e),
-        HirStmtKind::SuperCall { args } => {
-            for a in args {
+        HirStmtKind::SuperCall(sc) => {
+            for a in sc.args.iter_mut() {
                 v.visit_expr(a);
             }
         }

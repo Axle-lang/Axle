@@ -77,9 +77,10 @@ pub use program::{
     HirProgram, HirTypeDef,
 };
 pub use stmt::{
-    HirBlock, HirCatchClause, HirDoWhileStmt, HirForLoopStmt, HirForPattern, HirIfStmt,
-    HirResourceDecl, HirStmt, HirStmtKind, HirSwitchCase, HirVariableDecl, HirWhileStmt,
-    NestedItemRef,
+    HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt,
+    HirForPattern, HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSwitchCase,
+    HirSwitchStmt, HirSynchronizedStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
+    HirWhileStmt, NestedItemRef,
 };
 pub use ty::{ArraySize, FunctionSig, HirType};
 pub use visitor::{
