@@ -20,7 +20,9 @@ impl crate::Analyzer {
         }
         self.check_owned_params(program)?;
         self.check_mut_params(program)?;
-        self.assign_storage_strategy(program);
+        // storage_strategy removed: hir_builder::escape owns this
+        // decision now (audit V4 §18 Phase G.1 — HeapAlloc →
+        // StackAlloc rewriting is HIR-level).
         Ok(())
     }
 }

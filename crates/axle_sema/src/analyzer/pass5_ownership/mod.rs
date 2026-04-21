@@ -13,5 +13,4 @@
 
 pub mod param_kinds;
 pub mod move_analysis;
-pub mod storage_strategy;
 pub mod borrow_check;
