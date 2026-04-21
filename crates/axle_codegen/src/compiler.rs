@@ -1,39 +1,26 @@
-//! The public `Compiler` builder — single entry point for running
-//! codegen.
+//! The public `Compiler` builder — single entry point for running codegen.
 //!
-//! Replaces the four `compile_*` free functions that used to live in
-//! `lib.rs` (audit §4.6). Configuration is set via chainable
-//! `with_*` methods; the final step is one of:
+//! All paths consume HIR. Configuration is set via chainable `with_*` methods;
+//! the preferred entry points (audit V3 Phase 13) take `&HirProgram` directly:
 //!
-//! - [`Compiler::compile_ast_to_ir`] — pure AST → LLVM IR text
-//! - [`Compiler::compile_to_ir`] — `TypedProgram` → LLVM IR text
-//!   (preferred; consumes sema's CallGraph / FieldResolution /
-//!   OwnershipMap directly)
-//! - [`Compiler::compile_ast_to_binary`] — pure AST → native binary
-//! - [`Compiler::compile_to_binary`] — `TypedProgram` → native binary
+//! - [`Compiler::compile_hir_to_ir_str`] — `HirProgram` → LLVM IR text   ← preferred
+//! - [`Compiler::compile_hir_to_binary`] — `HirProgram` → native binary   ← preferred
+//! - [`Compiler::compile_hir_to_bitcode`] — `HirProgram` → LLVM bitcode
+//! - [`Compiler::link_with_stdlib`] — user HIR + stdlib bitcode → merged bitcode
+//! - [`Compiler::merge_bitcodes`] — N bitcode blobs → 1
 //!
-//! Example:
-//! ```no_run
-//! use axle_codegen::Compiler;
-//! # let typed = unimplemented!();
-//! let ir = Compiler::new("main").compile_to_ir(&typed).unwrap();
-//! ```
+//! The `TypedProgram`-based methods (`compile_to_ir`, `compile_to_binary`,
+//! `compile_hir_to_ir`) are transitional thin wrappers and will be removed
+//! once `TypedProgram.program` (the mutated AST clone) is dropped (Phase 13b).
 
 use crate::binary::module_to_binary;
-use crate::codegen::Codegen;
 use crate::error::CodegenError;
 use crate::target::TargetSpec;
-use axle_ast::Program;
 use axle_hir::TypedProgram;
 use inkwell::context::Context;
 use std::path::Path;
 
 /// Configuration for a single codegen run.
-///
-/// Construct with [`Compiler::new`], tweak with `with_*` methods,
-/// then hand an AST or TypedProgram to one of the `compile_*`
-/// methods. A new LLVM `Context` is created internally per
-/// compilation — no shared state between runs.
 #[derive(Debug, Clone)]
 pub struct Compiler {
     module_name: String,
@@ -41,119 +28,173 @@ pub struct Compiler {
 }
 
 impl Compiler {
-    /// Create a new Compiler with default configuration (native target,
-    /// verification enabled).
     pub fn new(module_name: impl Into<String>) -> Self {
-        Self {
-            module_name: module_name.into(),
-            target: None,
-        }
+        Self { module_name: module_name.into(), target: None }
     }
 
-    /// Override the target platform (cross-compilation).
     pub fn with_target(mut self, target: TargetSpec) -> Self {
         self.target = Some(target);
         self
     }
 
-    /// Compile a sema-annotated `Program` (no aux maps) to LLVM IR text.
-    ///
-    /// This is the legacy path — prefer [`compile_to_ir`] when you have
-    /// a [`TypedProgram`]. See `axle_sema::analyze` for how to produce
-    /// one.
-    pub fn compile_ast_to_ir(
+    /// Compile a [`HirProgram`] to LLVM IR text (preferred, audit Phase 13).
+    pub fn compile_hir_to_ir_str(
         &self,
-        program: &Program,
+        hir: &axle_hir::HirProgram,
     ) -> Result<String, Vec<CodegenError>> {
         let context = Context::create();
-        let mut codegen = self.codegen(&context);
-        codegen.compile_to_ir(program)
-    }
-
-    /// Compile a [`TypedProgram`] (AST + NodeId-keyed aux maps) to
-    /// LLVM IR text.
-    ///
-    /// Preferred entry point: codegen consumes FieldResolution and
-    /// CallGraph directly, avoiding the string-based re-lookups
-    /// performed by [`compile_ast_to_ir`].
-    pub fn compile_to_ir(&self, typed: &TypedProgram) -> Result<String, Vec<CodegenError>> {
-        let context = Context::create();
-        let mut codegen = self.codegen(&context);
-        codegen.load_typed_program(typed);
-        codegen.compile_to_ir(&typed.program)
-    }
-
-    /// Compile the HIR carried by a [`TypedProgram`] directly into
-    /// LLVM IR text via the experimental HIR codegen path.
-    ///
-    /// Returns an error if `typed.hir` is `None` — callers must have
-    /// run `axle_sema::analyze` successfully (which attaches the HIR)
-    /// before reaching this entry point. Intended for A/B comparison
-    /// with [`compile_to_ir`] while the bascule is in progress; the
-    /// AST-consuming path stays the production default until the HIR
-    /// codegen reaches feature parity.
-    pub fn compile_hir_to_ir(
-        &self,
-        typed: &TypedProgram,
-    ) -> Result<String, Vec<CodegenError>> {
-        let hir = typed.hir.as_ref().ok_or_else(|| {
-            vec![CodegenError::Internal {
-                message:
-                    "compile_hir_to_ir called on a TypedProgram without hir — \
-                     did sema::analyze succeed?"
-                        .into(),
-            }]
-        })?;
-        let context = Context::create();
-        let module = crate::hir_codegen::compile_hir_to_module(hir, &context, &self.module_name)?;
+        let module =
+            crate::hir_codegen::compile_hir_to_module(hir, &context, &self.module_name)?;
         Ok(module.print_to_string().to_string())
     }
 
-    /// Compile a sema-annotated `Program` directly to a native binary.
-    pub fn compile_ast_to_binary(
+    /// Compile a [`HirProgram`] directly to a native binary (preferred, audit Phase 13).
+    pub fn compile_hir_to_binary(
         &self,
-        program: &Program,
+        hir: &axle_hir::HirProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
         let context = Context::create();
-        let mut codegen = self.codegen(&context);
-        codegen.compile(program)?;
-        self.finalize_to_binary(&context, &codegen, output)
+        let module =
+            crate::hir_codegen::compile_hir_to_module(hir, &context, &self.module_name)?;
+        module_to_binary(&context, &module, output).map_err(|e| {
+            vec![CodegenError::LlvmError {
+                message: format!("Failed to emit binary: {}", e),
+            }]
+        })
     }
 
-    /// Compile a [`TypedProgram`] directly to a native binary.
+    /// Transitional: compile via a [`TypedProgram`] wrapper.
+    ///
+    /// Extracts `typed.hir` and calls [`compile_hir_to_ir_str`]. New callers
+    /// should use `compile_hir_to_ir_str` directly.
+    pub fn compile_to_ir(&self, typed: &TypedProgram) -> Result<String, Vec<CodegenError>> {
+        let hir = typed.hir.as_ref().ok_or_else(|| {
+            vec![CodegenError::Internal {
+                message: "compile_to_ir called on TypedProgram without hir — \
+                          did sema::analyze succeed?"
+                    .into(),
+            }]
+        })?;
+        self.compile_hir_to_ir_str(hir)
+    }
+
+    /// Transitional: compile-to-IR via [`TypedProgram`]. Alias kept for
+    /// backwards compatibility; prefer [`compile_hir_to_ir_str`].
+    pub fn compile_hir_to_ir(&self, typed: &TypedProgram) -> Result<String, Vec<CodegenError>> {
+        self.compile_to_ir(typed)
+    }
+
+    /// Transitional: compile-to-binary via [`TypedProgram`]; prefer
+    /// [`compile_hir_to_binary`].
     pub fn compile_to_binary(
         &self,
         typed: &TypedProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
-        let context = Context::create();
-        let mut codegen = self.codegen(&context);
-        codegen.load_typed_program(typed);
-        codegen.compile(&typed.program)?;
-        self.finalize_to_binary(&context, &codegen, output)
+        let hir = typed.hir.as_ref().ok_or_else(|| {
+            vec![CodegenError::Internal {
+                message: "compile_to_binary called on TypedProgram without hir — \
+                          did sema::analyze succeed?"
+                    .into(),
+            }]
+        })?;
+        self.compile_hir_to_binary(hir, output)
     }
 
-    /// Build the underlying [`Codegen`] with this compiler's settings.
-    fn codegen<'ctx>(&self, context: &'ctx Context) -> Codegen<'ctx> {
-        match self.target.clone() {
-            Some(target) => Codegen::with_target(context, &self.module_name, target),
-            None => Codegen::new(context, &self.module_name),
-        }
-    }
-
-    /// Shared verify + emit-binary step used by the `*_to_binary` paths.
-    fn finalize_to_binary<'ctx>(
+    /// Compile an [`axle_hir::HirProgram`] straight to LLVM bitcode.
+    ///
+    /// Audit `AXLE_STDLIB_REFONTE.md` §5.6 — entry point for the stdlib
+    /// build pipeline.
+    pub fn compile_hir_to_bitcode(
         &self,
-        context: &'ctx Context,
-        codegen: &Codegen<'ctx>,
+        hir: &axle_hir::HirProgram,
+    ) -> Result<Vec<u8>, Vec<CodegenError>> {
+        let context = Context::create();
+        let module =
+            crate::hir_codegen::compile_hir_to_module(hir, &context, &self.module_name)?;
+        Ok(module.write_bitcode_to_memory().as_slice().to_vec())
+    }
+
+    /// Compile HIR to bitcode and write to `output`.
+    pub fn compile_hir_to_bitcode_file(
+        &self,
+        hir: &axle_hir::HirProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
-        codegen.verify().map_err(|e| vec![e])?;
-        module_to_binary(context, codegen.module(), output).map_err(|e| {
+        let bytes = self.compile_hir_to_bitcode(hir)?;
+        if let Some(parent) = output.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    vec![CodegenError::LlvmError {
+                        message: format!("failed to create {}: {}", parent.display(), e),
+                    }]
+                })?;
+            }
+        }
+        std::fs::write(output, &bytes).map_err(|e| {
             vec![CodegenError::LlvmError {
-                message: format!("Failed to emit binary: {}", e),
+                message: format!("failed to write {}: {}", output.display(), e),
             }]
         })
+    }
+
+    /// Compile user HIR and link against the supplied stdlib bitcode.
+    ///
+    /// Audit `AXLE_STDLIB_REFONTE.md` §11.
+    pub fn link_with_stdlib(
+        &self,
+        user_hir: &axle_hir::HirProgram,
+        stdlib_bitcode: &[u8],
+    ) -> Result<Vec<u8>, Vec<CodegenError>> {
+        let context = Context::create();
+        let user_module =
+            crate::hir_codegen::compile_hir_to_module(user_hir, &context, &self.module_name)?;
+
+        let stdlib_mem = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(
+            stdlib_bitcode,
+            "stdlib.bc",
+        );
+        let stdlib_module =
+            inkwell::module::Module::parse_bitcode_from_buffer(&stdlib_mem, &context).map_err(
+                |e| {
+                    vec![CodegenError::LlvmError {
+                        message: format!("failed to parse stdlib bitcode: {}", e),
+                    }]
+                },
+            )?;
+
+        user_module.link_in_module(stdlib_module).map_err(|e| {
+            vec![CodegenError::LlvmError {
+                message: format!("llvm-link failed: {}", e),
+            }]
+        })?;
+
+        Ok(user_module.write_bitcode_to_memory().as_slice().to_vec())
+    }
+
+    /// Merge N precompiled bitcode blobs into one.
+    ///
+    /// Audit `AXLE_STDLIB_REFONTE.md` §5.6.
+    pub fn merge_bitcodes(&self, bitcodes: &[&[u8]]) -> Result<Vec<u8>, Vec<CodegenError>> {
+        let context = Context::create();
+        let accumulator = context.create_module(&self.module_name);
+
+        for (idx, bc) in bitcodes.iter().enumerate() {
+            let name = format!("merge-input-{}", idx);
+            let buf = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(bc, &name);
+            let module = inkwell::module::Module::parse_bitcode_from_buffer(&buf, &context)
+                .map_err(|e| {
+                    vec![CodegenError::LlvmError {
+                        message: format!("failed to parse {}: {}", name, e),
+                    }]
+                })?;
+            accumulator.link_in_module(module).map_err(|e| {
+                vec![CodegenError::LlvmError {
+                    message: format!("llvm-link of {} failed: {}", name, e),
+                }]
+            })?;
+        }
+        Ok(accumulator.write_bitcode_to_memory().as_slice().to_vec())
     }
 }

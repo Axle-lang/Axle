@@ -9,10 +9,11 @@
 
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
+use crate::error::SemanticError;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirMatchArm, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirType};
 
 pub fn check(
     ctx: &mut SemaCtx,
@@ -34,14 +35,40 @@ pub fn check(
         .first()
         .map(|a| a.body.ty.clone())
         .unwrap_or(HirType::Unit);
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Match {
-            scrutinee: Box::new(scrutinee),
-            arms: hir_arms,
-        },
+    // All arm bodies must share a compatible type — the whole match
+    // expression collapses to one slot, so mixing `42` and `"text"`
+    // across arms is a hard error. Ported from legacy
+    // pass2_resolution::expr_match.
+    for arm in hir_arms.iter().skip(1) {
+        if !arm_types_compatible(&arm.body.ty, &ty) {
+            ctx.err(SemanticError::type_mismatch(
+                format!(
+                    "Match arms must share a type: first is {:?}, this arm is {:?}",
+                    ty, arm.body.ty
+                ),
+                arm.span,
+            ));
+        }
+    }
+    ctx.make_expr(span, ty, HirExprKind::Match(HirMatch {
+        scrutinee: Box::new(scrutinee),
+        arms: hir_arms,
+    }))
+}
+
+/// Exact match, numeric widening, or User↔User (inheritance
+/// resolved downstream). Unit escapes because it usually signals
+/// an already-errored branch.
+fn arm_types_compatible(a: &HirType, b: &HirType) -> bool {
+    if a == b {
+        return true;
+    }
+    if a.is_numeric() && b.is_numeric() {
+        return true;
+    }
+    matches!(
+        (a, b),
+        (HirType::User(_), HirType::User(_)) | (HirType::Unit, _) | (_, HirType::Unit)
     )
 }
 
@@ -70,10 +97,10 @@ mod tests {
         };
         let e = check(&mut ctx, &scrut, &[arm], sp());
         assert_eq!(e.ty, HirType::I32);
-        let HirExprKind::Match { arms, .. } = e.kind else {
+        let HirExprKind::Match(m) = e.kind else {
             panic!();
         };
-        assert_eq!(arms.len(), 1);
+        assert_eq!(m.arms.len(), 1);
     }
 
     #[test]

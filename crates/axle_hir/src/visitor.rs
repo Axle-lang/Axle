@@ -105,8 +105,8 @@ pub fn walk_hir_block<V: HirVisit + ?Sized>(v: &mut V, block: &HirBlock) {
 
 pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
     match &stmt.kind {
-        HirStmtKind::VariableDecl { init, .. } => {
-            if let Some(init) = init {
+        HirStmtKind::VariableDecl(v_decl) => {
+            if let Some(init) = &v_decl.init {
                 v.visit_expr(init);
             }
         }
@@ -116,102 +116,85 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
                 v.visit_expr(e);
             }
         }
-        HirStmtKind::If {
-            condition,
-            then_block,
-            else_block,
-            else_if,
-        } => {
-            v.visit_expr(condition);
-            v.visit_block(then_block);
-            if let Some(b) = else_block {
+        HirStmtKind::If(i) => {
+            v.visit_expr(&i.condition);
+            v.visit_block(&i.then_block);
+            if let Some(b) = &i.else_block {
                 v.visit_block(b);
             }
-            if let Some(ei) = else_if {
+            if let Some(ei) = &i.else_if {
                 v.visit_stmt(ei);
             }
         }
-        HirStmtKind::While { condition, body } => {
-            v.visit_expr(condition);
-            v.visit_block(body);
+        HirStmtKind::While(w) => {
+            v.visit_expr(&w.condition);
+            v.visit_block(&w.body);
         }
-        HirStmtKind::DoWhile { body, condition } => {
-            v.visit_block(body);
-            v.visit_expr(condition);
+        HirStmtKind::DoWhile(dw) => {
+            v.visit_block(&dw.body);
+            v.visit_expr(&dw.condition);
         }
-        HirStmtKind::ForLoop {
-            init,
-            condition,
-            update,
-            body,
-        } => {
-            if let Some(s) = init {
+        HirStmtKind::ForLoop(fl) => {
+            if let Some(s) = &fl.init {
                 v.visit_stmt(s);
             }
-            if let Some(c) = condition {
+            if let Some(c) = &fl.condition {
                 v.visit_expr(c);
             }
-            if let Some(u) = update {
+            if let Some(u) = &fl.update {
                 v.visit_expr(u);
             }
-            v.visit_block(body);
+            v.visit_block(&fl.body);
         }
-        HirStmtKind::ForOf {
-            pattern,
-            iterable,
-            body,
+        HirStmtKind::ForOf(fo) => {
+            v.visit_for_pattern(&fo.pattern);
+            v.visit_expr(&fo.iterable);
+            v.visit_block(&fo.body);
         }
-        | HirStmtKind::ForIn {
-            pattern,
-            iterable,
-            body,
-        } => {
-            v.visit_for_pattern(pattern);
-            v.visit_expr(iterable);
-            v.visit_block(body);
+        HirStmtKind::ForIn(fi) => {
+            v.visit_for_pattern(&fi.pattern);
+            v.visit_expr(&fi.iterable);
+            v.visit_block(&fi.body);
         }
-        HirStmtKind::Switch {
-            value,
-            cases,
-            default,
-        } => {
-            v.visit_expr(value);
-            for case in cases {
+        HirStmtKind::Switch(sw) => {
+            v.visit_expr(&sw.value);
+            for case in &sw.cases {
                 v.visit_switch_case(case);
             }
-            if let Some(d) = default {
+            if let Some(d) = &sw.default {
                 v.visit_block(d);
             }
         }
         HirStmtKind::Break | HirStmtKind::Continue | HirStmtKind::Unset(_) => {}
         HirStmtKind::Throw(e) => v.visit_expr(e),
-        HirStmtKind::TryCatch { try_block, catches } => {
-            v.visit_block(try_block);
-            for clause in catches {
+        HirStmtKind::TryCatch(tc) => {
+            v.visit_block(&tc.try_block);
+            for clause in &tc.catches {
                 v.visit_catch_clause(clause);
             }
         }
-        HirStmtKind::TryResources { resources, body } => {
-            for r in resources {
+        HirStmtKind::TryResources(tr) => {
+            for r in &tr.resources {
                 v.visit_resource_decl(r);
             }
-            v.visit_block(body);
+            v.visit_block(&tr.body);
         }
-        HirStmtKind::Synchronized { lock, body } => {
-            if let Some(l) = lock {
+        HirStmtKind::Synchronized(s) => {
+            if let Some(l) = &s.lock {
                 v.visit_expr(l);
             }
-            v.visit_block(body);
+            v.visit_block(&s.body);
         }
         HirStmtKind::Defer(inner) => v.visit_stmt(inner),
         HirStmtKind::Free(e) => v.visit_expr(e),
-        HirStmtKind::SuperCall { args } => {
-            for a in args {
+        HirStmtKind::SuperCall(sc) => {
+            for a in &sc.args {
                 v.visit_expr(a);
             }
         }
         HirStmtKind::Block(b) => v.visit_block(b),
         HirStmtKind::NestedItem(item) => v.visit_nested_item(item),
+        HirStmtKind::Error => {}
     }
 }
 
@@ -232,44 +215,58 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         | HirExprKind::Error => {}
 
         // Sub-expression holders.
-        HirExprKind::Field { receiver, .. } => v.visit_expr(receiver),
-        HirExprKind::Index { receiver, idx } => {
-            v.visit_expr(receiver);
-            v.visit_expr(idx);
+        HirExprKind::Field(f) => v.visit_expr(&f.receiver),
+        HirExprKind::Index(i) => {
+            v.visit_expr(&i.receiver);
+            v.visit_expr(&i.idx);
         }
-        HirExprKind::ArithBinary { lhs, rhs, .. }
-        | HirExprKind::CmpBinary { lhs, rhs, .. }
-        | HirExprKind::LogicBinary { lhs, rhs, .. }
-        | HirExprKind::BitBinary { lhs, rhs, .. } => {
-            v.visit_expr(lhs);
-            v.visit_expr(rhs);
+        HirExprKind::ArithBinary(b) => {
+            v.visit_expr(&b.lhs);
+            v.visit_expr(&b.rhs);
         }
-        HirExprKind::RangeBinary { lo, hi, .. } => {
-            v.visit_expr(lo);
-            v.visit_expr(hi);
+        HirExprKind::CmpBinary(b) => {
+            v.visit_expr(&b.lhs);
+            v.visit_expr(&b.rhs);
+        }
+        HirExprKind::LogicBinary(b) => {
+            v.visit_expr(&b.lhs);
+            v.visit_expr(&b.rhs);
+        }
+        HirExprKind::BitBinary(b) => {
+            v.visit_expr(&b.lhs);
+            v.visit_expr(&b.rhs);
+        }
+        HirExprKind::RangeBinary(r) => {
+            v.visit_expr(&r.lo);
+            v.visit_expr(&r.hi);
         }
         HirExprKind::StringConcat { parts } => {
             for p in parts {
                 v.visit_expr(p);
             }
         }
-        HirExprKind::Unary { operand, .. } => v.visit_expr(operand),
-        HirExprKind::Call { target, args } => {
-            v.visit_call_target(target);
-            for a in args {
+        HirExprKind::Unary(u) => v.visit_expr(&u.operand),
+        HirExprKind::Call(c) => {
+            v.visit_call_target(&c.target);
+            for a in &c.args {
                 v.visit_expr(a);
             }
         }
-        HirExprKind::StackAlloc { args, .. }
-        | HirExprKind::ArenaAlloc { args, .. }
-        | HirExprKind::HeapAlloc { args, .. } => {
-            for a in args {
-                v.visit_expr(a);
+        HirExprKind::StackAlloc(a)
+        | HirExprKind::HeapAlloc(a)
+        | HirExprKind::SharedAlloc(a) => {
+            for arg in &a.args {
+                v.visit_expr(arg);
             }
         }
-        HirExprKind::MallocArray { count, .. } => v.visit_expr(count),
-        HirExprKind::StructInit { fields, .. } => {
-            for f in fields {
+        HirExprKind::ArenaAlloc(a) => {
+            for arg in &a.args {
+                v.visit_expr(arg);
+            }
+        }
+        HirExprKind::MallocArray(m) => v.visit_expr(&m.count),
+        HirExprKind::StructInit(s) => {
+            for f in &s.fields {
                 v.visit_field_init(f);
             }
         }
@@ -279,45 +276,36 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
             }
         }
         HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => v.visit_block(b),
-        HirExprKind::If {
-            cond,
-            then_expr,
-            else_expr,
+        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+            v.visit_expr(&c.cond);
+            v.visit_expr(&c.then_expr);
+            v.visit_expr(&c.else_expr);
         }
-        | HirExprKind::Ternary {
-            cond,
-            then_expr,
-            else_expr,
-        } => {
-            v.visit_expr(cond);
-            v.visit_expr(then_expr);
-            v.visit_expr(else_expr);
-        }
-        HirExprKind::Match { scrutinee, arms } => {
-            v.visit_expr(scrutinee);
-            for arm in arms {
+        HirExprKind::Match(m) => {
+            v.visit_expr(&m.scrutinee);
+            for arm in &m.arms {
                 v.visit_match_arm(arm);
             }
         }
-        HirExprKind::Assign { target, value } => {
-            v.visit_lvalue(target);
-            v.visit_expr(value);
+        HirExprKind::Assign(a) => {
+            v.visit_lvalue(&a.target);
+            v.visit_expr(&a.value);
         }
-        HirExprKind::Compound { target, value, .. } => {
-            v.visit_lvalue(target);
-            v.visit_expr(value);
+        HirExprKind::Compound(c) => {
+            v.visit_lvalue(&c.target);
+            v.visit_expr(&c.value);
         }
-        HirExprKind::IncDec { target, .. } => v.visit_lvalue(target),
+        HirExprKind::IncDec(d) => v.visit_lvalue(&d.target),
         HirExprKind::Deref(inner)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::RefcountInc(inner)
         | HirExprKind::RefcountDec(inner)
         | HirExprKind::Spawn(inner) => v.visit_expr(inner),
-        HirExprKind::Cast { expr, .. } => v.visit_expr(expr),
-        HirExprKind::TypeCheck { expr, .. } => v.visit_expr(expr),
-        HirExprKind::Await { future, timeout } => {
-            v.visit_expr(future);
-            if let Some(t) = timeout {
+        HirExprKind::Cast(c) => v.visit_expr(&c.expr),
+        HirExprKind::TypeCheck(t) => v.visit_expr(&t.expr),
+        HirExprKind::Await(a) => {
+            v.visit_expr(&a.future);
+            if let Some(t) = &a.timeout {
                 v.visit_expr(t);
             }
         }
@@ -326,7 +314,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
 
 pub fn walk_hir_lvalue<V: HirVisit + ?Sized>(v: &mut V, lvalue: &HirLValue) {
     match lvalue {
-        HirLValue::Local(_) | HirLValue::Param(_) => {}
+        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
         HirLValue::Field { receiver, .. } => v.visit_expr(receiver),
         HirLValue::Index { receiver, idx } => {
             v.visit_expr(receiver);
@@ -451,8 +439,8 @@ pub fn walk_hir_block_mut<V: HirVisitMut + ?Sized>(v: &mut V, block: &mut HirBlo
 
 pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt) {
     match &mut stmt.kind {
-        HirStmtKind::VariableDecl { init, .. } => {
-            if let Some(init) = init {
+        HirStmtKind::VariableDecl(v_decl) => {
+            if let Some(init) = &mut v_decl.init {
                 v.visit_expr(init);
             }
         }
@@ -462,102 +450,85 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
                 v.visit_expr(e);
             }
         }
-        HirStmtKind::If {
-            condition,
-            then_block,
-            else_block,
-            else_if,
-        } => {
-            v.visit_expr(condition);
-            v.visit_block(then_block);
-            if let Some(b) = else_block {
+        HirStmtKind::If(i) => {
+            v.visit_expr(&mut i.condition);
+            v.visit_block(&mut i.then_block);
+            if let Some(b) = &mut i.else_block {
                 v.visit_block(b);
             }
-            if let Some(ei) = else_if {
+            if let Some(ei) = &mut i.else_if {
                 v.visit_stmt(ei);
             }
         }
-        HirStmtKind::While { condition, body } => {
-            v.visit_expr(condition);
-            v.visit_block(body);
+        HirStmtKind::While(w) => {
+            v.visit_expr(&mut w.condition);
+            v.visit_block(&mut w.body);
         }
-        HirStmtKind::DoWhile { body, condition } => {
-            v.visit_block(body);
-            v.visit_expr(condition);
+        HirStmtKind::DoWhile(dw) => {
+            v.visit_block(&mut dw.body);
+            v.visit_expr(&mut dw.condition);
         }
-        HirStmtKind::ForLoop {
-            init,
-            condition,
-            update,
-            body,
-        } => {
-            if let Some(s) = init {
+        HirStmtKind::ForLoop(fl) => {
+            if let Some(s) = &mut fl.init {
                 v.visit_stmt(s);
             }
-            if let Some(c) = condition {
+            if let Some(c) = &mut fl.condition {
                 v.visit_expr(c);
             }
-            if let Some(u) = update {
+            if let Some(u) = &mut fl.update {
                 v.visit_expr(u);
             }
-            v.visit_block(body);
+            v.visit_block(&mut fl.body);
         }
-        HirStmtKind::ForOf {
-            pattern,
-            iterable,
-            body,
+        HirStmtKind::ForOf(fo) => {
+            v.visit_for_pattern(&mut fo.pattern);
+            v.visit_expr(&mut fo.iterable);
+            v.visit_block(&mut fo.body);
         }
-        | HirStmtKind::ForIn {
-            pattern,
-            iterable,
-            body,
-        } => {
-            v.visit_for_pattern(pattern);
-            v.visit_expr(iterable);
-            v.visit_block(body);
+        HirStmtKind::ForIn(fi) => {
+            v.visit_for_pattern(&mut fi.pattern);
+            v.visit_expr(&mut fi.iterable);
+            v.visit_block(&mut fi.body);
         }
-        HirStmtKind::Switch {
-            value,
-            cases,
-            default,
-        } => {
-            v.visit_expr(value);
-            for case in cases {
+        HirStmtKind::Switch(sw) => {
+            v.visit_expr(&mut sw.value);
+            for case in sw.cases.iter_mut() {
                 v.visit_switch_case(case);
             }
-            if let Some(d) = default {
+            if let Some(d) = &mut sw.default {
                 v.visit_block(d);
             }
         }
         HirStmtKind::Break | HirStmtKind::Continue | HirStmtKind::Unset(_) => {}
         HirStmtKind::Throw(e) => v.visit_expr(e),
-        HirStmtKind::TryCatch { try_block, catches } => {
-            v.visit_block(try_block);
-            for clause in catches {
+        HirStmtKind::TryCatch(tc) => {
+            v.visit_block(&mut tc.try_block);
+            for clause in tc.catches.iter_mut() {
                 v.visit_catch_clause(clause);
             }
         }
-        HirStmtKind::TryResources { resources, body } => {
-            for r in resources {
+        HirStmtKind::TryResources(tr) => {
+            for r in tr.resources.iter_mut() {
                 v.visit_resource_decl(r);
             }
-            v.visit_block(body);
+            v.visit_block(&mut tr.body);
         }
-        HirStmtKind::Synchronized { lock, body } => {
-            if let Some(l) = lock {
+        HirStmtKind::Synchronized(s) => {
+            if let Some(l) = &mut s.lock {
                 v.visit_expr(l);
             }
-            v.visit_block(body);
+            v.visit_block(&mut s.body);
         }
         HirStmtKind::Defer(inner) => v.visit_stmt(inner),
         HirStmtKind::Free(e) => v.visit_expr(e),
-        HirStmtKind::SuperCall { args } => {
-            for a in args {
+        HirStmtKind::SuperCall(sc) => {
+            for a in sc.args.iter_mut() {
                 v.visit_expr(a);
             }
         }
         HirStmtKind::Block(b) => v.visit_block(b),
         HirStmtKind::NestedItem(item) => v.visit_nested_item(item),
+        HirStmtKind::Error => {}
     }
 }
 
@@ -576,44 +547,58 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         | HirExprKind::ScopedPath { .. }
         | HirExprKind::Error => {}
 
-        HirExprKind::Field { receiver, .. } => v.visit_expr(receiver),
-        HirExprKind::Index { receiver, idx } => {
-            v.visit_expr(receiver);
-            v.visit_expr(idx);
+        HirExprKind::Field(f) => v.visit_expr(&mut f.receiver),
+        HirExprKind::Index(i) => {
+            v.visit_expr(&mut i.receiver);
+            v.visit_expr(&mut i.idx);
         }
-        HirExprKind::ArithBinary { lhs, rhs, .. }
-        | HirExprKind::CmpBinary { lhs, rhs, .. }
-        | HirExprKind::LogicBinary { lhs, rhs, .. }
-        | HirExprKind::BitBinary { lhs, rhs, .. } => {
-            v.visit_expr(lhs);
-            v.visit_expr(rhs);
+        HirExprKind::ArithBinary(b) => {
+            v.visit_expr(&mut b.lhs);
+            v.visit_expr(&mut b.rhs);
         }
-        HirExprKind::RangeBinary { lo, hi, .. } => {
-            v.visit_expr(lo);
-            v.visit_expr(hi);
+        HirExprKind::CmpBinary(b) => {
+            v.visit_expr(&mut b.lhs);
+            v.visit_expr(&mut b.rhs);
+        }
+        HirExprKind::LogicBinary(b) => {
+            v.visit_expr(&mut b.lhs);
+            v.visit_expr(&mut b.rhs);
+        }
+        HirExprKind::BitBinary(b) => {
+            v.visit_expr(&mut b.lhs);
+            v.visit_expr(&mut b.rhs);
+        }
+        HirExprKind::RangeBinary(r) => {
+            v.visit_expr(&mut r.lo);
+            v.visit_expr(&mut r.hi);
         }
         HirExprKind::StringConcat { parts } => {
             for p in parts {
                 v.visit_expr(p);
             }
         }
-        HirExprKind::Unary { operand, .. } => v.visit_expr(operand),
-        HirExprKind::Call { target, args } => {
-            v.visit_call_target(target);
-            for a in args {
+        HirExprKind::Unary(u) => v.visit_expr(&mut u.operand),
+        HirExprKind::Call(c) => {
+            v.visit_call_target(&mut c.target);
+            for a in c.args.iter_mut() {
                 v.visit_expr(a);
             }
         }
-        HirExprKind::StackAlloc { args, .. }
-        | HirExprKind::ArenaAlloc { args, .. }
-        | HirExprKind::HeapAlloc { args, .. } => {
-            for a in args {
-                v.visit_expr(a);
+        HirExprKind::StackAlloc(a)
+        | HirExprKind::HeapAlloc(a)
+        | HirExprKind::SharedAlloc(a) => {
+            for arg in a.args.iter_mut() {
+                v.visit_expr(arg);
             }
         }
-        HirExprKind::MallocArray { count, .. } => v.visit_expr(count),
-        HirExprKind::StructInit { fields, .. } => {
-            for f in fields {
+        HirExprKind::ArenaAlloc(a) => {
+            for arg in a.args.iter_mut() {
+                v.visit_expr(arg);
+            }
+        }
+        HirExprKind::MallocArray(m) => v.visit_expr(&mut m.count),
+        HirExprKind::StructInit(s) => {
+            for f in s.fields.iter_mut() {
                 v.visit_field_init(f);
             }
         }
@@ -623,45 +608,36 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
             }
         }
         HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => v.visit_block(b),
-        HirExprKind::If {
-            cond,
-            then_expr,
-            else_expr,
+        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+            v.visit_expr(&mut c.cond);
+            v.visit_expr(&mut c.then_expr);
+            v.visit_expr(&mut c.else_expr);
         }
-        | HirExprKind::Ternary {
-            cond,
-            then_expr,
-            else_expr,
-        } => {
-            v.visit_expr(cond);
-            v.visit_expr(then_expr);
-            v.visit_expr(else_expr);
-        }
-        HirExprKind::Match { scrutinee, arms } => {
-            v.visit_expr(scrutinee);
-            for arm in arms {
+        HirExprKind::Match(m) => {
+            v.visit_expr(&mut m.scrutinee);
+            for arm in m.arms.iter_mut() {
                 v.visit_match_arm(arm);
             }
         }
-        HirExprKind::Assign { target, value } => {
-            v.visit_lvalue(target);
-            v.visit_expr(value);
+        HirExprKind::Assign(a) => {
+            v.visit_lvalue(&mut a.target);
+            v.visit_expr(&mut a.value);
         }
-        HirExprKind::Compound { target, value, .. } => {
-            v.visit_lvalue(target);
-            v.visit_expr(value);
+        HirExprKind::Compound(c) => {
+            v.visit_lvalue(&mut c.target);
+            v.visit_expr(&mut c.value);
         }
-        HirExprKind::IncDec { target, .. } => v.visit_lvalue(target),
+        HirExprKind::IncDec(d) => v.visit_lvalue(&mut d.target),
         HirExprKind::Deref(inner)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::RefcountInc(inner)
         | HirExprKind::RefcountDec(inner)
         | HirExprKind::Spawn(inner) => v.visit_expr(inner),
-        HirExprKind::Cast { expr, .. } => v.visit_expr(expr),
-        HirExprKind::TypeCheck { expr, .. } => v.visit_expr(expr),
-        HirExprKind::Await { future, timeout } => {
-            v.visit_expr(future);
-            if let Some(t) = timeout {
+        HirExprKind::Cast(c) => v.visit_expr(&mut c.expr),
+        HirExprKind::TypeCheck(t) => v.visit_expr(&mut t.expr),
+        HirExprKind::Await(a) => {
+            v.visit_expr(&mut a.future);
+            if let Some(t) = &mut a.timeout {
                 v.visit_expr(t);
             }
         }
@@ -670,7 +646,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
 
 pub fn walk_hir_lvalue_mut<V: HirVisitMut + ?Sized>(v: &mut V, lvalue: &mut HirLValue) {
     match lvalue {
-        HirLValue::Local(_) | HirLValue::Param(_) => {}
+        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
         HirLValue::Field { receiver, .. } => v.visit_expr(receiver),
         HirLValue::Index { receiver, idx } => {
             v.visit_expr(receiver);
@@ -750,11 +726,11 @@ mod tests {
             HirNodeId::new(2),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::ArithBinary {
+            HirExprKind::ArithBinary(crate::expr::HirArithBinary {
                 op: crate::ops::ArithOp::Add,
                 lhs: Box::new(one),
                 rhs: Box::new(two),
-            },
+            }),
         );
 
         let mut c = IntCounter::default();

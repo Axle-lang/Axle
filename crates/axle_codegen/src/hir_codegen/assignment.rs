@@ -1,25 +1,20 @@
 //! Assignment family: `=`, compound (`+=`, …), inc/dec, AddrOf, Deref.
 //!
-//! Field/Index/Deref lvalues need struct layouts and pointer
-//! element types wired through — supported here only for
-//! Local/Param targets today. Struct-layout-dependent lvalues land
-//! in a later commit alongside `HirExprKind::Field` / `Index`.
+//! Every `HirLValue` variant produces an LLVM pointer. `Field`
+//! emits a struct-GEP against the user-type layout registered in
+//! `type_mapper.user_type`; `Index` emits an array-or-pointer GEP
+//! matching the rvalue path in `mem::index`.
 
 use super::HirCodegen;
+use crate::labels;
 use crate::error::CodegenError;
 use axle_hir::{ArithOp, HirExpr, HirLValue, HirType, IncDecOp};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
-/// Resolve a `HirLValue` to its backing LLVM pointer. Returns an
-/// error for variants that aren't supported yet.
-pub(super) fn lvalue_ptr<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+/// Resolve a `HirLValue` to its backing LLVM pointer.
+pub(super) fn lvalue_ptr<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     lv: &HirLValue,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     match lv {
@@ -34,31 +29,113 @@ pub(super) fn lvalue_ptr<'ctx>(
             }
         }),
         HirLValue::Deref(expr) => {
-            let v = super::expr::lower(cg, expr)?;
+            let v = cg.lower_expr(expr)?;
             Ok(v.into_pointer_value())
         }
-        other => Err(CodegenError::Internal {
-            message: format!(
-                "hir_codegen: lvalue variant not yet implemented ({:?})",
-                std::mem::discriminant(other)
-            ),
+        HirLValue::Field { receiver, index, origin } => field_lvalue_ptr(cg, receiver, *index, origin.0),
+        HirLValue::Index { receiver, idx } => index_lvalue_ptr(cg, receiver, idx),
+        HirLValue::Error => Err(CodegenError::Internal {
+            message: "HirLValue::Error reached codegen — sema should have stopped compilation".into(),
         }),
     }
 }
 
-pub(super) fn assign<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+/// GEP that addresses `receiver.field_{index}` as a writable
+/// pointer. Mirrors the read-side pattern in `super::mem::field`
+/// but stops at the GEP — the caller stores into the returned
+/// pointer.
+///
+/// If the receiver is already a `PointerValue` (the common case
+/// for class instances via `HirType::HeapOwned`), we GEP directly.
+/// Otherwise we spill the by-value struct into a fresh alloca so
+/// the GEP has a valid base pointer. The alloca write is
+/// discarded at end of function, which mirrors the semantics of
+/// mutating a non-reference struct literal: the write compiles
+/// but has no observable effect. That's consistent with how the
+/// legacy codegen treats the same pattern.
+fn field_lvalue_ptr<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    index: u32,
+    origin: u32,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let st = cg
+        .type_mapper
+        .user_type(origin)
+        .ok_or_else(|| CodegenError::Internal {
+            message: format!("struct layout for TypeId({}) missing", origin),
+        })?;
+    let recv_val = cg.lower_expr(receiver)?;
+    let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_LV_RECV_TMP)?;
+    cg.builder
+        .build_struct_gep(st, recv_ptr, index, &format!("lv.f.{}", index))
+        .map_err(Into::into)
+}
+
+/// GEP for `receiver[idx] = …`. Mirrors `super::mem::index` up to
+/// the load.
+fn index_lvalue_ptr<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    idx: &HirExpr,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let recv_val = cg.lower_expr(receiver)?;
+    let idx_val = cg.lower_expr(idx)?.into_int_value();
+    let ptr: PointerValue<'ctx> = match recv_val {
+        BasicValueEnum::PointerValue(p) => p,
+        BasicValueEnum::ArrayValue(_) => {
+            let ty = recv_val.get_type();
+            let tmp = cg.builder.build_alloca(ty, labels::LL_LV_ARR_TMP)?;
+            cg.builder.build_store(tmp, recv_val)?;
+            tmp
+        }
+        _ => {
+            return Err(CodegenError::Internal {
+                message: "Index lvalue receiver is not an array or pointer".into(),
+            })
+        }
+    };
+    // HIR doesn't carry the element LLVM type at the lvalue site;
+    // `receiver.ty` is either `Array { elem }` or `HeapOwned(elem)`.
+    // Use the elem type for the GEP. The store will then reinterpret
+    // the pointer as the assignment's value type (which should match).
+    let elem_ty = match &receiver.ty {
+        HirType::Array { elem, .. } => cg.type_mapper.map(elem)?,
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner) => cg.type_mapper.map(inner)?,
+        other => {
+            return Err(CodegenError::Internal {
+                message: format!("Index lvalue over non-indexable type: {:?}", other),
+            })
+        }
+    };
+    let gep = unsafe {
+        let zero = cg.context.i32_type().const_int(0, false);
+        cg.builder
+            .build_in_bounds_gep(elem_ty, ptr, &[zero, idx_val], labels::LL_LV_IDX)
+            .or_else(|_| {
+                cg.builder
+                    .build_in_bounds_gep(elem_ty, ptr, &[idx_val], labels::LL_LV_IDX)
+            })
+            ?
+    };
+    Ok(gep)
+}
+
+pub(super) fn assign<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     target: &HirLValue,
     value: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = lvalue_ptr(cg, target)?;
-    let v = super::expr::lower(cg, value)?;
-    cg.builder.build_store(ptr, v).map_err(llvm_err)?;
+    let v = cg.lower_expr(value)?;
+    cg.builder.build_store(ptr, v)?;
     Ok(v)
 }
 
-pub(super) fn compound<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn compound<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     op: ArithOp,
     target: &HirLValue,
     value: &HirExpr,
@@ -68,19 +145,19 @@ pub(super) fn compound<'ctx>(
     let llvm_ty = cg.type_mapper.map(result_ty)?;
     let current = cg
         .builder
-        .build_load(llvm_ty, ptr, "cpd.load")
-        .map_err(llvm_err)?;
-    let rhs = super::expr::lower(cg, value)?;
+        .build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)
+        ?;
+    let rhs = cg.lower_expr(value)?;
     let combined = if matches!(result_ty, HirType::F32 | HirType::F64) {
         let b = &cg.builder;
         let l = current.into_float_value();
         let r = rhs.into_float_value();
         let out = match op {
-            ArithOp::Add => b.build_float_add(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Sub => b.build_float_sub(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Mul => b.build_float_mul(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Div => b.build_float_div(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Mod => b.build_float_rem(l, r, "cpd").map_err(llvm_err)?,
+            ArithOp::Add => b.build_float_add(l, r, "cpd")?,
+            ArithOp::Sub => b.build_float_sub(l, r, "cpd")?,
+            ArithOp::Mul => b.build_float_mul(l, r, "cpd")?,
+            ArithOp::Div => b.build_float_div(l, r, "cpd")?,
+            ArithOp::Mod => b.build_float_rem(l, r, "cpd")?,
         };
         out.into()
     } else {
@@ -88,20 +165,20 @@ pub(super) fn compound<'ctx>(
         let l = current.into_int_value();
         let r = rhs.into_int_value();
         let out: IntValue<'ctx> = match op {
-            ArithOp::Add => b.build_int_add(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Sub => b.build_int_sub(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Mul => b.build_int_mul(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Div => b.build_int_signed_div(l, r, "cpd").map_err(llvm_err)?,
-            ArithOp::Mod => b.build_int_signed_rem(l, r, "cpd").map_err(llvm_err)?,
+            ArithOp::Add => b.build_int_add(l, r, "cpd")?,
+            ArithOp::Sub => b.build_int_sub(l, r, "cpd")?,
+            ArithOp::Mul => b.build_int_mul(l, r, "cpd")?,
+            ArithOp::Div => b.build_int_signed_div(l, r, "cpd")?,
+            ArithOp::Mod => b.build_int_signed_rem(l, r, "cpd")?,
         };
         out.into()
     };
-    cg.builder.build_store(ptr, combined).map_err(llvm_err)?;
+    cg.builder.build_store(ptr, combined)?;
     Ok(combined)
 }
 
-pub(super) fn inc_dec<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn inc_dec<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     target: &HirLValue,
     op: IncDecOp,
     result_ty: &HirType,
@@ -110,8 +187,8 @@ pub(super) fn inc_dec<'ctx>(
     let llvm_ty = cg.type_mapper.map(result_ty)?;
     let current = cg
         .builder
-        .build_load(llvm_ty, ptr, "id.load")
-        .map_err(llvm_err)?;
+        .build_load(llvm_ty, ptr, labels::LL_ID_LOAD)
+        ?;
     let one = match llvm_ty {
         inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
         inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),
@@ -127,8 +204,8 @@ pub(super) fn inc_dec<'ctx>(
         let r: inkwell::values::FloatValue<'ctx> =
             <BasicValueEnum<'ctx> as Into<BasicValueEnum>>::into(one).into_float_value();
         let out = match op {
-            IncDecOp::PreInc | IncDecOp::PostInc => b.build_float_add(l, r, "id").map_err(llvm_err)?,
-            IncDecOp::PreDec | IncDecOp::PostDec => b.build_float_sub(l, r, "id").map_err(llvm_err)?,
+            IncDecOp::PreInc | IncDecOp::PostInc => b.build_float_add(l, r, "id")?,
+            IncDecOp::PreDec | IncDecOp::PostDec => b.build_float_sub(l, r, "id")?,
         };
         out.into()
     } else {
@@ -137,12 +214,12 @@ pub(super) fn inc_dec<'ctx>(
         let r: IntValue<'ctx> =
             <BasicValueEnum<'ctx> as Into<BasicValueEnum>>::into(one).into_int_value();
         let out = match op {
-            IncDecOp::PreInc | IncDecOp::PostInc => b.build_int_add(l, r, "id").map_err(llvm_err)?,
-            IncDecOp::PreDec | IncDecOp::PostDec => b.build_int_sub(l, r, "id").map_err(llvm_err)?,
+            IncDecOp::PreInc | IncDecOp::PostInc => b.build_int_add(l, r, "id")?,
+            IncDecOp::PreDec | IncDecOp::PostDec => b.build_int_sub(l, r, "id")?,
         };
         out.into()
     };
-    cg.builder.build_store(ptr, new_val).map_err(llvm_err)?;
+    cg.builder.build_store(ptr, new_val)?;
     // Post-fix returns the old value, pre-fix the new one.
     Ok(match op {
         IncDecOp::PostInc | IncDecOp::PostDec => current,
@@ -150,8 +227,8 @@ pub(super) fn inc_dec<'ctx>(
     })
 }
 
-pub(super) fn addr_of<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn addr_of<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     operand: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // Only locals / params have a stable address today.
@@ -178,28 +255,28 @@ pub(super) fn addr_of<'ctx>(
             // and return its address. Not ideal semantically (no
             // stable identity across re-evaluations), but good enough
             // for `&literal` style constructs.
-            let v = super::expr::lower(cg, operand)?;
+            let v = cg.lower_expr(operand)?;
             let ty = cg.type_mapper.map(&operand.ty)?;
             let tmp = cg
                 .builder
-                .build_alloca(ty, "addrof.tmp")
-                .map_err(llvm_err)?;
-            cg.builder.build_store(tmp, v).map_err(llvm_err)?;
+                .build_alloca(ty, labels::LL_ADDROF_TMP)
+                ?;
+            cg.builder.build_store(tmp, v)?;
             Ok(tmp.into())
         }
     }
 }
 
-pub(super) fn deref<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn deref<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     operand: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let ptr = super::expr::lower(cg, operand)?.into_pointer_value();
+    let ptr = cg.lower_expr(operand)?.into_pointer_value();
     let ty = cg.type_mapper.map(result_ty)?;
     cg.builder
         .build_load(ty, ptr, "deref")
-        .map_err(llvm_err)
+        .map_err(Into::into)
 }
 
 #[cfg(test)]
@@ -227,13 +304,13 @@ mod tests {
         let local = LocalId::new(0);
         let stmts = vec![
             HirStmt::new(
-                HirStmtKind::VariableDecl {
+                HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
                     local,
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int(0)),
                     mutability: axle_ast::Mutability::Mutable,
-                },
+                }),
                 Span::dummy(),
             ),
             HirStmt::new(
@@ -241,10 +318,10 @@ mod tests {
                     HirNodeId::new(0),
                     Span::dummy(),
                     HirType::I32,
-                    HirExprKind::Assign {
+                    HirExprKind::Assign(axle_hir::HirAssignExpr {
                         target: HirLValue::Local(local),
                         value: Box::new(int(7)),
-                    },
+            }),
                 )),
                 Span::dummy(),
             ),
@@ -283,13 +360,13 @@ mod tests {
         let local = LocalId::new(0);
         let stmts = vec![
             HirStmt::new(
-                HirStmtKind::VariableDecl {
+                HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
                     local,
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int(1)),
                     mutability: axle_ast::Mutability::Mutable,
-                },
+                }),
                 Span::dummy(),
             ),
             HirStmt::new(
@@ -297,11 +374,11 @@ mod tests {
                     HirNodeId::new(0),
                     Span::dummy(),
                     HirType::I32,
-                    HirExprKind::Compound {
+                    HirExprKind::Compound(axle_hir::HirCompoundExpr {
                         op: ArithOp::Add,
                         target: HirLValue::Local(local),
                         value: Box::new(int(2)),
-                    },
+            }),
                 )),
                 Span::dummy(),
             ),
@@ -335,18 +412,82 @@ mod tests {
     }
 
     #[test]
+    fn assign_to_field_of_heap_pointer_compiles() {
+        // struct Point { x: i32 }; fn f(p : &Point) : void {
+        //   p.x = 42;
+        // }
+        use axle_ast::OwnershipKind;
+        use axle_hir::{HirField, HirParameter, HirTypeDef, ParamId, TypeId};
+        let point_id = TypeId::new(0);
+        let p_param = ParamId::new(0);
+        let body = vec![HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Assign(axle_hir::HirAssignExpr {
+                    target: HirLValue::Field {
+                        receiver: Box::new(HirExpr::new(
+                            HirNodeId::new(0),
+                            Span::dummy(),
+                            HirType::HeapOwned(Box::new(HirType::User(point_id))),
+                            HirExprKind::Param(p_param),
+                        )),
+                        index: 0,
+                        origin: point_id,
+                    },
+                    value: Box::new(int(42)),
+                }),
+            )),
+            Span::dummy(),
+        )];
+        let f = HirFunction {
+            id: FunctionId::new(0),
+            name: "f".into(),
+            params: vec![HirParameter {
+                id: p_param,
+                name: "p".into(),
+                ty: HirType::HeapOwned(Box::new(HirType::User(point_id))),
+                ownership: OwnershipKind::Borrowed,
+                span: Span::dummy(),
+            }],
+            return_type: HirType::Unit,
+            body: HirBlock::new(body, Span::dummy()),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        let mut hir = HirProgram::new();
+        hir.push_type(HirTypeDef::Struct {
+            name: "Point".into(),
+            fields: vec![HirField {
+                name: "x".into(),
+                ty: HirType::I32,
+                span: Span::dummy(),
+            }],
+            implements: vec![],
+        });
+        hir.push_function(f);
+        let ctx = Context::create();
+        let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        m.verify().unwrap();
+    }
+
+    #[test]
     fn post_inc_compiles() {
         // fn f() : i32 { let x : i32 = 0; x++; return x; }
         let local = LocalId::new(0);
         let stmts = vec![
             HirStmt::new(
-                HirStmtKind::VariableDecl {
+                HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
                     local,
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int(0)),
                     mutability: axle_ast::Mutability::Mutable,
-                },
+                }),
                 Span::dummy(),
             ),
             HirStmt::new(
@@ -354,10 +495,10 @@ mod tests {
                     HirNodeId::new(0),
                     Span::dummy(),
                     HirType::I32,
-                    HirExprKind::IncDec {
+                    HirExprKind::IncDec(axle_hir::HirIncDecExpr {
                         target: HirLValue::Local(local),
                         op: IncDecOp::PostInc,
-                    },
+            }),
                 )),
                 Span::dummy(),
             ),

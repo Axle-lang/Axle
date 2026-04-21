@@ -81,16 +81,9 @@ pub enum HirExprKind {
     Param(ParamId),
     /// `receiver.field` where `field` is the i-th declared field of
     /// the class/struct whose id is `origin`.
-    Field {
-        receiver: Box<HirExpr>,
-        index: u32,
-        origin: TypeId,
-    },
+    Field(HirFieldExpr),
     /// `receiver[idx]` — array / pointer indexing.
-    Index {
-        receiver: Box<HirExpr>,
-        idx: Box<HirExpr>,
-    },
+    Index(HirIndexExpr),
     /// `Namespace::name` — enum variant or associated constant.
     ScopedPath {
         namespace: TypeId,
@@ -100,79 +93,41 @@ pub enum HirExprKind {
     This,
 
     // === Operators (partitioned by family) ===
-    ArithBinary {
-        op: ArithOp,
-        lhs: Box<HirExpr>,
-        rhs: Box<HirExpr>,
-    },
-    CmpBinary {
-        op: CmpOp,
-        lhs: Box<HirExpr>,
-        rhs: Box<HirExpr>,
-    },
+    ArithBinary(HirArithBinary),
+    CmpBinary(HirCmpBinary),
     /// Short-circuit `&&` / `||`. Kept separate because codegen must
     /// emit branching, unlike the eager `BitBinary`.
-    LogicBinary {
-        op: LogicOp,
-        lhs: Box<HirExpr>,
-        rhs: Box<HirExpr>,
-    },
-    BitBinary {
-        op: BitOp,
-        lhs: Box<HirExpr>,
-        rhs: Box<HirExpr>,
-    },
-    RangeBinary {
-        inclusive: bool,
-        lo: Box<HirExpr>,
-        hi: Box<HirExpr>,
-    },
+    LogicBinary(HirLogicBinary),
+    BitBinary(HirBitBinary),
+    RangeBinary(HirRangeBinary),
     /// First-class concatenation of `String`-typed parts. Replaces the
     /// AST's `Binary(Add, String, …)` overload and absorbs
     /// `StringInterpolation`.
     StringConcat {
         parts: Vec<HirExpr>,
     },
-    Unary {
-        op: UnaryOp,
-        operand: Box<HirExpr>,
-    },
+    Unary(HirUnaryExpr),
 
     // === Calls ===
     /// Target already resolved by sema — codegen does no additional
     /// name lookup.
-    Call {
-        target: HirCallTarget,
-        args: Vec<HirExpr>,
-    },
+    Call(HirCallExpr),
 
     // === Allocation (storage chosen by sema / pass5) ===
     /// Allocate on the stack (alloca). Dropped at function return.
-    StackAlloc {
-        ty: TypeId,
-        args: Vec<HirExpr>,
-    },
+    StackAlloc(HirAllocation),
     /// Allocate in an arena scope.
-    ArenaAlloc {
-        ty: TypeId,
-        args: Vec<HirExpr>,
-        arena: ArenaId,
-    },
+    ArenaAlloc(HirArenaAllocation),
     /// malloc'd; refcount-init emitted elsewhere for shared allocations.
-    HeapAlloc {
-        ty: TypeId,
-        args: Vec<HirExpr>,
-    },
+    HeapAlloc(HirAllocation),
+    /// `shared<T>` — reference-counted allocation via `axle_shared_alloc`.
+    /// The runtime prepends a 16-byte `{strong, weak}` header before user
+    /// data; dropping decrements the strong count and frees when it hits 0.
+    SharedAlloc(HirAllocation),
     /// `malloc<T>(count)` — typed-count array allocation.
-    MallocArray {
-        elem: HirType,
-        count: Box<HirExpr>,
-    },
+    MallocArray(HirMallocArray),
     /// Struct literal: `StructName { field: value, … }`.
-    StructInit {
-        ty: TypeId,
-        fields: Vec<HirFieldInit>,
-    },
+    StructInit(HirStructInit),
     /// `[a, b, c]` array literal.
     ArrayInit(Vec<HirExpr>),
     /// `(a, b)` tuple literal.
@@ -180,40 +135,19 @@ pub enum HirExprKind {
 
     // === Control flow as expression ===
     Block(Box<crate::stmt::HirBlock>),
-    If {
-        cond: Box<HirExpr>,
-        then_expr: Box<HirExpr>,
-        else_expr: Box<HirExpr>,
-    },
-    Ternary {
-        cond: Box<HirExpr>,
-        then_expr: Box<HirExpr>,
-        else_expr: Box<HirExpr>,
-    },
-    Match {
-        scrutinee: Box<HirExpr>,
-        arms: Vec<HirMatchArm>,
-    },
+    If(HirConditional),
+    Ternary(HirConditional),
+    Match(HirMatch),
 
     // === Assignment (also expression position) ===
-    Assign {
-        target: HirLValue,
-        value: Box<HirExpr>,
-    },
+    Assign(HirAssignExpr),
     /// Compound `x += 1`. The arithmetic family is fixed: `op` is
     /// one of `ArithOp` but sema has classified the operand types to
     /// guarantee the arithmetic interpretation (string compound
     /// assignment doesn't exist in Axle).
-    Compound {
-        op: ArithOp,
-        target: HirLValue,
-        value: Box<HirExpr>,
-    },
+    Compound(HirCompoundExpr),
     /// `x++`, `x--`, `++x`, `--x`.
-    IncDec {
-        target: HirLValue,
-        op: IncDecOp,
-    },
+    IncDec(HirIncDecExpr),
 
     // === Memory ===
     Deref(Box<HirExpr>),
@@ -226,24 +160,13 @@ pub enum HirExprKind {
     RefcountDec(Box<HirExpr>),
 
     // === Cast / type-check ===
-    Cast {
-        expr: Box<HirExpr>,
-        to: HirType,
-        kind: CastKind,
-    },
-    TypeCheck {
-        expr: Box<HirExpr>,
-        against: TypeId,
-        negated: bool,
-    },
+    Cast(HirCastExpr),
+    TypeCheck(HirTypeCheck),
 
     // === Concurrency ===
     Spawn(Box<HirExpr>),
     AsyncBlock(Box<crate::stmt::HirBlock>),
-    Await {
-        future: Box<HirExpr>,
-        timeout: Option<Box<HirExpr>>,
-    },
+    Await(HirAwait),
 
     // === Lambdas ===
     /// Lambda body lives on `HirProgram.lambdas[id]`.
@@ -262,6 +185,170 @@ pub struct HirFieldInit {
     pub index: u32,
     pub value: HirExpr,
     pub span: Span,
+}
+
+/// Payload shared by `HeapAlloc`, `StackAlloc`, `SharedAlloc` — the
+/// allocation kind is discriminated by the enclosing `HirExprKind`
+/// variant (audit V4 §15.5).
+#[derive(Debug, Clone)]
+pub struct HirAllocation {
+    pub ty: TypeId,
+    pub args: Vec<HirExpr>,
+}
+
+/// Payload for `ArenaAlloc` — like `HirAllocation` plus the arena id
+/// the object is pinned to (audit V4 §15.5).
+#[derive(Debug, Clone)]
+pub struct HirArenaAllocation {
+    pub ty: TypeId,
+    pub args: Vec<HirExpr>,
+    pub arena: ArenaId,
+}
+
+/// Eager arithmetic binary operator payload.
+#[derive(Debug, Clone)]
+pub struct HirArithBinary {
+    pub op: ArithOp,
+    pub lhs: Box<HirExpr>,
+    pub rhs: Box<HirExpr>,
+}
+
+/// Comparison binary operator payload.
+#[derive(Debug, Clone)]
+pub struct HirCmpBinary {
+    pub op: CmpOp,
+    pub lhs: Box<HirExpr>,
+    pub rhs: Box<HirExpr>,
+}
+
+/// Short-circuit logical binary operator payload (`&&` / `||`).
+#[derive(Debug, Clone)]
+pub struct HirLogicBinary {
+    pub op: LogicOp,
+    pub lhs: Box<HirExpr>,
+    pub rhs: Box<HirExpr>,
+}
+
+/// Bit-wise binary operator payload.
+#[derive(Debug, Clone)]
+pub struct HirBitBinary {
+    pub op: BitOp,
+    pub lhs: Box<HirExpr>,
+    pub rhs: Box<HirExpr>,
+}
+
+/// Range expression payload — `lo..hi` or `lo..=hi`.
+#[derive(Debug, Clone)]
+pub struct HirRangeBinary {
+    pub inclusive: bool,
+    pub lo: Box<HirExpr>,
+    pub hi: Box<HirExpr>,
+}
+
+/// Field access payload — `receiver.field` where `index` is the
+/// position of the field within the type identified by `origin`.
+#[derive(Debug, Clone)]
+pub struct HirFieldExpr {
+    pub receiver: Box<HirExpr>,
+    pub index: u32,
+    pub origin: TypeId,
+}
+
+/// Array / pointer index payload — `receiver[idx]`.
+#[derive(Debug, Clone)]
+pub struct HirIndexExpr {
+    pub receiver: Box<HirExpr>,
+    pub idx: Box<HirExpr>,
+}
+
+/// Payload shared by `If` and `Ternary` expressions — a condition plus
+/// two equal-typed branches.
+#[derive(Debug, Clone)]
+pub struct HirConditional {
+    pub cond: Box<HirExpr>,
+    pub then_expr: Box<HirExpr>,
+    pub else_expr: Box<HirExpr>,
+}
+
+/// `match scrutinee { arms… }` payload.
+#[derive(Debug, Clone)]
+pub struct HirMatch {
+    pub scrutinee: Box<HirExpr>,
+    pub arms: Vec<HirMatchArm>,
+}
+
+/// Call payload. `target` is already resolved by sema; codegen does no
+/// additional name lookup (audit V4 §15.5).
+#[derive(Debug, Clone)]
+pub struct HirCallExpr {
+    pub target: HirCallTarget,
+    pub args: Vec<HirExpr>,
+}
+
+/// Struct literal payload — `StructName { field: value, … }`.
+#[derive(Debug, Clone)]
+pub struct HirStructInit {
+    pub ty: TypeId,
+    pub fields: Vec<HirFieldInit>,
+}
+
+/// Assignment payload — `target = value`.
+#[derive(Debug, Clone)]
+pub struct HirAssignExpr {
+    pub target: HirLValue,
+    pub value: Box<HirExpr>,
+}
+
+/// Compound assignment payload — `target <op>= value`.
+#[derive(Debug, Clone)]
+pub struct HirCompoundExpr {
+    pub op: ArithOp,
+    pub target: HirLValue,
+    pub value: Box<HirExpr>,
+}
+
+/// Increment / decrement payload — `x++`, `x--`, `++x`, `--x`.
+#[derive(Debug, Clone)]
+pub struct HirIncDecExpr {
+    pub target: HirLValue,
+    pub op: IncDecOp,
+}
+
+/// Unary operator payload — `-x`, `!x`, `~x`.
+#[derive(Debug, Clone)]
+pub struct HirUnaryExpr {
+    pub op: UnaryOp,
+    pub operand: Box<HirExpr>,
+}
+
+/// `malloc<T>(count)` — typed array allocation payload.
+#[derive(Debug, Clone)]
+pub struct HirMallocArray {
+    pub elem: HirType,
+    pub count: Box<HirExpr>,
+}
+
+/// `expr as T` — type cast payload.
+#[derive(Debug, Clone)]
+pub struct HirCastExpr {
+    pub expr: Box<HirExpr>,
+    pub to: HirType,
+    pub kind: CastKind,
+}
+
+/// `expr is T` / `expr !is T` — runtime type check payload.
+#[derive(Debug, Clone)]
+pub struct HirTypeCheck {
+    pub expr: Box<HirExpr>,
+    pub against: TypeId,
+    pub negated: bool,
+}
+
+/// `await future [timeout]` payload.
+#[derive(Debug, Clone)]
+pub struct HirAwait {
+    pub future: Box<HirExpr>,
+    pub timeout: Option<Box<HirExpr>>,
 }
 
 /// Which callable a `Call` resolves to.
@@ -296,6 +383,9 @@ pub enum HirLValue {
         idx: Box<HirExpr>,
     },
     Deref(Box<HirExpr>),
+    /// Sema emitted a diagnostic; this lvalue is invalid and must not
+    /// reach codegen. Analogous to `HirExprKind::Error` (C-06).
+    Error,
 }
 
 /// One arm of a `Match` expression.

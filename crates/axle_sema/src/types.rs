@@ -42,6 +42,16 @@ impl TypeChecker {
         if matches!(source, AxleType::Inferred) {
             return true;
         }
+        // `null` literal — no contextual target — surfaces as
+        // `Nullable<Inferred>`. Accept it against any target the
+        // way a null reference does in Java / Dart: a valid value
+        // for any reference-ish slot. Unblocks stub method bodies
+        // like `return null;` that appear in collections.axle.
+        if let AxleType::Nullable(inner) = &source {
+            if matches!(inner.as_ref(), AxleType::Inferred) {
+                return true;
+            }
+        }
         match (&target, &source) {
             // Signed integer promotion (narrower to wider)
             (AxleType::I16, AxleType::I8) => true,

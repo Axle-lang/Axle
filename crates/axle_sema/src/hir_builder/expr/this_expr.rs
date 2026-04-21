@@ -1,23 +1,23 @@
 //! `this` / `self` — receiver of the enclosing method.
 //!
 //! Audit §5.1 maps the AST's `This` directly to `HirExprKind::This`.
-//! The operand type should be the enclosing class's `HirType::User`;
-//! for now we emit `HirType::Unit` as a placeholder because the
-//! method-context stack isn't wired yet (lands with P.8 when
-//! HirFunction assembly starts walking methods). The HIR variant
-//! itself is final — only the type refinement is deferred.
+//! The operand type is the enclosing class's `HeapOwned<User(id)>` —
+//! picked up from `ctx.current_class`, which `function::convert_method`
+//! and `function::convert_constructor` pin around the body walk.
+//! Outside a class body `ctx.current_class` is `None`, so we fall
+//! back to `HirType::Unit`; downstream field resolution then treats
+//! the expression as untyped and emits a diagnostic.
 
 use super::super::ctx::SemaCtx;
 use axle_common::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 pub fn check(ctx: &mut SemaCtx, span: Span) -> HirExpr {
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        HirType::Unit,
-        HirExprKind::This,
-    )
+    let ty = match ctx.current_class {
+        Some(class_id) => HirType::HeapOwned(Box::new(HirType::User(class_id))),
+        None => HirType::Unit,
+    };
+    ctx.make_expr(span, ty, HirExprKind::This)
 }
 
 #[cfg(test)]

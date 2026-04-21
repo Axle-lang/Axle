@@ -13,7 +13,7 @@ use super::super::ctx::SemaCtx;
 use axle_ast::expression::UnaryOp as AstUnaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, UnaryOp};
+use axle_hir::{HirExpr, HirExprKind, HirUnaryExpr, UnaryOp};
 
 pub fn check(
     ctx: &mut SemaCtx,
@@ -24,15 +24,10 @@ pub fn check(
     let hir_operand = super::convert_expression(ctx, operand);
     let hir_op = translate_op(op);
     let ty = hir_operand.ty.clone();
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Unary {
-            op: hir_op,
-            operand: Box::new(hir_operand),
-        },
-    )
+    ctx.make_expr(span, ty, HirExprKind::Unary(HirUnaryExpr {
+        op: hir_op,
+        operand: Box::new(hir_operand),
+    }))
 }
 
 fn translate_op(op: &AstUnaryOp) -> UnaryOp {
@@ -60,10 +55,9 @@ mod tests {
         let hir = check(&mut ctx, &AstUnaryOp::Negate, &operand, sp());
         assert_eq!(hir.ty, HirType::I32);
         match hir.kind {
-            HirExprKind::Unary {
-                op: UnaryOp::Neg,
-                operand,
-            } => assert!(matches!(operand.kind, HirExprKind::IntLiteral(5))),
+            HirExprKind::Unary(u) if u.op == UnaryOp::Neg => {
+                assert!(matches!(u.operand.kind, HirExprKind::IntLiteral(5)))
+            }
             other => panic!("unexpected: {:?}", other),
         }
     }
@@ -76,10 +70,7 @@ mod tests {
         assert_eq!(hir.ty, HirType::Bool);
         assert!(matches!(
             hir.kind,
-            HirExprKind::Unary {
-                op: UnaryOp::LogicalNot,
-                ..
-            }
+            HirExprKind::Unary(HirUnaryExpr { op: UnaryOp::LogicalNot, .. })
         ));
     }
 
@@ -91,10 +82,7 @@ mod tests {
         assert_eq!(hir.ty, HirType::I32);
         assert!(matches!(
             hir.kind,
-            HirExprKind::Unary {
-                op: UnaryOp::BitNot,
-                ..
-            }
+            HirExprKind::Unary(HirUnaryExpr { op: UnaryOp::BitNot, .. })
         ));
     }
 }

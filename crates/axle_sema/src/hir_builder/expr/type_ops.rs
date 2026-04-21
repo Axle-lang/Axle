@@ -17,7 +17,7 @@ use super::convert_expression;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{CastKind, HirExpr, HirExprKind, HirType, TypeId};
+use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck, TypeId};
 
 pub fn cast(
     ctx: &mut SemaCtx,
@@ -28,16 +28,11 @@ pub fn cast(
     let source = convert_expression(ctx, inner);
     let to = resolve_type(ctx, target, span);
     let kind = classify_cast(&source.ty, &to);
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        to.clone(),
-        HirExprKind::Cast {
-            expr: Box::new(source),
-            to,
-            kind,
-        },
-    )
+    ctx.make_expr(span, to.clone(), HirExprKind::Cast(HirCastExpr {
+        expr: Box::new(source),
+        to,
+        kind,
+    }))
 }
 
 pub fn type_check(
@@ -58,16 +53,11 @@ pub fn type_check(
         HirType::User(id) => id,
         _ => TypeId::new(0),
     };
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        HirType::Bool,
-        HirExprKind::TypeCheck {
-            expr: Box::new(source),
-            against: against_id,
-            negated,
-        },
-    )
+    ctx.make_expr(span, HirType::Bool, HirExprKind::TypeCheck(HirTypeCheck {
+        expr: Box::new(source),
+        against: against_id,
+        negated,
+    }))
 }
 
 fn classify_cast(from: &HirType, to: &HirType) -> CastKind {
@@ -105,31 +95,31 @@ mod tests {
     fn i32_to_i64_is_widening() {
         let mut ctx = SemaCtx::new();
         let e = cast(&mut ctx, &int(1), &AxleType::I64, sp());
-        let HirExprKind::Cast { to, kind, .. } = e.kind else {
+        let HirExprKind::Cast(c) = e.kind else {
             panic!();
         };
-        assert_eq!(to, HirType::I64);
-        assert_eq!(kind, CastKind::IntWidening);
+        assert_eq!(c.to, HirType::I64);
+        assert_eq!(c.kind, CastKind::IntWidening);
     }
 
     #[test]
     fn i32_to_f64_is_int_to_float() {
         let mut ctx = SemaCtx::new();
         let e = cast(&mut ctx, &int(1), &AxleType::F64, sp());
-        let HirExprKind::Cast { kind, .. } = e.kind else {
+        let HirExprKind::Cast(c) = e.kind else {
             panic!();
         };
-        assert_eq!(kind, CastKind::IntToFloat);
+        assert_eq!(c.kind, CastKind::IntToFloat);
     }
 
     #[test]
     fn unknown_pair_falls_back_to_reinterpret() {
         let mut ctx = SemaCtx::new();
         let e = cast(&mut ctx, &int(1), &AxleType::Boolean, sp());
-        let HirExprKind::Cast { kind, .. } = e.kind else {
+        let HirExprKind::Cast(c) = e.kind else {
             panic!();
         };
-        assert_eq!(kind, CastKind::Reinterpret);
+        assert_eq!(c.kind, CastKind::Reinterpret);
     }
 
     #[test]
@@ -141,10 +131,10 @@ mod tests {
         };
         let e = type_check(&mut ctx, &int(1), &ty, false, sp());
         assert_eq!(e.ty, HirType::Bool);
-        let HirExprKind::TypeCheck { negated, .. } = e.kind else {
+        let HirExprKind::TypeCheck(t) = e.kind else {
             panic!();
         };
-        assert!(!negated);
+        assert!(!t.negated);
     }
 
     #[test]
@@ -155,9 +145,9 @@ mod tests {
             generic_args: vec![],
         };
         let e = type_check(&mut ctx, &int(1), &ty, true, sp());
-        let HirExprKind::TypeCheck { negated, .. } = e.kind else {
+        let HirExprKind::TypeCheck(t) = e.kind else {
             panic!();
         };
-        assert!(negated);
+        assert!(t.negated);
     }
 }

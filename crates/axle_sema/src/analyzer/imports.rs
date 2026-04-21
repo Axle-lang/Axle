@@ -5,15 +5,9 @@
 //! - Loading and caching stdlib declarations
 //! - Collecting imports into the symbol table (stdlib, local, external)
 
-use crate::stdlib_loader::StdlibLoader;
-use crate::{
-    stdlib_loader::StdlibDecl,
-    SemanticResult, Symbol, SymbolKind,
-};
+use crate::{SemanticResult, Symbol, SymbolKind};
 use axle_ast::AxleType;
-use axle_common::{STDLIB_MODULES, abi::fn_name};
-use once_cell::sync::Lazy;
-use std::collections::HashMap;
+use axle_common::abi::fn_name;
 use std::path::PathBuf;
 
 /// Classifies the source of an import statement.
@@ -53,37 +47,6 @@ pub fn parse_import_source(source: &str) -> ImportSource {
         // External package import
         ImportSource::External(source.to_string())
     }
-}
-
-/// Check if a local import file exists at the given path.
-/// TODO: function is not used anymore, must re-use
-fn local_import_exists(path: &std::path::Path) -> bool {
-    std::fs::metadata(path).is_ok()
-}
-
-/// Lazy-loaded stdlib declarations (cached after first load).
-pub(crate) static STDLIB_CACHE: Lazy<HashMap<String, Vec<StdlibDecl>>> = Lazy::new(|| {
-    let mut cache = HashMap::new();
-    let mut loader = StdlibLoader::new();
-
-    // Load all known stdlib modules once at first access
-    for module in STDLIB_MODULES {
-        match loader.load_module(module) {
-            Ok(program) => {
-                let decls = StdlibLoader::extract_declarations(program);
-                cache.insert(module.to_string(), decls);
-            }
-            Err(e) => {
-                eprintln!("Warning: Failed to load stdlib module '{}': {:?}", module, e);
-            }
-        }
-    }
-    cache
-});
-
-/// Get stdlib declarations for a module (cached).
-pub(crate) fn get_stdlib_declarations(module: &str) -> Option<Vec<StdlibDecl>> {
-    STDLIB_CACHE.get(module).cloned()
 }
 
 /// Check if a name is a known builtin function (pre-registered in global scope).
@@ -131,72 +94,40 @@ impl crate::Analyzer {
         }
     }
 
-    /// Collect a stdlib import by loading the .axle file and extracting real declarations.
+    /// Collect a stdlib import.
+    ///
+    /// Audit §10 + §6.4 — stdlib imports no longer re-parse `.axle`
+    /// files on every user compilation (diagnostic F5). Each
+    /// imported name is registered as an opaque link-time symbol
+    /// and will resolve against the embedded `stdlib.bc` produced
+    /// by `axle_stdlib/build.rs`. The `StdlibMetadata` (also
+    /// embedded, see `axle_stdlib::STDLIB_METADATA`) carries the
+    /// real signature when sema needs it; a follow-up pass will
+    /// consult it to type-check precise uses of `File` / `Socket`
+    /// / etc. Until then opaque resolution matches the pre-refonte
+    /// behaviour for every stdlib name that isn't a prelude
+    /// builtin.
     fn collect_stdlib_import(
         &mut self,
         imp: &axle_ast::ImportDecl,
         source: &str,
         span: axle_ast::Span,
     ) -> SemanticResult<()> {
-        use crate::ErrorCode;
-
-        // Check if this is a known stdlib module
-        let is_known_stdlib = STDLIB_MODULES.contains(&source);
-
-        // Load stdlib declarations (cached after first access)
-        let decls = match get_stdlib_declarations(source) {
-            Some(d) => d,
-            None => {
-                // Module not in cache (unknown or failed to load).
-                // Emit a warning for unknown modules; treat all as opaque for forward-compat.
-                if !is_known_stdlib {
-                    eprintln!(
-                        "warning: stdlib module '{}' is not in the known module list (treating as opaque)",
-                        source
-                    );
-                }
-                // Fall back to opaque import (link-time resolution)
-                return self.collect_opaque_import(imp, span);
-            }
-        };
-
-        for item in &imp.items {
-            let resolved_name = item
-                .alias
-                .as_deref()
-                .unwrap_or(item.name.as_str())
-                .to_string();
-
-            // Skip known builtins (they're pre-registered in global scope)
-            if is_known_builtin(&resolved_name) {
-                continue;
-            }
-
-            // Find the declaration in the loaded module
-            if let Some(decl) = decls.iter().find(|d| d.name == item.name) {
-                // Create a real symbol based on the declaration kind
-                let kind = crate::stdlib_loader::decl_to_symbol_kind(decl);
-                let symbol = Symbol::new_declaration(
-                    resolved_name,
-                    kind,
-                    AxleType::Named {
-                        name: item.name.clone(),
-                        generic_args: vec![],
-                    },
-                    span,
+        // Validate against the injected `StdlibMetadata.modules`
+        // list when available — that's the authoritative inventory,
+        // emitted from `axle_stdlib/axle/prelude.toml` +
+        // `axle/*.axle` at stdlib-build time. No metadata ⇒ no
+        // validation (avoid false negatives in unit tests).
+        if let Some(meta) = &self.stdlib_meta {
+            let known = meta.modules.iter().any(|m| m.path == source);
+            if !known {
+                eprintln!(
+                    "warning: stdlib module '{}' is not in the embedded catalog (treating as opaque)",
+                    source
                 );
-                self.symbol_table.define(symbol)?;
-            } else {
-                // Item not found in stdlib module; error
-                let error = crate::SemanticError::new(
-                    ErrorCode::E0002,
-                    format!("Symbol '{}' not found in module '{}'", item.name, source),
-                    span,
-                );
-                self.errors.push(error);
             }
         }
-        Ok(())
+        self.collect_opaque_import(imp, span)
     }
 
     /// Collect an opaque import (current behavior for non-stdlib imports).

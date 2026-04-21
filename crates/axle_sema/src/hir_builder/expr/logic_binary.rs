@@ -4,8 +4,9 @@
 //! emit a branching pattern, not a bitwise op.
 
 use super::super::ctx::SemaCtx;
+use crate::error::SemanticError;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType, LogicOp};
+use axle_hir::{HirExpr, HirExprKind, HirLogicBinary, HirType, LogicOp};
 
 pub fn check(
     ctx: &mut SemaCtx,
@@ -14,16 +15,31 @@ pub fn check(
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        HirType::Bool,
-        HirExprKind::LogicBinary {
-            op,
-            lhs: Box::new(lhs),
-            rhs: Box::new(rhs),
-        },
-    )
+    // Both operands of `&&` / `||` must be boolean. Ported from
+    // pass2_resolution::expr_binary_logic.
+    if !matches!(lhs.ty, HirType::Bool) {
+        ctx.err(SemanticError::type_mismatch(
+            format!(
+                "Logical operator expects a boolean on the left, got {:?}",
+                lhs.ty
+            ),
+            lhs.span,
+        ));
+    }
+    if !matches!(rhs.ty, HirType::Bool) {
+        ctx.err(SemanticError::type_mismatch(
+            format!(
+                "Logical operator expects a boolean on the right, got {:?}",
+                rhs.ty
+            ),
+            rhs.span,
+        ));
+    }
+    ctx.make_expr(span, HirType::Bool, HirExprKind::LogicBinary(HirLogicBinary {
+        op,
+        lhs: Box::new(lhs),
+        rhs: Box::new(rhs),
+    }))
 }
 
 #[cfg(test)]
@@ -44,10 +60,10 @@ mod tests {
         assert_eq!(e.ty, HirType::Bool);
         assert!(matches!(
             e.kind,
-            HirExprKind::LogicBinary {
+            HirExprKind::LogicBinary(HirLogicBinary {
                 op: LogicOp::And,
                 ..
-            }
+            })
         ));
     }
 }

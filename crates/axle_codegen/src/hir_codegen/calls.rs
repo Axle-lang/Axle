@@ -1,23 +1,20 @@
 //! Call-site lowering for `HirExprKind::Call`.
 //!
-//! Today handles `HirCallTarget::Function`. Builtin, Method,
-//! Constructor, Lambda, Import targets are follow-up commits — they
-//! need runtime-function tables / type layouts not yet plugged into
-//! the HIR codegen.
+//! `HirCallTarget::Function` dispatches to the registered user
+//! function. `HirCallTarget::Builtin` delegates to
+//! [`super::builtins::lower_builtin_call`] (audit §9.1 Class 1).
+//! Method, Constructor, Lambda, Import targets still return an
+//! Internal error — they need runtime-function tables / type
+//! layouts not yet plugged into the HIR codegen (C.HIR.10b+).
 
 use super::HirCodegen;
 use crate::error::CodegenError;
 use axle_hir::{HirCallTarget, HirExpr, HirType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
-pub(super) fn lower_call<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn lower_call<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     target: &HirCallTarget,
     args: &[HirExpr],
     result_ty: &HirType,
@@ -32,29 +29,70 @@ pub(super) fn lower_call<'ctx>(
                 })?;
             lower_llvm_call(cg, fn_val, args, result_ty)
         }
-        other => Err(CodegenError::Internal {
+        HirCallTarget::Builtin(id) => super::builtins::lower_builtin_call(cg, *id, args),
+        HirCallTarget::Method { class, method } => {
+            // Resolve the concrete FunctionId by reading
+            // `cg.hir.types[class].methods[method.0]` directly — no
+            // mirror table (audit V4 R-08). MethodId.0 is the
+            // position in the class's `methods: Vec<FunctionId>`.
+            let class_def = cg.hir.types.iter().find(|(id, _)| *id == *class);
+            let methods = class_def
+                .and_then(|(_, def)| match def {
+                    axle_hir::HirTypeDef::Class { methods, .. } => Some(methods),
+                    _ => None,
+                })
+                .ok_or_else(|| CodegenError::Internal {
+                    message: format!("no class TypeId({}) in hir.types", class.0),
+                })?;
+            let fn_id = methods
+                .get(method.0 as usize)
+                .ok_or_else(|| CodegenError::Internal {
+                    message: format!(
+                        "MethodId({}) out of range on TypeId({}) (class has {} methods)",
+                        method.0,
+                        class.0,
+                        methods.len(),
+                    ),
+                })?;
+            let fn_val = *cg.functions.get(fn_id.0 as usize).ok_or_else(|| {
+                CodegenError::Internal {
+                    message: format!(
+                        "method target FunctionId({}) not registered",
+                        fn_id.0
+                    ),
+                }
+            })?;
+            lower_llvm_call(cg, fn_val, args, result_ty)
+        }
+        HirCallTarget::Constructor(ty) => {
+            // `Foo(args)` as a call expression — treat as
+            // `new Foo(args)`: allocate, then let
+            // `alloc_and_construct` invoke the ctor.
+            super::mem::heap_alloc(cg, *ty, args)
+        }
+        HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => Err(CodegenError::Internal {
             message: format!(
                 "hir_codegen: call target not yet implemented: {:?}",
-                std::mem::discriminant(other)
+                std::mem::discriminant(target)
             ),
         }),
     }
 }
 
-fn lower_llvm_call<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn lower_llvm_call<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     fn_val: inkwell::values::FunctionValue<'ctx>,
     args: &[HirExpr],
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let mut lowered: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(args.len());
     for a in args {
-        lowered.push(super::expr::lower(cg, a)?.into());
+        lowered.push(cg.lower_expr(a)?.into());
     }
     let site = cg
         .builder
         .build_call(fn_val, &lowered, "call")
-        .map_err(llvm_err)?;
+        ?;
     match site.try_as_basic_value().left() {
         Some(v) => Ok(v),
         // Callee returned void — produce a unit placeholder so the
@@ -125,10 +163,10 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Call {
+            HirExprKind::Call(axle_hir::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![],
-            },
+            }),
         );
         let main = mk(
             "main",

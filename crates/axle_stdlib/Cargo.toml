@@ -8,9 +8,43 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 axle_runtime = { path = "../axle_runtime" }
+axle_stdlib_macros = { path = "../axle_stdlib_macros" }
+# Runtime-exposed exception class-name constants live in
+# axle_hir::stdlib_metadata::exception_class_name; native/marshal.rs
+# uses them so the Rust side and compiler-side spellings never drift
+# (audit V4 §16.2).
+axle_hir = { path = "../axle_hir" }
 tokio = { version = "1", features = ["full"] }
 crossbeam-channel = "0.5"
 reqwest = { version = "0.11", features = ["json", "blocking"] }
 parking_lot = "0.12"
 thiserror = "1"
 libc = "0.2"
+
+# Audit AXLE_STDLIB_REFONTE.md §5 — the stdlib build pipeline
+# runs lex/parse/sema on every `axle/*.axle` file and cross-checks
+# the Rust impls in `native/*.rs` via `syn`. The fail-loud
+# validation happens here so a stdlib bug is caught at
+# `cargo build -p axle_stdlib`, not at the next user compilation.
+[build-dependencies]
+axle_common = { path = "../axle_common" }
+axle_lexer = { path = "../axle_lexer" }
+axle_parser = { path = "../axle_parser" }
+axle_sema = { path = "../axle_sema" }
+axle_hir = { path = "../axle_hir" }
+axle_codegen = { path = "../axle_codegen" }
+axle_ast = { path = "../axle_ast" }
+bincode = "1"
+syn = { version = "2", features = ["full", "extra-traits"] }
+
+# Audit §annexe B item 5 — tests/ffi_symbols.rs parses native/*.rs
+# to count `#[axle_native]` exports (must be ≥ 50).
+[dev-dependencies]
+syn = { version = "2", features = ["full", "extra-traits"] }
+axle_lexer = { path = "../axle_lexer" }
+axle_parser = { path = "../axle_parser" }
+axle_sema = { path = "../axle_sema" }
+axle_codegen = { path = "../axle_codegen" }
+axle_hir = { path = "../axle_hir" }
+bincode = "1"
+inkwell = { version = "0.5", features = ["llvm18-0"] }

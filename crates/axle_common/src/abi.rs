@@ -6,6 +6,114 @@
 //! - LLVM symbol names (what the linker resolves)
 //! - C runtime implementations (in axle_runtime and standard C library)
 
+/// Stdlib FFI symbol mangling — single source of truth for the
+/// `__axle_stdlib_*` names produced by
+/// `crates/axle_stdlib/native/*.rs` and consumed by both the
+/// legacy `axle_codegen::runtime::stdlib_ffi` and the new
+/// `axle_codegen::hir_codegen` paths.
+///
+/// Audit `AXLE_STDLIB_REFONTE.md` §7. The mangling rule is
+///
+///   `__axle_stdlib_{module_flat}_{symbol_flat}`
+///
+/// where `module_flat` is the `"std/…"` path stripped of its
+/// prefix, `/` → `_`, lowercased; and `symbol_flat` is the Axle
+/// symbol path with `.` → `_` and the original casing preserved.
+///
+/// Only the prefix is exposed as a constant — every other name
+/// is built at the call site via [`mangle`] / [`mangle_method`]
+/// so there is exactly one definition of the rule in the
+/// codebase.
+pub mod stdlib_symbol {
+    /// Shared prefix for every stdlib FFI export.
+    pub const PREFIX: &str = "__axle_stdlib_";
+
+    /// Build a stdlib FFI name from a module path and a symbol
+    /// name (free fn or `Class.method` form).
+    ///
+    /// Examples:
+    /// - `mangle("std/io", "println")` → `"__axle_stdlib_io_println"`
+    /// - `mangle("std/io", "File.readAll")` → `"__axle_stdlib_io_File_readAll"`
+    /// - `mangle("std/io", "__string_concat")` → `"__axle_stdlib_io___string_concat"`
+    pub fn mangle(module_path: &str, symbol_path: &str) -> String {
+        let module_flat = module_path
+            .trim_start_matches("std/")
+            .replace('/', "_")
+            .to_ascii_lowercase();
+        let symbol_flat = symbol_path.replace('.', "_");
+        format!("{}{}_{}", PREFIX, module_flat, symbol_flat)
+    }
+
+    /// Same as [`mangle`] but for a class method — the class name
+    /// is inserted between the module and the method name.
+    ///
+    /// `mangle_method("std/io", "File", "readAll")`
+    ///   → `"__axle_stdlib_io_File_readAll"`
+    pub fn mangle_method(module_path: &str, class: &str, method: &str) -> String {
+        let module_flat = module_path
+            .trim_start_matches("std/")
+            .replace('/', "_")
+            .to_ascii_lowercase();
+        let method_flat = method.replace('.', "_");
+        format!("{}{}_{}_{}", PREFIX, module_flat, class, method_flat)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn mangles_free_function() {
+            assert_eq!(mangle("std/io", "println"), "__axle_stdlib_io_println");
+            assert_eq!(mangle("std/system", "exit"), "__axle_stdlib_system_exit");
+        }
+
+        #[test]
+        fn mangles_method_form() {
+            assert_eq!(
+                mangle_method("std/io", "File", "readAll"),
+                "__axle_stdlib_io_File_readAll"
+            );
+        }
+
+        #[test]
+        fn mangles_internal_prefix() {
+            assert_eq!(
+                mangle("std/io", "__string_concat"),
+                "__axle_stdlib_io___string_concat"
+            );
+        }
+
+        #[test]
+        fn nested_module_path_is_flattened() {
+            assert_eq!(
+                mangle("std/collections/hash", "HashMap.get"),
+                "__axle_stdlib_collections_hash_HashMap_get"
+            );
+        }
+
+        #[test]
+        fn every_mangled_name_starts_with_the_prefix() {
+            for (module, sym) in [
+                ("std/io", "print"),
+                ("std/system", "now"),
+                ("std/concurrent", "__spawn_task"),
+            ] {
+                assert!(mangle(module, sym).starts_with(PREFIX));
+            }
+        }
+    }
+}
+
+/// Standard stdlib module path strings — single source of truth for
+/// every `stdlib_symbol::mangle(module, ...)` call site.
+pub mod mod_path {
+    pub const IO: &str = "std/io";
+    pub const SYSTEM: &str = "std/system";
+    pub const COLLECTIONS: &str = "std/collections";
+    pub const CONCURRENT: &str = "std/concurrent";
+}
+
 /// Axle-visible function names (used as HashMap keys in code generation).
 pub mod fn_name {
     // Standard C library functions
@@ -33,22 +141,52 @@ pub mod fn_name {
     // Concurrency functions
     pub const SPAWN: &str = "spawn";
     pub const FUTURE_GET: &str = "future_get";
+    /// Internal stdlib symbol for spawning a task (mangled via mod_path::CONCURRENT).
+    pub const SPAWN_TASK_INTERNAL: &str = "__spawn_task";
+    /// Internal stdlib symbol for awaiting a future (mangled via mod_path::CONCURRENT).
+    pub const FUTURE_GET_INTERNAL: &str = "__future_get";
 
     // Exception functions
     pub const THROW: &str = "throw";
+    /// C-level FFI symbol emitted by throw lowering in codegen.
+    /// Distinct from the user-level `THROW = "throw"` and from
+    /// the Rust internal `__axle_throw` in axle_runtime.
+    pub const AXLE_THROW: &str = "axle_throw";
 
     // String functions
     pub const STRING_CONCAT: &str = "axle_string_concat";
+    /// Internal stdlib name passed to `stdlib_symbol::mangle(mod_path::IO, …)`.
+    pub const STRING_CONCAT_INTERNAL: &str = "__string_concat";
     pub const I64_TO_STRING: &str = "axle_i64_to_string";
     pub const F64_TO_STRING: &str = "axle_f64_to_string";
     pub const BOOL_TO_STRING: &str = "axle_bool_to_string";
     pub const CHAR_TO_STRING: &str = "axle_char_to_string";
+
+    // Collection / range internal symbols (mangled via mod_path::COLLECTIONS).
+    pub const ARRAY_INDEX_GET: &str = "__array_index_get";
+    pub const ARRAY_INDEX_SET: &str = "__array_index_set";
+    pub const RANGE_EXCLUSIVE: &str = "__range_exclusive";
+    pub const RANGE_INCLUSIVE: &str = "__range_inclusive";
 
     // Memory/ownership functions
     pub const ARENA_ALLOCATE: &str = "arena_allocate";
     pub const ARENA_RESET: &str = "arena_reset";
     pub const REFCOUNT_INCREMENT: &str = "refcount_increment";
     pub const REFCOUNT_DECREMENT: &str = "refcount_decrement";
+    pub const SHARED_ALLOC: &str = "shared_alloc";
+    pub const SHARED_FREE: &str = "shared_free";
+
+    // Synchronization (audit V4 §18 Phase H.4). Mutex lock/unlock
+    // bracket the body of a `synchronized (lock) { … }` statement;
+    // the runtime impl is in axle_runtime::mutex.
+    pub const MUTEX_LOCK: &str = "mutex_lock";
+    pub const MUTEX_UNLOCK: &str = "mutex_unlock";
+
+    // Exception runtime (audit V4 §18 Phase H.6 MVP). Only the
+    // current-exception slot accessors are live — real propagation
+    // needs LLVM invoke/landingpad wiring in a follow-up.
+    pub const CURRENT_EXCEPTION: &str = "current_exception";
+    pub const CLEAR_EXCEPTION: &str = "clear_exception";
 }
 
 /// LLVM symbol names (what the linker resolves to C implementations).
@@ -93,6 +231,17 @@ pub mod symbol {
     pub const ARENA_RESET: &str = "axle_arena_reset";
     pub const REFCOUNT_INCREMENT: &str = "axle_refcount_increment";
     pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";
+    pub const SHARED_ALLOC: &str = "axle_shared_alloc";
+    pub const SHARED_FREE: &str = "axle_shared_free";
+
+    // Synchronization (audit V4 §18 Phase H.4).
+    pub const MUTEX_LOCK: &str = "axle_mutex_lock";
+    pub const MUTEX_UNLOCK: &str = "axle_mutex_unlock";
+
+    // Exception runtime (audit V4 §18 Phase H.6 MVP). Real
+    // unwinding pending LLVM invoke/landingpad wiring.
+    pub const CURRENT_EXCEPTION: &str = "axle_current_exception";
+    pub const CLEAR_EXCEPTION: &str = "axle_clear_exception";
 }
 
 /// Abstract LLVM parameter type independent of inkwell Context.
@@ -298,6 +447,19 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         axle_name: fn_name::REFCOUNT_DECREMENT,
         llvm_symbol: symbol::REFCOUNT_DECREMENT,
         params: &[ParamTy::Ptr],
+        ret: ReturnTy::I32,
+    },
+    // --- Shared (refcounted) allocation (2) ---
+    RuntimeFnDef {
+        axle_name: fn_name::SHARED_ALLOC,
+        llvm_symbol: symbol::SHARED_ALLOC,
+        params: &[ParamTy::I64],
+        ret: ReturnTy::Ptr,
+    },
+    RuntimeFnDef {
+        axle_name: fn_name::SHARED_FREE,
+        llvm_symbol: symbol::SHARED_FREE,
+        params: &[ParamTy::Ptr, ParamTy::I64],
         ret: ReturnTy::Void,
     },
 ];
@@ -321,8 +483,8 @@ mod tests {
 
     #[test]
     fn test_runtime_functions_count() {
-        // Should always have exactly 23 runtime functions declared.
-        assert_eq!(RUNTIME_FUNCTIONS.len(), 24);
+        // 24 original + 2 shared alloc/free = 26 total.
+        assert_eq!(RUNTIME_FUNCTIONS.len(), 26);
     }
 
     #[test]

@@ -19,40 +19,59 @@ use super::ctx::SemaCtx;
 use super::scope::{Symbol, SymbolKind};
 use super::stmt::block;
 use super::types::resolve_type;
-use axle_ast::declaration::{ConstructorDecl, FunctionDecl as AstFunctionDecl};
+use axle_ast::declaration::{ConstructorDecl, FunctionDecl as AstFunctionDecl, Parameter};
 use axle_ast::statement::Block as AstBlock;
+use axle_ast::OwnershipKind;
 use axle_common::Span;
-use axle_hir::{FunctionId, HirFunction, HirParameter, HirType};
+use axle_hir::{naming, FunctionId, HirFunction, HirParameter, HirType, TypeId};
+
+/// Bundles the class-specific inputs to `convert_method` so the
+/// function stays under the 4-argument limit (C-15 / audit §17).
+pub struct MethodCtx<'a> {
+    pub class_name: &'a str,
+    pub class_type_id: TypeId,
+}
+
+/// Lower one AST `Parameter` into a `HirParameter` and register
+/// it in the current scope frame. Shared by `convert`,
+/// `convert_method`, and `convert_constructor`.
+fn lower_param(ctx: &mut SemaCtx, p: &Parameter) -> HirParameter {
+    let ty = resolve_type(ctx, &p.param_type, p.span);
+    let id = ctx.alloc_param_id();
+    // A parameter is writable only when declared `mut<T>` — the
+    // other ownership kinds (Borrowed / Owned / Shared) are
+    // read-only from the callee's point of view. This mirrors the
+    // legacy `register_function_params` logic (see retired
+    // `analyzer::register_function_params`).
+    let mutability = match p.ownership {
+        axle_ast::OwnershipKind::Mutable => axle_ast::Mutability::Mutable,
+        _ => axle_ast::Mutability::Const,
+    };
+    ctx.scope.declare(
+        p.name.clone(),
+        Symbol {
+            kind: SymbolKind::Param(id),
+            ty: ty.clone(),
+            mutability,
+        },
+    );
+    HirParameter {
+        id,
+        name: p.name.clone(),
+        ty,
+        ownership: p.ownership.clone(),
+        span: p.span,
+    }
+}
 
 /// Build a `HirFunction` from an AST function declaration. The
 /// caller is expected to install it on `ctx.program` via
 /// `push_function` to get a real id.
 pub fn convert(ctx: &mut SemaCtx, decl: &AstFunctionDecl, span: Span) -> HirFunction {
-    ctx.scope.reset();
-    ctx.current_locals.clear();
+    ctx.begin_function();
 
-    let params: Vec<HirParameter> = decl
-        .params
-        .iter()
-        .map(|p| {
-            let ty = resolve_type(ctx, &p.param_type, p.span);
-            let id = ctx.alloc_param_id();
-            ctx.scope.declare(
-                p.name.clone(),
-                Symbol {
-                    kind: SymbolKind::Param(id),
-                    ty: ty.clone(),
-                },
-            );
-            HirParameter {
-                id,
-                name: p.name.clone(),
-                ty,
-                ownership: p.ownership.clone(),
-                span: p.span,
-            }
-        })
-        .collect();
+    let params: Vec<HirParameter> =
+        decl.params.iter().map(|p| lower_param(ctx, p)).collect();
 
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = decl
@@ -78,49 +97,140 @@ pub fn convert(ctx: &mut SemaCtx, decl: &AstFunctionDecl, span: Span) -> HirFunc
     }
 }
 
+/// Build a `HirFunction` for one `ClassMember::Method`. The
+/// resulting function is named `{ClassName}.{methodName}` (audit
+/// §5.1 — qualified HIR name so cross-module class methods don't
+/// collide at LLVM-link time) and carries an implicit
+/// `self : HeapOwned<ClassType>` as its first parameter, bound to
+/// `ParamId(0)` so `HirExprKind::This` resolves to it via
+/// `cg.params[&0]` on the codegen side.
+///
+/// For `native fn` methods the body is parsed but never emitted
+/// (audit §14): the codegen treats it as an extern declaration
+/// whose LLVM name matches the mangled FFI symbol set by the
+/// post-sema `rewrite_native_names` pass in the stdlib build
+/// script.
+pub fn convert_method(
+    ctx: &mut SemaCtx,
+    mc: &MethodCtx<'_>,
+    decl: &AstFunctionDecl,
+    span: Span,
+) -> HirFunction {
+    let class_name = mc.class_name;
+    let class_type_id = mc.class_type_id;
+    ctx.begin_function();
+
+    let self_id = ctx.alloc_param_id();
+    let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_type_id)));
+    ctx.scope.declare(
+        naming::SELF_PARAM_NAME.to_string(),
+        Symbol {
+            kind: SymbolKind::Param(self_id),
+            ty: self_ty.clone(),
+        mutability: axle_ast::Mutability::Mutable,
+        },
+    );
+    let self_param = HirParameter {
+        id: self_id,
+        name: naming::SELF_PARAM_NAME.to_string(),
+        ty: self_ty,
+        ownership: OwnershipKind::Borrowed,
+        span,
+    };
+
+    let mut params: Vec<HirParameter> = vec![self_param];
+    params.extend(decl.params.iter().map(|p| lower_param(ctx, p)));
+
+    let return_type = resolve_type(ctx, &decl.return_type, span);
+    let throws = decl
+        .throws
+        .iter()
+        .map(|t| resolve_type(ctx, t, span))
+        .collect();
+
+    // Native methods carry no user-written body; the AST has a
+    // trivial/empty block that we pass through unchanged. Codegen
+    // honours `is_native=true` by skipping body emission.
+    //
+    // During the body walk we pin `current_class` and `current_self_param`
+    // so bare-name references to class fields (`closed`, `size`, …) resolve
+    // as implicit `this.field` access — audit §5.1 invariant that
+    // in-method scope includes enclosing-class fields.
+    let prev_class = ctx.current_class.replace(class_type_id);
+    let prev_self = ctx.current_self_param.replace(self_id);
+    let body = block::convert(ctx, &decl.body);
+    ctx.current_class = prev_class;
+    ctx.current_self_param = prev_self;
+    let locals = std::mem::take(&mut ctx.current_locals);
+
+    HirFunction {
+        id: FunctionId::new(0),
+        name: naming::llvm_name(class_name, &decl.name),
+        params,
+        return_type,
+        body,
+        throws,
+        is_async: decl.is_async,
+        is_native: decl.is_native,
+        locals,
+        span,
+    }
+}
+
 /// Lower a `ConstructorDecl` into a synthetic `HirFunction` named
-/// `{Class}::__ctor`. Super-call arguments (if any) aren't yet
-/// represented in the HIR signature — the legacy passes still
-/// enforce the super contract; a future commit will surface them
-/// as an implicit head statement.
+/// `{Class}::__ctor`. Shape matches `convert_method`: a leading
+/// `self : HeapOwned<ClassType>` bound to `Param(0)` so
+/// `HirExprKind::This` resolves via `cg.params[&0]` in the
+/// codegen, followed by the user-declared arguments. The body is
+/// lowered with `ctx.current_class` pinned so `this.field` and
+/// bare-name self-field references work inside the body.
+///
+/// Super-call arguments (if any) aren't yet represented in the
+/// HIR signature — the legacy passes still enforce the super
+/// contract; a future commit will surface them as an implicit
+/// head statement.
 pub fn convert_constructor(
     ctx: &mut SemaCtx,
     class_name: &str,
     decl: &ConstructorDecl,
     span: Span,
 ) -> HirFunction {
-    ctx.scope.reset();
-    ctx.current_locals.clear();
+    ctx.begin_function();
 
-    let params: Vec<HirParameter> = decl
-        .params
-        .iter()
-        .map(|p| {
-            let ty = resolve_type(ctx, &p.param_type, p.span);
-            let id = ctx.alloc_param_id();
-            ctx.scope.declare(
-                p.name.clone(),
-                Symbol {
-                    kind: SymbolKind::Param(id),
-                    ty: ty.clone(),
-                },
-            );
-            HirParameter {
-                id,
-                name: p.name.clone(),
-                ty,
-                ownership: p.ownership.clone(),
-                span: p.span,
-            }
-        })
-        .collect();
+    // pass1_declare guarantees class_name is registered; fall back to a
+    // post-diagnostic sentinel on the rare internal inconsistency so the
+    // rest of the body still lowers for further error surfacing.
+    let class_type_id = ctx
+        .lookup_type_or_err(class_name, span)
+        .unwrap_or(TypeId::new(0));
+    let self_id = ctx.alloc_param_id();
+    let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_type_id)));
+    ctx.scope.declare(
+        naming::SELF_PARAM_NAME.to_string(),
+        Symbol {
+            kind: SymbolKind::Param(self_id),
+            ty: self_ty.clone(),
+            mutability: axle_ast::Mutability::Mutable,
+        },
+    );
+    let self_param = HirParameter {
+        id: self_id,
+        name: naming::SELF_PARAM_NAME.to_string(),
+        ty: self_ty,
+        ownership: OwnershipKind::Borrowed,
+        span,
+    };
+    let mut params: Vec<HirParameter> = vec![self_param];
+    params.extend(decl.params.iter().map(|p| lower_param(ctx, p)));
 
+    let prev_class = ctx.current_class.replace(class_type_id);
     let body = block::convert(ctx, &decl.body);
+    ctx.current_class = prev_class;
     let locals = std::mem::take(&mut ctx.current_locals);
 
     HirFunction {
         id: FunctionId::new(0),
-        name: format!("{}::__ctor", class_name),
+        name: axle_hir::naming::ctor_of(class_name),
         params,
         return_type: HirType::Unit,
         body,
@@ -140,13 +250,12 @@ pub fn convert_destructor(
     body: &AstBlock,
     span: Span,
 ) -> HirFunction {
-    ctx.scope.reset();
-    ctx.current_locals.clear();
+    ctx.begin_function();
     let body = block::convert(ctx, body);
     let locals = std::mem::take(&mut ctx.current_locals);
     HirFunction {
         id: FunctionId::new(0),
-        name: format!("{}::__dtor", class_name),
+        name: axle_hir::naming::dtor_of(class_name),
         params: vec![],
         return_type: HirType::Unit,
         body,

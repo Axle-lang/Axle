@@ -11,23 +11,18 @@ use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, UnaryOp};
 use inkwell::values::{BasicValueEnum, FloatValue, IntValue};
 use inkwell::{FloatPredicate, IntPredicate};
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
 /// Lower an arithmetic binary op. Dispatches on whether both
 /// operands are floats; integer ops use signed semantics.
-pub(super) fn arith<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn arith<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     op: ArithOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let l = super::expr::lower(cg, lhs)?;
-    let r = super::expr::lower(cg, rhs)?;
+    let l = cg.lower_expr(lhs)?;
+    let r = cg.lower_expr(rhs)?;
     if is_float(result_ty) {
         let lf = l.into_float_value();
         let rf = r.into_float_value();
@@ -39,47 +34,47 @@ pub(super) fn arith<'ctx>(
     }
 }
 
-fn arith_int<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn arith_int<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: IntValue<'ctx>,
     r: IntValue<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let b = &cg.builder;
     Ok(match op {
-        ArithOp::Add => b.build_int_add(l, r, "add").map_err(llvm_err)?,
-        ArithOp::Sub => b.build_int_sub(l, r, "sub").map_err(llvm_err)?,
-        ArithOp::Mul => b.build_int_mul(l, r, "mul").map_err(llvm_err)?,
-        ArithOp::Div => b.build_int_signed_div(l, r, "sdiv").map_err(llvm_err)?,
-        ArithOp::Mod => b.build_int_signed_rem(l, r, "srem").map_err(llvm_err)?,
+        ArithOp::Add => b.build_int_add(l, r, "add")?,
+        ArithOp::Sub => b.build_int_sub(l, r, "sub")?,
+        ArithOp::Mul => b.build_int_mul(l, r, "mul")?,
+        ArithOp::Div => b.build_int_signed_div(l, r, "sdiv")?,
+        ArithOp::Mod => b.build_int_signed_rem(l, r, "srem")?,
     })
 }
 
-fn arith_float<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn arith_float<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: FloatValue<'ctx>,
     r: FloatValue<'ctx>,
 ) -> Result<FloatValue<'ctx>, CodegenError> {
     let b = &cg.builder;
     Ok(match op {
-        ArithOp::Add => b.build_float_add(l, r, "fadd").map_err(llvm_err)?,
-        ArithOp::Sub => b.build_float_sub(l, r, "fsub").map_err(llvm_err)?,
-        ArithOp::Mul => b.build_float_mul(l, r, "fmul").map_err(llvm_err)?,
-        ArithOp::Div => b.build_float_div(l, r, "fdiv").map_err(llvm_err)?,
-        ArithOp::Mod => b.build_float_rem(l, r, "frem").map_err(llvm_err)?,
+        ArithOp::Add => b.build_float_add(l, r, "fadd")?,
+        ArithOp::Sub => b.build_float_sub(l, r, "fsub")?,
+        ArithOp::Mul => b.build_float_mul(l, r, "fmul")?,
+        ArithOp::Div => b.build_float_div(l, r, "fdiv")?,
+        ArithOp::Mod => b.build_float_rem(l, r, "frem")?,
     })
 }
 
 /// Lower a comparison. Always yields an `i1` (bool).
-pub(super) fn cmp<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn cmp<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     op: CmpOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let l = super::expr::lower(cg, lhs)?;
-    let r = super::expr::lower(cg, rhs)?;
+    let l = cg.lower_expr(lhs)?;
+    let r = cg.lower_expr(rhs)?;
     // Use the operand type to pick int vs float comparison.
     if is_float(&lhs.ty) {
         let pred = match op {
@@ -98,7 +93,7 @@ pub(super) fn cmp<'ctx>(
                 r.into_float_value(),
                 "fcmp",
             )
-            .map_err(llvm_err)?
+            ?
             .into())
     } else {
         let pred = match op {
@@ -112,57 +107,57 @@ pub(super) fn cmp<'ctx>(
         Ok(cg
             .builder
             .build_int_compare(pred, l.into_int_value(), r.into_int_value(), "icmp")
-            .map_err(llvm_err)?
+            ?
             .into())
     }
 }
 
 /// Lower a bitwise op. Shifts use arithmetic (signed) right.
-pub(super) fn bit<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn bit<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     op: BitOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let l = super::expr::lower(cg, lhs)?.into_int_value();
-    let r = super::expr::lower(cg, rhs)?.into_int_value();
+    let l = cg.lower_expr(lhs)?.into_int_value();
+    let r = cg.lower_expr(rhs)?.into_int_value();
     let b = &cg.builder;
     Ok(match op {
-        BitOp::And => b.build_and(l, r, "and").map_err(llvm_err)?.into(),
-        BitOp::Or => b.build_or(l, r, "or").map_err(llvm_err)?.into(),
-        BitOp::Xor => b.build_xor(l, r, "xor").map_err(llvm_err)?.into(),
-        BitOp::Shl => b.build_left_shift(l, r, "shl").map_err(llvm_err)?.into(),
-        BitOp::Shr => b.build_right_shift(l, r, true, "ashr").map_err(llvm_err)?.into(),
+        BitOp::And => b.build_and(l, r, "and")?.into(),
+        BitOp::Or => b.build_or(l, r, "or")?.into(),
+        BitOp::Xor => b.build_xor(l, r, "xor")?.into(),
+        BitOp::Shl => b.build_left_shift(l, r, "shl")?.into(),
+        BitOp::Shr => b.build_right_shift(l, r, true, "ashr")?.into(),
     })
 }
 
-pub(super) fn unary<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn unary<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     op: UnaryOp,
     operand: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let v = super::expr::lower(cg, operand)?;
+    let v = cg.lower_expr(operand)?;
     let b = &cg.builder;
     Ok(match op {
         UnaryOp::Neg => {
             if is_float(result_ty) {
                 b.build_float_neg(v.into_float_value(), "fneg")
-                    .map_err(llvm_err)?
+                    ?
                     .into()
             } else {
                 b.build_int_neg(v.into_int_value(), "neg")
-                    .map_err(llvm_err)?
+                    ?
                     .into()
             }
         }
         UnaryOp::LogicalNot => b
             .build_not(v.into_int_value(), "lnot")
-            .map_err(llvm_err)?
+            ?
             .into(),
         UnaryOp::BitNot => b
             .build_not(v.into_int_value(), "bnot")
-            .map_err(llvm_err)?
+            ?
             .into(),
     })
 }
@@ -212,11 +207,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::ArithBinary {
+            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
                 op: ArithOp::Add,
                 lhs: Box::new(int_lit(2)),
                 rhs: Box::new(int_lit(3)),
-            },
+            }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());
         let mut hir = HirProgram::new();
@@ -232,11 +227,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::CmpBinary {
+            HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
                 op: CmpOp::Less,
                 lhs: Box::new(int_lit(1)),
                 rhs: Box::new(int_lit(2)),
-            },
+            }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(cmp)), Span::dummy());
         let mut hir = HirProgram::new();
@@ -252,11 +247,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::BitBinary {
+            HirExprKind::BitBinary(axle_hir::HirBitBinary {
                 op: axle_hir::BitOp::Xor,
                 lhs: Box::new(int_lit(0xff)),
                 rhs: Box::new(int_lit(0x0f)),
-            },
+            }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(xor)), Span::dummy());
         let mut hir = HirProgram::new();
@@ -272,10 +267,10 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Unary {
+            HirExprKind::Unary(axle_hir::HirUnaryExpr {
                 op: axle_hir::UnaryOp::Neg,
                 operand: Box::new(int_lit(5)),
-            },
+            }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(neg)), Span::dummy());
         let mut hir = HirProgram::new();

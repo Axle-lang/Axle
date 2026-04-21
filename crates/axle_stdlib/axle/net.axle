@@ -1,0 +1,66 @@
+/// Network I/O - TCP sockets and HTTP
+/// Real implementations in axle_stdlib Rust crate
+
+class Socket {
+    host : string,
+    port : i32,
+    connected : boolean,
+
+    native fn connect() : void throws IOException;
+
+    native fn getInputStream() : i32 throws IOException;
+
+    native fn getOutputStream() : i32 throws IOException;
+
+    native fn isConnected() : boolean;
+
+    native fn getInetAddress() : string;
+
+    native fn getPort() : i32;
+
+    native fn close() : void throws IOException;
+}
+
+class ServerSocket {
+    port : i32,
+    listening : boolean,
+
+    native fn bind() : void throws IOException;
+
+    native fn accept() : Socket throws IOException;
+
+    native fn getLocalPort() : i32;
+
+    native fn close() : void throws IOException;
+}
+
+class HttpClient {
+    native fn get(url : string) : string throws IOException;
+
+    native fn post(url : string, body : string) : string throws IOException;
+
+    native fn put(url : string, body : string) : string throws IOException;
+
+    native fn delete(url : string) : string throws IOException;
+}
+
+/// Factory functions
+fn socketNew(hostname : string, portNum : i32) : Socket {
+    let s : Socket = new Socket();
+    s.host = hostname;
+    s.port = portNum;
+    s.connected = false;
+    return s;
+}
+
+fn serverSocketNew(portNum : i32) : ServerSocket {
+    let ss : ServerSocket = new ServerSocket();
+    ss.port = portNum;
+    ss.listening = false;
+    return ss;
+}
+
+fn httpClientNew() : HttpClient {
+    let client : HttpClient = new HttpClient();
+    return client;
+}

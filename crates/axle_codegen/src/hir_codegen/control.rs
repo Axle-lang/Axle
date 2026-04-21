@@ -4,18 +4,14 @@
 //! diamonds with a phi at the merge.
 
 use super::HirCodegen;
+use crate::labels;
 use crate::error::CodegenError;
 use axle_hir::{HirBlock, HirExpr, HirType};
 use inkwell::values::{BasicValue, BasicValueEnum};
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
-pub(super) fn ternary<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn ternary<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     cond: &HirExpr,
     then_expr: &HirExpr,
     else_expr: &HirExpr,
@@ -24,8 +20,8 @@ pub(super) fn ternary<'ctx>(
     diamond(cg, cond, then_expr, else_expr, result_ty)
 }
 
-pub(super) fn if_expr<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn if_expr<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     cond: &HirExpr,
     then_expr: &HirExpr,
     else_expr: &HirExpr,
@@ -34,8 +30,8 @@ pub(super) fn if_expr<'ctx>(
     diamond(cg, cond, then_expr, else_expr, result_ty)
 }
 
-fn diamond<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn diamond<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     cond: &HirExpr,
     then_expr: &HirExpr,
     else_expr: &HirExpr,
@@ -48,35 +44,35 @@ fn diamond<'ctx>(
         .ok_or_else(|| CodegenError::Internal {
             message: "no enclosing function for if-expr".into(),
         })?;
-    let c = super::expr::lower(cg, cond)?.into_int_value();
-    let then_bb = cg.context.append_basic_block(function, "ifx.then");
-    let else_bb = cg.context.append_basic_block(function, "ifx.else");
-    let merge_bb = cg.context.append_basic_block(function, "ifx.merge");
+    let c = cg.lower_expr(cond)?.into_int_value();
+    let then_bb = cg.context.append_basic_block(function, labels::LL_IFX_THEN);
+    let else_bb = cg.context.append_basic_block(function, labels::LL_IFX_ELSE);
+    let merge_bb = cg.context.append_basic_block(function, labels::LL_IFX_MERGE);
 
     cg.builder
         .build_conditional_branch(c, then_bb, else_bb)
-        .map_err(llvm_err)?;
+        ?;
 
     cg.builder.position_at_end(then_bb);
-    let t_val = super::expr::lower(cg, then_expr)?;
+    let t_val = cg.lower_expr(then_expr)?;
     let t_exit = cg.builder.get_insert_block().unwrap();
     cg.builder
         .build_unconditional_branch(merge_bb)
-        .map_err(llvm_err)?;
+        ?;
 
     cg.builder.position_at_end(else_bb);
-    let e_val = super::expr::lower(cg, else_expr)?;
+    let e_val = cg.lower_expr(else_expr)?;
     let e_exit = cg.builder.get_insert_block().unwrap();
     cg.builder
         .build_unconditional_branch(merge_bb)
-        .map_err(llvm_err)?;
+        ?;
 
     cg.builder.position_at_end(merge_bb);
     let ty = cg.type_mapper.map(result_ty)?;
     let phi = cg
         .builder
-        .build_phi(ty, "ifx.phi")
-        .map_err(llvm_err)?;
+        .build_phi(ty, labels::LL_IFX_PHI)
+        ?;
     phi.add_incoming(&[
         (&t_val as &dyn BasicValue<'ctx>, t_exit),
         (&e_val as &dyn BasicValue<'ctx>, e_exit),
@@ -87,13 +83,13 @@ fn diamond<'ctx>(
 /// `Block(HirBlock)` as an expression — walks the stmts, evaluates
 /// the trailing `result`, returns it. A block without a trailing
 /// expression evaluates to `Unit` (`i8 0`).
-pub(super) fn block_expr<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn block_expr<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     block: &HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     super::stmt::lower_block(cg, block)?;
     match &block.result {
-        Some(r) => super::expr::lower(cg, r),
+        Some(r) => cg.lower_expr(r),
         None => Ok(cg.context.i8_type().const_zero().into()),
     }
 }
@@ -152,11 +148,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Ternary {
+            HirExprKind::Ternary(axle_hir::HirConditional {
                 cond: Box::new(bool_lit(true)),
                 then_expr: Box::new(int(1)),
                 else_expr: Box::new(int(2)),
-            },
+            }),
         );
         let mut hir = HirProgram::new();
         hir.push_function(wrap(t, HirType::I32));
@@ -170,11 +166,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::If {
+            HirExprKind::If(axle_hir::HirConditional {
                 cond: Box::new(bool_lit(false)),
                 then_expr: Box::new(int(10)),
                 else_expr: Box::new(int(20)),
-            },
+            }),
         );
         let mut hir = HirProgram::new();
         hir.push_function(wrap(i, HirType::I32));

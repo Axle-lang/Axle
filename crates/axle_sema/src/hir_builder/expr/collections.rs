@@ -8,9 +8,10 @@
 
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
+use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{ArraySize, HirExpr, HirExprKind, HirType};
+use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType};
 
 pub fn array_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     let hir_elems: Vec<HirExpr> = elements.iter().map(|e| convert_expression(ctx, e)).collect();
@@ -18,27 +19,45 @@ pub fn array_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> 
         .first()
         .map(|e| e.ty.clone())
         .unwrap_or(HirType::Unit);
+    // Array-literal element-type homogeneity. Ported from legacy
+    // pass2_resolution::expr_array_init — every element must share
+    // the first element's type (numeric widening allowed, so int
+    // literals can sit alongside typed int slots).
+    for e in hir_elems.iter().skip(1) {
+        if !elems_compatible(&e.ty, &elem_ty) {
+            ctx.err(SemanticError::type_mismatch(
+                format!(
+                    "Array elements must be homogeneous: first is {:?}, found {:?}",
+                    elem_ty, e.ty
+                ),
+                e.span,
+            ));
+        }
+    }
     let ty = HirType::Array {
         elem: Box::new(elem_ty),
         size: ArraySize::Static(hir_elems.len() as u64),
     };
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::ArrayInit(hir_elems),
+    ctx.make_expr(span, ty, HirExprKind::ArrayInit(hir_elems))
+}
+
+fn elems_compatible(a: &HirType, b: &HirType) -> bool {
+    if a == b {
+        return true;
+    }
+    if a.is_numeric() && b.is_numeric() {
+        return true;
+    }
+    matches!(
+        (a, b),
+        (HirType::User(_), HirType::User(_)) | (HirType::Unit, _) | (_, HirType::Unit)
     )
 }
 
 pub fn tuple_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     let hir_elems: Vec<HirExpr> = elements.iter().map(|e| convert_expression(ctx, e)).collect();
     let ty = HirType::Tuple(hir_elems.iter().map(|e| e.ty.clone()).collect());
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::TupleInit(hir_elems),
-    )
+    ctx.make_expr(span, ty, HirExprKind::TupleInit(hir_elems))
 }
 
 pub fn index_access(
@@ -50,15 +69,10 @@ pub fn index_access(
     let receiver = convert_expression(ctx, object);
     let idx = convert_expression(ctx, index);
     let ty = peel_indexable(&receiver.ty);
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Index {
-            receiver: Box::new(receiver),
-            idx: Box::new(idx),
-        },
-    )
+    ctx.make_expr(span, ty, HirExprKind::Index(HirIndexExpr {
+        receiver: Box::new(receiver),
+        idx: Box::new(idx),
+    }))
 }
 
 /// Walk through pointer wrappers to find an indexable inner and
@@ -133,18 +147,14 @@ mod tests {
         // Build `[1, 2, 3][0]`.
         let arr = array_init(&mut ctx, &[int_ast(1), int_ast(2), int_ast(3)], sp());
         let idx = literals::int_literal(&mut ctx, 0, sp());
-        let e = HirExpr::new(
-            ctx.alloc_hir_node_id(),
-            sp(),
-            match &arr.ty {
-                HirType::Array { elem, .. } => (**elem).clone(),
-                _ => HirType::Unit,
-            },
-            HirExprKind::Index {
-                receiver: Box::new(arr),
-                idx: Box::new(idx),
-            },
-        );
+        let elem_ty = match &arr.ty {
+            HirType::Array { elem, .. } => (**elem).clone(),
+            _ => HirType::Unit,
+        };
+        let e = ctx.make_expr(sp(), elem_ty, HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(arr),
+            idx: Box::new(idx),
+        }));
         assert_eq!(e.ty, HirType::I32);
     }
 }

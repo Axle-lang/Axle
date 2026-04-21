@@ -1,0 +1,29 @@
+// std/system — process lifecycle helpers.
+//
+// Audit AXLE_STDLIB_REFONTE.md §4.2 promotes `exit`, `sleep` and
+// `now` out of the hardcoded `register_builtins` table into a real
+// stdlib module.
+//
+// Parser note: the current Axle parser accepts `native fn` only
+// inside class bodies. Until top-level native declarations land,
+// the system module exposes its primitives as static-style methods
+// on a single `System` class. The prelude metadata surfaces the
+// names `exit` / `sleep` / `now` as free functions to user code;
+// internally they resolve to these class methods via the FFI
+// mangling `__axle_stdlib_system_{name}` (audit §7). The Rust
+// impls in `native/system.rs` don't need the class prefix in
+// their symbol names — they match the prelude-free-function
+// pattern deliberately so codegen emits the right extern name.
+
+class System {
+    placeholder : i32,
+
+    // Terminate the process with the given exit code.
+    native fn exit(code : i32) : void;
+
+    // Sleep for `ms` milliseconds. Coarse-grained; not a real-time guarantee.
+    native fn sleep(ms : i64) : void;
+
+    // Current wall-clock time as a 64-bit millisecond timestamp (Unix epoch).
+    native fn now() : i64;
+}

@@ -46,12 +46,7 @@ pub fn check(
     } else {
         HirType::Unit
     };
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::Lambda(id),
-    )
+    ctx.make_expr(span, ty, HirExprKind::Lambda(id))
 }
 
 fn lower_params(
@@ -73,6 +68,7 @@ fn lower_params(
                 Symbol {
                     kind: SymbolKind::Param(id),
                     ty: ty.clone(),
+                    mutability: axle_ast::Mutability::Mutable,
                 },
             );
             HirParameter {

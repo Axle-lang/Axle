@@ -59,6 +59,21 @@ impl crate::Analyzer {
         func: &axle_ast::FunctionDecl,
         span: axle_ast::Span,
     ) -> SemanticResult<()> {
+        // Duplicate-parameter-name check — ported from legacy
+        // `Analyzer::check_unique_param_names` (audit V4 §18 G.6.5).
+        // Walks `func.params` once, emits one E0001 per collision.
+        let mut seen: std::collections::HashSet<&str> =
+            std::collections::HashSet::with_capacity(func.params.len());
+        for p in &func.params {
+            if !seen.insert(p.name.as_str()) {
+                self.errors.push(crate::SemanticError::new(
+                    crate::error::ErrorCode::E0001,
+                    format!("Duplicate parameter name '{}'", p.name),
+                    p.span,
+                ));
+            }
+        }
+
         // Extract exception type names from the `throws` clause.
         let throws: Vec<String> = func
             .throws

@@ -5,7 +5,7 @@
 
 use super::super::ctx::SemaCtx;
 use axle_common::Span;
-use axle_hir::{BitOp, HirExpr, HirExprKind};
+use axle_hir::{BitOp, HirBitBinary, HirExpr, HirExprKind};
 
 pub fn check(
     ctx: &mut SemaCtx,
@@ -15,16 +15,11 @@ pub fn check(
     span: Span,
 ) -> HirExpr {
     let ty = lhs.ty.clone();
-    HirExpr::new(
-        ctx.alloc_hir_node_id(),
-        span,
-        ty,
-        HirExprKind::BitBinary {
-            op,
-            lhs: Box::new(lhs),
-            rhs: Box::new(rhs),
-        },
-    )
+    ctx.make_expr(span, ty, HirExprKind::BitBinary(HirBitBinary {
+        op,
+        lhs: Box::new(lhs),
+        rhs: Box::new(rhs),
+    }))
 }
 
 #[cfg(test)]
@@ -46,10 +41,10 @@ mod tests {
         assert_eq!(e.ty, HirType::I32);
         assert!(matches!(
             e.kind,
-            HirExprKind::BitBinary {
+            HirExprKind::BitBinary(HirBitBinary {
                 op: BitOp::And,
                 ..
-            }
+            })
         ));
     }
 }

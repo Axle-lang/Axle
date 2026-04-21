@@ -212,14 +212,16 @@ fn dispatch_binary(
 /// Emit a `HirExpr::Error` placeholder for a not-yet-converted
 /// expression variant.
 pub(super) fn error_placeholder(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
-    HirExpr::error(ctx.alloc_hir_node_id(), expr.span, HirType::Unit)
+    ctx.make_error(expr.span, HirType::Unit)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_ast::{Expression, NodeId};
-    use axle_hir::HirExprKind;
+    use axle_hir::{
+        HirArithBinary, HirBitBinary, HirCmpBinary, HirExprKind, HirLogicBinary, HirRangeBinary,
+    };
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -249,10 +251,10 @@ mod tests {
         assert_eq!(hir.ty, HirType::I32);
         assert!(matches!(
             hir.kind,
-            HirExprKind::ArithBinary {
+            HirExprKind::ArithBinary(HirArithBinary {
                 op: ArithOp::Add,
                 ..
-            }
+            })
         ));
     }
 
@@ -272,10 +274,10 @@ mod tests {
         assert_eq!(hir.ty, HirType::Bool);
         assert!(matches!(
             hir.kind,
-            HirExprKind::CmpBinary {
+            HirExprKind::CmpBinary(HirCmpBinary {
                 op: CmpOp::Less,
                 ..
-            }
+            })
         ));
     }
 
@@ -295,10 +297,10 @@ mod tests {
         assert_eq!(hir.ty, HirType::Bool);
         assert!(matches!(
             hir.kind,
-            HirExprKind::LogicBinary {
+            HirExprKind::LogicBinary(HirLogicBinary {
                 op: LogicOp::And,
                 ..
-            }
+            })
         ));
     }
 
@@ -318,10 +320,10 @@ mod tests {
         assert_eq!(hir.ty, HirType::I32);
         assert!(matches!(
             hir.kind,
-            HirExprKind::BitBinary {
+            HirExprKind::BitBinary(HirBitBinary {
                 op: BitOp::Or,
                 ..
-            }
+            })
         ));
     }
 
@@ -341,10 +343,10 @@ mod tests {
         assert_eq!(hir.ty, HirType::Range(Box::new(HirType::I32)));
         assert!(matches!(
             hir.kind,
-            HirExprKind::RangeBinary {
+            HirExprKind::RangeBinary(HirRangeBinary {
                 inclusive: false,
                 ..
-            }
+            })
         ));
     }
 
@@ -419,6 +421,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(2)),
                 ty: HirType::I32,
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
         let e = Expression::new(

@@ -9,41 +9,36 @@ use crate::error::CodegenError;
 use axle_hir::{CastKind, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
-fn llvm_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
-}
 
-pub(super) fn lower<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn lower<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     expr: &HirExpr,
     to: &HirType,
     kind: CastKind,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let v = super::expr::lower(cg, expr)?;
+    let v = cg.lower_expr(expr)?;
     let target_ty = cg.type_mapper.map(to)?;
     let b = &cg.builder;
     let out: BasicValueEnum<'ctx> = match kind {
         CastKind::IntWidening => b
             .build_int_s_extend(v.into_int_value(), target_ty.into_int_type(), "sext")
-            .map_err(llvm_err)?
+            ?
             .into(),
         CastKind::IntTruncation => b
             .build_int_truncate(v.into_int_value(), target_ty.into_int_type(), "trunc")
-            .map_err(llvm_err)?
+            ?
             .into(),
         CastKind::IntToFloat => b
             .build_signed_int_to_float(v.into_int_value(), target_ty.into_float_type(), "sitofp")
-            .map_err(llvm_err)?
+            ?
             .into(),
         CastKind::FloatToInt => b
             .build_float_to_signed_int(v.into_float_value(), target_ty.into_int_type(), "fptosi")
-            .map_err(llvm_err)?
+            ?
             .into(),
         CastKind::FloatWidening => b
             .build_float_ext(v.into_float_value(), target_ty.into_float_type(), "fpext")
-            .map_err(llvm_err)?
+            ?
             .into(),
         // Reinterpret and up/downcast boil down to a bitcast for
         // same-width values or a pass-through for pointers — LLVM
@@ -54,7 +49,7 @@ pub(super) fn lower<'ctx>(
             (BasicValueEnum::IntValue(_), inkwell::types::BasicTypeEnum::IntType(_))
             | (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => b
                 .build_bit_cast(v, target_ty, "bitcast")
-                .map_err(llvm_err)?,
+                ?,
             _ => v,
         },
         CastKind::Upcast | CastKind::Downcast => v,
@@ -84,11 +79,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::Cast {
+            HirExprKind::Cast(axle_hir::HirCastExpr {
                 expr: Box::new(src),
                 to: HirType::I64,
                 kind: CastKind::IntWidening,
-            },
+            }),
         );
         let f = HirFunction {
             id: FunctionId::new(0),

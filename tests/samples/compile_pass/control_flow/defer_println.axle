@@ -1,0 +1,20 @@
+// Test: defer runs at function exit in LIFO order (audit V4 H.1).
+//
+// Expected stdout:
+//   start
+//   middle
+//   end
+//   deferred-second
+//   deferred-first
+//
+// We don't run the program in the compile_pass harness (it only
+// checks that sema + codegen succeed); the above describes the
+// semantic contract for when we do.
+
+fn main() : void {
+    println("start")
+    defer println("deferred-first")
+    println("middle")
+    defer println("deferred-second")
+    println("end")
+}

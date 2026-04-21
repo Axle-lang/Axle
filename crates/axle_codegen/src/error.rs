@@ -124,6 +124,12 @@ pub fn internal_err(message: impl Into<String>) -> CodegenError {
     }
 }
 
+impl From<inkwell::builder::BuilderError> for CodegenError {
+    fn from(e: inkwell::builder::BuilderError) -> Self {
+        CodegenError::LlvmError { message: e.to_string() }
+    }
+}
+
 /// Helper: Format a detailed error when expression type information is missing.
 ///
 /// Used when the type map doesn't contain type information for an expression,

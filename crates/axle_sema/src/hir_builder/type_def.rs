@@ -8,13 +8,14 @@
 
 use super::ctx::{FieldLayoutEntry, MethodEntry, SemaCtx};
 use super::types::resolve_type;
+use crate::error::SemanticError;
 use axle_ast::declaration::{
     ClassDecl, ClassMember, EnumDecl, InterfaceDecl, StructDecl, StructField, TypeAliasDecl,
 };
 use axle_common::Span;
 use axle_hir::{
-    FunctionId, HirEnumVariant, HirField, HirInterfaceMethod, HirParameter, HirTypeDef, MethodId,
-    TypeId,
+    naming, FunctionId, HirEnumVariant, HirField, HirInterfaceMethod, HirParameter, HirTypeDef,
+    MethodId, TypeId,
 };
 
 pub fn struct_def(
@@ -28,15 +29,30 @@ pub fn struct_def(
         .iter()
         .map(|f| lower_field(ctx, f, span))
         .collect();
-    record_field_layout(ctx, id, &fields);
+    // S.12b: capture per-field visibility from the AST so
+    // `access::field_access` can enforce the audit §12 rules.
+    let layout: Vec<FieldLayoutEntry> = decl
+        .fields
+        .iter()
+        .zip(&fields)
+        .map(|(ast_field, hir_field)| FieldLayoutEntry {
+            name: hir_field.name.clone(),
+            ty: hir_field.ty.clone(),
+            visibility: ast_field.visibility,
+        })
+        .collect();
+    record_field_layout_with_vis(ctx, id, layout);
     let implements = decl
         .implements
         .iter()
         .map(|name| {
-            ctx.types_by_name
-                .get(name)
-                .copied()
-                .unwrap_or(TypeId::new(0))
+            match ctx.types_by_name.get(name).copied() {
+                Some(id) => id,
+                None => {
+                    ctx.err(SemanticError::undefined_type(name, span));
+                    TypeId::new(0)
+                }
+            }
         })
         .collect();
     HirTypeDef::Struct {
@@ -53,20 +69,30 @@ pub fn class_def(
     span: Span,
 ) -> HirTypeDef {
     let mut fields: Vec<HirField> = Vec::new();
+    // S.12b — capture visibility alongside the HIR layout.
+    let mut layout: Vec<FieldLayoutEntry> = Vec::new();
     let mut method_ids: Vec<FunctionId> = Vec::new();
     let mut method_table: std::collections::HashMap<String, MethodEntry> =
         std::collections::HashMap::new();
 
     for member in &decl.members {
         match member {
-            ClassMember::Field(f) => fields.push(lower_field(ctx, f, span)),
+            ClassMember::Field(f) => {
+                let hir_field = lower_field(ctx, f, span);
+                layout.push(FieldLayoutEntry {
+                    name: hir_field.name.clone(),
+                    ty: hir_field.ty.clone(),
+                    visibility: f.visibility,
+                });
+                fields.push(hir_field);
+            }
             ClassMember::Method(m) => {
-                let key = format!("{}::{}", decl.name, m.name);
+                let key = naming::qualify(&decl.name, &m.name);
                 let fn_id = ctx
                     .functions_by_name
                     .get(&key)
                     .copied()
-                    .unwrap_or(FunctionId::new(0));
+                    .expect("pre-pass registers every class method");
                 let meth_id = MethodId::new(method_ids.len() as u32);
                 method_ids.push(fn_id);
                 method_table.insert(
@@ -78,16 +104,16 @@ pub fn class_def(
                 );
             }
             ClassMember::Constructor(_) => {
-                let key = format!("{}::__ctor", decl.name);
+                let key = axle_hir::naming::ctor_of(&decl.name);
                 let fn_id = ctx
                     .functions_by_name
                     .get(&key)
                     .copied()
-                    .unwrap_or(FunctionId::new(0));
+                    .expect("pre-pass registers every class constructor");
                 let meth_id = MethodId::new(method_ids.len() as u32);
                 method_ids.push(fn_id);
                 method_table.insert(
-                    "__ctor".to_string(),
+                    axle_hir::naming::CTOR_NAME.to_string(),
                     MethodEntry {
                         method: meth_id,
                         function: fn_id,
@@ -95,16 +121,16 @@ pub fn class_def(
                 );
             }
             ClassMember::Destructor(_) => {
-                let key = format!("{}::__dtor", decl.name);
+                let key = axle_hir::naming::dtor_of(&decl.name);
                 let fn_id = ctx
                     .functions_by_name
                     .get(&key)
                     .copied()
-                    .unwrap_or(FunctionId::new(0));
+                    .expect("pre-pass registers every class destructor");
                 let meth_id = MethodId::new(method_ids.len() as u32);
                 method_ids.push(fn_id);
                 method_table.insert(
-                    "__dtor".to_string(),
+                    axle_hir::naming::DTOR_NAME.to_string(),
                     MethodEntry {
                         method: meth_id,
                         function: fn_id,
@@ -114,8 +140,9 @@ pub fn class_def(
         }
     }
 
-    record_field_layout(ctx, id, &fields);
+    record_field_layout_with_vis(ctx, id, layout);
     ctx.method_tables.insert(id, method_table);
+    ctx.class_type_ids.insert(id);
 
     let base = decl
         .base_class
@@ -136,14 +163,15 @@ pub fn class_def(
     }
 }
 
-fn record_field_layout(ctx: &mut SemaCtx, id: TypeId, fields: &[HirField]) {
-    let entries = fields
-        .iter()
-        .map(|f| FieldLayoutEntry {
-            name: f.name.clone(),
-            ty: f.ty.clone(),
-        })
-        .collect();
+/// Record the per-type field layout (name, HIR type, visibility)
+/// so access checks and codegen can look up fields by TypeId.
+/// Called from `struct_def` / `class_def` once the AST source is
+/// aligned with the lowered HIR fields.
+fn record_field_layout_with_vis(
+    ctx: &mut SemaCtx,
+    id: TypeId,
+    entries: Vec<FieldLayoutEntry>,
+) {
     ctx.field_layouts.insert(id, entries);
 }
 

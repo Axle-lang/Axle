@@ -10,9 +10,8 @@
 //!   give us; until Pass 6 runs, every pointer is treated as owning.
 //! - `AxleType::Named { name, .. }` looks up the name in
 //!   `ctx.types_by_name` (populated by `build_hir`'s pre-pass).
-//!   A miss falls back to `HirType::User(TypeId::new(0))` so the
-//!   tree stays typed; legacy passes handle the "unknown type"
-//!   diagnostic.
+//!   A miss emits `E0014` (undefined type) and returns `HirType::Unit`
+//!   so the tree stays walkable without a silent sentinel.
 //! - `AxleType::Inferred` is a hard error — it must not reach HIR
 //!   construction.
 //! - `AxleType::Error` silently becomes `HirType::Unit`: the parser
@@ -22,7 +21,9 @@ use super::ctx::SemaCtx;
 use crate::SemanticError;
 use axle_ast::AxleType;
 use axle_common::Span;
-use axle_hir::{ArraySize, FunctionSig, HirType, TypeId};
+use axle_hir::{ArraySize, FunctionSig, HirType};
+#[cfg(test)]
+use axle_hir::TypeId;
 
 /// Resolve an `AxleType` into its `HirType` counterpart.
 ///
@@ -88,13 +89,27 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
         }),
 
         // Look up the name in the top-level type table populated by
-        // `build_hir`'s pre-pass. An unknown name still builds a
-        // `User(TypeId(0))` — the caller's legacy passes will already
-        // have reported the underlying "unknown type" issue and our
-        // builder stays non-blocking.
+        // `build_hir`'s pre-pass. An unknown name emits E0014 and
+        // returns `HirType::Unit` so the rest of the tree stays walkable.
+        //
+        // Classes are reference types in Axle: `let c : Counter`
+        // means "a pointer to a heap Counter", not an inline value.
+        // Emit `HeapOwned(User(id))` for class types so downstream
+        // alloca sizes and load types are pointer-sized throughout.
         AxleType::Named { name, .. } => match ctx.types_by_name.get(name).copied() {
+            Some(id) if ctx.class_type_ids.contains(&id) => {
+                HirType::HeapOwned(Box::new(HirType::User(id)))
+            }
             Some(id) => HirType::User(id),
-            None => HirType::User(TypeId::new(0)),
+            None => {
+                // Stdlib files reference implicit exception types (IOException, …)
+                // that are not declared as classes in the same file. Suppress E0014
+                // there; user code always sees the diagnostic.
+                if !ctx.is_stdlib_module {
+                    ctx.err(SemanticError::undefined_type(name, span));
+                }
+                HirType::Unit
+            }
         },
 
         AxleType::Inferred => {
@@ -237,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn named_unknown_falls_back_to_placeholder_type_id() {
+    fn named_unknown_emits_e0014_and_returns_unit() {
         let mut c = ctx();
         let r = resolve_type(
             &mut c,
@@ -247,7 +262,11 @@ mod tests {
             },
             sp(),
         );
-        assert_eq!(r, HirType::User(TypeId::new(0)));
+        assert_eq!(r, HirType::Unit, "unknown type must resolve to Unit");
+        assert!(
+            !c.errors.is_empty(),
+            "E0014 must have been emitted for unknown type"
+        );
     }
 
     #[test]
@@ -263,6 +282,42 @@ mod tests {
             sp(),
         );
         assert_eq!(r, HirType::User(TypeId::new(7)));
+    }
+
+    #[test]
+    fn named_class_resolves_to_heap_owned() {
+        // Classes are reference types — `Counter` → `HeapOwned(User(id))`.
+        let mut c = ctx();
+        let id = TypeId::new(3);
+        c.types_by_name.insert("Counter".into(), id);
+        c.class_type_ids.insert(id);
+        let r = resolve_type(
+            &mut c,
+            &AxleType::Named {
+                name: "Counter".into(),
+                generic_args: vec![],
+            },
+            sp(),
+        );
+        assert_eq!(r, HirType::HeapOwned(Box::new(HirType::User(id))));
+    }
+
+    #[test]
+    fn named_struct_stays_user_type() {
+        // Structs are value types — `Point` → `User(id)` (no HeapOwned wrapper).
+        let mut c = ctx();
+        let id = TypeId::new(4);
+        c.types_by_name.insert("Point".into(), id);
+        // NOT inserted into class_type_ids → treated as a value type.
+        let r = resolve_type(
+            &mut c,
+            &AxleType::Named {
+                name: "Point".into(),
+                generic_args: vec![],
+            },
+            sp(),
+        );
+        assert_eq!(r, HirType::User(id));
     }
 
     #[test]

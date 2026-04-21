@@ -198,6 +198,96 @@ impl HirProgram {
     pub fn string(&self, id: StringId) -> &str {
         &self.strings[id.0 as usize]
     }
+
+    /// Verify structural invariants in debug builds.
+    ///
+    /// Checks that all ID vectors are dense — i.e. `functions[i].id.0 == i`
+    /// for every element. This catches off-by-one bugs in the HIR builder
+    /// allocator early, before codegen emits wrong function references.
+    ///
+    /// Called at the end of `build_hir` (sema) and could be called at the
+    /// entry of `compile_to_ir` (codegen) without runtime cost in release
+    /// builds (`#[cfg(debug_assertions)]`).
+    #[cfg(debug_assertions)]
+    pub fn assert_well_formed(&self) {
+        for (i, f) in self.functions.iter().enumerate() {
+            assert_eq!(
+                f.id.0 as usize,
+                i,
+                "FunctionId({}) at index {} — function IDs must be dense",
+                f.id.0,
+                i
+            );
+        }
+        for (i, l) in self.lambdas.iter().enumerate() {
+            assert_eq!(
+                l.id.0 as usize,
+                i,
+                "LambdaId({}) at index {} — lambda IDs must be dense",
+                l.id.0,
+                i
+            );
+        }
+        for (i, (type_id, _)) in self.types.iter().enumerate() {
+            assert_eq!(
+                type_id.0 as usize,
+                i,
+                "TypeId({}) at index {} — type IDs must be dense",
+                type_id.0,
+                i
+            );
+        }
+    }
+
+    /// Return the direct base-class `TypeId` of a class type, if any.
+    /// Returns `None` for non-class types and root classes.
+    pub fn class_base(&self, id: TypeId) -> Option<TypeId> {
+        match self.types.get(id.0 as usize)?.1 {
+            HirTypeDef::Class { base, .. } => base,
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Interface { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => None,
+        }
+    }
+
+    /// Return the `FunctionId` of the first method named `method_name`
+    /// on class `class_id`. Checks `methods` on the `Class` variant;
+    /// returns `None` if the type is not a class or has no such method.
+    pub fn method_fn_id(&self, class_id: TypeId, method_name: &str) -> Option<FunctionId> {
+        let HirTypeDef::Class { methods, .. } = &self.types.get(class_id.0 as usize)?.1 else {
+            return None;
+        };
+        methods.iter().copied().find(|&fid| {
+            self.functions
+                .get(fid.0 as usize)
+                .map(|f| f.name.ends_with(&format!(".{}", method_name)))
+                .unwrap_or(false)
+        })
+    }
+
+    /// Verify that every `FunctionId` referenced inside type definitions
+    /// points to a valid entry in `self.functions`.
+    ///
+    /// Only active in debug builds; called by the HIR builder after
+    /// construction to catch dangling references early.
+    #[cfg(debug_assertions)]
+    pub fn validate_references(&self) {
+        for (type_id, def) in &self.types {
+            if let HirTypeDef::Class { methods, .. } = def {
+                for &mid in methods {
+                    assert!(
+                        (mid.0 as usize) < self.functions.len(),
+                        "Class TypeId({}) references FunctionId({}) which is out of range \
+                         (program has {} functions)",
+                        type_id.0,
+                        mid.0,
+                        self.functions.len()
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

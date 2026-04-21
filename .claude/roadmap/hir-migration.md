@@ -71,27 +71,32 @@ Each row = one or more commits. See `git log --oneline | grep
 | `crates/axle_sema/src/hir_builder/builtins.rs` | Builtin name → `BuiltinId` registry. |
 | `crates/axle_sema/src/hir_builder/expr/*.rs` | Per-theme expression lowerers (literals, unary, arith_binary, cmp_binary, logic_binary, bit_binary, range_binary, string_concat, unary, identifier, this_expr, scoped_path, access, collections, pointer_ops, control, type_ops, lvalue, assignment, calls, allocation, match_expr, lambda). |
 | `crates/axle_sema/src/hir_builder/stmt/*.rs` | Per-theme statement lowerers (block, var_decl, return_stmt, if_stmt, loops, switch, exceptions, misc). |
-| `crates/axle_sema/src/analyzer.rs` ~290 | Where `analyze()` calls `build_hir(&program)` and attaches to `TypedProgram`. **Builder errors are dropped** (see README "Invariants"). |
+| `crates/axle_sema/src/analyzer.rs` ~290 | Where `analyze()` calls `build_hir(&program)` and attaches to `TypedProgram`. **Builder errors are dropped** — any HIR-only diagnostic causes `typed.hir = None`, which sends codegen down the legacy AST path. |
 
 ---
 
-## Remaining placeholders (intentional)
+## Remaining sentinels (all now carry diagnostics — D-02 ✅)
 
-Every surviving `TypeId::new(0)` / `FunctionId::new(0)` /
-`MethodId::new(0)` in `crates/axle_sema/src/hir_builder/` is now in
-a `.unwrap_or(...)` fallback position. These fire only when the
-name lookup misses — the legacy passes have already reported the
-underlying issue, and the builder stays non-blocking so it doesn't
-break `compile_pass_samples`.
+Every `TypeId::new(0)` / `FunctionId::new(0)` remaining in
+`crates/axle_sema/src/hir_builder/` is either:
+- **accompanied by a `ctx.err(...)` call** (diagnostic-guarded fallback), or
+- **guarded by `.expect()`** (pre-pass guarantees presence — panics on internal inconsistency).
 
-| Location | Fires on | Closeout path |
-|---|---|---|
-| `expr/scoped_path.rs` | Non-`Identifier` namespace (`Module::Color::Red`) | Nested name resolution — part of later import work. |
-| `expr/access.rs` | FieldAccess where receiver type isn't a user struct | Legacy passes already flag this. |
-| `expr/lvalue.rs` | Same as above, in lvalue position. | — |
-| `expr/calls.rs` | Non-Identifier callee (lambda-in-var) | Closure resolution. |
-| `function.rs` | `id: FunctionId::new(0)` stub on construction | Overwritten by `push_function`. Not a real placeholder. |
-| `type_def.rs` | `implements` / `interfaces` / `base` unknown name | Same legacy-passes-flag-it story. |
+The HIR builder returns `Err` when `ctx.errors` is non-empty, so codegen
+never receives a corrupted HIR.
+
+| Location | Sentinel | Guard | Fires on |
+|---|---|---|---|
+| `expr/scoped_path.rs` | `TypeId::new(0)` | `ctx.err(undefined_namespace)` | Non-`Identifier` namespace (`Module::Color::Red`) |
+| `expr/access.rs` | `TypeId::new(0)` | `ctx.err(field_not_found)` | FieldAccess where receiver type isn't a user struct |
+| `expr/lvalue.rs` | `TypeId::new(0)` | `ctx.err(field_not_found)` | Same, in lvalue position |
+| `expr/calls.rs` (fn) | early return `HirExpr::error` | `ctx.err(undefined_variable)` | Unknown identifier callee |
+| `expr/calls.rs` (method) | early return `HirExpr::error` | `ctx.err(method_not_found)` | Method resolution fails |
+| `expr/allocation.rs` | early return `HirExpr::error` | `ctx.err(undefined_type)` | Unknown class in `new`/`arena`/struct-init |
+| `type_def.rs` struct `implements` | `TypeId::new(0)` | `ctx.err(undefined_type)` | Unknown interface name |
+| `type_def.rs` class method/ctor/dtor | `.expect(...)` | panic | Pre-pass guarantees these exist |
+| `mod.rs` ImplBlock method_table | `.expect(...)` | panic | Pre-pass guarantees these exist |
+| `function.rs` | `id: FunctionId::new(0)` | — | Placeholder overwritten by `push_function` — not a real sentinel |
 
 ---
 
