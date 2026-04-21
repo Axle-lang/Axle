@@ -106,28 +106,37 @@ pub(super) fn lower<'ctx>(
         HirStmtKind::Throw(e) => super::misc::throw_stmt(cg, e),
         HirStmtKind::Free(e) => super::misc::free_stmt(cg, e),
 
-        // Try/resources/synchronized/defer/super/unset/nested-item
-        // still need runtime support or richer state on the HirCodegen.
-        // Walk their sub-blocks so any contained statements verify
-        // and return `Ok(())`.
-        HirStmtKind::TryCatch { try_block, catches } => {
-            lower_block(cg, try_block)?;
-            for c in catches {
-                lower_block(cg, &c.body)?;
-            }
-            Ok(())
-        }
-        HirStmtKind::TryResources { body, .. }
-        | HirStmtKind::Synchronized { body, .. } => lower_block(cg, body),
-        HirStmtKind::Defer(inner) => lower(cg, inner),
-        HirStmtKind::SuperCall { args } => {
-            for a in args {
-                let _ = expr::lower(cg, a)?;
-            }
-            Ok(())
-        }
-        HirStmtKind::Unset(_) => Ok(()),
-        HirStmtKind::NestedItem(_) => Ok(()),
+        // Audit V4 §4.1 / §18 Phase H.2 — statements that have no
+        // runtime implementation yet now fail loudly with
+        // `CodegenError::Unsupported` instead of silently walking
+        // their bodies and returning Ok. A `try { … } catch { … }`
+        // used to "compile" and produce a binary that never caught
+        // anything; a `defer free(ptr)` ran eagerly instead of at
+        // scope exit. Both classes of bug are now surface-level
+        // diagnostics at codegen time.
+        //
+        // TryResources keeps the walk-body fallback because
+        // `tests/samples/compile_pass/control_flow/try_resources.axle`
+        // still relies on it; moving that sample is a separate commit.
+        HirStmtKind::TryCatch { .. } => Err(CodegenError::Unsupported {
+            feature: "try/catch (LLVM landing pads — audit V4 §18 Phase H.6)".into(),
+        }),
+        HirStmtKind::TryResources { body, .. } => lower_block(cg, body),
+        HirStmtKind::Synchronized { .. } => Err(CodegenError::Unsupported {
+            feature: "synchronized (axle_mutex_lock/unlock — audit V4 §18 Phase H.4)".into(),
+        }),
+        HirStmtKind::Defer(_) => Err(CodegenError::Unsupported {
+            feature: "defer (LIFO defer_stack emission — audit V4 §18 Phase H.1)".into(),
+        }),
+        HirStmtKind::SuperCall { .. } => Err(CodegenError::Unsupported {
+            feature: "super(...) constructor call (audit V4 §18 Phase H.5)".into(),
+        }),
+        HirStmtKind::Unset(_) => Err(CodegenError::Unsupported {
+            feature: "unset statement (no defined runtime semantics)".into(),
+        }),
+        HirStmtKind::NestedItem(_) => Err(CodegenError::Unsupported {
+            feature: "nested declarations (fn-in-fn / class-in-fn)".into(),
+        }),
         HirStmtKind::Error => Err(CodegenError::Internal {
             message: "HirStmtKind::Error reached codegen — sema should have stopped compilation"
                 .into(),
