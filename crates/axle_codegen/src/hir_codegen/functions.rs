@@ -110,22 +110,13 @@ fn emit_default_return<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     ret: &HirType,
 ) -> Result<(), CodegenError> {
-    use inkwell::types::BasicTypeEnum;
-    use inkwell::values::BasicValue;
     match ret {
         HirType::Unit => {
             cg.builder.build_return(None).map_err(to_err)?;
         }
         other => {
             let ty = cg.type_mapper.map(other)?;
-            let zero: inkwell::values::BasicValueEnum = match ty {
-                BasicTypeEnum::IntType(it) => it.const_zero().as_basic_value_enum(),
-                BasicTypeEnum::FloatType(ft) => ft.const_zero().as_basic_value_enum(),
-                BasicTypeEnum::PointerType(pt) => pt.const_null().as_basic_value_enum(),
-                BasicTypeEnum::ArrayType(at) => at.const_zero().as_basic_value_enum(),
-                BasicTypeEnum::StructType(st) => st.const_zero().as_basic_value_enum(),
-                BasicTypeEnum::VectorType(vt) => vt.const_zero().as_basic_value_enum(),
-            };
+            let zero = cg.zero_of(ty);
             cg.builder.build_return(Some(&zero)).map_err(to_err)?;
         }
     }
