@@ -17,6 +17,14 @@ pub enum ErrorCode {
     E0011, // Cannot dereference non-pointer
     E0012, // Shared without lock
     E0013, // Continue outside loop
+    E0014, // Undefined type
+    E0015, // Method not found on type
+    E0016, // Field not found on type
+    E0017, // Undefined namespace
+    E0018, // Callee expression is not callable
+    E0280, // own<T> parameter used more than once
+    E0281, // mut<T> parameter declared but never mutated
+    E0282, // Refcount operation on non-refcounted type
 }
 
 impl fmt::Display for ErrorCode {
@@ -189,6 +197,62 @@ impl SemanticError {
             "Cannot access shared variable without synchronized block",
             span,
             "Wrap access in: synchronized { ... }",
+        )
+    }
+
+    /// Create an undefined type error
+    pub fn undefined_type(type_name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0014,
+            format!("Undefined type: {}", type_name),
+            span,
+        )
+    }
+
+    /// Create a method-not-found error (E0015).
+    pub fn method_not_found(type_name: &str, method: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0015,
+            format!("Method `{}` not found on type `{}`", method, type_name),
+            span,
+        )
+    }
+
+    /// Create a field-not-found error (E0016).
+    pub fn field_not_found(type_name: &str, field: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0016,
+            format!("Field `{}` not found on type `{}`", field, type_name),
+            span,
+        )
+    }
+
+    /// Create an undefined-namespace error (E0017).
+    pub fn undefined_namespace(ns: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0017,
+            format!("Undefined namespace or type: `{}`", ns),
+            span,
+        )
+    }
+
+    /// Create a callee-not-callable error (E0018).
+    pub fn callee_not_callable(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0018,
+            "expression is not callable — only functions, methods, and builtins can be called",
+            span,
+            "Did you mean to call a function? Make sure the callee is a function identifier.",
+        )
+    }
+
+    /// Create an invalid defer error (defer only wraps Free or Expression statements)
+    pub fn invalid_defer(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            "defer must wrap a free() or expression statement",
+            span,
+            "Use: defer free(ptr); or defer expr();",
         )
     }
 }

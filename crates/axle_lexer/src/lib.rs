@@ -29,5 +29,5 @@ pub mod lexer;
 mod literals;
 pub mod token;
 
-pub use lexer::{offset_to_line_col, tokenize, LexError, SpannedToken};
+pub use lexer::{offset_to_line_col, tokenize, tokenize_with_source, LexError, SpannedToken};
 pub use token::Token;

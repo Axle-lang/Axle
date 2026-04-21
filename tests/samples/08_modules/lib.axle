@@ -1,0 +1,18 @@
+// Library module: Basic utility functions
+// Exported for use in other modules
+
+export fn add(a: i32, b: i32) : i32 {
+    return a + b;
+}
+
+export fn multiply(x: i32, y: i32) : i32 {
+    return x * y;
+}
+
+export fn greet(name: string) : string {
+    return "Hello, " + name;
+}
+
+export fn is_even(n: i32) : boolean {
+    return n % 2 == 0;
+}

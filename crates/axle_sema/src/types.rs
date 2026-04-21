@@ -1,5 +1,9 @@
 use axle_ast::AxleType;
 
+/// Type name constants for normalization
+const TYPE_NAME_STRING: &str = "String";
+const TYPE_NAME_BOOLEAN: &str = "boolean";
+
 /// Type checker for semantic analysis
 ///
 /// Provides type compatibility checks, numeric type promotion,
@@ -10,12 +14,12 @@ impl TypeChecker {
     pub fn normalize(ty: &AxleType) -> AxleType {
         match ty {
             AxleType::Named { name, generic_args }
-                if name == "String" && generic_args.is_empty() =>
+                if name == TYPE_NAME_STRING && generic_args.is_empty() =>
             {
                 AxleType::String
             }
             AxleType::Named { name, generic_args }
-                if name == "boolean" && generic_args.is_empty() =>
+                if name == TYPE_NAME_BOOLEAN && generic_args.is_empty() =>
             {
                 AxleType::Boolean
             }
@@ -38,6 +42,16 @@ impl TypeChecker {
         if matches!(source, AxleType::Inferred) {
             return true;
         }
+        // `null` literal — no contextual target — surfaces as
+        // `Nullable<Inferred>`. Accept it against any target the
+        // way a null reference does in Java / Dart: a valid value
+        // for any reference-ish slot. Unblocks stub method bodies
+        // like `return null;` that appear in collections.axle.
+        if let AxleType::Nullable(inner) = &source {
+            if matches!(inner.as_ref(), AxleType::Inferred) {
+                return true;
+            }
+        }
         match (&target, &source) {
             // Signed integer promotion (narrower to wider)
             (AxleType::I16, AxleType::I8) => true,
@@ -52,6 +66,24 @@ impl TypeChecker {
             // Pointer types: recursively check inner types
             (AxleType::Pointer(target_inner), AxleType::Pointer(source_inner)) => {
                 Self::is_assignable(target_inner, source_inner)
+            }
+            // Class types: Named can accept Pointer(Named) with same name (classes are implicit pointers)
+            (
+                AxleType::Named {
+                    name: target_name,
+                    ..
+                },
+                AxleType::Pointer(source_inner),
+            ) => {
+                if let AxleType::Named {
+                    name: source_name,
+                    ..
+                } = source_inner.as_ref()
+                {
+                    target_name == source_name
+                } else {
+                    false
+                }
             }
             // Array types: ignore size difference
             (
@@ -95,6 +127,17 @@ impl TypeChecker {
         let right = Self::normalize(right);
 
         if left == right {
+            return true;
+        }
+        // Allow Inferred (unresolved) types to compare with anything
+        if matches!(left, AxleType::Inferred) || matches!(right, AxleType::Inferred) {
+            return true;
+        }
+        // Allow null literal (Nullable(Inferred)) comparison with any type
+        let is_null_literal = |t: &AxleType| {
+            matches!(t, AxleType::Nullable(inner) if matches!(inner.as_ref(), AxleType::Inferred))
+        };
+        if is_null_literal(&left) || is_null_literal(&right) {
             return true;
         }
         if Self::is_numeric(&left) && Self::is_numeric(&right) {
@@ -153,6 +196,7 @@ impl TypeChecker {
             AxleType::Tuple(_) => 0,
             AxleType::Future(_) => 0,
             AxleType::AsyncFuture(_) => 0,
+            AxleType::Range(_) => 0,
             AxleType::Inferred => 0,
             AxleType::Function { .. } => 0,
             AxleType::Error => 0,
@@ -186,63 +230,6 @@ impl TypeChecker {
         }
     }
 
-    /// Format a type as a human-readable string for diagnostics
-    pub fn type_display(ty: &AxleType) -> String {
-        match ty {
-            AxleType::I8 => "i8".to_string(),
-            AxleType::I16 => "i16".to_string(),
-            AxleType::I32 => "i32".to_string(),
-            AxleType::I64 => "i64".to_string(),
-            AxleType::F32 => "f32".to_string(),
-            AxleType::F64 => "f64".to_string(),
-            AxleType::Boolean => "boolean".to_string(),
-            AxleType::Char => "char".to_string(),
-            AxleType::String => "string".to_string(),
-            AxleType::Void => "void".to_string(),
-            AxleType::Named { name, generic_args } => {
-                if generic_args.is_empty() {
-                    name.clone()
-                } else {
-                    let args = generic_args
-                        .iter()
-                        .map(Self::type_display)
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    format!("{}<{}>", name, args)
-                }
-            }
-            AxleType::Pointer(inner) => {
-                format!("ptr<{}>", Self::type_display(inner))
-            }
-            AxleType::Array { element_type, size } => {
-                if let Some(s) = size {
-                    format!("{}[{}]", Self::type_display(element_type), s)
-                } else {
-                    format!("{}[]", Self::type_display(element_type))
-                }
-            }
-            AxleType::Nullable(inner) => {
-                format!("{} | null", Self::type_display(inner))
-            }
-            AxleType::Tuple(types) => {
-                let items = types
-                    .iter()
-                    .map(Self::type_display)
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!("({})", items)
-            }
-            AxleType::Future(inner) => {
-                format!("Future<{}>", Self::type_display(inner))
-            }
-            AxleType::AsyncFuture(inner) => {
-                format!("AsyncFuture<{}>", Self::type_display(inner))
-            }
-            AxleType::Inferred => "?".to_string(),
-            AxleType::Function { .. } => "function".to_string(),
-            AxleType::Error => "error".to_string(),
-        }
-    }
 }
 
 #[cfg(test)]

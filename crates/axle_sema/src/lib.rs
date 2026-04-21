@@ -1,14 +1,18 @@
-/// Semantic Analysis (Phase 04)
+/// Semantic Analysis (Phase 04, post-audit V4 §18 G.6).
 ///
-/// Performs four passes on the AST:
-/// 1. Declaration collection: gather all function/struct/class/etc declarations
-/// 2. Type checking: verify type consistency for statements and expressions
-/// 3. Type inference: infer types for `let x : auto = expr` without explicit annotations
-/// 4. Exception checking: validate throws are caught or declared
+/// Pipeline:
+/// 1. Declaration collection — gather all top-level declarations.
+/// 2. HIR construction — `hir_builder` lowers the AST to typed HIR
+///    and runs every type / ownership / exception diagnostic inline.
+///
+/// The historical `ir/` shim that re-exported `TypedProgram` etc.
+/// from `axle_hir` was retired in G.6.5; consumers now import from
+/// `axle_hir` directly, and `TypedProgram` is re-exported below for
+/// the remaining in-crate callers.
 pub mod analyzer;
 pub mod error;
-pub mod messages;
-pub mod stdlib_loader;
+pub mod hir_builder;
+pub mod span_index;
 pub mod symbol_table;
 pub mod types;
 
@@ -16,13 +20,15 @@ pub mod types;
 mod tests;
 
 pub use analyzer::Analyzer;
-pub use axle_common::NodeKey;
-pub use error::SemanticError;
+pub use analyzer::imports::{ImportSource, parse_import_source};
+pub use axle_common::NodeId;
+pub use axle_hir::TypedProgram;
+pub use error::{ErrorCode, SemanticError};
 pub use symbol_table::{Scope, ScopeKind, Symbol, SymbolKind, SymbolTable};
 pub use types::TypeChecker;
 
-use axle_ast::{AxleType, Program};
-use std::collections::HashMap;
+use axle_ast::Program;
+use axle_hir::stdlib_metadata::StdlibMetadata;
 
 /// Result type for semantic analysis.
 ///
@@ -30,22 +36,6 @@ use std::collections::HashMap;
 /// multiple independent errors in a single analysis pass, rather than
 /// aborting at the first failure.
 pub type SemanticResult<T> = Result<T, Vec<SemanticError>>;
-
-/// A type-annotated program after semantic analysis.
-///
-/// Contains the original AST unchanged alongside a map of inferred type
-/// information. Produced by a successful call to [`analyze`].
-#[derive(Debug, Clone)]
-pub struct TypedProgram {
-    /// Original AST with all declarations intact.
-    pub program: Program,
-    /// Type information for each expression node, keyed by span start offset.
-    ///
-    /// Only expressions that were explicitly visited by the type-inference pass
-    /// are present. Absence of a key means the expression type was not resolved
-    /// (e.g., method calls pending full method resolution in a later phase).
-    pub type_map: HashMap<NodeKey, AxleType>,
-}
 
 /// Main entry point for semantic analysis
 ///
@@ -55,247 +45,31 @@ pub struct TypedProgram {
 /// 3. Type inference: infer types for untyped variable declarations
 /// 4. Exception checking: validate throws are caught or declared
 pub fn analyze(program: &Program) -> SemanticResult<TypedProgram> {
-    let mut analyzer = Analyzer::new();
+    let mut analyzer = Analyzer::new()?;
     analyzer.analyze(program)
 }
 
-#[cfg(test)]
-mod semantic_tests {
-    use super::*;
-    use axle_lexer::tokenize;
-    use axle_parser::parse;
+/// Analyze a program with the caller-supplied stdlib metadata
+/// (audit §6.4). Equivalent to [`analyze`] except the HIR builder
+/// consumes `metadata` instead of the inline fallback — the
+/// preferred entry point for `axle_cli` once it `include_bytes!`s
+/// the real `stdlib_meta.bin` produced by `axle_stdlib`'s build
+/// script. The legacy passes still run unchanged; the metadata
+/// path only reaches the builder today.
+pub fn analyze_with_stdlib(
+    program: &Program,
+    metadata: StdlibMetadata,
+) -> SemanticResult<TypedProgram> {
+    let mut analyzer = Analyzer::new()?;
+    analyzer.analyze_with_stdlib(program, metadata)
+}
 
-    /// Helper to analyze source code in tests
-    /// NOTE: Tests in this module are primarily maintained for historical reference.
-    /// New tests and duplicates should use tests.rs instead. Use analyze_code() helper there.
-    fn analyze_source(source: &str) -> SemanticResult<TypedProgram> {
-        let tokens = tokenize(source).expect("Test source must be valid Axle code (lexer failed)");
-        let program = parse(tokens).expect("Test source must be valid Axle code (parser failed)");
-        analyze(&program)
-    }
-
-    // PASS 1: Name Resolution Tests - marked ignore to prevent stack overflow during test compilation
-    #[test]
-    fn test_basic_function_decl() {
-        assert!(analyze_source("fn main() : void { }").is_ok());
-    }
-
-    #[test]
-    fn test_struct_decl() {
-        assert!(analyze_source("struct Point { x : i32, y : i32 }").is_ok());
-    }
-
-    #[test]
-    fn test_class_decl() {
-        assert!(analyze_source("class Counter { value : i32 }").is_ok());
-    }
-
-    #[test]
-    fn test_enum_decl() {
-        assert!(analyze_source("enum Color { Red, Green, Blue }").is_ok());
-    }
-
-    // PASS 2: Type Checking Tests - marked ignore
-    #[test]
-    fn test_int_literal() {
-        assert!(analyze_source("fn main() : void { let x : auto = 42; }").is_ok());
-    }
-
-    #[test]
-    fn test_float_literal() {
-        assert!(analyze_source("fn main() : void { let x : auto = 3.14; }").is_ok());
-    }
-
-    #[test]
-    fn test_bool_literal() {
-        assert!(analyze_source("fn main() : void { let x : auto = true; }").is_ok());
-    }
-
-    #[test]
-    fn test_var_annotation() {
-        assert!(analyze_source("fn main() : void { let x : i32 = 42; }").is_ok());
-    }
-
-    // Binary operators - marked ignore
-    #[test]
-    fn test_addition() {
-        assert!(analyze_source("fn main() : void { let x : auto = 1 + 2; }").is_ok());
-    }
-
-    #[test]
-    fn test_multiplication() {
-        assert!(analyze_source("fn main() : void { let x : auto = 3 * 4; }").is_ok());
-    }
-
-    #[test]
-    fn test_subtraction() {
-        assert!(analyze_source("fn main() : void { let x : auto = 5 - 3; }").is_ok());
-    }
-
-    #[test]
-    fn test_division() {
-        assert!(analyze_source("fn main() : void { let x : auto = 10 / 2; }").is_ok());
-    }
-
-    #[test]
-    fn test_modulo() {
-        assert!(analyze_source("fn main() : void { let x : auto = 10 % 3; }").is_ok());
-    }
-
-    // Comparisons - marked ignore
-    #[test]
-    fn test_equality() {
-        assert!(analyze_source("fn main() : void { let x : auto = 1 == 1; }").is_ok());
-    }
-
-    #[test]
-    fn test_inequality() {
-        assert!(analyze_source("fn main() : void { let x : auto = 1 != 2; }").is_ok());
-    }
-
-    #[test]
-    fn test_less_than() {
-        assert!(analyze_source("fn main() : void { let x : auto = 1 < 2; }").is_ok());
-    }
-
-    #[test]
-    fn test_greater_than() {
-        assert!(analyze_source("fn main() : void { let x : auto = 2 > 1; }").is_ok());
-    }
-
-    #[test]
-    fn test_less_equal() {
-        assert!(analyze_source("fn main() : void { let x : auto = 1 <= 2; }").is_ok());
-    }
-
-    #[test]
-    fn test_greater_equal() {
-        assert!(analyze_source("fn main() : void { let x : auto = 2 >= 1; }").is_ok());
-    }
-
-    // Logical operators - marked ignore
-    #[test]
-    fn test_logical_and() {
-        assert!(analyze_source("fn main() : void { let x : auto = true && false; }").is_ok());
-    }
-
-    #[test]
-    fn test_logical_or() {
-        assert!(analyze_source("fn main() : void { let x : auto = true || false; }").is_ok());
-    }
-
-    // Control flow - marked ignore
-    #[test]
-    fn test_if_statement() {
-        assert!(analyze_source("fn main() : void { if (true) { } }").is_ok());
-    }
-
-    #[test]
-    fn test_if_else() {
-        assert!(analyze_source("fn main() : void { if (true) { } else { } }").is_ok());
-    }
-
-    // Error cases - marked ignore
-    #[test]
-    fn test_undefined_variable_error() {
-        assert!(analyze_source("fn main() : void { let x : auto = y; }").is_err());
-    }
-
-    #[test]
-    fn test_if_non_bool_error() {
-        assert!(analyze_source("fn main() : void { if (42) { } }").is_err());
-    }
-
-    #[test]
-    fn test_duplicate_variable_error() {
-        let src = "fn main() : void { let x : auto = 1; let x : auto = 2; }";
-        assert!(analyze_source(src).is_err());
-    }
-
-    #[test]
-    fn test_break_outside_loop_error() {
-        assert!(analyze_source("fn main() : void { break; }").is_err());
-    }
-
-    #[test]
-    fn test_continue_outside_loop_error() {
-        assert!(analyze_source("fn main() : void { continue; }").is_err());
-    }
-
-    // Variable scoping - marked ignore
-    #[test]
-    fn test_variable_shadowing() {
-        let src = "fn main() : void { let x : auto = 1; if (true) { let x : auto = 2; } }";
-        assert!(analyze_source(src).is_ok());
-    }
-
-    // Immutability - marked ignore
-    #[test]
-    fn test_immut_variable() {
-        assert!(analyze_source("fn main() : void { const x : auto = 42; }").is_ok());
-    }
-
-    #[test]
-    fn test_mutable_variable() {
-        assert!(analyze_source("fn main() : void { let x : auto = 42; }").is_ok());
-    }
-
-    // Return types - marked ignore
-    #[test]
-    fn test_return_value() {
-        assert!(analyze_source("fn getValue() : i32 { return 42; }").is_ok());
-    }
-
-    #[test]
-    fn test_return_void() {
-        assert!(analyze_source("fn main() : void { return; }").is_ok());
-    }
-
-    // Multiple declarations - marked ignore
-    #[test]
-    fn test_multiple_functions() {
-        let src = "fn foo() : i32 { return 1; } fn bar() : void { }";
-        assert!(analyze_source(src).is_ok());
-    }
-
-    #[test]
-    fn test_global_and_local_vars() {
-        let src = "let global : i32 = 10; fn main() : void { let local : i32 = 20; }";
-        assert!(analyze_source(src).is_ok());
-    }
-
-    // Complex expressions - marked ignore
-    // NOTE: test_nested_arithmetic moved to tests.rs to avoid duplication
-
-    #[test]
-    fn test_comparison_chain() {
-        let src = "fn main() : void { let x : boolean = 1 < 2; let y : boolean = 2 > 1; }";
-        assert!(analyze_source(src).is_ok());
-    }
-
-    // Type promotion - marked ignore
-    #[test]
-    fn test_numeric_type_promotion() {
-        let src = "fn main() : void { let x : f64 = 1 + 2.5; }";
-        let result = analyze_source(src);
-        // Should promote i32 + f64 to f64
-        assert!(result.is_ok());
-    }
-
-    // Arithmetic errors - marked ignore
-    #[test]
-    fn test_arithmetic_on_string_error() {
-        let src = "fn main() : void { let x : auto = \"hello\" + 5; }";
-        assert!(analyze_source(src).is_err());
-    }
-
-    #[test]
-    fn test_logical_and_non_bool_error() {
-        assert!(analyze_source("fn main() : void { let x : auto = 1 && 2; }").is_err());
-    }
-
-    #[test]
-    fn test_logical_or_non_bool_error() {
-        assert!(analyze_source("fn main() : void { let x : auto = 1 || 2; }").is_err());
-    }
+/// Analyze a stdlib `.axle` source file. Behaves like [`analyze`] except the
+/// HIR builder suppresses E0014 for implicit exception types (IOException, …)
+/// that are referenced in `throws` clauses but not declared in the same file.
+/// Call this from the `axle_stdlib` build script instead of [`analyze`].
+pub fn analyze_stdlib_module(program: &Program) -> SemanticResult<TypedProgram> {
+    let mut analyzer = Analyzer::new()?;
+    analyzer.is_stdlib_module = true;
+    analyzer.analyze(program)
 }

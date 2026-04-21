@@ -11,14 +11,17 @@ pub enum SymbolKind {
         params: Vec<AxleType>,
         return_type: Box<AxleType>,
         throws: Vec<String>,
+        is_variadic: bool,  // true if accepts variable arguments (print, println)
     },
     Struct {
         fields: Vec<(String, AxleType)>,
+        implements: Vec<String>,
     },
     Class {
         fields: Vec<(String, AxleType)>,
         methods: Vec<String>,
         base: Option<String>,
+        interfaces: Vec<String>,
     },
     Interface {
         methods: Vec<(String, Vec<AxleType>, AxleType)>,
@@ -44,6 +47,29 @@ pub struct Symbol {
     pub mutability: Mutability,
     pub is_shared: bool,
     pub is_initialized: bool,
+}
+
+impl Symbol {
+    /// Create a new declaration symbol with standard defaults.
+    ///
+    /// Declaration symbols (functions, structs, types, imports) are immutable,
+    /// non-shared, and assumed initialized at declaration.
+    pub fn new_declaration(
+        name: String,
+        kind: SymbolKind,
+        symbol_type: AxleType,
+        span: Span,
+    ) -> Self {
+        Self {
+            name,
+            kind,
+            symbol_type,
+            span,
+            mutability: Mutability::Const,
+            is_shared: false,
+            is_initialized: true,
+        }
+    }
 }
 
 /// Kind of scope
@@ -120,6 +146,15 @@ impl SymbolTable {
         Ok(())
     }
 
+    /// Define a symbol if it doesn't already exist, silently ignoring if present.
+    /// Used during Pass 3 when parameters are re-registered (already exists from Pass 2).
+    pub fn define_if_absent(&mut self, symbol: Symbol) {
+        let scope = &mut self.scopes[self.current_scope_idx];
+        if !scope.symbols.contains_key(&symbol.name) {
+            scope.symbols.insert(symbol.name.clone(), symbol);
+        }
+    }
+
     /// Lookup a symbol in current scope and parent scopes
     pub fn lookup(&self, name: &str) -> Option<Symbol> {
         let mut scope_idx = Some(self.current_scope_idx);
@@ -191,7 +226,10 @@ impl SymbolTable {
         None
     }
 
-    /// Mark a symbol as initialized, with proper error location information
+    /// Mark a symbol as initialized, with proper error location information.
+    ///
+    /// TODO(phase-05): Called by safety pass when memory safety checks are implemented.
+    #[allow(dead_code)]
     pub fn mark_initialized(&mut self, name: &str, span: Span) -> crate::SemanticResult<()> {
         let mut scope_idx = Some(self.current_scope_idx);
 

@@ -1,0 +1,4 @@
+// E0002: Calling undefined function
+fn main() : void {
+    let result : i32 = compute_something(42);
+}

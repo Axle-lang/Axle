@@ -1,0 +1,7 @@
+// E0017: Undefined namespace
+// Exercises hir_builder/expr/scoped_path.rs sentinel guard.
+fn main() : void {
+    // `Unknown::member` should emit E0017 — the namespace id falls
+    // back to TypeId(0), but only after ctx.err fires.
+    let x : i32 = Unknown::member
+}

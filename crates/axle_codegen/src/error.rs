@@ -45,6 +45,14 @@ pub enum CodegenError {
     #[error("Invalid dereference: {message}")]
     InvalidDereference { message: String, span: Span },
 
+    /// Function call returned void but value was expected in expression context.
+    #[error("Function call returned void but value expected")]
+    VoidValueExpected { span: Span },
+
+    /// Feature not yet supported in this compiler version.
+    #[error("Unsupported feature: {feature}")]
+    Unsupported { feature: String },
+
     /// Internal codegen error.
     #[error("Internal codegen error: {message}")]
     Internal { message: String },
@@ -59,10 +67,12 @@ impl CodegenError {
             | CodegenError::UndefinedFunction { span, .. }
             | CodegenError::TypeMismatch { span, .. }
             | CodegenError::InvalidMemoryOperation { span, .. }
-            | CodegenError::InvalidDereference { span, .. } => Some(*span),
+            | CodegenError::InvalidDereference { span, .. }
+            | CodegenError::VoidValueExpected { span } => Some(*span),
             CodegenError::TypeMappingError { span, .. } => *span,
             CodegenError::LlvmError { .. }
             | CodegenError::EmitError { .. }
+            | CodegenError::Unsupported { .. }
             | CodegenError::Internal { .. } => None,
         }
     }
@@ -111,6 +121,12 @@ pub fn emit_err(message: impl Into<String>) -> CodegenError {
 pub fn internal_err(message: impl Into<String>) -> CodegenError {
     CodegenError::Internal {
         message: message.into(),
+    }
+}
+
+impl From<inkwell::builder::BuilderError> for CodegenError {
+    fn from(e: inkwell::builder::BuilderError) -> Self {
+        CodegenError::LlvmError { message: e.to_string() }
     }
 }
 

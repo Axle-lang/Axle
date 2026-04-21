@@ -1,0 +1,4 @@
+// This should fail: using a symbol that was never imported or declared
+fn main() : void {
+    let result = nonexistent_function(42);
+}

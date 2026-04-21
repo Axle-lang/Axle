@@ -1,0 +1,347 @@
+//! `HirFunction` / `HirProgram` — the top-level HIR container.
+//!
+//! See audit §3.1–§3.2. `HirProgram` is the eventual replacement for
+//! the current `TypedProgram` (which today bundles an AST-muted
+//! Program with the three NodeId-keyed maps). `HirProgram` keeps
+//! each HIR item addressed by a typed id so the tree stays flat and
+//! references stay Copy.
+//!
+//! The types here are deliberately **minimal but complete**: enough
+//! to hold every kind of declaration Axle supports, but no helpers
+//! yet for AST→HIR construction. That conversion is a separate
+//! phase.
+
+use crate::ids::{FunctionId, LambdaId, LocalId, ParamId, StringId, TypeId};
+use crate::stmt::HirBlock;
+use crate::ty::HirType;
+use axle_ast::OwnershipKind;
+use axle_common::Span;
+
+/// One parameter of a function — resolved name, type, ownership, id.
+#[derive(Debug, Clone)]
+pub struct HirParameter {
+    pub id: ParamId,
+    pub name: String,
+    pub ty: HirType,
+    pub ownership: OwnershipKind,
+    pub span: Span,
+}
+
+/// One local binding introduced inside a function body.
+#[derive(Debug, Clone)]
+pub struct HirLocal {
+    pub id: LocalId,
+    pub name: String,
+    pub ty: HirType,
+    pub span: Span,
+}
+
+/// A top-level function — name, signature, body, and the locals
+/// table accumulated during HIR construction.
+#[derive(Debug, Clone)]
+pub struct HirFunction {
+    pub id: FunctionId,
+    pub name: String,
+    pub params: Vec<HirParameter>,
+    pub return_type: HirType,
+    pub body: HirBlock,
+    pub throws: Vec<HirType>,
+    pub is_async: bool,
+    pub is_native: bool,
+    /// Locals introduced in the body, addressed by `LocalId`.
+    pub locals: Vec<HirLocal>,
+    pub span: Span,
+}
+
+/// A lambda body, stored separately from the `HirExpr::Lambda(LambdaId)`
+/// reference that introduces it.
+#[derive(Debug, Clone)]
+pub struct HirLambda {
+    pub id: LambdaId,
+    pub params: Vec<HirParameter>,
+    pub return_type: HirType,
+    pub body: HirBlock,
+    pub is_async: bool,
+    pub span: Span,
+}
+
+/// One field of a struct / class layout.
+#[derive(Debug, Clone)]
+pub struct HirField {
+    pub name: String,
+    pub ty: HirType,
+    pub span: Span,
+}
+
+/// Definition of a user-defined type, addressed by [`TypeId`].
+#[derive(Debug, Clone)]
+pub enum HirTypeDef {
+    Struct {
+        name: String,
+        fields: Vec<HirField>,
+        /// Interfaces this struct implements.
+        implements: Vec<TypeId>,
+    },
+    Class {
+        name: String,
+        is_abstract: bool,
+        base: Option<TypeId>,
+        interfaces: Vec<TypeId>,
+        fields: Vec<HirField>,
+        /// Method ids on this class (bodies live as top-level
+        /// `HirFunction` entries after sema synthesis).
+        methods: Vec<FunctionId>,
+    },
+    Interface {
+        name: String,
+        /// Method signatures the interface requires.
+        methods: Vec<HirInterfaceMethod>,
+    },
+    Enum {
+        name: String,
+        variants: Vec<HirEnumVariant>,
+    },
+    /// `type Alias = Existing` — resolves to another HirType.
+    Alias {
+        name: String,
+        target: HirType,
+    },
+}
+
+/// One method signature on an `interface`.
+#[derive(Debug, Clone)]
+pub struct HirInterfaceMethod {
+    pub name: String,
+    pub params: Vec<HirParameter>,
+    pub return_type: HirType,
+    pub throws: Vec<HirType>,
+    pub span: Span,
+}
+
+/// One variant of an `enum`.
+#[derive(Debug, Clone)]
+pub struct HirEnumVariant {
+    pub name: String,
+    pub fields: Vec<HirType>,
+    pub span: Span,
+}
+
+/// Top-level HIR container — analogous to the audit's §3.1
+/// `HirProgram`. Every item is addressed by id; references are
+/// Copy-cheap indices.
+#[derive(Debug, Clone, Default)]
+pub struct HirProgram {
+    pub functions: Vec<HirFunction>,
+    pub types: Vec<(TypeId, HirTypeDef)>,
+    pub lambdas: Vec<HirLambda>,
+    /// Interned string literals addressed by `StringId`.
+    pub strings: Vec<String>,
+}
+
+impl HirProgram {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add a function and return its [`FunctionId`].
+    pub fn push_function(&mut self, mut f: HirFunction) -> FunctionId {
+        let id = FunctionId::new(self.functions.len() as u32);
+        f.id = id;
+        self.functions.push(f);
+        id
+    }
+
+    /// Add a type definition and return its [`TypeId`].
+    pub fn push_type(&mut self, def: HirTypeDef) -> TypeId {
+        let id = TypeId::new(self.types.len() as u32);
+        self.types.push((id, def));
+        id
+    }
+
+    /// Add a lambda body and return its [`LambdaId`].
+    pub fn push_lambda(&mut self, mut l: HirLambda) -> LambdaId {
+        let id = LambdaId::new(self.lambdas.len() as u32);
+        l.id = id;
+        self.lambdas.push(l);
+        id
+    }
+
+    /// Intern a string literal and return its [`StringId`]. If the
+    /// same bytes were already interned, returns the existing id —
+    /// O(n) today, sufficient for a first pass.
+    pub fn intern_string(&mut self, s: String) -> StringId {
+        if let Some(i) = self.strings.iter().position(|x| x == &s) {
+            return StringId::new(i as u32);
+        }
+        let id = StringId::new(self.strings.len() as u32);
+        self.strings.push(s);
+        id
+    }
+
+    /// Look up a function by id. Panics on out-of-range ids because
+    /// ids are always minted from the program itself.
+    pub fn function(&self, id: FunctionId) -> &HirFunction {
+        &self.functions[id.0 as usize]
+    }
+
+    /// Look up a type definition by id.
+    pub fn type_def(&self, id: TypeId) -> &HirTypeDef {
+        &self.types[id.0 as usize].1
+    }
+
+    /// Look up a lambda body by id.
+    pub fn lambda(&self, id: LambdaId) -> &HirLambda {
+        &self.lambdas[id.0 as usize]
+    }
+
+    /// Look up an interned string by id.
+    pub fn string(&self, id: StringId) -> &str {
+        &self.strings[id.0 as usize]
+    }
+
+    /// Verify structural invariants in debug builds.
+    ///
+    /// Checks that all ID vectors are dense — i.e. `functions[i].id.0 == i`
+    /// for every element. This catches off-by-one bugs in the HIR builder
+    /// allocator early, before codegen emits wrong function references.
+    ///
+    /// Called at the end of `build_hir` (sema) and could be called at the
+    /// entry of `compile_to_ir` (codegen) without runtime cost in release
+    /// builds (`#[cfg(debug_assertions)]`).
+    #[cfg(debug_assertions)]
+    pub fn assert_well_formed(&self) {
+        for (i, f) in self.functions.iter().enumerate() {
+            assert_eq!(
+                f.id.0 as usize,
+                i,
+                "FunctionId({}) at index {} — function IDs must be dense",
+                f.id.0,
+                i
+            );
+        }
+        for (i, l) in self.lambdas.iter().enumerate() {
+            assert_eq!(
+                l.id.0 as usize,
+                i,
+                "LambdaId({}) at index {} — lambda IDs must be dense",
+                l.id.0,
+                i
+            );
+        }
+        for (i, (type_id, _)) in self.types.iter().enumerate() {
+            assert_eq!(
+                type_id.0 as usize,
+                i,
+                "TypeId({}) at index {} — type IDs must be dense",
+                type_id.0,
+                i
+            );
+        }
+    }
+
+    /// Return the direct base-class `TypeId` of a class type, if any.
+    /// Returns `None` for non-class types and root classes.
+    pub fn class_base(&self, id: TypeId) -> Option<TypeId> {
+        match self.types.get(id.0 as usize)?.1 {
+            HirTypeDef::Class { base, .. } => base,
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Interface { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => None,
+        }
+    }
+
+    /// Return the `FunctionId` of the first method named `method_name`
+    /// on class `class_id`. Checks `methods` on the `Class` variant;
+    /// returns `None` if the type is not a class or has no such method.
+    pub fn method_fn_id(&self, class_id: TypeId, method_name: &str) -> Option<FunctionId> {
+        let HirTypeDef::Class { methods, .. } = &self.types.get(class_id.0 as usize)?.1 else {
+            return None;
+        };
+        methods.iter().copied().find(|&fid| {
+            self.functions
+                .get(fid.0 as usize)
+                .map(|f| f.name.ends_with(&format!(".{}", method_name)))
+                .unwrap_or(false)
+        })
+    }
+
+    /// Verify that every `FunctionId` referenced inside type definitions
+    /// points to a valid entry in `self.functions`.
+    ///
+    /// Only active in debug builds; called by the HIR builder after
+    /// construction to catch dangling references early.
+    #[cfg(debug_assertions)]
+    pub fn validate_references(&self) {
+        for (type_id, def) in &self.types {
+            if let HirTypeDef::Class { methods, .. } = def {
+                for &mid in methods {
+                    assert!(
+                        (mid.0 as usize) < self.functions.len(),
+                        "Class TypeId({}) references FunctionId({}) which is out of range \
+                         (program has {} functions)",
+                        type_id.0,
+                        mid.0,
+                        self.functions.len()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_program_construction() {
+        let p = HirProgram::new();
+        assert!(p.functions.is_empty());
+        assert!(p.types.is_empty());
+        assert!(p.lambdas.is_empty());
+    }
+
+    #[test]
+    fn push_function_assigns_id() {
+        let mut p = HirProgram::new();
+        let f = HirFunction {
+            id: FunctionId::new(999), // will be overwritten
+            name: "main".into(),
+            params: Vec::new(),
+            return_type: HirType::Unit,
+            body: HirBlock::empty(Span::dummy()),
+            throws: Vec::new(),
+            is_async: false,
+            is_native: false,
+            locals: Vec::new(),
+            span: Span::dummy(),
+        };
+        let id = p.push_function(f);
+        assert_eq!(id, FunctionId::new(0));
+        assert_eq!(p.function(id).name, "main");
+    }
+
+    #[test]
+    fn intern_string_dedupes() {
+        let mut p = HirProgram::new();
+        let a = p.intern_string("hello".into());
+        let b = p.intern_string("hello".into());
+        let c = p.intern_string("world".into());
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert_eq!(p.string(a), "hello");
+        assert_eq!(p.string(c), "world");
+    }
+
+    #[test]
+    fn push_type_assigns_id() {
+        let mut p = HirProgram::new();
+        let id = p.push_type(HirTypeDef::Alias {
+            name: "Int".into(),
+            target: HirType::I32,
+        });
+        assert_eq!(id, TypeId::new(0));
+        assert!(matches!(p.type_def(id), HirTypeDef::Alias { .. }));
+    }
+}

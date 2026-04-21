@@ -1,0 +1,199 @@
+//! AST statement → HIR statement conversion dispatcher.
+//!
+//! Per audit §5.1, every `StatementKind` variant routes to a
+//! dedicated thematic module. Variants not yet implemented fall
+//! through to [`error_placeholder`] which produces an
+//! `HirStmtKind::Expression(HirExpr::Error)` so the surrounding
+//! block can still be walked.
+
+pub mod block;
+pub mod exceptions;
+pub mod if_stmt;
+pub mod loops;
+pub mod misc;
+pub mod return_stmt;
+pub mod switch;
+pub mod var_decl;
+
+use super::ctx::SemaCtx;
+use super::expr;
+use axle_ast::{Statement as AstStatement, StatementKind};
+use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType};
+
+/// Convert an AST statement to its HIR counterpart.
+pub fn convert_statement(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirStmt {
+    match &stmt.kind {
+        StatementKind::VariableDecl(decl) => var_decl::check(ctx, decl, stmt.span),
+
+        StatementKind::Expression(e) => {
+            let hir = expr::convert_expression(ctx, e);
+            HirStmt::new(HirStmtKind::Expression(hir), stmt.span)
+        }
+
+        StatementKind::Return(opt) => return_stmt::check(ctx, opt.as_ref(), stmt.span),
+
+        StatementKind::Break => HirStmt::new(HirStmtKind::Break, stmt.span),
+        StatementKind::Continue => HirStmt::new(HirStmtKind::Continue, stmt.span),
+
+        StatementKind::Block(b) => {
+            let hb = block::convert(ctx, b);
+            HirStmt::new(HirStmtKind::Block(hb), stmt.span)
+        }
+
+        StatementKind::If {
+            condition,
+            then_block,
+            else_block,
+            else_if,
+        } => if_stmt::check(
+            ctx,
+            condition,
+            then_block,
+            else_block.as_ref(),
+            else_if.as_deref(),
+            stmt.span,
+        ),
+
+        StatementKind::While { condition, body } => {
+            loops::while_stmt(ctx, condition, body, stmt.span)
+        }
+        StatementKind::DoWhile { body, condition } => {
+            loops::do_while(ctx, body, condition, stmt.span)
+        }
+        StatementKind::ForLoop {
+            init,
+            condition,
+            update,
+            body,
+        } => loops::for_loop(
+            ctx,
+            init.as_deref(),
+            condition.as_ref(),
+            update.as_ref(),
+            body,
+            stmt.span,
+        ),
+        StatementKind::ForOf {
+            pattern,
+            iterable,
+            body,
+        } => loops::for_of(ctx, pattern, iterable, body, stmt.span),
+        StatementKind::ForIn {
+            pattern,
+            iterable,
+            body,
+        } => loops::for_in(ctx, pattern, iterable, body, stmt.span),
+
+        StatementKind::Switch {
+            value,
+            cases,
+            default,
+        } => switch::check(ctx, value, cases, default.as_ref(), stmt.span),
+
+        StatementKind::Throw(e) => exceptions::throw(ctx, e, stmt.span),
+        StatementKind::TryCatch {
+            try_block,
+            catches,
+        } => exceptions::try_catch(ctx, try_block, catches, stmt.span),
+        StatementKind::TryResources { resources, body } => {
+            exceptions::try_resources(ctx, resources, body, stmt.span)
+        }
+
+        StatementKind::Synchronized { lock, body } => {
+            misc::synchronized(ctx, lock.as_deref(), body, stmt.span)
+        }
+        StatementKind::Defer(inner) => misc::defer(ctx, inner, stmt.span),
+        StatementKind::Free(e) => misc::free(ctx, e, stmt.span),
+        StatementKind::SuperCall { args } => misc::super_call(ctx, args, stmt.span),
+        StatementKind::Unset(name) => misc::unset(ctx, name, stmt.span),
+
+        // Nested declaration — MVP: register a nested `fn name()` in
+        // `imports_by_name` so a subsequent `name(…)` inside the
+        // enclosing body resolves to `HirCallTarget::Import`
+        // (link-time placeholder). The actual body isn't lowered yet
+        // — a real `NestedItemRef` will come in a follow-up.
+        StatementKind::Declaration(decl) => {
+            if let axle_ast::DeclarationKind::Function(f) = &decl.kind {
+                ctx.imports_by_name.insert(f.name.clone(), f.name.clone());
+            }
+            error_placeholder(ctx, stmt)
+        }
+    }
+}
+
+/// Emit a statement whose payload is `HirExpr::Error`. Used for
+/// variants that have not been wired yet.
+pub(super) fn error_placeholder(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirStmt {
+    let err = HirExpr::error(ctx.alloc_hir_node_id(), stmt.span, HirType::Unit);
+    HirStmt::new(HirStmtKind::Expression(err), stmt.span)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::{Expression, ExpressionKind};
+    use axle_common::{NodeId, Span};
+    use axle_hir::HirExprKind;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn int_stmt(v: i64) -> AstStatement {
+        AstStatement::new(
+            StatementKind::Expression(Expression::new(
+                ExpressionKind::IntLiteral(v),
+                sp(),
+                NodeId::new(0),
+            )),
+            sp(),
+            NodeId::new(0),
+        )
+    }
+
+    #[test]
+    fn expression_stmt_routes_to_expression_kind() {
+        let mut ctx = SemaCtx::new();
+        let hir = convert_statement(&mut ctx, &int_stmt(7));
+        let HirStmtKind::Expression(e) = hir.kind else {
+            panic!("expected Expression");
+        };
+        assert!(matches!(e.kind, HirExprKind::IntLiteral(7)));
+    }
+
+    #[test]
+    fn break_continue_are_mapped_directly() {
+        let mut ctx = SemaCtx::new();
+        let br = AstStatement::new(StatementKind::Break, sp(), NodeId::new(0));
+        let co = AstStatement::new(StatementKind::Continue, sp(), NodeId::new(0));
+        assert!(matches!(
+            convert_statement(&mut ctx, &br).kind,
+            HirStmtKind::Break
+        ));
+        assert!(matches!(
+            convert_statement(&mut ctx, &co).kind,
+            HirStmtKind::Continue
+        ));
+    }
+
+    #[test]
+    fn nested_declaration_falls_through_to_error_until_p8d() {
+        use axle_ast::declaration::{Declaration, DeclarationKind};
+        let mut ctx = SemaCtx::new();
+        let decl = Declaration::new(
+            DeclarationKind::ExportList(vec![]),
+            sp(),
+            NodeId::new(0),
+        );
+        let stmt = AstStatement::new(
+            StatementKind::Declaration(decl),
+            sp(),
+            NodeId::new(0),
+        );
+        let hir = convert_statement(&mut ctx, &stmt);
+        let HirStmtKind::Expression(e) = hir.kind else {
+            panic!("expected placeholder Expression");
+        };
+        assert!(matches!(e.kind, HirExprKind::Error));
+    }
+}

@@ -17,6 +17,16 @@ pub enum Pattern {
 
     /// Wildcard: _ (matches all, no binding)
     Wildcard,
+
+    /// Or-pattern: Pat1 | Pat2
+    Or(Vec<Pattern>),
+
+    /// Range pattern: 1..=10 (inclusive) or 1..10 (exclusive)
+    Range {
+        start: Expression,
+        end: Expression,
+        inclusive: bool,
+    },
 }
 
 /// Patterns for for-in and for-of loops.
@@ -33,7 +43,7 @@ pub enum ForPattern {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_common::Span;
+    use axle_common::{NodeId, Span};
 
     #[test]
     fn test_pattern_binding() {
@@ -61,6 +71,7 @@ mod tests {
         let expr = Expression::new(
             crate::expression::ExpressionKind::IntLiteral(42),
             Span::new(0, 2),
+        NodeId::new(0),
         );
         let pattern = Pattern::Literal(expr);
         assert!(matches!(pattern, Pattern::Literal(_)));

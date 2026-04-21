@@ -1,0 +1,24 @@
+// Simple test file to verify module files parse and compile
+fn add(a: i32, b: i32) : i32 {
+    return a + b;
+}
+
+fn multiply(x: i32, y: i32) : i32 {
+    return x * y;
+}
+
+fn greet(name: string) : string {
+    return "Hello, " + name;
+}
+
+fn is_even(n: i32) : boolean {
+    return n % 2 == 0;
+}
+
+fn main() : void {
+    let result1 : i32 = add(5, 3);
+    let result2 : i32 = multiply(4, 7);
+    let message : string = greet("Alice");
+    let check : boolean = is_even(10);
+    println("Simple integration test passed");
+}

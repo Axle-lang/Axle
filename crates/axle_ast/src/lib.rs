@@ -14,7 +14,7 @@ pub mod visitor;
 // Re-export commonly used types
 pub use axle_common::{NodeId, Span};
 // Single source of truth: axle_lexer defines tokens, axle_ast re-exports them
-pub use axle_lexer::{tokenize, LexError, SpannedToken, Token};
+pub use axle_lexer::{tokenize, tokenize_with_source, LexError, SpannedToken, Token};
 pub use declaration::{
     Annotation, AnnotationArg, ClassDecl, ClassMember, ConstructorDecl, Declaration,
     DeclarationKind, EnumDecl, EnumVariant, ExportItem, FunctionDecl, GenericParam, ImplBlockDecl,

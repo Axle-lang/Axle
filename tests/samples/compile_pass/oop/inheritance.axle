@@ -16,7 +16,7 @@ impl Animal {
 }
 
 // Derived class (MVP: super calls deferred)
-class Dog : Animal {
+class Dog extends Animal {
     breed: string,
 }
 

@@ -1,0 +1,21 @@
+// Test: `synchronized (lock) { ... }` emits axle_mutex_lock/unlock
+// around the body. Audit V4 §18 Phase H.4.
+//
+// The MVP runtime is advisory (counts acquires without blocking);
+// this sample proves sema + codegen accept the construct.
+
+class Guard {
+    tag: i32,
+
+    constructor(t: i32) {
+        this.tag = t
+    }
+}
+
+fn main() : void {
+    let g : Guard = new Guard(42)
+    synchronized (g) {
+        println("inside critical section")
+    }
+    println("done")
+}

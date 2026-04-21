@@ -32,9 +32,11 @@ impl Parser {
         }
     }
 
-    /// Parse TypeScript-like `let name [: type] [= value]` shorthand declaration.
-    /// Much simpler than the official syntax — no modifiers, always mutable, always unshared.
+    /// Parse `let name [: type] [= value]` mutable variable declaration.
+    /// `let x = value` declares a mutable variable. Use `const x = value` for immutable.
     pub(crate) fn parse_let_decl(&mut self, start: Span) -> Result<VariableDecl, ParseError> {
+        // `let x` = mutable; `const x` = immutable
+        let is_mut = self.match_token(&Token::Mut);
         let name = self.expect_identifier()?;
 
         // Type annotation is optional; can be inferred from initializer
@@ -54,7 +56,8 @@ impl Parser {
             name,
             var_type,
             initializer,
-            mutability: Mutability::Mutable,
+            mutability: Mutability::Mutable, // `let` = mutable; `const` = immutable
+
             is_shared: false,
             is_atomic: false,
             is_volatile: false,

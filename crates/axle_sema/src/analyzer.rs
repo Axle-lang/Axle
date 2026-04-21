@@ -1,142 +1,127 @@
 //! Semantic analyzer module dispatcher.
 //!
-//! Coordinator that runs four passes of semantic analysis:
-//! - Pass 1: Declaration collection (declarations module)
-//! - Pass 2: Type checking (type_check module)
-//! - Pass 3: Type inference (type_infer module)
-//! - Pass 4: Exception checking (type_infer module)
+//! Audit V4 §18 Phase G.6 final state — only the HIR-first pipeline
+//! remains:
+//!
+//! 1. **Pass 1** — `pass1_declare::collect_declarations` populates the
+//!    global `SymbolTable` with every top-level declaration. This is the
+//!    only pre-HIR pass still required: the HIR builder's name resolver
+//!    starts from a populated symbol table.
+//! 2. **HIR builder** — `hir_builder::build_hir[_with_stdlib]` lowers
+//!    the AST into typed HIR, running `escape::promote_stack_allocations`,
+//!    `type_check` (E0001 / E0008 / E0009 / E0013 / bool-condition /
+//!    return-type mismatch), `ownership_check` (E0280/E0281/E0282),
+//!    and `exception_check` (E0005) inline. Arity, init-type, operand-
+//!    type and break/continue diagnostics live inside the individual
+//!    expression and statement lowerers.
+//!
+//! All of pass2/pass3/pass4/pass5 (~2 900 legacy lines) have retired;
+//! their diagnostics are now emitted from the HIR walkers.
 
-#[path = "analyzer/declarations.rs"]
-pub mod declarations;
-#[path = "analyzer/messages.rs"]
-pub mod messages;
-#[path = "analyzer/type_check.rs"]
-pub mod type_check;
-#[path = "analyzer/type_infer.rs"]
-pub mod type_infer;
+#[path = "analyzer/builtins.rs"]
+pub mod builtins;
+#[path = "analyzer/imports.rs"]
+pub mod imports;
+#[path = "analyzer/pass1_declare.rs"]
+pub mod pass1_declare;
 
-use crate::{
-    NodeKey, SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable, TypedProgram,
-};
-use axle_ast::{AxleType, Mutability, Program};
-use axle_common::abi::fn_name;
-use std::collections::HashMap;
+use crate::{SemanticError, SemanticResult, SymbolTable, TypedProgram};
+use axle_ast::Program;
 
 /// Semantic analyzer for the Axle compiler.
 ///
-/// Performs four passes of semantic analysis:
-/// 1. Declaration collection: gather all top-level declarations
-/// 2. Type checking: verify type consistency
-/// 3. Type inference: infer types for untyped declarations (`auto x = expr`)
-/// 4. Exception checking: validate exception handling (currently a no-op stub)
-///
-/// Errors are accumulated across passes so multiple diagnostics can be
-/// reported in a single compilation attempt. Call [`Analyzer::analyze`] to
-/// run all passes and obtain a [`TypedProgram`] or the accumulated errors.
+/// The legacy 6-pass pipeline has retired. `Analyzer` now simply
+/// builds the global `SymbolTable` (pass 1) and hands the AST over
+/// to `hir_builder`, which produces the typed HIR alongside every
+/// residual semantic diagnostic.
 pub struct Analyzer {
     pub(crate) symbol_table: SymbolTable,
-    /// Maps each visited expression node (by span start offset) to its inferred type.
-    pub(crate) type_map: HashMap<NodeKey, AxleType>,
     pub(crate) errors: Vec<SemanticError>,
-    /// Return type of the function currently being type-checked, or `None` at
-    /// global scope.
-    pub(crate) current_function_return_type: Option<AxleType>,
+    /// Caller-supplied stdlib metadata (audit §6.4 / §10). Used by
+    /// `collect_stdlib_import` to validate `import X from "std/foo"`.
+    pub(crate) stdlib_meta: Option<axle_hir::stdlib_metadata::StdlibMetadata>,
+    /// True when compiling a stdlib `.axle` source file. Suppresses
+    /// E0014 in the HIR builder for exception types implicitly declared
+    /// in stdlib modules (e.g. `IOException`). User code always has
+    /// this false.
+    pub(crate) is_stdlib_module: bool,
 }
 
 impl Analyzer {
     /// Create a new analyzer with built-in functions pre-registered.
     ///
-    /// Registers the `print` built-in into the global scope. This is the only
-    /// place where a define error would be catastrophic and impossible to handle
-    /// gracefully — the global scope is always empty at construction, so a
-    /// duplicate cannot occur. Any failure here is a programming error, not a
-    /// user error.
-    pub fn new() -> Self {
+    /// # Errors
+    /// Returns accumulated [`SemanticError`]s if built-in registration
+    /// fails. A construction-time failure would indicate a compiler
+    /// bug (duplicate builtin names); surfaced through [`SemanticResult`]
+    /// so [`crate::analyze`] reports it through the normal diagnostic
+    /// channel rather than panicking.
+    pub fn new() -> SemanticResult<Self> {
         let mut symbol_table = SymbolTable::new();
-        Self::register_builtins(&mut symbol_table);
-        Self {
+        self::builtins::register_builtins(&mut symbol_table)?;
+        Ok(Self {
             symbol_table,
-            type_map: HashMap::new(),
             errors: Vec::new(),
-            current_function_return_type: None,
-        }
-    }
-
-    /// Register built-in functions into a freshly created global scope.
-    ///
-    /// # Panics
-    /// Panics only if two built-ins share the same name, which is a
-    /// compile-time programming error in this module, not a user error.
-    fn register_builtins(symbol_table: &mut SymbolTable) {
-        let builtins: &[(&str, Vec<AxleType>, AxleType)] = &[
-            // I/O
-            (fn_name::PRINT, vec![AxleType::Inferred], AxleType::Void),
-            (fn_name::PRINTLN, vec![AxleType::Inferred], AxleType::Void),
-            // System
-            (fn_name::EXIT, vec![AxleType::I32], AxleType::Void),
-            (fn_name::SLEEP, vec![AxleType::I64], AxleType::Void),
-            (fn_name::NOW, vec![], AxleType::I64),
-        ];
-
-        for (name, params, return_type) in builtins {
-            let symbol = Symbol {
-                name: (*name).to_string(),
-                kind: SymbolKind::Function {
-                    params: params.clone(),
-                    return_type: Box::new(return_type.clone()),
-                    throws: vec![],
-                },
-                symbol_type: AxleType::Void,
-                span: axle_ast::Span::new(0, 0),
-                mutability: Mutability::Const,
-                is_shared: false,
-                is_initialized: true,
-            };
-            // Panic is acceptable here: duplicate built-in names are a
-            // programming error in this file, caught immediately in tests.
-            symbol_table.define(symbol).unwrap_or_else(|_| {
-                panic!(
-                    "Built-in '{}' registered twice — fix register_builtins()",
-                    name
-                )
-            });
-        }
+            stdlib_meta: None,
+            is_stdlib_module: false,
+        })
     }
 
     /// Perform complete semantic analysis on a program.
     ///
-    /// Runs four passes in order:
-    /// 1. Declaration collection — all top-level symbols registered
-    /// 2. Type checking — statement and expression types verified
-    /// 3. Type inference — `auto` variable types resolved (stub, phase 05)
-    /// 4. Exception checking — throw/catch consistency (stub, phase 05)
+    /// Runs pass 1 (declaration collection), then the HIR builder.
+    /// The HIR builder performs every type / ownership / exception
+    /// diagnostic.
     ///
     /// # Errors
-    /// Returns all accumulated [`SemanticError`]s if any pass produced errors.
-    /// Errors from different passes can be returned together.
+    /// Returns every accumulated [`SemanticError`] from pass 1 or
+    /// the HIR builder.
     pub fn analyze(&mut self, program: &Program) -> SemanticResult<TypedProgram> {
-        self.collect_declarations(program)?;
-        self.check_types(program)?;
-        self.infer_types(program)?;
-        self.check_exceptions(program)?;
-
-        if self.errors.is_empty() {
-            // Clone is required: program is borrowed from the caller and must
-            // remain valid independently; type_map is moved out to avoid a
-            // second allocation.
-            Ok(TypedProgram {
-                program: program.clone(),
-                type_map: std::mem::take(&mut self.type_map),
-            })
-        } else {
-            Err(std::mem::take(&mut self.errors))
-        }
+        self.analyze_inner(program, None)
     }
-}
 
-impl Default for Analyzer {
-    fn default() -> Self {
-        Self::new()
+    /// Like [`Self::analyze`] but the HIR builder runs against the
+    /// supplied stdlib metadata instead of the inline fallback
+    /// (audit §6.4). Invoked from `axle_cli` once it
+    /// `include_bytes!`s the real `stdlib_meta.bin`.
+    pub fn analyze_with_stdlib(
+        &mut self,
+        program: &Program,
+        metadata: axle_hir::stdlib_metadata::StdlibMetadata,
+    ) -> SemanticResult<TypedProgram> {
+        self.analyze_inner(program, Some(metadata))
+    }
+
+    fn analyze_inner(
+        &mut self,
+        program: &Program,
+        metadata: Option<axle_hir::stdlib_metadata::StdlibMetadata>,
+    ) -> SemanticResult<TypedProgram> {
+        if let Some(ref m) = metadata {
+            self.stdlib_meta = Some(m.clone());
+        }
+
+        self.collect_declarations(program)?;
+
+        if !self.errors.is_empty() {
+            return Err(std::mem::take(&mut self.errors));
+        }
+
+        let hir_result = if self.is_stdlib_module {
+            match &self.stdlib_meta {
+                Some(m) => crate::hir_builder::build_hir_for_stdlib_with_metadata(program, m),
+                None => crate::hir_builder::build_hir_for_stdlib(program),
+            }
+        } else {
+            match &self.stdlib_meta {
+                Some(m) => crate::hir_builder::build_hir_with_stdlib(program, m),
+                None => crate::hir_builder::build_hir(program),
+            }
+        };
+        match hir_result {
+            Ok(hir) => Ok(TypedProgram::new(program.clone()).with_hir(hir)),
+            Err(errors) => Err(errors),
+        }
     }
 }
 
@@ -146,6 +131,189 @@ mod tests {
 
     #[test]
     fn test_analyzer_creation() {
-        let _analyzer = Analyzer::new();
+        let _analyzer = Analyzer::new().expect("builtin registration must succeed");
+    }
+
+    #[test]
+    fn analyze_populates_hir_types_and_resolves_call_targets() {
+        use axle_ast::declaration::{
+            Declaration, DeclarationKind, FunctionDecl, StructDecl, StructField, Visibility,
+        };
+        use axle_ast::expression::{Expression, ExpressionKind};
+        use axle_ast::statement::{Block, Statement, StatementKind};
+        use axle_ast::types::AxleType;
+        use axle_ast::Mutability;
+        use axle_common::{NodeId, Span};
+        use axle_hir::{HirCallTarget, HirExprKind, HirTypeDef};
+
+        let sp = || Span::new(0, 1);
+
+        let struct_decl = StructDecl {
+            name: "Point".into(),
+            fields: vec![
+                StructField {
+                    name: "x".into(),
+                    field_type: AxleType::I32,
+                    annotations: vec![],
+                    visibility: Visibility::Public,
+                    is_shared: false,
+                    mutability: Mutability::Mutable,
+                    is_volatile: false,
+                    span: sp(),
+                },
+                StructField {
+                    name: "y".into(),
+                    field_type: AxleType::I32,
+                    annotations: vec![],
+                    visibility: Visibility::Public,
+                    is_shared: false,
+                    mutability: Mutability::Mutable,
+                    is_volatile: false,
+                    span: sp(),
+                },
+            ],
+            methods: vec![],
+            generic_params: vec![],
+            implements: vec![],
+        };
+        let helper_fn = FunctionDecl {
+            name: "helper".into(),
+            params: vec![],
+            return_type: AxleType::I64,
+            body: Block::new(
+                vec![Statement::new(
+                    StatementKind::Return(Some(Expression::new(
+                        ExpressionKind::IntLiteral(0),
+                        sp(),
+                        NodeId::new(0),
+                    ))),
+                    sp(),
+                    NodeId::new(0),
+                )],
+                sp(),
+            ),
+            throws: vec![],
+            is_synchronized: false,
+            is_async: false,
+            is_native: false,
+            generic_params: vec![],
+        };
+        let call = Expression::new(
+            ExpressionKind::FunctionCall {
+                callee: Box::new(Expression::new(
+                    ExpressionKind::Identifier("helper".into()),
+                    sp(),
+                    NodeId::new(0),
+                )),
+                args: vec![],
+                generic_args: vec![],
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let main_fn = FunctionDecl {
+            name: "main".into(),
+            params: vec![],
+            return_type: AxleType::I32,
+            body: Block::new(
+                vec![
+                    Statement::new(StatementKind::Expression(call), sp(), NodeId::new(0)),
+                    Statement::new(
+                        StatementKind::Return(Some(Expression::new(
+                            ExpressionKind::IntLiteral(0),
+                            sp(),
+                            NodeId::new(0),
+                        ))),
+                        sp(),
+                        NodeId::new(0),
+                    ),
+                ],
+                sp(),
+            ),
+            throws: vec![],
+            is_synchronized: false,
+            is_async: false,
+            is_native: false,
+            generic_params: vec![],
+        };
+        let program = Program::new(
+            vec![
+                Declaration::new(DeclarationKind::Struct(struct_decl), sp(), NodeId::new(0)),
+                Declaration::new(DeclarationKind::Function(helper_fn), sp(), NodeId::new(0)),
+                Declaration::new(DeclarationKind::Function(main_fn), sp(), NodeId::new(0)),
+            ],
+            sp(),
+        );
+
+        let mut analyzer = Analyzer::new().unwrap();
+        let tp = analyzer.analyze(&program).expect("analyze should succeed");
+        let hir = tp.hir.as_ref().expect("HIR must be attached");
+
+        assert_eq!(hir.types.len(), 1);
+        let (_, def) = &hir.types[0];
+        let HirTypeDef::Struct { name, fields, .. } = def else {
+            panic!("expected Struct def");
+        };
+        assert_eq!(name, "Point");
+        assert_eq!(fields.len(), 2);
+
+        assert_eq!(hir.functions.len(), 2);
+        let main = hir.functions.iter().find(|f| f.name == "main").unwrap();
+        let helper_id = hir.functions.iter().find(|f| f.name == "helper").unwrap().id;
+
+        let first = &main.body.stmts[0];
+        let axle_hir::HirStmtKind::Expression(e) = &first.kind else {
+            panic!();
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            panic!();
+        };
+        let HirCallTarget::Function(fid) = &c.target else {
+            panic!();
+        };
+        assert_eq!(*fid, helper_id);
+        assert_eq!(e.ty, axle_hir::HirType::I64);
+    }
+
+    #[test]
+    fn analyze_attaches_hir_for_simple_program() {
+        use axle_ast::declaration::{Declaration, DeclarationKind, FunctionDecl};
+        use axle_ast::expression::{Expression, ExpressionKind};
+        use axle_ast::statement::{Block, Statement, StatementKind};
+        use axle_ast::types::AxleType;
+        use axle_common::{NodeId, Span};
+
+        let sp = || Span::new(0, 1);
+        let body = Block::new(
+            vec![Statement::new(
+                StatementKind::Return(Some(Expression::new(
+                    ExpressionKind::IntLiteral(0),
+                    sp(),
+                    NodeId::new(0),
+                ))),
+                sp(),
+                NodeId::new(0),
+            )],
+            sp(),
+        );
+        let func = FunctionDecl {
+            name: "main".into(),
+            params: vec![],
+            return_type: AxleType::I32,
+            body,
+            throws: vec![],
+            is_synchronized: false,
+            is_async: false,
+            is_native: false,
+            generic_params: vec![],
+        };
+        let decl = Declaration::new(DeclarationKind::Function(func), sp(), NodeId::new(0));
+        let program = Program::new(vec![decl], sp());
+
+        let mut analyzer = Analyzer::new().unwrap();
+        let tp = analyzer.analyze(&program).expect("analyze should succeed");
+        let hir = tp.hir.as_ref().expect("HIR must be attached");
+        assert_eq!(hir.functions.len(), 1);
+        assert_eq!(hir.functions[0].name, "main");
     }
 }

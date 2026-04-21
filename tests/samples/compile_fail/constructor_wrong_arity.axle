@@ -1,0 +1,11 @@
+// Constructor arity mismatch: `new Counter(1, 2, 3)` but ctor takes 1 arg.
+class Counter {
+    value : i32,
+    constructor(initial : i32) {
+        this.value = initial;
+    }
+}
+
+fn main() : void {
+    let c : Counter = new Counter(1, 2, 3);
+}

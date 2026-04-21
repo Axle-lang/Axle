@@ -9,9 +9,19 @@ impl NodeId {
         NodeId(id)
     }
 
+    /// Sentinel value for synthetic/placeholder nodes (tests and codegen-generated nodes).
+    pub fn synthetic() -> NodeId {
+        NodeId(u32::MAX)
+    }
+
     /// Extract the raw numeric value.
     pub fn raw(&self) -> u32 {
         self.0
+    }
+
+    /// Returns true if this is a synthetic placeholder node.
+    pub fn is_synthetic(&self) -> bool {
+        self.0 == u32::MAX
     }
 }
 

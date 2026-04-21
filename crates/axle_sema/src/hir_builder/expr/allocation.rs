@@ -1,0 +1,246 @@
+//! Heap / arena / stack allocation expressions: `new`, `malloc`,
+//! arena-allocated constructors, and struct literals.
+//!
+//! These variants decide **where** a value is stored. The AST has
+//! already tagged which flavour by the syntactic form; HIR keeps
+//! the distinction in its variant (`HeapAlloc`, `ArenaAlloc`,
+//! `MallocArray`, `StructInit`) so later passes can reason about
+//! ownership directly from the HIR shape.
+//!
+//! As with calls, the `TypeId` for the allocated type is a
+//! placeholder until the type table on `HirProgram` is populated —
+//! the children of the expression are still walked so their type
+//! info propagates.
+
+use super::super::ctx::SemaCtx;
+use super::super::types::resolve_type;
+use super::convert_expression;
+use crate::error::SemanticError;
+use axle_ast::expression::FieldInit;
+use axle_ast::types::AxleType;
+use axle_ast::Expression as AstExpression;
+use axle_common::Span;
+use axle_hir::{
+    naming, ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirFieldInit,
+    HirStructInit, HirType,
+};
+#[cfg(test)]
+use axle_hir::TypeId;
+
+/// `new ClassName(args)` → heap-allocated object with a known type.
+pub fn new_expr(
+    ctx: &mut SemaCtx,
+    class_name: &str,
+    args: &[AstExpression],
+    span: Span,
+) -> HirExpr {
+    let Some(ty_id) = ctx.lookup_type_or_err(class_name, span) else {
+        ctx.walk_args_for_errors(args);
+        return ctx.make_error(span, HirType::Unit);
+    };
+    let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    check_ctor_signature(ctx, class_name, &hir_args, span);
+    ctx.make_expr(
+        span,
+        HirType::HeapOwned(Box::new(HirType::User(ty_id))),
+        HirExprKind::HeapAlloc(HirAllocation { ty: ty_id, args: hir_args }),
+    )
+}
+
+/// Validate `new Class(args)` against the class's constructor signature.
+///
+/// The constructor lives as a top-level `HirFunction` named
+/// `Class::__ctor` after synthesis (`naming::ctor_of`). Its first
+/// parameter is the receiver `this`, which `new Class(…)` supplies
+/// implicitly — the user's arg count compares against
+/// `params.len() - 1`. No-op if the ctor hasn't been registered yet
+/// (forward reference / parameterless default).
+fn check_ctor_signature(ctx: &mut SemaCtx, class_name: &str, args: &[HirExpr], span: Span) {
+    let ctor_name = naming::ctor_of(class_name);
+    let Some(fid) = ctx.functions_by_name.get(&ctor_name).copied() else {
+        return;
+    };
+    let Some(func) = ctx.program.functions.get(fid.0 as usize) else {
+        return;
+    };
+    // `params[0]` is the implicit receiver; user supplies the rest.
+    let expected = func.params.len().saturating_sub(1);
+    let found = args.len();
+    if expected != found {
+        ctx.err(SemanticError::wrong_argument_count(expected, found, span));
+    }
+}
+
+/// Compiler-inserted arena allocation (pass 5 decides to keep an
+/// object stack-local in its arena).
+pub fn arena_allocate(
+    ctx: &mut SemaCtx,
+    class_name: &str,
+    args: &[AstExpression],
+    span: Span,
+) -> HirExpr {
+    let Some(ty_id) = ctx.lookup_type_or_err(class_name, span) else {
+        ctx.walk_args_for_errors(args);
+        return ctx.make_error(span, HirType::Unit);
+    };
+    let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    ctx.make_expr(
+        span,
+        HirType::ArenaRef(Box::new(HirType::User(ty_id)), ArenaId::new(0)),
+        HirExprKind::ArenaAlloc(HirArenaAllocation { ty: ty_id, args: hir_args, arena: ArenaId::new(0) }),
+    )
+}
+
+/// `malloc<T>(count)` — typed-count array allocation on the heap.
+pub fn malloc(
+    ctx: &mut SemaCtx,
+    target: &AxleType,
+    count: &AstExpression,
+    span: Span,
+) -> HirExpr {
+    let elem = resolve_type(ctx, target, span);
+    let count_hir = convert_expression(ctx, count);
+    // The count is the number of elements — it must be integer.
+    // Floats / strings / objects / null land here as hard errors
+    // (legacy pass2_resolution::expr_malloc).
+    if !count_hir.ty.is_integer() && !matches!(count_hir.ty, HirType::Unit) {
+        ctx.err(SemanticError::type_mismatch(
+            format!(
+                "malloc count must be an integer, got {:?}",
+                count_hir.ty
+            ),
+            count_hir.span,
+        ));
+    }
+    ctx.make_expr(
+        span,
+        HirType::HeapOwned(Box::new(elem.clone())),
+        HirExprKind::MallocArray(axle_hir::HirMallocArray { elem, count: Box::new(count_hir) }),
+    )
+}
+
+/// `StructName { field: value, ... }` — struct literal.
+pub fn struct_init(
+    ctx: &mut SemaCtx,
+    name: &str,
+    fields: &[FieldInit],
+    span: Span,
+) -> HirExpr {
+    let Some(ty_id) = ctx.lookup_type_or_err(name, span) else {
+        for f in fields {
+            let _ = convert_expression(ctx, &f.value);
+        }
+        return ctx.make_error(span, HirType::Unit);
+    };
+    let hir_fields = fields
+        .iter()
+        .enumerate()
+        .map(|(i, f)| HirFieldInit {
+            index: i as u32,
+            value: convert_expression(ctx, &f.value),
+            span: f.span,
+        })
+        .collect();
+    ctx.make_expr(span, HirType::User(ty_id), HirExprKind::StructInit(HirStructInit {
+        ty: ty_id,
+        fields: hir_fields,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_ast::{Expression, ExpressionKind, NodeId};
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn int(v: i64) -> Expression {
+        Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
+    }
+
+    #[test]
+    fn new_emits_heap_alloc() {
+        let mut ctx = SemaCtx::new();
+        let point_id = TypeId::new(0);
+        ctx.types_by_name.insert("Point".into(), point_id);
+        let e = new_expr(&mut ctx, "Point", &[int(1), int(2)], sp());
+        let HirExprKind::HeapAlloc(alloc) = e.kind else {
+            panic!("expected HeapAlloc node");
+        };
+        assert_eq!(alloc.ty, point_id);
+        assert_eq!(alloc.args.len(), 2);
+        assert!(ctx.errors.is_empty());
+    }
+
+    #[test]
+    fn new_emits_error_for_unknown_type() {
+        let mut ctx = SemaCtx::new();
+        let e = new_expr(&mut ctx, "Ghost", &[int(1)], sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1);
+    }
+
+    #[test]
+    fn malloc_wraps_elem_type_in_heap_owned() {
+        let mut ctx = SemaCtx::new();
+        let e = malloc(&mut ctx, &AxleType::I32, &int(10), sp());
+        assert_eq!(e.ty, HirType::HeapOwned(Box::new(HirType::I32)));
+        let HirExprKind::MallocArray(m) = e.kind else {
+            panic!();
+        };
+        assert_eq!(m.elem, HirType::I32);
+    }
+
+    #[test]
+    fn struct_init_indexes_fields_in_order() {
+        let mut ctx = SemaCtx::new();
+        ctx.types_by_name.insert("Point".into(), TypeId::new(0));
+        let fields = vec![
+            FieldInit {
+                name: "x".into(),
+                value: int(1),
+                span: sp(),
+            },
+            FieldInit {
+                name: "y".into(),
+                value: int(2),
+                span: sp(),
+            },
+        ];
+        let e = struct_init(&mut ctx, "Point", &fields, sp());
+        let HirExprKind::StructInit(s) = e.kind else {
+            panic!("expected StructInit node");
+        };
+        assert_eq!(s.fields[0].index, 0);
+        assert_eq!(s.fields[1].index, 1);
+        assert!(ctx.errors.is_empty());
+    }
+
+    #[test]
+    fn struct_init_emits_error_for_unknown_type() {
+        let mut ctx = SemaCtx::new();
+        let fields = vec![FieldInit { name: "x".into(), value: int(1), span: sp() }];
+        let e = struct_init(&mut ctx, "Ghost", &fields, sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1);
+    }
+
+    #[test]
+    fn arena_allocate_carries_arena_id() {
+        let mut ctx = SemaCtx::new();
+        ctx.types_by_name.insert("Point".into(), TypeId::new(0));
+        let e = arena_allocate(&mut ctx, "Point", &[int(1)], sp());
+        assert!(matches!(e.kind, HirExprKind::ArenaAlloc { .. }));
+        assert!(ctx.errors.is_empty());
+    }
+
+    #[test]
+    fn arena_allocate_emits_error_for_unknown_type() {
+        let mut ctx = SemaCtx::new();
+        let e = arena_allocate(&mut ctx, "Ghost", &[], sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1);
+    }
+}

@@ -1,0 +1,231 @@
+//! Prefix-side expression parsing: `parse_prefix` dispatcher plus the
+//! atoms it delegates to (literal, identifier, unary, await, async
+//! block, struct init, array literal).
+
+use super::PREFIX_BINDING_POWER;
+use crate::error::ParseError;
+use crate::parser::Parser;
+use axle_ast::Token;
+use axle_ast::{Expression, ExpressionKind, FieldInit, Span, UnaryOp};
+
+impl Parser {
+    pub fn parse_prefix(&mut self) -> Result<Expression, ParseError> {
+        let start = self.current_span();
+        match self.peek().clone() {
+            // Literals
+            Token::IntLiteral(v) => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::IntLiteral(v), start))
+            }
+            Token::FloatLiteral(v) => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::FloatLiteral(v), start))
+            }
+            Token::StringLiteral(s) => {
+                self.advance();
+                self.parse_string_or_interpolation(s, start)
+            }
+            Token::CharLiteral(c) => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::CharLiteral(c), start))
+            }
+            Token::True => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::BoolLiteral(true), start))
+            }
+            Token::False => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::BoolLiteral(false), start))
+            }
+            Token::Null => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::NullLiteral, start))
+            }
+            Token::This => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::This, start))
+            }
+            // Identifier (including keywords used as identifiers like 'ptr', 'shared')
+            Token::Identifier(_) => self.parse_identifier_expr(),
+            Token::Ptr => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::Identifier("ptr".to_string()), start))
+            }
+            Token::Shared => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::Identifier("shared".to_string()), start))
+            }
+            Token::Volatile => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::Identifier("volatile".to_string()), start))
+            }
+            // Parenthesis or tuple or lambda
+            Token::LParen => self.parse_paren_or_tuple_or_lambda(),
+            // Array literal
+            Token::LBracket => self.parse_array_literal(),
+            // Prefix unary
+            Token::Minus => self.parse_unary(UnaryOp::Negate, start),
+            Token::Not => self.parse_unary(UnaryOp::LogicalNot, start),
+            Token::Tilde => self.parse_unary(UnaryOp::BitNot, start),
+            // Dereference
+            Token::Star => {
+                self.advance();
+                let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
+                Ok(self.make_expr(ExpressionKind::Dereference(Box::new(e)), start))
+            }
+            // Address of
+            Token::Ampersand => {
+                self.advance();
+                let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
+                Ok(self.make_expr(ExpressionKind::AddressOf(Box::new(e)), start))
+            }
+            // Pre-increment/decrement
+            Token::PlusPlus => {
+                self.advance();
+                let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
+                Ok(self.make_expr(ExpressionKind::PreIncrement(Box::new(e)), start))
+            }
+            Token::MinusMinus => {
+                self.advance();
+                let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
+                Ok(self.make_expr(ExpressionKind::PreDecrement(Box::new(e)), start))
+            }
+            // Spawn
+            Token::Spawn => {
+                self.advance();
+                let e = self.parse_expression()?;
+                Ok(self.make_expr(ExpressionKind::Spawn(Box::new(e)), start))
+            }
+            // Malloc
+            Token::Malloc => self.parse_malloc(),
+            // New
+            Token::New => self.parse_new(),
+            // Match expression
+            Token::Match => self.parse_match_expr(),
+            // Await expression
+            Token::Await => self.parse_await_expr(start),
+            // Async block expression: async { ... }
+            Token::Async => self.parse_async_block_expr(start),
+            _ => Err(self.error(&format!(
+                "Unexpected token in expression: {:?}",
+                self.peek()
+            ))),
+        }
+    }
+
+    /// Parse `await expr` — suspends current async task until the future resolves.
+    pub(super) fn parse_await_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
+        self.advance(); // consume 'await'
+        let future = Box::new(self.parse_expression_bp(PREFIX_BINDING_POWER)?);
+        let span = start.merge(self.previous_span());
+        Ok(self.make_expr(
+            ExpressionKind::Await {
+                future,
+                timeout: None,
+            },
+            span,
+        ))
+    }
+
+    /// Parse `async { block }` — an asynchronous block expression.
+    pub(super) fn parse_async_block_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
+        self.advance(); // consume 'async'
+        if !self.check(&Token::LBrace) {
+            return Err(self.error(crate::messages::ERR_EXPECTED_LBRACE_AFTER_ASYNC));
+        }
+        let block = self.parse_block()?;
+        let span = start.merge(self.previous_span());
+        Ok(self.make_expr(ExpressionKind::AsyncBlock(block), span))
+    }
+
+    /// Parse identifier expression (variable, function call, struct init)
+    pub(super) fn parse_identifier_expr(&mut self) -> Result<Expression, ParseError> {
+        let start = self.current_span();
+        let name = self.expect_identifier()?;
+
+        // Struct init: User { name: "Alice", age: 25 }
+        if self.check(&Token::LBrace) && self.is_struct_init_lookahead() {
+            return self.parse_struct_init(name, start);
+        }
+
+        // Just an identifier
+        Ok(self.make_expr(ExpressionKind::Identifier(name), start))
+    }
+
+    /// Lookahead to distinguish struct init from block
+    pub(super) fn is_struct_init_lookahead(&self) -> bool {
+        let mut depth = 0;
+        let mut i = self.pos();
+        while i < self.token_count() {
+            match self.token_at(i) {
+                Token::LBrace => depth += 1,
+                Token::RBrace => {
+                    if depth == 0 {
+                        return false;
+                    }
+                    depth -= 1;
+                }
+                Token::Colon if depth == 1 => return true,
+                Token::Semicolon if depth == 1 => return false,
+                _ => {}
+            }
+            i += 1;
+        }
+        false
+    }
+
+    /// Parse struct initialization
+    pub(super) fn parse_struct_init(&mut self, name: String, start: Span) -> Result<Expression, ParseError> {
+        self.expect(Token::LBrace)?;
+        let mut fields = vec![];
+
+        while !self.check(&Token::RBrace) {
+            let field_name = self.expect_identifier()?;
+            self.expect(Token::Colon)?;
+            let value = self.parse_expression()?;
+            let span = self.current_span();
+            fields.push(FieldInit {
+                name: field_name,
+                value,
+                span,
+            });
+            if !self.match_token(&Token::Comma) {
+                break;
+            }
+        }
+
+        self.expect(Token::RBrace)?;
+        Ok(self.make_expr(ExpressionKind::StructInit { name, fields }, start))
+    }
+
+    /// Parse array literal
+    pub(super) fn parse_array_literal(&mut self) -> Result<Expression, ParseError> {
+        let start = self.current_span();
+        self.expect(Token::LBracket)?;
+        let mut elements = vec![];
+
+        while !self.check(&Token::RBracket) {
+            elements.push(self.parse_expression()?);
+            if !self.match_token(&Token::Comma) {
+                break;
+            }
+        }
+
+        self.expect(Token::RBracket)?;
+        Ok(self.make_expr(ExpressionKind::ArrayInit(elements), start))
+    }
+
+    /// Parse unary operation
+    pub(super) fn parse_unary(&mut self, op: UnaryOp, start: Span) -> Result<Expression, ParseError> {
+        self.advance();
+        let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
+        Ok(self.make_expr(
+            ExpressionKind::Unary {
+                op,
+                operand: Box::new(e),
+            },
+            start,
+        ))
+    }
+
+}

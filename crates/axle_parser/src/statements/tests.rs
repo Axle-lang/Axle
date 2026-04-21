@@ -1,0 +1,389 @@
+//! Integration tests for statement parsing.
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn test_parse_if_statement() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "if (x > 0) { let y : i32 = 1; } else { let y : i32 = 2; }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => match stmt.kind {
+                StatementKind::If {
+                    then_block,
+                    else_block,
+                    ..
+                } => {
+                    assert!(!then_block.statements.is_empty());
+                    assert!(else_block.is_some());
+                }
+                _ => panic!("Expected if statement"),
+            },
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_for_loop() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "for (let i : i32 = 0; i < 10; i++) { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForLoop { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_for_in_simple() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "for i in items { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForIn { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_for_of_simple() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "for item of items { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForOf { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_for_of_destructure() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "for [key, value] of entries { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForOf { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_for_loops_integration() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+
+        // Test 1: for i in array
+        let source1 = "for i in items { x = x + 1; }";
+        let tokens1 = tokenize(source1).expect("Tokenize failed");
+        let mut parser1 = Parser::new(tokens1);
+        match parser1.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForIn { .. }))
+            }
+            Err(e) => panic!("Parse error for-in: {:?}", e),
+        }
+
+        // Test 2: for item of items
+        let source2 = "for item of items { print(item); }";
+        let tokens2 = tokenize(source2).expect("Tokenize failed");
+        let mut parser2 = Parser::new(tokens2);
+        match parser2.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForOf { .. }))
+            }
+            Err(e) => panic!("Parse error for-of: {:?}", e),
+        }
+
+        // Test 3: for [x, y] of pairs
+        let source3 = "for [x, y] of pairs { sum = x + y; }";
+        let tokens3 = tokenize(source3).expect("Tokenize failed");
+        let mut parser3 = Parser::new(tokens3);
+        match parser3.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::ForOf { .. }))
+            }
+            Err(e) => panic!("Parse error for-of destructure: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_while_loop() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "while (condition) { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::While { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_return_statement() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "return 42;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::Return { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_break_statement() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "break;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::Break));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_continue_statement() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "continue;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::Continue));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_defer_statement() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "defer cleanup();";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::Defer { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_try_catch() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "try { risky(); } catch (IOException e) { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::TryCatch { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_throw_statement() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "throw IOException();";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::Throw { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_atomic_i32_variable() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "let counter : atomic<i32> = 0;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_atomic_i64_variable() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "let bigCounter : atomic<i64> = 1000;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_atomic_boolean_variable() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "let flag : atomic<boolean> = true;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_multiple_atomic_variables() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "
+            let a : atomic<i32> = 1;
+            let b : atomic<i64> = 100;
+            let c : atomic<boolean> = false;
+        ";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        // Parse first variable
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error on first: {:?}", e),
+        }
+
+        // Parse second variable
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error on second: {:?}", e),
+        }
+
+        // Parse third variable
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error on third: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_const_with_atomic_type() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        let source = "const INITIAL : atomic<i32> = 0;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error: {:?}", e),
+        }
+    }
+
+    #[test]
+    fn test_parse_multiple_atomic_types() {
+        use crate::Parser;
+        use axle_ast::tokenize;
+        use axle_ast::StatementKind;
+        // Test that atomic types work in variable declarations at statement level
+        let source = "let v1 : atomic<i32> = 0; let v2 : atomic<i64> = 100;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+
+        // Parse first statement
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error on first: {:?}", e),
+        }
+
+        // Parse second statement
+        match parser.parse_statement() {
+            Ok(stmt) => {
+                assert!(matches!(stmt.kind, StatementKind::VariableDecl { .. }));
+            }
+            Err(e) => panic!("Parse error on second: {:?}", e),
+        }
+    }
+}

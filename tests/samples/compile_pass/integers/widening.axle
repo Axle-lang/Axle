@@ -1,0 +1,20 @@
+// Test: integer literal widening.
+// Axle's literal integers are i32 by default. A declaration
+// `let x : i64 = 42` should silently widen the literal.
+
+fn main() : void {
+    let a : i64 = 42;
+    println("a expected 42:")
+    println(a)
+
+    let b : i64 = 1000000000000;   // too big for i32, must stay i64
+    println("b expected 1000000000000:")
+    println(b)
+
+    let c : i32 = 7;
+    let d : i64 = c + 1;            // i32 + i32 widens on assign
+    println("d expected 8:")
+    println(d)
+
+    println("Ended successfully")
+}

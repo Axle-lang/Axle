@@ -1,0 +1,20 @@
+// Test: Multiple imports with mixed aliases
+import {
+    min,
+    max as maximum,
+    clamp,
+    swap as exchange
+} from "./helpers";
+
+fn main() : void {
+    let x : i32 = 10;
+    let y : i32 = 20;
+
+    let smaller : i32 = min(x, y);
+    let larger : i32 = maximum(x, y);
+    let clamped : i32 = clamp(15, 5, 25);
+
+    exchange(x, y);
+
+    println("Multi-import test passed");
+}

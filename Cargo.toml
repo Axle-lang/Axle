@@ -5,11 +5,13 @@ members = [
     "crates/axle_lexer",
     "crates/axle_parser",
     "crates/axle_ast",
+    "crates/axle_hir",
     "crates/axle_sema",
-    "crates/axle_safety",
+    "crates/axle_memory",
     "crates/axle_codegen",
     "crates/axle_runtime",
     "crates/axle_stdlib",
+    "crates/axle_stdlib_macros",
     "crates/axle_cli",
 ]
 
@@ -44,3 +46,11 @@ opt-level = 0
 
 [profile.test]
 opt-level = 1
+
+# Workspace-wide lints. Strict on `unsafe` and wildcards (§H2 audit completed).
+[workspace.lints.clippy]
+wildcard_enum_match_arm = "deny"
+match_wildcard_for_single_variants = "deny"
+
+[workspace.lints.rust]
+unreachable_patterns = "deny"

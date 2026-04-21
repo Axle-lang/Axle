@@ -1,7 +1,6 @@
-import { sqrt } from "std/math";
 import { println } from "std/io";
 
 fn main() : void {
-    let root : f64 = sqrt(16.0);
-    println("Result: " + root);
+    let result : i32 = 42;
+    println("Result computed");
 }

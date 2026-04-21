@@ -1,0 +1,12 @@
+// Main module that imports from nested utils directory
+import { square, double, abs, factorial } from "./utils/math_helpers";
+
+fn main() : void {
+    // Test nested module imports
+    let sq : i32 = square(5);
+    let dbl : i32 = double(10);
+    let absolute : i32 = abs(-42);
+    let fact : i32 = factorial(5);
+
+    println("Nested module import test passed");
+}

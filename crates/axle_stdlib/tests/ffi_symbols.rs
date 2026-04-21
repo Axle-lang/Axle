@@ -1,0 +1,174 @@
+//! Audit `AXLE_STDLIB_REFONTE.md` §annexe B item 5 — the stdlib
+//! must export at least 50 `__axle_stdlib_*` FFI symbols. The
+//! original diagnostic C1 was that the runtime had ≈ 6 plumbed
+//! symbols (print, println, exit, sleep, now, __string_concat).
+//! After the refonte the target is ≥ 50, with the current inventory
+//! sitting at 79 (system=3, io=23, net=18, concurrent=35).
+//!
+//! This test parses `native/*.rs` with `syn` and counts
+//! `#[axle_native]` annotations. The coupling to actual export
+//! symbols is guaranteed by two separate mechanisms already under
+//! test:
+//!
+//! - The `#[axle_native]` proc-macro expands to a
+//!   `#[no_mangle] pub extern "C"` shim whose name is the mangled
+//!   `__axle_stdlib_*` form (verified by
+//!   `axle_stdlib_macros/tests/expansion.rs`).
+//! - `build.rs` asserts every `native fn` in the `.axle` sibling has
+//!   a matching Rust `#[axle_native]` export with the right mangled
+//!   name, and fails the build otherwise (§5.5).
+//!
+//! Together these guarantee "counted `#[axle_native]` == exported
+//! `__axle_stdlib_*` symbols". If either mechanism ever breaks the
+//! equivalence the build fails before this test runs, so the count
+//! here is trustworthy.
+
+use std::fs;
+use std::path::PathBuf;
+
+const MIN_EXPECTED: usize = 50;
+
+/// Walk `native/*.rs` and return all function idents whose
+/// attribute list contains an `#[axle_native]` entry.
+fn collect_axle_native_exports() -> Vec<(PathBuf, String)> {
+    let native_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("native");
+    let mut out = Vec::new();
+
+    for entry in fs::read_dir(&native_dir).expect("native/ must exist") {
+        let entry = entry.expect("readdir");
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("rs") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("read native file");
+        let file: syn::File = match syn::parse_str(&text) {
+            Ok(f) => f,
+            Err(e) => panic!("native/{}: syn parse failed: {}", path.display(), e),
+        };
+        for item in file.items {
+            let syn::Item::Fn(func) = item else { continue };
+            let is_native = func.attrs.iter().any(|a| {
+                a.path()
+                    .segments
+                    .last()
+                    .map(|seg| seg.ident == "axle_native")
+                    .unwrap_or(false)
+            });
+            if is_native {
+                out.push((path.clone(), func.sig.ident.to_string()));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn stdlib_exports_at_least_fifty_ffi_symbols() {
+    let exports = collect_axle_native_exports();
+    assert!(
+        exports.len() >= MIN_EXPECTED,
+        "audit §annexe B item 5: expected ≥ {} `#[axle_native]` exports, got {}",
+        MIN_EXPECTED,
+        exports.len(),
+    );
+}
+
+/// Audit §5.6 — the generated `stdlib.bc` must declare every Rust
+/// `#[axle_native]` export under its mangled FFI name. Walks the
+/// bitcode emitted by the build pipeline and asserts that every
+/// function name in the resulting module starts with
+/// `__axle_stdlib_`, matching the Rust-side linker contract.
+#[test]
+fn stdlib_bc_declares_only_mangled_ffi_names() {
+    let bc_path = env!("AXLE_STDLIB_BC_PATH");
+    let bytes = fs::read(bc_path).expect("stdlib.bc must exist in OUT_DIR");
+    assert_eq!(
+        &bytes[..4],
+        &[0x42, 0x43, 0xC0, 0xDE],
+        "stdlib.bc must start with LLVM bitcode magic",
+    );
+
+    // Parse and enumerate function names via inkwell. Using a
+    // separate context keeps this test self-contained.
+    use inkwell::context::Context;
+    let ctx = Context::create();
+    let mem = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(&bytes, "stdlib.bc");
+    let module = inkwell::module::Module::parse_bitcode_from_buffer(&mem, &ctx)
+        .expect("stdlib.bc must parse as valid LLVM bitcode");
+
+    let mut fns = Vec::new();
+    let mut current = module.get_first_function();
+    while let Some(f) = current {
+        let name = f.get_name().to_string_lossy().into_owned();
+        fns.push(name);
+        current = f.get_next_function();
+    }
+    assert!(
+        !fns.is_empty(),
+        "stdlib.bc must contain at least one function",
+    );
+    // Runtime helpers (libc + axle runtime) aren't stdlib exports
+    // themselves — they're declared as externs by the HIR codegen
+    // so stdlib bodies can call them. The "every symbol mangled"
+    // invariant only applies to stdlib-originated functions.
+    // `__axle_throw` is the canonical runtime symbol (axle_common::abi::symbol::THROW).
+    // Runtime helpers declared as externs by the HIR codegen so stdlib
+    // bodies can call them. `malloc` comes from build_malloc (heap alloc);
+    // the others are libc + axle runtime.
+    const RUNTIME_EXTERNS: &[&str] = &["printf", "free", "malloc", "__axle_throw"];
+    let bad: Vec<&String> = fns
+        .iter()
+        .filter(|n| {
+            !n.starts_with("__axle_stdlib_")
+                && !RUNTIME_EXTERNS.iter().any(|r| *r == n.as_str())
+        })
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "every stdlib-originated function in stdlib.bc must use the mangled FFI name — violations: {:?}",
+        bad,
+    );
+}
+
+/// Audit §6.1 / §6.4 — the embedded `stdlib_meta.bin` must
+/// deserialize with the current schema version and list every
+/// stdlib module that has a compiled `.axle`. Catches a schema
+/// bump without a corresponding metadata rebuild, or a module
+/// disappearing from the build.
+#[test]
+fn stdlib_meta_deserializes_with_current_schema() {
+    use axle_hir::stdlib_metadata::{StdlibMetadata, CURRENT_SCHEMA_VERSION};
+
+    let bytes = axle_stdlib::STDLIB_METADATA;
+    let meta: StdlibMetadata = bincode::deserialize(bytes)
+        .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
+    assert_eq!(meta.schema_version, CURRENT_SCHEMA_VERSION);
+    let paths: Vec<&str> = meta.modules.iter().map(|m| m.path.as_str()).collect();
+    for required in ["std/system", "std/io", "std/net", "std/concurrent"] {
+        assert!(
+            paths.iter().any(|p| *p == required),
+            "embedded metadata missing expected module `{}` — found {:?}",
+            required,
+            paths,
+        );
+    }
+}
+
+#[test]
+fn stdlib_exports_are_unique() {
+    let exports = collect_axle_native_exports();
+    let mut seen = std::collections::HashSet::new();
+    let mut duplicates = Vec::new();
+    for (path, name) in &exports {
+        let stem = path.file_stem().unwrap().to_string_lossy();
+        let key = axle_hir::naming::qualify(&stem, name);
+        if !seen.insert(key.clone()) {
+            duplicates.push(key);
+        }
+    }
+    assert!(
+        duplicates.is_empty(),
+        "`#[axle_native]` exports must be unique per file — duplicates: {:?}",
+        duplicates,
+    );
+}

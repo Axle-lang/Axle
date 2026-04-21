@@ -1,0 +1,4 @@
+// This should fail: calling an undefined/undeclared function
+fn main() : void {
+    undefined_function();
+}

@@ -1,0 +1,7 @@
+// Test: `fn main() : void` promotes to `int main()` at the LLVM level,
+// and the implicit terminator returns 0 so the OS sees a clean exit.
+
+fn main() : void {
+    println("Axle main as void — OS should still see exit code 0")
+    println("Ended successfully")
+}

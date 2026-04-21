@@ -1,0 +1,14 @@
+// String utility functions
+export fn uppercase(s: string) : string {
+    // Note: actual uppercase implementation would be in stdlib
+    // For now, just return the string as-is (placeholder)
+    return s;
+}
+
+export fn lowercase(s: string) : string {
+    return s;
+}
+
+export fn concat_three(a: string, b: string, c: string) : string {
+    return a + b + c;
+}

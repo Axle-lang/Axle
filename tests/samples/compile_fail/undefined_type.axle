@@ -1,0 +1,4 @@
+// E0014: Undefined type
+fn foo(x : NonExistentType) : void {}
+
+fn main() : void {}

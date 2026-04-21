@@ -1,0 +1,4 @@
+// E0002: Undefined variable
+fn main() : void {
+    let x : i32 = undeclared_var;
+}
