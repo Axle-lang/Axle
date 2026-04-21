@@ -160,7 +160,8 @@ fn stdlib_exports_are_unique() {
     let mut seen = std::collections::HashSet::new();
     let mut duplicates = Vec::new();
     for (path, name) in &exports {
-        let key = format!("{}::{}", path.file_stem().unwrap().to_string_lossy(), name);
+        let stem = path.file_stem().unwrap().to_string_lossy();
+        let key = axle_hir::naming::qualify(&stem, name);
         if !seen.insert(key.clone()) {
             duplicates.push(key);
         }

@@ -9,6 +9,11 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 axle_runtime = { path = "../axle_runtime" }
 axle_stdlib_macros = { path = "../axle_stdlib_macros" }
+# Runtime-exposed exception class-name constants live in
+# axle_hir::stdlib_metadata::exception_class_name; native/marshal.rs
+# uses them so the Rust side and compiler-side spellings never drift
+# (audit V4 §16.2).
+axle_hir = { path = "../axle_hir" }
 tokio = { version = "1", features = ["full"] }
 crossbeam-channel = "0.5"
 reqwest = { version = "0.11", features = ["json", "blocking"] }

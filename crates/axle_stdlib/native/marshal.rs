@@ -94,7 +94,9 @@ impl AxleException {
     /// Build a generic `std/io::IOException`.
     pub fn io_exception(msg: &str) -> Self {
         Self {
-            kind: AxleString::from_rust("std/io::IOException".to_string()),
+            kind: AxleString::from_rust(
+                axle_hir::stdlib_metadata::exception_class_name::IO_EXCEPTION.to_string(),
+            ),
             message: AxleString::from_rust(msg.to_string()),
             trace_handle: 0,
         }
@@ -103,7 +105,9 @@ impl AxleException {
     /// Build a `std/io::FileNotFoundException` preformatted with the path.
     pub fn file_not_found(path: &str) -> Self {
         Self {
-            kind: AxleString::from_rust("std/io::FileNotFoundException".to_string()),
+            kind: AxleString::from_rust(
+                axle_hir::stdlib_metadata::exception_class_name::FILE_NOT_FOUND.to_string(),
+            ),
             message: AxleString::from_rust(format!("File not found: {}", path)),
             trace_handle: 0,
         }
