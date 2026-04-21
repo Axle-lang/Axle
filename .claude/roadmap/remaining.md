@@ -2,7 +2,7 @@
 
 What's left across the whole rearchitecture effort.
 
-**Snapshot**: commit `9615a5e`. 58 test suites green.
+**Snapshot**: commit `01a31f0`. 58 test suites green.
 `axle_codegen` is now HIR-only (C.HIR.13b + D-04 done).
 The codegen bascule is **closed** — see [`codegen-bascule.md`](codegen-bascule.md).
 
@@ -18,8 +18,8 @@ The codegen bascule is **closed** — see [`codegen-bascule.md`](codegen-bascule
 | **H.2** Stmt no-ops | 6 stmts → Unsupported | **DONE** — TryCatch/Synchronized/Defer/SuperCall/Unset/NestedItem now fail loudly |
 | **H.3** range_binary | InternalRole lowering | **DEFERRED** — needs stdlib `Range<T>` struct; current placeholder preserved so `range.axle` keeps compiling |
 | **I** Dynamisation finale | I.1–I.3 | **DONE** — `exception_class_name` module, audit of `format!("{}::{}")` / `format!("{}.{}")` clean |
-| **D.3** `lower_expr` as method | HirCodegen::lower_expr | **TODO** (structural: all `expr::lower(cg, _)` call sites → `cg.lower_expr(_)`) |
-| **D.4** HirStmtKind payloads | VariableDecl, If, While, ForLoop, … | **TODO** (similar scope to D.1; dispatcher arms already mostly OK) |
+| **D.3** `lower_expr` as method | HirCodegen::lower_expr | **DONE** — `cg.lower_expr(e)` method wraps `expr::lower`; ~40 call sites migrated |
+| **D.4** HirStmtKind payloads | VariableDecl, If, While, ForLoop, ForOf, ForIn, Switch, TryCatch, TryResources, Synchronized, SuperCall | **DONE** — all 12 struct-style HirStmtKind variants regrouped (2 commits) |
 | **E** Builders | HirFunctionBuilder etc. | **TODO** |
 | **G** Legacy retirement | Remove 5 passes | **TODO** (biggest remaining) |
 | **H.1/4/5/6** | Defer / Synchronized / SuperCall / TryCatch real impls | **TODO** |
