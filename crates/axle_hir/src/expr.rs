@@ -106,10 +106,7 @@ pub enum HirExprKind {
     StringConcat {
         parts: Vec<HirExpr>,
     },
-    Unary {
-        op: UnaryOp,
-        operand: Box<HirExpr>,
-    },
+    Unary(HirUnaryExpr),
 
     // === Calls ===
     /// Target already resolved by sema — codegen does no additional
@@ -128,10 +125,7 @@ pub enum HirExprKind {
     /// data; dropping decrements the strong count and frees when it hits 0.
     SharedAlloc(HirAllocation),
     /// `malloc<T>(count)` — typed-count array allocation.
-    MallocArray {
-        elem: HirType,
-        count: Box<HirExpr>,
-    },
+    MallocArray(HirMallocArray),
     /// Struct literal: `StructName { field: value, … }`.
     StructInit(HirStructInit),
     /// `[a, b, c]` array literal.
@@ -166,24 +160,13 @@ pub enum HirExprKind {
     RefcountDec(Box<HirExpr>),
 
     // === Cast / type-check ===
-    Cast {
-        expr: Box<HirExpr>,
-        to: HirType,
-        kind: CastKind,
-    },
-    TypeCheck {
-        expr: Box<HirExpr>,
-        against: TypeId,
-        negated: bool,
-    },
+    Cast(HirCastExpr),
+    TypeCheck(HirTypeCheck),
 
     // === Concurrency ===
     Spawn(Box<HirExpr>),
     AsyncBlock(Box<crate::stmt::HirBlock>),
-    Await {
-        future: Box<HirExpr>,
-        timeout: Option<Box<HirExpr>>,
-    },
+    Await(HirAwait),
 
     // === Lambdas ===
     /// Lambda body lives on `HirProgram.lambdas[id]`.
@@ -329,6 +312,43 @@ pub struct HirCompoundExpr {
 pub struct HirIncDecExpr {
     pub target: HirLValue,
     pub op: IncDecOp,
+}
+
+/// Unary operator payload — `-x`, `!x`, `~x`.
+#[derive(Debug, Clone)]
+pub struct HirUnaryExpr {
+    pub op: UnaryOp,
+    pub operand: Box<HirExpr>,
+}
+
+/// `malloc<T>(count)` — typed array allocation payload.
+#[derive(Debug, Clone)]
+pub struct HirMallocArray {
+    pub elem: HirType,
+    pub count: Box<HirExpr>,
+}
+
+/// `expr as T` — type cast payload.
+#[derive(Debug, Clone)]
+pub struct HirCastExpr {
+    pub expr: Box<HirExpr>,
+    pub to: HirType,
+    pub kind: CastKind,
+}
+
+/// `expr is T` / `expr !is T` — runtime type check payload.
+#[derive(Debug, Clone)]
+pub struct HirTypeCheck {
+    pub expr: Box<HirExpr>,
+    pub against: TypeId,
+    pub negated: bool,
+}
+
+/// `await future [timeout]` payload.
+#[derive(Debug, Clone)]
+pub struct HirAwait {
+    pub future: Box<HirExpr>,
+    pub timeout: Option<Box<HirExpr>>,
 }
 
 /// Which callable a `Call` resolves to.

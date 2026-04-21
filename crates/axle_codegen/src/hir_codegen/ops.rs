@@ -267,10 +267,10 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Unary {
+            HirExprKind::Unary(axle_hir::HirUnaryExpr {
                 op: axle_hir::UnaryOp::Neg,
                 operand: Box::new(int_lit(5)),
-            },
+            }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(neg)), Span::dummy());
         let mut hir = HirProgram::new();

@@ -263,7 +263,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
                 v.visit_expr(p);
             }
         }
-        HirExprKind::Unary { operand, .. } => v.visit_expr(operand),
+        HirExprKind::Unary(u) => v.visit_expr(&u.operand),
         HirExprKind::Call(c) => {
             v.visit_call_target(&c.target);
             for a in &c.args {
@@ -282,7 +282,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
                 v.visit_expr(arg);
             }
         }
-        HirExprKind::MallocArray { count, .. } => v.visit_expr(count),
+        HirExprKind::MallocArray(m) => v.visit_expr(&m.count),
         HirExprKind::StructInit(s) => {
             for f in &s.fields {
                 v.visit_field_init(f);
@@ -319,11 +319,11 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         | HirExprKind::RefcountInc(inner)
         | HirExprKind::RefcountDec(inner)
         | HirExprKind::Spawn(inner) => v.visit_expr(inner),
-        HirExprKind::Cast { expr, .. } => v.visit_expr(expr),
-        HirExprKind::TypeCheck { expr, .. } => v.visit_expr(expr),
-        HirExprKind::Await { future, timeout } => {
-            v.visit_expr(future);
-            if let Some(t) = timeout {
+        HirExprKind::Cast(c) => v.visit_expr(&c.expr),
+        HirExprKind::TypeCheck(t) => v.visit_expr(&t.expr),
+        HirExprKind::Await(a) => {
+            v.visit_expr(&a.future);
+            if let Some(t) = &a.timeout {
                 v.visit_expr(t);
             }
         }
@@ -613,7 +613,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
                 v.visit_expr(p);
             }
         }
-        HirExprKind::Unary { operand, .. } => v.visit_expr(operand),
+        HirExprKind::Unary(u) => v.visit_expr(&mut u.operand),
         HirExprKind::Call(c) => {
             v.visit_call_target(&mut c.target);
             for a in c.args.iter_mut() {
@@ -632,7 +632,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
                 v.visit_expr(arg);
             }
         }
-        HirExprKind::MallocArray { count, .. } => v.visit_expr(count),
+        HirExprKind::MallocArray(m) => v.visit_expr(&mut m.count),
         HirExprKind::StructInit(s) => {
             for f in s.fields.iter_mut() {
                 v.visit_field_init(f);
@@ -669,11 +669,11 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         | HirExprKind::RefcountInc(inner)
         | HirExprKind::RefcountDec(inner)
         | HirExprKind::Spawn(inner) => v.visit_expr(inner),
-        HirExprKind::Cast { expr, .. } => v.visit_expr(expr),
-        HirExprKind::TypeCheck { expr, .. } => v.visit_expr(expr),
-        HirExprKind::Await { future, timeout } => {
-            v.visit_expr(future);
-            if let Some(t) = timeout {
+        HirExprKind::Cast(c) => v.visit_expr(&mut c.expr),
+        HirExprKind::TypeCheck(t) => v.visit_expr(&mut t.expr),
+        HirExprKind::Await(a) => {
+            v.visit_expr(&mut a.future);
+            if let Some(t) = &mut a.timeout {
                 v.visit_expr(t);
             }
         }

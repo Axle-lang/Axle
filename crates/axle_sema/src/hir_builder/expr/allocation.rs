@@ -75,7 +75,7 @@ pub fn malloc(
     ctx.make_expr(
         span,
         HirType::HeapOwned(Box::new(elem.clone())),
-        HirExprKind::MallocArray { elem, count: Box::new(count_hir) },
+        HirExprKind::MallocArray(axle_hir::HirMallocArray { elem, count: Box::new(count_hir) }),
     )
 }
 
@@ -147,10 +147,10 @@ mod tests {
         let mut ctx = SemaCtx::new();
         let e = malloc(&mut ctx, &AxleType::I32, &int(10), sp());
         assert_eq!(e.ty, HirType::HeapOwned(Box::new(HirType::I32)));
-        let HirExprKind::MallocArray { elem, .. } = e.kind else {
+        let HirExprKind::MallocArray(m) = e.kind else {
             panic!();
         };
-        assert_eq!(elem, HirType::I32);
+        assert_eq!(m.elem, HirType::I32);
     }
 
     #[test]

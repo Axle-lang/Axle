@@ -13,7 +13,7 @@ use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, ParamId, TypeId};
+use axle_hir::{HirAwait, HirExpr, HirExprKind, HirFieldExpr, HirType, ParamId, TypeId};
 
 pub fn field_access(
     ctx: &mut SemaCtx,
@@ -172,10 +172,10 @@ pub fn await_expr(
         _ => HirType::Unit,
     };
     let timeout_hir = timeout.map(|t| Box::new(convert_expression(ctx, t)));
-    ctx.make_expr(span, ty, HirExprKind::Await {
+    ctx.make_expr(span, ty, HirExprKind::Await(HirAwait {
         future: Box::new(fut),
         timeout: timeout_hir,
-    })
+    }))
 }
 
 #[cfg(test)]

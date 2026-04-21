@@ -44,7 +44,7 @@ pub(super) fn lower<'ctx>(
         HirExprKind::ArithBinary(b) => super::ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty),
         HirExprKind::CmpBinary(b) => super::ops::cmp(cg, b.op, &b.lhs, &b.rhs),
         HirExprKind::BitBinary(b) => super::ops::bit(cg, b.op, &b.lhs, &b.rhs),
-        HirExprKind::Unary { op, operand } => super::ops::unary(cg, *op, operand, &expr.ty),
+        HirExprKind::Unary(u) => super::ops::unary(cg, u.op, &u.operand, &expr.ty),
         HirExprKind::LogicBinary(b) => super::logic::logic(cg, b.op, &b.lhs, &b.rhs),
 
         HirExprKind::Call(c) => super::calls::lower_call(cg, &c.target, &c.args, &expr.ty),
@@ -67,9 +67,7 @@ pub(super) fn lower<'ctx>(
         }
         HirExprKind::Block(b) => super::control::block_expr(cg, b),
 
-        HirExprKind::Cast { expr: inner, to, kind } => {
-            super::casts::lower(cg, inner, to, *kind)
-        }
+        HirExprKind::Cast(c) => super::casts::lower(cg, &c.expr, &c.to, c.kind),
         HirExprKind::TupleInit(elems) => super::aggregates::tuple_init(cg, elems, &expr.ty),
         HirExprKind::ArrayInit(elems) => super::aggregates::array_init(cg, elems, &expr.ty),
         HirExprKind::This => super::aggregates::this_expr(cg, &expr.ty),
@@ -86,7 +84,7 @@ pub(super) fn lower<'ctx>(
         HirExprKind::StackAlloc(a) => super::mem::stack_alloc(cg, a.ty, &a.args),
         HirExprKind::ArenaAlloc(a) => super::mem::arena_alloc(cg, a.ty, &a.args),
         HirExprKind::SharedAlloc(a) => super::mem::shared_alloc(cg, a.ty, &a.args),
-        HirExprKind::MallocArray { elem, count } => super::mem::malloc_array(cg, elem, count),
+        HirExprKind::MallocArray(m) => super::mem::malloc_array(cg, &m.elem, &m.count),
 
         HirExprKind::RefcountInc(inner) => super::misc::refcount_inc(cg, inner),
         HirExprKind::RefcountDec(inner) => super::misc::refcount_dec(cg, inner),
@@ -96,11 +94,11 @@ pub(super) fn lower<'ctx>(
 
         HirExprKind::Spawn(inner) => super::misc::spawn(cg, inner),
         HirExprKind::AsyncBlock(b) => super::misc::async_block(cg, b),
-        HirExprKind::Await { future, timeout } => {
-            super::misc::await_expr(cg, future, timeout.as_deref(), &expr.ty)
+        HirExprKind::Await(a) => {
+            super::misc::await_expr(cg, &a.future, a.timeout.as_deref(), &expr.ty)
         }
 
-        HirExprKind::TypeCheck { .. } => super::misc::type_check(cg),
+        HirExprKind::TypeCheck(_) => super::misc::type_check(cg),
 
         HirExprKind::Match(m) => {
             super::misc::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty)

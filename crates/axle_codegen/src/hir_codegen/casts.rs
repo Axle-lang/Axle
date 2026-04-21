@@ -79,11 +79,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::Cast {
+            HirExprKind::Cast(axle_hir::HirCastExpr {
                 expr: Box::new(src),
                 to: HirType::I64,
                 kind: CastKind::IntWidening,
-            },
+            }),
         );
         let f = HirFunction {
             id: FunctionId::new(0),

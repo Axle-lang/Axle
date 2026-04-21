@@ -57,7 +57,7 @@ fn mark_if_heap(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
         HirExprKind::HeapAlloc(_) => {
             escaped.insert(expr.id);
         }
-        HirExprKind::Cast { expr: inner, .. } => mark_if_heap(inner, escaped),
+        HirExprKind::Cast(c) => mark_if_heap(&c.expr, escaped),
         _ => {}
     }
 }
@@ -234,9 +234,9 @@ fn collect_expr(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
             collect_expr(&c.else_expr, escaped);
         }
         // Transparent wrappers — propagate but don't themselves mark.
-        HirExprKind::Cast { expr: inner, .. }
-        | HirExprKind::TypeCheck { expr: inner, .. }
-        | HirExprKind::Deref(inner)
+        HirExprKind::Cast(c) => collect_expr(&c.expr, escaped),
+        HirExprKind::TypeCheck(t) => collect_expr(&t.expr, escaped),
+        HirExprKind::Deref(inner)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::RefcountInc(inner)
         | HirExprKind::RefcountDec(inner) => collect_expr(inner, escaped),
@@ -270,11 +270,11 @@ fn collect_expr(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
                 collect_expr(p, escaped);
             }
         }
-        HirExprKind::Unary { operand, .. } => collect_expr(operand, escaped),
-        HirExprKind::MallocArray { count, .. } => collect_expr(count, escaped),
-        HirExprKind::Await { future, timeout } => {
-            collect_expr(future, escaped);
-            if let Some(t) = timeout {
+        HirExprKind::Unary(u) => collect_expr(&u.operand, escaped),
+        HirExprKind::MallocArray(m) => collect_expr(&m.count, escaped),
+        HirExprKind::Await(a) => {
+            collect_expr(&a.future, escaped);
+            if let Some(t) = &a.timeout {
                 collect_expr(t, escaped);
             }
         }
