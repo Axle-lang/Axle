@@ -11,6 +11,7 @@
 use super::super::ctx::SemaCtx;
 use super::super::stmt::block;
 use super::convert_expression;
+use crate::error::SemanticError;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
@@ -38,14 +39,46 @@ pub fn ternary(
     span: Span,
 ) -> HirExpr {
     let cond = convert_expression(ctx, condition);
+    // Ported from pass2_resolution::expr_ternary: the condition must
+    // be a boolean, and both branches must produce compatible types.
+    if !matches!(cond.ty, HirType::Bool) {
+        ctx.err(SemanticError::type_mismatch(
+            format!("Ternary condition must be boolean, got {:?}", cond.ty),
+            cond.span,
+        ));
+    }
     let t = convert_expression(ctx, then_expr);
     let e = convert_expression(ctx, else_expr);
+    if !types_compatible(&t.ty, &e.ty) {
+        ctx.err(SemanticError::type_mismatch(
+            format!(
+                "Ternary branches have incompatible types: {:?} vs {:?}",
+                t.ty, e.ty
+            ),
+            span,
+        ));
+    }
     let ty = t.ty.clone();
     ctx.make_expr(span, ty, HirExprKind::Ternary(HirConditional {
         cond: Box::new(cond),
         then_expr: Box::new(t),
         else_expr: Box::new(e),
     }))
+}
+
+/// Accept two types as compatible for a ternary's branches when they
+/// are identical, both numeric (one will widen), or both user types
+/// (inheritance is resolved downstream). Everything else is
+/// rejected. Mirrors the permissive rule used by call-arg and
+/// variable-init checks.
+fn types_compatible(a: &HirType, b: &HirType) -> bool {
+    if a == b {
+        return true;
+    }
+    if a.is_numeric() && b.is_numeric() {
+        return true;
+    }
+    matches!((a, b), (HirType::User(_), HirType::User(_)))
 }
 
 #[cfg(test)]

@@ -17,10 +17,19 @@
 //!   `continue;` reached while no enclosing loop is active. Ported
 //!   from `pass2_typecheck::mod::check_statement`.
 //!
-//! All three run from `build_with_ctx` after the HIR is constructed.
+//! - **E0001 non-bool condition on `if` / `while` / `do-while`**:
+//!   the legacy pass2_typecheck::bool_condition enforced this; the
+//!   walker below mirrors it on the HIR.
+//!
+//! - **E0001 return-type mismatch**: a `return expr;` whose
+//!   expression type is incompatible with the enclosing function's
+//!   declared return type. Mirrors
+//!   `pass2_typecheck::control_flow::check_return`.
+//!
+//! All run from `build_with_ctx` after the HIR is constructed.
 
 use crate::error::{ErrorCode, SemanticError};
-use axle_hir::{HirBlock, HirProgram, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType};
 
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     for f in &program.functions {
@@ -44,6 +53,171 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         }
         // Loop-context check is independent of return-type flavor.
         check_break_continue_scopes(&f.body, 0, errors);
+        // Bool-condition on if / while / do-while / for (cond).
+        check_bool_conditions(&f.body, errors);
+        // Return-expression type compatibility with the declared ty.
+        check_return_types(&f.body, &f.return_type, errors);
+    }
+}
+
+// ── E0001 non-bool condition on if / while / do-while / for ────────────────
+
+fn check_bool_conditions(block: &HirBlock, errors: &mut Vec<SemanticError>) {
+    for s in &block.stmts {
+        check_stmt_bool_condition(s, errors);
+    }
+}
+
+fn check_stmt_bool_condition(stmt: &HirStmt, errors: &mut Vec<SemanticError>) {
+    match &stmt.kind {
+        HirStmtKind::If(i) => {
+            require_bool(&i.condition, "if", errors);
+            check_bool_conditions(&i.then_block, errors);
+            if let Some(b) = &i.else_block {
+                check_bool_conditions(b, errors);
+            }
+            if let Some(ei) = &i.else_if {
+                check_stmt_bool_condition(ei, errors);
+            }
+        }
+        HirStmtKind::While(w) => {
+            require_bool(&w.condition, "while", errors);
+            check_bool_conditions(&w.body, errors);
+        }
+        HirStmtKind::DoWhile(dw) => {
+            require_bool(&dw.condition, "do-while", errors);
+            check_bool_conditions(&dw.body, errors);
+        }
+        HirStmtKind::ForLoop(fl) => {
+            if let Some(c) = &fl.condition {
+                require_bool(c, "for", errors);
+            }
+            check_bool_conditions(&fl.body, errors);
+        }
+        HirStmtKind::ForOf(fo) => check_bool_conditions(&fo.body, errors),
+        HirStmtKind::ForIn(fi) => check_bool_conditions(&fi.body, errors),
+        HirStmtKind::Block(b) => check_bool_conditions(b, errors),
+        HirStmtKind::Switch(sw) => {
+            for c in &sw.cases {
+                check_bool_conditions(&c.body, errors);
+            }
+            if let Some(d) = &sw.default {
+                check_bool_conditions(d, errors);
+            }
+        }
+        HirStmtKind::TryCatch(tc) => {
+            check_bool_conditions(&tc.try_block, errors);
+            for c in &tc.catches {
+                check_bool_conditions(&c.body, errors);
+            }
+        }
+        HirStmtKind::TryResources(tr) => check_bool_conditions(&tr.body, errors),
+        HirStmtKind::Synchronized(s) => check_bool_conditions(&s.body, errors),
+        HirStmtKind::Defer(inner) => check_stmt_bool_condition(inner, errors),
+        _ => {}
+    }
+}
+
+fn require_bool(expr: &HirExpr, ctx_name: &str, errors: &mut Vec<SemanticError>) {
+    if !matches!(expr.ty, HirType::Bool) {
+        errors.push(SemanticError::new(
+            ErrorCode::E0001,
+            format!(
+                "{} condition must be boolean, got {:?}",
+                ctx_name, expr.ty
+            ),
+            expr.span,
+        ));
+    }
+}
+
+// ── E0001 return-expression type mismatch ──────────────────────────────────
+
+fn check_return_types(
+    block: &HirBlock,
+    expected: &HirType,
+    errors: &mut Vec<SemanticError>,
+) {
+    for s in &block.stmts {
+        check_stmt_return_type(s, expected, errors);
+    }
+}
+
+fn check_stmt_return_type(
+    stmt: &HirStmt,
+    expected: &HirType,
+    errors: &mut Vec<SemanticError>,
+) {
+    match &stmt.kind {
+        HirStmtKind::Return(Some(e)) => {
+            if !return_compatible(&e.ty, expected) {
+                errors.push(SemanticError::new(
+                    ErrorCode::E0001,
+                    format!(
+                        "Return type mismatch: expected {:?}, found {:?}",
+                        expected, e.ty
+                    ),
+                    e.span,
+                ));
+            }
+        }
+        HirStmtKind::Block(b) => check_return_types(b, expected, errors),
+        HirStmtKind::If(i) => {
+            check_return_types(&i.then_block, expected, errors);
+            if let Some(b) = &i.else_block {
+                check_return_types(b, expected, errors);
+            }
+            if let Some(ei) = &i.else_if {
+                check_stmt_return_type(ei, expected, errors);
+            }
+        }
+        HirStmtKind::While(w) => check_return_types(&w.body, expected, errors),
+        HirStmtKind::DoWhile(dw) => check_return_types(&dw.body, expected, errors),
+        HirStmtKind::ForLoop(fl) => check_return_types(&fl.body, expected, errors),
+        HirStmtKind::ForOf(fo) => check_return_types(&fo.body, expected, errors),
+        HirStmtKind::ForIn(fi) => check_return_types(&fi.body, expected, errors),
+        HirStmtKind::Switch(sw) => {
+            for c in &sw.cases {
+                check_return_types(&c.body, expected, errors);
+            }
+            if let Some(d) = &sw.default {
+                check_return_types(d, expected, errors);
+            }
+        }
+        HirStmtKind::TryCatch(tc) => {
+            check_return_types(&tc.try_block, expected, errors);
+            for c in &tc.catches {
+                check_return_types(&c.body, expected, errors);
+            }
+        }
+        HirStmtKind::TryResources(tr) => check_return_types(&tr.body, expected, errors),
+        HirStmtKind::Synchronized(s) => check_return_types(&s.body, expected, errors),
+        HirStmtKind::Defer(inner) => check_stmt_return_type(inner, expected, errors),
+        _ => {}
+    }
+}
+
+/// Same permissive rule as call-arg assignability: exact match,
+/// numeric widening, User↔User (inheritance resolved downstream),
+/// and Unit-as-placeholder.
+fn return_compatible(from: &HirType, to: &HirType) -> bool {
+    if from == to {
+        return true;
+    }
+    if from.is_numeric() && to.is_numeric() {
+        return true;
+    }
+    match (from, to) {
+        (HirType::HeapOwned(a), b) if a.as_ref() == b => true,
+        (a, HirType::HeapOwned(b)) if a == b.as_ref() => true,
+        (HirType::HeapShared(a), b) if a.as_ref() == b => true,
+        (a, HirType::HeapShared(b)) if a == b.as_ref() => true,
+        (HirType::User(_), HirType::User(_)) => true,
+        (HirType::HeapOwned(a), HirType::HeapOwned(b)) => return_compatible(a, b),
+        (HirType::HeapShared(a), HirType::HeapShared(b)) => return_compatible(a, b),
+        (HirType::Borrow(a), HirType::Borrow(b)) => return_compatible(a, b),
+        (HirType::Unit, _) | (_, HirType::Unit) => true,
+        _ => false,
     }
 }
 

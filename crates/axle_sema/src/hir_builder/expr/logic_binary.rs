@@ -4,6 +4,7 @@
 //! emit a branching pattern, not a bitwise op.
 
 use super::super::ctx::SemaCtx;
+use crate::error::SemanticError;
 use axle_common::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLogicBinary, HirType, LogicOp};
 
@@ -14,6 +15,26 @@ pub fn check(
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
+    // Both operands of `&&` / `||` must be boolean. Ported from
+    // pass2_resolution::expr_binary_logic.
+    if !matches!(lhs.ty, HirType::Bool) {
+        ctx.err(SemanticError::type_mismatch(
+            format!(
+                "Logical operator expects a boolean on the left, got {:?}",
+                lhs.ty
+            ),
+            lhs.span,
+        ));
+    }
+    if !matches!(rhs.ty, HirType::Bool) {
+        ctx.err(SemanticError::type_mismatch(
+            format!(
+                "Logical operator expects a boolean on the right, got {:?}",
+                rhs.ty
+            ),
+            rhs.span,
+        ));
+    }
     ctx.make_expr(span, HirType::Bool, HirExprKind::LogicBinary(HirLogicBinary {
         op,
         lhs: Box::new(lhs),

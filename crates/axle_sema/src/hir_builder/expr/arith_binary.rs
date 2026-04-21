@@ -6,8 +6,9 @@
 //! rules land when the expression-type environment is fleshed out.
 
 use super::super::ctx::SemaCtx;
+use crate::error::SemanticError;
 use axle_common::Span;
-use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind};
+use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType};
 
 pub fn check(
     ctx: &mut SemaCtx,
@@ -16,12 +17,33 @@ pub fn check(
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
+    // Reject the obvious primitive mismatches that the AST path
+    // used to catch (`"str" * 2`, `10 - "5"`, etc.). String+anything
+    // goes through StringConcat, not ArithBinary, so if a non-
+    // numeric lands here it's a real error. Ported from
+    // pass2_resolution::expr_binary_arith.
+    if !is_numeric_or_deferred(&lhs.ty) || !is_numeric_or_deferred(&rhs.ty) {
+        ctx.err(SemanticError::type_mismatch(
+            format!(
+                "Arithmetic operator requires numeric operands, got {:?} and {:?}",
+                lhs.ty, rhs.ty
+            ),
+            span,
+        ));
+    }
     let ty = lhs.ty.clone();
     ctx.make_expr(span, ty, HirExprKind::ArithBinary(HirArithBinary {
         op,
         lhs: Box::new(lhs),
         rhs: Box::new(rhs),
     }))
+}
+
+/// Accept numeric types and known placeholders so we don't
+/// double-fire on earlier errors. `Unit` is treated as "this
+/// expression already produced a diagnostic" — skip.
+fn is_numeric_or_deferred(ty: &HirType) -> bool {
+    ty.is_numeric() || matches!(ty, HirType::Unit)
 }
 
 #[cfg(test)]
