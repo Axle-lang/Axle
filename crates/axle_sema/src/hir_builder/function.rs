@@ -117,7 +117,7 @@ pub fn convert_method(
     let self_id = ctx.alloc_param_id();
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_type_id)));
     ctx.scope.declare(
-        "self".to_string(),
+        naming::SELF_PARAM_NAME.to_string(),
         Symbol {
             kind: SymbolKind::Param(self_id),
             ty: self_ty.clone(),
@@ -125,7 +125,7 @@ pub fn convert_method(
     );
     let self_param = HirParameter {
         id: self_id,
-        name: "self".to_string(),
+        name: naming::SELF_PARAM_NAME.to_string(),
         ty: self_ty,
         ownership: OwnershipKind::Borrowed,
         span,
@@ -196,7 +196,7 @@ pub fn convert_constructor(
     let self_id = ctx.alloc_param_id();
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_type_id)));
     ctx.scope.declare(
-        "self".to_string(),
+        naming::SELF_PARAM_NAME.to_string(),
         Symbol {
             kind: SymbolKind::Param(self_id),
             ty: self_ty.clone(),
@@ -204,7 +204,7 @@ pub fn convert_constructor(
     );
     let self_param = HirParameter {
         id: self_id,
-        name: "self".to_string(),
+        name: naming::SELF_PARAM_NAME.to_string(),
         ty: self_ty,
         ownership: OwnershipKind::Borrowed,
         span,

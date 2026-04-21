@@ -371,7 +371,7 @@ mod tests {
     /// contains a call to `Box::__ctor`.
     #[test]
     fn heap_alloc_invokes_registered_constructor() {
-        use axle_hir::HirParameter;
+        use axle_hir::{naming, HirParameter};
 
         let box_id = TypeId::new(0);
         let mut hir = HirProgram::new();
@@ -400,7 +400,7 @@ mod tests {
             params: vec![
                 HirParameter {
                     id: axle_hir::ParamId::new(0),
-                    name: "self".into(),
+                    name: naming::SELF_PARAM_NAME.into(),
                     ty: HirType::HeapOwned(Box::new(HirType::User(box_id))),
                     ownership: axle_ast::OwnershipKind::Borrowed,
                     span: Span::dummy(),

@@ -56,6 +56,14 @@ pub const LLVM_SEP: &str = ".";
 /// Prefix shared by all synthetic/internal Axle names (`__ctor`, `__dtor`, …).
 pub const INTERNAL_PREFIX: &str = "__";
 
+/// Canonical parameter name for the implicit receiver of a class method.
+///
+/// Used on both sides of the sema/codegen boundary so the two always
+/// agree on the same spelling — the param is named `self` when
+/// constructed in `hir_builder::function` and matched verbatim in
+/// `hir_codegen::functions` to locate `current_this`.
+pub const SELF_PARAM_NAME: &str = "self";
+
 /// Return the LLVM symbol name for a class method.
 ///
 /// Uses `.` as separator (distinct from the HIR key which uses `::`).

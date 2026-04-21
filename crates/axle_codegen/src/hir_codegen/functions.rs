@@ -13,7 +13,7 @@
 use super::stmt;
 use super::HirCodegen;
 use crate::error::CodegenError;
-use axle_hir::{HirFunction, HirParameter, HirType};
+use axle_hir::{naming, HirFunction, HirParameter, HirType};
 
 /// Register the LLVM function for a `HirFunction`. Stores the
 /// resulting `FunctionValue` in `HirCodegen.functions`, indexed by
@@ -50,7 +50,7 @@ pub(super) fn emit_body<'ctx>(
     // need to hardcode ParamId(0) (audit §7.5).
     cg.current_this = f.params
         .first()
-        .filter(|p| p.name == "self")
+        .filter(|p| p.name == naming::SELF_PARAM_NAME)
         .map(|p| p.id.0);
 
     bind_parameters(cg, llvm_fn, &f.params)?;
