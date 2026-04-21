@@ -95,8 +95,12 @@ fn hir_assignable(from: &HirType, to: &HirType) -> bool {
         return true;
     }
     match (from, to) {
+        // Integer widening within the integer family only — a
+        // float literal must not silently truncate into an int slot
+        // (legacy test_float_no_implicit_to_int).
         (a, b) if a.is_integer() && b.is_integer() => true,
-        (a, b) if a.is_numeric() && b.is_numeric() => true,
+        // Float↔float freely; no int↔float implicit conversion.
+        (a, b) if a.is_float() && b.is_float() => true,
         (HirType::HeapOwned(a), b) if a.as_ref() == b => true,
         (a, HirType::HeapOwned(b)) if a == b.as_ref() => true,
         (HirType::HeapShared(a), b) if a.as_ref() == b => true,

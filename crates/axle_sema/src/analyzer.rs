@@ -354,36 +354,21 @@ impl Analyzer {
                     None => crate::hir_builder::build_hir(&program),
                 }
             };
-            let (hir, hir_errors) = match hir_result {
-                Ok(hir) => (Some(hir), Vec::new()),
-                Err(errors) => (None, errors),
-            };
-            // Promote only the diagnostics produced by the retired
-            // legacy passes (E0005 pass4_exceptions; E0280/E0281/E0282
-            // pass5_ownership). Everything else stays dropped because
-            // the still-running legacy passes would otherwise emit a
-            // duplicate or contradict (F.1 dependency on the rest of
-            // Phase G).
-            let promoted: Vec<_> = hir_errors
-                .into_iter()
-                .filter(|e| {
-                    matches!(
-                        e.code,
-                        crate::error::ErrorCode::E0005
-                            | crate::error::ErrorCode::E0280
-                            | crate::error::ErrorCode::E0281
-                            | crate::error::ErrorCode::E0282
-                    )
-                })
-                .collect();
-            if !promoted.is_empty() {
-                return Err(promoted);
+            // Full HIR-error propagation (audit V4 §18 Phase F.1 /
+            // G.6.6). Legacy passes already ran first; if we reach
+            // this branch, they produced no errors. So anything the
+            // HIR builder surfaces now is either:
+            //   - a diagnostic the legacy passes didn't cover (E0005,
+            //     E0280/E0281/E0282 after G.3/G.4), or
+            //   - a diagnostic both passes would have caught, but
+            //     whose pass2/pass3 path no longer runs because the
+            //     AST is clean (legacy passes emit into self.errors
+            //     before build_hir ever runs).
+            // Either way it's safe to surface everything.
+            match hir_result {
+                Ok(hir) => Ok(TypedProgram::new(program).with_hir(hir)),
+                Err(errors) => Err(errors),
             }
-            let tp = TypedProgram::new(program);
-            Ok(match hir {
-                Some(h) => tp.with_hir(h),
-                None => tp,
-            })
         } else {
             Err(std::mem::take(&mut self.errors))
         }
