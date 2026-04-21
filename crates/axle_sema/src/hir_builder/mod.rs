@@ -22,6 +22,7 @@ pub mod function;
 pub mod ownership_check;
 pub mod scope;
 pub mod stmt;
+pub mod type_check;
 pub mod type_def;
 pub mod types;
 
@@ -112,6 +113,11 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
         // Checked-exception analysis (E0005) — replaces the AST-based
         // `analyzer::pass4_exceptions` (audit V4 §18 Phase G.4).
         exception_check::check(&ctx.program, &mut errors);
+        // Return-flow check (E0001 missing return statement, E0009
+        // missing return value). Replaces the AST-based
+        // `pass2_typecheck::{check_return, check_function_body}`
+        // (audit V4 §18 Phase G.6.1).
+        type_check::check(&ctx.program, &mut errors);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();
