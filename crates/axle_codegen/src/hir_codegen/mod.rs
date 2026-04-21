@@ -1,22 +1,16 @@
-//! Parallel code generator that consumes [`HirProgram`] directly.
+//! Code generator that consumes [`HirProgram`] directly.
 //!
-//! Audit §7 / Migration Phase 4→5. The existing AST-based codegen
-//! in [`crate::codegen`] reads `Program` + the three NodeId-keyed
-//! sema maps; this module is the progressive replacement that
-//! reads the typed, resolved HIR instead. Both coexist during the
-//! migration — downstream consumers choose which one to call, and
-//! `Compiler::compile_ast_to_ir` keeps its behaviour untouched
-//! until the HIR path reaches feature parity.
+//! This module is the sole LLVM IR emitter since the AST codegen was
+//! retired at commit `dcab07e` (C.HIR.13b). It performs three passes:
+//!   1. Declare LLVM struct types for every user type (see
+//!      [`decl_types`]).
+//!   2. Declare the LLVM signature of every `HirFunction`.
+//!   3. Emit each function body — expression and statement dispatchers
+//!      are exhaustive over every `HirExprKind` / `HirStmtKind`.
 //!
-//! Scope today (C.HIR.0):
-//!   - Build an LLVM `Module` from an empty or trivially-shaped
-//!     `HirProgram`.
-//!   - Map every primitive `HirType` to an LLVM `BasicTypeEnum`.
-//!   - Declare every `HirFunction` signature.
-//!   - Emit a stub body (entry block + bare terminator).
-//!
-//! Expressions, statements, user types, and runtime wiring come
-//! in the subsequent C.HIR.x commits.
+//! Runtime symbols (`__axle_throw`, arena/refcount helpers, stdlib
+//! `__axle_stdlib_*` externs) are declared lazily on first use by
+//! the lowerers — see [`misc`] and [`builtins`].
 
 pub mod aggregates;
 pub mod assignment;

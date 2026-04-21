@@ -4,11 +4,9 @@
 //!   - [`declare`] registers the LLVM function (signature only),
 //!     once per `HirFunction` in `HirProgram.functions`.
 //!   - [`emit_body`] positions the builder at the function's entry
-//!     block and lowers the body.
-//!
-//! C.HIR.0 only: bodies are stub terminators — `ret i32 0` for
-//! `main`, `ret void` for a `Unit` return, `ret <zero-of-T>` for
-//! anything else. Real body lowering lands in C.HIR.1.
+//!     block, binds parameters, and delegates to the statement
+//!     dispatcher. Falls back to `emit_default_return` when the
+//!     body leaves the entry block unterminated.
 
 use super::stmt;
 use super::HirCodegen;

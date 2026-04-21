@@ -45,15 +45,16 @@ use axle_ast::{AxleType, Mutability, Program};
 
 /// Semantic analyzer for the Axle compiler.
 ///
-/// Performs four passes of semantic analysis:
-/// 1. Declaration collection: gather all top-level declarations
-/// 2. Type checking: verify type consistency
-/// 3. Type inference: infer types for untyped declarations (`auto x = expr`)
-/// 4. Exception checking: validate exception handling (currently a no-op stub)
+/// Runs the six legacy passes (declaration collection, class-member
+/// synthesis, type check, type inference, exception check, ownership
+/// pass) and then drives `hir_builder::build_hir` to produce the HIR.
 ///
 /// Errors are accumulated across passes so multiple diagnostics can be
 /// reported in a single compilation attempt. Call [`Analyzer::analyze`] to
 /// run all passes and obtain a [`TypedProgram`] or the accumulated errors.
+///
+/// The legacy passes will be retired in audit V4 Phase G; at that
+/// point the HIR builder becomes the only lowering path.
 pub struct Analyzer {
     pub(crate) symbol_table: SymbolTable,
     pub(crate) errors: Vec<SemanticError>,
