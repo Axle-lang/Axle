@@ -34,77 +34,38 @@ Depends on the HIR pipeline being reliable — see [`remaining.md`](remaining.md
 
 ---
 
-## Prerequisites (must land before `axle_lsp` is written)
+## Prerequisites — ✅ ALL DONE
 
-### L.PRE.1 — HIR builder error propagation 🔴 **BLOCKING**
+### L.PRE.1 — HIR builder error propagation ✅ DONE (`eefd6f1`)
 
-Defined in `remaining.md` §Priority 1. Until this lands, any HIR build failure
-silently produces `hir: None` and the LSP will show "internal error" instead of the
-real diagnostic.
+Flipped to full propagation in Phase G.6.6. `analyze_inner` drops its
+code-filter and returns every HIR builder error through `analyze()`'s
+`Err` channel.
 
-**One commit** (`axle_sema/src/analyzer.rs`). See `remaining.md` for the exact fix.
+### L.PRE.2 — `SourceMap::span_to_lsp_range` helper ✅ DONE (`bc7e79a`)
 
-### L.PRE.2 — `SourceMap::span_to_lsp_range` helper
+Lives in `crates/axle_common/src/source.rs`. Exposes
+`LspPosition` + `LspRange` as plain structs (0-based lines and
+characters) — no `lsp_types` dep required in `axle_common`. The LSP
+adapter converts `LspRange` → `lsp_types::Range` on the way out.
 
-**File**: `crates/axle_common/src/source.rs`
-
+Signature:
 ```rust
-/// Convert an Axle `Span` to an LSP `lsp_types::Range` (0-based lines and characters).
-/// Returns `None` if either endpoint is out of bounds.
-pub fn span_to_lsp_range(&self, span: &Span) -> Option<lsp_types::Range> {
-    let start = self.locate(span.source, span.start)?;
-    let end   = self.locate(span.source, span.end)?;
-    Some(lsp_types::Range {
-        start: lsp_types::Position {
-            line:      start.line.saturating_sub(1),
-            character: start.column.saturating_sub(1),
-        },
-        end: lsp_types::Position {
-            line:      end.line.saturating_sub(1),
-            character: end.column.saturating_sub(1),
-        },
-    })
-}
+pub fn span_to_lsp_range(&self, span: crate::Span) -> Option<LspRange>
 ```
 
-Add `lsp_types` as an optional (feature-gated) dependency in `axle_common/Cargo.toml`
-or expose raw `(line, col)` pairs and let `axle_lsp` build the `lsp_types::Position`.
-Either is fine — pick the one with fewer cross-crate deps.
+### L.PRE.3 — `SpanIndex` builder in `axle_sema` ✅ DONE (`a01953a`)
 
-One commit. No behaviour change, pure addition.
-
-### L.PRE.3 — `SpanIndex` builder in `axle_sema`
-
-After analysis succeeds, build a reverse map from `(SourceId, byte_offset)` to
-an `HirNodeRef` enum so the LSP can answer "what is at cursor position X?".
-
-**File**: `crates/axle_sema/src/span_index.rs` (new)
-
+Lives in `crates/axle_sema/src/span_index.rs`. Built via `HirVisit`,
+records `(SourceId, byte_offset) → HirNodeId` for every `HirExpr`.
+Anonymous spans skipped. Query:
 ```rust
-pub enum HirNodeRef {
-    Expr(/* index into HirProgram.exprs or the expr itself */),
-    Stmt(/* ... */),
-    Function(FunctionId),
-    Class(TypeId),
-    Param { fn_id: FunctionId, index: usize },
-}
-
-/// Immutable reverse index: (SourceId, byte_offset) → HirNodeRef.
-/// Built once after `analyze_with_stdlib` succeeds.
-pub struct SpanIndex {
-    // BTreeMap for efficient range queries (predecessor search).
-    inner: std::collections::BTreeMap<(SourceId, u32), HirNodeRef>,
-}
-
-impl SpanIndex {
-    pub fn build(hir: &HirProgram) -> Self { ... }
-    /// Return the innermost node whose span contains `offset`.
-    pub fn lookup(&self, source: SourceId, offset: u32) -> Option<&HirNodeRef> { ... }
-}
+pub fn smallest_enclosing(&self, source: SourceId, offset: u32) -> Option<HirNodeId>
 ```
 
-Attach to `TypedProgram` or keep separate in `axle_lsp` — either works.
-One commit (no public API change outside `axle_sema`).
+Returns the innermost node whose span contains the cursor in O(log n).
+Statement nodes don't carry ids, so only expressions land in the map —
+good enough for hover + go-to-def which always anchor on an expression.
 
 ---
 
@@ -334,28 +295,28 @@ that compile in < 100 ms (most real-world Axle programs at this stage).
 
 ## Phase ledger
 
-| Phase | Blocker | What it delivers |
-|---|---|---|
-| **L.PRE.1** | — | HIR builder errors bubble up; LSP won't show `"TypedProgram without hir"` |
-| **L.PRE.2** | L.PRE.1 | `span_to_lsp_range` in `axle_common` |
-| **L.PRE.3** | L.PRE.1 | `SpanIndex` built after analysis |
-| **L.0** | L.PRE.1–3 | `axle_lsp` crate compiles; `initialize` + empty diagnostics |
-| **L.1** | L.0 | Dynamic stdlib via `StdlibMetadata`; stdlib completion + hover |
-| **L.2** | L.1 | Diagnostics, go-to-def, hover on user code |
-| **L.3** | L.2 | Completion (user code + stdlib), find refs, rename |
-| **L.4** | L.3 | Signature help, code actions, formatter (blocked on `axle_fmt`) |
+| Phase | Blocker | Status | What it delivers |
+|---|---|---|---|
+| **L.PRE.1** | — | ✅ `eefd6f1` | HIR builder errors bubble up |
+| **L.PRE.2** | L.PRE.1 | ✅ `bc7e79a` | `span_to_lsp_range` in `axle_common` |
+| **L.PRE.3** | L.PRE.1 | ✅ `a01953a` | `SpanIndex` built after analysis |
+| **L.0** | L.PRE.1–3 | **NEXT** | `axle_lsp` crate compiles; `initialize` + empty diagnostics |
+| **L.1** | L.0 | TODO | Dynamic stdlib via `StdlibMetadata`; stdlib completion + hover |
+| **L.2** | L.1 | TODO | Diagnostics, go-to-def, hover on user code |
+| **L.3** | L.2 | TODO | Completion (user code + stdlib), find refs, rename |
+| **L.4** | L.3 | TODO | Signature help, code actions, formatter (blocked on `axle_fmt`) |
 
 ---
 
 ## Files to create / modify
 
-| Path | Change |
-|---|---|
-| `crates/axle_lsp/` | New crate (L.0) |
-| `crates/axle_common/src/source.rs` | `span_to_lsp_range` helper (L.PRE.2) |
-| `crates/axle_sema/src/span_index.rs` | New `SpanIndex` type (L.PRE.3) |
-| `crates/axle_sema/src/analyzer.rs` | Propagate HIR errors (L.PRE.1) |
-| `Cargo.toml` | Add `axle_lsp` to `[workspace.members]` |
+| Path | Change | Status |
+|---|---|---|
+| `crates/axle_lsp/` | New crate (L.0) | TODO |
+| `crates/axle_common/src/source.rs` | `span_to_lsp_range` helper (L.PRE.2) | ✅ done |
+| `crates/axle_sema/src/span_index.rs` | New `SpanIndex` type (L.PRE.3) | ✅ done |
+| `crates/axle_sema/src/analyzer.rs` | Propagate HIR errors (L.PRE.1) | ✅ done |
+| `Cargo.toml` | Add `axle_lsp` to `[workspace.members]` | TODO |
 
 ---
 
