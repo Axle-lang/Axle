@@ -355,7 +355,7 @@ pub(super) fn free_stmt<'ctx>(
                 &[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)],
                 false,
             );
-            cg.module.add_function("free", fn_type, None)
+            cg.module.add_function(fn_name::FREE, fn_type, None)
         }
     };
     let arg = match v {
