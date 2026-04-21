@@ -326,14 +326,7 @@ pub extern "C" fn __axle_future_get(_future: *mut u8) -> *mut u8 {
 }
 
 // ============ Exception Handling ============
-
-/// __axle_throw(exception_ptr) — terminate with a panic message.
-/// Full exception propagation is deferred to Phase 12.
-#[no_mangle]
-pub extern "C" fn __axle_throw(exception: *mut u8) -> ! {
-    eprintln!(
-        "Axle runtime: unhandled exception at {:p}",
-        exception
-    );
-    std::process::exit(1)
-}
+//
+// `__axle_throw` now lives in `crate::exception` — the real
+// setjmp/longjmp-backed implementation landed in Phase H.6.1.
+// Leaving this comment so greppers find the migration point.
