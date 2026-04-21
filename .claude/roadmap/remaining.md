@@ -2,7 +2,7 @@
 
 What's left across the whole rearchitecture effort.
 
-**Snapshot**: commit `01a31f0`. 58 test suites green.
+**Snapshot**: commit `c5713dd`. 58 test suites green.
 `axle_codegen` is now HIR-only (C.HIR.13b + D-04 done).
 The codegen bascule is **closed** — see [`codegen-bascule.md`](codegen-bascule.md).
 
@@ -20,9 +20,15 @@ The codegen bascule is **closed** — see [`codegen-bascule.md`](codegen-bascule
 | **I** Dynamisation finale | I.1–I.3 | **DONE** — `exception_class_name` module, audit of `format!("{}::{}")` / `format!("{}.{}")` clean |
 | **D.3** `lower_expr` as method | HirCodegen::lower_expr | **DONE** — `cg.lower_expr(e)` method wraps `expr::lower`; ~40 call sites migrated |
 | **D.4** HirStmtKind payloads | VariableDecl, If, While, ForLoop, ForOf, ForIn, Switch, TryCatch, TryResources, Synchronized, SuperCall | **DONE** — all 12 struct-style HirStmtKind variants regrouped (2 commits) |
-| **E** Builders | HirFunctionBuilder etc. | **TODO** |
+| **E (prep)** Helpers | `ctx.begin_function()` | **DONE** — 4 convert_* sites use shared prelude |
+| **E.1** HirFunctionBuilder | full builder | **TODO** (low ROI vs current direct functions after begin_function) |
+| **E.2-E.4** Builders | Call / Alloc / Loop builders | **TODO** |
 | **G** Legacy retirement | Remove 5 passes | **TODO** (biggest remaining) |
-| **H.1/4/5/6** | Defer / Synchronized / SuperCall / TryCatch real impls | **TODO** |
+| **H.1** Defer | LIFO defer_stack | **DONE** — real per-function defer_stack, LIFO flush at return + fallback |
+| **H.4** Synchronized | mutex_lock/unlock | **BLOCKED** on `axle_runtime::mutex_*` (not yet implemented) |
+| **H.5** SuperCall | base ctor lookup | **TODO** (needs `current_class` tracking on HirCodegen) |
+| **H.6** TryCatch | LLVM landing pads | **TODO** (biggest single feature — 1-2 weeks) |
+| **R-08** method_tables dup | drop HirCodegen copy | **TODO** (needs `'hir` lifetime on HirCodegen) |
 
 Session wrap: 21 commits between `3ee6352` and `2798627`. All green
 throughout. See `.claude/plans/groovy-growing-axolotl.md` for the
