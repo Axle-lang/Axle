@@ -108,9 +108,9 @@ pub(super) fn lower<'ctx>(
             feature: "try/catch (LLVM landing pads — audit V4 §18 Phase H.6)".into(),
         }),
         HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt{ body, .. }) => lower_block(cg, body),
-        HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt{ .. }) => Err(CodegenError::Unsupported {
-            feature: "synchronized (axle_mutex_lock/unlock — audit V4 §18 Phase H.4)".into(),
-        }),
+        HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, body }) => {
+            super::misc::synchronized_stmt(cg, lock.as_ref(), body)
+        }
         HirStmtKind::Defer(inner) => {
             // Push onto the current function's defer frame. Flushed
             // in LIFO order by `lower_return` / `emit_body` fallback

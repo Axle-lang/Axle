@@ -7,6 +7,8 @@ pub mod arena;
 #[allow(unsafe_code)]
 pub mod ffi;
 #[allow(unsafe_code)]
+pub mod mutex;
+#[allow(unsafe_code)]
 pub mod refcount;
 
 /// Initialize the Axle runtime.

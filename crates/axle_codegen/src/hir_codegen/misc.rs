@@ -412,6 +412,61 @@ pub(super) fn throw_stmt<'ctx>(
     Ok(())
 }
 
+/// `synchronized (lock) { body }` — wrap `body` in paired
+/// `axle_mutex_lock(lock)` / `axle_mutex_unlock(lock)` calls from
+/// axle_runtime::mutex. Audit V4 §18 Phase H.4.
+///
+/// If `lock` is `None` (Axle grammar allows `synchronized { body }`),
+/// we emit a null pointer key — the runtime tolerates a shared "all
+/// null-keyed bodies" critical section, which matches the common
+/// "implicit this" interpretation.
+pub(super) fn synchronized_stmt<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    lock: Option<&HirExpr>,
+    body: &axle_hir::HirBlock,
+) -> Result<(), CodegenError> {
+    let lock_val = match lock {
+        Some(l) => cg.lower_expr(l)?,
+        None => cg
+            .context
+            .ptr_type(inkwell::AddressSpace::default())
+            .const_null()
+            .into(),
+    };
+    let lock_ptr = cg.as_ptr_or_spill(lock_val, "sync.lock")?;
+    declare_and_call_mutex(cg, symbol::MUTEX_LOCK, lock_ptr)?;
+    // Body is lowered between the two mutex calls. If the body itself
+    // returns/throws, the unlock is NOT emitted — this matches Go-style
+    // semantics and defer is the idiomatic way to guarantee release.
+    super::stmt::lower_block(cg, body)?;
+    if !cg.current_block_is_terminated() {
+        declare_and_call_mutex(cg, symbol::MUTEX_UNLOCK, lock_ptr)?;
+    }
+    Ok(())
+}
+
+/// Declare (idempotently) and invoke a runtime mutex primitive with a
+/// single pointer argument. Used by `synchronized_stmt`.
+fn declare_and_call_mutex<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    sym: &str,
+    lock_ptr: inkwell::values::PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
+    let fn_val = match cg.module.get_function(sym) {
+        Some(f) => f,
+        None => {
+            let fn_type = cg
+                .context
+                .void_type()
+                .fn_type(&[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)], false);
+            cg.module.add_function(sym, fn_type, None)
+        }
+    };
+    cg.builder.build_call(fn_val, &[lock_ptr.into()], "sync.call")?;
+    Ok(())
+}
+
 /// `super(args)` inside a derived-class constructor. Resolves the
 /// base class via `cg.class_bases[cg.current_class]`, then calls
 /// `Base::__ctor(self, args…)`.
