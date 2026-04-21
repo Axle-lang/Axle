@@ -10,8 +10,8 @@ use axle_hir::{HirBlock, HirExpr, HirType};
 use inkwell::values::{BasicValue, BasicValueEnum};
 
 
-pub(super) fn ternary<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn ternary<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     cond: &HirExpr,
     then_expr: &HirExpr,
     else_expr: &HirExpr,
@@ -20,8 +20,8 @@ pub(super) fn ternary<'ctx>(
     diamond(cg, cond, then_expr, else_expr, result_ty)
 }
 
-pub(super) fn if_expr<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn if_expr<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     cond: &HirExpr,
     then_expr: &HirExpr,
     else_expr: &HirExpr,
@@ -30,8 +30,8 @@ pub(super) fn if_expr<'ctx>(
     diamond(cg, cond, then_expr, else_expr, result_ty)
 }
 
-fn diamond<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn diamond<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     cond: &HirExpr,
     then_expr: &HirExpr,
     else_expr: &HirExpr,
@@ -83,8 +83,8 @@ fn diamond<'ctx>(
 /// `Block(HirBlock)` as an expression — walks the stmts, evaluates
 /// the trailing `result`, returns it. A block without a trailing
 /// expression evaluates to `Unit` (`i8 0`).
-pub(super) fn block_expr<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn block_expr<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     block: &HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     super::stmt::lower_block(cg, block)?;

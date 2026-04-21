@@ -13,8 +13,8 @@ use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 
 /// Resolve a `HirLValue` to its backing LLVM pointer.
-pub(super) fn lvalue_ptr<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn lvalue_ptr<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     lv: &HirLValue,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     match lv {
@@ -53,8 +53,8 @@ pub(super) fn lvalue_ptr<'ctx>(
 /// mutating a non-reference struct literal: the write compiles
 /// but has no observable effect. That's consistent with how the
 /// legacy codegen treats the same pattern.
-fn field_lvalue_ptr<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn field_lvalue_ptr<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     index: u32,
     origin: u32,
@@ -74,8 +74,8 @@ fn field_lvalue_ptr<'ctx>(
 
 /// GEP for `receiver[idx] = …`. Mirrors `super::mem::index` up to
 /// the load.
-fn index_lvalue_ptr<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn index_lvalue_ptr<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     idx: &HirExpr,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
@@ -123,8 +123,8 @@ fn index_lvalue_ptr<'ctx>(
     Ok(gep)
 }
 
-pub(super) fn assign<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn assign<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     target: &HirLValue,
     value: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -134,8 +134,8 @@ pub(super) fn assign<'ctx>(
     Ok(v)
 }
 
-pub(super) fn compound<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn compound<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     op: ArithOp,
     target: &HirLValue,
     value: &HirExpr,
@@ -177,8 +177,8 @@ pub(super) fn compound<'ctx>(
     Ok(combined)
 }
 
-pub(super) fn inc_dec<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn inc_dec<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     target: &HirLValue,
     op: IncDecOp,
     result_ty: &HirType,
@@ -227,8 +227,8 @@ pub(super) fn inc_dec<'ctx>(
     })
 }
 
-pub(super) fn addr_of<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn addr_of<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     operand: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // Only locals / params have a stable address today.
@@ -267,8 +267,8 @@ pub(super) fn addr_of<'ctx>(
     }
 }
 
-pub(super) fn deref<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn deref<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     operand: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

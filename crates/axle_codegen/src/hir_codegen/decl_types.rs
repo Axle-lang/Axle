@@ -18,8 +18,8 @@ use crate::error::CodegenError;
 use axle_hir::{HirProgram, HirTypeDef};
 use inkwell::types::BasicType;
 
-pub(super) fn declare_all<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn declare_all<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     hir: &HirProgram,
 ) -> Result<(), CodegenError> {
     // Phase 1 — create opaque named structs for every type id.

@@ -14,8 +14,8 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 use inkwell::values::BasicValueEnum;
 
 /// Lower a `HirExpr` into an LLVM value.
-pub(super) fn lower<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn lower<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     expr: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match &expr.kind {
@@ -112,8 +112,8 @@ pub(super) fn lower<'ctx>(
     }
 }
 
-fn lower_int_literal<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn lower_int_literal<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     value: i64,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -131,8 +131,8 @@ fn lower_int_literal<'ctx>(
     Ok(int_ty.const_int(value as u64, true).into())
 }
 
-fn lower_float_literal<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn lower_float_literal<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     value: f64,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -148,8 +148,8 @@ fn lower_float_literal<'ctx>(
     Ok(float_ty.const_float(value).into())
 }
 
-fn lower_string_literal<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn lower_string_literal<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     id: u32,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if let Some(g) = cg.string_globals.get(&id) {
@@ -175,8 +175,8 @@ fn lower_string_literal<'ctx>(
     Ok(global.as_pointer_value().into())
 }
 
-fn load_local<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn load_local<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -189,8 +189,8 @@ fn load_local<'ctx>(
     Ok(cg.builder.build_load(llvm_ty, ptr, &labels::ll_load_local(id))?)
 }
 
-fn load_param<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn load_param<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

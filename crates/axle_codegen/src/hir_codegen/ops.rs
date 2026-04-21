@@ -14,8 +14,8 @@ use inkwell::{FloatPredicate, IntPredicate};
 
 /// Lower an arithmetic binary op. Dispatches on whether both
 /// operands are floats; integer ops use signed semantics.
-pub(super) fn arith<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn arith<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     op: ArithOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
@@ -34,8 +34,8 @@ pub(super) fn arith<'ctx>(
     }
 }
 
-fn arith_int<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn arith_int<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: IntValue<'ctx>,
     r: IntValue<'ctx>,
@@ -50,8 +50,8 @@ fn arith_int<'ctx>(
     })
 }
 
-fn arith_float<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn arith_float<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: FloatValue<'ctx>,
     r: FloatValue<'ctx>,
@@ -67,8 +67,8 @@ fn arith_float<'ctx>(
 }
 
 /// Lower a comparison. Always yields an `i1` (bool).
-pub(super) fn cmp<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn cmp<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     op: CmpOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
@@ -113,8 +113,8 @@ pub(super) fn cmp<'ctx>(
 }
 
 /// Lower a bitwise op. Shifts use arithmetic (signed) right.
-pub(super) fn bit<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn bit<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     op: BitOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
@@ -131,8 +131,8 @@ pub(super) fn bit<'ctx>(
     })
 }
 
-pub(super) fn unary<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn unary<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     op: UnaryOp,
     operand: &HirExpr,
     result_ty: &HirType,

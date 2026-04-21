@@ -24,8 +24,8 @@ use inkwell::AddressSpace;
 /// `obj.field` — receiver must resolve to a value-or-pointer of a
 /// user type. We GEP at the given field index on the struct layout
 /// registered for `origin`, then load.
-pub(super) fn field<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn field<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     index: u32,
     origin: TypeId,
@@ -49,8 +49,8 @@ pub(super) fn field<'ctx>(
 }
 
 /// `arr[i]` — peel pointer if the receiver is heap-owned, then GEP.
-pub(super) fn index<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn index<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     idx: &HirExpr,
     result_ty: &HirType,
@@ -91,8 +91,8 @@ pub(super) fn index<'ctx>(
 
 /// `StructName { field: value, ... }` — allocate, populate in
 /// declared order, load the resulting struct value.
-pub(super) fn struct_init<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn struct_init<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     ty: TypeId,
     fields: &[HirFieldInit],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -123,8 +123,8 @@ pub(super) fn struct_init<'ctx>(
 /// `build_malloc` emits `call ptr @malloc(i64 sizeof(T))` which links to
 /// the C runtime `malloc`. The returned pointer is zero-initialized and the
 /// constructor is invoked if one is registered (audit V3 Phase 8).
-pub(super) fn heap_alloc<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn heap_alloc<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -139,8 +139,8 @@ pub(super) fn heap_alloc<'ctx>(
 
 /// `stack Foo(args)` — stack allocation via LLVM `alloca`.
 /// Stays on the function's activation record; no runtime call needed.
-pub(super) fn stack_alloc<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn stack_alloc<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -156,8 +156,8 @@ pub(super) fn stack_alloc<'ctx>(
 /// `arena Foo(args)` — arena allocation via `axle_arena_allocate(sizeof(T))`.
 /// The runtime bump allocator is declared as an extern; the call is cheaper
 /// than malloc because it never individually frees (audit V3 Phase 8).
-pub(super) fn arena_alloc<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn arena_alloc<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -171,8 +171,8 @@ pub(super) fn arena_alloc<'ctx>(
 /// The header `{strong: AtomicU64, weak: AtomicU64}` is prepended by the
 /// runtime; the returned pointer points past the header to user data
 /// (audit V3 Phase 8).
-pub(super) fn shared_alloc<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn shared_alloc<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -185,8 +185,8 @@ pub(super) fn shared_alloc<'ctx>(
 /// `malloc<T>(count)` — array allocation via `build_array_alloca`.
 /// Stack-based for now; a follow-up will route to the real `malloc` for
 /// dynamically-sized arrays whose size isn't a compile-time constant.
-pub(super) fn malloc_array<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn malloc_array<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     elem: &HirType,
     count: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -201,8 +201,8 @@ pub(super) fn malloc_array<'ctx>(
 // ── Private helpers ───────────────────────────────────────────────────────────
 
 /// Look up the LLVM struct type for `ty` in the type mapper.
-fn get_struct_type<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn get_struct_type<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     ty: TypeId,
 ) -> Result<StructType<'ctx>, CodegenError> {
     cg.type_mapper.user_type(ty.0).ok_or_else(|| CodegenError::Internal {
@@ -212,8 +212,8 @@ fn get_struct_type<'ctx>(
 
 /// Declare (idempotent) and call a runtime allocator that takes `i64 size`
 /// and returns `ptr`. The returned pointer is zero-initialized via a store.
-fn runtime_alloc<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn runtime_alloc<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     st: StructType<'ctx>,
     runtime_sym: &str,
     label: &str,
@@ -247,8 +247,8 @@ fn runtime_alloc<'ctx>(
 }
 
 /// Invoke `T::__ctor(ptr, args…)` if the type has a registered constructor.
-fn invoke_ctor<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn invoke_ctor<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     ty: TypeId,
     ptr: PointerValue<'ctx>,
     args: &[HirExpr],

@@ -49,7 +49,7 @@ pub(crate) struct LoopContext<'ctx> {
 ///
 /// The caller owns the [`Context`] so multiple modules can share
 /// one context (matching the AST codegen's contract).
-pub fn compile_hir_to_module<'ctx>(
+pub fn compile_hir_to_module<'ctx, 'hir>(
     hir: &HirProgram,
     context: &'ctx Context,
     module_name: &str,
@@ -60,24 +60,29 @@ pub fn compile_hir_to_module<'ctx>(
 /// Like [`compile_hir_to_module`] but with explicit stdlib metadata so the
 /// [`crate::abi_resolver::AbiResolver`] can route internal roles through the
 /// metadata's `internal_functions` map (audit V3 Phase 4).
-pub fn compile_hir_to_module_with_meta<'ctx>(
+pub fn compile_hir_to_module_with_meta<'ctx, 'hir>(
     hir: &HirProgram,
     context: &'ctx Context,
     module_name: &str,
     meta: &StdlibMetadata,
 ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-    let mut cg = HirCodegen::new(context, module_name, meta.clone());
+    let mut cg = HirCodegen::new(context, module_name, meta.clone(), hir);
     cg.compile(hir)?;
     Ok(cg.into_module())
 }
 
 /// Carrier for the HIR-driven compilation state. Analogous to
 /// [`crate::codegen::Codegen`] but scoped to HIR consumption.
-pub(crate) struct HirCodegen<'ctx> {
+pub(crate) struct HirCodegen<'ctx, 'hir> {
     pub(crate) context: &'ctx Context,
     pub(crate) module: Module<'ctx>,
     pub(crate) builder: inkwell::builder::Builder<'ctx>,
     pub(crate) type_mapper: types::HirTypeMapper<'ctx>,
+    /// The `HirProgram` currently being lowered. Borrowed from the
+    /// caller so sub-emitters can query type / method / base-class
+    /// relationships directly instead of maintaining redundant
+    /// mirror maps (audit V4 R-08).
+    pub(crate) hir: &'hir HirProgram,
     pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
     /// `TypeId.0` → constructor FunctionId position in `functions`.
     /// Populated by `compile` after walking `HirProgram.functions`
@@ -101,11 +106,9 @@ pub(crate) struct HirCodegen<'ctx> {
     /// enclosing class id from a qualified function name
     /// (audit V4 §18 Phase H.5).
     pub(crate) class_by_name: HashMap<String, u32>,
-    /// `TypeId.0` → vec of FunctionId positions (one per
-    /// `HirTypeDef::Class.methods[i]`). Used by
-    /// `calls::lower_call` to resolve `HirCallTarget::Method`
-    /// to the actual LLVM function (audit §5.1 + C.HIR.10c).
-    pub(crate) method_tables: HashMap<u32, Vec<u32>>,
+    // method_tables retired (audit V4 R-08 / this commit) — callers
+    // now resolve methods via `cg.hir.types[class].methods[method]`
+    // directly. See `calls::lower_call`.
     /// Interned string literals from the current `HirProgram`.
     /// Duplicated out of the HIR so the expr walker can read by
     /// index without a borrow of the full program.
@@ -136,8 +139,13 @@ pub(crate) struct HirCodegen<'ctx> {
     pub(crate) defer_stack: Vec<Vec<axle_hir::HirStmt>>,
 }
 
-impl<'ctx> HirCodegen<'ctx> {
-    pub(crate) fn new(context: &'ctx Context, module_name: &str, stdlib_meta: StdlibMetadata) -> Self {
+impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
+    pub(crate) fn new(
+        context: &'ctx Context,
+        module_name: &str,
+        stdlib_meta: StdlibMetadata,
+        hir: &'hir HirProgram,
+    ) -> Self {
         // Initialize the native target so the module carries a valid
         // triple for `binary::compile_module_to_object`.
         Target::initialize_native(&InitializationConfig::default())
@@ -151,12 +159,12 @@ impl<'ctx> HirCodegen<'ctx> {
             module,
             builder,
             type_mapper,
+            hir,
             functions: Vec::new(),
             constructors: HashMap::new(),
             class_bases: HashMap::new(),
             current_class: None,
             class_by_name: HashMap::new(),
-            method_tables: HashMap::new(),
             strings: Vec::new(),
             string_globals: HashMap::new(),
             locals: HashMap::new(),
@@ -302,20 +310,18 @@ impl<'ctx> HirCodegen<'ctx> {
         // are what `HirCallTarget::Method { class, method }`
         // indexes into at call time (C.HIR.10c).
         self.constructors.clear();
-        self.method_tables.clear();
         self.class_bases.clear();
         self.class_by_name.clear();
         for (type_id, def) in &hir.types {
-            if let axle_hir::HirTypeDef::Class { name, methods, base, .. } = def {
+            if let axle_hir::HirTypeDef::Class { name, base, .. } = def {
                 let ctor_name = axle_hir::naming::ctor_of(name);
                 if let Some(idx) = hir.functions.iter().position(|f| f.name == ctor_name) {
                     self.constructors.insert(type_id.0, idx);
                 }
-                self.method_tables
-                    .insert(type_id.0, methods.iter().map(|m| m.0).collect());
                 // Stash the base-class id + name reverse index so
                 // `emit_body` can set `current_class` and `misc::super_call`
-                // can resolve the parent ctor without walking `hir.types`.
+                // can resolve the parent ctor. Method resolution reads
+                // `self.hir.types[class].methods` on demand (R-08).
                 self.class_bases.insert(type_id.0, base.map(|b| b.0));
                 self.class_by_name.insert(name.clone(), type_id.0);
             }

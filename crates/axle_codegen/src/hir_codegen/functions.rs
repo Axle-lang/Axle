@@ -16,8 +16,8 @@ use axle_hir::{naming, HirFunction, HirParameter, HirType};
 /// Register the LLVM function for a `HirFunction`. Stores the
 /// resulting `FunctionValue` in `HirCodegen.functions`, indexed by
 /// the same position `HirProgram.functions` uses.
-pub(super) fn declare<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn declare<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
     let effective_return = effective_return_type(f);
@@ -32,8 +32,8 @@ pub(super) fn declare<'ctx>(
 /// handles the trailing `result` expression (invariant I11), and
 /// inserts a fallback terminator when the body doesn't explicitly
 /// return.
-pub(super) fn emit_body<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn emit_body<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     index: usize,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
@@ -84,8 +84,8 @@ pub(super) fn emit_body<'ctx>(
     // the "body falls off the end" case.
 }
 
-fn bind_parameters<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn bind_parameters<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     llvm_fn: inkwell::values::FunctionValue<'ctx>,
     params: &[HirParameter],
 ) -> Result<(), CodegenError> {
@@ -114,8 +114,8 @@ pub(super) fn effective_return_type(f: &HirFunction) -> HirType {
     }
 }
 
-fn emit_default_return<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn emit_default_return<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     ret: &HirType,
 ) -> Result<(), CodegenError> {
     match ret {

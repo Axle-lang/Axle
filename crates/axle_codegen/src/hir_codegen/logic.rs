@@ -12,8 +12,8 @@ use axle_hir::{HirExpr, LogicOp};
 use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
 
 
-pub(super) fn logic<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn logic<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     op: LogicOp,
     lhs: &HirExpr,
     rhs: &HirExpr,

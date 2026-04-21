@@ -11,8 +11,8 @@ use super::LoopContext;
 use crate::error::CodegenError;
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
 
-pub(super) fn lower_block<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn lower_block<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     block: &HirBlock,
 ) -> Result<(), CodegenError> {
     for stmt in &block.stmts {
@@ -34,8 +34,8 @@ pub(super) fn lower_block<'ctx>(
     Ok(())
 }
 
-pub(super) fn lower<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn lower<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     stmt: &HirStmt,
 ) -> Result<(), CodegenError> {
     match &stmt.kind {
@@ -137,8 +137,8 @@ pub(super) fn lower<'ctx>(
     }
 }
 
-fn lower_for_loop<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn lower_for_loop<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     init: Option<&HirStmt>,
     condition: Option<&HirExpr>,
     update: Option<&HirExpr>,
@@ -187,8 +187,8 @@ fn lower_for_loop<'ctx>(
 /// the degenerate-loop body; the real iteration rewrite will
 /// replace this stub with the iterator protocol's
 /// element-store.
-fn bind_for_pattern<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn bind_for_pattern<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     pattern: &axle_hir::HirForPattern,
 ) -> Result<(), CodegenError> {
     use axle_hir::HirForPattern;
@@ -208,8 +208,8 @@ fn bind_for_pattern<'ctx>(
     Ok(())
 }
 
-fn lower_degenerate_loop<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn lower_degenerate_loop<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     body: &HirBlock,
 ) -> Result<(), CodegenError> {
     let function = current_function(cg)?;
@@ -230,8 +230,8 @@ fn lower_degenerate_loop<'ctx>(
     Ok(())
 }
 
-fn lower_switch<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn lower_switch<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     value: &axle_hir::HirExpr,
     cases: &[axle_hir::HirSwitchCase],
     default: Option<&HirBlock>,
@@ -277,8 +277,8 @@ fn lower_switch<'ctx>(
     Ok(())
 }
 
-fn lower_return<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn lower_return<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     value: Option<&axle_hir::HirExpr>,
 ) -> Result<(), CodegenError> {
     // Evaluate the return value (if any) BEFORE flushing defers so
@@ -297,8 +297,8 @@ fn lower_return<'ctx>(
     Ok(())
 }
 
-fn lower_variable_decl<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn lower_variable_decl<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     local_id: u32,
     name: &str,
     ty: &axle_hir::HirType,
@@ -314,7 +314,7 @@ fn lower_variable_decl<'ctx>(
     Ok(())
 }
 
-fn current_function<'ctx>(cg: &HirCodegen<'ctx>) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+fn current_function<'ctx, 'hir>(cg: &HirCodegen<'ctx, 'hir>) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
     cg.builder
         .get_insert_block()
         .and_then(|b| b.get_parent())
@@ -323,8 +323,8 @@ fn current_function<'ctx>(cg: &HirCodegen<'ctx>) -> Result<inkwell::values::Func
         })
 }
 
-fn lower_if<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn lower_if<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     condition: &HirExpr,
     then_block: &HirBlock,
     else_block: Option<&HirBlock>,
@@ -371,8 +371,8 @@ fn lower_if<'ctx>(
     Ok(())
 }
 
-fn then_is_dead<'ctx>(
-    _cg: &HirCodegen<'ctx>,
+fn then_is_dead<'ctx, 'hir>(
+    _cg: &HirCodegen<'ctx, 'hir>,
     then_bb: inkwell::basic_block::BasicBlock<'ctx>,
     else_bb: inkwell::basic_block::BasicBlock<'ctx>,
     merge_bb: inkwell::basic_block::BasicBlock<'ctx>,
@@ -403,8 +403,8 @@ fn then_is_dead<'ctx>(
     !(branches_to_merge(then_term) || branches_to_merge(else_term))
 }
 
-fn lower_while<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn lower_while<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     condition: &HirExpr,
     body: &HirBlock,
 ) -> Result<(), CodegenError> {
@@ -437,8 +437,8 @@ fn lower_while<'ctx>(
     Ok(())
 }
 
-fn lower_do_while<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn lower_do_while<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     body: &HirBlock,
     condition: &HirExpr,
 ) -> Result<(), CodegenError> {
@@ -476,7 +476,7 @@ fn lower_break(cg: &mut HirCodegen) -> Result<(), CodegenError> {
     Ok(())
 }
 
-fn lower_continue<'ctx>(cg: &mut HirCodegen<'ctx>) -> Result<(), CodegenError> {
+fn lower_continue<'ctx, 'hir>(cg: &mut HirCodegen<'ctx, 'hir>) -> Result<(), CodegenError> {
     let target = cg.loop_stack.last().copied().ok_or_else(|| CodegenError::Internal {
         message: "continue outside loop".into(),
     })?;
