@@ -604,61 +604,39 @@ fn mangle_axle_to_ffi(module_path: &str, class: Option<&str>, method: &str) -> S
     }
 }
 
-/// Very lightweight `.axle` scan for `native fn` declarations.
-/// Returns `(owning_class_or_none, method_name)` pairs. A proper
-/// AST walk would be more robust; parsing-by-regex is used here
-/// because the build-script can't depend on the full sema without
-/// pulling in the entire compiler toolchain as build-deps.
+/// Collect every `native fn` in an `.axle` file using the real
+/// `axle_parser` (audit V4 SUIT R-07). Returns
+/// `(owning_class_or_none, method_name)` pairs.
+///
+/// The previous by-line regex walker was brittle — it missed
+/// multi-line signatures, tripped on brace-counting in generics,
+/// and duplicated parse logic the compiler already owns. Running
+/// the real parser adds ~1 ms per module, which is negligible
+/// against the sema + codegen pass each file already does.
 fn collect_axle_native_names(text: &str) -> Vec<(Option<String>, String)> {
-    let mut current_class: Option<String> = None;
-    let mut class_depth: i32 = 0;
+    let Ok(tokens) = axle_lexer::tokenize(text) else {
+        return Vec::new();
+    };
+    let Ok(program) = axle_parser::parse(tokens) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
-
-    for raw_line in text.lines() {
-        let line = raw_line.trim();
-
-        // Track class scope by counting `{` / `}` on declaration lines.
-        if let Some(rest) = line.strip_prefix("class ") {
-            let name_end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len());
-            let name = rest[..name_end].to_string();
-            current_class = Some(name);
-            // If the class header has a trailing `{`, we're now inside
-            // it. Otherwise wait for the next line.
-            if raw_line.contains('{') {
-                class_depth = 1;
+    for decl in &program.declarations {
+        match &decl.kind {
+            axle_ast::DeclarationKind::Function(f) if f.is_native => {
+                out.push((None, f.name.clone()));
             }
-            continue;
-        }
-        if current_class.is_some() {
-            // Update depth for every `{` / `}` on this line.
-            for ch in raw_line.chars() {
-                match ch {
-                    '{' => class_depth += 1,
-                    '}' => {
-                        class_depth -= 1;
-                        if class_depth <= 0 {
-                            current_class = None;
-                            class_depth = 0;
+            axle_ast::DeclarationKind::Class(c) => {
+                for m in &c.members {
+                    if let axle_ast::ClassMember::Method(fd) = m {
+                        if fd.is_native {
+                            out.push((Some(c.name.clone()), fd.name.clone()));
                         }
                     }
-                    _ => {}
                 }
             }
+            _ => {}
         }
-
-        // Detect a `native fn NAME(` pattern. Tolerates leading
-        // keywords like `static`.
-        let Some(rest) = line.strip_prefix("native fn ") else {
-            continue;
-        };
-        let name_end = rest
-            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .unwrap_or(rest.len());
-        if name_end == 0 {
-            continue;
-        }
-        let method = rest[..name_end].to_string();
-        out.push((current_class.clone(), method));
     }
     out
 }
