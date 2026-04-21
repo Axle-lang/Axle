@@ -2,9 +2,21 @@
 
 What's left across the whole rearchitecture effort.
 
-**Snapshot**: commit `dcab07e`. 57 test suites green.
+**Snapshot**: commit `f125bd6`. 58 test suites green.
 `axle_codegen` is now HIR-only (C.HIR.13b + D-04 done).
 The codegen bascule is **closed** — see [`codegen-bascule.md`](codegen-bascule.md).
+
+Audit V4 Phase A **DONE** (9 commits: A.1 through A.9). The
+chirurgical cleanup landed: `fn_name::FREE/EXIT/SLEEP/NOW` used
+consistently, `naming::SELF_PARAM_NAME` added, `current_block_is_terminated`
+method on `HirCodegen`, `emit_default_return` delegates to `zero_of`,
+`to_err` and `.map_err(LlvmError)` duplicates dropped (10 sites migrated
+to `?` via `From<BuilderError>`), `labels::ll_match_arm/next/switch_case/load_*`
+factories, `ErrorCode::E0280/E0281/E0282` for ownership, stale C.HIR.0
+docstrings refreshed.
+
+Next: Phase B (4 `TypeId(0)` sentinels). See `.claude/plans/groovy-growing-axolotl.md`
+for the full Phase A→I roadmap.
 
 ---
 
