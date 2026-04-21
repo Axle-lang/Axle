@@ -331,15 +331,15 @@ impl Analyzer {
         self.run_ownership_pass(&program)?;
 
         if self.errors.is_empty() {
-            // P.9 — build the HIR alongside the legacy maps. HIR builder
-            // errors are intentionally not propagated yet: the builder
-            // emits E0014 for generic type parameters (T, K, V …) that
-            // the type table doesn't know about until generics land in the
-            // HIR (Phase 7+). Once the HIR builder is generic-aware, the
-            // `.ok()` here becomes a real propagation (audit V3 Phase 6
-            // deferred until generics are supported).
-            // build_hir_with_stdlib takes &StdlibMetadata so we reference
-            // the already-stored copy instead of taking ownership from `metadata`.
+            // F.1 BLOCKED on Phase G (legacy retirement): the HIR builder
+            // still emits spurious E0002 for top-level `let` globals,
+            // `use ...` imports, and nested `fn` declarations — all of
+            // which legacy passes accept. Propagating HIR errors surfaces
+            // these as user-visible failures on otherwise-valid programs
+            // (7 core sema tests regress). The .ok() stays until the HIR
+            // builder registers these kinds as first-class symbols, or
+            // until Phase G removes the legacy passes entirely and the
+            // HIR builder becomes self-sufficient (audit V4 §18 Phase F).
             let hir = if self.is_stdlib_module {
                 match &self.stdlib_meta {
                     Some(m) => crate::hir_builder::build_hir_for_stdlib_with_metadata(&program, m).ok(),

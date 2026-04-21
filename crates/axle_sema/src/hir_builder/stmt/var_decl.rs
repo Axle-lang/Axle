@@ -15,6 +15,7 @@ use super::super::expr;
 use super::super::scope::{Symbol, SymbolKind};
 use super::super::types::resolve_type;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
+use axle_ast::types::AxleType;
 use axle_common::Span;
 use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType};
 
@@ -24,7 +25,15 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
         .as_ref()
         .map(|e| expr::convert_expression(ctx, e));
 
-    let ty = match &decl.var_type {
+    // `auto x = expr` parses as `Some(AxleType::Inferred)` (see
+    // axle_parser/src/types.rs). Route it through the same
+    // "infer from initializer" path as explicit `None` so the HIR
+    // builder doesn't flag a spurious E0001 on the inferred marker.
+    let declared = match &decl.var_type {
+        Some(AxleType::Inferred) | None => None,
+        Some(t) => Some(t),
+    };
+    let ty = match declared {
         Some(t) => resolve_type(ctx, t, span),
         None => init
             .as_ref()
