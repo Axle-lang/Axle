@@ -237,20 +237,35 @@ impl SemaCtx {
         HirStmt::new(kind, span)
     }
 
-    /// Look up a type by name, emitting `E0009` and returning
-    /// `TypeId::new(0)` as a sentinel when it is not found.
-    ///
-    /// The zero sentinel is only safe to use **after** a diagnostic has
-    /// been emitted (compilation will abort before codegen). This helper
-    /// centralises the pattern so every call-site stops duplicating
-    /// the `ctx.err(...)` / `TypeId::new(0)` pair (C-06 / V3 §22.3).
-    pub fn lookup_type_or_err(&mut self, name: &str, span: axle_common::Span) -> TypeId {
+    /// Look up a type by name, emitting `E0014` on miss and returning
+    /// `None`. Callers in a position to early-return use let-else;
+    /// callers that must synthesise a placeholder wrap with
+    /// `.unwrap_or(TypeId::new(0))` — the miss already produced a
+    /// diagnostic so compilation will abort before codegen consumes
+    /// the sentinel (audit V4 §14.2).
+    pub fn lookup_type_or_err(
+        &mut self,
+        name: &str,
+        span: axle_common::Span,
+    ) -> Option<TypeId> {
         match self.types_by_name.get(name).copied() {
-            Some(id) => id,
+            Some(id) => Some(id),
             None => {
                 self.err(SemanticError::undefined_type(name, span));
-                TypeId::new(0)
+                None
             }
+        }
+    }
+
+    /// Walk `args` purely for error collection. Used alongside
+    /// `lookup_type_or_err` when the caller has already emitted its
+    /// own diagnostic and wants the argument expressions type-checked
+    /// (so their own errors surface in the same compile pass) even
+    /// though the containing expression is being discarded (audit
+    /// V4 §14.2 / §17.1).
+    pub fn walk_args_for_errors(&mut self, args: &[axle_ast::Expression]) {
+        for a in args {
+            let _ = super::expr::convert_expression(self, a);
         }
     }
 }

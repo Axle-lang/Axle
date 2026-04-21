@@ -15,7 +15,6 @@
 use super::super::ctx::SemaCtx;
 use super::super::types::resolve_type;
 use super::convert_expression;
-use crate::error::SemanticError;
 use axle_ast::expression::FieldInit;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
@@ -29,15 +28,9 @@ pub fn new_expr(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    let ty_id = match ctx.types_by_name.get(class_name).copied() {
-        Some(id) => id,
-        None => {
-            ctx.err(SemanticError::undefined_type(class_name, span));
-            for a in args {
-                let _ = convert_expression(ctx, a);
-            }
-            return ctx.make_error(span, HirType::Unit);
-        }
+    let Some(ty_id) = ctx.lookup_type_or_err(class_name, span) else {
+        ctx.walk_args_for_errors(args);
+        return ctx.make_error(span, HirType::Unit);
     };
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
     ctx.make_expr(
@@ -55,15 +48,9 @@ pub fn arena_allocate(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    let ty_id = match ctx.types_by_name.get(class_name).copied() {
-        Some(id) => id,
-        None => {
-            ctx.err(SemanticError::undefined_type(class_name, span));
-            for a in args {
-                let _ = convert_expression(ctx, a);
-            }
-            return ctx.make_error(span, HirType::Unit);
-        }
+    let Some(ty_id) = ctx.lookup_type_or_err(class_name, span) else {
+        ctx.walk_args_for_errors(args);
+        return ctx.make_error(span, HirType::Unit);
     };
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
     ctx.make_expr(
@@ -96,15 +83,11 @@ pub fn struct_init(
     fields: &[FieldInit],
     span: Span,
 ) -> HirExpr {
-    let ty_id = match ctx.types_by_name.get(name).copied() {
-        Some(id) => id,
-        None => {
-            ctx.err(SemanticError::undefined_type(name, span));
-            for f in fields {
-                let _ = convert_expression(ctx, &f.value);
-            }
-            return ctx.make_error(span, HirType::Unit);
+    let Some(ty_id) = ctx.lookup_type_or_err(name, span) else {
+        for f in fields {
+            let _ = convert_expression(ctx, &f.value);
         }
+        return ctx.make_error(span, HirType::Unit);
     };
     let hir_fields = fields
         .iter()

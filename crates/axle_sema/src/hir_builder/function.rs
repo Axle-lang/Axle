@@ -192,7 +192,12 @@ pub fn convert_constructor(
     ctx.current_locals.clear();
     ctx.reset_function_ids();
 
-    let class_type_id = ctx.lookup_type_or_err(class_name, span);
+    // pass1_declare guarantees class_name is registered; fall back to a
+    // post-diagnostic sentinel on the rare internal inconsistency so the
+    // rest of the body still lowers for further error surfacing.
+    let class_type_id = ctx
+        .lookup_type_or_err(class_name, span)
+        .unwrap_or(TypeId::new(0));
     let self_id = ctx.alloc_param_id();
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_type_id)));
     ctx.scope.declare(
