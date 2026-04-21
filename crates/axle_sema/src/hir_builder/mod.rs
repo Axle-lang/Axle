@@ -18,6 +18,7 @@ pub mod ctx;
 pub mod escape;
 pub mod expr;
 pub mod function;
+pub mod ownership_check;
 pub mod scope;
 pub mod stmt;
 pub mod type_def;
@@ -96,18 +97,27 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
     preregister_ids(&mut ctx, ast);
     lower_declarations(&mut ctx, ast);
 
-    let errors = ctx.take_errors();
+    let mut errors = ctx.take_errors();
     if errors.is_empty() {
         // HIR-based escape analysis: rewrite non-escaping HeapAlloc → StackAlloc.
         // This disconnects storage decisions from the AST-based pass5_ownership
         // and grounds them in the HIR itself (audit V3 §15).
         escape::promote_stack_allocations(&mut ctx.program);
+        // Ownership diagnostics (E0280 / E0281) run on the finished
+        // HIR — the AST-based `move_analysis` + `borrow_check` that
+        // produced these in Analyzer.pass5_ownership are retired in
+        // the same commit (audit V4 §18 Phase G.3).
+        ownership_check::check(&ctx.program, &mut errors);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();
             ctx.program.validate_references();
         }
-        Ok(ctx.program)
+        if errors.is_empty() {
+            Ok(ctx.program)
+        } else {
+            Err(errors)
+        }
     } else {
         Err(errors)
     }

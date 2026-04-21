@@ -28,8 +28,9 @@ pub mod iter_element;
 pub mod builtins;
 #[path = "analyzer/pass2_resolution/mod.rs"]
 pub mod pass2_resolution;
-#[path = "analyzer/pass5_ownership/mod.rs"]
-pub mod pass5_ownership;
+// pass5_ownership retired (audit V4 §18 Phase G.3) — its diagnostics
+// (E0280 / E0281) now fire from hir_builder::ownership_check on the
+// finished HIR instead of walking the AST.
 #[path = "analyzer/context.rs"]
 pub mod context;
 #[path = "analyzer/synthesize_class_members.rs"]
@@ -325,29 +326,52 @@ impl Analyzer {
         self.check_types(&mut program)?;
         self.infer_types(&mut program)?;
         self.check_exceptions(&program)?;
-        self.run_ownership_pass(&program)?;
+        // pass5_ownership retired — hir_builder::ownership_check runs
+        // on the HIR instead (audit V4 §18 Phase G.3).
 
         if self.errors.is_empty() {
-            // F.1 BLOCKED on Phase G (legacy retirement): the HIR builder
-            // still emits spurious E0002 for top-level `let` globals,
-            // `use ...` imports, and nested `fn` declarations — all of
-            // which legacy passes accept. Propagating HIR errors surfaces
-            // these as user-visible failures on otherwise-valid programs
-            // (7 core sema tests regress). The .ok() stays until the HIR
-            // builder registers these kinds as first-class symbols, or
-            // until Phase G removes the legacy passes entirely and the
-            // HIR builder becomes self-sufficient (audit V4 §18 Phase F).
-            let hir = if self.is_stdlib_module {
+            // Run the HIR builder. Partial propagation (audit V4 §18
+            // Phase F.1 / G.3): errors with codes E0280/E0281 from
+            // `hir_builder::ownership_check` are surfaced up to the
+            // caller (they replaced the AST-based pass5_ownership).
+            // Other HIR-builder diagnostics (E0002 for globals/imports/
+            // nested fns, E0014 for generics) are still dropped via
+            // `.ok()` because the legacy passes haven't been retired
+            // yet — surfacing them would break currently-valid
+            // programs. When those passes go, this filter flips to a
+            // simple `?` propagation.
+            let hir_result = if self.is_stdlib_module {
                 match &self.stdlib_meta {
-                    Some(m) => crate::hir_builder::build_hir_for_stdlib_with_metadata(&program, m).ok(),
-                    None => crate::hir_builder::build_hir_for_stdlib(&program).ok(),
+                    Some(m) => crate::hir_builder::build_hir_for_stdlib_with_metadata(&program, m),
+                    None => crate::hir_builder::build_hir_for_stdlib(&program),
                 }
             } else {
                 match &self.stdlib_meta {
-                    Some(m) => crate::hir_builder::build_hir_with_stdlib(&program, m).ok(),
-                    None => crate::hir_builder::build_hir(&program).ok(),
+                    Some(m) => crate::hir_builder::build_hir_with_stdlib(&program, m),
+                    None => crate::hir_builder::build_hir(&program),
                 }
             };
+            let (hir, hir_errors) = match hir_result {
+                Ok(hir) => (Some(hir), Vec::new()),
+                Err(errors) => (None, errors),
+            };
+            // Promote only the ownership diagnostics — they were
+            // previously produced by the AST pass5 and tests depend
+            // on them. Everything else stays dropped (for now).
+            let ownership_errors: Vec<_> = hir_errors
+                .into_iter()
+                .filter(|e| {
+                    matches!(
+                        e.code,
+                        crate::error::ErrorCode::E0280
+                            | crate::error::ErrorCode::E0281
+                            | crate::error::ErrorCode::E0282
+                    )
+                })
+                .collect();
+            if !ownership_errors.is_empty() {
+                return Err(ownership_errors);
+            }
             let tp = TypedProgram::new(program);
             Ok(match hir {
                 Some(h) => tp.with_hir(h),
