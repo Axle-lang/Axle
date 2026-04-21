@@ -282,18 +282,10 @@ fn lower_return<'ctx>(
     match value {
         Some(e) => {
             let v = expr::lower(cg, e)?;
-            cg.builder
-                .build_return(Some(&v))
-                .map_err(|e| CodegenError::LlvmError {
-                    message: e.to_string(),
-                })?;
+            cg.builder.build_return(Some(&v))?;
         }
         None => {
-            cg.builder
-                .build_return(None)
-                .map_err(|e| CodegenError::LlvmError {
-                    message: e.to_string(),
-                })?;
+            cg.builder.build_return(None)?;
         }
     }
     Ok(())
@@ -307,19 +299,10 @@ fn lower_variable_decl<'ctx>(
     init: Option<&axle_hir::HirExpr>,
 ) -> Result<(), CodegenError> {
     let llvm_ty = cg.type_mapper.map(ty)?;
-    let alloca = cg
-        .builder
-        .build_alloca(llvm_ty, name)
-        .map_err(|e| CodegenError::LlvmError {
-            message: e.to_string(),
-        })?;
+    let alloca = cg.builder.build_alloca(llvm_ty, name)?;
     if let Some(init_expr) = init {
         let v = expr::lower(cg, init_expr)?;
-        cg.builder
-            .build_store(alloca, v)
-            .map_err(|e| CodegenError::LlvmError {
-                message: e.to_string(),
-            })?;
+        cg.builder.build_store(alloca, v)?;
     }
     cg.locals.insert(local_id, alloca);
     Ok(())

@@ -179,7 +179,7 @@ fn lower_string_literal<'ctx>(
     let global = cg.builder.build_global_string_ptr(
         bytes.to_str().unwrap_or(""),
         &name,
-    ).map_err(|e| CodegenError::LlvmError { message: e.to_string() })?;
+    )?;
     cg.string_globals.insert(id, global);
     Ok(global.as_pointer_value().into())
 }
@@ -195,11 +195,7 @@ fn load_local<'ctx>(
         }
     })?;
     let llvm_ty = cg.type_mapper.map(ty)?;
-    cg.builder
-        .build_load(llvm_ty, ptr, &format!("load.local.{}", id))
-        .map_err(|e| CodegenError::LlvmError {
-            message: e.to_string(),
-        })
+    Ok(cg.builder.build_load(llvm_ty, ptr, &format!("load.local.{}", id))?)
 }
 
 fn load_param<'ctx>(
@@ -213,9 +209,5 @@ fn load_param<'ctx>(
         }
     })?;
     let llvm_ty = cg.type_mapper.map(ty)?;
-    cg.builder
-        .build_load(llvm_ty, ptr, &format!("load.param.{}", id))
-        .map_err(|e| CodegenError::LlvmError {
-            message: e.to_string(),
-        })
+    Ok(cg.builder.build_load(llvm_ty, ptr, &format!("load.param.{}", id))?)
 }

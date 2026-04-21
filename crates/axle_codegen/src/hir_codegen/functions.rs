@@ -74,22 +74,13 @@ fn bind_parameters<'ctx>(
 ) -> Result<(), CodegenError> {
     for (i, p) in params.iter().enumerate() {
         let llvm_ty = cg.type_mapper.map(&p.ty)?;
-        let alloca = cg
-            .builder
-            .build_alloca(llvm_ty, &p.name)
-            .map_err(|e| CodegenError::LlvmError {
-                message: e.to_string(),
-            })?;
+        let alloca = cg.builder.build_alloca(llvm_ty, &p.name)?;
         let incoming = llvm_fn.get_nth_param(i as u32).ok_or_else(|| {
             CodegenError::Internal {
                 message: format!("param index {} missing on LLVM function", i),
             }
         })?;
-        cg.builder
-            .build_store(alloca, incoming)
-            .map_err(|e| CodegenError::LlvmError {
-                message: e.to_string(),
-            })?;
+        cg.builder.build_store(alloca, incoming)?;
         cg.params.insert(p.id.0, alloca);
     }
     Ok(())
@@ -112,21 +103,15 @@ fn emit_default_return<'ctx>(
 ) -> Result<(), CodegenError> {
     match ret {
         HirType::Unit => {
-            cg.builder.build_return(None).map_err(to_err)?;
+            cg.builder.build_return(None)?;
         }
         other => {
             let ty = cg.type_mapper.map(other)?;
             let zero = cg.zero_of(ty);
-            cg.builder.build_return(Some(&zero)).map_err(to_err)?;
+            cg.builder.build_return(Some(&zero))?;
         }
     }
     Ok(())
-}
-
-fn to_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
 }
 
 #[cfg(test)]

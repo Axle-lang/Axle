@@ -153,10 +153,7 @@ fn emit_string_concat_pair<'ctx>(
 
     let call = cg
         .builder
-        .build_call(fn_val, &[a.into(), b.into()], labels::LL_STR_CONCAT)
-        .map_err(|e| CodegenError::LlvmError {
-            message: e.to_string(),
-        })?;
+        .build_call(fn_val, &[a.into(), b.into()], labels::LL_STR_CONCAT)?;
     call.try_as_basic_value()
         .left()
         .ok_or_else(|| CodegenError::Internal {
