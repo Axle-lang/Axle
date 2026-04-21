@@ -119,67 +119,91 @@ pub(super) fn struct_init<'ctx, 'hir>(
         .map_err(Into::into)
 }
 
-/// `new Foo(args)` — real heap allocation via the LLVM `malloc` intrinsic.
-/// `build_malloc` emits `call ptr @malloc(i64 sizeof(T))` which links to
-/// the C runtime `malloc`. The returned pointer is zero-initialized and the
-/// constructor is invoked if one is registered (audit V3 Phase 8).
+/// Allocation strategy — selects the underlying LLVM pattern used by
+/// `alloc_and_construct`. Audit V4 §15.3 / §18 Phase E.3.
+#[derive(Clone, Copy)]
+enum AllocStrategy {
+    /// `build_malloc` — LLVM `call ptr @malloc(i64 sizeof(T))`.
+    Heap,
+    /// `build_alloca` — stack slot in the current function's entry frame.
+    Stack,
+    /// `axle_arena_allocate(sizeof(T))` runtime call.
+    Arena,
+    /// `axle_shared_alloc(sizeof(T))` runtime call (refcount header prepended).
+    Shared,
+}
+
+/// One-shot allocator + zero-init + constructor dispatcher shared by
+/// `heap_alloc` / `stack_alloc` / `arena_alloc` / `shared_alloc`.
+/// Audit V4 §15.3.
+fn alloc_and_construct<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    strategy: AllocStrategy,
+    ty: TypeId,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let st = get_struct_type(cg, ty)?;
+    let ptr = match strategy {
+        AllocStrategy::Heap => {
+            let p = cg
+                .builder
+                .build_malloc(st.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
+            cg.emit_memset_zero(p, st)?;
+            p
+        }
+        AllocStrategy::Stack => {
+            let p = cg
+                .builder
+                .build_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?;
+            cg.emit_memset_zero(p, st)?;
+            p
+        }
+        AllocStrategy::Arena => {
+            runtime_alloc(cg, st, symbol::ARENA_ALLOCATE, labels::LL_ARENA_ALLOC)?
+        }
+        AllocStrategy::Shared => {
+            runtime_alloc(cg, st, symbol::SHARED_ALLOC, labels::LL_SHARED_ALLOC)?
+        }
+    };
+    invoke_ctor(cg, ty, ptr, args)?;
+    Ok(ptr.into())
+}
+
+/// `new Foo(args)` — heap allocation via the LLVM `malloc` intrinsic.
 pub(super) fn heap_alloc<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let st = get_struct_type(cg, ty)?;
-    let ptr = cg
-        .builder
-        .build_malloc(st.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
-    cg.emit_memset_zero(ptr, st)?;
-    invoke_ctor(cg, ty, ptr, args)?;
-    Ok(ptr.into())
+    alloc_and_construct(cg, AllocStrategy::Heap, ty, args)
 }
 
-/// `stack Foo(args)` — stack allocation via LLVM `alloca`.
-/// Stays on the function's activation record; no runtime call needed.
+/// `stack Foo(args)` — stack slot via LLVM `alloca`.
 pub(super) fn stack_alloc<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let st = get_struct_type(cg, ty)?;
-    let alloca = cg
-        .builder
-        .build_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?;
-    cg.emit_memset_zero(alloca, st)?;
-    invoke_ctor(cg, ty, alloca, args)?;
-    Ok(alloca.into())
+    alloc_and_construct(cg, AllocStrategy::Stack, ty, args)
 }
 
-/// `arena Foo(args)` — arena allocation via `axle_arena_allocate(sizeof(T))`.
-/// The runtime bump allocator is declared as an extern; the call is cheaper
-/// than malloc because it never individually frees (audit V3 Phase 8).
+/// `arena Foo(args)` — `axle_arena_allocate(sizeof(T))` runtime call.
 pub(super) fn arena_alloc<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let st = get_struct_type(cg, ty)?;
-    let ptr = runtime_alloc(cg, st, symbol::ARENA_ALLOCATE, labels::LL_ARENA_ALLOC)?;
-    invoke_ctor(cg, ty, ptr, args)?;
-    Ok(ptr.into())
+    alloc_and_construct(cg, AllocStrategy::Arena, ty, args)
 }
 
-/// `shared Foo(args)` — reference-counted allocation via `axle_shared_alloc(sizeof(T))`.
-/// The header `{strong: AtomicU64, weak: AtomicU64}` is prepended by the
-/// runtime; the returned pointer points past the header to user data
-/// (audit V3 Phase 8).
+/// `shared Foo(args)` — reference-counted allocation via
+/// `axle_shared_alloc`. Runtime prepends the `{strong, weak}` header.
 pub(super) fn shared_alloc<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let st = get_struct_type(cg, ty)?;
-    let ptr = runtime_alloc(cg, st, symbol::SHARED_ALLOC, labels::LL_SHARED_ALLOC)?;
-    invoke_ctor(cg, ty, ptr, args)?;
-    Ok(ptr.into())
+    alloc_and_construct(cg, AllocStrategy::Shared, ty, args)
 }
 
 /// `malloc<T>(count)` — array allocation via `build_array_alloca`.
