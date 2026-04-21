@@ -178,7 +178,6 @@ use super::analyze_code;
         assert!(result.is_err());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_error_match_arm_type_mismatch() {
         // Match arms must have same type
