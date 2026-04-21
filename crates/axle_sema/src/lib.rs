@@ -12,6 +12,7 @@
 pub mod analyzer;
 pub mod error;
 pub mod hir_builder;
+pub mod span_index;
 pub mod symbol_table;
 pub mod types;
 
