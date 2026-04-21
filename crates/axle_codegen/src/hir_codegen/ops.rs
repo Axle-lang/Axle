@@ -21,8 +21,8 @@ pub(super) fn arith<'ctx>(
     rhs: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let l = super::expr::lower(cg, lhs)?;
-    let r = super::expr::lower(cg, rhs)?;
+    let l = cg.lower_expr(lhs)?;
+    let r = cg.lower_expr(rhs)?;
     if is_float(result_ty) {
         let lf = l.into_float_value();
         let rf = r.into_float_value();
@@ -73,8 +73,8 @@ pub(super) fn cmp<'ctx>(
     lhs: &HirExpr,
     rhs: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let l = super::expr::lower(cg, lhs)?;
-    let r = super::expr::lower(cg, rhs)?;
+    let l = cg.lower_expr(lhs)?;
+    let r = cg.lower_expr(rhs)?;
     // Use the operand type to pick int vs float comparison.
     if is_float(&lhs.ty) {
         let pred = match op {
@@ -119,8 +119,8 @@ pub(super) fn bit<'ctx>(
     lhs: &HirExpr,
     rhs: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let l = super::expr::lower(cg, lhs)?.into_int_value();
-    let r = super::expr::lower(cg, rhs)?.into_int_value();
+    let l = cg.lower_expr(lhs)?.into_int_value();
+    let r = cg.lower_expr(rhs)?.into_int_value();
     let b = &cg.builder;
     Ok(match op {
         BitOp::And => b.build_and(l, r, "and")?.into(),
@@ -137,7 +137,7 @@ pub(super) fn unary<'ctx>(
     operand: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let v = super::expr::lower(cg, operand)?;
+    let v = cg.lower_expr(operand)?;
     let b = &cg.builder;
     Ok(match op {
         UnaryOp::Neg => {

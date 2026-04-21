@@ -18,7 +18,7 @@ pub(super) fn logic<'ctx>(
     lhs: &HirExpr,
     rhs: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let l = super::expr::lower(cg, lhs)?.into_int_value();
+    let l = cg.lower_expr(lhs)?.into_int_value();
 
     let function = cg
         .builder
@@ -57,7 +57,7 @@ pub(super) fn logic<'ctx>(
 
     // Emit rhs evaluation.
     cg.builder.position_at_end(rhs_block);
-    let r = super::expr::lower(cg, rhs)?.into_int_value();
+    let r = cg.lower_expr(rhs)?.into_int_value();
     let rhs_exit = cg.builder.get_insert_block().unwrap();
     cg.builder
         .build_unconditional_branch(merge_block)

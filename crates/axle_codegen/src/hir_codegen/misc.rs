@@ -24,7 +24,7 @@ pub(super) fn refcount_inc<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let val = super::expr::lower(cg, inner)?;
+    let val = cg.lower_expr(inner)?;
     let sym = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(fn_name::REFCOUNT_INCREMENT);
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
     let fn_val = match cg.module.get_function(&sym) {
@@ -50,7 +50,7 @@ pub(super) fn refcount_dec<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let val = super::expr::lower(cg, inner)?;
+    let val = cg.lower_expr(inner)?;
     let sym = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(fn_name::REFCOUNT_DECREMENT);
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
     let fn_val = match cg.module.get_function(&sym) {
@@ -76,8 +76,8 @@ pub(super) fn range_binary<'ctx>(
     hi: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // Evaluate both endpoints for side effects.
-    let _ = super::expr::lower(cg, lo)?;
-    let _ = super::expr::lower(cg, hi)?;
+    let _ = cg.lower_expr(lo)?;
+    let _ = cg.lower_expr(hi)?;
     Ok(cg.context.i8_type().const_zero().into())
 }
 
@@ -104,9 +104,9 @@ pub(super) fn string_concat<'ctx>(
             .const_null()
             .into());
     }
-    let mut acc = super::expr::lower(cg, &parts[0])?;
+    let mut acc = cg.lower_expr(&parts[0])?;
     for rest in &parts[1..] {
-        let next = super::expr::lower(cg, rest)?;
+        let next = cg.lower_expr(rest)?;
         acc = emit_string_concat_pair(cg, acc, next)?;
     }
     Ok(acc)
@@ -228,7 +228,7 @@ pub(super) fn match_expr<'ctx>(
     use axle_ast::expression::ExpressionKind as Ast;
     use axle_ast::Pattern;
 
-    let scrutinee_val = super::expr::lower(cg, scrutinee)?;
+    let scrutinee_val = cg.lower_expr(scrutinee)?;
     let llvm_result_ty = cg.type_mapper.map(result_ty)?;
 
     let current_fn = cg
@@ -294,7 +294,7 @@ pub(super) fn match_expr<'ctx>(
 
         // Arm body: evaluate, store, branch to merge.
         cg.builder.position_at_end(arm_body_bb);
-        let body_val = super::expr::lower(cg, &arm.body)?;
+        let body_val = cg.lower_expr(&arm.body)?;
         cg.builder
             .build_store(merge_alloca, body_val)
             ?;
@@ -343,7 +343,7 @@ pub(super) fn free_stmt<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     operand: &HirExpr,
 ) -> Result<(), CodegenError> {
-    let v = super::expr::lower(cg, operand)?;
+    let v = cg.lower_expr(operand)?;
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
     let free_fn = match cg.module.get_function(fn_name::FREE) {
         Some(f) => f,
@@ -382,7 +382,7 @@ pub(super) fn throw_stmt<'ctx>(
     cg: &mut HirCodegen<'ctx>,
     value: &HirExpr,
 ) -> Result<(), CodegenError> {
-    let v = super::expr::lower(cg, value)?;
+    let v = cg.lower_expr(value)?;
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
     let throw_fn = match cg.module.get_function(symbol::THROW) {
         Some(f) => f,

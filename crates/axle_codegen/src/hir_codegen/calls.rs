@@ -84,7 +84,7 @@ fn lower_llvm_call<'ctx>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let mut lowered: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(args.len());
     for a in args {
-        lowered.push(super::expr::lower(cg, a)?.into());
+        lowered.push(cg.lower_expr(a)?.into());
     }
     let site = cg
         .builder

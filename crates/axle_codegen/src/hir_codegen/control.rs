@@ -44,7 +44,7 @@ fn diamond<'ctx>(
         .ok_or_else(|| CodegenError::Internal {
             message: "no enclosing function for if-expr".into(),
         })?;
-    let c = super::expr::lower(cg, cond)?.into_int_value();
+    let c = cg.lower_expr(cond)?.into_int_value();
     let then_bb = cg.context.append_basic_block(function, labels::LL_IFX_THEN);
     let else_bb = cg.context.append_basic_block(function, labels::LL_IFX_ELSE);
     let merge_bb = cg.context.append_basic_block(function, labels::LL_IFX_MERGE);
@@ -54,14 +54,14 @@ fn diamond<'ctx>(
         ?;
 
     cg.builder.position_at_end(then_bb);
-    let t_val = super::expr::lower(cg, then_expr)?;
+    let t_val = cg.lower_expr(then_expr)?;
     let t_exit = cg.builder.get_insert_block().unwrap();
     cg.builder
         .build_unconditional_branch(merge_bb)
         ?;
 
     cg.builder.position_at_end(else_bb);
-    let e_val = super::expr::lower(cg, else_expr)?;
+    let e_val = cg.lower_expr(else_expr)?;
     let e_exit = cg.builder.get_insert_block().unwrap();
     cg.builder
         .build_unconditional_branch(merge_bb)
@@ -89,7 +89,7 @@ pub(super) fn block_expr<'ctx>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     super::stmt::lower_block(cg, block)?;
     match &block.result {
-        Some(r) => super::expr::lower(cg, r),
+        Some(r) => cg.lower_expr(r),
         None => Ok(cg.context.i8_type().const_zero().into()),
     }
 }

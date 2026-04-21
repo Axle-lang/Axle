@@ -37,7 +37,7 @@ pub(super) fn field<'ctx>(
         .ok_or_else(|| CodegenError::Internal {
             message: format!("struct layout for TypeId({}) missing", origin.0),
         })?;
-    let recv_val = super::expr::lower(cg, receiver)?;
+    let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
     let gep = cg
         .builder
@@ -55,8 +55,8 @@ pub(super) fn index<'ctx>(
     idx: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let recv_val = super::expr::lower(cg, receiver)?;
-    let idx_val = super::expr::lower(cg, idx)?.into_int_value();
+    let recv_val = cg.lower_expr(receiver)?;
+    let idx_val = cg.lower_expr(idx)?.into_int_value();
     let ptr: PointerValue<'ctx> = match recv_val {
         BasicValueEnum::PointerValue(p) => p,
         BasicValueEnum::ArrayValue(_) => {
@@ -107,7 +107,7 @@ pub(super) fn struct_init<'ctx>(
         .build_alloca(st.as_basic_type_enum(), labels::LL_STRUCT_INIT)
         ?;
     for f in fields {
-        let v = super::expr::lower(cg, &f.value)?;
+        let v = cg.lower_expr(&f.value)?;
         let gep = cg
             .builder
             .build_struct_gep(st, alloca, f.index, &format!("init.{}", f.index))
@@ -190,7 +190,7 @@ pub(super) fn malloc_array<'ctx>(
     elem: &HirType,
     count: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let count_v = super::expr::lower(cg, count)?.into_int_value();
+    let count_v = cg.lower_expr(count)?.into_int_value();
     let elem_ty = cg.type_mapper.map(elem)?;
     cg.builder
         .build_array_alloca(elem_ty, count_v, labels::LL_MALLOC_ARR)
@@ -259,7 +259,7 @@ fn invoke_ctor<'ctx>(
             Vec::with_capacity(args.len() + 1);
         lowered.push(ptr.into());
         for a in args {
-            lowered.push(super::expr::lower(cg, a)?.into());
+            lowered.push(cg.lower_expr(a)?.into());
         }
         cg.builder.build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
     }

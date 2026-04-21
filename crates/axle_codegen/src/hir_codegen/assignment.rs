@@ -29,7 +29,7 @@ pub(super) fn lvalue_ptr<'ctx>(
             }
         }),
         HirLValue::Deref(expr) => {
-            let v = super::expr::lower(cg, expr)?;
+            let v = cg.lower_expr(expr)?;
             Ok(v.into_pointer_value())
         }
         HirLValue::Field { receiver, index, origin } => field_lvalue_ptr(cg, receiver, *index, origin.0),
@@ -65,7 +65,7 @@ fn field_lvalue_ptr<'ctx>(
         .ok_or_else(|| CodegenError::Internal {
             message: format!("struct layout for TypeId({}) missing", origin),
         })?;
-    let recv_val = super::expr::lower(cg, receiver)?;
+    let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_LV_RECV_TMP)?;
     cg.builder
         .build_struct_gep(st, recv_ptr, index, &format!("lv.f.{}", index))
@@ -79,8 +79,8 @@ fn index_lvalue_ptr<'ctx>(
     receiver: &HirExpr,
     idx: &HirExpr,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let recv_val = super::expr::lower(cg, receiver)?;
-    let idx_val = super::expr::lower(cg, idx)?.into_int_value();
+    let recv_val = cg.lower_expr(receiver)?;
+    let idx_val = cg.lower_expr(idx)?.into_int_value();
     let ptr: PointerValue<'ctx> = match recv_val {
         BasicValueEnum::PointerValue(p) => p,
         BasicValueEnum::ArrayValue(_) => {
@@ -129,7 +129,7 @@ pub(super) fn assign<'ctx>(
     value: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = lvalue_ptr(cg, target)?;
-    let v = super::expr::lower(cg, value)?;
+    let v = cg.lower_expr(value)?;
     cg.builder.build_store(ptr, v)?;
     Ok(v)
 }
@@ -147,7 +147,7 @@ pub(super) fn compound<'ctx>(
         .builder
         .build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)
         ?;
-    let rhs = super::expr::lower(cg, value)?;
+    let rhs = cg.lower_expr(value)?;
     let combined = if matches!(result_ty, HirType::F32 | HirType::F64) {
         let b = &cg.builder;
         let l = current.into_float_value();
@@ -255,7 +255,7 @@ pub(super) fn addr_of<'ctx>(
             // and return its address. Not ideal semantically (no
             // stable identity across re-evaluations), but good enough
             // for `&literal` style constructs.
-            let v = super::expr::lower(cg, operand)?;
+            let v = cg.lower_expr(operand)?;
             let ty = cg.type_mapper.map(&operand.ty)?;
             let tmp = cg
                 .builder
@@ -272,7 +272,7 @@ pub(super) fn deref<'ctx>(
     operand: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let ptr = super::expr::lower(cg, operand)?.into_pointer_value();
+    let ptr = cg.lower_expr(operand)?.into_pointer_value();
     let ty = cg.type_mapper.map(result_ty)?;
     cg.builder
         .build_load(ty, ptr, "deref")

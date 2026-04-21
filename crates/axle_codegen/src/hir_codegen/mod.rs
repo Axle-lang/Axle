@@ -178,6 +178,18 @@ impl<'ctx> HirCodegen<'ctx> {
         }
     }
 
+    /// Lower a [`HirExpr`] to its LLVM [`BasicValueEnum`].
+    ///
+    /// Thin method wrapper over [`expr::lower`] so call sites can read
+    /// `cg.lower_expr(e)` instead of `expr::lower(cg, e)` — audit V4
+    /// §11.6 "1-line dispatcher arms".
+    pub(crate) fn lower_expr(
+        &mut self,
+        expr: &axle_hir::HirExpr,
+    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+        expr::lower(self, expr)
+    }
+
     /// `true` iff the builder's current insertion block already carries
     /// a terminator (`ret`, `br`, `unreachable`, …). Callers consult this
     /// before emitting a fall-through branch that LLVM would reject on a

@@ -24,7 +24,7 @@ pub(super) fn tuple_init<'ctx>(
         ?;
     let struct_ty = llvm_ty.into_struct_type();
     for (i, e) in elements.iter().enumerate() {
-        let v = super::expr::lower(cg, e)?;
+        let v = cg.lower_expr(e)?;
         let gep = cg
             .builder
             .build_struct_gep(struct_ty, alloca, i as u32, &format!("t.{}", i))
@@ -52,7 +52,7 @@ pub(super) fn array_init<'ctx>(
     let elem_ty = arr_ty.get_element_type();
     let i32_ty = cg.context.i32_type();
     for (i, e) in elements.iter().enumerate() {
-        let v = super::expr::lower(cg, e)?;
+        let v = cg.lower_expr(e)?;
         let idx0 = i32_ty.const_int(0, false);
         let idx_i = i32_ty.const_int(i as u64, false);
         let gep = unsafe {

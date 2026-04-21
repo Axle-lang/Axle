@@ -16,7 +16,7 @@ pub(super) fn lower<'ctx>(
     to: &HirType,
     kind: CastKind,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let v = super::expr::lower(cg, expr)?;
+    let v = cg.lower_expr(expr)?;
     let target_ty = cg.type_mapper.map(to)?;
     let b = &cg.builder;
     let out: BasicValueEnum<'ctx> = match kind {

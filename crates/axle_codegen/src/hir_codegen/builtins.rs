@@ -95,7 +95,7 @@ fn emit_print<'ctx>(
             ),
         });
     }
-    let value = super::expr::lower(cg, &args[0])?;
+    let value = cg.lower_expr(&args[0])?;
     let ty = &args[0].ty;
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let i32_ty = cg.context.i32_type();
@@ -221,7 +221,7 @@ fn emit_stdlib_system_call<'ctx>(
     };
     let mut lowered: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(args.len());
     for a in args {
-        lowered.push(super::expr::lower(cg, a)?.into());
+        lowered.push(cg.lower_expr(a)?.into());
     }
     let site = cg
         .builder
