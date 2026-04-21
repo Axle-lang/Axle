@@ -37,18 +37,14 @@ pub fn function_call(
                 HirCallTarget::Function(id)
             } else {
                 ctx.err(SemanticError::undefined_variable(name, callee.span));
-                for a in args {
-                    let _ = convert_expression(ctx, a);
-                }
+                ctx.walk_args_for_errors(args);
                 return ctx.make_error(span, HirType::Unit);
             }
         }
         _ => {
             let _ = convert_expression(ctx, callee);
             ctx.err(SemanticError::callee_not_callable(callee.span));
-            for a in args {
-                let _ = convert_expression(ctx, a);
-            }
+            ctx.walk_args_for_errors(args);
             return ctx.make_error(span, HirType::Unit);
         }
     };

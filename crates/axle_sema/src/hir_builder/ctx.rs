@@ -268,6 +268,23 @@ impl SemaCtx {
             let _ = super::expr::convert_expression(self, a);
         }
     }
+
+    /// Look up a top-level function by bare name, emitting `E0002`
+    /// (undefined variable) on miss. Callers use let-else to early-return
+    /// when the name fails to resolve (audit V4 §14.2).
+    pub fn lookup_function_or_err(
+        &mut self,
+        name: &str,
+        span: axle_common::Span,
+    ) -> Option<axle_hir::FunctionId> {
+        match self.functions_by_name.get(name).copied() {
+            Some(id) => Some(id),
+            None => {
+                self.err(SemanticError::undefined_variable(name, span));
+                None
+            }
+        }
+    }
 }
 
 impl Default for SemaCtx {
