@@ -104,7 +104,6 @@ use super::analyze_code;
         );
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_duplicate_variable_same_scope() {
         let result = analyze_code("fn main() : void { let x : auto = 1; let x : auto = 2; }");
@@ -336,7 +335,6 @@ use super::analyze_code;
         assert!(result.is_err());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_return_type_mismatch_void() {
         let result = analyze_code("fn getValue() : void { return 42; }");
@@ -405,7 +403,6 @@ use super::analyze_code;
         assert!(result.is_err());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_array_element_type_mismatch() {
         let result = analyze_code("fn main() : void { let arr : auto = [1, 2, \"three\"]; }");
@@ -579,7 +576,6 @@ use super::analyze_code;
         );
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_non_variadic_exit_requires_exact_args() {
         // exit() takes exactly one i32 argument
@@ -750,7 +746,6 @@ use super::analyze_code;
         .is_ok());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_array_mixed_types_fails() {
         let result = analyze_code(
@@ -959,7 +954,6 @@ use super::analyze_code;
         .is_ok());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_malloc_count_must_be_numeric() {
         let result = analyze_code(

@@ -194,7 +194,6 @@ use super::analyze_code;
         assert!(result.is_err());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_error_array_mixed_types() {
         // Array literals should have consistent types
@@ -206,7 +205,6 @@ use super::analyze_code;
         assert!(result.is_err());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_error_duplicate_variable_declaration() {
         // Cannot declare same variable twice in same scope
@@ -230,7 +228,6 @@ use super::analyze_code;
         assert!(result.is_err());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_error_builtin_wrong_arity() {
         // Builtin exit requires exactly 1 argument
@@ -240,7 +237,6 @@ use super::analyze_code;
         assert!(result.is_err());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_error_builtin_wrong_type() {
         // Builtin exit expects i32, not string

@@ -58,6 +58,17 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
         }
     }
 
+    // Reject duplicate declarations within the same scope frame.
+    // Shadowing an outer scope is still allowed — the check is
+    // limited to the innermost frame. Ported from legacy
+    // pass2_resolution (test_duplicate_variable_same_scope).
+    if ctx.scope.has_in_top_frame(&decl.name) {
+        ctx.err(SemanticError::new(
+            crate::error::ErrorCode::E0003,
+            format!("Duplicate variable '{}' in the same scope", decl.name),
+            span,
+        ));
+    }
     let local = ctx.alloc_local_id();
     ctx.scope.declare(
         decl.name.clone(),

@@ -223,9 +223,14 @@ fn return_compatible(from: &HirType, to: &HirType) -> bool {
         (HirType::HeapShared(a), HirType::HeapShared(b)) => return_compatible(a, b),
         (HirType::Borrow(a), HirType::Borrow(b)) => return_compatible(a, b),
         // `null` literals surface as Nullable(Unit) and can flow into
-        // any nullable / pointer / user slot.
+        // any nullable / pointer / user / generic-collapsed slot.
         (HirType::Nullable(_), _) | (_, HirType::Nullable(_)) => true,
-        (HirType::Unit, _) | (_, HirType::Unit) => true,
+        // Unit-as-source = the expression already emitted an error
+        // upstream; let the diagnostic speak and skip the duplicate.
+        (HirType::Unit, _) => true,
+        // Unit-as-target = void fn. Reject concrete values so
+        // `fn f() : void { return 42; }` surfaces a real diagnostic.
+        (_, HirType::Unit) => false,
         _ => false,
     }
 }

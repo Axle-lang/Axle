@@ -51,11 +51,56 @@ pub fn function_call(
     let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     // Arity + arg-type checks, ported from legacy pass2_resolution::expr_call
     // so callers with the wrong shape surface E0006 / E0001 before codegen.
-    if let HirCallTarget::Function(fid) = &target {
-        check_call_signature(ctx, *fid, &hir_args, span);
+    match &target {
+        HirCallTarget::Function(fid) => {
+            check_call_signature(ctx, *fid, &hir_args, span);
+        }
+        HirCallTarget::Builtin(bid) => {
+            check_builtin_signature(ctx, *bid, &hir_args, span);
+        }
+        _ => {}
     }
     let ty = resolve_return_type(ctx, &target);
     ctx.make_expr(span, ty, HirExprKind::Call(HirCallExpr { target, args: hir_args }))
+}
+
+/// Fixed signature table for non-variadic builtins. Variadic ones
+/// (`print`, `println`) are accepted with any arg count/type here.
+fn check_builtin_signature(
+    ctx: &mut SemaCtx,
+    id: axle_hir::BuiltinId,
+    args: &[HirExpr],
+    span: Span,
+) {
+    use axle_hir::builtins::name_for;
+    let name = match name_for(id) {
+        Some(n) => n,
+        None => return,
+    };
+    // (name, expected_params, variadic)
+    let sig: (&[HirType], bool) = match name {
+        "print" | "println" => (&[], true),
+        "exit" => (&[HirType::I32], false),
+        "sleep" => (&[HirType::I64], false),
+        "now" => (&[], false),
+        _ => return,
+    };
+    let (params, variadic) = sig;
+    if !variadic && params.len() != args.len() {
+        ctx.err(SemanticError::wrong_argument_count(params.len(), args.len(), span));
+        return;
+    }
+    for (arg, pty) in args.iter().zip(params.iter()) {
+        if !hir_types_assignable(&arg.ty, pty) {
+            ctx.err(SemanticError::type_mismatch(
+                format!(
+                    "Builtin '{}' argument type mismatch: expected {:?}, found {:?}",
+                    name, pty, arg.ty
+                ),
+                arg.span,
+            ));
+        }
+    }
 }
 
 /// Validate a resolved top-level function call against the callee's

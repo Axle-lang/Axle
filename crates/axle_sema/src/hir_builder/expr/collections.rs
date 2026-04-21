@@ -8,6 +8,7 @@
 
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
+use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
 use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType};
@@ -18,11 +19,39 @@ pub fn array_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> 
         .first()
         .map(|e| e.ty.clone())
         .unwrap_or(HirType::Unit);
+    // Array-literal element-type homogeneity. Ported from legacy
+    // pass2_resolution::expr_array_init — every element must share
+    // the first element's type (numeric widening allowed, so int
+    // literals can sit alongside typed int slots).
+    for e in hir_elems.iter().skip(1) {
+        if !elems_compatible(&e.ty, &elem_ty) {
+            ctx.err(SemanticError::type_mismatch(
+                format!(
+                    "Array elements must be homogeneous: first is {:?}, found {:?}",
+                    elem_ty, e.ty
+                ),
+                e.span,
+            ));
+        }
+    }
     let ty = HirType::Array {
         elem: Box::new(elem_ty),
         size: ArraySize::Static(hir_elems.len() as u64),
     };
     ctx.make_expr(span, ty, HirExprKind::ArrayInit(hir_elems))
+}
+
+fn elems_compatible(a: &HirType, b: &HirType) -> bool {
+    if a == b {
+        return true;
+    }
+    if a.is_numeric() && b.is_numeric() {
+        return true;
+    }
+    matches!(
+        (a, b),
+        (HirType::User(_), HirType::User(_)) | (HirType::Unit, _) | (_, HirType::Unit)
+    )
 }
 
 pub fn tuple_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> HirExpr {

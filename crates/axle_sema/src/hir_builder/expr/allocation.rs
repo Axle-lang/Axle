@@ -100,6 +100,18 @@ pub fn malloc(
 ) -> HirExpr {
     let elem = resolve_type(ctx, target, span);
     let count_hir = convert_expression(ctx, count);
+    // The count is the number of elements — it must be integer.
+    // Floats / strings / objects / null land here as hard errors
+    // (legacy pass2_resolution::expr_malloc).
+    if !count_hir.ty.is_integer() && !matches!(count_hir.ty, HirType::Unit) {
+        ctx.err(SemanticError::type_mismatch(
+            format!(
+                "malloc count must be an integer, got {:?}",
+                count_hir.ty
+            ),
+            count_hir.span,
+        ));
+    }
     ctx.make_expr(
         span,
         HirType::HeapOwned(Box::new(elem.clone())),
