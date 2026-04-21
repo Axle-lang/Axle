@@ -58,9 +58,7 @@ fn lower_param(ctx: &mut SemaCtx, p: &Parameter) -> HirParameter {
 /// caller is expected to install it on `ctx.program` via
 /// `push_function` to get a real id.
 pub fn convert(ctx: &mut SemaCtx, decl: &AstFunctionDecl, span: Span) -> HirFunction {
-    ctx.scope.reset();
-    ctx.current_locals.clear();
-    ctx.reset_function_ids();
+    ctx.begin_function();
 
     let params: Vec<HirParameter> =
         decl.params.iter().map(|p| lower_param(ctx, p)).collect();
@@ -110,9 +108,7 @@ pub fn convert_method(
 ) -> HirFunction {
     let class_name = mc.class_name;
     let class_type_id = mc.class_type_id;
-    ctx.scope.reset();
-    ctx.current_locals.clear();
-    ctx.reset_function_ids();
+    ctx.begin_function();
 
     let self_id = ctx.alloc_param_id();
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_type_id)));
@@ -188,9 +184,7 @@ pub fn convert_constructor(
     decl: &ConstructorDecl,
     span: Span,
 ) -> HirFunction {
-    ctx.scope.reset();
-    ctx.current_locals.clear();
-    ctx.reset_function_ids();
+    ctx.begin_function();
 
     // pass1_declare guarantees class_name is registered; fall back to a
     // post-diagnostic sentinel on the rare internal inconsistency so the
@@ -244,9 +238,7 @@ pub fn convert_destructor(
     body: &AstBlock,
     span: Span,
 ) -> HirFunction {
-    ctx.scope.reset();
-    ctx.current_locals.clear();
-    ctx.reset_function_ids();
+    ctx.begin_function();
     let body = block::convert(ctx, body);
     let locals = std::mem::take(&mut ctx.current_locals);
     HirFunction {

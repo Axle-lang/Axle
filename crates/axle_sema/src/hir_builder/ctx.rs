@@ -200,6 +200,16 @@ impl SemaCtx {
         self.next_local_id = 0;
     }
 
+    /// Begin lowering a fresh function body. Consolidates the three
+    /// resets every `function::convert_*` needs at the top (audit
+    /// V4 §15.1 prep — the HirFunctionBuilder will eventually absorb
+    /// this; meanwhile we keep the pattern in one place).
+    pub fn begin_function(&mut self) {
+        self.scope.reset();
+        self.current_locals.clear();
+        self.reset_function_ids();
+    }
+
     /// Push an error onto the sink without aborting.
     pub fn err(&mut self, e: SemanticError) {
         self.errors.push(e);
