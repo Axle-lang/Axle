@@ -18,8 +18,11 @@ pub mod pass1_declare;
 pub mod pass2_typecheck;
 #[path = "analyzer/pass3_typeinfer.rs"]
 pub mod pass3_typeinfer;
-#[path = "analyzer/pass3_typewalk.rs"]
-pub mod pass3_typewalk;
+// pass3_typewalk retired (audit V4 §18 Phase G.5) — its only role
+// was populating AST `resolved_type` for consumers (pass4_exceptions,
+// pass5_ownership) that have since moved to HIR. `infer_expr_type`
+// (from pass3_typeinfer) is kept alive because pass2_resolution /
+// pass2_typecheck still depend on it for intra-pass type checking.
 // pass4_exceptions retired (audit V4 §18 Phase G.4) — E0005 now fires
 // from hir_builder::exception_check on the finished HIR.
 #[path = "analyzer/iter_element.rs"]
@@ -321,7 +324,9 @@ impl Analyzer {
         self.collect_declarations(&program)?;
         self.synthesize_and_register_class_members(&mut program);
         self.check_types(&mut program)?;
-        self.infer_types(&mut program)?;
+        // pass3_typewalk / pass3_typeinfer retired — they only filled
+        // AST `resolved_type` which legacy pass4 / pass5 consumed;
+        // both are now HIR-based (audit V4 §18 Phase G.5).
         // pass4_exceptions retired — hir_builder::exception_check
         // runs on the HIR instead (audit V4 §18 Phase G.4).
         // pass5_ownership retired — hir_builder::ownership_check runs
