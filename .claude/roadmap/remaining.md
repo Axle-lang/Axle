@@ -2,7 +2,7 @@
 
 What's left across the whole rearchitecture effort.
 
-**Snapshot**: commit `095ac93`. 58 test suites green.
+**Snapshot**: commit `838a437`. 58 test suites green.
 `axle_codegen` is now HIR-only (C.HIR.13b + D-04 done).
 The codegen bascule is **closed** — see [`codegen-bascule.md`](codegen-bascule.md).
 
@@ -27,7 +27,9 @@ The codegen bascule is **closed** — see [`codegen-bascule.md`](codegen-bascule
 | **G.2** ownership_map | drop dead mirror | **DONE** — Analyzer.ownership_map retired; axle_hir::OwnershipMap kept |
 | **G.3** pass5_ownership retirement | move_analysis + borrow_check → HIR | **DONE** — `hir_builder::ownership_check` emits E0280/E0281/E0282; legacy `pass5_ownership/` directory removed (~460 lines) |
 | **G.4** pass4_exceptions retirement | E0005 → HIR | **DONE** — `hir_builder::exception_check` emits E0005; legacy `pass4_exceptions.rs` removed (~354 lines) |
-| **G.5+** remaining passes | pass2_typecheck/pass2_resolution/pass3_typewalk/pass3_typeinfer/synthesize_class_members | **TODO** — tightly coupled dependency chain: pass2_typecheck uses `iter_element::infer_iter_element_type` which calls `pass3_typeinfer::infer_expr_type`; pass2_resolution reads synthetic class-member decls; tests assert on `resolved_type` (written by both pass2 and pass3). Needs a dedicated multi-day session that ports `iter_element` to HIR walker, migrates invariant tests, and retires the passes as a unit. |
+| **G.5 (partial)** pass3_typewalk | resolved_type walker | **DONE** — 611 lines removed; pass2 writers now dump into a field nobody reads |
+| **G.5 iter_element decoupling** | simple_type_of helper | **DONE** — no longer calls pass3_typeinfer's infer_expr_type; unblocks the rest of pass3 retirement |
+| **G.6+** remaining legacy | pass2_typecheck + pass2_resolution (~2450 lines, 30 files) + pass3_typeinfer (the helper kept for pass2) + synthesize_class_members | **TODO** — must retire as a unit: pass2_resolution reads synthetic decls, pass2_typecheck calls infer_expr_type, pass3_typeinfer is the shared helper. Full HIR port would need ~2500 lines of HIR walker work. Dedicated session. |
 | **F.1 (partial)** error propagation | E0005/E0280/E0281/E0282 | **DONE** — those 4 codes from hir_builder now surface through `analyze()`'s Err channel. E0002/E0014 remain dropped until remaining legacy passes retire. |
 | **H.1** Defer | LIFO defer_stack | **DONE** — real per-function defer_stack, LIFO flush at return + fallback |
 | **H.4** Synchronized | mutex_lock/unlock | **DONE** — `axle_runtime::mutex` (advisory counter MVP) + codegen `synchronized_stmt` emits paired `axle_mutex_lock` / `axle_mutex_unlock` |
