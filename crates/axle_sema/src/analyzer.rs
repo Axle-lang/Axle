@@ -20,8 +20,8 @@ pub mod pass2_typecheck;
 pub mod pass3_typeinfer;
 #[path = "analyzer/pass3_typewalk.rs"]
 pub mod pass3_typewalk;
-#[path = "analyzer/pass4_exceptions.rs"]
-pub mod pass4_exceptions;
+// pass4_exceptions retired (audit V4 §18 Phase G.4) — E0005 now fires
+// from hir_builder::exception_check on the finished HIR.
 #[path = "analyzer/iter_element.rs"]
 pub mod iter_element;
 #[path = "analyzer/builtins.rs"]
@@ -325,7 +325,8 @@ impl Analyzer {
         self.synthesize_and_register_class_members(&mut program);
         self.check_types(&mut program)?;
         self.infer_types(&mut program)?;
-        self.check_exceptions(&program)?;
+        // pass4_exceptions retired — hir_builder::exception_check
+        // runs on the HIR instead (audit V4 §18 Phase G.4).
         // pass5_ownership retired — hir_builder::ownership_check runs
         // on the HIR instead (audit V4 §18 Phase G.3).
 
@@ -355,22 +356,26 @@ impl Analyzer {
                 Ok(hir) => (Some(hir), Vec::new()),
                 Err(errors) => (None, errors),
             };
-            // Promote only the ownership diagnostics — they were
-            // previously produced by the AST pass5 and tests depend
-            // on them. Everything else stays dropped (for now).
-            let ownership_errors: Vec<_> = hir_errors
+            // Promote only the diagnostics produced by the retired
+            // legacy passes (E0005 pass4_exceptions; E0280/E0281/E0282
+            // pass5_ownership). Everything else stays dropped because
+            // the still-running legacy passes would otherwise emit a
+            // duplicate or contradict (F.1 dependency on the rest of
+            // Phase G).
+            let promoted: Vec<_> = hir_errors
                 .into_iter()
                 .filter(|e| {
                     matches!(
                         e.code,
-                        crate::error::ErrorCode::E0280
+                        crate::error::ErrorCode::E0005
+                            | crate::error::ErrorCode::E0280
                             | crate::error::ErrorCode::E0281
                             | crate::error::ErrorCode::E0282
                     )
                 })
                 .collect();
-            if !ownership_errors.is_empty() {
-                return Err(ownership_errors);
+            if !promoted.is_empty() {
+                return Err(promoted);
             }
             let tp = TypedProgram::new(program);
             Ok(match hir {
