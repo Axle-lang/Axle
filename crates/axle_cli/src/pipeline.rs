@@ -11,10 +11,27 @@ use crate::errors;
 use axle_ast::{tokenize_with_source, Program};
 use axle_codegen;
 use axle_common::SourceMap;
+use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_memory::SafetyAnalyzer;
 use axle_parser;
 use axle_sema::{self, TypedProgram};
 use std::path::PathBuf;
+use std::sync::OnceLock;
+
+/// Deserialize the embedded `stdlib_meta.bin` (audit §6.4) once
+/// per process. The bytes live in `axle_stdlib::STDLIB_METADATA`
+/// — produced by `axle_stdlib/build.rs` and linked in through
+/// `include_bytes!`. Panics on failure: a corrupt stdlib binary
+/// must not silently degrade to the inline shim and emit wrong code.
+fn stdlib_metadata() -> &'static StdlibMetadata {
+    static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
+    CELL.get_or_init(|| {
+        bincode::deserialize::<StdlibMetadata>(axle_stdlib::STDLIB_METADATA).expect(
+            "stdlib_meta.bin embedded in this binary failed to deserialize. \
+             The axle binary is corrupted — please reinstall.",
+        )
+    })
+}
 
 /// Run passes 1-4 (lex, parse, sema, safety) and return both programs.
 ///
@@ -53,8 +70,14 @@ fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, TypedProg
         }
     };
 
-    // Pass 3: Semantic analysis
-    let typed_program = match axle_sema::analyze(&program) {
+    // Pass 3: Semantic analysis. When the embedded
+    // `stdlib_meta.bin` deserializes cleanly, sema consumes the
+    // real stdlib metadata instead of the inline fallback (audit
+    // §6.4 + §10.5). Otherwise we fall back to the hardcoded
+    // shim so broken stdlib metadata doesn't stop user
+    // compilation.
+    let sema_result = axle_sema::analyze_with_stdlib(&program, stdlib_metadata().clone());
+    let typed_program = match sema_result {
         Ok(tp) => tp,
         Err(sema_errors) => {
             errors::print_semantic_errors(path, source, &sema_errors);

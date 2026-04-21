@@ -1,0 +1,430 @@
+//! Serializable stdlib metadata — the payload of `stdlib_meta.bin`.
+//!
+//! Audit `AXLE_STDLIB_REFONTE.md` §6.1. The metadata is produced by
+//! the stdlib's build pipeline (§5) and embedded verbatim in
+//! `axle.exe` via `include_bytes!` (§6.4). Sema reads it once at
+//! process start (through a `OnceLock`) to populate the prelude
+//! and expose stdlib symbols to user code without ever re-parsing
+//! an `.axle` file.
+//!
+//! Design rules:
+//!
+//! - Every type in this module implements `Serialize + Deserialize`
+//!   via serde so a single `bincode::serialize` / `::deserialize`
+//!   round-trips the whole graph.
+//! - HIR types are mirrored as **shallow export structs** rather
+//!   than re-using the full `HirType` / `HirFunction` types — the
+//!   latter hold `Box<Self>` / `Vec<HirStmt>` trees that aren't
+//!   meant to leave the compile session. `HirTypeRef` below covers
+//!   the shallow subset that user programs actually observe at
+//!   link time.
+//! - `schema_version` is a monotonic integer. Bumping it invalidates
+//!   every previously built `stdlib_meta.bin`. The loader compares
+//!   against `CURRENT_SCHEMA_VERSION` and refuses mismatches
+//!   loudly: a `axle.exe` with stale metadata is broken by
+//!   construction.
+//!
+//! At the time this module is introduced (audit Phase 7), nothing
+//! actually writes or reads a `StdlibMetadata`. It lands here as a
+//! type-level contract so the later build-pipeline and sema-consumer
+//! phases (S.5/S.6 for emission, S.9 for consumption) can be
+//! developed in parallel.
+
+use axle_common::abi::{fn_name, mod_path, symbol};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// Current on-disk schema version. Increment on any breaking
+/// change to the shapes below.
+pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+
+/// Fully-qualified names of stdlib-defined exception classes.
+///
+/// Runtime Rust code (`axle_stdlib/native/marshal.rs`) and HIR-level
+/// exception checks both need to agree on the spelling. Centralising
+/// them here keeps the two sides in lockstep; renaming an exception
+/// becomes a one-line edit (audit V4 §16.2).
+pub mod exception_class_name {
+    pub const IO_EXCEPTION: &str = "std/io::IOException";
+    pub const FILE_NOT_FOUND: &str = "std/io::FileNotFoundException";
+    pub const PARSE_EXCEPTION: &str = "std/io::ParseException";
+}
+
+/// Top-level container — everything `axle.exe` needs to know about
+/// its stdlib, bincode-serialized into a single blob.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StdlibMetadata {
+    /// See `CURRENT_SCHEMA_VERSION`.
+    pub schema_version: u32,
+    /// All compiled stdlib modules, keyed by module path
+    /// (`"std/io"`, `"std/system"`, …).
+    pub modules: Vec<StdlibModule>,
+    /// The prelude — fns and types auto-imported into every user
+    /// file.
+    pub prelude: PreludeSpec,
+    /// Compiler-lowered intrinsics by role (e.g.
+    /// `InternalRole::SpawnTask` → `"std/concurrent::__spawn_task"`).
+    pub internal_functions: HashMap<InternalRole, QualifiedName>,
+}
+
+impl StdlibMetadata {
+    /// Build an empty metadata blob stamped with the current
+    /// schema version. Used as the "no stdlib loaded" fallback
+    /// during tests and when the build-time pipeline isn't wired
+    /// yet.
+    pub fn empty() -> Self {
+        Self {
+            schema_version: CURRENT_SCHEMA_VERSION,
+            modules: Vec::new(),
+            prelude: PreludeSpec::default(),
+            internal_functions: HashMap::new(),
+        }
+    }
+
+    /// Build metadata with all standard internal-role bindings
+    /// pre-populated from `axle_common::abi` constants. This is
+    /// the default used by `compile_hir_to_module` so that
+    /// `AbiResolver::resolve_internal` never needs a hardcoded
+    /// fallback (audit V3 Phase 4).
+    ///
+    /// Runtime-primitive roles (Throw, Free, …) are stored with
+    /// an empty module string; `AbiResolver` treats an empty module
+    /// as "use the name directly, no stdlib mangling".
+    pub fn with_defaults() -> Self {
+        let mut m = Self::empty();
+        // Stdlib roles — resolved via stdlib_symbol::mangle(module, name).
+        let stdlib_roles: &[(InternalRole, &str, &str)] = &[
+            (InternalRole::StringConcat,       mod_path::IO,          fn_name::STRING_CONCAT_INTERNAL),
+            (InternalRole::StringifyAndConcat, mod_path::IO,          fn_name::STRING_CONCAT_INTERNAL),
+            (InternalRole::SpawnTask,          mod_path::CONCURRENT,  fn_name::SPAWN_TASK_INTERNAL),
+            (InternalRole::MakeAsyncFuture,    mod_path::CONCURRENT,  fn_name::SPAWN_TASK_INTERNAL),
+            (InternalRole::AwaitFuture,        mod_path::CONCURRENT,  fn_name::FUTURE_GET_INTERNAL),
+            (InternalRole::FutureGet,          mod_path::CONCURRENT,  fn_name::FUTURE_GET_INTERNAL),
+            (InternalRole::ArrayIndexGet,      mod_path::COLLECTIONS, fn_name::ARRAY_INDEX_GET),
+            (InternalRole::ArrayIndexSet,      mod_path::COLLECTIONS, fn_name::ARRAY_INDEX_SET),
+            (InternalRole::RangeExclusive,     mod_path::COLLECTIONS, fn_name::RANGE_EXCLUSIVE),
+            (InternalRole::RangeInclusive,     mod_path::COLLECTIONS, fn_name::RANGE_INCLUSIVE),
+        ];
+        for (role, module, name) in stdlib_roles {
+            m.internal_functions
+                .insert(*role, QualifiedName::new(*module, *name));
+        }
+        // Runtime-primitive roles — empty module signals "direct symbol, no mangle".
+        let runtime_roles: &[(InternalRole, &str)] = &[
+            (InternalRole::Throw,          symbol::THROW),
+            (InternalRole::Free,           symbol::FREE),
+            (InternalRole::ArenaAllocate,  symbol::ARENA_ALLOCATE),
+            (InternalRole::ArenaReset,     symbol::ARENA_RESET),
+            (InternalRole::SharedAllocate, symbol::SHARED_ALLOC),
+            (InternalRole::SharedFree,     symbol::SHARED_FREE),
+            (InternalRole::RefcountInc,    symbol::REFCOUNT_INCREMENT),
+            (InternalRole::RefcountDec,    symbol::REFCOUNT_DECREMENT),
+        ];
+        for (role, sym) in runtime_roles {
+            m.internal_functions
+                .insert(*role, QualifiedName::new("", *sym));
+        }
+        m
+    }
+
+    /// Locate a function by its fully-qualified name. Returns
+    /// `None` if either the module or the function is missing.
+    pub fn lookup_function(&self, module: &str, name: &str) -> Option<&HirFunctionExport> {
+        let m = self.modules.iter().find(|m| m.path == module)?;
+        m.hir.functions.iter().find(|f| f.name == name)
+    }
+
+    /// Locate a user type by module + name.
+    pub fn lookup_type(&self, module: &str, name: &str) -> Option<&HirTypeExport> {
+        let m = self.modules.iter().find(|m| m.path == module)?;
+        m.hir.types.iter().find(|t| t.name == name)
+    }
+}
+
+/// One module's worth of metadata.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StdlibModule {
+    /// E.g. `"std/io"`.
+    pub path: String,
+    /// Functions, types, classes declared in this module.
+    pub hir: HirModuleExport,
+}
+
+/// Export view of one HIR module. Deliberately flat and
+/// tree-allocation-free — the full bodies of non-native functions
+/// live inside `stdlib.bc`, not here.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HirModuleExport {
+    pub types: Vec<HirTypeExport>,
+    pub functions: Vec<HirFunctionExport>,
+    pub classes: Vec<HirClassExport>,
+}
+
+/// A type declared in a stdlib module (`struct`, `enum`,
+/// `type` alias, …).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirTypeExport {
+    pub name: String,
+    pub kind: HirTypeExportKind,
+}
+
+/// Flavour of a declared type.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum HirTypeExportKind {
+    /// Struct with named fields.
+    Struct { fields: Vec<(String, HirTypeRef)> },
+    /// Enum with positional variants.
+    Enum { variants: Vec<String> },
+    /// Type alias to another type.
+    Alias { target: HirTypeRef },
+    /// Opaque: user code never sees the inside — e.g. runtime
+    /// handles represented as `i64` or `i32`.
+    Opaque,
+}
+
+/// A class declared in a stdlib module, carrying its method
+/// table.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirClassExport {
+    pub name: String,
+    /// Declared fields with their visibility.
+    pub fields: Vec<HirFieldExport>,
+    /// Method names that live in the module's `functions` list
+    /// under the mangled name `ClassName.methodName`.
+    pub methods: Vec<String>,
+    /// Classes this one extends (transitively — first entry is
+    /// the immediate parent).
+    pub extends: Vec<String>,
+    /// Interfaces it implements.
+    pub implements: Vec<String>,
+}
+
+/// Field of a struct or class, with visibility.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirFieldExport {
+    pub name: String,
+    pub ty: HirTypeRef,
+    pub visibility: Visibility,
+}
+
+/// Function signature as exposed to sema / codegen.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HirFunctionExport {
+    /// Axle-visible name (`"println"`, `"File.readAll"`, …).
+    pub name: String,
+    pub params: Vec<HirTypeRef>,
+    pub return_type: HirTypeRef,
+    /// Fully-qualified exception names the function declares.
+    pub throws: Vec<String>,
+    /// `true` for declarations backed by a `#[axle_native]` FFI
+    /// symbol. Non-native fns (factories, glue) are compiled into
+    /// `stdlib.bc`.
+    pub is_native: bool,
+    /// Mangled `extern "C"` symbol — present iff `is_native`.
+    pub ffi_symbol: Option<String>,
+    pub visibility: Visibility,
+}
+
+/// Visibility of a class member or a module-level declaration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Visibility {
+    Public,
+    Protected,
+    Private,
+}
+
+impl Default for Visibility {
+    fn default() -> Self {
+        Visibility::Public
+    }
+}
+
+/// Shallow reference to an Axle type. Covers every shape that
+/// can appear in a function signature, a field type, or a type
+/// alias target. Nested structure is preserved but the `User`
+/// variant is a plain name — resolution back to a
+/// `HirTypeExport` happens lazily via `StdlibMetadata::lookup_type`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum HirTypeRef {
+    Void,
+    Bool,
+    I8,
+    I16,
+    I32,
+    I64,
+    F32,
+    F64,
+    Char,
+    String,
+    /// Reference to a named type by fully-qualified name
+    /// (`"std/io::File"`). Loaders resolve against
+    /// `StdlibMetadata::lookup_type` on demand.
+    User(String),
+    /// Heap-allocated owning pointer.
+    HeapOwned(Box<HirTypeRef>),
+    /// Reference-counted shared pointer.
+    HeapShared(Box<HirTypeRef>),
+    /// Arena-allocated borrow.
+    ArenaRef(Box<HirTypeRef>),
+    /// Non-owning borrow (compiler-inferred lifetime).
+    Borrow(Box<HirTypeRef>),
+    /// Nullable wrapper — `null` is a valid inhabitant.
+    Nullable(Box<HirTypeRef>),
+    /// Fixed-size or dynamic array.
+    Array {
+        elem: Box<HirTypeRef>,
+        /// `Some(n)` for statically-sized, `None` for dynamic.
+        size: Option<u64>,
+    },
+    /// Positional tuple.
+    Tuple(Vec<HirTypeRef>),
+    /// Half-open or closed range.
+    Range(Box<HirTypeRef>),
+    /// Async value.
+    Future(Box<HirTypeRef>),
+    AsyncFuture(Box<HirTypeRef>),
+}
+
+/// Prelude — the subset auto-imported into every user file.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PreludeSpec {
+    /// Free function name → where it comes from.
+    pub free_functions: HashMap<String, QualifiedName>,
+    /// Type name → module that declares it.
+    pub types: HashMap<String, String>,
+}
+
+/// Fully-qualified pointer to a declaration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QualifiedName {
+    /// Module path — e.g. `"std/io"`.
+    pub module: String,
+    /// Symbol name within the module.
+    pub name: String,
+}
+
+impl QualifiedName {
+    pub fn new(module: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            module: module.into(),
+            name: name.into(),
+        }
+    }
+}
+
+/// Compiler-lowered intrinsic roles. The sema/codegen phases ask
+/// `StdlibMetadata::internal_functions[role]` to find the
+/// fully-qualified stdlib symbol backing a language construct
+/// (`spawn` → `__spawn_task`, `a + b` on strings →
+/// `__string_concat`, …).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum InternalRole {
+    SpawnTask,
+    AwaitFuture,
+    MakeAsyncFuture,
+    StringConcat,
+    StringifyAndConcat,
+    ArrayIndexGet,
+    ArrayIndexSet,
+    RangeExclusive,
+    RangeInclusive,
+    // Runtime primitives exposed as internal roles so AbiResolver can
+    // route them through StdlibMetadata when a custom stdlib overrides them.
+    Throw,
+    Free,
+    ArenaAllocate,
+    ArenaReset,
+    SharedAllocate,
+    SharedFree,
+    RefcountInc,
+    RefcountDec,
+    FutureGet,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> StdlibMetadata {
+        let mut m = StdlibMetadata::empty();
+        m.modules.push(StdlibModule {
+            path: "std/io".to_string(),
+            hir: HirModuleExport {
+                types: vec![HirTypeExport {
+                    name: "File".into(),
+                    kind: HirTypeExportKind::Opaque,
+                }],
+                functions: vec![HirFunctionExport {
+                    name: "println".into(),
+                    params: vec![HirTypeRef::String],
+                    return_type: HirTypeRef::Void,
+                    throws: vec![],
+                    is_native: true,
+                    ffi_symbol: Some("__axle_stdlib_io_println".into()),
+                    visibility: Visibility::Public,
+                }],
+                classes: vec![],
+            },
+        });
+        m.prelude.free_functions.insert(
+            "println".into(),
+            QualifiedName::new("std/io", "println"),
+        );
+        m.internal_functions.insert(
+            InternalRole::StringConcat,
+            QualifiedName::new("std/io", "__string_concat"),
+        );
+        m
+    }
+
+    #[test]
+    fn empty_metadata_has_current_schema() {
+        let m = StdlibMetadata::empty();
+        assert_eq!(m.schema_version, CURRENT_SCHEMA_VERSION);
+        assert!(m.modules.is_empty());
+        assert!(m.prelude.free_functions.is_empty());
+    }
+
+    #[test]
+    fn roundtrips_through_bincode() {
+        let original = fixture();
+        let bytes = bincode::serialize(&original).expect("serialize");
+        let restored: StdlibMetadata = bincode::deserialize(&bytes).expect("deserialize");
+        assert_eq!(restored.modules.len(), 1);
+        assert_eq!(restored.modules[0].path, "std/io");
+        assert_eq!(
+            restored.prelude.free_functions.get("println").unwrap().name,
+            "println"
+        );
+    }
+
+    #[test]
+    fn lookup_function_finds_known_symbol() {
+        let m = fixture();
+        let f = m.lookup_function("std/io", "println").expect("println");
+        assert_eq!(f.ffi_symbol.as_deref(), Some("__axle_stdlib_io_println"));
+        assert!(f.is_native);
+    }
+
+    #[test]
+    fn lookup_function_misses_return_none() {
+        let m = fixture();
+        assert!(m.lookup_function("std/io", "ghost").is_none());
+        assert!(m.lookup_function("std/ghost", "println").is_none());
+    }
+
+    #[test]
+    fn lookup_type_finds_opaque_file() {
+        let m = fixture();
+        let t = m.lookup_type("std/io", "File").expect("File");
+        assert!(matches!(t.kind, HirTypeExportKind::Opaque));
+    }
+
+    #[test]
+    fn internal_roles_are_hashable_as_map_keys() {
+        let m = fixture();
+        let qn = m.internal_functions.get(&InternalRole::StringConcat).unwrap();
+        assert_eq!(qn.module, "std/io");
+        assert_eq!(qn.name, "__string_concat");
+    }
+}

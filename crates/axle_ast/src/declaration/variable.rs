@@ -16,10 +16,14 @@ pub struct VariableDecl {
     pub span: Span,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub enum Mutability {
-    Mutable, // mutable by default
-    Const,   // immutable with const keyword
+    /// `let`-declared or `var`-declared binding — writable.
+    #[default]
+    Mutable,
+    /// `const`-declared binding — write attempts are rejected at
+    /// sema (E0004).
+    Const,
 }
 
 /// Ownership kind for function parameters.

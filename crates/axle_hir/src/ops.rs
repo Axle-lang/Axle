@@ -1,0 +1,105 @@
+//! HIR operator enums — sub-partitioning of the AST's single
+//! `BinaryOp` / `UnaryOp` into typed groups.
+//!
+//! The AST emits a single `BinaryOp::Add`; in HIR, sema has already
+//! classified whether the operation is arithmetic, string concat,
+//! comparison, etc. Each operator family gets its own enum so that
+//! HIR consumers (codegen, memory) match on a narrowed set without
+//! re-deriving the classification.
+//!
+//! See audit §3.2 / §S2.1 for the rationale (removes the duplicated
+//! string-concat dispatch between sema and codegen).
+
+/// Arithmetic operators: `+ - * / %`.
+///
+/// `Add` here is strictly numeric addition; string concatenation has
+/// its own HIR variant (`HirExprKind::StringConcat`) so codegen
+/// doesn't need to re-classify the operands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArithOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+}
+
+/// Comparison operators: `== != < <= > >=`. Always produce a bool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CmpOp {
+    Eq,
+    NotEq,
+    Less,
+    LessEq,
+    Greater,
+    GreaterEq,
+}
+
+/// Short-circuit logical operators: `&& ||`. Operands and result
+/// must be bool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogicOp {
+    And,
+    Or,
+}
+
+/// Bitwise / shift operators on integers: `& | ^ << >>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BitOp {
+    And,
+    Or,
+    Xor,
+    Shl,
+    Shr,
+}
+
+/// Unary prefix operators: `-`, `!`, `~`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnaryOp {
+    /// `-x` — arithmetic negation.
+    Neg,
+    /// `!x` — logical not (boolean operand).
+    LogicalNot,
+    /// `~x` — bitwise complement (integer operand).
+    BitNot,
+}
+
+/// Kind of cast, as decided by sema. Codegen emits different LLVM
+/// instructions per variant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CastKind {
+    /// `i32 → i64` etc. — widens an integer without changing sign.
+    IntWidening,
+    /// `i64 → i32` etc. — truncates to a smaller integer.
+    IntTruncation,
+    /// `i32 → f64` — integer to floating-point.
+    IntToFloat,
+    /// `f64 → i32` — floating-point to integer (truncating).
+    FloatToInt,
+    /// `f32 → f64` — widens a float.
+    FloatWidening,
+    /// Bitcast-style reinterpretation of identical-width types.
+    Reinterpret,
+    /// Class → parent-class pointer (always safe).
+    Upcast,
+    /// Class → child-class pointer (runtime check required).
+    Downcast,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn operator_enums_are_copy() {
+        let a = ArithOp::Add;
+        let b = a;
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn cast_kinds_distinct() {
+        assert_ne!(CastKind::IntWidening, CastKind::IntTruncation);
+        assert_ne!(CastKind::Upcast, CastKind::Downcast);
+    }
+}

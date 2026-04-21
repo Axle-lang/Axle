@@ -1,5 +1,2 @@
-//! Runtime system: function declarations and FFI bindings.
-
-pub mod functions;
-pub mod stdlib_ffi;
-
+//! Runtime system: stdlib FFI bindings (legacy shim, kept for compatibility).
+//! The HIR codegen path declares its own externs inline in `hir_codegen/`.
