@@ -104,9 +104,9 @@ pub(super) fn lower<'ctx, 'hir>(
         // TryResources keeps the walk-body fallback because
         // `tests/samples/compile_pass/control_flow/try_resources.axle`
         // still relies on it; moving that sample is a separate commit.
-        HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt{ .. }) => Err(CodegenError::Unsupported {
-            feature: "try/catch (LLVM landing pads — audit V4 §18 Phase H.6)".into(),
-        }),
+        HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { try_block, catches }) => {
+            super::misc::try_catch_stmt(cg, try_block, catches)
+        }
         HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt{ body, .. }) => lower_block(cg, body),
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, body }) => {
             super::misc::synchronized_stmt(cg, lock.as_ref(), body)
