@@ -49,7 +49,7 @@ fn check_function(func: &axle_ast::FunctionDecl, errors: &mut Vec<crate::Semanti
         let uses = counts.get(&name).copied().unwrap_or(0);
         if uses > 1 {
             errors.push(crate::SemanticError::new(
-                crate::error::ErrorCode::E0001,
+                crate::error::ErrorCode::E0280,
                 format!(
                     "own<{name}> parameter '{name}' used {uses} times; \
                      ownership may only be consumed once",

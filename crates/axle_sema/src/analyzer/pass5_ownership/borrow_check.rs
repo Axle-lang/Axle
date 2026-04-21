@@ -47,7 +47,7 @@ fn check_function(func: &axle_ast::FunctionDecl, errors: &mut Vec<crate::Semanti
     for (name, span) in muts {
         if !mutated.contains(&name) {
             errors.push(crate::SemanticError::new(
-                crate::error::ErrorCode::E0001,
+                crate::error::ErrorCode::E0281,
                 format!(
                     "mut<> parameter '{name}' is never mutated; drop the 'mut<>' qualifier",
                     name = name

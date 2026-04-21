@@ -22,6 +22,9 @@ pub enum ErrorCode {
     E0016, // Field not found on type
     E0017, // Undefined namespace
     E0018, // Callee expression is not callable
+    E0280, // own<T> parameter used more than once
+    E0281, // mut<T> parameter declared but never mutated
+    E0282, // Refcount operation on non-refcounted type
 }
 
 impl fmt::Display for ErrorCode {
