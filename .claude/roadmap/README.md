@@ -51,12 +51,16 @@ for the phase you need to continue.
 
 | Audit file | Role |
 |---|---|
-| `.claude/audit/AXLE_SEMA_CODEGEN_REARCHITECTURE (2).md` | §3 HIR design · §5.1 dispatcher tree · §6 invariants · §7 migration phases |
-| `.claude/audit/AXLE_AUDIT_V4.md` | Phase ledger (A/B/C/D/E/F/G/H/I/R-NN) |
-| `.claude/audit/AXLE_ARCHITECTURE_HIERARCHY.md` | Layer hierarchy, crate boundaries, side-effect rules |
-| `.claude/audit/AXLE_STDLIB_REFONTE.md` | §4 directory layout · §5 build pipeline · §7 FFI mangling · §8 marshalling · §16 13-phase migration plan |
-| `.claude/audit/AXLE_SUIT_AUDIT_REPORT.md` | Cross-audit: 10 red flags R-01–R-10, priority order |
-| `.claude/audit/AXLE_ASYNC_AUDIT.md` | Async refactor — blocked on memory pass migration |
+| `.claude/audit/AXLE_AUDIT_V4.md` | **Vivant** — phase ledger (A/B/C/D/E/F/G/H/I/R-NN) avec cartouche de statut à jour |
+| `.claude/audit/AXLE_SUIT_AUDIT_REPORT.md` | **Vivant, annoté** — 10 red flags R-01–R-10 avec leur statut actuel en tête |
+| `.claude/audit/AXLE_ARCHITECTURE_HIERARCHY.md` | Layer hierarchy, crate boundaries, side-effect rules — reference d'hygiène |
+| `.claude/audit/AXLE_ASYNC_AUDIT.md` | Async refactor — bloqué sur memory pass migration (G.6.7) |
+| `.claude/audit/AXLE_STDLIB_REFONTE.md` | **Stub historique** — refonte stdlib close ; détails dans git history |
+
+`AXLE_AUDIT_V3_CONSOLIDATED.md` et `AXLE_SEMA_CODEGEN_REARCHITECTURE (2).md`
+ont été retirés en avril 2026 après que toutes leurs phases soient landed
+(commit de purge identifiable par `git log --diff-filter=D
+.claude/audit/`).
 
 ---
 

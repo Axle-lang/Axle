@@ -3,11 +3,30 @@
 > **Portée** : `axle_sema`, `axle_codegen`, avec contrôle sur `axle_hir`,
 > `axle_common::abi`, `axle_runtime`. Lecture directe du code actuel, les
 > constats V3 ont été ré-évalués un par un.
-> **But** : remplacer `AXLE_AUDIT_V3_CONSOLIDATED.md` (périmé sur ~50 % de ses
-> constats). Les sections *Architecture cible* et *Plan algorithmique*
-> héritent de V3 mais sont corrigées pour refléter ce qui est déjà en place.
+> **But** : remplacer `AXLE_AUDIT_V3_CONSOLIDATED.md` (maintenant retiré du
+> repo — périmé à ~50 % de ses constats). Les sections *Architecture cible*
+> et *Plan algorithmique* héritent de V3 mais sont corrigées pour refléter
+> ce qui est en place.
 > **Préservation** : tous les tests unitaires, tous les samples `compile_pass`
 > et `compile_fail` doivent rester verts.
+>
+> ---
+>
+> **Statut global (snapshot `a01953a`)** : phases **A, B, C, D, E.3, F.1,
+> G.1–G.6.6, H.1, H.2, H.4, H.5, H.6 MVP, I, R-07, R-08, R-10, L.PRE.2,
+> L.PRE.3** toutes closes. Reste ouvert :
+>
+> - **H.6 real TryCatch** (LLVM invoke/landingpad/resume + personality)
+> - **G.6.7** (migration `axle_memory` vers HIR) + R-03 `program.clone()`
+> - **R-01 / D-02** sentinelles (~7 sites dans `hir_builder/expr/`)
+> - **H.3** `range_binary` (bloqué sur stdlib `Range<T>`)
+> - **Async refactor** (bloqué sur G.6.7)
+> - **A.5** `wildcard_enum_match_arm` lint (107 sites)
+> - **R-09** audit des 72 TODO/FIXME
+> - **E.1 / E.2 / E.4** builders (low ROI)
+>
+> Suivi vivant : [`../../memory/audit_v4_progress.md`](../../memory/audit_v4_progress.md)
+> et [`../roadmap/remaining.md`](../roadmap/remaining.md).
 
 ---
 
