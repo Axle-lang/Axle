@@ -72,9 +72,9 @@ pub(super) fn lower_builtin_call<'ctx>(
     match which {
         Builtin::Print => emit_print(cg, args, false),
         Builtin::Println => emit_print(cg, args, true),
-        Builtin::Exit => emit_stdlib_system_call(cg, "exit", args),
-        Builtin::Sleep => emit_stdlib_system_call(cg, "sleep", args),
-        Builtin::Now => emit_stdlib_system_call(cg, "now", args),
+        Builtin::Exit => emit_stdlib_system_call(cg, fn_name::EXIT, args),
+        Builtin::Sleep => emit_stdlib_system_call(cg, fn_name::SLEEP, args),
+        Builtin::Now => emit_stdlib_system_call(cg, fn_name::NOW, args),
     }
 }
 
@@ -241,9 +241,9 @@ fn system_signature<'ctx>(
     let i64_ty = cg.context.i64_type();
     let void_ty = cg.context.void_type();
     Ok(match short_name {
-        "exit" => void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i32_ty)], false),
-        "sleep" => void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i64_ty)], false),
-        "now" => i64_ty.fn_type(&[], false),
+        s if s == fn_name::EXIT => void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i32_ty)], false),
+        s if s == fn_name::SLEEP => void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i64_ty)], false),
+        s if s == fn_name::NOW => i64_ty.fn_type(&[], false),
         other => {
             return Err(CodegenError::Internal {
                 message: format!("no system signature for `{}`", other),
