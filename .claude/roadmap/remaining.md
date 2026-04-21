@@ -2,7 +2,7 @@
 
 What's left across the whole rearchitecture effort.
 
-**Snapshot**: commit `c5713dd`. 58 test suites green.
+**Snapshot**: commit `d7f4571`. 58 test suites green.
 `axle_codegen` is now HIR-only (C.HIR.13b + D-04 done).
 The codegen bascule is **closed** — see [`codegen-bascule.md`](codegen-bascule.md).
 
@@ -25,8 +25,8 @@ The codegen bascule is **closed** — see [`codegen-bascule.md`](codegen-bascule
 | **E.2-E.4** Builders | Call / Alloc / Loop builders | **TODO** |
 | **G** Legacy retirement | Remove 5 passes | **TODO** (biggest remaining) |
 | **H.1** Defer | LIFO defer_stack | **DONE** — real per-function defer_stack, LIFO flush at return + fallback |
-| **H.4** Synchronized | mutex_lock/unlock | **BLOCKED** on `axle_runtime::mutex_*` (not yet implemented) |
-| **H.5** SuperCall | base ctor lookup | **TODO** (needs `current_class` tracking on HirCodegen) |
+| **H.4** Synchronized | mutex_lock/unlock | **DONE** — `axle_runtime::mutex` (advisory counter MVP) + codegen `synchronized_stmt` emits paired `axle_mutex_lock` / `axle_mutex_unlock` |
+| **H.5** SuperCall | base ctor lookup | **DONE** — `class_bases` + `current_class` + `class_by_name` caches on HirCodegen; `misc::super_call` emits `Base::__ctor(self, args…)` |
 | **H.6** TryCatch | LLVM landing pads | **TODO** (biggest single feature — 1-2 weeks) |
 | **R-08** method_tables dup | drop HirCodegen copy | **TODO** (needs `'hir` lifetime on HirCodegen) |
 
