@@ -1,20 +1,23 @@
 //! HIR-based type-flow checks.
 //!
-//! Audit V4 §18 Phase G.6.1. Ports two diagnostics from the legacy
-//! `analyzer::pass2_typecheck` onto HIR walkers so that pass retires
-//! cleanly:
+//! Audit V4 §18 Phase G.6. Ports the remaining pass2_typecheck /
+//! pass2_resolution diagnostics to HIR walkers so those passes can
+//! retire cleanly:
 //!
-//! - **E0009 "Missing return value"**: a bare `return;` inside a
-//!   function whose declared return type is non-Unit. Produced from
-//!   `pass2_typecheck::control_flow::check_return` originally.
+//! - **E0009 "Missing return value"**: bare `return;` inside a
+//!   function whose declared return type is non-Unit. Ported from
+//!   `pass2_typecheck::control_flow::check_return`.
 //!
-//! - **"missing a return statement" (E0001)**: a function whose
-//!   declared return type is non-Unit but whose body does not
-//!   exhaustively terminate via `return` / `throw` on every path.
-//!   Mirrors `pass2_typecheck::function_body::check_function_body`
-//!   + `pass2_typecheck::terminators::block_has_return`.
+//! - **"missing a return statement" (E0001)**: a non-Unit function
+//!   whose body doesn't terminate on every path. Mirrors
+//!   `pass2_typecheck::function_body::check_function_body` +
+//!   `terminators::block_has_return`.
 //!
-//! Both run from `build_with_ctx` after the HIR is constructed.
+//! - **E0008 / E0013 "break/continue outside loop"**: a `break;` /
+//!   `continue;` reached while no enclosing loop is active. Ported
+//!   from `pass2_typecheck::mod::check_statement`.
+//!
+//! All three run from `build_with_ctx` after the HIR is constructed.
 
 use crate::error::{ErrorCode, SemanticError};
 use axle_hir::{HirBlock, HirProgram, HirStmt, HirStmtKind, HirType};
@@ -39,6 +42,79 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         } else {
             check_returns_carry_value(&f.body, errors);
         }
+        // Loop-context check is independent of return-type flavor.
+        check_break_continue_scopes(&f.body, 0, errors);
+    }
+}
+
+// ── E0008 / E0013: break or continue outside a loop body ───────────────────
+
+fn check_break_continue_scopes(
+    block: &HirBlock,
+    loop_depth: u32,
+    errors: &mut Vec<SemanticError>,
+) {
+    for s in &block.stmts {
+        check_stmt_break_continue(s, loop_depth, errors);
+    }
+}
+
+fn check_stmt_break_continue(stmt: &HirStmt, loop_depth: u32, errors: &mut Vec<SemanticError>) {
+    match &stmt.kind {
+        HirStmtKind::Break if loop_depth == 0 => {
+            errors.push(SemanticError::break_outside_loop(stmt.span));
+        }
+        HirStmtKind::Continue if loop_depth == 0 => {
+            errors.push(SemanticError::continue_outside_loop(stmt.span));
+        }
+        HirStmtKind::While(w) => check_break_continue_scopes(&w.body, loop_depth + 1, errors),
+        HirStmtKind::DoWhile(dw) => {
+            check_break_continue_scopes(&dw.body, loop_depth + 1, errors)
+        }
+        HirStmtKind::ForLoop(fl) => {
+            check_break_continue_scopes(&fl.body, loop_depth + 1, errors)
+        }
+        HirStmtKind::ForOf(fo) => {
+            check_break_continue_scopes(&fo.body, loop_depth + 1, errors)
+        }
+        HirStmtKind::ForIn(fi) => {
+            check_break_continue_scopes(&fi.body, loop_depth + 1, errors)
+        }
+        HirStmtKind::Block(b) => check_break_continue_scopes(b, loop_depth, errors),
+        HirStmtKind::If(i) => {
+            check_break_continue_scopes(&i.then_block, loop_depth, errors);
+            if let Some(b) = &i.else_block {
+                check_break_continue_scopes(b, loop_depth, errors);
+            }
+            if let Some(ei) = &i.else_if {
+                check_stmt_break_continue(ei, loop_depth, errors);
+            }
+        }
+        HirStmtKind::Switch(sw) => {
+            // `break` inside a switch case targets the switch, not an
+            // enclosing loop — treat the switch body as a loop-like
+            // scope so a bare break there doesn't fire E0008.
+            for c in &sw.cases {
+                check_break_continue_scopes(&c.body, loop_depth + 1, errors);
+            }
+            if let Some(d) = &sw.default {
+                check_break_continue_scopes(d, loop_depth + 1, errors);
+            }
+        }
+        HirStmtKind::TryCatch(tc) => {
+            check_break_continue_scopes(&tc.try_block, loop_depth, errors);
+            for c in &tc.catches {
+                check_break_continue_scopes(&c.body, loop_depth, errors);
+            }
+        }
+        HirStmtKind::TryResources(tr) => {
+            check_break_continue_scopes(&tr.body, loop_depth, errors)
+        }
+        HirStmtKind::Synchronized(s) => {
+            check_break_continue_scopes(&s.body, loop_depth, errors)
+        }
+        HirStmtKind::Defer(inner) => check_stmt_break_continue(inner, loop_depth, errors),
+        _ => {}
     }
 }
 

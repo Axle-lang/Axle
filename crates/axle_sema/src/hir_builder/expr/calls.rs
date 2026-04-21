@@ -48,9 +48,81 @@ pub fn function_call(
             return ctx.make_error(span, HirType::Unit);
         }
     };
-    let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    // Arity + arg-type checks, ported from legacy pass2_resolution::expr_call
+    // so callers with the wrong shape surface E0006 / E0001 before codegen.
+    if let HirCallTarget::Function(fid) = &target {
+        check_call_signature(ctx, *fid, &hir_args, span);
+    }
     let ty = resolve_return_type(ctx, &target);
     ctx.make_expr(span, ty, HirExprKind::Call(HirCallExpr { target, args: hir_args }))
+}
+
+/// Validate a resolved top-level function call against the callee's
+/// declared signature. Emits `E0006` for arity mismatches and `E0001`
+/// for each argument whose type doesn't match its parameter slot.
+/// The callee must already be lowered (`ctx.program.functions[fid]`
+/// available). No-op for forward references.
+fn check_call_signature(
+    ctx: &mut SemaCtx,
+    fid: FunctionId,
+    args: &[HirExpr],
+    call_span: Span,
+) {
+    let Some(func) = ctx.program.functions.get(fid.0 as usize) else {
+        return;
+    };
+    let expected = func.params.len();
+    let found = args.len();
+    if expected != found {
+        ctx.err(SemanticError::wrong_argument_count(expected, found, call_span));
+        return;
+    }
+    // Clone the param types so we can release the immutable borrow on
+    // `ctx.program` before emitting diagnostics via `ctx.err`.
+    let params: Vec<HirType> = func.params.iter().map(|p| p.ty.clone()).collect();
+    for (arg, pty) in args.iter().zip(params.iter()) {
+        if !hir_types_assignable(&arg.ty, pty) {
+            ctx.err(SemanticError::type_mismatch(
+                format!(
+                    "Argument type mismatch: expected {:?}, found {:?}",
+                    pty, arg.ty
+                ),
+                arg.span,
+            ));
+        }
+    }
+}
+
+/// Best-effort assignability between HIR types. Accepts exact matches
+/// and the common numeric / null-compatibility patterns; anything
+/// ambiguous (User types, generics, placeholders) is let through to
+/// avoid false positives before codegen.
+fn hir_types_assignable(from: &HirType, to: &HirType) -> bool {
+    if from == to {
+        return true;
+    }
+    match (from, to) {
+        // Ints widen freely at the HIR level — strict width checks
+        // are the codegen's job.
+        (a, b) if a.is_integer() && b.is_integer() => true,
+        (a, b) if a.is_numeric() && b.is_numeric() => true,
+        // Any HeapOwned<T> is assignable to a `ptr`-shaped T slot.
+        (HirType::HeapOwned(a), b) if a.as_ref() == b => true,
+        (a, HirType::HeapOwned(b)) if a == b.as_ref() => true,
+        (HirType::HeapShared(a), b) if a.as_ref() == b => true,
+        (a, HirType::HeapShared(b)) if a == b.as_ref() => true,
+        // User ↔ User compatibility can't be judged without the base
+        // chain — accept optimistically. Inheritance verification
+        // happens when the class hierarchy is resolved downstream.
+        (HirType::User(_), HirType::User(_)) => true,
+        (HirType::HeapOwned(a), HirType::HeapOwned(b)) => hir_types_assignable(a, b),
+        (HirType::HeapShared(a), HirType::HeapShared(b)) => hir_types_assignable(a, b),
+        (HirType::Borrow(a), HirType::Borrow(b)) => hir_types_assignable(a, b),
+        // Placeholder / unknown receivers escape the check.
+        (HirType::Unit, _) | (_, HirType::Unit) => true,
+        _ => false,
+    }
 }
 
 /// Best-effort lookup of a call's return type.
@@ -117,6 +189,9 @@ pub fn method_call(
     for a in args {
         hir_args.push(convert_expression(ctx, a));
     }
+    // Arity + arg-type checks against the method's full signature
+    // (params[0] is the implicit `self`, mirrored by `hir_args[0]`).
+    check_call_signature(ctx, fn_id, &hir_args, span);
     ctx.make_expr(span, ty, HirExprKind::Call(HirCallExpr {
         target: HirCallTarget::Method { class, method: method_id },
         args: hir_args,

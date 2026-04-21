@@ -15,13 +15,14 @@
 use super::super::ctx::SemaCtx;
 use super::super::types::resolve_type;
 use super::convert_expression;
+use crate::error::SemanticError;
 use axle_ast::expression::FieldInit;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
 use axle_hir::{
-    ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirFieldInit, HirStructInit,
-    HirType, TypeId,
+    naming, ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirFieldInit,
+    HirStructInit, HirType, TypeId,
 };
 
 /// `new ClassName(args)` → heap-allocated object with a known type.
@@ -35,12 +36,37 @@ pub fn new_expr(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Unit);
     };
-    let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    check_ctor_signature(ctx, class_name, &hir_args, span);
     ctx.make_expr(
         span,
         HirType::HeapOwned(Box::new(HirType::User(ty_id))),
         HirExprKind::HeapAlloc(HirAllocation { ty: ty_id, args: hir_args }),
     )
+}
+
+/// Validate `new Class(args)` against the class's constructor signature.
+///
+/// The constructor lives as a top-level `HirFunction` named
+/// `Class::__ctor` after synthesis (`naming::ctor_of`). Its first
+/// parameter is the receiver `this`, which `new Class(…)` supplies
+/// implicitly — the user's arg count compares against
+/// `params.len() - 1`. No-op if the ctor hasn't been registered yet
+/// (forward reference / parameterless default).
+fn check_ctor_signature(ctx: &mut SemaCtx, class_name: &str, args: &[HirExpr], span: Span) {
+    let ctor_name = naming::ctor_of(class_name);
+    let Some(fid) = ctx.functions_by_name.get(&ctor_name).copied() else {
+        return;
+    };
+    let Some(func) = ctx.program.functions.get(fid.0 as usize) else {
+        return;
+    };
+    // `params[0]` is the implicit receiver; user supplies the rest.
+    let expected = func.params.len().saturating_sub(1);
+    let found = args.len();
+    if expected != found {
+        ctx.err(SemanticError::wrong_argument_count(expected, found, span));
+    }
 }
 
 /// Compiler-inserted arena allocation (pass 5 decides to keep an

@@ -14,6 +14,7 @@ use super::super::ctx::SemaCtx;
 use super::super::expr;
 use super::super::scope::{Symbol, SymbolKind};
 use super::super::types::resolve_type;
+use crate::error::SemanticError;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
 use axle_common::Span;
@@ -41,6 +42,22 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
             .unwrap_or(HirType::Unit),
     };
 
+    // Port of legacy pass2_typecheck::variable_decl type check: an
+    // explicit `let x : T = init` must have `init.ty` assignable to T.
+    if declared.is_some() {
+        if let Some(init_expr) = &init {
+            if !hir_assignable(&init_expr.ty, &ty) {
+                ctx.err(SemanticError::type_mismatch(
+                    format!(
+                        "Type mismatch: declared {:?}, initializer is {:?}",
+                        ty, init_expr.ty
+                    ),
+                    init_expr.span,
+                ));
+            }
+        }
+    }
+
     let local = ctx.alloc_local_id();
     ctx.scope.declare(
         decl.name.clone(),
@@ -66,6 +83,31 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
         }),
         span,
     )
+}
+
+/// Best-effort assignability check for `let x : T = init`.
+/// Matches the permissive rule used by the call-arg checker:
+/// numeric widening and pointer-wrapper flexibility go through;
+/// a hard mismatch between two unrelated concrete types (e.g.
+/// `String` vs `I32`) is rejected.
+fn hir_assignable(from: &HirType, to: &HirType) -> bool {
+    if from == to {
+        return true;
+    }
+    match (from, to) {
+        (a, b) if a.is_integer() && b.is_integer() => true,
+        (a, b) if a.is_numeric() && b.is_numeric() => true,
+        (HirType::HeapOwned(a), b) if a.as_ref() == b => true,
+        (a, HirType::HeapOwned(b)) if a == b.as_ref() => true,
+        (HirType::HeapShared(a), b) if a.as_ref() == b => true,
+        (a, HirType::HeapShared(b)) if a == b.as_ref() => true,
+        (HirType::User(_), HirType::User(_)) => true,
+        (HirType::HeapOwned(a), HirType::HeapOwned(b)) => hir_assignable(a, b),
+        (HirType::HeapShared(a), HirType::HeapShared(b)) => hir_assignable(a, b),
+        (HirType::Borrow(a), HirType::Borrow(b)) => hir_assignable(a, b),
+        (HirType::Unit, _) | (_, HirType::Unit) => true,
+        _ => false,
+    }
 }
 
 #[cfg(test)]
