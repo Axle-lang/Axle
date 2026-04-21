@@ -170,6 +170,7 @@ fn bind_pattern(
                 Symbol {
                     kind: SymbolKind::Local(id),
                     ty: elem_ty.clone(),
+                    mutability: axle_ast::Mutability::Mutable,
                 },
             );
             HirForPattern::Identifier(id)
@@ -184,6 +185,7 @@ fn bind_pattern(
                         Symbol {
                             kind: SymbolKind::Local(id),
                             ty: elem_ty.clone(),
+                            mutability: axle_ast::Mutability::Mutable,
                         },
                     );
                     id

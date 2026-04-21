@@ -11,18 +11,33 @@ use super::super::ctx::SemaCtx;
 use super::super::scope::SymbolKind;
 use super::access::self_field_ref;
 use super::convert_expression;
-use crate::error::SemanticError;
-use axle_ast::{Expression as AstExpression, ExpressionKind};
+use crate::error::{ErrorCode, SemanticError};
+use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
 use axle_common::Span;
 use axle_hir::HirLValue;
 
 pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
     match &expr.kind {
         ExpressionKind::Identifier(name) => match ctx.scope.lookup(name).cloned() {
-            Some(sym) => match sym.kind {
-                SymbolKind::Local(id) => HirLValue::Local(id),
-                SymbolKind::Param(id) => HirLValue::Param(id),
-            },
+            Some(sym) => {
+                // Reject writes through a `const` binding. Ported from
+                // legacy pass2_resolution::expr_assignment — assignment
+                // (`x = v`, `x += v`, `x++`) of an immutable local is
+                // E0004. Method-param mutability is driven by
+                // `OwnershipKind`: only `mut<T>` makes it Mutable; the
+                // rest (Borrowed / Owned / Shared) → Const.
+                if matches!(sym.mutability, Mutability::Const) {
+                    ctx.err(SemanticError::new(
+                        ErrorCode::E0004,
+                        format!("Cannot assign to immutable variable '{}'", name),
+                        expr.span,
+                    ));
+                }
+                match sym.kind {
+                    SymbolKind::Local(id) => HirLValue::Local(id),
+                    SymbolKind::Param(id) => HirLValue::Param(id),
+                }
+            }
             None => {
                 // Inside a class method, a bare name that isn't a
                 // local/param may still be an implicit `self.field`
@@ -106,6 +121,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(5)),
                 ty: HirType::I32,
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
         let e = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
@@ -121,6 +137,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Param(ParamId::new(2)),
                 ty: HirType::Bool,
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
         let e = Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0));

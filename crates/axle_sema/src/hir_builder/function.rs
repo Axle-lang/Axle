@@ -38,11 +38,21 @@ pub struct MethodCtx<'a> {
 fn lower_param(ctx: &mut SemaCtx, p: &Parameter) -> HirParameter {
     let ty = resolve_type(ctx, &p.param_type, p.span);
     let id = ctx.alloc_param_id();
+    // A parameter is writable only when declared `mut<T>` — the
+    // other ownership kinds (Borrowed / Owned / Shared) are
+    // read-only from the callee's point of view. This mirrors the
+    // legacy `register_function_params` logic (see retired
+    // `analyzer::register_function_params`).
+    let mutability = match p.ownership {
+        axle_ast::OwnershipKind::Mutable => axle_ast::Mutability::Mutable,
+        _ => axle_ast::Mutability::Const,
+    };
     ctx.scope.declare(
         p.name.clone(),
         Symbol {
             kind: SymbolKind::Param(id),
             ty: ty.clone(),
+            mutability,
         },
     );
     HirParameter {
@@ -117,6 +127,7 @@ pub fn convert_method(
         Symbol {
             kind: SymbolKind::Param(self_id),
             ty: self_ty.clone(),
+        mutability: axle_ast::Mutability::Mutable,
         },
     );
     let self_param = HirParameter {
@@ -199,6 +210,7 @@ pub fn convert_constructor(
         Symbol {
             kind: SymbolKind::Param(self_id),
             ty: self_ty.clone(),
+            mutability: axle_ast::Mutability::Mutable,
         },
     );
     let self_param = HirParameter {

@@ -175,7 +175,6 @@ use super::analyze_code;
         assert!(analyze_code("fn main() : void { let x : auto = 42; x = 100; }").is_ok());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_immutable_variable_modification() {
         let result = analyze_code("fn main() : void { const x : auto = 42; x = 100; }");
@@ -480,14 +479,12 @@ use super::analyze_code;
         assert!(result.is_ok()); // Changed: for..in loops don't have explicit boolean conditions
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_immutable_reassignment() {
         let result = analyze_code("fn main() : void { const x : i32 = 42; x = 100; }");
         assert!(result.is_err());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_const_variable_immutable() {
         let result =
@@ -902,7 +899,6 @@ use super::analyze_code;
         .is_ok());
     }
 
-    #[ignore = "G.6.5 TODO: port to HIR builder (see audit_v4_progress memory)"]
     #[test]
     fn test_immutable_variable_cannot_reassign() {
         // `const` variables are immutable; `let` variables are mutable by default

@@ -147,6 +147,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(id)),
                 ty,
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
     }

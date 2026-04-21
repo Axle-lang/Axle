@@ -359,6 +359,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(0)),
                 ty: HirType::User(counter_id),
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
         let recv = Expression::new(

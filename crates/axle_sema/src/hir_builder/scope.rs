@@ -11,6 +11,7 @@
 //! the `HirProgram` once P.8 lands; identifier resolution will fall
 //! back to those once the local/param lookup misses.
 
+use axle_ast::Mutability;
 use axle_hir::{HirType, LocalId, ParamId};
 use std::collections::HashMap;
 
@@ -21,11 +22,16 @@ pub enum SymbolKind {
     Param(ParamId),
 }
 
-/// A resolved identifier: its kind and its type.
+/// A resolved identifier: its kind, type, and mutability.
 #[derive(Debug, Clone)]
 pub struct Symbol {
     pub kind: SymbolKind,
     pub ty: HirType,
+    /// Whether the binding was declared `let mut` / `var` (or
+    /// received a `mut<T>` parameter). `const` / plain `let`
+    /// parameters produce `Const`; assignment lowering rejects
+    /// writes through those.
+    pub mutability: Mutability,
 }
 
 /// Stack of scope frames. Frame 0 is the function-top frame;
@@ -101,6 +107,7 @@ mod tests {
         Symbol {
             kind: SymbolKind::Local(LocalId::new(id)),
             ty,
+            mutability: Mutability::Mutable,
         }
     }
 

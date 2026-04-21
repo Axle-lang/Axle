@@ -421,6 +421,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(2)),
                 ty: HirType::I32,
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
         let e = Expression::new(

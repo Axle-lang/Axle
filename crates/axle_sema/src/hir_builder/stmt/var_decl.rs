@@ -75,6 +75,7 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
         Symbol {
             kind: SymbolKind::Local(local),
             ty: ty.clone(),
+            mutability: decl.mutability.clone(),
         },
     );
     ctx.current_locals.push(HirLocal {

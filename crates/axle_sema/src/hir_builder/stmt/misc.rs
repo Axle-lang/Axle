@@ -129,6 +129,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(3)),
                 ty: HirType::I32,
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
         let s = unset(&mut ctx, "x", sp());

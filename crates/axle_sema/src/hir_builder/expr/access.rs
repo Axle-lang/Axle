@@ -231,6 +231,7 @@ mod tests {
             super::super::super::scope::Symbol {
                 kind: super::super::super::scope::SymbolKind::Local(axle_hir::LocalId::new(0)),
                 ty: HirType::User(point_id),
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
         let recv = Expression::new(

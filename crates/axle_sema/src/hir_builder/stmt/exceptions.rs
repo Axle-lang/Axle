@@ -75,6 +75,7 @@ fn lower_catch(ctx: &mut SemaCtx, c: &CatchClause) -> HirCatchClause {
         Symbol {
             kind: SymbolKind::Local(local),
             ty: exc_ty.clone(),
+            mutability: axle_ast::Mutability::Mutable,
         },
     );
     let body = block::convert(ctx, &c.body);
@@ -97,6 +98,7 @@ fn lower_resource(ctx: &mut SemaCtx, r: &ResourceDecl) -> HirResourceDecl {
         Symbol {
             kind: SymbolKind::Local(local),
             ty: ty.clone(),
+        mutability: axle_ast::Mutability::Mutable,
         },
     );
     HirResourceDecl {

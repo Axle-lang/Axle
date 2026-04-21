@@ -95,6 +95,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(3)),
                 ty: HirType::I32,
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
         let e = check(&mut ctx, "x", sp());
@@ -113,6 +114,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Param(ParamId::new(7)),
                 ty: HirType::Bool,
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
         let e = check(&mut ctx, "p", sp());
