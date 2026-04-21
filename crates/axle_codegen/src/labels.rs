@@ -86,3 +86,27 @@ pub const LL_REFCOUNT_DEC: &str = "rc.dec";
 // ── Aggregates ───────────────────────────────────────────────────────────────
 pub const LL_TUPLE_LOAD: &str = "tuple.load";
 pub const LL_ARR_LOAD: &str = "arr.load";
+
+// ── Indexed label factories ──────────────────────────────────────────────────
+// Format strings that previously lived inline in the lowerers. Keeps the
+// spelling convention ("match.arm0", "switch.case.3", …) enforced in one place.
+
+pub fn ll_match_arm(i: usize) -> String {
+    format!("match.arm{}", i)
+}
+
+pub fn ll_match_next(i: usize) -> String {
+    format!("match.next{}", i)
+}
+
+pub fn ll_switch_case(i: usize) -> String {
+    format!("switch.case.{}", i)
+}
+
+pub fn ll_load_local(id: u32) -> String {
+    format!("load.local.{}", id)
+}
+
+pub fn ll_load_param(id: u32) -> String {
+    format!("load.param.{}", id)
+}

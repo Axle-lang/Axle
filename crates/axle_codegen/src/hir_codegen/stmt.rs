@@ -245,7 +245,7 @@ fn lower_switch<'ctx>(
     for (i, c) in cases.iter().enumerate() {
         let bb = cg
             .context
-            .append_basic_block(function, &format!("switch.case.{}", i));
+            .append_basic_block(function, &labels::ll_switch_case(i));
         case_blocks.push(bb);
         for cv in &c.values {
             let lowered = expr::lower(cg, cv)?.into_int_value();

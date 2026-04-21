@@ -251,10 +251,10 @@ pub(super) fn match_expr<'ctx>(
     for (i, arm) in arms.iter().enumerate() {
         let arm_body_bb = cg
             .context
-            .append_basic_block(current_fn, &format!("match.arm{}", i));
+            .append_basic_block(current_fn, &labels::ll_match_arm(i));
         let next_bb = cg
             .context
-            .append_basic_block(current_fn, &format!("match.next{}", i));
+            .append_basic_block(current_fn, &labels::ll_match_next(i));
 
         // Pattern → predicate.
         let matches: inkwell::values::IntValue<'ctx> = match &arm.pattern {

@@ -9,6 +9,7 @@
 
 use super::HirCodegen;
 use crate::error::CodegenError;
+use crate::labels;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 use inkwell::values::BasicValueEnum;
 
@@ -195,7 +196,7 @@ fn load_local<'ctx>(
         }
     })?;
     let llvm_ty = cg.type_mapper.map(ty)?;
-    Ok(cg.builder.build_load(llvm_ty, ptr, &format!("load.local.{}", id))?)
+    Ok(cg.builder.build_load(llvm_ty, ptr, &labels::ll_load_local(id))?)
 }
 
 fn load_param<'ctx>(
@@ -209,5 +210,5 @@ fn load_param<'ctx>(
         }
     })?;
     let llvm_ty = cg.type_mapper.map(ty)?;
-    Ok(cg.builder.build_load(llvm_ty, ptr, &format!("load.param.{}", id))?)
+    Ok(cg.builder.build_load(llvm_ty, ptr, &labels::ll_load_param(id))?)
 }
