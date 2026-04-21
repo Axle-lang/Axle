@@ -105,8 +105,8 @@ pub fn walk_hir_block<V: HirVisit + ?Sized>(v: &mut V, block: &HirBlock) {
 
 pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
     match &stmt.kind {
-        HirStmtKind::VariableDecl { init, .. } => {
-            if let Some(init) = init {
+        HirStmtKind::VariableDecl(v_decl) => {
+            if let Some(init) = &v_decl.init {
                 v.visit_expr(init);
             }
         }
@@ -116,45 +116,35 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
                 v.visit_expr(e);
             }
         }
-        HirStmtKind::If {
-            condition,
-            then_block,
-            else_block,
-            else_if,
-        } => {
-            v.visit_expr(condition);
-            v.visit_block(then_block);
-            if let Some(b) = else_block {
+        HirStmtKind::If(i) => {
+            v.visit_expr(&i.condition);
+            v.visit_block(&i.then_block);
+            if let Some(b) = &i.else_block {
                 v.visit_block(b);
             }
-            if let Some(ei) = else_if {
+            if let Some(ei) = &i.else_if {
                 v.visit_stmt(ei);
             }
         }
-        HirStmtKind::While { condition, body } => {
-            v.visit_expr(condition);
-            v.visit_block(body);
+        HirStmtKind::While(w) => {
+            v.visit_expr(&w.condition);
+            v.visit_block(&w.body);
         }
-        HirStmtKind::DoWhile { body, condition } => {
-            v.visit_block(body);
-            v.visit_expr(condition);
+        HirStmtKind::DoWhile(dw) => {
+            v.visit_block(&dw.body);
+            v.visit_expr(&dw.condition);
         }
-        HirStmtKind::ForLoop {
-            init,
-            condition,
-            update,
-            body,
-        } => {
-            if let Some(s) = init {
+        HirStmtKind::ForLoop(fl) => {
+            if let Some(s) = &fl.init {
                 v.visit_stmt(s);
             }
-            if let Some(c) = condition {
+            if let Some(c) = &fl.condition {
                 v.visit_expr(c);
             }
-            if let Some(u) = update {
+            if let Some(u) = &fl.update {
                 v.visit_expr(u);
             }
-            v.visit_block(body);
+            v.visit_block(&fl.body);
         }
         HirStmtKind::ForOf {
             pattern,
@@ -457,8 +447,8 @@ pub fn walk_hir_block_mut<V: HirVisitMut + ?Sized>(v: &mut V, block: &mut HirBlo
 
 pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt) {
     match &mut stmt.kind {
-        HirStmtKind::VariableDecl { init, .. } => {
-            if let Some(init) = init {
+        HirStmtKind::VariableDecl(v_decl) => {
+            if let Some(init) = &mut v_decl.init {
                 v.visit_expr(init);
             }
         }
@@ -468,45 +458,35 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
                 v.visit_expr(e);
             }
         }
-        HirStmtKind::If {
-            condition,
-            then_block,
-            else_block,
-            else_if,
-        } => {
-            v.visit_expr(condition);
-            v.visit_block(then_block);
-            if let Some(b) = else_block {
+        HirStmtKind::If(i) => {
+            v.visit_expr(&mut i.condition);
+            v.visit_block(&mut i.then_block);
+            if let Some(b) = &mut i.else_block {
                 v.visit_block(b);
             }
-            if let Some(ei) = else_if {
+            if let Some(ei) = &mut i.else_if {
                 v.visit_stmt(ei);
             }
         }
-        HirStmtKind::While { condition, body } => {
-            v.visit_expr(condition);
-            v.visit_block(body);
+        HirStmtKind::While(w) => {
+            v.visit_expr(&mut w.condition);
+            v.visit_block(&mut w.body);
         }
-        HirStmtKind::DoWhile { body, condition } => {
-            v.visit_block(body);
-            v.visit_expr(condition);
+        HirStmtKind::DoWhile(dw) => {
+            v.visit_block(&mut dw.body);
+            v.visit_expr(&mut dw.condition);
         }
-        HirStmtKind::ForLoop {
-            init,
-            condition,
-            update,
-            body,
-        } => {
-            if let Some(s) = init {
+        HirStmtKind::ForLoop(fl) => {
+            if let Some(s) = &mut fl.init {
                 v.visit_stmt(s);
             }
-            if let Some(c) = condition {
+            if let Some(c) = &mut fl.condition {
                 v.visit_expr(c);
             }
-            if let Some(u) = update {
+            if let Some(u) = &mut fl.update {
                 v.visit_expr(u);
             }
-            v.visit_block(body);
+            v.visit_block(&mut fl.body);
         }
         HirStmtKind::ForOf {
             pattern,

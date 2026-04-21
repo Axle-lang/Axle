@@ -44,46 +44,32 @@ pub(super) fn lower<'ctx>(
             expr::lower(cg, e)?;
             Ok(())
         }
-        HirStmtKind::VariableDecl {
-            local,
-            name,
-            ty,
-            init,
-            ..
-        } => lower_variable_decl(cg, local.0, name, ty, init.as_ref()),
+        HirStmtKind::VariableDecl(v) => {
+            lower_variable_decl(cg, v.local.0, &v.name, &v.ty, v.init.as_ref())
+        }
 
-        HirStmtKind::If {
-            condition,
-            then_block,
-            else_block,
-            else_if,
-        } => lower_if(
+        HirStmtKind::If(i) => lower_if(
             cg,
-            condition,
-            then_block,
-            else_block.as_ref(),
-            else_if.as_deref(),
+            &i.condition,
+            &i.then_block,
+            i.else_block.as_ref(),
+            i.else_if.as_deref(),
         ),
 
-        HirStmtKind::While { condition, body } => lower_while(cg, condition, body),
-        HirStmtKind::DoWhile { body, condition } => lower_do_while(cg, body, condition),
+        HirStmtKind::While(w) => lower_while(cg, &w.condition, &w.body),
+        HirStmtKind::DoWhile(dw) => lower_do_while(cg, &dw.body, &dw.condition),
 
         HirStmtKind::Break => lower_break(cg),
         HirStmtKind::Continue => lower_continue(cg),
 
         HirStmtKind::Block(b) => lower_block(cg, b),
 
-        HirStmtKind::ForLoop {
-            init,
-            condition,
-            update,
-            body,
-        } => lower_for_loop(
+        HirStmtKind::ForLoop(fl) => lower_for_loop(
             cg,
-            init.as_deref(),
-            condition.as_ref(),
-            update.as_ref(),
-            body,
+            fl.init.as_deref(),
+            fl.condition.as_ref(),
+            fl.update.as_ref(),
+            &fl.body,
         ),
 
         HirStmtKind::ForOf { pattern, body, .. }
@@ -541,7 +527,7 @@ mod tests {
     fn if_then_else_returns_each_branch() {
         // fn f() : i32 { if true { return 1; } else { return 2; } }
         let stmts = vec![HirStmt::new(
-            HirStmtKind::If {
+            HirStmtKind::If(axle_hir::HirIfStmt {
                 condition: bool_lit(true),
                 then_block: HirBlock::new(
                     vec![HirStmt::new(
@@ -558,7 +544,7 @@ mod tests {
                     Span::dummy(),
                 )),
                 else_if: None,
-            },
+            }),
             Span::dummy(),
         )];
         run(mk("f", HirType::I32, stmts));
@@ -568,13 +554,13 @@ mod tests {
     fn while_with_break_compiles() {
         let stmts = vec![
             HirStmt::new(
-                HirStmtKind::While {
+                HirStmtKind::While(axle_hir::HirWhileStmt {
                     condition: bool_lit(true),
                     body: HirBlock::new(
                         vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
                         Span::dummy(),
                     ),
-                },
+                }),
                 Span::dummy(),
             ),
             HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), Span::dummy()),
@@ -586,13 +572,13 @@ mod tests {
     fn do_while_with_continue_compiles() {
         let stmts = vec![
             HirStmt::new(
-                HirStmtKind::DoWhile {
+                HirStmtKind::DoWhile(axle_hir::HirDoWhileStmt {
                     body: HirBlock::new(
                         vec![HirStmt::new(HirStmtKind::Continue, Span::dummy())],
                         Span::dummy(),
                     ),
                     condition: bool_lit(false),
-                },
+                }),
                 Span::dummy(),
             ),
             HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), Span::dummy()),

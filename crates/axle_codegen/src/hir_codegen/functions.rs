@@ -219,13 +219,13 @@ mod tests {
         let local = axle_hir::LocalId::new(0);
         let stmts = vec![
             HirStmt::new(
-                HirStmtKind::VariableDecl {
+                HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
                     local,
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int_literal(7)),
                     mutability: axle_ast::Mutability::Mutable,
-                },
+                }),
                 Span::dummy(),
             ),
             HirStmt::new(

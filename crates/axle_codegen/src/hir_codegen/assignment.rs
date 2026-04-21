@@ -304,13 +304,13 @@ mod tests {
         let local = LocalId::new(0);
         let stmts = vec![
             HirStmt::new(
-                HirStmtKind::VariableDecl {
+                HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
                     local,
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int(0)),
                     mutability: axle_ast::Mutability::Mutable,
-                },
+                }),
                 Span::dummy(),
             ),
             HirStmt::new(
@@ -360,13 +360,13 @@ mod tests {
         let local = LocalId::new(0);
         let stmts = vec![
             HirStmt::new(
-                HirStmtKind::VariableDecl {
+                HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
                     local,
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int(1)),
                     mutability: axle_ast::Mutability::Mutable,
-                },
+                }),
                 Span::dummy(),
             ),
             HirStmt::new(
@@ -481,13 +481,13 @@ mod tests {
         let local = LocalId::new(0);
         let stmts = vec![
             HirStmt::new(
-                HirStmtKind::VariableDecl {
+                HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
                     local,
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int(0)),
                     mutability: axle_ast::Mutability::Mutable,
-                },
+                }),
                 Span::dummy(),
             ),
             HirStmt::new(

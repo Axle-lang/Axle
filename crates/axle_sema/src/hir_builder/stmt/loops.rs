@@ -15,7 +15,10 @@ use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_common::Span;
-use axle_hir::{HirBlock, HirForPattern, HirStmt, HirStmtKind, HirType};
+use axle_hir::{
+    HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind, HirType,
+    HirWhileStmt,
+};
 
 pub fn while_stmt(
     ctx: &mut SemaCtx,
@@ -26,10 +29,10 @@ pub fn while_stmt(
     let cond = expr::convert_expression(ctx, condition);
     let body_hir = block::convert(ctx, body);
     HirStmt::new(
-        HirStmtKind::While {
+        HirStmtKind::While(HirWhileStmt {
             condition: cond,
             body: body_hir,
-        },
+        }),
         span,
     )
 }
@@ -43,10 +46,10 @@ pub fn do_while(
     let body_hir = block::convert(ctx, body);
     let cond = expr::convert_expression(ctx, condition);
     HirStmt::new(
-        HirStmtKind::DoWhile {
+        HirStmtKind::DoWhile(HirDoWhileStmt {
             body: body_hir,
             condition: cond,
-        },
+        }),
         span,
     )
 }
@@ -68,12 +71,12 @@ pub fn for_loop(
     let body_hir = lower_body_same_scope(ctx, body);
     ctx.scope.pop();
     HirStmt::new(
-        HirStmtKind::ForLoop {
+        HirStmtKind::ForLoop(HirForLoopStmt {
             init: init_hir,
             condition: cond_hir,
             update: update_hir,
             body: body_hir,
-        },
+        }),
         span,
     )
 }
@@ -214,7 +217,7 @@ mod tests {
             &AstBlock::empty(sp()),
             sp(),
         );
-        assert!(matches!(stmt.kind, HirStmtKind::While { .. }));
+        assert!(matches!(stmt.kind, HirStmtKind::While(_)));
     }
 
     #[test]

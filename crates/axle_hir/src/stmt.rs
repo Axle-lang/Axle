@@ -81,13 +81,7 @@ impl HirStmt {
 #[derive(Debug, Clone)]
 pub enum HirStmtKind {
     /// `let x : T = init;`  /  `const x : T = init;`.
-    VariableDecl {
-        local: LocalId,
-        name: String,
-        ty: HirType,
-        init: Option<HirExpr>,
-        mutability: Mutability,
-    },
+    VariableDecl(HirVariableDecl),
 
     /// Expression emitted for its side effects (`call();`, `x + 1;`).
     Expression(HirExpr),
@@ -96,34 +90,16 @@ pub enum HirStmtKind {
     Return(Option<HirExpr>),
 
     /// `if cond { then } else { else_branch }` / chained else-if.
-    If {
-        condition: HirExpr,
-        then_block: HirBlock,
-        /// `else { … }` — mutually exclusive with `else_if`.
-        else_block: Option<HirBlock>,
-        /// `else if …` — nested statement (recursive).
-        else_if: Option<Box<HirStmt>>,
-    },
+    If(HirIfStmt),
 
     /// `while cond { body }`.
-    While {
-        condition: HirExpr,
-        body: HirBlock,
-    },
+    While(HirWhileStmt),
 
     /// `do { body } while cond`.
-    DoWhile {
-        body: HirBlock,
-        condition: HirExpr,
-    },
+    DoWhile(HirDoWhileStmt),
 
     /// Classic C-style `for (init; cond; update) { body }`.
-    ForLoop {
-        init: Option<Box<HirStmt>>,
-        condition: Option<HirExpr>,
-        update: Option<HirExpr>,
-        body: HirBlock,
-    },
+    ForLoop(HirForLoopStmt),
 
     /// `for x of iterable { body }` — value iteration.
     ForOf {
@@ -198,6 +174,48 @@ pub enum HirStmtKind {
     /// in a valid compilation — encountering it is an ICE analogous to
     /// `HirExprKind::Error` (C-06 / V3.1 §33.2).
     Error,
+}
+
+/// Variable declaration payload — `let` / `const`.
+#[derive(Debug, Clone)]
+pub struct HirVariableDecl {
+    pub local: LocalId,
+    pub name: String,
+    pub ty: HirType,
+    pub init: Option<HirExpr>,
+    pub mutability: Mutability,
+}
+
+/// `if` statement payload with optional `else` / `else if` branches.
+#[derive(Debug, Clone)]
+pub struct HirIfStmt {
+    pub condition: HirExpr,
+    pub then_block: HirBlock,
+    pub else_block: Option<HirBlock>,
+    pub else_if: Option<Box<HirStmt>>,
+}
+
+/// `while cond { body }` payload.
+#[derive(Debug, Clone)]
+pub struct HirWhileStmt {
+    pub condition: HirExpr,
+    pub body: HirBlock,
+}
+
+/// `do { body } while cond` payload.
+#[derive(Debug, Clone)]
+pub struct HirDoWhileStmt {
+    pub body: HirBlock,
+    pub condition: HirExpr,
+}
+
+/// C-style `for (init; cond; update) { body }` payload.
+#[derive(Debug, Clone)]
+pub struct HirForLoopStmt {
+    pub init: Option<Box<HirStmt>>,
+    pub condition: Option<HirExpr>,
+    pub update: Option<HirExpr>,
+    pub body: HirBlock,
 }
 
 /// Pattern binding the iteration variable in a `for-of` / `for-in`.

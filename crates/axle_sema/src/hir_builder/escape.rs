@@ -92,40 +92,40 @@ fn collect_stmt(stmt: &HirStmt, escaped: &mut HashSet<HirNodeId>) {
                 collect_expr(a, escaped);
             }
         }
-        HirStmtKind::VariableDecl { init, .. } => {
-            if let Some(e) = init {
+        HirStmtKind::VariableDecl(v) => {
+            if let Some(e) = &v.init {
                 collect_expr(e, escaped);
             }
         }
-        HirStmtKind::If { condition, then_block, else_block, else_if } => {
-            collect_expr(condition, escaped);
-            collect_block(then_block, escaped);
-            if let Some(b) = else_block {
+        HirStmtKind::If(i) => {
+            collect_expr(&i.condition, escaped);
+            collect_block(&i.then_block, escaped);
+            if let Some(b) = &i.else_block {
                 collect_block(b, escaped);
             }
-            if let Some(s) = else_if {
+            if let Some(s) = &i.else_if {
                 collect_stmt(s, escaped);
             }
         }
-        HirStmtKind::While { condition, body } => {
-            collect_expr(condition, escaped);
-            collect_block(body, escaped);
+        HirStmtKind::While(w) => {
+            collect_expr(&w.condition, escaped);
+            collect_block(&w.body, escaped);
         }
-        HirStmtKind::DoWhile { body, condition } => {
-            collect_block(body, escaped);
-            collect_expr(condition, escaped);
+        HirStmtKind::DoWhile(dw) => {
+            collect_block(&dw.body, escaped);
+            collect_expr(&dw.condition, escaped);
         }
-        HirStmtKind::ForLoop { init, condition, update, body } => {
-            if let Some(s) = init {
+        HirStmtKind::ForLoop(fl) => {
+            if let Some(s) = &fl.init {
                 collect_stmt(s, escaped);
             }
-            if let Some(c) = condition {
+            if let Some(c) = &fl.condition {
                 collect_expr(c, escaped);
             }
-            if let Some(u) = update {
+            if let Some(u) = &fl.update {
                 collect_expr(u, escaped);
             }
-            collect_block(body, escaped);
+            collect_block(&fl.body, escaped);
         }
         HirStmtKind::ForOf { iterable, body, .. }
         | HirStmtKind::ForIn { iterable, body, .. } => {

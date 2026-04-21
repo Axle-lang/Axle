@@ -17,7 +17,7 @@ use super::super::types::resolve_type;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
 use axle_common::Span;
-use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
 pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     let init = decl
@@ -57,13 +57,13 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     });
 
     HirStmt::new(
-        HirStmtKind::VariableDecl {
+        HirStmtKind::VariableDecl(HirVariableDecl {
             local,
             name: decl.name.clone(),
             ty,
             init,
             mutability: decl.mutability.clone(),
-        },
+        }),
         span,
     )
 }
@@ -100,23 +100,16 @@ mod tests {
         let init = Expression::new(ExpressionKind::IntLiteral(42), sp(), NodeId::new(0));
         let d = decl_with_init("x", Some(AxleType::I32), Some(init));
         let stmt = check(&mut ctx, &d, sp());
-        let HirStmtKind::VariableDecl {
-            local,
-            name,
-            ty,
-            init,
-            ..
-        } = stmt.kind
-        else {
+        let HirStmtKind::VariableDecl(v) = stmt.kind else {
             panic!("expected VariableDecl");
         };
-        assert_eq!(name, "x");
-        assert_eq!(ty, HirType::I32);
-        let init = init.expect("initializer present");
+        assert_eq!(v.name, "x");
+        assert_eq!(v.ty, HirType::I32);
+        let init = v.init.expect("initializer present");
         assert!(matches!(init.kind, HirExprKind::IntLiteral(42)));
         // scope must see the new binding under its LocalId.
         let sym = ctx.scope.lookup("x").unwrap();
-        assert!(matches!(sym.kind, SymbolKind::Local(id) if id == local));
+        assert!(matches!(sym.kind, SymbolKind::Local(id) if id == v.local));
     }
 
     #[test]
@@ -125,10 +118,10 @@ mod tests {
         let init = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
         let d = decl_with_init("flag", None, Some(init));
         let stmt = check(&mut ctx, &d, sp());
-        let HirStmtKind::VariableDecl { ty, .. } = stmt.kind else {
+        let HirStmtKind::VariableDecl(v) = stmt.kind else {
             panic!();
         };
-        assert_eq!(ty, HirType::Bool);
+        assert_eq!(v.ty, HirType::Bool);
     }
 
     #[test]
@@ -136,10 +129,10 @@ mod tests {
         let mut ctx = SemaCtx::new();
         let d = decl_with_init("y", None, None);
         let stmt = check(&mut ctx, &d, sp());
-        let HirStmtKind::VariableDecl { ty, init, .. } = stmt.kind else {
+        let HirStmtKind::VariableDecl(v) = stmt.kind else {
             panic!();
         };
-        assert_eq!(ty, HirType::Unit);
-        assert!(init.is_none());
+        assert_eq!(v.ty, HirType::Unit);
+        assert!(v.init.is_none());
     }
 }
