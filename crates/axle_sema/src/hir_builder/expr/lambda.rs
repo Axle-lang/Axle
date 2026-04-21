@@ -68,6 +68,7 @@ fn lower_params(
                 Symbol {
                     kind: SymbolKind::Param(id),
                     ty: ty.clone(),
+                    mutability: axle_ast::Mutability::Mutable,
                 },
             );
             HirParameter {

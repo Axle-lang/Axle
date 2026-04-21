@@ -1,22 +1,16 @@
-//! Parallel code generator that consumes [`HirProgram`] directly.
+//! Code generator that consumes [`HirProgram`] directly.
 //!
-//! Audit §7 / Migration Phase 4→5. The existing AST-based codegen
-//! in [`crate::codegen`] reads `Program` + the three NodeId-keyed
-//! sema maps; this module is the progressive replacement that
-//! reads the typed, resolved HIR instead. Both coexist during the
-//! migration — downstream consumers choose which one to call, and
-//! `Compiler::compile_ast_to_ir` keeps its behaviour untouched
-//! until the HIR path reaches feature parity.
+//! This module is the sole LLVM IR emitter since the AST codegen was
+//! retired at commit `dcab07e` (C.HIR.13b). It performs three passes:
+//!   1. Declare LLVM struct types for every user type (see
+//!      [`decl_types`]).
+//!   2. Declare the LLVM signature of every `HirFunction`.
+//!   3. Emit each function body — expression and statement dispatchers
+//!      are exhaustive over every `HirExprKind` / `HirStmtKind`.
 //!
-//! Scope today (C.HIR.0):
-//!   - Build an LLVM `Module` from an empty or trivially-shaped
-//!     `HirProgram`.
-//!   - Map every primitive `HirType` to an LLVM `BasicTypeEnum`.
-//!   - Declare every `HirFunction` signature.
-//!   - Emit a stub body (entry block + bare terminator).
-//!
-//! Expressions, statements, user types, and runtime wiring come
-//! in the subsequent C.HIR.x commits.
+//! Runtime symbols (`__axle_throw`, arena/refcount helpers, stdlib
+//! `__axle_stdlib_*` externs) are declared lazily on first use by
+//! the lowerers — see [`misc`] and [`builtins`].
 
 pub mod aggregates;
 pub mod assignment;
@@ -55,7 +49,7 @@ pub(crate) struct LoopContext<'ctx> {
 ///
 /// The caller owns the [`Context`] so multiple modules can share
 /// one context (matching the AST codegen's contract).
-pub fn compile_hir_to_module<'ctx>(
+pub fn compile_hir_to_module<'ctx, 'hir>(
     hir: &HirProgram,
     context: &'ctx Context,
     module_name: &str,
@@ -66,24 +60,29 @@ pub fn compile_hir_to_module<'ctx>(
 /// Like [`compile_hir_to_module`] but with explicit stdlib metadata so the
 /// [`crate::abi_resolver::AbiResolver`] can route internal roles through the
 /// metadata's `internal_functions` map (audit V3 Phase 4).
-pub fn compile_hir_to_module_with_meta<'ctx>(
+pub fn compile_hir_to_module_with_meta<'ctx, 'hir>(
     hir: &HirProgram,
     context: &'ctx Context,
     module_name: &str,
     meta: &StdlibMetadata,
 ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-    let mut cg = HirCodegen::new(context, module_name, meta.clone());
+    let mut cg = HirCodegen::new(context, module_name, meta.clone(), hir);
     cg.compile(hir)?;
     Ok(cg.into_module())
 }
 
 /// Carrier for the HIR-driven compilation state. Analogous to
 /// [`crate::codegen::Codegen`] but scoped to HIR consumption.
-pub(crate) struct HirCodegen<'ctx> {
+pub(crate) struct HirCodegen<'ctx, 'hir> {
     pub(crate) context: &'ctx Context,
     pub(crate) module: Module<'ctx>,
     pub(crate) builder: inkwell::builder::Builder<'ctx>,
     pub(crate) type_mapper: types::HirTypeMapper<'ctx>,
+    /// The `HirProgram` currently being lowered. Borrowed from the
+    /// caller so sub-emitters can query type / method / base-class
+    /// relationships directly instead of maintaining redundant
+    /// mirror maps (audit V4 R-08).
+    pub(crate) hir: &'hir HirProgram,
     pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
     /// `TypeId.0` → constructor FunctionId position in `functions`.
     /// Populated by `compile` after walking `HirProgram.functions`
@@ -91,11 +90,25 @@ pub(crate) struct HirCodegen<'ctx> {
     /// et al. to call the constructor after zero-init (audit §7 +
     /// C.HIR.10b).
     pub(crate) constructors: HashMap<u32, usize>,
-    /// `TypeId.0` → vec of FunctionId positions (one per
-    /// `HirTypeDef::Class.methods[i]`). Used by
-    /// `calls::lower_call` to resolve `HirCallTarget::Method`
-    /// to the actual LLVM function (audit §5.1 + C.HIR.10c).
-    pub(crate) method_tables: HashMap<u32, Vec<u32>>,
+    /// `TypeId.0` → `Option<TypeId.0>` of direct base class, or `None`
+    /// for root classes. Populated by `compile` from
+    /// `HirTypeDef::Class.base` so `misc::super_call` can resolve the
+    /// parent ctor without walking `hir.types` at emit time
+    /// (audit V4 §18 Phase H.5).
+    pub(crate) class_bases: HashMap<u32, Option<u32>>,
+    /// `TypeId.0` of the class whose method/ctor body we're currently
+    /// lowering. Set by `functions::emit_body` when the function name
+    /// matches `ClassName::method` / `ClassName::__ctor`; consumed by
+    /// `misc::super_call` to resolve the parent ctor.
+    pub(crate) current_class: Option<u32>,
+    /// Reverse index `ClassName` → `TypeId.0`. Populated by `compile`
+    /// from `HirTypeDef::Class.name`. Lets `emit_body` recover the
+    /// enclosing class id from a qualified function name
+    /// (audit V4 §18 Phase H.5).
+    pub(crate) class_by_name: HashMap<String, u32>,
+    // method_tables retired (audit V4 R-08 / this commit) — callers
+    // now resolve methods via `cg.hir.types[class].methods[method]`
+    // directly. See `calls::lower_call`.
     /// Interned string literals from the current `HirProgram`.
     /// Duplicated out of the HIR so the expr walker can read by
     /// index without a borrow of the full program.
@@ -117,10 +130,22 @@ pub(crate) struct HirCodegen<'ctx> {
     /// `aggregates::this_expr` (audit §7.5 — eliminates the
     /// hardcoded `ParamId(0)` assumption).
     pub(crate) current_this: Option<u32>,
+    /// LIFO stack of statements registered by `defer stmt;` during the
+    /// current function's lowering. Each `emit_body` pushes a fresh
+    /// frame, every `HirStmtKind::Defer(s)` appends `s` to the top
+    /// frame, and `lower_return` / `emit_default_return` flush the
+    /// frame in reverse order before emitting the terminator
+    /// (audit V4 §18 Phase H.1).
+    pub(crate) defer_stack: Vec<Vec<axle_hir::HirStmt>>,
 }
 
-impl<'ctx> HirCodegen<'ctx> {
-    pub(crate) fn new(context: &'ctx Context, module_name: &str, stdlib_meta: StdlibMetadata) -> Self {
+impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
+    pub(crate) fn new(
+        context: &'ctx Context,
+        module_name: &str,
+        stdlib_meta: StdlibMetadata,
+        hir: &'hir HirProgram,
+    ) -> Self {
         // Initialize the native target so the module carries a valid
         // triple for `binary::compile_module_to_object`.
         Target::initialize_native(&InitializationConfig::default())
@@ -134,9 +159,12 @@ impl<'ctx> HirCodegen<'ctx> {
             module,
             builder,
             type_mapper,
+            hir,
             functions: Vec::new(),
             constructors: HashMap::new(),
-            method_tables: HashMap::new(),
+            class_bases: HashMap::new(),
+            current_class: None,
+            class_by_name: HashMap::new(),
             strings: Vec::new(),
             string_globals: HashMap::new(),
             locals: HashMap::new(),
@@ -144,6 +172,7 @@ impl<'ctx> HirCodegen<'ctx> {
             loop_stack: Vec::new(),
             stdlib_meta,
             current_this: None,
+            defer_stack: Vec::new(),
         }
     }
 
@@ -182,6 +211,53 @@ impl<'ctx> HirCodegen<'ctx> {
                 Ok(tmp)
             }
         }
+    }
+
+    /// Lower a [`HirExpr`] to its LLVM [`BasicValueEnum`].
+    ///
+    /// Thin method wrapper over [`expr::lower`] so call sites can read
+    /// `cg.lower_expr(e)` instead of `expr::lower(cg, e)` — audit V4
+    /// §11.6 "1-line dispatcher arms".
+    pub(crate) fn lower_expr(
+        &mut self,
+        expr: &axle_hir::HirExpr,
+    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+        expr::lower(self, expr)
+    }
+
+    /// Emit any deferred statements registered in the current function
+    /// frame in LIFO order, without popping the frame (`return` may be
+    /// the first of several terminators in a body). Returns early on
+    /// the first error so partial emission stays consistent.
+    ///
+    /// Callers:
+    ///   - `return_stmt::lower` — before `build_return`.
+    ///   - `functions::emit_body` fallback — before the default
+    ///     terminator.
+    /// Audit V4 §18 Phase H.1.
+    pub(crate) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
+        let Some(frame) = self.defer_stack.last() else {
+            return Ok(());
+        };
+        // Clone the frame so we can iterate while lowering (which may
+        // mutate `defer_stack` itself — nested defers are rare but
+        // allowed).
+        let snapshot = frame.clone();
+        for stmt in snapshot.iter().rev() {
+            stmt::lower(self, stmt)?;
+        }
+        Ok(())
+    }
+
+    /// `true` iff the builder's current insertion block already carries
+    /// a terminator (`ret`, `br`, `unreachable`, …). Callers consult this
+    /// before emitting a fall-through branch that LLVM would reject on a
+    /// block that is already sealed (audit V4 §14.1).
+    pub(crate) fn current_block_is_terminated(&self) -> bool {
+        self.builder
+            .get_insert_block()
+            .and_then(|b| b.get_terminator())
+            .is_some()
     }
 
     /// Zero-initialise a pointer target via a single `store`.
@@ -234,15 +310,20 @@ impl<'ctx> HirCodegen<'ctx> {
         // are what `HirCallTarget::Method { class, method }`
         // indexes into at call time (C.HIR.10c).
         self.constructors.clear();
-        self.method_tables.clear();
+        self.class_bases.clear();
+        self.class_by_name.clear();
         for (type_id, def) in &hir.types {
-            if let axle_hir::HirTypeDef::Class { name, methods, .. } = def {
+            if let axle_hir::HirTypeDef::Class { name, base, .. } = def {
                 let ctor_name = axle_hir::naming::ctor_of(name);
                 if let Some(idx) = hir.functions.iter().position(|f| f.name == ctor_name) {
                     self.constructors.insert(type_id.0, idx);
                 }
-                self.method_tables
-                    .insert(type_id.0, methods.iter().map(|m| m.0).collect());
+                // Stash the base-class id + name reverse index so
+                // `emit_body` can set `current_class` and `misc::super_call`
+                // can resolve the parent ctor. Method resolution reads
+                // `self.hir.types[class].methods` on demand (R-08).
+                self.class_bases.insert(type_id.0, base.map(|b| b.0));
+                self.class_by_name.insert(name.clone(), type_id.0);
             }
         }
 

@@ -15,7 +15,10 @@ use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_common::Span;
-use axle_hir::{HirBlock, HirForPattern, HirStmt, HirStmtKind, HirType};
+use axle_hir::{
+    HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind, HirType,
+    HirWhileStmt,
+};
 
 pub fn while_stmt(
     ctx: &mut SemaCtx,
@@ -26,10 +29,10 @@ pub fn while_stmt(
     let cond = expr::convert_expression(ctx, condition);
     let body_hir = block::convert(ctx, body);
     HirStmt::new(
-        HirStmtKind::While {
+        HirStmtKind::While(HirWhileStmt {
             condition: cond,
             body: body_hir,
-        },
+        }),
         span,
     )
 }
@@ -43,10 +46,10 @@ pub fn do_while(
     let body_hir = block::convert(ctx, body);
     let cond = expr::convert_expression(ctx, condition);
     HirStmt::new(
-        HirStmtKind::DoWhile {
+        HirStmtKind::DoWhile(HirDoWhileStmt {
             body: body_hir,
             condition: cond,
-        },
+        }),
         span,
     )
 }
@@ -68,12 +71,12 @@ pub fn for_loop(
     let body_hir = lower_body_same_scope(ctx, body);
     ctx.scope.pop();
     HirStmt::new(
-        HirStmtKind::ForLoop {
+        HirStmtKind::ForLoop(HirForLoopStmt {
             init: init_hir,
             condition: cond_hir,
             update: update_hir,
             body: body_hir,
-        },
+        }),
         span,
     )
 }
@@ -92,11 +95,11 @@ pub fn for_of(
     let body_hir = lower_body_same_scope(ctx, body);
     ctx.scope.pop();
     HirStmt::new(
-        HirStmtKind::ForOf {
+        HirStmtKind::ForOf(axle_hir::HirForOfStmt{
             pattern: hir_pat,
             iterable: iter_hir,
             body: body_hir,
-        },
+        }),
         span,
     )
 }
@@ -115,11 +118,11 @@ pub fn for_in(
     let body_hir = lower_body_same_scope(ctx, body);
     ctx.scope.pop();
     HirStmt::new(
-        HirStmtKind::ForIn {
+        HirStmtKind::ForIn(axle_hir::HirForInStmt{
             pattern: hir_pat,
             iterable: iter_hir,
             body: body_hir,
-        },
+        }),
         span,
     )
 }
@@ -167,6 +170,7 @@ fn bind_pattern(
                 Symbol {
                     kind: SymbolKind::Local(id),
                     ty: elem_ty.clone(),
+                    mutability: axle_ast::Mutability::Mutable,
                 },
             );
             HirForPattern::Identifier(id)
@@ -181,6 +185,7 @@ fn bind_pattern(
                         Symbol {
                             kind: SymbolKind::Local(id),
                             ty: elem_ty.clone(),
+                            mutability: axle_ast::Mutability::Mutable,
                         },
                     );
                     id
@@ -214,7 +219,7 @@ mod tests {
             &AstBlock::empty(sp()),
             sp(),
         );
-        assert!(matches!(stmt.kind, HirStmtKind::While { .. }));
+        assert!(matches!(stmt.kind, HirStmtKind::While(_)));
     }
 
     #[test]
@@ -223,7 +228,7 @@ mod tests {
         let pat = ForPattern::Identifier("item".into());
         let it = int(0);
         let stmt = for_of(&mut ctx, &pat, &it, &AstBlock::empty(sp()), sp());
-        let HirStmtKind::ForOf { pattern, .. } = stmt.kind else {
+        let HirStmtKind::ForOf(axle_hir::HirForOfStmt{ pattern, .. }) = stmt.kind else {
             panic!();
         };
         assert!(matches!(pattern, HirForPattern::Identifier(_)));
@@ -237,7 +242,7 @@ mod tests {
         let mut ctx = SemaCtx::new();
         let pat = ForPattern::Destructure(vec!["k".into(), "v".into()]);
         let stmt = for_in(&mut ctx, &pat, &int(0), &AstBlock::empty(sp()), sp());
-        let HirStmtKind::ForIn { pattern, .. } = stmt.kind else {
+        let HirStmtKind::ForIn(axle_hir::HirForInStmt{ pattern, .. }) = stmt.kind else {
             panic!();
         };
         let HirForPattern::Destructure(ids) = pattern else {

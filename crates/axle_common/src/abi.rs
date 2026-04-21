@@ -175,6 +175,18 @@ pub mod fn_name {
     pub const REFCOUNT_DECREMENT: &str = "refcount_decrement";
     pub const SHARED_ALLOC: &str = "shared_alloc";
     pub const SHARED_FREE: &str = "shared_free";
+
+    // Synchronization (audit V4 §18 Phase H.4). Mutex lock/unlock
+    // bracket the body of a `synchronized (lock) { … }` statement;
+    // the runtime impl is in axle_runtime::mutex.
+    pub const MUTEX_LOCK: &str = "mutex_lock";
+    pub const MUTEX_UNLOCK: &str = "mutex_unlock";
+
+    // Exception runtime (audit V4 §18 Phase H.6 MVP). Only the
+    // current-exception slot accessors are live — real propagation
+    // needs LLVM invoke/landingpad wiring in a follow-up.
+    pub const CURRENT_EXCEPTION: &str = "current_exception";
+    pub const CLEAR_EXCEPTION: &str = "clear_exception";
 }
 
 /// LLVM symbol names (what the linker resolves to C implementations).
@@ -221,6 +233,15 @@ pub mod symbol {
     pub const REFCOUNT_DECREMENT: &str = "axle_refcount_decrement";
     pub const SHARED_ALLOC: &str = "axle_shared_alloc";
     pub const SHARED_FREE: &str = "axle_shared_free";
+
+    // Synchronization (audit V4 §18 Phase H.4).
+    pub const MUTEX_LOCK: &str = "axle_mutex_lock";
+    pub const MUTEX_UNLOCK: &str = "axle_mutex_unlock";
+
+    // Exception runtime (audit V4 §18 Phase H.6 MVP). Real
+    // unwinding pending LLVM invoke/landingpad wiring.
+    pub const CURRENT_EXCEPTION: &str = "axle_current_exception";
+    pub const CLEAR_EXCEPTION: &str = "axle_clear_exception";
 }
 
 /// Abstract LLVM parameter type independent of inkwell Context.

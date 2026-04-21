@@ -13,8 +13,8 @@ use axle_hir::{HirCallTarget, HirExpr, HirType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
 
-pub(super) fn lower_call<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn lower_call<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     target: &HirCallTarget,
     args: &[HirExpr],
     result_ty: &HirType,
@@ -31,17 +31,20 @@ pub(super) fn lower_call<'ctx>(
         }
         HirCallTarget::Builtin(id) => super::builtins::lower_builtin_call(cg, *id, args),
         HirCallTarget::Method { class, method } => {
-            // Resolve the concrete FunctionId via the class's method
-            // table. The method table lives on `HirCodegen.method_tables`
-            // (populated at compile start from `HirTypeDef::Class.methods`);
-            // `MethodId.0` is the position in that vec.
-            let methods = cg
-                .method_tables
-                .get(&class.0)
+            // Resolve the concrete FunctionId by reading
+            // `cg.hir.types[class].methods[method.0]` directly — no
+            // mirror table (audit V4 R-08). MethodId.0 is the
+            // position in the class's `methods: Vec<FunctionId>`.
+            let class_def = cg.hir.types.iter().find(|(id, _)| *id == *class);
+            let methods = class_def
+                .and_then(|(_, def)| match def {
+                    axle_hir::HirTypeDef::Class { methods, .. } => Some(methods),
+                    _ => None,
+                })
                 .ok_or_else(|| CodegenError::Internal {
-                    message: format!("method table for TypeId({}) missing", class.0),
+                    message: format!("no class TypeId({}) in hir.types", class.0),
                 })?;
-            let fn_id = *methods
+            let fn_id = methods
                 .get(method.0 as usize)
                 .ok_or_else(|| CodegenError::Internal {
                     message: format!(
@@ -51,11 +54,11 @@ pub(super) fn lower_call<'ctx>(
                         methods.len(),
                     ),
                 })?;
-            let fn_val = *cg.functions.get(fn_id as usize).ok_or_else(|| {
+            let fn_val = *cg.functions.get(fn_id.0 as usize).ok_or_else(|| {
                 CodegenError::Internal {
                     message: format!(
                         "method target FunctionId({}) not registered",
-                        fn_id
+                        fn_id.0
                     ),
                 }
             })?;
@@ -76,15 +79,15 @@ pub(super) fn lower_call<'ctx>(
     }
 }
 
-fn lower_llvm_call<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn lower_llvm_call<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     fn_val: inkwell::values::FunctionValue<'ctx>,
     args: &[HirExpr],
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let mut lowered: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(args.len());
     for a in args {
-        lowered.push(super::expr::lower(cg, a)?.into());
+        lowered.push(cg.lower_expr(a)?.into());
     }
     let site = cg
         .builder
@@ -160,10 +163,10 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Call {
+            HirExprKind::Call(axle_hir::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![],
-            },
+            }),
         );
         let main = mk(
             "main",

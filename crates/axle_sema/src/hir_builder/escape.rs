@@ -54,10 +54,10 @@ fn collect_escaped_block(block: &HirBlock) -> HashSet<HirNodeId> {
 /// escaped.
 fn mark_if_heap(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
     match &expr.kind {
-        HirExprKind::HeapAlloc { .. } => {
+        HirExprKind::HeapAlloc(_) => {
             escaped.insert(expr.id);
         }
-        HirExprKind::Cast { expr: inner, .. } => mark_if_heap(inner, escaped),
+        HirExprKind::Cast(c) => mark_if_heap(&c.expr, escaped),
         _ => {}
     }
 }
@@ -86,53 +86,53 @@ fn collect_stmt(stmt: &HirStmt, escaped: &mut HashSet<HirNodeId>) {
             collect_expr(e, escaped);
         }
         HirStmtKind::Free(e) => collect_expr(e, escaped),
-        HirStmtKind::SuperCall { args } => {
+        HirStmtKind::SuperCall(axle_hir::HirSuperCall{ args }) => {
             for a in args {
                 mark_if_heap(a, escaped);
                 collect_expr(a, escaped);
             }
         }
-        HirStmtKind::VariableDecl { init, .. } => {
-            if let Some(e) = init {
+        HirStmtKind::VariableDecl(v) => {
+            if let Some(e) = &v.init {
                 collect_expr(e, escaped);
             }
         }
-        HirStmtKind::If { condition, then_block, else_block, else_if } => {
-            collect_expr(condition, escaped);
-            collect_block(then_block, escaped);
-            if let Some(b) = else_block {
+        HirStmtKind::If(i) => {
+            collect_expr(&i.condition, escaped);
+            collect_block(&i.then_block, escaped);
+            if let Some(b) = &i.else_block {
                 collect_block(b, escaped);
             }
-            if let Some(s) = else_if {
+            if let Some(s) = &i.else_if {
                 collect_stmt(s, escaped);
             }
         }
-        HirStmtKind::While { condition, body } => {
-            collect_expr(condition, escaped);
-            collect_block(body, escaped);
+        HirStmtKind::While(w) => {
+            collect_expr(&w.condition, escaped);
+            collect_block(&w.body, escaped);
         }
-        HirStmtKind::DoWhile { body, condition } => {
-            collect_block(body, escaped);
-            collect_expr(condition, escaped);
+        HirStmtKind::DoWhile(dw) => {
+            collect_block(&dw.body, escaped);
+            collect_expr(&dw.condition, escaped);
         }
-        HirStmtKind::ForLoop { init, condition, update, body } => {
-            if let Some(s) = init {
+        HirStmtKind::ForLoop(fl) => {
+            if let Some(s) = &fl.init {
                 collect_stmt(s, escaped);
             }
-            if let Some(c) = condition {
+            if let Some(c) = &fl.condition {
                 collect_expr(c, escaped);
             }
-            if let Some(u) = update {
+            if let Some(u) = &fl.update {
                 collect_expr(u, escaped);
             }
-            collect_block(body, escaped);
+            collect_block(&fl.body, escaped);
         }
-        HirStmtKind::ForOf { iterable, body, .. }
-        | HirStmtKind::ForIn { iterable, body, .. } => {
+        HirStmtKind::ForOf(axle_hir::HirForOfStmt{ iterable, body, .. })
+        | HirStmtKind::ForIn(axle_hir::HirForInStmt{ iterable, body, .. }) => {
             collect_expr(iterable, escaped);
             collect_block(body, escaped);
         }
-        HirStmtKind::Switch { value, cases, default } => {
+        HirStmtKind::Switch(axle_hir::HirSwitchStmt{ value, cases, default }) => {
             collect_expr(value, escaped);
             for case in cases {
                 for v in &case.values {
@@ -144,13 +144,13 @@ fn collect_stmt(stmt: &HirStmt, escaped: &mut HashSet<HirNodeId>) {
                 collect_block(d, escaped);
             }
         }
-        HirStmtKind::TryCatch { try_block, catches } => {
+        HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt{ try_block, catches }) => {
             collect_block(try_block, escaped);
             for c in catches {
                 collect_block(&c.body, escaped);
             }
         }
-        HirStmtKind::TryResources { resources, body } => {
+        HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt{ resources, body }) => {
             for r in resources {
                 // Resource init is bound to a RAII scope — treat as escaping
                 // (ownership transferred to the try-with-resources machinery).
@@ -159,7 +159,7 @@ fn collect_stmt(stmt: &HirStmt, escaped: &mut HashSet<HirNodeId>) {
             }
             collect_block(body, escaped);
         }
-        HirStmtKind::Synchronized { lock, body } => {
+        HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt{ lock, body }) => {
             if let Some(l) = lock {
                 collect_expr(l, escaped);
             }
@@ -174,25 +174,30 @@ fn collect_stmt(stmt: &HirStmt, escaped: &mut HashSet<HirNodeId>) {
 
 fn collect_expr(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
     match &expr.kind {
-        HirExprKind::Call { args, .. } => {
+        HirExprKind::Call(c) => {
             // Conservative: any arg to a call may be stored by the callee.
-            for a in args {
+            for a in &c.args {
                 mark_if_heap(a, escaped);
                 collect_expr(a, escaped);
             }
         }
-        HirExprKind::HeapAlloc { args, .. }
-        | HirExprKind::StackAlloc { args, .. }
-        | HirExprKind::ArenaAlloc { args, .. }
-        | HirExprKind::SharedAlloc { args, .. } => {
+        HirExprKind::HeapAlloc(a)
+        | HirExprKind::StackAlloc(a)
+        | HirExprKind::SharedAlloc(a) => {
             // Constructor arguments may be stored in the newly allocated object.
-            for a in args {
-                mark_if_heap(a, escaped);
-                collect_expr(a, escaped);
+            for arg in &a.args {
+                mark_if_heap(arg, escaped);
+                collect_expr(arg, escaped);
             }
         }
-        HirExprKind::StructInit { fields, .. } => {
-            for f in fields {
+        HirExprKind::ArenaAlloc(a) => {
+            for arg in &a.args {
+                mark_if_heap(arg, escaped);
+                collect_expr(arg, escaped);
+            }
+        }
+        HirExprKind::StructInit(s) => {
+            for f in &s.fields {
                 mark_if_heap(&f.value, escaped);
                 collect_expr(&f.value, escaped);
             }
@@ -203,71 +208,79 @@ fn collect_expr(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
                 collect_expr(e, escaped);
             }
         }
-        HirExprKind::Assign { target, value } => {
-            if matches!(target, HirLValue::Field { .. }) {
-                mark_if_heap(value, escaped);
+        HirExprKind::Assign(a) => {
+            if matches!(a.target, HirLValue::Field { .. }) {
+                mark_if_heap(&a.value, escaped);
             }
-            collect_expr(value, escaped);
+            collect_expr(&a.value, escaped);
         }
-        HirExprKind::Compound { target, value, .. } => {
-            if matches!(target, HirLValue::Field { .. }) {
-                mark_if_heap(value, escaped);
+        HirExprKind::Compound(c) => {
+            if matches!(c.target, HirLValue::Field { .. }) {
+                mark_if_heap(&c.value, escaped);
             }
-            collect_expr(value, escaped);
+            collect_expr(&c.value, escaped);
         }
         HirExprKind::Spawn(inner) => {
             // Crosses task boundary — always escapes.
             mark_if_heap(inner, escaped);
             collect_expr(inner, escaped);
         }
-        HirExprKind::Ternary { cond, then_expr, else_expr }
-        | HirExprKind::If { cond, then_expr, else_expr } => {
-            collect_expr(cond, escaped);
+        HirExprKind::Ternary(c) | HirExprKind::If(c) => {
+            collect_expr(&c.cond, escaped);
             // Both branches contribute the expression's value — mark conservatively.
-            mark_if_heap(then_expr, escaped);
-            mark_if_heap(else_expr, escaped);
-            collect_expr(then_expr, escaped);
-            collect_expr(else_expr, escaped);
+            mark_if_heap(&c.then_expr, escaped);
+            mark_if_heap(&c.else_expr, escaped);
+            collect_expr(&c.then_expr, escaped);
+            collect_expr(&c.else_expr, escaped);
         }
         // Transparent wrappers — propagate but don't themselves mark.
-        HirExprKind::Cast { expr: inner, .. }
-        | HirExprKind::TypeCheck { expr: inner, .. }
-        | HirExprKind::Deref(inner)
+        HirExprKind::Cast(c) => collect_expr(&c.expr, escaped),
+        HirExprKind::TypeCheck(t) => collect_expr(&t.expr, escaped),
+        HirExprKind::Deref(inner)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::RefcountInc(inner)
         | HirExprKind::RefcountDec(inner) => collect_expr(inner, escaped),
-        HirExprKind::Field { receiver, .. } => collect_expr(receiver, escaped),
-        HirExprKind::Index { receiver, idx } => {
-            collect_expr(receiver, escaped);
-            collect_expr(idx, escaped);
+        HirExprKind::Field(f) => collect_expr(&f.receiver, escaped),
+        HirExprKind::Index(i) => {
+            collect_expr(&i.receiver, escaped);
+            collect_expr(&i.idx, escaped);
         }
-        HirExprKind::ArithBinary { lhs, rhs, .. }
-        | HirExprKind::CmpBinary { lhs, rhs, .. }
-        | HirExprKind::LogicBinary { lhs, rhs, .. }
-        | HirExprKind::BitBinary { lhs, rhs, .. } => {
-            collect_expr(lhs, escaped);
-            collect_expr(rhs, escaped);
+        HirExprKind::ArithBinary(b) => {
+            collect_expr(&b.lhs, escaped);
+            collect_expr(&b.rhs, escaped);
         }
-        HirExprKind::RangeBinary { lo, hi, .. } => {
-            collect_expr(lo, escaped);
-            collect_expr(hi, escaped);
+        HirExprKind::CmpBinary(b) => {
+            collect_expr(&b.lhs, escaped);
+            collect_expr(&b.rhs, escaped);
+        }
+        HirExprKind::LogicBinary(b) => {
+            collect_expr(&b.lhs, escaped);
+            collect_expr(&b.rhs, escaped);
+        }
+        HirExprKind::BitBinary(b) => {
+            collect_expr(&b.lhs, escaped);
+            collect_expr(&b.rhs, escaped);
+        }
+        HirExprKind::RangeBinary(r) => {
+            collect_expr(&r.lo, escaped);
+            collect_expr(&r.hi, escaped);
         }
         HirExprKind::StringConcat { parts } => {
             for p in parts {
                 collect_expr(p, escaped);
             }
         }
-        HirExprKind::Unary { operand, .. } => collect_expr(operand, escaped),
-        HirExprKind::MallocArray { count, .. } => collect_expr(count, escaped),
-        HirExprKind::Await { future, timeout } => {
-            collect_expr(future, escaped);
-            if let Some(t) = timeout {
+        HirExprKind::Unary(u) => collect_expr(&u.operand, escaped),
+        HirExprKind::MallocArray(m) => collect_expr(&m.count, escaped),
+        HirExprKind::Await(a) => {
+            collect_expr(&a.future, escaped);
+            if let Some(t) = &a.timeout {
                 collect_expr(t, escaped);
             }
         }
-        HirExprKind::Match { scrutinee, arms } => {
-            collect_expr(scrutinee, escaped);
-            for arm in arms {
+        HirExprKind::Match(m) => {
+            collect_expr(&m.scrutinee, escaped);
+            for arm in &m.arms {
                 if let Some(g) = &arm.guard {
                     collect_expr(g, escaped);
                 }
@@ -303,14 +316,14 @@ impl HirVisitMut for StackPromoter {
         // Walk children first so inner HeapAlloc nodes are also considered.
         walk_hir_expr_mut(self, expr);
 
-        let is_promotable = matches!(&expr.kind, HirExprKind::HeapAlloc { .. })
+        let is_promotable = matches!(&expr.kind, HirExprKind::HeapAlloc(_))
             && !self.escaped.contains(&expr.id);
 
         if is_promotable {
-            // Swap out the kind in-place, extracting ty + args.
+            // Swap out the kind in-place, carrying the shared alloc payload.
             let old = std::mem::replace(&mut expr.kind, HirExprKind::Error);
-            if let HirExprKind::HeapAlloc { ty, args } = old {
-                expr.kind = HirExprKind::StackAlloc { ty, args };
+            if let HirExprKind::HeapAlloc(alloc) = old {
+                expr.kind = HirExprKind::StackAlloc(alloc);
                 // Type annotation is intentionally kept as HeapOwned: codegen
                 // dispatches on kind (not ty), and stack-allocated class
                 // instances are semantically still "owned" values.
@@ -334,7 +347,7 @@ mod tests {
             HirNodeId::new(id),
             sp(),
             HirType::HeapOwned(Box::new(HirType::User(ty))),
-            HirExprKind::HeapAlloc { ty, args: vec![] },
+            HirExprKind::HeapAlloc(axle_hir::HirAllocation { ty, args: vec![] }),
         )
     }
 
@@ -369,7 +382,7 @@ mod tests {
         let stmt = &prog.functions[0].body.stmts[0];
         if let HirStmtKind::Expression(e) = &stmt.kind {
             assert!(
-                matches!(e.kind, HirExprKind::StackAlloc { .. }),
+                matches!(e.kind, HirExprKind::StackAlloc(_)),
                 "expected StackAlloc, got {:?}",
                 e.kind
             );
@@ -391,7 +404,7 @@ mod tests {
         let stmt = &prog.functions[0].body.stmts[0];
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
             assert!(
-                matches!(e.kind, HirExprKind::HeapAlloc { .. }),
+                matches!(e.kind, HirExprKind::HeapAlloc(_)),
                 "returned alloc must remain HeapAlloc"
             );
         } else {
@@ -409,10 +422,10 @@ mod tests {
             HirNodeId::new(99),
             sp(),
             HirType::Unit,
-            HirExprKind::Call {
+            HirExprKind::Call(axle_hir::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![alloc],
-            },
+            }),
         );
         let body = HirBlock::new(
             vec![HirStmt::new(HirStmtKind::Expression(call), sp())],
@@ -422,9 +435,9 @@ mod tests {
         promote_stack_allocations(&mut prog);
         let stmt = &prog.functions[0].body.stmts[0];
         if let HirStmtKind::Expression(e) = &stmt.kind {
-            if let HirExprKind::Call { args, .. } = &e.kind {
+            if let HirExprKind::Call(c) = &e.kind {
                 assert!(
-                    matches!(args[0].kind, HirExprKind::HeapAlloc { .. }),
+                    matches!(c.args[0].kind, HirExprKind::HeapAlloc(_)),
                     "call arg must remain HeapAlloc"
                 );
             } else {

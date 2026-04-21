@@ -81,13 +81,7 @@ impl HirStmt {
 #[derive(Debug, Clone)]
 pub enum HirStmtKind {
     /// `let x : T = init;`  /  `const x : T = init;`.
-    VariableDecl {
-        local: LocalId,
-        name: String,
-        ty: HirType,
-        init: Option<HirExpr>,
-        mutability: Mutability,
-    },
+    VariableDecl(HirVariableDecl),
 
     /// Expression emitted for its side effects (`call();`, `x + 1;`).
     Expression(HirExpr),
@@ -96,55 +90,25 @@ pub enum HirStmtKind {
     Return(Option<HirExpr>),
 
     /// `if cond { then } else { else_branch }` / chained else-if.
-    If {
-        condition: HirExpr,
-        then_block: HirBlock,
-        /// `else { … }` — mutually exclusive with `else_if`.
-        else_block: Option<HirBlock>,
-        /// `else if …` — nested statement (recursive).
-        else_if: Option<Box<HirStmt>>,
-    },
+    If(HirIfStmt),
 
     /// `while cond { body }`.
-    While {
-        condition: HirExpr,
-        body: HirBlock,
-    },
+    While(HirWhileStmt),
 
     /// `do { body } while cond`.
-    DoWhile {
-        body: HirBlock,
-        condition: HirExpr,
-    },
+    DoWhile(HirDoWhileStmt),
 
     /// Classic C-style `for (init; cond; update) { body }`.
-    ForLoop {
-        init: Option<Box<HirStmt>>,
-        condition: Option<HirExpr>,
-        update: Option<HirExpr>,
-        body: HirBlock,
-    },
+    ForLoop(HirForLoopStmt),
 
     /// `for x of iterable { body }` — value iteration.
-    ForOf {
-        pattern: HirForPattern,
-        iterable: HirExpr,
-        body: HirBlock,
-    },
+    ForOf(HirForOfStmt),
 
     /// `for i in iterable { body }` — index/key iteration.
-    ForIn {
-        pattern: HirForPattern,
-        iterable: HirExpr,
-        body: HirBlock,
-    },
+    ForIn(HirForInStmt),
 
     /// `switch value { cases; default }`.
-    Switch {
-        value: HirExpr,
-        cases: Vec<HirSwitchCase>,
-        default: Option<HirBlock>,
-    },
+    Switch(HirSwitchStmt),
 
     /// `break;`.
     Break,
@@ -156,22 +120,13 @@ pub enum HirStmtKind {
     Throw(HirExpr),
 
     /// `try { try_block } catch(T e) { body } …`.
-    TryCatch {
-        try_block: HirBlock,
-        catches: Vec<HirCatchClause>,
-    },
+    TryCatch(HirTryCatchStmt),
 
     /// `try(resources) { body }` — try-with-resources.
-    TryResources {
-        resources: Vec<HirResourceDecl>,
-        body: HirBlock,
-    },
+    TryResources(HirTryResourcesStmt),
 
     /// `synchronized (lock) { body }` — `lock` is optional.
-    Synchronized {
-        lock: Option<HirExpr>,
-        body: HirBlock,
-    },
+    Synchronized(HirSynchronizedStmt),
 
     /// `defer stmt;` — run `stmt` at scope exit (LIFO).
     Defer(Box<HirStmt>),
@@ -180,7 +135,7 @@ pub enum HirStmtKind {
     Free(HirExpr),
 
     /// `super(args);` — inside a derived-class constructor.
-    SuperCall { args: Vec<HirExpr> },
+    SuperCall(HirSuperCall),
 
     /// `unset(name);` — remove a variable from scope.
     Unset(LocalId),
@@ -198,6 +153,99 @@ pub enum HirStmtKind {
     /// in a valid compilation — encountering it is an ICE analogous to
     /// `HirExprKind::Error` (C-06 / V3.1 §33.2).
     Error,
+}
+
+/// Variable declaration payload — `let` / `const`.
+#[derive(Debug, Clone)]
+pub struct HirVariableDecl {
+    pub local: LocalId,
+    pub name: String,
+    pub ty: HirType,
+    pub init: Option<HirExpr>,
+    pub mutability: Mutability,
+}
+
+/// `if` statement payload with optional `else` / `else if` branches.
+#[derive(Debug, Clone)]
+pub struct HirIfStmt {
+    pub condition: HirExpr,
+    pub then_block: HirBlock,
+    pub else_block: Option<HirBlock>,
+    pub else_if: Option<Box<HirStmt>>,
+}
+
+/// `while cond { body }` payload.
+#[derive(Debug, Clone)]
+pub struct HirWhileStmt {
+    pub condition: HirExpr,
+    pub body: HirBlock,
+}
+
+/// `do { body } while cond` payload.
+#[derive(Debug, Clone)]
+pub struct HirDoWhileStmt {
+    pub body: HirBlock,
+    pub condition: HirExpr,
+}
+
+/// C-style `for (init; cond; update) { body }` payload.
+#[derive(Debug, Clone)]
+pub struct HirForLoopStmt {
+    pub init: Option<Box<HirStmt>>,
+    pub condition: Option<HirExpr>,
+    pub update: Option<HirExpr>,
+    pub body: HirBlock,
+}
+
+/// `for x of iterable { body }` payload.
+#[derive(Debug, Clone)]
+pub struct HirForOfStmt {
+    pub pattern: HirForPattern,
+    pub iterable: HirExpr,
+    pub body: HirBlock,
+}
+
+/// `for i in iterable { body }` payload.
+#[derive(Debug, Clone)]
+pub struct HirForInStmt {
+    pub pattern: HirForPattern,
+    pub iterable: HirExpr,
+    pub body: HirBlock,
+}
+
+/// `switch value { cases; default }` payload.
+#[derive(Debug, Clone)]
+pub struct HirSwitchStmt {
+    pub value: HirExpr,
+    pub cases: Vec<HirSwitchCase>,
+    pub default: Option<HirBlock>,
+}
+
+/// `try { try_block } catch(T e) { body } …` payload.
+#[derive(Debug, Clone)]
+pub struct HirTryCatchStmt {
+    pub try_block: HirBlock,
+    pub catches: Vec<HirCatchClause>,
+}
+
+/// `try(resources) { body }` payload — try-with-resources.
+#[derive(Debug, Clone)]
+pub struct HirTryResourcesStmt {
+    pub resources: Vec<HirResourceDecl>,
+    pub body: HirBlock,
+}
+
+/// `synchronized (lock) { body }` payload.
+#[derive(Debug, Clone)]
+pub struct HirSynchronizedStmt {
+    pub lock: Option<HirExpr>,
+    pub body: HirBlock,
+}
+
+/// `super(args);` payload — inside a derived-class constructor.
+#[derive(Debug, Clone)]
+pub struct HirSuperCall {
+    pub args: Vec<HirExpr>,
 }
 
 /// Pattern binding the iteration variable in a `for-of` / `for-in`.

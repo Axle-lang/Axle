@@ -59,8 +59,8 @@ fn classify(id: BuiltinId) -> Option<Builtin> {
     }
 }
 
-pub(super) fn lower_builtin_call<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn lower_builtin_call<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     id: BuiltinId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -72,9 +72,9 @@ pub(super) fn lower_builtin_call<'ctx>(
     match which {
         Builtin::Print => emit_print(cg, args, false),
         Builtin::Println => emit_print(cg, args, true),
-        Builtin::Exit => emit_stdlib_system_call(cg, "exit", args),
-        Builtin::Sleep => emit_stdlib_system_call(cg, "sleep", args),
-        Builtin::Now => emit_stdlib_system_call(cg, "now", args),
+        Builtin::Exit => emit_stdlib_system_call(cg, fn_name::EXIT, args),
+        Builtin::Sleep => emit_stdlib_system_call(cg, fn_name::SLEEP, args),
+        Builtin::Now => emit_stdlib_system_call(cg, fn_name::NOW, args),
     }
 }
 
@@ -82,8 +82,8 @@ pub(super) fn lower_builtin_call<'ctx>(
 /// (from `axle_runtime.lib`) to avoid a direct dependency on
 /// `printf` which requires ucrt.lib to be in the linker search path.
 /// Mirrors `crate::emit::output::codegen_print_builtin` exactly.
-fn emit_print<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn emit_print<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     args: &[HirExpr],
     append_newline: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -95,7 +95,7 @@ fn emit_print<'ctx>(
             ),
         });
     }
-    let value = super::expr::lower(cg, &args[0])?;
+    let value = cg.lower_expr(&args[0])?;
     let ty = &args[0].ty;
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let i32_ty = cg.context.i32_type();
@@ -176,8 +176,8 @@ fn emit_print<'ctx>(
 /// Declare (idempotently) a typed `axle_printf_*` function from
 /// `axle_runtime.lib`. `params` must match the runtime signature:
 /// `(i8* fmt, T arg) -> i32` (or just `(i8* fmt) -> i32` for `_0`).
-fn declare_axle_printf<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn declare_axle_printf<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     name: &str,
     params: &[BasicMetadataTypeEnum<'ctx>],
 ) -> FunctionValue<'ctx> {
@@ -190,8 +190,8 @@ fn declare_axle_printf<'ctx>(
 
 /// Intern a `\0`-terminated C string literal as a private
 /// `GlobalValue` and return a pointer to its first byte.
-fn intern_cstring<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn intern_cstring<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     text: &str,
 ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
     let global = cg
@@ -206,8 +206,8 @@ fn intern_cstring<'ctx>(
 /// with the expected LLVM signature. Fails if the argument count
 /// or types don't match, so a sema regression surfaces
 /// immediately at codegen.
-fn emit_stdlib_system_call<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn emit_stdlib_system_call<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     short_name: &str,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -221,7 +221,7 @@ fn emit_stdlib_system_call<'ctx>(
     };
     let mut lowered: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(args.len());
     for a in args {
-        lowered.push(super::expr::lower(cg, a)?.into());
+        lowered.push(cg.lower_expr(a)?.into());
     }
     let site = cg
         .builder
@@ -233,17 +233,17 @@ fn emit_stdlib_system_call<'ctx>(
         .unwrap_or_else(|| cg.context.i8_type().const_zero().into()))
 }
 
-fn system_signature<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn system_signature<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     short_name: &str,
 ) -> Result<inkwell::types::FunctionType<'ctx>, CodegenError> {
     let i32_ty = cg.context.i32_type();
     let i64_ty = cg.context.i64_type();
     let void_ty = cg.context.void_type();
     Ok(match short_name {
-        "exit" => void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i32_ty)], false),
-        "sleep" => void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i64_ty)], false),
-        "now" => i64_ty.fn_type(&[], false),
+        s if s == fn_name::EXIT => void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i32_ty)], false),
+        s if s == fn_name::SLEEP => void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i64_ty)], false),
+        s if s == fn_name::NOW => i64_ty.fn_type(&[], false),
         other => {
             return Err(CodegenError::Internal {
                 message: format!("no system signature for `{}`", other),
@@ -287,10 +287,10 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             ret,
-            HirExprKind::Call {
+            HirExprKind::Call(axle_hir::HirCallExpr {
                 target: HirCallTarget::Builtin(BuiltinId::new(id)),
                 args,
-            },
+            }),
         )
     }
 

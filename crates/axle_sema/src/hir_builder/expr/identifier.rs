@@ -16,7 +16,7 @@ use super::super::scope::SymbolKind;
 use super::access::self_field_ref;
 use crate::error::SemanticError;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType};
 
 pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
     // Audit AXLE_STDLIB_REFONTE.md §12.5. `__`-prefixed identifiers
@@ -58,6 +58,17 @@ pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
             if let Some(hir) = try_resolve_as_self_field(ctx, name, span) {
                 return hir;
             }
+            // Top-level `let` globals — seeded in `preregister_ids`.
+            // Treat as an opaque read producing a placeholder Local
+            // with the declared type. Codegen reads the global via
+            // the same name; sema only needs the type to flow.
+            if let Some(ty) = ctx.globals_by_name.get(name).cloned() {
+                return ctx.make_expr(
+                    span,
+                    ty,
+                    HirExprKind::Local(axle_hir::LocalId::new(u32::MAX)),
+                );
+            }
             ctx.err(SemanticError::undefined_variable(name, span));
             ctx.make_error(span, HirType::Unit)
         }
@@ -70,11 +81,11 @@ fn try_resolve_as_self_field(
     span: Span,
 ) -> Option<HirExpr> {
     let r = self_field_ref(ctx, name, span)?;
-    Some(ctx.make_expr(span, r.field_ty, HirExprKind::Field {
+    Some(ctx.make_expr(span, r.field_ty, HirExprKind::Field(HirFieldExpr {
         receiver: Box::new(r.receiver),
         index: r.index,
         origin: r.class_id,
-    }))
+    })))
 }
 
 #[cfg(test)]
@@ -95,6 +106,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(3)),
                 ty: HirType::I32,
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
         let e = check(&mut ctx, "x", sp());
@@ -113,6 +125,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Param(ParamId::new(7)),
                 ty: HirType::Bool,
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
         let e = check(&mut ctx, "p", sp());

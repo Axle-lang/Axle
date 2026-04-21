@@ -38,11 +38,21 @@ pub struct MethodCtx<'a> {
 fn lower_param(ctx: &mut SemaCtx, p: &Parameter) -> HirParameter {
     let ty = resolve_type(ctx, &p.param_type, p.span);
     let id = ctx.alloc_param_id();
+    // A parameter is writable only when declared `mut<T>` — the
+    // other ownership kinds (Borrowed / Owned / Shared) are
+    // read-only from the callee's point of view. This mirrors the
+    // legacy `register_function_params` logic (see retired
+    // `analyzer::register_function_params`).
+    let mutability = match p.ownership {
+        axle_ast::OwnershipKind::Mutable => axle_ast::Mutability::Mutable,
+        _ => axle_ast::Mutability::Const,
+    };
     ctx.scope.declare(
         p.name.clone(),
         Symbol {
             kind: SymbolKind::Param(id),
             ty: ty.clone(),
+            mutability,
         },
     );
     HirParameter {
@@ -58,9 +68,7 @@ fn lower_param(ctx: &mut SemaCtx, p: &Parameter) -> HirParameter {
 /// caller is expected to install it on `ctx.program` via
 /// `push_function` to get a real id.
 pub fn convert(ctx: &mut SemaCtx, decl: &AstFunctionDecl, span: Span) -> HirFunction {
-    ctx.scope.reset();
-    ctx.current_locals.clear();
-    ctx.reset_function_ids();
+    ctx.begin_function();
 
     let params: Vec<HirParameter> =
         decl.params.iter().map(|p| lower_param(ctx, p)).collect();
@@ -110,22 +118,21 @@ pub fn convert_method(
 ) -> HirFunction {
     let class_name = mc.class_name;
     let class_type_id = mc.class_type_id;
-    ctx.scope.reset();
-    ctx.current_locals.clear();
-    ctx.reset_function_ids();
+    ctx.begin_function();
 
     let self_id = ctx.alloc_param_id();
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_type_id)));
     ctx.scope.declare(
-        "self".to_string(),
+        naming::SELF_PARAM_NAME.to_string(),
         Symbol {
             kind: SymbolKind::Param(self_id),
             ty: self_ty.clone(),
+        mutability: axle_ast::Mutability::Mutable,
         },
     );
     let self_param = HirParameter {
         id: self_id,
-        name: "self".to_string(),
+        name: naming::SELF_PARAM_NAME.to_string(),
         ty: self_ty,
         ownership: OwnershipKind::Borrowed,
         span,
@@ -188,23 +195,27 @@ pub fn convert_constructor(
     decl: &ConstructorDecl,
     span: Span,
 ) -> HirFunction {
-    ctx.scope.reset();
-    ctx.current_locals.clear();
-    ctx.reset_function_ids();
+    ctx.begin_function();
 
-    let class_type_id = ctx.lookup_type_or_err(class_name, span);
+    // pass1_declare guarantees class_name is registered; fall back to a
+    // post-diagnostic sentinel on the rare internal inconsistency so the
+    // rest of the body still lowers for further error surfacing.
+    let class_type_id = ctx
+        .lookup_type_or_err(class_name, span)
+        .unwrap_or(TypeId::new(0));
     let self_id = ctx.alloc_param_id();
     let self_ty = HirType::HeapOwned(Box::new(HirType::User(class_type_id)));
     ctx.scope.declare(
-        "self".to_string(),
+        naming::SELF_PARAM_NAME.to_string(),
         Symbol {
             kind: SymbolKind::Param(self_id),
             ty: self_ty.clone(),
+            mutability: axle_ast::Mutability::Mutable,
         },
     );
     let self_param = HirParameter {
         id: self_id,
-        name: "self".to_string(),
+        name: naming::SELF_PARAM_NAME.to_string(),
         ty: self_ty,
         ownership: OwnershipKind::Borrowed,
         span,
@@ -239,9 +250,7 @@ pub fn convert_destructor(
     body: &AstBlock,
     span: Span,
 ) -> HirFunction {
-    ctx.scope.reset();
-    ctx.current_locals.clear();
-    ctx.reset_function_ids();
+    ctx.begin_function();
     let body = block::convert(ctx, body);
     let locals = std::mem::take(&mut ctx.current_locals);
     HirFunction {

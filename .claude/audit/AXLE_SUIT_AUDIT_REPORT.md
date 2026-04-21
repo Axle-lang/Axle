@@ -1,10 +1,33 @@
 # RAPPORT D'AUDIT & DE REFACTORING — AXLE (HIR + STDLIB)
 
-> **Portée** : analyse croisée du git-diff `hir_plus_stdlib.diff` (9 500 lignes, 71 fichiers touchés), de la codebase actuelle (325 fichiers `.rs`, ~52 kLoC), et des trois audits préalables (`AXLE_SEMA_CODEGEN_REARCHITECTURE`, `AXLE_ARCHITECTURE_HIERARCHY`, `AXLE_STDLIB_REFONTE`).
+> **Portée** : analyse croisée du git-diff `hir_plus_stdlib.diff` (9 500 lignes, 71 fichiers touchés), de la codebase actuelle (325 fichiers `.rs`, ~52 kLoC), et des trois audits préalables (`AXLE_SEMA_CODEGEN_REARCHITECTURE` et `AXLE_STDLIB_REFONTE` sont maintenant retirés — voir audit V4 pour la référence vivante ; `AXLE_ARCHITECTURE_HIERARCHY` reste).
 >
 > **Objectif** : identifier toutes les divergences aux audits, tous les doublons, tout le code sale, et produire un plan algorithmique exhaustif qui ferme la porte aux bugs structurellement.
 >
-> **Constat d'ouverture** : le projet a fait de gros progrès. Le HIR existe (`axle_hir` crate), la stdlib a été découpée en `axle/` + `native/`, `stdlib_loader.rs` a été supprimé, `STDLIB_MODULES` aussi, `prelude.toml` est en place. **Mais** la roadmap `README.md` du diff affirme des choses plus avancées qu'elles ne le sont, et des fallbacks silencieux masquent des trous importants.
+> ---
+>
+> **Statut des 10 red flags (snapshot `a01953a`)** :
+>
+> | # | Statut | Notes |
+> |---|---|---|
+> | **R-01** | 🟡 **PARTIEL** | ~7 sites sentinelles restants dans `hir_builder/expr/`. D-02 à porter. |
+> | **R-02** | ✅ **CLOS** | `BUILTIN_NAMES` vit dans `axle_hir::builtins` + généré depuis `prelude.toml` côté stdlib build. Sema + codegen lisent le même module. |
+> | **R-03** | 🔴 **BLOQUÉ** | `program.clone()` subsiste ligne ~120 de `analyzer.rs`. Bloqué sur G.6.7 (migration `axle_memory` vers HIR). |
+> | **R-04** | ✅ **CLOS** | `emit/` (AST codegen) supprimé en C.HIR.0–13b. Seul `hir_codegen/` subsiste. |
+> | **R-05** | ✅ **CLOS** | Plus de bifurcation par env var. `compile_to_ir` et `compile_to_binary` consomment `typed.hir` directement (pas d'AST fallback). |
+> | **R-06** | ❌ **FAUX POSITIF** | Les variants `ArenaAllocate` / `RefcountInc` / `RefcountDec` **sont émis** (`hir_builder/expr/pointer_ops.rs`, `allocation.rs`). L'audit a été écrit avant que ces sites landent. Le red flag ne tient plus. |
+> | **R-07** | ✅ **CLOS** | `axle_stdlib/build.rs::collect_axle_native_names` utilise maintenant `axle_parser` (commit `32d1bd6`). |
+> | **R-08** | ✅ **CLOS** | `HirCodegen.method_tables` retiré ; lifetime `'hir` ajouté à HirCodegen, lookup via `cg.hir.types[class].methods`. |
+> | **R-09** | 🟡 **PARTIEL** | 72 TODO/FIXME/MVP à auditer ponctuellement. Pas bloquant. |
+> | **R-10** | ✅ **CLOS** | `preregister_ids` détecte maintenant les doublons et émet `SemanticError::duplicate_declaration`. |
+>
+> Suivi vivant : [`../roadmap/remaining.md`](../roadmap/remaining.md) § Priority 2 (R-03 / G.6.7) et § Priority 3 (R-01 / D-02).
+>
+> Le reste du document est **préservé en l'état** comme référence pour R-01
+> (plan algorithmique des sentinelles, §7) et R-09 (table TODO/FIXME, §5).
+> Les sections §2 « État réel vs roadmap » contenaient des affirmations
+> écrites avant que R-04, R-05, R-07, R-08, R-10 ne closent — lire en
+> gardant ce cartouche à l'esprit.
 
 ---
 

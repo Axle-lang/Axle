@@ -10,13 +10,13 @@ use axle_hir::{CastKind, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
 
-pub(super) fn lower<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn lower<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     expr: &HirExpr,
     to: &HirType,
     kind: CastKind,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let v = super::expr::lower(cg, expr)?;
+    let v = cg.lower_expr(expr)?;
     let target_ty = cg.type_mapper.map(to)?;
     let b = &cg.builder;
     let out: BasicValueEnum<'ctx> = match kind {
@@ -79,11 +79,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I64,
-            HirExprKind::Cast {
+            HirExprKind::Cast(axle_hir::HirCastExpr {
                 expr: Box::new(src),
                 to: HirType::I64,
                 kind: CastKind::IntWidening,
-            },
+            }),
         );
         let f = HirFunction {
             id: FunctionId::new(0),

@@ -163,27 +163,10 @@ pub fn class_def(
     }
 }
 
-fn record_field_layout(ctx: &mut SemaCtx, id: TypeId, fields: &[HirField]) {
-    // MVP: we don't have the AST `Visibility` for every caller
-    // (struct_def passes hir fields already lowered). `record_field_layout_with_vis`
-    // below is the real path; this shim defaults to Public for
-    // backwards compatibility with callers that haven't threaded
-    // the visibility through yet.
-    let entries = fields
-        .iter()
-        .map(|f| FieldLayoutEntry {
-            name: f.name.clone(),
-            ty: f.ty.clone(),
-            visibility: axle_ast::Visibility::Public,
-        })
-        .collect();
-    ctx.field_layouts.insert(id, entries);
-}
-
-/// Preferred over `record_field_layout` — takes the AST fields
-/// alongside the HIR ones so `FieldLayoutEntry.visibility` is
-/// faithful. Called from `struct_def` / `class_def` now that both
-/// have the AST source handy.
+/// Record the per-type field layout (name, HIR type, visibility)
+/// so access checks and codegen can look up fields by TypeId.
+/// Called from `struct_def` / `class_def` once the AST source is
+/// aligned with the lowered HIR fields.
 fn record_field_layout_with_vis(
     ctx: &mut SemaCtx,
     id: TypeId,

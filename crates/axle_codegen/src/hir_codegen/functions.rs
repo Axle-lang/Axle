@@ -4,22 +4,20 @@
 //!   - [`declare`] registers the LLVM function (signature only),
 //!     once per `HirFunction` in `HirProgram.functions`.
 //!   - [`emit_body`] positions the builder at the function's entry
-//!     block and lowers the body.
-//!
-//! C.HIR.0 only: bodies are stub terminators — `ret i32 0` for
-//! `main`, `ret void` for a `Unit` return, `ret <zero-of-T>` for
-//! anything else. Real body lowering lands in C.HIR.1.
+//!     block, binds parameters, and delegates to the statement
+//!     dispatcher. Falls back to `emit_default_return` when the
+//!     body leaves the entry block unterminated.
 
 use super::stmt;
 use super::HirCodegen;
 use crate::error::CodegenError;
-use axle_hir::{HirFunction, HirParameter, HirType};
+use axle_hir::{naming, HirFunction, HirParameter, HirType};
 
 /// Register the LLVM function for a `HirFunction`. Stores the
 /// resulting `FunctionValue` in `HirCodegen.functions`, indexed by
 /// the same position `HirProgram.functions` uses.
-pub(super) fn declare<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn declare<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
     let effective_return = effective_return_type(f);
@@ -34,8 +32,8 @@ pub(super) fn declare<'ctx>(
 /// handles the trailing `result` expression (invariant I11), and
 /// inserts a fallback terminator when the body doesn't explicitly
 /// return.
-pub(super) fn emit_body<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn emit_body<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     index: usize,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
@@ -50,56 +48,59 @@ pub(super) fn emit_body<'ctx>(
     // need to hardcode ParamId(0) (audit §7.5).
     cg.current_this = f.params
         .first()
-        .filter(|p| p.name == "self")
+        .filter(|p| p.name == naming::SELF_PARAM_NAME)
         .map(|p| p.id.0);
+    // Track the enclosing class id so `misc::super_call` can find
+    // the base constructor (audit V4 §18 Phase H.5). Derived from
+    // the function name prefix — valid for `Class::method` /
+    // `Class::__ctor` / `Class::__dtor` names produced by
+    // `hir_builder::naming`. We look the prefix up in `class_by_name`
+    // populated at `compile()` entry.
+    cg.current_class = axle_hir::naming::strip_qualifier(&f.name)
+        .and_then(|(class_name, _)| cg.class_by_name.get(class_name).copied());
 
     bind_parameters(cg, llvm_fn, &f.params)?;
 
+    // Push a fresh defer frame for this function. `HirStmtKind::Defer`
+    // appends onto `.last_mut()` and both `lower_return` and the
+    // fallback below flush the frame in LIFO before the terminator
+    // (audit V4 §18 Phase H.1).
+    cg.defer_stack.push(Vec::new());
+
     // Lower the body.
-    stmt::lower_block(cg, &f.body)?;
+    let body_result = stmt::lower_block(cg, &f.body);
 
     // Insert a fallback terminator if the body didn't branch/return.
-    if current_block_is_terminated(cg) {
-        return Ok(());
+    if body_result.is_ok() && !cg.current_block_is_terminated() {
+        cg.flush_pending_defers()?;
+        let effective_return = effective_return_type(f);
+        emit_default_return(cg, &effective_return)?;
     }
-    let effective_return = effective_return_type(f);
-    emit_default_return(cg, &effective_return)?;
-    Ok(())
+
+    cg.defer_stack.pop();
+    body_result
+    // NOTE: early-return paths inside the body already flushed their
+    // own defers via `lower_return`; the fallback branch above covers
+    // the "body falls off the end" case.
 }
 
-fn bind_parameters<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn bind_parameters<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     llvm_fn: inkwell::values::FunctionValue<'ctx>,
     params: &[HirParameter],
 ) -> Result<(), CodegenError> {
     for (i, p) in params.iter().enumerate() {
         let llvm_ty = cg.type_mapper.map(&p.ty)?;
-        let alloca = cg
-            .builder
-            .build_alloca(llvm_ty, &p.name)
-            .map_err(|e| CodegenError::LlvmError {
-                message: e.to_string(),
-            })?;
+        let alloca = cg.builder.build_alloca(llvm_ty, &p.name)?;
         let incoming = llvm_fn.get_nth_param(i as u32).ok_or_else(|| {
             CodegenError::Internal {
                 message: format!("param index {} missing on LLVM function", i),
             }
         })?;
-        cg.builder
-            .build_store(alloca, incoming)
-            .map_err(|e| CodegenError::LlvmError {
-                message: e.to_string(),
-            })?;
+        cg.builder.build_store(alloca, incoming)?;
         cg.params.insert(p.id.0, alloca);
     }
     Ok(())
-}
-
-fn current_block_is_terminated<'ctx>(cg: &HirCodegen<'ctx>) -> bool {
-    cg.builder
-        .get_insert_block()
-        .and_then(|b| b.get_terminator())
-        .is_some()
 }
 
 /// `fn main : void` / `: inferred` is promoted to `int main()` so
@@ -113,36 +114,21 @@ pub(super) fn effective_return_type(f: &HirFunction) -> HirType {
     }
 }
 
-fn emit_default_return<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn emit_default_return<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     ret: &HirType,
 ) -> Result<(), CodegenError> {
-    use inkwell::types::BasicTypeEnum;
-    use inkwell::values::BasicValue;
     match ret {
         HirType::Unit => {
-            cg.builder.build_return(None).map_err(to_err)?;
+            cg.builder.build_return(None)?;
         }
         other => {
             let ty = cg.type_mapper.map(other)?;
-            let zero: inkwell::values::BasicValueEnum = match ty {
-                BasicTypeEnum::IntType(it) => it.const_zero().as_basic_value_enum(),
-                BasicTypeEnum::FloatType(ft) => ft.const_zero().as_basic_value_enum(),
-                BasicTypeEnum::PointerType(pt) => pt.const_null().as_basic_value_enum(),
-                BasicTypeEnum::ArrayType(at) => at.const_zero().as_basic_value_enum(),
-                BasicTypeEnum::StructType(st) => st.const_zero().as_basic_value_enum(),
-                BasicTypeEnum::VectorType(vt) => vt.const_zero().as_basic_value_enum(),
-            };
-            cg.builder.build_return(Some(&zero)).map_err(to_err)?;
+            let zero = cg.zero_of(ty);
+            cg.builder.build_return(Some(&zero))?;
         }
     }
     Ok(())
-}
-
-fn to_err(e: inkwell::builder::BuilderError) -> CodegenError {
-    CodegenError::LlvmError {
-        message: e.to_string(),
-    }
 }
 
 #[cfg(test)]
@@ -252,13 +238,13 @@ mod tests {
         let local = axle_hir::LocalId::new(0);
         let stmts = vec![
             HirStmt::new(
-                HirStmtKind::VariableDecl {
+                HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
                     local,
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int_literal(7)),
                     mutability: axle_ast::Mutability::Mutable,
-                },
+                }),
                 Span::dummy(),
             ),
             HirStmt::new(

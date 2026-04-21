@@ -13,7 +13,7 @@ use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType, ParamId, TypeId};
+use axle_hir::{HirAwait, HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
 
 pub fn field_access(
     ctx: &mut SemaCtx,
@@ -64,11 +64,11 @@ pub fn field_access(
         }
     }
 
-    ctx.make_expr(span, ty, HirExprKind::Field {
+    ctx.make_expr(span, ty, HirExprKind::Field(HirFieldExpr {
         receiver: Box::new(receiver),
         index,
         origin: class_id,
-    })
+    }))
 }
 
 /// Audit §12.3 access rule. Today "same module" collapses to
@@ -172,10 +172,10 @@ pub fn await_expr(
         _ => HirType::Unit,
     };
     let timeout_hir = timeout.map(|t| Box::new(convert_expression(ctx, t)));
-    ctx.make_expr(span, ty, HirExprKind::Await {
+    ctx.make_expr(span, ty, HirExprKind::Await(HirAwait {
         future: Box::new(fut),
         timeout: timeout_hir,
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -231,6 +231,7 @@ mod tests {
             super::super::super::scope::Symbol {
                 kind: super::super::super::scope::SymbolKind::Local(axle_hir::LocalId::new(0)),
                 ty: HirType::User(point_id),
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
         let recv = Expression::new(
@@ -240,11 +241,11 @@ mod tests {
         );
         let e = field_access(&mut ctx, &recv, "y", sp());
         assert_eq!(e.ty, HirType::I64);
-        let HirExprKind::Field { index, origin, .. } = e.kind else {
+        let HirExprKind::Field(f) = e.kind else {
             panic!();
         };
-        assert_eq!(index, 1);
-        assert_eq!(origin, point_id);
+        assert_eq!(f.index, 1);
+        assert_eq!(f.origin, point_id);
     }
 
     #[test]

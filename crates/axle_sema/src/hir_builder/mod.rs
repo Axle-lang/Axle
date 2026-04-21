@@ -16,10 +16,13 @@
 pub mod builtins;
 pub mod ctx;
 pub mod escape;
+pub mod exception_check;
 pub mod expr;
 pub mod function;
+pub mod ownership_check;
 pub mod scope;
 pub mod stmt;
+pub mod type_check;
 pub mod type_def;
 pub mod types;
 
@@ -96,18 +99,35 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
     preregister_ids(&mut ctx, ast);
     lower_declarations(&mut ctx, ast);
 
-    let errors = ctx.take_errors();
+    let mut errors = ctx.take_errors();
     if errors.is_empty() {
         // HIR-based escape analysis: rewrite non-escaping HeapAlloc → StackAlloc.
         // This disconnects storage decisions from the AST-based pass5_ownership
         // and grounds them in the HIR itself (audit V3 §15).
         escape::promote_stack_allocations(&mut ctx.program);
+        // Ownership diagnostics (E0280 / E0281) run on the finished
+        // HIR — the AST-based `move_analysis` + `borrow_check` that
+        // produced these in Analyzer.pass5_ownership are retired in
+        // the same commit (audit V4 §18 Phase G.3).
+        ownership_check::check(&ctx.program, &mut errors);
+        // Checked-exception analysis (E0005) — replaces the AST-based
+        // `analyzer::pass4_exceptions` (audit V4 §18 Phase G.4).
+        exception_check::check(&ctx.program, &mut errors);
+        // Return-flow check (E0001 missing return statement, E0009
+        // missing return value). Replaces the AST-based
+        // `pass2_typecheck::{check_return, check_function_body}`
+        // (audit V4 §18 Phase G.6.1).
+        type_check::check(&ctx.program, &mut errors);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();
             ctx.program.validate_references();
         }
-        Ok(ctx.program)
+        if errors.is_empty() {
+            Ok(ctx.program)
+        } else {
+            Err(errors)
+        }
     } else {
         Err(errors)
     }
@@ -207,8 +227,28 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
                     next_fn += 1;
                 }
             }
-            // Variable / Import / ExportList don't introduce new
-            // ids at the HIR level (or not yet).
+            // `import { a, b as c } from "…"` — record each alias
+            // in `imports_by_name` so `function_call` can resolve
+            // `a(…)` / `c(…)` to either a builtin (when the original
+            // name is one) or an opaque `HirCallTarget::Import`.
+            DeclarationKind::Import(imp) => {
+                for item in &imp.items {
+                    let alias = item.alias.clone().unwrap_or_else(|| item.name.clone());
+                    ctx.imports_by_name.insert(alias, item.name.clone());
+                }
+            }
+            // Top-level `let global_x : T = …;` — seed
+            // `globals_by_name` with the declared type. Identifier
+            // resolution inside inner functions falls back to this
+            // map so global references don't surface as undefined.
+            DeclarationKind::Variable(v) => {
+                let ty = match &v.var_type {
+                    Some(axle_ast::AxleType::Inferred) | None => axle_hir::HirType::Unit,
+                    Some(t) => types::resolve_type(ctx, t, decl.span),
+                };
+                ctx.globals_by_name.insert(v.name.clone(), ty);
+            }
+            // ExportList doesn't introduce new ids at the HIR level.
             _ => {}
         }
     }

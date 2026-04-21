@@ -38,6 +38,18 @@ use std::collections::HashMap;
 /// change to the shapes below.
 pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 
+/// Fully-qualified names of stdlib-defined exception classes.
+///
+/// Runtime Rust code (`axle_stdlib/native/marshal.rs`) and HIR-level
+/// exception checks both need to agree on the spelling. Centralising
+/// them here keeps the two sides in lockstep; renaming an exception
+/// becomes a one-line edit (audit V4 §16.2).
+pub mod exception_class_name {
+    pub const IO_EXCEPTION: &str = "std/io::IOException";
+    pub const FILE_NOT_FOUND: &str = "std/io::FileNotFoundException";
+    pub const PARSE_EXCEPTION: &str = "std/io::ParseException";
+}
+
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
 #[derive(Debug, Clone, Serialize, Deserialize)]

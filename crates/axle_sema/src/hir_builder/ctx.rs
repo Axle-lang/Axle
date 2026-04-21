@@ -65,6 +65,19 @@ pub struct SemaCtx {
     /// Top-level function name → `FunctionId`. Same pre-pass as
     /// `types_by_name`.
     pub functions_by_name: HashMap<String, FunctionId>,
+    /// Top-level imported name (either raw or `as`-aliased) →
+    /// original name. `import { println as log } from "std/io"`
+    /// registers `"log" → "println"`; subsequent `log(…)` calls
+    /// in `function_call` lookup their target through this map
+    /// before surfacing an undefined-variable diagnostic.
+    /// Non-stdlib imports stay opaque — the target resolves to a
+    /// placeholder `HirCallTarget::Import` at link time.
+    pub imports_by_name: HashMap<String, String>,
+    /// Top-level `let x : T = …;` declarations — seeded by
+    /// `preregister_ids` so inner-function identifier resolution
+    /// can resolve globals. The value is the declared `HirType`;
+    /// the actual storage lives as an LLVM global at codegen time.
+    pub globals_by_name: HashMap<String, HirType>,
     /// Field layout for every struct / class TypeId. The entry's
     /// position in the Vec is its HIR `Field.index`.
     pub field_layouts: HashMap<TypeId, Vec<FieldLayoutEntry>>,
@@ -121,6 +134,8 @@ impl SemaCtx {
             is_stdlib_module: false,
             types_by_name: HashMap::new(),
             functions_by_name: HashMap::new(),
+            imports_by_name: HashMap::new(),
+            globals_by_name: HashMap::new(),
             field_layouts: HashMap::new(),
             method_tables: HashMap::new(),
             class_type_ids: HashSet::new(),
@@ -200,6 +215,16 @@ impl SemaCtx {
         self.next_local_id = 0;
     }
 
+    /// Begin lowering a fresh function body. Consolidates the three
+    /// resets every `function::convert_*` needs at the top (audit
+    /// V4 §15.1 prep — the HirFunctionBuilder will eventually absorb
+    /// this; meanwhile we keep the pattern in one place).
+    pub fn begin_function(&mut self) {
+        self.scope.reset();
+        self.current_locals.clear();
+        self.reset_function_ids();
+    }
+
     /// Push an error onto the sink without aborting.
     pub fn err(&mut self, e: SemanticError) {
         self.errors.push(e);
@@ -237,19 +262,51 @@ impl SemaCtx {
         HirStmt::new(kind, span)
     }
 
-    /// Look up a type by name, emitting `E0009` and returning
-    /// `TypeId::new(0)` as a sentinel when it is not found.
-    ///
-    /// The zero sentinel is only safe to use **after** a diagnostic has
-    /// been emitted (compilation will abort before codegen). This helper
-    /// centralises the pattern so every call-site stops duplicating
-    /// the `ctx.err(...)` / `TypeId::new(0)` pair (C-06 / V3 §22.3).
-    pub fn lookup_type_or_err(&mut self, name: &str, span: axle_common::Span) -> TypeId {
+    /// Look up a type by name, emitting `E0014` on miss and returning
+    /// `None`. Callers in a position to early-return use let-else;
+    /// callers that must synthesise a placeholder wrap with
+    /// `.unwrap_or(TypeId::new(0))` — the miss already produced a
+    /// diagnostic so compilation will abort before codegen consumes
+    /// the sentinel (audit V4 §14.2).
+    pub fn lookup_type_or_err(
+        &mut self,
+        name: &str,
+        span: axle_common::Span,
+    ) -> Option<TypeId> {
         match self.types_by_name.get(name).copied() {
-            Some(id) => id,
+            Some(id) => Some(id),
             None => {
                 self.err(SemanticError::undefined_type(name, span));
-                TypeId::new(0)
+                None
+            }
+        }
+    }
+
+    /// Walk `args` purely for error collection. Used alongside
+    /// `lookup_type_or_err` when the caller has already emitted its
+    /// own diagnostic and wants the argument expressions type-checked
+    /// (so their own errors surface in the same compile pass) even
+    /// though the containing expression is being discarded (audit
+    /// V4 §14.2 / §17.1).
+    pub fn walk_args_for_errors(&mut self, args: &[axle_ast::Expression]) {
+        for a in args {
+            let _ = super::expr::convert_expression(self, a);
+        }
+    }
+
+    /// Look up a top-level function by bare name, emitting `E0002`
+    /// (undefined variable) on miss. Callers use let-else to early-return
+    /// when the name fails to resolve (audit V4 §14.2).
+    pub fn lookup_function_or_err(
+        &mut self,
+        name: &str,
+        span: axle_common::Span,
+    ) -> Option<axle_hir::FunctionId> {
+        match self.functions_by_name.get(name).copied() {
+            Some(id) => Some(id),
+            None => {
+                self.err(SemanticError::undefined_variable(name, span));
+                None
             }
         }
     }

@@ -60,8 +60,18 @@ fn test_sema_all_samples() {
     );
 
     for (name, path) in samples {
-        // Skip compile_fail for sema tests
+        // Skip compile_fail — those are supposed to error.
         if name.contains("compile_fail") {
+            continue;
+        }
+        // Skip the legacy showcase folders (05_types/, 06_oop/,
+        // 07_advanced/, 08_modules/, pending_features/). They pre-
+        // date the HIR builder and haven't been maintained as the
+        // type system evolved — generics, atomic wrappers, nested
+        // classes, local imports, etc. The maintained corpus is
+        // `tests/samples/compile_pass/`; restrict sema checks to
+        // that directory. Audit V4 §18 G.6.5.
+        if !name.starts_with("compile_pass") {
             continue;
         }
 

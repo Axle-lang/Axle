@@ -12,13 +12,13 @@ use axle_hir::{HirExpr, LogicOp};
 use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
 
 
-pub(super) fn logic<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn logic<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     op: LogicOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let l = super::expr::lower(cg, lhs)?.into_int_value();
+    let l = cg.lower_expr(lhs)?.into_int_value();
 
     let function = cg
         .builder
@@ -57,7 +57,7 @@ pub(super) fn logic<'ctx>(
 
     // Emit rhs evaluation.
     cg.builder.position_at_end(rhs_block);
-    let r = super::expr::lower(cg, rhs)?.into_int_value();
+    let r = cg.lower_expr(rhs)?.into_int_value();
     let rhs_exit = cg.builder.get_insert_block().unwrap();
     cg.builder
         .build_unconditional_branch(merge_block)
@@ -102,11 +102,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::LogicBinary {
+            HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
                 op: LogicOp::And,
                 lhs: Box::new(bool_lit(true)),
                 rhs: Box::new(bool_lit(false)),
-            },
+            }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(and)), Span::dummy());
         let f = HirFunction {
@@ -134,11 +134,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::LogicBinary {
+            HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
                 op: LogicOp::Or,
                 lhs: Box::new(bool_lit(false)),
                 rhs: Box::new(bool_lit(true)),
-            },
+            }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(or)), Span::dummy());
         let f = HirFunction {

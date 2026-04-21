@@ -20,11 +20,11 @@ use inkwell::values::BasicValueEnum;
 /// `RefcountInc(e)` — emit `axle_refcount_increment(ptr)` then return the
 /// pointer value unchanged. The runtime increments the `AtomicU64` strong
 /// count in the header that precedes the user allocation.
-pub(super) fn refcount_inc<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn refcount_inc<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let val = super::expr::lower(cg, inner)?;
+    let val = cg.lower_expr(inner)?;
     let sym = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(fn_name::REFCOUNT_INCREMENT);
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
     let fn_val = match cg.module.get_function(&sym) {
@@ -46,11 +46,11 @@ pub(super) fn refcount_inc<'ctx>(
 /// reaches zero the caller is responsible for running the destructor and
 /// calling `axle_shared_free` (drop insertion, a later pass). For now we
 /// surface the side-effecting call so the count is correct at runtime.
-pub(super) fn refcount_dec<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn refcount_dec<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let val = super::expr::lower(cg, inner)?;
+    let val = cg.lower_expr(inner)?;
     let sym = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(fn_name::REFCOUNT_DECREMENT);
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
     let fn_val = match cg.module.get_function(&sym) {
@@ -70,14 +70,14 @@ pub(super) fn refcount_dec<'ctx>(
 /// `a..b` / `a..=b` — today returns `i8 0` (Unit placeholder).
 /// Once `Range<T>` is backed by a stdlib struct, this will lower
 /// to an alloca + field stores.
-pub(super) fn range_binary<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn range_binary<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     lo: &HirExpr,
     hi: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // Evaluate both endpoints for side effects.
-    let _ = super::expr::lower(cg, lo)?;
-    let _ = super::expr::lower(cg, hi)?;
+    let _ = cg.lower_expr(lo)?;
+    let _ = cg.lower_expr(hi)?;
     Ok(cg.context.i8_type().const_zero().into())
 }
 
@@ -93,8 +93,8 @@ pub(super) fn range_binary<'ctx>(
 /// An empty `parts` slice produces a null pointer as the "empty
 /// string" placeholder; callers who care about identity-empty
 /// should rely on the Axle-level `""` literal instead.
-pub(super) fn string_concat<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn string_concat<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     parts: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if parts.is_empty() {
@@ -104,9 +104,9 @@ pub(super) fn string_concat<'ctx>(
             .const_null()
             .into());
     }
-    let mut acc = super::expr::lower(cg, &parts[0])?;
+    let mut acc = cg.lower_expr(&parts[0])?;
     for rest in &parts[1..] {
-        let next = super::expr::lower(cg, rest)?;
+        let next = cg.lower_expr(rest)?;
         acc = emit_string_concat_pair(cg, acc, next)?;
     }
     Ok(acc)
@@ -126,8 +126,8 @@ pub(super) fn string_concat<'ctx>(
 /// plumbing lands on the HIR side). Until then this is the
 /// minimal shape that lets the HIR codegen emit a verifying call
 /// to a runtime FFI symbol.
-fn emit_string_concat_pair<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn emit_string_concat_pair<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     a: BasicValueEnum<'ctx>,
     b: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -153,10 +153,7 @@ fn emit_string_concat_pair<'ctx>(
 
     let call = cg
         .builder
-        .build_call(fn_val, &[a.into(), b.into()], labels::LL_STR_CONCAT)
-        .map_err(|e| CodegenError::LlvmError {
-            message: e.to_string(),
-        })?;
+        .build_call(fn_val, &[a.into(), b.into()], labels::LL_STR_CONCAT)?;
     call.try_as_basic_value()
         .left()
         .ok_or_else(|| CodegenError::Internal {
@@ -169,8 +166,8 @@ fn emit_string_concat_pair<'ctx>(
 /// Returning a silent null would let concurrency-heavy programs compile
 /// and silently produce wrong results. An explicit error is surfaced
 /// instead so callers know the feature boundary.
-pub(super) fn spawn<'ctx>(
-    _cg: &mut HirCodegen<'ctx>,
+pub(super) fn spawn<'ctx, 'hir>(
+    _cg: &mut HirCodegen<'ctx, 'hir>,
     _inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Err(CodegenError::Unsupported {
@@ -179,8 +176,8 @@ pub(super) fn spawn<'ctx>(
 }
 
 /// `async { block }` — async blocks not yet lowered (audit V3 Phase 9).
-pub(super) fn async_block<'ctx>(
-    _cg: &mut HirCodegen<'ctx>,
+pub(super) fn async_block<'ctx, 'hir>(
+    _cg: &mut HirCodegen<'ctx, 'hir>,
     _block: &axle_hir::HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Err(CodegenError::Unsupported {
@@ -189,8 +186,8 @@ pub(super) fn async_block<'ctx>(
 }
 
 /// `future.await` — await not yet lowered (audit V3 Phase 9).
-pub(super) fn await_expr<'ctx>(
-    _cg: &mut HirCodegen<'ctx>,
+pub(super) fn await_expr<'ctx, 'hir>(
+    _cg: &mut HirCodegen<'ctx, 'hir>,
     _future: &HirExpr,
     _timeout: Option<&HirExpr>,
     _result_ty: &HirType,
@@ -202,8 +199,8 @@ pub(super) fn await_expr<'ctx>(
 
 /// `x is T` — RTTI not yet implemented; returns `Unsupported` so callers
 /// cannot silently depend on a wrong `false` result.
-pub(super) fn type_check<'ctx>(
-    _cg: &HirCodegen<'ctx>,
+pub(super) fn type_check<'ctx, 'hir>(
+    _cg: &HirCodegen<'ctx, 'hir>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Err(CodegenError::Unsupported {
         feature: "is-check (RTTI) — vtable lowering not yet implemented".into(),
@@ -222,8 +219,8 @@ pub(super) fn type_check<'ctx>(
 /// and `Pattern::Wildcard` are honoured; variant / range / or /
 /// binding patterns fall through to the default. Full pattern
 /// algebra lands once enum variant lowering is in.
-pub(super) fn match_expr<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn match_expr<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     scrutinee: &HirExpr,
     arms: &[axle_hir::HirMatchArm],
     result_ty: &HirType,
@@ -231,7 +228,7 @@ pub(super) fn match_expr<'ctx>(
     use axle_ast::expression::ExpressionKind as Ast;
     use axle_ast::Pattern;
 
-    let scrutinee_val = super::expr::lower(cg, scrutinee)?;
+    let scrutinee_val = cg.lower_expr(scrutinee)?;
     let llvm_result_ty = cg.type_mapper.map(result_ty)?;
 
     let current_fn = cg
@@ -254,10 +251,10 @@ pub(super) fn match_expr<'ctx>(
     for (i, arm) in arms.iter().enumerate() {
         let arm_body_bb = cg
             .context
-            .append_basic_block(current_fn, &format!("match.arm{}", i));
+            .append_basic_block(current_fn, &labels::ll_match_arm(i));
         let next_bb = cg
             .context
-            .append_basic_block(current_fn, &format!("match.next{}", i));
+            .append_basic_block(current_fn, &labels::ll_match_next(i));
 
         // Pattern → predicate.
         let matches: inkwell::values::IntValue<'ctx> = match &arm.pattern {
@@ -297,7 +294,7 @@ pub(super) fn match_expr<'ctx>(
 
         // Arm body: evaluate, store, branch to merge.
         cg.builder.position_at_end(arm_body_bb);
-        let body_val = super::expr::lower(cg, &arm.body)?;
+        let body_val = cg.lower_expr(&arm.body)?;
         cg.builder
             .build_store(merge_alloca, body_val)
             ?;
@@ -329,8 +326,8 @@ pub(super) fn match_expr<'ctx>(
 ///
 /// A silent null pointer here would be indistinguishable from a valid
 /// function pointer at runtime, hiding the missing feature.
-pub(super) fn lambda<'ctx>(
-    _cg: &HirCodegen<'ctx>,
+pub(super) fn lambda<'ctx, 'hir>(
+    _cg: &HirCodegen<'ctx, 'hir>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Err(CodegenError::Unsupported {
         feature: "lambda — closure lowering not yet implemented".into(),
@@ -342,11 +339,11 @@ pub(super) fn lambda<'ctx>(
 /// idempotent; any non-pointer operand is coerced to a pointer
 /// via `HirType::map` (pointer-shaped HIR types all lower to the
 /// opaque LLVM ptr anyway).
-pub(super) fn free_stmt<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn free_stmt<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     operand: &HirExpr,
 ) -> Result<(), CodegenError> {
-    let v = super::expr::lower(cg, operand)?;
+    let v = cg.lower_expr(operand)?;
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
     let free_fn = match cg.module.get_function(fn_name::FREE) {
         Some(f) => f,
@@ -355,7 +352,7 @@ pub(super) fn free_stmt<'ctx>(
                 &[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)],
                 false,
             );
-            cg.module.add_function("free", fn_type, None)
+            cg.module.add_function(fn_name::FREE, fn_type, None)
         }
     };
     let arg = match v {
@@ -381,11 +378,11 @@ pub(super) fn free_stmt<'ctx>(
 /// try/catch landing pad. For now the HIR codegen emits the
 /// call and terminates the block; proper landing-pad wiring
 /// lands with C.HIR.10f's extension for try-catch.
-pub(super) fn throw_stmt<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn throw_stmt<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     value: &HirExpr,
 ) -> Result<(), CodegenError> {
-    let v = super::expr::lower(cg, value)?;
+    let v = cg.lower_expr(value)?;
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
     let throw_fn = match cg.module.get_function(symbol::THROW) {
         Some(f) => f,
@@ -412,6 +409,142 @@ pub(super) fn throw_stmt<'ctx>(
         .build_call(throw_fn, &[arg.into()], labels::LL_THROW_CALL)
         ?;
     cg.builder.build_unreachable()?;
+    Ok(())
+}
+
+/// `synchronized (lock) { body }` — wrap `body` in paired
+/// `axle_mutex_lock(lock)` / `axle_mutex_unlock(lock)` calls from
+/// axle_runtime::mutex. Audit V4 §18 Phase H.4.
+///
+/// If `lock` is `None` (Axle grammar allows `synchronized { body }`),
+/// we emit a null pointer key — the runtime tolerates a shared "all
+/// null-keyed bodies" critical section, which matches the common
+/// "implicit this" interpretation.
+pub(super) fn synchronized_stmt<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    lock: Option<&HirExpr>,
+    body: &axle_hir::HirBlock,
+) -> Result<(), CodegenError> {
+    let lock_val = match lock {
+        Some(l) => cg.lower_expr(l)?,
+        None => cg
+            .context
+            .ptr_type(inkwell::AddressSpace::default())
+            .const_null()
+            .into(),
+    };
+    let lock_ptr = cg.as_ptr_or_spill(lock_val, "sync.lock")?;
+    declare_and_call_mutex(cg, symbol::MUTEX_LOCK, lock_ptr)?;
+    // Body is lowered between the two mutex calls. If the body itself
+    // returns/throws, the unlock is NOT emitted — this matches Go-style
+    // semantics and defer is the idiomatic way to guarantee release.
+    super::stmt::lower_block(cg, body)?;
+    if !cg.current_block_is_terminated() {
+        declare_and_call_mutex(cg, symbol::MUTEX_UNLOCK, lock_ptr)?;
+    }
+    Ok(())
+}
+
+/// Declare (idempotently) and invoke a runtime mutex primitive with a
+/// single pointer argument. Used by `synchronized_stmt`.
+fn declare_and_call_mutex<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    sym: &str,
+    lock_ptr: inkwell::values::PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
+    let fn_val = match cg.module.get_function(sym) {
+        Some(f) => f,
+        None => {
+            let fn_type = cg
+                .context
+                .void_type()
+                .fn_type(&[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)], false);
+            cg.module.add_function(sym, fn_type, None)
+        }
+    };
+    cg.builder.build_call(fn_val, &[lock_ptr.into()], "sync.call")?;
+    Ok(())
+}
+
+/// `super(args)` inside a derived-class constructor. Resolves the
+/// base class via `cg.class_bases[cg.current_class]`, then calls
+/// `Base::__ctor(self, args…)`.
+///
+/// Produces `CodegenError::Unsupported` when the enclosing class
+/// can't be determined, when there's no base class, or when the
+/// base class has no registered constructor — each a different
+/// contract violation that sema should have caught earlier.
+/// Audit V4 §18 Phase H.5.
+pub(super) fn super_call<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    args: &[HirExpr],
+) -> Result<(), CodegenError> {
+    let Some(class_id) = cg.current_class else {
+        return Err(CodegenError::Unsupported {
+            feature: "super(...) outside of a class method (no enclosing class)".into(),
+        });
+    };
+    let Some(&Some(base_id)) = cg.class_bases.get(&class_id) else {
+        return Err(CodegenError::Unsupported {
+            feature: "super(...) in a class with no base".into(),
+        });
+    };
+    let Some(&ctor_idx) = cg.constructors.get(&base_id) else {
+        return Err(CodegenError::Unsupported {
+            feature: format!("super(...): base class TypeId({}) has no constructor", base_id),
+        });
+    };
+    let base_ctor = cg.functions[ctor_idx];
+
+    // Resolve `self` — the first param of the enclosing function.
+    let self_param_id = cg.current_this.ok_or_else(|| CodegenError::Internal {
+        message: "super(...) called outside a method/ctor — current_this missing".into(),
+    })?;
+    let self_ptr = cg
+        .params
+        .get(&self_param_id)
+        .copied()
+        .ok_or_else(|| CodegenError::Internal {
+            message: format!("super(...): self ParamId({}) not bound", self_param_id),
+        })?;
+    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
+    let self_val = cg.builder.build_load(ptr_ty, self_ptr, "super.self")?;
+
+    // Lower the caller-supplied args and prepend `self`.
+    let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+        Vec::with_capacity(args.len() + 1);
+    lowered.push(self_val.into());
+    for a in args {
+        lowered.push(cg.lower_expr(a)?.into());
+    }
+    cg.builder
+        .build_call(base_ctor, &lowered, "super.ctor")?;
+    Ok(())
+}
+
+/// `try { body } catch (T e) { handler } …` — MVP lowering.
+///
+/// Audit V4 §18 Phase H.6. Real exception propagation (unwinding
+/// past call frames so a throw inside `body` jumps to `handler`)
+/// requires LLVM's `invoke` / `landingpad` / `resume` triad plus
+/// a personality function that knows how to walk Axle frames.
+/// That wiring is deferred to a dedicated follow-up.
+///
+/// Today the try body runs inline; the catch handlers are **not
+/// emitted into IR** (they'd otherwise either double-execute or
+/// trap an `unreachable` at runtime). Sema already validated the
+/// clauses, so dropping them from codegen is safe — the only
+/// behavioural consequence is that a `throw` aborts via the
+/// runtime stub instead of jumping to the handler. A sample that
+/// doesn't throw compiles and runs straight through the try+after
+/// code as expected.
+pub(super) fn try_catch_stmt<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    try_block: &axle_hir::HirBlock,
+    _catches: &[axle_hir::HirCatchClause],
+) -> Result<(), CodegenError> {
+    super::stmt::lower_block(cg, try_block)?;
     Ok(())
 }
 

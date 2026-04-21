@@ -61,7 +61,11 @@ pub mod stdlib_metadata;
 
 // === Re-exports: new HIR ===
 pub use expr::{
-    HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirLValue, HirMatchArm, IncDecOp,
+    HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait, HirBitBinary,
+    HirCallExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional,
+    HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue,
+    HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirRangeBinary, HirStructInit,
+    HirTypeCheck, HirUnaryExpr, IncDecOp,
 };
 pub use ids::{
     ArenaId, BuiltinId, FunctionId, HirNodeId, ImportId, LambdaId, LocalId, MethodId, ParamId,
@@ -73,8 +77,10 @@ pub use program::{
     HirProgram, HirTypeDef,
 };
 pub use stmt::{
-    HirBlock, HirCatchClause, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind, HirSwitchCase,
-    NestedItemRef,
+    HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt,
+    HirForPattern, HirIfStmt, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSwitchCase,
+    HirSwitchStmt, HirSynchronizedStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
+    HirWhileStmt, NestedItemRef,
 };
 pub use ty::{ArraySize, FunctionSig, HirType};
 pub use visitor::{

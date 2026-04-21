@@ -10,7 +10,7 @@ use super::{block, convert_statement};
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_common::Span;
-use axle_hir::{HirStmt, HirStmtKind};
+use axle_hir::{HirIfStmt, HirStmt, HirStmtKind};
 
 pub fn check(
     ctx: &mut SemaCtx,
@@ -25,12 +25,12 @@ pub fn check(
     let else_hir = else_block.map(|b| block::convert(ctx, b));
     let else_if_hir = else_if.map(|s| Box::new(convert_statement(ctx, s)));
     HirStmt::new(
-        HirStmtKind::If {
+        HirStmtKind::If(HirIfStmt {
             condition: cond,
             then_block: then_hir,
             else_block: else_hir,
             else_if: else_if_hir,
-        },
+        }),
         span,
     )
 }
@@ -51,16 +51,11 @@ mod tests {
         let cond = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
         let then_b = AstBlock::empty(sp());
         let stmt = check(&mut ctx, &cond, &then_b, None, None, sp());
-        let HirStmtKind::If {
-            else_block,
-            else_if,
-            ..
-        } = stmt.kind
-        else {
+        let HirStmtKind::If(i) = stmt.kind else {
             panic!();
         };
-        assert!(else_block.is_none());
-        assert!(else_if.is_none());
+        assert!(i.else_block.is_none());
+        assert!(i.else_if.is_none());
     }
 
     #[test]
@@ -70,9 +65,9 @@ mod tests {
         let then_b = AstBlock::empty(sp());
         let else_b = AstBlock::empty(sp());
         let stmt = check(&mut ctx, &cond, &then_b, Some(&else_b), None, sp());
-        let HirStmtKind::If { else_block, .. } = stmt.kind else {
+        let HirStmtKind::If(i) = stmt.kind else {
             panic!();
         };
-        assert!(else_block.is_some());
+        assert!(i.else_block.is_some());
     }
 }

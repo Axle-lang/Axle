@@ -14,7 +14,10 @@ use super::lvalue;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{ArithOp, BitOp, HirExpr, HirExprKind, HirLValue, HirType, IncDecOp};
+use axle_hir::{
+    ArithOp, BitOp, HirAssignExpr, HirBitBinary, HirCompoundExpr, HirExpr, HirExprKind,
+    HirIncDecExpr, HirLValue, HirType, IncDecOp,
+};
 
 pub fn assign(
     ctx: &mut SemaCtx,
@@ -25,10 +28,10 @@ pub fn assign(
     let lv = lvalue::convert(ctx, target);
     let rhs = convert_expression(ctx, value);
     let ty = rhs.ty.clone();
-    ctx.make_expr(span, ty, HirExprKind::Assign {
+    ctx.make_expr(span, ty, HirExprKind::Assign(HirAssignExpr {
         target: lv,
         value: Box::new(rhs),
-    })
+    }))
 }
 
 pub fn compound(
@@ -43,11 +46,11 @@ pub fn compound(
 
     if let Some(arith) = classify_arith(op) {
         let ty = rhs.ty.clone();
-        return ctx.make_expr(span, ty, HirExprKind::Compound {
+        return ctx.make_expr(span, ty, HirExprKind::Compound(HirCompoundExpr {
             op: arith,
             target: lv,
             value: Box::new(rhs),
-        });
+        }));
     }
 
     if let Some(bit) = classify_bit(op) {
@@ -56,15 +59,15 @@ pub fn compound(
         // version of the target; re-convert by hand.
         let target_expr = convert_expression(ctx, target);
         let ty = target_expr.ty.clone();
-        let bit_binop = ctx.make_expr(span, ty.clone(), HirExprKind::BitBinary {
+        let bit_binop = ctx.make_expr(span, ty.clone(), HirExprKind::BitBinary(HirBitBinary {
             op: bit,
             lhs: Box::new(target_expr),
             rhs: Box::new(rhs),
-        });
-        return ctx.make_expr(span, ty, HirExprKind::Assign {
+        }));
+        return ctx.make_expr(span, ty, HirExprKind::Assign(HirAssignExpr {
             target: lv,
             value: Box::new(bit_binop),
-        });
+        }));
     }
 
     // Any operator that isn't arith or bit is not a legal compound
@@ -80,7 +83,7 @@ pub fn inc_dec(
 ) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
     let ty = lvalue_type(&lv);
-    ctx.make_expr(span, ty, HirExprKind::IncDec { target: lv, op })
+    ctx.make_expr(span, ty, HirExprKind::IncDec(HirIncDecExpr { target: lv, op }))
 }
 
 fn classify_arith(op: &AstBinaryOp) -> Option<ArithOp> {
@@ -144,6 +147,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(id)),
                 ty,
+                mutability: axle_ast::Mutability::Mutable,
             },
         );
     }
@@ -154,10 +158,10 @@ mod tests {
         declare(&mut ctx, "x", 1, HirType::I32);
         let e = assign(&mut ctx, &ident("x"), &int(42), sp());
         assert_eq!(e.ty, HirType::I32);
-        let HirExprKind::Assign { target, .. } = e.kind else {
+        let HirExprKind::Assign(a) = e.kind else {
             panic!();
         };
-        assert!(matches!(target, HirLValue::Local(id) if id.0 == 1));
+        assert!(matches!(a.target, HirLValue::Local(id) if id.0 == 1));
     }
 
     #[test]
@@ -165,10 +169,10 @@ mod tests {
         let mut ctx = SemaCtx::new();
         declare(&mut ctx, "x", 1, HirType::I32);
         let e = compound(&mut ctx, &ident("x"), &AstBinaryOp::Add, &int(1), sp());
-        let HirExprKind::Compound { op, .. } = e.kind else {
+        let HirExprKind::Compound(c) = e.kind else {
             panic!();
         };
-        assert_eq!(op, ArithOp::Add);
+        assert_eq!(c.op, ArithOp::Add);
     }
 
     #[test]
@@ -176,10 +180,10 @@ mod tests {
         let mut ctx = SemaCtx::new();
         declare(&mut ctx, "x", 1, HirType::I32);
         let e = compound(&mut ctx, &ident("x"), &AstBinaryOp::BitOr, &int(1), sp());
-        let HirExprKind::Assign { value, .. } = e.kind else {
+        let HirExprKind::Assign(a) = e.kind else {
             panic!("expected desugared Assign");
         };
-        assert!(matches!(value.kind, HirExprKind::BitBinary { op: BitOp::Or, .. }));
+        assert!(matches!(a.value.kind, HirExprKind::BitBinary(HirBitBinary { op: BitOp::Or, .. })));
     }
 
     #[test]
@@ -187,9 +191,9 @@ mod tests {
         let mut ctx = SemaCtx::new();
         declare(&mut ctx, "x", 1, HirType::I32);
         let e = inc_dec(&mut ctx, &ident("x"), IncDecOp::PostInc, sp());
-        let HirExprKind::IncDec { op, .. } = e.kind else {
+        let HirExprKind::IncDec(d) = e.kind else {
             panic!();
         };
-        assert_eq!(op, IncDecOp::PostInc);
+        assert_eq!(d.op, IncDecOp::PostInc);
     }
 }

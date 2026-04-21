@@ -21,7 +21,9 @@ use super::ctx::SemaCtx;
 use crate::SemanticError;
 use axle_ast::AxleType;
 use axle_common::Span;
-use axle_hir::{ArraySize, FunctionSig, HirType, TypeId};
+use axle_hir::{ArraySize, FunctionSig, HirType};
+#[cfg(test)]
+use axle_hir::TypeId;
 
 /// Resolve an `AxleType` into its `HirType` counterpart.
 ///

@@ -125,6 +125,50 @@ impl SourceMap {
             column: column + 1,
         })
     }
+
+    /// Turn a [`crate::Span`] into a pair of 0-based `(line, column)`
+    /// positions suitable for the Language Server Protocol's
+    /// `Position` type.
+    ///
+    /// Audit V4 §19 L.PRE.2 — the LSP wire format uses 0-based line
+    /// numbers and 0-based UTF-16 column offsets. This helper takes
+    /// care of the 1-based → 0-based translation and returns the
+    /// start/end pair bundled together. Call sites can forward the
+    /// pair directly into `tower-lsp::lsp_types::Range`.
+    ///
+    /// Returns `None` if the span's source isn't known to this map
+    /// or if the start / end offsets are out of range.
+    pub fn span_to_lsp_range(&self, span: crate::Span) -> Option<LspRange> {
+        let start = self.locate(span.source, span.start)?;
+        let end = self.locate(span.source, span.end)?;
+        Some(LspRange {
+            start: LspPosition {
+                line: start.line.saturating_sub(1),
+                character: start.column.saturating_sub(1),
+            },
+            end: LspPosition {
+                line: end.line.saturating_sub(1),
+                character: end.column.saturating_sub(1),
+            },
+        })
+    }
+}
+
+/// Zero-based `(line, character)` position in LSP wire format.
+/// UTF-16 indexing is what the protocol technically mandates;
+/// we surface UTF-8 byte offsets and let the server adapter do
+/// the UTF-8/UTF-16 dance if it cares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LspPosition {
+    pub line: u32,
+    pub character: u32,
+}
+
+/// Zero-based half-open range `[start, end)` matching LSP semantics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LspRange {
+    pub start: LspPosition,
+    pub end: LspPosition,
 }
 
 fn compute_line_starts(text: &str) -> Vec<u32> {
@@ -180,5 +224,25 @@ mod tests {
     fn anonymous_source_has_no_file() {
         let sm = SourceMap::new();
         assert!(sm.file(SourceId::ANONYMOUS).is_none());
+    }
+
+    #[test]
+    fn span_to_lsp_range_is_zero_based() {
+        use crate::Span;
+        let mut sm = SourceMap::new();
+        let id = sm.add_file(PathBuf::from("x.axle"), "ab\ncd\n".into());
+        // Range over "b\nc" — offsets 1..4.
+        let range = sm.span_to_lsp_range(Span::with_source(id, 1, 4)).unwrap();
+        assert_eq!(range.start.line, 0);
+        assert_eq!(range.start.character, 1);
+        assert_eq!(range.end.line, 1);
+        assert_eq!(range.end.character, 1);
+    }
+
+    #[test]
+    fn span_to_lsp_range_anonymous_returns_none() {
+        use crate::Span;
+        let sm = SourceMap::new();
+        assert!(sm.span_to_lsp_range(Span::new(0, 1)).is_none());
     }
 }

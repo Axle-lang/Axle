@@ -9,12 +9,13 @@
 
 use super::HirCodegen;
 use crate::error::CodegenError;
+use crate::labels;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 use inkwell::values::BasicValueEnum;
 
 /// Lower a `HirExpr` into an LLVM value.
-pub(super) fn lower<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+pub(super) fn lower<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     expr: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match &expr.kind {
@@ -40,77 +41,67 @@ pub(super) fn lower<'ctx>(
         HirExprKind::Local(id) => load_local(cg, id.0, &expr.ty),
         HirExprKind::Param(id) => load_param(cg, id.0, &expr.ty),
 
-        HirExprKind::ArithBinary { op, lhs, rhs } => {
-            super::ops::arith(cg, *op, lhs, rhs, &expr.ty)
-        }
-        HirExprKind::CmpBinary { op, lhs, rhs } => super::ops::cmp(cg, *op, lhs, rhs),
-        HirExprKind::BitBinary { op, lhs, rhs } => super::ops::bit(cg, *op, lhs, rhs),
-        HirExprKind::Unary { op, operand } => super::ops::unary(cg, *op, operand, &expr.ty),
-        HirExprKind::LogicBinary { op, lhs, rhs } => super::logic::logic(cg, *op, lhs, rhs),
+        HirExprKind::ArithBinary(b) => super::ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty),
+        HirExprKind::CmpBinary(b) => super::ops::cmp(cg, b.op, &b.lhs, &b.rhs),
+        HirExprKind::BitBinary(b) => super::ops::bit(cg, b.op, &b.lhs, &b.rhs),
+        HirExprKind::Unary(u) => super::ops::unary(cg, u.op, &u.operand, &expr.ty),
+        HirExprKind::LogicBinary(b) => super::logic::logic(cg, b.op, &b.lhs, &b.rhs),
 
-        HirExprKind::Call { target, args } => super::calls::lower_call(cg, target, args, &expr.ty),
+        HirExprKind::Call(c) => super::calls::lower_call(cg, &c.target, &c.args, &expr.ty),
 
-        HirExprKind::Assign { target, value } => super::assignment::assign(cg, target, value),
-        HirExprKind::Compound { op, target, value } => {
-            super::assignment::compound(cg, *op, target, value, &expr.ty)
+        HirExprKind::Assign(a) => super::assignment::assign(cg, &a.target, &a.value),
+        HirExprKind::Compound(c) => {
+            super::assignment::compound(cg, c.op, &c.target, &c.value, &expr.ty)
         }
-        HirExprKind::IncDec { target, op } => {
-            super::assignment::inc_dec(cg, target, *op, &expr.ty)
+        HirExprKind::IncDec(d) => {
+            super::assignment::inc_dec(cg, &d.target, d.op, &expr.ty)
         }
         HirExprKind::AddrOf(inner) => super::assignment::addr_of(cg, inner),
         HirExprKind::Deref(inner) => super::assignment::deref(cg, inner, &expr.ty),
 
-        HirExprKind::Ternary {
-            cond,
-            then_expr,
-            else_expr,
-        } => super::control::ternary(cg, cond, then_expr, else_expr, &expr.ty),
-        HirExprKind::If {
-            cond,
-            then_expr,
-            else_expr,
-        } => super::control::if_expr(cg, cond, then_expr, else_expr, &expr.ty),
+        HirExprKind::Ternary(c) => {
+            super::control::ternary(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
+        }
+        HirExprKind::If(c) => {
+            super::control::if_expr(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
+        }
         HirExprKind::Block(b) => super::control::block_expr(cg, b),
 
-        HirExprKind::Cast { expr: inner, to, kind } => {
-            super::casts::lower(cg, inner, to, *kind)
-        }
+        HirExprKind::Cast(c) => super::casts::lower(cg, &c.expr, &c.to, c.kind),
         HirExprKind::TupleInit(elems) => super::aggregates::tuple_init(cg, elems, &expr.ty),
         HirExprKind::ArrayInit(elems) => super::aggregates::array_init(cg, elems, &expr.ty),
         HirExprKind::This => super::aggregates::this_expr(cg, &expr.ty),
         HirExprKind::ScopedPath { .. } => super::aggregates::scoped_path(cg),
 
-        HirExprKind::Field { receiver, index, origin } => {
-            super::mem::field(cg, receiver, *index, *origin, &expr.ty)
+        HirExprKind::Field(f) => {
+            super::mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty)
         }
-        HirExprKind::Index { receiver, idx } => {
-            super::mem::index(cg, receiver, idx, &expr.ty)
+        HirExprKind::Index(i) => {
+            super::mem::index(cg, &i.receiver, &i.idx, &expr.ty)
         }
-        HirExprKind::StructInit { ty, fields } => {
-            super::mem::struct_init(cg, *ty, fields)
-        }
-        HirExprKind::HeapAlloc { ty, args } => super::mem::heap_alloc(cg, *ty, args),
-        HirExprKind::StackAlloc { ty, args } => super::mem::stack_alloc(cg, *ty, args),
-        HirExprKind::ArenaAlloc { ty, args, .. } => super::mem::arena_alloc(cg, *ty, args),
-        HirExprKind::SharedAlloc { ty, args } => super::mem::shared_alloc(cg, *ty, args),
-        HirExprKind::MallocArray { elem, count } => super::mem::malloc_array(cg, elem, count),
+        HirExprKind::StructInit(s) => super::mem::struct_init(cg, s.ty, &s.fields),
+        HirExprKind::HeapAlloc(a) => super::mem::heap_alloc(cg, a.ty, &a.args),
+        HirExprKind::StackAlloc(a) => super::mem::stack_alloc(cg, a.ty, &a.args),
+        HirExprKind::ArenaAlloc(a) => super::mem::arena_alloc(cg, a.ty, &a.args),
+        HirExprKind::SharedAlloc(a) => super::mem::shared_alloc(cg, a.ty, &a.args),
+        HirExprKind::MallocArray(m) => super::mem::malloc_array(cg, &m.elem, &m.count),
 
         HirExprKind::RefcountInc(inner) => super::misc::refcount_inc(cg, inner),
         HirExprKind::RefcountDec(inner) => super::misc::refcount_dec(cg, inner),
 
-        HirExprKind::RangeBinary { lo, hi, .. } => super::misc::range_binary(cg, lo, hi),
+        HirExprKind::RangeBinary(r) => super::misc::range_binary(cg, &r.lo, &r.hi),
         HirExprKind::StringConcat { parts } => super::misc::string_concat(cg, parts),
 
         HirExprKind::Spawn(inner) => super::misc::spawn(cg, inner),
         HirExprKind::AsyncBlock(b) => super::misc::async_block(cg, b),
-        HirExprKind::Await { future, timeout } => {
-            super::misc::await_expr(cg, future, timeout.as_deref(), &expr.ty)
+        HirExprKind::Await(a) => {
+            super::misc::await_expr(cg, &a.future, a.timeout.as_deref(), &expr.ty)
         }
 
-        HirExprKind::TypeCheck { .. } => super::misc::type_check(cg),
+        HirExprKind::TypeCheck(_) => super::misc::type_check(cg),
 
-        HirExprKind::Match { scrutinee, arms } => {
-            super::misc::match_expr(cg, scrutinee, arms, &expr.ty)
+        HirExprKind::Match(m) => {
+            super::misc::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty)
         }
 
         HirExprKind::Lambda(_) => super::misc::lambda(cg),
@@ -121,8 +112,8 @@ pub(super) fn lower<'ctx>(
     }
 }
 
-fn lower_int_literal<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn lower_int_literal<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     value: i64,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -140,8 +131,8 @@ fn lower_int_literal<'ctx>(
     Ok(int_ty.const_int(value as u64, true).into())
 }
 
-fn lower_float_literal<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn lower_float_literal<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     value: f64,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -157,8 +148,8 @@ fn lower_float_literal<'ctx>(
     Ok(float_ty.const_float(value).into())
 }
 
-fn lower_string_literal<'ctx>(
-    cg: &mut HirCodegen<'ctx>,
+fn lower_string_literal<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     id: u32,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if let Some(g) = cg.string_globals.get(&id) {
@@ -179,13 +170,13 @@ fn lower_string_literal<'ctx>(
     let global = cg.builder.build_global_string_ptr(
         bytes.to_str().unwrap_or(""),
         &name,
-    ).map_err(|e| CodegenError::LlvmError { message: e.to_string() })?;
+    )?;
     cg.string_globals.insert(id, global);
     Ok(global.as_pointer_value().into())
 }
 
-fn load_local<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn load_local<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -195,15 +186,11 @@ fn load_local<'ctx>(
         }
     })?;
     let llvm_ty = cg.type_mapper.map(ty)?;
-    cg.builder
-        .build_load(llvm_ty, ptr, &format!("load.local.{}", id))
-        .map_err(|e| CodegenError::LlvmError {
-            message: e.to_string(),
-        })
+    Ok(cg.builder.build_load(llvm_ty, ptr, &labels::ll_load_local(id))?)
 }
 
-fn load_param<'ctx>(
-    cg: &HirCodegen<'ctx>,
+fn load_param<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -213,9 +200,5 @@ fn load_param<'ctx>(
         }
     })?;
     let llvm_ty = cg.type_mapper.map(ty)?;
-    cg.builder
-        .build_load(llvm_ty, ptr, &format!("load.param.{}", id))
-        .map_err(|e| CodegenError::LlvmError {
-            message: e.to_string(),
-        })
+    Ok(cg.builder.build_load(llvm_ty, ptr, &labels::ll_load_param(id))?)
 }
