@@ -412,6 +412,62 @@ pub(super) fn throw_stmt<'ctx>(
     Ok(())
 }
 
+/// `super(args)` inside a derived-class constructor. Resolves the
+/// base class via `cg.class_bases[cg.current_class]`, then calls
+/// `Base::__ctor(self, args…)`.
+///
+/// Produces `CodegenError::Unsupported` when the enclosing class
+/// can't be determined, when there's no base class, or when the
+/// base class has no registered constructor — each a different
+/// contract violation that sema should have caught earlier.
+/// Audit V4 §18 Phase H.5.
+pub(super) fn super_call<'ctx>(
+    cg: &mut HirCodegen<'ctx>,
+    args: &[HirExpr],
+) -> Result<(), CodegenError> {
+    let Some(class_id) = cg.current_class else {
+        return Err(CodegenError::Unsupported {
+            feature: "super(...) outside of a class method (no enclosing class)".into(),
+        });
+    };
+    let Some(&Some(base_id)) = cg.class_bases.get(&class_id) else {
+        return Err(CodegenError::Unsupported {
+            feature: "super(...) in a class with no base".into(),
+        });
+    };
+    let Some(&ctor_idx) = cg.constructors.get(&base_id) else {
+        return Err(CodegenError::Unsupported {
+            feature: format!("super(...): base class TypeId({}) has no constructor", base_id),
+        });
+    };
+    let base_ctor = cg.functions[ctor_idx];
+
+    // Resolve `self` — the first param of the enclosing function.
+    let self_param_id = cg.current_this.ok_or_else(|| CodegenError::Internal {
+        message: "super(...) called outside a method/ctor — current_this missing".into(),
+    })?;
+    let self_ptr = cg
+        .params
+        .get(&self_param_id)
+        .copied()
+        .ok_or_else(|| CodegenError::Internal {
+            message: format!("super(...): self ParamId({}) not bound", self_param_id),
+        })?;
+    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
+    let self_val = cg.builder.build_load(ptr_ty, self_ptr, "super.self")?;
+
+    // Lower the caller-supplied args and prepend `self`.
+    let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+        Vec::with_capacity(args.len() + 1);
+    lowered.push(self_val.into());
+    for a in args {
+        lowered.push(cg.lower_expr(a)?.into());
+    }
+    cg.builder
+        .build_call(base_ctor, &lowered, "super.ctor")?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::compile_hir_to_module;

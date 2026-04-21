@@ -85,6 +85,22 @@ pub(crate) struct HirCodegen<'ctx> {
     /// et al. to call the constructor after zero-init (audit §7 +
     /// C.HIR.10b).
     pub(crate) constructors: HashMap<u32, usize>,
+    /// `TypeId.0` → `Option<TypeId.0>` of direct base class, or `None`
+    /// for root classes. Populated by `compile` from
+    /// `HirTypeDef::Class.base` so `misc::super_call` can resolve the
+    /// parent ctor without walking `hir.types` at emit time
+    /// (audit V4 §18 Phase H.5).
+    pub(crate) class_bases: HashMap<u32, Option<u32>>,
+    /// `TypeId.0` of the class whose method/ctor body we're currently
+    /// lowering. Set by `functions::emit_body` when the function name
+    /// matches `ClassName::method` / `ClassName::__ctor`; consumed by
+    /// `misc::super_call` to resolve the parent ctor.
+    pub(crate) current_class: Option<u32>,
+    /// Reverse index `ClassName` → `TypeId.0`. Populated by `compile`
+    /// from `HirTypeDef::Class.name`. Lets `emit_body` recover the
+    /// enclosing class id from a qualified function name
+    /// (audit V4 §18 Phase H.5).
+    pub(crate) class_by_name: HashMap<String, u32>,
     /// `TypeId.0` → vec of FunctionId positions (one per
     /// `HirTypeDef::Class.methods[i]`). Used by
     /// `calls::lower_call` to resolve `HirCallTarget::Method`
@@ -137,6 +153,9 @@ impl<'ctx> HirCodegen<'ctx> {
             type_mapper,
             functions: Vec::new(),
             constructors: HashMap::new(),
+            class_bases: HashMap::new(),
+            current_class: None,
+            class_by_name: HashMap::new(),
             method_tables: HashMap::new(),
             strings: Vec::new(),
             string_globals: HashMap::new(),
@@ -284,14 +303,21 @@ impl<'ctx> HirCodegen<'ctx> {
         // indexes into at call time (C.HIR.10c).
         self.constructors.clear();
         self.method_tables.clear();
+        self.class_bases.clear();
+        self.class_by_name.clear();
         for (type_id, def) in &hir.types {
-            if let axle_hir::HirTypeDef::Class { name, methods, .. } = def {
+            if let axle_hir::HirTypeDef::Class { name, methods, base, .. } = def {
                 let ctor_name = axle_hir::naming::ctor_of(name);
                 if let Some(idx) = hir.functions.iter().position(|f| f.name == ctor_name) {
                     self.constructors.insert(type_id.0, idx);
                 }
                 self.method_tables
                     .insert(type_id.0, methods.iter().map(|m| m.0).collect());
+                // Stash the base-class id + name reverse index so
+                // `emit_body` can set `current_class` and `misc::super_call`
+                // can resolve the parent ctor without walking `hir.types`.
+                self.class_bases.insert(type_id.0, base.map(|b| b.0));
+                self.class_by_name.insert(name.clone(), type_id.0);
             }
         }
 

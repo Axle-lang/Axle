@@ -50,6 +50,14 @@ pub(super) fn emit_body<'ctx>(
         .first()
         .filter(|p| p.name == naming::SELF_PARAM_NAME)
         .map(|p| p.id.0);
+    // Track the enclosing class id so `misc::super_call` can find
+    // the base constructor (audit V4 §18 Phase H.5). Derived from
+    // the function name prefix — valid for `Class::method` /
+    // `Class::__ctor` / `Class::__dtor` names produced by
+    // `hir_builder::naming`. We look the prefix up in `class_by_name`
+    // populated at `compile()` entry.
+    cg.current_class = axle_hir::naming::strip_qualifier(&f.name)
+        .and_then(|(class_name, _)| cg.class_by_name.get(class_name).copied());
 
     bind_parameters(cg, llvm_fn, &f.params)?;
 

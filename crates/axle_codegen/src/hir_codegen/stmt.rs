@@ -121,9 +121,9 @@ pub(super) fn lower<'ctx>(
             // Statement itself emits no IR — the body is deferred.
             Ok(())
         }
-        HirStmtKind::SuperCall(axle_hir::HirSuperCall{ .. }) => Err(CodegenError::Unsupported {
-            feature: "super(...) constructor call (audit V4 §18 Phase H.5)".into(),
-        }),
+        HirStmtKind::SuperCall(axle_hir::HirSuperCall { args }) => {
+            super::misc::super_call(cg, args)
+        }
         HirStmtKind::Unset(_) => Err(CodegenError::Unsupported {
             feature: "unset statement (no defined runtime semantics)".into(),
         }),
