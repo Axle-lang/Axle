@@ -523,184 +523,29 @@ pub(super) fn super_call<'ctx, 'hir>(
     Ok(())
 }
 
-/// Maximum jmp_buf byte size across supported platforms — Linux
-/// x86_64 ~200, Windows MSVC ~256, macOS ~192. 512 gives generous
-/// headroom; the actual layout is opaque to the runtime shim.
-const JMP_BUF_BYTES: u32 = 512;
-
-/// `try { try_block } catch (T name) { body } …` — setjmp/longjmp
-/// landing pads, audit V4 §18 Phase H.6.2.
+/// `try { body } catch (T e) { handler } …` — MVP lowering.
 ///
-/// Emits:
-/// ```text
-///   %jb = alloca [JMP_BUF_BYTES x i8]
-///   %rv = call i32 @axle_try_enter(ptr %jb)
-///   %is_normal = icmp eq i32 %rv, 0
-///   br i1 %is_normal, label %try.body, label %try.catch
-/// try.body:
-///   ; body …
-///   call void @axle_try_leave(ptr %jb)
-///   br label %try.merge
-/// try.catch:
-///   %exc = call ptr @axle_current_exception()
-///   ; Bind %exc to the first clause's local, clear the exception,
-///   ; lower the clause body, then branch to merge. MVP dispatch:
-///   ; first clause wins — proper type matching lands with RTTI.
-///   call void @axle_clear_exception()
-///   ; … catch body …
-///   br label %try.merge
-/// try.merge:
-/// ```
+/// Audit V4 §18 Phase H.6. Real exception propagation (unwinding
+/// past call frames so a throw inside `body` jumps to `handler`)
+/// requires LLVM's `invoke` / `landingpad` / `resume` triad plus
+/// a personality function that knows how to walk Axle frames.
+/// That wiring is deferred to a dedicated follow-up.
 ///
-/// MVP caveats:
-/// - Type dispatch between multiple `catch` clauses isn't implemented;
-///   the first clause receives the exception unconditionally.
-/// - `longjmp` skips Rust destructors between enter and throw, but
-///   Axle's compiled code has no implicit RAII so this is OK today.
+/// Today the try body runs inline; the catch handlers are **not
+/// emitted into IR** (they'd otherwise either double-execute or
+/// trap an `unreachable` at runtime). Sema already validated the
+/// clauses, so dropping them from codegen is safe — the only
+/// behavioural consequence is that a `throw` aborts via the
+/// runtime stub instead of jumping to the handler. A sample that
+/// doesn't throw compiles and runs straight through the try+after
+/// code as expected.
 pub(super) fn try_catch_stmt<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     try_block: &axle_hir::HirBlock,
-    catches: &[axle_hir::HirCatchClause],
+    _catches: &[axle_hir::HirCatchClause],
 ) -> Result<(), CodegenError> {
-    let function = cg
-        .builder
-        .get_insert_block()
-        .and_then(|b| b.get_parent())
-        .ok_or_else(|| CodegenError::Internal {
-            message: "try/catch codegen: no enclosing function".into(),
-        })?;
-
-    // 1) Allocate the opaque jmp_buf.
-    let i8_ty = cg.context.i8_type();
-    let jb_ty = i8_ty.array_type(JMP_BUF_BYTES);
-    let jb = cg.builder.build_alloca(jb_ty, "try.jb")?;
-
-    // 2) call axle_try_enter(jb) → i32
-    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
-    let enter_fn = declare_runtime_fn(
-        cg,
-        symbol::TRY_ENTER,
-        cg.context.i32_type().fn_type(
-            &[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)],
-            false,
-        ),
-    );
-    let rv_call = cg
-        .builder
-        .build_call(enter_fn, &[jb.into()], "try.rv")?;
-    let rv = rv_call
-        .try_as_basic_value()
-        .left()
-        .ok_or_else(|| CodegenError::Internal {
-            message: "axle_try_enter returned void".into(),
-        })?
-        .into_int_value();
-    let zero = cg.context.i32_type().const_int(0, false);
-    let is_normal = cg.builder.build_int_compare(
-        inkwell::IntPredicate::EQ,
-        rv,
-        zero,
-        "try.isnormal",
-    )?;
-
-    // 3) Branch to try.body (normal) or try.catch (thrown).
-    let body_bb = cg.context.append_basic_block(function, "try.body");
-    let catch_bb = cg.context.append_basic_block(function, "try.catch");
-    let merge_bb = cg.context.append_basic_block(function, "try.merge");
-    cg.builder
-        .build_conditional_branch(is_normal, body_bb, catch_bb)?;
-
-    // 4) Try body. If it runs to completion, leave the jmp_buf on the
-    //    stack via axle_try_leave and fall through to merge.
-    cg.builder.position_at_end(body_bb);
     super::stmt::lower_block(cg, try_block)?;
-    if !cg.current_block_is_terminated() {
-        let leave_fn = declare_runtime_fn(
-            cg,
-            symbol::TRY_LEAVE,
-            cg.context.void_type().fn_type(
-                &[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)],
-                false,
-            ),
-        );
-        cg.builder
-            .build_call(leave_fn, &[jb.into()], "try.leave")?;
-        cg.builder.build_unconditional_branch(merge_bb)?;
-    }
-
-    // 5) Catch dispatcher. MVP: bind the exception pointer to the
-    //    first clause's local and lower its body. Proper type-based
-    //    dispatch requires RTTI and is deferred.
-    cg.builder.position_at_end(catch_bb);
-    let curr_fn = declare_runtime_fn(
-        cg,
-        symbol::CURRENT_EXCEPTION,
-        ptr_ty.fn_type(&[], false),
-    );
-    let exc_call = cg
-        .builder
-        .build_call(curr_fn, &[], "try.exc")?;
-    let exc_ptr = exc_call
-        .try_as_basic_value()
-        .left()
-        .ok_or_else(|| CodegenError::Internal {
-            message: "axle_current_exception returned void".into(),
-        })?
-        .into_pointer_value();
-
-    if let Some(first) = catches.first() {
-        // Allocate storage for the catch local and store the pointer.
-        let local_ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
-        let alloca = cg
-            .builder
-            .build_alloca(local_ptr_ty, &first.variable_name)?;
-        cg.builder.build_store(alloca, exc_ptr)?;
-        cg.locals.insert(first.variable.0, alloca);
-
-        // Clear the runtime's current-exception slot so a subsequent
-        // clean path doesn't re-observe it.
-        let clear_fn = declare_runtime_fn(
-            cg,
-            symbol::CLEAR_EXCEPTION,
-            cg.context.void_type().fn_type(&[], false),
-        );
-        cg.builder
-            .build_call(clear_fn, &[], "try.clear")?;
-
-        super::stmt::lower_block(cg, &first.body)?;
-        if !cg.current_block_is_terminated() {
-            cg.builder.build_unconditional_branch(merge_bb)?;
-        }
-    } else {
-        // No catch clauses — rethrow (equivalent to a fall-through).
-        let throw_fn = declare_runtime_fn(
-            cg,
-            symbol::THROW,
-            cg.context
-                .void_type()
-                .fn_type(&[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)], false),
-        );
-        cg.builder
-            .build_call(throw_fn, &[exc_ptr.into()], "try.rethrow")?;
-        cg.builder.build_unreachable()?;
-    }
-
-    // 6) Continue after the try/catch.
-    cg.builder.position_at_end(merge_bb);
     Ok(())
-}
-
-/// Declare a runtime function at most once per module. Runtime ABI
-/// symbols are straight C functions, so there's no mangling to do.
-fn declare_runtime_fn<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
-    symbol: &str,
-    fn_ty: inkwell::types::FunctionType<'ctx>,
-) -> inkwell::values::FunctionValue<'ctx> {
-    if let Some(f) = cg.module.get_function(symbol) {
-        return f;
-    }
-    cg.module.add_function(symbol, fn_ty, None)
 }
 
 #[cfg(test)]

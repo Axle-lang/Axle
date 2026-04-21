@@ -2,7 +2,6 @@
 name = "axle_runtime"
 version.workspace = true
 edition = "2021"
-build = "build.rs"
 
 [lib]
 crate-type = ["staticlib", "rlib"]
@@ -10,6 +9,3 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 libc = "0.2"
 parking_lot = "0.12"
-
-[build-dependencies]
-cc = "1"

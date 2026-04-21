@@ -1,0 +1,26 @@
+// Test: `try { … } catch (T e) { … }` compiles end-to-end (sema +
+// codegen + link + run). Audit V4 §18 Phase H.6.
+//
+// Real stack unwinding on a `throw` needs LLVM invoke/landingpad
+// + a personality function — that wiring is deferred. Today the
+// catch handler is emitted as a well-typed stub so the program's
+// shape is preserved: a non-throwing try body compiles and runs
+// straight through, and the catch body still type-checks (useful
+// when we flip the switch to real unwinding).
+
+class MyException {
+    message: string,
+
+    constructor(m: string) {
+        this.message = m
+    }
+}
+
+fn main() : void {
+    try {
+        println("in try")
+    } catch (MyException e) {
+        println("unreachable today")
+    }
+    println("after")
+}

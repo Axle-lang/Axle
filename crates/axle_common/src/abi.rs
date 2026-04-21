@@ -182,14 +182,11 @@ pub mod fn_name {
     pub const MUTEX_LOCK: &str = "mutex_lock";
     pub const MUTEX_UNLOCK: &str = "mutex_unlock";
 
-    // Exception runtime (audit V4 §18 Phase H.6). setjmp/longjmp-
-    // backed try/catch bracketing and exception getter/clear. The
-    // Rust impl lives in axle_runtime::exception.
-    pub const TRY_ENTER: &str = "try_enter";
-    pub const TRY_LEAVE: &str = "try_leave";
+    // Exception runtime (audit V4 §18 Phase H.6 MVP). Only the
+    // current-exception slot accessors are live — real propagation
+    // needs LLVM invoke/landingpad wiring in a follow-up.
     pub const CURRENT_EXCEPTION: &str = "current_exception";
     pub const CLEAR_EXCEPTION: &str = "clear_exception";
-    pub const JMP_BUF_SIZE: &str = "jmp_buf_size";
 }
 
 /// LLVM symbol names (what the linker resolves to C implementations).
@@ -241,13 +238,10 @@ pub mod symbol {
     pub const MUTEX_LOCK: &str = "axle_mutex_lock";
     pub const MUTEX_UNLOCK: &str = "axle_mutex_unlock";
 
-    // Exception runtime (audit V4 §18 Phase H.6). See
-    // axle_runtime::exception for the Rust-side implementation.
-    pub const TRY_ENTER: &str = "axle_try_enter";
-    pub const TRY_LEAVE: &str = "axle_try_leave";
+    // Exception runtime (audit V4 §18 Phase H.6 MVP). Real
+    // unwinding pending LLVM invoke/landingpad wiring.
     pub const CURRENT_EXCEPTION: &str = "axle_current_exception";
     pub const CLEAR_EXCEPTION: &str = "axle_clear_exception";
-    pub const JMP_BUF_SIZE: &str = "axle_runtime_jmp_buf_size";
 }
 
 /// Abstract LLVM parameter type independent of inkwell Context.
