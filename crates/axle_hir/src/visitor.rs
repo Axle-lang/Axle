@@ -264,9 +264,9 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
             }
         }
         HirExprKind::Unary { operand, .. } => v.visit_expr(operand),
-        HirExprKind::Call { target, args } => {
-            v.visit_call_target(target);
-            for a in args {
+        HirExprKind::Call(c) => {
+            v.visit_call_target(&c.target);
+            for a in &c.args {
                 v.visit_expr(a);
             }
         }
@@ -283,8 +283,8 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
             }
         }
         HirExprKind::MallocArray { count, .. } => v.visit_expr(count),
-        HirExprKind::StructInit { fields, .. } => {
-            for f in fields {
+        HirExprKind::StructInit(s) => {
+            for f in &s.fields {
                 v.visit_field_init(f);
             }
         }
@@ -305,15 +305,15 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
                 v.visit_match_arm(arm);
             }
         }
-        HirExprKind::Assign { target, value } => {
-            v.visit_lvalue(target);
-            v.visit_expr(value);
+        HirExprKind::Assign(a) => {
+            v.visit_lvalue(&a.target);
+            v.visit_expr(&a.value);
         }
-        HirExprKind::Compound { target, value, .. } => {
-            v.visit_lvalue(target);
-            v.visit_expr(value);
+        HirExprKind::Compound(c) => {
+            v.visit_lvalue(&c.target);
+            v.visit_expr(&c.value);
         }
-        HirExprKind::IncDec { target, .. } => v.visit_lvalue(target),
+        HirExprKind::IncDec(d) => v.visit_lvalue(&d.target),
         HirExprKind::Deref(inner)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::RefcountInc(inner)
@@ -614,9 +614,9 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
             }
         }
         HirExprKind::Unary { operand, .. } => v.visit_expr(operand),
-        HirExprKind::Call { target, args } => {
-            v.visit_call_target(target);
-            for a in args {
+        HirExprKind::Call(c) => {
+            v.visit_call_target(&mut c.target);
+            for a in c.args.iter_mut() {
                 v.visit_expr(a);
             }
         }
@@ -633,8 +633,8 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
             }
         }
         HirExprKind::MallocArray { count, .. } => v.visit_expr(count),
-        HirExprKind::StructInit { fields, .. } => {
-            for f in fields {
+        HirExprKind::StructInit(s) => {
+            for f in s.fields.iter_mut() {
                 v.visit_field_init(f);
             }
         }
@@ -655,15 +655,15 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
                 v.visit_match_arm(arm);
             }
         }
-        HirExprKind::Assign { target, value } => {
-            v.visit_lvalue(target);
-            v.visit_expr(value);
+        HirExprKind::Assign(a) => {
+            v.visit_lvalue(&mut a.target);
+            v.visit_expr(&mut a.value);
         }
-        HirExprKind::Compound { target, value, .. } => {
-            v.visit_lvalue(target);
-            v.visit_expr(value);
+        HirExprKind::Compound(c) => {
+            v.visit_lvalue(&mut c.target);
+            v.visit_expr(&mut c.value);
         }
-        HirExprKind::IncDec { target, .. } => v.visit_lvalue(target),
+        HirExprKind::IncDec(d) => v.visit_lvalue(&mut d.target),
         HirExprKind::Deref(inner)
         | HirExprKind::AddrOf(inner)
         | HirExprKind::RefcountInc(inner)

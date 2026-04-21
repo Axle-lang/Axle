@@ -318,10 +318,10 @@ mod tests {
                     HirNodeId::new(0),
                     Span::dummy(),
                     HirType::I32,
-                    HirExprKind::Assign {
+                    HirExprKind::Assign(axle_hir::HirAssignExpr {
                         target: HirLValue::Local(local),
                         value: Box::new(int(7)),
-                    },
+            }),
                 )),
                 Span::dummy(),
             ),
@@ -374,11 +374,11 @@ mod tests {
                     HirNodeId::new(0),
                     Span::dummy(),
                     HirType::I32,
-                    HirExprKind::Compound {
+                    HirExprKind::Compound(axle_hir::HirCompoundExpr {
                         op: ArithOp::Add,
                         target: HirLValue::Local(local),
                         value: Box::new(int(2)),
-                    },
+            }),
                 )),
                 Span::dummy(),
             ),
@@ -425,7 +425,7 @@ mod tests {
                 HirNodeId::new(0),
                 Span::dummy(),
                 HirType::I32,
-                HirExprKind::Assign {
+                HirExprKind::Assign(axle_hir::HirAssignExpr {
                     target: HirLValue::Field {
                         receiver: Box::new(HirExpr::new(
                             HirNodeId::new(0),
@@ -437,7 +437,7 @@ mod tests {
                         origin: point_id,
                     },
                     value: Box::new(int(42)),
-                },
+                }),
             )),
             Span::dummy(),
         )];
@@ -495,10 +495,10 @@ mod tests {
                     HirNodeId::new(0),
                     Span::dummy(),
                     HirType::I32,
-                    HirExprKind::IncDec {
+                    HirExprKind::IncDec(axle_hir::HirIncDecExpr {
                         target: HirLValue::Local(local),
                         op: IncDecOp::PostInc,
-                    },
+            }),
                 )),
                 Span::dummy(),
             ),

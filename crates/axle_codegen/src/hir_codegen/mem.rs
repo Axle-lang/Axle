@@ -315,7 +315,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::User(point_id),
-            HirExprKind::StructInit {
+            HirExprKind::StructInit(axle_hir::HirStructInit {
                 ty: point_id,
                 fields: vec![
                     HirFieldInit {
@@ -329,7 +329,7 @@ mod tests {
                         span: Span::dummy(),
                     },
                 ],
-            },
+            }),
         );
         let field_x = HirExpr::new(
             HirNodeId::new(0),

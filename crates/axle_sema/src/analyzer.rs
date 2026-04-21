@@ -510,10 +510,10 @@ mod tests {
         let axle_hir::HirStmtKind::Expression(e) = &first.kind else {
             panic!();
         };
-        let HirExprKind::Call { target, .. } = &e.kind else {
+        let HirExprKind::Call(c) = &e.kind else {
             panic!();
         };
-        let HirCallTarget::Function(fid) = target else {
+        let HirCallTarget::Function(fid) = &c.target else {
             panic!();
         };
         assert_eq!(*fid, helper_id);

@@ -160,10 +160,10 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Call {
+            HirExprKind::Call(axle_hir::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![],
-            },
+            }),
         );
         let main = mk(
             "main",

@@ -19,7 +19,10 @@ use axle_ast::expression::FieldInit;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirFieldInit, HirType, TypeId};
+use axle_hir::{
+    ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirFieldInit, HirStructInit,
+    HirType, TypeId,
+};
 
 /// `new ClassName(args)` → heap-allocated object with a known type.
 pub fn new_expr(
@@ -98,10 +101,10 @@ pub fn struct_init(
             span: f.span,
         })
         .collect();
-    ctx.make_expr(span, HirType::User(ty_id), HirExprKind::StructInit {
+    ctx.make_expr(span, HirType::User(ty_id), HirExprKind::StructInit(HirStructInit {
         ty: ty_id,
         fields: hir_fields,
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -167,11 +170,11 @@ mod tests {
             },
         ];
         let e = struct_init(&mut ctx, "Point", &fields, sp());
-        let HirExprKind::StructInit { fields, .. } = e.kind else {
+        let HirExprKind::StructInit(s) = e.kind else {
             panic!("expected StructInit node");
         };
-        assert_eq!(fields[0].index, 0);
-        assert_eq!(fields[1].index, 1);
+        assert_eq!(s.fields[0].index, 0);
+        assert_eq!(s.fields[1].index, 1);
         assert!(ctx.errors.is_empty());
     }
 

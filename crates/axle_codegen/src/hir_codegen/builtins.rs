@@ -287,10 +287,10 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             ret,
-            HirExprKind::Call {
+            HirExprKind::Call(axle_hir::HirCallExpr {
                 target: HirCallTarget::Builtin(BuiltinId::new(id)),
                 args,
-            },
+            }),
         )
     }
 

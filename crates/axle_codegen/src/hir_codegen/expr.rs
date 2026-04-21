@@ -47,14 +47,14 @@ pub(super) fn lower<'ctx>(
         HirExprKind::Unary { op, operand } => super::ops::unary(cg, *op, operand, &expr.ty),
         HirExprKind::LogicBinary(b) => super::logic::logic(cg, b.op, &b.lhs, &b.rhs),
 
-        HirExprKind::Call { target, args } => super::calls::lower_call(cg, target, args, &expr.ty),
+        HirExprKind::Call(c) => super::calls::lower_call(cg, &c.target, &c.args, &expr.ty),
 
-        HirExprKind::Assign { target, value } => super::assignment::assign(cg, target, value),
-        HirExprKind::Compound { op, target, value } => {
-            super::assignment::compound(cg, *op, target, value, &expr.ty)
+        HirExprKind::Assign(a) => super::assignment::assign(cg, &a.target, &a.value),
+        HirExprKind::Compound(c) => {
+            super::assignment::compound(cg, c.op, &c.target, &c.value, &expr.ty)
         }
-        HirExprKind::IncDec { target, op } => {
-            super::assignment::inc_dec(cg, target, *op, &expr.ty)
+        HirExprKind::IncDec(d) => {
+            super::assignment::inc_dec(cg, &d.target, d.op, &expr.ty)
         }
         HirExprKind::AddrOf(inner) => super::assignment::addr_of(cg, inner),
         HirExprKind::Deref(inner) => super::assignment::deref(cg, inner, &expr.ty),
@@ -81,9 +81,7 @@ pub(super) fn lower<'ctx>(
         HirExprKind::Index(i) => {
             super::mem::index(cg, &i.receiver, &i.idx, &expr.ty)
         }
-        HirExprKind::StructInit { ty, fields } => {
-            super::mem::struct_init(cg, *ty, fields)
-        }
+        HirExprKind::StructInit(s) => super::mem::struct_init(cg, s.ty, &s.fields),
         HirExprKind::HeapAlloc(a) => super::mem::heap_alloc(cg, a.ty, &a.args),
         HirExprKind::StackAlloc(a) => super::mem::stack_alloc(cg, a.ty, &a.args),
         HirExprKind::ArenaAlloc(a) => super::mem::arena_alloc(cg, a.ty, &a.args),

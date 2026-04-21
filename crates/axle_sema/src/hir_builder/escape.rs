@@ -174,9 +174,9 @@ fn collect_stmt(stmt: &HirStmt, escaped: &mut HashSet<HirNodeId>) {
 
 fn collect_expr(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
     match &expr.kind {
-        HirExprKind::Call { args, .. } => {
+        HirExprKind::Call(c) => {
             // Conservative: any arg to a call may be stored by the callee.
-            for a in args {
+            for a in &c.args {
                 mark_if_heap(a, escaped);
                 collect_expr(a, escaped);
             }
@@ -196,8 +196,8 @@ fn collect_expr(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
                 collect_expr(arg, escaped);
             }
         }
-        HirExprKind::StructInit { fields, .. } => {
-            for f in fields {
+        HirExprKind::StructInit(s) => {
+            for f in &s.fields {
                 mark_if_heap(&f.value, escaped);
                 collect_expr(&f.value, escaped);
             }
@@ -208,17 +208,17 @@ fn collect_expr(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
                 collect_expr(e, escaped);
             }
         }
-        HirExprKind::Assign { target, value } => {
-            if matches!(target, HirLValue::Field { .. }) {
-                mark_if_heap(value, escaped);
+        HirExprKind::Assign(a) => {
+            if matches!(a.target, HirLValue::Field { .. }) {
+                mark_if_heap(&a.value, escaped);
             }
-            collect_expr(value, escaped);
+            collect_expr(&a.value, escaped);
         }
-        HirExprKind::Compound { target, value, .. } => {
-            if matches!(target, HirLValue::Field { .. }) {
-                mark_if_heap(value, escaped);
+        HirExprKind::Compound(c) => {
+            if matches!(c.target, HirLValue::Field { .. }) {
+                mark_if_heap(&c.value, escaped);
             }
-            collect_expr(value, escaped);
+            collect_expr(&c.value, escaped);
         }
         HirExprKind::Spawn(inner) => {
             // Crosses task boundary — always escapes.
@@ -422,10 +422,10 @@ mod tests {
             HirNodeId::new(99),
             sp(),
             HirType::Unit,
-            HirExprKind::Call {
+            HirExprKind::Call(axle_hir::HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![alloc],
-            },
+            }),
         );
         let body = HirBlock::new(
             vec![HirStmt::new(HirStmtKind::Expression(call), sp())],
@@ -435,9 +435,9 @@ mod tests {
         promote_stack_allocations(&mut prog);
         let stmt = &prog.functions[0].body.stmts[0];
         if let HirStmtKind::Expression(e) = &stmt.kind {
-            if let HirExprKind::Call { args, .. } = &e.kind {
+            if let HirExprKind::Call(c) = &e.kind {
                 assert!(
-                    matches!(args[0].kind, HirExprKind::HeapAlloc(_)),
+                    matches!(c.args[0].kind, HirExprKind::HeapAlloc(_)),
                     "call arg must remain HeapAlloc"
                 );
             } else {

@@ -14,7 +14,7 @@ use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::Span;
-use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId};
+use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId};
 
 pub fn function_call(
     ctx: &mut SemaCtx,
@@ -50,7 +50,7 @@ pub fn function_call(
     };
     let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
     let ty = resolve_return_type(ctx, &target);
-    ctx.make_expr(span, ty, HirExprKind::Call { target, args: hir_args })
+    ctx.make_expr(span, ty, HirExprKind::Call(HirCallExpr { target, args: hir_args }))
 }
 
 /// Best-effort lookup of a call's return type.
@@ -117,10 +117,10 @@ pub fn method_call(
     for a in args {
         hir_args.push(convert_expression(ctx, a));
     }
-    ctx.make_expr(span, ty, HirExprKind::Call {
+    ctx.make_expr(span, ty, HirExprKind::Call(HirCallExpr {
         target: HirCallTarget::Method { class, method: method_id },
         args: hir_args,
-    })
+    }))
 }
 
 /// Look up a method on `class`, falling through to its base
@@ -178,11 +178,11 @@ mod tests {
             NodeId::new(0),
         );
         let e = function_call(&mut ctx, &callee, &[int(1), int(2)], sp());
-        let HirExprKind::Call { target, args } = e.kind else {
+        let HirExprKind::Call(c) = e.kind else {
             panic!("expected Call node");
         };
-        assert!(matches!(target, HirCallTarget::Function(id) if id.0 == 0));
-        assert_eq!(args.len(), 2);
+        assert!(matches!(c.target, HirCallTarget::Function(id) if id.0 == 0));
+        assert_eq!(c.args.len(), 2);
         assert!(ctx.errors.is_empty(), "no errors for a known function");
     }
 
@@ -247,10 +247,10 @@ mod tests {
             NodeId::new(0),
         );
         let e = method_call(&mut ctx, &recv, "inc", &[], sp());
-        let HirExprKind::Call { target, .. } = e.kind else {
+        let HirExprKind::Call(c) = e.kind else {
             panic!();
         };
-        let HirCallTarget::Method { class, method } = target else {
+        let HirCallTarget::Method { class, method } = c.target else {
             panic!("expected Method target");
         };
         assert_eq!(class, counter_id);

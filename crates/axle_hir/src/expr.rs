@@ -114,10 +114,7 @@ pub enum HirExprKind {
     // === Calls ===
     /// Target already resolved by sema — codegen does no additional
     /// name lookup.
-    Call {
-        target: HirCallTarget,
-        args: Vec<HirExpr>,
-    },
+    Call(HirCallExpr),
 
     // === Allocation (storage chosen by sema / pass5) ===
     /// Allocate on the stack (alloca). Dropped at function return.
@@ -136,10 +133,7 @@ pub enum HirExprKind {
         count: Box<HirExpr>,
     },
     /// Struct literal: `StructName { field: value, … }`.
-    StructInit {
-        ty: TypeId,
-        fields: Vec<HirFieldInit>,
-    },
+    StructInit(HirStructInit),
     /// `[a, b, c]` array literal.
     ArrayInit(Vec<HirExpr>),
     /// `(a, b)` tuple literal.
@@ -152,24 +146,14 @@ pub enum HirExprKind {
     Match(HirMatch),
 
     // === Assignment (also expression position) ===
-    Assign {
-        target: HirLValue,
-        value: Box<HirExpr>,
-    },
+    Assign(HirAssignExpr),
     /// Compound `x += 1`. The arithmetic family is fixed: `op` is
     /// one of `ArithOp` but sema has classified the operand types to
     /// guarantee the arithmetic interpretation (string compound
     /// assignment doesn't exist in Axle).
-    Compound {
-        op: ArithOp,
-        target: HirLValue,
-        value: Box<HirExpr>,
-    },
+    Compound(HirCompoundExpr),
     /// `x++`, `x--`, `++x`, `--x`.
-    IncDec {
-        target: HirLValue,
-        op: IncDecOp,
-    },
+    IncDec(HirIncDecExpr),
 
     // === Memory ===
     Deref(Box<HirExpr>),
@@ -308,6 +292,43 @@ pub struct HirConditional {
 pub struct HirMatch {
     pub scrutinee: Box<HirExpr>,
     pub arms: Vec<HirMatchArm>,
+}
+
+/// Call payload. `target` is already resolved by sema; codegen does no
+/// additional name lookup (audit V4 §15.5).
+#[derive(Debug, Clone)]
+pub struct HirCallExpr {
+    pub target: HirCallTarget,
+    pub args: Vec<HirExpr>,
+}
+
+/// Struct literal payload — `StructName { field: value, … }`.
+#[derive(Debug, Clone)]
+pub struct HirStructInit {
+    pub ty: TypeId,
+    pub fields: Vec<HirFieldInit>,
+}
+
+/// Assignment payload — `target = value`.
+#[derive(Debug, Clone)]
+pub struct HirAssignExpr {
+    pub target: HirLValue,
+    pub value: Box<HirExpr>,
+}
+
+/// Compound assignment payload — `target <op>= value`.
+#[derive(Debug, Clone)]
+pub struct HirCompoundExpr {
+    pub op: ArithOp,
+    pub target: HirLValue,
+    pub value: Box<HirExpr>,
+}
+
+/// Increment / decrement payload — `x++`, `x--`, `++x`, `--x`.
+#[derive(Debug, Clone)]
+pub struct HirIncDecExpr {
+    pub target: HirLValue,
+    pub op: IncDecOp,
 }
 
 /// Which callable a `Call` resolves to.
