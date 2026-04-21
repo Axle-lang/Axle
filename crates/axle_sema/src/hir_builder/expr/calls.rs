@@ -102,9 +102,7 @@ pub fn method_call(
         None => {
             let recv_ty = format!("{:?}", receiver.ty);
             ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
-            for a in args {
-                let _ = convert_expression(ctx, a);
-            }
+            ctx.walk_args_for_errors(args);
             return ctx.make_error(span, HirType::Unit);
         }
     };
