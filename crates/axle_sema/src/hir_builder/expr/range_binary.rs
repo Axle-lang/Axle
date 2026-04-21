@@ -6,7 +6,7 @@
 
 use super::super::ctx::SemaCtx;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirRangeBinary, HirType};
 
 pub fn check(
     ctx: &mut SemaCtx,
@@ -16,11 +16,11 @@ pub fn check(
     span: Span,
 ) -> HirExpr {
     let ty = HirType::Range(Box::new(lo.ty.clone()));
-    ctx.make_expr(span, ty, HirExprKind::RangeBinary {
+    ctx.make_expr(span, ty, HirExprKind::RangeBinary(HirRangeBinary {
         inclusive,
         lo: Box::new(lo),
         hi: Box::new(hi),
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -41,10 +41,10 @@ mod tests {
         assert_eq!(e.ty, HirType::Range(Box::new(HirType::I32)));
         assert!(matches!(
             e.kind,
-            HirExprKind::RangeBinary {
+            HirExprKind::RangeBinary(HirRangeBinary {
                 inclusive: false,
                 ..
-            }
+            })
         ));
     }
 
@@ -56,10 +56,10 @@ mod tests {
         let e = check(&mut ctx, true, lo, hi, sp());
         assert!(matches!(
             e.kind,
-            HirExprKind::RangeBinary {
+            HirExprKind::RangeBinary(HirRangeBinary {
                 inclusive: true,
                 ..
-            }
+            })
         ));
     }
 }

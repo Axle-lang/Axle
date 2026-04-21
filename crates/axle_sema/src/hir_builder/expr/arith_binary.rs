@@ -7,7 +7,7 @@
 
 use super::super::ctx::SemaCtx;
 use axle_common::Span;
-use axle_hir::{ArithOp, HirExpr, HirExprKind};
+use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind};
 
 pub fn check(
     ctx: &mut SemaCtx,
@@ -17,11 +17,11 @@ pub fn check(
     span: Span,
 ) -> HirExpr {
     let ty = lhs.ty.clone();
-    ctx.make_expr(span, ty, HirExprKind::ArithBinary {
+    ctx.make_expr(span, ty, HirExprKind::ArithBinary(HirArithBinary {
         op,
         lhs: Box::new(lhs),
         rhs: Box::new(rhs),
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -43,10 +43,10 @@ mod tests {
         assert_eq!(e.ty, HirType::I32);
         assert!(matches!(
             e.kind,
-            HirExprKind::ArithBinary {
+            HirExprKind::ArithBinary(HirArithBinary {
                 op: ArithOp::Add,
                 ..
-            }
+            })
         ));
     }
 }

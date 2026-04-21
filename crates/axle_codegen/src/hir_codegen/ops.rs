@@ -207,11 +207,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::ArithBinary {
+            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
                 op: ArithOp::Add,
                 lhs: Box::new(int_lit(2)),
                 rhs: Box::new(int_lit(3)),
-            },
+            }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());
         let mut hir = HirProgram::new();
@@ -227,11 +227,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::CmpBinary {
+            HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
                 op: CmpOp::Less,
                 lhs: Box::new(int_lit(1)),
                 rhs: Box::new(int_lit(2)),
-            },
+            }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(cmp)), Span::dummy());
         let mut hir = HirProgram::new();
@@ -247,11 +247,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::BitBinary {
+            HirExprKind::BitBinary(axle_hir::HirBitBinary {
                 op: axle_hir::BitOp::Xor,
                 lhs: Box::new(int_lit(0xff)),
                 rhs: Box::new(int_lit(0x0f)),
-            },
+            }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(xor)), Span::dummy());
         let mut hir = HirProgram::new();

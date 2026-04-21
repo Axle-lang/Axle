@@ -100,33 +100,13 @@ pub enum HirExprKind {
     This,
 
     // === Operators (partitioned by family) ===
-    ArithBinary {
-        op: ArithOp,
-        lhs: Box<HirExpr>,
-        rhs: Box<HirExpr>,
-    },
-    CmpBinary {
-        op: CmpOp,
-        lhs: Box<HirExpr>,
-        rhs: Box<HirExpr>,
-    },
+    ArithBinary(HirArithBinary),
+    CmpBinary(HirCmpBinary),
     /// Short-circuit `&&` / `||`. Kept separate because codegen must
     /// emit branching, unlike the eager `BitBinary`.
-    LogicBinary {
-        op: LogicOp,
-        lhs: Box<HirExpr>,
-        rhs: Box<HirExpr>,
-    },
-    BitBinary {
-        op: BitOp,
-        lhs: Box<HirExpr>,
-        rhs: Box<HirExpr>,
-    },
-    RangeBinary {
-        inclusive: bool,
-        lo: Box<HirExpr>,
-        hi: Box<HirExpr>,
-    },
+    LogicBinary(HirLogicBinary),
+    BitBinary(HirBitBinary),
+    RangeBinary(HirRangeBinary),
     /// First-class concatenation of `String`-typed parts. Replaces the
     /// AST's `Binary(Add, String, …)` overload and absorbs
     /// `StringInterpolation`.
@@ -274,6 +254,46 @@ pub struct HirArenaAllocation {
     pub ty: TypeId,
     pub args: Vec<HirExpr>,
     pub arena: ArenaId,
+}
+
+/// Eager arithmetic binary operator payload.
+#[derive(Debug, Clone)]
+pub struct HirArithBinary {
+    pub op: ArithOp,
+    pub lhs: Box<HirExpr>,
+    pub rhs: Box<HirExpr>,
+}
+
+/// Comparison binary operator payload.
+#[derive(Debug, Clone)]
+pub struct HirCmpBinary {
+    pub op: CmpOp,
+    pub lhs: Box<HirExpr>,
+    pub rhs: Box<HirExpr>,
+}
+
+/// Short-circuit logical binary operator payload (`&&` / `||`).
+#[derive(Debug, Clone)]
+pub struct HirLogicBinary {
+    pub op: LogicOp,
+    pub lhs: Box<HirExpr>,
+    pub rhs: Box<HirExpr>,
+}
+
+/// Bit-wise binary operator payload.
+#[derive(Debug, Clone)]
+pub struct HirBitBinary {
+    pub op: BitOp,
+    pub lhs: Box<HirExpr>,
+    pub rhs: Box<HirExpr>,
+}
+
+/// Range expression payload — `lo..hi` or `lo..=hi`.
+#[derive(Debug, Clone)]
+pub struct HirRangeBinary {
+    pub inclusive: bool,
+    pub lo: Box<HirExpr>,
+    pub hi: Box<HirExpr>,
 }
 
 /// Which callable a `Call` resolves to.

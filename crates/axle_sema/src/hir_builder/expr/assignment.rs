@@ -14,7 +14,7 @@ use super::lvalue;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{ArithOp, BitOp, HirExpr, HirExprKind, HirLValue, HirType, IncDecOp};
+use axle_hir::{ArithOp, BitOp, HirBitBinary, HirExpr, HirExprKind, HirLValue, HirType, IncDecOp};
 
 pub fn assign(
     ctx: &mut SemaCtx,
@@ -56,11 +56,11 @@ pub fn compound(
         // version of the target; re-convert by hand.
         let target_expr = convert_expression(ctx, target);
         let ty = target_expr.ty.clone();
-        let bit_binop = ctx.make_expr(span, ty.clone(), HirExprKind::BitBinary {
+        let bit_binop = ctx.make_expr(span, ty.clone(), HirExprKind::BitBinary(HirBitBinary {
             op: bit,
             lhs: Box::new(target_expr),
             rhs: Box::new(rhs),
-        });
+        }));
         return ctx.make_expr(span, ty, HirExprKind::Assign {
             target: lv,
             value: Box::new(bit_binop),
@@ -179,7 +179,7 @@ mod tests {
         let HirExprKind::Assign { value, .. } = e.kind else {
             panic!("expected desugared Assign");
         };
-        assert!(matches!(value.kind, HirExprKind::BitBinary { op: BitOp::Or, .. }));
+        assert!(matches!(value.kind, HirExprKind::BitBinary(HirBitBinary { op: BitOp::Or, .. })));
     }
 
     #[test]

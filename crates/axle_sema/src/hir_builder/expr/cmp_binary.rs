@@ -7,7 +7,7 @@
 
 use super::super::ctx::SemaCtx;
 use axle_common::Span;
-use axle_hir::{CmpOp, HirExpr, HirExprKind, HirType};
+use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType};
 
 pub fn equality(
     ctx: &mut SemaCtx,
@@ -36,11 +36,11 @@ fn build(
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
-    ctx.make_expr(span, HirType::Bool, HirExprKind::CmpBinary {
+    ctx.make_expr(span, HirType::Bool, HirExprKind::CmpBinary(HirCmpBinary {
         op,
         lhs: Box::new(lhs),
         rhs: Box::new(rhs),
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -61,10 +61,10 @@ mod tests {
         assert_eq!(e.ty, HirType::Bool);
         assert!(matches!(
             e.kind,
-            HirExprKind::CmpBinary {
+            HirExprKind::CmpBinary(HirCmpBinary {
                 op: CmpOp::Less,
                 ..
-            }
+            })
         ));
     }
 }

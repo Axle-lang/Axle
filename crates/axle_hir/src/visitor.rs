@@ -238,16 +238,25 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
             v.visit_expr(receiver);
             v.visit_expr(idx);
         }
-        HirExprKind::ArithBinary { lhs, rhs, .. }
-        | HirExprKind::CmpBinary { lhs, rhs, .. }
-        | HirExprKind::LogicBinary { lhs, rhs, .. }
-        | HirExprKind::BitBinary { lhs, rhs, .. } => {
-            v.visit_expr(lhs);
-            v.visit_expr(rhs);
+        HirExprKind::ArithBinary(b) => {
+            v.visit_expr(&b.lhs);
+            v.visit_expr(&b.rhs);
         }
-        HirExprKind::RangeBinary { lo, hi, .. } => {
-            v.visit_expr(lo);
-            v.visit_expr(hi);
+        HirExprKind::CmpBinary(b) => {
+            v.visit_expr(&b.lhs);
+            v.visit_expr(&b.rhs);
+        }
+        HirExprKind::LogicBinary(b) => {
+            v.visit_expr(&b.lhs);
+            v.visit_expr(&b.rhs);
+        }
+        HirExprKind::BitBinary(b) => {
+            v.visit_expr(&b.lhs);
+            v.visit_expr(&b.rhs);
+        }
+        HirExprKind::RangeBinary(r) => {
+            v.visit_expr(&r.lo);
+            v.visit_expr(&r.hi);
         }
         HirExprKind::StringConcat { parts } => {
             for p in parts {
@@ -588,16 +597,25 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
             v.visit_expr(receiver);
             v.visit_expr(idx);
         }
-        HirExprKind::ArithBinary { lhs, rhs, .. }
-        | HirExprKind::CmpBinary { lhs, rhs, .. }
-        | HirExprKind::LogicBinary { lhs, rhs, .. }
-        | HirExprKind::BitBinary { lhs, rhs, .. } => {
-            v.visit_expr(lhs);
-            v.visit_expr(rhs);
+        HirExprKind::ArithBinary(b) => {
+            v.visit_expr(&mut b.lhs);
+            v.visit_expr(&mut b.rhs);
         }
-        HirExprKind::RangeBinary { lo, hi, .. } => {
-            v.visit_expr(lo);
-            v.visit_expr(hi);
+        HirExprKind::CmpBinary(b) => {
+            v.visit_expr(&mut b.lhs);
+            v.visit_expr(&mut b.rhs);
+        }
+        HirExprKind::LogicBinary(b) => {
+            v.visit_expr(&mut b.lhs);
+            v.visit_expr(&mut b.rhs);
+        }
+        HirExprKind::BitBinary(b) => {
+            v.visit_expr(&mut b.lhs);
+            v.visit_expr(&mut b.rhs);
+        }
+        HirExprKind::RangeBinary(r) => {
+            v.visit_expr(&mut r.lo);
+            v.visit_expr(&mut r.hi);
         }
         HirExprKind::StringConcat { parts } => {
             for p in parts {
@@ -762,11 +780,11 @@ mod tests {
             HirNodeId::new(2),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::ArithBinary {
+            HirExprKind::ArithBinary(crate::expr::HirArithBinary {
                 op: crate::ops::ArithOp::Add,
                 lhs: Box::new(one),
                 rhs: Box::new(two),
-            },
+            }),
         );
 
         let mut c = IntCounter::default();

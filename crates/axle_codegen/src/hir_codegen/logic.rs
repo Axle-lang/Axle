@@ -102,11 +102,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::LogicBinary {
+            HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
                 op: LogicOp::And,
                 lhs: Box::new(bool_lit(true)),
                 rhs: Box::new(bool_lit(false)),
-            },
+            }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(and)), Span::dummy());
         let f = HirFunction {
@@ -134,11 +134,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Bool,
-            HirExprKind::LogicBinary {
+            HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
                 op: LogicOp::Or,
                 lhs: Box::new(bool_lit(false)),
                 rhs: Box::new(bool_lit(true)),
-            },
+            }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(or)), Span::dummy());
         let f = HirFunction {

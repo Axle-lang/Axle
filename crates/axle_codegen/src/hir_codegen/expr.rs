@@ -41,13 +41,11 @@ pub(super) fn lower<'ctx>(
         HirExprKind::Local(id) => load_local(cg, id.0, &expr.ty),
         HirExprKind::Param(id) => load_param(cg, id.0, &expr.ty),
 
-        HirExprKind::ArithBinary { op, lhs, rhs } => {
-            super::ops::arith(cg, *op, lhs, rhs, &expr.ty)
-        }
-        HirExprKind::CmpBinary { op, lhs, rhs } => super::ops::cmp(cg, *op, lhs, rhs),
-        HirExprKind::BitBinary { op, lhs, rhs } => super::ops::bit(cg, *op, lhs, rhs),
+        HirExprKind::ArithBinary(b) => super::ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty),
+        HirExprKind::CmpBinary(b) => super::ops::cmp(cg, b.op, &b.lhs, &b.rhs),
+        HirExprKind::BitBinary(b) => super::ops::bit(cg, b.op, &b.lhs, &b.rhs),
         HirExprKind::Unary { op, operand } => super::ops::unary(cg, *op, operand, &expr.ty),
-        HirExprKind::LogicBinary { op, lhs, rhs } => super::logic::logic(cg, *op, lhs, rhs),
+        HirExprKind::LogicBinary(b) => super::logic::logic(cg, b.op, &b.lhs, &b.rhs),
 
         HirExprKind::Call { target, args } => super::calls::lower_call(cg, target, args, &expr.ty),
 
@@ -99,7 +97,7 @@ pub(super) fn lower<'ctx>(
         HirExprKind::RefcountInc(inner) => super::misc::refcount_inc(cg, inner),
         HirExprKind::RefcountDec(inner) => super::misc::refcount_dec(cg, inner),
 
-        HirExprKind::RangeBinary { lo, hi, .. } => super::misc::range_binary(cg, lo, hi),
+        HirExprKind::RangeBinary(r) => super::misc::range_binary(cg, &r.lo, &r.hi),
         HirExprKind::StringConcat { parts } => super::misc::string_concat(cg, parts),
 
         HirExprKind::Spawn(inner) => super::misc::spawn(cg, inner),

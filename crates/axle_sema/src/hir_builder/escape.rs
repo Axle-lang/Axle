@@ -246,16 +246,25 @@ fn collect_expr(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
             collect_expr(receiver, escaped);
             collect_expr(idx, escaped);
         }
-        HirExprKind::ArithBinary { lhs, rhs, .. }
-        | HirExprKind::CmpBinary { lhs, rhs, .. }
-        | HirExprKind::LogicBinary { lhs, rhs, .. }
-        | HirExprKind::BitBinary { lhs, rhs, .. } => {
-            collect_expr(lhs, escaped);
-            collect_expr(rhs, escaped);
+        HirExprKind::ArithBinary(b) => {
+            collect_expr(&b.lhs, escaped);
+            collect_expr(&b.rhs, escaped);
         }
-        HirExprKind::RangeBinary { lo, hi, .. } => {
-            collect_expr(lo, escaped);
-            collect_expr(hi, escaped);
+        HirExprKind::CmpBinary(b) => {
+            collect_expr(&b.lhs, escaped);
+            collect_expr(&b.rhs, escaped);
+        }
+        HirExprKind::LogicBinary(b) => {
+            collect_expr(&b.lhs, escaped);
+            collect_expr(&b.rhs, escaped);
+        }
+        HirExprKind::BitBinary(b) => {
+            collect_expr(&b.lhs, escaped);
+            collect_expr(&b.rhs, escaped);
+        }
+        HirExprKind::RangeBinary(r) => {
+            collect_expr(&r.lo, escaped);
+            collect_expr(&r.hi, escaped);
         }
         HirExprKind::StringConcat { parts } => {
             for p in parts {

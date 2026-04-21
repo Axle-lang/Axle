@@ -61,8 +61,9 @@ pub mod stdlib_metadata;
 
 // === Re-exports: new HIR ===
 pub use expr::{
-    HirAllocation, HirArenaAllocation, HirCallTarget, HirExpr, HirExprKind, HirFieldInit,
-    HirLValue, HirMatchArm, IncDecOp,
+    HirAllocation, HirArenaAllocation, HirArithBinary, HirBitBinary, HirCallTarget, HirCmpBinary,
+    HirExpr, HirExprKind, HirFieldInit, HirLValue, HirLogicBinary, HirMatchArm, HirRangeBinary,
+    IncDecOp,
 };
 pub use ids::{
     ArenaId, BuiltinId, FunctionId, HirNodeId, ImportId, LambdaId, LocalId, MethodId, ParamId,
