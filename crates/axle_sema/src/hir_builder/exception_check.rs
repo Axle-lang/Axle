@@ -15,7 +15,7 @@
 
 use crate::error::{ErrorCode, SemanticError};
 use axle_hir::{
-    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
+    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
     HirType, HirTypeDef, TypeId,
 };
 use std::collections::HashSet;

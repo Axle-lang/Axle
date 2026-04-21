@@ -22,8 +22,10 @@ use axle_ast::Expression as AstExpression;
 use axle_common::Span;
 use axle_hir::{
     naming, ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirFieldInit,
-    HirStructInit, HirType, TypeId,
+    HirStructInit, HirType,
 };
+#[cfg(test)]
+use axle_hir::TypeId;
 
 /// `new ClassName(args)` → heap-allocated object with a known type.
 pub fn new_expr(

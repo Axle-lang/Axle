@@ -95,12 +95,12 @@ fn hir_assignable(from: &HirType, to: &HirType) -> bool {
         return true;
     }
     match (from, to) {
-        // Integer widening within the integer family only — a
-        // float literal must not silently truncate into an int slot
-        // (legacy test_float_no_implicit_to_int).
-        (a, b) if a.is_integer() && b.is_integer() => true,
-        // Float↔float freely; no int↔float implicit conversion.
-        (a, b) if a.is_float() && b.is_float() => true,
+        // Integer widening only (source width ≤ target width).
+        // Narrowing needs an explicit `as` cast (legacy
+        // test_numeric_type_promotion_i8_to_i16_ok).
+        (a, b) if a.is_integer() && b.is_integer() => int_width(a) <= int_width(b),
+        // Float widening — f32 → f64 OK, f64 → f32 not.
+        (HirType::F32, HirType::F64) | (HirType::F64, HirType::F64) | (HirType::F32, HirType::F32) => true,
         (HirType::HeapOwned(a), b) if a.as_ref() == b => true,
         (a, HirType::HeapOwned(b)) if a == b.as_ref() => true,
         (HirType::HeapShared(a), b) if a.as_ref() == b => true,
@@ -109,8 +109,29 @@ fn hir_assignable(from: &HirType, to: &HirType) -> bool {
         (HirType::HeapOwned(a), HirType::HeapOwned(b)) => hir_assignable(a, b),
         (HirType::HeapShared(a), HirType::HeapShared(b)) => hir_assignable(a, b),
         (HirType::Borrow(a), HirType::Borrow(b)) => hir_assignable(a, b),
-        (HirType::Unit, _) | (_, HirType::Unit) => true,
+        // Array{Static(N)} flows freely into Array{Dynamic}, and the
+        // element types must be assignable. Lets `[1, 2, 3]` with
+        // Static(3) init satisfy a declared `Array<i32>` slot.
+        (
+            HirType::Array { elem: a, .. },
+            HirType::Array { elem: b, .. },
+        ) => hir_assignable(a, b),
+        // `null` (Nullable(Unit)) is assignable to any nullable /
+        // user / pointer slot.
+        (HirType::Nullable(_), _) => true,
+        // Unit only escapes on the source side ("already errored").
+        (HirType::Unit, _) => true,
         _ => false,
+    }
+}
+
+fn int_width(ty: &HirType) -> u8 {
+    match ty {
+        HirType::I8 => 8,
+        HirType::I16 => 16,
+        HirType::I32 => 32,
+        HirType::I64 => 64,
+        _ => 0,
     }
 }
 

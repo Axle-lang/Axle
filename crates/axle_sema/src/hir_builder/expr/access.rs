@@ -13,7 +13,7 @@ use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{HirAwait, HirExpr, HirExprKind, HirFieldExpr, HirType, ParamId, TypeId};
+use axle_hir::{HirAwait, HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
 
 pub fn field_access(
     ctx: &mut SemaCtx,

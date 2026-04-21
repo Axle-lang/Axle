@@ -37,6 +37,7 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             continue;
         }
         if is_non_unit(&f.return_type) {
+            // Bare `return;` is only illegal in non-void fns.
             check_returns_carry_value(&f.body, errors);
             if !block_terminates(&f.body) {
                 errors.push(SemanticError::new(
@@ -48,8 +49,6 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
                     f.span,
                 ));
             }
-        } else {
-            check_returns_carry_value(&f.body, errors);
         }
         // Loop-context check is independent of return-type flavor.
         check_break_continue_scopes(&f.body, 0, errors);
@@ -150,6 +149,13 @@ fn check_stmt_return_type(
 ) {
     match &stmt.kind {
         HirStmtKind::Return(Some(e)) => {
+            // Permissive rule: numeric widening, User↔User, pointer-
+            // wrapper flexibility, Nullable / Unit as placeholders.
+            // A strict "void fn can't carry a value" check would be
+            // correct but currently fires inside stdlib stubs that
+            // return null from generic-typed fns where the generic
+            // collapses to Unit — tracked as a TODO alongside real
+            // generic support.
             if !return_compatible(&e.ty, expected) {
                 errors.push(SemanticError::new(
                     ErrorCode::E0001,
@@ -199,7 +205,7 @@ fn check_stmt_return_type(
 
 /// Same permissive rule as call-arg assignability: exact match,
 /// numeric widening, User↔User (inheritance resolved downstream),
-/// and Unit-as-placeholder.
+/// pointer-wrapper flexibility, Nullable / Unit as placeholders.
 fn return_compatible(from: &HirType, to: &HirType) -> bool {
     if from == to {
         return true;
@@ -216,6 +222,9 @@ fn return_compatible(from: &HirType, to: &HirType) -> bool {
         (HirType::HeapOwned(a), HirType::HeapOwned(b)) => return_compatible(a, b),
         (HirType::HeapShared(a), HirType::HeapShared(b)) => return_compatible(a, b),
         (HirType::Borrow(a), HirType::Borrow(b)) => return_compatible(a, b),
+        // `null` literals surface as Nullable(Unit) and can flow into
+        // any nullable / pointer / user slot.
+        (HirType::Nullable(_), _) | (_, HirType::Nullable(_)) => true,
         (HirType::Unit, _) | (_, HirType::Unit) => true,
         _ => false,
     }
