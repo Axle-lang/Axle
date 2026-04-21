@@ -16,7 +16,7 @@ use super::super::scope::SymbolKind;
 use super::access::self_field_ref;
 use crate::error::SemanticError;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType};
 
 pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
     // Audit AXLE_STDLIB_REFONTE.md §12.5. `__`-prefixed identifiers
@@ -70,11 +70,11 @@ fn try_resolve_as_self_field(
     span: Span,
 ) -> Option<HirExpr> {
     let r = self_field_ref(ctx, name, span)?;
-    Some(ctx.make_expr(span, r.field_ty, HirExprKind::Field {
+    Some(ctx.make_expr(span, r.field_ty, HirExprKind::Field(HirFieldExpr {
         receiver: Box::new(r.receiver),
         index: r.index,
         origin: r.class_id,
-    }))
+    })))
 }
 
 #[cfg(test)]

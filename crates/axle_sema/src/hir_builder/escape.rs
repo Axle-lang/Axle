@@ -225,14 +225,13 @@ fn collect_expr(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
             mark_if_heap(inner, escaped);
             collect_expr(inner, escaped);
         }
-        HirExprKind::Ternary { cond, then_expr, else_expr }
-        | HirExprKind::If { cond, then_expr, else_expr } => {
-            collect_expr(cond, escaped);
+        HirExprKind::Ternary(c) | HirExprKind::If(c) => {
+            collect_expr(&c.cond, escaped);
             // Both branches contribute the expression's value — mark conservatively.
-            mark_if_heap(then_expr, escaped);
-            mark_if_heap(else_expr, escaped);
-            collect_expr(then_expr, escaped);
-            collect_expr(else_expr, escaped);
+            mark_if_heap(&c.then_expr, escaped);
+            mark_if_heap(&c.else_expr, escaped);
+            collect_expr(&c.then_expr, escaped);
+            collect_expr(&c.else_expr, escaped);
         }
         // Transparent wrappers — propagate but don't themselves mark.
         HirExprKind::Cast { expr: inner, .. }
@@ -241,10 +240,10 @@ fn collect_expr(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
         | HirExprKind::AddrOf(inner)
         | HirExprKind::RefcountInc(inner)
         | HirExprKind::RefcountDec(inner) => collect_expr(inner, escaped),
-        HirExprKind::Field { receiver, .. } => collect_expr(receiver, escaped),
-        HirExprKind::Index { receiver, idx } => {
-            collect_expr(receiver, escaped);
-            collect_expr(idx, escaped);
+        HirExprKind::Field(f) => collect_expr(&f.receiver, escaped),
+        HirExprKind::Index(i) => {
+            collect_expr(&i.receiver, escaped);
+            collect_expr(&i.idx, escaped);
         }
         HirExprKind::ArithBinary(b) => {
             collect_expr(&b.lhs, escaped);
@@ -279,9 +278,9 @@ fn collect_expr(expr: &HirExpr, escaped: &mut HashSet<HirNodeId>) {
                 collect_expr(t, escaped);
             }
         }
-        HirExprKind::Match { scrutinee, arms } => {
-            collect_expr(scrutinee, escaped);
-            for arm in arms {
+        HirExprKind::Match(m) => {
+            collect_expr(&m.scrutinee, escaped);
+            for arm in &m.arms {
                 if let Some(g) = &arm.guard {
                     collect_expr(g, escaped);
                 }

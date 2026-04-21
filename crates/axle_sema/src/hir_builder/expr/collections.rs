@@ -10,7 +10,7 @@ use super::super::ctx::SemaCtx;
 use super::convert_expression;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{ArraySize, HirExpr, HirExprKind, HirType};
+use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType};
 
 pub fn array_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     let hir_elems: Vec<HirExpr> = elements.iter().map(|e| convert_expression(ctx, e)).collect();
@@ -40,10 +40,10 @@ pub fn index_access(
     let receiver = convert_expression(ctx, object);
     let idx = convert_expression(ctx, index);
     let ty = peel_indexable(&receiver.ty);
-    ctx.make_expr(span, ty, HirExprKind::Index {
+    ctx.make_expr(span, ty, HirExprKind::Index(HirIndexExpr {
         receiver: Box::new(receiver),
         idx: Box::new(idx),
-    })
+    }))
 }
 
 /// Walk through pointer wrappers to find an indexable inner and
@@ -122,10 +122,10 @@ mod tests {
             HirType::Array { elem, .. } => (**elem).clone(),
             _ => HirType::Unit,
         };
-        let e = ctx.make_expr(sp(), elem_ty, HirExprKind::Index {
+        let e = ctx.make_expr(sp(), elem_ty, HirExprKind::Index(HirIndexExpr {
             receiver: Box::new(arr),
             idx: Box::new(idx),
-        });
+        }));
         assert_eq!(e.ty, HirType::I32);
     }
 }

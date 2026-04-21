@@ -81,16 +81,9 @@ pub enum HirExprKind {
     Param(ParamId),
     /// `receiver.field` where `field` is the i-th declared field of
     /// the class/struct whose id is `origin`.
-    Field {
-        receiver: Box<HirExpr>,
-        index: u32,
-        origin: TypeId,
-    },
+    Field(HirFieldExpr),
     /// `receiver[idx]` — array / pointer indexing.
-    Index {
-        receiver: Box<HirExpr>,
-        idx: Box<HirExpr>,
-    },
+    Index(HirIndexExpr),
     /// `Namespace::name` — enum variant or associated constant.
     ScopedPath {
         namespace: TypeId,
@@ -154,20 +147,9 @@ pub enum HirExprKind {
 
     // === Control flow as expression ===
     Block(Box<crate::stmt::HirBlock>),
-    If {
-        cond: Box<HirExpr>,
-        then_expr: Box<HirExpr>,
-        else_expr: Box<HirExpr>,
-    },
-    Ternary {
-        cond: Box<HirExpr>,
-        then_expr: Box<HirExpr>,
-        else_expr: Box<HirExpr>,
-    },
-    Match {
-        scrutinee: Box<HirExpr>,
-        arms: Vec<HirMatchArm>,
-    },
+    If(HirConditional),
+    Ternary(HirConditional),
+    Match(HirMatch),
 
     // === Assignment (also expression position) ===
     Assign {
@@ -294,6 +276,38 @@ pub struct HirRangeBinary {
     pub inclusive: bool,
     pub lo: Box<HirExpr>,
     pub hi: Box<HirExpr>,
+}
+
+/// Field access payload — `receiver.field` where `index` is the
+/// position of the field within the type identified by `origin`.
+#[derive(Debug, Clone)]
+pub struct HirFieldExpr {
+    pub receiver: Box<HirExpr>,
+    pub index: u32,
+    pub origin: TypeId,
+}
+
+/// Array / pointer index payload — `receiver[idx]`.
+#[derive(Debug, Clone)]
+pub struct HirIndexExpr {
+    pub receiver: Box<HirExpr>,
+    pub idx: Box<HirExpr>,
+}
+
+/// Payload shared by `If` and `Ternary` expressions — a condition plus
+/// two equal-typed branches.
+#[derive(Debug, Clone)]
+pub struct HirConditional {
+    pub cond: Box<HirExpr>,
+    pub then_expr: Box<HirExpr>,
+    pub else_expr: Box<HirExpr>,
+}
+
+/// `match scrutinee { arms… }` payload.
+#[derive(Debug, Clone)]
+pub struct HirMatch {
+    pub scrutinee: Box<HirExpr>,
+    pub arms: Vec<HirMatchArm>,
 }
 
 /// Which callable a `Call` resolves to.

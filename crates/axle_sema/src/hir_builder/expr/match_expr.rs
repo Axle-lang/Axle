@@ -12,7 +12,7 @@ use super::convert_expression;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirMatchArm, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirType};
 
 pub fn check(
     ctx: &mut SemaCtx,
@@ -34,10 +34,10 @@ pub fn check(
         .first()
         .map(|a| a.body.ty.clone())
         .unwrap_or(HirType::Unit);
-    ctx.make_expr(span, ty, HirExprKind::Match {
+    ctx.make_expr(span, ty, HirExprKind::Match(HirMatch {
         scrutinee: Box::new(scrutinee),
         arms: hir_arms,
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -65,10 +65,10 @@ mod tests {
         };
         let e = check(&mut ctx, &scrut, &[arm], sp());
         assert_eq!(e.ty, HirType::I32);
-        let HirExprKind::Match { arms, .. } = e.kind else {
+        let HirExprKind::Match(m) = e.kind else {
             panic!();
         };
-        assert_eq!(arms.len(), 1);
+        assert_eq!(m.arms.len(), 1);
     }
 
     #[test]

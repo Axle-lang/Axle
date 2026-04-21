@@ -148,11 +148,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Ternary {
+            HirExprKind::Ternary(axle_hir::HirConditional {
                 cond: Box::new(bool_lit(true)),
                 then_expr: Box::new(int(1)),
                 else_expr: Box::new(int(2)),
-            },
+            }),
         );
         let mut hir = HirProgram::new();
         hir.push_function(wrap(t, HirType::I32));
@@ -166,11 +166,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::If {
+            HirExprKind::If(axle_hir::HirConditional {
                 cond: Box::new(bool_lit(false)),
                 then_expr: Box::new(int(10)),
                 else_expr: Box::new(int(20)),
-            },
+            }),
         );
         let mut hir = HirProgram::new();
         hir.push_function(wrap(i, HirType::I32));

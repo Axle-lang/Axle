@@ -14,7 +14,7 @@ use super::convert_expression;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirConditional, HirExpr, HirExprKind, HirType};
 
 pub fn block_expr(ctx: &mut SemaCtx, body: &AstBlock, span: Span) -> HirExpr {
     let hb = block::convert(ctx, body);
@@ -41,11 +41,11 @@ pub fn ternary(
     let t = convert_expression(ctx, then_expr);
     let e = convert_expression(ctx, else_expr);
     let ty = t.ty.clone();
-    ctx.make_expr(span, ty, HirExprKind::Ternary {
+    ctx.make_expr(span, ty, HirExprKind::Ternary(HirConditional {
         cond: Box::new(cond),
         then_expr: Box::new(t),
         else_expr: Box::new(e),
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -88,6 +88,6 @@ mod tests {
         let mut ctx = SemaCtx::new();
         let e = ternary(&mut ctx, &bool_ast(true), &int(1), &int(2), sp());
         assert_eq!(e.ty, HirType::I32);
-        assert!(matches!(e.kind, HirExprKind::Ternary { .. }));
+        assert!(matches!(e.kind, HirExprKind::Ternary(_)));
     }
 }

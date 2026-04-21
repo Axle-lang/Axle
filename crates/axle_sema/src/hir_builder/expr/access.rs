@@ -13,7 +13,7 @@ use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType, ParamId, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, ParamId, TypeId};
 
 pub fn field_access(
     ctx: &mut SemaCtx,
@@ -64,11 +64,11 @@ pub fn field_access(
         }
     }
 
-    ctx.make_expr(span, ty, HirExprKind::Field {
+    ctx.make_expr(span, ty, HirExprKind::Field(HirFieldExpr {
         receiver: Box::new(receiver),
         index,
         origin: class_id,
-    })
+    }))
 }
 
 /// Audit §12.3 access rule. Today "same module" collapses to
@@ -240,11 +240,11 @@ mod tests {
         );
         let e = field_access(&mut ctx, &recv, "y", sp());
         assert_eq!(e.ty, HirType::I64);
-        let HirExprKind::Field { index, origin, .. } = e.kind else {
+        let HirExprKind::Field(f) = e.kind else {
             panic!();
         };
-        assert_eq!(index, 1);
-        assert_eq!(origin, point_id);
+        assert_eq!(f.index, 1);
+        assert_eq!(f.origin, point_id);
     }
 
     #[test]

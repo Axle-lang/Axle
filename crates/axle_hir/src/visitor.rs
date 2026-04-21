@@ -233,10 +233,10 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         | HirExprKind::Error => {}
 
         // Sub-expression holders.
-        HirExprKind::Field { receiver, .. } => v.visit_expr(receiver),
-        HirExprKind::Index { receiver, idx } => {
-            v.visit_expr(receiver);
-            v.visit_expr(idx);
+        HirExprKind::Field(f) => v.visit_expr(&f.receiver),
+        HirExprKind::Index(i) => {
+            v.visit_expr(&i.receiver);
+            v.visit_expr(&i.idx);
         }
         HirExprKind::ArithBinary(b) => {
             v.visit_expr(&b.lhs);
@@ -294,23 +294,14 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
             }
         }
         HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => v.visit_block(b),
-        HirExprKind::If {
-            cond,
-            then_expr,
-            else_expr,
+        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+            v.visit_expr(&c.cond);
+            v.visit_expr(&c.then_expr);
+            v.visit_expr(&c.else_expr);
         }
-        | HirExprKind::Ternary {
-            cond,
-            then_expr,
-            else_expr,
-        } => {
-            v.visit_expr(cond);
-            v.visit_expr(then_expr);
-            v.visit_expr(else_expr);
-        }
-        HirExprKind::Match { scrutinee, arms } => {
-            v.visit_expr(scrutinee);
-            for arm in arms {
+        HirExprKind::Match(m) => {
+            v.visit_expr(&m.scrutinee);
+            for arm in &m.arms {
                 v.visit_match_arm(arm);
             }
         }
@@ -592,10 +583,10 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         | HirExprKind::ScopedPath { .. }
         | HirExprKind::Error => {}
 
-        HirExprKind::Field { receiver, .. } => v.visit_expr(receiver),
-        HirExprKind::Index { receiver, idx } => {
-            v.visit_expr(receiver);
-            v.visit_expr(idx);
+        HirExprKind::Field(f) => v.visit_expr(&mut f.receiver),
+        HirExprKind::Index(i) => {
+            v.visit_expr(&mut i.receiver);
+            v.visit_expr(&mut i.idx);
         }
         HirExprKind::ArithBinary(b) => {
             v.visit_expr(&mut b.lhs);
@@ -653,23 +644,14 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
             }
         }
         HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => v.visit_block(b),
-        HirExprKind::If {
-            cond,
-            then_expr,
-            else_expr,
+        HirExprKind::If(c) | HirExprKind::Ternary(c) => {
+            v.visit_expr(&mut c.cond);
+            v.visit_expr(&mut c.then_expr);
+            v.visit_expr(&mut c.else_expr);
         }
-        | HirExprKind::Ternary {
-            cond,
-            then_expr,
-            else_expr,
-        } => {
-            v.visit_expr(cond);
-            v.visit_expr(then_expr);
-            v.visit_expr(else_expr);
-        }
-        HirExprKind::Match { scrutinee, arms } => {
-            v.visit_expr(scrutinee);
-            for arm in arms {
+        HirExprKind::Match(m) => {
+            v.visit_expr(&mut m.scrutinee);
+            for arm in m.arms.iter_mut() {
                 v.visit_match_arm(arm);
             }
         }

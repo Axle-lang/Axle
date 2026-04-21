@@ -59,16 +59,12 @@ pub(super) fn lower<'ctx>(
         HirExprKind::AddrOf(inner) => super::assignment::addr_of(cg, inner),
         HirExprKind::Deref(inner) => super::assignment::deref(cg, inner, &expr.ty),
 
-        HirExprKind::Ternary {
-            cond,
-            then_expr,
-            else_expr,
-        } => super::control::ternary(cg, cond, then_expr, else_expr, &expr.ty),
-        HirExprKind::If {
-            cond,
-            then_expr,
-            else_expr,
-        } => super::control::if_expr(cg, cond, then_expr, else_expr, &expr.ty),
+        HirExprKind::Ternary(c) => {
+            super::control::ternary(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
+        }
+        HirExprKind::If(c) => {
+            super::control::if_expr(cg, &c.cond, &c.then_expr, &c.else_expr, &expr.ty)
+        }
         HirExprKind::Block(b) => super::control::block_expr(cg, b),
 
         HirExprKind::Cast { expr: inner, to, kind } => {
@@ -79,11 +75,11 @@ pub(super) fn lower<'ctx>(
         HirExprKind::This => super::aggregates::this_expr(cg, &expr.ty),
         HirExprKind::ScopedPath { .. } => super::aggregates::scoped_path(cg),
 
-        HirExprKind::Field { receiver, index, origin } => {
-            super::mem::field(cg, receiver, *index, *origin, &expr.ty)
+        HirExprKind::Field(f) => {
+            super::mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty)
         }
-        HirExprKind::Index { receiver, idx } => {
-            super::mem::index(cg, receiver, idx, &expr.ty)
+        HirExprKind::Index(i) => {
+            super::mem::index(cg, &i.receiver, &i.idx, &expr.ty)
         }
         HirExprKind::StructInit { ty, fields } => {
             super::mem::struct_init(cg, *ty, fields)
@@ -108,8 +104,8 @@ pub(super) fn lower<'ctx>(
 
         HirExprKind::TypeCheck { .. } => super::misc::type_check(cg),
 
-        HirExprKind::Match { scrutinee, arms } => {
-            super::misc::match_expr(cg, scrutinee, arms, &expr.ty)
+        HirExprKind::Match(m) => {
+            super::misc::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty)
         }
 
         HirExprKind::Lambda(_) => super::misc::lambda(cg),

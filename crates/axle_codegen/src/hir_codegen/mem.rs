@@ -335,11 +335,11 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Field {
+            HirExprKind::Field(axle_hir::HirFieldExpr {
                 receiver: Box::new(init),
                 index: 0,
                 origin: point_id,
-            },
+            }),
         );
         let f = HirFunction {
             id: FunctionId::new(0),
