@@ -39,7 +39,7 @@ use crate::{
     SemanticError, SemanticResult, Symbol, SymbolKind, SymbolTable,
     TypedProgram,
 };
-use crate::ir::{CallGraph, FieldResolution, OwnershipMap};
+use crate::ir::{CallGraph, FieldResolution};
 use crate::analyzer::context::{ClassCtx, FunctionCtx, LoopCtx, ThrowCtx};
 use axle_ast::{AxleType, Mutability, Program};
 
@@ -74,8 +74,6 @@ pub struct Analyzer {
     pub(crate) call_graph: CallGraph,
     /// Field resolution populated during Pass 2 (one entry per FieldAccess NodeId).
     pub(crate) field_resolution: FieldResolution,
-    /// Ownership decisions populated during Pass 5.
-    pub(crate) ownership_map: OwnershipMap,
     /// Caller-supplied stdlib metadata (audit §6.4 / §10). When
     /// present, `collect_stdlib_import` uses its module list to
     /// validate `import X from "std/foo"` — no hardcoded module
@@ -115,7 +113,6 @@ impl Analyzer {
             class_ctx_stack: Vec::new(),
             call_graph: CallGraph::new(),
             field_resolution: FieldResolution::new(),
-            ownership_map: OwnershipMap::new(),
             stdlib_meta: None,
             is_stdlib_module: false,
         })
