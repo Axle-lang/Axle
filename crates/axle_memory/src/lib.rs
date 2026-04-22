@@ -20,8 +20,7 @@ pub mod error;
 pub use cfg::{BasicBlock, BlockId, CfgBuilder, CFG};
 pub use error::{SafetyError, SafetyResult};
 
-use axle_ast::FunctionDecl;
-use axle_sema::TypedProgram;
+use axle_ast::{FunctionDecl, Program};
 
 /// Memory safety analyzer.
 pub struct SafetyAnalyzer {
@@ -34,11 +33,15 @@ impl SafetyAnalyzer {
         Self { errors: Vec::new() }
     }
 
-    /// Analyze a typed program for safety violations.
+    /// Analyze a program for safety violations.
     ///
-    /// Returns `Ok(())` if all safety checks pass, or `Err(Vec<SafetyError>)` if violations found.
-    pub fn analyze(&mut self, typed: &TypedProgram) -> SafetyResult<()> {
-        for decl in &typed.program.declarations {
+    /// Audit v5 Phase M: takes `&Program` directly — the legacy
+    /// `TypedProgram` wrapper only ever re-exposed `typed.program`,
+    /// and every CFG pass below consumes AST nodes (not HIR).
+    /// Returns `Ok(())` if all safety checks pass, or
+    /// `Err(Vec<SafetyError>)` if violations are found.
+    pub fn analyze(&mut self, program: &Program) -> SafetyResult<()> {
+        for decl in &program.declarations {
             if let axle_ast::DeclarationKind::Function(func) = &decl.kind {
                 self.analyze_function(func);
             }

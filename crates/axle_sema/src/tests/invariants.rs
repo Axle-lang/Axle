@@ -10,15 +10,14 @@
 //! pass2/pass3 AST annotators.
 
 use super::analyze_code;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirStmtKind, HirType, TypedProgram};
+use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmtKind, HirType};
 
 // ─── HIR walker helpers (replace the legacy AST walker) ────────────────────
 
-fn find_hir_expr<'a, F>(tp: &'a TypedProgram, pred: &F) -> Option<&'a HirExpr>
+fn find_hir_expr<'a, F>(hir: &'a HirProgram, pred: &F) -> Option<&'a HirExpr>
 where
     F: Fn(&HirExpr) -> bool,
 {
-    let hir = tp.hir.as_ref()?;
     for f in &hir.functions {
         if let Some(e) = find_in_hir_block(&f.body, pred) {
             return Some(e);
@@ -94,15 +93,13 @@ where
 }
 
 // Collect every top-level let-initializer across all functions.
-fn collect_let_inits(tp: &TypedProgram) -> Vec<&HirExpr> {
+fn collect_let_inits(hir: &HirProgram) -> Vec<&HirExpr> {
     let mut out = Vec::new();
-    if let Some(hir) = tp.hir.as_ref() {
-        for f in &hir.functions {
-            for s in &f.body.stmts {
-                if let HirStmtKind::VariableDecl(v) = &s.kind {
-                    if let Some(init) = &v.init {
-                        out.push(init);
-                    }
+    for f in &hir.functions {
+        for s in &f.body.stmts {
+            if let HirStmtKind::VariableDecl(v) = &s.kind {
+                if let Some(init) = &v.init {
+                    out.push(init);
                 }
             }
         }

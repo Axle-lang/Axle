@@ -71,12 +71,9 @@ fn test_codegen_compile_pass_samples() {
                         match parser.parse_program() {
                             Ok(program) => {
                                 match analyze(&program) {
-                                    Ok(typed_program) => {
-                                        // Feed codegen the full TypedProgram so
-                                        // it consumes field_resolution and
-                                        // call_graph directly.
+                                    Ok(hir) => {
                                         match Compiler::new("sample")
-                                            .compile_to_ir(&typed_program)
+                                            .compile_hir_to_ir_str(&hir)
                                         {
                                             Ok(_) => {
                                                 println!("✓ {}", name);

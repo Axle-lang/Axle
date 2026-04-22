@@ -58,10 +58,9 @@ mod tests {
         let decl = Declaration::new(DeclarationKind::Function(func), sp(), NodeId::new(0));
         let program = axle_ast::Program::new(vec![decl], sp());
 
-        let typed = axle_sema::analyze(&program).expect("sema must succeed");
-        assert!(typed.hir.is_some(), "analyze must attach HIR");
+        let hir = axle_sema::analyze(&program).expect("sema must succeed");
         let ir = Compiler::new("hir_smoke")
-            .compile_hir_to_ir(&typed)
+            .compile_hir_to_ir_str(&hir)
             .expect("hir_codegen must produce IR");
         assert!(ir.contains("define"), "IR must define at least one function");
         assert!(ir.contains("@main"), "IR must contain main");

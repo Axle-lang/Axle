@@ -488,7 +488,9 @@ fn parse_axle_file(path: &Path) -> Result<Option<axle_hir::HirProgram>, String> 
         .map_err(|errs| format!("lex errors: {:?}", errs))?;
     let program = axle_parser::parse(tokens)
         .map_err(|errs| format!("parse errors: {:?}", errs))?;
-    let typed = axle_sema::analyze_stdlib_module(&program).map_err(|errs| {
+    // Audit v5 Phase M: `analyze_stdlib_module` now returns
+    // `HirProgram` directly (the `TypedProgram` wrapper was retired).
+    let hir = axle_sema::analyze_stdlib_module(&program).map_err(|errs| {
         let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
         format!(
             "sema errors ({} total, first {}):\n    {}",
@@ -497,9 +499,7 @@ fn parse_axle_file(path: &Path) -> Result<Option<axle_hir::HirProgram>, String> 
             preview.join("\n    "),
         )
     })?;
-    // sema always attaches HIR on a successful analyze; if it's
-    // missing that's a sema bug, not a user-facing error.
-    Ok(typed.hir)
+    Ok(Some(hir))
 }
 
 /// Audit §5.4 — scan a `native/*.rs` file for `#[axle_native]`

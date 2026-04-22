@@ -1,22 +1,20 @@
 //! The public `Compiler` builder — single entry point for running codegen.
 //!
-//! All paths consume HIR. Configuration is set via chainable `with_*` methods;
-//! the preferred entry points (audit V3 Phase 13) take `&HirProgram` directly:
+//! All paths consume HIR. Configuration is set via chainable `with_*`
+//! methods; entry points take `&HirProgram` directly:
 //!
-//! - [`Compiler::compile_hir_to_ir_str`] — `HirProgram` → LLVM IR text   ← preferred
-//! - [`Compiler::compile_hir_to_binary`] — `HirProgram` → native binary   ← preferred
+//! - [`Compiler::compile_hir_to_ir_str`] — `HirProgram` → LLVM IR text
+//! - [`Compiler::compile_hir_to_binary`] — `HirProgram` → native binary
 //! - [`Compiler::compile_hir_to_bitcode`] — `HirProgram` → LLVM bitcode
-//! - [`Compiler::link_with_stdlib`] — user HIR + stdlib bitcode → merged bitcode
+//! - [`Compiler::link_with_stdlib`] — user HIR + stdlib bitcode → merged
 //! - [`Compiler::merge_bitcodes`] — N bitcode blobs → 1
 //!
-//! The `TypedProgram`-based methods (`compile_to_ir`, `compile_to_binary`,
-//! `compile_hir_to_ir`) are transitional thin wrappers and will be removed
-//! once `TypedProgram.program` (the mutated AST clone) is dropped (Phase 13b).
+//! Audit v5 Phase M retired the transitional `TypedProgram`-based
+//! wrappers (`compile_to_ir`, `compile_to_binary`, `compile_hir_to_ir`).
 
 use crate::binary::module_to_binary;
 use crate::error::CodegenError;
 use crate::target::TargetSpec;
-use axle_hir::TypedProgram;
 use inkwell::context::Context;
 use std::path::Path;
 
@@ -62,44 +60,6 @@ impl Compiler {
                 message: format!("Failed to emit binary: {}", e),
             }]
         })
-    }
-
-    /// Transitional: compile via a [`TypedProgram`] wrapper.
-    ///
-    /// Extracts `typed.hir` and calls [`compile_hir_to_ir_str`]. New callers
-    /// should use `compile_hir_to_ir_str` directly.
-    pub fn compile_to_ir(&self, typed: &TypedProgram) -> Result<String, Vec<CodegenError>> {
-        let hir = typed.hir.as_ref().ok_or_else(|| {
-            vec![CodegenError::Internal {
-                message: "compile_to_ir called on TypedProgram without hir — \
-                          did sema::analyze succeed?"
-                    .into(),
-            }]
-        })?;
-        self.compile_hir_to_ir_str(hir)
-    }
-
-    /// Transitional: compile-to-IR via [`TypedProgram`]. Alias kept for
-    /// backwards compatibility; prefer [`compile_hir_to_ir_str`].
-    pub fn compile_hir_to_ir(&self, typed: &TypedProgram) -> Result<String, Vec<CodegenError>> {
-        self.compile_to_ir(typed)
-    }
-
-    /// Transitional: compile-to-binary via [`TypedProgram`]; prefer
-    /// [`compile_hir_to_binary`].
-    pub fn compile_to_binary(
-        &self,
-        typed: &TypedProgram,
-        output: &Path,
-    ) -> Result<(), Vec<CodegenError>> {
-        let hir = typed.hir.as_ref().ok_or_else(|| {
-            vec![CodegenError::Internal {
-                message: "compile_to_binary called on TypedProgram without hir — \
-                          did sema::analyze succeed?"
-                    .into(),
-            }]
-        })?;
-        self.compile_hir_to_binary(hir, output)
     }
 
     /// Compile an [`axle_hir::HirProgram`] straight to LLVM bitcode.

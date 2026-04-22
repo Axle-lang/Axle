@@ -93,50 +93,19 @@ pub use visitor::{
     HirVisitMut,
 };
 
-// === Re-exports: legacy sema-internal types (not part of TypedProgram) ===
+// === Re-exports: legacy sema-internal types ===
 pub use call_graph::{CallGraph, ResolvedCallTarget};
 pub use field_resolution::{FieldResolution, ResolvedField};
 pub use ownership_map::{OwnershipMap, Storage};
 
-use axle_ast::Program;
-
-/// Type-annotated program bundle produced by `axle_sema::analyze`.
-///
-/// - `program` — the AST with `Expression.resolved_type` populated.
-///   Still consumed by `axle_memory::SafetyAnalyzer`.
-/// - `hir` — HIR produced by the HIR builder; `None` only if the builder
-///   errored (rare: the builder's errors are currently dropped by `analyze`,
-///   so `None` means an internal panic or a program the builder can't
-///   handle yet).
-#[derive(Debug, Clone)]
-pub struct TypedProgram {
-    pub program: Program,
-    pub hir: Option<HirProgram>,
-}
-
-impl TypedProgram {
-    pub fn new(program: Program) -> Self {
-        Self { program, hir: None }
-    }
-
-    /// Attach a freshly-built `HirProgram` to this `TypedProgram`.
-    pub fn with_hir(mut self, hir: HirProgram) -> Self {
-        self.hir = Some(hir);
-        self
-    }
-}
+// `TypedProgram` retired by audit v5 Phase M — `axle_sema::analyze`
+// now returns `HirProgram` directly and `axle_memory::SafetyAnalyzer`
+// consumes the AST `Program` directly.
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use axle_common::Span;
-
-    #[test]
-    fn typed_program_construction() {
-        let program = Program::empty(Span::dummy());
-        let tp = TypedProgram::new(program);
-        assert!(tp.hir.is_none());
-    }
 
     /// End-to-end construction of a minimal `HirProgram`:
     /// `fn main() { 42 }` as pure HIR.

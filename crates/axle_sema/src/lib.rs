@@ -16,7 +16,7 @@ pub mod types;
 mod tests;
 
 pub use axle_common::NodeId;
-pub use axle_hir::TypedProgram;
+pub use axle_hir::HirProgram;
 pub use error::{ErrorCode, SemanticError};
 pub use types::TypeChecker;
 
@@ -32,10 +32,11 @@ pub type SemanticResult<T> = Result<T, Vec<SemanticError>>;
 
 /// Analyze a user program with no stdlib metadata. Prefer
 /// [`analyze_with_stdlib`] when the caller owns the real
-/// `stdlib_meta.bin` blob.
-pub fn analyze(program: &Program) -> SemanticResult<TypedProgram> {
-    let hir = hir_builder::build_hir(program)?;
-    Ok(TypedProgram::new(program.clone()).with_hir(hir))
+/// `stdlib_meta.bin` blob. Audit v5 Phase M: returns `HirProgram`
+/// directly — the `TypedProgram` wrapper that used to bundle the AST
+/// with the HIR has been retired.
+pub fn analyze(program: &Program) -> SemanticResult<HirProgram> {
+    hir_builder::build_hir(program)
 }
 
 /// Analyze a program against the caller-supplied stdlib metadata
@@ -44,9 +45,8 @@ pub fn analyze(program: &Program) -> SemanticResult<TypedProgram> {
 pub fn analyze_with_stdlib(
     program: &Program,
     metadata: StdlibMetadata,
-) -> SemanticResult<TypedProgram> {
-    let hir = hir_builder::build_hir_with_stdlib(program, &metadata)?;
-    Ok(TypedProgram::new(program.clone()).with_hir(hir))
+) -> SemanticResult<HirProgram> {
+    hir_builder::build_hir_with_stdlib(program, &metadata)
 }
 
 /// Analyze a stdlib `.axle` source file. Behaves like [`analyze`]
@@ -54,7 +54,6 @@ pub fn analyze_with_stdlib(
 /// types (`IOException`, …) that are referenced in `throws` clauses
 /// but not declared in the same file. Call this from the
 /// `axle_stdlib` build script instead of [`analyze`].
-pub fn analyze_stdlib_module(program: &Program) -> SemanticResult<TypedProgram> {
-    let hir = hir_builder::build_hir_for_stdlib(program)?;
-    Ok(TypedProgram::new(program.clone()).with_hir(hir))
+pub fn analyze_stdlib_module(program: &Program) -> SemanticResult<HirProgram> {
+    hir_builder::build_hir_for_stdlib(program)
 }
