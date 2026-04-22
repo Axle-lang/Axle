@@ -18,6 +18,7 @@ mod tests;
 pub use axle_common::NodeId;
 pub use axle_hir::HirProgram;
 pub use error::{ErrorCode, SemanticError};
+pub use hir_builder::AnalyzeOptions;
 pub use types::TypeChecker;
 
 use axle_ast::Program;
@@ -56,4 +57,13 @@ pub fn analyze_with_stdlib(
 /// `axle_stdlib` build script instead of [`analyze`].
 pub fn analyze_stdlib_module(program: &Program) -> SemanticResult<HirProgram> {
     hir_builder::build_hir_for_stdlib(program)
+}
+
+/// Unified entry point — every other `analyze*` wrapper funnels
+/// here. Audit v5 Phase N / §15.5.
+pub fn analyze_with_opts(
+    program: &Program,
+    opts: AnalyzeOptions<'_>,
+) -> SemanticResult<HirProgram> {
+    hir_builder::build_hir_with_opts(program, opts)
 }

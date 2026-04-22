@@ -57,43 +57,69 @@ use axle_hir::{naming, FunctionId, HirProgram, HirTypeDef, TypeId};
 ///
 /// Errors accumulated in `ctx` become the `Err` variant; otherwise
 /// we hand back the populated program.
+/// Options controlling the HIR builder run. Audit v5 Phase N /
+/// §15.5: collapses the four previous `build_hir*` entry points
+/// (whose signatures only differed by two orthogonal flags) into a
+/// single [`build_hir`] + `AnalyzeOptions` form.
+#[derive(Default, Clone)]
+pub struct AnalyzeOptions<'a> {
+    /// Real stdlib metadata emitted by `axle_stdlib`'s build
+    /// pipeline, or `None` to use the empty fallback (tests /
+    /// early bring-up).
+    pub stdlib_meta: Option<&'a axle_hir::stdlib_metadata::StdlibMetadata>,
+    /// `true` when compiling a stdlib `.axle` source file.
+    /// Suppresses `E0014` for exception types like `IOException`
+    /// that are referenced in `throws` clauses but not declared as
+    /// classes in the same file.
+    pub is_stdlib_module: bool,
+}
+
+impl<'a> AnalyzeOptions<'a> {
+    pub fn with_stdlib(meta: &'a axle_hir::stdlib_metadata::StdlibMetadata) -> Self {
+        Self {
+            stdlib_meta: Some(meta),
+            is_stdlib_module: false,
+        }
+    }
+
+    pub fn for_stdlib_module() -> Self {
+        Self {
+            stdlib_meta: None,
+            is_stdlib_module: true,
+        }
+    }
+}
+
 pub fn build_hir(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
-    build_with_ctx(ast, SemaCtx::new())
+    build_hir_with_opts(ast, AnalyzeOptions::default())
 }
 
 /// Variant of [`build_hir`] that feeds a real
-/// `axle_hir::stdlib_metadata::StdlibMetadata` into `SemaCtx`
-/// instead of the inline fallback. Used by the CLI once it
-/// loads the real `stdlib_meta.bin` emitted by the stdlib's
-/// build pipeline (audit §6.4).
-///
-/// Takes `&StdlibMetadata` so callers do not need to pre-clone when
-/// they also store the metadata elsewhere (audit V3 Phase 10).
+/// `axle_hir::stdlib_metadata::StdlibMetadata` into `SemaCtx`. Used
+/// by the CLI once it loads the real `stdlib_meta.bin` (audit §6.4).
 pub fn build_hir_with_stdlib(
     ast: &Program,
     metadata: &axle_hir::stdlib_metadata::StdlibMetadata,
 ) -> Result<HirProgram, Vec<SemanticError>> {
-    build_with_ctx(ast, SemaCtx::with_stdlib_metadata(metadata.clone()))
+    build_hir_with_opts(ast, AnalyzeOptions::with_stdlib(metadata))
 }
 
-/// Variant of [`build_hir`] used when compiling a stdlib `.axle` source.
-/// Sets `is_stdlib_module = true` in the `SemaCtx` so E0014 is not emitted
-/// for exception types like `IOException` that are "implicit" in stdlib
-/// (referenced in `throws` clauses but not declared as classes in the same file).
+/// Variant of [`build_hir`] used when compiling a stdlib `.axle`
+/// source. Sets `is_stdlib_module = true` in the `SemaCtx`.
 pub fn build_hir_for_stdlib(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
-    let mut ctx = SemaCtx::new();
-    ctx.is_stdlib_module = true;
-    build_with_ctx(ast, ctx)
+    build_hir_with_opts(ast, AnalyzeOptions::for_stdlib_module())
 }
 
-/// Combination of [`build_hir_for_stdlib`] and [`build_hir_with_stdlib`]:
-/// stdlib context + real `StdlibMetadata`.
-pub fn build_hir_for_stdlib_with_metadata(
+/// Unified entry point — every prior `build_hir*` funnels here.
+pub fn build_hir_with_opts(
     ast: &Program,
-    metadata: &axle_hir::stdlib_metadata::StdlibMetadata,
+    opts: AnalyzeOptions<'_>,
 ) -> Result<HirProgram, Vec<SemanticError>> {
-    let mut ctx = SemaCtx::with_stdlib_metadata(metadata.clone());
-    ctx.is_stdlib_module = true;
+    let mut ctx = match opts.stdlib_meta {
+        Some(m) => SemaCtx::with_stdlib_metadata(m.clone()),
+        None => SemaCtx::new(),
+    };
+    ctx.is_stdlib_module = opts.is_stdlib_module;
     build_with_ctx(ast, ctx)
 }
 
