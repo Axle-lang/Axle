@@ -1,8 +1,0 @@
-fn main() : void {
-    let t : boolean = true;
-    let f : boolean = false;
-
-    let and : boolean = t && f;
-    let or : boolean = t || f;
-    let not : boolean = !t;
-}

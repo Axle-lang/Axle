@@ -1,109 +1,56 @@
-# Axle Compiler Test Samples
+# Axle Compiler — Test Sample Corpus
 
-Unified test sample directory for the Axle compiler. All `.axle` files are written in TypeScript-like syntax with colon-separated type annotations.
+`.axle` source programs consumed by the integration test harnesses of
+`axle_lexer`, `axle_parser`, `axle_sema`, `axle_codegen`, and `axle_cli`.
 
-## Directory Structure
+## Layout
 
-### 01_basics/
-Fundamental language features:
-- `hello.axle` - Hello World program
-- `variables.axle` - Variable declarations (let, const)
-- `characters.axle` - Character literals
-- `booleans.axle` - Boolean values and operations
-- `primitive_literals.axle` - Number literals (decimal, hex, binary, octal, scientific)
-
-### 02_functions/
-Function declarations and calls:
-- `simple_function.axle` - Basic function definition and invocation
-- `function_params.axle` - Functions with parameters and return types
-
-### 03_arithmetic/
-Arithmetic and logical operations:
-- `operators.axle` - Basic arithmetic (+, -, *, /, %)
-- `comparison.axle` - Comparison operators (==, !=, <, <=, >, >=)
-- `bitwise.axle` - Bitwise operations (&, |, ^, ~, <<, >>)
-
-### 04_control_flow/
-Control flow structures:
-- `if_else.axle` - Conditional branching
-- `loops.axle` - while, for, do-while loops
-- `match.axle` - Pattern matching with match expressions
-
-### 05_types/
-Type system and complex types:
-- `arrays.axle` - Array declarations and access
-- `strings.axle` - String literals and interpolation
-- `pointers.axle` - Pointer types and dereferencing
-- `generics.axle` - Generic types and functions
-
-### 06_oop/
-Object-oriented programming:
-- `struct.axle` - Struct definitions and field access
-- `class.axle` - Class definitions and inheritance
-- `interface.axle` - Interface definitions and implementations
-- `enums.axle` - Enum types and pattern matching
-
-### 07_advanced/
-Advanced language features:
-- `exceptions.axle` - Exception handling (try/catch/throw)
-- `async_await.axle` - Asynchronous functions
-- `memory.axle` - Manual memory management (malloc/free)
-- `annotations.axle` - Annotations/attributes
-- `imports.axle` - Module imports
-- `complex_patterns.axle` - Combined features example
-
-### compile_pass/
-Valid programs that should compile and run successfully:
-- `hello.axle` - Simple Hello World
-- `variables.axle` - Variable declarations
-- `return_value.axle` - Function with return value
-
-### compile_fail/
-Programs with intentional errors (for testing error detection):
-- `type_mismatch.axle` - Type mismatch errors
-
-## Syntax
-
-All files use TypeScript-like syntax:
-
-```axle
-// Function declaration: fn name(param : type) : returnType
-fn add(a : i32, b : i32) : i32 {
-    return a + b;
-}
-
-// Variable declaration: let name : type = value
-let x : i32 = 42;
-const PI : f64 = 3.14159;
-
-// Struct: field : type
-struct Point {
-    x : f64,
-    y : f64
-}
-
-// Interface: method(params : type) : returnType
-interface Drawable {
-    draw() : void;
-}
+```
+tests/samples/
+├── compile_pass/       Programs that must lex, parse, type-check, and lower to IR.
+├── compile_fail/       Programs that must be rejected with a specific error code.
+└── pending_features/   Programs that exercise features not yet implemented end-to-end.
 ```
 
-## Testing Strategy
+### `compile_pass/`
 
-Each `.axle` file can be tested against:
-1. **Lexer** (`axle_lexer`): Tokenization must succeed
-2. **Parser** (`axle_parser`): Syntax parsing must succeed
-3. **Semantic Analysis** (`axle_sema`): Type checking must pass
-4. **Code Generation** (`axle_codegen`): LLVM IR generation must succeed
+Every file here is exercised by the full pipeline. Sub-directories group
+by language area (`arrays/`, `control_flow/`, `imports/`, `integers/`,
+`oop/`, `operators/`, `ownership/`, `strings/`, `structs/`,
+`concurrency/`, `variables/`). Root-level files like `hello.axle`,
+`variables.axle`, `return_value.axle`, `exit_code.axle` cover the basics.
 
-Test files in `compile_pass/` should pass all phases.
-Test files in `compile_fail/` should fail at semantic analysis or later.
+### `compile_fail/`
 
-## Contributing
+Each file asserts that a specific diagnostic is produced. The test
+harness verifies failure, and most rules in the audit (`AXLE_AUDIT_*`)
+require that the *error code* stay stable across refactors — a sample
+that used to emit `E0280` must keep emitting `E0280`.
 
-When adding new test samples:
-1. Choose the appropriate subdirectory based on feature being tested
-2. Use consistent TypeScript-like syntax with colon separators
-3. Keep examples focused and minimal
-4. Add a comment describing what is being tested
-5. Update this README if adding new categories
+### `pending_features/`
+
+Kept as live documentation of features tracked but not yet fully
+implemented (async/spawn, malloc/free, destructuring in for-of, type
+checks `is`/`as`, local multi-file import resolution). These files are
+skipped by sema/codegen tests but still lex + parse — they ensure the
+surface syntax remains parseable while the backends catch up.
+
+## Canonical syntax reminders
+
+- Function: `fn name(p : Type) : ReturnType { ... }`
+- Variable: `let x : i32 = 42;`  /  `const PI : f64 = 3.14159;`
+- Control flow: `for (i in 0..n) { ... }`, `while (cond) { ... }`,
+  `match x { 0 => ..., _ => ... }`
+- Struct init: `Point { x: 10, y: 20 }` (classes use `new ClassName(...)`)
+- Methods: `impl Person { fn new(...) { ... } }` (Rust-style) or inline
+  in a `class` / `struct` body
+- Exceptions: `fn foo() : T throws E`, `catch (E e) { ... }`
+
+## Adding a new sample
+
+1. Place it under the matching sub-directory of `compile_pass/` (or
+   `compile_fail/` with a self-evident name and an inline comment
+   documenting the expected error code).
+2. Keep it minimal — one concept per file.
+3. Use colon-separated type annotations (`x : i32`, not `x: i32`).
+4. `cargo test --workspace` must stay green after the change.

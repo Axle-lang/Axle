@@ -1,9 +1,0 @@
-async fn fetchData(url : string) : string {
-    // Simulated async operation
-    return "data from " + url;
-}
-
-fn main() : void {
-    // Async functions can be spawned
-    spawn fetchData("http://example.com");
-}
