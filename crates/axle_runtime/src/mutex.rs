@@ -136,8 +136,12 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
         match map.get(&key) {
             Some(e) => e.clone(),
             None => {
-                debug_assert!(
-                    false,
+                // Can't `debug_assert!` here — we're inside an
+                // `extern "C"` fn and a panic can't unwind across
+                // the FFI boundary on MSVC (the runtime aborts with
+                // STATUS_STACK_BUFFER_OVERRUN). Stderr + no-op is
+                // the only observable option.
+                eprintln!(
                     "axle_mutex_unlock: no matching lock for ptr {key:#x}"
                 );
                 return;
@@ -147,8 +151,7 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
 
     let tid = axle_thread_id();
     if entry.owner_tid.load(Ordering::Acquire) != tid {
-        debug_assert!(
-            false,
+        eprintln!(
             "axle_mutex_unlock: unlock called by non-owner for ptr {key:#x}"
         );
         return;

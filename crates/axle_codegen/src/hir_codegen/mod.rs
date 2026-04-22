@@ -166,7 +166,8 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         let module = context.create_module(module_name);
         module.set_triple(&TargetMachine::get_default_triple());
         let builder = context.create_builder();
-        let type_mapper = types::HirTypeMapper::new(context);
+        let mut type_mapper = types::HirTypeMapper::new(context);
+        type_mapper.set_stdlib_handle_classes(&hir.stdlib_handle_classes);
         Self {
             context,
             module,

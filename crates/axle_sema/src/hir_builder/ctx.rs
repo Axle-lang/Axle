@@ -82,6 +82,15 @@ pub struct NamingCache {
     /// `HeapOwned(User(id))` instead of bare `User(id)` for named
     /// class types — classes are always reference types in Axle.
     pub class_type_ids: HashSet<TypeId>,
+    /// TypeIds synthesised by `stdlib_class::synthesize` for classes
+    /// that the native FFI side represents as an i32 handle
+    /// (`AtomicInteger`, `Thread`, `File`, channels, …). Lowered by
+    /// `axle_codegen::hir_codegen::types` to LLVM `i32` rather than
+    /// a struct pointer, so method calls pass the handle verbatim
+    /// and `new Foo(args)` routes directly to `_new(args)` →
+    /// handle. Not added to `class_type_ids` so `resolve_type`
+    /// skips the `HeapOwned` wrap — the class **is** the handle.
+    pub stdlib_handle_classes: HashSet<TypeId>,
     /// Pre-resolved return types keyed by `FunctionId`. Filled by
     /// `preregister_signatures` between `preregister_ids` and
     /// `lower_declarations`. Lets `calls::resolve_return_type` honour

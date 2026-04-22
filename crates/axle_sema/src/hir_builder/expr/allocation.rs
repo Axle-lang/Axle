@@ -58,6 +58,22 @@ fn lower_named_alloc(
     let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     match shape {
         AllocShape::Heap => {
+            // Stdlib handle classes are i32 registry handles at the
+            // LLVM level — `new AtomicInteger(7)` lowers to a direct
+            // call to the native `_new(7)` and returns the i32
+            // handle verbatim. The resulting expression's type is
+            // `User(id)` (no `HeapOwned` wrap) so the declared type
+            // of a `let ai : AtomicInteger` matches without a cast.
+            if ctx.naming.stdlib_handle_classes.contains(&ty_id) {
+                return ctx.make_expr(
+                    span,
+                    HirType::User(ty_id),
+                    HirExprKind::HeapAlloc(HirAllocation {
+                        ty: ty_id,
+                        args: hir_args,
+                    }),
+                );
+            }
             check_ctor_signature(ctx, class_name, &hir_args, span);
             ctx.make_expr(
                 span,

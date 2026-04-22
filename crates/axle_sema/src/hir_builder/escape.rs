@@ -39,13 +39,22 @@ use std::collections::HashSet;
 ///
 /// Called from `build_with_ctx` after the full HIR is built.
 pub fn promote_stack_allocations(program: &mut HirProgram) {
+    let stdlib_handle_classes = program.stdlib_handle_classes.clone();
     for function in &mut program.functions {
         let escaped = collect_escaped_block(&function.body);
-        StackPromoter { escaped }.visit_block(&mut function.body);
+        StackPromoter {
+            escaped,
+            stdlib_handle_classes: stdlib_handle_classes.clone(),
+        }
+        .visit_block(&mut function.body);
     }
     for lambda in &mut program.lambdas {
         let escaped = collect_escaped_block(&lambda.body);
-        StackPromoter { escaped }.visit_block(&mut lambda.body);
+        StackPromoter {
+            escaped,
+            stdlib_handle_classes: stdlib_handle_classes.clone(),
+        }
+        .visit_block(&mut lambda.body);
     }
 }
 
@@ -156,6 +165,7 @@ impl HirVisit for EscapeCollector {
 
 struct StackPromoter {
     escaped: HashSet<HirNodeId>,
+    stdlib_handle_classes: HashSet<axle_hir::TypeId>,
 }
 
 impl HirVisitMut for StackPromoter {
@@ -163,8 +173,21 @@ impl HirVisitMut for StackPromoter {
         // Walk children first so inner HeapAlloc nodes are also considered.
         walk_hir_expr_mut(self, expr);
 
+        // Stdlib handle classes never allocate a real struct — the
+        // LLVM value is a registry `i32` handed back by
+        // `__axle_stdlib_..._new(args)`. Promoting them to
+        // `StackAlloc` would make codegen's stack path materialise a
+        // struct instead of emitting the direct FFI call, so skip.
+        let alloc_ty = match &expr.kind {
+            HirExprKind::HeapAlloc(a) => Some(a.ty),
+            _ => None,
+        };
+        let is_stdlib_handle = alloc_ty
+            .map(|t| self.stdlib_handle_classes.contains(&t))
+            .unwrap_or(false);
         let is_promotable = matches!(&expr.kind, HirExprKind::HeapAlloc(_))
-            && !self.escaped.contains(&expr.id);
+            && !self.escaped.contains(&expr.id)
+            && !is_stdlib_handle;
 
         if is_promotable {
             // Swap out the kind in-place, carrying the shared alloc payload.

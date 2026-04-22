@@ -11,7 +11,7 @@ use crate::error::CodegenError;
 use axle_hir::{ArraySize, FunctionSig, HirType};
 use inkwell::context::Context;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Mapper from [`HirType`] to LLVM [`BasicTypeEnum`]. Caches named
 /// user types (struct/class layouts) by `TypeId`.
@@ -19,6 +19,10 @@ pub(crate) struct HirTypeMapper<'ctx> {
     context: &'ctx Context,
     /// Cache of declared user types — keyed by the `TypeId.0` value.
     user_types: HashMap<u32, inkwell::types::StructType<'ctx>>,
+    /// TypeIds synthesised by sema as stdlib handle classes. Their
+    /// LLVM representation is `i32` (a registry handle owned by the
+    /// native FFI side) rather than a struct pointer.
+    stdlib_handle_classes: HashSet<u32>,
 }
 
 impl<'ctx> HirTypeMapper<'ctx> {
@@ -26,7 +30,18 @@ impl<'ctx> HirTypeMapper<'ctx> {
         Self {
             context,
             user_types: HashMap::new(),
+            stdlib_handle_classes: HashSet::new(),
         }
+    }
+
+    /// Seed the stdlib-handle marker set from the HIR. Called from
+    /// `HirCodegen::new` before any type lowering runs.
+    pub(crate) fn set_stdlib_handle_classes(&mut self, ids: &HashSet<axle_hir::TypeId>) {
+        self.stdlib_handle_classes = ids.iter().map(|t| t.0).collect();
+    }
+
+    pub(crate) fn is_stdlib_handle(&self, id: u32) -> bool {
+        self.stdlib_handle_classes.contains(&id)
     }
 
     /// Map a HIR type to its LLVM representation. `Unit` is
@@ -56,14 +71,23 @@ impl<'ctx> HirTypeMapper<'ctx> {
                 .ptr_type(inkwell::AddressSpace::default())
                 .as_basic_type_enum(),
             Unit => self.context.i8_type().as_basic_type_enum(),
-            User(id) => match self.user_types.get(&id.0) {
-                Some(st) => st.as_basic_type_enum(),
-                None => {
-                    return Err(CodegenError::Internal {
-                        message: format!("unresolved user type TypeId({})", id.0),
-                    });
+            User(id) => {
+                // Stdlib handle classes short-circuit the struct cache:
+                // every instance is a `i32` registry index, not a heap
+                // struct. Keeps method calls + `new Foo(args)` running
+                // on the same primitive ABI the native FFI expects.
+                if self.stdlib_handle_classes.contains(&id.0) {
+                    return Ok(self.context.i32_type().as_basic_type_enum());
                 }
-            },
+                match self.user_types.get(&id.0) {
+                    Some(st) => st.as_basic_type_enum(),
+                    None => {
+                        return Err(CodegenError::Internal {
+                            message: format!("unresolved user type TypeId({})", id.0),
+                        });
+                    }
+                }
+            }
             Array { elem, size } => {
                 let elem_ty = self.map(elem)?;
                 let len = match size {

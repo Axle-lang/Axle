@@ -76,10 +76,29 @@ pub(super) fn synthesize(ctx: &mut SemaCtx, class_name: &str, span: Span) -> Opt
     ctx.naming
         .types_by_name
         .insert(class_name.to_string(), type_id);
-    ctx.naming.class_type_ids.insert(type_id);
+    // Stdlib classes are represented at runtime as i32 handles that
+    // the native FFI registry dereferences into real Rust objects.
+    // Intentionally **not** added to `class_type_ids` — that would
+    // make `resolve_type` wrap the type in `HeapOwned(User(id))`
+    // and emit a pointer ABI that collides with the `_new(args) ->
+    // i32` / `_method(handle, args)` native surface. The
+    // `stdlib_handle_classes` set is the LLVM-level marker that
+    // drives `hir_codegen::types` to lower `User(id)` as `i32`.
+    ctx.naming.stdlib_handle_classes.insert(type_id);
+    ctx.program.stdlib_handle_classes.insert(type_id);
     ctx.naming.field_layouts.insert(type_id, layout);
 
-    let method_ids = register_methods(ctx, type_id, class_name, &module_path, &class_export, span);
+    let mut method_ids =
+        register_methods(ctx, type_id, class_name, &module_path, &class_export, span);
+    // Also synthesise a `new` ctor — it's not declared as a method
+    // in the stdlib `.axle` sources (the `class Foo { ... }` block
+    // has only the non-ctor methods), but the native side exposes
+    // `__axle_stdlib_<module>_<Class>_new(args)` via `#[axle_native]`.
+    // The factory `<lowerFirst(name)>New(args)` carries the signature
+    // we need to mirror.
+    if let Some(ctor_fid) = register_synthetic_ctor(ctx, type_id, class_name, &module_path, span) {
+        method_ids.push(ctor_fid);
+    }
 
     // Back-fill the method list now that every method FunctionId is known.
     // `program.push_type` already consumed the def; rewrite it in place.
@@ -187,6 +206,84 @@ fn lower_fields(
     (fields, layout)
 }
 
+/// Synthesise a constructor for a stdlib handle class that maps
+/// directly to `__axle_stdlib_<module>_<Class>_new(args)`.
+/// Signature is inferred from the `<lowerFirst(name)>New` factory
+/// in the same module when present; zero-arg otherwise.
+///
+/// Also registers the ctor in `method_tables` under the key
+/// `"new"` so codegen's `stdlib_handle_new` can find it via
+/// `find_method(class, "new")`.
+fn register_synthetic_ctor(
+    ctx: &mut SemaCtx,
+    class_id: TypeId,
+    class_name: &str,
+    module_path: &str,
+    span: Span,
+) -> Option<FunctionId> {
+    let factory_name = lower_first(class_name) + "New";
+    let factory = ctx.stdlib_meta.lookup_function(module_path, &factory_name).cloned();
+
+    let ffi_symbol =
+        axle_common::abi::stdlib_symbol::mangle_method(module_path, class_name, "new");
+    // Params: mirror the factory's params (skipping any synthesized
+    // self) or default to zero args.
+    let mut params = Vec::new();
+    if let Some(f) = &factory {
+        for (i, p_ty) in f.params.iter().enumerate() {
+            params.push(HirParameter {
+                id: ctx.alloc_param_id(),
+                name: format!("arg{}", i),
+                ty: lower_type_ref(ctx, p_ty),
+                ownership: axle_ast::OwnershipKind::default(),
+                span,
+            });
+        }
+    }
+    // Return type: the class handle itself, i.e. `User(class_id)`,
+    // which lowers to i32 in codegen's type_mapper.
+    let return_type = HirType::User(class_id);
+
+    let hf = HirFunction {
+        id: FunctionId::new(0),
+        name: ffi_symbol.clone(),
+        params,
+        return_type: return_type.clone(),
+        body: HirBlock::empty(span),
+        throws: Vec::new(),
+        is_async: false,
+        is_native: true,
+        locals: Vec::new(),
+        span,
+    };
+    let fid = ctx.program.push_function(hf);
+    ctx.naming.functions_by_name.insert(ffi_symbol, fid);
+    ctx.naming.fn_return_types.insert(fid, return_type);
+    ctx.reset_function_ids();
+
+    // Wire into the class's method table under the "new" key.
+    let entry = MethodEntry {
+        method: MethodId::new(0),
+        function: fid,
+    };
+    ctx.naming
+        .method_tables
+        .entry(class_id)
+        .or_default()
+        .insert("new".to_string(), entry);
+    Some(fid)
+}
+
+fn lower_first(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    if let Some(c) = chars.next() {
+        out.extend(c.to_lowercase());
+    }
+    out.extend(chars);
+    out
+}
+
 fn register_methods(
     ctx: &mut SemaCtx,
     class_id: TypeId,
@@ -250,21 +347,39 @@ fn synthesise_native_fn(
     // another one here or arity checks on the user side surface
     // "expected N+1, found N". The first slot is always the
     // receiver; subsequent slots are the method's declared args.
+    //
+    // Override the receiver's type to plain `User(self_class_id)`
+    // (bypassing whatever shape the stdlib metadata stored, which is
+    // `HeapOwned(User(_))` for methods of a regular class). The
+    // `type_mapper` lowers `User(id)` of a `stdlib_handle_classes`
+    // member to LLVM i32, matching the native FFI expectation that
+    // `_method(handle, ...)` takes `handle: i32`.
+    let self_class_id = ctx
+        .naming
+        .types_by_name
+        .get(class_name)
+        .copied()
+        .unwrap_or_else(|| TypeId::new(0));
     let mut params: Vec<HirParameter> = Vec::with_capacity(export.params.len());
     for (i, p_ty) in export.params.iter().enumerate() {
-        let (name, ownership) = if i == 0 {
+        let (name, ownership, ty) = if i == 0 {
             (
                 axle_hir::naming::SELF_PARAM_NAME.to_string(),
                 axle_ast::OwnershipKind::Borrowed,
+                HirType::User(self_class_id),
             )
         } else {
-            (format!("arg{}", i - 1), axle_ast::OwnershipKind::default())
+            (
+                format!("arg{}", i - 1),
+                axle_ast::OwnershipKind::default(),
+                lower_type_ref(ctx, p_ty),
+            )
         };
         params.push(HirParameter {
             id: ctx.alloc_param_id(),
             name,
-            ty: lower_type_ref(ctx, p_ty),
             ownership,
+            ty,
             span,
         });
     }

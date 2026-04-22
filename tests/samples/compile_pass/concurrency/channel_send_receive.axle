@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 123
+// Cross-thread message passing through an UnboundedChannel.
+// - Producer sends 123 into the channel.
+// - Main thread receives it and returns the value as exit code.
+import { UnboundedChannel } from "std/concurrent";
+
+fn producer(ch: UnboundedChannel) : void {
+    ch.send(123);
+}
+
+fn main() : i32 {
+    let ch : UnboundedChannel = new UnboundedChannel();
+    let p : Future<void> = spawn producer(ch);
+    await p;
+    return ch.tryReceive();
+}

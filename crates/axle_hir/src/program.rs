@@ -136,6 +136,13 @@ pub struct HirProgram {
     pub lambdas: Vec<HirLambda>,
     /// Interned string literals addressed by `StringId`.
     pub strings: Vec<String>,
+    /// TypeIds whose LLVM representation is a 32-bit handle (not
+    /// a heap struct). Populated by `axle_sema::stdlib_class` when
+    /// it synthesises stdlib classes from metadata — the native FFI
+    /// side treats each class instance as an `i32` registry index
+    /// (`__axle_stdlib_xxx_Foo_new` returns one, `_get/_set/...`
+    /// consume one), so the Axle side follows suit.
+    pub stdlib_handle_classes: std::collections::HashSet<TypeId>,
 }
 
 impl HirProgram {

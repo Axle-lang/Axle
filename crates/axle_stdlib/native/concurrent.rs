@@ -45,8 +45,17 @@ fn __axle_stdlib_concurrent_Thread_new(name: AxleString) -> i32 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_Thread_start(_handle: i32) {
-    // Stub — see module-level comment. The real wiring threads an
-    // Axle `Runnable` through a callback table.
+    // Intentional stub — see module-level comment. The Runnable
+    // callback ABI would route an Axle closure through a Rust
+    // trampoline, which needs closure boxing plus an `extern "C" fn
+    // (handle) -> i64` dispatch table. Users should prefer the
+    // built-in `spawn fn(args)` / `await future` primitives, which
+    // run on real OS threads and share state through handle-based
+    // stdlib classes (AtomicInteger, channels, …) — see
+    // `tests/samples/compile_pass/concurrency/`.
+    eprintln!(
+        "axle_stdlib: Thread.start() is a stub — use `spawn fn()` for real threading"
+    );
 }
 
 #[axle_native]
@@ -263,7 +272,12 @@ fn __axle_stdlib_concurrent_ThreadPoolExecutor_new(core: i32, max: i32) -> i32 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ThreadPoolExecutor_execute(_handle: i32, _task_handle: i32) {
-    // Stub — Runnable callback ABI pending.
+    // Same stub status as `Thread.start` — a real impl needs a
+    // Runnable callback ABI. Recommendation: use the `spawn` /
+    // `await` built-ins plus a `channels`-based work queue instead.
+    eprintln!(
+        "axle_stdlib: ThreadPoolExecutor.execute() is a stub — use `spawn fn()` for real threading"
+    );
 }
 
 #[axle_native]

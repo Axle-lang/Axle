@@ -89,12 +89,83 @@ impl<'cg, 'ctx, 'hir> HirAllocBuilder<'cg, 'ctx, 'hir> {
 // ── Public entry points — each variant is a single `.build(…)` delegation.
 
 /// `new Foo(args)` — heap allocation via `@llvm.malloc`.
+///
+/// Stdlib handle classes short-circuit the allocator entirely: the
+/// native FFI's `_new(args)` returns a registry i32, which IS the
+/// class instance at the LLVM level. No struct is allocated.
 pub(super) fn heap_alloc<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if cg.hir.stdlib_handle_classes.contains(&ty) {
+        return stdlib_handle_new(cg, ty, args);
+    }
     HirAllocBuilder::new(cg, AllocKind::Heap, ty).build(args)
+}
+
+/// `new Foo(args)` for a stdlib handle class — emit a direct call
+/// to the registered `__axle_stdlib_<module>_<Class>_new(args)` FFI
+/// and return its i32 result as the class instance value.
+fn stdlib_handle_new<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let class_name = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
+        Some(axle_hir::HirTypeDef::Class { name, .. }) => name.clone(),
+        _ => {
+            return Err(CodegenError::Internal {
+                message: format!("stdlib handle TypeId({}) is not a class", ty.0),
+            });
+        }
+    };
+    // Resolve the `_new` native function by FunctionId via the
+    // class's method table — `stdlib_class::synthesize` registers
+    // it there under the `new` key.
+    let new_fid = find_method(cg, ty, "new").ok_or_else(|| CodegenError::Internal {
+        message: format!(
+            "stdlib class `{}` has no `_new` ctor registered in its method table",
+            class_name
+        ),
+    })?;
+    let fn_val = cg.resolve_function(new_fid)?;
+
+    let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+        Vec::with_capacity(args.len());
+    for a in args {
+        lowered.push(cg.lower_expr(a)?.into());
+    }
+    let site = cg
+        .builder
+        .build_call(fn_val, &lowered, "stdlib_handle_new")?;
+    site.try_as_basic_value()
+        .left()
+        .ok_or_else(|| CodegenError::Internal {
+            message: "stdlib handle `_new` must return an i32".into(),
+        })
+}
+
+fn find_method<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
+    class: TypeId,
+    method: &str,
+) -> Option<axle_hir::FunctionId> {
+    let def = cg.hir.types.get(class.0 as usize).map(|(_, d)| d)?;
+    let methods = match def {
+        axle_hir::HirTypeDef::Class { methods, .. } => methods,
+        _ => return None,
+    };
+    methods.iter().copied().find(|&fid| {
+        cg.hir
+            .functions
+            .get(fid.0 as usize)
+            .map(|f| {
+                // Mangled names shaped `__axle_stdlib_<module>_<Class>_<method>`.
+                f.name.ends_with(&format!("_{}", method))
+            })
+            .unwrap_or(false)
+    })
 }
 
 /// `stack Foo(args)` — stack slot via LLVM `alloca`.
