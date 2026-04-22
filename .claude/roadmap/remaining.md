@@ -46,19 +46,29 @@ applied.
 
 ## Open items
 
-### ✅ Memory pass HIR migration — **CLOSED** (commit `1519b39`)
+### ✅ Memory pass retirement — **CLOSED**
 
-`axle_memory` is HIR-ready. The old AST-based pipeline (CFG builder
-+ 7 analyses + expr walker, ~2340 lines) was stripped because all
-five "check" analyses were `Vec::new()` stubs and the two real
-walkers (`auto_defer`, `escape`) produced best-effort results no
-downstream pass consumed. `SafetyAnalyzer::analyze` now takes
-`&HirProgram`; the public API (`SafetyError`, `SafetyResult`) is
-unchanged; `axle_cli::pipeline` passes `&hir` directly. Cargo deps
-trimmed to `axle_common` + `axle_hir`.
+Two-step retirement:
 
-Future real HIR-based detections plug in as `HirVisit` walkers on
-`HirProgram` — no CFG rewrite needed first.
+1. Commit `1519b39` stripped `axle_memory`'s AST-walking pipeline
+   (CFG builder + 7 analyses + expr walker, ~2340 lines). Five of
+   the seven "check" analyses were `Vec::new()` stubs; the two
+   real walkers (`auto_defer`, `escape`) produced best-effort
+   results no downstream pass consumed.
+2. The scaffold crate that was left behind (`SafetyAnalyzer::analyze`
+   returning `Ok(())` unconditionally + `SafetyError` enum with zero
+   emitters) was itself removed — see the follow-up commit. The
+   workspace no longer has an `axle_memory` member;
+   `axle_cli::pipeline::run_analysis_pipeline` drops the no-op
+   `SafetyAnalyzer::analyze` call, and `axle_cli::errors` drops
+   `print_safety_errors`.
+
+Future HIR-based safety detections will live as `HirVisit` walkers
+directly inside `axle_sema`, emitting `SemanticError` via the
+existing diagnostic channel — same pattern as `ownership_check`,
+`exception_check`, `type_check`. Creating a separate crate for
+them hid a pipeline stage behind an API contract that turned out
+to have zero implementation cost.
 
 ### Priority 1 — Real TryCatch with LLVM landing pads (H.6 full)
 

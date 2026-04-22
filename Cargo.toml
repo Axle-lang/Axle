@@ -7,7 +7,6 @@ members = [
     "crates/axle_ast",
     "crates/axle_hir",
     "crates/axle_sema",
-    "crates/axle_memory",
     "crates/axle_codegen",
     "crates/axle_runtime",
     "crates/axle_stdlib",

@@ -35,21 +35,6 @@ pub fn print_semantic_errors(path: &str, source: &str, errors: &[axle_sema::Sema
     }
 }
 
-pub fn print_safety_errors(path: &str, source: &str, errors: &[axle_memory::SafetyError]) {
-    for error in errors {
-        let message = error.message();
-        let span = error.span();
-        let (line, col) = span_to_line_col(source, span.start);
-        eprintln!(
-            "error[SAFETY]: {}\n  --> {}:{}:{}",
-            message, path, line, col
-        );
-        if let Some(hint) = error.hint() {
-            eprintln!("  hint: {}", hint);
-        }
-    }
-}
-
 pub fn print_codegen_errors(path: &str, source: &str, errors: &[axle_codegen::CodegenError]) {
     for error in errors {
         match error.span() {

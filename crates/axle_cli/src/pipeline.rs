@@ -12,7 +12,6 @@ use axle_ast::{tokenize_with_source, Program};
 use axle_codegen;
 use axle_common::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_memory::SafetyAnalyzer;
 use axle_parser;
 use axle_hir::HirProgram;
 use axle_sema;
@@ -85,15 +84,6 @@ fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, HirProgra
             return Err(());
         }
     };
-
-    // Pass 4: Memory safety analysis — now HIR-based. Currently a
-    // no-op scaffold; real HIR-based checks land with roadmap
-    // Priority 1.
-    let mut safety_analyzer = SafetyAnalyzer::new();
-    if let Err(safety_errors) = safety_analyzer.analyze(&hir) {
-        errors::print_safety_errors(path, source, &safety_errors);
-        return Err(());
-    }
 
     Ok((program, hir))
 }

@@ -51,7 +51,7 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
 | Legacy sema passes | ✅ retired (pass2/3/4/5 + Analyzer + SymbolTable) | — |
 | `TypedProgram` wrapper | ✅ retired (v5 Phase M) | — |
 | Residual `TypeId::new(0)` sentinels | ✅ purged (v5 Phase P) | — |
-| `axle_memory` HIR migration | ✅ HIR-ready (AST walkers retired) | commit `1519b39` |
+| `axle_memory` crate | ✅ retired entirely (was a no-op scaffold) | commits `1519b39` + follow-up |
 | Forward-reference return types | ✅ `preregister_signatures` pre-pass | commit `bf7e53d` |
 | TryCatch unwinding | ⚠️ MVP stub, no catch | [`remaining.md`](remaining.md) Priority 1 |
 | LSP | ⚠️ foundations ready, no scaffold | [`lsp-roadmap.md`](lsp-roadmap.md) L.0+ |

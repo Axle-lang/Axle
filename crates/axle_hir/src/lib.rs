@@ -99,8 +99,10 @@ pub use field_resolution::{FieldResolution, ResolvedField};
 pub use ownership_map::{OwnershipMap, Storage};
 
 // `TypedProgram` retired by audit v5 Phase M — `axle_sema::analyze`
-// now returns `HirProgram` directly and `axle_memory::SafetyAnalyzer`
-// consumes the AST `Program` directly.
+// now returns `HirProgram` directly. The separate memory-safety
+// crate that used to consume `Program` was itself retired once its
+// seven analyses turned out to be `Ok(())` stubs; future HIR-based
+// safety checks will land as `HirVisit` walkers inside `axle_sema`.
 
 #[cfg(test)]
 mod tests {
