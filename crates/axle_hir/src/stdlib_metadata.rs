@@ -139,6 +139,27 @@ impl StdlibMetadata {
         let m = self.modules.iter().find(|m| m.path == module)?;
         m.hir.types.iter().find(|t| t.name == name)
     }
+
+    /// Locate a class by module + name.
+    pub fn lookup_class(&self, module: &str, name: &str) -> Option<&HirClassExport> {
+        let m = self.modules.iter().find(|m| m.path == module)?;
+        m.hir.classes.iter().find(|c| c.name == name)
+    }
+
+    /// Walk every module looking for a class matching `name`, and
+    /// return the first match plus the module path. Used by sema
+    /// for unqualified type references after an `import { Foo }` —
+    /// import doesn't carry the module of each symbol, and we'd
+    /// rather not reject the import vs a user type with the same
+    /// name at parse time.
+    pub fn find_class_any_module(&self, name: &str) -> Option<(&str, &HirClassExport)> {
+        for m in &self.modules {
+            if let Some(c) = m.hir.classes.iter().find(|c| c.name == name) {
+                return Some((m.path.as_str(), c));
+            }
+        }
+        None
+    }
 }
 
 /// One module's worth of metadata.

@@ -16,6 +16,7 @@
 pub mod builtins;
 pub mod ctx;
 pub mod declaration_visitor;
+pub mod stdlib_class;
 pub mod escape;
 pub mod exception_check;
 pub mod expr;
@@ -124,6 +125,13 @@ pub fn build_hir_with_opts(
 }
 
 fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<SemanticError>> {
+    // Stdlib synthesis runs **first** so the ids it allocates on
+    // `program.functions` / `program.types` take slots 0..N.
+    // `preregister_ids` then starts its reservation counters from
+    // `len()` so user functions / types occupy N.., keeping
+    // `functions_by_name` and `types_by_name` lookups consistent
+    // with the positions `lower_declarations` ultimately pushes to.
+    synthesize_imports(&mut ctx, ast);
     preregister_ids(&mut ctx, ast);
     preregister_signatures(&mut ctx, ast);
     lower_declarations(&mut ctx, ast);
@@ -163,8 +171,38 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
 }
 
 fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
-    let mut v = RegisterVisitor::default();
+    // Seed the counters from the current program size so that
+    // user-declared functions / types take ids **after** any
+    // synthesised by `synthesize_imports`. Without this, every
+    // user function would reserve an id already occupied by a
+    // stdlib-synthesised native fn and `functions_by_name` would
+    // point the user's callers at the wrong target.
+    let mut v = RegisterVisitor {
+        next_fn: ctx.program.functions.len() as u32,
+        next_type: ctx.program.types.len() as u32,
+    };
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
+}
+
+/// Post-register pass: walk every `import` and synthesise the
+/// stdlib type / free-function signatures the user referenced.
+///
+/// Runs **after** `preregister_ids` on purpose — pushing onto
+/// `program.functions` during the register phase would desync the
+/// `RegisterVisitor::next_fn` counter from the real
+/// `program.functions.len()`, and every user function would resolve
+/// to the wrong id. Running this after the register counter settles
+/// means newly pushed synthetic functions append beyond the user
+/// range and `functions_by_name` stays consistent.
+fn synthesize_imports(ctx: &mut SemaCtx, ast: &Program) {
+    for decl in &ast.declarations {
+        let axle_ast::DeclarationKind::Import(imp) = &decl.kind else {
+            continue;
+        };
+        for item in &imp.items {
+            stdlib_class::synthesize(ctx, &item.name, decl.span);
+        }
+    }
 }
 
 /// Second pre-pass: resolve every declared function's return type
@@ -401,8 +439,26 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             // from the retired `analyzer::collect_import` check.
             // Duplicate imports of the *same* original name are allowed
             // silently (matches `test_import_duplicate_symbol`).
-            if ctx.naming.functions_by_name.contains_key(&alias)
-                || ctx.naming.types_by_name.contains_key(&alias)
+            //
+            // Names introduced by `synthesize_imports` (the stdlib
+            // class / free-fn shim registered before this pass)
+            // must **not** trip the duplicate check — the import
+            // literally *is* what asked for them. Consulting the
+            // stdlib metadata disambiguates: if the alias matches a
+            // stdlib class or free function in any module, skip the
+            // collision diagnostic.
+            let is_stdlib_synth = ctx
+                .stdlib_meta
+                .find_class_any_module(&item.name)
+                .is_some()
+                || ctx
+                    .stdlib_meta
+                    .modules
+                    .iter()
+                    .any(|m| m.hir.functions.iter().any(|f| f.name == item.name));
+            if !is_stdlib_synth
+                && (ctx.naming.functions_by_name.contains_key(&alias)
+                    || ctx.naming.types_by_name.contains_key(&alias))
             {
                 ctx.err(SemanticError::duplicate_declaration(&alias, span));
                 continue;
@@ -413,7 +469,16 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
                 }
                 continue;
             }
-            ctx.naming.imports_by_name.insert(alias, item.name.clone());
+            ctx.naming
+                .imports_by_name
+                .insert(alias.clone(), item.name.clone());
+            // Stdlib class / free-function synthesis does **not**
+            // run here — pushing onto `program.functions` mid-pass
+            // would desync `RegisterVisitor::next_fn` from the real
+            // `program.functions.len()` and make every subsequent
+            // user function resolve to the wrong id. The
+            // `synthesize_pending_imports` post-pass runs it once
+            // the register pass has finished.
         }
     }
 

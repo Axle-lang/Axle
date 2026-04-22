@@ -257,9 +257,10 @@ fn build_stdlib_metadata(
     compiled: &[(String, axle_hir::HirProgram)],
 ) -> axle_hir::stdlib_metadata::StdlibMetadata {
     use axle_hir::stdlib_metadata::{
-        CURRENT_SCHEMA_VERSION, HirFunctionExport, HirModuleExport, PreludeSpec,
-        QualifiedName, StdlibMetadata, StdlibModule, Visibility,
+        CURRENT_SCHEMA_VERSION, HirClassExport, HirFieldExport, HirFunctionExport,
+        HirModuleExport, PreludeSpec, QualifiedName, StdlibMetadata, StdlibModule, Visibility,
     };
+    use axle_hir::HirTypeDef;
     use std::collections::HashMap;
 
     let mut modules = Vec::with_capacity(compiled.len());
@@ -269,8 +270,12 @@ fn build_stdlib_metadata(
             .iter()
             .map(|f| HirFunctionExport {
                 name: f.name.clone(),
-                params: f.params.iter().map(|p| hir_type_to_ref(&p.ty)).collect(),
-                return_type: hir_type_to_ref(&f.return_type),
+                params: f
+                    .params
+                    .iter()
+                    .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
+                    .collect(),
+                return_type: hir_type_to_ref_with_hir(hir, &f.return_type),
                 // `throws` list is `Vec<String>` in the metadata
                 // (a bag of type names); mapping full HirType there
                 // is deferred until sema exposes exception classes
@@ -281,12 +286,78 @@ fn build_stdlib_metadata(
                 visibility: Visibility::Public,
             })
             .collect();
+
+        // Export every `class` declaration so the user-compilation
+        // sema can synthesise the type on `import` and resolve
+        // `let x : Foo = ...` + method calls. Before this, classes
+        // like `AtomicInteger` / `Thread` / `File` / `UnboundedChannel`
+        // were defined in the stdlib `.axle` sources but invisible
+        // to user code — every imported class name surfaced as
+        // `E0014 Undefined type`.
+        let classes: Vec<HirClassExport> = hir
+            .types
+            .iter()
+            .filter_map(|(_, def)| match def {
+                HirTypeDef::Class {
+                    name,
+                    fields,
+                    base,
+                    interfaces,
+                    methods,
+                    ..
+                } => {
+                    let export_fields: Vec<HirFieldExport> = fields
+                        .iter()
+                        .map(|f| HirFieldExport {
+                            name: f.name.clone(),
+                            ty: hir_type_to_ref_with_hir(hir, &f.ty),
+                            visibility: Visibility::Public,
+                        })
+                        .collect();
+                    // Class method names in the stdlib's function
+                    // table are mangled as `ClassName.methodName`.
+                    // Surface the unqualified method names so the
+                    // user-compilation synthesiser can rebuild the
+                    // qualified lookup with `format!("{class}.{m}")`.
+                    let method_names: Vec<String> = methods
+                        .iter()
+                        .filter_map(|&mid| hir.functions.get(mid.0 as usize))
+                        .map(|f| {
+                            f.name
+                                .split_once('.')
+                                .map(|(_, m)| m.to_string())
+                                .unwrap_or_else(|| f.name.clone())
+                        })
+                        .collect();
+                    let extends: Vec<String> = base
+                        .iter()
+                        .filter_map(|b| type_name_of(hir, *b))
+                        .collect();
+                    let implements: Vec<String> = interfaces
+                        .iter()
+                        .filter_map(|i| type_name_of(hir, *i))
+                        .collect();
+                    Some(HirClassExport {
+                        name: name.clone(),
+                        fields: export_fields,
+                        methods: method_names,
+                        extends,
+                        implements,
+                    })
+                }
+                HirTypeDef::Struct { .. }
+                | HirTypeDef::Enum { .. }
+                | HirTypeDef::Interface { .. }
+                | HirTypeDef::Alias { .. } => None,
+            })
+            .collect();
+
         modules.push(StdlibModule {
             path: path.clone(),
             hir: HirModuleExport {
                 types: Vec::new(),
                 functions,
-                classes: Vec::new(),
+                classes,
             },
         });
     }
@@ -337,6 +408,59 @@ fn build_stdlib_metadata(
 /// numeric id (which is session-local) and falls back to an empty
 /// name — downstream consumers only care about primitive /
 /// pointer / array shapes today.
+/// Look up the declared name of a user TypeId inside a HirProgram.
+/// Returns `None` for an out-of-range id — callers treat that as
+/// "opaque" and downgrade to `Void` in the exported type ref.
+fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<String> {
+    hir.types
+        .get(id.0 as usize)
+        .map(|(_, def)| match def {
+            axle_hir::HirTypeDef::Class { name, .. }
+            | axle_hir::HirTypeDef::Struct { name, .. }
+            | axle_hir::HirTypeDef::Interface { name, .. }
+            | axle_hir::HirTypeDef::Enum { name, .. }
+            | axle_hir::HirTypeDef::Alias { name, .. } => name.clone(),
+        })
+}
+
+/// Like [`hir_type_to_ref`] but resolves `User(TypeId)` to
+/// `HirTypeRef::User(name)` by looking the id up in the HIR. Used
+/// for fields/params/returns of exported classes so
+/// cross-class references don't collapse to `Void`.
+fn hir_type_to_ref_with_hir(
+    hir: &axle_hir::HirProgram,
+    ty: &axle_hir::HirType,
+) -> axle_hir::stdlib_metadata::HirTypeRef {
+    use axle_hir::stdlib_metadata::HirTypeRef as R;
+    use axle_hir::HirType as T;
+    match ty {
+        T::User(id) => match type_name_of(hir, *id) {
+            Some(name) => R::User(name),
+            None => R::Void,
+        },
+        T::HeapOwned(inner) => R::HeapOwned(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::HeapShared(inner) => R::HeapShared(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Borrow(inner) => R::Borrow(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::ArenaRef(inner, _) => R::ArenaRef(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Nullable(inner) => R::Nullable(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Array { elem, size } => {
+            let size = match size {
+                axle_hir::ArraySize::Static(n) => Some(*n),
+                axle_hir::ArraySize::Dynamic => None,
+            };
+            R::Array {
+                elem: Box::new(hir_type_to_ref_with_hir(hir, elem)),
+                size,
+            }
+        }
+        T::Tuple(ts) => R::Tuple(ts.iter().map(|t| hir_type_to_ref_with_hir(hir, t)).collect()),
+        T::Range(inner) => R::Range(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::Future(inner) => R::Future(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        T::AsyncFuture(inner) => R::AsyncFuture(Box::new(hir_type_to_ref_with_hir(hir, inner))),
+        other => hir_type_to_ref(other),
+    }
+}
+
 fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirTypeRef {
     use axle_hir::stdlib_metadata::HirTypeRef as R;
     use axle_hir::HirType as T;

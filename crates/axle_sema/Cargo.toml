@@ -13,4 +13,6 @@ axle_hir = { path = "../axle_hir" }
 [dev-dependencies]
 axle_lexer = { path = "../axle_lexer" }
 axle_parser = { path = "../axle_parser" }
+axle_stdlib = { path = "../axle_stdlib" }
+bincode = "1.3"
 insta.workspace = true

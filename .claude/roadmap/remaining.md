@@ -135,25 +135,55 @@ iteration via trait impl?).
 
 ### Priority 4 — Async refactor
 
-Audit: `.claude/audit/AXLE_ASYNC_AUDIT.md`. Partial landing: a
-**thread-based MVP** is live — `spawn fn()` (zero-arg callee) and
-`await future` compile + execute end-to-end, with the worker
-running on a real OS thread and the result marshalled through a
-unified `i64` task-handle ABI. See
-`axle_codegen::hir_codegen::concurrency` + `axle_runtime::thread`.
-The `tests/samples/compile_pass/concurrency/spawn_await_basic.axle`
-sample compiles with `axle build` and exits with code 42
-(integration test in `axle_cli::tests::integration`).
+Audit: `.claude/audit/AXLE_ASYNC_AUDIT.md`. Thread-based
+concurrency is **live with arguments**:
 
-Still open (tracked as the audit's Phase 2-12):
+- `spawn fn(args...)` on any top-level function with primitive /
+  pointer args compiles end-to-end. Args are evaluated eagerly,
+  packed into a heap struct via `axle_raw_alloc`, the thunk
+  unpacks via `struct_gep` + `load`, calls the target, frees the
+  struct, and widens the return to i64.
+- `await future` retrieves the i64 result and narrows to the
+  HIR target type (trunc / bitcast / inttoptr).
+- Four samples exercise the pipeline end-to-end under
+  `tests/samples/compile_pass/concurrency/`:
+  `spawn_await_basic`, `spawn_void`, `parallel_spawn`,
+  `spawn_with_args`, `spawn_mixed_args`.
+- See `axle_codegen::hir_codegen::concurrency` +
+  `axle_runtime::thread`.
 
-1. `spawn` with arguments — needs closure conversion to box the
-   argv into a heap struct the thunk can unbox on the worker side.
-2. `async fn` / `async { }` state-machine lowering — currently
-   returns `Unsupported`. Needs coroutine transformation.
-3. Event-loop runtime (`mio` / epoll) for non-blocking I/O — the
+Still open (priority order):
+
+1. **Stdlib class resolution** — biggest usability blocker.
+   `import { AtomicInteger } from "std/concurrent";` registers
+   the name in `imports_by_name` but never as a type. Any use
+   (`let x : AtomicInteger = ...`) emits `E0014 Undefined type`.
+   Affects every stdlib class (File, HashMap, Thread, Channel,
+   AtomicInteger, HttpClient, …). Fix: in `on_import`, look up
+   the name in `stdlib_meta.find_class_any_module`, synthesise a
+   `HirTypeDef::Class` backed by the export's fields + method
+   names, register the FFI method functions against the mangled
+   `__axle_stdlib_<module>_<Class>_<method>` symbols.
+2. **`Thread.start(runnable)` / `ThreadPoolExecutor.execute(task)`**
+   — native impls are no-op stubs in
+   `axle_stdlib::native::concurrent` awaiting a Runnable callback
+   ABI (Axle closure → `extern "C" fn(*mut u8) -> i64` trampoline).
+3. **`spawn` on method / constructor / builtin / lambda / import
+   targets** — currently `Unsupported`. Same thunk pattern as the
+   top-level function case; constructor case is the most natural
+   next step.
+4. **Composite return types** — structs / tuples don't fit in an
+   i64, need to box into the args struct or a separate result
+   struct.
+5. **Panic propagation** — a panic in a spawned thread currently
+   logs `eprintln!` and returns `0` to await. Propagating it as an
+   Axle exception needs the real TryCatch landing-pad work
+   (Priority 1).
+6. **`async fn` / `async { block }` state-machine lowering** —
+   still returns `Unsupported`. Needs coroutine transformation.
+7. **Event-loop runtime** (`mio` / epoll) for non-blocking I/O —
    current `await` blocks the calling OS thread.
-4. Data-race / escape detection as `HirVisit` walkers inside
+8. **Data-race / escape detection** as `HirVisit` walkers inside
    `axle_sema` (blocker cleared by the `axle_memory` removal).
 
 ---
