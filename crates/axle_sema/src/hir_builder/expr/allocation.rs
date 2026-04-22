@@ -27,6 +27,59 @@ use axle_hir::{
 #[cfg(test)]
 use axle_hir::TypeId;
 
+/// Shape of a named-class allocation — selects the outer HIR type
+/// and the `HirExprKind` variant built by [`lower_named_alloc`].
+/// Audit v5 Phase H / §15.2.
+#[derive(Clone, Copy)]
+enum AllocShape {
+    /// `new ClassName(args)` → `HeapOwned<User(ty)>` + `HeapAlloc`.
+    /// Also validates the ctor arity against the registered signature.
+    Heap,
+    /// Compiler-inserted arena allocation → `ArenaRef<User(ty), 0>` +
+    /// `ArenaAlloc`.
+    Arena,
+}
+
+/// Factored lowering for `new` and arena allocations. The two share
+/// the full shape: resolve class type → on miss, walk args for
+/// errors and emit `HirExpr::Error` → otherwise lower args, build
+/// the outer wrapper type, emit the correct `HirExprKind` variant.
+fn lower_named_alloc(
+    ctx: &mut SemaCtx,
+    class_name: &str,
+    args: &[AstExpression],
+    span: Span,
+    shape: AllocShape,
+) -> HirExpr {
+    let Some(ty_id) = ctx.lookup_type_or_err(class_name, span) else {
+        ctx.walk_args_for_errors(args);
+        return ctx.make_error(span, HirType::Unit);
+    };
+    let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
+    match shape {
+        AllocShape::Heap => {
+            check_ctor_signature(ctx, class_name, &hir_args, span);
+            ctx.make_expr(
+                span,
+                HirType::HeapOwned(Box::new(HirType::User(ty_id))),
+                HirExprKind::HeapAlloc(HirAllocation {
+                    ty: ty_id,
+                    args: hir_args,
+                }),
+            )
+        }
+        AllocShape::Arena => ctx.make_expr(
+            span,
+            HirType::ArenaRef(Box::new(HirType::User(ty_id)), ArenaId::new(0)),
+            HirExprKind::ArenaAlloc(HirArenaAllocation {
+                ty: ty_id,
+                args: hir_args,
+                arena: ArenaId::new(0),
+            }),
+        ),
+    }
+}
+
 /// `new ClassName(args)` → heap-allocated object with a known type.
 pub fn new_expr(
     ctx: &mut SemaCtx,
@@ -34,17 +87,7 @@ pub fn new_expr(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    let Some(ty_id) = ctx.lookup_type_or_err(class_name, span) else {
-        ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Unit);
-    };
-    let hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-    check_ctor_signature(ctx, class_name, &hir_args, span);
-    ctx.make_expr(
-        span,
-        HirType::HeapOwned(Box::new(HirType::User(ty_id))),
-        HirExprKind::HeapAlloc(HirAllocation { ty: ty_id, args: hir_args }),
-    )
+    lower_named_alloc(ctx, class_name, args, span, AllocShape::Heap)
 }
 
 /// Validate `new Class(args)` against the class's constructor signature.
@@ -79,16 +122,7 @@ pub fn arena_allocate(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    let Some(ty_id) = ctx.lookup_type_or_err(class_name, span) else {
-        ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Unit);
-    };
-    let hir_args = args.iter().map(|a| convert_expression(ctx, a)).collect();
-    ctx.make_expr(
-        span,
-        HirType::ArenaRef(Box::new(HirType::User(ty_id)), ArenaId::new(0)),
-        HirExprKind::ArenaAlloc(HirArenaAllocation { ty: ty_id, args: hir_args, arena: ArenaId::new(0) }),
-    )
+    lower_named_alloc(ctx, class_name, args, span, AllocShape::Arena)
 }
 
 /// `malloc<T>(count)` — typed-count array allocation on the heap.
