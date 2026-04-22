@@ -44,19 +44,9 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// Convert Vec<LexError> to Vec<ParseError>, preserving all error locations
-pub fn lex_errors_to_parse_errors(errors: Vec<LexError>) -> Vec<ParseError> {
-    if errors.is_empty() {
-        vec![ParseError::new("Unknown lexer error", Span::dummy())]
-    } else {
-        errors
-            .into_iter()
-            .map(|e| ParseError::new(e.message, e.span))
-            .collect()
-    }
-}
-
-/// Convert Vec<LexError> to a single ParseError, aggregating all errors in the message
+/// Convert `Vec<LexError>` to a single `ParseError`, aggregating all
+/// errors in the message. The only caller is `strings.rs` when
+/// interpolated sub-expressions fail to lex.
 pub fn lex_errors_to_parse_error(errors: Vec<LexError>) -> ParseError {
     if errors.is_empty() {
         ParseError::new("Unknown lexer error", Span::dummy())

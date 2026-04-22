@@ -1,6 +1,9 @@
-//! Runtime library for Axle language.
+//! Runtime library for Axle.
 //!
-//! Provides runtime support for concurrent programs, memory management, and standard operations.
+//! Provides runtime support for concurrent programs, memory
+//! management, and exception handling. Each submodule is exported
+//! directly for consumption by the generated LLVM IR and by
+//! `axle_stdlib`.
 
 #[allow(unsafe_code)]
 pub mod arena;
@@ -12,18 +15,3 @@ pub mod ffi;
 pub mod mutex;
 #[allow(unsafe_code)]
 pub mod refcount;
-
-/// Initialize the Axle runtime.
-pub fn init() {
-    // TODO: Initialize runtime components
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_runtime_init() {
-        init();
-    }
-}
