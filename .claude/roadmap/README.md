@@ -37,16 +37,18 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
   (`AXLE_STDLIB_REFONTE.md`) were retired after v5.
 - **Builtin prelude unified** — `axle_hir::builtins::BUILTIN_NAMES`
   is the single source of truth.
-- **LSP P0 + P1 + most of P2 shipped.** `crates/axle_lsp`
-  covers `initialize`, `publishDiagnostics`, `hover`,
+- **LSP P0 + P1 + P2 all shipped.** `crates/axle_lsp`
+  covers every handler from Phases 1-4 of the spec's 5-phase
+  plan: `initialize`, `publishDiagnostics`, `hover`,
   `definition`, `documentSymbol`, `completion`,
   `signatureHelp`, `references`, `rename`, `prepareRename`,
-  `inlayHint`, and `semanticTokens/full`. Tracing → stderr,
-  panic-safe handlers, 29 tests. What's still pending is the
-  salsa incremental layer plus code actions and workspace
-  symbols — see [`lsp-roadmap.md`](lsp-roadmap.md) L.4 and
-  the full-spec plan at
-  `.claude/docs/specs/12-TOOLING-LSP.md`.
+  `inlayHint`, `semanticTokens/full`, `codeAction` (quickfix
+  for E0002 via Levenshtein), `workspace/symbol` (fuzzy match
+  across open docs). Tracing → stderr, panic-safe handlers,
+  `last_good_analysis` survives error states, 27 tests
+  in-crate. Phase 5 (salsa incremental layer + VSCode
+  extension + formatter) is the only remaining scope — see
+  [`lsp-roadmap.md`](lsp-roadmap.md).
 
 ### What is NOT yet done
 
@@ -60,7 +62,7 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
 | `axle_memory` crate | ✅ retired entirely (was a no-op scaffold) | commits `1519b39` + follow-up |
 | Forward-reference return types | ✅ `preregister_signatures` pre-pass | commit `bf7e53d` |
 | TryCatch unwinding | ⚠️ MVP stub, no catch | [`remaining.md`](remaining.md) Priority 1 |
-| LSP | ⚠️ P0 + P1 + most of P2 done; salsa + code actions + workspace symbols pending | [`lsp-roadmap.md`](lsp-roadmap.md) L.4 |
+| LSP | ✅ P0 + P1 + P2 done; salsa (Phase 5) + extension pending | [`lsp-roadmap.md`](lsp-roadmap.md) |
 | `Range<T>` | ⚠️ `Unsupported` error since v5 F/B-03 | [`remaining.md`](remaining.md) Priority 3 |
 | Async refactor | ⚠️ `Unsupported` errors since v5 F | [`remaining.md`](remaining.md) Priority 4 |
 

@@ -11,24 +11,25 @@ use crate::analysis::analyze_once;
 use crate::diagnostics;
 use crate::document::Document;
 use crate::{
-    completion, document_symbols, goto, hover, inlay_hints, references, rename, semantic_tokens,
-    signature_help,
+    code_actions, completion, document_symbols, goto, hover, inlay_hints, references, rename,
+    semantic_tokens, signature_help, workspace_symbols,
 };
 use dashmap::DashMap;
 use std::panic::AssertUnwindSafe;
 use tower_lsp::jsonrpc::Result as LspResult;
 use tower_lsp::lsp_types::{
-    CompletionItem, CompletionOptions, CompletionParams, CompletionResponse,
-    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-    DocumentSymbolParams, DocumentSymbolResponse, GotoDefinitionParams, GotoDefinitionResponse,
-    Hover, HoverParams, HoverProviderCapability, InitializeParams, InitializeResult,
-    InitializedParams, InlayHint, InlayHintParams, Location, MessageType, OneOf,
-    PrepareRenameResponse, ReferenceParams, RenameOptions, RenameParams, SemanticTokens,
-    SemanticTokensFullOptions, SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams,
-    SemanticTokensResult, SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo,
-    SignatureHelp, SignatureHelpOptions, SignatureHelpParams, TextDocumentPositionParams,
+    CodeActionOrCommand, CodeActionParams, CodeActionProviderCapability, CompletionItem,
+    CompletionOptions, CompletionParams, CompletionResponse, DidChangeTextDocumentParams,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DocumentSymbolParams,
+    DocumentSymbolResponse, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams,
+    HoverProviderCapability, InitializeParams, InitializeResult, InitializedParams, InlayHint,
+    InlayHintParams, Location, MessageType, OneOf, PrepareRenameResponse, ReferenceParams,
+    RenameOptions, RenameParams, SemanticTokens, SemanticTokensFullOptions, SemanticTokensLegend,
+    SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
+    SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SignatureHelp,
+    SignatureHelpOptions, SignatureHelpParams, SymbolInformation, TextDocumentPositionParams,
     TextDocumentSyncCapability, TextDocumentSyncKind, Url, WorkDoneProgressOptions,
-    WorkspaceEdit,
+    WorkspaceEdit, WorkspaceSymbolParams,
 };
 use tower_lsp::{Client, LanguageServer};
 use tracing::instrument;
@@ -57,8 +58,12 @@ impl AxleLanguageServer {
         let report = analyze_once(&text, &path);
         let diagnostics = diagnostics::collect(&report);
         let version = self.documents.get(&uri).map(|d| d.version);
+        let new_good = report.analysis.clone();
 
         if let Some(mut d) = self.documents.get_mut(&uri) {
+            if let Some(good) = new_good {
+                d.last_good_analysis = Some(good);
+            }
             d.report = Some(report);
         }
 
@@ -110,6 +115,8 @@ impl LanguageServer for AxleLanguageServer {
                     prepare_provider: Some(true),
                     work_done_progress_options: WorkDoneProgressOptions::default(),
                 })),
+                code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
+                workspace_symbol_provider: Some(OneOf::Left(true)),
                 inlay_hint_provider: Some(OneOf::Left(true)),
                 semantic_tokens_provider: Some(
                     SemanticTokensServerCapabilities::SemanticTokensOptions(
@@ -249,6 +256,39 @@ impl LanguageServer for AxleLanguageServer {
         let pos = params.position;
         let out = self.with_doc(&uri, None, |doc| rename::prepare(doc, pos));
         Ok(out)
+    }
+
+    #[instrument(skip_all)]
+    async fn code_action(
+        &self,
+        params: CodeActionParams,
+    ) -> LspResult<Option<Vec<CodeActionOrCommand>>> {
+        let uri = params.text_document.uri.clone();
+        let actions = self.with_doc(&uri, Vec::new(), |doc| code_actions::actions(doc, &params));
+        if actions.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(actions))
+    }
+
+    #[instrument(skip_all)]
+    async fn symbol(
+        &self,
+        params: WorkspaceSymbolParams,
+    ) -> LspResult<Option<Vec<SymbolInformation>>> {
+        let result = match std::panic::catch_unwind(AssertUnwindSafe(|| {
+            workspace_symbols::search(&self.documents, &params.query)
+        })) {
+            Ok(r) => r,
+            Err(panic) => {
+                tracing::error!(?panic, "workspace/symbol handler panicked");
+                Vec::new()
+            }
+        };
+        if result.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(result))
     }
 
     #[instrument(skip_all)]

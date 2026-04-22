@@ -19,14 +19,26 @@
 //!   of the local / param / function under the cursor,
 //! - `textDocument/{prepareRename,rename}` — validates identifier
 //!   syntax, refuses stdlib / synthetic ctors, emits a single-file
-//!   `WorkspaceEdit`.
+//!   `WorkspaceEdit`,
+//! - `textDocument/inlayHint` — `: T` labels on `let` declarations,
+//!   filtered to the visible range,
+//! - `textDocument/semanticTokens/full` — one token per classified
+//!   HIR expression (VARIABLE, PARAMETER, FUNCTION, METHOD, PROPERTY,
+//!   TYPE, STRING, NUMBER) in LSP delta-compressed form,
+//! - `textDocument/codeAction` — quick fixes for `E0002` via
+//!   Levenshtein-closest user-declared symbol,
+//! - `workspace/symbol` — fuzzy-filtered symbols across every open
+//!   document.
 //!
-//! What's deliberately absent and deferred to the full spec (L.4+):
+//! What's deliberately absent and deferred to Phase 5 of the spec:
 //! the `salsa` incremental layer (every request re-runs the full
-//! pipeline today), semantic tokens, inlay hints, code actions,
-//! error recovery in the parser, and workspace-wide symbols.
+//! pipeline today), error recovery in the parser (sema bails on the
+//! first error, though `last_good_analysis` keeps hover/completion
+//! alive while the user edits through a break), the VSCode
+//! extension, and a source-formatter crate.
 
 pub mod analysis;
+pub mod code_actions;
 pub mod completion;
 pub mod conversions;
 pub mod diagnostics;
@@ -42,5 +54,6 @@ pub mod semantic_tokens;
 pub mod server;
 pub mod signature_help;
 pub mod stdlib;
+pub mod workspace_symbols;
 
 pub use server::AxleLanguageServer;

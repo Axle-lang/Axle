@@ -5,7 +5,7 @@
 //! symbols, completion) query the cached report; `didChange` is the
 //! only place that mutates the rope and re-runs the pipeline.
 
-use crate::analysis::AnalysisReport;
+use crate::analysis::{Analysis, AnalysisReport};
 use ropey::Rope;
 
 /// One open document in the LSP.
@@ -17,6 +17,13 @@ pub struct Document {
     /// initial analysis landing — handlers must treat that
     /// case as "no info available" rather than erroring.
     pub report: Option<AnalysisReport>,
+    /// The most recent analysis where sema succeeded. Preserved
+    /// across subsequent edits that break compilation so code
+    /// actions, completion, and hover can keep functioning while
+    /// the user types. Cleared by `replace_all` because the
+    /// source positions in the old HIR no longer match the new
+    /// rope.
+    pub last_good_analysis: Option<Analysis>,
 }
 
 impl Document {
@@ -25,17 +32,23 @@ impl Document {
             rope: Rope::from_str(text),
             version,
             report: None,
+            last_good_analysis: None,
         }
     }
 
     /// Full-document replacement (sync kind FULL — see server.rs).
+    ///
+    /// Clears `report` but intentionally keeps `last_good_analysis`:
+    /// the old HIR's byte offsets no longer match the new rope, but
+    /// its symbol *names* are still useful for handlers like code
+    /// actions that suggest closest matches. Positions returned by
+    /// such handlers come from the current diagnostic range, not
+    /// from the stale HIR. Occasional stale suggestions are a
+    /// smaller UX hit than losing the feature entirely while the
+    /// user types through an error state.
     pub fn replace_all(&mut self, text: &str, version: i32) {
         self.rope = Rope::from_str(text);
         self.version = version;
-        // The cached report now refers to stale source positions;
-        // the server re-runs analysis immediately after every
-        // replacement, so clearing it here guards against a handler
-        // firing between `replace_all` and the re-analysis.
         self.report = None;
     }
 

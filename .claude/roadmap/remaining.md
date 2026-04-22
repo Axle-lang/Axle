@@ -103,20 +103,22 @@ Scope: 1-2 weeks. Ship behind a feature flag until
 `tests/samples/compile_pass/control_flow/try_catch_basic.axle` runs
 AND catches correctly.
 
-### Priority 2 — LSP (pre-salsa MVP: P0 + P1 + most of P2 done)
+### Priority 2 — LSP (pre-salsa MVP: P0 + P1 + P2 all done)
 
-L.0 scaffold through L.4 partial all landed. `axle_lsp` covers
-every feature from Phases 1-3 of the spec's 5-phase plan plus
-inlay hints and semantic tokens from Phase 4
-(`.claude/docs/specs/12-TOOLING-LSP.md` §41):
-`initialize`, `publishDiagnostics`, `hover`, `definition`,
-`documentSymbol`, `completion`, `signatureHelp`,
-`references`, `rename`, `prepareRename`, `inlayHint`,
-`semanticTokens/full`. Tracing → stderr, panic-safe handlers,
-29 tests. What's left is the **salsa incremental layer** (spec
-§6-10) plus the remaining P2 items: code actions,
-workspace-wide symbols. The pre-salsa re-analyze-every-edit
-loop is fast enough for files under ~1 kLOC.
+L.0 scaffold through L.4 all landed. `axle_lsp` covers every
+feature from Phases 1-4 of the spec's 5-phase plan
+(`.claude/docs/specs/12-TOOLING-LSP.md` §41): `initialize`,
+`publishDiagnostics`, `hover`, `definition`, `documentSymbol`,
+`completion`, `signatureHelp`, `references`, `rename`,
+`prepareRename`, `inlayHint`, `semanticTokens/full`,
+`codeAction` (quickfix for E0002), `workspace/symbol`.
+Tracing → stderr, panic-safe handlers, 27 tests in-crate
+(916 workspace-wide). `Document.last_good_analysis` survives
+error states so code actions and completion keep working
+while the user types. What's left is Phase 5: the **salsa
+incremental layer** (spec §6-10) for O(uses) reference
+lookups and sub-300-ms re-analysis on files > 1 kLOC, plus
+ancillary polish (VSCode extension, formatter, find-impl).
 
 ### Priority 3 — stdlib `Range<T>` + real `range_binary` lowering
 
