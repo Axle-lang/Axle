@@ -19,6 +19,7 @@ pub mod escape;
 pub mod exception_check;
 pub mod expr;
 pub mod function;
+pub mod function_builder;
 pub mod ownership_check;
 pub mod scope;
 pub mod stmt;
