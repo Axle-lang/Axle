@@ -1,16 +1,21 @@
-//! `axle-lsp` binary — a stdio JSON-RPC loop hosting
-//! [`axle_lsp::AxleLanguageServer`].
+//! `axle-lsp` stdio entry point.
 //!
-//! Editors launch this binary and speak LSP on stdin/stdout. No
-//! CLI flags yet; L.1 may add `--log-file` for debugging.
+//! Initialises tracing → stderr (never stdout, which is reserved
+//! for LSP JSON-RPC per spec §D-10) and hands the stdio pair to
+//! tower-lsp.
 
-use axle_lsp::AxleLanguageServer;
+use axle_lsp::{logging, AxleLanguageServer};
 use tower_lsp::{LspService, Server};
 
 #[tokio::main]
 async fn main() {
+    logging::init();
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "axle-lsp starting");
+
     let stdin = tokio::io::stdin();
     let stdout = tokio::io::stdout();
     let (service, socket) = LspService::new(AxleLanguageServer::new);
     Server::new(stdin, stdout, socket).serve(service).await;
+
+    tracing::info!("axle-lsp exiting");
 }

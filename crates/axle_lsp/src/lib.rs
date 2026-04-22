@@ -1,28 +1,33 @@
-//! Axle Language Server (L.0 scaffold).
+//! Axle Language Server.
 //!
-//! This crate provides the [`AxleLanguageServer`] implementation of
-//! [`tower_lsp::LanguageServer`] together with the per-document state,
-//! analysis pipeline, and LSP feature modules.
+//! Current scope: pre-salsa MVP covering the P0 feature set from
+//! `.claude/docs/specs/12-TOOLING-LSP.md`:
 //!
-//! L.0 delivers:
+//! - `initialize` / `initialized` / `shutdown`,
+//! - `textDocument/{didOpen,didChange,didClose}` with full-text sync,
+//! - `textDocument/publishDiagnostics` (lex + parse + sema errors),
+//! - `textDocument/hover` — type + kind of the expression at the cursor,
+//! - `textDocument/definition` — navigate to the source of locals,
+//!   params, functions, methods, fields, types,
+//! - `textDocument/documentSymbol` — outline (classes, structs,
+//!   enums, interfaces, top-level functions),
+//! - `textDocument/completion` — keywords + stdlib exports + user
+//!   symbols, no context detection yet.
 //!
-//! - `initialize` / `initialized` / `shutdown` plumbing,
-//! - `textDocument/{didOpen,didChange,didClose}` updating an in-memory
-//!   document store,
-//! - an empty `textDocument/publishDiagnostics` pushed on open/change
-//!   so clients verify the round-trip.
-//!
-//! Every other handler returns `Ok(None)` or `Ok(default)` so future
-//! phases (L.1 stdlib, L.2 diagnostics / hover / go-to-def, L.3
-//! completion / references / rename) can fill them in without
-//! destabilising the scaffold.
+//! What's deliberately absent and deferred to the full spec (L.4+):
+//! the `salsa` incremental layer, find-references / rename
+//! (need `ReferenceIndex`), semantic tokens, inlay hints, code
+//! actions, error recovery in the parser, workspace-wide symbols.
 
 pub mod analysis;
 pub mod completion;
+pub mod conversions;
 pub mod diagnostics;
 pub mod document;
+pub mod document_symbols;
 pub mod goto;
 pub mod hover;
+pub mod logging;
 pub mod server;
 pub mod stdlib;
 

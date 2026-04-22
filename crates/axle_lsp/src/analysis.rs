@@ -1,52 +1,96 @@
-//! Re-analysis pipeline for an open document.
+//! Full compilation pipeline condensed to one call.
 //!
-//! L.0 only wires the full pipeline (tokenize → parse → analyze) and
-//! surfaces the outcome as a coarse [`AnalysisOutcome`]. Debounce and
-//! incremental re-lowering belong to L.2+.
+//! [`analyze_once`] owns the document's [`SourceMap`] — every emitted
+//! [`axle_common::Span`] in the resulting HIR / errors therefore
+//! references the same [`SourceId`] the caller gets back, so
+//! `source_map.span_to_lsp_range(span)` is well-formed.
+//!
+//! The pipeline runs start-to-finish on every call. A salsa layer
+//! would cache this — see `.claude/docs/specs/12-TOOLING-LSP.md`
+//! §7-10 for the target architecture. Until that lands, re-running
+//! the full pipeline is fast enough for files under ~1 kLOC.
 
 use axle_ast::{tokenize_with_source, LexError};
 use axle_common::{SourceId, SourceMap};
 use axle_hir::HirProgram;
 use axle_parser::ParseError;
-use axle_sema::SemanticError;
+use axle_sema::{span_index::SpanIndex, SemanticError};
 use std::path::PathBuf;
 
-/// Result of running the full analysis chain on a document.
-///
-/// Each stage has a distinct error variant so the LSP can decide how
-/// to present them — e.g., render lex errors with the raw byte span
-/// while sema errors already carry a [`axle_common::Span`] with a
-/// [`SourceId`].
-pub enum AnalysisOutcome {
-    Ok(HirProgram),
-    LexErrors(Vec<LexError>),
-    ParseErrors(Vec<ParseError>),
-    SemanticErrors(Vec<SemanticError>),
+/// Successful analysis: HIR + span index ready for hover / goto-def.
+#[derive(Debug, Clone)]
+pub struct Analysis {
+    pub hir: HirProgram,
+    pub span_index: SpanIndex,
 }
 
-/// Re-run the full pipeline against `source`, registering the
-/// document in a fresh [`SourceMap`] so emitted spans carry the
-/// correct [`SourceId`].
-///
-/// Returns the [`SourceId`] alongside the outcome so the caller can
-/// correlate future span→range lookups (the map itself is discarded;
-/// a future refactor may thread a shared map through the server).
-pub fn analyze_once(source: &str, path: &str) -> (SourceId, AnalysisOutcome) {
+/// All stage outputs a handler might care about.
+#[derive(Debug, Clone, Default)]
+pub struct AnalysisReport {
+    pub source_map: SourceMap,
+    pub source_id: SourceId,
+    pub lex_errors: Vec<LexError>,
+    pub parse_errors: Vec<ParseError>,
+    pub semantic_errors: Vec<SemanticError>,
+    /// `Some` iff every stage succeeded.
+    pub analysis: Option<Analysis>,
+}
+
+impl AnalysisReport {
+    /// `true` if the report contains no errors at any stage.
+    pub fn is_clean(&self) -> bool {
+        self.lex_errors.is_empty()
+            && self.parse_errors.is_empty()
+            && self.semantic_errors.is_empty()
+    }
+}
+
+/// Run the full pipeline against `source`. The path string is used
+/// for the [`SourceMap`] entry so diagnostics carry human-readable
+/// filenames (the LSP normally passes the document URI path).
+pub fn analyze_once(source: &str, path: &str) -> AnalysisReport {
     let mut source_map = SourceMap::new();
     let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
 
     let tokens = match tokenize_with_source(source, source_id) {
         Ok(t) => t,
-        Err(e) => return (source_id, AnalysisOutcome::LexErrors(e)),
+        Err(lex_errors) => {
+            return AnalysisReport {
+                source_map,
+                source_id,
+                lex_errors,
+                ..Default::default()
+            };
+        }
     };
 
     let program = match axle_parser::parse(tokens) {
         Ok(p) => p,
-        Err(e) => return (source_id, AnalysisOutcome::ParseErrors(e)),
+        Err(parse_errors) => {
+            return AnalysisReport {
+                source_map,
+                source_id,
+                parse_errors,
+                ..Default::default()
+            };
+        }
     };
 
     match axle_sema::analyze_with_stdlib(&program, crate::stdlib::stdlib().clone()) {
-        Ok(hir) => (source_id, AnalysisOutcome::Ok(hir)),
-        Err(e) => (source_id, AnalysisOutcome::SemanticErrors(e)),
+        Ok(hir) => {
+            let span_index = SpanIndex::build(&hir);
+            AnalysisReport {
+                source_map,
+                source_id,
+                analysis: Some(Analysis { hir, span_index }),
+                ..Default::default()
+            }
+        }
+        Err(semantic_errors) => AnalysisReport {
+            source_map,
+            source_id,
+            semantic_errors,
+            ..Default::default()
+        },
     }
 }

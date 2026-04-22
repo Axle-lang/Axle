@@ -37,13 +37,16 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
   (`AXLE_STDLIB_REFONTE.md`) were retired after v5.
 - **Builtin prelude unified** — `axle_hir::builtins::BUILTIN_NAMES`
   is the single source of truth.
-- **LSP foundations** — L.PRE.1 (HIR error propagation), L.PRE.2
-  (`span_to_lsp_range`), L.PRE.3 (`SpanIndex`) all done. **L.0
-  scaffold landed**: `crates/axle_lsp` compiles, hosts an
-  `axle-lsp` stdio binary, and reacts to
-  `textDocument/{didOpen,didChange,didClose}` with an empty
-  diagnostic publication. Next is L.1 (dynamic stdlib completion
-  + hover) — see [`lsp-roadmap.md`](lsp-roadmap.md).
+- **LSP P0 feature set shipped.** `crates/axle_lsp` covers
+  `initialize`, `hover`, `definition`, `documentSymbol`,
+  `completion`, and real `publishDiagnostics` (lex + parse +
+  sema). Tracing → stderr, panic-safe handlers, 11 tests in
+  the suite. What's still missing is the salsa incremental
+  layer and the features it unlocks (find-refs, rename,
+  signature help, inlay hints, code actions, semantic tokens,
+  workspace symbols) — see [`lsp-roadmap.md`](lsp-roadmap.md)
+  L.4 and the full-spec plan at
+  `.claude/docs/specs/12-TOOLING-LSP.md`.
 
 ### What is NOT yet done
 
@@ -57,7 +60,7 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
 | `axle_memory` crate | ✅ retired entirely (was a no-op scaffold) | commits `1519b39` + follow-up |
 | Forward-reference return types | ✅ `preregister_signatures` pre-pass | commit `bf7e53d` |
 | TryCatch unwinding | ⚠️ MVP stub, no catch | [`remaining.md`](remaining.md) Priority 1 |
-| LSP | ⚠️ L.0 scaffold landed, L.1+ pending | [`lsp-roadmap.md`](lsp-roadmap.md) L.1+ |
+| LSP | ⚠️ P0 done (hover/goto/symbols/completion/diagnostics); salsa + P1 pending | [`lsp-roadmap.md`](lsp-roadmap.md) L.4 |
 | `Range<T>` | ⚠️ `Unsupported` error since v5 F/B-03 | [`remaining.md`](remaining.md) Priority 3 |
 | Async refactor | ⚠️ `Unsupported` errors since v5 F | [`remaining.md`](remaining.md) Priority 4 |
 

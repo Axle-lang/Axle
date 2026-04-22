@@ -1,23 +1,22 @@
-//! Per-file state: the rope for incremental edits plus the last-good
-//! [`HirProgram`] so features that need analysis can query the most
-//! recent successful result even while the current buffer fails to
-//! parse.
+//! Per-file state: rope for edits + cached [`AnalysisReport`].
+//!
+//! Each `Document` owns the most recent analysis result. Handlers
+//! that only need to *read* the HIR (hover, goto-def, document
+//! symbols, completion) query the cached report; `didChange` is the
+//! only place that mutates the rope and re-runs the pipeline.
 
-use axle_hir::HirProgram;
+use crate::analysis::AnalysisReport;
 use ropey::Rope;
 
 /// One open document in the LSP.
-///
-/// The `rope` holds the current on-disk text as the client has last
-/// sent it; `version` mirrors `lsp_types::VersionedTextDocumentIdentifier`
-/// so we can drop stale responses. `last_good_hir` is updated whenever
-/// an analysis run returns `Ok` and is never cleared on subsequent
-/// errors — hover / go-to-def degrade gracefully to the previous good
-/// snapshot instead of flickering.
 pub struct Document {
     pub rope: Rope,
     pub version: i32,
-    pub last_good_hir: Option<HirProgram>,
+    /// Most recent analysis result. `None` only during the brief
+    /// window between `didOpen` inserting the document and the
+    /// initial analysis landing — handlers must treat that
+    /// case as "no info available" rather than erroring.
+    pub report: Option<AnalysisReport>,
 }
 
 impl Document {
@@ -25,19 +24,23 @@ impl Document {
         Self {
             rope: Rope::from_str(text),
             version,
-            last_good_hir: None,
+            report: None,
         }
     }
 
-    /// Full-document replacement. Incremental edits (ranges applied to
-    /// the rope) will be added in L.1+.
+    /// Full-document replacement (sync kind FULL — see server.rs).
     pub fn replace_all(&mut self, text: &str, version: i32) {
         self.rope = Rope::from_str(text);
         self.version = version;
+        // The cached report now refers to stale source positions;
+        // the server re-runs analysis immediately after every
+        // replacement, so clearing it here guards against a handler
+        // firing between `replace_all` and the re-analysis.
+        self.report = None;
     }
 
-    /// Full text as a `String`. Allocates; callers that only need
-    /// line-level access should query the rope directly.
+    /// Materialise the rope as a `String`. Allocates — callers that
+    /// only need a slice of lines should query the rope directly.
     pub fn text(&self) -> String {
         self.rope.to_string()
     }

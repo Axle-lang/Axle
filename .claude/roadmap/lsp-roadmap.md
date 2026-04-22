@@ -301,10 +301,10 @@ that compile in < 100 ms (most real-world Axle programs at this stage).
 | **L.PRE.2** | L.PRE.1 | ✅ `bc7e79a` | `span_to_lsp_range` in `axle_common` |
 | **L.PRE.3** | L.PRE.1 | ✅ `a01953a` | `SpanIndex` built after analysis |
 | **L.0** | L.PRE.1–3 | ✅ scaffolded | `axle_lsp` crate compiles; `initialize` + empty diagnostics on open/change; full analysis pipeline wired through `analyze_once` |
-| **L.1** | L.0 | **NEXT** | Dynamic stdlib via `StdlibMetadata`; stdlib completion + hover |
-| **L.2** | L.1 | TODO | Diagnostics, go-to-def, hover on user code |
-| **L.3** | L.2 | TODO | Completion (user code + stdlib), find refs, rename |
-| **L.4** | L.3 | TODO | Signature help, code actions, formatter (blocked on `axle_fmt`) |
+| **L.1** | L.0 | ✅ done | Real diagnostics (lex + parse + sema) rendered via `SourceMap::span_to_lsp_range`; stdlib completion items sourced from `StdlibMetadata` |
+| **L.2** | L.1 | ✅ done | Hover (type + kind), goto-definition (locals, params, fns, methods, fields, types), document symbols (nested classes + top-level fns) |
+| **L.3** | L.2 | ⚠️ partial | Completion covers keywords + stdlib + user symbols (no context detection yet). Find-refs / rename still blocked on `ReferenceIndex` — not in scope for the pre-salsa MVP |
+| **L.4** | L.3 | TODO | Signature help, code actions, inlay hints, semantic tokens, formatter — pending the salsa migration described in spec §6-10 |
 
 ---
 
