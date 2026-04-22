@@ -22,21 +22,27 @@ pub fn check(
 ) -> HirExpr {
     // Typical shape is `Color::Red` — a bare `Identifier` holding
     // the enum / class name. We look that up in the type table;
-    // anything more structured (`Module::Color::Red`) emits an error
-    // and falls back to TypeId(0) for HIR shape correctness.
+    // anything more structured (`Module::Color::Red`) is not yet
+    // resolvable and emits an error.
+    //
+    // Audit v5 Phase P: on miss we now return `HirExpr::Error`
+    // instead of synthesising a `ScopedPath` pointing at
+    // `TypeId::new(0)` — the sentinel used to silently reference
+    // whichever user type occupied slot 0.
     let ns_id = match &namespace.kind {
         ExpressionKind::Identifier(ns_name) => {
-            match ctx.types_by_name.get(ns_name).copied() {
-                Some(id) => id,
-                None => {
-                    ctx.err(SemanticError::undefined_namespace(ns_name, namespace.span));
-                    TypeId::new(0)
-                }
-            }
+            let Some(id) = ctx.types_by_name.get(ns_name).copied() else {
+                ctx.err(SemanticError::undefined_namespace(ns_name, namespace.span));
+                return ctx.make_error(span, HirType::Unit);
+            };
+            id
         }
         _ => {
-            ctx.err(SemanticError::undefined_namespace("(complex expression)", namespace.span));
-            TypeId::new(0)
+            ctx.err(SemanticError::undefined_namespace(
+                "(complex expression)",
+                namespace.span,
+            ));
+            return ctx.make_error(span, HirType::Unit);
         }
     };
     ctx.make_expr(span, HirType::User(ns_id), HirExprKind::ScopedPath {
@@ -55,8 +61,11 @@ mod tests {
     }
 
     #[test]
-    fn keeps_name_and_uses_placeholder_type_id_with_error() {
-        // Undefined namespace → error emitted, but HIR node still built.
+    fn undefined_namespace_emits_error_node() {
+        // Audit v5 Phase P: undefined namespace used to emit a
+        // `ScopedPath { namespace: TypeId(0) }` sentinel. It now
+        // returns `HirExpr::Error` so the TypeId table can't be
+        // silently referenced by an unresolved access.
         let mut ctx = SemaCtx::new();
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),
@@ -64,11 +73,7 @@ mod tests {
             NodeId::new(0),
         );
         let e = check(&mut ctx, &ns, "Red", sp());
-        let HirExprKind::ScopedPath { namespace, name } = e.kind else {
-            panic!("expected ScopedPath");
-        };
-        assert_eq!(namespace.0, 0);
-        assert_eq!(name, "Red");
+        assert!(matches!(e.kind, HirExprKind::Error));
         assert_eq!(ctx.errors.len(), 1, "undefined namespace must emit an error");
     }
 

@@ -17,7 +17,7 @@ use super::convert_expression;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck, TypeId};
+use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck};
 
 pub fn cast(
     ctx: &mut SemaCtx,
@@ -43,15 +43,24 @@ pub fn type_check(
     span: Span,
 ) -> HirExpr {
     let source = convert_expression(ctx, inner);
-    // `TypeCheck.against` is a `TypeId`, so we resolve the AST type
-    // and pull out the underlying user id when possible. Primitive
-    // or structural targets (`x is i32`, `x is (int, int)`) don't
-    // map to a `TypeId` — those stay on the placeholder, and the
-    // legacy passes already report that shape as a type error.
+    // `TypeCheck.against` requires a `TypeId`; only user types carry
+    // one. Primitive / structural targets (`x is i32`, `x is (int,int)`)
+    // are rejected here — audit v5 Phase P: previously fell back to
+    // `TypeId::new(0)`, which silently referenced whichever user type
+    // happened to occupy that slot.
     let resolved = resolve_type(ctx, against, span);
     let against_id = match resolved {
         HirType::User(id) => id,
-        _ => TypeId::new(0),
+        other => {
+            ctx.err(crate::error::SemanticError::type_mismatch(
+                format!(
+                    "`is` / `!is` can only test against a class or struct type, got {:?}",
+                    other,
+                ),
+                span,
+            ));
+            return ctx.make_error(span, HirType::Bool);
+        }
     };
     ctx.make_expr(span, HirType::Bool, HirExprKind::TypeCheck(HirTypeCheck {
         expr: Box::new(source),
@@ -125,6 +134,11 @@ mod tests {
     #[test]
     fn type_check_has_bool_type() {
         let mut ctx = SemaCtx::new();
+        // Audit v5 Phase P: `type_check` now requires a registered
+        // user type as the target; primitive / unresolved targets
+        // produce `HirExpr::Error`.
+        ctx.types_by_name
+            .insert("Animal".into(), axle_hir::TypeId::new(0));
         let ty = AxleType::Named {
             name: "Animal".into(),
             generic_args: vec![],
@@ -140,6 +154,8 @@ mod tests {
     #[test]
     fn type_check_not_has_negated_flag() {
         let mut ctx = SemaCtx::new();
+        ctx.types_by_name
+            .insert("Animal".into(), axle_hir::TypeId::new(0));
         let ty = AxleType::Named {
             name: "Animal".into(),
             generic_args: vec![],
@@ -149,5 +165,13 @@ mod tests {
             panic!();
         };
         assert!(t.negated);
+    }
+
+    #[test]
+    fn type_check_against_primitive_emits_error() {
+        let mut ctx = SemaCtx::new();
+        let e = type_check(&mut ctx, &int(1), &AxleType::I32, false, sp());
+        assert!(matches!(e.kind, HirExprKind::Error));
+        assert_eq!(ctx.errors.len(), 1);
     }
 }

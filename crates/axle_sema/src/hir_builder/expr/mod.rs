@@ -458,6 +458,11 @@ mod tests {
     #[test]
     fn scoped_path_routes_to_scoped_path_variant() {
         let mut ctx = SemaCtx::new();
+        // Audit v5 Phase P: the namespace must be registered, else
+        // `scoped_path::check` now returns `HirExpr::Error` instead
+        // of a sentinel `ScopedPath { namespace: TypeId(0) }`.
+        ctx.types_by_name
+            .insert("Color".into(), axle_hir::TypeId::new(0));
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),
             sp(),

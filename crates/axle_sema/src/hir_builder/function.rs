@@ -132,12 +132,20 @@ pub fn convert_constructor(
     decl: &ConstructorDecl,
     span: Span,
 ) -> HirFunction {
-    // pass1_declare guarantees class_name is registered; fall back to a
-    // post-diagnostic sentinel on the rare internal inconsistency so the
-    // rest of the body still lowers for further error surfacing.
-    let class_type_id = ctx
-        .lookup_type_or_err(class_name, span)
-        .unwrap_or(TypeId::new(0));
+    // `preregister_ids` guarantees `class_name` is registered — every
+    // `ClassDecl` that produces a constructor also calls `reg_type`
+    // for the enclosing class. Audit v5 Phase P: previously the
+    // `None` branch fell back to `TypeId::new(0)`, silently pointing
+    // the ctor's `self` at whatever user type occupied slot 0. Now
+    // we emit the diagnostic + synthesise a body-less stub with a
+    // `HirType::Unit` self, so the `FunctionId` ordering from the
+    // pre-pass is preserved but nothing downstream can mistake the
+    // ctor for one that belongs to a real class.
+    let Some(class_type_id) = ctx.lookup_type_or_err(class_name, span) else {
+        return HirFunctionBuilder::new(ctx, naming::ctor_of(class_name), span)
+            .with_return_type(HirType::Unit)
+            .build(&decl.body);
+    };
     HirFunctionBuilder::new(ctx, naming::ctor_of(class_name), span)
         .with_self(class_type_id, false)
         .with_params(&decl.params)

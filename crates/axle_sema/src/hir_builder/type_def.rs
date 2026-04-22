@@ -42,16 +42,17 @@ pub fn struct_def(
         })
         .collect();
     record_field_layout_with_vis(ctx, id, layout);
+    // Audit v5 Phase P: on a miss we emit the diagnostic but skip the
+    // entry — no `TypeId::new(0)` sentinel leaks into the `implements`
+    // list where it would silently reference whichever type owns slot 0.
     let implements = decl
         .implements
         .iter()
-        .map(|name| {
-            match ctx.types_by_name.get(name).copied() {
-                Some(id) => id,
-                None => {
-                    ctx.err(SemanticError::undefined_type(name, span));
-                    TypeId::new(0)
-                }
+        .filter_map(|name| match ctx.types_by_name.get(name).copied() {
+            Some(id) => Some(id),
+            None => {
+                ctx.err(SemanticError::undefined_type(name, span));
+                None
             }
         })
         .collect();
