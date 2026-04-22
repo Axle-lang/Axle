@@ -51,11 +51,12 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
 | Legacy sema passes | ✅ retired (pass2/3/4/5 + Analyzer + SymbolTable) | — |
 | `TypedProgram` wrapper | ✅ retired (v5 Phase M) | — |
 | Residual `TypeId::new(0)` sentinels | ✅ purged (v5 Phase P) | — |
-| `axle_memory` HIR migration | ⚠️ still walks `&Program` AST | [`remaining.md`](remaining.md) Priority 1 |
-| TryCatch unwinding | ⚠️ MVP stub, no catch | [`remaining.md`](remaining.md) Priority 2 |
+| `axle_memory` HIR migration | ✅ HIR-ready (AST walkers retired) | commit `1519b39` |
+| Forward-reference return types | ✅ `preregister_signatures` pre-pass | commit `bf7e53d` |
+| TryCatch unwinding | ⚠️ MVP stub, no catch | [`remaining.md`](remaining.md) Priority 1 |
 | LSP | ⚠️ foundations ready, no scaffold | [`lsp-roadmap.md`](lsp-roadmap.md) L.0+ |
-| `Range<T>` | ⚠️ `Unsupported` error since v5 F/B-03 | [`remaining.md`](remaining.md) Priority 4 |
-| Async refactor | ⚠️ `Unsupported` errors since v5 F | [`remaining.md`](remaining.md) Priority 5 |
+| `Range<T>` | ⚠️ `Unsupported` error since v5 F/B-03 | [`remaining.md`](remaining.md) Priority 3 |
+| Async refactor | ⚠️ `Unsupported` errors since v5 F | [`remaining.md`](remaining.md) Priority 4 |
 
 ---
 
