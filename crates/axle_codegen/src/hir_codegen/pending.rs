@@ -6,7 +6,7 @@
 
 use super::HirCodegen;
 use crate::error::CodegenError;
-use axle_hir::{HirExpr, HirType};
+use axle_hir::HirExpr;
 use inkwell::values::BasicValueEnum;
 
 /// `a..b` / `a..=b` — B-03 fix. Previously produced a silent `i8 0`
@@ -24,35 +24,17 @@ pub(super) fn range_binary<'ctx, 'hir>(
     })
 }
 
-/// `spawn e` — concurrency lowering deferred (audit V3 Phase 9).
-pub(super) fn spawn<'ctx, 'hir>(
-    _cg: &mut HirCodegen<'ctx, 'hir>,
-    _inner: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Err(CodegenError::Unsupported {
-        feature: "spawn — concurrency lowering not yet implemented (Phase 11)".into(),
-    })
-}
-
-/// `async { block }` — async blocks not yet lowered.
+/// `async { block }` — async blocks not yet lowered. The thread-based
+/// `spawn`/`await` MVP (see `concurrency.rs`) supports spawn on a
+/// named function only; `async { ... }` would require closure
+/// conversion to lift the block body into its own function. Kept
+/// `Unsupported` until that work lands.
 pub(super) fn async_block<'ctx, 'hir>(
     _cg: &mut HirCodegen<'ctx, 'hir>,
     _block: &axle_hir::HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Err(CodegenError::Unsupported {
-        feature: "async block — concurrency lowering not yet implemented (Phase 11)".into(),
-    })
-}
-
-/// `future.await` — await not yet lowered.
-pub(super) fn await_expr<'ctx, 'hir>(
-    _cg: &mut HirCodegen<'ctx, 'hir>,
-    _future: &HirExpr,
-    _timeout: Option<&HirExpr>,
-    _result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Err(CodegenError::Unsupported {
-        feature: "await — concurrency lowering not yet implemented (Phase 11)".into(),
+        feature: "async block — closure conversion for async bodies not yet implemented".into(),
     })
 }
 

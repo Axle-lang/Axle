@@ -96,21 +96,38 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
         // means "a pointer to a heap Counter", not an inline value.
         // Emit `HeapOwned(User(id))` for class types so downstream
         // alloca sizes and load types are pointer-sized throughout.
-        AxleType::Named { name, .. } => match ctx.naming.types_by_name.get(name).copied() {
-            Some(id) if ctx.naming.class_type_ids.contains(&id) => {
-                HirType::HeapOwned(Box::new(HirType::User(id)))
+        AxleType::Named { name, generic_args } => {
+            // Builtin generic wrappers. `Future<T>` / `AsyncFuture<T>`
+            // aren't user-declared types — surface them as the
+            // corresponding `HirType` variant so the codegen's
+            // thread-based spawn/await lowering (see
+            // `axle_codegen::hir_codegen::concurrency`) sees a real
+            // future type rather than an undefined user name.
+            if let Some(inner) = builtin_generic_wrapper(name, generic_args) {
+                return match name.as_str() {
+                    "Future" => HirType::Future(Box::new(resolve_type(ctx, inner, span))),
+                    "AsyncFuture" => {
+                        HirType::AsyncFuture(Box::new(resolve_type(ctx, inner, span)))
+                    }
+                    _ => unreachable!("builtin_generic_wrapper returned Some for unknown name"),
+                };
             }
-            Some(id) => HirType::User(id),
-            None => {
-                // Stdlib files reference implicit exception types (IOException, …)
-                // that are not declared as classes in the same file. Suppress E0014
-                // there; user code always sees the diagnostic.
-                if !ctx.is_stdlib_module {
-                    ctx.err(SemanticError::undefined_type(name, span));
+            match ctx.naming.types_by_name.get(name).copied() {
+                Some(id) if ctx.naming.class_type_ids.contains(&id) => {
+                    HirType::HeapOwned(Box::new(HirType::User(id)))
                 }
-                HirType::Unit
+                Some(id) => HirType::User(id),
+                None => {
+                    // Stdlib files reference implicit exception types (IOException, …)
+                    // that are not declared as classes in the same file. Suppress E0014
+                    // there; user code always sees the diagnostic.
+                    if !ctx.is_stdlib_module {
+                        ctx.err(SemanticError::undefined_type(name, span));
+                    }
+                    HirType::Unit
+                }
             }
-        },
+        }
 
         AxleType::Inferred => {
             ctx.err(SemanticError::type_mismatch(
@@ -122,6 +139,20 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
 
         // Parser already reported its issue; keep the tree walkable.
         AxleType::Error => HirType::Unit,
+    }
+}
+
+/// If `name<generic_args>` spells a builtin single-arg generic
+/// wrapper (`Future<T>`, `AsyncFuture<T>`), return a reference to
+/// the inner type argument. Returns `None` for user types or
+/// malformed arities.
+fn builtin_generic_wrapper<'a>(
+    name: &str,
+    generic_args: &'a [axle_ast::types::AxleType],
+) -> Option<&'a axle_ast::types::AxleType> {
+    match (name, generic_args) {
+        ("Future", [inner]) | ("AsyncFuture", [inner]) => Some(inner),
+        _ => None,
     }
 }
 

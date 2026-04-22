@@ -18,6 +18,7 @@ pub mod assignment;
 pub mod builtins;
 pub mod calls;
 pub mod casts;
+pub mod concurrency;
 pub mod control;
 pub mod decl_types;
 pub mod exceptions;
@@ -145,6 +146,10 @@ pub(crate) struct HirCodegen<'ctx, 'hir> {
     /// frame in reverse order before emitting the terminator
     /// (audit V4 §18 Phase H.1).
     pub(crate) defer_stack: Vec<Vec<axle_hir::HirStmt>>,
+    /// Monotonic counter for synthesising unique LLVM thunk names
+    /// (`__axle_spawn_thunk_<n>`). Bumped by `concurrency::spawn_expr`
+    /// every time it emits a thunk.
+    pub(crate) thunk_counter: u32,
 }
 
 impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
@@ -181,6 +186,7 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             stdlib_meta,
             current_this: None,
             defer_stack: Vec::new(),
+            thunk_counter: 0,
         }
     }
 

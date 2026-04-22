@@ -308,22 +308,13 @@ pub use crate::refcount::{
     axle_shared_alloc, axle_shared_free,
 };
 
-// ============ Concurrency (stubs) ============
-
-/// __axle_spawn(fn_ptr) → *mut u8 (opaque future handle)
-/// Stub: runs synchronously for MVP (no thread pool yet).
-#[no_mangle]
-pub extern "C" fn __axle_spawn(_fn_ptr: *mut u8) -> *mut u8 {
-    eprintln!("warning: __axle_spawn not fully implemented (runs synchronously)");
-    std::ptr::null_mut()
-}
-
-/// __axle_future_get(future) → *mut u8
-/// Stub: returns null since __axle_spawn returns null.
-#[no_mangle]
-pub extern "C" fn __axle_future_get(_future: *mut u8) -> *mut u8 {
-    std::ptr::null_mut()
-}
+// ============ Concurrency ============
+// Real implementations live in `crate::thread`. The
+// `axle_spawn_i64` / `axle_await_i64` symbols are the uniform ABI
+// that `hir_codegen::concurrency` lowers to; the prior
+// `__axle_spawn` / `__axle_future_get` stubs (opaque pointer shape)
+// were retired alongside Phase 11 of the async audit.
+pub use crate::thread::{axle_await_i64, axle_spawn_i64};
 
 // ============ Exception Handling ============
 //

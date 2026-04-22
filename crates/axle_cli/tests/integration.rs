@@ -181,6 +181,39 @@ void main() {
     );
 }
 
+// ========== CONCURRENCY END-TO-END ==========
+
+/// Compile and execute the spawn/await sample; assert the exit
+/// code is 42. This exercises the full pipeline: sema-level
+/// `Future<T>` resolution, codegen's thunk + `axle_spawn_i64` /
+/// `axle_await_i64` lowering, and the runtime's thread pool
+/// dispatch.
+#[test]
+#[cfg(target_os = "windows")]
+fn spawn_await_basic_runs_and_returns_42() {
+    use axle_cli::pipeline::compile_to_binary;
+    use std::process::Command;
+
+    let sample = workspace_root().join("tests/samples/compile_pass/concurrency/spawn_await_basic.axle");
+    let source = fs::read_to_string(&sample).expect("sample must exist");
+
+    let out_dir = std::env::temp_dir().join("axle_spawn_await_smoke");
+    let _ = fs::create_dir_all(&out_dir);
+    let exe = out_dir.join("spawn_await_smoke.exe");
+
+    let source_path = sample.to_string_lossy().to_string();
+    let out_str = exe.to_string_lossy().to_string();
+    compile_to_binary(&source, &source_path, &out_str).expect("compile_to_binary failed");
+
+    let status = Command::new(&exe).status().expect("failed to spawn child");
+    // The sample's `main` returns `i32 42` and the binary's exit
+    // code echoes it — proof that the runtime's spawn/await
+    // round-trip moved the `42` from the worker thread back to
+    // the caller.
+    assert_eq!(status.code(), Some(42));
+    let _ = fs::remove_file(&exe);
+}
+
 #[test]
 fn stdlib_multiple_imports() {
     let source = r#"

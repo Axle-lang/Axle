@@ -135,17 +135,26 @@ iteration via trait impl?).
 
 ### Priority 4 — Async refactor
 
-Audit: `.claude/audit/AXLE_ASYNC_AUDIT.md`. HIR variants
-`Spawn` / `Await` / `AsyncBlock` lower to `CodegenError::Unsupported`
-since v5 Phase F. Full support needs:
+Audit: `.claude/audit/AXLE_ASYNC_AUDIT.md`. Partial landing: a
+**thread-based MVP** is live — `spawn fn()` (zero-arg callee) and
+`await future` compile + execute end-to-end, with the worker
+running on a real OS thread and the result marshalled through a
+unified `i64` task-handle ABI. See
+`axle_codegen::hir_codegen::concurrency` + `axle_runtime::thread`.
+The `tests/samples/compile_pass/concurrency/spawn_await_basic.axle`
+sample compiles with `axle build` and exits with code 42
+(integration test in `axle_cli::tests::integration`).
 
-1. Coroutine representation in HIR (`HirType::Future` partially there).
-2. Runtime scheduler in `axle_runtime`.
-3. Futures monomorphisation pass (state machines).
+Still open (tracked as the audit's Phase 2-12):
 
-Memory HIR scaffolding is now in place (the `axle_memory` migration
-removed the AST-shaped blocker). Data-race / escape detection will
-drop in as `HirVisit` walkers when the async refactor lands.
+1. `spawn` with arguments — needs closure conversion to box the
+   argv into a heap struct the thunk can unbox on the worker side.
+2. `async fn` / `async { }` state-machine lowering — currently
+   returns `Unsupported`. Needs coroutine transformation.
+3. Event-loop runtime (`mio` / epoll) for non-blocking I/O — the
+   current `await` blocks the calling OS thread.
+4. Data-race / escape detection as `HirVisit` walkers inside
+   `axle_sema` (blocker cleared by the `axle_memory` removal).
 
 ---
 

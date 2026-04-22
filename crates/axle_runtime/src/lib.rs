@@ -15,3 +15,5 @@ pub mod ffi;
 pub mod mutex;
 #[allow(unsafe_code)]
 pub mod refcount;
+#[allow(unsafe_code)]
+pub mod thread;

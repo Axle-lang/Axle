@@ -92,11 +92,14 @@ pub(super) fn lower<'ctx, 'hir>(
         HirExprKind::RangeBinary(r) => super::pending::range_binary(cg, &r.lo, &r.hi),
         HirExprKind::StringConcat { parts } => super::strings::string_concat(cg, parts),
 
-        HirExprKind::Spawn(inner) => super::pending::spawn(cg, inner),
+        HirExprKind::Spawn(inner) => super::concurrency::spawn_expr(cg, inner),
         HirExprKind::AsyncBlock(b) => super::pending::async_block(cg, b),
-        HirExprKind::Await(a) => {
-            super::pending::await_expr(cg, &a.future, a.timeout.as_deref(), &expr.ty)
-        }
+        HirExprKind::Await(a) => super::concurrency::await_expr(
+            cg,
+            &a.future,
+            a.timeout.as_deref(),
+            &expr.ty,
+        ),
 
         HirExprKind::TypeCheck(_) => super::pending::type_check(cg),
 

@@ -81,7 +81,13 @@ impl<'ctx> HirTypeMapper<'ctx> {
                     .struct_type(&lowered, false)
                     .as_basic_type_enum()
             }
-            Range(_) | Future(_) | AsyncFuture(_) => self
+            // `Future<T>` / `AsyncFuture<T>` are represented at the
+            // LLVM level as a 64-bit task handle produced by
+            // `axle_spawn_i64` and consumed by `axle_await_i64`.
+            // `Range<T>` still lowers to an opaque pointer (no real
+            // range support yet — see `pending.rs`).
+            Future(_) | AsyncFuture(_) => self.context.i64_type().as_basic_type_enum(),
+            Range(_) => self
                 .context
                 .ptr_type(inkwell::AddressSpace::default())
                 .as_basic_type_enum(),
