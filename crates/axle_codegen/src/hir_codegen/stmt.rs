@@ -86,22 +86,20 @@ pub(super) fn lower<'ctx, 'hir>(
         HirStmtKind::Throw(e) => super::exceptions::throw_stmt(cg, e),
         HirStmtKind::Free(e) => super::misc::free_stmt(cg, e),
 
-        // Audit V4 §4.1 / §18 Phase H.2 — statements that have no
-        // runtime implementation yet now fail loudly with
+        // Audit V4 §4.1 / §18 Phase H.2 + v5 Phase O — statements
+        // that have no runtime implementation yet fail loudly with
         // `CodegenError::Unsupported` instead of silently walking
         // their bodies and returning Ok. A `try { … } catch { … }`
         // used to "compile" and produce a binary that never caught
         // anything; a `defer free(ptr)` ran eagerly instead of at
-        // scope exit. Both classes of bug are now surface-level
+        // scope exit. Both classes of bug are surface-level
         // diagnostics at codegen time.
-        //
-        // TryResources keeps the walk-body fallback because
-        // `tests/samples/compile_pass/control_flow/try_resources.axle`
-        // still relies on it; moving that sample is a separate commit.
         HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { try_block, catches }) => {
             super::exceptions::try_catch_stmt(cg, try_block, catches)
         }
-        HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt{ body, .. }) => lower_block(cg, body),
+        HirStmtKind::TryResources(_) => Err(CodegenError::Unsupported {
+            feature: "try-with-resources — RAII-style resource cleanup not yet lowered".into(),
+        }),
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, body }) => {
             super::synchronized::synchronized_stmt(cg, lock.as_ref(), body)
         }
