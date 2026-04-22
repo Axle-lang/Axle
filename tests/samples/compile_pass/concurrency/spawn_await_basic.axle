@@ -1,3 +1,5 @@
+// EXPECTED_EXIT: 42
+
 fn work() : i32 {
     return 42;
 }

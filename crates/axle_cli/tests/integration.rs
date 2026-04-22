@@ -35,6 +35,107 @@ fn collect_axle_files(dir: &PathBuf) -> Vec<PathBuf> {
 // ========== DYNAMIC SAMPLE SCANNER ==========
 // Tests all .axle files in tests/samples/ by scanning at runtime
 
+/// Extract the optional `// EXPECTED_EXIT: N` header from an Axle
+/// source. Samples that set this opt into the build+run pass —
+/// the test harness compiles them to an executable, runs it, and
+/// asserts the exit code matches.
+fn expected_exit_code(source: &str) -> Option<i32> {
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("// EXPECTED_EXIT:") {
+            return rest.trim().parse::<i32>().ok();
+        }
+        if !(trimmed.is_empty() || trimmed.starts_with("//")) {
+            break;
+        }
+    }
+    None
+}
+
+/// Compile `source` to an executable in a per-sample temp dir and
+/// return the resulting path. Windows-only — the linker path
+/// embedded in the codegen assumes an MSVC toolchain. Serialised
+/// by `BUILD_LOCK` because `axle_codegen::Compiler` + the in-proc
+/// LLD driver share per-process state that corrupts under parallel
+/// cargo test workers.
+#[cfg(target_os = "windows")]
+fn compile_sample_to_exe(name: &str, source: &str, source_path: &str) -> std::path::PathBuf {
+    use axle_cli::pipeline::compile_to_binary;
+    let _guard = BUILD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let stem = std::path::Path::new(name)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .replace(['/', '\\'], "_");
+    let out_dir = std::env::temp_dir()
+        .join("axle_samples_exec")
+        .join(&stem);
+    let _ = fs::create_dir_all(&out_dir);
+    let exe = out_dir.join(format!("{}.exe", stem));
+    let out_str = exe.to_string_lossy().to_string();
+    compile_to_binary(source, source_path, &out_str)
+        .unwrap_or_else(|_| panic!("compile_to_binary failed for {}", name));
+    exe
+}
+
+/// Process-wide lock for build+run tests.
+#[cfg(target_os = "windows")]
+static BUILD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Scan `tests/samples/compile_pass/` for samples declaring
+/// `// EXPECTED_EXIT: N`. For each, compile + execute + assert the
+/// exit code. Keeps end-to-end runtime coverage test-file-driven so
+/// new runtime features ship as `.axle` samples rather than extra
+/// Rust tests. Windows-only — see `compile_sample_to_exe`.
+#[test]
+#[cfg(target_os = "windows")]
+fn compile_pass_samples_with_expected_exit_run_correctly() {
+    use std::process::Command;
+
+    let samples_dir = workspace_root().join("tests/samples/compile_pass");
+    let files = collect_axle_files(&samples_dir);
+
+    let mut checked = 0;
+    let mut failures: Vec<String> = Vec::new();
+
+    for path in files {
+        let relative = path.strip_prefix(&samples_dir).unwrap();
+        let name = relative.to_string_lossy().to_string();
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("IO error reading {}: {}", name, e));
+        let Some(expected) = expected_exit_code(&source) else {
+            continue;
+        };
+        let exe = compile_sample_to_exe(&name, &source, &path.to_string_lossy());
+        let status = Command::new(&exe)
+            .status()
+            .unwrap_or_else(|e| panic!("failed to run {}: {}", exe.display(), e));
+        let actual = status.code();
+        if actual == Some(expected) {
+            checked += 1;
+            println!("✓ {} (exit {})", name, expected);
+        } else {
+            failures.push(format!(
+                "{}: expected exit {}, got {:?}",
+                name, expected, actual
+            ));
+        }
+        let _ = fs::remove_file(&exe);
+    }
+
+    println!("\n========== EXPECTED_EXIT RESULTS ==========");
+    println!("Checked: {}", checked);
+    if !failures.is_empty() {
+        println!("Failed: {:#?}", failures);
+    }
+    assert!(
+        failures.is_empty(),
+        "{} sample(s) with EXPECTED_EXIT failed: {:#?}",
+        failures.len(),
+        failures
+    );
+}
+
 #[test]
 fn compile_pass_samples_pass_full_pipeline() {
     let samples_dir = workspace_root().join("tests/samples/compile_pass");
@@ -119,38 +220,6 @@ fn compile_fail_samples_fail_as_expected() {
     );
 }
 
-// ========== COMPILE_PASS TESTS ==========
-
-#[test]
-fn compile_pass_variables() {
-    let path = workspace_root().join("tests/compile_pass/variables.axle");
-    if !path.exists() {
-        println!("Skipping compile_pass/variables.axle (file not found)");
-        return;
-    }
-    let source = fs::read_to_string(&path).expect("Cannot read variables.axle");
-    assert!(
-        run_check_pipeline(&source, "variables.axle").is_ok(),
-        "compile_pass/variables.axle should pass"
-    );
-}
-
-// ========== COMPILE_FAIL TESTS ==========
-
-#[test]
-fn compile_fail_type_mismatch() {
-    let path = workspace_root().join("tests/compile_fail/type_mismatch.axle");
-    if !path.exists() {
-        println!("Skipping compile_fail/type_mismatch.axle (file not found)");
-        return;
-    }
-    let source = fs::read_to_string(&path).expect("Cannot read type_mismatch.axle");
-    assert!(
-        run_check_pipeline(&source, "type_mismatch.axle").is_err(),
-        "compile_fail/type_mismatch.axle should fail"
-    );
-}
-
 // ========== STDLIB IMPORT TESTS ==========
 
 #[test]
@@ -179,39 +248,6 @@ void main() {
         run_check_pipeline(source, "stdlib_import_atomic.axle").is_ok(),
         "stdlib AtomicInteger import should pass semantic analysis"
     );
-}
-
-// ========== CONCURRENCY END-TO-END ==========
-
-/// Compile and execute the spawn/await sample; assert the exit
-/// code is 42. This exercises the full pipeline: sema-level
-/// `Future<T>` resolution, codegen's thunk + `axle_spawn_i64` /
-/// `axle_await_i64` lowering, and the runtime's thread pool
-/// dispatch.
-#[test]
-#[cfg(target_os = "windows")]
-fn spawn_await_basic_runs_and_returns_42() {
-    use axle_cli::pipeline::compile_to_binary;
-    use std::process::Command;
-
-    let sample = workspace_root().join("tests/samples/compile_pass/concurrency/spawn_await_basic.axle");
-    let source = fs::read_to_string(&sample).expect("sample must exist");
-
-    let out_dir = std::env::temp_dir().join("axle_spawn_await_smoke");
-    let _ = fs::create_dir_all(&out_dir);
-    let exe = out_dir.join("spawn_await_smoke.exe");
-
-    let source_path = sample.to_string_lossy().to_string();
-    let out_str = exe.to_string_lossy().to_string();
-    compile_to_binary(&source, &source_path, &out_str).expect("compile_to_binary failed");
-
-    let status = Command::new(&exe).status().expect("failed to spawn child");
-    // The sample's `main` returns `i32 42` and the binary's exit
-    // code echoes it — proof that the runtime's spawn/await
-    // round-trip moved the `42` from the worker thread back to
-    // the caller.
-    assert_eq!(status.code(), Some(42));
-    let _ = fs::remove_file(&exe);
 }
 
 #[test]
