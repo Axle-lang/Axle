@@ -25,6 +25,7 @@ pub mod logic;
 pub mod mem;
 pub mod misc;
 pub mod ops;
+pub mod runtime_call;
 pub mod stmt;
 pub mod types;
 

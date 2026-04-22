@@ -7,6 +7,7 @@
 //! library linked in — that's a dedicated phase after the
 //! scaffolding is done.
 
+use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::HirCodegen;
 use crate::abi_resolver::AbiResolver;
 use crate::error::CodegenError;
@@ -14,7 +15,7 @@ use axle_common::abi::{fn_name, symbol};
 use axle_hir::stdlib_metadata::InternalRole;
 use axle_hir::{HirExpr, HirType};
 use crate::labels;
-use inkwell::types::BasicMetadataTypeEnum;
+use inkwell::types::{BasicMetadataTypeEnum, BasicType};
 use inkwell::values::BasicValueEnum;
 
 /// `RefcountInc(e)` — emit `axle_refcount_increment(ptr)` then return the
@@ -26,18 +27,10 @@ pub(super) fn refcount_inc<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     let sym = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(fn_name::REFCOUNT_INCREMENT);
-    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
-    let fn_val = match cg.module.get_function(&sym) {
-        Some(f) => f,
-        None => {
-            let ft = cg.context.void_type().fn_type(
-                &[BasicMetadataTypeEnum::PointerType(ptr_ty)],
-                false,
-            );
-            cg.module.add_function(&sym, ft, None)
-        }
-    };
-    cg.builder.build_call(fn_val, &[val.into()], labels::LL_REFCOUNT_INC)?;
+    let ptr = val.into_pointer_value();
+    RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
+        .arg_ptr(ptr)
+        .build(labels::LL_REFCOUNT_INC)?;
     Ok(val)
 }
 
@@ -52,18 +45,11 @@ pub(super) fn refcount_dec<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     let sym = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(fn_name::REFCOUNT_DECREMENT);
-    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
-    let fn_val = match cg.module.get_function(&sym) {
-        Some(f) => f,
-        None => {
-            let ft = cg.context.i32_type().fn_type(
-                &[BasicMetadataTypeEnum::PointerType(ptr_ty)],
-                false,
-            );
-            cg.module.add_function(&sym, ft, None)
-        }
-    };
-    cg.builder.build_call(fn_val, &[val.into()], labels::LL_REFCOUNT_DEC)?;
+    let i32_ty = cg.context.i32_type().as_basic_type_enum();
+    let ptr = val.into_pointer_value();
+    RuntimeCall::new(cg, &sym, RuntimeReturn::Basic(i32_ty))
+        .arg_ptr(ptr)
+        .build(labels::LL_REFCOUNT_DEC)?;
     Ok(val)
 }
 
@@ -344,17 +330,6 @@ pub(super) fn free_stmt<'ctx, 'hir>(
     operand: &HirExpr,
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(operand)?;
-    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
-    let free_fn = match cg.module.get_function(fn_name::FREE) {
-        Some(f) => f,
-        None => {
-            let fn_type = cg.context.void_type().fn_type(
-                &[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)],
-                false,
-            );
-            cg.module.add_function(fn_name::FREE, fn_type, None)
-        }
-    };
     let arg = match v {
         inkwell::values::BasicValueEnum::PointerValue(p) => p,
         other => {
@@ -366,9 +341,9 @@ pub(super) fn free_stmt<'ctx, 'hir>(
             });
         }
     };
-    cg.builder
-        .build_call(free_fn, &[arg.into()], labels::LL_FREE_CALL)
-        ?;
+    RuntimeCall::new(cg, fn_name::FREE, RuntimeReturn::Void)
+        .arg_ptr(arg)
+        .build(labels::LL_FREE_CALL)?;
     Ok(())
 }
 
@@ -383,17 +358,6 @@ pub(super) fn throw_stmt<'ctx, 'hir>(
     value: &HirExpr,
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(value)?;
-    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
-    let throw_fn = match cg.module.get_function(symbol::THROW) {
-        Some(f) => f,
-        None => {
-            let fn_type = cg.context.void_type().fn_type(
-                &[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)],
-                false,
-            );
-            cg.module.add_function(symbol::THROW, fn_type, None)
-        }
-    };
     let arg = match v {
         inkwell::values::BasicValueEnum::PointerValue(p) => p,
         other => {
@@ -405,9 +369,9 @@ pub(super) fn throw_stmt<'ctx, 'hir>(
             });
         }
     };
-    cg.builder
-        .build_call(throw_fn, &[arg.into()], labels::LL_THROW_CALL)
-        ?;
+    RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
+        .arg_ptr(arg)
+        .build(labels::LL_THROW_CALL)?;
     cg.builder.build_unreachable()?;
     Ok(())
 }
@@ -452,18 +416,9 @@ fn declare_and_call_mutex<'ctx, 'hir>(
     sym: &str,
     lock_ptr: inkwell::values::PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {
-    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
-    let fn_val = match cg.module.get_function(sym) {
-        Some(f) => f,
-        None => {
-            let fn_type = cg
-                .context
-                .void_type()
-                .fn_type(&[inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty)], false);
-            cg.module.add_function(sym, fn_type, None)
-        }
-    };
-    cg.builder.build_call(fn_val, &[lock_ptr.into()], "sync.call")?;
+    RuntimeCall::new(cg, sym, RuntimeReturn::Void)
+        .arg_ptr(lock_ptr)
+        .build("sync.call")?;
     Ok(())
 }
 

@@ -56,24 +56,24 @@ fn lower_llvm_call<'ctx, 'hir>(
         lowered.push(cg.lower_expr(a)?.into());
     }
     let site = cg.builder.build_call(fn_val, &lowered, LL_CALL)?;
-    match site.try_as_basic_value().left() {
-        Some(v) => Ok(v),
-        // Callee returned void — produce a unit placeholder so the
-        // surrounding expression still has a value.
-        None => Ok(cg
-            .context
-            .i8_type()
-            .const_zero()
-            .into()),
+    match (site.try_as_basic_value().left(), result_ty) {
+        (Some(v), _) => Ok(v),
+        // Callee returned void and HIR agrees: produce the canonical
+        // Unit placeholder (`i8 0`) so the surrounding expression
+        // still has a value.
+        (None, HirType::Unit) => Ok(cg.context.i8_type().const_zero().into()),
+        // Callee is void but HIR expected a non-Unit return. That's a
+        // sema bug — fail loudly instead of silently synthesising a
+        // zero that LLVM's verifier may or may not catch downstream
+        // (audit v5 B-04 / C-15).
+        (None, _) => Err(CodegenError::Internal {
+            message: format!(
+                "callee returned void but HIR expected non-Unit result type {:?} — \
+                 sema should have rejected this call",
+                result_ty,
+            ),
+        }),
     }
-    .map(|v| {
-        // Ensure `result_ty` doesn't need adjustment — HIR carries
-        // the expected type, LLVM returns whatever the callee's
-        // LLVM signature produced. For a well-formed HIR the two
-        // match; a mismatch is a sema bug, not a runtime failure.
-        let _ = result_ty;
-        v
-    })
 }
 
 #[cfg(test)]
