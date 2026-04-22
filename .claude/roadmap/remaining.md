@@ -103,21 +103,19 @@ Scope: 1-2 weeks. Ship behind a feature flag until
 `tests/samples/compile_pass/control_flow/try_catch_basic.axle` runs
 AND catches correctly.
 
-### Priority 2 — LSP (pre-salsa MVP: P0 set done)
+### Priority 2 — LSP (pre-salsa MVP: P0 + P1 done)
 
-L.0 scaffold + L.1 diagnostics + L.2 hover/goto/symbols + L.3
-basic completion all landed. `axle_lsp` delivers the full P0
-feature set from `.claude/docs/specs/12-TOOLING-LSP.md` (Phase 1
-+ Phase 2 of the spec's 5-phase plan) — `initialize`,
-`hover`, `definition`, `documentSymbol`, `completion`,
-`publishDiagnostics`, with tracing to stderr and panic-safe
-handlers. What's left is the **salsa incremental layer** (spec
-§6-10) plus the higher-fidelity features it unlocks:
-references / rename (need `ReferenceIndex`), signature help,
-code actions, inlay hints, semantic tokens, workspace symbols.
-Those are Priority 6+ — the pre-salsa re-analyze-every-edit
-loop is fast enough for files under ~1 kLOC, which covers every
-Axle sample shipped today.
+L.0 scaffold through L.3 all landed. `axle_lsp` delivers every
+feature from Phases 1-3 of the spec's 5-phase plan
+(`.claude/docs/specs/12-TOOLING-LSP.md` §41): `initialize`,
+`publishDiagnostics`, `hover`, `definition`, `documentSymbol`,
+`completion`, `signatureHelp`, `references`, `rename`,
+`prepareRename`. Tracing → stderr, panic-safe handlers, 25
+tests. What's left is the **salsa incremental layer** (spec
+§6-10) plus the P2 features: code actions, inlay hints,
+semantic tokens, workspace symbols. The pre-salsa
+re-analyze-every-edit loop is fast enough for files under
+~1 kLOC, which covers every Axle sample shipped today.
 
 ### Priority 3 — stdlib `Range<T>` + real `range_binary` lowering
 

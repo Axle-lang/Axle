@@ -12,12 +12,19 @@
 //! - `textDocument/documentSymbol` — outline (classes, structs,
 //!   enums, interfaces, top-level functions),
 //! - `textDocument/completion` — keywords + stdlib exports + user
-//!   symbols, no context detection yet.
+//!   symbols, no context detection yet,
+//! - `textDocument/signatureHelp` — active-parameter-aware signature
+//!   rendering for a containing `Call` expression,
+//! - `textDocument/references` — full-HIR walk collecting every use
+//!   of the local / param / function under the cursor,
+//! - `textDocument/{prepareRename,rename}` — validates identifier
+//!   syntax, refuses stdlib / synthetic ctors, emits a single-file
+//!   `WorkspaceEdit`.
 //!
 //! What's deliberately absent and deferred to the full spec (L.4+):
-//! the `salsa` incremental layer, find-references / rename
-//! (need `ReferenceIndex`), semantic tokens, inlay hints, code
-//! actions, error recovery in the parser, workspace-wide symbols.
+//! the `salsa` incremental layer (every request re-runs the full
+//! pipeline today), semantic tokens, inlay hints, code actions,
+//! error recovery in the parser, and workspace-wide symbols.
 
 pub mod analysis;
 pub mod completion;
@@ -28,7 +35,10 @@ pub mod document_symbols;
 pub mod goto;
 pub mod hover;
 pub mod logging;
+pub mod references;
+pub mod rename;
 pub mod server;
+pub mod signature_help;
 pub mod stdlib;
 
 pub use server::AxleLanguageServer;

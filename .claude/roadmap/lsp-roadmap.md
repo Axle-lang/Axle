@@ -303,8 +303,8 @@ that compile in < 100 ms (most real-world Axle programs at this stage).
 | **L.0** | L.PRE.1–3 | ✅ scaffolded | `axle_lsp` crate compiles; `initialize` + empty diagnostics on open/change; full analysis pipeline wired through `analyze_once` |
 | **L.1** | L.0 | ✅ done | Real diagnostics (lex + parse + sema) rendered via `SourceMap::span_to_lsp_range`; stdlib completion items sourced from `StdlibMetadata` |
 | **L.2** | L.1 | ✅ done | Hover (type + kind), goto-definition (locals, params, fns, methods, fields, types), document symbols (nested classes + top-level fns) |
-| **L.3** | L.2 | ⚠️ partial | Completion covers keywords + stdlib + user symbols (no context detection yet). Find-refs / rename still blocked on `ReferenceIndex` — not in scope for the pre-salsa MVP |
-| **L.4** | L.3 | TODO | Signature help, code actions, inlay hints, semantic tokens, formatter — pending the salsa migration described in spec §6-10 |
+| **L.3** | L.2 | ✅ done | Completion (keywords + stdlib + user), signature help, references, rename + prepareRename. Refs/rename walk the HIR per request — no `ReferenceIndex` yet; acceptable for files <1 kLOC |
+| **L.4** | L.3 | TODO | Code actions, inlay hints, semantic tokens, workspace symbols, formatter — pending the salsa migration described in spec §6-10 |
 
 ---
 

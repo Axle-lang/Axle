@@ -37,15 +37,15 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
   (`AXLE_STDLIB_REFONTE.md`) were retired after v5.
 - **Builtin prelude unified** — `axle_hir::builtins::BUILTIN_NAMES`
   is the single source of truth.
-- **LSP P0 feature set shipped.** `crates/axle_lsp` covers
-  `initialize`, `hover`, `definition`, `documentSymbol`,
-  `completion`, and real `publishDiagnostics` (lex + parse +
-  sema). Tracing → stderr, panic-safe handlers, 11 tests in
-  the suite. What's still missing is the salsa incremental
-  layer and the features it unlocks (find-refs, rename,
-  signature help, inlay hints, code actions, semantic tokens,
-  workspace symbols) — see [`lsp-roadmap.md`](lsp-roadmap.md)
-  L.4 and the full-spec plan at
+- **LSP P0 + P1 shipped.** `crates/axle_lsp` covers
+  `initialize`, `publishDiagnostics`, `hover`, `definition`,
+  `documentSymbol`, `completion`, `signatureHelp`,
+  `references`, `rename`, `prepareRename`. Tracing → stderr,
+  panic-safe handlers, 25 tests. What's still missing is the
+  salsa incremental layer and the P2 features it unlocks
+  (code actions, inlay hints, semantic tokens, workspace
+  symbols) — see [`lsp-roadmap.md`](lsp-roadmap.md) L.4 and
+  the full-spec plan at
   `.claude/docs/specs/12-TOOLING-LSP.md`.
 
 ### What is NOT yet done
@@ -60,7 +60,7 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
 | `axle_memory` crate | ✅ retired entirely (was a no-op scaffold) | commits `1519b39` + follow-up |
 | Forward-reference return types | ✅ `preregister_signatures` pre-pass | commit `bf7e53d` |
 | TryCatch unwinding | ⚠️ MVP stub, no catch | [`remaining.md`](remaining.md) Priority 1 |
-| LSP | ⚠️ P0 done (hover/goto/symbols/completion/diagnostics); salsa + P1 pending | [`lsp-roadmap.md`](lsp-roadmap.md) L.4 |
+| LSP | ⚠️ P0 + P1 done; salsa + P2 pending | [`lsp-roadmap.md`](lsp-roadmap.md) L.4 |
 | `Range<T>` | ⚠️ `Unsupported` error since v5 F/B-03 | [`remaining.md`](remaining.md) Priority 3 |
 | Async refactor | ⚠️ `Unsupported` errors since v5 F | [`remaining.md`](remaining.md) Priority 4 |
 

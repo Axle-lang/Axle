@@ -10,7 +10,7 @@
 use crate::analysis::analyze_once;
 use crate::diagnostics;
 use crate::document::Document;
-use crate::{completion, document_symbols, goto, hover};
+use crate::{completion, document_symbols, goto, hover, references, rename, signature_help};
 use dashmap::DashMap;
 use std::panic::AssertUnwindSafe;
 use tower_lsp::jsonrpc::Result as LspResult;
@@ -19,8 +19,11 @@ use tower_lsp::lsp_types::{
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
     DocumentSymbolParams, DocumentSymbolResponse, GotoDefinitionParams, GotoDefinitionResponse,
     Hover, HoverParams, HoverProviderCapability, InitializeParams, InitializeResult,
-    InitializedParams, MessageType, OneOf, ServerCapabilities, ServerInfo,
-    TextDocumentSyncCapability, TextDocumentSyncKind, Url,
+    InitializedParams, Location, MessageType, OneOf, PrepareRenameResponse, ReferenceParams,
+    RenameOptions, RenameParams, ServerCapabilities, ServerInfo, SignatureHelp,
+    SignatureHelpOptions, SignatureHelpParams, TextDocumentPositionParams,
+    TextDocumentSyncCapability, TextDocumentSyncKind, Url, WorkDoneProgressOptions,
+    WorkspaceEdit,
 };
 use tower_lsp::{Client, LanguageServer};
 use tracing::instrument;
@@ -92,6 +95,16 @@ impl LanguageServer for AxleLanguageServer {
                     trigger_characters: Some(vec![".".into(), ":".into()]),
                     ..Default::default()
                 }),
+                signature_help_provider: Some(SignatureHelpOptions {
+                    trigger_characters: Some(vec!["(".into(), ",".into()]),
+                    retrigger_characters: None,
+                    work_done_progress_options: WorkDoneProgressOptions::default(),
+                }),
+                references_provider: Some(OneOf::Left(true)),
+                rename_provider: Some(OneOf::Right(RenameOptions {
+                    prepare_provider: Some(true),
+                    work_done_progress_options: WorkDoneProgressOptions::default(),
+                })),
                 ..ServerCapabilities::default()
             },
             server_info: Some(ServerInfo {
@@ -184,6 +197,61 @@ impl LanguageServer for AxleLanguageServer {
         let uri = params.text_document_position.text_document.uri.clone();
         let items: Vec<CompletionItem> = self.with_doc(&uri, Vec::new(), completion::items);
         Ok(Some(CompletionResponse::Array(items)))
+    }
+
+    #[instrument(skip_all)]
+    async fn signature_help(
+        &self,
+        params: SignatureHelpParams,
+    ) -> LspResult<Option<SignatureHelp>> {
+        let uri = params.text_document_position_params.text_document.uri.clone();
+        let pos = params.text_document_position_params.position;
+        let out = self.with_doc(&uri, None, |doc| signature_help::signature_at(doc, pos));
+        Ok(out)
+    }
+
+    #[instrument(skip_all)]
+    async fn references(&self, params: ReferenceParams) -> LspResult<Option<Vec<Location>>> {
+        let uri = params.text_document_position.text_document.uri.clone();
+        let pos = params.text_document_position.position;
+        let include_decl = params.context.include_declaration;
+        let out = self.with_doc(&uri, None, |doc| {
+            references::references_at(doc, &uri, pos, include_decl)
+        });
+        Ok(out)
+    }
+
+    #[instrument(skip_all)]
+    async fn prepare_rename(
+        &self,
+        params: TextDocumentPositionParams,
+    ) -> LspResult<Option<PrepareRenameResponse>> {
+        let uri = params.text_document.uri.clone();
+        let pos = params.position;
+        let out = self.with_doc(&uri, None, |doc| rename::prepare(doc, pos));
+        Ok(out)
+    }
+
+    #[instrument(skip_all)]
+    async fn rename(&self, params: RenameParams) -> LspResult<Option<WorkspaceEdit>> {
+        let uri = params.text_document_position.text_document.uri.clone();
+        let pos = params.text_document_position.position;
+        let new_name = params.new_name;
+        // Rename returns a structured error instead of swallowing
+        // invalid-input cases, so route it through the non-`with_doc`
+        // path and propagate the Err straight to the client.
+        let Some(doc) = self.documents.get(&uri) else {
+            return Ok(None);
+        };
+        let result =
+            std::panic::catch_unwind(AssertUnwindSafe(|| rename::rename(&doc, &uri, pos, &new_name)));
+        match result {
+            Ok(r) => r,
+            Err(panic) => {
+                tracing::error!(?uri, ?panic, "rename handler panicked");
+                Ok(None)
+            }
+        }
     }
 }
 
