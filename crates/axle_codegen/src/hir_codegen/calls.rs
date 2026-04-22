@@ -34,7 +34,7 @@ pub(super) fn lower_call<'ctx, 'hir>(
             // `Foo(args)` as a call expression — treat as
             // `new Foo(args)`: allocate, then let
             // `alloc_and_construct` invoke the ctor.
-            super::mem::heap_alloc(cg, *ty, args)
+            super::allocation::heap_alloc(cg, *ty, args)
         }
         HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => Err(CodegenError::Internal {
             message: format!(

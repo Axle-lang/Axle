@@ -13,6 +13,7 @@
 //! the lowerers — see [`misc`] and [`builtins`].
 
 pub mod aggregates;
+pub mod allocation;
 pub mod assignment;
 pub mod builtins;
 pub mod calls;

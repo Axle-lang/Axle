@@ -76,6 +76,16 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
         )
     }
 
+    /// Shortcut for a single integer argument. Used by runtime
+    /// allocators (`sizeof(T)` is an `i64`).
+    pub(crate) fn arg_int(self, v: inkwell::values::IntValue<'ctx>) -> Self {
+        let ty = v.get_type();
+        self.arg(
+            BasicMetadataValueEnum::IntValue(v),
+            BasicMetadataTypeEnum::IntType(ty),
+        )
+    }
+
     /// Idempotently declare the function and emit the call.
     /// Returns `Some(value)` when the callee has a non-void return
     /// and LLVM produced a basic value for it; `None` for void.

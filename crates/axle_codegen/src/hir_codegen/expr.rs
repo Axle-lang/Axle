@@ -80,10 +80,10 @@ pub(super) fn lower<'ctx, 'hir>(
             super::mem::index(cg, &i.receiver, &i.idx, &expr.ty)
         }
         HirExprKind::StructInit(s) => super::mem::struct_init(cg, s.ty, &s.fields),
-        HirExprKind::HeapAlloc(a) => super::mem::heap_alloc(cg, a.ty, &a.args),
-        HirExprKind::StackAlloc(a) => super::mem::stack_alloc(cg, a.ty, &a.args),
-        HirExprKind::ArenaAlloc(a) => super::mem::arena_alloc(cg, a.ty, &a.args),
-        HirExprKind::SharedAlloc(a) => super::mem::shared_alloc(cg, a.ty, &a.args),
+        HirExprKind::HeapAlloc(a) => super::allocation::heap_alloc(cg, a.ty, &a.args),
+        HirExprKind::StackAlloc(a) => super::allocation::stack_alloc(cg, a.ty, &a.args),
+        HirExprKind::ArenaAlloc(a) => super::allocation::arena_alloc(cg, a.ty, &a.args),
+        HirExprKind::SharedAlloc(a) => super::allocation::shared_alloc(cg, a.ty, &a.args),
         HirExprKind::MallocArray(m) => super::mem::malloc_array(cg, &m.elem, &m.count),
 
         HirExprKind::RefcountInc(inner) => super::misc::refcount_inc(cg, inner),
