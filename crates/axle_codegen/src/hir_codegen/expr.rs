@@ -89,22 +89,22 @@ pub(super) fn lower<'ctx, 'hir>(
         HirExprKind::RefcountInc(inner) => super::misc::refcount_inc(cg, inner),
         HirExprKind::RefcountDec(inner) => super::misc::refcount_dec(cg, inner),
 
-        HirExprKind::RangeBinary(r) => super::misc::range_binary(cg, &r.lo, &r.hi),
-        HirExprKind::StringConcat { parts } => super::misc::string_concat(cg, parts),
+        HirExprKind::RangeBinary(r) => super::pending::range_binary(cg, &r.lo, &r.hi),
+        HirExprKind::StringConcat { parts } => super::strings::string_concat(cg, parts),
 
-        HirExprKind::Spawn(inner) => super::misc::spawn(cg, inner),
-        HirExprKind::AsyncBlock(b) => super::misc::async_block(cg, b),
+        HirExprKind::Spawn(inner) => super::pending::spawn(cg, inner),
+        HirExprKind::AsyncBlock(b) => super::pending::async_block(cg, b),
         HirExprKind::Await(a) => {
-            super::misc::await_expr(cg, &a.future, a.timeout.as_deref(), &expr.ty)
+            super::pending::await_expr(cg, &a.future, a.timeout.as_deref(), &expr.ty)
         }
 
-        HirExprKind::TypeCheck(_) => super::misc::type_check(cg),
+        HirExprKind::TypeCheck(_) => super::pending::type_check(cg),
 
         HirExprKind::Match(m) => {
-            super::misc::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty)
+            super::match_expr::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty)
         }
 
-        HirExprKind::Lambda(_) => super::misc::lambda(cg),
+        HirExprKind::Lambda(_) => super::pending::lambda(cg),
 
         HirExprKind::Error => Err(CodegenError::Internal {
             message: "hir_codegen: HirExpr::Error reached codegen".into(),

@@ -83,7 +83,7 @@ pub(super) fn lower<'ctx, 'hir>(
             lower_switch(cg, value, cases, default.as_ref())
         }
 
-        HirStmtKind::Throw(e) => super::misc::throw_stmt(cg, e),
+        HirStmtKind::Throw(e) => super::exceptions::throw_stmt(cg, e),
         HirStmtKind::Free(e) => super::misc::free_stmt(cg, e),
 
         // Audit V4 §4.1 / §18 Phase H.2 — statements that have no
@@ -99,11 +99,11 @@ pub(super) fn lower<'ctx, 'hir>(
         // `tests/samples/compile_pass/control_flow/try_resources.axle`
         // still relies on it; moving that sample is a separate commit.
         HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { try_block, catches }) => {
-            super::misc::try_catch_stmt(cg, try_block, catches)
+            super::exceptions::try_catch_stmt(cg, try_block, catches)
         }
         HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt{ body, .. }) => lower_block(cg, body),
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, body }) => {
-            super::misc::synchronized_stmt(cg, lock.as_ref(), body)
+            super::synchronized::synchronized_stmt(cg, lock.as_ref(), body)
         }
         HirStmtKind::Defer(inner) => {
             // Push onto the current function's defer frame. Flushed
