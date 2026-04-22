@@ -91,6 +91,19 @@ pub struct NamingCache {
     pub fn_return_types: HashMap<FunctionId, HirType>,
 }
 
+/// Opaque snapshot of the per-function fields of [`SemaCtx`]. Captured
+/// by [`SemaCtx::save_function_state`] before lowering a nested
+/// declaration, restored by [`SemaCtx::restore_function_state`] once
+/// the nested body has been pushed onto `program.functions`.
+pub struct FunctionSnapshot {
+    scope: ScopeEnv,
+    current_locals: Vec<HirLocal>,
+    next_local_id: u32,
+    next_param_id: u32,
+    current_class: Option<TypeId>,
+    current_self_param: Option<ParamId>,
+}
+
 /// Context threaded through every AST→HIR conversion function.
 pub struct SemaCtx {
     /// HIR program being built.
@@ -238,6 +251,34 @@ impl SemaCtx {
         self.scope.reset();
         self.current_locals.clear();
         self.reset_function_ids();
+    }
+
+    /// Snapshot the per-function state before lowering a **nested**
+    /// function. Pairs with [`Self::restore_function_state`].
+    ///
+    /// After saving, the context looks like a blank slate so
+    /// `function::convert` can run normally — the caller restores
+    /// the parent's state once the nested body has been lowered
+    /// and pushed onto `program.functions`.
+    pub fn save_function_state(&mut self) -> FunctionSnapshot {
+        FunctionSnapshot {
+            scope: std::mem::replace(&mut self.scope, ScopeEnv::new()),
+            current_locals: std::mem::take(&mut self.current_locals),
+            next_local_id: std::mem::replace(&mut self.next_local_id, 0),
+            next_param_id: std::mem::replace(&mut self.next_param_id, 0),
+            current_class: self.current_class.take(),
+            current_self_param: self.current_self_param.take(),
+        }
+    }
+
+    /// Restore state captured by [`Self::save_function_state`].
+    pub fn restore_function_state(&mut self, snap: FunctionSnapshot) {
+        self.scope = snap.scope;
+        self.current_locals = snap.current_locals;
+        self.next_local_id = snap.next_local_id;
+        self.next_param_id = snap.next_param_id;
+        self.current_class = snap.current_class;
+        self.current_self_param = snap.current_self_param;
     }
 
     /// Push an error onto the sink without aborting.

@@ -1272,3 +1272,64 @@ use super::analyze_code;
         assert!(result.is_err());
     }
 
+    // ============ NESTED FUNCTION TESTS ============
+
+    #[test]
+    fn test_nested_function_declaration_compiles() {
+        // Nested `fn` inside another `fn` body should lower without
+        // error — previously treated as an unsupported stub.
+        let src = "fn outer() : void { fn inner() : void { } }";
+        assert!(analyze_code(src).is_ok(), "nested fn decl must compile");
+    }
+
+    #[test]
+    fn test_nested_function_call_resolves() {
+        // Calling a nested function from the enclosing body must
+        // resolve to `HirCallTarget::Function(fid)` — the pre-fix
+        // behaviour registered it under `imports_by_name`, which
+        // emitted a link-time external instead of an in-module call.
+        let src = "fn outer() : void { fn helper() : void { } helper(); }";
+        let result = analyze_code(src);
+        assert!(result.is_ok(), "nested fn call must resolve: {:?}", result.err());
+        let hir = result.unwrap();
+        // Both `outer` and `helper` should land on the program.
+        let names: Vec<_> = hir.functions.iter().map(|f| f.name.as_str()).collect();
+        assert!(names.contains(&"outer"), "outer missing: {:?}", names);
+        assert!(names.contains(&"helper"), "helper missing: {:?}", names);
+    }
+
+    #[test]
+    fn test_nested_function_cannot_access_outer_locals() {
+        // No closure captures yet — an outer local is not visible
+        // from a nested fn body, must surface as an undefined-name
+        // diagnostic.
+        let src = "\
+            fn outer() : void { \
+                let x : i32 = 1; \
+                fn inner() : i32 { return x; } \
+            }";
+        assert!(
+            analyze_code(src).is_err(),
+            "nested fn must not silently capture outer locals"
+        );
+    }
+
+    #[test]
+    fn test_outer_locals_survive_nested_function() {
+        // Lowering a nested fn snapshots + restores the parent's
+        // scope; locals declared *before* the nested fn must still
+        // resolve afterwards.
+        let src = "\
+            fn outer() : void { \
+                let x : i32 = 1; \
+                fn inner() : void { } \
+                let y : i32 = x; \
+            }";
+        let result = analyze_code(src);
+        assert!(
+            result.is_ok(),
+            "outer locals must survive nested fn: {:?}",
+            result.err()
+        );
+    }
+

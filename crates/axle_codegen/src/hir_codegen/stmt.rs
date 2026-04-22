@@ -119,9 +119,17 @@ pub(super) fn lower<'ctx, 'hir>(
         HirStmtKind::Unset(_) => Err(CodegenError::Unsupported {
             feature: "unset statement (no defined runtime semantics)".into(),
         }),
-        HirStmtKind::NestedItem(_) => Err(CodegenError::Unsupported {
-            feature: "nested declarations (fn-in-fn / class-in-fn)".into(),
-        }),
+        HirStmtKind::NestedItem(item) => match item {
+            // Nested functions are lifted to the top of
+            // `HirProgram.functions` during HIR construction — the
+            // body is emitted independently by the normal top-level
+            // function walk, so the nest-point marker is a no-op
+            // for codegen purposes.
+            axle_hir::NestedItemRef::Function(_) => Ok(()),
+            axle_hir::NestedItemRef::Type(_) => Err(CodegenError::Unsupported {
+                feature: "nested type declarations (class/struct in fn)".into(),
+            }),
+        },
         HirStmtKind::Error => Err(CodegenError::Internal {
             message: "HirStmtKind::Error reached codegen — sema should have stopped compilation"
                 .into(),

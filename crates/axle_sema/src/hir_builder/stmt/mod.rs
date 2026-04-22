@@ -107,18 +107,61 @@ pub fn convert_statement(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirStmt {
         StatementKind::SuperCall { args } => misc::super_call(ctx, args, stmt.span),
         StatementKind::Unset(name) => misc::unset(ctx, name, stmt.span),
 
-        // Nested declaration — MVP: register a nested `fn name()` in
-        // `imports_by_name` so a subsequent `name(…)` inside the
-        // enclosing body resolves to `HirCallTarget::Import`
-        // (link-time placeholder). The actual body isn't lowered yet
-        // — a real `NestedItemRef` will come in a follow-up.
-        StatementKind::Declaration(decl) => {
-            if let axle_ast::DeclarationKind::Function(f) = &decl.kind {
-                ctx.naming.imports_by_name.insert(f.name.clone(), f.name.clone());
-            }
-            error_placeholder(ctx, stmt)
-        }
+        // Nested declaration — `fn ...` inside a block is lowered
+        // into a fresh top-level `HirFunction`, registered in
+        // `functions_by_name` so subsequent calls resolve, and
+        // represented at the nest point by a `NestedItem(Function)`
+        // marker. Other nested shapes (nested class / struct / enum)
+        // fall through to `error_placeholder` — unsupported for now.
+        StatementKind::Declaration(decl) => match &decl.kind {
+            axle_ast::DeclarationKind::Function(f) => lower_nested_function(ctx, f, stmt.span),
+            axle_ast::DeclarationKind::Class(_)
+            | axle_ast::DeclarationKind::Struct(_)
+            | axle_ast::DeclarationKind::Enum(_)
+            | axle_ast::DeclarationKind::Interface(_)
+            | axle_ast::DeclarationKind::TypeAlias(_)
+            | axle_ast::DeclarationKind::Variable(_)
+            | axle_ast::DeclarationKind::Import(_)
+            | axle_ast::DeclarationKind::ExportList(_)
+            | axle_ast::DeclarationKind::ImplBlock(_) => error_placeholder(ctx, stmt),
+        },
     }
+}
+
+/// Lower a nested `fn` declaration. The parent's scope + locals +
+/// per-function id counters are snapshotted, the nested function is
+/// built in a fresh context (via [`super::function::convert`] which
+/// calls [`SemaCtx::begin_function`] internally), pushed onto
+/// `program.functions`, then the parent's state is restored so the
+/// enclosing body continues with the bindings it had before.
+///
+/// Limitation: the nested body has no access to the parent's
+/// locals / parameters (no closure captures yet). A bare identifier
+/// referring to an outer local therefore surfaces as `E0002`, which
+/// is correct — true closures are a separate feature (spec §14).
+fn lower_nested_function(
+    ctx: &mut SemaCtx,
+    fdecl: &axle_ast::FunctionDecl,
+    span: axle_common::Span,
+) -> HirStmt {
+    let snapshot = ctx.save_function_state();
+    let hf = super::function::convert(ctx, fdecl, span);
+    let fid = ctx.program.push_function(hf);
+    // Later-declared nested name wins over any earlier registration
+    // in `functions_by_name` — acceptable for an MVP where the rare
+    // case of same-name nested + top-level fn isn't expected to
+    // collide. Full lexical scoping of function symbols is a
+    // follow-up tracked under "Nested function proper support" in
+    // .claude/roadmap/remaining.md.
+    ctx.naming
+        .functions_by_name
+        .insert(fdecl.name.clone(), fid);
+    ctx.restore_function_state(snapshot);
+
+    HirStmt::new(
+        HirStmtKind::NestedItem(axle_hir::NestedItemRef::Function(fid)),
+        span,
+    )
 }
 
 /// Emit a statement whose payload is `HirExpr::Error`. Used for
