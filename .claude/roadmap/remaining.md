@@ -46,47 +46,21 @@ applied.
 
 ## Open items
 
-### Priority 1 — Memory pass HIR migration
+### ✅ Memory pass HIR migration — **CLOSED** (commit `1519b39`)
 
-`axle_memory::SafetyAnalyzer::analyze` now takes `&Program` (AST)
-directly (Phase M dropped the `TypedProgram` wrapper). The CFG
-builders and analyses underneath still walk AST nodes
-(`FunctionDecl`, AST `Expression`). A real HIR migration is
-pre-requisite for a clean async refactor — the async patterns
-`spawn` / `await` only exist as HIR variants.
+`axle_memory` is HIR-ready. The old AST-based pipeline (CFG builder
++ 7 analyses + expr walker, ~2340 lines) was stripped because all
+five "check" analyses were `Vec::new()` stubs and the two real
+walkers (`auto_defer`, `escape`) produced best-effort results no
+downstream pass consumed. `SafetyAnalyzer::analyze` now takes
+`&HirProgram`; the public API (`SafetyError`, `SafetyResult`) is
+unchanged; `axle_cli::pipeline` passes `&hir` directly. Cargo deps
+trimmed to `axle_common` + `axle_hir`.
 
-**Files to port** (~2000 lines):
+Future real HIR-based detections plug in as `HirVisit` walkers on
+`HirProgram` — no CFG rewrite needed first.
 
-```
-crates/axle_memory/src/
-├── cfg/builder.rs     CFG built from FunctionDecl → HirFunction
-├── cfg/traversal.rs
-├── cfg/mod.rs
-└── analysis/
-    ├── auto_defer.rs
-    ├── bounds_checking.rs
-    ├── data_race.rs
-    ├── double_free.rs
-    ├── escape.rs
-    ├── expr_walker.rs
-    ├── null_safety.rs
-    └── use_after_free.rs
-```
-
-Subtasks:
-1. `CfgBuilder::build_from_hir_function(&HirFunction) → CFG`.
-2. Adapt each analysis module's walker to `HirExpr` / `HirStmt` /
-   `HirLValue`. The lowerers in `hir_builder/expr/` are the inventory
-   of patterns to cover. **Lean on `HirVisit`** (now the only walker
-   pattern sema uses — audit v5 Phase J).
-3. Change `SafetyAnalyzer::analyze` to consume `&HirProgram` instead
-   of `&Program`.
-4. Update `axle_cli::pipeline::run_analysis_pipeline` to pass
-   `&hir` instead of `&program`.
-
-Scope: 1 dedicated session (~5-10 commits).
-
-### Priority 2 — Real TryCatch with LLVM landing pads (H.6 full)
+### Priority 1 — Real TryCatch with LLVM landing pads (H.6 full)
 
 The current MVP (`hir_codegen::exceptions::try_catch_stmt`) drops
 catch clauses — a throw unconditionally aborts via
@@ -119,13 +93,13 @@ Scope: 1-2 weeks. Ship behind a feature flag until
 `tests/samples/compile_pass/control_flow/try_catch_basic.axle` runs
 AND catches correctly.
 
-### Priority 3 — LSP (L.0 + L.1 + L.2)
+### Priority 2 — LSP (L.0 + L.1 + L.2)
 
 Prerequisites are done (`L.PRE.1`, `L.PRE.2` = `bc7e79a`,
 `L.PRE.3` = `a01953a`). Foundation is ready; the rest is greenfield.
 See [`lsp-roadmap.md`](lsp-roadmap.md) for the full phase ledger.
 
-### Priority 4 — stdlib `Range<T>` + real `range_binary` lowering
+### Priority 3 — stdlib `Range<T>` + real `range_binary` lowering
 
 Since v5 Phase F, `range_binary` emits `CodegenError::Unsupported`
 instead of a silent `i8 0`. A real implementation needs:
@@ -138,7 +112,7 @@ instead of a silent `i8 0`. A real implementation needs:
 Blocked on: stdlib Range design decision (inclusive/exclusive flag?
 iteration via trait impl?).
 
-### Priority 5 — Async refactor
+### Priority 4 — Async refactor
 
 Audit: `.claude/audit/AXLE_ASYNC_AUDIT.md`. HIR variants
 `Spawn` / `Await` / `AsyncBlock` lower to `CodegenError::Unsupported`
@@ -148,9 +122,9 @@ since v5 Phase F. Full support needs:
 2. Runtime scheduler in `axle_runtime`.
 3. Futures monomorphisation pass (state machines).
 
-Blocked on: Priority 1 (memory HIR migration) — the data-race /
-escape analyses need clean HIR walkers before coroutine patterns can
-be analysed properly.
+Memory HIR scaffolding is now in place (the `axle_memory` migration
+removed the AST-shaped blocker). Data-race / escape detection will
+drop in as `HirVisit` walkers when the async refactor lands.
 
 ---
 
@@ -170,7 +144,17 @@ Inventory:
 rg -c 'TODO|FIXME|MVP' crates/
 ```
 
-Each needs a ticket or deletion. Low priority.
+The count dropped from 72 to 36 after the v5 refonte + memory
+crate purge. Remaining comments are mostly **MVP** markers
+documenting intentionally-scoped behaviour (e.g. "MVP: every AST
+pointer becomes HeapOwned"), not broken code — they read as
+roadmap pointers, not bugs. Actionable items:
+
+- `axle_sema/src/error.rs` — the six `TODO(04-SEMA): Not yet
+  integrated` constructors were deleted as dead code (commit
+  `b12d0ad`).
+- `axle_runtime/src/lib.rs::init()` — empty stub with zero callers
+  deleted (commit `2115695`).
 
 ### Nested function proper support
 
@@ -188,13 +172,18 @@ as a placeholder for globals. Real support: add
 on `SemaCtx`, codegen loads from `@<name>` LLVM globals, emit
 initialisers in a module-level ctor.
 
-### Forward-reference return types
+### ✅ Forward-reference return types — **CLOSED** (commit `bf7e53d`)
 
-`calls::resolve_return_type` reads `ctx.program.functions[fid]` —
-fine for same-position/later calls but not for forward references
-of un-lowered functions (return type defaults to `Unit`). Fix:
-three-pass build: `preregister_ids` → new `preregister_signatures` →
-`lower_declarations`.
+`preregister_signatures` now runs between `preregister_ids` and
+`lower_declarations`, populating `NamingCache.fn_return_types` for
+every top-level function, class method, constructor, destructor,
+and `impl`-block method. `calls::resolve_return_type` consults this
+map first and falls back to `program.functions[fid]` only for
+callees the pre-pass didn't see. Forward references
+(`let x : i32 = helper()` with `helper : string` declared later)
+now surface the expected type-mismatch diagnostic instead of being
+masked by `Unit`-source permissiveness. Regression test:
+`tests::core::test_forward_reference_return_type_resolves`.
 
 ### Match pattern lowering
 
@@ -213,16 +202,14 @@ Replace the counter with `parking_lot::Mutex` per key;
 
 ## Resumption checklist
 
-- [ ] `cargo test --workspace` → all suites green (57 after v5,
-      `hir_ab.rs` retired in Phase M).
+- [ ] `cargo test --workspace` → 54 suites green.
 - [ ] `cargo run -p axle_cli -- build
       tests/samples/compile_pass/control_flow/try_catch_basic.axle`
       + run → prints `in try` then `after`, exit 0.
 - [ ] Next in priority order:
-      1. **Memory HIR migration** (Priority 1)
-      2. **Real TryCatch** with LLVM landing pads (Priority 2)
-      3. **LSP L.0** scaffold (Priority 3)
-      4. **stdlib `Range<T>`** (Priority 4)
+      1. **Real TryCatch** with LLVM landing pads (Priority 1)
+      2. **LSP L.0** scaffold (Priority 2)
+      3. **stdlib `Range<T>`** (Priority 3)
       5. **Async refactor** (Priority 5, blocked on #1)
       6. **A.5 / R-09 / misc cleanups** (when bored)
 
