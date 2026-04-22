@@ -22,47 +22,12 @@ pub(super) fn lower_call<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match target {
         HirCallTarget::Function(id) => {
-            let fn_val = *cg
-                .functions
-                .get(id.0 as usize)
-                .ok_or_else(|| CodegenError::Internal {
-                    message: format!("FunctionId({}) not registered", id.0),
-                })?;
+            let fn_val = cg.resolve_function(*id)?;
             lower_llvm_call(cg, fn_val, args, result_ty)
         }
         HirCallTarget::Builtin(id) => super::builtins::lower_builtin_call(cg, *id, args),
         HirCallTarget::Method { class, method } => {
-            // Resolve the concrete FunctionId by reading
-            // `cg.hir.types[class].methods[method.0]` directly — no
-            // mirror table (audit V4 R-08). MethodId.0 is the
-            // position in the class's `methods: Vec<FunctionId>`.
-            let class_def = cg.hir.types.iter().find(|(id, _)| *id == *class);
-            let methods = class_def
-                .and_then(|(_, def)| match def {
-                    axle_hir::HirTypeDef::Class { methods, .. } => Some(methods),
-                    _ => None,
-                })
-                .ok_or_else(|| CodegenError::Internal {
-                    message: format!("no class TypeId({}) in hir.types", class.0),
-                })?;
-            let fn_id = methods
-                .get(method.0 as usize)
-                .ok_or_else(|| CodegenError::Internal {
-                    message: format!(
-                        "MethodId({}) out of range on TypeId({}) (class has {} methods)",
-                        method.0,
-                        class.0,
-                        methods.len(),
-                    ),
-                })?;
-            let fn_val = *cg.functions.get(fn_id.0 as usize).ok_or_else(|| {
-                CodegenError::Internal {
-                    message: format!(
-                        "method target FunctionId({}) not registered",
-                        fn_id.0
-                    ),
-                }
-            })?;
+            let fn_val = cg.resolve_method(*class, *method)?;
             lower_llvm_call(cg, fn_val, args, result_ty)
         }
         HirCallTarget::Constructor(ty) => {

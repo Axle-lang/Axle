@@ -260,6 +260,101 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             .is_some()
     }
 
+    /// Resolve a top-level `FunctionId` to its LLVM `FunctionValue`.
+    /// Single source of truth so call-sites can stop duplicating the
+    /// bounds-checked `self.functions.get(id.0 as usize).copied()`
+    /// pattern. Audit v5 §18.2.
+    pub(crate) fn resolve_function(
+        &self,
+        id: axle_hir::FunctionId,
+    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+        self.functions.get(id.0 as usize).copied().ok_or_else(|| {
+            CodegenError::Internal {
+                message: format!("FunctionId({}) not registered", id.0),
+            }
+        })
+    }
+
+    /// Resolve `(class TypeId, MethodId)` to its LLVM `FunctionValue`
+    /// by reading the class's method list on the HIR program directly
+    /// — no mirror table (audit R-08). The `MethodId` indexes the
+    /// class's `methods: Vec<FunctionId>`. Audit v5 §18.2.
+    pub(crate) fn resolve_method(
+        &self,
+        class: axle_hir::TypeId,
+        method: axle_hir::MethodId,
+    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+        let (_, def) = self
+            .hir
+            .types
+            .iter()
+            .find(|(id, _)| *id == class)
+            .ok_or_else(|| CodegenError::Internal {
+                message: format!("class TypeId({}) not found", class.0),
+            })?;
+        let methods = match def {
+            axle_hir::HirTypeDef::Class { methods, .. } => methods,
+            _ => {
+                return Err(CodegenError::Internal {
+                    message: format!("TypeId({}) is not a class", class.0),
+                })
+            }
+        };
+        let fn_id = methods
+            .get(method.0 as usize)
+            .copied()
+            .ok_or_else(|| CodegenError::Internal {
+                message: format!(
+                    "MethodId({}) out of range on class TypeId({})",
+                    method.0, class.0
+                ),
+            })?;
+        self.resolve_function(fn_id)
+    }
+
+    /// The LLVM `FunctionValue` of the block currently being lowered.
+    /// Fails with `CodegenError::Internal` if no block is positioned —
+    /// a programming error, not a user-facing one. Audit v5 §18.2.
+    pub(crate) fn current_function(
+        &self,
+    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+        self.builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .ok_or_else(|| CodegenError::Internal {
+                message: "no enclosing function (builder has no insertion block)".into(),
+            })
+    }
+
+    /// Run `f` only when the current block is still live (not already
+    /// terminated). Callers emit fall-through statements behind this
+    /// guard so a prior `return`/`throw`/`break` doesn't force them to
+    /// duplicate the check. Audit v5 §18.2 / B-02 mechanism.
+    pub(crate) fn if_live<F>(&mut self, f: F) -> Result<(), CodegenError>
+    where
+        F: FnOnce(&mut Self) -> Result<(), CodegenError>,
+    {
+        if self.current_block_is_terminated() {
+            return Ok(());
+        }
+        f(self)
+    }
+
+    /// Idempotently declare a runtime function on the current module.
+    /// Returns the existing `FunctionValue` if one is already bound to
+    /// `symbol`, otherwise adds it with the provided type. Audit v5
+    /// §18.2 / §16.4.
+    pub(crate) fn declare_runtime_fn(
+        &mut self,
+        symbol: &str,
+        fn_ty: inkwell::types::FunctionType<'ctx>,
+    ) -> inkwell::values::FunctionValue<'ctx> {
+        if let Some(f) = self.module.get_function(symbol) {
+            return f;
+        }
+        self.module.add_function(symbol, fn_ty, None)
+    }
+
     /// Zero-initialise a pointer target via a single `store`.
     /// Equivalent to `memset(ptr, 0, sizeof(*ptr))` for LLVM structs.
     /// Used by all four alloc paths before invoking the constructor

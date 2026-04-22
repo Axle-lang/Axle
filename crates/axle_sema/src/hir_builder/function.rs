@@ -81,7 +81,7 @@ pub fn convert(ctx: &mut SemaCtx, decl: &AstFunctionDecl, span: Span) -> HirFunc
         .collect();
 
     let body = block::convert(ctx, &decl.body);
-    let locals = std::mem::take(&mut ctx.current_locals);
+    let locals = ctx.take_current_locals();
 
     HirFunction {
         id: FunctionId::new(0),
@@ -161,7 +161,7 @@ pub fn convert_method(
     let body = block::convert(ctx, &decl.body);
     ctx.current_class = prev_class;
     ctx.current_self_param = prev_self;
-    let locals = std::mem::take(&mut ctx.current_locals);
+    let locals = ctx.take_current_locals();
 
     HirFunction {
         id: FunctionId::new(0),
@@ -226,7 +226,7 @@ pub fn convert_constructor(
     let prev_class = ctx.current_class.replace(class_type_id);
     let body = block::convert(ctx, &decl.body);
     ctx.current_class = prev_class;
-    let locals = std::mem::take(&mut ctx.current_locals);
+    let locals = ctx.take_current_locals();
 
     HirFunction {
         id: FunctionId::new(0),
@@ -252,7 +252,7 @@ pub fn convert_destructor(
 ) -> HirFunction {
     ctx.begin_function();
     let body = block::convert(ctx, body);
-    let locals = std::mem::take(&mut ctx.current_locals);
+    let locals = ctx.take_current_locals();
     HirFunction {
         id: FunctionId::new(0),
         name: axle_hir::naming::dtor_of(class_name),
