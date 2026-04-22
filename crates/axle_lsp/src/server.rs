@@ -10,7 +10,10 @@
 use crate::analysis::analyze_once;
 use crate::diagnostics;
 use crate::document::Document;
-use crate::{completion, document_symbols, goto, hover, references, rename, signature_help};
+use crate::{
+    completion, document_symbols, goto, hover, inlay_hints, references, rename, semantic_tokens,
+    signature_help,
+};
 use dashmap::DashMap;
 use std::panic::AssertUnwindSafe;
 use tower_lsp::jsonrpc::Result as LspResult;
@@ -19,9 +22,11 @@ use tower_lsp::lsp_types::{
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
     DocumentSymbolParams, DocumentSymbolResponse, GotoDefinitionParams, GotoDefinitionResponse,
     Hover, HoverParams, HoverProviderCapability, InitializeParams, InitializeResult,
-    InitializedParams, Location, MessageType, OneOf, PrepareRenameResponse, ReferenceParams,
-    RenameOptions, RenameParams, ServerCapabilities, ServerInfo, SignatureHelp,
-    SignatureHelpOptions, SignatureHelpParams, TextDocumentPositionParams,
+    InitializedParams, InlayHint, InlayHintParams, Location, MessageType, OneOf,
+    PrepareRenameResponse, ReferenceParams, RenameOptions, RenameParams, SemanticTokens,
+    SemanticTokensFullOptions, SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams,
+    SemanticTokensResult, SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo,
+    SignatureHelp, SignatureHelpOptions, SignatureHelpParams, TextDocumentPositionParams,
     TextDocumentSyncCapability, TextDocumentSyncKind, Url, WorkDoneProgressOptions,
     WorkspaceEdit,
 };
@@ -105,6 +110,20 @@ impl LanguageServer for AxleLanguageServer {
                     prepare_provider: Some(true),
                     work_done_progress_options: WorkDoneProgressOptions::default(),
                 })),
+                inlay_hint_provider: Some(OneOf::Left(true)),
+                semantic_tokens_provider: Some(
+                    SemanticTokensServerCapabilities::SemanticTokensOptions(
+                        SemanticTokensOptions {
+                            legend: SemanticTokensLegend {
+                                token_types: semantic_tokens::token_types(),
+                                token_modifiers: Vec::new(),
+                            },
+                            range: Some(false),
+                            full: Some(SemanticTokensFullOptions::Bool(true)),
+                            work_done_progress_options: WorkDoneProgressOptions::default(),
+                        },
+                    ),
+                ),
                 ..ServerCapabilities::default()
             },
             server_info: Some(ServerInfo {
@@ -230,6 +249,27 @@ impl LanguageServer for AxleLanguageServer {
         let pos = params.position;
         let out = self.with_doc(&uri, None, |doc| rename::prepare(doc, pos));
         Ok(out)
+    }
+
+    #[instrument(skip_all)]
+    async fn inlay_hint(&self, params: InlayHintParams) -> LspResult<Option<Vec<InlayHint>>> {
+        let uri = params.text_document.uri.clone();
+        let range = params.range;
+        let hints = self.with_doc(&uri, Vec::new(), |doc| inlay_hints::hints_in_range(doc, range));
+        if hints.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(hints))
+    }
+
+    #[instrument(skip_all)]
+    async fn semantic_tokens_full(
+        &self,
+        params: SemanticTokensParams,
+    ) -> LspResult<Option<SemanticTokensResult>> {
+        let uri = params.text_document.uri.clone();
+        let toks = self.with_doc(&uri, SemanticTokens::default(), semantic_tokens::tokens);
+        Ok(Some(SemanticTokensResult::Tokens(toks)))
     }
 
     #[instrument(skip_all)]

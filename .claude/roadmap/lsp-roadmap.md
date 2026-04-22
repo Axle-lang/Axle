@@ -304,7 +304,7 @@ that compile in < 100 ms (most real-world Axle programs at this stage).
 | **L.1** | L.0 | ✅ done | Real diagnostics (lex + parse + sema) rendered via `SourceMap::span_to_lsp_range`; stdlib completion items sourced from `StdlibMetadata` |
 | **L.2** | L.1 | ✅ done | Hover (type + kind), goto-definition (locals, params, fns, methods, fields, types), document symbols (nested classes + top-level fns) |
 | **L.3** | L.2 | ✅ done | Completion (keywords + stdlib + user), signature help, references, rename + prepareRename. Refs/rename walk the HIR per request — no `ReferenceIndex` yet; acceptable for files <1 kLOC |
-| **L.4** | L.3 | TODO | Code actions, inlay hints, semantic tokens, workspace symbols, formatter — pending the salsa migration described in spec §6-10 |
+| **L.4** | L.3 | ⚠️ partial | Inlay hints + semantic tokens landed (re-analysed per request). Code actions, workspace symbols, formatter still pending — awaiting the salsa migration in spec §6-10 |
 
 ---
 
