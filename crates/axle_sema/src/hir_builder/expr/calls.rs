@@ -33,16 +33,16 @@ pub fn function_call(
         ExpressionKind::Identifier(name) => {
             if let Some(id) = builtins::lookup(name) {
                 HirCallTarget::Builtin(id)
-            } else if let Some(id) = ctx.functions_by_name.get(name).copied() {
+            } else if let Some(id) = ctx.naming.functions_by_name.get(name).copied() {
                 HirCallTarget::Function(id)
-            } else if let Some(orig) = ctx.imports_by_name.get(name).cloned() {
+            } else if let Some(orig) = ctx.naming.imports_by_name.get(name).cloned() {
                 // `import { println as log }` → calling `log` resolves
                 // to the original `println` builtin. A non-stdlib
                 // import stays opaque — surfaces as
                 // `HirCallTarget::Import` with a placeholder id.
                 if let Some(id) = builtins::lookup(&orig) {
                     HirCallTarget::Builtin(id)
-                } else if let Some(id) = ctx.functions_by_name.get(&orig).copied() {
+                } else if let Some(id) = ctx.naming.functions_by_name.get(&orig).copied() {
                     HirCallTarget::Function(id)
                 } else {
                     HirCallTarget::Import(axle_hir::ImportId::new(0))
@@ -267,7 +267,7 @@ fn resolve_method(
     class: TypeId,
     method: &str,
 ) -> Option<(TypeId, MethodId, FunctionId)> {
-    if let Some(entry) = ctx
+    if let Some(entry) = ctx.naming
         .method_tables
         .get(&class)
         .and_then(|m| m.get(method))
@@ -303,7 +303,7 @@ mod tests {
     fn function_call_with_two_args_resolves_known_function() {
         let mut ctx = SemaCtx::new();
         // Pre-register "f" so the callee resolves.
-        ctx.functions_by_name.insert("f".into(), axle_hir::FunctionId::new(0));
+        ctx.naming.functions_by_name.insert("f".into(), axle_hir::FunctionId::new(0));
         let callee = Expression::new(
             ExpressionKind::Identifier("f".into()),
             sp(),
@@ -364,7 +364,7 @@ mod tests {
                 function: FunctionId::new(9),
             },
         );
-        ctx.method_tables.insert(counter_id, table);
+        ctx.naming.method_tables.insert(counter_id, table);
         // Receiver `c: Counter`.
         ctx.scope.declare(
             "c".into(),

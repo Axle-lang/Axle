@@ -137,7 +137,7 @@ mod tests {
         // Audit v5 Phase P: `type_check` now requires a registered
         // user type as the target; primitive / unresolved targets
         // produce `HirExpr::Error`.
-        ctx.types_by_name
+        ctx.naming.types_by_name
             .insert("Animal".into(), axle_hir::TypeId::new(0));
         let ty = AxleType::Named {
             name: "Animal".into(),
@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn type_check_not_has_negated_flag() {
         let mut ctx = SemaCtx::new();
-        ctx.types_by_name
+        ctx.naming.types_by_name
             .insert("Animal".into(), axle_hir::TypeId::new(0));
         let ty = AxleType::Named {
             name: "Animal".into(),

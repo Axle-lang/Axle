@@ -100,7 +100,7 @@ pub fn new_expr(
 /// (forward reference / parameterless default).
 fn check_ctor_signature(ctx: &mut SemaCtx, class_name: &str, args: &[HirExpr], span: Span) {
     let ctor_name = naming::ctor_of(class_name);
-    let Some(fid) = ctx.functions_by_name.get(&ctor_name).copied() else {
+    let Some(fid) = ctx.naming.functions_by_name.get(&ctor_name).copied() else {
         return;
     };
     let Some(func) = ctx.program.functions.get(fid.0 as usize) else {
@@ -198,7 +198,7 @@ mod tests {
     fn new_emits_heap_alloc() {
         let mut ctx = SemaCtx::new();
         let point_id = TypeId::new(0);
-        ctx.types_by_name.insert("Point".into(), point_id);
+        ctx.naming.types_by_name.insert("Point".into(), point_id);
         let e = new_expr(&mut ctx, "Point", &[int(1), int(2)], sp());
         let HirExprKind::HeapAlloc(alloc) = e.kind else {
             panic!("expected HeapAlloc node");
@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn struct_init_indexes_fields_in_order() {
         let mut ctx = SemaCtx::new();
-        ctx.types_by_name.insert("Point".into(), TypeId::new(0));
+        ctx.naming.types_by_name.insert("Point".into(), TypeId::new(0));
         let fields = vec![
             FieldInit {
                 name: "x".into(),
@@ -264,7 +264,7 @@ mod tests {
     #[test]
     fn arena_allocate_carries_arena_id() {
         let mut ctx = SemaCtx::new();
-        ctx.types_by_name.insert("Point".into(), TypeId::new(0));
+        ctx.naming.types_by_name.insert("Point".into(), TypeId::new(0));
         let e = arena_allocate(&mut ctx, "Point", &[int(1)], sp());
         assert!(matches!(e.kind, HirExprKind::ArenaAlloc { .. }));
         assert!(ctx.errors.is_empty());

@@ -48,7 +48,7 @@ use axle_hir::{naming, FunctionId, HirProgram, HirTypeDef, TypeId};
 ///    `TypeAliasDecl` and a `FunctionId` to every `FunctionDecl`
 ///    (plus class methods under `Class::method` mangled names).
 ///    No body is walked; only names. IDs are recorded in
-///    `ctx.types_by_name` / `ctx.functions_by_name` so every
+///    `ctx.naming.types_by_name` / `ctx.naming.functions_by_name` so every
 ///    subsequent resolver step is position-independent.
 ///
 /// 2. **Conversion pass** — walk again and convert each declaration
@@ -141,13 +141,13 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
 }
 
 fn reg_fn(ctx: &mut SemaCtx, key: String, id: FunctionId, span: Span) {
-    if ctx.functions_by_name.insert(key.clone(), id).is_some() {
+    if ctx.naming.functions_by_name.insert(key.clone(), id).is_some() {
         ctx.err(SemanticError::duplicate_declaration(&key, span));
     }
 }
 
 fn reg_type(ctx: &mut SemaCtx, name: String, id: TypeId, span: Span) {
-    if ctx.types_by_name.insert(name.clone(), id).is_some() {
+    if ctx.naming.types_by_name.insert(name.clone(), id).is_some() {
         ctx.err(SemanticError::duplicate_declaration(&name, span));
     }
 }
@@ -292,7 +292,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
     ) {
         for item in &imp.items {
             let alias = item.alias.clone().unwrap_or_else(|| item.name.clone());
-            ctx.imports_by_name.insert(alias, item.name.clone());
+            ctx.naming.imports_by_name.insert(alias, item.name.clone());
         }
     }
 
@@ -307,7 +307,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             Some(axle_ast::AxleType::Inferred) | None => axle_hir::HirType::Unit,
             Some(t) => types::resolve_type(ctx, t, span),
         };
-        ctx.globals_by_name.insert(v.name.clone(), ty);
+        ctx.naming.globals_by_name.insert(v.name.clone(), ty);
     }
 }
 
@@ -337,7 +337,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         s: &axle_ast::declaration::StructDecl,
         span: Span,
     ) {
-        let id = *ctx
+        let id = *ctx.naming
             .types_by_name
             .get(&s.name)
             .expect("pre-pass registers every struct");
@@ -352,7 +352,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         c: &axle_ast::declaration::ClassDecl,
         span: Span,
     ) {
-        let id = *ctx
+        let id = *ctx.naming
             .types_by_name
             .get(&c.name)
             .expect("pre-pass registers every class");
@@ -392,7 +392,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         b: &axle_ast::declaration::ImplBlockDecl,
         span: Span,
     ) {
-        let class_type_id = ctx.types_by_name.get(&b.type_name).copied();
+        let class_type_id = ctx.naming.types_by_name.get(&b.type_name).copied();
         for m in &b.methods {
             let hf = if let Some(id) = class_type_id {
                 function::convert_method(
@@ -411,11 +411,11 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         }
         // Also extend the method_table of the target type so method
         // calls on that class resolve correctly.
-        if let Some(type_id) = ctx.types_by_name.get(&b.type_name).copied() {
-            let table = ctx.method_tables.entry(type_id).or_default();
+        if let Some(type_id) = ctx.naming.types_by_name.get(&b.type_name).copied() {
+            let table = ctx.naming.method_tables.entry(type_id).or_default();
             for m in &b.methods {
                 let key = naming::qualify(&b.type_name, &m.name);
-                let fn_id = ctx
+                let fn_id = ctx.naming
                     .functions_by_name
                     .get(&key)
                     .copied()

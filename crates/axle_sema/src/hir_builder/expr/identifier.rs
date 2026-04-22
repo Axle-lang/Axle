@@ -62,7 +62,7 @@ pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
             // Treat as an opaque read producing a placeholder Local
             // with the declared type. Codegen reads the global via
             // the same name; sema only needs the type to flow.
-            if let Some(ty) = ctx.globals_by_name.get(name).cloned() {
+            if let Some(ty) = ctx.naming.globals_by_name.get(name).cloned() {
                 return ctx.make_expr(
                     span,
                     ty,

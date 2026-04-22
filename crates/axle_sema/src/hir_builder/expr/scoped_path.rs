@@ -31,7 +31,7 @@ pub fn check(
     // whichever user type occupied slot 0.
     let ns_id = match &namespace.kind {
         ExpressionKind::Identifier(ns_name) => {
-            let Some(id) = ctx.types_by_name.get(ns_name).copied() else {
+            let Some(id) = ctx.naming.types_by_name.get(ns_name).copied() else {
                 ctx.err(SemanticError::undefined_namespace(ns_name, namespace.span));
                 return ctx.make_error(span, HirType::Unit);
             };
@@ -81,7 +81,7 @@ mod tests {
     fn resolves_known_namespace() {
         let mut ctx = SemaCtx::new();
         let color_id = axle_hir::TypeId::new(7);
-        ctx.types_by_name.insert("Color".into(), color_id);
+        ctx.naming.types_by_name.insert("Color".into(), color_id);
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),
             sp(),

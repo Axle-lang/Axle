@@ -40,25 +40,16 @@ pub struct MethodEntry {
     pub function: FunctionId,
 }
 
-/// Context threaded through every AST→HIR conversion function.
-pub struct SemaCtx {
-    /// HIR program being built.
-    pub program: HirProgram,
-    /// Errors accumulated so far.
-    pub errors: Vec<SemanticError>,
-    /// Lexical scope for name resolution (Identifier → Local/Param).
-    pub scope: ScopeEnv,
-    /// Locals introduced by the function currently being converted.
-    /// Drained and attached to the resulting `HirFunction` at the
-    /// end of function assembly.
-    pub current_locals: Vec<HirLocal>,
-    /// True when the current compilation target is a stdlib
-    /// `.axle` file. Audit `AXLE_STDLIB_REFONTE.md` §12.5 / §13 —
-    /// stdlib sources may reference `__`-prefixed identifiers and
-    /// declare free functions with prelude names; user code may
-    /// not. Defaulted to `false` in `SemaCtx::new()`; the stdlib
-    /// loader flips it to `true` once that path exists.
-    pub is_stdlib_module: bool,
+/// Grouped naming / layout tables threaded through every AST→HIR
+/// conversion function. Audit v5 Phase K / §19.2: these seven
+/// HashMaps used to hang off `SemaCtx` directly, scattering
+/// declaration-related lookups across the file. Grouping them into
+/// a single struct keeps the surface of `SemaCtx` focused on
+/// per-function state (scope, current locals, id generators) and
+/// makes it obvious at a glance which data lives across the whole
+/// program.
+#[derive(Default)]
+pub struct NamingCache {
     /// Top-level type name → `TypeId`. Populated by the pre-pass
     /// in `build_hir` so declaration order no longer matters.
     pub types_by_name: HashMap<String, TypeId>,
@@ -91,6 +82,29 @@ pub struct SemaCtx {
     /// `HeapOwned(User(id))` instead of bare `User(id)` for named
     /// class types — classes are always reference types in Axle.
     pub class_type_ids: HashSet<TypeId>,
+}
+
+/// Context threaded through every AST→HIR conversion function.
+pub struct SemaCtx {
+    /// HIR program being built.
+    pub program: HirProgram,
+    /// Errors accumulated so far.
+    pub errors: Vec<SemanticError>,
+    /// Lexical scope for name resolution (Identifier → Local/Param).
+    pub scope: ScopeEnv,
+    /// Locals introduced by the function currently being converted.
+    /// Drained and attached to the resulting `HirFunction` at the
+    /// end of function assembly.
+    pub current_locals: Vec<HirLocal>,
+    /// True when the current compilation target is a stdlib
+    /// `.axle` file. Audit `AXLE_STDLIB_REFONTE.md` §12.5 / §13 —
+    /// stdlib sources may reference `__`-prefixed identifiers and
+    /// declare free functions with prelude names; user code may
+    /// not. Defaulted to `false` in `SemaCtx::new()`; the stdlib
+    /// loader flips it to `true` once that path exists.
+    pub is_stdlib_module: bool,
+    /// Grouped naming / layout tables — see [`NamingCache`].
+    pub naming: NamingCache,
     /// Audit `AXLE_STDLIB_REFONTE.md` §6.1 / §10.5 — serialized
     /// stdlib shape used for:
     ///   1. Prelude injection (free fns like `println`, `exit`
@@ -132,13 +146,7 @@ impl SemaCtx {
             scope: ScopeEnv::new(),
             current_locals: Vec::new(),
             is_stdlib_module: false,
-            types_by_name: HashMap::new(),
-            functions_by_name: HashMap::new(),
-            imports_by_name: HashMap::new(),
-            globals_by_name: HashMap::new(),
-            field_layouts: HashMap::new(),
-            method_tables: HashMap::new(),
-            class_type_ids: HashSet::new(),
+            naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
             current_class: None,
             current_self_param: None,
@@ -273,7 +281,7 @@ impl SemaCtx {
         name: &str,
         span: axle_common::Span,
     ) -> Option<TypeId> {
-        match self.types_by_name.get(name).copied() {
+        match self.naming.types_by_name.get(name).copied() {
             Some(id) => Some(id),
             None => {
                 self.err(SemanticError::undefined_type(name, span));
@@ -302,7 +310,7 @@ impl SemaCtx {
         name: &str,
         span: axle_common::Span,
     ) -> Option<axle_hir::FunctionId> {
-        match self.functions_by_name.get(name).copied() {
+        match self.naming.functions_by_name.get(name).copied() {
             Some(id) => Some(id),
             None => {
                 self.err(SemanticError::undefined_variable(name, span));
@@ -316,7 +324,7 @@ impl SemaCtx {
     /// fallbacks in passes where a missing type is expected). Audit
     /// v5 §18.1.
     pub fn lookup_type(&self, name: &str) -> Option<TypeId> {
-        self.types_by_name.get(name).copied()
+        self.naming.types_by_name.get(name).copied()
     }
 
     /// Factory-style error emission — caller supplies a closure that

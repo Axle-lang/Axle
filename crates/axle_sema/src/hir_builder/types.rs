@@ -9,7 +9,7 @@
 //!   (memory) decision that the type-level annotation alone can't
 //!   give us; until Pass 6 runs, every pointer is treated as owning.
 //! - `AxleType::Named { name, .. }` looks up the name in
-//!   `ctx.types_by_name` (populated by `build_hir`'s pre-pass).
+//!   `ctx.naming.types_by_name` (populated by `build_hir`'s pre-pass).
 //!   A miss emits `E0014` (undefined type) and returns `HirType::Unit`
 //!   so the tree stays walkable without a silent sentinel.
 //! - `AxleType::Inferred` is a hard error — it must not reach HIR
@@ -96,8 +96,8 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
         // means "a pointer to a heap Counter", not an inline value.
         // Emit `HeapOwned(User(id))` for class types so downstream
         // alloca sizes and load types are pointer-sized throughout.
-        AxleType::Named { name, .. } => match ctx.types_by_name.get(name).copied() {
-            Some(id) if ctx.class_type_ids.contains(&id) => {
+        AxleType::Named { name, .. } => match ctx.naming.types_by_name.get(name).copied() {
+            Some(id) if ctx.naming.class_type_ids.contains(&id) => {
                 HirType::HeapOwned(Box::new(HirType::User(id)))
             }
             Some(id) => HirType::User(id),
@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn named_known_resolves_from_table() {
         let mut c = ctx();
-        c.types_by_name.insert("Point".into(), TypeId::new(7));
+        c.naming.types_by_name.insert("Point".into(), TypeId::new(7));
         let r = resolve_type(
             &mut c,
             &AxleType::Named {
@@ -289,8 +289,8 @@ mod tests {
         // Classes are reference types — `Counter` → `HeapOwned(User(id))`.
         let mut c = ctx();
         let id = TypeId::new(3);
-        c.types_by_name.insert("Counter".into(), id);
-        c.class_type_ids.insert(id);
+        c.naming.types_by_name.insert("Counter".into(), id);
+        c.naming.class_type_ids.insert(id);
         let r = resolve_type(
             &mut c,
             &AxleType::Named {
@@ -307,7 +307,7 @@ mod tests {
         // Structs are value types — `Point` → `User(id)` (no HeapOwned wrapper).
         let mut c = ctx();
         let id = TypeId::new(4);
-        c.types_by_name.insert("Point".into(), id);
+        c.naming.types_by_name.insert("Point".into(), id);
         // NOT inserted into class_type_ids → treated as a value type.
         let r = resolve_type(
             &mut c,

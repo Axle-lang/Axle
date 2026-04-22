@@ -2,7 +2,7 @@
 //! `future.await(timeout)`.
 //!
 //! `FieldAccess` lowers to `HirExprKind::Field` when the field is
-//! found in `ctx.field_layouts`; unknown fields emit a diagnostic and
+//! found in `ctx.naming.field_layouts`; unknown fields emit a diagnostic and
 //! return `HirExpr::Error` (no sentinel `TypeId(0)` — C-06).
 //! `SafeFieldAccess` (the `?.` operator) has no dedicated HIR
 //! variant; it shares the same `Field` lowering for now. A later
@@ -42,11 +42,11 @@ pub fn field_access(
     // S.12b — audit §12.3 visibility enforcement. The field is
     // reachable if either: public, we're inside the stdlib, or the
     // owning type was declared in the current compile unit (which
-    // in today's single-file sema means `ctx.types_by_name`
+    // in today's single-file sema means `ctx.naming.types_by_name`
     // contains its id). The last clause will become
     // `field.owner_module == ctx.current_module` once sema tracks
     // multi-module state (post-S.9).
-    if let Some(entry) = ctx
+    if let Some(entry) = ctx.naming
         .field_layouts
         .get(&class_id)
         .and_then(|layout| layout.iter().find(|e| e.name == field))
@@ -89,7 +89,7 @@ fn is_field_visible_here(
             // Locally-declared classes keep their field ids
             // registered in `types_by_name`. A hit there means the
             // user's own class — private access allowed.
-            ctx.types_by_name.values().any(|id| *id == owner)
+            ctx.naming.types_by_name.values().any(|id| *id == owner)
         }
     }
 }
@@ -115,7 +115,7 @@ pub(super) fn lookup_field(
     id: TypeId,
     name: &str,
 ) -> Option<(u32, HirType)> {
-    let layout = ctx.field_layouts.get(&id)?;
+    let layout = ctx.naming.field_layouts.get(&id)?;
     layout
         .iter()
         .enumerate()
@@ -209,7 +209,7 @@ mod tests {
         use axle_ast::{Expression, ExpressionKind, NodeId};
         let mut ctx = SemaCtx::new();
         let point_id = axle_hir::TypeId::new(3);
-        ctx.field_layouts.insert(
+        ctx.naming.field_layouts.insert(
             point_id,
             vec![
                 FieldLayoutEntry {

@@ -461,7 +461,7 @@ mod tests {
         // Audit v5 Phase P: the namespace must be registered, else
         // `scoped_path::check` now returns `HirExpr::Error` instead
         // of a sentinel `ScopedPath { namespace: TypeId(0) }`.
-        ctx.types_by_name
+        ctx.naming.types_by_name
             .insert("Color".into(), axle_hir::TypeId::new(0));
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),

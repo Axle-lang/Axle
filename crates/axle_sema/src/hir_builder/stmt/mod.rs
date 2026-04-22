@@ -114,7 +114,7 @@ pub fn convert_statement(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirStmt {
         // — a real `NestedItemRef` will come in a follow-up.
         StatementKind::Declaration(decl) => {
             if let axle_ast::DeclarationKind::Function(f) = &decl.kind {
-                ctx.imports_by_name.insert(f.name.clone(), f.name.clone());
+                ctx.naming.imports_by_name.insert(f.name.clone(), f.name.clone());
             }
             error_placeholder(ctx, stmt)
         }
