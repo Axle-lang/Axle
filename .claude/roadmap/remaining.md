@@ -213,11 +213,17 @@ yet. For exhaustiveness checks, destructuring, or pattern-based
 codegen this needs designing. Low priority until a concrete use
 (exhaustiveness is the most likely first client).
 
-### Mutex blocking (H.4 follow-up)
+### ✅ Mutex blocking (H.4 follow-up) — **CLOSED**
 
-`axle_runtime::mutex` is an advisory counter — no actual blocking.
-Replace the counter with `parking_lot::Mutex` per key;
-`axle_mutex_lock` blocks, `axle_mutex_unlock` wakes.
+`axle_runtime::mutex` now implements a **re-entrant blocking**
+mutex per key (matches Java `synchronized` semantics). Each
+`lock_ptr` gets its own `PerKey { raw: parking_lot::RawMutex,
+owner_tid, reentries }`. Same-thread re-entries bump a counter;
+cross-thread contention blocks on the `RawMutex`.
+`axle_mutex_unlock` drops the reentry counter and releases the
+raw mutex on the final balancing call. A cross-thread blocking
+test (`second_thread_blocks_until_owner_releases`) proves the
+lock actually serialises.
 
 ---
 
