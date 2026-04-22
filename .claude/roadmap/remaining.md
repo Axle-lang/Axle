@@ -177,13 +177,17 @@ roadmap pointers, not bugs. Actionable items:
 - `axle_runtime/src/lib.rs::init()` — empty stub with zero callers
   deleted (commit `2115695`).
 
-### Nested function proper support
+### ✅ Nested function proper support — **CLOSED**
 
-`stmt/mod.rs::StatementKind::Declaration(Function)` currently just
-registers `f.name` in `naming.imports_by_name` to keep tests passing.
-Real support: save/restore scope + counters, call `function::convert`
-on the nested decl, emit `HirStmtKind::NestedItem(...)`, codegen
-hoists to mangled top-level function.
+`stmt/mod.rs::lower_nested_function` snapshots the parent's scope
++ locals + id counters via `SemaCtx::save_function_state`, calls
+`function::convert` to build the nested `HirFunction`, pushes it
+onto `program.functions`, registers it in `functions_by_name`,
+and emits `HirStmtKind::NestedItem(Function(fid))` at the nest
+point. Codegen treats the marker as a no-op — the body is
+emitted independently via the normal top-level function walk.
+No closure captures yet (would need a full env-threading pass);
+an outer local referenced from a nested fn surfaces as E0002.
 
 ### Global variable proper codegen
 
