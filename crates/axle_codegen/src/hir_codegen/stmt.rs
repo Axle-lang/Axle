@@ -56,21 +56,15 @@ pub(super) fn lower<'ctx, 'hir>(
             i.else_if.as_deref(),
         ),
 
-        HirStmtKind::While(w) => lower_while(cg, &w.condition, &w.body),
-        HirStmtKind::DoWhile(dw) => lower_do_while(cg, &dw.body, &dw.condition),
+        HirStmtKind::While(w) => super::loops::while_stmt(cg, w),
+        HirStmtKind::DoWhile(dw) => super::loops::do_while(cg, dw),
 
         HirStmtKind::Break => lower_break(cg),
         HirStmtKind::Continue => lower_continue(cg),
 
         HirStmtKind::Block(b) => lower_block(cg, b),
 
-        HirStmtKind::ForLoop(fl) => lower_for_loop(
-            cg,
-            fl.init.as_deref(),
-            fl.condition.as_ref(),
-            fl.update.as_ref(),
-            &fl.body,
-        ),
+        HirStmtKind::ForLoop(fl) => super::loops::for_loop(cg, fl),
 
         HirStmtKind::ForOf(axle_hir::HirForOfStmt{ pattern, body, .. })
         | HirStmtKind::ForIn(axle_hir::HirForInStmt{ pattern, body, .. }) => {
@@ -135,51 +129,6 @@ pub(super) fn lower<'ctx, 'hir>(
                 .into(),
         }),
     }
-}
-
-fn lower_for_loop<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    init: Option<&HirStmt>,
-    condition: Option<&HirExpr>,
-    update: Option<&HirExpr>,
-    body: &HirBlock,
-) -> Result<(), CodegenError> {
-    if let Some(i) = init {
-        lower(cg, i)?;
-    }
-    let function = current_function(cg)?;
-    let header_bb = cg.context.append_basic_block(function, labels::LL_FOR_HEADER);
-    let body_bb = cg.context.append_basic_block(function, labels::LL_FOR_BODY);
-    let update_bb = cg.context.append_basic_block(function, labels::LL_FOR_UPDATE);
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_FOR_EXIT);
-
-    cg.builder.build_unconditional_branch(header_bb)?;
-
-    cg.builder.position_at_end(header_bb);
-    let cond = match condition {
-        Some(c) => expr::lower(cg, c)?.into_int_value(),
-        None => cg.context.bool_type().const_int(1, false),
-    };
-    cg.builder.build_conditional_branch(cond, body_bb, exit_bb)?;
-
-    cg.builder.position_at_end(body_bb);
-    cg.loop_stack.push(LoopContext {
-        continue_block: update_bb,
-        break_block: exit_bb,
-    });
-    lower_block(cg, body)?;
-    cg.loop_stack.pop();
-    if !cg.current_block_is_terminated() {
-        cg.builder.build_unconditional_branch(update_bb)?;
-    }
-
-    cg.builder.position_at_end(update_bb);
-    if let Some(u) = update {
-        let _ = expr::lower(cg, u)?;
-    }
-    cg.builder.build_unconditional_branch(header_bb)?;
-    cg.builder.position_at_end(exit_bb);
-    Ok(())
 }
 
 /// Allocate a zeroed i64 slot for each binding in an
@@ -401,71 +350,6 @@ fn then_is_dead<'ctx, 'hir>(
         .unwrap_or(false)
     };
     !(branches_to_merge(then_term) || branches_to_merge(else_term))
-}
-
-fn lower_while<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    condition: &HirExpr,
-    body: &HirBlock,
-) -> Result<(), CodegenError> {
-    let function = current_function(cg)?;
-    let header_bb = cg.context.append_basic_block(function, labels::LL_WHILE_HEADER);
-    let body_bb = cg.context.append_basic_block(function, labels::LL_WHILE_BODY);
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_WHILE_EXIT);
-
-    // Jump from the current block into the header.
-    cg.builder.build_unconditional_branch(header_bb)?;
-
-    // Header: evaluate cond, branch to body or exit.
-    cg.builder.position_at_end(header_bb);
-    let cond = expr::lower(cg, condition)?.into_int_value();
-    cg.builder.build_conditional_branch(cond, body_bb, exit_bb)?;
-
-    // Body — push loop context so break/continue resolve.
-    cg.builder.position_at_end(body_bb);
-    cg.loop_stack.push(LoopContext {
-        continue_block: header_bb,
-        break_block: exit_bb,
-    });
-    lower_block(cg, body)?;
-    cg.loop_stack.pop();
-    if !cg.current_block_is_terminated() {
-        cg.builder.build_unconditional_branch(header_bb)?;
-    }
-
-    cg.builder.position_at_end(exit_bb);
-    Ok(())
-}
-
-fn lower_do_while<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    body: &HirBlock,
-    condition: &HirExpr,
-) -> Result<(), CodegenError> {
-    let function = current_function(cg)?;
-    let body_bb = cg.context.append_basic_block(function, labels::LL_DO_BODY);
-    let cond_bb = cg.context.append_basic_block(function, labels::LL_DO_COND);
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_DO_EXIT);
-
-    cg.builder.build_unconditional_branch(body_bb)?;
-
-    cg.builder.position_at_end(body_bb);
-    cg.loop_stack.push(LoopContext {
-        continue_block: cond_bb,
-        break_block: exit_bb,
-    });
-    lower_block(cg, body)?;
-    cg.loop_stack.pop();
-    if !cg.current_block_is_terminated() {
-        cg.builder.build_unconditional_branch(cond_bb)?;
-    }
-
-    cg.builder.position_at_end(cond_bb);
-    let cond = expr::lower(cg, condition)?.into_int_value();
-    cg.builder.build_conditional_branch(cond, body_bb, exit_bb)?;
-
-    cg.builder.position_at_end(exit_bb);
-    Ok(())
 }
 
 fn lower_break(cg: &mut HirCodegen) -> Result<(), CodegenError> {

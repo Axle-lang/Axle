@@ -23,6 +23,7 @@ pub mod decl_types;
 pub mod expr;
 pub mod functions;
 pub mod logic;
+pub mod loops;
 pub mod mem;
 pub mod misc;
 pub mod ops;
