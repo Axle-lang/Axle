@@ -12,18 +12,27 @@
 >
 > ---
 >
-> **Statut global (snapshot `a01953a`)** : phases **A, B, C, D, E.3, F.1,
-> G.1–G.6.6, H.1, H.2, H.4, H.5, H.6 MVP, I, R-07, R-08, R-10, L.PRE.2,
-> L.PRE.3** toutes closes. Reste ouvert :
+> **Statut global** : phases **A, B, C, D, E.1–E.4, F.1, G.1–G.6.7,
+> H.1, H.2, H.4, H.5, H.6 MVP, I, R-01, R-03, R-07, R-08, R-10,
+> L.PRE.2, L.PRE.3** toutes closes. Les items `E.1 / E.2 / E.4`
+> (builders) et `R-01 / D-02` (sentinelles) ont été livrés par la
+> refonte v5 (`AXLE_AUDIT_REFONTE_v5.md`, commits A→P, `f21a670 …
+> 6378f3d`). `G.6.7` côté wrapper `TypedProgram` est également clos
+> par v5 Phase M — seule la migration de `axle_memory` vers le HIR
+> reste ouverte.
+>
+> Reste ouvert :
 >
 > - **H.6 real TryCatch** (LLVM invoke/landingpad/resume + personality)
-> - **G.6.7** (migration `axle_memory` vers HIR) + R-03 `program.clone()`
-> - **R-01 / D-02** sentinelles (~7 sites dans `hir_builder/expr/`)
-> - **H.3** `range_binary` (bloqué sur stdlib `Range<T>`)
-> - **Async refactor** (bloqué sur G.6.7)
+> - **Migration `axle_memory` vers HIR** (CFG builders + analyses
+>   encore AST-based)
+> - **H.3** `range_binary` (bloqué sur stdlib `Range<T>` — émet
+>   désormais `CodegenError::Unsupported` au lieu du placeholder
+>   silencieux, v5 Phase F / B-03)
+> - **Async refactor** (bloqué sur la migration memory ; lowerers
+>   émettent `CodegenError::Unsupported` depuis v5 Phase F)
 > - **A.5** `wildcard_enum_match_arm` lint (107 sites)
 > - **R-09** audit des 72 TODO/FIXME
-> - **E.1 / E.2 / E.4** builders (low ROI)
 >
 > Suivi vivant : [`../../memory/audit_v4_progress.md`](../../memory/audit_v4_progress.md)
 > et [`../roadmap/remaining.md`](../roadmap/remaining.md).
