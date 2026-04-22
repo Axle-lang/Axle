@@ -195,7 +195,8 @@ use axle_common::Span;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeId(pub u32);
 
-/// Clé pour référencer un nœud d'expression dans TypedProgram.type_map.
+/// Clé pour référencer un nœud d'expression (usage historique ; le
+/// type résolu vit désormais directement sur `HirExpr.ty`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeKey {
     pub node_id:    NodeId,
@@ -1012,7 +1013,8 @@ cache.users.add(user)            → implicit Shared (auto-wrapped)
 The parser produces `OwnershipKind::Borrowed` by default. The semantic analyzer:
 1. Detects `mut<Type>` and `own<Type>` syntax → sets `OwnershipKind`
 2. Auto-wraps collection parameters in `shared<>`
-3. Produces a **TypedProgram** with `OwnershipKind` on each parameter
+3. Produces a **`HirProgram`** whose `HirParameter.ownership` carries
+   the resolved `OwnershipKind` per parameter.
 
 ### Arena Allocation Flow
 
@@ -1023,7 +1025,7 @@ process(user)
 cache.users.add(user)
 ```
 
-**Semantic analyzer output (TypedProgram):**
+**Semantic analyzer output (HIR):**
 ```
 Expression::New { class_name: "User", args: [...] }
   → marked as "request-scoped, doesn't escape"

@@ -275,16 +275,17 @@ axle/
 │           └── 14-GPU.md
 │
 ├── crates/
-│   ├── axle_common/   # L1 — Types partagés (Span, NodeId, AxleType, ABI, contrats de phase)
-│   ├── axle_ast/      # L1 — AST nodes (pur, zéro dépendance externe)
-│   ├── axle_lexer/    # L2 — Tokenizer (logos)
-│   ├── axle_parser/   # L2 — Parser (recursive descent + Pratt)
-│   ├── axle_sema/     # L2 — Analyse sémantique (type checking, résolution noms)
-│   ├── axle_safety/   # L2 — Safety analysis (memory, null, data race)
-│   ├── axle_codegen/  # L3 — LLVM IR generation (inkwell)
-│   ├── axle_emit/     # L3 — IR → binaire (llc + lld subprocess)
-│   ├── axle_runtime/  # L3 — Runtime C FFI (thread pool, Future, allocator)
-│   └── axle_cli/      # L4 — CLI interface (clap, pipeline orchestration)
+│   ├── axle_common/       # L1 — Types partagés (Span, NodeId, AxleType, ABI, contrats de phase)
+│   ├── axle_ast/          # L1 — AST nodes (pur, zéro dépendance externe)
+│   ├── axle_hir/          # L1 — HIR (intermediate representation, successeur du TypedProgram)
+│   ├── axle_lexer/        # L2 — Tokenizer (logos)
+│   ├── axle_parser/       # L2 — Parser (recursive descent + Pratt)
+│   ├── axle_sema/         # L2 — AST → HIR + passes de vérification (ownership, exceptions, types)
+│   ├── axle_codegen/      # L3 — HIR → LLVM IR (inkwell) + émission binaire (lld)
+│   ├── axle_runtime/      # L3 — Runtime C FFI (arena, refcount, mutex, exception, ffi)
+│   ├── axle_stdlib/       # L3 — Stdlib compilée (bitcode embedded) + FFI native
+│   ├── axle_stdlib_macros/# L3 — #[axle_native] proc-macro
+│   └── axle_cli/          # L4 — CLI interface (clap, pipeline orchestration)
 │
 ├── stdlib/
 │   └── std/
@@ -340,54 +341,52 @@ axle/
 │  └───────────────────────────────────┘  │
 │              ↓                           │
 │  ┌───────────────────────────────────┐  │
-│  │  L2: Semantic (axle_sema)         │  │
-│  │  Name resolution, type checking   │  │
+│  │  L2: Sema (axle_sema)             │  │
+│  │  AST → HIR + ownership / exc /    │  │
+│  │  type / escape analysis           │  │
 │  │  Input : Program (AST)            │  │
-│  │  Output: TypedProgram             │  │
-│  └───────────────────────────────────┘  │
-│              ↓                           │
-│  ┌───────────────────────────────────┐  │
-│  │  L2: Safety (axle_safety)         │  │
-│  │  Memory safety, null safety       │  │
-│  │  Input : TypedProgram             │  │
-│  │  Output: SafeProgram              │  │
+│  │  Output: HirProgram               │  │
 │  └───────────────────────────────────┘  │
 │              ↓                           │
 │  ┌───────────────────────────────────┐  │
 │  │  L3: Codegen (axle_codegen)       │  │
-│  │  LLVM IR generation (inkwell)     │  │
-│  │  Input : SafeProgram              │  │
-│  │  Output: inkwell::Module          │  │
-│  └───────────────────────────────────┘  │
-│              ↓                           │
-│  ┌───────────────────────────────────┐  │
-│  │  L3: Emit (axle_emit)             │  │
-│  │  Module → .o → binary (lld)       │  │
-│  │  Input : inkwell::Module          │  │
+│  │  HIR → LLVM IR (inkwell) → .o →   │  │
+│  │  binaire (lld subprocess)         │  │
+│  │  Input : HirProgram               │  │
 │  │  Output: Fichier binaire natif    │  │
 │  └───────────────────────────────────┘  │
 └─────────────────────────────────────────┘
 
     COUCHES
-    
+
 L1 (Domaine — Types Purs, aucune dépendance externe)
-├── axle_common   [Span, NodeId, NodeKey, AxleType, contrats de phase, ABI names]
-└── axle_ast      [AST nodes, Visitor trait, BinaryOp, UnaryOp, etc.]
+├── axle_common   [Span, NodeId, AxleType, ABI, contrats de phase]
+├── axle_ast      [AST nodes, Visitor trait, BinaryOp, UnaryOp, etc.]
+└── axle_hir      [HIR nodes, HirVisit/HirVisitMut, naming, stdlib_metadata]
 
 L2 (Analyse — Passes compilateur, dépend de L1 uniquement)
 ├── axle_lexer    [Tokenization]
 ├── axle_parser   [Parsing → AST]
-├── axle_sema     [Type checking, name resolution]
-└── axle_safety   [Memory safety, null safety, data race]
+└── axle_sema     [AST → HIR, ownership/exception/type/escape checks]
 
 L3 (Génération — Code & Infrastructure, dépend de L1+L2)
-├── axle_codegen  [LLVM IR via inkwell]
-├── axle_emit     [IR → objet → binaire, subprocess lld]
-└── axle_runtime  [Runtime Rust compilé en .a, linké aux binaires Axle]
+├── axle_codegen  [HIR → LLVM IR via inkwell + émission binaire]
+├── axle_runtime  [Runtime Rust compilé en .a : arena, refcount, mutex, exception, ffi]
+├── axle_stdlib   [Stdlib compilée en bitcode + FFI native]
+└── axle_stdlib_macros  [#[axle_native] proc-macro]
 
 L4 (Interface — CLI & Entrypoints, dépend de L1+L2+L3)
 └── axle_cli      [CLI clap, pipeline orchestration, affichage erreurs]
 ```
+
+> **Retirés** : `axle_safety` / `axle_memory` — leurs 7 analyses étaient
+> des stubs ; les vérifications de sûreté vivent maintenant dans
+> `axle_sema` comme walkers `HirVisit`. Voir `09-MEMORY.md` et
+> `05-SAFETY.md`.
+>
+> **Fusionné** : `axle_emit` — l'émission binaire est dans
+> `axle_codegen::binary` (cf. `Compiler::compile_hir_to_binary`).
+> Plus de crate séparée.
 
 ### Règles de Dépendance (Strictes)
 
@@ -397,9 +396,9 @@ L4 (Interface — CLI & Entrypoints, dépend de L1+L2+L3)
 
 | Layer | Crates | Responsabilité |
 |-------|--------|----------------|
-| L1 — Domain | `axle_common`, `axle_ast` | Types partagés, AST nodes, ABI constants |
-| L2 — Analysis | `axle_lexer`, `axle_parser`, `axle_sema`, `axle_safety` | Phases de compilation pures |
-| L3 — Generation | `axle_codegen`, `axle_emit`, `axle_runtime` | Production du binaire |
+| L1 — Domain | `axle_common`, `axle_ast`, `axle_hir` | Types partagés, AST + HIR nodes, ABI constants |
+| L2 — Analysis | `axle_lexer`, `axle_parser`, `axle_sema` | Phases de compilation pures (AST → HIR) |
+| L3 — Generation | `axle_codegen`, `axle_runtime`, `axle_stdlib`, `axle_stdlib_macros` | Codegen + runtime + stdlib embedded |
 | L4 — Interface | `axle_cli` | Orchestration du pipeline |
 
 ---
@@ -427,7 +426,7 @@ Aucune crate L2 ne doit :
 
 ### R-03 : axle_common est l'unique source de vérité pour les types partagés
 
-`TypedProgram`, `SafeProgram`, `AxleType`, `Span`, `NodeId`, `CompileError` — tous dans `axle_common`. Jamais dupliqués.
+`HirProgram` (dans `axle_hir`), `AxleType` (dans `axle_ast`), `Span`, `NodeId`, `CompileError` (dans `axle_common`) — jamais dupliqués. Le wrapper `TypedProgram` a été retiré (audit v5 Phase M) ; `analyze*` retourne `HirProgram` direct.
 
 ### R-04 : Les noms ABI sont des constantes dans axle_common::abi
 
@@ -445,26 +444,27 @@ pub const ABI_RUNTIME_SHUTDOWN: &str = "axle_runtime_shutdown";
 pub const ABI_ASYNC_WAKE:  &str = "__axle_async_wake";
 ```
 
-### R-05 : La compilation IR → binaire est dans axle_emit (L3), pas dans axle_cli
+### R-05 : La compilation IR → binaire est dans axle_codegen::binary (L3), pas dans axle_cli
 
 ```rust
 // ❌ INTERDIT dans axle_cli
 std::process::Command::new("llc").args([...]).status()?;
 
 // ✅ CORRECT
-axle_emit::ir_to_binary(&module, &output_path, &options)?;
+axle_codegen::Compiler::new(name)
+    .compile_hir_to_binary(&hir, &output_path)?;
 ```
 
-### R-06 : axle_codegen dépend uniquement de axle_common et axle_ast
+### R-06 : axle_codegen dépend de axle_common et axle_hir, jamais de l'AST
 
 ```toml
 # ✅ axle_codegen/Cargo.toml
 [dependencies]
 axle_common = { path = "../axle_common" }
-axle_ast    = { path = "../axle_ast" }
+axle_hir    = { path = "../axle_hir" }
 inkwell     = { version = "0.5", features = ["llvm18-0"] }
 
-# ❌ JAMAIS axle_sema, axle_parser, axle_lexer
+# ❌ JAMAIS axle_ast, axle_sema, axle_parser, axle_lexer
 ```
 
 ### R-07 : Layer declaration obligatoire dans chaque lib.rs
@@ -477,7 +477,7 @@ inkwell     = { version = "0.5", features = ["llvm18-0"] }
 
 ### R-08 : axle_runtime est une bibliothèque statique linkée, pas une dépendance Cargo
 
-`axle_runtime` compile en `libaxle_runtime.a`. Elle expose thread pool, Futures, Channels, Mutex, I/O OS. Aucune crate Rust n'en dépend au build time — linkage uniquement via `axle_emit`.
+`axle_runtime` compile en `libaxle_runtime.a` et expose arena, refcount, mutex, exception, FFI. Aucune crate compilateur n'en dépend au build time — elle est linkée dans le binaire utilisateur via `axle_codegen::binary`.
 
 ---
 
@@ -522,9 +522,9 @@ struct FunctionDecl { ... }
 enum ExpressionKind { ... }
 
 // Fonctions : snake_case, verbe en premier
-fn check_types(program: &Program) -> Result<TypedProgram, Vec<CompileError>>
+fn analyze(program: &Program) -> Result<HirProgram, Vec<SemanticError>>
 fn parse_function_decl(&mut self) -> Result<FunctionDecl, ParseError>
-fn emit_binary(module: &Module, path: &Path) -> Result<(), EmitError>
+fn compile_hir_to_binary(hir: &HirProgram, path: &Path) -> Result<(), Vec<CodegenError>>
 
 // Constantes : SCREAMING_SNAKE_CASE
 const MAX_FUNCTION_PARAMS: usize = 255;
@@ -544,7 +544,7 @@ is_nullable, has_error, can_assign, should_defer
 /// * `stdlib_decls` - Déclarations stdlib pré-parsées (fourni par axle_cli)
 ///
 /// # Returns
-/// `TypedProgram` avec tous les types résolus sur chaque nœud.
+/// `HirProgram` avec ses `HirExpr`/`HirStmt` typés.
 ///
 /// # Errors
 /// `Vec<SemanticError>` si le programme contient des erreurs.
@@ -552,7 +552,7 @@ is_nullable, has_error, can_assign, should_defer
 pub fn analyze(
     program: &Program,
     stdlib_decls: &[Declaration],
-) -> Result<TypedProgram, Vec<SemanticError>> { ... }
+) -> Result<HirProgram, Vec<SemanticError>> { ... }
 ```
 
 ---
@@ -625,7 +625,7 @@ jobs:
 - [ ] 8 règles architecturales documentées et respectées
 - [ ] Chaque `lib.rs` a un layer declaration en commentaire de module
 - [ ] `axle_common/src/abi.rs` existe avec toutes les constantes ABI
-- [ ] `axle_emit` existe comme crate L3 séparé
+- [ ] L'émission binaire (IR → .o → exécutable) vit dans `axle_codegen::binary`
 - [ ] README.md explique l'architecture
 
 ---

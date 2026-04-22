@@ -40,7 +40,7 @@ Un seul binaire `axle-lsp` qui communique avec n'importe quel IDE via LSP standa
 └─────────────┘                     │  │ axle_lexer     │  │
                                     │  │ axle_parser    │  │
                                     │  │ axle_sema      │  │
-                                    │  │ axle_safety    │  │
+                                    │  │ axle_hir       │  │
                                     │  └────────────────┘  │
                                     └──────────────────────┘
 ```
@@ -55,7 +55,7 @@ axle_ast     = { path = "../axle_ast" }
 axle_lexer   = { path = "../axle_lexer" }
 axle_parser  = { path = "../axle_parser" }
 axle_sema    = { path = "../axle_sema" }
-axle_safety  = { path = "../axle_safety" }
+axle_hir     = { path = "../axle_hir" }
 tower-lsp    = "0.20"
 tokio        = { version = "1", features = ["full"] }
 serde_json   = "1"
@@ -70,7 +70,7 @@ ropey        = "1"      # Rope data structure pour édition incrémentale
 ```rust
 use dashmap::DashMap;
 use ropey::Rope;
-use axle_common::{TypedProgram, SafeProgram};
+use axle_hir::HirProgram;
 
 pub struct AxleLanguageServer {
     client:         tower_lsp::Client,
@@ -84,14 +84,13 @@ pub struct DocumentState {
     pub version:     i32,
     pub tokens:      Option<Vec<axle_lexer::SpannedToken>>,
     pub ast:         Option<axle_ast::Program>,
-    pub typed:       Option<TypedProgram>,
+    pub hir:         Option<HirProgram>,
     pub diagnostics: Vec<tower_lsp::lsp_types::Diagnostic>,
 }
 
 pub struct AnalysisResult {
-    pub typed:    Option<TypedProgram>,
-    pub errors:   Vec<axle_common::SemanticError>,
-    pub warnings: Vec<axle_common::SafetyError>,
+    pub hir:      Option<HirProgram>,
+    pub errors:   Vec<axle_sema::SemanticError>,
 }
 ```
 
@@ -229,29 +228,19 @@ impl AxleLanguageServer {
         };
 
         // ─── 3. Semantic analysis ───
-        let typed = match axle_sema::analyze(&ast, &self.stdlib_decls) {
-            Ok(t) => t,
+        // `analyze_with_stdlib` intègre toutes les vérifications
+        // (ownership, exceptions, types, escape) via HirVisit.
+        // Plus de phase safety séparée.
+        match axle_sema::analyze_with_stdlib(&ast, self.stdlib_meta.clone()) {
+            Ok(hir) => {
+                self.analysis_cache.insert(uri.to_string(), AnalysisResult {
+                    hir: Some(hir),
+                    errors: vec![],
+                });
+            }
             Err(sema_errors) => {
                 for e in &sema_errors {
                     diagnostics.push(sema_error_to_diagnostic(e, &source));
-                }
-                self.publish(&uri, diagnostics).await;
-                return;
-            }
-        };
-
-        // ─── 4. Safety analysis ───
-        match axle_safety::analyze(&typed) {
-            Ok(safe) => {
-                self.analysis_cache.insert(uri.to_string(), AnalysisResult {
-                    typed: Some(typed),
-                    errors: vec![],
-                    warnings: vec![],
-                });
-            }
-            Err(safety_errors) => {
-                for e in &safety_errors {
-                    diagnostics.push(safety_error_to_diagnostic(e, &source));
                 }
             }
         }
@@ -385,7 +374,7 @@ impl AxleLanguageServer {
 
 | Trigger | Type | Source |
 |---------|------|--------|
-| `obj.` | Champs + méthodes de l'objet | TypedProgram symbol table |
+| `obj.` | Champs + méthodes de l'objet | NamingCache (axle_sema) |
 | `Type.` | Méthodes statiques | Symbol table |
 | Début de mot | Variables, fonctions, types in-scope | Symbol table du scope courant |
 | `import { ` | Exports des modules | Scanner des fichiers stdlib + projet |
@@ -673,7 +662,7 @@ axle fmt --stdin               # Lit stdin, écrit sur stdout
 ### Implémentation
 
 ```rust
-pub fn lint(typed: &TypedProgram) -> Vec<LintWarning> {
+pub fn lint(hir: &HirProgram) -> Vec<LintWarning> {
     let mut warnings = vec![];
 
     // Chaque checker est un Visitor sur l'AST

@@ -730,7 +730,7 @@ pub fn compute_live_across_awaits(
     func: &HirFunction,
     awaits: &[AwaitPoint],
 ) -> Vec<HirLocalId> {
-    // Phase 1 : construire un CFG du body (on peut réutiliser axle_memory::cfg).
+    // Phase 1 : construire un CFG du body (on peut réutiliser axle_sema HIR walker).
     let cfg = build_cfg(&func.body);
 
     // Phase 2 : pour chaque await point, trouver le block qui le contient.
@@ -941,7 +941,7 @@ Les variables capturées dans la state struct doivent respecter l'ownership Axle
 - Variables `shared<T>` : copiées dans la state struct (refcount bump).
 - Variables primitives : copiées par valeur.
 
-Cette vérification est faite par `axle_memory::async_escape` (une nouvelle passe à ajouter, cf. §audit §11.4).
+Cette vérification est faite par `axle_sema::hir_builder::async_escape (future HirVisit)` (une nouvelle passe à ajouter, cf. §audit §11.4).
 
 ---
 
@@ -1572,7 +1572,7 @@ shared let messages : ArrayList<string> = new ArrayList<string>();
 ```
 
 Une variable `shared` DOIT être accédée via `synchronized`, un `Mutex`, ou être
-`atomic`. La vérif est faite par `axle_memory::data_race` (rapport 2 §D) et
+`atomic`. La vérif est faite par `axle_sema::hir_builder::data_race (future HirVisit)` (rapport 2 §D) et
 émet le code **E0303** en cas de violation.
 
 #### Règle E0303 — accès non-synchronisé à une variable `shared`
@@ -1625,7 +1625,7 @@ error[E0303]: unsynchronized access to `shared` variable `counter`
    = note: declared as `shared` at src/main.axle:3:1
 ```
 
-La détection est faite par `axle_memory::data_race` (CFG-based). Toute lecture
+La détection est faite par `axle_sema::hir_builder::data_race (future HirVisit)` (CFG-based). Toute lecture
 ou écriture de la variable hors d'un scope `synchronized` actif OU sans
 protection par un `Mutex`/`RWLock` déclenche E0303.
 
@@ -1801,7 +1801,7 @@ La spec exception-check du rapport 1 (§2.2) est étendue : les exceptions throw
 - [ ] `spawn asyncFn()` → **E0240** avec hint "call directly to get AsyncFuture"
 - [ ] `async fn` appelée en sync sans bindage AsyncFuture → **E0245**
 
-### 15.2b. axle_memory — règle E0303
+### 15.2b. data_race HIR pass — règle E0303
 
 - [ ] Accès à `shared var` hors `synchronized`/`Mutex`/`atomic` → **E0303**
 - [ ] E0303 détecté à la fois en lecture ET en écriture
@@ -1966,7 +1966,7 @@ Ordre strict d'implémentation :
 7. [ ] **FFI async** (`axle_runtime/src/ffi_async.rs`) (§8.5, §13.1)
 8. [ ] **FFI spawn** (`axle_runtime/src/ffi_spawn.rs`) (§9.3)
 9. [ ] **Stdlib Mutex, RWLock, Channel** via la convention rapport 3 (§10, §11)
-10. [ ] **Pass async_escape** dans axle_memory (§7.8)
+10. [ ] **Pass async_escape** dans axle_sema (HirVisit) (§7.8)
 11. [ ] **Exception propagation dans SM** (§14)
 12. [ ] **Benchmarks** : 10k connexions, latence, throughput (§15.8)
 
