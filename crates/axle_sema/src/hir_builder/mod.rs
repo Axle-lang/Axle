@@ -15,6 +15,7 @@
 
 pub mod builtins;
 pub mod ctx;
+pub mod declaration_visitor;
 pub mod escape;
 pub mod exception_check;
 pub mod expr;
@@ -135,250 +136,333 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
 }
 
 fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
-    // Helpers — insert + duplicate check in one place.
-    fn reg_fn(ctx: &mut SemaCtx, key: String, id: FunctionId, span: Span) {
-        if ctx.functions_by_name.insert(key.clone(), id).is_some() {
-            ctx.err(SemanticError::duplicate_declaration(&key, span));
-        }
+    let mut v = RegisterVisitor::default();
+    declaration_visitor::walk_declarations(ctx, ast, &mut v);
+}
+
+fn reg_fn(ctx: &mut SemaCtx, key: String, id: FunctionId, span: Span) {
+    if ctx.functions_by_name.insert(key.clone(), id).is_some() {
+        ctx.err(SemanticError::duplicate_declaration(&key, span));
     }
-    fn reg_type(ctx: &mut SemaCtx, name: String, id: TypeId, span: Span) {
-        if ctx.types_by_name.insert(name.clone(), id).is_some() {
-            ctx.err(SemanticError::duplicate_declaration(&name, span));
+}
+
+fn reg_type(ctx: &mut SemaCtx, name: String, id: TypeId, span: Span) {
+    if ctx.types_by_name.insert(name.clone(), id).is_some() {
+        ctx.err(SemanticError::duplicate_declaration(&name, span));
+    }
+}
+
+#[derive(Default)]
+struct RegisterVisitor {
+    next_type: u32,
+    next_fn: u32,
+}
+
+impl RegisterVisitor {
+    fn take_type(&mut self) -> TypeId {
+        let id = TypeId::new(self.next_type);
+        self.next_type += 1;
+        id
+    }
+    fn take_fn(&mut self) -> FunctionId {
+        let id = FunctionId::new(self.next_fn);
+        self.next_fn += 1;
+        id
+    }
+}
+
+impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
+    fn on_function(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        f: &axle_ast::declaration::FunctionDecl,
+        span: Span,
+    ) {
+        // Audit AXLE_STDLIB_REFONTE.md §13.1 / §13.4 — a top-level user `fn`
+        // cannot shadow a prelude name. The stdlib itself is allowed (the
+        // prelude lives inside it).
+        if !ctx.is_stdlib_module && ctx.prelude_has(&f.name) {
+            ctx.err(SemanticError::new(
+                crate::error::ErrorCode::E0003,
+                format!(
+                    "`{}` is a reserved prelude function name and \
+                     cannot be redeclared at the top level. \
+                     Define a method on a class instead if you need a custom `{}`.",
+                    f.name, f.name
+                ),
+                span,
+            ));
+        }
+        let id = self.take_fn();
+        reg_fn(ctx, f.name.clone(), id, span);
+    }
+
+    fn on_struct(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        s: &axle_ast::declaration::StructDecl,
+        span: Span,
+    ) {
+        let id = self.take_type();
+        reg_type(ctx, s.name.clone(), id, span);
+    }
+
+    fn on_class(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        c: &axle_ast::declaration::ClassDecl,
+        span: Span,
+    ) {
+        let id = self.take_type();
+        reg_type(ctx, c.name.clone(), id, span);
+        for m in &c.members {
+            match m {
+                ClassMember::Method(meth) => {
+                    let fid = self.take_fn();
+                    reg_fn(ctx, naming::qualify(&c.name, &meth.name), fid, span);
+                }
+                ClassMember::Constructor(_) => {
+                    let fid = self.take_fn();
+                    reg_fn(ctx, naming::ctor_of(&c.name), fid, span);
+                }
+                ClassMember::Destructor(_) => {
+                    let fid = self.take_fn();
+                    reg_fn(ctx, naming::dtor_of(&c.name), fid, span);
+                }
+                ClassMember::Field(_) => {}
+            }
         }
     }
 
-    let mut next_type: u32 = 0;
-    let mut next_fn: u32 = 0;
-    for decl in &ast.declarations {
-        match &decl.kind {
-            DeclarationKind::Function(f) => {
-                // `analyzer::synthesize_class_members` re-injects
-                // every class method as a synthetic top-level
-                // `FunctionDecl` (named `ClassName_methodName`,
-                // self prepended) for the legacy AST codegen's
-                // benefit. HIR lowering walks the class itself
-                // via `ClassMember::Method` and builds a properly
-                // qualified `ClassName.methodName` there, so the
-                // synthetic decls must be filtered out here and in
-                // `lower_declarations` — otherwise we'd allocate
-                // two FunctionIds for the same method and emit
-                // two LLVM functions with different names.
-                if decl.id.is_synthetic() {
-                    continue;
-                }
-                // Audit AXLE_STDLIB_REFONTE.md §13.1 / §13.4 — a
-                // top-level user `fn` cannot shadow a prelude name.
-                // The stdlib itself is allowed (the prelude lives
-                // inside it).
-                if !ctx.is_stdlib_module && ctx.prelude_has(&f.name) {
-                    ctx.err(SemanticError::new(
-                        crate::error::ErrorCode::E0003,
-                        format!(
-                            "`{}` is a reserved prelude function name and \
-                             cannot be redeclared at the top level. \
-                             Define a method on a class instead if you need a custom `{}`.",
-                            f.name, f.name
-                        ),
-                        decl.span,
-                    ));
-                }
-                reg_fn(ctx, f.name.clone(), FunctionId::new(next_fn), decl.span);
-                next_fn += 1;
-            }
-            DeclarationKind::Struct(s) => {
-                reg_type(ctx, s.name.clone(), TypeId::new(next_type), decl.span);
-                next_type += 1;
-            }
-            DeclarationKind::Class(c) => {
-                reg_type(ctx, c.name.clone(), TypeId::new(next_type), decl.span);
-                next_type += 1;
-                for m in &c.members {
-                    match m {
-                        ClassMember::Method(meth) => {
-                            reg_fn(ctx, naming::qualify(&c.name, &meth.name), FunctionId::new(next_fn), decl.span);
-                            next_fn += 1;
-                        }
-                        ClassMember::Constructor(_) => {
-                            reg_fn(ctx, axle_hir::naming::ctor_of(&c.name), FunctionId::new(next_fn), decl.span);
-                            next_fn += 1;
-                        }
-                        ClassMember::Destructor(_) => {
-                            reg_fn(ctx, axle_hir::naming::dtor_of(&c.name), FunctionId::new(next_fn), decl.span);
-                            next_fn += 1;
-                        }
-                        ClassMember::Field(_) => {}
-                    }
-                }
-            }
-            DeclarationKind::Interface(i) => {
-                reg_type(ctx, i.name.clone(), TypeId::new(next_type), decl.span);
-                next_type += 1;
-            }
-            DeclarationKind::Enum(e) => {
-                reg_type(ctx, e.name.clone(), TypeId::new(next_type), decl.span);
-                next_type += 1;
-            }
-            DeclarationKind::TypeAlias(a) => {
-                reg_type(ctx, a.name.clone(), TypeId::new(next_type), decl.span);
-                next_type += 1;
-            }
-            DeclarationKind::ImplBlock(b) => {
-                for m in &b.methods {
-                    reg_fn(ctx, naming::qualify(&b.type_name, &m.name), FunctionId::new(next_fn), decl.span);
-                    next_fn += 1;
-                }
-            }
-            // `import { a, b as c } from "…"` — record each alias
-            // in `imports_by_name` so `function_call` can resolve
-            // `a(…)` / `c(…)` to either a builtin (when the original
-            // name is one) or an opaque `HirCallTarget::Import`.
-            DeclarationKind::Import(imp) => {
-                for item in &imp.items {
-                    let alias = item.alias.clone().unwrap_or_else(|| item.name.clone());
-                    ctx.imports_by_name.insert(alias, item.name.clone());
-                }
-            }
-            // Top-level `let global_x : T = …;` — seed
-            // `globals_by_name` with the declared type. Identifier
-            // resolution inside inner functions falls back to this
-            // map so global references don't surface as undefined.
-            DeclarationKind::Variable(v) => {
-                let ty = match &v.var_type {
-                    Some(axle_ast::AxleType::Inferred) | None => axle_hir::HirType::Unit,
-                    Some(t) => types::resolve_type(ctx, t, decl.span),
-                };
-                ctx.globals_by_name.insert(v.name.clone(), ty);
-            }
-            // ExportList doesn't introduce new ids at the HIR level.
-            _ => {}
+    fn on_interface(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        i: &axle_ast::declaration::InterfaceDecl,
+        span: Span,
+    ) {
+        let id = self.take_type();
+        reg_type(ctx, i.name.clone(), id, span);
+    }
+
+    fn on_enum(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        e: &axle_ast::declaration::EnumDecl,
+        span: Span,
+    ) {
+        let id = self.take_type();
+        reg_type(ctx, e.name.clone(), id, span);
+    }
+
+    fn on_type_alias(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        a: &axle_ast::declaration::TypeAliasDecl,
+        span: Span,
+    ) {
+        let id = self.take_type();
+        reg_type(ctx, a.name.clone(), id, span);
+    }
+
+    fn on_impl_block(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        b: &axle_ast::declaration::ImplBlockDecl,
+        span: Span,
+    ) {
+        for m in &b.methods {
+            let fid = self.take_fn();
+            reg_fn(ctx, naming::qualify(&b.type_name, &m.name), fid, span);
         }
+    }
+
+    fn on_import(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        imp: &axle_ast::declaration::ImportDecl,
+        _span: Span,
+    ) {
+        for item in &imp.items {
+            let alias = item.alias.clone().unwrap_or_else(|| item.name.clone());
+            ctx.imports_by_name.insert(alias, item.name.clone());
+        }
+    }
+
+    fn on_variable(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        v: &axle_ast::declaration::VariableDecl,
+        span: Span,
+    ) {
+        let ty = match &v.var_type {
+            Some(axle_ast::AxleType::Inferred) | None => axle_hir::HirType::Unit,
+            Some(t) => types::resolve_type(ctx, t, span),
+        };
+        ctx.globals_by_name.insert(v.name.clone(), ty);
     }
 }
 
 fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
-    for decl in &ast.declarations {
-        // Skip synthetic top-level decls (see `preregister_ids`):
-        // class methods are lowered directly from `ClassMember::Method`
-        // with proper qualified names and implicit `self`.
-        if decl.id.is_synthetic() {
-            continue;
-        }
-        match &decl.kind {
-            DeclarationKind::Function(f) => {
-                let hf = function::convert(ctx, f, decl.span);
-                ctx.program.push_function(hf);
-            }
-            DeclarationKind::Struct(s) => {
-                let id = *ctx
-                    .types_by_name
-                    .get(&s.name)
-                    .expect("pre-pass registers every struct");
-                let def = type_def::struct_def(ctx, id, s, decl.span);
-                push_type(ctx, def);
-            }
-            DeclarationKind::Class(c) => {
-                let id = *ctx
-                    .types_by_name
-                    .get(&c.name)
-                    .expect("pre-pass registers every class");
-                let def = type_def::class_def(ctx, id, c, decl.span);
-                push_type(ctx, def);
-                // Every class member that the pre-pass allocated a
-                // FunctionId for must also land in
-                // `program.functions`, in the same order. Methods
-                // become ordinary `HirFunction`s; constructors and
-                // destructors are lowered under synthetic names.
-                for m in &c.members {
-                    match m {
-                        ClassMember::Method(fd) => {
-                            let hf = function::convert_method(
-                                ctx,
-                                &function::MethodCtx { class_name: &c.name, class_type_id: id },
-                                fd,
-                                decl.span,
-                            );
-                            ctx.program.push_function(hf);
-                        }
-                        ClassMember::Constructor(ctor) => {
-                            let hf = function::convert_constructor(
-                                ctx, &c.name, ctor, decl.span,
-                            );
-                            ctx.program.push_function(hf);
-                        }
-                        ClassMember::Destructor(body) => {
-                            let hf = function::convert_destructor(
-                                ctx, &c.name, body, decl.span,
-                            );
-                            ctx.program.push_function(hf);
-                        }
-                        ClassMember::Field(_) => {}
-                    }
-                }
-            }
-            DeclarationKind::ImplBlock(b) => {
-                // Lower each method body as a top-level function.
-                // The pre-pass already allocated FunctionIds under
-                // `TypeName::method_name`, so the push order must
-                // match that.
-                //
-                // Use `convert_method` when the impl target is a known
-                // class so that `ctx.current_class` is pinned during
-                // body lowering. This allows `this.field` references
-                // (the normal pattern for impl-block methods) to
-                // resolve correctly via `self_field_ref`. Without it,
-                // `this_expr::check` produces `HirType::Unit` and every
-                // field access on `this` emits a spurious field-not-found
-                // diagnostic.
-                let class_type_id = ctx.types_by_name.get(&b.type_name).copied();
-                for m in &b.methods {
-                    let hf = if let Some(id) = class_type_id {
-                        function::convert_method(
-                            ctx,
-                            &function::MethodCtx { class_name: &b.type_name, class_type_id: id },
-                            m,
-                            decl.span,
-                        )
-                    } else {
-                        function::convert(ctx, m, decl.span)
-                    };
+    let mut v = LowerVisitor;
+    declaration_visitor::walk_declarations(ctx, ast, &mut v);
+}
+
+struct LowerVisitor;
+
+impl declaration_visitor::DeclarationVisitor for LowerVisitor {
+    fn on_function(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        f: &axle_ast::declaration::FunctionDecl,
+        span: Span,
+    ) {
+        let hf = function::convert(ctx, f, span);
+        ctx.program.push_function(hf);
+    }
+
+    fn on_struct(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        s: &axle_ast::declaration::StructDecl,
+        span: Span,
+    ) {
+        let id = *ctx
+            .types_by_name
+            .get(&s.name)
+            .expect("pre-pass registers every struct");
+        let def = type_def::struct_def(ctx, id, s, span);
+        push_type(ctx, def);
+    }
+
+    fn on_class(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        c: &axle_ast::declaration::ClassDecl,
+        span: Span,
+    ) {
+        let id = *ctx
+            .types_by_name
+            .get(&c.name)
+            .expect("pre-pass registers every class");
+        let def = type_def::class_def(ctx, id, c, span);
+        push_type(ctx, def);
+        for m in &c.members {
+            match m {
+                ClassMember::Method(fd) => {
+                    let hf = function::convert_method(
+                        ctx,
+                        &function::MethodCtx {
+                            class_name: &c.name,
+                            class_type_id: id,
+                        },
+                        fd,
+                        span,
+                    );
                     ctx.program.push_function(hf);
                 }
-                // Also extend the method_table of the target type
-                // so method calls on that class resolve correctly.
-                if let Some(type_id) = ctx.types_by_name.get(&b.type_name).copied() {
-                    let table = ctx.method_tables.entry(type_id).or_default();
-                    for m in &b.methods {
-                        let key = naming::qualify(&b.type_name, &m.name);
-                        let fn_id = ctx
-                            .functions_by_name
-                            .get(&key)
-                            .copied()
-                            .expect("pre-pass registers every impl-block method");
-                        let meth_id = axle_hir::MethodId::new(table.len() as u32);
-                        table.insert(
-                            m.name.clone(),
-                            crate::hir_builder::ctx::MethodEntry {
-                                method: meth_id,
-                                function: fn_id,
-                            },
-                        );
-                    }
+                ClassMember::Constructor(ctor) => {
+                    let hf = function::convert_constructor(ctx, &c.name, ctor, span);
+                    ctx.program.push_function(hf);
                 }
+                ClassMember::Destructor(body) => {
+                    let hf = function::convert_destructor(ctx, &c.name, body, span);
+                    ctx.program.push_function(hf);
+                }
+                ClassMember::Field(_) => {}
             }
-            DeclarationKind::Interface(i) => {
-                let def = type_def::interface_def(ctx, i, decl.span);
-                push_type(ctx, def);
-            }
-            DeclarationKind::Enum(e) => {
-                let def = type_def::enum_def(ctx, e, decl.span);
-                push_type(ctx, def);
-            }
-            DeclarationKind::TypeAlias(a) => {
-                let def = type_def::alias_def(ctx, a, decl.span);
-                push_type(ctx, def);
-            }
-            _ => {}
         }
+    }
+
+    fn on_impl_block(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        b: &axle_ast::declaration::ImplBlockDecl,
+        span: Span,
+    ) {
+        let class_type_id = ctx.types_by_name.get(&b.type_name).copied();
+        for m in &b.methods {
+            let hf = if let Some(id) = class_type_id {
+                function::convert_method(
+                    ctx,
+                    &function::MethodCtx {
+                        class_name: &b.type_name,
+                        class_type_id: id,
+                    },
+                    m,
+                    span,
+                )
+            } else {
+                function::convert(ctx, m, span)
+            };
+            ctx.program.push_function(hf);
+        }
+        // Also extend the method_table of the target type so method
+        // calls on that class resolve correctly.
+        if let Some(type_id) = ctx.types_by_name.get(&b.type_name).copied() {
+            let table = ctx.method_tables.entry(type_id).or_default();
+            for m in &b.methods {
+                let key = naming::qualify(&b.type_name, &m.name);
+                let fn_id = ctx
+                    .functions_by_name
+                    .get(&key)
+                    .copied()
+                    .expect("pre-pass registers every impl-block method");
+                let meth_id = axle_hir::MethodId::new(table.len() as u32);
+                table.insert(
+                    m.name.clone(),
+                    crate::hir_builder::ctx::MethodEntry {
+                        method: meth_id,
+                        function: fn_id,
+                    },
+                );
+            }
+        }
+    }
+
+    fn on_interface(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        i: &axle_ast::declaration::InterfaceDecl,
+        span: Span,
+    ) {
+        let def = type_def::interface_def(ctx, i, span);
+        push_type(ctx, def);
+    }
+
+    fn on_enum(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        e: &axle_ast::declaration::EnumDecl,
+        span: Span,
+    ) {
+        let def = type_def::enum_def(ctx, e, span);
+        push_type(ctx, def);
+    }
+
+    fn on_type_alias(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        a: &axle_ast::declaration::TypeAliasDecl,
+        span: Span,
+    ) {
+        let def = type_def::alias_def(ctx, a, span);
+        push_type(ctx, def);
     }
 }
 
