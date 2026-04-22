@@ -41,10 +41,12 @@ pub(super) fn lower_param(ctx: &mut SemaCtx, p: &Parameter) -> HirParameter {
     // ported from the retired `pass1_declare` scope check (audit v5
     // Phase L). Emits one diagnostic per collision; later references
     // to the name resolve to the latest declaration so the rest of
-    // the body still type-checks.
+    // the body still type-checks. Uses E0003 (duplicate declaration)
+    // so param collisions share a code with other "same name twice"
+    // errors.
     if ctx.scope.has_in_top_frame(&p.name) {
         ctx.err(crate::error::SemanticError::new(
-            crate::error::ErrorCode::E0004,
+            crate::error::ErrorCode::E0003,
             format!("Duplicate parameter name '{}'", p.name),
             p.span,
         ));

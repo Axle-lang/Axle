@@ -1,21 +1,21 @@
 use axle_ast::Span;
 use std::fmt;
 
-/// Semantic error code for classification
+/// Semantic error code for classification.
+///
+/// Retired codes (E0007, E0010-E0012) were only produced by
+/// constructor helpers that no pass actually called; they are
+/// reservable for future re-use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
     E0001, // Type mismatch
     E0002, // Undefined variable
     E0003, // Duplicate declaration
-    E0004, // Cannot assign to immutable
+    E0004, // Cannot assign to immutable / access violation
     E0005, // Unhandled exception
     E0006, // Wrong number of arguments
-    E0007, // Cannot infer type
     E0008, // Break outside loop
     E0009, // Return type mismatch
-    E0010, // Non-nullable used without check
-    E0011, // Cannot dereference non-pointer
-    E0012, // Shared without lock
     E0013, // Continue outside loop
     E0014, // Undefined type
     E0015, // Method not found on type
@@ -82,8 +82,7 @@ impl SemanticError {
         )
     }
 
-    /// Create a duplicate declaration error
-    /// TODO(04-SEMA): Not yet integrated into analyzer
+    /// Create a duplicate declaration error (E0003).
     pub fn duplicate_declaration(name: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0003,
@@ -92,34 +91,7 @@ impl SemanticError {
         )
     }
 
-    /// Create an immutable assignment error
-    /// TODO(04-SEMA): Not yet integrated into analyzer
-    pub fn cannot_assign_immutable(name: &str, span: Span) -> Self {
-        Self::new(
-            ErrorCode::E0004,
-            format!("Cannot assign to immutable variable: {}", name),
-            span,
-        )
-    }
-
-    /// Create an unhandled exception error with recovery hint
-    /// TODO(04-SEMA): Not yet integrated into analyzer
-    pub fn unhandled_exception(exception: &str, span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0005,
-            format!(
-                "Unhandled exception: {}. Must catch or declare 'throws {}'",
-                exception, exception
-            ),
-            span,
-            format!(
-                "Add try/catch or declare 'throws {}' in function signature",
-                exception
-            ),
-        )
-    }
-
-    /// Create a wrong argument count error
+    /// Create a wrong argument count error (E0006).
     pub fn wrong_argument_count(expected: usize, found: usize, span: Span) -> Self {
         Self::new(
             ErrorCode::E0006,
@@ -131,28 +103,17 @@ impl SemanticError {
         )
     }
 
-    /// Create a type inference error with hint
-    /// TODO(04-SEMA): Not yet integrated into analyzer
-    pub fn cannot_infer_type(span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0007,
-            "Cannot infer type: variable must have initializer or explicit type",
-            span,
-            "Add explicit type annotation: int x",
-        )
-    }
-
-    /// Create a break-outside-loop error
+    /// Create a break-outside-loop error (E0008).
     pub fn break_outside_loop(span: Span) -> Self {
         Self::new(ErrorCode::E0008, "break outside loop", span)
     }
 
-    /// Create a continue-outside-loop error
+    /// Create a continue-outside-loop error (E0013).
     pub fn continue_outside_loop(span: Span) -> Self {
         Self::new(ErrorCode::E0013, "continue outside loop", span)
     }
 
-    /// Create a return type mismatch error
+    /// Create a return type mismatch error (E0009).
     pub fn return_type_mismatch(
         expected: impl fmt::Display,
         found: impl fmt::Display,
@@ -165,38 +126,6 @@ impl SemanticError {
                 expected, found
             ),
             span,
-        )
-    }
-
-    /// Create a non-nullable-without-check error with hint
-    /// TODO(04-SEMA): Used when safety analysis is integrated
-    pub fn non_nullable_without_check(name: &str, span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0010,
-            format!("Non-nullable check required for: {}", name),
-            span,
-            "Add null check: if (x != null) { ... }",
-        )
-    }
-
-    /// Create a non-pointer dereference error
-    /// TODO(04-SEMA): Used when safety analysis is integrated
-    pub fn cannot_dereference_non_pointer(span: Span) -> Self {
-        Self::new(
-            ErrorCode::E0011,
-            "Cannot dereference non-pointer type",
-            span,
-        )
-    }
-
-    /// Create a shared-without-lock error with hint
-    /// TODO(04-SEMA): Used when safety analysis is integrated
-    pub fn shared_without_lock(span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0012,
-            "Cannot access shared variable without synchronized block",
-            span,
-            "Wrap access in: synchronized { ... }",
         )
     }
 
