@@ -86,10 +86,11 @@ fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, HirProgra
         }
     };
 
-    // Pass 4: Memory safety analysis — consumes the AST directly
-    // since its CFG passes walk AST function bodies (audit v5 Phase M).
+    // Pass 4: Memory safety analysis — now HIR-based. Currently a
+    // no-op scaffold; real HIR-based checks land with roadmap
+    // Priority 1.
     let mut safety_analyzer = SafetyAnalyzer::new();
-    if let Err(safety_errors) = safety_analyzer.analyze(&program) {
+    if let Err(safety_errors) = safety_analyzer.analyze(&hir) {
         errors::print_safety_errors(path, source, &safety_errors);
         return Err(());
     }

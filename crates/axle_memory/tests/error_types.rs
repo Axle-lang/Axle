@@ -1,4 +1,4 @@
-use axle_ast::Span;
+use axle_common::Span;
 use axle_memory::error::{AccessType, SafetyError};
 
 #[test]
