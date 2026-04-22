@@ -233,6 +233,25 @@ use super::analyze_code;
     }
 
     #[test]
+    fn test_forward_reference_return_type_resolves() {
+        // Regression: before `preregister_signatures` landed, a forward
+        // reference picked up `HirType::Unit` as the callee's return
+        // type, which the permissive `hir_assignable` masked for any
+        // target type. The check is that a type mismatch between the
+        // declared local type and the (forward-resolved) callee return
+        // type is *detected* — here `string` return vs `i32` local.
+        let result = analyze_code(
+            "fn main() : void { let x : i32 = helper(); } \
+             fn helper() : string { return \"hi\"; }",
+        );
+        assert!(
+            result.is_err(),
+            "forward-ref return type should be propagated, \
+             letting `let x : i32 = helper()` fail when helper returns string"
+        );
+    }
+
+    #[test]
     fn test_struct_declaration() {
         assert!(analyze_code("struct User { name : string, age : i32 }").is_ok());
     }

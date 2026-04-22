@@ -125,6 +125,7 @@ pub fn build_hir_with_opts(
 
 fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<SemanticError>> {
     preregister_ids(&mut ctx, ast);
+    preregister_signatures(&mut ctx, ast);
     lower_declarations(&mut ctx, ast);
 
     let mut errors = ctx.take_errors();
@@ -164,6 +165,83 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
 fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
     let mut v = RegisterVisitor::default();
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
+}
+
+/// Second pre-pass: resolve every declared function's return type
+/// into `ctx.naming.fn_return_types`. Runs after `preregister_ids`
+/// (which populates `functions_by_name` and `types_by_name`) and
+/// before `lower_declarations` (which walks bodies). Lets
+/// `calls::resolve_return_type` honour forward references without
+/// waiting for the callee's body to land in `program.functions`.
+fn preregister_signatures(ctx: &mut SemaCtx, ast: &Program) {
+    let mut v = SignatureVisitor;
+    declaration_visitor::walk_declarations(ctx, ast, &mut v);
+}
+
+struct SignatureVisitor;
+
+impl SignatureVisitor {
+    fn record(
+        ctx: &mut SemaCtx,
+        fn_name: &str,
+        return_ty: axle_hir::HirType,
+    ) {
+        if let Some(fid) = ctx.naming.functions_by_name.get(fn_name).copied() {
+            ctx.naming.fn_return_types.insert(fid, return_ty);
+        }
+    }
+}
+
+impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
+    fn on_function(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        f: &axle_ast::declaration::FunctionDecl,
+        span: Span,
+    ) {
+        let ty = types::resolve_type(ctx, &f.return_type, span);
+        Self::record(ctx, &f.name, ty);
+    }
+
+    fn on_class(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        c: &axle_ast::declaration::ClassDecl,
+        span: Span,
+    ) {
+        for m in &c.members {
+            match m {
+                ClassMember::Method(meth) => {
+                    let ty = types::resolve_type(ctx, &meth.return_type, span);
+                    let key = naming::qualify(&c.name, &meth.name);
+                    Self::record(ctx, &key, ty);
+                }
+                ClassMember::Constructor(_) => {
+                    Self::record(ctx, &naming::ctor_of(&c.name), axle_hir::HirType::Unit);
+                }
+                ClassMember::Destructor(_) => {
+                    Self::record(ctx, &naming::dtor_of(&c.name), axle_hir::HirType::Unit);
+                }
+                ClassMember::Field(_) => {}
+            }
+        }
+    }
+
+    fn on_impl_block(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        b: &axle_ast::declaration::ImplBlockDecl,
+        span: Span,
+    ) {
+        for m in &b.methods {
+            let ty = types::resolve_type(ctx, &m.return_type, span);
+            let key = naming::qualify(&b.type_name, &m.name);
+            Self::record(ctx, &key, ty);
+        }
+    }
 }
 
 fn reg_fn(ctx: &mut SemaCtx, key: String, id: FunctionId, span: Span) {

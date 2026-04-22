@@ -192,11 +192,22 @@ fn hir_types_assignable(from: &HirType, to: &HirType) -> bool {
 /// precomputes signatures.
 fn resolve_return_type(ctx: &SemaCtx, target: &HirCallTarget) -> HirType {
     match target {
+        // Prefer the pre-registered signature (populated by
+        // `preregister_signatures` between pass 1 and pass 3), then
+        // fall back to the live `program.functions` table for callees
+        // the pre-pass didn't see. Lets forward references resolve to
+        // their real return type instead of the `Unit` placeholder.
         HirCallTarget::Function(id) => ctx
-            .program
-            .functions
-            .get(id.0 as usize)
-            .map(|f| f.return_type.clone())
+            .naming
+            .fn_return_types
+            .get(id)
+            .cloned()
+            .or_else(|| {
+                ctx.program
+                    .functions
+                    .get(id.0 as usize)
+                    .map(|f| f.return_type.clone())
+            })
             .unwrap_or(HirType::Unit),
         HirCallTarget::Method { method: _, class: _ } => HirType::Unit,
         HirCallTarget::Builtin(_) => HirType::Unit,

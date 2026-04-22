@@ -82,6 +82,13 @@ pub struct NamingCache {
     /// `HeapOwned(User(id))` instead of bare `User(id)` for named
     /// class types — classes are always reference types in Axle.
     pub class_type_ids: HashSet<TypeId>,
+    /// Pre-resolved return types keyed by `FunctionId`. Filled by
+    /// `preregister_signatures` between `preregister_ids` and
+    /// `lower_declarations`. Lets `calls::resolve_return_type` honour
+    /// forward references (e.g. `let x : i32 = helper()` when
+    /// `helper` is declared later in the file) without waiting for
+    /// the body walk to populate `program.functions[fid]`.
+    pub fn_return_types: HashMap<FunctionId, HirType>,
 }
 
 /// Context threaded through every AST→HIR conversion function.
