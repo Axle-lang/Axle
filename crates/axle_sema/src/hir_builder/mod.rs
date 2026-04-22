@@ -196,7 +196,7 @@ fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
 /// range and `functions_by_name` stays consistent.
 fn synthesize_imports(ctx: &mut SemaCtx, ast: &Program) {
     for decl in &ast.declarations {
-        let axle_ast::DeclarationKind::Import(imp) = &decl.kind else {
+        let DeclarationKind::Import(imp) = &decl.kind else {
             continue;
         };
         for item in &imp.items {
@@ -219,13 +219,42 @@ fn preregister_signatures(ctx: &mut SemaCtx, ast: &Program) {
 struct SignatureVisitor;
 
 impl SignatureVisitor {
+    /// Fill in the placeholder's return type + param types so that
+    /// forward references (`fn a() { return b(); }` with `b`
+    /// declared later) and recursive calls resolve against a
+    /// signature that already carries the right arity. The
+    /// placeholder itself was pushed by `RegisterVisitor` with an
+    /// empty `params` vec — leaving it empty would surface every
+    /// recursive call as `E0006 Wrong number of arguments`.
     fn record(
         ctx: &mut SemaCtx,
         fn_name: &str,
         return_ty: axle_hir::HirType,
+        ast_params: &[axle_ast::declaration::Parameter],
+        span: Span,
     ) {
-        if let Some(fid) = ctx.naming.functions_by_name.get(fn_name).copied() {
-            ctx.naming.fn_return_types.insert(fid, return_ty);
+        let Some(fid) = ctx.naming.functions_by_name.get(fn_name).copied() else {
+            return;
+        };
+        ctx.naming.fn_return_types.insert(fid, return_ty.clone());
+
+        // Lower the AST params to HIR so the placeholder carries the
+        // right arity for `check_call_signature`.
+        let mut hir_params: Vec<axle_hir::HirParameter> = Vec::with_capacity(ast_params.len());
+        for p in ast_params {
+            let ty = types::resolve_type(ctx, &p.param_type, p.span);
+            hir_params.push(axle_hir::HirParameter {
+                id: axle_hir::ParamId::new(hir_params.len() as u32),
+                name: p.name.clone(),
+                ty,
+                ownership: p.ownership.clone(),
+                span: p.span,
+            });
+        }
+        if let Some(slot) = ctx.program.functions.get_mut(fid.0 as usize) {
+            slot.return_type = return_ty;
+            slot.params = hir_params;
+            slot.span = span;
         }
     }
 }
@@ -239,7 +268,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         span: Span,
     ) {
         let ty = types::resolve_type(ctx, &f.return_type, span);
-        Self::record(ctx, &f.name, ty);
+        Self::record(ctx, &f.name, ty, &f.params, span);
     }
 
     fn on_class(
@@ -254,13 +283,25 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
                 ClassMember::Method(meth) => {
                     let ty = types::resolve_type(ctx, &meth.return_type, span);
                     let key = naming::qualify(&c.name, &meth.name);
-                    Self::record(ctx, &key, ty);
+                    Self::record(ctx, &key, ty, &meth.params, span);
                 }
-                ClassMember::Constructor(_) => {
-                    Self::record(ctx, &naming::ctor_of(&c.name), axle_hir::HirType::Unit);
+                ClassMember::Constructor(ctor) => {
+                    Self::record(
+                        ctx,
+                        &naming::ctor_of(&c.name),
+                        axle_hir::HirType::Unit,
+                        &ctor.params,
+                        span,
+                    );
                 }
                 ClassMember::Destructor(_) => {
-                    Self::record(ctx, &naming::dtor_of(&c.name), axle_hir::HirType::Unit);
+                    Self::record(
+                        ctx,
+                        &naming::dtor_of(&c.name),
+                        axle_hir::HirType::Unit,
+                        &[],
+                        span,
+                    );
                 }
                 ClassMember::Field(_) => {}
             }
@@ -277,7 +318,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         for m in &b.methods {
             let ty = types::resolve_type(ctx, &m.return_type, span);
             let key = naming::qualify(&b.type_name, &m.name);
-            Self::record(ctx, &key, ty);
+            Self::record(ctx, &key, ty, &m.params, span);
         }
     }
 }
@@ -306,8 +347,35 @@ impl RegisterVisitor {
         self.next_type += 1;
         id
     }
-    fn take_fn(&mut self) -> FunctionId {
-        let id = FunctionId::new(self.next_fn);
+
+    /// Reserve a `FunctionId` by pushing a placeholder `HirFunction`
+    /// onto `program.functions`. The slot is overwritten by
+    /// `LowerVisitor::on_function` (via `set_function`) once the
+    /// real body is ready.
+    ///
+    /// This has to allocate a real slot up-front — if `take_fn`
+    /// only bumped the counter and deferred the push to
+    /// `LowerVisitor`, a nested-fn push inside the outer body walk
+    /// would land at the outer's reserved slot and swap the two.
+    /// A sample that actually reached codegen surfaced the bug as
+    /// `outer() + another()` returning 199 instead of 102 because
+    /// `functions_by_name[another]` pointed at the outer's body
+    /// rather than the real `another()`.
+    fn take_fn(&mut self, ctx: &mut SemaCtx, name: &str, span: Span) -> FunctionId {
+        let placeholder = axle_hir::HirFunction {
+            id: FunctionId::new(0),
+            name: name.to_string(),
+            params: Vec::new(),
+            return_type: axle_hir::HirType::Unit,
+            body: axle_hir::HirBlock::empty(span),
+            throws: Vec::new(),
+            is_async: false,
+            is_native: false,
+            locals: Vec::new(),
+            span,
+        };
+        let id = ctx.program.push_function(placeholder);
+        debug_assert_eq!(id.0, self.next_fn, "placeholder drift");
         self.next_fn += 1;
         id
     }
@@ -336,7 +404,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
                 span,
             ));
         }
-        let id = self.take_fn();
+        let id = self.take_fn(ctx, &f.name, span);
         reg_fn(ctx, f.name.clone(), id, span);
     }
 
@@ -363,16 +431,19 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         for m in &c.members {
             match m {
                 ClassMember::Method(meth) => {
-                    let fid = self.take_fn();
-                    reg_fn(ctx, naming::qualify(&c.name, &meth.name), fid, span);
+                    let qualified = naming::qualify(&c.name, &meth.name);
+                    let fid = self.take_fn(ctx, &qualified, span);
+                    reg_fn(ctx, qualified, fid, span);
                 }
                 ClassMember::Constructor(_) => {
-                    let fid = self.take_fn();
-                    reg_fn(ctx, naming::ctor_of(&c.name), fid, span);
+                    let ctor = naming::ctor_of(&c.name);
+                    let fid = self.take_fn(ctx, &ctor, span);
+                    reg_fn(ctx, ctor, fid, span);
                 }
                 ClassMember::Destructor(_) => {
-                    let fid = self.take_fn();
-                    reg_fn(ctx, naming::dtor_of(&c.name), fid, span);
+                    let dtor = naming::dtor_of(&c.name);
+                    let fid = self.take_fn(ctx, &dtor, span);
+                    reg_fn(ctx, dtor, fid, span);
                 }
                 ClassMember::Field(_) => {}
             }
@@ -420,8 +491,9 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         span: Span,
     ) {
         for m in &b.methods {
-            let fid = self.take_fn();
-            reg_fn(ctx, naming::qualify(&b.type_name, &m.name), fid, span);
+            let qualified = naming::qualify(&b.type_name, &m.name);
+            let fid = self.take_fn(ctx, &qualified, span);
+            reg_fn(ctx, qualified, fid, span);
         }
     }
 
@@ -512,8 +584,17 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         f: &axle_ast::declaration::FunctionDecl,
         span: Span,
     ) {
+        // Overwrite the placeholder slot reserved by `RegisterVisitor`.
+        // `push_function` here would append a fresh slot past any
+        // nested fns that were pushed during the body walk — see the
+        // `outer()+another()` bug fix.
+        let reserved = *ctx
+            .naming
+            .functions_by_name
+            .get(&f.name)
+            .expect("RegisterVisitor reserves every top-level fn");
         let hf = function::convert(ctx, f, span);
-        ctx.program.push_function(hf);
+        ctx.program.set_function(reserved, hf);
     }
 
     fn on_struct(
@@ -547,6 +628,12 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         for m in &c.members {
             match m {
                 ClassMember::Method(fd) => {
+                    let key = naming::qualify(&c.name, &fd.name);
+                    let reserved = *ctx
+                        .naming
+                        .functions_by_name
+                        .get(&key)
+                        .expect("RegisterVisitor reserves every class method");
                     let hf = function::convert_method(
                         ctx,
                         &function::MethodCtx {
@@ -556,15 +643,27 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
                         fd,
                         span,
                     );
-                    ctx.program.push_function(hf);
+                    ctx.program.set_function(reserved, hf);
                 }
                 ClassMember::Constructor(ctor) => {
+                    let key = naming::ctor_of(&c.name);
+                    let reserved = *ctx
+                        .naming
+                        .functions_by_name
+                        .get(&key)
+                        .expect("RegisterVisitor reserves every ctor");
                     let hf = function::convert_constructor(ctx, &c.name, ctor, span);
-                    ctx.program.push_function(hf);
+                    ctx.program.set_function(reserved, hf);
                 }
                 ClassMember::Destructor(body) => {
+                    let key = naming::dtor_of(&c.name);
+                    let reserved = *ctx
+                        .naming
+                        .functions_by_name
+                        .get(&key)
+                        .expect("RegisterVisitor reserves every dtor");
                     let hf = function::convert_destructor(ctx, &c.name, body, span);
-                    ctx.program.push_function(hf);
+                    ctx.program.set_function(reserved, hf);
                 }
                 ClassMember::Field(_) => {}
             }
@@ -580,6 +679,12 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
     ) {
         let class_type_id = ctx.naming.types_by_name.get(&b.type_name).copied();
         for m in &b.methods {
+            let key = naming::qualify(&b.type_name, &m.name);
+            let reserved = *ctx
+                .naming
+                .functions_by_name
+                .get(&key)
+                .expect("RegisterVisitor reserves every impl-block method");
             let hf = if let Some(id) = class_type_id {
                 function::convert_method(
                     ctx,
@@ -593,7 +698,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
             } else {
                 function::convert(ctx, m, span)
             };
-            ctx.program.push_function(hf);
+            ctx.program.set_function(reserved, hf);
         }
         // Also extend the method_table of the target type so method
         // calls on that class resolve correctly.

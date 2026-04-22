@@ -158,6 +158,17 @@ impl HirProgram {
         id
     }
 
+    /// Overwrite the function at `id` with `hf`, preserving the id.
+    /// Used by the `hir_builder::LowerVisitor` to fill in the body
+    /// of a function whose slot was pre-reserved by
+    /// `RegisterVisitor`. Panics on out-of-range indices — ids are
+    /// always obtained from a prior `push_function`, so that's a
+    /// programming error.
+    pub fn set_function(&mut self, id: FunctionId, mut hf: HirFunction) {
+        hf.id = id;
+        self.functions[id.0 as usize] = hf;
+    }
+
     /// Add a type definition and return its [`TypeId`].
     pub fn push_type(&mut self, def: HirTypeDef) -> TypeId {
         let id = TypeId::new(self.types.len() as u32);

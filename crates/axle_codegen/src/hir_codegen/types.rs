@@ -40,10 +40,6 @@ impl<'ctx> HirTypeMapper<'ctx> {
         self.stdlib_handle_classes = ids.iter().map(|t| t.0).collect();
     }
 
-    pub(crate) fn is_stdlib_handle(&self, id: u32) -> bool {
-        self.stdlib_handle_classes.contains(&id)
-    }
-
     /// Map a HIR type to its LLVM representation. `Unit` is
     /// represented by `i8` so it has a unique size-1 footprint that
     /// won't clash with LLVM's `void` sentinel.

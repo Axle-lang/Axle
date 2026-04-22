@@ -112,23 +112,35 @@ fn stdlib_handle_new<'ctx, 'hir>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let class_name = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
-        Some(axle_hir::HirTypeDef::Class { name, .. }) => name.clone(),
+    let (class_name, methods) = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
+        Some(axle_hir::HirTypeDef::Class { name, methods, .. }) => (name.clone(), methods.clone()),
         _ => {
             return Err(CodegenError::Internal {
                 message: format!("stdlib handle TypeId({}) is not a class", ty.0),
             });
         }
     };
-    // Resolve the `_new` native function by FunctionId via the
-    // class's method table — `stdlib_class::synthesize` registers
-    // it there under the `new` key.
-    let new_fid = find_method(cg, ty, "new").ok_or_else(|| CodegenError::Internal {
-        message: format!(
-            "stdlib class `{}` has no `_new` ctor registered in its method table",
-            class_name
-        ),
-    })?;
+    // `stdlib_class::register_synthetic_ctor` appends the ctor
+    // FunctionId last in the class's `methods` vec and names the
+    // LLVM function with the mangled `..._new` suffix. Look it up
+    // by suffix — more robust than hard-coding `methods.last()`
+    // since future reordering might invalidate that.
+    let new_fid = methods
+        .iter()
+        .copied()
+        .find(|&fid| {
+            cg.hir
+                .functions
+                .get(fid.0 as usize)
+                .map(|f| f.name.ends_with("_new"))
+                .unwrap_or(false)
+        })
+        .ok_or_else(|| CodegenError::Internal {
+            message: format!(
+                "stdlib class `{}` has no `_new` ctor registered on its method list",
+                class_name
+            ),
+        })?;
     let fn_val = cg.resolve_function(new_fid)?;
 
     let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
@@ -146,27 +158,6 @@ fn stdlib_handle_new<'ctx, 'hir>(
         })
 }
 
-fn find_method<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
-    class: TypeId,
-    method: &str,
-) -> Option<axle_hir::FunctionId> {
-    let def = cg.hir.types.get(class.0 as usize).map(|(_, d)| d)?;
-    let methods = match def {
-        axle_hir::HirTypeDef::Class { methods, .. } => methods,
-        _ => return None,
-    };
-    methods.iter().copied().find(|&fid| {
-        cg.hir
-            .functions
-            .get(fid.0 as usize)
-            .map(|f| {
-                // Mangled names shaped `__axle_stdlib_<module>_<Class>_<method>`.
-                f.name.ends_with(&format!("_{}", method))
-            })
-            .unwrap_or(false)
-    })
-}
 
 /// `stack Foo(args)` — stack slot via LLVM `alloca`.
 pub(super) fn stack_alloc<'ctx, 'hir>(

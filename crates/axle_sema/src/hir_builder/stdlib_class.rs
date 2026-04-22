@@ -19,10 +19,21 @@
 //!    `functions` list, synthesises a `native` [`HirFunction`]
 //!    with the mangled FFI symbol as its `name`, and registers
 //!    it against both `functions_by_name` and the class's
-//!    `method_tables` entry.
-//! 3. Records the class in `types_by_name`, `class_type_ids`,
-//!    and `field_layouts` so `resolve_type`, access checks, and
-//!    codegen all pick it up as a regular user class.
+//!    `method_tables` entry. Also synthesises a `_new` ctor
+//!    routed to `__axle_stdlib_<module>_<Class>_new` (signature
+//!    mirrored from the `<lowerFirst(name)>New` factory).
+//! 3. Records the class in `types_by_name`,
+//!    `stdlib_handle_classes` (NOT `class_type_ids` — see the
+//!    note on representation below), and `field_layouts` so
+//!    `resolve_type` returns a bare `User(id)` and codegen's
+//!    `type_mapper` lowers that id to LLVM `i32`.
+//!
+//! Stdlib classes are **handle-backed**: every instance is an i32
+//! registry index owned by the Rust FFI side. Unlike regular user
+//! classes, no struct is ever allocated on the Axle side — the
+//! `type_mapper`'s `stdlib_handle_classes` check short-circuits
+//! `User(id)` lowering to `i32`. `new Foo(args)` routes directly
+//! to the native `_new` via `allocation::stdlib_handle_new`.
 //!
 //! Field and parameter types carried as `HirTypeRef::User(name)`
 //! are resolved against `types_by_name`; when the referenced
@@ -37,7 +48,7 @@ use axle_common::Span;
 use axle_hir::stdlib_metadata::{HirClassExport, HirFunctionExport, HirTypeRef};
 use axle_hir::{
     FunctionId, HirBlock, HirField, HirFunction, HirParameter, HirType, HirTypeDef, MethodId,
-    ParamId, TypeId,
+    TypeId,
 };
 
 /// Synthesise the class named `class_name` if the stdlib metadata
@@ -95,8 +106,13 @@ pub(super) fn synthesize(ctx: &mut SemaCtx, class_name: &str, span: Span) -> Opt
     // has only the non-ctor methods), but the native side exposes
     // `__axle_stdlib_<module>_<Class>_new(args)` via `#[axle_native]`.
     // The factory `<lowerFirst(name)>New(args)` carries the signature
-    // we need to mirror.
-    if let Some(ctor_fid) = register_synthetic_ctor(ctx, type_id, class_name, &module_path, span) {
+    // we need to mirror. `MethodId` for the ctor comes after every
+    // regular method so there's no overlap with `method_tables`
+    // entries populated by `register_methods` above.
+    let ctor_method_idx = method_ids.len() as u32;
+    if let Some(ctor_fid) =
+        register_synthetic_ctor(ctx, type_id, class_name, &module_path, ctor_method_idx, span)
+    {
         method_ids.push(ctor_fid);
     }
 
@@ -219,6 +235,7 @@ fn register_synthetic_ctor(
     class_id: TypeId,
     class_name: &str,
     module_path: &str,
+    method_idx: u32,
     span: Span,
 ) -> Option<FunctionId> {
     let factory_name = lower_first(class_name) + "New";
@@ -262,8 +279,12 @@ fn register_synthetic_ctor(
     ctx.reset_function_ids();
 
     // Wire into the class's method table under the "new" key.
+    // `method_idx` places the ctor after every regular method so it
+    // has a distinct `MethodId` if any codepath dispatches via
+    // `HirCallTarget::Method { method, .. }` rather than the usual
+    // `stdlib_handle_new` shortcut.
     let entry = MethodEntry {
-        method: MethodId::new(0),
+        method: MethodId::new(method_idx),
         function: fid,
     };
     ctx.naming
@@ -463,7 +484,3 @@ fn stdlib_visibility_to_ast(v: axle_hir::stdlib_metadata::Visibility) -> axle_as
     }
 }
 
-// Unused imports suppressor — `ParamId` is referenced implicitly
-// through `alloc_param_id`; keep the `use` to document intent.
-#[allow(dead_code)]
-fn _touch_param_id(_: ParamId) {}
