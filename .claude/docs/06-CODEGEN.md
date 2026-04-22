@@ -353,8 +353,8 @@ Small helper methods:
 
 The target triple comes from `TargetMachine::get_default_triple()`
 unless the caller set `.with_target(TargetSpec { arch, platform })`.
-Audit `AXLE_PERF_DEBUG_GUIDE.md` documents the `--emit-*` CLI
-flags that tee out IR / bitcode / asm at each stage.
+The `axle_cli` `--emit-*` flags tee out IR / bitcode / asm at
+each stage for inspection.
 
 ---
 

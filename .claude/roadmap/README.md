@@ -67,11 +67,7 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
 
 | Audit file | Role |
 |---|---|
-| `.claude/audit/AXLE_AUDIT_V4.md` | **Vivant** — phase ledger. Most items closed by v5; remaining: H.6 real TryCatch + memory HIR migration + A.5 / R-09 cleanups |
-| `.claude/audit/AXLE_SUIT_AUDIT_REPORT.md` | **Vivant** — 10 red flags with their current status |
-| `.claude/audit/AXLE_ARCHITECTURE_HIERARCHY.md` | Layer hierarchy, crate boundaries — reference |
 | `.claude/audit/AXLE_ASYNC_AUDIT.md` | Async refactor — blocked on memory HIR migration |
-| `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` | Performance / LLVM inspection / debugging guide |
 
 Retired audits (historical, recoverable via git):
 - `AXLE_AUDIT_V3_CONSOLIDATED.md` (purged after every phase landed)
@@ -79,6 +75,9 @@ Retired audits (historical, recoverable via git):
 - `AXLE_STDLIB_REFONTE.md` (purged after stdlib refonte closed)
 - `AXLE_AUDIT_REFONTE_v5.md` (purged after all 17 phases landed;
   see commits `f21a670 …  6378f3d`)
+- `AXLE_AUDIT_V4.md`, `AXLE_SUIT_AUDIT_REPORT.md`,
+  `AXLE_ARCHITECTURE_HIERARCHY.md`, `AXLE_PERF_DEBUG_GUIDE.md`
+  (intentionally removed by the maintainer — do not restore).
 
 ---
 
