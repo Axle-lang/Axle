@@ -11,8 +11,8 @@ Depends on the HIR pipeline being reliable — see [`remaining.md`](remaining.md
 
 | Spec claim | Actual state | Delta |
 |---|---|---|
-| Uses `axle_safety` crate | Crate is `axle_memory` | Rename import |
-| `TypedProgram { program, call_graph, field_resolution, ownership_map, hir }` | `TypedProgram { program, hir }` (D-04 done) | Simplify struct usage |
+| Uses `axle_safety` crate | Crate was `axle_memory`; retired entirely (commit `b385bb0`) | Drop import |
+| `TypedProgram { program, call_graph, field_resolution, ownership_map, hir }` | `HirProgram` direct (Phase M retirement of `TypedProgram`) | Consume `HirProgram` |
 | `stdlib_decls: Vec<axle_ast::Declaration>` hardcoded at startup | Should use `axle_stdlib::STDLIB_METADATA` + `analyze_with_stdlib` | See L.1 |
 | `SourceMap::locate` missing | Already exists in `axle_common::source` (1-based `line`, `column`) | Wrap to 0-based |
 
@@ -26,7 +26,7 @@ Depends on the HIR pipeline being reliable — see [`remaining.md`](remaining.md
   Deserialized via `bincode::deserialize::<StdlibMetadata>(...)`. Contains every exported
   function, class, and type — the only correct dynamic source for stdlib completion.
 
-- **`axle_sema::analyze_with_stdlib(program, StdlibMetadata) → Result<TypedProgram, Vec<SemanticError>>`**
+- **`axle_sema::analyze_with_stdlib(program, StdlibMetadata) → Result<HirProgram, Vec<SemanticError>>`**
   already wires up stdlib names. The LSP must call this, not `analyze()`.
 
 - **HIR node spans**: every `HirExpr`/`HirStmt` carries a `Span { source: SourceId, start: u32, end: u32 }`.
@@ -120,7 +120,7 @@ return `Ok(None)`. CI green.
 // crates/axle_lsp/src/stdlib.rs
 
 use axle_stdlib::STDLIB_METADATA;
-use axle_sema::StdlibMetadata;
+use axle_hir::stdlib_metadata::StdlibMetadata;
 
 static STDLIB: std::sync::OnceLock<StdlibMetadata> = std::sync::OnceLock::new();
 
@@ -147,9 +147,9 @@ pub fn reanalyze(source: &str, source_map: &mut SourceMap) -> AnalysisResult {
         Ok(p)  => p,
         Err(e) => return AnalysisResult::ParseError(e),
     };
-    match axle_sema::analyze_with_stdlib(program, stdlib().clone()) {
-        Ok(typed)  => AnalysisResult::Ok(typed),
-        Err(errs)  => AnalysisResult::SemanticErrors(errs),
+    match axle_sema::analyze_with_stdlib(&program, stdlib().clone()) {
+        Ok(hir)   => AnalysisResult::Ok(hir),
+        Err(errs) => AnalysisResult::SemanticErrors(errs),
     }
 }
 ```
@@ -300,8 +300,8 @@ that compile in < 100 ms (most real-world Axle programs at this stage).
 | **L.PRE.1** | — | ✅ `eefd6f1` | HIR builder errors bubble up |
 | **L.PRE.2** | L.PRE.1 | ✅ `bc7e79a` | `span_to_lsp_range` in `axle_common` |
 | **L.PRE.3** | L.PRE.1 | ✅ `a01953a` | `SpanIndex` built after analysis |
-| **L.0** | L.PRE.1–3 | **NEXT** | `axle_lsp` crate compiles; `initialize` + empty diagnostics |
-| **L.1** | L.0 | TODO | Dynamic stdlib via `StdlibMetadata`; stdlib completion + hover |
+| **L.0** | L.PRE.1–3 | ✅ scaffolded | `axle_lsp` crate compiles; `initialize` + empty diagnostics on open/change; full analysis pipeline wired through `analyze_once` |
+| **L.1** | L.0 | **NEXT** | Dynamic stdlib via `StdlibMetadata`; stdlib completion + hover |
 | **L.2** | L.1 | TODO | Diagnostics, go-to-def, hover on user code |
 | **L.3** | L.2 | TODO | Completion (user code + stdlib), find refs, rename |
 | **L.4** | L.3 | TODO | Signature help, code actions, formatter (blocked on `axle_fmt`) |
@@ -312,11 +312,11 @@ that compile in < 100 ms (most real-world Axle programs at this stage).
 
 | Path | Change | Status |
 |---|---|---|
-| `crates/axle_lsp/` | New crate (L.0) | TODO |
+| `crates/axle_lsp/` | New crate (L.0) | ✅ scaffolded |
 | `crates/axle_common/src/source.rs` | `span_to_lsp_range` helper (L.PRE.2) | ✅ done |
 | `crates/axle_sema/src/span_index.rs` | New `SpanIndex` type (L.PRE.3) | ✅ done |
 | `crates/axle_sema/src/analyzer.rs` | Propagate HIR errors (L.PRE.1) | ✅ done |
-| `Cargo.toml` | Add `axle_lsp` to `[workspace.members]` | TODO |
+| `Cargo.toml` | Add `axle_lsp` to `[workspace.members]` | ✅ done |
 
 ---
 
@@ -326,7 +326,7 @@ These claims in `12-TOOLING-LSP.md` are now wrong:
 
 | Spec | Correct |
 |---|---|
-| `use axle_safety` | `use axle_memory` |
-| `TypedProgram { call_graph, field_resolution, ownership_map, hir, program }` | `TypedProgram { program, hir }` |
-| `stdlib_decls: Vec<axle_ast::Declaration>` loaded at startup | Use `axle_stdlib::STDLIB_METADATA` + `bincode::deserialize` + `analyze_with_stdlib` |
+| `use axle_safety` / `use axle_memory` | Drop — no dedicated safety crate; HIR walkers live in `axle_sema` |
+| `TypedProgram { call_graph, field_resolution, ownership_map, hir, program }` | `HirProgram` (single type returned from `axle_sema::analyze*`) |
+| `stdlib_decls: Vec<axle_ast::Declaration>` loaded at startup | Use `axle_stdlib::STDLIB_METADATA` + `bincode::deserialize::<axle_hir::stdlib_metadata::StdlibMetadata>` + `analyze_with_stdlib` |
 | `SourceMap::locate` described as missing | Already implemented in `axle_common::source` |

@@ -12,6 +12,7 @@ members = [
     "crates/axle_stdlib",
     "crates/axle_stdlib_macros",
     "crates/axle_cli",
+    "crates/axle_lsp",
 ]
 
 [workspace.package]

@@ -103,11 +103,17 @@ Scope: 1-2 weeks. Ship behind a feature flag until
 `tests/samples/compile_pass/control_flow/try_catch_basic.axle` runs
 AND catches correctly.
 
-### Priority 2 — LSP (L.0 + L.1 + L.2)
+### Priority 2 — LSP (L.1 + L.2)
 
-Prerequisites are done (`L.PRE.1`, `L.PRE.2` = `bc7e79a`,
-`L.PRE.3` = `a01953a`). Foundation is ready; the rest is greenfield.
-See [`lsp-roadmap.md`](lsp-roadmap.md) for the full phase ledger.
+Prerequisites and L.0 scaffold done. The crate `axle_lsp` now
+compiles, deserialises stdlib metadata on first use, reacts to
+`textDocument/{didOpen,didChange,didClose}`, and publishes an empty
+diagnostic list on every change — enough for an editor client to
+verify the stdio round-trip. Next up is L.1 (wire `StdlibMetadata`
+into completion + hover item lists) and L.2 (surface
+`SemanticError`/`ParseError`/`LexError` as real diagnostics via
+`SourceMap::span_to_lsp_range`). See
+[`lsp-roadmap.md`](lsp-roadmap.md) for the full phase ledger.
 
 ### Priority 3 — stdlib `Range<T>` + real `range_binary` lowering
 
