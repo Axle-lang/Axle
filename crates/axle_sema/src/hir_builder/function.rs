@@ -37,11 +37,21 @@ pub struct MethodCtx<'a> {
 pub(super) fn lower_param(ctx: &mut SemaCtx, p: &Parameter) -> HirParameter {
     let ty = resolve_type(ctx, &p.param_type, p.span);
     let id = ctx.alloc_param_id();
+    // Duplicate parameter names in the same signature are rejected —
+    // ported from the retired `pass1_declare` scope check (audit v5
+    // Phase L). Emits one diagnostic per collision; later references
+    // to the name resolve to the latest declaration so the rest of
+    // the body still type-checks.
+    if ctx.scope.has_in_top_frame(&p.name) {
+        ctx.err(crate::error::SemanticError::new(
+            crate::error::ErrorCode::E0004,
+            format!("Duplicate parameter name '{}'", p.name),
+            p.span,
+        ));
+    }
     // A parameter is writable only when declared `mut<T>` — the
     // other ownership kinds (Borrowed / Owned / Shared) are
-    // read-only from the callee's point of view. This mirrors the
-    // legacy `register_function_params` logic (see retired
-    // `analyzer::register_function_params`).
+    // read-only from the callee's point of view.
     let mutability = match p.ownership {
         axle_ast::OwnershipKind::Mutable => axle_ast::Mutability::Mutable,
         _ => axle_ast::Mutability::Const,

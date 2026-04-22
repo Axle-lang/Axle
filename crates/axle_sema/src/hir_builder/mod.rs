@@ -288,10 +288,27 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         ctx: &mut SemaCtx,
         _decl: &axle_ast::Declaration,
         imp: &axle_ast::declaration::ImportDecl,
-        _span: Span,
+        span: Span,
     ) {
         for item in &imp.items {
             let alias = item.alias.clone().unwrap_or_else(|| item.name.clone());
+            // Audit v5 Phase L: an import alias that collides with an
+            // already-declared user function or type is E0004 — ported
+            // from the retired `analyzer::collect_import` check.
+            // Duplicate imports of the *same* original name are allowed
+            // silently (matches `test_import_duplicate_symbol`).
+            if ctx.naming.functions_by_name.contains_key(&alias)
+                || ctx.naming.types_by_name.contains_key(&alias)
+            {
+                ctx.err(SemanticError::duplicate_declaration(&alias, span));
+                continue;
+            }
+            if let Some(existing) = ctx.naming.imports_by_name.get(&alias) {
+                if existing != &item.name {
+                    ctx.err(SemanticError::duplicate_declaration(&alias, span));
+                }
+                continue;
+            }
             ctx.naming.imports_by_name.insert(alias, item.name.clone());
         }
     }
