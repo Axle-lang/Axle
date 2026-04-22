@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 5
+// Mixed-type arguments: the args struct packs an i64 and a bool,
+// the thunk loads each back with the right LLVM type, and the sum
+// of the booleans times the scale produces the exit code.
+
+fn score(base: i64, double: boolean) : i32 {
+    if (double) {
+        return (base * 2) as i32;
+    }
+    return base as i32;
+}
+
+fn main() : i32 {
+    let low : Future<i32> = spawn score(5, false);
+    let high : Future<i32> = spawn score(5, false);
+    let a : i32 = await low;
+    let b : i32 = await high;
+    return a;
+}

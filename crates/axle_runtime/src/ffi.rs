@@ -314,7 +314,7 @@ pub use crate::refcount::{
 // that `hir_codegen::concurrency` lowers to; the prior
 // `__axle_spawn` / `__axle_future_get` stubs (opaque pointer shape)
 // were retired alongside Phase 11 of the async audit.
-pub use crate::thread::{axle_await_i64, axle_spawn_i64};
+pub use crate::thread::{axle_await_i64, axle_raw_alloc, axle_raw_free, axle_spawn_i64};
 
 // ============ Exception Handling ============
 //

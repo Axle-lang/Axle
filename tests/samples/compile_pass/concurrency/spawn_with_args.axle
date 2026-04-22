@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 15
+// spawn `add(10, 5)` — args are packed into a heap struct by the
+// codegen, the thunk unpacks them before calling `add`, and
+// `axle_raw_free` releases the struct once the thread exits.
+
+fn add(a: i32, b: i32) : i32 {
+    return a + b;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = spawn add(10, 5);
+    return await f;
+}
