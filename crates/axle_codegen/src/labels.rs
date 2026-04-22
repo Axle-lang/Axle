@@ -19,6 +19,25 @@ pub const LL_STRUCT_LOAD: &str = "struct.load";
 // ── Constructor / destructor ─────────────────────────────────────────────────
 pub const LL_CTOR_CALL: &str = "ctor";
 
+// ── Function / entry ─────────────────────────────────────────────────────────
+pub const LL_ENTRY_BB: &str = "entry";
+pub const LL_CALL: &str = "call";
+pub const LL_MCALL: &str = "mcall";
+
+// ── Index / aggregates ───────────────────────────────────────────────────────
+pub const LL_INDEX_GEP: &str = "idx";
+pub const LL_TUPLE_ALLOCA: &str = "tuple";
+pub const LL_ARRAY_ALLOCA: &str = "arr";
+
+// ── Synchronized ─────────────────────────────────────────────────────────────
+pub const LL_SYNC_LOCK: &str = "sync.lock";
+
+// ── Loop prefixes (used by HirLoopBuilder, §16.3) ────────────────────────────
+pub const LOOP_PREFIX_WHILE: &str = "while";
+pub const LOOP_PREFIX_DO: &str = "do";
+pub const LOOP_PREFIX_FOR: &str = "for";
+pub const LOOP_PREFIX_INFINITE: &str = "loop";
+
 // ── Field / receiver ─────────────────────────────────────────────────────────
 pub const LL_RECV_TMP: &str = "recv.tmp";
 pub const LL_LV_RECV_TMP: &str = "lv.recv.tmp";
@@ -109,4 +128,24 @@ pub fn ll_load_local(id: u32) -> String {
 
 pub fn ll_load_param(id: u32) -> String {
     format!("load.param.{}", id)
+}
+
+pub fn ll_tuple_field(i: usize) -> String {
+    format!("t.{}", i)
+}
+
+pub fn ll_array_elem(i: usize) -> String {
+    format!("a.{}", i)
+}
+
+pub fn ll_field_gep(i: u32) -> String {
+    format!("f.{}", i)
+}
+
+pub fn ll_struct_init_gep(i: u32) -> String {
+    format!("init.{}", i)
+}
+
+pub fn ll_string_global(id: u32) -> String {
+    format!(".str.{}", id)
 }

@@ -166,7 +166,7 @@ fn lower_string_literal<'ctx, 'hir>(
         .map_err(|e| CodegenError::Internal {
             message: format!("interior NUL in string literal: {}", e),
         })?;
-    let name = format!(".str.{}", id);
+    let name = labels::ll_string_global(id);
     let global = cg.builder.build_global_string_ptr(
         bytes.to_str().unwrap_or(""),
         &name,

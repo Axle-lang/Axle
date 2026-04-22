@@ -18,17 +18,13 @@ pub(super) fn tuple_init<'ctx, 'hir>(
     tuple_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let llvm_ty = cg.type_mapper.map(tuple_ty)?;
-    let alloca = cg
-        .builder
-        .build_alloca(llvm_ty, "tuple")
-        ?;
+    let alloca = cg.builder.build_alloca(llvm_ty, labels::LL_TUPLE_ALLOCA)?;
     let struct_ty = llvm_ty.into_struct_type();
     for (i, e) in elements.iter().enumerate() {
         let v = cg.lower_expr(e)?;
-        let gep = cg
-            .builder
-            .build_struct_gep(struct_ty, alloca, i as u32, &format!("t.{}", i))
-            ?;
+        let gep =
+            cg.builder
+                .build_struct_gep(struct_ty, alloca, i as u32, &labels::ll_tuple_field(i))?;
         cg.builder.build_store(gep, v)?;
     }
     cg.builder
@@ -42,10 +38,7 @@ pub(super) fn array_init<'ctx, 'hir>(
     array_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let llvm_ty = cg.type_mapper.map(array_ty)?;
-    let alloca = cg
-        .builder
-        .build_alloca(llvm_ty, "arr")
-        ?;
+    let alloca = cg.builder.build_alloca(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
 
     // Determine the element type and index it with GEP.
     let arr_ty = llvm_ty.into_array_type();
@@ -56,14 +49,12 @@ pub(super) fn array_init<'ctx, 'hir>(
         let idx0 = i32_ty.const_int(0, false);
         let idx_i = i32_ty.const_int(i as u64, false);
         let gep = unsafe {
-            cg.builder
-                .build_in_bounds_gep(
-                    arr_ty.as_basic_type_enum(),
-                    alloca,
-                    &[idx0, idx_i],
-                    &format!("a.{}", i),
-                )
-                ?
+            cg.builder.build_in_bounds_gep(
+                arr_ty.as_basic_type_enum(),
+                alloca,
+                &[idx0, idx_i],
+                &labels::ll_array_elem(i),
+            )?
         };
         // Store element; suppress the unused-elem warning by using it.
         let _ = elem_ty;

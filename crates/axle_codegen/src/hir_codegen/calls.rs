@@ -9,6 +9,7 @@
 
 use super::HirCodegen;
 use crate::error::CodegenError;
+use crate::labels::LL_CALL;
 use axle_hir::{HirCallTarget, HirExpr, HirType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
@@ -89,10 +90,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     for a in args {
         lowered.push(cg.lower_expr(a)?.into());
     }
-    let site = cg
-        .builder
-        .build_call(fn_val, &lowered, "call")
-        ?;
+    let site = cg.builder.build_call(fn_val, &lowered, LL_CALL)?;
     match site.try_as_basic_value().left() {
         Some(v) => Ok(v),
         // Callee returned void — produce a unit placeholder so the

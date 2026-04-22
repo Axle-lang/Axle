@@ -433,7 +433,7 @@ pub(super) fn synchronized_stmt<'ctx, 'hir>(
             .const_null()
             .into(),
     };
-    let lock_ptr = cg.as_ptr_or_spill(lock_val, "sync.lock")?;
+    let lock_ptr = cg.as_ptr_or_spill(lock_val, labels::LL_SYNC_LOCK)?;
     declare_and_call_mutex(cg, symbol::MUTEX_LOCK, lock_ptr)?;
     // Body is lowered between the two mutex calls. If the body itself
     // returns/throws, the unlock is NOT emitted — this matches Go-style

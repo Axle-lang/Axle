@@ -39,9 +39,9 @@ pub(super) fn field<'ctx, 'hir>(
         })?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
-    let gep = cg
-        .builder
-        .build_struct_gep(st, recv_ptr, index, &format!("f.{}", index))?;
+    let gep =
+        cg.builder
+            .build_struct_gep(st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let llvm_ty = cg.type_mapper.map(result_ty)?;
     cg.builder
         .build_load(llvm_ty, gep, labels::LL_FIELD_LOAD)
@@ -77,12 +77,11 @@ pub(super) fn index<'ctx, 'hir>(
     let gep = unsafe {
         let zero = cg.context.i32_type().const_int(0, false);
         cg.builder
-            .build_in_bounds_gep(elem_ty, ptr, &[zero, idx_val], "idx")
+            .build_in_bounds_gep(elem_ty, ptr, &[zero, idx_val], labels::LL_INDEX_GEP)
             .or_else(|_| {
                 cg.builder
-                    .build_in_bounds_gep(elem_ty, ptr, &[idx_val], "idx")
-            })
-            ?
+                    .build_in_bounds_gep(elem_ty, ptr, &[idx_val], labels::LL_INDEX_GEP)
+            })?
     };
     cg.builder
         .build_load(elem_ty, gep, labels::LL_IDX_LOAD)
@@ -108,10 +107,12 @@ pub(super) fn struct_init<'ctx, 'hir>(
         ?;
     for f in fields {
         let v = cg.lower_expr(&f.value)?;
-        let gep = cg
-            .builder
-            .build_struct_gep(st, alloca, f.index, &format!("init.{}", f.index))
-            ?;
+        let gep = cg.builder.build_struct_gep(
+            st,
+            alloca,
+            f.index,
+            &labels::ll_struct_init_gep(f.index),
+        )?;
         cg.builder.build_store(gep, v)?;
     }
     cg.builder

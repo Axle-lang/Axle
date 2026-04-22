@@ -11,6 +11,7 @@
 use super::stmt;
 use super::HirCodegen;
 use crate::error::CodegenError;
+use crate::labels::LL_ENTRY_BB;
 use axle_hir::{naming, HirFunction, HirParameter, HirType};
 
 /// Register the LLVM function for a `HirFunction`. Stores the
@@ -38,7 +39,7 @@ pub(super) fn emit_body<'ctx, 'hir>(
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
     let llvm_fn = cg.functions[index];
-    let entry = cg.context.append_basic_block(llvm_fn, "entry");
+    let entry = cg.context.append_basic_block(llvm_fn, LL_ENTRY_BB);
     cg.builder.position_at_end(entry);
 
     // Reset per-function state.
