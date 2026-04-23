@@ -118,12 +118,11 @@ pub(crate) struct HirCodegen<'ctx, 'hir> {
     // method_tables retired (audit V4 R-08 / this commit) — callers
     // now resolve methods via `cg.hir.types[class].methods[method]`
     // directly. See `calls::lower_call`.
-    /// Interned string literals from the current `HirProgram`.
-    /// Duplicated out of the HIR so the expr walker can read by
-    /// index without a borrow of the full program.
-    pub(crate) strings: Vec<String>,
     /// Lazily-allocated LLVM globals backing string literals,
-    /// keyed by `StringId.0`.
+    /// keyed by `StringId.0`. The literal bodies themselves live on
+    /// `HirProgram::strings` and are read via `cg.hir.strings[id]`
+    /// (audit X1 / E15 / BUG-CG-22 — the old `cg.strings` clone was
+    /// redundant with the always-borrowed `&HirProgram`).
     pub(crate) string_globals: HashMap<u32, GlobalValue<'ctx>>,
     /// `LocalId.0` → alloca pointer, populated per-function.
     pub(crate) locals: HashMap<u32, PointerValue<'ctx>>,
@@ -179,7 +178,6 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             class_bases: HashMap::new(),
             current_class: None,
             class_by_name: HashMap::new(),
-            strings: Vec::new(),
             string_globals: HashMap::new(),
             locals: HashMap::new(),
             params: HashMap::new(),
@@ -366,10 +364,6 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
     /// 3. emit bodies.
     pub(crate) fn compile(&mut self, hir: &HirProgram) -> Result<(), Vec<CodegenError>> {
         let mut errors = Vec::new();
-
-        // Seed the string pool once per program so the expr walker
-        // can resolve `StringLiteral(id)` by index.
-        self.strings = hir.strings.clone();
 
         // Pass 0 — declare LLVM struct types for every user type.
         if let Err(e) = decl_types::declare_all(self, hir) {

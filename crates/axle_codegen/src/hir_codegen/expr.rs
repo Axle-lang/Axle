@@ -184,6 +184,7 @@ fn lower_string_literal<'ctx, 'hir>(
         return Ok(g.as_pointer_value().into());
     }
     let s = cg
+        .hir
         .strings
         .get(id as usize)
         .ok_or_else(|| internal_err(format!("string id {} out of range", id)))?
