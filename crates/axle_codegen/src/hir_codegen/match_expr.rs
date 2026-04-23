@@ -1,13 +1,15 @@
 //! `match value { arm... }` chained-compare lowering. Audit §5.1 +
-//! C.HIR.10e. Today honours `Pattern::Literal({Int,Bool,Char})` and
-//! `Pattern::Wildcard`; variant / range / or / binding patterns fall
-//! through to the default until enum variant lowering lands.
+//! C.HIR.10e. Honours `HirPattern::{Wildcard, Binding, IntLiteral,
+//! BoolLiteral, CharLiteral}`; `HirPattern::Unsupported` fails loudly
+//! via `CodegenError::Unsupported` (audit C4 / BUG-CG-19) rather than
+//! the previous silent `const_int(0, false)` fallback that made every
+//! variant / range / or pattern "never match".
 
 use super::HirCodegen;
 use crate::error::CodegenError;
 use crate::labels;
-use axle_hir::{HirExpr, HirType};
-use inkwell::values::BasicValueEnum;
+use axle_hir::{HirExpr, HirPattern, HirType};
+use inkwell::values::{BasicValueEnum, IntValue};
 
 pub(super) fn match_expr<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
@@ -15,9 +17,6 @@ pub(super) fn match_expr<'ctx, 'hir>(
     arms: &[axle_hir::HirMatchArm],
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    use axle_ast::expression::ExpressionKind as Ast;
-    use axle_ast::Pattern;
-
     let scrutinee_val = cg.lower_expr(scrutinee)?;
     let llvm_result_ty = cg.type_mapper.map(result_ty)?;
 
@@ -38,43 +37,7 @@ pub(super) fn match_expr<'ctx, 'hir>(
             .context
             .append_basic_block(current_fn, &labels::ll_match_next(i));
 
-        let matches: inkwell::values::IntValue<'ctx> = match &arm.pattern {
-            Pattern::Wildcard | Pattern::Binding(_) => cg.context.bool_type().const_int(1, false),
-            Pattern::Literal(expr) => match &expr.kind {
-                Ast::IntLiteral(n) => {
-                    let sv = scrutinee_val.into_int_value();
-                    let lit = sv.get_type().const_int(*n as u64, true);
-                    cg.builder.build_int_compare(
-                        inkwell::IntPredicate::EQ,
-                        sv,
-                        lit,
-                        labels::LL_MATCH_EQ,
-                    )?
-                }
-                Ast::BoolLiteral(b) => {
-                    let sv = scrutinee_val.into_int_value();
-                    let lit = sv.get_type().const_int(*b as u64, false);
-                    cg.builder.build_int_compare(
-                        inkwell::IntPredicate::EQ,
-                        sv,
-                        lit,
-                        labels::LL_MATCH_EQ,
-                    )?
-                }
-                Ast::CharLiteral(c) => {
-                    let sv = scrutinee_val.into_int_value();
-                    let lit = sv.get_type().const_int(*c as u64, false);
-                    cg.builder.build_int_compare(
-                        inkwell::IntPredicate::EQ,
-                        sv,
-                        lit,
-                        labels::LL_MATCH_EQ,
-                    )?
-                }
-                _ => cg.context.bool_type().const_int(0, false),
-            },
-            _ => cg.context.bool_type().const_int(0, false),
-        };
+        let matches = pattern_matches(cg, &arm.pattern, scrutinee_val)?;
 
         cg.builder
             .build_conditional_branch(matches, arm_body_bb, next_bb)?;
@@ -93,4 +56,43 @@ pub(super) fn match_expr<'ctx, 'hir>(
     cg.builder
         .build_load(llvm_result_ty, merge_alloca, labels::LL_MATCH_VAL)
         .map_err(Into::into)
+}
+
+/// Lower a `HirPattern` into the `i1` comparison value that drives
+/// `build_conditional_branch`. `HirPattern::Unsupported` escalates to
+/// `CodegenError::Unsupported` so the match never silently treats an
+/// uncovered pattern as "always false" (BUG-CG-19).
+fn pattern_matches<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
+    pat: &HirPattern,
+    scrutinee: BasicValueEnum<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let true_v = cg.context.bool_type().const_int(1, false);
+    match pat {
+        HirPattern::Wildcard | HirPattern::Binding(_) => Ok(true_v),
+        HirPattern::IntLiteral(n) => {
+            let sv = scrutinee.into_int_value();
+            let lit = sv.get_type().const_int(*n as u64, true);
+            cg.builder
+                .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
+                .map_err(Into::into)
+        }
+        HirPattern::BoolLiteral(b) => {
+            let sv = scrutinee.into_int_value();
+            let lit = sv.get_type().const_int(*b as u64, false);
+            cg.builder
+                .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
+                .map_err(Into::into)
+        }
+        HirPattern::CharLiteral(c) => {
+            let sv = scrutinee.into_int_value();
+            let lit = sv.get_type().const_int(*c as u64, false);
+            cg.builder
+                .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
+                .map_err(Into::into)
+        }
+        HirPattern::Unsupported(what) => Err(CodegenError::Unsupported {
+            feature: format!("match arm pattern — {}", what),
+        }),
+    }
 }

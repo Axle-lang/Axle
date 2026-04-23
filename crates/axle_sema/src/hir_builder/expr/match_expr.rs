@@ -11,10 +11,34 @@ use super::super::ctx::SemaCtx;
 use super::convert_expression;
 use crate::assignability::{is_assignable, AssignContext};
 use crate::error::SemanticError;
+use axle_ast::expression::ExpressionKind as AstKind;
+use axle_ast::pattern::Pattern as AstPattern;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
+
+/// Convert an AST pattern to a HIR pattern. Shapes that codegen does
+/// not yet lower surface as [`HirPattern::Unsupported`] so the codegen
+/// side can emit `CodegenError::Unsupported` instead of silently
+/// matching `false` (BUG-CG-19).
+fn convert_pattern(p: &AstPattern) -> HirPattern {
+    match p {
+        AstPattern::Wildcard => HirPattern::Wildcard,
+        AstPattern::Binding(name) => HirPattern::Binding(name.clone()),
+        AstPattern::Literal(expr) => match &expr.kind {
+            AstKind::IntLiteral(n) => HirPattern::IntLiteral(*n),
+            AstKind::BoolLiteral(b) => HirPattern::BoolLiteral(*b),
+            AstKind::CharLiteral(c) => HirPattern::CharLiteral(*c),
+            AstKind::FloatLiteral(_) => HirPattern::Unsupported("float literal pattern"),
+            AstKind::StringLiteral(_) => HirPattern::Unsupported("string literal pattern"),
+            _ => HirPattern::Unsupported("non-literal expression in pattern position"),
+        },
+        AstPattern::Variant { .. } => HirPattern::Unsupported("variant destructuring pattern"),
+        AstPattern::Or(_) => HirPattern::Unsupported("or-pattern (`|`)"),
+        AstPattern::Range { .. } => HirPattern::Unsupported("range pattern"),
+    }
+}
 
 pub fn check(
     ctx: &mut SemaCtx,
@@ -26,7 +50,7 @@ pub fn check(
     let hir_arms: Vec<HirMatchArm> = arms
         .iter()
         .map(|arm| HirMatchArm {
-            pattern: arm.pattern.clone(),
+            pattern: convert_pattern(&arm.pattern),
             guard: None,
             body: convert_expression(ctx, &arm.body),
             span: arm.span,
@@ -60,7 +84,6 @@ pub fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::pattern::Pattern;
     use axle_ast::{Expression, ExpressionKind, NodeId};
 
     fn sp() -> Span {
@@ -76,7 +99,7 @@ mod tests {
         let mut ctx = SemaCtx::new();
         let scrut = int(1);
         let arm = MatchArm {
-            pattern: Pattern::Wildcard,
+            pattern: AstPattern::Wildcard,
             body: int(42),
             span: sp(),
         };
@@ -93,5 +116,41 @@ mod tests {
         let mut ctx = SemaCtx::new();
         let e = check(&mut ctx, &int(1), &[], sp());
         assert_eq!(e.ty, HirType::Unit);
+    }
+
+    #[test]
+    fn converts_wildcard_and_binding() {
+        assert_eq!(convert_pattern(&AstPattern::Wildcard), HirPattern::Wildcard);
+        assert_eq!(
+            convert_pattern(&AstPattern::Binding("x".into())),
+            HirPattern::Binding("x".into())
+        );
+    }
+
+    #[test]
+    fn converts_int_bool_char_literal_patterns() {
+        let sp = Span::new(0, 1);
+        let e = |k| Expression::new(k, sp, NodeId::new(0));
+        assert_eq!(
+            convert_pattern(&AstPattern::Literal(e(ExpressionKind::IntLiteral(42)))),
+            HirPattern::IntLiteral(42)
+        );
+        assert_eq!(
+            convert_pattern(&AstPattern::Literal(e(ExpressionKind::BoolLiteral(true)))),
+            HirPattern::BoolLiteral(true)
+        );
+        assert_eq!(
+            convert_pattern(&AstPattern::Literal(e(ExpressionKind::CharLiteral('x')))),
+            HirPattern::CharLiteral('x')
+        );
+    }
+
+    #[test]
+    fn unsupported_patterns_surface_clearly() {
+        let or_pat = AstPattern::Or(vec![AstPattern::Wildcard]);
+        match convert_pattern(&or_pat) {
+            HirPattern::Unsupported(msg) => assert!(msg.contains("or-pattern")),
+            other => panic!("expected Unsupported, got {:?}", other),
+        }
     }
 }

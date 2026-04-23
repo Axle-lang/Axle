@@ -130,14 +130,8 @@ impl From<inkwell::builder::BuilderError> for CodegenError {
     }
 }
 
-/// Helper: Format a detailed error when expression type information is missing.
-///
-/// Used when the type map doesn't contain type information for an expression,
-/// which indicates the semantic analysis phase did not properly resolve the type.
-pub fn type_not_found_err(expr: &axle_ast::Expression) -> CodegenError {
-    internal_err(format!(
-        "Type not found for expression at byte offset {} (kind: {:?}). \
-         This usually means semantic analysis didn't populate type information.",
-        expr.span.start, expr.kind
-    ))
-}
+// Audit C4 / BUG-CG-17: `type_not_found_err(&axle_ast::Expression)`
+// was declared here but never called. Removing it was the last
+// production-path `axle_ast` dependency in `axle_codegen`; the
+// remaining references are all inside `#[cfg(test)]` fixtures that
+// construct HirProgram values by hand.

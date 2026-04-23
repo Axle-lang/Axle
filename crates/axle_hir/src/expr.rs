@@ -406,7 +406,7 @@ pub enum HirLValue {
 /// will introduce `HirPattern`.
 #[derive(Debug, Clone)]
 pub struct HirMatchArm {
-    pub pattern: axle_ast::Pattern,
+    pub pattern: crate::pattern::HirPattern,
     pub guard: Option<HirExpr>,
     pub body: HirExpr,
     pub span: Span,

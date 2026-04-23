@@ -71,6 +71,8 @@ pub use ids::{
     ArenaId, BuiltinId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId, MethodId,
     ParamId, StringId, TypeId,
 };
+pub mod pattern;
+pub use pattern::HirPattern;
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use program::{
     HirEnumVariant, HirField, HirFunction, HirGlobal, HirInterfaceMethod, HirLambda, HirLocal,
