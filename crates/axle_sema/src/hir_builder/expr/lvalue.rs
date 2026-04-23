@@ -62,7 +62,11 @@ pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
                 None => {
                     let type_desc = origin.map_or_else(
                         || "(non-object type)".to_string(),
-                        |id| format!("{:?}", id),
+                        |id| {
+                            ctx.type_name(id)
+                                .map(|s| s.to_string())
+                                .unwrap_or_else(|| format!("TypeId({})", id.0))
+                        },
                     );
                     ctx.err(SemanticError::field_not_found(&type_desc, field, expr.span));
                     HirLValue::Error

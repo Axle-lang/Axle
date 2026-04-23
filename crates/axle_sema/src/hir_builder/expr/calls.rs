@@ -210,7 +210,7 @@ pub fn method_call(
     let (class, method_id, fn_id) = match resolution {
         Some(r) => r,
         None => {
-            let recv_ty = format!("{:?}", receiver.ty);
+            let recv_ty = ctx.pretty_type(&receiver.ty);
             ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
             ctx.walk_args_for_errors(args);
             return ctx.make_error(span, HirType::Unit);

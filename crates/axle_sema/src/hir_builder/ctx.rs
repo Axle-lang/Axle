@@ -384,6 +384,74 @@ impl SemaCtx {
         self.naming.types_by_name.get(name).copied()
     }
 
+    /// Reverse-lookup: read the declared name of a user type out of
+    /// `program.types`. `None` if the id hasn't been registered yet.
+    /// Used by [`SemaCtx::pretty_type`] to surface readable names in
+    /// diagnostics instead of `TypeId(3)`.
+    pub fn type_name(&self, id: TypeId) -> Option<&str> {
+        let (_, def) = self.program.types.get(id.0 as usize)?;
+        Some(match def {
+            axle_hir::HirTypeDef::Struct { name, .. }
+            | axle_hir::HirTypeDef::Class { name, .. }
+            | axle_hir::HirTypeDef::Interface { name, .. }
+            | axle_hir::HirTypeDef::Enum { name, .. }
+            | axle_hir::HirTypeDef::Alias { name, .. } => name.as_str(),
+        })
+    }
+
+    /// Pretty-print a [`HirType`] for user-facing diagnostics.
+    /// Replaces `format!("{:?}", …)` usage that leaked internal
+    /// `TypeId(3)` notation into error messages (BUG-SEMA-23).
+    ///
+    /// Recurses through pointer / collection wrappers so a
+    /// `HeapOwned(User(TypeId(3)))` shows as `Point*`, not
+    /// `HeapOwned(User(TypeId(3)))`.
+    pub fn pretty_type(&self, ty: &axle_hir::HirType) -> String {
+        use axle_hir::HirType as T;
+        match ty {
+            T::I8 => "i8".into(),
+            T::I16 => "i16".into(),
+            T::I32 => "i32".into(),
+            T::I64 => "i64".into(),
+            T::F32 => "f32".into(),
+            T::F64 => "f64".into(),
+            T::Bool => "bool".into(),
+            T::Char => "char".into(),
+            T::String => "String".into(),
+            T::Unit => "void".into(),
+            T::User(id) => self
+                .type_name(*id)
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("TypeId({})", id.0)),
+            T::HeapOwned(inner) => format!("{}*", self.pretty_type(inner)),
+            T::HeapShared(inner) => format!("shared<{}>", self.pretty_type(inner)),
+            T::Borrow(inner) => format!("&{}", self.pretty_type(inner)),
+            T::ArenaRef(inner, _) => format!("arena<{}>", self.pretty_type(inner)),
+            T::Nullable(inner) => format!("{}?", self.pretty_type(inner)),
+            T::Array { elem, .. } => format!("Array<{}>", self.pretty_type(elem)),
+            T::Tuple(elems) => {
+                let parts: Vec<String> =
+                    elems.iter().map(|t| self.pretty_type(t)).collect();
+                format!("({})", parts.join(", "))
+            }
+            T::Range(inner) => format!("Range<{}>", self.pretty_type(inner)),
+            T::Future(inner) => format!("Future<{}>", self.pretty_type(inner)),
+            T::AsyncFuture(inner) => format!("AsyncFuture<{}>", self.pretty_type(inner)),
+            T::Function(sig) => {
+                let params: Vec<String> = sig
+                    .params
+                    .iter()
+                    .map(|t| self.pretty_type(t))
+                    .collect();
+                format!(
+                    "fn({}) : {}",
+                    params.join(", "),
+                    self.pretty_type(&sig.return_type)
+                )
+            }
+        }
+    }
+
     /// Factory-style error emission — caller supplies a closure that
     /// takes the span and produces the `SemanticError`. Reads more
     /// naturally than `ctx.err(SemanticError::X { span, ... })` at
