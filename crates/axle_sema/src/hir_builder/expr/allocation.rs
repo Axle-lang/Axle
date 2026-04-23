@@ -182,13 +182,35 @@ pub fn struct_init(
         }
         return ctx.make_error(span, HirType::Unit);
     };
+    // Audit D1 / BUG-SEMA-01: the struct-literal lowering used to
+    // use the *input* ordering as the HIR field index, which
+    // silently swapped `Point { y: 2, x: 1 }` when the layout
+    // declared `x` before `y`. Look the name up in the recorded
+    // field layout so the emitted index always matches the
+    // struct's declaration order. Unknown field names emit E0016
+    // and keep lowering so later diagnostics still surface.
+    let layout = ctx.naming.field_layouts.get(&ty_id).cloned();
     let hir_fields = fields
         .iter()
-        .enumerate()
-        .map(|(i, f)| HirFieldInit {
-            index: i as u32,
-            value: convert_expression(ctx, &f.value),
-            span: f.span,
+        .map(|f| {
+            let value = convert_expression(ctx, &f.value);
+            let index = layout
+                .as_ref()
+                .and_then(|l| l.iter().position(|entry| entry.name == f.name))
+                .map(|i| i as u32)
+                .unwrap_or_else(|| {
+                    ctx.err(SemanticError::field_not_found(name, &f.name, f.span));
+                    // Keep a stable but out-of-bounds sentinel so
+                    // downstream codegen trips loudly if the
+                    // diagnostic is somehow suppressed. u32::MAX is
+                    // enough: field_layouts entries are Vec-sized.
+                    u32::MAX
+                });
+            HirFieldInit {
+                index,
+                value,
+                span: f.span,
+            }
         })
         .collect();
     ctx.make_expr(span, HirType::User(ty_id), HirExprKind::StructInit(HirStructInit {
@@ -243,21 +265,34 @@ mod tests {
         assert_eq!(m.elem, HirType::I32);
     }
 
+    fn seed_point_layout(ctx: &mut SemaCtx) -> TypeId {
+        let id = TypeId::new(0);
+        ctx.naming.types_by_name.insert("Point".into(), id);
+        ctx.naming.field_layouts.insert(
+            id,
+            vec![
+                crate::hir_builder::ctx::FieldLayoutEntry {
+                    name: "x".into(),
+                    ty: HirType::I32,
+                    visibility: axle_ast::Visibility::Public,
+                },
+                crate::hir_builder::ctx::FieldLayoutEntry {
+                    name: "y".into(),
+                    ty: HirType::I32,
+                    visibility: axle_ast::Visibility::Public,
+                },
+            ],
+        );
+        id
+    }
+
     #[test]
     fn struct_init_indexes_fields_in_order() {
         let mut ctx = SemaCtx::new();
-        ctx.naming.types_by_name.insert("Point".into(), TypeId::new(0));
+        seed_point_layout(&mut ctx);
         let fields = vec![
-            FieldInit {
-                name: "x".into(),
-                value: int(1),
-                span: sp(),
-            },
-            FieldInit {
-                name: "y".into(),
-                value: int(2),
-                span: sp(),
-            },
+            FieldInit { name: "x".into(), value: int(1), span: sp() },
+            FieldInit { name: "y".into(), value: int(2), span: sp() },
         ];
         let e = struct_init(&mut ctx, "Point", &fields, sp());
         let HirExprKind::StructInit(s) = e.kind else {
@@ -266,6 +301,39 @@ mod tests {
         assert_eq!(s.fields[0].index, 0);
         assert_eq!(s.fields[1].index, 1);
         assert!(ctx.errors.is_empty());
+    }
+
+    // Regression for BUG-SEMA-01 — writing fields out of declaration
+    // order must map each name back to its real layout index instead
+    // of using the write order.
+    #[test]
+    fn struct_init_respects_field_names_not_write_order() {
+        let mut ctx = SemaCtx::new();
+        seed_point_layout(&mut ctx);
+        let fields = vec![
+            FieldInit { name: "y".into(), value: int(2), span: sp() },
+            FieldInit { name: "x".into(), value: int(1), span: sp() },
+        ];
+        let e = struct_init(&mut ctx, "Point", &fields, sp());
+        let HirExprKind::StructInit(s) = e.kind else {
+            panic!("expected StructInit node");
+        };
+        // First init writes field `y`, which the layout says is index 1.
+        assert_eq!(s.fields[0].index, 1);
+        assert_eq!(s.fields[1].index, 0);
+        assert!(ctx.errors.is_empty());
+    }
+
+    #[test]
+    fn struct_init_rejects_unknown_field_name() {
+        let mut ctx = SemaCtx::new();
+        seed_point_layout(&mut ctx);
+        let fields = vec![
+            FieldInit { name: "z".into(), value: int(99), span: sp() },
+        ];
+        let _ = struct_init(&mut ctx, "Point", &fields, sp());
+        assert_eq!(ctx.errors.len(), 1);
+        assert!(ctx.errors[0].message.contains("`z`"));
     }
 
     #[test]
