@@ -1,52 +1,28 @@
-//! HIR-based type-flow checks.
+//! Return-expression type compatibility.
 //!
-//! Audit V4 §18 Phase G.6. Ports the remaining pass2_typecheck /
-//! pass2_resolution diagnostics to HIR walkers so those passes can
-//! retire cleanly:
+//! Coherence P-02 / F-02 split the former four-walker
+//! `type_check.rs` into this file (one real type rule) plus
+//! `flow.rs` (the three control-flow validators +
+//! reachability analysis). Keep the files paired in
+//! `build_with_ctx` — they both belong to the late-pass batch —
+//! but separated so the name on each one matches its content.
 //!
-//! - **E0009 "Missing return value"**: bare `return;` inside a
-//!   function whose declared return type is non-Unit.
-//! - **E0001 "missing a return statement"**: non-Unit function whose
-//!   body doesn't terminate on every path.
-//! - **E0008 / E0013 "break/continue outside loop"**.
-//! - **E0001 non-bool condition on `if` / `while` / `do-while`**.
-//! - **E0001 return-type mismatch**: a `return expr;` whose
-//!   expression type is incompatible with the enclosing function's
-//!   declared return type.
-//!
-//! Audit v5 Phase J / §17: the four independent walkers used to
-//! open-code ~300 lines of exhaustive `match` cascades. Each is now
-//! a ~20-line `HirVisit` implementation with recursion delegated to
-//! `walk_hir_stmt` / `walk_hir_block`.
+//! **E0001 return-expression type mismatch** — a `return expr;`
+//! whose expression type isn't assignable to the function's
+//! declared return type. Uses the canonical
+//! `assignability::is_assignable_with_class_base` so `User↔User`
+//! honours the class `base` chain (audit D7 / BUG-SEMA-18).
 
 use crate::assignability::{is_assignable_with_class_base, walk_class_base, AssignContext};
 use crate::error::SemanticError;
-use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
+use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
 
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     for f in &program.functions {
         if f.is_native {
             continue;
         }
-        if is_non_unit(&f.return_type) {
-            // Bare `return;` is only illegal in non-void fns.
-            let mut bare = BareReturnChecker { errors };
-            bare.visit_block(&f.body);
-            if !block_terminates(&f.body) {
-                errors.push(SemanticError::missing_return(
-                    &f.name,
-                    &f.return_type,
-                    f.span,
-                ));
-            }
-        }
-        BreakContinueChecker {
-            loop_depth: 0,
-            errors,
-        }
-        .visit_block(&f.body);
-        BoolConditionChecker { errors }.visit_block(&f.body);
         ReturnTypeChecker {
             expected: &f.return_type,
             types: &program.types,
@@ -55,45 +31,6 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         .visit_block(&f.body);
     }
 }
-
-// Reviewer S2-003: the local `is_subclass_or_same` that used to
-// live here was a byte-for-byte duplicate of `SemaCtx::is_subclass_or_same`.
-// Both now delegate to `assignability::walk_class_base`.
-
-fn is_non_unit(ty: &HirType) -> bool {
-    !matches!(ty, HirType::Unit)
-}
-
-// ── E0001 non-bool condition on if / while / do-while / for ────────────────
-
-struct BoolConditionChecker<'a> {
-    errors: &'a mut Vec<SemanticError>,
-}
-
-impl<'a> HirVisit for BoolConditionChecker<'a> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        match &stmt.kind {
-            HirStmtKind::If(i) => require_bool(&i.condition, "if", self.errors),
-            HirStmtKind::While(w) => require_bool(&w.condition, "while", self.errors),
-            HirStmtKind::DoWhile(dw) => require_bool(&dw.condition, "do-while", self.errors),
-            HirStmtKind::ForLoop(fl) => {
-                if let Some(c) = &fl.condition {
-                    require_bool(c, "for", self.errors);
-                }
-            }
-            _ => {}
-        }
-        walk_hir_stmt(self, stmt);
-    }
-}
-
-fn require_bool(expr: &HirExpr, ctx_name: &str, errors: &mut Vec<SemanticError>) {
-    if !matches!(expr.ty, HirType::Bool) {
-        errors.push(SemanticError::non_bool_condition(ctx_name, &expr.ty, expr.span));
-    }
-}
-
-// ── E0001 return-expression type mismatch ──────────────────────────────────
 
 struct ReturnTypeChecker<'a> {
     expected: &'a HirType,
@@ -107,7 +44,10 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
             // Audit D7 / BUG-SEMA-18: when both sides are user types,
             // walk the class `base` chain so
             // `return subclass_instance;` into a superclass slot is
-            // accepted but unrelated classes are rejected.
+            // accepted but unrelated classes are rejected. The late
+            // pass holds only `&[(TypeId, HirTypeDef)]`, so it shares
+            // the walk helper with `SemaCtx::is_subclass_or_same`
+            // through `assignability::walk_class_base`.
             let types = self.types;
             let ok = is_assignable_with_class_base(
                 &e.ty,
@@ -124,135 +64,5 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
             }
         }
         walk_hir_stmt(self, stmt);
-    }
-}
-
-// ── E0008 / E0013: break or continue outside a loop body ───────────────────
-
-struct BreakContinueChecker<'a> {
-    loop_depth: u32,
-    errors: &'a mut Vec<SemanticError>,
-}
-
-impl<'a> HirVisit for BreakContinueChecker<'a> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        match &stmt.kind {
-            HirStmtKind::Break if self.loop_depth == 0 => {
-                self.errors.push(SemanticError::break_outside_loop(stmt.span));
-            }
-            HirStmtKind::Continue if self.loop_depth == 0 => {
-                self.errors
-                    .push(SemanticError::continue_outside_loop(stmt.span));
-            }
-            // Bump depth inside loop bodies so nested break/continue
-            // resolve against the innermost loop.
-            HirStmtKind::While(w) => {
-                self.loop_depth += 1;
-                walk_hir_block(self, &w.body);
-                self.loop_depth -= 1;
-                return;
-            }
-            HirStmtKind::DoWhile(dw) => {
-                self.loop_depth += 1;
-                walk_hir_block(self, &dw.body);
-                self.loop_depth -= 1;
-                return;
-            }
-            HirStmtKind::ForLoop(fl) => {
-                // for init / cond / update run *around* the body; their
-                // break/continue would belong to an enclosing loop.
-                if let Some(init) = &fl.init {
-                    self.visit_stmt(init);
-                }
-                self.loop_depth += 1;
-                walk_hir_block(self, &fl.body);
-                self.loop_depth -= 1;
-                return;
-            }
-            HirStmtKind::ForOf(fo) => {
-                self.loop_depth += 1;
-                walk_hir_block(self, &fo.body);
-                self.loop_depth -= 1;
-                return;
-            }
-            HirStmtKind::ForIn(fi) => {
-                self.loop_depth += 1;
-                walk_hir_block(self, &fi.body);
-                self.loop_depth -= 1;
-                return;
-            }
-            HirStmtKind::Switch(sw) => {
-                // `break` inside a switch case targets the switch, not an
-                // enclosing loop — treat switch bodies as loop-like scopes.
-                self.loop_depth += 1;
-                for c in &sw.cases {
-                    walk_hir_block(self, &c.body);
-                }
-                if let Some(d) = &sw.default {
-                    walk_hir_block(self, d);
-                }
-                self.loop_depth -= 1;
-                return;
-            }
-            _ => {}
-        }
-        walk_hir_stmt(self, stmt);
-    }
-}
-
-// ── E0009: bare return with non-void fn ────────────────────────────────────
-
-struct BareReturnChecker<'a> {
-    errors: &'a mut Vec<SemanticError>,
-}
-
-impl<'a> HirVisit for BareReturnChecker<'a> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if matches!(stmt.kind, HirStmtKind::Return(None)) {
-            self.errors.push(SemanticError::missing_return_value(stmt.span));
-        }
-        walk_hir_stmt(self, stmt);
-    }
-}
-
-// ── Missing-return-statement: does every path exit via return/throw? ───────
-
-fn block_terminates(block: &HirBlock) -> bool {
-    let stmts = &block.stmts;
-    if stmts.is_empty() {
-        return block.result.is_some();
-    }
-    // Any return / throw anywhere guarantees at least one path exits.
-    if stmts.iter().any(|s| {
-        matches!(
-            s.kind,
-            HirStmtKind::Return(_) | HirStmtKind::Throw(_)
-        )
-    }) {
-        return true;
-    }
-    // Otherwise, inspect the last statement for structural termination.
-    let last = stmts.last().expect("non-empty");
-    stmt_terminates(last) || block.result.is_some()
-}
-
-fn stmt_terminates(stmt: &HirStmt) -> bool {
-    match &stmt.kind {
-        HirStmtKind::Return(_) | HirStmtKind::Throw(_) => true,
-        HirStmtKind::Block(b) => block_terminates(b),
-        HirStmtKind::If(i) => {
-            let then_ok = block_terminates(&i.then_block);
-            let else_ok = if let Some(b) = &i.else_block {
-                block_terminates(b)
-            } else if let Some(ei) = &i.else_if {
-                stmt_terminates(ei)
-            } else {
-                false
-            };
-            then_ok && else_ok
-        }
-        // Tail expression = implicit return (Axle semantics).
-        HirStmtKind::Expression(_) => true,
-        _ => false,
     }
 }

@@ -25,6 +25,7 @@ pub mod function_builder;
 pub mod ownership_check;
 pub mod scope;
 pub mod stmt;
+pub mod flow;
 pub mod type_check;
 pub mod type_def;
 pub mod types;
@@ -150,10 +151,16 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
         // Checked-exception analysis (E0005) — replaces the AST-based
         // `analyzer::pass4_exceptions` (audit V4 §18 Phase G.4).
         exception_check::check(&ctx.program, &mut errors);
-        // Return-flow check (E0001 missing return statement, E0009
-        // missing return value). Replaces the AST-based
-        // `pass2_typecheck::{check_return, check_function_body}`
-        // (audit V4 §18 Phase G.6.1).
+        // Control-flow validity + reachability (E0008 / E0013
+        // break/continue outside loop, E0001 non-bool condition,
+        // E0009 missing return value, E0001 missing return
+        // statement). Split out of the old `type_check.rs` — see
+        // coherence P-02. Replaces the AST-based
+        // `pass2_typecheck::{check_return, check_function_body}`.
+        flow::check(&ctx.program, &mut errors);
+        // Return-expression type compatibility (E0001). Separate
+        // from `flow::check` because it's a genuine type rule, not
+        // a control-flow one.
         type_check::check(&ctx.program, &mut errors);
         #[cfg(debug_assertions)]
         {
