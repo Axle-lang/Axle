@@ -16,6 +16,7 @@ use super::super::scope::SymbolKind;
 use super::access::self_field_ref;
 use crate::error::SemanticError;
 use axle_common::Span;
+use axle_hir::naming::INTERNAL_PREFIX;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType};
 
 pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
@@ -24,7 +25,7 @@ pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
     // reference them. The stdlib itself does (e.g. `__string_concat`
     // used by factory functions), so the rule is gated on
     // `is_stdlib_module`.
-    if !ctx.is_stdlib_module && name.starts_with("__") {
+    if !ctx.is_stdlib_module && name.starts_with(INTERNAL_PREFIX) {
         ctx.err(SemanticError::new(
             crate::error::ErrorCode::E0002,
             format!(

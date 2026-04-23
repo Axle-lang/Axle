@@ -21,6 +21,7 @@ use super::ctx::SemaCtx;
 use crate::SemanticError;
 use axle_ast::AxleType;
 use axle_common::Span;
+use axle_hir::naming::{ASYNC_FUTURE_TYPE_NAME, FUTURE_TYPE_NAME};
 use axle_hir::{ArraySize, FunctionSig, HirType};
 #[cfg(test)]
 use axle_hir::TypeId;
@@ -105,8 +106,8 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
             // future type rather than an undefined user name.
             if let Some(inner) = builtin_generic_wrapper(name, generic_args) {
                 return match name.as_str() {
-                    "Future" => HirType::Future(Box::new(resolve_type(ctx, inner, span))),
-                    "AsyncFuture" => {
+                    FUTURE_TYPE_NAME => HirType::Future(Box::new(resolve_type(ctx, inner, span))),
+                    ASYNC_FUTURE_TYPE_NAME => {
                         HirType::AsyncFuture(Box::new(resolve_type(ctx, inner, span)))
                     }
                     _ => unreachable!("builtin_generic_wrapper returned Some for unknown name"),
@@ -151,7 +152,7 @@ fn builtin_generic_wrapper<'a>(
     generic_args: &'a [axle_ast::types::AxleType],
 ) -> Option<&'a axle_ast::types::AxleType> {
     match (name, generic_args) {
-        ("Future", [inner]) | ("AsyncFuture", [inner]) => Some(inner),
+        (n, [inner]) if n == FUTURE_TYPE_NAME || n == ASYNC_FUTURE_TYPE_NAME => Some(inner),
         _ => None,
     }
 }
