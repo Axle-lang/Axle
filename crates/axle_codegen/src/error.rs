@@ -152,7 +152,7 @@ impl From<inkwell::builder::BuilderError> for CodegenError {
 /// Audit X1 (post-Phase-E). Callers use `msg::struct_layout_missing(id)`
 /// etc. instead of inline `format!("struct layout for TypeId({}) missing", ty.0)`.
 pub mod msg {
-    use axle_hir::TypeId;
+    use axle_hir::{FunctionId, MethodId, TypeId};
 
     /// `struct layout for TypeId(N) missing` — emitted wherever the
     /// codegen needs a user type's struct layout but
@@ -175,6 +175,48 @@ pub mod msg {
     /// pre-declared opaque struct for a class/struct.
     pub fn opaque_struct_missing(kind: &str, id: TypeId) -> String {
         format!("opaque struct for {} TypeId({}) missing", kind, id.0)
+    }
+
+    /// `{ctx}: Local(N) not bound` — the LocalId lookup in
+    /// `HirCodegen::locals` missed. `ctx` names the path that tried
+    /// the lookup (`"lvalue"`, `"addr_of"`, `"load"`) so diagnostics
+    /// stay distinguishable in the IR dump.
+    pub fn local_not_bound(ctx: &str, id: u32) -> String {
+        format!("{}: Local({}) not bound", ctx, id)
+    }
+
+    /// `{ctx}: Param(N) not bound` — same shape as
+    /// [`local_not_bound`] but for `HirCodegen::params`.
+    pub fn param_not_bound(ctx: &str, id: u32) -> String {
+        format!("{}: Param({}) not bound", ctx, id)
+    }
+
+    /// `FunctionId(N) not registered` — `HirCodegen::functions`
+    /// lookup missed. Emitted by `resolve_function`.
+    pub fn function_not_registered(id: FunctionId) -> String {
+        format!("FunctionId({}) not registered", id.0)
+    }
+
+    /// `class TypeId(N) not found` — the class referenced by a
+    /// method dispatch isn't present in `HirProgram::types`.
+    pub fn class_type_not_found(id: TypeId) -> String {
+        format!("class TypeId({}) not found", id.0)
+    }
+
+    /// `TypeId(N) is not a class` — the resolved user type entry
+    /// isn't a `HirTypeDef::Class` even though a method call
+    /// required one.
+    pub fn type_id_not_class(id: TypeId) -> String {
+        format!("TypeId({}) is not a class", id.0)
+    }
+
+    /// `MethodId(M) out of range on class TypeId(C)` — the method
+    /// index the caller asked for is past the class's methods vec.
+    pub fn method_out_of_range(method: MethodId, class: TypeId) -> String {
+        format!(
+            "MethodId({}) out of range on class TypeId({})",
+            method.0, class.0
+        )
     }
 
     // ── Internal invariant violations — phrasing shared across sites.

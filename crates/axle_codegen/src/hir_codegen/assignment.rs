@@ -21,13 +21,13 @@ pub(super) fn lvalue_ptr<'ctx, 'hir>(
             cg.locals
                 .get(&id.0)
                 .copied()
-                .ok_or_else(|| internal_err(format!("lvalue Local({}) not bound", id.0)))
+                .ok_or_else(|| internal_err(msg::local_not_bound("lvalue", id.0)))
         }
         HirLValue::Param(id) => {
             cg.params
                 .get(&id.0)
                 .copied()
-                .ok_or_else(|| internal_err(format!("lvalue Param({}) not bound", id.0)))
+                .ok_or_else(|| internal_err(msg::param_not_bound("lvalue", id.0)))
         }
         HirLValue::Deref(expr) => {
             let v = cg.lower_expr(expr)?;
@@ -234,14 +234,14 @@ pub(super) fn addr_of<'ctx, 'hir>(
                 .get(&id.0)
                 .copied()
                 .map(|p| p.into())
-                .ok_or_else(|| internal_err(format!("addr_of Local({}) not bound", id.0)))
+                .ok_or_else(|| internal_err(msg::local_not_bound("addr_of", id.0)))
         }
         HirExprKind::Param(id) => {
             cg.params
                 .get(&id.0)
                 .copied()
                 .map(|p| p.into())
-                .ok_or_else(|| internal_err(format!("addr_of Param({}) not bound", id.0)))
+                .ok_or_else(|| internal_err(msg::param_not_bound("addr_of", id.0)))
         }
         _ => {
             // Fallback: evaluate the expression into a fresh alloca

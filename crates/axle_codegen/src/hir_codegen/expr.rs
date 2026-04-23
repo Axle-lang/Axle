@@ -205,7 +205,7 @@ fn load_local<'ctx, 'hir>(
         .locals
         .get(&id)
         .copied()
-        .ok_or_else(|| internal_err(format!("hir_codegen: LocalId({}) not bound", id)))?;
+        .ok_or_else(|| internal_err(msg::local_not_bound("load", id)))?;
     let llvm_ty = cg.type_mapper.map(ty)?;
     Ok(cg.builder.build_load(llvm_ty, ptr, &labels::ll_load_local(id))?)
 }
@@ -219,7 +219,7 @@ fn load_param<'ctx, 'hir>(
         .params
         .get(&id)
         .copied()
-        .ok_or_else(|| internal_err(format!("hir_codegen: ParamId({}) not bound", id)))?;
+        .ok_or_else(|| internal_err(msg::param_not_bound("load", id)))?;
     let llvm_ty = cg.type_mapper.map(ty)?;
     Ok(cg.builder.build_load(llvm_ty, ptr, &labels::ll_load_param(id))?)
 }

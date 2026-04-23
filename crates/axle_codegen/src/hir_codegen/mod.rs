@@ -338,7 +338,7 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         self.functions
             .get(id.0 as usize)
             .copied()
-            .ok_or_else(|| internal_err(format!("FunctionId({}) not registered", id.0)))
+            .ok_or_else(|| internal_err(msg::function_not_registered(id)))
     }
 
     /// Resolve `(class TypeId, MethodId)` to its LLVM `FunctionValue`
@@ -355,20 +355,15 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             .types
             .iter()
             .find(|(id, _)| *id == class)
-            .ok_or_else(|| internal_err(format!("class TypeId({}) not found", class.0)))?;
+            .ok_or_else(|| internal_err(msg::class_type_not_found(class)))?;
         let methods = match def {
             axle_hir::HirTypeDef::Class { methods, .. } => methods,
-            _ => return Err(internal_err(format!("TypeId({}) is not a class", class.0))),
+            _ => return Err(internal_err(msg::type_id_not_class(class))),
         };
         let fn_id = methods
             .get(method.0 as usize)
             .copied()
-            .ok_or_else(|| {
-                internal_err(format!(
-                    "MethodId({}) out of range on class TypeId({})",
-                    method.0, class.0
-                ))
-            })?;
+            .ok_or_else(|| internal_err(msg::method_out_of_range(method, class)))?;
         self.resolve_function(fn_id)
     }
 
