@@ -239,9 +239,17 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
     }
 
     /// Emit any deferred statements registered in the current function
-    /// frame in LIFO order, without popping the frame (`return` may be
-    /// the first of several terminators in a body). Returns early on
-    /// the first error so partial emission stays consistent.
+    /// frame in LIFO order, without popping the frame itself (`return`
+    /// may be the first of several terminators in a body). Returns
+    /// early on the first error so partial emission stays consistent.
+    ///
+    /// Audit E14 / BUG-CG-21: the old implementation cloned the
+    /// frame, so if any deferred body pushed another defer onto the
+    /// same frame mid-flush, that nested statement was silently
+    /// dropped. Drain from the back instead — each `pop()` yields the
+    /// most-recently-deferred statement, and anything the lowering
+    /// adds during its own emission lands in the same frame and is
+    /// picked up by the next iteration.
     ///
     /// Callers:
     ///   - `return_stmt::lower` — before `build_return`.
@@ -249,17 +257,15 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
     ///     terminator.
     /// Audit V4 §18 Phase H.1.
     pub(crate) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
-        let Some(frame) = self.defer_stack.last() else {
-            return Ok(());
-        };
-        // Clone the frame so we can iterate while lowering (which may
-        // mutate `defer_stack` itself — nested defers are rare but
-        // allowed).
-        let snapshot = frame.clone();
-        for stmt in snapshot.iter().rev() {
-            stmt::lower(self, stmt)?;
+        loop {
+            let Some(frame) = self.defer_stack.last_mut() else {
+                return Ok(());
+            };
+            let Some(stmt) = frame.pop() else {
+                return Ok(());
+            };
+            stmt::lower(self, &stmt)?;
         }
-        Ok(())
     }
 
     /// `true` iff the builder's current insertion block already carries
