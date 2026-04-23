@@ -401,6 +401,17 @@ impl SemaCtx {
         })
     }
 
+    /// Render a [`TypeId`] for user-facing diagnostics: declared name
+    /// if available, `TypeId(N)` fallback if the id hasn't been
+    /// registered yet. Lets call sites stop repeating the
+    /// `type_name(id).map(…).unwrap_or_else(|| format!("TypeId({})", id.0))`
+    /// chain (audit X3).
+    pub fn pretty_type_id(&self, id: TypeId) -> String {
+        self.type_name(id)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("TypeId({})", id.0))
+    }
+
     /// Pretty-print a [`HirType`] for user-facing diagnostics.
     /// Replaces `format!("{:?}", …)` usage that leaked internal
     /// `TypeId(3)` notation into error messages (BUG-SEMA-23).
@@ -422,10 +433,7 @@ impl SemaCtx {
             T::String => "String".into(),
             T::Unit => "void".into(),
             T::Error => "<type error>".into(),
-            T::User(id) => self
-                .type_name(*id)
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| format!("TypeId({})", id.0)),
+            T::User(id) => self.pretty_type_id(*id),
             T::HeapOwned(inner) => format!("{}*", self.pretty_type(inner)),
             T::HeapShared(inner) => format!("shared<{}>", self.pretty_type(inner)),
             T::Borrow(inner) => format!("&{}", self.pretty_type(inner)),
