@@ -76,6 +76,12 @@ pub fn is_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
         return true;
     }
 
+    // Error absorbs unconditionally in every context — a sema
+    // diagnostic already fired upstream, no point cascading.
+    if matches!(from, HirType::Error) || matches!(to, HirType::Error) {
+        return true;
+    }
+
     // Nullable absorption runs BEFORE Unit rejection so that
     // `return null;` from a `void` function is accepted (the `null`
     // literal types as `Nullable(Unit)` in the HIR).

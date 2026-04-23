@@ -419,6 +419,7 @@ impl SemaCtx {
             T::Char => "char".into(),
             T::String => "String".into(),
             T::Unit => "void".into(),
+            T::Error => "<type error>".into(),
             T::User(id) => self
                 .type_name(*id)
                 .map(|s| s.to_string())

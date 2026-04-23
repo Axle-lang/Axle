@@ -103,6 +103,7 @@ pub fn format_type(ty: &HirType, hir: &axle_hir::HirProgram) -> String {
         Nullable(inner) => format!("{}?", format_type(inner, hir)),
         Range(inner) => format!("Range<{}>", format_type(inner, hir)),
         User(id) => user_type_name(*id, hir),
+        Error => "<type error>".into(),
     }
 }
 

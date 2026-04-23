@@ -3,8 +3,12 @@
 //!
 //! Unlike `axle_ast::AxleType`, `HirType`:
 //!
-//! - Has **no `Inferred` or `Error` variants** — by the time sema
-//!   produces HIR, every expression carries a concrete type.
+//! - Has **no `Inferred` variant** — by the time sema produces HIR,
+//!   every expression carries a concrete type.
+//! - Has a dedicated [`HirType::Error`] variant (audit C1 /
+//!   BUG-CG-10): distinct from `Unit` so `Unit` means real `void`
+//!   return and `Error` signals "sema emitted a diagnostic; don't
+//!   cascade further type errors from this subtree".
 //! - Gives **memory-aware pointer variants** (`ArenaRef`, `HeapOwned`,
 //!   `HeapShared`, `Borrow`) rather than a single ambiguous
 //!   `Pointer(Box<AxleType>)`.
@@ -92,6 +96,15 @@ pub enum HirType {
     // === User-defined types ===
     /// Reference to a Struct/Class/Interface/Enum/Alias by interned id.
     User(TypeId),
+
+    // === Error recovery ===
+    /// Placeholder for already-errored subtrees. Distinct from
+    /// [`HirType::Unit`] so `Unit` can continue to mean "real void"
+    /// for `fn f() : void { … }` signatures. Sema emits this after
+    /// pushing a diagnostic; downstream passes short-circuit on it
+    /// instead of cascading follow-up errors. Codegen must never see
+    /// it — it would have bailed out before then.
+    Error,
 }
 
 impl HirType {

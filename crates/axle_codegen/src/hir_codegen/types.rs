@@ -115,6 +115,16 @@ impl<'ctx> HirTypeMapper<'ctx> {
                 .context
                 .ptr_type(inkwell::AddressSpace::default())
                 .as_basic_type_enum(),
+            // Sema should have bailed out before reaching codegen with
+            // an `Error` placeholder. Surface as an internal error so
+            // the test suite catches any leak.
+            Error => {
+                return Err(CodegenError::Internal {
+                    message:
+                        "HirType::Error reached codegen — sema should have stopped compilation"
+                            .into(),
+                });
+            }
         };
         Ok(out)
     }

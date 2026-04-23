@@ -498,6 +498,9 @@ fn hir_type_to_ref(ty: &axle_hir::HirType) -> axle_hir::stdlib_metadata::HirType
         // boundary — the id is session-local — and `Function`
         // signatures are represented structurally elsewhere.
         T::User(_) | T::Function(_) => R::Void,
+        // `Error` is a compile-time-only marker; serialize as `Void`
+        // so the .bin format stays oblivious to error recovery.
+        T::Error => R::Void,
     }
 }
 
