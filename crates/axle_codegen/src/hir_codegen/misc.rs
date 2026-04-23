@@ -107,7 +107,7 @@ pub(super) fn super_call<'ctx, 'hir>(
                 self_param_id
             ))
         })?;
-    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let self_val = cg
         .builder
         .build_load(ptr_ty, self_ptr, labels::LL_SUPER_SELF)?;

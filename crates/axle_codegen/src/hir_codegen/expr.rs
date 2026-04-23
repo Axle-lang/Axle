@@ -32,11 +32,7 @@ pub(super) fn lower<'ctx, 'hir>(
             .const_int(*c as u64, false)
             .into()),
         HirExprKind::StringLiteral(id) => lower_string_literal(cg, id.0),
-        HirExprKind::NullLiteral => Ok(cg
-            .context
-            .ptr_type(inkwell::AddressSpace::default())
-            .const_null()
-            .into()),
+        HirExprKind::NullLiteral => Ok(cg.opaque_ptr_type().const_null().into()),
 
         HirExprKind::Local(id) => load_local(cg, id.0, &expr.ty),
         HirExprKind::Param(id) => load_param(cg, id.0, &expr.ty),

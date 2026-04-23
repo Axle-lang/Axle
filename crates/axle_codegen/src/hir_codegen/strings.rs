@@ -23,11 +23,7 @@ pub(super) fn string_concat<'ctx, 'hir>(
         // interpolation, which always has ≥ 2 operands. The empty case
         // isn't representable in source syntax; if it ever surfaces
         // here we hand back a null pointer rather than a runtime call.
-        return Ok(cg
-            .context
-            .ptr_type(inkwell::AddressSpace::default())
-            .const_null()
-            .into());
+        return Ok(cg.opaque_ptr_type().const_null().into());
     }
     let mut acc = cg.lower_expr(&parts[0])?;
     for rest in &parts[1..] {
@@ -46,7 +42,7 @@ fn emit_pair<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ffi_name = AbiResolver::new(&cg.stdlib_meta)
         .resolve_internal(InternalRole::StringConcat)?;
-    let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
+    let ptr_ty = cg.opaque_ptr_type();
     let ret_ty = ptr_ty.as_basic_type_enum();
     RuntimeCall::new(cg, &ffi_name, RuntimeReturn::Basic(ret_ty))
         .arg(

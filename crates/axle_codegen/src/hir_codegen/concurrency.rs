@@ -82,9 +82,7 @@ pub(super) fn spawn_expr<'ctx, 'hir>(
         &[thunk_ptr.into(), args_ptr.into()],
         labels::LL_SPAWN_CALL,
     )?;
-    site.try_as_basic_value()
-        .left()
-        .ok_or_else(|| internal_err("axle_spawn_i64 must return an i64"))
+    cg.call_basic_value(site, "axle_spawn_i64 must return an i64")
 }
 
 pub(super) fn await_expr<'ctx, 'hir>(
@@ -103,10 +101,8 @@ pub(super) fn await_expr<'ctx, 'hir>(
     let site = cg
         .builder
         .build_call(await_fn, &[handle_i64.into()], labels::LL_AWAIT_CALL)?;
-    let raw_i64 = site
-        .try_as_basic_value()
-        .left()
-        .ok_or_else(|| internal_err("axle_await_i64 must return an i64"))?
+    let raw_i64 = cg
+        .call_basic_value(site, "axle_await_i64 must return an i64")?
         .into_int_value();
 
     narrow_i64_to_hir_type(cg, raw_i64, result_ty)
@@ -212,12 +208,11 @@ fn pack_args<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
     let alloc_fn = cg.declare_runtime_fn(symbol::RAW_ALLOC, alloc_fn_ty);
+    let alloc_site =
+        cg.builder
+            .build_call(alloc_fn, &[size_const.into()], labels::LL_SPAWN_ARGS_ALLOC)?;
     let ptr = cg
-        .builder
-        .build_call(alloc_fn, &[size_const.into()], labels::LL_SPAWN_ARGS_ALLOC)?
-        .try_as_basic_value()
-        .left()
-        .ok_or_else(|| internal_err("axle_raw_alloc must return a pointer"))?
+        .call_basic_value(alloc_site, "axle_raw_alloc must return a pointer")?
         .into_pointer_value();
 
     for (i, value) in evaluated.iter().enumerate() {

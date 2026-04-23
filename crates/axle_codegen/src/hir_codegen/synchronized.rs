@@ -19,11 +19,7 @@ pub(super) fn synchronized_stmt<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let lock_val = match lock {
         Some(l) => cg.lower_expr(l)?,
-        None => cg
-            .context
-            .ptr_type(inkwell::AddressSpace::default())
-            .const_null()
-            .into(),
+        None => cg.opaque_ptr_type().const_null().into(),
     };
     let lock_ptr = cg.as_ptr_or_spill(lock_val, labels::LL_SYNC_LOCK)?;
     mutex_call(cg, symbol::MUTEX_LOCK, lock_ptr)?;

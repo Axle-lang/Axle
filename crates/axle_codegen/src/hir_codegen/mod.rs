@@ -279,6 +279,31 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             .is_some()
     }
 
+    /// The default opaque LLVM pointer type (`ptr` in the LLVM
+    /// textual IR since the opaque-pointer migration). Centralises
+    /// the `self.context.ptr_type(AddressSpace::default())` chain
+    /// so every site that just wants "a pointer" reads the same.
+    /// Audit X2.
+    pub(crate) fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
+        self.context.ptr_type(inkwell::AddressSpace::default())
+    }
+
+    /// Extract the basic value returned by a runtime / user call,
+    /// escalating to `CodegenError::Internal(msg)` when the callee
+    /// actually returned `void`. Replaces the
+    /// `site.try_as_basic_value().left().ok_or_else(|| internal_err(…))`
+    /// chain scattered across concurrency / allocation / builtins.
+    /// Audit X2.
+    pub(crate) fn call_basic_value(
+        &self,
+        site: inkwell::values::CallSiteValue<'ctx>,
+        msg: impl Into<String>,
+    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+        site.try_as_basic_value()
+            .left()
+            .ok_or_else(|| internal_err(msg))
+    }
+
     /// Resolve a top-level `FunctionId` to its LLVM `FunctionValue`.
     /// Single source of truth so call-sites can stop duplicating the
     /// bounds-checked `self.functions.get(id.0 as usize).copied()`

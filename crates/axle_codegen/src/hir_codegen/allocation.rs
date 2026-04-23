@@ -144,9 +144,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
     let site = cg
         .builder
         .build_call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
-    site.try_as_basic_value()
-        .left()
-        .ok_or_else(|| internal_err("stdlib handle `_new` must return an i32"))
+    cg.call_basic_value(site, "stdlib handle `_new` must return an i32")
 }
 
 /// `stack Foo(args)` — stack slot via LLVM `alloca`.
@@ -202,10 +200,7 @@ fn runtime_alloc<'ctx, 'hir>(
     let size_i64 =
         cg.builder
             .build_int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?;
-    let ptr_ret = cg
-        .context
-        .ptr_type(inkwell::AddressSpace::default())
-        .as_basic_type_enum();
+    let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
     let ret = RuntimeCall::new(cg, runtime_sym, RuntimeReturn::Basic(ptr_ret))
         .arg_int(size_i64)
         .build(label)?;

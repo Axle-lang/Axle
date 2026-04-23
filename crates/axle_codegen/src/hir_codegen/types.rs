@@ -40,6 +40,13 @@ impl<'ctx> HirTypeMapper<'ctx> {
         self.stdlib_handle_classes = ids.iter().map(|t| t.0).collect();
     }
 
+    /// Opaque LLVM pointer in the default address space — mirrors
+    /// `HirCodegen::opaque_ptr_type` (audit X2) so both sides of the
+    /// codegen spell it the same way.
+    fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
+        self.context.ptr_type(inkwell::AddressSpace::default())
+    }
+
     /// Map a HIR type to its LLVM representation. `Unit` is
     /// represented by `i8` so it has a unique size-1 footprint that
     /// won't clash with LLVM's `void` sentinel.
@@ -54,18 +61,14 @@ impl<'ctx> HirTypeMapper<'ctx> {
             F32 => self.context.f32_type().as_basic_type_enum(),
             F64 => self.context.f64_type().as_basic_type_enum(),
             Char => self.context.i32_type().as_basic_type_enum(),
-            String => self
-                .context
-                .ptr_type(inkwell::AddressSpace::default())
-                .as_basic_type_enum(),
+            String => self.opaque_ptr_type().as_basic_type_enum(),
             // All pointer-shaped HIR variants lower to an opaque LLVM
             // pointer — codegen keeps the distinction inside runtime
             // wrappers (refcount metadata etc.) rather than the LLVM
             // type system.
-            HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | Nullable(_) => self
-                .context
-                .ptr_type(inkwell::AddressSpace::default())
-                .as_basic_type_enum(),
+            HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | Nullable(_) => {
+                self.opaque_ptr_type().as_basic_type_enum()
+            }
             Unit => self.context.i8_type().as_basic_type_enum(),
             User(id) => {
                 // Stdlib handle classes short-circuit the struct cache:
@@ -103,14 +106,8 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // `Range<T>` still lowers to an opaque pointer (no real
             // range support yet — see `pending.rs`).
             Future(_) | AsyncFuture(_) => self.context.i64_type().as_basic_type_enum(),
-            Range(_) => self
-                .context
-                .ptr_type(inkwell::AddressSpace::default())
-                .as_basic_type_enum(),
-            Function(_) => self
-                .context
-                .ptr_type(inkwell::AddressSpace::default())
-                .as_basic_type_enum(),
+            Range(_) => self.opaque_ptr_type().as_basic_type_enum(),
+            Function(_) => self.opaque_ptr_type().as_basic_type_enum(),
             // Sema should have bailed out before reaching codegen with
             // an `Error` placeholder. Surface as an internal error so
             // the test suite catches any leak.
