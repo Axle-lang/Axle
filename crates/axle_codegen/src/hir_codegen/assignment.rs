@@ -6,7 +6,7 @@
 //! matching the rvalue path in `mem::index`.
 
 use super::HirCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{ArithOp, HirExpr, HirLValue, HirType, IncDecOp};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
@@ -21,17 +21,13 @@ pub(super) fn lvalue_ptr<'ctx, 'hir>(
             cg.locals
                 .get(&id.0)
                 .copied()
-                .ok_or_else(|| CodegenError::Internal {
-                    message: format!("lvalue Local({}) not bound", id.0),
-                })
+                .ok_or_else(|| internal_err(format!("lvalue Local({}) not bound", id.0)))
         }
         HirLValue::Param(id) => {
             cg.params
                 .get(&id.0)
                 .copied()
-                .ok_or_else(|| CodegenError::Internal {
-                    message: format!("lvalue Param({}) not bound", id.0),
-                })
+                .ok_or_else(|| internal_err(format!("lvalue Param({}) not bound", id.0)))
         }
         HirLValue::Deref(expr) => {
             let v = cg.lower_expr(expr)?;
@@ -43,10 +39,9 @@ pub(super) fn lvalue_ptr<'ctx, 'hir>(
             origin,
         } => field_lvalue_ptr(cg, receiver, *index, origin.0),
         HirLValue::Index { receiver, idx } => index_lvalue_ptr(cg, receiver, idx),
-        HirLValue::Error => Err(CodegenError::Internal {
-            message: "HirLValue::Error reached codegen — sema should have stopped compilation"
-                .into(),
-        }),
+        HirLValue::Error => Err(internal_err(
+            "HirLValue::Error reached codegen — sema should have stopped compilation",
+        )),
     }
 }
 
@@ -72,8 +67,8 @@ fn field_lvalue_ptr<'ctx, 'hir>(
     let st = cg
         .type_mapper
         .user_type(origin)
-        .ok_or_else(|| CodegenError::Internal {
-            message: format!("struct layout for TypeId({}) missing", origin),
+        .ok_or_else(|| {
+            internal_err(msg::struct_layout_missing(axle_hir::TypeId::new(origin)))
         })?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_LV_RECV_TMP)?;
@@ -100,9 +95,9 @@ fn index_lvalue_ptr<'ctx, 'hir>(
             tmp
         }
         _ => {
-            return Err(CodegenError::Internal {
-                message: "Index lvalue receiver is not an array or pointer".into(),
-            })
+            return Err(internal_err(
+                "Index lvalue receiver is not an array or pointer",
+            ))
         }
     };
     // HIR doesn't carry the element LLVM type at the lvalue site;
@@ -115,9 +110,10 @@ fn index_lvalue_ptr<'ctx, 'hir>(
             cg.type_mapper.map(inner)?
         }
         other => {
-            return Err(CodegenError::Internal {
-                message: format!("Index lvalue over non-indexable type: {:?}", other),
-            })
+            return Err(internal_err(format!(
+                "Index lvalue over non-indexable type: {:?}",
+                other
+            )))
         }
     };
     let gep = unsafe {
@@ -195,11 +191,7 @@ pub(super) fn inc_dec<'ctx, 'hir>(
     let one = match llvm_ty {
         inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
         inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),
-        _ => {
-            return Err(CodegenError::Internal {
-                message: "inc/dec on non-numeric lvalue".into(),
-            })
-        }
+        _ => return Err(internal_err("inc/dec on non-numeric lvalue")),
     };
     let new_val: BasicValueEnum<'ctx> = if matches!(result_ty, HirType::F32 | HirType::F64) {
         let b = &cg.builder;
@@ -242,18 +234,14 @@ pub(super) fn addr_of<'ctx, 'hir>(
                 .get(&id.0)
                 .copied()
                 .map(|p| p.into())
-                .ok_or_else(|| CodegenError::Internal {
-                    message: format!("addr_of Local({}) not bound", id.0),
-                })
+                .ok_or_else(|| internal_err(format!("addr_of Local({}) not bound", id.0)))
         }
         HirExprKind::Param(id) => {
             cg.params
                 .get(&id.0)
                 .copied()
                 .map(|p| p.into())
-                .ok_or_else(|| CodegenError::Internal {
-                    message: format!("addr_of Param({}) not bound", id.0),
-                })
+                .ok_or_else(|| internal_err(format!("addr_of Param({}) not bound", id.0)))
         }
         _ => {
             // Fallback: evaluate the expression into a fresh alloca

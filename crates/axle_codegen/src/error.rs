@@ -124,10 +124,86 @@ pub fn internal_err(message: impl Into<String>) -> CodegenError {
     }
 }
 
+/// Helper to create a `CodegenError::Unsupported` without inline struct
+/// syntax. Mirrors [`internal_err`] / [`llvm_err`] / [`emit_err`] — the
+/// codegen uses this to signal features the HIR accepts but the
+/// backend has not yet lowered (e.g. `try/catch`, lambda capture,
+/// `Range<T>`).
+pub fn unsupported(feature: impl Into<String>) -> CodegenError {
+    CodegenError::Unsupported {
+        feature: feature.into(),
+    }
+}
+
 impl From<inkwell::builder::BuilderError> for CodegenError {
     fn from(e: inkwell::builder::BuilderError) -> Self {
         CodegenError::LlvmError { message: e.to_string() }
     }
+}
+
+/// Error message templates and builders for repeated diagnostics.
+///
+/// Production-grade codegen errors should never be "a string written
+/// in place twice". Every message that appears more than once, and
+/// every structured phrase that weaves a HIR id / symbol name into a
+/// fixed template, lives here so renaming the spelling is a single
+/// edit and grep stays useful.
+///
+/// Audit X1 (post-Phase-E). Callers use `msg::struct_layout_missing(id)`
+/// etc. instead of inline `format!("struct layout for TypeId({}) missing", ty.0)`.
+pub mod msg {
+    use axle_hir::TypeId;
+
+    /// `struct layout for TypeId(N) missing` — emitted wherever the
+    /// codegen needs a user type's struct layout but
+    /// `type_mapper.user_type(id)` returned `None` (sema should have
+    /// populated it earlier). Appears in allocation / mem /
+    /// assignment / decl_types.
+    pub fn struct_layout_missing(id: TypeId) -> String {
+        format!("struct layout for TypeId({}) missing", id.0)
+    }
+
+    /// `unresolved user type TypeId(N)` — similar to [`struct_layout_missing`]
+    /// but with the "unresolved" wording the type mapper uses when it
+    /// is asked to map a reference to an unknown user type.
+    pub fn unresolved_user_type(id: TypeId) -> String {
+        format!("unresolved user type TypeId({})", id.0)
+    }
+
+    /// `opaque struct for TypeId(N) not registered` — emitted by
+    /// `decl_types` when the set-body pass can't find the
+    /// pre-declared opaque struct for a class/struct.
+    pub fn opaque_struct_missing(kind: &str, id: TypeId) -> String {
+        format!("opaque struct for {} TypeId({}) missing", kind, id.0)
+    }
+
+    // ── Internal invariant violations — phrasing shared across sites.
+
+    pub const HIR_ERROR_REACHED_CODEGEN: &str =
+        "HirExprKind::Error reached codegen — sema should have stopped compilation";
+    pub const HIR_STMT_ERROR_REACHED_CODEGEN: &str =
+        "HirStmtKind::Error reached codegen — sema should have stopped compilation";
+    pub const HIR_TYPE_ERROR_REACHED_CODEGEN: &str =
+        "HirType::Error reached codegen — sema should have stopped compilation";
+    pub const NO_ENCLOSING_FUNCTION: &str =
+        "no enclosing function (builder has no insertion block)";
+    pub const SELF_PARAM_MISSING: &str =
+        "super(...) called outside a method/ctor — current_this missing";
+    pub const ARGV_PARAM_MISSING: &str = "thunk missing argv parameter";
+
+    // ── Unsupported feature templates.
+
+    pub const UNSUPPORTED_TRY_CATCH: &str =
+        "try/catch — needs LLVM invoke/landingpad wiring (audit Phase F)";
+    pub const UNSUPPORTED_TRY_RESOURCES: &str =
+        "try-with-resources — RAII-style resource cleanup not yet lowered";
+    pub const UNSUPPORTED_UNSET: &str =
+        "unset statement (no defined runtime semantics)";
+    pub const UNSUPPORTED_NESTED_TYPE: &str =
+        "nested type declarations (class/struct in fn)";
+    pub const UNSUPPORTED_SAFE_FIELD: &str =
+        "`?.` safe field access — sema now produces a dedicated HIR variant but \
+         codegen null-guard lowering is a follow-up";
 }
 
 // Audit C4 / BUG-CG-17: `type_not_found_err(&axle_ast::Expression)`

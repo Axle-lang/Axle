@@ -20,7 +20,7 @@
 
 use super::HirCodegen;
 use crate::abi_resolver::AbiResolver;
-use crate::error::CodegenError;
+use crate::error::{internal_err, CodegenError};
 use crate::labels;
 use axle_common::abi::fn_name;
 use axle_hir::{BuiltinId, HirExpr, HirType};
@@ -64,9 +64,10 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let Some(which) = classify(id) else {
-        return Err(CodegenError::Internal {
-            message: format!("BuiltinId({}) not in BUILTIN_NAMES", id.0),
-        });
+        return Err(internal_err(format!(
+            "BuiltinId({}) not in BUILTIN_NAMES",
+            id.0
+        )));
     };
     match which {
         Builtin::Print => emit_print(cg, args, false),
@@ -87,12 +88,10 @@ fn emit_print<'ctx, 'hir>(
     append_newline: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if args.len() != 1 {
-        return Err(CodegenError::Internal {
-            message: format!(
-                "print/println expects exactly one argument, got {}",
-                args.len()
-            ),
-        });
+        return Err(internal_err(format!(
+            "print/println expects exactly one argument, got {}",
+            args.len()
+        )));
     }
     let value = cg.lower_expr(&args[0])?;
     let ty = &args[0].ty;
@@ -144,11 +143,7 @@ fn emit_print<'ctx, 'hir>(
             )?;
             ("%ld", fn_name::PRINTF_LD, as_int.into())
         }
-        _ => {
-            return Err(CodegenError::Internal {
-                message: format!("print: unsupported HIR type {:?}", ty),
-            })
-        }
+        _ => return Err(internal_err(format!("print: unsupported HIR type {:?}", ty))),
     };
     let fmt_ptr = intern_cstring(cg, fmt)?;
     let fn_val = declare_axle_printf(cg, sym, &[ptr_ty.into(), call_val.get_type().into()]);
@@ -238,11 +233,7 @@ fn system_signature<'ctx, 'hir>(
             void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i64_ty)], false)
         }
         s if s == fn_name::NOW => i64_ty.fn_type(&[], false),
-        other => {
-            return Err(CodegenError::Internal {
-                message: format!("no system signature for `{}`", other),
-            })
-        }
+        other => return Err(internal_err(format!("no system signature for `{}`", other))),
     })
 }
 

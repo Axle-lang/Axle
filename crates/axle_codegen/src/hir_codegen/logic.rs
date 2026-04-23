@@ -6,8 +6,8 @@
 //! incoming bools in `merge`.
 
 use super::HirCodegen;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use crate::error::CodegenError;
 use axle_hir::{HirExpr, LogicOp};
 use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
 
@@ -24,9 +24,7 @@ pub(super) fn logic<'ctx, 'hir>(
         .builder
         .get_insert_block()
         .and_then(|b| b.get_parent())
-        .ok_or_else(|| CodegenError::Internal {
-            message: "no enclosing function at logic op".into(),
-        })?;
+        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
 
     let rhs_block = cg.context.append_basic_block(function, labels::LL_LOGIC_RHS);
     let merge_block = cg.context.append_basic_block(function, labels::LL_LOGIC_MERGE);
@@ -44,14 +42,10 @@ pub(super) fn logic<'ctx, 'hir>(
     let lhs_block = cg.builder.get_insert_block().unwrap();
     match op {
         LogicOp::And => {
-            cg.builder
-                .build_conditional_branch(l, rhs_block, merge_block)
-                ?;
+            cg.builder.build_conditional_branch(l, rhs_block, merge_block)?;
         }
         LogicOp::Or => {
-            cg.builder
-                .build_conditional_branch(l, merge_block, rhs_block)
-                ?;
+            cg.builder.build_conditional_branch(l, merge_block, rhs_block)?;
         }
     }
 

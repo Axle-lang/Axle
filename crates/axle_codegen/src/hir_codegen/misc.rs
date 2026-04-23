@@ -10,7 +10,7 @@
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::HirCodegen;
 use crate::abi_resolver::AbiResolver;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_common::abi::fn_name;
 use axle_hir::HirExpr;
@@ -60,12 +60,10 @@ pub(super) fn free_stmt<'ctx, 'hir>(
     let arg = match v {
         inkwell::values::BasicValueEnum::PointerValue(p) => p,
         other => {
-            return Err(CodegenError::Internal {
-                message: format!(
-                    "free operand is not a pointer — got {:?}; sema should have rejected this",
-                    other.get_type()
-                ),
-            });
+            return Err(internal_err(format!(
+                "free operand is not a pointer — got {:?}; sema should have rejected this",
+                other.get_type()
+            )));
         }
     };
     RuntimeCall::new(cg, fn_name::FREE, RuntimeReturn::Void)
@@ -82,36 +80,33 @@ pub(super) fn super_call<'ctx, 'hir>(
     args: &[HirExpr],
 ) -> Result<(), CodegenError> {
     let Some(class_id) = cg.current_class else {
-        return Err(CodegenError::Unsupported {
-            feature: "super(...) outside of a class method (no enclosing class)".into(),
-        });
+        return Err(unsupported(
+            "super(...) outside of a class method (no enclosing class)",
+        ));
     };
     let Some(&Some(base_id)) = cg.class_bases.get(&class_id) else {
-        return Err(CodegenError::Unsupported {
-            feature: "super(...) in a class with no base".into(),
-        });
+        return Err(unsupported("super(...) in a class with no base"));
     };
     let Some(&ctor_idx) = cg.constructors.get(&base_id) else {
-        return Err(CodegenError::Unsupported {
-            feature: format!(
-                "super(...): base class TypeId({}) has no constructor",
-                base_id
-            ),
-        });
+        return Err(unsupported(format!(
+            "super(...): base class TypeId({}) has no constructor",
+            base_id
+        )));
     };
     let base_ctor = cg.functions[ctor_idx];
 
     // Resolve `self` — the first param of the enclosing function.
-    let self_param_id = cg.current_this.ok_or_else(|| CodegenError::Internal {
-        message: "super(...) called outside a method/ctor — current_this missing".into(),
-    })?;
-    let self_ptr =
-        cg.params
-            .get(&self_param_id)
-            .copied()
-            .ok_or_else(|| CodegenError::Internal {
-                message: format!("super(...): self ParamId({}) not bound", self_param_id),
-            })?;
+    let self_param_id = cg.current_this.ok_or_else(|| internal_err(msg::SELF_PARAM_MISSING))?;
+    let self_ptr = cg
+        .params
+        .get(&self_param_id)
+        .copied()
+        .ok_or_else(|| {
+            internal_err(format!(
+                "super(...): self ParamId({}) not bound",
+                self_param_id
+            ))
+        })?;
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
     let self_val = cg
         .builder

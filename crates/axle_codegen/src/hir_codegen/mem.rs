@@ -7,7 +7,7 @@
 //! responsibility.
 
 use super::HirCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirFieldInit, HirType, TypeId};
 use inkwell::types::BasicType;
@@ -27,9 +27,7 @@ pub(super) fn field<'ctx, 'hir>(
     let st = cg
         .type_mapper
         .user_type(origin.0)
-        .ok_or_else(|| CodegenError::Internal {
-            message: format!("struct layout for TypeId({}) missing", origin.0),
-        })?;
+        .ok_or_else(|| internal_err(msg::struct_layout_missing(origin)))?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
     let gep =
@@ -59,11 +57,7 @@ pub(super) fn index<'ctx, 'hir>(
             cg.builder.build_store(tmp, recv_val)?;
             tmp
         }
-        _ => {
-            return Err(CodegenError::Internal {
-                message: "Index receiver is not an array or pointer".into(),
-            })
-        }
+        _ => return Err(internal_err("Index receiver is not an array or pointer")),
     };
     let elem_ty = cg.type_mapper.map(result_ty)?;
     // For arrays we need a [0, i] GEP; for heap-owned element pointers a [i] GEP.
@@ -91,9 +85,7 @@ pub(super) fn struct_init<'ctx, 'hir>(
     let st = cg
         .type_mapper
         .user_type(ty.0)
-        .ok_or_else(|| CodegenError::Internal {
-            message: format!("struct layout for TypeId({}) missing", ty.0),
-        })?;
+        .ok_or_else(|| internal_err(msg::struct_layout_missing(ty)))?;
     let alloca = cg
         .builder
         .build_alloca(st.as_basic_type_enum(), labels::LL_STRUCT_INIT)

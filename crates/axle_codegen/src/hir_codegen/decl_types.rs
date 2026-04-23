@@ -14,7 +14,7 @@
 //!      sound.
 
 use super::HirCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use axle_hir::{HirProgram, HirTypeDef};
 use inkwell::types::BasicType;
 
@@ -35,9 +35,7 @@ pub(super) fn declare_all<'ctx, 'hir>(
                 let st = cg
                     .type_mapper
                     .user_type(id.0)
-                    .ok_or_else(|| CodegenError::Internal {
-                        message: format!("opaque struct for TypeId({}) not registered", id.0),
-                    })?;
+                    .ok_or_else(|| internal_err(msg::opaque_struct_missing("record", *id)))?;
                 let mut field_tys = Vec::with_capacity(fields.len());
                 for f in fields {
                     field_tys.push(cg.type_mapper.map(&f.ty)?);
@@ -55,9 +53,7 @@ pub(super) fn declare_all<'ctx, 'hir>(
                 let st = cg
                     .type_mapper
                     .user_type(id.0)
-                    .ok_or_else(|| CodegenError::Internal {
-                        message: format!("opaque struct for enum TypeId({}) missing", id.0),
-                    })?;
+                    .ok_or_else(|| internal_err(msg::opaque_struct_missing("enum", *id)))?;
                 st.set_body(&[cg.context.i32_type().as_basic_type_enum()], false);
             }
             HirTypeDef::Alias { target, .. } => {
@@ -67,9 +63,7 @@ pub(super) fn declare_all<'ctx, 'hir>(
                 let st = cg
                     .type_mapper
                     .user_type(id.0)
-                    .ok_or_else(|| CodegenError::Internal {
-                        message: format!("opaque struct for alias TypeId({}) missing", id.0),
-                    })?;
+                    .ok_or_else(|| internal_err(msg::opaque_struct_missing("alias", *id)))?;
                 let inner = cg.type_mapper.map(target)?;
                 st.set_body(&[inner], false);
             }

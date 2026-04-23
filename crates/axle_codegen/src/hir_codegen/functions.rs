@@ -10,7 +10,7 @@
 
 use super::stmt;
 use super::HirCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, CodegenError};
 use crate::labels::LL_ENTRY_BB;
 use axle_common::abi::fn_name;
 use axle_hir::{naming, HirFunction, HirParameter, HirType};
@@ -94,11 +94,9 @@ fn bind_parameters<'ctx, 'hir>(
     for (i, p) in params.iter().enumerate() {
         let llvm_ty = cg.type_mapper.map(&p.ty)?;
         let alloca = cg.builder.build_alloca(llvm_ty, &p.name)?;
-        let incoming = llvm_fn.get_nth_param(i as u32).ok_or_else(|| {
-            CodegenError::Internal {
-                message: format!("param index {} missing on LLVM function", i),
-            }
-        })?;
+        let incoming = llvm_fn
+            .get_nth_param(i as u32)
+            .ok_or_else(|| internal_err(format!("param index {} missing on LLVM function", i)))?;
         cg.builder.build_store(alloca, incoming)?;
         cg.params.insert(p.id.0, alloca);
     }

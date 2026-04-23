@@ -37,7 +37,7 @@ pub mod strings;
 pub mod synchronized;
 pub mod types;
 
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 use inkwell::context::Context;
@@ -283,11 +283,10 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         &self,
         id: axle_hir::FunctionId,
     ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
-        self.functions.get(id.0 as usize).copied().ok_or_else(|| {
-            CodegenError::Internal {
-                message: format!("FunctionId({}) not registered", id.0),
-            }
-        })
+        self.functions
+            .get(id.0 as usize)
+            .copied()
+            .ok_or_else(|| internal_err(format!("FunctionId({}) not registered", id.0)))
     }
 
     /// Resolve `(class TypeId, MethodId)` to its LLVM `FunctionValue`
@@ -304,25 +303,19 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             .types
             .iter()
             .find(|(id, _)| *id == class)
-            .ok_or_else(|| CodegenError::Internal {
-                message: format!("class TypeId({}) not found", class.0),
-            })?;
+            .ok_or_else(|| internal_err(format!("class TypeId({}) not found", class.0)))?;
         let methods = match def {
             axle_hir::HirTypeDef::Class { methods, .. } => methods,
-            _ => {
-                return Err(CodegenError::Internal {
-                    message: format!("TypeId({}) is not a class", class.0),
-                })
-            }
+            _ => return Err(internal_err(format!("TypeId({}) is not a class", class.0))),
         };
         let fn_id = methods
             .get(method.0 as usize)
             .copied()
-            .ok_or_else(|| CodegenError::Internal {
-                message: format!(
+            .ok_or_else(|| {
+                internal_err(format!(
                     "MethodId({}) out of range on class TypeId({})",
                     method.0, class.0
-                ),
+                ))
             })?;
         self.resolve_function(fn_id)
     }
@@ -336,9 +329,7 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         self.builder
             .get_insert_block()
             .and_then(|b| b.get_parent())
-            .ok_or_else(|| CodegenError::Internal {
-                message: "no enclosing function (builder has no insertion block)".into(),
-            })
+            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))
     }
 
     /// Idempotently declare a runtime function on the current module.

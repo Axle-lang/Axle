@@ -5,9 +5,22 @@
 //! known TODO, not a silent placeholder. Audit v5 Phase F / B-03.
 
 use super::HirCodegen;
-use crate::error::CodegenError;
+use crate::error::{unsupported, CodegenError};
 use axle_hir::HirExpr;
 use inkwell::values::BasicValueEnum;
+
+// ── Feature descriptions — centralised so renaming or rewording
+// a message happens in one place and the diagnostic text stays
+// consistent across tests that pattern-match on it. Audit X1.
+
+const FEATURE_RANGE: &str =
+    "range expression — Range<T> stdlib lowering not yet implemented";
+const FEATURE_ASYNC_BLOCK: &str =
+    "async block — closure conversion for async bodies not yet implemented";
+const FEATURE_IS_CHECK: &str =
+    "is-check (RTTI) — vtable lowering not yet implemented";
+const FEATURE_LAMBDA: &str =
+    "lambda — closure lowering not yet implemented";
 
 /// `a..b` / `a..=b` — B-03 fix. Previously produced a silent `i8 0`
 /// placeholder, which compiled to a no-op iteration. Now surfaces
@@ -19,9 +32,7 @@ pub(super) fn range_binary<'ctx, 'hir>(
     _lo: &HirExpr,
     _hi: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Err(CodegenError::Unsupported {
-        feature: "range expression — Range<T> stdlib lowering not yet implemented".into(),
-    })
+    Err(unsupported(FEATURE_RANGE))
 }
 
 /// `async { block }` — async blocks not yet lowered. The thread-based
@@ -33,9 +44,7 @@ pub(super) fn async_block<'ctx, 'hir>(
     _cg: &mut HirCodegen<'ctx, 'hir>,
     _block: &axle_hir::HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Err(CodegenError::Unsupported {
-        feature: "async block — closure conversion for async bodies not yet implemented".into(),
-    })
+    Err(unsupported(FEATURE_ASYNC_BLOCK))
 }
 
 /// `x is T` — RTTI not yet implemented. Returns `Unsupported` so
@@ -43,9 +52,7 @@ pub(super) fn async_block<'ctx, 'hir>(
 pub(super) fn type_check<'ctx, 'hir>(
     _cg: &HirCodegen<'ctx, 'hir>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Err(CodegenError::Unsupported {
-        feature: "is-check (RTTI) — vtable lowering not yet implemented".into(),
-    })
+    Err(unsupported(FEATURE_IS_CHECK))
 }
 
 /// `LambdaId` — real lambda lowering walks `HirProgram.lambdas[id]`
@@ -53,7 +60,5 @@ pub(super) fn type_check<'ctx, 'hir>(
 pub(super) fn lambda<'ctx, 'hir>(
     _cg: &HirCodegen<'ctx, 'hir>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Err(CodegenError::Unsupported {
-        feature: "lambda — closure lowering not yet implemented".into(),
-    })
+    Err(unsupported(FEATURE_LAMBDA))
 }

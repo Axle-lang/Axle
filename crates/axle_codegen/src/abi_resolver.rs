@@ -38,13 +38,11 @@ impl<'a> AbiResolver<'a> {
     /// populated custom metadata.
     pub fn resolve_internal(&self, role: InternalRole) -> Result<String, CodegenError> {
         let qn = self.meta.internal_functions.get(&role).ok_or_else(|| {
-            CodegenError::Internal {
-                message: format!(
-                    "no binding for {:?} in StdlibMetadata::internal_functions \
-                     — initialise HirCodegen with StdlibMetadata::with_defaults()",
-                    role
-                ),
-            }
+            crate::error::internal_err(format!(
+                "no binding for {:?} in StdlibMetadata::internal_functions \
+                 — initialise HirCodegen with StdlibMetadata::with_defaults()",
+                role
+            ))
         })?;
         if qn.module.is_empty() {
             Ok(qn.name.clone())

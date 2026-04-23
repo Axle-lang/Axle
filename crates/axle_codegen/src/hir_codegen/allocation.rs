@@ -12,7 +12,7 @@
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::HirCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::{HirExpr, TypeId};
@@ -107,9 +107,10 @@ fn stdlib_handle_new<'ctx, 'hir>(
     let (class_name, methods) = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
         Some(axle_hir::HirTypeDef::Class { name, methods, .. }) => (name.clone(), methods.clone()),
         _ => {
-            return Err(CodegenError::Internal {
-                message: format!("stdlib handle TypeId({}) is not a class", ty.0),
-            });
+            return Err(internal_err(format!(
+                "stdlib handle TypeId({}) is not a class",
+                ty.0
+            )));
         }
     };
     // `stdlib_class::register_synthetic_ctor` appends the ctor
@@ -127,11 +128,11 @@ fn stdlib_handle_new<'ctx, 'hir>(
                 .map(|f| f.name.ends_with("_new"))
                 .unwrap_or(false)
         })
-        .ok_or_else(|| CodegenError::Internal {
-            message: format!(
+        .ok_or_else(|| {
+            internal_err(format!(
                 "stdlib class `{}` has no `_new` ctor registered on its method list",
                 class_name
-            ),
+            ))
         })?;
     let fn_val = cg.resolve_function(new_fid)?;
 
@@ -145,9 +146,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
         .build_call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
     site.try_as_basic_value()
         .left()
-        .ok_or_else(|| CodegenError::Internal {
-            message: "stdlib handle `_new` must return an i32".into(),
-        })
+        .ok_or_else(|| internal_err("stdlib handle `_new` must return an i32"))
 }
 
 /// `stack Foo(args)` — stack slot via LLVM `alloca`.
@@ -185,9 +184,7 @@ fn resolve_struct_type<'ctx, 'hir>(
 ) -> Result<StructType<'ctx>, CodegenError> {
     cg.type_mapper
         .user_type(ty.0)
-        .ok_or_else(|| CodegenError::Internal {
-            message: format!("struct layout for TypeId({}) missing", ty.0),
-        })
+        .ok_or_else(|| internal_err(msg::struct_layout_missing(ty)))
 }
 
 /// Declare-or-reuse a runtime allocator that takes `i64 size` and
@@ -198,9 +195,9 @@ fn runtime_alloc<'ctx, 'hir>(
     runtime_sym: &str,
     label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let size = st.size_of().ok_or_else(|| CodegenError::Internal {
-        message: format!("cannot compute sizeof({:?}) for runtime alloc", st),
-    })?;
+    let size = st
+        .size_of()
+        .ok_or_else(|| internal_err(format!("cannot compute sizeof({:?}) for runtime alloc", st)))?;
     let i64_ty = cg.context.i64_type();
     let size_i64 =
         cg.builder
@@ -213,8 +210,8 @@ fn runtime_alloc<'ctx, 'hir>(
         .arg_int(size_i64)
         .build(label)?;
     let ptr = ret
-        .ok_or_else(|| CodegenError::Internal {
-            message: format!("runtime allocator `{}` returned void", runtime_sym),
+        .ok_or_else(|| {
+            internal_err(format!("runtime allocator `{}` returned void", runtime_sym))
         })?
         .into_pointer_value();
     cg.emit_memset_zero(ptr, st)?;

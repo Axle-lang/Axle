@@ -6,7 +6,7 @@
 
 use super::HirCodegen;
 use crate::labels;
-use crate::error::CodegenError;
+use crate::error::{internal_err, CodegenError};
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
@@ -75,16 +75,14 @@ pub(super) fn this_expr<'ctx, 'hir>(
     cg: &HirCodegen<'ctx, 'hir>,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let self_id = cg.current_this.ok_or_else(|| CodegenError::Internal {
-        message: "`this` used outside a method (no self parameter in current function)".into(),
+    let self_id = cg.current_this.ok_or_else(|| {
+        internal_err("`this` used outside a method (no self parameter in current function)")
     })?;
     let ptr = cg
         .params
         .get(&self_id)
         .copied()
-        .ok_or_else(|| CodegenError::Internal {
-            message: format!("`this` param id {} not found in params map", self_id),
-        })?;
+        .ok_or_else(|| internal_err(format!("`this` param id {} not found in params map", self_id)))?;
     let ty = cg.type_mapper.map(result_ty)?;
     cg.builder
         .build_load(ty, ptr, labels::LL_THIS_LOAD)

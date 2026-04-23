@@ -8,7 +8,7 @@
 //! builder never silently produces bad IR.
 
 use super::HirCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 use inkwell::values::BasicValueEnum;
@@ -52,13 +52,11 @@ pub(super) fn lower<'ctx, 'hir>(
                 .get(id.0 as usize)
                 .map(|g| g.name.clone())
                 .unwrap_or_else(|| format!("<GlobalId({})>", id.0));
-            Err(CodegenError::Unsupported {
-                feature: format!(
-                    "top-level globals are not yet emitted as LLVM module globals \
-                     (referenced: `{}`)",
-                    name
-                ),
-            })
+            Err(unsupported(format!(
+                "top-level globals are not yet emitted as LLVM module globals \
+                 (referenced: `{}`)",
+                name
+            )))
         }
 
         HirExprKind::ArithBinary(b) => super::ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty),
@@ -102,12 +100,7 @@ pub(super) fn lower<'ctx, 'hir>(
         // load), surface the feature as Unsupported instead of
         // silently dereferencing the receiver like the old shared
         // `Field` path did.
-        HirExprKind::SafeField(_) => Err(CodegenError::Unsupported {
-            feature:
-                "`?.` safe field access — sema now produces a dedicated HIR variant but \
-                 codegen null-guard lowering is a follow-up"
-                    .into(),
-        }),
+        HirExprKind::SafeField(_) => Err(unsupported(msg::UNSUPPORTED_SAFE_FIELD)),
         HirExprKind::Index(i) => {
             super::mem::index(cg, &i.receiver, &i.idx, &expr.ty)
         }
@@ -141,9 +134,7 @@ pub(super) fn lower<'ctx, 'hir>(
 
         HirExprKind::Lambda(_) => super::pending::lambda(cg),
 
-        HirExprKind::Error => Err(CodegenError::Internal {
-            message: "hir_codegen: HirExpr::Error reached codegen".into(),
-        }),
+        HirExprKind::Error => Err(internal_err(msg::HIR_ERROR_REACHED_CODEGEN)),
     }
 }
 
@@ -158,9 +149,10 @@ fn lower_int_literal<'ctx, 'hir>(
         HirType::I32 => cg.context.i32_type(),
         HirType::I64 => cg.context.i64_type(),
         other => {
-            return Err(CodegenError::Internal {
-                message: format!("IntLiteral with non-integer HirType: {:?}", other),
-            })
+            return Err(internal_err(format!(
+                "IntLiteral with non-integer HirType: {:?}",
+                other
+            )))
         }
     };
     Ok(int_ty.const_int(value as u64, true).into())
@@ -175,9 +167,10 @@ fn lower_float_literal<'ctx, 'hir>(
         HirType::F32 => cg.context.f32_type(),
         HirType::F64 => cg.context.f64_type(),
         other => {
-            return Err(CodegenError::Internal {
-                message: format!("FloatLiteral with non-float HirType: {:?}", other),
-            })
+            return Err(internal_err(format!(
+                "FloatLiteral with non-float HirType: {:?}",
+                other
+            )))
         }
     };
     Ok(float_ty.const_float(value).into())
@@ -193,14 +186,10 @@ fn lower_string_literal<'ctx, 'hir>(
     let s = cg
         .strings
         .get(id as usize)
-        .ok_or_else(|| CodegenError::Internal {
-            message: format!("string id {} out of range", id),
-        })?
+        .ok_or_else(|| internal_err(format!("string id {} out of range", id)))?
         .clone();
     let bytes = std::ffi::CString::new(s.as_bytes())
-        .map_err(|e| CodegenError::Internal {
-            message: format!("interior NUL in string literal: {}", e),
-        })?;
+        .map_err(|e| internal_err(format!("interior NUL in string literal: {}", e)))?;
     let name = labels::ll_string_global(id);
     let global = cg.builder.build_global_string_ptr(
         bytes.to_str().unwrap_or(""),
@@ -215,11 +204,11 @@ fn load_local<'ctx, 'hir>(
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let ptr = cg.locals.get(&id).copied().ok_or_else(|| {
-        CodegenError::Internal {
-            message: format!("hir_codegen: LocalId({}) not bound", id),
-        }
-    })?;
+    let ptr = cg
+        .locals
+        .get(&id)
+        .copied()
+        .ok_or_else(|| internal_err(format!("hir_codegen: LocalId({}) not bound", id)))?;
     let llvm_ty = cg.type_mapper.map(ty)?;
     Ok(cg.builder.build_load(llvm_ty, ptr, &labels::ll_load_local(id))?)
 }
@@ -229,11 +218,11 @@ fn load_param<'ctx, 'hir>(
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let ptr = cg.params.get(&id).copied().ok_or_else(|| {
-        CodegenError::Internal {
-            message: format!("hir_codegen: ParamId({}) not bound", id),
-        }
-    })?;
+    let ptr = cg
+        .params
+        .get(&id)
+        .copied()
+        .ok_or_else(|| internal_err(format!("hir_codegen: ParamId({}) not bound", id)))?;
     let llvm_ty = cg.type_mapper.map(ty)?;
     Ok(cg.builder.build_load(llvm_ty, ptr, &labels::ll_load_param(id))?)
 }

@@ -47,7 +47,7 @@
 //!   currently register-only.
 
 use super::HirCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
@@ -84,9 +84,7 @@ pub(super) fn spawn_expr<'ctx, 'hir>(
     )?;
     site.try_as_basic_value()
         .left()
-        .ok_or_else(|| CodegenError::Internal {
-            message: "axle_spawn_i64 must return an i64".into(),
-        })
+        .ok_or_else(|| internal_err("axle_spawn_i64 must return an i64"))
 }
 
 pub(super) fn await_expr<'ctx, 'hir>(
@@ -108,9 +106,7 @@ pub(super) fn await_expr<'ctx, 'hir>(
     let raw_i64 = site
         .try_as_basic_value()
         .left()
-        .ok_or_else(|| CodegenError::Internal {
-            message: "axle_await_i64 must return an i64".into(),
-        })?
+        .ok_or_else(|| internal_err("axle_await_i64 must return an i64"))?
         .into_int_value();
 
     narrow_i64_to_hir_type(cg, raw_i64, result_ty)
@@ -134,11 +130,9 @@ fn resolve_target<'a, 'ctx, 'hir>(
     let call = match &inner.kind {
         HirExprKind::Call(c) => c,
         _ => {
-            return Err(CodegenError::Unsupported {
-                feature:
-                    "spawn expression must be a direct function call — closure capture not yet implemented"
-                        .into(),
-            });
+            return Err(unsupported(
+                "spawn expression must be a direct function call — closure capture not yet implemented",
+            ));
         }
     };
     let fid = match call.target {
@@ -148,9 +142,9 @@ fn resolve_target<'a, 'ctx, 'hir>(
         | HirCallTarget::Builtin(_)
         | HirCallTarget::Lambda(_)
         | HirCallTarget::Import(_) => {
-            return Err(CodegenError::Unsupported {
-                feature: "spawn only supports top-level functions in this MVP".into(),
-            });
+            return Err(unsupported(
+                "spawn only supports top-level functions in this MVP",
+            ));
         }
     };
     let target_fn = cg.resolve_function(fid)?;
@@ -200,9 +194,9 @@ fn pack_args<'ctx, 'hir>(
     }
 
     let struct_ty = cg.context.struct_type(arg_llvm_tys, false);
-    let size_const = struct_ty.size_of().ok_or_else(|| CodegenError::Internal {
-        message: "spawn args struct has no computable size".into(),
-    })?;
+    let size_const = struct_ty
+        .size_of()
+        .ok_or_else(|| internal_err("spawn args struct has no computable size"))?;
 
     // Best-effort compile-time size for symmetric free on the thunk
     // side. If the sum overflows i64, fall back to the raw LLVM size
@@ -223,9 +217,7 @@ fn pack_args<'ctx, 'hir>(
         .build_call(alloc_fn, &[size_const.into()], labels::LL_SPAWN_ARGS_ALLOC)?
         .try_as_basic_value()
         .left()
-        .ok_or_else(|| CodegenError::Internal {
-            message: "axle_raw_alloc must return a pointer".into(),
-        })?
+        .ok_or_else(|| internal_err("axle_raw_alloc must return a pointer"))?
         .into_pointer_value();
 
     for (i, value) in evaluated.iter().enumerate() {
@@ -264,9 +256,7 @@ fn build_thunk<'ctx, 'hir>(
 
     let args_ptr = thunk
         .get_nth_param(0)
-        .ok_or_else(|| CodegenError::Internal {
-            message: "thunk missing argv parameter".into(),
-        })?
+        .ok_or_else(|| internal_err(msg::ARGV_PARAM_MISSING))?
         .into_pointer_value();
 
     // Unpack each argument from the heap struct.
@@ -369,9 +359,10 @@ fn widen_call_result_to_i64<'ctx, 'hir>(
         | (Some(BasicValueEnum::PointerValue(v)), HirType::String) => Ok(cg
             .builder
             .build_ptr_to_int(v, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?),
-        _ => Err(CodegenError::Unsupported {
-            feature: format!("spawn return type not yet supported: {:?}", fut_ty),
-        }),
+        _ => Err(unsupported(format!(
+            "spawn return type not yet supported: {:?}",
+            fut_ty
+        ))),
     }
 }
 
@@ -432,8 +423,6 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
                 labels::LL_AWAIT_I64_TO_PTR,
             )?
             .into()),
-        other => Err(CodegenError::Unsupported {
-            feature: format!("await cannot yet produce {:?}", other),
-        }),
+        other => Err(unsupported(format!("await cannot yet produce {:?}", other))),
     }
 }

@@ -7,7 +7,7 @@
 //! conventions so the two paths are binary-compatible when they
 //! overlap.
 
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use axle_hir::{ArraySize, FunctionSig, HirType};
 use inkwell::context::Context;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
@@ -77,11 +77,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
                 }
                 match self.user_types.get(&id.0) {
                     Some(st) => st.as_basic_type_enum(),
-                    None => {
-                        return Err(CodegenError::Internal {
-                            message: format!("unresolved user type TypeId({})", id.0),
-                        });
-                    }
+                    None => return Err(internal_err(msg::unresolved_user_type(*id))),
                 }
             }
             Array { elem, size } => {
@@ -119,11 +115,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // an `Error` placeholder. Surface as an internal error so
             // the test suite catches any leak.
             Error => {
-                return Err(CodegenError::Internal {
-                    message:
-                        "HirType::Error reached codegen — sema should have stopped compilation"
-                            .into(),
-                });
+                return Err(internal_err(msg::HIR_TYPE_ERROR_REACHED_CODEGEN));
             }
         };
         Ok(out)

@@ -4,8 +4,8 @@
 //! diamonds with a phi at the merge.
 
 use super::HirCodegen;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use crate::error::CodegenError;
 use axle_hir::{HirBlock, HirExpr, HirType};
 use inkwell::values::{BasicValue, BasicValueEnum};
 
@@ -41,9 +41,7 @@ fn diamond<'ctx, 'hir>(
         .builder
         .get_insert_block()
         .and_then(|b| b.get_parent())
-        .ok_or_else(|| CodegenError::Internal {
-            message: "no enclosing function for if-expr".into(),
-        })?;
+        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     let c = cg.lower_expr(cond)?.into_int_value();
     let then_bb = cg.context.append_basic_block(function, labels::LL_IFX_THEN);
     let else_bb = cg.context.append_basic_block(function, labels::LL_IFX_ELSE);

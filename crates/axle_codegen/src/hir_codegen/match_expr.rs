@@ -6,7 +6,7 @@
 //! variant / range / or pattern "never match".
 
 use super::HirCodegen;
-use crate::error::CodegenError;
+use crate::error::{unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirPattern, HirType};
 use inkwell::values::{BasicValueEnum, IntValue};
@@ -91,8 +91,8 @@ fn pattern_matches<'ctx, 'hir>(
                 .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
                 .map_err(Into::into)
         }
-        HirPattern::Unsupported(what) => Err(CodegenError::Unsupported {
-            feature: format!("match arm pattern — {}", what),
-        }),
+        HirPattern::Unsupported(what) => {
+            Err(unsupported(format!("match arm pattern — {}", what)))
+        }
     }
 }

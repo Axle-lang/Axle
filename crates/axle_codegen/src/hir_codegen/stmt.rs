@@ -6,9 +6,9 @@
 
 use super::expr;
 use super::HirCodegen;
-use crate::labels;
 use super::LoopContext;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
 
 pub(super) fn lower_block<'ctx, 'hir>(
@@ -97,9 +97,7 @@ pub(super) fn lower<'ctx, 'hir>(
         HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { try_block, catches }) => {
             super::exceptions::try_catch_stmt(cg, try_block, catches)
         }
-        HirStmtKind::TryResources(_) => Err(CodegenError::Unsupported {
-            feature: "try-with-resources — RAII-style resource cleanup not yet lowered".into(),
-        }),
+        HirStmtKind::TryResources(_) => Err(unsupported(msg::UNSUPPORTED_TRY_RESOURCES)),
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, body }) => {
             super::synchronized::synchronized_stmt(cg, lock.as_ref(), body)
         }
@@ -116,9 +114,7 @@ pub(super) fn lower<'ctx, 'hir>(
         HirStmtKind::SuperCall(axle_hir::HirSuperCall { args }) => {
             super::misc::super_call(cg, args)
         }
-        HirStmtKind::Unset(_) => Err(CodegenError::Unsupported {
-            feature: "unset statement (no defined runtime semantics)".into(),
-        }),
+        HirStmtKind::Unset(_) => Err(unsupported(msg::UNSUPPORTED_UNSET)),
         HirStmtKind::NestedItem(item) => match item {
             // Nested functions are lifted to the top of
             // `HirProgram.functions` during HIR construction — the
@@ -126,14 +122,9 @@ pub(super) fn lower<'ctx, 'hir>(
             // function walk, so the nest-point marker is a no-op
             // for codegen purposes.
             axle_hir::NestedItemRef::Function(_) => Ok(()),
-            axle_hir::NestedItemRef::Type(_) => Err(CodegenError::Unsupported {
-                feature: "nested type declarations (class/struct in fn)".into(),
-            }),
+            axle_hir::NestedItemRef::Type(_) => Err(unsupported(msg::UNSUPPORTED_NESTED_TYPE)),
         },
-        HirStmtKind::Error => Err(CodegenError::Internal {
-            message: "HirStmtKind::Error reached codegen — sema should have stopped compilation"
-                .into(),
-        }),
+        HirStmtKind::Error => Err(internal_err(msg::HIR_STMT_ERROR_REACHED_CODEGEN)),
     }
 }
 
@@ -350,17 +341,21 @@ fn then_is_dead<'ctx, 'hir>(
 }
 
 fn lower_break(cg: &mut HirCodegen) -> Result<(), CodegenError> {
-    let target = cg.loop_stack.last().copied().ok_or_else(|| CodegenError::Internal {
-        message: "break outside loop".into(),
-    })?;
+    let target = cg
+        .loop_stack
+        .last()
+        .copied()
+        .ok_or_else(|| internal_err("break outside loop"))?;
     cg.builder.build_unconditional_branch(target.break_block)?;
     Ok(())
 }
 
 fn lower_continue<'ctx, 'hir>(cg: &mut HirCodegen<'ctx, 'hir>) -> Result<(), CodegenError> {
-    let target = cg.loop_stack.last().copied().ok_or_else(|| CodegenError::Internal {
-        message: "continue outside loop".into(),
-    })?;
+    let target = cg
+        .loop_stack
+        .last()
+        .copied()
+        .ok_or_else(|| internal_err("continue outside loop"))?;
     cg.builder.build_unconditional_branch(target.continue_block)?;
     Ok(())
 }
