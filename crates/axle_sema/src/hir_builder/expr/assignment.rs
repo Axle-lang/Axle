@@ -11,6 +11,8 @@
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
 use super::lvalue;
+use crate::assignability::{is_assignable, AssignContext};
+use crate::error::SemanticError;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
@@ -27,8 +29,22 @@ pub fn assign(
 ) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
     let rhs = convert_expression(ctx, value);
-    let ty = rhs.ty.clone();
-    ctx.make_expr(span, ty, HirExprKind::Assign(HirAssignExpr {
+    // Audit D2 / BUG-SEMA-04: the expression type of an assignment is
+    // the *target* type, not the RHS. `int_field = 42` where
+    // `int_field: i64` must surface as `i64`, not the `i32` of the
+    // literal. Same helper `lvalue_type` inc_dec now consumes.
+    let lv_ty = lvalue_type(ctx, &lv);
+    if !is_assignable(&rhs.ty, &lv_ty, AssignContext::VariableInit) {
+        ctx.err(SemanticError::type_mismatch(
+            format!(
+                "Cannot assign {} to a slot of type {}",
+                ctx.pretty_type(&rhs.ty),
+                ctx.pretty_type(&lv_ty)
+            ),
+            span,
+        ));
+    }
+    ctx.make_expr(span, lv_ty, HirExprKind::Assign(HirAssignExpr {
         target: lv,
         value: Box::new(rhs),
     }))
@@ -45,7 +61,9 @@ pub fn compound(
     let rhs = convert_expression(ctx, value);
 
     if let Some(arith) = classify_arith(op) {
-        let ty = rhs.ty.clone();
+        // Same target-type rule as plain `assign` — `x += y`
+        // reports `x`'s type, not `y`'s.
+        let ty = lvalue_type(ctx, &lv);
         return ctx.make_expr(span, ty, HirExprKind::Compound(HirCompoundExpr {
             op: arith,
             target: lv,
@@ -58,7 +76,7 @@ pub fn compound(
         // the target read as an expression. We need an `HirExpr`
         // version of the target; re-convert by hand.
         let target_expr = convert_expression(ctx, target);
-        let ty = target_expr.ty.clone();
+        let ty = lvalue_type(ctx, &lv);
         let bit_binop = ctx.make_expr(span, ty.clone(), HirExprKind::BitBinary(HirBitBinary {
             op: bit,
             lhs: Box::new(target_expr),
