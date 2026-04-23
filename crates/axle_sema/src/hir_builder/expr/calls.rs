@@ -167,24 +167,43 @@ fn resolve_return_type(ctx: &SemaCtx, target: &HirCallTarget) -> HirType {
         // fall back to the live `program.functions` table for callees
         // the pre-pass didn't see. Lets forward references resolve to
         // their real return type instead of the `Unit` placeholder.
-        HirCallTarget::Function(id) => ctx
+        HirCallTarget::Function(id) => fn_return_type(ctx, *id),
+        // Audit D9 / BUG-SEMA-20: the old arm returned `Unit` for
+        // every Method target — `method_call` then duplicated the
+        // lookup logic locally. Route through the same
+        // `fn_return_type` helper by walking the class's method
+        // table to find the backing FunctionId.
+        HirCallTarget::Method { class, method } => ctx
             .naming
-            .fn_return_types
-            .get(id)
-            .cloned()
-            .or_else(|| {
-                ctx.program
-                    .functions
-                    .get(id.0 as usize)
-                    .map(|f| f.return_type.clone())
-            })
+            .method_tables
+            .get(class)
+            .and_then(|table| table.values().find(|entry| entry.method == *method))
+            .map(|entry| fn_return_type(ctx, entry.function))
             .unwrap_or(HirType::Unit),
-        HirCallTarget::Method { method: _, class: _ } => HirType::Unit,
         HirCallTarget::Builtin(_) => HirType::Unit,
         HirCallTarget::Constructor(ty_id) => HirType::User(*ty_id),
         HirCallTarget::Lambda(_) => HirType::Unit,
         HirCallTarget::Import(_) => HirType::Unit,
     }
+}
+
+/// Look up a function's declared return type by [`FunctionId`]. Checks
+/// the pre-registered signature table first (populated by
+/// `preregister_signatures`), then falls back to the live
+/// `program.functions` entry. Falls back to `Unit` when both miss —
+/// the caller is expected to have already diagnosed the situation.
+fn fn_return_type(ctx: &SemaCtx, id: FunctionId) -> HirType {
+    ctx.naming
+        .fn_return_types
+        .get(&id)
+        .cloned()
+        .or_else(|| {
+            ctx.program
+                .functions
+                .get(id.0 as usize)
+                .map(|f| f.return_type.clone())
+        })
+        .unwrap_or(HirType::Unit)
 }
 
 pub fn method_call(
