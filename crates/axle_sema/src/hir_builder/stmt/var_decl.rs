@@ -101,6 +101,7 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::super::scope::SymbolKind;
     use axle_ast::declaration::Mutability;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::types::AxleType;

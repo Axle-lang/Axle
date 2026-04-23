@@ -134,14 +134,28 @@ fn lower_branch<'ctx, 'hir>(
     Ok((Some(val), exit))
 }
 
-/// `Block(HirBlock)` as an expression — walks the stmts, evaluates
-/// the trailing `result`, returns it. A block without a trailing
-/// expression evaluates to `Unit` (`i8 0`).
+/// `Block(HirBlock)` as an expression — walks the stmts and returns
+/// the trailing `result` value. A block without a trailing expression
+/// evaluates to `Unit` (`i8 0`).
+///
+/// Important: `super::stmt::lower_block` already evaluates `block.result`
+/// for its side effects on the statement path (function bodies, if-stmt
+/// branches, loop bodies) where the value is discarded. In expression
+/// position we own the result, so we lower the stmts on our own and
+/// evaluate `result` once.
 pub(super) fn block_expr<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     block: &HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    super::stmt::lower_block(cg, block)?;
+    for stmt in &block.stmts {
+        super::stmt::lower(cg, stmt)?;
+        if cg.current_block_is_terminated() {
+            // Early terminator (inner `return` / `throw` / `break`).
+            // Merge value is unreachable; hand back a zero of Unit so
+            // callers in a phi slot still have something to store.
+            return Ok(cg.unit_placeholder());
+        }
+    }
     match &block.result {
         Some(r) => cg.lower_expr(r),
         None => Ok(cg.unit_placeholder()),

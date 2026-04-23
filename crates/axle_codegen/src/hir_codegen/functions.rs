@@ -69,8 +69,44 @@ pub(super) fn emit_body<'ctx, 'hir>(
     // (audit V4 §18 Phase H.1).
     cg.defer_stack.push(Vec::new());
 
-    // Lower the body.
-    let body_result = stmt::lower_block(cg, &f.body);
+    // Lower the body. Note: `lower_block` walks stmts AND evaluates
+    // `block.result` for side effect — fine for function bodies whose
+    // source already used explicit `return`. For an implicit-return
+    // body (`fn f() : i32 { 1 + 1 }` — audit D4 lifts that tail into
+    // `block.result`), `lower_block` discards the value; we route it
+    // into an actual `ret` below before the default-terminator path
+    // runs.
+    let body_result = {
+        let tail_is_return =
+            f.body.result.is_some() && !matches!(effective_return_type(f), HirType::Unit);
+        if tail_is_return {
+            // Walk stmts manually so we can lower the tail as a return.
+            let mut walk_err = Ok(());
+            for s in &f.body.stmts {
+                if let Err(e) = stmt::lower(cg, s) {
+                    walk_err = Err(e);
+                    break;
+                }
+                if cg.current_block_is_terminated() {
+                    break;
+                }
+            }
+            if walk_err.is_ok() && !cg.current_block_is_terminated() {
+                if let Some(tail) = &f.body.result {
+                    match cg.lower_expr(tail) {
+                        Ok(v) => {
+                            cg.flush_pending_defers()?;
+                            cg.builder.build_return(Some(&v))?;
+                        }
+                        Err(e) => walk_err = Err(e),
+                    }
+                }
+            }
+            walk_err
+        } else {
+            stmt::lower_block(cg, &f.body)
+        }
+    };
 
     // Insert a fallback terminator if the body didn't branch/return.
     if body_result.is_ok() && !cg.current_block_is_terminated() {

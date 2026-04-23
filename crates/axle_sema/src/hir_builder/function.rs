@@ -45,11 +45,7 @@ pub(super) fn lower_param(ctx: &mut SemaCtx, p: &Parameter) -> HirParameter {
     // so param collisions share a code with other "same name twice"
     // errors.
     if ctx.scope.has_in_top_frame(&p.name) {
-        ctx.err(crate::error::SemanticError::new(
-            crate::error::ErrorCode::E0003,
-            format!("Duplicate parameter name '{}'", p.name),
-            p.span,
-        ));
+        ctx.err(crate::error::SemanticError::duplicate_parameter(&p.name, p.span));
     }
     // A parameter is writable only when declared `mut<T>` — the
     // other ownership kinds (Borrowed / Owned / Shared) are

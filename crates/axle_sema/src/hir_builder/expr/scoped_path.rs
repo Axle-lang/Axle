@@ -12,7 +12,7 @@ use super::super::ctx::SemaCtx;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirType};
 
 pub fn check(
     ctx: &mut SemaCtx,
