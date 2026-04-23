@@ -85,7 +85,9 @@ pub(super) fn lower<'ctx, 'hir>(
         HirExprKind::TupleInit(elems) => super::aggregates::tuple_init(cg, elems, &expr.ty),
         HirExprKind::ArrayInit(elems) => super::aggregates::array_init(cg, elems, &expr.ty),
         HirExprKind::This => super::aggregates::this_expr(cg, &expr.ty),
-        HirExprKind::ScopedPath { .. } => super::aggregates::scoped_path(cg),
+        HirExprKind::ScopedPath { namespace, name } => {
+            super::aggregates::scoped_path(cg, *namespace, name)
+        }
 
         HirExprKind::Field(f) => {
             super::mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty)

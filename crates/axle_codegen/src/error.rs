@@ -325,6 +325,26 @@ pub mod msg {
         format!("FloatLiteral with non-float HirType: {:?}", ty)
     }
 
+    /// Scoped path references a namespace that isn't an `enum` HIR
+    /// type — BUG-CG-01 / E1. Associated-constant lowering is a
+    /// follow-up.
+    pub fn scoped_path_not_enum(id: TypeId) -> String {
+        format!(
+            "ScopedPath namespace TypeId({}) is not an enum (only enum \
+             variants are supported as scoped paths)",
+            id.0
+        )
+    }
+
+    /// Scoped path with a variant name that isn't in the enum's
+    /// variants list — sema should have rejected this.
+    pub fn scoped_path_unknown_variant(name: &str, id: TypeId) -> String {
+        format!(
+            "ScopedPath variant `{}` not found on enum TypeId({})",
+            name, id.0
+        )
+    }
+
     // ── Internal invariant violations — phrasing shared across sites.
 
     pub const HIR_ERROR_REACHED_CODEGEN: &str =
