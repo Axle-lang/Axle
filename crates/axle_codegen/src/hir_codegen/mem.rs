@@ -39,7 +39,20 @@ pub(super) fn field<'ctx, 'hir>(
         .map_err(Into::into)
 }
 
-/// `arr[i]` — peel pointer if the receiver is heap-owned, then GEP.
+/// `arr[i]` — pick the GEP shape from `receiver.ty`.
+///
+/// Audit §16 / BUG-CG-04: the old implementation tried a `[0, i]`
+/// GEP first with the *element* type as the source and fell back to
+/// `[i]` on error. A `[0, i]` GEP with a scalar source type is
+/// malformed LLVM, and inkwell's builder doesn't catch every shape
+/// mismatch — some versions would silently emit bytes at the wrong
+/// offset. We now dispatch on the HIR receiver type:
+///
+/// * Receiver is an `Array<T, N>` (or any pointer wrapper around one)
+///   → GEP `[0, i]` with source type `[N x T]`.
+/// * Receiver is any other pointer wrapper (typically
+///   `HeapOwned<T>` returned by `malloc<T>(count)`) → GEP `[i]` with
+///   source type `T`.
 pub(super) fn index<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
@@ -51,7 +64,6 @@ pub(super) fn index<'ctx, 'hir>(
     let ptr: PointerValue<'ctx> = match recv_val {
         BasicValueEnum::PointerValue(p) => p,
         BasicValueEnum::ArrayValue(_) => {
-            // Spill to memory to index.
             let ty = recv_val.get_type();
             let tmp = cg.builder.build_alloca(ty, labels::LL_ARR_TMP)?;
             cg.builder.build_store(tmp, recv_val)?;
@@ -60,19 +72,36 @@ pub(super) fn index<'ctx, 'hir>(
         _ => return Err(internal_err("Index receiver is not an array or pointer")),
     };
     let elem_ty = cg.type_mapper.map(result_ty)?;
-    // For arrays we need a [0, i] GEP; for heap-owned element pointers a [i] GEP.
     let gep = unsafe {
-        let zero = cg.const_i32_zero();
-        cg.builder
-            .build_in_bounds_gep(elem_ty, ptr, &[zero, idx_val], labels::LL_INDEX_GEP)
-            .or_else(|_| {
-                cg.builder
-                    .build_in_bounds_gep(elem_ty, ptr, &[idx_val], labels::LL_INDEX_GEP)
-            })?
+        if let Some(arr_hir) = peel_to_array(&receiver.ty) {
+            let arr_llvm = cg.type_mapper.map(arr_hir)?;
+            let zero = cg.const_i32_zero();
+            cg.builder
+                .build_in_bounds_gep(arr_llvm, ptr, &[zero, idx_val], labels::LL_INDEX_GEP)?
+        } else {
+            cg.builder
+                .build_in_bounds_gep(elem_ty, ptr, &[idx_val], labels::LL_INDEX_GEP)?
+        }
     };
     cg.builder
         .build_load(elem_ty, gep, labels::LL_IDX_LOAD)
         .map_err(Into::into)
+}
+
+/// Peel through pointer/borrow wrappers and return the innermost
+/// `HirType::Array {...}` when present. Indexing a pointer-to-array
+/// needs a `[0, i]` GEP on the array source; indexing a pointer-to-
+/// element-T (what `malloc<T>(count)` returns) needs `[i]` on T.
+fn peel_to_array(ty: &HirType) -> Option<&HirType> {
+    match ty {
+        HirType::Array { .. } => Some(ty),
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::Nullable(inner) => peel_to_array(inner),
+        HirType::ArenaRef(inner, _) => peel_to_array(inner),
+        _ => None,
+    }
 }
 
 /// `StructName { field: value, ... }` — allocate, populate in
@@ -372,6 +401,64 @@ mod tests {
         assert!(
             !ir.contains("alloca"),
             "malloc<T>(count) must not stack-alloca — IR was:\n{}",
+            ir,
+        );
+    }
+
+    /// Audit §16 / BUG-CG-04 regression: indexing an `Array<T, N>`
+    /// must emit a two-index GEP `[0, i]` on the array type as the
+    /// source, not `[0, i]` on a scalar — the old try-shape-else-
+    /// try-other-shape path was type-unsafe.
+    #[test]
+    fn index_array_uses_two_index_gep() {
+        use axle_hir::{ArraySize, HirIndexExpr};
+        let arr_ty = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(4),
+        };
+        let arr_init = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            arr_ty.clone(),
+            HirExprKind::ArrayInit(vec![int(10), int(20), int(30), int(40)]),
+        );
+        let ix = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(arr_init),
+                idx: Box::new(int(2)),
+            }),
+        );
+        let f = HirFunction {
+            id: FunctionId::new(0),
+            name: "g".into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(ix)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        let ir = module.print_to_string().to_string();
+        // The two-index GEP must appear against a `[N x T]` source.
+        assert!(
+            ir.contains("getelementptr inbounds [4 x i32]"),
+            "Array index must GEP through the [N x T] source type — IR was:\n{}",
             ir,
         );
     }
