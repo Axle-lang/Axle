@@ -362,6 +362,56 @@ fn register_methods(
     method_ids
 }
 
+/// Lower the parameters of a stdlib method export into `HirParameter`s.
+///
+/// The first slot is always the receiver — the stdlib's precompiled
+/// HIR already includes `self` there, so we don't prepend another
+/// one or arity checks on the user side would surface as
+/// "expected N+1, found N". We override the receiver's type to the
+/// plain `User(class_id)` form (bypassing whatever shape the
+/// metadata stored — `HeapOwned(User(_))` for regular classes) so
+/// the `type_mapper` lowers it to LLVM `i32` for handle-based
+/// classes, matching the native FFI's `_method(handle, …)` shape.
+///
+/// Audit BUG-SEMA-21: the caller owns `class_id` and threads it in
+/// as a parameter. The old `types_by_name.get(...).unwrap_or_else(||
+/// TypeId::new(0))` sentinel lookup is gone.
+///
+/// Coherence S3-006 / P-4.2 extracted this out of
+/// [`synthesise_native_fn`] so the parent function stays under the
+/// 40-line mark.
+fn make_native_params(
+    ctx: &mut SemaCtx,
+    class_id: TypeId,
+    export: &HirFunctionExport,
+    span: Span,
+) -> Vec<HirParameter> {
+    let mut params: Vec<HirParameter> = Vec::with_capacity(export.params.len());
+    for (i, p_ty) in export.params.iter().enumerate() {
+        let (name, ownership, ty) = if i == 0 {
+            (
+                axle_hir::naming::SELF_PARAM_NAME.to_string(),
+                axle_ast::OwnershipKind::Borrowed,
+                HirType::User(class_id),
+            )
+        } else {
+            (
+                format!("arg{}", i - 1),
+                axle_ast::OwnershipKind::default(),
+                lower_type_ref(ctx, p_ty),
+            )
+        };
+        params.push(HirParameter {
+            id: ctx.alloc_param_id(),
+            name,
+            ownership,
+            ty,
+            span,
+        });
+    }
+    params
+}
+
 /// Synthesise a native HIR function mirroring a stdlib method.
 /// The `name` field carries the FFI-mangled symbol so codegen's
 /// `functions::declare_llvm_signature` emits the extern decl the
@@ -387,48 +437,7 @@ fn synthesise_native_fn(
     // LLVM symbol the bitcode actually exports.
     let ffi_symbol =
         axle_common::abi::stdlib_symbol::mangle_method(module_path, class_name, method_name);
-
-    // The stdlib's precompiled HIR already includes `self` as the
-    // first parameter of every class method export — don't add
-    // another one here or arity checks on the user side surface
-    // "expected N+1, found N". The first slot is always the
-    // receiver; subsequent slots are the method's declared args.
-    //
-    // Override the receiver's type to plain `User(class_id)`
-    // (bypassing whatever shape the stdlib metadata stored, which is
-    // `HeapOwned(User(_))` for methods of a regular class). The
-    // `type_mapper` lowers `User(id)` of a `stdlib_handle_classes`
-    // member to LLVM i32, matching the native FFI expectation that
-    // `_method(handle, ...)` takes `handle: i32`.
-    //
-    // Audit BUG-SEMA-21: the caller owns the `TypeId` and threads it
-    // in as a parameter instead of the old
-    // `types_by_name.get(...).unwrap_or_else(|| TypeId::new(0))`
-    // sentinel lookup.
-    let mut params: Vec<HirParameter> = Vec::with_capacity(export.params.len());
-    for (i, p_ty) in export.params.iter().enumerate() {
-        let (name, ownership, ty) = if i == 0 {
-            (
-                axle_hir::naming::SELF_PARAM_NAME.to_string(),
-                axle_ast::OwnershipKind::Borrowed,
-                HirType::User(class_id),
-            )
-        } else {
-            (
-                format!("arg{}", i - 1),
-                axle_ast::OwnershipKind::default(),
-                lower_type_ref(ctx, p_ty),
-            )
-        };
-        params.push(HirParameter {
-            id: ctx.alloc_param_id(),
-            name,
-            ownership,
-            ty,
-            span,
-        });
-    }
-
+    let params = make_native_params(ctx, class_id, export, span);
     let return_type = lower_type_ref(ctx, &export.return_type);
 
     let body = HirBlock::empty(span);
