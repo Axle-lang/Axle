@@ -41,6 +41,6 @@ fn mutex_call<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     RuntimeCall::new(cg, sym, RuntimeReturn::Void)
         .arg_ptr(lock_ptr)
-        .build("sync.call")?;
+        .build(labels::LL_SYNC_CALL)?;
     Ok(())
 }

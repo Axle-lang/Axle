@@ -6,9 +6,9 @@
 
 use super::HirCodegen;
 use crate::error::CodegenError;
+use crate::labels;
 use axle_hir::{CastKind, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
-
 
 pub(super) fn lower<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
@@ -21,24 +21,39 @@ pub(super) fn lower<'ctx, 'hir>(
     let b = &cg.builder;
     let out: BasicValueEnum<'ctx> = match kind {
         CastKind::IntWidening => b
-            .build_int_s_extend(v.into_int_value(), target_ty.into_int_type(), "sext")
-            ?
+            .build_int_s_extend(
+                v.into_int_value(),
+                target_ty.into_int_type(),
+                labels::LL_SEXT,
+            )?
             .into(),
         CastKind::IntTruncation => b
-            .build_int_truncate(v.into_int_value(), target_ty.into_int_type(), "trunc")
-            ?
+            .build_int_truncate(
+                v.into_int_value(),
+                target_ty.into_int_type(),
+                labels::LL_TRUNC,
+            )?
             .into(),
         CastKind::IntToFloat => b
-            .build_signed_int_to_float(v.into_int_value(), target_ty.into_float_type(), "sitofp")
-            ?
+            .build_signed_int_to_float(
+                v.into_int_value(),
+                target_ty.into_float_type(),
+                labels::LL_SITOFP,
+            )?
             .into(),
         CastKind::FloatToInt => b
-            .build_float_to_signed_int(v.into_float_value(), target_ty.into_int_type(), "fptosi")
-            ?
+            .build_float_to_signed_int(
+                v.into_float_value(),
+                target_ty.into_int_type(),
+                labels::LL_FPTOSI,
+            )?
             .into(),
         CastKind::FloatWidening => b
-            .build_float_ext(v.into_float_value(), target_ty.into_float_type(), "fpext")
-            ?
+            .build_float_ext(
+                v.into_float_value(),
+                target_ty.into_float_type(),
+                labels::LL_FPEXT,
+            )?
             .into(),
         // Reinterpret and up/downcast boil down to a bitcast for
         // same-width values or a pass-through for pointers — LLVM
@@ -47,9 +62,9 @@ pub(super) fn lower<'ctx, 'hir>(
         // reinterpret we bitcast explicitly.
         CastKind::Reinterpret => match (v, target_ty) {
             (BasicValueEnum::IntValue(_), inkwell::types::BasicTypeEnum::IntType(_))
-            | (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => b
-                .build_bit_cast(v, target_ty, "bitcast")
-                ?,
+            | (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => {
+                b.build_bit_cast(v, target_ty, labels::LL_BITCAST)?
+            }
             _ => v,
         },
         CastKind::Upcast | CastKind::Downcast => v,
@@ -91,10 +106,7 @@ mod tests {
             params: vec![],
             return_type: HirType::I64,
             body: HirBlock::new(
-                vec![HirStmt::new(
-                    HirStmtKind::Return(Some(cast)),
-                    Span::dummy(),
-                )],
+                vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
                 Span::dummy(),
             ),
             throws: vec![],
@@ -106,6 +118,9 @@ mod tests {
         let mut hir = HirProgram::new();
         hir.push_function(f);
         let ctx = Context::create();
-        compile_hir_to_module(&hir, &ctx, "t").unwrap().verify().unwrap();
+        compile_hir_to_module(&hir, &ctx, "t")
+            .unwrap()
+            .verify()
+            .unwrap();
     }
 }

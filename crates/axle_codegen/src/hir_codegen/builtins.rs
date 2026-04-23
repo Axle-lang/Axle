@@ -20,14 +20,13 @@
 
 use super::HirCodegen;
 use crate::abi_resolver::AbiResolver;
-use crate::labels;
 use crate::error::CodegenError;
+use crate::labels;
 use axle_common::abi::fn_name;
 use axle_hir::{BuiltinId, HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
 use inkwell::AddressSpace;
-
 
 /// Which builtin a `BuiltinId` refers to. Resolved by name via
 /// `axle_hir::builtins::name_for` (audit D-03) so reordering
@@ -110,8 +109,7 @@ fn emit_print<'ctx, 'hir>(
             let v = match value {
                 BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
                     .builder
-                    .build_int_s_extend(iv, i32_ty, labels::LL_PRINT_SEXT)
-                    ?
+                    .build_int_s_extend(iv, i32_ty, labels::LL_PRINT_SEXT)?
                     .into(),
                 other => other,
             };
@@ -122,8 +120,7 @@ fn emit_print<'ctx, 'hir>(
             let v = match value {
                 BasicValueEnum::FloatValue(fv) => cg
                     .builder
-                    .build_float_ext(fv, f64_ty, labels::LL_PRINT_FPEXT)
-                    ?
+                    .build_float_ext(fv, f64_ty, labels::LL_PRINT_FPEXT)?
                     .into(),
                 other => other,
             };
@@ -140,32 +137,29 @@ fn emit_print<'ctx, 'hir>(
         | HirType::HeapShared(_)
         | HirType::Borrow(_)
         | HirType::Nullable(_) => {
-            let as_int = cg
-                .builder
-                .build_ptr_to_int(value.into_pointer_value(), i64_ty, labels::LL_PTR_INT)
-                ?;
+            let as_int = cg.builder.build_ptr_to_int(
+                value.into_pointer_value(),
+                i64_ty,
+                labels::LL_PTR_INT,
+            )?;
             ("%ld", fn_name::PRINTF_LD, as_int.into())
         }
-        _ => return Err(CodegenError::Internal {
-            message: format!("print: unsupported HIR type {:?}", ty),
-        }),
+        _ => {
+            return Err(CodegenError::Internal {
+                message: format!("print: unsupported HIR type {:?}", ty),
+            })
+        }
     };
     let fmt_ptr = intern_cstring(cg, fmt)?;
     let fn_val = declare_axle_printf(cg, sym, &[ptr_ty.into(), call_val.get_type().into()]);
     cg.builder
-        .build_call(fn_val, &[fmt_ptr.into(), call_val.into()], "print")
-        ?;
+        .build_call(fn_val, &[fmt_ptr.into(), call_val.into()], labels::LL_PRINT)?;
 
     if append_newline {
         let nl = intern_cstring(cg, "\n")?;
-        let printf_0 = declare_axle_printf(
-            cg,
-            fn_name::PRINTF_0,
-            &[ptr_ty.into()],
-        );
+        let printf_0 = declare_axle_printf(cg, fn_name::PRINTF_0, &[ptr_ty.into()]);
         cg.builder
-            .build_call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)
-            ?;
+            .build_call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)?;
     }
     // print/println return void at the source level; HIR models the
     // call as having `Unit` type, represented as an `i8` value so
@@ -194,10 +188,7 @@ fn intern_cstring<'ctx, 'hir>(
     cg: &HirCodegen<'ctx, 'hir>,
     text: &str,
 ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
-    let global = cg
-        .builder
-        .build_global_string_ptr(text, "cstr")
-        ?;
+    let global = cg.builder.build_global_string_ptr(text, labels::LL_CSTR)?;
     Ok(global.as_pointer_value())
 }
 
@@ -225,8 +216,7 @@ fn emit_stdlib_system_call<'ctx, 'hir>(
     }
     let site = cg
         .builder
-        .build_call(fn_val, &lowered, &format!("call.{}", short_name))
-        ?;
+        .build_call(fn_val, &lowered, &labels::ll_system_call(short_name))?;
     Ok(site
         .try_as_basic_value()
         .left()
@@ -241,8 +231,12 @@ fn system_signature<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let void_ty = cg.context.void_type();
     Ok(match short_name {
-        s if s == fn_name::EXIT => void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i32_ty)], false),
-        s if s == fn_name::SLEEP => void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i64_ty)], false),
+        s if s == fn_name::EXIT => {
+            void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i32_ty)], false)
+        }
+        s if s == fn_name::SLEEP => {
+            void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i64_ty)], false)
+        }
         s if s == fn_name::NOW => i64_ty.fn_type(&[], false),
         other => {
             return Err(CodegenError::Internal {
@@ -337,7 +331,9 @@ mod tests {
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
         assert!(
-            module.get_function(&stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::EXIT)).is_some(),
+            module
+                .get_function(&stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::EXIT))
+                .is_some(),
             "exit must declare the FFI symbol",
         );
     }
@@ -352,7 +348,9 @@ mod tests {
         let ctx = Context::create();
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         module.verify().unwrap();
-        assert!(module.get_function(&stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::NOW)).is_some());
+        assert!(module
+            .get_function(&stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::NOW))
+            .is_some());
     }
 
     #[test]

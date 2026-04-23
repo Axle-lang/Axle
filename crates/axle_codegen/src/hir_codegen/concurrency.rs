@@ -48,6 +48,7 @@
 
 use super::HirCodegen;
 use crate::error::CodegenError;
+use crate::labels;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
 use inkwell::module::Linkage;
 use inkwell::types::BasicType;
@@ -83,7 +84,7 @@ pub(super) fn spawn_expr<'ctx, 'hir>(
     let site = cg.builder.build_call(
         spawn_fn,
         &[thunk_ptr.into(), args_ptr.into()],
-        "spawn_call",
+        labels::LL_SPAWN_CALL,
     )?;
     site.try_as_basic_value()
         .left()
@@ -107,7 +108,7 @@ pub(super) fn await_expr<'ctx, 'hir>(
 
     let site = cg
         .builder
-        .build_call(await_fn, &[handle_i64.into()], "await_call")?;
+        .build_call(await_fn, &[handle_i64.into()], labels::LL_AWAIT_CALL)?;
     let raw_i64 = site
         .try_as_basic_value()
         .left()
@@ -212,7 +213,10 @@ fn pack_args<'ctx, 'hir>(
     // value — `axle_raw_free` accepts any non-negative `size`.
     let size_guess: u64 = arg_llvm_tys
         .iter()
-        .filter_map(|t| t.size_of().map(|c| c.get_zero_extended_constant().unwrap_or(0)))
+        .filter_map(|t| {
+            t.size_of()
+                .map(|c| c.get_zero_extended_constant().unwrap_or(0))
+        })
         .sum();
 
     let i64_ty = cg.context.i64_type();
@@ -220,7 +224,7 @@ fn pack_args<'ctx, 'hir>(
     let alloc_fn = cg.declare_runtime_fn(AXLE_RAW_ALLOC, alloc_fn_ty);
     let ptr = cg
         .builder
-        .build_call(alloc_fn, &[size_const.into()], "spawn_args_alloc")?
+        .build_call(alloc_fn, &[size_const.into()], labels::LL_SPAWN_ARGS_ALLOC)?
         .try_as_basic_value()
         .left()
         .ok_or_else(|| CodegenError::Internal {
@@ -229,12 +233,9 @@ fn pack_args<'ctx, 'hir>(
         .into_pointer_value();
 
     for (i, value) in evaluated.iter().enumerate() {
-        let field_ptr = cg.builder.build_struct_gep(
-            struct_ty,
-            ptr,
-            i as u32,
-            &format!("spawn_arg_{}_ptr", i),
-        )?;
+        let field_ptr =
+            cg.builder
+                .build_struct_gep(struct_ty, ptr, i as u32, &labels::ll_spawn_arg_ptr(i))?;
         cg.builder.build_store(field_ptr, *value)?;
     }
 
@@ -252,13 +253,15 @@ fn build_thunk<'ctx, 'hir>(
     args_struct_size: u64,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
     cg.thunk_counter += 1;
-    let name = format!("__axle_spawn_thunk_{}", cg.thunk_counter);
+    let name = labels::ll_spawn_thunk(cg.thunk_counter);
 
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let thunk_ty = i64_ty.fn_type(&[ptr_ty.into()], false);
-    let thunk = cg.module.add_function(&name, thunk_ty, Some(Linkage::Internal));
-    let entry = cg.context.append_basic_block(thunk, "entry");
+    let thunk = cg
+        .module
+        .add_function(&name, thunk_ty, Some(Linkage::Internal));
+    let entry = cg.context.append_basic_block(thunk, labels::LL_ENTRY_BB);
 
     let saved = cg.builder.get_insert_block();
     cg.builder.position_at_end(entry);
@@ -274,26 +277,24 @@ fn build_thunk<'ctx, 'hir>(
     let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
         Vec::with_capacity(args_plan.arg_llvm_tys.len());
     if !args_plan.arg_llvm_tys.is_empty() {
-        let struct_ty = cg
-            .context
-            .struct_type(&args_plan.arg_llvm_tys, false);
+        let struct_ty = cg.context.struct_type(&args_plan.arg_llvm_tys, false);
         for (i, field_ty) in args_plan.arg_llvm_tys.iter().enumerate() {
             let field_ptr = cg.builder.build_struct_gep(
                 struct_ty,
                 args_ptr,
                 i as u32,
-                &format!("thunk_arg_{}_ptr", i),
+                &labels::ll_thunk_arg_ptr(i),
             )?;
-            let loaded =
-                cg.builder
-                    .build_load(*field_ty, field_ptr, &format!("thunk_arg_{}", i))?;
+            let loaded = cg
+                .builder
+                .build_load(*field_ty, field_ptr, &labels::ll_thunk_arg(i))?;
             call_args.push(loaded.into());
         }
     }
 
     let call_site = cg
         .builder
-        .build_call(target, &call_args, "spawn_body_call")?;
+        .build_call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
     let widened = widen_call_result_to_i64(cg, call_site, &fut_ty)?;
 
     // Free the args struct before returning so spawn-with-args
@@ -305,8 +306,11 @@ fn build_thunk<'ctx, 'hir>(
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
     let free_fn = cg.declare_runtime_fn(AXLE_RAW_FREE, free_fn_ty);
     let size_val = i64_ty.const_int(args_struct_size, false);
-    cg.builder
-        .build_call(free_fn, &[args_ptr.into(), size_val.into()], "spawn_args_free")?;
+    cg.builder.build_call(
+        free_fn,
+        &[args_ptr.into(), size_val.into()],
+        labels::LL_SPAWN_ARGS_FREE,
+    )?;
 
     cg.builder.build_return(Some(&widened))?;
 
@@ -338,25 +342,29 @@ fn widen_call_result_to_i64<'ctx, 'hir>(
             if bit_width == 64 {
                 Ok(v)
             } else {
-                Ok(cg.builder.build_int_z_extend(v, i64_ty, "zext_i64")?)
+                Ok(cg
+                    .builder
+                    .build_int_z_extend(v, i64_ty, labels::LL_SPAWN_RET_ZEXT_I64)?)
             }
         }
-        (Some(BasicValueEnum::IntValue(v)), HirType::I8 | HirType::I16 | HirType::I32) => {
-            Ok(cg.builder.build_int_s_extend(v, i64_ty, "sext_i64")?)
-        }
+        (Some(BasicValueEnum::IntValue(v)), HirType::I8 | HirType::I16 | HirType::I32) => Ok(cg
+            .builder
+            .build_int_s_extend(v, i64_ty, labels::LL_SPAWN_RET_SEXT_I64)?),
         (Some(BasicValueEnum::IntValue(v)), HirType::I64) => Ok(v),
         (Some(BasicValueEnum::FloatValue(v)), HirType::F32) => {
-            let as_f64 =
-                cg.builder
-                    .build_float_ext(v, cg.context.f64_type(), "spawn_ret_f32_to_f64")?;
+            let as_f64 = cg.builder.build_float_ext(
+                v,
+                cg.context.f64_type(),
+                labels::LL_SPAWN_RET_F32_TO_F64,
+            )?;
             Ok(cg
                 .builder
-                .build_bit_cast(as_f64, i64_ty, "spawn_ret_f64_bits")?
+                .build_bit_cast(as_f64, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?
                 .into_int_value())
         }
         (Some(BasicValueEnum::FloatValue(v)), HirType::F64) => Ok(cg
             .builder
-            .build_bit_cast(v, i64_ty, "spawn_ret_f64_bits")?
+            .build_bit_cast(v, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?
             .into_int_value()),
         (Some(BasicValueEnum::PointerValue(v)), HirType::HeapOwned(_))
         | (Some(BasicValueEnum::PointerValue(v)), HirType::HeapShared(_))
@@ -364,7 +372,7 @@ fn widen_call_result_to_i64<'ctx, 'hir>(
         | (Some(BasicValueEnum::PointerValue(v)), HirType::Borrow(_))
         | (Some(BasicValueEnum::PointerValue(v)), HirType::String) => Ok(cg
             .builder
-            .build_ptr_to_int(v, i64_ty, "spawn_ret_ptr_to_i64")?),
+            .build_ptr_to_int(v, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?),
         _ => Err(CodegenError::Unsupported {
             feature: format!("spawn return type not yet supported: {:?}", fut_ty),
         }),
@@ -384,36 +392,38 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
         HirType::Unit => Ok(i64_ty.const_zero().into()),
         HirType::Bool => Ok(cg
             .builder
-            .build_int_truncate(raw, cg.context.bool_type(), "trunc_bool")?
+            .build_int_truncate(raw, cg.context.bool_type(), labels::LL_AWAIT_TRUNC_BOOL)?
             .into()),
         HirType::I8 => Ok(cg
             .builder
-            .build_int_truncate(raw, cg.context.i8_type(), "trunc_i8")?
+            .build_int_truncate(raw, cg.context.i8_type(), labels::LL_AWAIT_TRUNC_I8)?
             .into()),
         HirType::I16 => Ok(cg
             .builder
-            .build_int_truncate(raw, cg.context.i16_type(), "trunc_i16")?
+            .build_int_truncate(raw, cg.context.i16_type(), labels::LL_AWAIT_TRUNC_I16)?
             .into()),
         HirType::I32 => Ok(cg
             .builder
-            .build_int_truncate(raw, cg.context.i32_type(), "trunc_i32")?
+            .build_int_truncate(raw, cg.context.i32_type(), labels::LL_AWAIT_TRUNC_I32)?
             .into()),
         HirType::I64 => Ok(raw.into()),
         HirType::F32 => {
             let f64v = cg
                 .builder
-                .build_bit_cast(raw, cg.context.f64_type(), "await_f64_bits")?
+                .build_bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?
                 .into_float_value();
             let f32v = cg.builder.build_float_trunc(
                 f64v,
                 cg.context.f32_type(),
-                "await_f64_to_f32",
+                labels::LL_AWAIT_F64_TO_F32,
             )?;
             Ok(f32v.into())
         }
-        HirType::F64 => Ok(cg
-            .builder
-            .build_bit_cast(raw, cg.context.f64_type(), "await_f64_bits")?),
+        HirType::F64 => {
+            Ok(cg
+                .builder
+                .build_bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?)
+        }
         HirType::HeapOwned(_)
         | HirType::HeapShared(_)
         | HirType::ArenaRef(..)
@@ -423,7 +433,7 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
             .build_int_to_ptr(
                 raw,
                 cg.context.ptr_type(AddressSpace::default()),
-                "await_i64_to_ptr",
+                labels::LL_AWAIT_I64_TO_PTR,
             )?
             .into()),
         other => Err(CodegenError::Unsupported {

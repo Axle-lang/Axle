@@ -149,3 +149,103 @@ pub fn ll_struct_init_gep(i: u32) -> String {
 pub fn ll_string_global(id: u32) -> String {
     format!(".str.{}", id)
 }
+
+// ── Arithmetic — integer ─────────────────────────────────────────────────────
+pub const LL_ADD: &str = "add";
+pub const LL_SUB: &str = "sub";
+pub const LL_MUL: &str = "mul";
+pub const LL_SDIV: &str = "sdiv";
+pub const LL_SREM: &str = "srem";
+
+// ── Arithmetic — float ───────────────────────────────────────────────────────
+pub const LL_FADD: &str = "fadd";
+pub const LL_FSUB: &str = "fsub";
+pub const LL_FMUL: &str = "fmul";
+pub const LL_FDIV: &str = "fdiv";
+pub const LL_FREM: &str = "frem";
+
+// ── Compare ──────────────────────────────────────────────────────────────────
+pub const LL_ICMP: &str = "icmp";
+pub const LL_FCMP: &str = "fcmp";
+
+// ── Bitwise ──────────────────────────────────────────────────────────────────
+pub const LL_AND: &str = "and";
+pub const LL_OR: &str = "or";
+pub const LL_XOR: &str = "xor";
+pub const LL_SHL: &str = "shl";
+pub const LL_ASHR: &str = "ashr";
+
+// ── Unary ────────────────────────────────────────────────────────────────────
+pub const LL_NEG: &str = "neg";
+pub const LL_FNEG: &str = "fneg";
+pub const LL_LNOT: &str = "lnot";
+pub const LL_BNOT: &str = "bnot";
+
+// ── Casts ────────────────────────────────────────────────────────────────────
+pub const LL_SEXT: &str = "sext";
+pub const LL_TRUNC: &str = "trunc";
+pub const LL_SITOFP: &str = "sitofp";
+pub const LL_FPTOSI: &str = "fptosi";
+pub const LL_FPEXT: &str = "fpext";
+pub const LL_BITCAST: &str = "bitcast";
+
+// ── Compound assignment / inc-dec / deref ────────────────────────────────────
+pub const LL_CPD: &str = "cpd";
+pub const LL_ID: &str = "id";
+pub const LL_DEREF: &str = "deref";
+
+// ── Super / ctor dispatch ────────────────────────────────────────────────────
+pub const LL_SUPER_SELF: &str = "super.self";
+pub const LL_SUPER_CTOR: &str = "super.ctor";
+pub const LL_STDLIB_HANDLE_NEW: &str = "stdlib_handle_new";
+
+// ── Builtins ─────────────────────────────────────────────────────────────────
+pub const LL_PRINT: &str = "print";
+pub const LL_CSTR: &str = "cstr";
+
+// ── Synchronized ─────────────────────────────────────────────────────────────
+pub const LL_SYNC_CALL: &str = "sync.call";
+
+// ── Concurrency: spawn / await (ref BUG-CG-15/16) ────────────────────────────
+pub const LL_SPAWN_CALL: &str = "spawn_call";
+pub const LL_AWAIT_CALL: &str = "await_call";
+pub const LL_SPAWN_ARGS_ALLOC: &str = "spawn_args_alloc";
+pub const LL_SPAWN_ARGS_FREE: &str = "spawn_args_free";
+pub const LL_SPAWN_BODY_CALL: &str = "spawn_body_call";
+pub const LL_SPAWN_RET_ZEXT_I64: &str = "zext_i64";
+pub const LL_SPAWN_RET_SEXT_I64: &str = "sext_i64";
+pub const LL_SPAWN_RET_F32_TO_F64: &str = "spawn_ret_f32_to_f64";
+pub const LL_SPAWN_RET_F64_BITS: &str = "spawn_ret_f64_bits";
+pub const LL_SPAWN_RET_PTR_TO_I64: &str = "spawn_ret_ptr_to_i64";
+pub const LL_AWAIT_TRUNC_BOOL: &str = "trunc_bool";
+pub const LL_AWAIT_TRUNC_I8: &str = "trunc_i8";
+pub const LL_AWAIT_TRUNC_I16: &str = "trunc_i16";
+pub const LL_AWAIT_TRUNC_I32: &str = "trunc_i32";
+pub const LL_AWAIT_F64_BITS: &str = "await_f64_bits";
+pub const LL_AWAIT_F64_TO_F32: &str = "await_f64_to_f32";
+pub const LL_AWAIT_I64_TO_PTR: &str = "await_i64_to_ptr";
+
+// ── Factories (concurrency + misc) ───────────────────────────────────────────
+pub fn ll_spawn_thunk(i: u32) -> String {
+    format!("__axle_spawn_thunk_{}", i)
+}
+
+pub fn ll_spawn_arg_ptr(i: usize) -> String {
+    format!("spawn_arg_{}_ptr", i)
+}
+
+pub fn ll_thunk_arg_ptr(i: usize) -> String {
+    format!("thunk_arg_{}_ptr", i)
+}
+
+pub fn ll_thunk_arg(i: usize) -> String {
+    format!("thunk_arg_{}", i)
+}
+
+pub fn ll_system_call(short_name: &str) -> String {
+    format!("call.{}", short_name)
+}
+
+pub fn ll_field_lvalue_gep(i: u32) -> String {
+    format!("lv.f.{}", i)
+}

@@ -105,15 +105,17 @@ pub(super) fn super_call<'ctx, 'hir>(
     let self_param_id = cg.current_this.ok_or_else(|| CodegenError::Internal {
         message: "super(...) called outside a method/ctor — current_this missing".into(),
     })?;
-    let self_ptr = cg
-        .params
-        .get(&self_param_id)
-        .copied()
-        .ok_or_else(|| CodegenError::Internal {
-            message: format!("super(...): self ParamId({}) not bound", self_param_id),
-        })?;
+    let self_ptr =
+        cg.params
+            .get(&self_param_id)
+            .copied()
+            .ok_or_else(|| CodegenError::Internal {
+                message: format!("super(...): self ParamId({}) not bound", self_param_id),
+            })?;
     let ptr_ty = cg.context.ptr_type(inkwell::AddressSpace::default());
-    let self_val = cg.builder.build_load(ptr_ty, self_ptr, "super.self")?;
+    let self_val = cg
+        .builder
+        .build_load(ptr_ty, self_ptr, labels::LL_SUPER_SELF)?;
 
     // Lower the caller-supplied args and prepend `self`.
     let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
@@ -123,7 +125,7 @@ pub(super) fn super_call<'ctx, 'hir>(
         lowered.push(cg.lower_expr(a)?.into());
     }
     cg.builder
-        .build_call(base_ctor, &lowered, "super.ctor")?;
+        .build_call(base_ctor, &lowered, labels::LL_SUPER_CTOR)?;
     Ok(())
 }
 
@@ -181,8 +183,7 @@ mod tests {
         hir.push_function(f);
 
         let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
-        let expected =
-            stdlib_symbol::mangle(mod_path::IO, fn_name::STRING_CONCAT_INTERNAL);
+        let expected = stdlib_symbol::mangle(mod_path::IO, fn_name::STRING_CONCAT_INTERNAL);
         assert!(
             module.get_function(&expected).is_some(),
             "string_concat lowering must declare `{}`",
