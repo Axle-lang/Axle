@@ -298,6 +298,19 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         self.context.i8_type().const_zero().into()
     }
 
+    /// LLVM `i1` constant for a bool literal. Replaces the
+    /// `self.context.bool_type().const_int(b as u64, false)` chain
+    /// in logic / match_expr / loops (audit X6).
+    pub(crate) fn const_bool(&self, b: bool) -> inkwell::values::IntValue<'ctx> {
+        self.context.bool_type().const_int(b as u64, false)
+    }
+
+    /// LLVM `i32 0` — repeated as the first GEP index on array /
+    /// struct address computations, so give it a name (audit X6).
+    pub(crate) fn const_i32_zero(&self) -> inkwell::values::IntValue<'ctx> {
+        self.context.i32_type().const_zero()
+    }
+
     /// Extract the basic value returned by a runtime / user call,
     /// escalating to `CodegenError::Internal(msg)` when the callee
     /// actually returned `void`. Replaces the

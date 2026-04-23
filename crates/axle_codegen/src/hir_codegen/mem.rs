@@ -62,7 +62,7 @@ pub(super) fn index<'ctx, 'hir>(
     let elem_ty = cg.type_mapper.map(result_ty)?;
     // For arrays we need a [0, i] GEP; for heap-owned element pointers a [i] GEP.
     let gep = unsafe {
-        let zero = cg.context.i32_type().const_int(0, false);
+        let zero = cg.const_i32_zero();
         cg.builder
             .build_in_bounds_gep(elem_ty, ptr, &[zero, idx_val], labels::LL_INDEX_GEP)
             .or_else(|_| {

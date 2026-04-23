@@ -115,7 +115,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                 let cond = match condition {
                     Some(c) => cg.lower_expr(c)?.into_int_value(),
                     // Infinite loop — fall through to the body.
-                    None => cg.context.bool_type().const_int(1, false),
+                    None => cg.const_bool(true),
                 };
                 cg.builder
                     .build_conditional_branch(cond, body_bb, exit_bb)?;

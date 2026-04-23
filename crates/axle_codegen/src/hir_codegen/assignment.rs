@@ -117,7 +117,7 @@ fn index_lvalue_ptr<'ctx, 'hir>(
         }
     };
     let gep = unsafe {
-        let zero = cg.context.i32_type().const_int(0, false);
+        let zero = cg.const_i32_zero();
         cg.builder
             .build_in_bounds_gep(elem_ty, ptr, &[zero, idx_val], labels::LL_LV_IDX)
             .or_else(|_| {

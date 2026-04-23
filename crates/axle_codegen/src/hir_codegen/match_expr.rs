@@ -67,7 +67,7 @@ fn pattern_matches<'ctx, 'hir>(
     pat: &HirPattern,
     scrutinee: BasicValueEnum<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let true_v = cg.context.bool_type().const_int(1, false);
+    let true_v = cg.const_bool(true);
     match pat {
         HirPattern::Wildcard | HirPattern::Binding(_) => Ok(true_v),
         HirPattern::IntLiteral(n) => {

@@ -99,5 +99,5 @@ pub(super) fn scoped_path<'ctx, 'hir>(
     // MVP: every scoped path lowers to a zero `i32`. Real variant
     // indices live on `HirProgram.types` and will replace this once
     // the enum layout is surfaced to codegen.
-    Ok(cg.context.i32_type().const_int(0, false).into())
+    Ok(cg.const_i32_zero().into())
 }

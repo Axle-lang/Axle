@@ -35,8 +35,8 @@ pub(super) fn logic<'ctx, 'hir>(
     //   `||` — if lhs is true, skip to merge with `true`; else
     //          evaluate rhs.
     let lhs_shortcircuit_value = match op {
-        LogicOp::And => cg.context.bool_type().const_int(0, false),
-        LogicOp::Or => cg.context.bool_type().const_int(1, false),
+        LogicOp::And => cg.const_bool(false),
+        LogicOp::Or => cg.const_bool(true),
     };
 
     let lhs_block = cg.builder.get_insert_block().unwrap();
