@@ -12,6 +12,7 @@ use super::stmt;
 use super::HirCodegen;
 use crate::error::CodegenError;
 use crate::labels::LL_ENTRY_BB;
+use axle_common::abi::fn_name;
 use axle_hir::{naming, HirFunction, HirParameter, HirType};
 
 /// Register the LLVM function for a `HirFunction`. Stores the
@@ -108,7 +109,7 @@ fn bind_parameters<'ctx, 'hir>(
 /// the C runtime sees a well-formed entry point. All other
 /// signatures pass through.
 pub(super) fn effective_return_type(f: &HirFunction) -> HirType {
-    if f.name == "main" && matches!(f.return_type, HirType::Unit) {
+    if f.name == fn_name::MAIN && matches!(f.return_type, HirType::Unit) {
         HirType::I32
     } else {
         f.return_type.clone()

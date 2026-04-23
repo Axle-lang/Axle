@@ -133,6 +133,11 @@ pub mod fn_name {
     pub const PRINT: &str = "print";
     pub const PRINTLN: &str = "println";
 
+    /// Program entry-point name. Emitted as-is by codegen (never mangled);
+    /// treated specially in `effective_return_type` (`i32` even if the
+    /// user declared `void`). Ref BUG-CG-23.
+    pub const MAIN: &str = "main";
+
     // Axle runtime functions (may have different LLVM symbols for namespace)
     pub const EXIT: &str = "exit";
     pub const SLEEP: &str = "sleep";
@@ -242,6 +247,20 @@ pub mod symbol {
     // unwinding pending LLVM invoke/landingpad wiring.
     pub const CURRENT_EXCEPTION: &str = "axle_current_exception";
     pub const CLEAR_EXCEPTION: &str = "axle_clear_exception";
+
+    // Thread-based spawn/await ABI (audit §4.2 BUG-CG-15).
+    // Uniform `i64` handle + `i64`-widened return so every target
+    // fits the same `i64 (*mut u8) -> i64` thunk signature.
+    /// `axle_spawn_i64(thunk_ptr, args_ptr) -> i64` — register a thread.
+    pub const SPAWN_I64: &str = "axle_spawn_i64";
+    /// `axle_await_i64(handle) -> i64` — block until the handle resolves.
+    pub const AWAIT_I64: &str = "axle_await_i64";
+    /// `axle_raw_alloc(size) -> ptr` — untyped heap alloc for the
+    /// spawn args struct. Pairs with [`RAW_FREE`].
+    pub const RAW_ALLOC: &str = "axle_raw_alloc";
+    /// `axle_raw_free(ptr, size) -> void` — release the args struct
+    /// emitted by [`RAW_ALLOC`].
+    pub const RAW_FREE: &str = "axle_raw_free";
 }
 
 /// Abstract LLVM parameter type independent of inkwell Context.

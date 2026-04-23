@@ -49,16 +49,12 @@
 use super::HirCodegen;
 use crate::error::CodegenError;
 use crate::labels;
+use axle_common::abi::symbol;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
 use inkwell::module::Linkage;
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 use inkwell::AddressSpace;
-
-const AXLE_SPAWN_I64: &str = "axle_spawn_i64";
-const AXLE_AWAIT_I64: &str = "axle_await_i64";
-const AXLE_RAW_ALLOC: &str = "axle_raw_alloc";
-const AXLE_RAW_FREE: &str = "axle_raw_free";
 
 pub(super) fn spawn_expr<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
@@ -78,7 +74,7 @@ pub(super) fn spawn_expr<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let spawn_fn_ty = i64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
-    let spawn_fn = cg.declare_runtime_fn(AXLE_SPAWN_I64, spawn_fn_ty);
+    let spawn_fn = cg.declare_runtime_fn(symbol::SPAWN_I64, spawn_fn_ty);
 
     let thunk_ptr = thunk.as_global_value().as_pointer_value();
     let site = cg.builder.build_call(
@@ -104,7 +100,7 @@ pub(super) fn await_expr<'ctx, 'hir>(
 
     let i64_ty = cg.context.i64_type();
     let await_fn_ty = i64_ty.fn_type(&[i64_ty.into()], false);
-    let await_fn = cg.declare_runtime_fn(AXLE_AWAIT_I64, await_fn_ty);
+    let await_fn = cg.declare_runtime_fn(symbol::AWAIT_I64, await_fn_ty);
 
     let site = cg
         .builder
@@ -221,7 +217,7 @@ fn pack_args<'ctx, 'hir>(
 
     let i64_ty = cg.context.i64_type();
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
-    let alloc_fn = cg.declare_runtime_fn(AXLE_RAW_ALLOC, alloc_fn_ty);
+    let alloc_fn = cg.declare_runtime_fn(symbol::RAW_ALLOC, alloc_fn_ty);
     let ptr = cg
         .builder
         .build_call(alloc_fn, &[size_const.into()], labels::LL_SPAWN_ARGS_ALLOC)?
@@ -304,7 +300,7 @@ fn build_thunk<'ctx, 'hir>(
         .context
         .void_type()
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let free_fn = cg.declare_runtime_fn(AXLE_RAW_FREE, free_fn_ty);
+    let free_fn = cg.declare_runtime_fn(symbol::RAW_FREE, free_fn_ty);
     let size_val = i64_ty.const_int(args_struct_size, false);
     cg.builder.build_call(
         free_fn,
