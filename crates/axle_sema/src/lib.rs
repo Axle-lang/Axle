@@ -11,7 +11,6 @@ pub mod assignability;
 pub mod error;
 pub mod hir_builder;
 pub mod span_index;
-pub mod types;
 
 #[cfg(test)]
 mod tests;
@@ -20,7 +19,6 @@ pub use axle_common::NodeId;
 pub use axle_hir::HirProgram;
 pub use error::{ErrorCode, SemanticError};
 pub use hir_builder::AnalyzeOptions;
-pub use types::TypeChecker;
 
 use axle_ast::Program;
 use axle_hir::stdlib_metadata::StdlibMetadata;
