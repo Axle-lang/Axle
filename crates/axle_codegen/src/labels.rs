@@ -187,6 +187,7 @@ pub const LL_TRUNC: &str = "trunc";
 pub const LL_SITOFP: &str = "sitofp";
 pub const LL_FPTOSI: &str = "fptosi";
 pub const LL_FPEXT: &str = "fpext";
+pub const LL_FPTRUNC: &str = "fptrunc";
 pub const LL_BITCAST: &str = "bitcast";
 
 // ── Compound assignment / inc-dec / deref ────────────────────────────────────
