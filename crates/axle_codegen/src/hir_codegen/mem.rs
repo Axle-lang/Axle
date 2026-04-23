@@ -105,9 +105,14 @@ pub(super) fn struct_init<'ctx, 'hir>(
         .map_err(Into::into)
 }
 
-/// `malloc<T>(count)` — array allocation via `build_array_alloca`.
-/// Stack-based for now; a follow-up will route to the real `malloc` for
-/// dynamically-sized arrays whose size isn't a compile-time constant.
+/// `malloc<T>(count)` — array allocation on the heap via LLVM's
+/// `@malloc(sizeof(T) * count)` lowering. Audit §16 / BUG-CG-05:
+/// previously used `build_array_alloca`, which places the buffer in
+/// the current stack frame. Any pointer returned to the caller was
+/// a guaranteed use-after-free as soon as the enclosing function
+/// unwound. `build_array_malloc` routes through the same `@malloc`
+/// declaration the single-element `HeapAlloc` path uses, so the
+/// buffer survives the function that asked for it.
 pub(super) fn malloc_array<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     elem: &HirType,
@@ -116,7 +121,7 @@ pub(super) fn malloc_array<'ctx, 'hir>(
     let count_v = cg.lower_expr(count)?.into_int_value();
     let elem_ty = cg.type_mapper.map(elem)?;
     cg.builder
-        .build_array_alloca(elem_ty, count_v, labels::LL_MALLOC_ARR)
+        .build_array_malloc(elem_ty, count_v, labels::LL_MALLOC_ARR)
         .map(|p| p.into())
         .map_err(Into::into)
 }
@@ -315,6 +320,58 @@ mod tests {
         assert!(
             ir.contains("call") && ir.contains("Box::__ctor"),
             "heap_alloc must emit a call to Box::__ctor — IR was:\n{}",
+            ir,
+        );
+    }
+
+    /// Audit §16 / BUG-CG-05 regression: `malloc<T>(count)` MUST
+    /// lower to the LLVM `@malloc` intrinsic, not `alloca`. A stack
+    /// alloca returned across function boundaries is a guaranteed
+    /// use-after-free. The IR must contain a `call` to `@malloc`
+    /// and must NOT contain `alloca` inside `fn mk`.
+    #[test]
+    fn malloc_array_lowers_to_heap_not_stack() {
+        let malloc_arr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirExprKind::MallocArray(axle_hir::HirMallocArray {
+                elem: HirType::I32,
+                count: Box::new(int(16)),
+            }),
+        );
+        let f = HirFunction {
+            id: FunctionId::new(0),
+            name: "mk".into(),
+            params: vec![],
+            return_type: HirType::HeapOwned(Box::new(HirType::I32)),
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(malloc_arr)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("@malloc"),
+            "malloc<T>(count) must call @malloc — IR was:\n{}",
+            ir,
+        );
+        assert!(
+            !ir.contains("alloca"),
+            "malloc<T>(count) must not stack-alloca — IR was:\n{}",
             ir,
         );
     }
