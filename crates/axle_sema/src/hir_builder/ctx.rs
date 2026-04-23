@@ -64,11 +64,13 @@ pub struct NamingCache {
     /// Non-stdlib imports stay opaque — the target resolves to a
     /// placeholder `HirCallTarget::Import` at link time.
     pub imports_by_name: HashMap<String, String>,
-    /// Top-level `let x : T = …;` declarations — seeded by
-    /// `preregister_ids` so inner-function identifier resolution
-    /// can resolve globals. The value is the declared `HirType`;
-    /// the actual storage lives as an LLVM global at codegen time.
-    pub globals_by_name: HashMap<String, HirType>,
+    /// Top-level `let x : T = …;` declarations — seeded as the
+    /// `HirGlobal` entries get pushed to `HirProgram::globals`.
+    /// Identifier resolution in nested scopes looks through this map
+    /// to emit `HirExprKind::Global(id)` instead of the old
+    /// `Local(u32::MAX)` sentinel (audit C2 / BUG-SEMA-02). The
+    /// value is `(GlobalId, declared_ty)`.
+    pub globals_by_name: HashMap<String, (axle_hir::GlobalId, HirType)>,
     /// Field layout for every struct / class TypeId. The entry's
     /// position in the Vec is its HIR `Field.index`.
     pub field_layouts: HashMap<TypeId, Vec<FieldLayoutEntry>>,

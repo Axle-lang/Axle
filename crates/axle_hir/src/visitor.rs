@@ -209,6 +209,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         | HirExprKind::NullLiteral
         | HirExprKind::Local(_)
         | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
         | HirExprKind::This
         | HirExprKind::Lambda(_)
         | HirExprKind::ScopedPath { .. }
@@ -542,6 +543,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         | HirExprKind::NullLiteral
         | HirExprKind::Local(_)
         | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
         | HirExprKind::This
         | HirExprKind::Lambda(_)
         | HirExprKind::ScopedPath { .. }

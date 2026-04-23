@@ -11,7 +11,7 @@
 //! yet for AST→HIR construction. That conversion is a separate
 //! phase.
 
-use crate::ids::{FunctionId, LambdaId, LocalId, ParamId, StringId, TypeId};
+use crate::ids::{FunctionId, GlobalId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
 use axle_ast::OwnershipKind;
@@ -126,6 +126,20 @@ pub struct HirEnumVariant {
     pub span: Span,
 }
 
+/// A top-level `let` / `const` global variable declaration.
+///
+/// Addressed by [`GlobalId`], whose numeric value is the index into
+/// [`HirProgram::globals`]. Stored separately from locals (which live
+/// on each [`HirFunction`]) so codegen can materialise them as
+/// module-level LLVM globals rather than function-scoped allocas.
+#[derive(Debug, Clone)]
+pub struct HirGlobal {
+    pub id: GlobalId,
+    pub name: String,
+    pub ty: HirType,
+    pub span: Span,
+}
+
 /// Top-level HIR container — analogous to the audit's §3.1
 /// `HirProgram`. Every item is addressed by id; references are
 /// Copy-cheap indices.
@@ -134,6 +148,10 @@ pub struct HirProgram {
     pub functions: Vec<HirFunction>,
     pub types: Vec<(TypeId, HirTypeDef)>,
     pub lambdas: Vec<HirLambda>,
+    /// Top-level `let` / `const` bindings, addressed by [`GlobalId`].
+    /// Audit C2 / BUG-SEMA-02: every user-visible global goes through
+    /// this table, replacing the old `LocalId(u32::MAX)` sentinel.
+    pub globals: Vec<HirGlobal>,
     /// Interned string literals addressed by `StringId`.
     pub strings: Vec<String>,
     /// TypeIds whose LLVM representation is a 32-bit handle (not

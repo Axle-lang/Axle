@@ -565,7 +565,14 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             Some(axle_ast::AxleType::Inferred) | None => axle_hir::HirType::Unit,
             Some(t) => types::resolve_type(ctx, t, span),
         };
-        ctx.naming.globals_by_name.insert(v.name.clone(), ty);
+        let id = axle_hir::GlobalId::new(ctx.program.globals.len() as u32);
+        ctx.program.globals.push(axle_hir::HirGlobal {
+            id,
+            name: v.name.clone(),
+            ty: ty.clone(),
+            span,
+        });
+        ctx.naming.globals_by_name.insert(v.name.clone(), (id, ty));
     }
 }
 

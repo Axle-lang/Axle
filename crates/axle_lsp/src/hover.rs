@@ -132,6 +132,7 @@ fn describe_kind(kind: &HirExprKind, hir: &axle_hir::HirProgram) -> String {
         NullLiteral => "null literal".into(),
         Local(_) => "local binding".into(),
         Param(_) => "parameter".into(),
+        Global(_) => "global binding".into(),
         Field(_) => "field access".into(),
         Index(_) => "index expression".into(),
         ScopedPath { namespace, name } => {

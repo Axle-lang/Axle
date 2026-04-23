@@ -59,16 +59,12 @@ pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
             if let Some(hir) = try_resolve_as_self_field(ctx, name, span) {
                 return hir;
             }
-            // Top-level `let` globals — seeded in `preregister_ids`.
-            // Treat as an opaque read producing a placeholder Local
-            // with the declared type. Codegen reads the global via
-            // the same name; sema only needs the type to flow.
-            if let Some(ty) = ctx.naming.globals_by_name.get(name).cloned() {
-                return ctx.make_expr(
-                    span,
-                    ty,
-                    HirExprKind::Local(axle_hir::LocalId::new(u32::MAX)),
-                );
+            // Top-level `let` / `const` globals. Audit C2 / BUG-SEMA-02:
+            // emit the dedicated `HirExprKind::Global` variant so
+            // codegen can look it up through `HirProgram.globals`
+            // rather than through the old `Local(u32::MAX)` sentinel.
+            if let Some((gid, ty)) = ctx.naming.globals_by_name.get(name).cloned() {
+                return ctx.make_expr(span, ty, HirExprKind::Global(gid));
             }
             ctx.err(SemanticError::undefined_variable(name, span));
             ctx.make_error(span, HirType::Unit)

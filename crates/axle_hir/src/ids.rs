@@ -138,6 +138,20 @@ impl LambdaId {
     }
 }
 
+/// Identifier of a top-level `let` / `const` global variable. Used by
+/// [`crate::HirExprKind::Global`] so globals never share the
+/// `LocalId(u32::MAX)` sentinel the earlier MVP used (audit C2 /
+/// BUG-SEMA-02). The numeric value is the index into the naming
+/// table populated by `preregister_ids`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct GlobalId(pub u32);
+
+impl GlobalId {
+    pub const fn new(id: u32) -> Self {
+        Self(id)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -24,8 +24,8 @@
 //!   sema — function / method / builtin / constructor / lambda / import.
 
 use crate::ids::{
-    ArenaId, BuiltinId, FunctionId, HirNodeId, ImportId, LambdaId, LocalId, MethodId, ParamId,
-    StringId, TypeId,
+    ArenaId, BuiltinId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId, MethodId,
+    ParamId, StringId, TypeId,
 };
 use crate::ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 use crate::ty::HirType;
@@ -79,6 +79,12 @@ pub enum HirExprKind {
     Local(LocalId),
     /// Read a parameter.
     Param(ParamId),
+    /// Read a top-level `let` / `const` global. Distinct from
+    /// [`HirExprKind::Local`] so globals can't share the
+    /// `LocalId(u32::MAX)` sentinel that the earlier MVP used
+    /// (audit C2 / BUG-SEMA-02). Codegen looks up the backing LLVM
+    /// global by the same name registered in `preregister_ids`.
+    Global(GlobalId),
     /// `receiver.field` where `field` is the i-th declared field of
     /// the class/struct whose id is `origin`.
     Field(HirFieldExpr),

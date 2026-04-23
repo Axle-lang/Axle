@@ -40,6 +40,26 @@ pub(super) fn lower<'ctx, 'hir>(
 
         HirExprKind::Local(id) => load_local(cg, id.0, &expr.ty),
         HirExprKind::Param(id) => load_param(cg, id.0, &expr.ty),
+        // Audit C2: top-level `let`/`const` have a dedicated variant
+        // so they can never collide with the old `Local(u32::MAX)`
+        // sentinel. Module-level LLVM global emission is still a
+        // follow-up (real samples don't exercise it yet), so surface
+        // as `Unsupported` rather than silently falling through.
+        HirExprKind::Global(id) => {
+            let name = cg
+                .hir
+                .globals
+                .get(id.0 as usize)
+                .map(|g| g.name.clone())
+                .unwrap_or_else(|| format!("<GlobalId({})>", id.0));
+            Err(CodegenError::Unsupported {
+                feature: format!(
+                    "top-level globals are not yet emitted as LLVM module globals \
+                     (referenced: `{}`)",
+                    name
+                ),
+            })
+        }
 
         HirExprKind::ArithBinary(b) => super::ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty),
         HirExprKind::CmpBinary(b) => super::ops::cmp(cg, b.op, &b.lhs, &b.rhs),

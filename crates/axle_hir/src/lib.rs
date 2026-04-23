@@ -68,13 +68,13 @@ pub use expr::{
     HirTypeCheck, HirUnaryExpr, IncDecOp,
 };
 pub use ids::{
-    ArenaId, BuiltinId, FunctionId, HirNodeId, ImportId, LambdaId, LocalId, MethodId, ParamId,
-    StringId, TypeId,
+    ArenaId, BuiltinId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId, MethodId,
+    ParamId, StringId, TypeId,
 };
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use program::{
-    HirEnumVariant, HirField, HirFunction, HirInterfaceMethod, HirLambda, HirLocal, HirParameter,
-    HirProgram, HirTypeDef,
+    HirEnumVariant, HirField, HirFunction, HirGlobal, HirInterfaceMethod, HirLambda, HirLocal,
+    HirParameter, HirProgram, HirTypeDef,
 };
 pub use stmt::{
     HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt,
