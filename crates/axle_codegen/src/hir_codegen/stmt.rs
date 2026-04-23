@@ -167,7 +167,7 @@ fn lower_degenerate_loop<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     body: &HirBlock,
 ) -> Result<(), CodegenError> {
-    let function = current_function(cg)?;
+    let function = cg.current_function()?;
     let body_bb = cg.context.append_basic_block(function, labels::LL_LOOP_BODY);
     let exit_bb = cg.context.append_basic_block(function, labels::LL_LOOP_EXIT);
     cg.builder.build_unconditional_branch(body_bb)?;
@@ -191,7 +191,7 @@ fn lower_switch<'ctx, 'hir>(
     cases: &[axle_hir::HirSwitchCase],
     default: Option<&HirBlock>,
 ) -> Result<(), CodegenError> {
-    let function = current_function(cg)?;
+    let function = cg.current_function()?;
     let v = expr::lower(cg, value)?.into_int_value();
 
     let exit_bb = cg.context.append_basic_block(function, labels::LL_SWITCH_EXIT);
@@ -269,15 +269,6 @@ fn lower_variable_decl<'ctx, 'hir>(
     Ok(())
 }
 
-fn current_function<'ctx, 'hir>(cg: &HirCodegen<'ctx, 'hir>) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
-    cg.builder
-        .get_insert_block()
-        .and_then(|b| b.get_parent())
-        .ok_or_else(|| CodegenError::Internal {
-            message: "no enclosing function".into(),
-        })
-}
-
 fn lower_if<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     condition: &HirExpr,
@@ -285,7 +276,7 @@ fn lower_if<'ctx, 'hir>(
     else_block: Option<&HirBlock>,
     else_if: Option<&HirStmt>,
 ) -> Result<(), CodegenError> {
-    let function = current_function(cg)?;
+    let function = cg.current_function()?;
     let cond = expr::lower(cg, condition)?.into_int_value();
 
     let then_bb = cg.context.append_basic_block(function, labels::LL_IF_THEN);
