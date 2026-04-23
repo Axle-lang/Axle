@@ -1,14 +1,14 @@
 //! Heap / stack / arena / shared allocation lowering (audit v5
 //! Phase D / §16.1). Each [`AllocKind`] picks the underlying LLVM
-//! pattern; `HirAllocBuilder::build` factors out the shared "allocate
-//! → zero-init → invoke ctor" sequence so the four public entry
-//! points (`heap_alloc`, `stack_alloc`, `arena_alloc`,
-//! `shared_alloc`) are one-liners that delegate to the builder.
+//! pattern; [`build_alloc`] factors out the shared "allocate →
+//! zero-init → invoke ctor" sequence so the four public entry points
+//! (`heap_alloc`, `stack_alloc`, `arena_alloc`, `shared_alloc`) are
+//! one-liners that delegate to the free function.
 //!
-//! The builder also uses [`RuntimeCall`] for arena/shared allocator
-//! calls (which take `i64 size` and return `ptr`), eliminating the
-//! last hand-spelled `module.get_function().or(add_function)` pattern
-//! in the codegen.
+//! Also uses [`RuntimeCall`] for arena/shared allocator calls (which
+//! take `i64 size` and return `ptr`), eliminating the last
+//! hand-spelled `module.get_function().or(add_function)` pattern in
+//! the codegen.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::HirCodegen;
@@ -36,51 +36,46 @@ pub(super) enum AllocKind {
     Shared,
 }
 
-/// Fluent builder: pick the `AllocKind`, pass a `TypeId`, then
-/// `.build(&args)` to get a `BasicValueEnum` pointer value. The
-/// builder allocates, zero-inits, and invokes the registered
-/// constructor (if any) in one pass.
-pub(super) struct HirAllocBuilder<'cg, 'ctx, 'hir> {
-    cg: &'cg mut HirCodegen<'ctx, 'hir>,
+/// Allocate storage for `ty`, zero-init it, and invoke the
+/// registered constructor (if any). The four public entry points
+/// [`heap_alloc`] / [`stack_alloc`] / [`arena_alloc`] /
+/// [`shared_alloc`] all delegate here.
+///
+/// (Ref audit B6: the old `HirAllocBuilder` fluent-builder pattern
+/// added no value over a plain free function — `new(...).build(args)`
+/// was always called in a single expression. Replaced with this
+/// direct entry point.)
+fn build_alloc<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
     kind: AllocKind,
     ty: TypeId,
-}
-
-impl<'cg, 'ctx, 'hir> HirAllocBuilder<'cg, 'ctx, 'hir> {
-    pub(super) fn new(cg: &'cg mut HirCodegen<'ctx, 'hir>, kind: AllocKind, ty: TypeId) -> Self {
-        Self { cg, kind, ty }
-    }
-
-    /// Allocate, zero-init, invoke ctor if registered. Returns the
-    /// pointer as a `BasicValueEnum::PointerValue`.
-    pub(super) fn build(self, args: &[HirExpr]) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-        let Self { cg, kind, ty } = self;
-        let st = resolve_struct_type(cg, ty)?;
-        let ptr = match kind {
-            AllocKind::Heap => {
-                let p = cg
-                    .builder
-                    .build_malloc(st.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
-                cg.emit_memset_zero(p, st)?;
-                p
-            }
-            AllocKind::Stack => {
-                let p = cg
-                    .builder
-                    .build_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?;
-                cg.emit_memset_zero(p, st)?;
-                p
-            }
-            AllocKind::Arena => {
-                runtime_alloc(cg, st, symbol::ARENA_ALLOCATE, labels::LL_ARENA_ALLOC)?
-            }
-            AllocKind::Shared => {
-                runtime_alloc(cg, st, symbol::SHARED_ALLOC, labels::LL_SHARED_ALLOC)?
-            }
-        };
-        invoke_ctor(cg, ty, ptr, args)?;
-        Ok(ptr.into())
-    }
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let st = resolve_struct_type(cg, ty)?;
+    let ptr = match kind {
+        AllocKind::Heap => {
+            let p = cg
+                .builder
+                .build_malloc(st.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
+            cg.emit_memset_zero(p, st)?;
+            p
+        }
+        AllocKind::Stack => {
+            let p = cg
+                .builder
+                .build_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?;
+            cg.emit_memset_zero(p, st)?;
+            p
+        }
+        AllocKind::Arena => {
+            runtime_alloc(cg, st, symbol::ARENA_ALLOCATE, labels::LL_ARENA_ALLOC)?
+        }
+        AllocKind::Shared => {
+            runtime_alloc(cg, st, symbol::SHARED_ALLOC, labels::LL_SHARED_ALLOC)?
+        }
+    };
+    invoke_ctor(cg, ty, ptr, args)?;
+    Ok(ptr.into())
 }
 
 // ── Public entry points — each variant is a single `.build(…)` delegation.
@@ -98,7 +93,7 @@ pub(super) fn heap_alloc<'ctx, 'hir>(
     if cg.hir.stdlib_handle_classes.contains(&ty) {
         return stdlib_handle_new(cg, ty, args);
     }
-    HirAllocBuilder::new(cg, AllocKind::Heap, ty).build(args)
+    build_alloc(cg, AllocKind::Heap, ty, args)
 }
 
 /// `new Foo(args)` for a stdlib handle class — emit a direct call
@@ -161,7 +156,7 @@ pub(super) fn stack_alloc<'ctx, 'hir>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    HirAllocBuilder::new(cg, AllocKind::Stack, ty).build(args)
+    build_alloc(cg, AllocKind::Stack, ty, args)
 }
 
 /// `arena Foo(args)` — arena-scoped runtime allocation.
@@ -170,7 +165,7 @@ pub(super) fn arena_alloc<'ctx, 'hir>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    HirAllocBuilder::new(cg, AllocKind::Arena, ty).build(args)
+    build_alloc(cg, AllocKind::Arena, ty, args)
 }
 
 /// `shared Foo(args)` — refcounted runtime allocation.
@@ -179,7 +174,7 @@ pub(super) fn shared_alloc<'ctx, 'hir>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    HirAllocBuilder::new(cg, AllocKind::Shared, ty).build(args)
+    build_alloc(cg, AllocKind::Shared, ty, args)
 }
 
 // ── Private helpers ────────────────────────────────────────────────
