@@ -56,6 +56,26 @@ pub fn index_access(
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
     let idx = convert_expression(ctx, index);
+    // Audit D5 / BUG-SEMA-13: the index must be an integer. Previous
+    // behaviour accepted any expression and relied on `peel_indexable`
+    // returning `Unit` for the receiver as a coincidental error signal.
+    if !matches!(
+        idx.ty,
+        HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::Unit
+            | HirType::Error
+    ) {
+        ctx.err(SemanticError::type_mismatch(
+            format!(
+                "Array index must be an integer, got {}",
+                ctx.pretty_type(&idx.ty)
+            ),
+            span,
+        ));
+    }
     let ty = peel_indexable(&receiver.ty);
     ctx.make_expr(span, ty, HirExprKind::Index(HirIndexExpr {
         receiver: Box::new(receiver),
