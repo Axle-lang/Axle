@@ -76,7 +76,7 @@ pub(super) fn emit_body<'ctx, 'hir>(
     if body_result.is_ok() && !cg.current_block_is_terminated() {
         cg.flush_pending_defers()?;
         let effective_return = effective_return_type(f);
-        emit_default_return(cg, &effective_return)?;
+        emit_default_return(cg, f, &effective_return)?;
     }
 
     cg.defer_stack.pop();
@@ -114,20 +114,39 @@ pub(super) fn effective_return_type(f: &HirFunction) -> HirType {
     }
 }
 
+/// Terminate a function body that fell off the end without an
+/// explicit `return`. Audit E16 / BUG-CG-24: the old fallback always
+/// emitted `ret 0` for non-Unit types, which silently masked
+/// sema-level "missing return" bugs — an `fn f() : i32 { 1 + 1; }`
+/// would link and return 0 instead of either 2 or a diagnostic.
+///
+/// Policy:
+/// - `Unit` return → `ret void` (normal void fall-through).
+/// - `fn main()` whose source declared `void` but was promoted to
+///   `i32` → `ret 0`, since C expects main to exit cleanly when it
+///   falls off the end.
+/// - Any other shape → `unreachable`. Sema's `type_check` is
+///   supposed to have emitted a "missing return" diagnostic, so we
+///   never reach this branch in a sema-clean program; emitting
+///   `unreachable` makes LLVM verify loud if it does.
 fn emit_default_return<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
-    ret: &HirType,
+    f: &HirFunction,
+    effective_ret: &HirType,
 ) -> Result<(), CodegenError> {
-    match ret {
-        HirType::Unit => {
-            cg.builder.build_return(None)?;
-        }
-        other => {
-            let ty = cg.type_mapper.map(other)?;
-            let zero = cg.zero_of(ty);
-            cg.builder.build_return(Some(&zero))?;
-        }
+    if matches!(effective_ret, HirType::Unit) {
+        cg.builder.build_return(None)?;
+        return Ok(());
     }
+    let main_promoted =
+        f.name == fn_name::MAIN && matches!(f.return_type, HirType::Unit);
+    if main_promoted {
+        let ty = cg.type_mapper.map(effective_ret)?;
+        let zero = cg.zero_of(ty);
+        cg.builder.build_return(Some(&zero))?;
+        return Ok(());
+    }
+    cg.builder.build_unreachable()?;
     Ok(())
 }
 
