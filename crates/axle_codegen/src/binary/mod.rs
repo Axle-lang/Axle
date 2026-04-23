@@ -50,7 +50,10 @@ const LINKER_LIB_WS2_32: &str = "/DEFAULTLIB:ws2_32.lib";
 const LINKER_LIB_ADVAPI32: &str = "/DEFAULTLIB:advapi32.lib";
 const LINKER_LIB_USERENV: &str = "/DEFAULTLIB:userenv.lib";
 const LINKER_LIB_UCRT: &str = "/DEFAULTLIB:ucrt.lib";
-const LINKER_LIB_LIBCMT: &str = "/DEFAULTLIB:libcmt.lib";
+// Audit E10 / BUG-CG-14: the `/DEFAULTLIB:libcmt.lib` constant used
+// to live here but was never referenced — it's mutually exclusive
+// with `msvcrt.lib` (dynamic CRT) which the Windows linker setup does
+// select. Dropped to avoid a stale dead-code warning.
 const LINKER_LIB_MSVCRT: &str = "/DEFAULTLIB:msvcrt.lib";
 const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
 

@@ -341,20 +341,6 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             })
     }
 
-    /// Run `f` only when the current block is still live (not already
-    /// terminated). Callers emit fall-through statements behind this
-    /// guard so a prior `return`/`throw`/`break` doesn't force them to
-    /// duplicate the check. Audit v5 §18.2 / B-02 mechanism.
-    pub(crate) fn if_live<F>(&mut self, f: F) -> Result<(), CodegenError>
-    where
-        F: FnOnce(&mut Self) -> Result<(), CodegenError>,
-    {
-        if self.current_block_is_terminated() {
-            return Ok(());
-        }
-        f(self)
-    }
-
     /// Idempotently declare a runtime function on the current module.
     /// Returns the existing `FunctionValue` if one is already bound to
     /// `symbol`, otherwise adds it with the provided type. Audit v5
