@@ -17,7 +17,9 @@ use super::super::types::resolve_type;
 use super::convert_expression;
 use axle_ast::expression::{LambdaBody, LambdaParam};
 use axle_common::Span;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLambda, HirParameter, HirType, LambdaId};
+use axle_hir::{
+    FunctionSig, HirBlock, HirExpr, HirExprKind, HirLambda, HirParameter, HirType, LambdaId,
+};
 
 pub fn check(
     ctx: &mut SemaCtx,
@@ -31,6 +33,7 @@ pub fn check(
     let (hir_body, return_type) = lower_body(ctx, body);
     ctx.scope.pop();
 
+    let param_types: Vec<HirType> = hir_params.iter().map(|p| p.ty.clone()).collect();
     let lambda = HirLambda {
         id: LambdaId::new(0),
         params: hir_params,
@@ -41,10 +44,20 @@ pub fn check(
     };
     let id = ctx.program.push_lambda(lambda);
 
+    // Audit D8 / BUG-SEMA-19: non-async lambdas used to type as
+    // `Unit`, which made `let f = (x: i32) => x + 1; f(42)` see a
+    // Unit-typed callee. Emit a real function signature so downstream
+    // users see the lambda as a first-class function value. Async
+    // lambdas still wrap the return type in `AsyncFuture`.
     let ty = if is_async {
         HirType::AsyncFuture(Box::new(return_type))
     } else {
-        HirType::Unit
+        HirType::Function(FunctionSig {
+            params: param_types,
+            return_type: Box::new(return_type),
+            is_async: false,
+            is_variadic: false,
+        })
     };
     ctx.make_expr(span, ty, HirExprKind::Lambda(id))
 }
@@ -153,6 +166,26 @@ mod tests {
             panic!("expected AsyncFuture");
         };
         assert_eq!(*inner, HirType::I32);
+    }
+
+    // Regression for BUG-SEMA-19 — non-async lambdas must carry a
+    // real `Function(sig)` type, not `Unit`.
+    #[test]
+    fn non_async_lambda_has_function_type() {
+        let mut ctx = SemaCtx::new();
+        let body_expr = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
+        let body = LambdaBody::Expression(Box::new(body_expr));
+        let params = vec![LambdaParam {
+            name: "x".into(),
+            param_type: Some(AxleType::I32),
+        }];
+        let e = check(&mut ctx, &params, &body, false, sp());
+        let HirType::Function(sig) = e.ty else {
+            panic!("expected Function sig, got {:?}", e.ty);
+        };
+        assert_eq!(sig.params, vec![HirType::I32]);
+        assert_eq!(*sig.return_type, HirType::I32);
+        assert!(!sig.is_async);
     }
 
     #[test]
