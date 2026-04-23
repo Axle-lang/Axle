@@ -312,6 +312,28 @@ impl SemanticError {
         )
     }
 
+    /// Internal compiler invariant violation — the pre-registration
+    /// pass (`RegisterVisitor` / `preregister_ids`) should have
+    /// populated a naming table entry before `HirBuilder` tried to
+    /// read it, but the entry is missing. Audit D10 / BUG-SEMA-22
+    /// lifted the 11 `.expect("pre-pass …")` panic sites into this
+    /// factory so a tooling change that skips the pre-pass surfaces
+    /// a real diagnostic instead of a process abort.
+    ///
+    /// `what` should be a short phrase naming the missing registration
+    /// (e.g. `"struct Point"`, `"impl-block method Foo::bar"`).
+    pub fn pre_pass_missing(what: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "internal: pre-registration pass did not register {}; \
+                 this is a compiler bug — please report it",
+                what
+            ),
+            span,
+        )
+    }
+
     /// Create a throw-not-throwable error (E0001) — `throw` expects
     /// a heap reference (typically a `new SomeException(...)`), not
     /// a primitive. Emitted by

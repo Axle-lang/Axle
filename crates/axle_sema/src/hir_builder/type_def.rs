@@ -89,11 +89,13 @@ pub fn class_def(
             }
             ClassMember::Method(m) => {
                 let key = naming::qualify(&decl.name, &m.name);
-                let fn_id = ctx.naming
-                    .functions_by_name
-                    .get(&key)
-                    .copied()
-                    .expect("pre-pass registers every class method");
+                let Some(fn_id) = ctx.naming.functions_by_name.get(&key).copied() else {
+                    ctx.err(crate::error::SemanticError::pre_pass_missing(
+                        &format!("class method `{}`", key),
+                        span,
+                    ));
+                    continue;
+                };
                 let meth_id = MethodId::new(method_ids.len() as u32);
                 method_ids.push(fn_id);
                 method_table.insert(
@@ -106,11 +108,13 @@ pub fn class_def(
             }
             ClassMember::Constructor(_) => {
                 let key = axle_hir::naming::ctor_of(&decl.name);
-                let fn_id = ctx.naming
-                    .functions_by_name
-                    .get(&key)
-                    .copied()
-                    .expect("pre-pass registers every class constructor");
+                let Some(fn_id) = ctx.naming.functions_by_name.get(&key).copied() else {
+                    ctx.err(crate::error::SemanticError::pre_pass_missing(
+                        &format!("constructor `{}`", key),
+                        span,
+                    ));
+                    continue;
+                };
                 let meth_id = MethodId::new(method_ids.len() as u32);
                 method_ids.push(fn_id);
                 method_table.insert(
@@ -123,11 +127,13 @@ pub fn class_def(
             }
             ClassMember::Destructor(_) => {
                 let key = axle_hir::naming::dtor_of(&decl.name);
-                let fn_id = ctx.naming
-                    .functions_by_name
-                    .get(&key)
-                    .copied()
-                    .expect("pre-pass registers every class destructor");
+                let Some(fn_id) = ctx.naming.functions_by_name.get(&key).copied() else {
+                    ctx.err(crate::error::SemanticError::pre_pass_missing(
+                        &format!("destructor `{}`", key),
+                        span,
+                    ));
+                    continue;
+                };
                 let meth_id = MethodId::new(method_ids.len() as u32);
                 method_ids.push(fn_id);
                 method_table.insert(

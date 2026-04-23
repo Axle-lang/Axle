@@ -585,12 +585,17 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         // Overwrite the placeholder slot reserved by `RegisterVisitor`.
         // `push_function` here would append a fresh slot past any
         // nested fns that were pushed during the body walk — see the
-        // `outer()+another()` bug fix.
-        let reserved = *ctx
-            .naming
-            .functions_by_name
-            .get(&f.name)
-            .expect("RegisterVisitor reserves every top-level fn");
+        // `outer()+another()` bug fix. Audit D10 / BUG-SEMA-22: a
+        // missing registration is a compiler-bug, not a user-facing
+        // one, but we emit it as a diagnostic and skip the body
+        // instead of panicking.
+        let Some(&reserved) = ctx.naming.functions_by_name.get(&f.name) else {
+            ctx.err(crate::error::SemanticError::pre_pass_missing(
+                &format!("top-level fn `{}`", f.name),
+                span,
+            ));
+            return;
+        };
         let hf = function::convert(ctx, f, span);
         ctx.program.set_function(reserved, hf);
     }
@@ -602,10 +607,13 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         s: &axle_ast::declaration::StructDecl,
         span: Span,
     ) {
-        let id = *ctx.naming
-            .types_by_name
-            .get(&s.name)
-            .expect("pre-pass registers every struct");
+        let Some(&id) = ctx.naming.types_by_name.get(&s.name) else {
+            ctx.err(crate::error::SemanticError::pre_pass_missing(
+                &format!("struct `{}`", s.name),
+                span,
+            ));
+            return;
+        };
         let def = type_def::struct_def(ctx, id, s, span);
         push_type(ctx, def);
     }
@@ -617,21 +625,26 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         c: &axle_ast::declaration::ClassDecl,
         span: Span,
     ) {
-        let id = *ctx.naming
-            .types_by_name
-            .get(&c.name)
-            .expect("pre-pass registers every class");
+        let Some(&id) = ctx.naming.types_by_name.get(&c.name) else {
+            ctx.err(crate::error::SemanticError::pre_pass_missing(
+                &format!("class `{}`", c.name),
+                span,
+            ));
+            return;
+        };
         let def = type_def::class_def(ctx, id, c, span);
         push_type(ctx, def);
         for m in &c.members {
             match m {
                 ClassMember::Method(fd) => {
                     let key = naming::qualify(&c.name, &fd.name);
-                    let reserved = *ctx
-                        .naming
-                        .functions_by_name
-                        .get(&key)
-                        .expect("RegisterVisitor reserves every class method");
+                    let Some(&reserved) = ctx.naming.functions_by_name.get(&key) else {
+                        ctx.err(crate::error::SemanticError::pre_pass_missing(
+                            &format!("class method `{}`", key),
+                            span,
+                        ));
+                        continue;
+                    };
                     let hf = function::convert_method(
                         ctx,
                         &function::MethodCtx {
@@ -645,21 +658,25 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
                 }
                 ClassMember::Constructor(ctor) => {
                     let key = naming::ctor_of(&c.name);
-                    let reserved = *ctx
-                        .naming
-                        .functions_by_name
-                        .get(&key)
-                        .expect("RegisterVisitor reserves every ctor");
+                    let Some(&reserved) = ctx.naming.functions_by_name.get(&key) else {
+                        ctx.err(crate::error::SemanticError::pre_pass_missing(
+                            &format!("constructor `{}`", key),
+                            span,
+                        ));
+                        continue;
+                    };
                     let hf = function::convert_constructor(ctx, &c.name, ctor, span);
                     ctx.program.set_function(reserved, hf);
                 }
                 ClassMember::Destructor(body) => {
                     let key = naming::dtor_of(&c.name);
-                    let reserved = *ctx
-                        .naming
-                        .functions_by_name
-                        .get(&key)
-                        .expect("RegisterVisitor reserves every dtor");
+                    let Some(&reserved) = ctx.naming.functions_by_name.get(&key) else {
+                        ctx.err(crate::error::SemanticError::pre_pass_missing(
+                            &format!("destructor `{}`", key),
+                            span,
+                        ));
+                        continue;
+                    };
                     let hf = function::convert_destructor(ctx, &c.name, body, span);
                     ctx.program.set_function(reserved, hf);
                 }
@@ -678,11 +695,13 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         let class_type_id = ctx.naming.types_by_name.get(&b.type_name).copied();
         for m in &b.methods {
             let key = naming::qualify(&b.type_name, &m.name);
-            let reserved = *ctx
-                .naming
-                .functions_by_name
-                .get(&key)
-                .expect("RegisterVisitor reserves every impl-block method");
+            let Some(&reserved) = ctx.naming.functions_by_name.get(&key) else {
+                ctx.err(crate::error::SemanticError::pre_pass_missing(
+                    &format!("impl-block method `{}`", key),
+                    span,
+                ));
+                continue;
+            };
             let hf = if let Some(id) = class_type_id {
                 function::convert_method(
                     ctx,
@@ -704,11 +723,13 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
             let table = ctx.naming.method_tables.entry(type_id).or_default();
             for m in &b.methods {
                 let key = naming::qualify(&b.type_name, &m.name);
-                let fn_id = ctx.naming
-                    .functions_by_name
-                    .get(&key)
-                    .copied()
-                    .expect("pre-pass registers every impl-block method");
+                let Some(fn_id) = ctx.naming.functions_by_name.get(&key).copied() else {
+                    // Skip silently here — the diagnostic already
+                    // fired in the loop above when we tried to
+                    // convert the body. Adding a second error would
+                    // only duplicate noise.
+                    continue;
+                };
                 let meth_id = axle_hir::MethodId::new(table.len() as u32);
                 table.insert(
                     m.name.clone(),
