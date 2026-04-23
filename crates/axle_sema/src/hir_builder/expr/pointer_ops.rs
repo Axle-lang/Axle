@@ -1,21 +1,23 @@
-//! Pointer and concurrency single-operand expressions:
-//! `&x`, `*p`, `spawn f`, plus the compiler-inserted
-//! `RefcountInc` / `RefcountDec` wrappers.
+//! Pointer single-operand expressions:
+//! `&x`, `*p`, plus the compiler-inserted `RefcountInc` /
+//! `RefcountDec` wrappers.
 //!
 //! All of these recurse on a single operand and emit the matching
 //! HIR variant. Their HIR types are derived structurally:
 //!
-//! - `&x`     → `HeapOwned(inner)` (MVP; pass 5 refines to HeapShared /
-//!              ArenaRef / Borrow as needed).
-//! - `*p`     → the pointee type peeled one level.
-//! - `spawn e`→ `Future(inner)`.
+//! - `&x` → `HeapOwned(inner)` (MVP; pass 5 refines to HeapShared /
+//!          ArenaRef / Borrow as needed).
+//! - `*p` → the pointee type peeled one level.
 //! - refcount ops preserve the operand type.
+//!
+//! Coherence P-05 / F-05 moved `spawn` to `access.rs` so it lives
+//! next to its `await_expr` sibling; this file now covers only
+//! genuine pointer / memory operations.
 
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
-use axle_ast::ExpressionKind as AstKind;
 use axle_common::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
@@ -41,22 +43,6 @@ pub fn dereference(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> Hi
         }
     };
     ctx.make_expr(span, ty, HirExprKind::Deref(Box::new(inner)))
-}
-
-pub fn spawn(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
-    // Audit D5 / BUG-SEMA-10: `spawn e` only makes sense when `e` is
-    // a function call — `spawn 42` has no thread target. Diagnose
-    // eagerly here rather than letting codegen's `concurrency.rs`
-    // surface a later `Unsupported`.
-    if !matches!(operand.kind, AstKind::FunctionCall { .. } | AstKind::MethodCall { .. }) {
-        ctx.err(SemanticError::type_mismatch(
-            "`spawn` requires a function or method call expression",
-            span,
-        ));
-    }
-    let inner = convert_expression(ctx, operand);
-    let ty = HirType::Future(Box::new(inner.ty.clone()));
-    ctx.make_expr(span, ty, HirExprKind::Spawn(Box::new(inner)))
 }
 
 pub fn refcount_inc(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
@@ -134,14 +120,6 @@ mod tests {
         let mut ctx = SemaCtx::new();
         let e = dereference(&mut ctx, &int(42), sp());
         assert_eq!(e.ty, HirType::Error);
-        assert!(!ctx.errors.is_empty());
-    }
-
-    // Regression for BUG-SEMA-10 — `spawn 42` must diagnose.
-    #[test]
-    fn spawn_non_call_errors() {
-        let mut ctx = SemaCtx::new();
-        let _ = spawn(&mut ctx, &int(42), sp());
         assert!(!ctx.errors.is_empty());
     }
 

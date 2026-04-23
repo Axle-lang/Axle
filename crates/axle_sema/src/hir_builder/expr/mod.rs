@@ -69,7 +69,7 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
 
         ExpressionKind::AddressOf(inner) => pointer_ops::address_of(ctx, inner, expr.span),
         ExpressionKind::Dereference(inner) => pointer_ops::dereference(ctx, inner, expr.span),
-        ExpressionKind::Spawn(inner) => pointer_ops::spawn(ctx, inner, expr.span),
+        ExpressionKind::Spawn(inner) => access::spawn(ctx, inner, expr.span),
         ExpressionKind::RefcountIncrement { object } => {
             pointer_ops::refcount_inc(ctx, object, expr.span)
         }

@@ -50,6 +50,13 @@ pub struct MethodEntry {
 /// program.
 #[derive(Default)]
 pub struct NamingCache {
+    // ── Name → id resolution (pre-pass populates; read throughout) ──────
+    //
+    // Coherence F-04 / P-04: the four fields below answer "does this
+    // name exist, and what id does it resolve to?" They're filled by
+    // `passes::preregister_ids` before any body walks and treated as
+    // read-only afterwards.
+
     /// Top-level type name → `TypeId`. Populated by the pre-pass
     /// in `build_hir` so declaration order no longer matters.
     pub types_by_name: HashMap<String, TypeId>,
@@ -71,6 +78,16 @@ pub struct NamingCache {
     /// `Local(u32::MAX)` sentinel (audit C2 / BUG-SEMA-02). The
     /// value is `(GlobalId, declared_ty)`.
     pub globals_by_name: HashMap<String, (axle_hir::GlobalId, HirType)>,
+
+    // ── Semantic shape tables (grow during lowering; consumed by type
+    //    and call checking) ─────────────────────────────────────────────
+    //
+    // The five fields below answer "what is the shape of this entity?" —
+    // field layouts, method tables, return types, etc. They're populated
+    // incrementally as `passes::lower_declarations` walks each
+    // declaration, and consumed by the expression-level type checks in
+    // `hir_builder/expr/`.
+
     /// Field layout for every struct / class TypeId. The entry's
     /// position in the Vec is its HIR `Field.index`.
     pub field_layouts: HashMap<TypeId, Vec<FieldLayoutEntry>>,
@@ -331,10 +348,12 @@ impl SemaCtx {
 
     /// Look up a type by name, emitting `E0014` on miss and returning
     /// `None`. Callers in a position to early-return use let-else;
-    /// callers that must synthesise a placeholder wrap with
-    /// `.unwrap_or(TypeId::new(0))` — the miss already produced a
-    /// diagnostic so compilation will abort before codegen consumes
-    /// the sentinel (audit V4 §14.2).
+    /// callers that must continue lowering despite the miss should
+    /// wrap the expression in `ctx.make_error(span, HirType::Unit)` —
+    /// **do not** synthesise a `TypeId::new(0)` sentinel. Phase P
+    /// purged those, and re-introducing one (even via
+    /// `.unwrap_or(TypeId::new(0))`) re-enables the silent-aliasing
+    /// bug the purge was meant to fix (reviewer S4-003).
     pub fn lookup_type_or_err(
         &mut self,
         name: &str,

@@ -1,5 +1,5 @@
-//! Member access and futures: `obj.field`, `obj?.field`,
-//! `future.await(timeout)`.
+//! Member access and concurrency: `obj.field`, `obj?.field`,
+//! `future.await(timeout)`, `spawn f(...)`.
 //!
 //! `FieldAccess` lowers to `HirExprKind::Field` when the field is
 //! found in `ctx.naming.field_layouts`; unknown fields emit a diagnostic and
@@ -7,11 +7,16 @@
 //! `SafeFieldAccess` (the `?.` operator) has no dedicated HIR
 //! variant; it shares the same `Field` lowering for now. A later
 //! pass will desugar the null check properly.
+//!
+//! Coherence P-05 / F-05 moved `spawn` here from `pointer_ops.rs`
+//! so it lives next to its sibling `await_expr` — the two are
+//! the two halves of the same concurrency expression surface.
 
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
+use axle_ast::ExpressionKind as AstKind;
 use axle_common::Span;
 use axle_hir::{HirAwait, HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
 
@@ -218,6 +223,25 @@ pub fn await_expr(
     }))
 }
 
+/// `spawn e` — schedule `e` on a worker thread and return a
+/// `Future<T>` for the eventual result. Sibling of [`await_expr`].
+///
+/// Audit D5 / BUG-SEMA-10: `spawn e` only makes sense when `e` is
+/// a call expression — `spawn 42` has no thread target. Diagnose
+/// eagerly here rather than letting codegen's `concurrency.rs`
+/// surface a later `Unsupported`.
+pub fn spawn(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
+    if !matches!(operand.kind, AstKind::FunctionCall { .. } | AstKind::MethodCall { .. }) {
+        ctx.err(SemanticError::type_mismatch(
+            "`spawn` requires a function or method call expression",
+            span,
+        ));
+    }
+    let inner = convert_expression(ctx, operand);
+    let ty = HirType::Future(Box::new(inner.ty.clone()));
+    ctx.make_expr(span, ty, HirExprKind::Spawn(Box::new(inner)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,7 +316,9 @@ mod tests {
     fn await_peels_future_type() {
         let mut ctx = SemaCtx::new();
         // Build `spawn 0` so the inner future has Future(I32).
-        let f = pointer_ops::spawn(&mut ctx, &int(0), sp());
+        // (`spawn` emits a diagnostic because `0` isn't a call
+        // expression — we only care about the HIR shape here.)
+        let f = spawn(&mut ctx, &int(0), sp());
         assert_eq!(f.ty, HirType::Future(Box::new(HirType::I32)));
         // Directly construct an Await HIR from it.
         let ty = match &f.ty {
@@ -300,6 +326,15 @@ mod tests {
             _ => HirType::Unit,
         };
         assert_eq!(ty, HirType::I32);
+    }
+
+    /// Regression for BUG-SEMA-10 — `spawn 42` must diagnose.
+    /// Moved here with the function (coherence P-05 / F-05).
+    #[test]
+    fn spawn_non_call_errors() {
+        let mut ctx = SemaCtx::new();
+        let _ = spawn(&mut ctx, &int(42), sp());
+        assert!(!ctx.errors.is_empty());
     }
 
     #[test]
