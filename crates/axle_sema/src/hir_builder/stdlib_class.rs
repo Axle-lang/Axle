@@ -323,6 +323,19 @@ fn register_methods(
         let qualified = format!("{}.{}", class_name, method_name);
         let Some(export_fn) = ctx.stdlib_meta.lookup_function(module_path, &qualified).cloned()
         else {
+            // Reviewer S2-004: the loop used to `continue` silently
+            // when a declared method was missing from the stdlib
+            // metadata. Any drift between the `.axle` source and the
+            // generated bitcode then surfaced later as a confusing
+            // "E0015 method not found" on the user side, with no
+            // breadcrumb pointing at the metadata layer. Emit a
+            // stderr warning before skipping.
+            eprintln!(
+                "axle_sema: warning: stdlib method `{}` declared by class \
+                 `{}` is missing from module `{}`'s metadata — method will \
+                 not be registered",
+                method_name, class_name, module_path
+            );
             continue;
         };
 
@@ -443,9 +456,13 @@ fn synthesise_native_fn(
 }
 
 /// Convert the serialisable `HirTypeRef` shape to a `HirType`.
-/// User-named references fall back to `Unit` when the target type
-/// hasn't been registered — correct enough for MVP usage where
-/// stdlib classes depend mostly on primitives + i32 handles.
+/// User-named references emit a stderr warning and fall back to
+/// `HirType::Error` when the target type hasn't been registered —
+/// reviewer S2-001 flagged the old `Unit` fallback as silently
+/// producing void-typed params that reach codegen. `HirType::Error`
+/// is absorbed by the assignability / `assert_well_formed` gates
+/// before emission, so a missing stdlib type dependency surfaces as
+/// a compile-time signal instead of an ABI corruption.
 fn lower_type_ref(ctx: &SemaCtx, r: &HirTypeRef) -> HirType {
     use HirTypeRef::*;
     match r {
@@ -464,7 +481,14 @@ fn lower_type_ref(ctx: &SemaCtx, r: &HirTypeRef) -> HirType {
                 HirType::HeapOwned(Box::new(HirType::User(id)))
             }
             Some(id) => HirType::User(id),
-            None => HirType::Unit,
+            None => {
+                eprintln!(
+                    "axle_sema: warning: stdlib reference to unknown user \
+                     type `{}` — signature will lower as `HirType::Error`",
+                    name
+                );
+                HirType::Error
+            }
         },
         HeapOwned(inner) => HirType::HeapOwned(Box::new(lower_type_ref(ctx, inner))),
         HeapShared(inner) => HirType::HeapShared(Box::new(lower_type_ref(ctx, inner))),

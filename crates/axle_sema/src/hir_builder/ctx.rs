@@ -471,38 +471,13 @@ impl SemaCtx {
     }
 
     /// Walk a class's `base` chain and decide whether `sub` is the
-    /// same as, or a subclass of, `sup`. Audit D7 / BUG-SEMA-18: the
-    /// old `is_assignable` rule accepted *any* User↔User pair; real
-    /// subclass assignability needs this walk. Called by
-    /// [`is_assignable_in`](Self::is_assignable_in) before delegating
-    /// to the context-free core.
-    ///
-    /// Non-class user types (struct, interface, enum, alias) only
-    /// accept the identity case — there's no inheritance chain to
-    /// walk. A cycle (malformed HIR) bails after 64 steps to keep
-    /// the predicate total.
+    /// same as, or a subclass of, `sup`. Audit D7 / BUG-SEMA-18
+    /// introduced this walk; reviewer S2-003 moved the body into
+    /// [`crate::assignability::walk_class_base`] so the late-pass
+    /// `ReturnTypeChecker` (which only has `&[(TypeId, HirTypeDef)]`)
+    /// can share the same implementation without a duplicated copy.
     pub fn is_subclass_or_same(&self, sub: TypeId, sup: TypeId) -> bool {
-        if sub == sup {
-            return true;
-        }
-        let mut cur = sub;
-        for _ in 0..64 {
-            let Some((_, def)) = self.program.types.iter().find(|(id, _)| *id == cur) else {
-                return false;
-            };
-            match def {
-                axle_hir::HirTypeDef::Class {
-                    base: Some(base), ..
-                } => {
-                    if *base == sup {
-                        return true;
-                    }
-                    cur = *base;
-                }
-                _ => return false,
-            }
-        }
-        false
+        crate::assignability::walk_class_base(&self.program.types, sub, sup)
     }
 
     /// Context-aware assignability check that knows about the class

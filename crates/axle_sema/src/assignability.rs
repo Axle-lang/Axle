@@ -24,7 +24,53 @@
 //! call sites — every HIR builder that already unified two operands
 //! before calling us gets an O(1) yes.
 
-use axle_hir::{HirType, TypeId};
+use axle_hir::{HirType, HirTypeDef, TypeId};
+
+/// Depth limit for walking the class `base` chain before bailing
+/// on a cyclic / malformed HIR. 64 is an arbitrary-but-generous
+/// cap — no real inheritance chain will reach it, but a poisoned
+/// HIR won't spin forever either.
+pub const MAX_INHERITANCE_DEPTH: usize = 64;
+
+/// Is `sub` the same type as `sup`, or a (transitive) subclass of
+/// it? Walks the `base` chain on `types[sub]`. Non-class user types
+/// (struct / interface / enum / alias) accept only the identity
+/// case. A cyclic chain bails after [`MAX_INHERITANCE_DEPTH`]
+/// steps.
+///
+/// Free-function form so both
+/// [`SemaCtx::is_subclass_or_same`](crate::hir_builder::ctx::SemaCtx::is_subclass_or_same)
+/// and the late `ReturnTypeChecker` (which holds only
+/// `&[(TypeId, HirTypeDef)]`) can share the same implementation.
+/// Reviewer S2-003 collapsed two 25-line copies into this one
+/// helper.
+pub fn walk_class_base(
+    types: &[(TypeId, HirTypeDef)],
+    sub: TypeId,
+    sup: TypeId,
+) -> bool {
+    if sub == sup {
+        return true;
+    }
+    let mut cur = sub;
+    for _ in 0..MAX_INHERITANCE_DEPTH {
+        let Some((_, def)) = types.iter().find(|(id, _)| *id == cur) else {
+            return false;
+        };
+        match def {
+            HirTypeDef::Class {
+                base: Some(base), ..
+            } => {
+                if *base == sup {
+                    return true;
+                }
+                cur = *base;
+            }
+            _ => return false,
+        }
+    }
+    false
+}
 
 /// The language-level situation in which two types must line up.
 ///

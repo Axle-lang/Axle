@@ -19,7 +19,7 @@
 //! a ~20-line `HirVisit` implementation with recursion delegated to
 //! `walk_hir_stmt` / `walk_hir_block`.
 
-use crate::assignability::{is_assignable_with_class_base, AssignContext};
+use crate::assignability::{is_assignable_with_class_base, walk_class_base, AssignContext};
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
@@ -56,37 +56,9 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     }
 }
 
-/// Walk the class `base` chain for `ReturnTypeChecker`'s User↔User
-/// decision. Mirrors `SemaCtx::is_subclass_or_same` but uses the
-/// frozen `program.types` snapshot that's already on hand in the
-/// late pass. Audit D7 / BUG-SEMA-18.
-fn is_subclass_or_same(
-    types: &[(TypeId, HirTypeDef)],
-    sub: TypeId,
-    sup: TypeId,
-) -> bool {
-    if sub == sup {
-        return true;
-    }
-    let mut cur = sub;
-    for _ in 0..64 {
-        let Some((_, def)) = types.iter().find(|(id, _)| *id == cur) else {
-            return false;
-        };
-        match def {
-            HirTypeDef::Class {
-                base: Some(base), ..
-            } => {
-                if *base == sup {
-                    return true;
-                }
-                cur = *base;
-            }
-            _ => return false,
-        }
-    }
-    false
-}
+// Reviewer S2-003: the local `is_subclass_or_same` that used to
+// live here was a byte-for-byte duplicate of `SemaCtx::is_subclass_or_same`.
+// Both now delegate to `assignability::walk_class_base`.
 
 fn is_non_unit(ty: &HirType) -> bool {
     !matches!(ty, HirType::Unit)
@@ -141,7 +113,7 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
                 &e.ty,
                 self.expected,
                 AssignContext::Return,
-                |sub, sup| is_subclass_or_same(types, sub, sup),
+                |sub, sup| walk_class_base(types, sub, sup),
             );
             if !ok {
                 self.errors.push(SemanticError::return_expr_type_mismatch(

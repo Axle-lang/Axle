@@ -20,7 +20,7 @@ use crate::error::SemanticError;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_common::Span;
-use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType, LocalId};
+use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType};
 
 pub fn synchronized(
     ctx: &mut SemaCtx,
@@ -59,19 +59,21 @@ pub fn super_call(ctx: &mut SemaCtx, args: &[AstExpression], span: Span) -> HirS
 
 pub fn unset(ctx: &mut SemaCtx, name: &str, span: Span) -> HirStmt {
     match ctx.scope.lookup(name).cloned() {
-        Some(sym) => {
-            let local = match sym.kind {
-                SymbolKind::Local(id) => id,
-                SymbolKind::Param(_) => {
-                    // Params can't be unset; emit a placeholder LocalId
-                    // with the zero id so the variant is well-formed,
-                    // plus an error.
-                    ctx.err(SemanticError::undefined_variable(name, span));
-                    LocalId::new(0)
-                }
-            };
-            HirStmt::new(HirStmtKind::Unset(local), span)
-        }
+        Some(sym) => match sym.kind {
+            SymbolKind::Local(id) => HirStmt::new(HirStmtKind::Unset(id), span),
+            // Params can't be unset. Reviewer S2-002: the previous
+            // branch emitted the diagnostic *and* pushed
+            // `HirStmtKind::Unset(LocalId::new(0))`, leaking the
+            // zero-id sentinel past the diagnostic gate. Mirror the
+            // `None =>` recovery path — emit an `Expression(Error)`
+            // stub so the HIR shape stays well-formed without a
+            // fabricated local id.
+            SymbolKind::Param(_) => {
+                ctx.err(SemanticError::undefined_variable(name, span));
+                let err = HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
+                HirStmt::new(HirStmtKind::Expression(err), span)
+            }
+        },
         None => {
             ctx.err(SemanticError::undefined_variable(name, span));
             let err = HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
@@ -123,6 +125,7 @@ mod tests {
 
     #[test]
     fn unset_known_local_emits_unset() {
+        use axle_hir::LocalId;
         let mut ctx = SemaCtx::new();
         ctx.scope.declare(
             "x".into(),
@@ -138,6 +141,33 @@ mod tests {
         };
         assert_eq!(id.0, 3);
         assert!(ctx.errors.is_empty());
+    }
+
+    /// Reviewer S2-002 regression: unsetting a param must emit a
+    /// diagnostic *and* produce an error-typed Expression stub,
+    /// not a sentinel `Unset(Local(0))` node that aliases local 0.
+    #[test]
+    fn unset_param_emits_expression_error_not_unset_zero() {
+        use axle_hir::{HirExprKind, ParamId};
+        let mut ctx = SemaCtx::new();
+        ctx.scope.declare(
+            "p".into(),
+            Symbol {
+                kind: SymbolKind::Param(ParamId::new(0)),
+                ty: HirType::I32,
+                mutability: axle_ast::Mutability::Const,
+            },
+        );
+        let s = unset(&mut ctx, "p", sp());
+        assert_eq!(ctx.errors.len(), 1);
+        let HirStmtKind::Expression(e) = s.kind else {
+            panic!(
+                "expected Expression(Error), got {:?}; the old sentinel \
+                 LocalId::new(0) path must not fire",
+                s.kind,
+            );
+        };
+        assert!(matches!(e.kind, HirExprKind::Error));
     }
 
     #[test]
