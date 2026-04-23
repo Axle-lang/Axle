@@ -48,11 +48,9 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     if declared.is_some() {
         if let Some(init_expr) = &init {
             if !is_assignable(&init_expr.ty, &ty, AssignContext::VariableInit) {
-                ctx.err(SemanticError::type_mismatch(
-                    format!(
-                        "Type mismatch: declared {:?}, initializer is {:?}",
-                        ty, init_expr.ty
-                    ),
+                ctx.err(SemanticError::var_decl_type_mismatch(
+                    ty.clone(),
+                    init_expr.ty.clone(),
                     init_expr.span,
                 ));
             }

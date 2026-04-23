@@ -26,11 +26,9 @@ pub fn array_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> 
     // literals can sit alongside typed int slots).
     for e in hir_elems.iter().skip(1) {
         if !is_assignable(&e.ty, &elem_ty, AssignContext::MatchArm) {
-            ctx.err(SemanticError::type_mismatch(
-                format!(
-                    "Array elements must be homogeneous: first is {:?}, found {:?}",
-                    elem_ty, e.ty
-                ),
+            ctx.err(SemanticError::array_heterogeneous(
+                elem_ty.clone(),
+                e.ty.clone(),
                 e.span,
             ));
         }
@@ -68,13 +66,8 @@ pub fn index_access(
             | HirType::Unit
             | HirType::Error
     ) {
-        ctx.err(SemanticError::type_mismatch(
-            format!(
-                "Array index must be an integer, got {}",
-                ctx.pretty_type(&idx.ty)
-            ),
-            span,
-        ));
+        let idx_p = ctx.pretty_type(&idx.ty);
+        ctx.err(SemanticError::array_index_not_integer(&idx_p, span));
     }
     let ty = peel_indexable(&receiver.ty);
     ctx.make_expr(span, ty, HirExprKind::Index(HirIndexExpr {

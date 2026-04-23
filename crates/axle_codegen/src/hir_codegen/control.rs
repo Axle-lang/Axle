@@ -66,10 +66,9 @@ fn diamond<'ctx, 'hir>(
     match (t_val, e_val) {
         (Some(tv), Some(ev)) => {
             if tv.get_type() != ev.get_type() {
-                return Err(internal_err(format!(
-                    "diamond branches produced mismatched LLVM types: {:?} vs {:?}",
+                return Err(internal_err(msg::diamond_type_mismatch(
                     tv.get_type(),
-                    ev.get_type()
+                    ev.get_type(),
                 )));
             }
             let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;

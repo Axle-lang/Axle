@@ -34,13 +34,8 @@ pub fn dereference(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> Hi
         Some(inner_ty) => inner_ty,
         None => {
             if !matches!(inner.ty, HirType::Unit | HirType::Error) {
-                ctx.err(SemanticError::type_mismatch(
-                    format!(
-                        "Cannot dereference non-pointer type {}",
-                        ctx.pretty_type(&inner.ty)
-                    ),
-                    span,
-                ));
+                let inner_p = ctx.pretty_type(&inner.ty);
+                ctx.err(SemanticError::deref_non_pointer(&inner_p, span));
             }
             HirType::Error
         }
@@ -87,13 +82,8 @@ fn check_heap_shared(ctx: &mut SemaCtx, ty: &HirType, span: Span) {
     ) {
         return;
     }
-    ctx.err(SemanticError::type_mismatch(
-        format!(
-            "Refcount operations require a `shared<T>` (HeapShared) operand, got {}",
-            ctx.pretty_type(ty)
-        ),
-        span,
-    ));
+    let ty_p = ctx.pretty_type(ty);
+    ctx.err(SemanticError::refcount_non_shared(&ty_p, span));
 }
 
 /// Peel one level of pointer wrapping. `None` when the operand isn't

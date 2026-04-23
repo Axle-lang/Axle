@@ -52,11 +52,8 @@ pub fn type_check(
     let against_id = match resolved {
         HirType::User(id) => id,
         other => {
-            ctx.err(crate::error::SemanticError::type_mismatch(
-                format!(
-                    "`is` / `!is` can only test against a class or struct type, got {:?}",
-                    other,
-                ),
+            ctx.err(crate::error::SemanticError::is_op_non_user_type(
+                other,
                 span,
             ));
             return ctx.make_error(span, HirType::Bool);

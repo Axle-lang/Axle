@@ -60,9 +60,8 @@ pub(super) fn free_stmt<'ctx, 'hir>(
     let arg = match v {
         inkwell::values::BasicValueEnum::PointerValue(p) => p,
         other => {
-            return Err(internal_err(format!(
-                "free operand is not a pointer — got {:?}; sema should have rejected this",
-                other.get_type()
+            return Err(internal_err(msg::free_operand_not_pointer(
+                other.get_type(),
             )));
         }
     };
@@ -101,12 +100,7 @@ pub(super) fn super_call<'ctx, 'hir>(
         .params
         .get(&self_param_id)
         .copied()
-        .ok_or_else(|| {
-            internal_err(format!(
-                "super(...): self ParamId({}) not bound",
-                self_param_id
-            ))
-        })?;
+        .ok_or_else(|| internal_err(msg::super_self_not_bound(self_param_id)))?;
     let ptr_ty = cg.opaque_ptr_type();
     let self_val = cg
         .builder

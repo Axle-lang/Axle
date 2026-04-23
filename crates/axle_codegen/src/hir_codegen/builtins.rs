@@ -20,7 +20,7 @@
 
 use super::HirCodegen;
 use crate::abi_resolver::AbiResolver;
-use crate::error::{internal_err, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_common::abi::fn_name;
 use axle_hir::{BuiltinId, HirExpr, HirType};
@@ -64,10 +64,7 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let Some(which) = classify(id) else {
-        return Err(internal_err(format!(
-            "BuiltinId({}) not in BUILTIN_NAMES",
-            id.0
-        )));
+        return Err(internal_err(msg::builtin_id_out_of_range(id.0)));
     };
     match which {
         Builtin::Print => emit_print(cg, args, false),
@@ -88,10 +85,7 @@ fn emit_print<'ctx, 'hir>(
     append_newline: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if args.len() != 1 {
-        return Err(internal_err(format!(
-            "print/println expects exactly one argument, got {}",
-            args.len()
-        )));
+        return Err(internal_err(msg::print_arity_mismatch(args.len())));
     }
     let value = cg.lower_expr(&args[0])?;
     let ty = &args[0].ty;

@@ -15,7 +15,7 @@
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::HirCodegen;
-use crate::error::{internal_err, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::HirExpr;
@@ -28,9 +28,8 @@ pub(super) fn throw_stmt<'ctx, 'hir>(
     let arg = match v {
         inkwell::values::BasicValueEnum::PointerValue(p) => p,
         other => {
-            return Err(internal_err(format!(
-                "throw operand is not a pointer — got {:?}; sema should have rejected this",
-                other.get_type()
+            return Err(internal_err(msg::throw_operand_not_pointer(
+                other.get_type(),
             )));
         }
     };

@@ -144,12 +144,7 @@ fn lower_int_literal<'ctx, 'hir>(
         HirType::I16 => cg.context.i16_type(),
         HirType::I32 => cg.context.i32_type(),
         HirType::I64 => cg.context.i64_type(),
-        other => {
-            return Err(internal_err(format!(
-                "IntLiteral with non-integer HirType: {:?}",
-                other
-            )))
-        }
+        other => return Err(internal_err(msg::int_literal_non_integer_type(other))),
     };
     Ok(int_ty.const_int(value as u64, true).into())
 }
@@ -162,12 +157,7 @@ fn lower_float_literal<'ctx, 'hir>(
     let float_ty = match ty {
         HirType::F32 => cg.context.f32_type(),
         HirType::F64 => cg.context.f64_type(),
-        other => {
-            return Err(internal_err(format!(
-                "FloatLiteral with non-float HirType: {:?}",
-                other
-            )))
-        }
+        other => return Err(internal_err(msg::float_literal_non_float_type(other))),
     };
     Ok(float_ty.const_float(value).into())
 }

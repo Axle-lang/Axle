@@ -109,12 +109,7 @@ fn index_lvalue_ptr<'ctx, 'hir>(
         HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
             cg.type_mapper.map(inner)?
         }
-        other => {
-            return Err(internal_err(format!(
-                "Index lvalue over non-indexable type: {:?}",
-                other
-            )))
-        }
+        other => return Err(internal_err(msg::index_lvalue_non_indexable(other))),
     };
     let gep = unsafe {
         let zero = cg.const_i32_zero();

@@ -105,11 +105,10 @@ fn check_builtin_signature(
     }
     for (arg, pty) in args.iter().zip(params.iter()) {
         if !is_assignable(&arg.ty, pty, AssignContext::CallArgument) {
-            ctx.err(SemanticError::type_mismatch(
-                format!(
-                    "Builtin '{}' argument type mismatch: expected {:?}, found {:?}",
-                    name, pty, arg.ty
-                ),
+            ctx.err(SemanticError::builtin_arg_type_mismatch(
+                name,
+                pty.clone(),
+                arg.ty.clone(),
                 arg.span,
             ));
         }
@@ -141,11 +140,9 @@ fn check_call_signature(
     let params: Vec<HirType> = func.params.iter().map(|p| p.ty.clone()).collect();
     for (arg, pty) in args.iter().zip(params.iter()) {
         if !is_assignable(&arg.ty, pty, AssignContext::CallArgument) {
-            ctx.err(SemanticError::type_mismatch(
-                format!(
-                    "Argument type mismatch: expected {:?}, found {:?}",
-                    pty, arg.ty
-                ),
+            ctx.err(SemanticError::argument_type_mismatch(
+                pty.clone(),
+                arg.ty.clone(),
                 arg.span,
             ));
         }

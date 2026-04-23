@@ -219,6 +219,112 @@ pub mod msg {
         )
     }
 
+    // ── Unique dynamic internal-error templates (one call site each,
+    //    kept here so every error string lives in one place — audit
+    //    X1-bis).
+
+    /// `no binding for {role} …` — `AbiResolver::resolve_internal`
+    /// asked for a role the stdlib metadata doesn't carry.
+    pub fn no_abi_binding(role: impl std::fmt::Debug) -> String {
+        format!(
+            "no binding for {:?} in StdlibMetadata::internal_functions \
+             — initialise HirCodegen with StdlibMetadata::with_defaults()",
+            role
+        )
+    }
+
+    /// Index lvalue whose receiver isn't a pointer / array.
+    pub fn index_lvalue_non_indexable(other: impl std::fmt::Debug) -> String {
+        format!("Index lvalue over non-indexable type: {:?}", other)
+    }
+
+    /// Stdlib-handle-class lookup returned a non-class `HirTypeDef`.
+    pub fn stdlib_handle_not_class(id: TypeId) -> String {
+        format!("stdlib handle TypeId({}) is not a class", id.0)
+    }
+
+    /// Stdlib handle class's method list is missing the synthetic
+    /// `_new` ctor that `stdlib_class::register_synthetic_ctor`
+    /// should have appended.
+    pub fn stdlib_class_no_new_ctor(class_name: &str) -> String {
+        format!(
+            "stdlib class `{}` has no `_new` ctor registered on its method list",
+            class_name
+        )
+    }
+
+    /// `throw` operand evaluated to a non-pointer LLVM value.
+    pub fn throw_operand_not_pointer(ty: impl std::fmt::Debug) -> String {
+        format!(
+            "throw operand is not a pointer — got {:?}; sema should have rejected this",
+            ty
+        )
+    }
+
+    /// `free` operand evaluated to a non-pointer LLVM value.
+    pub fn free_operand_not_pointer(ty: impl std::fmt::Debug) -> String {
+        format!(
+            "free operand is not a pointer — got {:?}; sema should have rejected this",
+            ty
+        )
+    }
+
+    /// `super(...)`'s synthesised `self` ParamId missing from
+    /// `cg.params`.
+    pub fn super_self_not_bound(id: impl std::fmt::Display) -> String {
+        format!("super(...): self ParamId({}) not bound", id)
+    }
+
+    /// `HirCallTarget` variant the codegen doesn't lower yet
+    /// (Lambda / Import).
+    pub fn call_target_not_implemented(discrim: impl std::fmt::Debug) -> String {
+        format!(
+            "hir_codegen: call target not yet implemented: {:?}",
+            discrim
+        )
+    }
+
+    /// Callee returned `void` while the HIR result type was non-Unit.
+    pub fn callee_void_but_non_unit(result_ty: impl std::fmt::Debug) -> String {
+        format!(
+            "callee returned void but HIR expected non-Unit result type {:?} \
+             — sema should have rejected this call",
+            result_ty
+        )
+    }
+
+    /// BuiltinId indexed past `BUILTIN_NAMES`.
+    pub fn builtin_id_out_of_range(id: impl std::fmt::Display) -> String {
+        format!("BuiltinId({}) not in BUILTIN_NAMES", id)
+    }
+
+    /// `print` / `println` received other than one argument.
+    pub fn print_arity_mismatch(got: usize) -> String {
+        format!("print/println expects exactly one argument, got {}", got)
+    }
+
+    /// The two branches of a ternary/if-expr produced different
+    /// LLVM types — symptom of a permissive sema path.
+    pub fn diamond_type_mismatch(
+        then_ty: impl std::fmt::Debug,
+        else_ty: impl std::fmt::Debug,
+    ) -> String {
+        format!(
+            "diamond branches produced mismatched LLVM types: {:?} vs {:?}",
+            then_ty, else_ty
+        )
+    }
+
+    /// `IntLiteral` carries a non-integer `HirType`.
+    pub fn int_literal_non_integer_type(ty: impl std::fmt::Debug) -> String {
+        format!("IntLiteral with non-integer HirType: {:?}", ty)
+    }
+
+    /// `FloatLiteral` carries a non-float `HirType`.
+    pub fn float_literal_non_float_type(ty: impl std::fmt::Debug) -> String {
+        format!("FloatLiteral with non-float HirType: {:?}", ty)
+    }
+
     // ── Internal invariant violations — phrasing shared across sites.
 
     pub const HIR_ERROR_REACHED_CODEGEN: &str =

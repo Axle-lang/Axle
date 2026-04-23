@@ -106,12 +106,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let (class_name, methods) = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
         Some(axle_hir::HirTypeDef::Class { name, methods, .. }) => (name.clone(), methods.clone()),
-        _ => {
-            return Err(internal_err(format!(
-                "stdlib handle TypeId({}) is not a class",
-                ty.0
-            )));
-        }
+        _ => return Err(internal_err(msg::stdlib_handle_not_class(ty))),
     };
     // `stdlib_class::register_synthetic_ctor` appends the ctor
     // FunctionId last in the class's `methods` vec and names the
@@ -128,12 +123,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
                 .map(|f| f.name.ends_with("_new"))
                 .unwrap_or(false)
         })
-        .ok_or_else(|| {
-            internal_err(format!(
-                "stdlib class `{}` has no `_new` ctor registered on its method list",
-                class_name
-            ))
-        })?;
+        .ok_or_else(|| internal_err(msg::stdlib_class_no_new_ctor(&class_name)))?;
     let fn_val = cg.resolve_function(new_fid)?;
 
     let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =

@@ -35,14 +35,9 @@ pub fn assign(
     // literal. Same helper `lvalue_type` inc_dec now consumes.
     let lv_ty = lvalue_type(ctx, &lv);
     if !is_assignable(&rhs.ty, &lv_ty, AssignContext::VariableInit) {
-        ctx.err(SemanticError::type_mismatch(
-            format!(
-                "Cannot assign {} to a slot of type {}",
-                ctx.pretty_type(&rhs.ty),
-                ctx.pretty_type(&lv_ty)
-            ),
-            span,
-        ));
+        let rhs_p = ctx.pretty_type(&rhs.ty);
+        let lv_p = ctx.pretty_type(&lv_ty);
+        ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
     }
     ctx.make_expr(span, lv_ty, HirExprKind::Assign(HirAssignExpr {
         target: lv,

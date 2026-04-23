@@ -59,11 +59,9 @@ pub fn ternary(
     let t = convert_expression(ctx, then_expr);
     let e = convert_expression(ctx, else_expr);
     if !is_assignable(&t.ty, &e.ty, AssignContext::TernaryBranch) {
-        ctx.err(SemanticError::type_mismatch(
-            format!(
-                "Ternary branches have incompatible types: {:?} vs {:?}",
-                t.ty, e.ty
-            ),
+        ctx.err(SemanticError::ternary_branch_mismatch(
+            t.ty.clone(),
+            e.ty.clone(),
             span,
         ));
     }

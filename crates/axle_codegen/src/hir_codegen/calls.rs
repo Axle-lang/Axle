@@ -8,7 +8,7 @@
 //! layouts not yet plugged into the HIR codegen (C.HIR.10b+).
 
 use super::HirCodegen;
-use crate::error::{internal_err, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels::LL_CALL;
 use axle_hir::{HirCallTarget, HirExpr, HirType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
@@ -36,10 +36,9 @@ pub(super) fn lower_call<'ctx, 'hir>(
             // `alloc_and_construct` invoke the ctor.
             super::allocation::heap_alloc(cg, *ty, args)
         }
-        HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => Err(internal_err(format!(
-            "hir_codegen: call target not yet implemented: {:?}",
-            std::mem::discriminant(target)
-        ))),
+        HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => Err(internal_err(
+            msg::call_target_not_implemented(std::mem::discriminant(target)),
+        )),
     }
 }
 
@@ -64,11 +63,7 @@ fn lower_llvm_call<'ctx, 'hir>(
         // sema bug — fail loudly instead of silently synthesising a
         // zero that LLVM's verifier may or may not catch downstream
         // (audit v5 B-04 / C-15).
-        (None, _) => Err(internal_err(format!(
-            "callee returned void but HIR expected non-Unit result type {:?} — \
-             sema should have rejected this call",
-            result_ty,
-        ))),
+        (None, _) => Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
     }
 }
 

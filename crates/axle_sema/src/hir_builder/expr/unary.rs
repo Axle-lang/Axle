@@ -46,12 +46,10 @@ fn check_operand_ty(ctx: &mut SemaCtx, op: UnaryOp, ty: &HirType, span: Span) {
         UnaryOp::BitNot => ty.is_integer(),
     };
     if !ok {
-        ctx.err(SemanticError::type_mismatch(
-            format!(
-                "Unary `{}` cannot be applied to operand of type {}",
-                op_symbol(op),
-                ctx.pretty_type(ty)
-            ),
+        let ty_p = ctx.pretty_type(ty);
+        ctx.err(SemanticError::unary_invalid_operand(
+            op_symbol(op),
+            &ty_p,
             span,
         ));
     }

@@ -330,6 +330,252 @@ impl SemanticError {
              heap-allocated class instances.",
         )
     }
+
+    // ──────────────────────────────────────────────────────────────
+    // Unique type-mismatch factories — audit X3-bis. Each replaces a
+    // multi-line `SemanticError::type_mismatch(format!(...))` that
+    // would otherwise pollute the call site. All share ErrorCode::E0001.
+
+    /// `malloc count must be an integer, got …`
+    pub fn malloc_count_not_integer(found: impl fmt::Debug, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!("malloc count must be an integer, got {:?}", found),
+            span,
+        )
+    }
+
+    /// `Builtin '{name}' argument type mismatch: expected {exp}, found {got}`
+    pub fn builtin_arg_type_mismatch(
+        name: &str,
+        expected: impl fmt::Debug,
+        found: impl fmt::Debug,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Builtin '{}' argument type mismatch: expected {:?}, found {:?}",
+                name, expected, found
+            ),
+            span,
+        )
+    }
+
+    /// `Argument type mismatch: expected {exp}, found {got}`
+    pub fn argument_type_mismatch(
+        expected: impl fmt::Debug,
+        found: impl fmt::Debug,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Argument type mismatch: expected {:?}, found {:?}",
+                expected, found
+            ),
+            span,
+        )
+    }
+
+    /// `Bitwise operator requires integer operands, got … and …`
+    pub fn bitwise_non_integer(lhs: &str, rhs: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Bitwise operator requires integer operands, got {} and {}",
+                lhs, rhs
+            ),
+            span,
+        )
+    }
+
+    /// `Cannot assign {rhs} to a slot of type {lvty}`
+    pub fn assignment_type_mismatch(rhs: &str, lv_ty: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!("Cannot assign {} to a slot of type {}", rhs, lv_ty),
+            span,
+        )
+    }
+
+    /// `Arithmetic operator requires numeric operands, got … and …`
+    pub fn arithmetic_non_numeric(
+        lhs: impl fmt::Debug,
+        rhs: impl fmt::Debug,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Arithmetic operator requires numeric operands, got {:?} and {:?}",
+                lhs, rhs
+            ),
+            span,
+        )
+    }
+
+    /// `Array elements must be homogeneous: first is {a}, found {b}`
+    pub fn array_heterogeneous(
+        first: impl fmt::Debug,
+        found: impl fmt::Debug,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Array elements must be homogeneous: first is {:?}, found {:?}",
+                first, found
+            ),
+            span,
+        )
+    }
+
+    /// `Array index must be an integer, got …`
+    pub fn array_index_not_integer(found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!("Array index must be an integer, got {}", found),
+            span,
+        )
+    }
+
+    /// `Ternary branches have incompatible types: {t} vs {e}`
+    pub fn ternary_branch_mismatch(
+        then_ty: impl fmt::Debug,
+        else_ty: impl fmt::Debug,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Ternary branches have incompatible types: {:?} vs {:?}",
+                then_ty, else_ty
+            ),
+            span,
+        )
+    }
+
+    /// `Match arms must share a type: first is {a}, this arm is {b}`
+    pub fn match_arm_mismatch(
+        first: impl fmt::Debug,
+        this: impl fmt::Debug,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Match arms must share a type: first is {:?}, this arm is {:?}",
+                first, this
+            ),
+            span,
+        )
+    }
+
+    /// `Logical operator expects a boolean on the {side}, got …`
+    pub fn logic_non_bool(side: &str, found: impl fmt::Debug, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Logical operator expects a boolean on the {}, got {:?}",
+                side, found
+            ),
+            span,
+        )
+    }
+
+    /// `Comparison operator requires ordered operands, got … and …`
+    pub fn comparison_unordered(
+        lhs: impl fmt::Debug,
+        rhs: impl fmt::Debug,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Comparison operator requires ordered operands, got {:?} and {:?}",
+                lhs, rhs
+            ),
+            span,
+        )
+    }
+
+    /// `Equality operator operands must be compatible, got … and …`
+    pub fn equality_incompatible(
+        lhs: impl fmt::Debug,
+        rhs: impl fmt::Debug,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Equality operator operands must be compatible, got {:?} and {:?}",
+                lhs, rhs
+            ),
+            span,
+        )
+    }
+
+    /// `Type mismatch: declared {d}, initializer is {i}` — `let x: T = e`.
+    pub fn var_decl_type_mismatch(
+        declared: impl fmt::Debug,
+        initializer: impl fmt::Debug,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Type mismatch: declared {:?}, initializer is {:?}",
+                declared, initializer
+            ),
+            span,
+        )
+    }
+
+    /// `Cannot dereference non-pointer type …`
+    pub fn deref_non_pointer(found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!("Cannot dereference non-pointer type {}", found),
+            span,
+        )
+    }
+
+    /// `Refcount operations require a shared<T> (HeapShared) operand, got …`
+    pub fn refcount_non_shared(found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Refcount operations require a `shared<T>` (HeapShared) operand, got {}",
+                found
+            ),
+            span,
+        )
+    }
+
+    /// `Unary `{op}` cannot be applied to operand of type …`
+    pub fn unary_invalid_operand(op: &str, found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Unary `{}` cannot be applied to operand of type {}",
+                op, found
+            ),
+            span,
+        )
+    }
+
+    /// `is / !is can only test against a class or struct type, got …`
+    pub fn is_op_non_user_type(found: impl fmt::Debug, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "`is` / `!is` can only test against a class or struct type, got {:?}",
+                found
+            ),
+            span,
+        )
+    }
 }
 
 impl fmt::Display for SemanticError {

@@ -66,11 +66,9 @@ pub fn check(
     // pass2_resolution::expr_match.
     for arm in hir_arms.iter().skip(1) {
         if !is_assignable(&arm.body.ty, &ty, AssignContext::MatchArm) {
-            ctx.err(SemanticError::type_mismatch(
-                format!(
-                    "Match arms must share a type: first is {:?}, this arm is {:?}",
-                    ty, arm.body.ty
-                ),
+            ctx.err(SemanticError::match_arm_mismatch(
+                ty.clone(),
+                arm.body.ty.clone(),
                 arm.span,
             ));
         }

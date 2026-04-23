@@ -45,20 +45,16 @@ fn build(
     // already-errored.
     if require_ordered {
         if !is_ordered(&lhs.ty) || !is_ordered(&rhs.ty) {
-            ctx.err(SemanticError::type_mismatch(
-                format!(
-                    "Comparison operator requires ordered operands, got {:?} and {:?}",
-                    lhs.ty, rhs.ty
-                ),
+            ctx.err(SemanticError::comparison_unordered(
+                lhs.ty.clone(),
+                rhs.ty.clone(),
                 span,
             ));
         }
     } else if !is_assignable(&lhs.ty, &rhs.ty, AssignContext::MatchArm) {
-        ctx.err(SemanticError::type_mismatch(
-            format!(
-                "Equality operator operands must be compatible, got {:?} and {:?}",
-                lhs.ty, rhs.ty
-            ),
+        ctx.err(SemanticError::equality_incompatible(
+            lhs.ty.clone(),
+            rhs.ty.clone(),
             span,
         ));
     }

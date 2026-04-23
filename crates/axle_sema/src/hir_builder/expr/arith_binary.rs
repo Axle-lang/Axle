@@ -25,11 +25,9 @@ pub fn check(
     // numeric lands here it's a real error. Ported from
     // pass2_resolution::expr_binary_arith.
     if !is_numeric_or_deferred(&lhs.ty) || !is_numeric_or_deferred(&rhs.ty) {
-        ctx.err(SemanticError::type_mismatch(
-            format!(
-                "Arithmetic operator requires numeric operands, got {:?} and {:?}",
-                lhs.ty, rhs.ty
-            ),
+        ctx.err(SemanticError::arithmetic_non_numeric(
+            lhs.ty.clone(),
+            rhs.ty.clone(),
             span,
         ));
     }

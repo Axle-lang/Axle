@@ -18,20 +18,16 @@ pub fn check(
     // Both operands of `&&` / `||` must be boolean. Ported from
     // pass2_resolution::expr_binary_logic.
     if !matches!(lhs.ty, HirType::Bool) {
-        ctx.err(SemanticError::type_mismatch(
-            format!(
-                "Logical operator expects a boolean on the left, got {:?}",
-                lhs.ty
-            ),
+        ctx.err(SemanticError::logic_non_bool(
+            "left",
+            lhs.ty.clone(),
             lhs.span,
         ));
     }
     if !matches!(rhs.ty, HirType::Bool) {
-        ctx.err(SemanticError::type_mismatch(
-            format!(
-                "Logical operator expects a boolean on the right, got {:?}",
-                rhs.ty
-            ),
+        ctx.err(SemanticError::logic_non_bool(
+            "right",
+            rhs.ty.clone(),
             rhs.span,
         ));
     }

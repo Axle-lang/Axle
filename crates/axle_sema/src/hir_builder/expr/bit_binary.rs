@@ -19,14 +19,9 @@ pub fn check(
     span: Span,
 ) -> HirExpr {
     if !is_integer_or_deferred(&lhs.ty) || !is_integer_or_deferred(&rhs.ty) {
-        ctx.err(SemanticError::type_mismatch(
-            format!(
-                "Bitwise operator requires integer operands, got {} and {}",
-                ctx.pretty_type(&lhs.ty),
-                ctx.pretty_type(&rhs.ty)
-            ),
-            span,
-        ));
+        let lhs_p = ctx.pretty_type(&lhs.ty);
+        let rhs_p = ctx.pretty_type(&rhs.ty);
+        ctx.err(SemanticError::bitwise_non_integer(&lhs_p, &rhs_p, span));
     }
     let ty = lhs.ty.clone();
     ctx.make_expr(span, ty, HirExprKind::BitBinary(HirBitBinary {
