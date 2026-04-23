@@ -11,7 +11,7 @@ use super::super::ctx::SemaCtx;
 use super::super::scope::SymbolKind;
 use super::access::self_field_ref;
 use super::convert_expression;
-use crate::error::{ErrorCode, SemanticError};
+use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
 use axle_common::Span;
 use axle_hir::HirLValue;
@@ -27,11 +27,7 @@ pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
                 // `OwnershipKind`: only `mut<T>` makes it Mutable; the
                 // rest (Borrowed / Owned / Shared) → Const.
                 if matches!(sym.mutability, Mutability::Const) {
-                    ctx.err(SemanticError::new(
-                        ErrorCode::E0004,
-                        format!("Cannot assign to immutable variable '{}'", name),
-                        expr.span,
-                    ));
+                    ctx.err(SemanticError::immutable_assignment(name, expr.span));
                 }
                 match sym.kind {
                     SymbolKind::Local(id) => HirLValue::Local(id),
@@ -86,11 +82,7 @@ pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
             HirLValue::Deref(Box::new(inner_hir))
         }
         _ => {
-            ctx.err(SemanticError::new(
-                crate::error::ErrorCode::E0001,
-                "invalid assignment target",
-                expr.span,
-            ));
+            ctx.err(SemanticError::invalid_assignment_target(expr.span));
             HirLValue::Error
         }
     }

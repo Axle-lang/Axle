@@ -12,7 +12,7 @@
 //! instead of silently propagating an untyped value.
 
 use super::super::ctx::SemaCtx;
-use crate::error::{ErrorCode, SemanticError};
+use crate::error::SemanticError;
 use axle_common::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
@@ -20,11 +20,7 @@ pub fn check(ctx: &mut SemaCtx, span: Span) -> HirExpr {
     let ty = match ctx.current_class {
         Some(class_id) => HirType::HeapOwned(Box::new(HirType::User(class_id))),
         None => {
-            ctx.err(SemanticError::new(
-                ErrorCode::E0001,
-                "`this` used outside of a class method",
-                span,
-            ));
+            ctx.err(SemanticError::this_outside_class(span));
             HirType::Error
         }
     };

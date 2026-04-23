@@ -175,6 +175,105 @@ impl SemanticError {
         )
     }
 
+    /// Create an invalid assignment target error (E0001). Emitted
+    /// when the AST on the LHS of `=` isn't one of the five allowed
+    /// lvalue shapes.
+    pub fn invalid_assignment_target(span: Span) -> Self {
+        Self::new(ErrorCode::E0001, "invalid assignment target", span)
+    }
+
+    /// Create a `this`-outside-class error (E0001). Emitted by
+    /// [`crate::hir_builder::expr::this_expr::check`] when
+    /// `ctx.current_class` is `None`.
+    pub fn this_outside_class(span: Span) -> Self {
+        Self::new(ErrorCode::E0001, "`this` used outside of a class method", span)
+    }
+
+    /// Create an immutable-assignment error (E0004) — `x = v` where
+    /// the binding was declared `const` / without `mut`.
+    pub fn immutable_assignment(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0004,
+            format!("Cannot assign to immutable variable '{}'", name),
+            span,
+        )
+    }
+
+    /// Create a duplicate-parameter error (E0003) — two parameters
+    /// of the same function share a name.
+    pub fn duplicate_parameter(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0003,
+            format!("Duplicate parameter name '{}'", name),
+            span,
+        )
+    }
+
+    /// Create a missing-return-value error (E0009) — bare `return;`
+    /// inside a function whose declared return type is non-Unit.
+    pub fn missing_return_value(span: Span) -> Self {
+        Self::new(ErrorCode::E0009, "Missing return value", span)
+    }
+
+    /// Create a prelude-name-reserved error (E0003) — a top-level
+    /// user `fn` tried to shadow a prelude name.
+    pub fn prelude_name_reserved(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0003,
+            format!(
+                "`{}` is a reserved prelude function name and \
+                 cannot be redeclared at the top level. \
+                 Define a method on a class instead if you need a custom `{}`.",
+                name, name
+            ),
+            span,
+        )
+    }
+
+    /// Create a missing-return error (E0001) — a non-Unit function
+    /// whose body doesn't terminate on every path.
+    pub fn missing_return(fn_name: &str, return_ty: impl fmt::Debug, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Function '{}' with return type '{:?}' is missing a return statement",
+                fn_name, return_ty
+            ),
+            span,
+        )
+    }
+
+    /// Create a non-bool condition error (E0001) — `if` / `while` /
+    /// `do-while` expects a `bool`. `context` is the control-flow
+    /// keyword so the diagnostic reads naturally.
+    pub fn non_bool_condition(
+        context: &str,
+        found: impl fmt::Debug,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!("{} condition must be boolean, got {:?}", context, found),
+            span,
+        )
+    }
+
+    /// Create a return-type-mismatch error (E0001 variant — the
+    /// existing `return_type_mismatch` uses E0009 for bare `return;`
+    /// with a missing value; this one is for `return expr` whose
+    /// type doesn't match the declared return).
+    pub fn return_expr_type_mismatch(
+        expected: impl fmt::Debug,
+        found: impl fmt::Debug,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!("Return type mismatch: expected {:?}, found {:?}", expected, found),
+            span,
+        )
+    }
+
     /// Create an invalid defer error (defer only wraps Free or Expression statements)
     pub fn invalid_defer(span: Span) -> Self {
         Self::with_hint(

@@ -393,16 +393,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         // cannot shadow a prelude name. The stdlib itself is allowed (the
         // prelude lives inside it).
         if !ctx.is_stdlib_module && ctx.prelude_has(&f.name) {
-            ctx.err(SemanticError::new(
-                crate::error::ErrorCode::E0003,
-                format!(
-                    "`{}` is a reserved prelude function name and \
-                     cannot be redeclared at the top level. \
-                     Define a method on a class instead if you need a custom `{}`.",
-                    f.name, f.name
-                ),
-                span,
-            ));
+            ctx.err(SemanticError::prelude_name_reserved(&f.name, span));
         }
         let id = self.take_fn(ctx, &f.name, span);
         reg_fn(ctx, f.name.clone(), id, span);

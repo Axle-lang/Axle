@@ -20,7 +20,7 @@
 //! `walk_hir_stmt` / `walk_hir_block`.
 
 use crate::assignability::{is_assignable, AssignContext};
-use crate::error::{ErrorCode, SemanticError};
+use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType};
 
@@ -34,12 +34,9 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             let mut bare = BareReturnChecker { errors };
             bare.visit_block(&f.body);
             if !block_terminates(&f.body) {
-                errors.push(SemanticError::new(
-                    ErrorCode::E0001,
-                    format!(
-                        "Function '{}' with return type '{:?}' is missing a return statement",
-                        f.name, f.return_type
-                    ),
+                errors.push(SemanticError::missing_return(
+                    &f.name,
+                    &f.return_type,
                     f.span,
                 ));
             }
@@ -87,11 +84,7 @@ impl<'a> HirVisit for BoolConditionChecker<'a> {
 
 fn require_bool(expr: &HirExpr, ctx_name: &str, errors: &mut Vec<SemanticError>) {
     if !matches!(expr.ty, HirType::Bool) {
-        errors.push(SemanticError::new(
-            ErrorCode::E0001,
-            format!("{} condition must be boolean, got {:?}", ctx_name, expr.ty),
-            expr.span,
-        ));
+        errors.push(SemanticError::non_bool_condition(ctx_name, &expr.ty, expr.span));
     }
 }
 
@@ -106,12 +99,9 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
             if !is_assignable(&e.ty, self.expected, AssignContext::Return) {
-                self.errors.push(SemanticError::new(
-                    ErrorCode::E0001,
-                    format!(
-                        "Return type mismatch: expected {:?}, found {:?}",
-                        self.expected, e.ty
-                    ),
+                self.errors.push(SemanticError::return_expr_type_mismatch(
+                    self.expected,
+                    &e.ty,
                     e.span,
                 ));
             }
@@ -202,11 +192,7 @@ struct BareReturnChecker<'a> {
 impl<'a> HirVisit for BareReturnChecker<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if matches!(stmt.kind, HirStmtKind::Return(None)) {
-            self.errors.push(SemanticError::new(
-                ErrorCode::E0009,
-                "Missing return value",
-                stmt.span,
-            ));
+            self.errors.push(SemanticError::missing_return_value(stmt.span));
         }
         walk_hir_stmt(self, stmt);
     }
