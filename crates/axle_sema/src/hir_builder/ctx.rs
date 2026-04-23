@@ -463,14 +463,6 @@ impl SemaCtx {
         }
     }
 
-    /// Factory-style error emission — caller supplies a closure that
-    /// takes the span and produces the `SemanticError`. Reads more
-    /// naturally than `ctx.err(SemanticError::X { span, ... })` at
-    /// call sites that have the span on hand. Audit v5 §18.1.
-    pub fn err_at(&mut self, span: axle_common::Span, f: impl FnOnce(axle_common::Span) -> SemanticError) {
-        self.errors.push(f(span));
-    }
-
     /// Drain the per-function `current_locals` buffer. Called at the
     /// end of `function::convert_*` when assembling the `HirFunction`.
     /// Audit v5 §18.1.
