@@ -299,45 +299,18 @@ fn lower_if<'ctx, 'hir>(
     // the merge, and if it stays empty LLVM verify will catch an
     // unterminated block. We insert an unreachable if needed.
     cg.builder.position_at_end(merge_bb);
-    // If both branches terminated, merge is unreachable — drop it.
-    if then_is_dead(cg, then_bb, else_bb, merge_bb) {
-        // Both predecessors terminated with return/branch elsewhere;
-        // we still need merge terminated so the function verifies.
+    // Audit E13 / BUG-CG-20: the old `then_is_dead` helper introspected
+    // the terminator operands by index to decide whether anything
+    // branches into `merge_bb`. That's brittle — inkwell exposes the
+    // operand slots in different orders across LLVM versions. Query
+    // the block directly instead: if `merge_bb` has no incoming uses
+    // after the two branches were lowered, nothing jumps to it, so
+    // it's unreachable and we terminate it with `unreachable` so the
+    // function still verifies.
+    if merge_bb.get_first_use().is_none() {
         cg.builder.build_unreachable()?;
     }
     Ok(())
-}
-
-fn then_is_dead<'ctx, 'hir>(
-    _cg: &HirCodegen<'ctx, 'hir>,
-    then_bb: inkwell::basic_block::BasicBlock<'ctx>,
-    else_bb: inkwell::basic_block::BasicBlock<'ctx>,
-    merge_bb: inkwell::basic_block::BasicBlock<'ctx>,
-) -> bool {
-    // If the merge block has no predecessors, nothing branches to
-    // it — it will never execute. Conservative check: was neither
-    // `then_bb` nor `else_bb` branched to `merge_bb` (i.e. both
-    // terminated with something else — a return, break, continue)?
-    let then_term = then_bb.get_terminator();
-    let else_term = else_bb.get_terminator();
-    // `merge_bb` is unreachable when both predecessors terminated
-    // without an unconditional branch INTO merge.
-    let branches_to_merge = |t: Option<inkwell::values::InstructionValue<'ctx>>| {
-        t.map(|ti| {
-            for i in 0..ti.get_num_operands() {
-                if let Some(op) = ti.get_operand(i) {
-                    if let Some(bb) = op.right() {
-                        if bb == merge_bb {
-                            return true;
-                        }
-                    }
-                }
-            }
-            false
-        })
-        .unwrap_or(false)
-    };
-    !(branches_to_merge(then_term) || branches_to_merge(else_term))
 }
 
 fn lower_break(cg: &mut HirCodegen) -> Result<(), CodegenError> {
