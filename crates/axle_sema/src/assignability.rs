@@ -199,10 +199,10 @@ fn peels_pointers(ctx: AssignContext) -> bool {
     )
 }
 
-/// Numeric promotion rank — shared with `numeric_promote.rs` (audit
-/// §9.3) so widening and assignability stay synchronised. `None` on
-/// non-numeric types so `rank_a <= rank_b` short-circuits to false
-/// when either side isn't numeric.
+/// Numeric promotion rank — shared with [`promote_numeric`] and the
+/// `VariableInit` numeric rule so widening and assignability stay
+/// synchronised. `None` on non-numeric types so `rank_a <= rank_b`
+/// short-circuits to false when either side isn't numeric.
 pub fn numeric_rank(ty: &HirType) -> Option<u8> {
     Some(match ty {
         HirType::I8 => 1,
@@ -213,6 +213,62 @@ pub fn numeric_rank(ty: &HirType) -> Option<u8> {
         HirType::F64 => 6,
         _ => return None,
     })
+}
+
+/// Pick the wider of two numeric HIR types, returning it as the
+/// result type of a mixed arithmetic / comparison expression.
+///
+/// Order: `F64 > F32 > I64 > I32 > I16 > I8`. Returns `None` when
+/// either operand is non-numeric — callers handle that case
+/// explicitly (usually by emitting a diagnostic or falling back to
+/// `lhs.ty`).
+///
+/// Audit §9.3 / BUG-SEMA-08: `arith_binary::check` naively propagated
+/// `lhs.ty`, so `1 + 1.5` was typed `I32` instead of `F64`. `cmp_binary`
+/// had the same issue when picking int vs float comparison. This
+/// helper is the canonical answer; see D3 for the wiring commit.
+pub fn promote_numeric(a: &HirType, b: &HirType) -> Option<HirType> {
+    let ra = numeric_rank(a)?;
+    let rb = numeric_rank(b)?;
+    Some(if ra >= rb { a.clone() } else { b.clone() })
+}
+
+#[cfg(test)]
+mod promote_tests {
+    use super::*;
+    use HirType::*;
+
+    #[test]
+    fn wider_wins_for_ints() {
+        assert_eq!(promote_numeric(&I8, &I64), Some(I64));
+        assert_eq!(promote_numeric(&I32, &I16), Some(I32));
+    }
+
+    #[test]
+    fn float_wins_over_int() {
+        assert_eq!(promote_numeric(&I32, &F32), Some(F32));
+        assert_eq!(promote_numeric(&F64, &I64), Some(F64));
+        assert_eq!(promote_numeric(&I32, &F64), Some(F64));
+    }
+
+    #[test]
+    fn f64_is_widest() {
+        assert_eq!(promote_numeric(&F32, &F64), Some(F64));
+    }
+
+    #[test]
+    fn none_when_non_numeric() {
+        assert_eq!(promote_numeric(&Bool, &I32), None);
+        assert_eq!(promote_numeric(&I32, &String), None);
+    }
+
+    #[test]
+    fn equal_ranks_pick_left() {
+        // Stable behaviour: ties resolve to `a` so callers passing
+        // `(lhs.ty, rhs.ty)` get the lhs type on a tie (matches the
+        // pre-refactor behaviour of `ty = lhs.ty.clone()`).
+        assert_eq!(promote_numeric(&I32, &I32), Some(I32));
+    }
 }
 
 #[cfg(test)]
