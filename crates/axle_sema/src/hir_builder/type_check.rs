@@ -19,10 +19,10 @@
 //! a ~20-line `HirVisit` implementation with recursion delegated to
 //! `walk_hir_stmt` / `walk_hir_block`.
 
-use crate::assignability::{is_assignable, AssignContext};
+use crate::assignability::{is_assignable_with_class_base, AssignContext};
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
 
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     for f in &program.functions {
@@ -49,10 +49,43 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         BoolConditionChecker { errors }.visit_block(&f.body);
         ReturnTypeChecker {
             expected: &f.return_type,
+            types: &program.types,
             errors,
         }
         .visit_block(&f.body);
     }
+}
+
+/// Walk the class `base` chain for `ReturnTypeChecker`'s User↔User
+/// decision. Mirrors `SemaCtx::is_subclass_or_same` but uses the
+/// frozen `program.types` snapshot that's already on hand in the
+/// late pass. Audit D7 / BUG-SEMA-18.
+fn is_subclass_or_same(
+    types: &[(TypeId, HirTypeDef)],
+    sub: TypeId,
+    sup: TypeId,
+) -> bool {
+    if sub == sup {
+        return true;
+    }
+    let mut cur = sub;
+    for _ in 0..64 {
+        let Some((_, def)) = types.iter().find(|(id, _)| *id == cur) else {
+            return false;
+        };
+        match def {
+            HirTypeDef::Class {
+                base: Some(base), ..
+            } => {
+                if *base == sup {
+                    return true;
+                }
+                cur = *base;
+            }
+            _ => return false,
+        }
+    }
+    false
 }
 
 fn is_non_unit(ty: &HirType) -> bool {
@@ -92,13 +125,25 @@ fn require_bool(expr: &HirExpr, ctx_name: &str, errors: &mut Vec<SemanticError>)
 
 struct ReturnTypeChecker<'a> {
     expected: &'a HirType,
+    types: &'a [(TypeId, HirTypeDef)],
     errors: &'a mut Vec<SemanticError>,
 }
 
 impl<'a> HirVisit for ReturnTypeChecker<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
-            if !is_assignable(&e.ty, self.expected, AssignContext::Return) {
+            // Audit D7 / BUG-SEMA-18: when both sides are user types,
+            // walk the class `base` chain so
+            // `return subclass_instance;` into a superclass slot is
+            // accepted but unrelated classes are rejected.
+            let types = self.types;
+            let ok = is_assignable_with_class_base(
+                &e.ty,
+                self.expected,
+                AssignContext::Return,
+                |sub, sup| is_subclass_or_same(types, sub, sup),
+            );
+            if !ok {
                 self.errors.push(SemanticError::return_expr_type_mismatch(
                     self.expected,
                     &e.ty,

@@ -11,7 +11,7 @@
 use super::super::ctx::SemaCtx;
 use super::super::stmt::block;
 use super::convert_expression;
-use crate::assignability::{is_assignable, AssignContext};
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::Expression as AstExpression;
@@ -58,7 +58,7 @@ pub fn ternary(
     }
     let t = convert_expression(ctx, then_expr);
     let e = convert_expression(ctx, else_expr);
-    if !is_assignable(&t.ty, &e.ty, AssignContext::TernaryBranch) {
+    if !ctx.is_assignable_in(&t.ty, &e.ty, AssignContext::TernaryBranch) {
         ctx.err(SemanticError::ternary_branch_mismatch(
             t.ty.clone(),
             e.ty.clone(),

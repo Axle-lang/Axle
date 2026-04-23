@@ -24,7 +24,7 @@
 //! call sites — every HIR builder that already unified two operands
 //! before calling us gets an O(1) yes.
 
-use axle_hir::HirType;
+use axle_hir::{HirType, TypeId};
 
 /// The language-level situation in which two types must line up.
 ///
@@ -71,7 +71,33 @@ pub enum AssignContext {
 /// `true` iff `from` can flow into a slot of type `to` under the
 /// rules of `ctx`. The function never emits diagnostics — callers
 /// own that decision.
+///
+/// This variant accepts *any* `User(a) ↔ User(b)` pair because it
+/// has no access to the class hierarchy. Prefer
+/// [`SemaCtx::is_assignable_in`](crate::hir_builder::ctx::SemaCtx::is_assignable_in)
+/// when you have a sema context on hand — it walks the `base` chain
+/// via [`is_assignable_with_class_base`] and enforces real subclass
+/// assignability (audit D7 / BUG-SEMA-18).
 pub fn is_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
+    is_assignable_with_class_base(from, to, ctx, |_, _| true)
+}
+
+/// Same shape as [`is_assignable`] but lets the caller plug in a
+/// hierarchy walker. `class_base(sub, sup)` must return `true` iff
+/// `sub` is `sup` or a (transitive) subclass of `sup`. Non-class
+/// user types should yield `sub == sup` — there's no chain to walk.
+///
+/// The `class_base` closure is only consulted on the `User ↔ User`
+/// arm; every other rule is identical to [`is_assignable`].
+pub fn is_assignable_with_class_base<F>(
+    from: &HirType,
+    to: &HirType,
+    ctx: AssignContext,
+    class_base: F,
+) -> bool
+where
+    F: Fn(TypeId, TypeId) -> bool,
+{
     if from == to {
         return true;
     }
@@ -101,10 +127,14 @@ pub fn is_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
         return true;
     }
 
-    // User↔User is always accepted — real inheritance walk lands in
-    // D7 (BUG-SEMA-18), shared here once that fix arrives.
-    if matches!((from, to), (HirType::User(_), HirType::User(_))) {
-        return true;
+    // User↔User: either the caller-supplied hierarchy walker says
+    // `from` is a subclass of `to`, or the caller didn't pass one
+    // (bare `is_assignable`) and we accept anything — the looser
+    // behaviour is only used in tests and in legacy call sites that
+    // haven't been migrated to `ctx.is_assignable_in`. Audit D7 /
+    // BUG-SEMA-18.
+    if let (HirType::User(a), HirType::User(b)) = (from, to) {
+        return class_base(*a, *b);
     }
 
     // Remaining rules only apply to contexts that peel pointer
@@ -377,6 +407,53 @@ mod tests {
         ] {
             assert!(is_assignable(&a, &b, ctx));
         }
+    }
+
+    // ── User subclass walk — audit D7 / BUG-SEMA-18 ─────────────────
+
+    /// With a hierarchy lookup that says `Cat` extends `Animal`,
+    /// `Cat → Animal` is assignable but `Animal → Cat` is not.
+    #[test]
+    fn user_subclass_walk_accepts_only_downcast() {
+        let animal = User(axle_hir::TypeId::new(1));
+        let cat = User(axle_hir::TypeId::new(2));
+        let sub_walk = |sub: axle_hir::TypeId, sup: axle_hir::TypeId| -> bool {
+            if sub == sup {
+                return true;
+            }
+            // Cat → Animal is the only real edge.
+            sub == axle_hir::TypeId::new(2) && sup == axle_hir::TypeId::new(1)
+        };
+        assert!(is_assignable_with_class_base(
+            &cat,
+            &animal,
+            AssignContext::Return,
+            sub_walk,
+        ));
+        assert!(!is_assignable_with_class_base(
+            &animal,
+            &cat,
+            AssignContext::Return,
+            sub_walk,
+        ));
+    }
+
+    /// Unrelated user types are rejected under the hierarchy walker
+    /// even in contexts the bare [`is_assignable`] would accept.
+    #[test]
+    fn user_unrelated_rejected_with_hierarchy() {
+        let cat = User(axle_hir::TypeId::new(1));
+        let plane = User(axle_hir::TypeId::new(2));
+        let no_base = |_: axle_hir::TypeId, _: axle_hir::TypeId| false;
+        assert!(!is_assignable_with_class_base(
+            &cat,
+            &plane,
+            AssignContext::Return,
+            no_base,
+        ));
+        // But bare is_assignable still accepts unrelated — that's
+        // the legacy-loose behaviour the audit flagged.
+        assert!(is_assignable(&cat, &plane, AssignContext::Return));
     }
 
     // ── Numeric rank ──────────────────────────────────────────────────

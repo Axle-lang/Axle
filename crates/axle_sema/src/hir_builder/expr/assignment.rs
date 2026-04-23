@@ -11,7 +11,7 @@
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
 use super::lvalue;
-use crate::assignability::{is_assignable, AssignContext};
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
@@ -34,7 +34,7 @@ pub fn assign(
     // `int_field: i64` must surface as `i64`, not the `i32` of the
     // literal. Same helper `lvalue_type` inc_dec now consumes.
     let lv_ty = lvalue_type(ctx, &lv);
-    if !is_assignable(&rhs.ty, &lv_ty, AssignContext::VariableInit) {
+    if !ctx.is_assignable_in(&rhs.ty, &lv_ty, AssignContext::VariableInit) {
         let rhs_p = ctx.pretty_type(&rhs.ty);
         let lv_p = ctx.pretty_type(&lv_ty);
         ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));

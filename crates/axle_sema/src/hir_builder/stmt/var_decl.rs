@@ -14,7 +14,7 @@ use super::super::ctx::SemaCtx;
 use super::super::expr;
 use super::super::scope::{Symbol, SymbolKind};
 use super::super::types::resolve_type;
-use crate::assignability::{is_assignable, AssignContext};
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
@@ -47,7 +47,7 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     // explicit `let x : T = init` must have `init.ty` assignable to T.
     if declared.is_some() {
         if let Some(init_expr) = &init {
-            if !is_assignable(&init_expr.ty, &ty, AssignContext::VariableInit) {
+            if !ctx.is_assignable_in(&init_expr.ty, &ty, AssignContext::VariableInit) {
                 ctx.err(SemanticError::var_decl_type_mismatch(
                     ty.clone(),
                     init_expr.ty.clone(),

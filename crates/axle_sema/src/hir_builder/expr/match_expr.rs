@@ -9,7 +9,7 @@
 
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
-use crate::assignability::{is_assignable, AssignContext};
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::expression::ExpressionKind as AstKind;
 use axle_ast::pattern::Pattern as AstPattern;
@@ -65,7 +65,7 @@ pub fn check(
     // across arms is a hard error. Ported from legacy
     // pass2_resolution::expr_match.
     for arm in hir_arms.iter().skip(1) {
-        if !is_assignable(&arm.body.ty, &ty, AssignContext::MatchArm) {
+        if !ctx.is_assignable_in(&arm.body.ty, &ty, AssignContext::MatchArm) {
             ctx.err(SemanticError::match_arm_mismatch(
                 ty.clone(),
                 arm.body.ty.clone(),

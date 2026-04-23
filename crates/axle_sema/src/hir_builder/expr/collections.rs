@@ -8,7 +8,7 @@
 
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
-use crate::assignability::{is_assignable, AssignContext};
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
@@ -25,7 +25,7 @@ pub fn array_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> 
     // the first element's type (numeric widening allowed, so int
     // literals can sit alongside typed int slots).
     for e in hir_elems.iter().skip(1) {
-        if !is_assignable(&e.ty, &elem_ty, AssignContext::MatchArm) {
+        if !ctx.is_assignable_in(&e.ty, &elem_ty, AssignContext::MatchArm) {
             ctx.err(SemanticError::array_heterogeneous(
                 elem_ty.clone(),
                 e.ty.clone(),

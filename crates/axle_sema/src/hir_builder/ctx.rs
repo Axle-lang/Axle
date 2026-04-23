@@ -469,6 +469,61 @@ impl SemaCtx {
     pub(crate) fn take_current_locals(&mut self) -> Vec<HirLocal> {
         std::mem::take(&mut self.current_locals)
     }
+
+    /// Walk a class's `base` chain and decide whether `sub` is the
+    /// same as, or a subclass of, `sup`. Audit D7 / BUG-SEMA-18: the
+    /// old `is_assignable` rule accepted *any* User↔User pair; real
+    /// subclass assignability needs this walk. Called by
+    /// [`is_assignable_in`](Self::is_assignable_in) before delegating
+    /// to the context-free core.
+    ///
+    /// Non-class user types (struct, interface, enum, alias) only
+    /// accept the identity case — there's no inheritance chain to
+    /// walk. A cycle (malformed HIR) bails after 64 steps to keep
+    /// the predicate total.
+    pub fn is_subclass_or_same(&self, sub: TypeId, sup: TypeId) -> bool {
+        if sub == sup {
+            return true;
+        }
+        let mut cur = sub;
+        for _ in 0..64 {
+            let Some((_, def)) = self.program.types.iter().find(|(id, _)| *id == cur) else {
+                return false;
+            };
+            match def {
+                axle_hir::HirTypeDef::Class {
+                    base: Some(base), ..
+                } => {
+                    if *base == sup {
+                        return true;
+                    }
+                    cur = *base;
+                }
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    /// Context-aware assignability check that knows about the class
+    /// hierarchy. Delegates to
+    /// [`crate::assignability::is_assignable_with_class_base`] so the
+    /// User↔User arm walks the `base` chain via
+    /// [`Self::is_subclass_or_same`].
+    ///
+    /// Callers migrate from the bare `is_assignable(&f, &t, ctx)` to
+    /// `ctx.is_assignable_in(&f, &t, ctx)` so subclass rules take
+    /// effect uniformly.
+    pub fn is_assignable_in(
+        &self,
+        from: &axle_hir::HirType,
+        to: &axle_hir::HirType,
+        ctx: crate::assignability::AssignContext,
+    ) -> bool {
+        crate::assignability::is_assignable_with_class_base(from, to, ctx, |sub, sup| {
+            self.is_subclass_or_same(sub, sup)
+        })
+    }
 }
 
 impl Default for SemaCtx {

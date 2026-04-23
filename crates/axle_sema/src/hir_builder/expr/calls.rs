@@ -11,7 +11,7 @@
 use super::super::builtins;
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
-use crate::assignability::{is_assignable, AssignContext};
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::Span;
@@ -104,7 +104,7 @@ fn check_builtin_signature(
         return;
     }
     for (arg, pty) in args.iter().zip(params.iter()) {
-        if !is_assignable(&arg.ty, pty, AssignContext::CallArgument) {
+        if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
             ctx.err(SemanticError::builtin_arg_type_mismatch(
                 name,
                 pty.clone(),
@@ -139,7 +139,7 @@ fn check_call_signature(
     // `ctx.program` before emitting diagnostics via `ctx.err`.
     let params: Vec<HirType> = func.params.iter().map(|p| p.ty.clone()).collect();
     for (arg, pty) in args.iter().zip(params.iter()) {
-        if !is_assignable(&arg.ty, pty, AssignContext::CallArgument) {
+        if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
             ctx.err(SemanticError::argument_type_mismatch(
                 pty.clone(),
                 arg.ty.clone(),
