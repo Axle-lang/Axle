@@ -168,6 +168,57 @@ mod tests {
         assert_eq!(&empty[..4], &[0x42, 0x43, 0xC0, 0xDE]);
     }
 
+    /// Audit E9 / BUG-CG-12/13 regression: `Compiler::with_target(…)`
+    /// must stamp the chosen triple onto the emitted IR. Before the
+    /// fix, the triple was silently the host's.
+    #[test]
+    fn with_target_sets_llvm_triple_on_emitted_ir() {
+        use axle_common::Span;
+        use axle_hir::{
+            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
+            HirStmt, HirStmtKind, HirType,
+        };
+
+        let sp = Span::dummy();
+        let main = HirFunction {
+            id: FunctionId::new(0),
+            name: "main".into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(HirExpr::new(
+                        HirNodeId::new(0),
+                        sp,
+                        HirType::I32,
+                        HirExprKind::IntLiteral(0),
+                    ))),
+                    sp,
+                )],
+                sp,
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: sp,
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(main);
+
+        let target = TargetSpec::new(Platform::Linux, Arch::Aarch64);
+        let ir = Compiler::new("cross")
+            .with_target(target.clone())
+            .compile_hir_to_ir_str(&hir)
+            .expect("IR emission must succeed for cross target");
+        assert!(
+            ir.contains(target.triple()),
+            "expected `{}` in IR header; IR was:\n{}",
+            target.triple(),
+            ir,
+        );
+    }
+
     /// Audit AXLE_STDLIB_REFONTE.md §11 — `link_with_stdlib` merges
     /// user module with precompiled stdlib bitcode.
     #[test]

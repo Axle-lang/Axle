@@ -7,6 +7,7 @@
 //! No external `llc` dependency — uses inkwell for compilation.
 
 use crate::error::{emit_err, CodegenError};
+use crate::target::TargetSpec;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -71,37 +72,40 @@ use inkwell::OptimizationLevel;
 /// Emit a Module to a native executable via LLVM toolchain.
 ///
 /// Pipeline:
-/// 1. Compile Module to object file using inkwell's TargetMachine
-/// 2. Link using LLVM linker (`lld-link` on Windows, `lld` on Unix)
+/// 1. Tag the module with `target.triple()` so inkwell's
+///    `TargetMachine` generates code for the right architecture.
+/// 2. Compile Module to object file using inkwell.
+/// 3. Link using LLVM linker (`lld-link` for a Windows target,
+///    `lld` otherwise).
 ///
-/// # Arguments
-/// * `_context` - LLVM Context (needed for module lifetime)
-/// * `module` - LLVM Module to compile
-/// * `output` - Path where the executable should be written
-///
-/// # Returns
-/// `Ok(())` on success
-/// `Err(CodegenError)` if compilation or linking fails
+/// Audit E9 / BUG-CG-12/13: the old implementation ignored the
+/// supplied `TargetSpec` and used `cfg!(windows)` of the *host* to
+/// decide both the object-file extension and the linker shape. So
+/// `Compiler::with_target(…)` was silently cosmetic — cross-compile
+/// couldn't work. Threading `target` through fixes the triple
+/// selection, the `.obj` vs `.o` choice, and the `lld-link` vs
+/// `lld` linker choice.
 pub fn module_to_binary(
     _context: &Context,
     module: &Module,
+    target: &TargetSpec,
     output: &Path,
 ) -> Result<(), CodegenError> {
-    // Create a temporary directory for build artifacts
+    // Make sure the LLVM module knows which target it's compiling
+    // for — `compile_module_to_object` reads `module.get_triple()`.
+    module.set_triple(&inkwell::targets::TargetTriple::create(target.triple()));
+
     let temp_dir = create_temp_dir()?;
 
-    // Compile Module to object file using inkwell
-    let obj_file = temp_dir.join(if cfg!(windows) {
+    let obj_file = temp_dir.join(if target.is_windows() {
         OBJ_FILE_WINDOWS
     } else {
         OBJ_FILE_UNIX
     });
     compile_module_to_object(module, &obj_file)?;
 
-    // Link object file to executable using LLVM linker
-    link_to_executable(&obj_file, output)?;
+    link_to_executable(target, &obj_file, output)?;
 
-    // Clean up temporary directory
     if let Err(e) = fs::remove_dir_all(&temp_dir) {
         eprintln!(
             "Warning: Failed to clean up temporary directory {:?}: {}",
@@ -120,7 +124,7 @@ pub fn module_to_binary(
 /// # Returns
 /// `Ok(())` on success
 /// `Err(CodegenError)` if compilation or linking fails
-pub fn ir_to_binary(ir: &str, output: &Path) -> Result<(), CodegenError> {
+pub fn ir_to_binary(ir: &str, target: &TargetSpec, output: &Path) -> Result<(), CodegenError> {
     // Create context and parse IR string
     let context = Context::create();
 
@@ -131,7 +135,7 @@ pub fn ir_to_binary(ir: &str, output: &Path) -> Result<(), CodegenError> {
         .create_module_from_ir(memory_buffer)
         .map_err(|e| emit_err(format!("Failed to parse LLVM IR: {:?}", e)))?;
 
-    module_to_binary(&context, &module, output)
+    module_to_binary(&context, &module, target, output)
 }
 
 /// Compile LLVM Module to object file using inkwell's TargetMachine.
@@ -166,15 +170,22 @@ fn compile_module_to_object(module: &Module, obj_file: &Path) -> Result<(), Code
     Ok(())
 }
 
-/// Link object file to executable using LLVM linker.
-fn link_to_executable(obj_file: &Path, output: &Path) -> Result<(), CodegenError> {
-    let linker = get_llvm_linker()?;
+/// Link object file to executable using LLVM linker. Picks the
+/// linker binary and command shape from the target (not the host),
+/// so cross-compile to a Windows target uses `lld-link` even when
+/// the compilation is running on Linux.
+fn link_to_executable(
+    target: &TargetSpec,
+    obj_file: &Path,
+    output: &Path,
+) -> Result<(), CodegenError> {
+    let linker = get_llvm_linker(target)?;
     let axle_stdlib_path = find_axle_stdlib()?;
     let axle_runtime_path = find_axle_runtime()?;
 
     let mut cmd = Command::new(&linker);
 
-    if cfg!(windows) {
+    if target.is_windows() {
         configure_windows_linker(
             &mut cmd,
             obj_file,
@@ -265,10 +276,11 @@ fn configure_unix_linker(
     cmd.arg(LINKER_MAIN_SYMBOL);
 }
 
-/// Find LLVM linker (`lld-link` on Windows, `lld` on Unix).
-fn get_llvm_linker() -> Result<String, CodegenError> {
-    if cfg!(windows) {
-        // Try lld-link on Windows
+/// Find LLVM linker (`lld-link` for a Windows target, `lld`
+/// otherwise). Driven by `target`, not the host — so cross-compile
+/// to Windows from a Linux host still tries `lld-link`.
+fn get_llvm_linker(target: &TargetSpec) -> Result<String, CodegenError> {
+    if target.is_windows() {
         if Command::new(LINKER_WINDOWS_CMD)
             .arg(LINKER_VERSION_FLAG)
             .output()
@@ -280,7 +292,6 @@ fn get_llvm_linker() -> Result<String, CodegenError> {
             "Could not find lld-link.exe. Install LLVM 18 or ensure lld-link is in PATH.",
         ))
     } else {
-        // Try lld on Unix
         if Command::new(LINKER_UNIX_CMD)
             .arg(LINKER_VERSION_FLAG)
             .output()

@@ -35,6 +35,15 @@ impl Compiler {
         self
     }
 
+    /// Resolve the effective target spec — the one set via
+    /// [`Self::with_target`], falling back to [`TargetSpec::host`].
+    /// Audit E9 / BUG-CG-12/13: every codegen entry point routes
+    /// through this instead of reading `cfg!(windows)` of the host
+    /// directly, so cross-compile actually honours `with_target`.
+    fn effective_target(&self) -> TargetSpec {
+        self.target.clone().unwrap_or_else(TargetSpec::host)
+    }
+
     /// Compile a [`HirProgram`] to LLVM IR text (preferred, audit Phase 13).
     pub fn compile_hir_to_ir_str(
         &self,
@@ -43,6 +52,11 @@ impl Compiler {
         let context = Context::create();
         let module =
             crate::hir_codegen::compile_hir_to_module(hir, &context, &self.module_name)?;
+        // Tag the IR with the requested triple so downstream tools
+        // (and humans reading the IR) see the real target.
+        module.set_triple(&inkwell::targets::TargetTriple::create(
+            self.effective_target().triple(),
+        ));
         Ok(module.print_to_string().to_string())
     }
 
@@ -55,7 +69,8 @@ impl Compiler {
         let context = Context::create();
         let module =
             crate::hir_codegen::compile_hir_to_module(hir, &context, &self.module_name)?;
-        module_to_binary(&context, &module, output).map_err(|e| {
+        let target = self.effective_target();
+        module_to_binary(&context, &module, &target, output).map_err(|e| {
             vec![CodegenError::LlvmError {
                 message: format!("Failed to emit binary: {}", e),
             }]
