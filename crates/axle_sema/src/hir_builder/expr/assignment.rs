@@ -9,6 +9,7 @@
 //! expression is walked once on each path.
 
 use super::super::ctx::SemaCtx;
+use super::super::types::peel_indexable;
 use super::convert_expression;
 use super::lvalue;
 use crate::assignability::AssignContext;
@@ -154,16 +155,10 @@ pub(crate) fn lvalue_type(ctx: &SemaCtx, lv: &HirLValue) -> HirType {
     }
 }
 
-fn peel_indexable(ty: &HirType) -> HirType {
-    match ty {
-        HirType::Array { elem, .. } => (**elem).clone(),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner)
-        | HirType::ArenaRef(inner, _) => (**inner).clone(),
-        _ => HirType::Unit,
-    }
-}
+// Reviewer S3-003: the narrower `peel_indexable` that used to
+// live here diverged from `collections.rs`'s recursive version on
+// nested pointer wrappers (`HeapOwned<Array<T>>`) and `Nullable`.
+// Both now route through `hir_builder::types::peel_indexable`.
 
 fn peel_pointer(ty: &HirType) -> HirType {
     match ty {

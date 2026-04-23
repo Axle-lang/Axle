@@ -26,6 +26,26 @@ use axle_hir::{ArraySize, FunctionSig, HirType};
 #[cfg(test)]
 use axle_hir::TypeId;
 
+/// Peel pointer wrappers and `Nullable` / `Array` containers to
+/// find the element type for indexing. Returns the indexable
+/// element when one exists, otherwise `HirType::Unit` (callers
+/// emit a diagnostic if they need one). Reviewer S3-003
+/// consolidated two divergent copies (one in `expr::assignment`,
+/// one in `expr::collections`) into this canonical version, whose
+/// `collections` heritage gives it the recursive-wrapper + Nullable
+/// handling both sites actually need.
+pub fn peel_indexable(ty: &HirType) -> HirType {
+    match ty {
+        HirType::Array { elem, .. } => (**elem).clone(),
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner) => peel_indexable(inner),
+        HirType::ArenaRef(inner, _) => peel_indexable(inner),
+        HirType::Nullable(inner) => peel_indexable(inner),
+        _ => HirType::Unit,
+    }
+}
+
 /// Resolve an `AxleType` into its `HirType` counterpart.
 ///
 /// `span` is used to locate error diagnostics (e.g. `Inferred` leak).

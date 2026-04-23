@@ -381,9 +381,12 @@ fn synthesise_native_fn(
     // emitting bitcode (see `rewrite_stdlib_names` in
     // `axle_stdlib/build.rs`). Recompute it here so the extern
     // decl's name matches the compiled bitcode's symbol.
+    // `mangle_method` already consumes `class_name` above — we
+    // ignore `export.ffi_symbol` because the stdlib metadata carries
+    // the unmangled `"Class.method"` form and we need the mangled
+    // LLVM symbol the bitcode actually exports.
     let ffi_symbol =
         axle_common::abi::stdlib_symbol::mangle_method(module_path, class_name, method_name);
-    let _ = export.ffi_symbol.as_ref(); // explicitly unused here
 
     // The stdlib's precompiled HIR already includes `self` as the
     // first parameter of every class method export — don't add
@@ -398,14 +401,10 @@ fn synthesise_native_fn(
     // member to LLVM i32, matching the native FFI expectation that
     // `_method(handle, ...)` takes `handle: i32`.
     //
-    // Audit BUG-SEMA-21: the caller already owns the `TypeId`; we
-    // thread it in as a parameter instead of re-looking it up via
-    // `types_by_name.get(...).unwrap_or_else(|| TypeId::new(0))` —
-    // the old fallback silently aliased whichever user type owned
-    // slot 0 when the name lookup missed, violating the Phase P
-    // "no sentinel ids" invariant.
-    // `class_name` kept in the signature for diagnostics.
-    let _ = class_name;
+    // Audit BUG-SEMA-21: the caller owns the `TypeId` and threads it
+    // in as a parameter instead of the old
+    // `types_by_name.get(...).unwrap_or_else(|| TypeId::new(0))`
+    // sentinel lookup.
     let mut params: Vec<HirParameter> = Vec::with_capacity(export.params.len());
     for (i, p_ty) in export.params.iter().enumerate() {
         let (name, ownership, ty) = if i == 0 {

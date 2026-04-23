@@ -7,6 +7,7 @@
 //! from each child's type. A later pass can sharpen this.
 
 use super::super::ctx::SemaCtx;
+use super::super::types::peel_indexable;
 use super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -77,20 +78,9 @@ pub fn index_access(
 }
 
 /// Walk through pointer wrappers to find an indexable inner and
-/// return the element type. An `Array<T>` yields `T`; a
-/// `HeapOwned<Array<T>>` or similar yields the same. Anything else
-/// falls back to `Unit`.
-fn peel_indexable(ty: &HirType) -> HirType {
-    match ty {
-        HirType::Array { elem, .. } => (**elem).clone(),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner) => peel_indexable(inner),
-        HirType::ArenaRef(inner, _) => peel_indexable(inner),
-        HirType::Nullable(inner) => peel_indexable(inner),
-        _ => HirType::Unit,
-    }
-}
+// Reviewer S3-003 moved `peel_indexable` to `hir_builder::types`
+// so `assignment.rs`'s narrower duplicate doesn't diverge from this
+// recursive version.
 
 #[cfg(test)]
 mod tests {

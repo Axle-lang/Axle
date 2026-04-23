@@ -378,14 +378,6 @@ impl SemaCtx {
         }
     }
 
-    /// Look up a type by name without emitting a diagnostic. Used by
-    /// lowerers that already emitted their own (or by best-effort
-    /// fallbacks in passes where a missing type is expected). Audit
-    /// v5 §18.1.
-    pub fn lookup_type(&self, name: &str) -> Option<TypeId> {
-        self.naming.types_by_name.get(name).copied()
-    }
-
     /// Reverse-lookup: read the declared name of a user type out of
     /// `program.types`. `None` if the id hasn't been registered yet.
     /// Used by [`SemaCtx::pretty_type`] to surface readable names in

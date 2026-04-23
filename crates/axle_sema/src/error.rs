@@ -302,16 +302,6 @@ impl SemanticError {
         )
     }
 
-    /// Create an invalid defer error (defer only wraps Free or Expression statements)
-    pub fn invalid_defer(span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0001,
-            "defer must wrap a free() or expression statement",
-            span,
-            "Use: defer free(ptr); or defer expr();",
-        )
-    }
-
     /// `expr as T` where the cast pair isn't one the compiler
     /// supports — e.g. `42 as bool`, `"x" as i32`. Audit BUG-SEMA-17:
     /// the old classifier fell through to `CastKind::Reinterpret` for
