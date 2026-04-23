@@ -144,7 +144,7 @@ pub(super) fn block_expr<'ctx, 'hir>(
     super::stmt::lower_block(cg, block)?;
     match &block.result {
         Some(r) => cg.lower_expr(r),
-        None => Ok(cg.context.i8_type().const_zero().into()),
+        None => Ok(cg.unit_placeholder()),
     }
 }
 

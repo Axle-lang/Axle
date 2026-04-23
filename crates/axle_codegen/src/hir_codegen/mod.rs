@@ -288,6 +288,16 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         self.context.ptr_type(inkwell::AddressSpace::default())
     }
 
+    /// The canonical placeholder value for `HirType::Unit`. Unit is
+    /// size-1 at the HIR level (to keep expression slots populated),
+    /// so any site that needs "a zero of Unit" uses an `i8 0`. The
+    /// helper replaces the `self.context.i8_type().const_zero().into()`
+    /// chain that appears wherever a void-returning builtin or
+    /// fall-through expression still owes the caller a value (audit X5).
+    pub(crate) fn unit_placeholder(&self) -> inkwell::values::BasicValueEnum<'ctx> {
+        self.context.i8_type().const_zero().into()
+    }
+
     /// Extract the basic value returned by a runtime / user call,
     /// escalating to `CodegenError::Internal(msg)` when the callee
     /// actually returned `void`. Replaces the

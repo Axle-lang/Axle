@@ -157,9 +157,9 @@ fn emit_print<'ctx, 'hir>(
             .build_call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)?;
     }
     // print/println return void at the source level; HIR models the
-    // call as having `Unit` type, represented as an `i8` value so
-    // surrounding expression slots stay populated.
-    Ok(cg.context.i8_type().const_zero().into())
+    // call as having `Unit` type — represented by `cg.unit_placeholder()`
+    // (an `i8 0`) so surrounding expression slots stay populated.
+    Ok(cg.unit_placeholder())
 }
 
 /// Declare (idempotently) a typed `axle_printf_*` function from
@@ -215,7 +215,7 @@ fn emit_stdlib_system_call<'ctx, 'hir>(
     Ok(site
         .try_as_basic_value()
         .left()
-        .unwrap_or_else(|| cg.context.i8_type().const_zero().into()))
+        .unwrap_or_else(|| cg.unit_placeholder()))
 }
 
 fn system_signature<'ctx, 'hir>(

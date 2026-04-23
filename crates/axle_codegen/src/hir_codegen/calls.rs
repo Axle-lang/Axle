@@ -59,7 +59,7 @@ fn lower_llvm_call<'ctx, 'hir>(
         // Callee returned void and HIR agrees: produce the canonical
         // Unit placeholder (`i8 0`) so the surrounding expression
         // still has a value.
-        (None, HirType::Unit) => Ok(cg.context.i8_type().const_zero().into()),
+        (None, HirType::Unit) => Ok(cg.unit_placeholder()),
         // Callee is void but HIR expected a non-Unit return. That's a
         // sema bug — fail loudly instead of silently synthesising a
         // zero that LLVM's verifier may or may not catch downstream
