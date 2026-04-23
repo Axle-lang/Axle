@@ -69,44 +69,12 @@ pub(super) fn emit_body<'ctx, 'hir>(
     // (audit V4 §18 Phase H.1).
     cg.defer_stack.push(Vec::new());
 
-    // Lower the body. Note: `lower_block` walks stmts AND evaluates
-    // `block.result` for side effect — fine for function bodies whose
-    // source already used explicit `return`. For an implicit-return
-    // body (`fn f() : i32 { 1 + 1 }` — audit D4 lifts that tail into
-    // `block.result`), `lower_block` discards the value; we route it
-    // into an actual `ret` below before the default-terminator path
-    // runs.
-    let body_result = {
-        let tail_is_return =
-            f.body.result.is_some() && !matches!(effective_return_type(f), HirType::Unit);
-        if tail_is_return {
-            // Walk stmts manually so we can lower the tail as a return.
-            let mut walk_err = Ok(());
-            for s in &f.body.stmts {
-                if let Err(e) = stmt::lower(cg, s) {
-                    walk_err = Err(e);
-                    break;
-                }
-                if cg.current_block_is_terminated() {
-                    break;
-                }
-            }
-            if walk_err.is_ok() && !cg.current_block_is_terminated() {
-                if let Some(tail) = &f.body.result {
-                    match cg.lower_expr(tail) {
-                        Ok(v) => {
-                            cg.flush_pending_defers()?;
-                            cg.builder.build_return(Some(&v))?;
-                        }
-                        Err(e) => walk_err = Err(e),
-                    }
-                }
-            }
-            walk_err
-        } else {
-            stmt::lower_block(cg, &f.body)
-        }
-    };
+    // Lower the body. When the source used an implicit tail
+    // expression for a non-Unit return (`fn f() : i32 { 1 + 1 }` —
+    // D4 lifted the tail into `block.result`), route the tail into
+    // a real `ret`. Everything else — explicit `return`, void fns,
+    // early terminators — stays on the standard `lower_block` path.
+    let body_result = lower_body(cg, f);
 
     // Insert a fallback terminator if the body didn't branch/return.
     if body_result.is_ok() && !cg.current_block_is_terminated() {
@@ -120,6 +88,34 @@ pub(super) fn emit_body<'ctx, 'hir>(
     // NOTE: early-return paths inside the body already flushed their
     // own defers via `lower_return`; the fallback branch above covers
     // the "body falls off the end" case.
+}
+
+/// Lower a function body, turning an implicit tail expression into
+/// an explicit `return` when the function's effective return type is
+/// non-Unit. Covers the `fn f() : i32 { 1 + 1 }` shape that D4
+/// introduced at the HIR level — `lower_block` alone would discard
+/// the tail and the E16 default-return policy would then emit
+/// `unreachable`.
+fn lower_body<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    f: &HirFunction,
+) -> Result<(), CodegenError> {
+    let tail = f.body.result.as_ref();
+    let tail_returns = tail.is_some()
+        && !matches!(effective_return_type(f), HirType::Unit);
+    if !tail_returns {
+        return stmt::lower_block(cg, &f.body);
+    }
+    for s in &f.body.stmts {
+        stmt::lower(cg, s)?;
+        if cg.current_block_is_terminated() {
+            return Ok(());
+        }
+    }
+    let v = cg.lower_expr(tail.expect("tail_returns implies Some"))?;
+    cg.flush_pending_defers()?;
+    cg.builder.build_return(Some(&v))?;
+    Ok(())
 }
 
 fn bind_parameters<'ctx, 'hir>(

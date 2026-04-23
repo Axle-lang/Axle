@@ -193,8 +193,6 @@ pub mod msg {
 
     // ── Unsupported feature templates.
 
-    pub const UNSUPPORTED_TRY_CATCH: &str =
-        "try/catch — needs LLVM invoke/landingpad wiring (audit Phase F)";
     pub const UNSUPPORTED_TRY_RESOURCES: &str =
         "try-with-resources — RAII-style resource cleanup not yet lowered";
     pub const UNSUPPORTED_UNSET: &str =
