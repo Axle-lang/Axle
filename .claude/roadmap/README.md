@@ -6,8 +6,19 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
 
 ---
 
-## Current state (post `AXLE_AUDIT_REFONTE_v5`)
+## Current state (post `AXLE_SEMA_CODEGEN_REARCHITECTURE` — 81 % applied)
 
+- **Sema/codegen rearchitecture audit — 34 / 42 items closed.** A / B
+  / C / X phases fully applied (centralisation, helper extractions,
+  HIR variants, error-factory centralisation). D (sema bugs) 8 / 12,
+  E (codegen bugs) 9 / 13. The remaining eight items are tracked in
+  [`remaining.md`](remaining.md) §"Sema/Codegen audit — remaining
+  items". Headline gains since v5:
+  - **Canonical assignability** — `axle_sema::assignability::is_assignable(from, to, ctx)` with `AssignContext::{VariableInit, CallArgument, Return, TernaryBranch, MatchArm, ArrayElement, Equality, Ordering}` replaces 7 divergent helpers.
+  - **Numeric promotion + lvalue typing** — extracted into dedicated modules; inc/dec no longer hardcodes `I32`.
+  - **HIR variants** — `HirType::Error`, `HirExprKind::{Global, SafeField}`, `HirPattern` replace the old `LocalId(u32::MAX)` / `TypeId(0)` / `axle_ast::Pattern` leaks.
+  - **Error message centralisation** — every diagnostic lives in `crate::error::msg::` (codegen) or a named `SemanticError::` factory (sema). Grep for multi-line inline `internal_err(format!(\n` / `type_mismatch(\n    format!(\n` returns **0 matches**.
+  - **Pretty type names** — `ctx.pretty_type(&HirType)` replaces `format!("{:?}", id)` in diagnostics; users see `Point` instead of `TypeId(3)`.
 - **HIR construction in sema** — complete. `hir_builder` owns every
   diagnostic that used to live in `pass2_typecheck` /
   `pass2_resolution` / `pass3_typeinfer` / `synthesize_class_members`
@@ -17,9 +28,11 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
 - **HIR builder errors fully propagate** — no `.ok()` drop. Audit v5
   Phase M removed the `TypedProgram` wrapper entirely; `axle_sema::analyze*`
   returns `HirProgram` directly.
-- **Sentinel fallbacks** — all four audit-listed `TypeId::new(0)`
-  production sites closed in v5 Phase P. Remaining matches are only
-  in `#[cfg(test)]` blocks.
+- **Sentinel fallbacks** — all four v5-audit-listed `TypeId::new(0)`
+  production sites closed in v5 Phase P, plus the `LocalId(u32::MAX)`
+  global-ref sentinel closed in C2. One residual sentinel remains
+  (`stdlib_class.rs:383`'s `.unwrap_or_else(|| TypeId::new(0))`) —
+  tracked as BUG-SEMA-21 in [`remaining.md`](remaining.md).
 - **Codegen bascule** — complete and HIR-only since `dcab07e`. The
   three transitional `Compiler::compile_to_ir*` wrappers retired in
   v5 Phase M; `compile_hir_to_ir_str` / `compile_hir_to_binary` are
@@ -58,9 +71,20 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
 | HIR builder error propagation | ✅ full propagation | — |
 | Legacy sema passes | ✅ retired (pass2/3/4/5 + Analyzer + SymbolTable) | — |
 | `TypedProgram` wrapper | ✅ retired (v5 Phase M) | — |
-| Residual `TypeId::new(0)` sentinels | ✅ purged (v5 Phase P) | — |
+| Residual `TypeId::new(0)` sentinels (v5 set) | ✅ purged (v5 Phase P) | — |
 | `axle_memory` crate | ✅ retired entirely (was a no-op scaffold) | commits `1519b39` + follow-up |
 | Forward-reference return types | ✅ `preregister_signatures` pre-pass | commit `bf7e53d` |
+| Canonical assignability + pretty types | ✅ sema+codegen audit phases B + X | commit range `80b8420..HEAD` |
+| HIR `Error` / `Global` / `SafeField` / `Pattern` variants | ✅ sema+codegen audit phase C | commits `353601a`, `08ee87a`, `693bf1d`, `ae5e3ea` |
+| Error-factory centralisation (every `format!` wrapped in `msg::` / `SemanticError::`) | ✅ audit X1 finale | commits `a2fdd25`, `af927d3`, `f24c2a3` |
+| `scoped_path` enum variant codegen (BUG-CG-01) | ⚠️ MVP returns `i32 0` for every variant | [`remaining.md`](remaining.md) §Sema/Codegen audit E1 |
+| LLVM arith widening (BUG-CG-06) | ⚠️ operand-width mismatch can still panic | [`remaining.md`](remaining.md) §Sema/Codegen audit E5 |
+| `println` variadic codegen (BUG-CG-09) | ⚠️ sema accepts, codegen rejects | [`remaining.md`](remaining.md) §Sema/Codegen audit E8 |
+| Cross-compile `TargetSpec` respect (BUG-CG-12/13) | ⚠️ `Compiler::with_target` ignored | [`remaining.md`](remaining.md) §Sema/Codegen audit E9 |
+| User↔User subclass chain in assignability (BUG-SEMA-18) | ⚠️ currently accepts any User↔User | [`remaining.md`](remaining.md) §Sema/Codegen audit D7 |
+| Pre-pass `.expect` panics → `Result` (BUG-SEMA-22) | ⚠️ 11 panic sites | [`remaining.md`](remaining.md) §Sema/Codegen audit D10 |
+| Match arm guards (BUG-SEMA-12) | ⚠️ `guard: None` hardcoded | [`remaining.md`](remaining.md) §Sema/Codegen audit D6 |
+| `stdlib_class.rs` TypeId(0) fallback (BUG-SEMA-21) | ⚠️ residual sentinel survives Phase P invariant | [`remaining.md`](remaining.md) §Sema/Codegen audit item 10 |
 | TryCatch unwinding | ⚠️ MVP stub, no catch | [`remaining.md`](remaining.md) Priority 1 |
 | LSP | ✅ P0 + P1 + P2 done; salsa (Phase 5) + extension pending | [`lsp-roadmap.md`](lsp-roadmap.md) |
 | `Range<T>` | ⚠️ `Unsupported` error since v5 F/B-03 | [`remaining.md`](remaining.md) Priority 3 |
@@ -72,6 +96,7 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
 
 | Audit file | Role |
 |---|---|
+| `.claude/audit/AXLE_SEMA_CODEGEN_REARCHITECTURE.md` | Sema + codegen rearchitecture — **81 % applied** (34 / 42 items closed). Remaining 8+2 items tracked in [`remaining.md`](remaining.md) §Sema/Codegen audit. |
 | `.claude/audit/AXLE_ASYNC_AUDIT.md` | Async refactor — blocked on memory HIR migration |
 
 Retired audits (historical, recoverable via git):
@@ -104,9 +129,9 @@ Retired roadmap files (historical, recoverable via git):
 
 ## How to resume
 
-1. `git log --oneline -20` — latest should be `6378f3d` or later
-   (the v5 Phase O commit).
-2. `cargo test --workspace` — must return all green (57 suites).
+1. `git log --oneline -20` — the latest 42 commits make up the
+   sema+codegen rearchitecture work (`80b8420..HEAD`).
+2. `cargo test --workspace` — must return all green (59 suites).
 3. End-to-end smoke test:
    ```
    cargo run -p axle_cli -- build \
@@ -114,13 +139,17 @@ Retired roadmap files (historical, recoverable via git):
      -o try_catch_basic.exe
    ./try_catch_basic.exe   # prints "in try" then "after", exits 0
    ```
-4. Highest-priority next steps (see [`remaining.md`](remaining.md)):
-   - **Priority 1** — `axle_memory` HIR migration
-   - **Priority 2** — H.6 real TryCatch with LLVM `invoke` /
-     `landingpad`
-   - **Priority 3** — LSP: L.0 `axle_lsp` crate scaffold
-   - **Priority 4** — stdlib `Range<T>` + real `range_binary`
-   - **Priority 5** — async refactor (blocked on #1)
+4. Highest-priority next steps (see [`remaining.md`](remaining.md) §Sema/Codegen audit for 1-4):
+   - **E1** — `scoped_path` enum variant indices (critical — all
+     variants currently lower to `i32 0`).
+   - **D10** — retire the 11 `.expect("pre-pass registers …")`
+     panics.
+   - **E5 / E8 / E9** — LLVM arith widening, `println` variadic,
+     cross-compile `TargetSpec` respect.
+   - **D7** — User↔User base chain in `is_assignable`.
+   - Then: **Real TryCatch** with LLVM landing pads (Priority 1,
+     supersedes E6), LSP Phase 5 salsa, `Range<T>`, async refactor
+     (blocked on TryCatch).
 
 ---
 
