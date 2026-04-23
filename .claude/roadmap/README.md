@@ -18,6 +18,17 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
   - **HIR variants** — `HirType::Error`, `HirExprKind::{Global, SafeField}`, `HirPattern` replace the old `LocalId(u32::MAX)` / `TypeId(0)` / `axle_ast::Pattern` leaks.
   - **Error message centralisation** — every diagnostic lives in `crate::error::msg::` (codegen) or a named `SemanticError::` factory (sema). Grep for multi-line inline `internal_err(format!(\n` / `type_mismatch(\n    format!(\n` returns **0 matches**.
   - **Pretty type names** — `ctx.pretty_type(&HirType)` replaces `format!("{:?}", id)` in diagnostics; users see `Point` instead of `TypeId(3)`.
+- **Post-audit reviewer + coherence sweep on `axle_sema`** — 7
+  follow-on commits (`cc19083..3ea9da4`). `hir_builder/mod.rs`
+  shrunk 797 → 216 L by extracting three visitor passes into
+  `passes.rs`; `type_check.rs` split 286 → 68 L by moving control-
+  flow checks to new `flow.rs`; dead `src/types.rs` (248 L
+  `TypeChecker`) deleted; two duplicate `peel_indexable` helpers
+  merged into `hir_builder::types`; `spawn` moved from
+  `pointer_ops.rs` to `access.rs` (sibling of `await_expr`). One
+  reviewer warning deliberately skipped — see
+  [`remaining.md`](remaining.md) §"Reviewer + Coherence pass —
+  remaining items".
 - **HIR construction in sema** — complete. `hir_builder` owns every
   diagnostic that used to live in `pass2_typecheck` /
   `pass2_resolution` / `pass3_typeinfer` / `synthesize_class_members`

@@ -67,9 +67,89 @@ history preserves it.
 - **Sema bug fixes** — D1 struct_init order, D2 assign lvalue type + assignability, D3 arith widening, D4 block-expr tail, D5 type-checks (unary/bit/deref/spawn/this/refcount/index), D6 match guards (verified AST has no guard field), D7 User base chain, D8 lambda signature, D9 method return path, D10 pre-pass panics → diagnostics. Plus BUG-SEMA-17 cast rejection, BUG-SEMA-21 stdlib TypeId(0) sentinel killed.
 - **Codegen bug fixes** — E1 real enum variant indices, E2 diamond robustness, E3 mem::index GEP shape, E4 malloc_array → heap, E5 LLVM arith widening, E7 throw → sema, E8 println variadic, E9 cross-compile TargetSpec, E10 dead LINKER_LIB_LIBCMT, E11 spawn thunk factory, E12 HirPattern::Unsupported, E13 `get_first_use`, E14 drain defers, E15 dedupe strings, E16 unreachable-on-missing-return.
 
+### ✅ Reviewer + Coherence pass on `axle_sema` — APPLIED (7 / 8 items)
+
+Post-audit quality + architecture sweep. The `reviewer` agent
+graded the crate `NEEDS WORK` (0 S1 / 4 S2 / 7 S3 / 3 S4) and the
+`coherence` agent produced a 5-move re-architecture plan
+(`.claude/audit/AXLE_SEMA_COHERENCE_PLAN.md`). Landed across 7
+commits `cc19083..3ea9da4`:
+
+- **Code-safety fixes (reviewer S2)** — `stmt::unset` no longer
+  emits `LocalId::new(0)` on the param error path (reg. test
+  `unset_param_emits_expression_error_not_unset_zero`);
+  `is_subclass_or_same` dedupped into
+  `assignability::walk_class_base` + named
+  `MAX_INHERITANCE_DEPTH = 64` constant; `stdlib_class::lower_type_ref`
+  returns `HirType::Error` + stderr warning on unknown user type
+  (was silently `Unit`); `stdlib_class::register_methods` warns
+  on missing metadata export (was silent `continue`).
+- **Dead code removal (reviewer S3-002/004/007)** —
+  `SemanticError::invalid_defer` (0 callers), `SemaCtx::lookup_type`
+  (0 callers), `let _ = class_name` / `let _ = export.ffi_symbol`
+  red-herrings in `synthesise_native_fn`.
+- **Merge `peel_indexable` duplicates (reviewer S3-003)** — the
+  narrower copy in `expr/assignment.rs` diverged from the
+  recursive `expr/collections.rs` copy (no `Nullable` peel). Both
+  now import the recursive version from `hir_builder::types`.
+- **Architecture moves (coherence P-01..P-05)** —
+  `src/types.rs` (dead `TypeChecker`, 248 L) deleted;
+  `hir_builder/type_check.rs` split into `flow.rs` (control-flow
+  validators + reachability, 217 L) + `type_check.rs`
+  (`ReturnTypeChecker` only, 68 L); `hir_builder/mod.rs` shrunk
+  from 797 → 216 by extracting `SignatureVisitor` +
+  `RegisterVisitor` + `LowerVisitor` into `passes.rs` (635 L);
+  `spawn` moved from `pointer_ops.rs` to `access.rs` (sibling of
+  `await_expr`); `NamingCache` got section-divider comments
+  separating name-resolution from shape tables; `synthesise_native_fn`
+  extracted `make_native_params` helper (87 L → ~45 L).
+- **Doc touches (reviewer S4-001/003)** — `MAX_INHERITANCE_DEPTH`
+  constant replaces the magic `0..64`; `lookup_type_or_err` doc
+  comment no longer recommends the `TypeId::new(0)` sentinel it was
+  purged of.
+
+Sema 385/385, codegen 64/64, samples integration green throughout.
+
+### Reviewer + Coherence pass — remaining items
+
+One reviewer warning deliberately skipped + two near-term follow-ups:
+
+1. **S3-005 — `hir_builder/expr/mod.rs` dispatcher (508 L)**
+   (**deliberately skipped, do not revisit without fresh evidence**)
+   The reviewer flagged the file as "big because `convert_expression`
+   is a single 350-line match arm-per-variant". After rereading, the
+   match is already grouped thematically with blank-line blocks
+   (literals → identifier/this/scoped → unary → binary → string →
+   collections → pointer_ops → control → type_ops → assignment → …)
+   and each arm is 1–3 lines. Splitting into sub-dispatchers would
+   add indirection without reducing navigation cost — you'd still
+   open this file to learn where a variant goes. Re-open only if a
+   **new** code smell emerges (e.g. two variants start sharing
+   non-trivial pre/post logic).
+
+2. **Coherence F-03 / P-04 Option B — split `SemaCtx` or
+   `NamingCache`** (**non-goal, documented**)
+   `SemaCtx` mixes per-function transient state (scope,
+   current_locals, id counters) with program-wide persistent state
+   (program, errors, naming, stdlib_meta). `NamingCache` mixes
+   name-resolution maps with semantic shape tables. The P-04
+   section-divider comments already landed document the boundary.
+   A real split is a non-goal — `save_function_state` /
+   `restore_function_state` need both clusters mutated atomically,
+   and splitting `NamingCache` would churn ~30 call sites for
+   marginal gain. Re-open only if a new pass needs to consume
+   exactly one half.
+
+3. **Coherence F-02 naming sanity** (**minor, aesthetic**)
+   `type_check.rs` is now 68 lines with a single `ReturnTypeChecker`
+   inside. Some readers might prefer renaming it to e.g.
+   `return_type.rs` for a name that matches the sole inhabitant.
+   Not urgent — `type_check::check` is still a clean public entry
+   point and the split is documented in-file.
+
 ### User-discovered bugs (not in the retired audit)
 
-These three surfaced during sample-program testing after the audit
+These surfaced during sample-program testing after the audit
 closed. Each is independently critical and needs its own fix pass.
 
 1. **BUG-SEMA-24 — integer literal truncated to i32 before i64 widening** (**critical**)
@@ -125,6 +205,37 @@ closed. Each is independently critical and needs its own fix pass.
    the function's entry BB), the same way most LLVM frontends do it.
    Until this lands, large loops with per-iteration locals either
    crash (release) or allocate ~N × sizeof(locals) of stack (debug).
+
+4. **BUG-CG-26 — `arr[i] = value` segfaults the compiler** (**critical**)
+   Minimal repro (causes `axle build` to exit with SIGSEGV / exit
+   code 139):
+   ```axle
+   fn main() : void {
+       let arr = [10, 20, 30];
+       arr[0] = 99;
+       println(arr[0]);
+   }
+   ```
+   Reading with a variable index (`arr[i]`) works fine; only the
+   *assignment* form crashes, and it crashes the compiler itself —
+   not the generated binary. Affects both literal indices (`arr[0]`)
+   and, presumably, variable indices. No diagnostic is emitted;
+   the process just dies.
+   Likely location: `hir_codegen::assignment` when the LHS is a
+   `HirLValue::Index` — probably a missing `HirLValue` arm or a
+   null-ptr deref in the GEP builder. Check `axle_sema`'s lvalue
+   lowerer (`lvalue_typing` + `assignment` HIR builder) first, then
+   the codegen side.
+   Workaround: none if you need mutable arrays. Problems that need
+   them (e.g. Project Euler #25 big-integer addition, #14 with
+   memoisation) currently use alternative algorithms — Binet's
+   formula in `tests/samples/problems/sequences/fibonacci_1000_digits.axle`
+   sidesteps the need for a mutable digit array.
+   Note: stdlib `ArrayList<T>` (`crates/axle_stdlib/axle/collections.axle`)
+   is a stub (fields `elements : i32` is just a count, `add` /
+   `remove` / `contains` / `iterator` don't actually store data), so
+   it is **not** a viable workaround for now — a separate stdlib
+   tracking item.
 
 ### ✅ Memory pass retirement — **CLOSED**
 
@@ -367,15 +478,16 @@ lock actually serialises.
 
 ## Resumption checklist
 
-- [ ] `cargo test --workspace` → 59 suites green.
+- [ ] `cargo test --workspace` → 59 suites green (sema 385, codegen 64).
 - [ ] `cargo run -p axle_cli -- build
       tests/samples/compile_pass/control_flow/try_catch_basic.axle`
       + run → prints `in try` then `after`, exit 0.
 - [ ] Next in priority order:
-      1. **BUG-SEMA-24 / BUG-CG-24 / BUG-CG-25** — three
-         user-discovered critical bugs (integer literal truncation,
-         for-in range loop broken, per-iteration alloca stack
-         overflow). See §"User-discovered bugs" above.
+      1. **BUG-SEMA-24 / BUG-CG-24 / BUG-CG-25 / BUG-CG-26** —
+         four user-discovered critical bugs (integer literal
+         truncation, for-in range broken, per-iteration alloca
+         stack overflow, `arr[i] = value` segfaults the compiler).
+         See §"User-discovered bugs" above.
       2. **Real TryCatch** with LLVM landing pads.
       3. **LSP Phase 5 salsa** (see `lsp-roadmap.md`).
       4. **stdlib `Range<T>`**.
