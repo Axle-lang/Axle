@@ -20,7 +20,7 @@
 //! that overrides only the arms that matter and delegates recursion
 //! to `walk_hir_*`.
 
-use crate::error::{ErrorCode, SemanticError};
+use crate::error::SemanticError;
 use axle_ast::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram};
@@ -54,16 +54,7 @@ fn check_owned_params(f: &HirFunction, errors: &mut Vec<SemanticError>) {
     for p in owned {
         let uses = counter.counts.get(&p.id.0).copied().unwrap_or(0);
         if uses > 1 {
-            errors.push(SemanticError::new(
-                ErrorCode::E0280,
-                format!(
-                    "own<{name}> parameter '{name}' used {uses} times; \
-                     ownership may only be consumed once",
-                    name = p.name,
-                    uses = uses,
-                ),
-                p.span,
-            ));
+            errors.push(SemanticError::own_param_multi_use(&p.name, uses, p.span));
         }
     }
 }
@@ -105,14 +96,7 @@ fn check_mut_params(f: &HirFunction, errors: &mut Vec<SemanticError>) {
 
     for p in muts {
         if !tracker.mutated.contains(&p.id.0) {
-            errors.push(SemanticError::new(
-                ErrorCode::E0281,
-                format!(
-                    "mut<> parameter '{name}' is never mutated; drop the 'mut<>' qualifier",
-                    name = p.name,
-                ),
-                p.span,
-            ));
+            errors.push(SemanticError::mut_param_never_mutated(&p.name, p.span));
         }
     }
 }

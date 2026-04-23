@@ -215,6 +215,34 @@ impl SemanticError {
         Self::new(ErrorCode::E0009, "Missing return value", span)
     }
 
+    /// Create an own-parameter-multi-use error (E0280). `name` is
+    /// the parameter name; `uses` the count we observed.
+    pub fn own_param_multi_use(name: &str, uses: usize, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0280,
+            format!(
+                "own<{name}> parameter '{name}' used {uses} times; \
+                 ownership may only be consumed once",
+                name = name,
+                uses = uses,
+            ),
+            span,
+        )
+    }
+
+    /// Create a mut-parameter-never-mutated error (E0281) — the
+    /// body never writes to the parameter that was declared `mut<>`.
+    pub fn mut_param_never_mutated(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0281,
+            format!(
+                "mut<> parameter '{}' is never mutated; drop the 'mut<>' qualifier",
+                name
+            ),
+            span,
+        )
+    }
+
     /// Create a prelude-name-reserved error (E0003) — a top-level
     /// user `fn` tried to shadow a prelude name.
     pub fn prelude_name_reserved(name: &str, span: Span) -> Self {
