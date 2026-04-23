@@ -90,7 +90,7 @@ pub fn class_def(
             ClassMember::Method(m) => {
                 let key = naming::qualify(&decl.name, &m.name);
                 let Some(fn_id) = ctx.naming.functions_by_name.get(&key).copied() else {
-                    ctx.err(crate::error::SemanticError::pre_pass_missing(
+                    ctx.err(SemanticError::pre_pass_missing(
                         &format!("class method `{}`", key),
                         span,
                     ));

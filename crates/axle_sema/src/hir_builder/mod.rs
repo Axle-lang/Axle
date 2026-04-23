@@ -590,7 +590,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         // one, but we emit it as a diagnostic and skip the body
         // instead of panicking.
         let Some(&reserved) = ctx.naming.functions_by_name.get(&f.name) else {
-            ctx.err(crate::error::SemanticError::pre_pass_missing(
+            ctx.err(SemanticError::pre_pass_missing(
                 &format!("top-level fn `{}`", f.name),
                 span,
             ));

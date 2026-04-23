@@ -312,6 +312,19 @@ impl SemanticError {
         )
     }
 
+    /// `expr as T` where the cast pair isn't one the compiler
+    /// supports — e.g. `42 as bool`, `"x" as i32`. Audit BUG-SEMA-17:
+    /// the old classifier fell through to `CastKind::Reinterpret` for
+    /// everything it didn't recognise, producing silent LLVM bitcasts
+    /// on incompatible widths. Now rejected at sema.
+    pub fn invalid_cast(from: &str, to: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!("invalid cast: cannot cast {} to {}", from, to),
+            span,
+        )
+    }
+
     /// Internal compiler invariant violation — the pre-registration
     /// pass (`RegisterVisitor` / `preregister_ids`) should have
     /// populated a naming table entry before `HirBuilder` tried to

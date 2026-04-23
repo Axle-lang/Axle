@@ -326,7 +326,15 @@ fn register_methods(
             continue;
         };
 
-        let fn_id = synthesise_native_fn(ctx, module_path, class_name, method_name, &export_fn, span);
+        let fn_id = synthesise_native_fn(
+            ctx,
+            class_id,
+            module_path,
+            class_name,
+            method_name,
+            &export_fn,
+            span,
+        );
         let method_idx = method_ids.len();
         method_ids.push(fn_id);
         table.insert(
@@ -347,6 +355,7 @@ fn register_methods(
 /// linker pairs with the Rust `#[axle_native]` impl.
 fn synthesise_native_fn(
     ctx: &mut SemaCtx,
+    class_id: TypeId,
     module_path: &str,
     class_name: &str,
     method_name: &str,
@@ -369,25 +378,28 @@ fn synthesise_native_fn(
     // "expected N+1, found N". The first slot is always the
     // receiver; subsequent slots are the method's declared args.
     //
-    // Override the receiver's type to plain `User(self_class_id)`
+    // Override the receiver's type to plain `User(class_id)`
     // (bypassing whatever shape the stdlib metadata stored, which is
     // `HeapOwned(User(_))` for methods of a regular class). The
     // `type_mapper` lowers `User(id)` of a `stdlib_handle_classes`
     // member to LLVM i32, matching the native FFI expectation that
     // `_method(handle, ...)` takes `handle: i32`.
-    let self_class_id = ctx
-        .naming
-        .types_by_name
-        .get(class_name)
-        .copied()
-        .unwrap_or_else(|| TypeId::new(0));
+    //
+    // Audit BUG-SEMA-21: the caller already owns the `TypeId`; we
+    // thread it in as a parameter instead of re-looking it up via
+    // `types_by_name.get(...).unwrap_or_else(|| TypeId::new(0))` —
+    // the old fallback silently aliased whichever user type owned
+    // slot 0 when the name lookup missed, violating the Phase P
+    // "no sentinel ids" invariant.
+    // `class_name` kept in the signature for diagnostics.
+    let _ = class_name;
     let mut params: Vec<HirParameter> = Vec::with_capacity(export.params.len());
     for (i, p_ty) in export.params.iter().enumerate() {
         let (name, ownership, ty) = if i == 0 {
             (
                 axle_hir::naming::SELF_PARAM_NAME.to_string(),
                 axle_ast::OwnershipKind::Borrowed,
-                HirType::User(self_class_id),
+                HirType::User(class_id),
             )
         } else {
             (
