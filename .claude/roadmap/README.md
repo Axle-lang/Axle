@@ -6,14 +6,13 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
 
 ---
 
-## Current state (post `AXLE_SEMA_CODEGEN_REARCHITECTURE` — 81 % applied)
+## Current state (post `AXLE_SEMA_CODEGEN_REARCHITECTURE` — fully applied)
 
-- **Sema/codegen rearchitecture audit — 34 / 42 items closed.** A / B
-  / C / X phases fully applied (centralisation, helper extractions,
-  HIR variants, error-factory centralisation). D (sema bugs) 8 / 12,
-  E (codegen bugs) 9 / 13. The remaining eight items are tracked in
-  [`remaining.md`](remaining.md) §"Sema/Codegen audit — remaining
-  items". Headline gains since v5:
+- **Sema/codegen rearchitecture audit — DONE.** 42 of 42 original
+  items plus the 2 extras (BUG-SEMA-17 invalid-cast rejection,
+  BUG-SEMA-21 stdlib TypeId(0) sentinel) all closed. The audit file
+  was retired per v5 precedent; history preserved in the commit
+  range `80b8420..HEAD`. Headline gains since v5:
   - **Canonical assignability** — `axle_sema::assignability::is_assignable(from, to, ctx)` with `AssignContext::{VariableInit, CallArgument, Return, TernaryBranch, MatchArm, ArrayElement, Equality, Ordering}` replaces 7 divergent helpers.
   - **Numeric promotion + lvalue typing** — extracted into dedicated modules; inc/dec no longer hardcodes `I32`.
   - **HIR variants** — `HirType::Error`, `HirExprKind::{Global, SafeField}`, `HirPattern` replace the old `LocalId(u32::MAX)` / `TypeId(0)` / `axle_ast::Pattern` leaks.
@@ -77,14 +76,14 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
 | Canonical assignability + pretty types | ✅ sema+codegen audit phases B + X | commit range `80b8420..HEAD` |
 | HIR `Error` / `Global` / `SafeField` / `Pattern` variants | ✅ sema+codegen audit phase C | commits `353601a`, `08ee87a`, `693bf1d`, `ae5e3ea` |
 | Error-factory centralisation (every `format!` wrapped in `msg::` / `SemanticError::`) | ✅ audit X1 finale | commits `a2fdd25`, `af927d3`, `f24c2a3` |
-| `scoped_path` enum variant codegen (BUG-CG-01) | ⚠️ MVP returns `i32 0` for every variant | [`remaining.md`](remaining.md) §Sema/Codegen audit E1 |
-| LLVM arith widening (BUG-CG-06) | ⚠️ operand-width mismatch can still panic | [`remaining.md`](remaining.md) §Sema/Codegen audit E5 |
-| `println` variadic codegen (BUG-CG-09) | ⚠️ sema accepts, codegen rejects | [`remaining.md`](remaining.md) §Sema/Codegen audit E8 |
-| Cross-compile `TargetSpec` respect (BUG-CG-12/13) | ⚠️ `Compiler::with_target` ignored | [`remaining.md`](remaining.md) §Sema/Codegen audit E9 |
-| User↔User subclass chain in assignability (BUG-SEMA-18) | ⚠️ currently accepts any User↔User | [`remaining.md`](remaining.md) §Sema/Codegen audit D7 |
-| Pre-pass `.expect` panics → `Result` (BUG-SEMA-22) | ⚠️ 11 panic sites | [`remaining.md`](remaining.md) §Sema/Codegen audit D10 |
-| Match arm guards (BUG-SEMA-12) | ⚠️ `guard: None` hardcoded | [`remaining.md`](remaining.md) §Sema/Codegen audit D6 |
-| `stdlib_class.rs` TypeId(0) fallback (BUG-SEMA-21) | ⚠️ residual sentinel survives Phase P invariant | [`remaining.md`](remaining.md) §Sema/Codegen audit item 10 |
+| `scoped_path` enum variant codegen (BUG-CG-01) | ✅ real variant indices | commit `7a6ef1f` |
+| LLVM arith widening (BUG-CG-06) | ✅ `coerce_numeric` widens operands to `result_ty` | commit `ba5f931` |
+| `println` variadic codegen (BUG-CG-09) | ✅ one typed printf per arg | commit `909511c` |
+| Cross-compile `TargetSpec` respect (BUG-CG-12/13) | ✅ threaded through `module_to_binary` + linker choice | commit `e644264` |
+| User↔User subclass chain in assignability (BUG-SEMA-18) | ✅ walks `base` chain via `SemaCtx::is_subclass_or_same` | commit `2b7dc46` |
+| Pre-pass `.expect` panics → diagnostics (BUG-SEMA-22) | ✅ 11 panics → `SemanticError::pre_pass_missing` | commit `22f75d0` |
+| Invalid-cast rejection (BUG-SEMA-17) | ✅ `classify_cast` returns `Option<CastKind>` + diagnostic | commit `008baec` |
+| `stdlib_class.rs` TypeId(0) fallback (BUG-SEMA-21) | ✅ `class_id` threaded from caller, sentinel gone | commit `008baec` |
 | TryCatch unwinding | ⚠️ MVP stub, no catch | [`remaining.md`](remaining.md) Priority 1 |
 | LSP | ✅ P0 + P1 + P2 done; salsa (Phase 5) + extension pending | [`lsp-roadmap.md`](lsp-roadmap.md) |
 | `Range<T>` | ⚠️ `Unsupported` error since v5 F/B-03 | [`remaining.md`](remaining.md) Priority 3 |
@@ -96,10 +95,11 @@ current open-work ledger and `lsp-roadmap.md` for LSP specifics.
 
 | Audit file | Role |
 |---|---|
-| `.claude/audit/AXLE_SEMA_CODEGEN_REARCHITECTURE.md` | Sema + codegen rearchitecture — **81 % applied** (34 / 42 items closed). Remaining 8+2 items tracked in [`remaining.md`](remaining.md) §Sema/Codegen audit. |
 | `.claude/audit/AXLE_ASYNC_AUDIT.md` | Async refactor — blocked on memory HIR migration |
 
 Retired audits (historical, recoverable via git):
+- `AXLE_SEMA_CODEGEN_REARCHITECTURE.md` (42 + 2 items, all applied
+  across the 50-commit range `80b8420..008baec`; retired 2026-04-24)
 - `AXLE_AUDIT_V3_CONSOLIDATED.md` (purged after every phase landed)
 - `AXLE_SEMA_CODEGEN_REARCHITECTURE (2).md` (purged with codegen bascule)
 - `AXLE_STDLIB_REFONTE.md` (purged after stdlib refonte closed)
@@ -139,17 +139,12 @@ Retired roadmap files (historical, recoverable via git):
      -o try_catch_basic.exe
    ./try_catch_basic.exe   # prints "in try" then "after", exits 0
    ```
-4. Highest-priority next steps (see [`remaining.md`](remaining.md) §Sema/Codegen audit for 1-4):
-   - **E1** — `scoped_path` enum variant indices (critical — all
-     variants currently lower to `i32 0`).
-   - **D10** — retire the 11 `.expect("pre-pass registers …")`
-     panics.
-   - **E5 / E8 / E9** — LLVM arith widening, `println` variadic,
-     cross-compile `TargetSpec` respect.
-   - **D7** — User↔User base chain in `is_assignable`.
-   - Then: **Real TryCatch** with LLVM landing pads (Priority 1,
-     supersedes E6), LSP Phase 5 salsa, `Range<T>`, async refactor
-     (blocked on TryCatch).
+4. Highest-priority next steps (see [`remaining.md`](remaining.md)):
+   - **Real TryCatch** with LLVM landing pads (Priority 1).
+   - **LSP Phase 5 salsa** (see [`lsp-roadmap.md`](lsp-roadmap.md)).
+   - **stdlib `Range<T>`** (Priority 3).
+   - **Async refactor** (Priority 4, blocked on TryCatch).
+   - **A.5 / R-09 / misc cleanups** (when bored).
 
 ---
 
