@@ -311,6 +311,25 @@ impl SemanticError {
             "Use: defer free(ptr); or defer expr();",
         )
     }
+
+    /// Create a throw-not-throwable error (E0001) — `throw` expects
+    /// a heap reference (typically a `new SomeException(...)`), not
+    /// a primitive. Emitted by
+    /// [`crate::hir_builder::stmt::exceptions::throw`]; audit E7 /
+    /// BUG-CG-08 lifted this from a post-codegen crash into a real
+    /// sema diagnostic.
+    pub fn throw_not_throwable(found: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            format!(
+                "`throw` expects a throwable object (heap reference), got {}",
+                found,
+            ),
+            span,
+            "Use `throw new SomeException(...)` — exceptions must be \
+             heap-allocated class instances.",
+        )
+    }
 }
 
 impl fmt::Display for SemanticError {

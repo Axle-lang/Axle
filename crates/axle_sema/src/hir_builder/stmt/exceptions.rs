@@ -12,13 +12,27 @@ use super::super::expr;
 use super::super::scope::{Symbol, SymbolKind};
 use super::super::types::resolve_type;
 use super::block;
+use crate::error::SemanticError;
 use axle_ast::statement::{Block as AstBlock, CatchClause, ResourceDecl};
 use axle_ast::Expression as AstExpression;
 use axle_common::Span;
-use axle_hir::{HirCatchClause, HirResourceDecl, HirStmt, HirStmtKind};
+use axle_hir::{HirCatchClause, HirResourceDecl, HirStmt, HirStmtKind, HirType};
 
 pub fn throw(ctx: &mut SemaCtx, value: &AstExpression, span: Span) -> HirStmt {
     let v = expr::convert_expression(ctx, value);
+    // Audit E7 / BUG-CG-08: `throw` only makes sense for a throwable
+    // object — in practice a `new SomeException(...)` that produces
+    // `HeapOwned<User>`. Codegen requires a pointer for the
+    // `__axle_throw` runtime stub; an integer or bool would have
+    // crash-landed there with an internal error. Reject it at sema
+    // with a real diagnostic so the compilation stops cleanly on the
+    // source line. Error types are ignored — sema has already emitted
+    // a diagnostic for the inner expression and we don't want to
+    // cascade a second one.
+    if !matches!(v.ty, HirType::Error) && !v.ty.is_pointer_like() {
+        let found = ctx.pretty_type(&v.ty);
+        ctx.err(SemanticError::throw_not_throwable(&found, v.span));
+    }
     HirStmt::new(HirStmtKind::Throw(v), span)
 }
 
@@ -123,10 +137,29 @@ mod tests {
 
     #[test]
     fn throw_wraps_expression() {
+        // `throw 1` still builds a HIR node — we don't stop compilation
+        // — but sema records a type-mismatch diagnostic (see
+        // `throw_primitive_emits_diagnostic`).
         let mut ctx = SemaCtx::new();
         let v = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let s = throw(&mut ctx, &v, sp());
         assert!(matches!(s.kind, HirStmtKind::Throw(_)));
+    }
+
+    /// Audit E7 / BUG-CG-08: a non-pointer-like throw operand must
+    /// produce a sema diagnostic rather than crashing codegen with
+    /// an internal error.
+    #[test]
+    fn throw_primitive_emits_diagnostic() {
+        let mut ctx = SemaCtx::new();
+        let v = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
+        let _ = throw(&mut ctx, &v, sp());
+        assert_eq!(ctx.errors.len(), 1);
+        assert!(
+            ctx.errors[0].message.contains("throwable"),
+            "expected throwable-object error, got: {}",
+            ctx.errors[0].message
+        );
     }
 
     #[test]
