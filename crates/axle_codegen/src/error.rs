@@ -298,11 +298,6 @@ pub mod msg {
         format!("BuiltinId({}) not in BUILTIN_NAMES", id)
     }
 
-    /// `print` / `println` received other than one argument.
-    pub fn print_arity_mismatch(got: usize) -> String {
-        format!("print/println expects exactly one argument, got {}", got)
-    }
-
     /// The two branches of a ternary/if-expr produced different
     /// LLVM types — symptom of a permissive sema path.
     pub fn diamond_type_mismatch(

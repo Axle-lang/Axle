@@ -75,20 +75,47 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
     }
 }
 
-/// `print(x)` / `println(x)` — emit a typed `axle_printf_*` call
-/// (from `axle_runtime.lib`) to avoid a direct dependency on
-/// `printf` which requires ucrt.lib to be in the linker search path.
-/// Mirrors `crate::emit::output::codegen_print_builtin` exactly.
+/// `print(a, b, …)` / `println(a, b, …)` — emit one typed
+/// `axle_printf_*` call per argument (from `axle_runtime.lib`, which
+/// removes the direct `printf` / ucrt.lib dependency). `println`
+/// appends a final `\n` via `axle_printf_0`.
+///
+/// Audit E8 / BUG-CG-09: the old implementation rejected any arity
+/// other than 1 even though sema flags `print` / `println` as
+/// variadic. A call site like `println(1, 2, 3)` passed sema and
+/// crashed codegen with an internal error. Now each argument is
+/// lowered and emitted individually; zero-arg `print()` does
+/// nothing, zero-arg `println()` still emits the newline.
 fn emit_print<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     args: &[HirExpr],
     append_newline: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if args.len() != 1 {
-        return Err(internal_err(msg::print_arity_mismatch(args.len())));
+    for arg in args {
+        emit_print_arg(cg, arg)?;
     }
-    let value = cg.lower_expr(&args[0])?;
-    let ty = &args[0].ty;
+    if append_newline {
+        let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+        let nl = intern_cstring(cg, "\n")?;
+        let printf_0 = declare_axle_printf(cg, fn_name::PRINTF_0, &[ptr_ty.into()]);
+        cg.builder
+            .build_call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)?;
+    }
+    // print/println return void at the source level; HIR models the
+    // call as having `Unit` type — represented by `cg.unit_placeholder()`
+    // (an `i8 0`) so surrounding expression slots stay populated.
+    Ok(cg.unit_placeholder())
+}
+
+/// Emit a single typed `axle_printf_*` call for one argument.
+/// Shared between `print` and `println` so variadic calls produce
+/// one call per arg.
+fn emit_print_arg<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    arg: &HirExpr,
+) -> Result<(), CodegenError> {
+    let value = cg.lower_expr(arg)?;
+    let ty = &arg.ty;
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let i32_ty = cg.context.i32_type();
     let i64_ty = cg.context.i64_type();
@@ -96,7 +123,6 @@ fn emit_print<'ctx, 'hir>(
 
     // Each arm produces (format-string, wrapper-symbol, coerced-value).
     // Coercions: sub-i32 ints → sext i32; f32 → fpext f64; pointers → ptrtoint i64.
-    // intern_cstring / declare_axle_printf / build_call run once below.
     let (fmt, sym, call_val): (&str, &str, BasicValueEnum) = match ty {
         HirType::I8 | HirType::I16 | HirType::I32 | HirType::Bool => {
             let v = match value {
@@ -143,17 +169,7 @@ fn emit_print<'ctx, 'hir>(
     let fn_val = declare_axle_printf(cg, sym, &[ptr_ty.into(), call_val.get_type().into()]);
     cg.builder
         .build_call(fn_val, &[fmt_ptr.into(), call_val.into()], labels::LL_PRINT)?;
-
-    if append_newline {
-        let nl = intern_cstring(cg, "\n")?;
-        let printf_0 = declare_axle_printf(cg, fn_name::PRINTF_0, &[ptr_ty.into()]);
-        cg.builder
-            .build_call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)?;
-    }
-    // print/println return void at the source level; HIR models the
-    // call as having `Unit` type — represented by `cg.unit_placeholder()`
-    // (an `i8 0`) so surrounding expression slots stay populated.
-    Ok(cg.unit_placeholder())
+    Ok(())
 }
 
 /// Declare (idempotently) a typed `axle_printf_*` function from
@@ -294,6 +310,73 @@ mod tests {
         assert!(
             module.get_function(fn_name::PRINTF_D).is_some(),
             "println must declare axle_printf_d",
+        );
+    }
+
+    /// Audit E8 / BUG-CG-09 regression: sema flags `print` / `println`
+    /// as variadic, so `println(1, "two", 3.0)` passes sema but the
+    /// old codegen rejected any arity ≠ 1. Now each arg emits its
+    /// own typed `axle_printf_*` call; println closes with
+    /// `axle_printf_0("\n")`.
+    #[test]
+    fn println_variadic_emits_one_printf_per_arg() {
+        let int1 = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::I32,
+            HirExprKind::IntLiteral(1),
+        );
+        let s = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::String,
+            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+        );
+        let f = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::F64,
+            HirExprKind::FloatLiteral(3.5),
+        );
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(call_builtin(1, vec![int1, s, f], HirType::Unit)),
+            sp(),
+        )];
+        let mut hir = HirProgram::new();
+        hir.strings.push("two".into());
+        hir.push_function(empty_function("f", stmts, HirType::Unit));
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        // All three typed wrappers must be referenced: i32, string, f64.
+        assert!(module.get_function(fn_name::PRINTF_D).is_some());
+        assert!(module.get_function(fn_name::PRINTF_S).is_some());
+        assert!(module.get_function(fn_name::PRINTF_F).is_some());
+        assert!(
+            module.get_function(fn_name::PRINTF_0).is_some(),
+            "println must still emit the trailing axle_printf_0('\\n')",
+        );
+    }
+
+    /// Zero-arg `println()` still emits the trailing newline.
+    #[test]
+    fn println_no_args_only_newline() {
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::Expression(call_builtin(1, vec![], HirType::Unit)),
+            sp(),
+        )];
+        let mut hir = HirProgram::new();
+        hir.push_function(empty_function("f", stmts, HirType::Unit));
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        assert!(
+            module.get_function(fn_name::PRINTF_0).is_some(),
+            "bare println() must emit axle_printf_0('\\n')",
+        );
+        assert!(
+            module.get_function(fn_name::PRINTF_D).is_none(),
+            "no typed printers for zero args",
         );
     }
 
