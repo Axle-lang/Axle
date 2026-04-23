@@ -97,6 +97,36 @@ impl ScopeEnv {
         self.frames.clear();
         self.frames.push(HashMap::new());
     }
+
+    /// Find the type of a local variable by its [`LocalId`]. Walks
+    /// every frame; returns the first hit.
+    ///
+    /// Used by [`crate::hir_builder::expr::assignment::lvalue_type`]
+    /// (BUG-SEMA-05) so `x++` / `x += v` / `x = v` can produce a
+    /// result typed from the lvalue rather than a hardcoded `I32`.
+    pub fn type_of_local(&self, id: LocalId) -> Option<HirType> {
+        for frame in &self.frames {
+            for sym in frame.values() {
+                if matches!(sym.kind, SymbolKind::Local(lid) if lid.0 == id.0) {
+                    return Some(sym.ty.clone());
+                }
+            }
+        }
+        None
+    }
+
+    /// Find the type of a parameter by its [`ParamId`]. Walks every
+    /// frame; returns the first hit.
+    pub fn type_of_param(&self, id: ParamId) -> Option<HirType> {
+        for frame in &self.frames {
+            for sym in frame.values() {
+                if matches!(sym.kind, SymbolKind::Param(pid) if pid.0 == id.0) {
+                    return Some(sym.ty.clone());
+                }
+            }
+        }
+        None
+    }
 }
 
 #[cfg(test)]

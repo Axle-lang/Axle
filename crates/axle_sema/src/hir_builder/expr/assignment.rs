@@ -82,7 +82,7 @@ pub fn inc_dec(
     span: Span,
 ) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
-    let ty = lvalue_type(&lv);
+    let ty = lvalue_type(ctx, &lv);
     ctx.make_expr(span, ty, HirExprKind::IncDec(HirIncDecExpr { target: lv, op }))
 }
 
@@ -108,15 +108,60 @@ fn classify_bit(op: &AstBinaryOp) -> Option<BitOp> {
     })
 }
 
-/// Best-effort type for an lvalue — used by IncDec which doesn't
-/// carry a separate expression whose type we could peel.
-fn lvalue_type(_lv: &HirLValue) -> HirType {
-    // MVP: we don't have the type of each lvalue variant on hand
-    // (Local/Param types live in scope, Field/Index need layout
-    // info we haven't populated yet). `I32` is the overwhelmingly
-    // common case for `x++` / `x--`; a later pass can refine.
-    HirType::I32
+/// Real walk of a [`HirLValue`] to determine its type. Used by
+/// `inc_dec` (and soon `assign` / `compound` in D2) so the result
+/// expression is typed from the lvalue rather than a hardcoded
+/// `I32` (BUG-SEMA-05).
+///
+/// * `Local(id)` / `Param(id)` — looked up in scope via
+///   [`ScopeEnv::type_of_local`] / [`type_of_param`]. Unknown IDs
+///   fall back to `HirType::Unit` (an upstream error path dropped
+///   the binding; caller already emitted a diagnostic).
+/// * `Field { origin, index, .. }` — indexed into
+///   `naming.field_layouts[origin]`.
+/// * `Index { receiver, .. }` — element type of `receiver.ty`
+///   (peeling `HeapOwned` / `HeapShared` / `Borrow` / `Array` / `ArenaRef`
+///   wrappers to find the element).
+/// * `Deref(inner)` — peels one pointer wrapper of `inner.ty`.
+/// * `Error` — already-errored placeholder, type is `Unit`.
+pub(crate) fn lvalue_type(ctx: &SemaCtx, lv: &HirLValue) -> HirType {
+    match lv {
+        HirLValue::Local(id) => ctx.scope.type_of_local(*id).unwrap_or(HirType::Unit),
+        HirLValue::Param(id) => ctx.scope.type_of_param(*id).unwrap_or(HirType::Unit),
+        HirLValue::Field { origin, index, .. } => ctx
+            .naming
+            .field_layouts
+            .get(origin)
+            .and_then(|layout| layout.get(*index as usize))
+            .map(|entry| entry.ty.clone())
+            .unwrap_or(HirType::Unit),
+        HirLValue::Index { receiver, .. } => peel_indexable(&receiver.ty),
+        HirLValue::Deref(inner) => peel_pointer(&inner.ty),
+        HirLValue::Error => HirType::Unit,
+    }
 }
+
+fn peel_indexable(ty: &HirType) -> HirType {
+    match ty {
+        HirType::Array { elem, .. } => (**elem).clone(),
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::ArenaRef(inner, _) => (**inner).clone(),
+        _ => HirType::Unit,
+    }
+}
+
+fn peel_pointer(ty: &HirType) -> HirType {
+    match ty {
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::ArenaRef(inner, _) => (**inner).clone(),
+        _ => HirType::Unit,
+    }
+}
+
 
 #[cfg(test)]
 mod tests {
