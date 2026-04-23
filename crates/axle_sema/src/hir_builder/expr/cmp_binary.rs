@@ -6,6 +6,7 @@
 //! share a HIR variant.
 
 use super::super::ctx::SemaCtx;
+use crate::assignability::{is_assignable, AssignContext};
 use crate::error::SemanticError;
 use axle_common::Span;
 use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType};
@@ -52,7 +53,7 @@ fn build(
                 span,
             ));
         }
-    } else if !cmp_compatible(&lhs.ty, &rhs.ty) {
+    } else if !is_assignable(&lhs.ty, &rhs.ty, AssignContext::MatchArm) {
         ctx.err(SemanticError::type_mismatch(
             format!(
                 "Equality operator operands must be compatible, got {:?} and {:?}",
@@ -70,19 +71,6 @@ fn build(
 
 fn is_ordered(ty: &HirType) -> bool {
     ty.is_numeric() || matches!(ty, HirType::Char | HirType::Unit)
-}
-
-fn cmp_compatible(a: &HirType, b: &HirType) -> bool {
-    if a == b {
-        return true;
-    }
-    if a.is_numeric() && b.is_numeric() {
-        return true;
-    }
-    matches!(
-        (a, b),
-        (HirType::User(_), HirType::User(_)) | (HirType::Unit, _) | (_, HirType::Unit)
-    )
 }
 
 #[cfg(test)]

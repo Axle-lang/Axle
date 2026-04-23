@@ -11,6 +11,7 @@
 use super::super::builtins;
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
+use crate::assignability::{is_assignable, AssignContext};
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::Span;
@@ -103,7 +104,7 @@ fn check_builtin_signature(
         return;
     }
     for (arg, pty) in args.iter().zip(params.iter()) {
-        if !hir_types_assignable(&arg.ty, pty) {
+        if !is_assignable(&arg.ty, pty, AssignContext::CallArgument) {
             ctx.err(SemanticError::type_mismatch(
                 format!(
                     "Builtin '{}' argument type mismatch: expected {:?}, found {:?}",
@@ -139,7 +140,7 @@ fn check_call_signature(
     // `ctx.program` before emitting diagnostics via `ctx.err`.
     let params: Vec<HirType> = func.params.iter().map(|p| p.ty.clone()).collect();
     for (arg, pty) in args.iter().zip(params.iter()) {
-        if !hir_types_assignable(&arg.ty, pty) {
+        if !is_assignable(&arg.ty, pty, AssignContext::CallArgument) {
             ctx.err(SemanticError::type_mismatch(
                 format!(
                     "Argument type mismatch: expected {:?}, found {:?}",
@@ -148,37 +149,6 @@ fn check_call_signature(
                 arg.span,
             ));
         }
-    }
-}
-
-/// Best-effort assignability between HIR types. Accepts exact matches
-/// and the common numeric / null-compatibility patterns; anything
-/// ambiguous (User types, generics, placeholders) is let through to
-/// avoid false positives before codegen.
-fn hir_types_assignable(from: &HirType, to: &HirType) -> bool {
-    if from == to {
-        return true;
-    }
-    match (from, to) {
-        // Ints widen freely at the HIR level — strict width checks
-        // are the codegen's job.
-        (a, b) if a.is_integer() && b.is_integer() => true,
-        (a, b) if a.is_numeric() && b.is_numeric() => true,
-        // Any HeapOwned<T> is assignable to a `ptr`-shaped T slot.
-        (HirType::HeapOwned(a), b) if a.as_ref() == b => true,
-        (a, HirType::HeapOwned(b)) if a == b.as_ref() => true,
-        (HirType::HeapShared(a), b) if a.as_ref() == b => true,
-        (a, HirType::HeapShared(b)) if a == b.as_ref() => true,
-        // User ↔ User compatibility can't be judged without the base
-        // chain — accept optimistically. Inheritance verification
-        // happens when the class hierarchy is resolved downstream.
-        (HirType::User(_), HirType::User(_)) => true,
-        (HirType::HeapOwned(a), HirType::HeapOwned(b)) => hir_types_assignable(a, b),
-        (HirType::HeapShared(a), HirType::HeapShared(b)) => hir_types_assignable(a, b),
-        (HirType::Borrow(a), HirType::Borrow(b)) => hir_types_assignable(a, b),
-        // Placeholder / unknown receivers escape the check.
-        (HirType::Unit, _) | (_, HirType::Unit) => true,
-        _ => false,
     }
 }
 

@@ -14,6 +14,7 @@ use super::super::ctx::SemaCtx;
 use super::super::expr;
 use super::super::scope::{Symbol, SymbolKind};
 use super::super::types::resolve_type;
+use crate::assignability::{is_assignable, AssignContext};
 use crate::error::SemanticError;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
@@ -46,7 +47,7 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     // explicit `let x : T = init` must have `init.ty` assignable to T.
     if declared.is_some() {
         if let Some(init_expr) = &init {
-            if !hir_assignable(&init_expr.ty, &ty) {
+            if !is_assignable(&init_expr.ty, &ty, AssignContext::VariableInit) {
                 ctx.err(SemanticError::type_mismatch(
                     format!(
                         "Type mismatch: declared {:?}, initializer is {:?}",
@@ -95,56 +96,6 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
         }),
         span,
     )
-}
-
-/// Best-effort assignability check for `let x : T = init`.
-/// Matches the permissive rule used by the call-arg checker:
-/// numeric widening and pointer-wrapper flexibility go through;
-/// a hard mismatch between two unrelated concrete types (e.g.
-/// `String` vs `I32`) is rejected.
-fn hir_assignable(from: &HirType, to: &HirType) -> bool {
-    if from == to {
-        return true;
-    }
-    match (from, to) {
-        // Integer widening only (source width ≤ target width).
-        // Narrowing needs an explicit `as` cast (legacy
-        // test_numeric_type_promotion_i8_to_i16_ok).
-        (a, b) if a.is_integer() && b.is_integer() => int_width(a) <= int_width(b),
-        // Float widening — f32 → f64 OK, f64 → f32 not.
-        (HirType::F32, HirType::F64) | (HirType::F64, HirType::F64) | (HirType::F32, HirType::F32) => true,
-        (HirType::HeapOwned(a), b) if a.as_ref() == b => true,
-        (a, HirType::HeapOwned(b)) if a == b.as_ref() => true,
-        (HirType::HeapShared(a), b) if a.as_ref() == b => true,
-        (a, HirType::HeapShared(b)) if a == b.as_ref() => true,
-        (HirType::User(_), HirType::User(_)) => true,
-        (HirType::HeapOwned(a), HirType::HeapOwned(b)) => hir_assignable(a, b),
-        (HirType::HeapShared(a), HirType::HeapShared(b)) => hir_assignable(a, b),
-        (HirType::Borrow(a), HirType::Borrow(b)) => hir_assignable(a, b),
-        // Array{Static(N)} flows freely into Array{Dynamic}, and the
-        // element types must be assignable. Lets `[1, 2, 3]` with
-        // Static(3) init satisfy a declared `Array<i32>` slot.
-        (
-            HirType::Array { elem: a, .. },
-            HirType::Array { elem: b, .. },
-        ) => hir_assignable(a, b),
-        // `null` (Nullable(Unit)) is assignable to any nullable /
-        // user / pointer slot.
-        (HirType::Nullable(_), _) => true,
-        // Unit only escapes on the source side ("already errored").
-        (HirType::Unit, _) => true,
-        _ => false,
-    }
-}
-
-fn int_width(ty: &HirType) -> u8 {
-    match ty {
-        HirType::I8 => 8,
-        HirType::I16 => 16,
-        HirType::I32 => 32,
-        HirType::I64 => 64,
-        _ => 0,
-    }
 }
 
 #[cfg(test)]

@@ -19,6 +19,7 @@
 //! a ~20-line `HirVisit` implementation with recursion delegated to
 //! `walk_hir_stmt` / `walk_hir_block`.
 
+use crate::assignability::{is_assignable, AssignContext};
 use crate::error::{ErrorCode, SemanticError};
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType};
@@ -104,7 +105,7 @@ struct ReturnTypeChecker<'a> {
 impl<'a> HirVisit for ReturnTypeChecker<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
-            if !return_compatible(&e.ty, self.expected) {
+            if !is_assignable(&e.ty, self.expected, AssignContext::Return) {
                 self.errors.push(SemanticError::new(
                     ErrorCode::E0001,
                     format!(
@@ -116,38 +117,6 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
             }
         }
         walk_hir_stmt(self, stmt);
-    }
-}
-
-/// Same permissive rule as call-arg assignability: exact match,
-/// numeric widening, User↔User (inheritance resolved downstream),
-/// pointer-wrapper flexibility, Nullable / Unit as placeholders.
-fn return_compatible(from: &HirType, to: &HirType) -> bool {
-    if from == to {
-        return true;
-    }
-    if from.is_numeric() && to.is_numeric() {
-        return true;
-    }
-    match (from, to) {
-        (HirType::HeapOwned(a), b) if a.as_ref() == b => true,
-        (a, HirType::HeapOwned(b)) if a == b.as_ref() => true,
-        (HirType::HeapShared(a), b) if a.as_ref() == b => true,
-        (a, HirType::HeapShared(b)) if a == b.as_ref() => true,
-        (HirType::User(_), HirType::User(_)) => true,
-        (HirType::HeapOwned(a), HirType::HeapOwned(b)) => return_compatible(a, b),
-        (HirType::HeapShared(a), HirType::HeapShared(b)) => return_compatible(a, b),
-        (HirType::Borrow(a), HirType::Borrow(b)) => return_compatible(a, b),
-        // `null` literals surface as Nullable(Unit) and can flow into
-        // any nullable / pointer / user / generic-collapsed slot.
-        (HirType::Nullable(_), _) | (_, HirType::Nullable(_)) => true,
-        // Unit-as-source = the expression already emitted an error
-        // upstream; let the diagnostic speak and skip the duplicate.
-        (HirType::Unit, _) => true,
-        // Unit-as-target = void fn. Reject concrete values so
-        // `fn f() : void { return 42; }` surfaces a real diagnostic.
-        (_, HirType::Unit) => false,
-        _ => false,
     }
 }
 

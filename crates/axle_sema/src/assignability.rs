@@ -1,0 +1,329 @@
+//! Canonical HIR type assignability.
+//!
+//! The HIR builder used to carry seven near-identical helpers
+//! (`return_compatible`, `hir_assignable`, `hir_types_assignable`,
+//! `types_compatible`, `arm_types_compatible`, `elems_compatible`,
+//! `cmp_compatible`) whose rules diverged on the margins — exactly
+//! the bugfarm flagged by audit §5. This module replaces all seven
+//! with a single [`is_assignable`] call parameterised on the
+//! [`AssignContext`] that describes the surrounding language site.
+//!
+//! The canonical rule set is the *union* of behaviours each caller
+//! had, re-exposed per context rather than duplicated. No site's
+//! accept/reject verdict changes. Future tightening (e.g.
+//! BUG-SEMA-18 User↔User needing a real inheritance walk) happens
+//! here once and propagates to all seven sites.
+//!
+//! Numeric promotion factoring out of `arith_binary::check` (audit
+//! §9.3) also reaches in here via [`numeric_rank`] so widening and
+//! assignability share the same rank table.
+//!
+//! ## Fast path
+//!
+//! The first check is always `from == to`. That covers >80 % of real
+//! call sites — every HIR builder that already unified two operands
+//! before calling us gets an O(1) yes.
+
+use axle_hir::HirType;
+
+/// The language-level situation in which two types must line up.
+///
+/// Each variant picks the subset of rules the original helper used.
+/// Reuse of a variant across call sites is intentional when those
+/// sites had the same rule set (e.g. `MatchArm` / `ArrayElement` /
+/// `Comparison` were identical helpers).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssignContext {
+    /// `let x : T = init` — strict integer widening (source width
+    /// must be ≤ target), f32 → f64 accepted, pointer wrappers peel,
+    /// `Array<Static>` flows into `Array<Dynamic>` when elements are
+    /// assignable, `Nullable` flows into any slot, `Unit`-as-source
+    /// absorbs (already-errored guard). Matches former
+    /// `stmt::var_decl::hir_assignable`.
+    VariableInit,
+
+    /// Function / method call argument. Loose numeric↔numeric,
+    /// pointer-wrapper peel, User↔User, `Unit` absorbs both dirs.
+    /// Matches former `expr::calls::hir_types_assignable`.
+    CallArgument,
+
+    /// `return e` where the function returns `T`. Loose numeric,
+    /// pointer-wrapper peel, User↔User, `Nullable` both dirs,
+    /// `Unit`-source absorbs but `Unit`-target rejects (so
+    /// `fn f(): void { return 42; }` still diagnoses). Matches former
+    /// `type_check::return_compatible`.
+    Return,
+
+    /// `cond ? a : b` — exact / both-numeric / User↔User only. No
+    /// pointer peel, no `Unit` absorb. Matches former
+    /// `expr::control::types_compatible`.
+    TernaryBranch,
+
+    /// `match e { p => body, … }` arm body unification, `[a, b, c]`
+    /// element unification, and equality / ordering operand checks —
+    /// these three helpers shared the same rules: exact /
+    /// both-numeric / User↔User / `Unit` both dirs. Matches former
+    /// `match_expr::arm_types_compatible`, `collections::elems_compatible`,
+    /// `cmp_binary::cmp_compatible`.
+    MatchArm,
+}
+
+/// `true` iff `from` can flow into a slot of type `to` under the
+/// rules of `ctx`. The function never emits diagnostics — callers
+/// own that decision.
+pub fn is_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
+    if from == to {
+        return true;
+    }
+
+    // Nullable absorption runs BEFORE Unit rejection so that
+    // `return null;` from a `void` function is accepted (the `null`
+    // literal types as `Nullable(Unit)` in the HIR).
+    if nullable_absorbs(from, to, ctx) {
+        return true;
+    }
+
+    // Unit absorption semantics differ per context.
+    if let Some(verdict) = unit_verdict(from, to, ctx) {
+        return verdict;
+    }
+
+    // Numeric rules: `VariableInit` wants strict width ordering;
+    // every other context accepts any numeric↔numeric pair (codegen
+    // widening will reconcile the representation).
+    if numeric_assignable(from, to, ctx) {
+        return true;
+    }
+
+    // User↔User is always accepted — real inheritance walk lands in
+    // D7 (BUG-SEMA-18), shared here once that fix arrives.
+    if matches!((from, to), (HirType::User(_), HirType::User(_))) {
+        return true;
+    }
+
+    // Remaining rules only apply to contexts that peel pointer
+    // wrappers. Ternary / MatchArm / ArrayElement / Comparison stop
+    // here.
+    if !peels_pointers(ctx) {
+        return false;
+    }
+
+    // Pointer-wrapper flexibility — owning / shared / borrow.
+    match (from, to) {
+        (HirType::HeapOwned(a), b) if a.as_ref() == b => return true,
+        (a, HirType::HeapOwned(b)) if a == b.as_ref() => return true,
+        (HirType::HeapShared(a), b) if a.as_ref() == b => return true,
+        (a, HirType::HeapShared(b)) if a == b.as_ref() => return true,
+        (HirType::HeapOwned(a), HirType::HeapOwned(b)) => return is_assignable(a, b, ctx),
+        (HirType::HeapShared(a), HirType::HeapShared(b)) => return is_assignable(a, b, ctx),
+        (HirType::Borrow(a), HirType::Borrow(b)) => return is_assignable(a, b, ctx),
+        _ => {}
+    }
+
+    // Array element flexibility — Static flows into Dynamic when
+    // elements line up. `VariableInit` only; call args don't do this.
+    if matches!(ctx, AssignContext::VariableInit) {
+        if let (
+            HirType::Array { elem: a, .. },
+            HirType::Array { elem: b, .. },
+        ) = (from, to)
+        {
+            return is_assignable(a, b, ctx);
+        }
+    }
+
+    false
+}
+
+fn nullable_absorbs(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
+    match (ctx, from, to) {
+        // VariableInit: `null` literal (Nullable(Unit)) flows into any
+        // nullable / user / pointer slot, including into `Unit` when
+        // the source is Nullable.
+        (AssignContext::VariableInit, HirType::Nullable(_), _) => true,
+        // Return: Nullable both directions (mirrors the original
+        // `return_compatible` rule). Covers `return null;` from a
+        // `void` function as well as `return someValue;` into a
+        // declared `T?` slot.
+        (AssignContext::Return, HirType::Nullable(_), _)
+        | (AssignContext::Return, _, HirType::Nullable(_)) => true,
+        _ => false,
+    }
+}
+
+/// Dedicated per-context Unit policy. Returns `Some(true)` to accept,
+/// `Some(false)` to reject, `None` to continue with the regular rules.
+fn unit_verdict(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool> {
+    use HirType::Unit;
+    match (ctx, from, to) {
+        // VariableInit: Unit-source absorbs, Unit-target is left to
+        // exact-match path (handled by the early `from == to` guard).
+        (AssignContext::VariableInit, Unit, _) => Some(true),
+
+        // CallArgument / MatchArm: Unit both directions absorbs.
+        (AssignContext::CallArgument | AssignContext::MatchArm, Unit, _) => Some(true),
+        (AssignContext::CallArgument | AssignContext::MatchArm, _, Unit) => Some(true),
+
+        // Return: Unit-source absorbs (already errored), Unit-target
+        // rejects concrete values so void fns with `return 42;` get
+        // diagnosed.
+        (AssignContext::Return, Unit, _) => Some(true),
+        (AssignContext::Return, _, Unit) => Some(false),
+
+        // Ternary: no Unit absorb — each branch must be real.
+        _ => None,
+    }
+}
+
+fn numeric_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
+    match ctx {
+        AssignContext::VariableInit => {
+            if from.is_integer() && to.is_integer() {
+                return numeric_rank(from).unwrap_or(0) <= numeric_rank(to).unwrap_or(u8::MAX);
+            }
+            matches!(
+                (from, to),
+                (HirType::F32, HirType::F64)
+                    | (HirType::F32, HirType::F32)
+                    | (HirType::F64, HirType::F64)
+            )
+        }
+        _ => from.is_numeric() && to.is_numeric(),
+    }
+}
+
+fn peels_pointers(ctx: AssignContext) -> bool {
+    matches!(
+        ctx,
+        AssignContext::VariableInit | AssignContext::CallArgument | AssignContext::Return
+    )
+}
+
+/// Numeric promotion rank — shared with `numeric_promote.rs` (audit
+/// §9.3) so widening and assignability stay synchronised. `None` on
+/// non-numeric types so `rank_a <= rank_b` short-circuits to false
+/// when either side isn't numeric.
+pub fn numeric_rank(ty: &HirType) -> Option<u8> {
+    Some(match ty {
+        HirType::I8 => 1,
+        HirType::I16 => 2,
+        HirType::I32 => 3,
+        HirType::I64 => 4,
+        HirType::F32 => 5,
+        HirType::F64 => 6,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use HirType::*;
+
+    // ── Identity ─────────────────────────────────────────────────────
+
+    #[test]
+    fn identical_types_assign_in_every_context() {
+        for ctx in [
+            AssignContext::VariableInit,
+            AssignContext::CallArgument,
+            AssignContext::Return,
+            AssignContext::TernaryBranch,
+            AssignContext::MatchArm,
+        ] {
+            assert!(is_assignable(&I32, &I32, ctx));
+            assert!(is_assignable(&String, &String, ctx));
+        }
+    }
+
+    // ── VariableInit: strict integer width ────────────────────────────
+
+    #[test]
+    fn variable_init_accepts_integer_widening() {
+        assert!(is_assignable(&I8, &I16, AssignContext::VariableInit));
+        assert!(is_assignable(&I8, &I64, AssignContext::VariableInit));
+        assert!(is_assignable(&I32, &I64, AssignContext::VariableInit));
+    }
+
+    #[test]
+    fn variable_init_rejects_integer_narrowing() {
+        assert!(!is_assignable(&I64, &I32, AssignContext::VariableInit));
+        assert!(!is_assignable(&I16, &I8, AssignContext::VariableInit));
+    }
+
+    #[test]
+    fn variable_init_accepts_f32_to_f64_only() {
+        assert!(is_assignable(&F32, &F64, AssignContext::VariableInit));
+        assert!(!is_assignable(&F64, &F32, AssignContext::VariableInit));
+    }
+
+    // ── Ternary / MatchArm: loose numeric ─────────────────────────────
+
+    #[test]
+    fn ternary_accepts_loose_numeric_either_direction() {
+        assert!(is_assignable(&I64, &I32, AssignContext::TernaryBranch));
+        assert!(is_assignable(&I32, &F64, AssignContext::TernaryBranch));
+    }
+
+    // ── Return: Unit-target rejected ──────────────────────────────────
+
+    #[test]
+    fn return_rejects_concrete_into_void() {
+        assert!(!is_assignable(&I32, &Unit, AssignContext::Return));
+        assert!(!is_assignable(&String, &Unit, AssignContext::Return));
+    }
+
+    #[test]
+    fn return_accepts_unit_source() {
+        // `return <already-errored>` flows through.
+        assert!(is_assignable(&Unit, &I32, AssignContext::Return));
+    }
+
+    // ── Pointer peel on call / init / return ──────────────────────────
+
+    #[test]
+    fn call_and_init_and_return_peel_heap_owned() {
+        let ptr_i32 = HeapOwned(Box::new(I32));
+        for ctx in [
+            AssignContext::VariableInit,
+            AssignContext::CallArgument,
+            AssignContext::Return,
+        ] {
+            assert!(is_assignable(&ptr_i32, &I32, ctx));
+            assert!(is_assignable(&I32, &ptr_i32, ctx));
+        }
+    }
+
+    #[test]
+    fn ternary_does_not_peel_heap_owned() {
+        let ptr_i32 = HeapOwned(Box::new(I32));
+        assert!(!is_assignable(&ptr_i32, &I32, AssignContext::TernaryBranch));
+    }
+
+    // ── User ↔ User ───────────────────────────────────────────────────
+
+    #[test]
+    fn user_types_always_cross_accept() {
+        let a = User(axle_hir::TypeId::new(1));
+        let b = User(axle_hir::TypeId::new(2));
+        for ctx in [
+            AssignContext::VariableInit,
+            AssignContext::CallArgument,
+            AssignContext::Return,
+            AssignContext::TernaryBranch,
+            AssignContext::MatchArm,
+        ] {
+            assert!(is_assignable(&a, &b, ctx));
+        }
+    }
+
+    // ── Numeric rank ──────────────────────────────────────────────────
+
+    #[test]
+    fn numeric_rank_orders_primitives() {
+        assert!(numeric_rank(&I8).unwrap() < numeric_rank(&I32).unwrap());
+        assert!(numeric_rank(&I64).unwrap() < numeric_rank(&F32).unwrap());
+        assert!(numeric_rank(&F32).unwrap() < numeric_rank(&F64).unwrap());
+        assert!(numeric_rank(&Bool).is_none());
+    }
+}

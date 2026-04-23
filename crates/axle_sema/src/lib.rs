@@ -7,6 +7,7 @@
 //! `Analyzer` / `SymbolTable` / `pass1_declare` scaffolding — the
 //! HIR builder now owns the whole pipeline end-to-end.
 
+pub mod assignability;
 pub mod error;
 pub mod hir_builder;
 pub mod span_index;
