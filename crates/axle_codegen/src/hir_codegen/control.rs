@@ -47,35 +47,91 @@ fn diamond<'ctx, 'hir>(
     let else_bb = cg.context.append_basic_block(function, labels::LL_IFX_ELSE);
     let merge_bb = cg.context.append_basic_block(function, labels::LL_IFX_MERGE);
 
-    cg.builder
-        .build_conditional_branch(c, then_bb, else_bb)
-        ?;
+    cg.builder.build_conditional_branch(c, then_bb, else_bb)?;
 
-    cg.builder.position_at_end(then_bb);
-    let t_val = cg.lower_expr(then_expr)?;
-    let t_exit = cg.builder.get_insert_block().unwrap();
-    cg.builder
-        .build_unconditional_branch(merge_bb)
-        ?;
-
-    cg.builder.position_at_end(else_bb);
-    let e_val = cg.lower_expr(else_expr)?;
-    let e_exit = cg.builder.get_insert_block().unwrap();
-    cg.builder
-        .build_unconditional_branch(merge_bb)
-        ?;
+    // Audit E2 / BUG-CG-03: guard the fall-through branch into merge
+    // against a branch body that already terminated (inner `return`,
+    // `throw`, `break`). LLVM rejects a second terminator on the same
+    // block, and the merge's phi would receive a stale block anyway.
+    let (t_val, t_exit) = lower_branch(cg, then_bb, then_expr, merge_bb)?;
+    let (e_val, e_exit) = lower_branch(cg, else_bb, else_expr, merge_bb)?;
 
     cg.builder.position_at_end(merge_bb);
     let ty = cg.type_mapper.map(result_ty)?;
-    let phi = cg
-        .builder
-        .build_phi(ty, labels::LL_IFX_PHI)
-        ?;
-    phi.add_incoming(&[
-        (&t_val as &dyn BasicValue<'ctx>, t_exit),
-        (&e_val as &dyn BasicValue<'ctx>, e_exit),
-    ]);
-    Ok(phi.as_basic_value())
+
+    // Audit E2 / BUG-CG-02: both arms must produce the same LLVM
+    // type or the phi is malformed. A sema bug upstream (permissive
+    // assignability) would otherwise crash LLVM verify far from the
+    // real source.
+    match (t_val, e_val) {
+        (Some(tv), Some(ev)) => {
+            if tv.get_type() != ev.get_type() {
+                return Err(internal_err(format!(
+                    "diamond branches produced mismatched LLVM types: {:?} vs {:?}",
+                    tv.get_type(),
+                    ev.get_type()
+                )));
+            }
+            let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
+            phi.add_incoming(&[
+                (&tv as &dyn BasicValue<'ctx>, t_exit.expect("live branch has exit")),
+                (&ev as &dyn BasicValue<'ctx>, e_exit.expect("live branch has exit")),
+            ]);
+            Ok(phi.as_basic_value())
+        }
+        // One branch terminated early — phi has a single incoming
+        // and the merge value mirrors the live branch.
+        (Some(v), None) => {
+            let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
+            phi.add_incoming(&[(
+                &v as &dyn BasicValue<'ctx>,
+                t_exit.expect("then branch produced a value"),
+            )]);
+            Ok(phi.as_basic_value())
+        }
+        (None, Some(v)) => {
+            let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
+            phi.add_incoming(&[(
+                &v as &dyn BasicValue<'ctx>,
+                e_exit.expect("else branch produced a value"),
+            )]);
+            Ok(phi.as_basic_value())
+        }
+        // Both branches terminated early (e.g. both `return`). The
+        // merge is dead; cap it with `unreachable` and hand back a
+        // zero of `ty` so callers don't trip on a None.
+        (None, None) => {
+            cg.builder.build_unreachable()?;
+            Ok(cg.zero_of(ty))
+        }
+    }
+}
+
+/// Position at `entry_bb`, lower the branch expression, and bridge
+/// the exit block to `merge_bb` unless the branch already terminated
+/// (inner `return` / `throw` / `break`). Returns `(value, exit_bb)`
+/// pairs where both fields are `None` for a branch that terminated
+/// before producing a value.
+fn lower_branch<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    entry_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    expr: &HirExpr,
+    merge_bb: inkwell::basic_block::BasicBlock<'ctx>,
+) -> Result<
+    (
+        Option<BasicValueEnum<'ctx>>,
+        Option<inkwell::basic_block::BasicBlock<'ctx>>,
+    ),
+    CodegenError,
+> {
+    cg.builder.position_at_end(entry_bb);
+    let val = cg.lower_expr(expr)?;
+    if cg.current_block_is_terminated() {
+        return Ok((None, None));
+    }
+    let exit = cg.builder.get_insert_block();
+    cg.builder.build_unconditional_branch(merge_bb)?;
+    Ok((Some(val), exit))
 }
 
 /// `Block(HirBlock)` as an expression — walks the stmts, evaluates
