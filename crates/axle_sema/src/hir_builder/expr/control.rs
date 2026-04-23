@@ -20,7 +20,15 @@ use axle_hir::{HirConditional, HirExpr, HirExprKind, HirType};
 
 pub fn block_expr(ctx: &mut SemaCtx, body: &AstBlock, span: Span) -> HirExpr {
     let hb = block::convert(ctx, body);
-    ctx.make_expr(span, HirType::Unit, HirExprKind::Block(Box::new(hb)))
+    // Audit D4 / BUG-SEMA-03: if the block lifted a trailing
+    // expression into `hb.result`, the whole block-expression
+    // inherits that type. Empty / statement-only blocks stay `Unit`.
+    let ty = hb
+        .result
+        .as_ref()
+        .map(|r| r.ty.clone())
+        .unwrap_or(HirType::Unit);
+    ctx.make_expr(span, ty, HirExprKind::Block(Box::new(hb)))
 }
 
 pub fn async_block(ctx: &mut SemaCtx, body: &AstBlock, span: Span) -> HirExpr {

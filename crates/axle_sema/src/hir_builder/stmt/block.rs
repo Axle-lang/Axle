@@ -2,24 +2,64 @@
 //!
 //! A block is a sequence of statements with its own lexical scope.
 //! We push a fresh scope frame, convert each statement in order,
-//! then pop. The block's trailing expression (invariant I11) is
-//! populated later when we add block-as-expression support — for
-//! now every AST block lowers with `result: None`.
+//! then pop.
+//!
+//! Audit D4 / BUG-SEMA-03: if the trailing statement is a
+//! `StatementKind::Expression` that isn't punctuated with a
+//! semicolon, we lift it into the block's `result` slot (invariant
+//! I11). This makes block-as-expression reach the right type —
+//! `fn f() : i32 { 1 + 1 }` now produces an `I32`-typed block body
+//! instead of a silent `Unit` fall-through that `emit_default_return`
+//! used to mask with `ret 0`.
 
 use super::super::ctx::SemaCtx;
+use super::super::expr::convert_expression;
 use super::convert_statement;
-use axle_ast::statement::Block as AstBlock;
+use axle_ast::statement::{Block as AstBlock, StatementKind};
 use axle_hir::HirBlock;
 
 pub fn convert(ctx: &mut SemaCtx, block: &AstBlock) -> HirBlock {
     ctx.scope.push();
-    let stmts = block
-        .statements
+
+    // Split the AST statements into "leading stmts" + optional
+    // "trailing expression" if the last statement is an unpunctuated
+    // expression. Today the AST doesn't carry a "had semicolon" flag,
+    // so we conservatively lift any trailing expression — callers
+    // that want side-effect-only expression statements still get
+    // them via `HirStmtKind::Expression` inside the stmts list (the
+    // last one is just relocated to `result`).
+    let (stmts_in, tail_in) = split_trailing_expr(block);
+
+    let stmts = stmts_in
         .iter()
         .map(|s| convert_statement(ctx, s))
-        .collect();
+        .collect::<Vec<_>>();
+
+    let result = tail_in.map(|e| convert_expression(ctx, e));
+
     ctx.scope.pop();
-    HirBlock::new(stmts, block.span)
+
+    match result {
+        Some(r) => HirBlock::with_result(stmts, r, block.span),
+        None => HirBlock::new(stmts, block.span),
+    }
+}
+
+/// Split a block's statement list into `(leading, trailing_expr)`.
+/// Only peels the last statement when it's an
+/// `Expression(e)` — returns / breaks / declarations stay in the
+/// leading list.
+fn split_trailing_expr(
+    block: &AstBlock,
+) -> (&[axle_ast::Statement], Option<&axle_ast::Expression>) {
+    let stmts = block.statements.as_slice();
+    let Some(last) = stmts.last() else {
+        return (stmts, None);
+    };
+    match &last.kind {
+        StatementKind::Expression(e) => (&stmts[..stmts.len() - 1], Some(e)),
+        _ => (stmts, None),
+    }
 }
 
 #[cfg(test)]
