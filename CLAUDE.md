@@ -10,9 +10,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Comprehensive technical specifications** (`.claude/docs/`)
 - **Code review guidelines** (`.claude/rules/`)
 - **Specialized agents** (`.claude/agents/`)
+- **Audit reports & migration roadmap** (`.claude/audit/`, `.claude/roadmap/`)
 - Implementation phases for building the compiler incrementally
 
-This is a specification-first repository. All implementation decisions are documented before coding. The `.claude/docs/` files are the source of truth for each module's design.
+This is a specification-first repository. All implementation decisions are documented before coding. The `.claude/docs/` files are the source of truth for each module's design. The audit documents in `.claude/audit/` track multi-phase refactors already landed or in progress (sema/codegen rearchitecture, async, LSP, performance/debug tooling).
 
 ---
 
@@ -20,28 +21,38 @@ This is a specification-first repository. All implementation decisions are docum
 
 ```
 .claude/docs/          Technical specifications (ordered by implementation)
-├── README.md          Overview and dependency graph
-├── 00-SETUP.md        Workspace setup, Rust/LLVM config, project structure
+├── 00-SETUP.md        Workspace setup, Rust/LLVM config, L1-L4 layering, 8 architectural rules
 ├── 01-LEXER.md        Tokenizer (logos-based)
 ├── 02-AST.md          Abstract syntax tree nodes and visitor pattern
 ├── 03-PARSER.md       Recursive descent parser with Pratt parsing
-├── 04-SEMA.md         Semantic analysis: types, names, exceptions
-├── 05-SAFETY.md       Memory safety: auto-defer, UAF, races, null safety
-├── 06-CODEGEN.md      LLVM IR generation (AST → machine code)
-├── 07-CONCURRENCY.md  Runtime: spawn, Future, channels
-├── 08-STDLIB.md       Standard library (collections, I/O, HTTP, JSON)
-├── 09-TOOLING-LSP.md  Language Server Protocol and IDE integration
-├── 10-CLI-BUILD.md    CLI, build system, imports, linking
-├── 11-TESTS.md        E2E tests, reference programs, CI
-├── 12-EXCEPTIONS.md   Exception codegen (throw/catch/propagation)
-├── 13-STRINGS.md      String runtime and interpolation
-├── 14-GENERICS.md     Generics monomorphization and inference
-└── 15-ERROR-MESSAGES.md Developer error UX (catalog, hints)
+├── 04-SEMA.md         Semantic analysis: AST → HIR, ownership/exception/type checks
+├── 05-SAFETY.md       Memory safety (retired-crate note + pointer to axle_sema walkers)
+├── 06-CODEGEN.md      HIR → LLVM IR generation (inkwell) + binary emission
+├── 07-CLI-BUILD.md    CLI (axle_cli), build pipeline, imports, linking (lld)
+├── 08-STDLIB.md       Standard library (runtime + .axle modules: collections, I/O, HTTP, JSON, …)
+├── 09-MEMORY.md       Memory model: ownership keywords, arenas, refcount, escape analysis
+└── specs/             Extended / forward-looking specs
+    ├── 10-ASYNC-AWAIT.md      Async/await state machines + event loop
+    ├── 11-LANGUAGE-DESIGN.md  Language design reference (syntax, types, OOP, modifiers)
+    ├── 12-TOOLING-LSP.md      Language Server Protocol implementation spec
+    ├── 13-ERROR-MESSAGES.md   Developer error UX (catalog, hints)
+    └── 14-GPU.md              GPU compute design (forward-looking)
 
-rules/
-├── core.md            Rust ownership, error handling, type safety, clean code
+.claude/audit/         Multi-phase refactor reports (diagnosis + plan)
+├── AXLE_SEMA_CODEGEN_REARCHITECTURE.md  Sema + codegen audit (81 % applied, see roadmap)
+├── AXLE_LSP_AUDIT.md                    axle_lsp bugs + polish plan
+├── AXLE_ASYNC_AUDIT.md                  Async/await pipeline refonte plan
+└── AXLE_PERF_DEBUG_GUIDE.md             Performance + LLVM inspection + debugging guide
 
-agents/
+.claude/roadmap/       Open-work ledger for in-flight audits
+├── README.md          Current audit state (post-rearchitecture, 81 % done)
+├── remaining.md       Open items (BUG-SEMA-*, BUG-CG-*, priorities)
+└── lsp-roadmap.md     LSP-specific follow-ups
+
+.claude/rules/
+└── core.md            Rust ownership, error handling, type safety, clean code
+
+.claude/agents/
 ├── reviewer.md        Harsh code review agent (S1-S4 severity levels)
 └── coherence.md       Architecture coherence and layer validation
 ```
@@ -52,30 +63,28 @@ agents/
 
 ### 1. Implementation Order (Strict Dependency Sequencing)
 
-The `.claude/docs/README.md` defines a **strict implementation order**. Do not skip phases or work out of order—each module depends on previous ones:
+Specs are numbered `00` → `09` under `.claude/docs/`, with forward-looking specs in `.claude/docs/specs/`. The HIR-first pipeline shipped in audit v4 / v5:
 
 ```
 SETUP (workspace, LLVM, Cargo)
   ↓
 LEXER → AST → PARSER
   ↓
-SEMA (type checking) ← GENERICS
+SEMA           AST → HIR + ownership / exception / type / escape walkers
+  ↓            (the old 6-pass AST analyser + axle_safety were retired;
+  ↓             HIR walkers live in axle_sema::hir_builder)
   ↓
-SAFETY (memory analysis)
+CODEGEN        HIR → LLVM IR (inkwell) → .o → binary (lld)
+  ↓            exceptions, strings, generics are NOT separate phases —
+  ↓            they are HirExprKind / HirStmtKind variants handled by
+  ↓            hir_codegen/{exceptions.rs, strings.rs, …}
   ↓
-CODEGEN → EXCEPTIONS → STRINGS
+RUNTIME + STDLIB (axle_runtime libaxle_runtime.a + stdlib/*.axle)
   ↓
-CONCURRENCY
-  ↓
-STDLIB
-  ↓
-TOOLING-LSP
-  ↓
-CLI-BUILD (integrates all)
-Tests + Error Messages (in parallel)
+CLI-BUILD (axle_cli integrates everything; LSP is in axle_lsp)
 ```
 
-**Rule**: Before starting a new module, verify all blockers in its `00-setup.md` "Critères de validation" are met.
+**Rule**: Before starting a new module, verify all blockers in its "Critères de validation" (end of each `.claude/docs/NN-*.md`) are met. In-flight audit items (sema/codegen/lsp/async) are tracked in `.claude/roadmap/remaining.md`.
 
 ### 2. Module Structure (One Crate = One Module)
 
@@ -83,15 +92,18 @@ Each compiler phase becomes a separate Rust crate in `crates/`:
 
 ```
 crates/
-├── axle_lexer/       Tokenizer
-├── axle_ast/         AST definitions + visitor
-├── axle_parser/      Parser
-├── axle_sema/        Semantic analysis
-├── axle_safety/      Memory safety checks
-├── axle_codegen/     LLVM IR generation
-├── axle_runtime/     Runtime library
-├── axle_stdlib/      Standard library bindings
-└── axle_cli/         Main CLI binary
+├── axle_common/         L1 — Span, NodeId, AxleType, ABI constants, CompileError
+├── axle_ast/            L1 — AST nodes + Visitor trait (pure, zero external deps)
+├── axle_hir/            L1 — HIR nodes, HirVisit/HirVisitMut, naming, stdlib_metadata
+├── axle_lexer/          L2 — Tokenizer (logos)
+├── axle_parser/         L2 — Recursive descent + Pratt → AST
+├── axle_sema/           L2 — AST → HIR + ownership / exception / type / escape walkers
+├── axle_codegen/        L3 — HIR → LLVM IR (inkwell) + binary emission (lld subprocess)
+├── axle_runtime/        L3 — libaxle_runtime.a : arena, refcount, mutex, exception, FFI
+├── axle_stdlib/         L3 — Stdlib compiled to bitcode (embedded) + FFI native
+├── axle_stdlib_macros/  L3 — `#[axle_native]` proc-macro
+├── axle_cli/            L4 — CLI (clap), pipeline orchestration, error display
+└── axle_lsp/            L4 — Language Server Protocol implementation
 ```
 
 **This isolation is critical**:
@@ -100,23 +112,27 @@ crates/
 - Tests are isolated per module
 - A module can be replaced without rewriting others
 
-### 3. Error Handling (Never `panic!()`; Always `Result<T, Vec<CompileError>>`)
+### 3. Error Handling (Never `panic!()`; Always `Result<T, Vec<...Error>>`)
 
-The compiler is **production-grade defensive**. Every module returns errors as data:
+The compiler is **production-grade defensive**. Every module returns errors as data. Each phase owns a typed error enum (no single `CompileError` god-type):
 
 ```rust
-// ✅ REQUIRED
-fn analyze(program: &Program) -> Result<TypedProgram, Vec<CompileError>>
+// ✅ REQUIRED — phase-specific error types
+fn analyze(program: &Program) -> Result<HirProgram, Vec<SemanticError>>
+fn parse(tokens: Vec<SpannedToken>) -> Result<Program, Vec<ParseError>>
+fn compile_hir_to_binary(hir: &HirProgram, out: &Path) -> Result<(), Vec<CodegenError>>
 
 // ❌ FORBIDDEN
-fn analyze(program: &Program) -> TypedProgram  // implicit panics
+fn analyze(program: &Program) -> HirProgram  // implicit panics
 ```
 
 All compiler errors include:
-- `ErrorKind` (classification)
+- kind / variant (classification)
 - `Span` (file, line, column, byte offset)
 - `message` (user-facing)
 - `hint` (optional suggestion to fix)
+
+Error *message strings* are centralised: codegen diagnostics live in `axle_codegen::error::msg::`, sema diagnostics in named `SemanticError::*` factories. Multi-line inline `format!(` in error sites is banned (grep returns zero matches).
 
 ### 4. Layered Architecture (Domain → Application → Infrastructure → Handlers)
 
@@ -157,8 +173,7 @@ Checks all code for:
 - **S4 (INFO)**: Magic numbers, TODO/FIXME, naming, idioms
 
 **Loaded rules**:
-- `rules/core.md` (always loaded)
-- Stack-specific rules if `PROJECT.md` mentions web/database/async frameworks
+- `.claude/rules/core.md` (always loaded)
 
 #### 2. **@coherence** — Architecture (`agents/coherence.md`)
 
@@ -192,6 +207,11 @@ Before submitting work:
 - [ ] `clone()` justified (not borrow checker escape)
 - [ ] Doc comments on all `pub` functions
 - [ ] Imports follow layer hierarchy
+- [ ] **Errors & constants live in their canonical home — no local duplication**
+  - Error *messages* → `axle_codegen::error::msg::*` (codegen) or `SemanticError::*` named factories (sema). No inline multi-line `format!(` at the diagnostic site.
+  - ABI / runtime symbol names → `axle_common::abi::*` only (`ABI_MALLOC`, `ABI_PRINT`, …). Never hand-typed string literals in codegen / runtime calls.
+  - LLVM label strings → `axle_codegen::labels::*` factories, not ad-hoc `"entry"` / `"then"` literals.
+  - Shared numeric / naming constants (e.g. `MAX_FUNCTION_PARAMS`, dtor mangling) → their existing module (`axle_common`, `axle_hir::naming`, …); do not redefine locally.
 
 ---
 
@@ -218,15 +238,27 @@ Add to `Cargo.toml` workspace:
 ```toml
 [workspace]
 members = [
-    "crates/axle_lexer",
+    "crates/axle_common",
     "crates/axle_ast",
-    # ... etc
+    "crates/axle_hir",
+    "crates/axle_lexer",
+    "crates/axle_parser",
+    "crates/axle_sema",
+    "crates/axle_codegen",
+    "crates/axle_runtime",
+    "crates/axle_stdlib",
+    "crates/axle_stdlib_macros",
+    "crates/axle_cli",
+    "crates/axle_lsp",
 ]
 
 [workspace.dependencies]
-inkwell = { version = "0.5", features = ["llvm18-0"] }
-logos = "0.14"
-ariadne = "0.4"
+inkwell   = { version = "0.5", features = ["llvm18-0"] }
+logos     = "0.14"
+ariadne   = "0.4"
+clap      = { version = "4", features = ["derive"] }
+serde     = { version = "1", features = ["derive"] }
+thiserror = "2"
 ```
 
 ### 3. Implement & Test Simultaneously
@@ -251,7 +283,7 @@ Critères de validation — Lexer terminée quand :
 
 ### 5. Move to Next Phase
 
-Once validation passes, move to the next module. Previous modules are locked (only bug fixes).
+Once validation passes, move to the next module. Previous modules are locked (only bug fixes). Active bugs on landed phases are tracked in `.claude/roadmap/remaining.md` — fix them there rather than opening ad-hoc scratch docs.
 
 ---
 
@@ -371,22 +403,21 @@ Example: Parser uses Lexer output.
 1. **Check dependency in Cargo.toml**:
    ```toml
    [dependencies]
-   axle_lexer = { path = "../axle_lexer" }
+   axle_common = { path = "../axle_common" }
+   axle_ast    = { path = "../axle_ast" }
+   axle_lexer  = { path = "../axle_lexer" }
    ```
 
 2. **Verify type compatibility**:
-   - Lexer exports: `Vec<Token>` from `axle_lexer::Token`
-   - Parser imports: `use axle_lexer::{Token, Lexer}`
+   - Lexer exports: `Vec<SpannedToken>` from `axle_lexer`
+   - Parser imports: `use axle_lexer::{SpannedToken, Lexer}`
+   - Sema consumes `&axle_ast::Program` and returns `axle_hir::HirProgram`
+   - Codegen consumes `&axle_hir::HirProgram` (never AST)
 
-3. **Test the boundary**:
-   ```rust
-   #[test]
-   fn test_lexer_parser_integration() {
-       let tokens = Lexer::new("function main() {}").lex().unwrap();
-       let ast = Parser::new(tokens).parse().unwrap();
-       assert!(matches!(ast, Program { ... }));
-   }
-   ```
+3. **Respect the 8 architectural rules** (see `.claude/docs/00-SETUP.md` §6):
+   - `axle_codegen` depends on `axle_common` + `axle_hir` only — never on AST or sema.
+   - All ABI symbol names live in `axle_common::abi` (`ABI_MALLOC`, `ABI_PRINT`, …).
+   - L2 crates must stay side-effect free (no I/O, no globals, no `process::exit`).
 
 ### I need to check if my code follows conventions
 
@@ -406,29 +437,30 @@ Example: Parser uses Lexer output.
 
 When starting:
 
-1. **`.claude/docs/README.md`** — 2 min read
-   - Overview of all 16 modules
-   - Dependency graph
-   - Implementation order
+1. **`.claude/docs/00-SETUP.md`** — 20 min read
+   - Workspace setup + LLVM/Rust config
+   - Directory structure, L1–L4 layering
+   - The 8 architectural rules (R-01 … R-08)
 
-2. **`.claude/docs/00-SETUP.md`** — 20 min read
-   - Workspace setup
-   - LLVM/Rust config
-   - Directory structure
-   - First test (LLVM basic functionality)
+2. **`.claude/docs/04-SEMA.md` + `06-CODEGEN.md` + `09-MEMORY.md`** — core of the current pipeline
+   - How AST → HIR is built, what walkers run, and which HIR variants codegen dispatches on.
+   - The memory model (ownership keywords, arena / shared / stack / heap) and escape analysis.
 
-3. **`rules/core.md`** — 30 min skim
+3. **`.claude/roadmap/README.md` + `remaining.md`** — current open-work ledger
+   - What's been landed in the sema/codegen rearchitecture and what's still outstanding (BUG-SEMA-*, BUG-CG-*).
+
+4. **`.claude/rules/core.md`** — 30 min skim
    - Golden rules for Rust code quality
    - Error handling patterns
    - Type safety (newtype, exhaustive match)
    - Clean code guidelines
 
-4. **`agents/reviewer.md`** — Reference (when reviewing)
+5. **`.claude/agents/reviewer.md`** — Reference (when reviewing)
    - Code review checklist
    - Severity levels (S1–S4)
    - Common red flags
 
-5. **`agents/coherence.md`** — Reference (when refactoring)
+6. **`.claude/agents/coherence.md`** — Reference (when refactoring)
    - Architecture layers (L1–L4)
    - Dependency direction rules
    - Module placement guide
@@ -448,7 +480,7 @@ struct FunctionDecl;
 enum Expression;
 
 // Functions: snake_case, verb-first
-fn check_types(program: &Program) -> Result<TypedProgram, Vec<Error>>
+fn analyze(program: &Program) -> Result<HirProgram, Vec<SemanticError>>
 
 // Constants: SCREAMING_SNAKE_CASE
 const MAX_FUNCTION_PARAMS: usize = 255;
@@ -460,8 +492,8 @@ is_active, has_error, can_edit
 ### Error Handling
 
 ```rust
-// ✅ ALWAYS — Result enum with Vec<CompileError>
-pub fn process(input: &str) -> Result<Output, Vec<CompileError>>
+// ✅ ALWAYS — Result with a phase-specific error vec
+pub fn analyze(program: &Program) -> Result<HirProgram, Vec<SemanticError>>
 
 // ❌ NEVER — panic!() outside tests
 panic!("This should not happen");
@@ -494,7 +526,7 @@ fn test_<unit>_<scenario>_<expected_outcome>() {
 Every public item must have a doc comment:
 
 ```rust
-/// Parses a Axle source file into an AST.
+/// Parses an Axle source file into an AST.
 ///
 /// # Arguments
 /// * `source` - Raw source code
@@ -577,7 +609,7 @@ A: No. Modules have strict dependencies. Wait for blockers to clear (previous mo
 A: Read the entire `.claude/docs/NN-MODULE.md` file carefully. If truly unclear, open an issue with the exact question.
 
 **Q: Can I change the error handling strategy (e.g., use `anyhow!` instead)?**
-A: No. Error handling is specified in `.claude/rules/core.md`. All errors return `Vec<CompileError>` with Span info.
+A: No. Error handling is specified in `.claude/rules/core.md`. All errors return `Vec<…Error>` (phase-specific typed enum) with Span info.
 
 **Q: What about cross-module testing?**
 A: Create integration tests in `tests/` directory (integration tests), not unit tests inside crates.
