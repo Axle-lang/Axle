@@ -47,6 +47,13 @@ pub fn check(
     span: Span,
 ) -> HirExpr {
     let scrutinee = convert_expression(ctx, value);
+    // Audit D6 / BUG-SEMA-12 verdict: `axle_ast::statement::MatchArm`
+    // has no `guard` field (grep confirmed — only `pattern`, `body`,
+    // `span`), so the hardcoded `guard: None` below is not dropping
+    // user-supplied guards; it's the only shape the AST can produce.
+    // When the parser grows `match x { 0 if cond => … }` support,
+    // lift the AST `Option<Expression>` through here, lower it, and
+    // type-check as `HirType::Bool`.
     let hir_arms: Vec<HirMatchArm> = arms
         .iter()
         .map(|arm| HirMatchArm {
