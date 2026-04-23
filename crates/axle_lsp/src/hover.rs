@@ -134,6 +134,7 @@ fn describe_kind(kind: &HirExprKind, hir: &axle_hir::HirProgram) -> String {
         Param(_) => "parameter".into(),
         Global(_) => "global binding".into(),
         Field(_) => "field access".into(),
+        SafeField(_) => "safe field access (`?.`)".into(),
         Index(_) => "index expression".into(),
         ScopedPath { namespace, name } => {
             format!("scoped path — {}::{}", user_type_name(*namespace, hir), name)

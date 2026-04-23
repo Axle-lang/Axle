@@ -117,9 +117,11 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
             assignment::inc_dec(ctx, inner, IncDecOp::PreDec, expr.span)
         }
 
-        ExpressionKind::FieldAccess { object, field }
-        | ExpressionKind::SafeFieldAccess { object, field } => {
+        ExpressionKind::FieldAccess { object, field } => {
             access::field_access(ctx, object, field, expr.span)
+        }
+        ExpressionKind::SafeFieldAccess { object, field } => {
+            access::safe_field_access(ctx, object, field, expr.span)
         }
         ExpressionKind::Await { future, timeout } => {
             access::await_expr(ctx, future, timeout.as_deref(), expr.span)

@@ -77,6 +77,48 @@ pub fn field_access(
     }))
 }
 
+/// `obj?.field` — null-guarded read. Audit C3 / BUG-SEMA-11. Shares
+/// the same field-lookup machinery as [`field_access`], but emits
+/// [`HirExprKind::SafeField`] so codegen can insert the explicit
+/// null guard (returning `null` when the receiver is `null` instead
+/// of dereferencing). The result type is wrapped in `Nullable<T>`
+/// so the caller can chain further `?.` reads.
+pub fn safe_field_access(
+    ctx: &mut SemaCtx,
+    object: &AstExpression,
+    field: &str,
+    span: Span,
+) -> HirExpr {
+    let receiver = convert_expression(ctx, object);
+    let origin = receiver_type_id(&receiver.ty);
+    let (index, base_ty, class_id) = match origin.and_then(|id| lookup_field(ctx, id, field)) {
+        Some((idx, ty)) => (idx, ty, origin.unwrap()),
+        None => {
+            let type_desc = origin.map_or_else(
+                || "(non-object type)".to_string(),
+                |id| {
+                    ctx.type_name(id)
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| format!("TypeId({})", id.0))
+                },
+            );
+            ctx.err(SemanticError::field_not_found(&type_desc, field, span));
+            return ctx.make_error(span, HirType::Unit);
+        }
+    };
+    // `?.` returns `Nullable<T>` — the receiver may be null, in which
+    // case the result is null; otherwise the field load runs normally.
+    let ty = match base_ty {
+        HirType::Nullable(_) => base_ty,
+        other => HirType::Nullable(Box::new(other)),
+    };
+    ctx.make_expr(span, ty, HirExprKind::SafeField(HirFieldExpr {
+        receiver: Box::new(receiver),
+        index,
+        origin: class_id,
+    }))
+}
+
 /// Audit §12.3 access rule. Today "same module" collapses to
 /// "declared in the current compile unit" since sema is
 /// single-file; when `ctx.current_module` lands (S.9 follow-up)

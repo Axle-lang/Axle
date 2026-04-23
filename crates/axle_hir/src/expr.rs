@@ -88,6 +88,11 @@ pub enum HirExprKind {
     /// `receiver.field` where `field` is the i-th declared field of
     /// the class/struct whose id is `origin`.
     Field(HirFieldExpr),
+    /// `receiver?.field` — null-guarded field access. Distinct from
+    /// [`HirExprKind::Field`] (audit C3 / BUG-SEMA-11) so codegen
+    /// can emit the `if receiver == null then null else load` guard
+    /// explicitly. Shares the same shape as [`HirFieldExpr`].
+    SafeField(HirFieldExpr),
     /// `receiver[idx]` — array / pointer indexing.
     Index(HirIndexExpr),
     /// `Namespace::name` — enum variant or associated constant.
