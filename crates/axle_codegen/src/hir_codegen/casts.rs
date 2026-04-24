@@ -5,7 +5,7 @@
 //! target) pair.
 
 use super::HirCodegen;
-use crate::error::CodegenError;
+use crate::error::{msg, unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{CastKind, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
@@ -67,7 +67,19 @@ pub(super) fn lower<'ctx, 'hir>(
             }
             _ => v,
         },
-        CastKind::Upcast | CastKind::Downcast => v,
+        // Upcast (child → parent) is a no-op since by construction the
+        // child's LLVM struct layout is a prefix of the parent's, so
+        // the pointer is already a valid parent pointer.
+        CastKind::Upcast => v,
+        // Downcast (parent → child) needs a runtime type check. The
+        // old lowering emitted a no-op, which is a safety hole: reading
+        // child fields through the parent pointer lands at offsets that
+        // don't exist in the parent layout and returns arbitrary memory.
+        // Until RTTI lowering lands (audit §2.6 Option B — add a TypeId
+        // tag slot per object + emit a tag-equality check + ClassCastException
+        // throw), refuse the cast at codegen time so user programs don't
+        // silently return garbage. Audit §2.6 BUG-CG-28.
+        CastKind::Downcast => return Err(unsupported(msg::DOWNCAST_NEEDS_RTTI)),
     };
     Ok(out)
 }
@@ -81,6 +93,59 @@ mod tests {
         HirStmt, HirStmtKind, HirType,
     };
     use inkwell::context::Context;
+
+    /// Audit §2.6 BUG-CG-28: `CastKind::Downcast` must refuse to
+    /// lower. Sema's classifier today maps User→User to Reinterpret
+    /// (so this path isn't reachable from Axle source yet), but the
+    /// HIR variant exists with the documented "runtime check required"
+    /// contract. If sema ever starts emitting `Downcast` directly, we
+    /// want codegen to fail loudly rather than emit a no-op. Keep the
+    /// guard tested here so a future sema refactor can't silently
+    /// regress it.
+    #[test]
+    fn downcast_is_rejected_as_unsupported() {
+        let src = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        );
+        let cast = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(src),
+                to: HirType::I32,
+                kind: CastKind::Downcast,
+            }),
+        );
+        let f = HirFunction {
+            id: FunctionId::new(0),
+            name: "f".into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(cast)), Span::dummy())],
+                Span::dummy(),
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let result = compile_hir_to_module(&hir, &ctx, "t");
+        let errs = result.expect_err("downcast should bail out of codegen");
+        assert!(
+            errs.iter().any(|e| format!("{:?}", e).contains("downcast")),
+            "errors should mention downcast: {:?}",
+            errs
+        );
+    }
 
     #[test]
     fn i32_to_i64_emits_sext() {

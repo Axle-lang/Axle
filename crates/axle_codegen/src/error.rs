@@ -371,6 +371,15 @@ pub mod msg {
     pub const UNSUPPORTED_SAFE_FIELD: &str =
         "`?.` safe field access — sema now produces a dedicated HIR variant but \
          codegen null-guard lowering is a follow-up";
+    /// Audit §2.6 BUG-CG-28: `parent as Child` needs a runtime type
+    /// check. The previous no-op lowering was a safety hole — reading
+    /// child fields through a parent pointer landed at offsets that
+    /// don't exist in the parent layout. Refuse the cast until RTTI
+    /// lowering (tag slot + typeinfo globals + throw ClassCastException)
+    /// lands as a separate feature.
+    pub const DOWNCAST_NEEDS_RTTI: &str =
+        "downcast (parent → child) requires runtime type check; \
+         RTTI lowering is not yet implemented";
 }
 
 // Audit C4 / BUG-CG-17: `type_not_found_err(&axle_ast::Expression)`
