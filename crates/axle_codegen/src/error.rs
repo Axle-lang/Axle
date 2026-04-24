@@ -368,9 +368,10 @@ pub mod msg {
         "unset statement (no defined runtime semantics)";
     pub const UNSUPPORTED_NESTED_TYPE: &str =
         "nested type declarations (class/struct in fn)";
-    pub const UNSUPPORTED_SAFE_FIELD: &str =
-        "`?.` safe field access — sema now produces a dedicated HIR variant but \
-         codegen null-guard lowering is a follow-up";
+    // `UNSUPPORTED_SAFE_FIELD` retired — `mem::safe_field` now emits
+    // a real null-guard diamond (audit §3.3). Kept in the git
+    // history: the placeholder lived here while the lowering was
+    // pending.
     /// Audit §2.6 BUG-CG-28: `parent as Child` needs a runtime type
     /// check. The previous no-op lowering was a safety hole — reading
     /// child fields through a parent pointer landed at offsets that

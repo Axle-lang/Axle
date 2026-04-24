@@ -54,6 +54,14 @@ pub const LL_MATCH_EQ: &str = "match.eq";
 pub const LL_MATCH_VAL: &str = "match.val";
 pub const LL_MATCH_BIND: &str = "match.bind";
 
+// ── SafeField (`?.`) ─────────────────────────────────────────────────────────
+pub const LL_SAFE_SLOT: &str = "safe.slot";
+pub const LL_SAFE_NULL: &str = "safe.null";
+pub const LL_SAFE_LOAD: &str = "safe.load";
+pub const LL_SAFE_MERGE: &str = "safe.merge";
+pub const LL_SAFE_ISNULL: &str = "safe.isnull";
+pub const LL_SAFE_VAL: &str = "safe.val";
+
 // ── String ───────────────────────────────────────────────────────────────────
 pub const LL_STR_CONCAT: &str = "str.concat";
 

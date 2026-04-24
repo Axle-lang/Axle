@@ -92,13 +92,12 @@ pub(super) fn lower<'ctx, 'hir>(
         HirExprKind::Field(f) => {
             super::mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty)
         }
-        // Audit C3 / BUG-SEMA-11: `?.` now has a dedicated HIR variant
-        // so codegen can emit a real null guard. Until the guard
-        // lowering lands (it needs a `phi` between null and the field
-        // load), surface the feature as Unsupported instead of
-        // silently dereferencing the receiver like the old shared
-        // `Field` path did.
-        HirExprKind::SafeField(_) => Err(unsupported(msg::UNSUPPORTED_SAFE_FIELD)),
+        // Audit §3.3 / BUG-SEMA-11: `?.` emits a real null-guard
+        // diamond — null → null, else GEP + load. See
+        // `mem::safe_field`.
+        HirExprKind::SafeField(f) => {
+            super::mem::safe_field(cg, &f.receiver, f.index, f.origin, &expr.ty)
+        }
         HirExprKind::Index(i) => {
             super::mem::index(cg, &i.receiver, &i.idx, &expr.ty)
         }
