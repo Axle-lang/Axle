@@ -211,6 +211,11 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
 
     /// Return `val` as a pointer, spilling into a fresh alloca if it is a
     /// non-pointer value (e.g. a struct value from `StructInit`).
+    ///
+    /// The spill alloca is placed in the function's entry BB so repeat
+    /// calls in a loop don't leak one stack slot per iteration — same
+    /// invariant as every other alloca in this crate since the
+    /// BUG-CG-25 fix.
     pub(crate) fn as_ptr_or_spill(
         &mut self,
         val: inkwell::values::BasicValueEnum<'ctx>,
@@ -220,7 +225,7 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             inkwell::values::BasicValueEnum::PointerValue(p) => Ok(p),
             other => {
                 let ty = other.get_type();
-                let tmp = self.builder.build_alloca(ty, label)?;
+                let tmp = self.build_entry_alloca(ty, label)?;
                 self.builder.build_store(tmp, other)?;
                 Ok(tmp)
             }
@@ -390,7 +395,6 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
     /// stack. Fixes BUG-CG-25 when every site that used
     /// `self.builder.build_alloca` directly migrates to this helper.
     /// Audit `AXLE_AUDIT.md` §2.3 / §9.1.
-    #[allow(dead_code)] // call sites migrated in a follow-up commit (BUG-CG-25 fix)
     pub(crate) fn build_entry_alloca(
         &self,
         ty: inkwell::types::BasicTypeEnum<'ctx>,

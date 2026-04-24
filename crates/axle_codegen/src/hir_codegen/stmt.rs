@@ -147,7 +147,7 @@ fn bind_for_pattern<'ctx, 'hir>(
         if cg.locals.contains_key(&id) {
             continue;
         }
-        let alloca = cg.builder.build_alloca(elem_ty, labels::LL_FOR_BIND)?;
+        let alloca = cg.build_entry_alloca(elem_ty.into(), labels::LL_FOR_BIND)?;
         cg.builder.build_store(alloca, elem_ty.const_zero())?;
         cg.locals.insert(id, alloca);
     }
@@ -251,7 +251,7 @@ fn lower_variable_decl<'ctx, 'hir>(
     init: Option<&axle_hir::HirExpr>,
 ) -> Result<(), CodegenError> {
     let llvm_ty = cg.type_mapper.map(ty)?;
-    let alloca = cg.builder.build_alloca(llvm_ty, name)?;
+    let alloca = cg.build_entry_alloca(llvm_ty, name)?;
     if let Some(init_expr) = init {
         let v = expr::lower(cg, init_expr)?;
         cg.builder.build_store(alloca, v)?;

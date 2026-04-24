@@ -18,7 +18,7 @@ pub(super) fn tuple_init<'ctx, 'hir>(
     tuple_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let llvm_ty = cg.type_mapper.map(tuple_ty)?;
-    let alloca = cg.builder.build_alloca(llvm_ty, labels::LL_TUPLE_ALLOCA)?;
+    let alloca = cg.build_entry_alloca(llvm_ty, labels::LL_TUPLE_ALLOCA)?;
     let struct_ty = llvm_ty.into_struct_type();
     for (i, e) in elements.iter().enumerate() {
         let v = cg.lower_expr(e)?;
@@ -38,7 +38,7 @@ pub(super) fn array_init<'ctx, 'hir>(
     array_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let llvm_ty = cg.type_mapper.map(array_ty)?;
-    let alloca = cg.builder.build_alloca(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
+    let alloca = cg.build_entry_alloca(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
 
     // Determine the element type and index it with GEP.
     let arr_ty = llvm_ty.into_array_type();

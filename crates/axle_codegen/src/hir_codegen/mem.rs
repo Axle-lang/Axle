@@ -65,7 +65,7 @@ pub(super) fn index<'ctx, 'hir>(
         BasicValueEnum::PointerValue(p) => p,
         BasicValueEnum::ArrayValue(_) => {
             let ty = recv_val.get_type();
-            let tmp = cg.builder.build_alloca(ty, labels::LL_ARR_TMP)?;
+            let tmp = cg.build_entry_alloca(ty, labels::LL_ARR_TMP)?;
             cg.builder.build_store(tmp, recv_val)?;
             tmp
         }

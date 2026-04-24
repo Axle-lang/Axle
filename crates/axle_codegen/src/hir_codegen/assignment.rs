@@ -90,7 +90,7 @@ fn index_lvalue_ptr<'ctx, 'hir>(
         BasicValueEnum::PointerValue(p) => p,
         BasicValueEnum::ArrayValue(_) => {
             let ty = recv_val.get_type();
-            let tmp = cg.builder.build_alloca(ty, labels::LL_LV_ARR_TMP)?;
+            let tmp = cg.build_entry_alloca(ty, labels::LL_LV_ARR_TMP)?;
             cg.builder.build_store(tmp, recv_val)?;
             tmp
         }
@@ -245,7 +245,7 @@ pub(super) fn addr_of<'ctx, 'hir>(
             // for `&literal` style constructs.
             let v = cg.lower_expr(operand)?;
             let ty = cg.type_mapper.map(&operand.ty)?;
-            let tmp = cg.builder.build_alloca(ty, labels::LL_ADDROF_TMP)?;
+            let tmp = cg.build_entry_alloca(ty, labels::LL_ADDROF_TMP)?;
             cg.builder.build_store(tmp, v)?;
             Ok(tmp.into())
         }
