@@ -1,26 +1,34 @@
 /// Unique identifier for each AST node.
 /// Assigned sequentially by the parser via its own counter.
 /// NodeId is a pure immutable value type; the parser manages the counter separately.
+///
+/// Audit §3.15: aligned with [`axle_hir::ids`]' newtype style
+/// (`pub u32` field + `const fn new`) so every id in the project
+/// reads the same. The [`raw`](Self::raw) accessor is preserved as
+/// a sugar for callers that prefer a semantic name over the tuple
+/// field index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct NodeId(u32);
+pub struct NodeId(pub u32);
 
 impl NodeId {
-    pub fn new(id: u32) -> NodeId {
+    pub const fn new(id: u32) -> NodeId {
         NodeId(id)
     }
 
     /// Sentinel value for synthetic/placeholder nodes (tests and codegen-generated nodes).
-    pub fn synthetic() -> NodeId {
+    pub const fn synthetic() -> NodeId {
         NodeId(u32::MAX)
     }
 
-    /// Extract the raw numeric value.
-    pub fn raw(&self) -> u32 {
+    /// Extract the raw numeric value. Equivalent to `self.0`; both
+    /// forms are supported so call sites can read whichever is
+    /// clearer in context.
+    pub const fn raw(&self) -> u32 {
         self.0
     }
 
     /// Returns true if this is a synthetic placeholder node.
-    pub fn is_synthetic(&self) -> bool {
+    pub const fn is_synthetic(&self) -> bool {
         self.0 == u32::MAX
     }
 }
@@ -32,6 +40,7 @@ mod tests {
     #[test]
     fn test_node_id_creation() {
         let id = NodeId::new(42);
+        assert_eq!(id.0, 42);
         assert_eq!(id.raw(), 42);
     }
 
