@@ -227,9 +227,10 @@ pub const LL_AWAIT_F64_TO_F32: &str = "await_f64_to_f32";
 pub const LL_AWAIT_I64_TO_PTR: &str = "await_i64_to_ptr";
 
 // ── Factories (concurrency + misc) ───────────────────────────────────────────
-pub fn ll_spawn_thunk(i: u32) -> String {
-    format!("__axle_spawn_thunk_{}", i)
-}
+// `ll_spawn_thunk` moved to `axle_common::abi::symbol::spawn_thunk_name`
+// (audit §4.4) — it's a real ABI symbol, not just an LLVM label, and
+// deserved to live next to the other `__axle_*` prefixes rather than
+// mixed with in-function labels.
 
 pub fn ll_spawn_arg_ptr(i: usize) -> String {
     format!("spawn_arg_{}_ptr", i)

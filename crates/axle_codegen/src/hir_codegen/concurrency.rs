@@ -236,7 +236,7 @@ fn build_thunk<'ctx, 'hir>(
     args_struct_size: u64,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
     cg.thunk_counter += 1;
-    let name = labels::ll_spawn_thunk(cg.thunk_counter);
+    let name = axle_common::abi::symbol::spawn_thunk_name(cg.thunk_counter);
 
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
