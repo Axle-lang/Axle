@@ -1,8 +1,5 @@
 //! Runtime mutex primitives for `synchronized (lock) { ... }` lowering.
 //!
-//! Audit V4 §18 Phase H.4 + the follow-up listed under
-//! `remaining.md#Mutex blocking`.
-//!
 //! ## Semantics
 //!
 //! Per-key **re-entrant** blocking mutex, matching Java's

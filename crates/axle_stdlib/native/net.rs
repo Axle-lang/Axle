@@ -15,7 +15,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 
 // ============================================================================
-// FFI exports — audit AXLE_STDLIB_REFONTE.md §4.5 / §7 / §8
+// FFI exports
 // ============================================================================
 //
 // `Socket` and `ServerSocket` need mutation on methods like

@@ -12,21 +12,21 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 // ============================================================================
-// FFI exports — audit AXLE_STDLIB_REFONTE.md §4.5 / §7 / §8
+// FFI exports
 // ============================================================================
 //
-// Runnable-taking methods (`Thread.start`, `ThreadPoolExecutor.execute`)
-// require a callback ABI that's out of scope for this phase:
-// the Axle side would pass an `i32` handle to a `Runnable`, the
-// Rust side would need a reverse-FFI to call back into Axle code.
-// Today those wrappers mark the state flags and return — full
-// wiring lands with audit Phase 10 (closure conversion +
-// runtime scheduler).
+// Runnable-taking methods (`Thread.start`,
+// `ThreadPoolExecutor.execute`) require a callback ABI that's not
+// wired yet: the Axle side would pass an `i32` handle to a
+// `Runnable`, and the Rust side would need reverse-FFI to call
+// back into Axle code. Today those wrappers mark the state flags
+// and return — real wiring needs closure conversion + a runtime
+// scheduler.
 //
 // `Channel<T>` is monomorphised to `Channel<i32>` at the FFI
 // boundary because Axle's `Channel` interface is typed `i32` in
-// the .axle file. Broader element types await audit Phase 12
-// (generic monomorphisation for stdlib symbols).
+// the .axle file. Broader element types need generic
+// monomorphisation for stdlib symbols.
 
 type ConcurrentChannel = Channel<i32>;
 type LockUnit = ReentrantLock<()>;
@@ -112,7 +112,7 @@ fn __axle_stdlib_concurrent_ReentrantLock_lock(handle: i32) {
     // `lock()` returns a guard; dropping it after we store nothing
     // semantically keeps the lock held briefly, but there's no way
     // to "hold across an FFI call" without a per-thread bookkeeping
-    // registry. Stub — audit Phase 12 covers proper lock state.
+    // registry. Stub — proper lock state needs a follow-up.
     let _ = handles::with::<LockUnit, ()>(handle, |l| {
         let _g = l.lock();
     });

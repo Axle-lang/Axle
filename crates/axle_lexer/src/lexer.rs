@@ -77,7 +77,7 @@ pub fn tokenize(source: &str) -> Result<Vec<SpannedToken>, Vec<LexError>> {
 /// Tokenize `source`, tagging every emitted span with `source_id`.
 ///
 /// Preferred entry point for callers that have a `SourceMap` and
-/// want diagnostics to resolve back to the right file (audit §4).
+/// want diagnostics to resolve back to the right file.
 /// `tokenize()` is a thin wrapper calling this with
 /// [`SourceId::ANONYMOUS`].
 pub fn tokenize_with_source(

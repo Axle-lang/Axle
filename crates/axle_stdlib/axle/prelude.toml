@@ -1,14 +1,6 @@
 # Axle stdlib prelude — the set of stdlib symbols auto-imported
-# into every user file.
-#
-# Source of truth: audit AXLE_STDLIB_REFONTE.md §4.3, §9.1.
-#
-# Format is plain TOML so the build can read it without loading
-# the Axle compiler. Later phases of the refonte (§7 metadata
-# pipeline) will sérialise this content into `stdlib_meta.bin`
-# and embed it in `axle.exe`; today, it only documents intent —
-# the runtime still relies on `axle_sema::analyzer::builtins` to
-# register the same symbols, which will be removed in audit Phase 8.
+# into every user file. Serialised into `stdlib_meta.bin` at build
+# time and embedded in `axle.exe`.
 #
 # Schema:
 #   [free_functions]     — stdlib free fns auto-visible to user code

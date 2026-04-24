@@ -311,13 +311,8 @@ pub use crate::refcount::{
 // ============ Concurrency ============
 // Real implementations live in `crate::thread`. The
 // `axle_spawn_i64` / `axle_await_i64` symbols are the uniform ABI
-// that `hir_codegen::concurrency` lowers to; the prior
-// `__axle_spawn` / `__axle_future_get` stubs (opaque pointer shape)
-// were retired alongside Phase 11 of the async audit.
+// that `hir_codegen::concurrency` lowers to.
 pub use crate::thread::{axle_await_i64, axle_raw_alloc, axle_raw_free, axle_spawn_i64};
 
 // ============ Exception Handling ============
-//
-// `__axle_throw` now lives in `crate::exception` — the real
-// setjmp/longjmp-backed implementation landed in Phase H.6.1.
-// Leaving this comment so greppers find the migration point.
+// `__axle_throw` lives in `crate::exception` (setjmp/longjmp-backed).

@@ -1,10 +1,10 @@
 //! Process-wide handle registry for opaque class instances.
 //!
-//! Audit `AXLE_STDLIB_REFONTE.md` §4.5 — Axle's side represents
-//! stdlib class instances (`File`, `BufferedReader`, …) as `i32`
-//! handles because the user code never touches the real Rust
-//! types. The Rust side owns `Arc<T>` (often `Arc<Mutex<T>>`) that
-//! live forever-ish — the handle is the only way to get at them.
+//! Axle's side represents stdlib class instances (`File`,
+//! `BufferedReader`, …) as `i32` handles — user code never
+//! touches the real Rust types. The Rust side owns `Arc<T>`
+//! (often `Arc<Mutex<T>>`) that live forever-ish; the handle is
+//! the only way to get at them.
 //!
 //! Design:
 //!

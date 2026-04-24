@@ -1,29 +1,18 @@
-//! `axle_stdlib` build script.
+//! `axle_stdlib` build script. Runs the stdlib build pipeline
+//! whenever cargo builds this crate.
 //!
-//! Audit `AXLE_STDLIB_REFONTE.md` §5. Runs the stdlib
-//! build-pipeline whenever cargo builds this crate. The rules:
+//! Rules:
 //!
-//! - Every `axle/*.axle` file must lex + parse cleanly.
+//! - Every `axle/*.axle` file must lex + parse cleanly, pass sema,
+//!   and emit valid bitcode.
 //! - Every `native/*.rs` file must parse as Rust (`syn`), and the
 //!   set of `#[axle_native]` functions it exports must match the
-//!   `native fn` declarations in its matching `.axle` sibling
-//!   (§5.5). Divergences kill the build with actionable messages.
+//!   `native fn` declarations in its matching `.axle` sibling.
 //!
-//! Out of scope for this commit (lands in later S.x phases):
-//!
-//! - Full sema typecheck of the `.axle` files (S.5b+ — needs a
-//!   sema entry point that accepts raw AST, not just an already-
-//!   build `Program`).
-//! - Bitcode emission for non-native Axle functions (S.7).
-//! - Serialization of `StdlibMetadata` to
-//!   `target/.../stdlib_meta.bin` (S.7/S.8 final integration).
-//!
-//! Audit §2 P2 — "if `cargo build -p axle_stdlib` succeeds, the
-//! stdlib is 100 % functional by construction". To make that
-//! assertion load-bearing the pipeline fails the build on any
-//! divergence: Axle parse error, Rust parse error, or
-//! `.axle`/native/* coherence mismatch each cause `cargo build`
-//! to exit non-zero with an actionable message.
+//! Contract: if `cargo build -p axle_stdlib` succeeds, the stdlib
+//! is functional by construction. Any divergence (Axle parse error,
+//! Rust parse error, `.axle`/native/* coherence mismatch) causes
+//! `cargo build` to exit non-zero with an actionable message.
 
 use std::collections::HashSet;
 use std::fs;
@@ -35,10 +24,9 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
 
     if let Err(e) = run_pipeline() {
-        // Audit §2-P2 + §5.7: any divergence kills the build.
-        // `panic!` from a build script is the idiomatic way to
-        // surface a fatal message with `error:` prefix in cargo's
-        // output.
+        // Any divergence kills the build. `panic!` from a build
+        // script is the idiomatic way to surface a fatal message
+        // with cargo's `error:` prefix.
         panic!("axle_stdlib build pipeline failed:\n{}", e);
     }
 }
@@ -118,9 +106,9 @@ fn run_pipeline() -> Result<(), BuildError> {
             .join(",")
     );
 
-    // Audit §5.6 + §6 — emit `stdlib.bc` and `stdlib_meta.bin`
-    // next to the staticlib so downstream consumers
-    // (`axle_cli::pipeline`, soak tests) can `include_bytes!` them.
+    // Emit `stdlib.bc` and `stdlib_meta.bin` next to the staticlib
+    // so downstream consumers (`axle_cli::pipeline`, soak tests)
+    // can `include_bytes!` them.
     // We only reach this step when every `.axle` either passed sema
     // or was explicitly allowlisted, so a successful emission
     // proves every sema-clean module codegens without LLVM verify
@@ -129,8 +117,8 @@ fn run_pipeline() -> Result<(), BuildError> {
         emit_stdlib_artifacts(&compiled)?;
         Ok(())
     } else {
-        // Audit §5.7 — every issue in one bundled error so the
-        // developer sees the full picture in a single build.
+        // Bundle every issue into one error so a single build
+        // surfaces the full picture.
         Err(BuildError(format!(
             "{} stdlib divergence(s):\n  - {}",
             issues.len(),
@@ -139,11 +127,11 @@ fn run_pipeline() -> Result<(), BuildError> {
     }
 }
 
-/// Audit §5.6 + §6 — compile each sema-clean module to LLVM
-/// bitcode, merge the N blobs into a single `stdlib.bc`, and
-/// serialize a `StdlibMetadata` to `stdlib_meta.bin`. Both land
-/// in `$OUT_DIR` and are surfaced via `cargo:rustc-env` so
-/// consumers know where to `include_bytes!` them from.
+/// Compile each sema-clean module to LLVM bitcode, merge the N
+/// blobs into a single `stdlib.bc`, and serialize `StdlibMetadata`
+/// to `stdlib_meta.bin`. Both land in `$OUT_DIR` and are surfaced
+/// via `cargo:rustc-env` so consumers know where to
+/// `include_bytes!` them from.
 fn emit_stdlib_artifacts(
     compiled: &[(String, axle_hir::HirProgram)],
 ) -> Result<(), BuildError> {
@@ -151,13 +139,12 @@ fn emit_stdlib_artifacts(
 
     let out_dir = env_path("OUT_DIR")?;
 
-    // One bitcode per module. A codegen failure kills the build
-    // (audit §2-P2): the stdlib must codegen cleanly to be
-    // trusted as a link-time artefact.
+    // One bitcode per module. A codegen failure kills the build:
+    // the stdlib must codegen cleanly to be trusted as a link-time
+    // artefact.
     //
-    // Before handing the HIR to codegen we rewrite every
-    // top-level function's name to its mangled FFI symbol
-    // (audit §7 + §14). Reasons:
+    // Before handing the HIR to codegen we rewrite every top-level
+    // function's name to its mangled FFI symbol. Reasons:
     //
     // - native fns point to Rust `#[axle_native]` exports whose
     //   names are `__axle_stdlib_{module}_{symbol}` by contract.
@@ -222,9 +209,9 @@ fn emit_stdlib_artifacts(
     Ok(())
 }
 
-/// Audit §7 + §14 — rewrite every HIR function name in a stdlib
-/// module to its mangled FFI symbol. Applies to native and
-/// non-native functions alike: the stdlib is one flat namespace
+/// Rewrite every HIR function name in a stdlib module to its
+/// mangled FFI symbol. Applies to native and non-native functions
+/// alike: the stdlib is one flat namespace
 /// (`__axle_stdlib_{module}_*`) at link time.
 ///
 /// Input shapes (as emitted by `hir_builder::function`):
@@ -246,13 +233,11 @@ fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
     }
 }
 
-/// Build a `StdlibMetadata` from the sema-produced HIRs.
-/// Populates audit §6.1 / §10.5 data: each function's real
-/// signature (params + return type), the prelude list read
-/// from `axle/prelude.toml`, and the FFI symbol for every native
-/// export. Consumers (sema, codegen) read this instead of the
-/// inline fallback once `axle_cli` embeds the bincode blob
-/// (audit §6.4).
+/// Build a `StdlibMetadata` from the sema-produced HIRs — each
+/// function's real signature (params + return type), the prelude
+/// list read from `axle/prelude.toml`, and the FFI symbol for
+/// every native export. Consumers (sema, codegen) read this once
+/// `axle_cli` embeds the bincode blob.
 fn build_stdlib_metadata(
     compiled: &[(String, axle_hir::HirProgram)],
 ) -> axle_hir::stdlib_metadata::StdlibMetadata {
@@ -363,9 +348,9 @@ fn build_stdlib_metadata(
     }
 
     // `axle/prelude.toml` is the single source of truth for the
-    // prelude + internal-role tables (audit §9.1 + §9.2). The
-    // build script parses it once and folds every entry into the
-    // metadata — no hardcoded list survives in the Rust source.
+    // prelude + internal-role tables. The build script parses it
+    // once and folds every entry into the metadata — no hardcoded
+    // list survives in the Rust source.
     let prelude_toml = load_prelude_toml().unwrap_or_else(|e| {
         panic!(
             "axle_stdlib build pipeline: failed to load axle/prelude.toml: {}",
@@ -559,7 +544,7 @@ fn load_prelude_toml() -> Result<PreludeToml, String> {
 }
 
 /// Map a `[internal]` name (the `__axle_…` intrinsic) to its
-/// corresponding `InternalRole`. The set is fixed per audit §9.2;
+/// corresponding `InternalRole`. The set is fixed;
 /// any future intrinsic needs both a TOML entry and a match arm
 /// here — the build fails fast if a TOML entry has no
 /// corresponding role.
@@ -576,9 +561,8 @@ fn internal_role_for(name: &str) -> Option<axle_hir::stdlib_metadata::InternalRo
     })
 }
 
-/// Audit §5.1 — `enumerate_stdlib_modules`. Walks `axle/` and
-/// pairs every `.axle` with its `native/*.rs` sibling when one
-/// exists.
+/// Walk `axle/` and pair every `.axle` with its `native/*.rs`
+/// sibling when one exists.
 fn enumerate_stdlib_modules() -> Result<Vec<ModuleSource>, BuildError> {
     let manifest_dir = env_path("CARGO_MANIFEST_DIR")?;
     let axle_dir = manifest_dir.join("axle");
@@ -605,9 +589,8 @@ fn enumerate_stdlib_modules() -> Result<Vec<ModuleSource>, BuildError> {
     Ok(modules)
 }
 
-/// Audit §5.2 — run lexer, parser, and sema typecheck on an
-/// `.axle` file. Each stage is a hard gate: a lex failure, a parse
-/// failure, or a sema failure kills the build (§2-P2).
+/// Run lexer, parser, and sema typecheck on an `.axle` file. Each
+/// stage is a hard gate: any failure kills the build.
 fn parse_axle_file(path: &Path) -> Result<Option<axle_hir::HirProgram>, String> {
     let _ = path; // kept for future module-context dispatch
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
@@ -615,8 +598,6 @@ fn parse_axle_file(path: &Path) -> Result<Option<axle_hir::HirProgram>, String> 
         .map_err(|errs| format!("lex errors: {:?}", errs))?;
     let program = axle_parser::parse(tokens)
         .map_err(|errs| format!("parse errors: {:?}", errs))?;
-    // Audit v5 Phase M: `analyze_stdlib_module` now returns
-    // `HirProgram` directly (the `TypedProgram` wrapper was retired).
     let hir = axle_sema::analyze_stdlib_module(&program).map_err(|errs| {
         let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
         format!(
@@ -629,13 +610,11 @@ fn parse_axle_file(path: &Path) -> Result<Option<axle_hir::HirProgram>, String> 
     Ok(Some(hir))
 }
 
-/// Audit §5.4 — scan a `native/*.rs` file for `#[axle_native]`
-/// attributes and collect the names of the annotated functions.
-/// We don't reconstruct the full Rust signature at this phase;
-/// the coherence check we need right now is "every `native fn`
-/// in the .axle file has a correspondingly-named Rust fn" (§5.5
-/// rule 1). Signature cross-checking lands with the full syn
-/// parsing of parameter types (follow-up commit).
+/// Scan a `native/*.rs` file for `#[axle_native]` attributes and
+/// collect the names of the annotated functions. The coherence
+/// check is "every `native fn` in the .axle file has a
+/// correspondingly-named Rust fn"; signature cross-checking is a
+/// follow-up.
 fn extract_axle_native_symbols(path: &Path) -> Result<HashSet<String>, String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let file: syn::File = syn::parse_str(&text).map_err(|e| e.to_string())?;
@@ -661,12 +640,11 @@ fn has_axle_native_attr(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-/// Audit §5.5 — validator. For now enforces a cheap rule: every
-/// `native fn` declared in the `.axle` must have a Rust export
-/// under the mangled name (rule 1). The reverse check (every
-/// Rust `#[axle_native]` is referenced by the .axle) is noisier
-/// because of compiler-internal fns like `__string_concat` and
-/// is deferred until S.6 adds a per-module `[internal]` list.
+/// Validator. Enforces that every `native fn` declared in the
+/// `.axle` has a Rust export under the mangled name. The reverse
+/// direction (every Rust `#[axle_native]` referenced by the
+/// `.axle`) is noisier because of compiler-internal fns like
+/// `__string_concat` and is a follow-up.
 fn validate_coherence(
     module_path: &str,
     axle_file: &Path,
@@ -680,12 +658,12 @@ fn validate_coherence(
 
     let mut issues = Vec::new();
     for (class_or_free, method) in &axle_natives {
-        // Audit §9.1 — prelude free functions keep the flat
+        // Prelude free functions keep the flat
         // `__axle_stdlib_{module}_{name}` shape even when they're
         // syntactically wrapped in a class (e.g. `System.exit` in
-        // system.axle today, because the parser still rejects
-        // top-level `native fn`). Accept either class-qualified
-        // or free-function mangling for prelude names.
+        // system.axle, because the parser still rejects top-level
+        // `native fn`). Accept either class-qualified or
+        // free-function mangling for prelude names.
         let class_qualified = mangle_axle_to_ffi(module_path, class_or_free.as_deref(), method);
         let free_style = mangle_axle_to_ffi(module_path, None, method);
         // Prelude membership comes from `axle/prelude.toml` — the
@@ -716,10 +694,10 @@ fn validate_coherence(
     }
 }
 
-/// Audit §7.2 — FFI mangling. Thin wrappers over
+/// FFI mangling. Thin wrappers over
 /// `axle_common::abi::stdlib_symbol::{mangle, mangle_method}` so
-/// the build pipeline and the two codegens (hir_codegen,
-/// legacy stdlib_ffi.rs) all consume the same canonical shape.
+/// the build pipeline and the codegen consume the same canonical
+/// shape.
 ///
 /// `std/io::println`             → `__axle_stdlib_io_println`
 /// `std/io::File.readAll`        → `__axle_stdlib_io_File_readAll`
@@ -732,14 +710,10 @@ fn mangle_axle_to_ffi(module_path: &str, class: Option<&str>, method: &str) -> S
 }
 
 /// Collect every `native fn` in an `.axle` file using the real
-/// `axle_parser` (audit V4 SUIT R-07). Returns
-/// `(owning_class_or_none, method_name)` pairs.
-///
-/// The previous by-line regex walker was brittle — it missed
-/// multi-line signatures, tripped on brace-counting in generics,
-/// and duplicated parse logic the compiler already owns. Running
-/// the real parser adds ~1 ms per module, which is negligible
-/// against the sema + codegen pass each file already does.
+/// `axle_parser`. Returns `(owning_class_or_none, method_name)`
+/// pairs. Running the real parser (rather than a brittle regex
+/// walker) adds ~1 ms per module — negligible against the sema +
+/// codegen pass each file already does.
 fn collect_axle_native_names(text: &str) -> Vec<(Option<String>, String)> {
     let Ok(tokens) = axle_lexer::tokenize(text) else {
         return Vec::new();

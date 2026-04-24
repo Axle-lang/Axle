@@ -20,7 +20,7 @@ axle_sema = { path = "../axle_sema" }
 axle_codegen = { path = "../axle_codegen" }
 axle_hir = { path = "../axle_hir" }
 # Pulls in the `pub const STDLIB_BITCODE` / `STDLIB_METADATA`
-# statics that axle.exe embeds via `include_bytes!` (audit §6.4).
+# statics that axle.exe embeds via `include_bytes!`.
 axle_stdlib = { path = "../axle_stdlib" }
 bincode = "1"
 clap.workspace = true

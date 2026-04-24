@@ -1,12 +1,10 @@
 //! FFI marshalling types: the Axle-side representation of `string`
-//! and `throws`.
+//! and `throws`. Every `native fn` that takes or returns a `string`,
+//! or that `throws` an exception, goes through these two
+//! `#[repr(C)]` structs so the LLVM ABI matches exactly on both
+//! sides.
 //!
-//! Audit `AXLE_STDLIB_REFONTE.md` §8.3–§8.4. Every `native fn` that
-//! takes or returns a `string`, or that `throws` an exception,
-//! goes through these two `#[repr(C)]` structs so the LLVM ABI
-//! matches exactly on both sides.
-//!
-//! Ownership contract (audit §8.3, annex C):
+//! Ownership contract:
 //! - An `AxleString` passed as a parameter is **borrowed** — the
 //!   Axle runtime retains ownership and will drop it.
 //! - An `AxleString` returned by value is **transferred** — the
@@ -75,11 +73,10 @@ impl AxleString {
 }
 
 /// Exception payload written through an `err: *mut AxleException`
-/// out-parameter by any `native fn` declared `throws`.
-///
-/// Audit §8.4. The fields are `AxleString`s so the same ownership
-/// rules apply: the runtime takes ownership of `kind` and
-/// `message` when the callee signals an exception.
+/// out-parameter by any `native fn` declared `throws`. The fields
+/// are `AxleString`s so the same ownership rules apply: the runtime
+/// takes ownership of `kind` and `message` when the callee signals
+/// an exception.
 #[repr(C)]
 pub struct AxleException {
     /// Fully-qualified Axle exception type, e.g. `"std/io::IOException"`.

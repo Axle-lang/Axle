@@ -1,19 +1,9 @@
 //! `std/system` — process lifecycle FFI exports.
 //!
-//! Audit AXLE_STDLIB_REFONTE.md §4.2, §7, §8. The three prelude
-//! functions `exit`, `sleep`, `now` migrate out of the hardcoded
-//! `axle_runtime::ffi` registry into a proper stdlib module here.
-//! They are the simplest possible `#[axle_native]` targets: no
-//! `throws`, primitive types only, no handle table.
-//!
-//! The FFI names follow §7 mangling:
-//! `std/system::exit` → `__axle_stdlib_system_exit`, etc.
-//!
-//! Until audit Phase 8 swaps the hardcoded registry out, the
-//! runtime still exposes `__axle_exit` / `__axle_sleep` /
-//! `__axle_now` symbols; the fresh `__axle_stdlib_system_*`
-//! symbols published here are the *new* path, available in
-//! parallel.
+//! The three prelude functions `exit`, `sleep`, `now` are the
+//! simplest possible `#[axle_native]` targets: no `throws`,
+//! primitive types only, no handle table. FFI names follow the
+//! standard mangling: `std/system::exit` → `__axle_stdlib_system_exit`.
 
 use axle_stdlib_macros::axle_native;
 

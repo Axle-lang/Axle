@@ -11,7 +11,7 @@ use crate::native::marshal::AxleString;
 use axle_stdlib_macros::axle_native;
 
 // ============================================================================
-// FFI exports — audit AXLE_STDLIB_REFONTE.md §4.5 / §7
+// FFI exports
 // ============================================================================
 //
 // The two prelude functions `print` and `println` from `axle/io.axle`
@@ -37,8 +37,8 @@ fn __axle_stdlib_io_println(s: AxleString) {
 
 /// `std/io::__string_concat(a : string, b : string) : string` —
 /// the runtime helper that backs `a + b` when either operand is a
-/// string (audit §9.3). Returns an owned `AxleString` — the Axle
-/// runtime takes ownership.
+/// string. Returns an owned `AxleString` — the Axle runtime takes
+/// ownership.
 #[axle_native]
 fn __axle_stdlib_io___string_concat(a: AxleString, b: AxleString) -> AxleString {
     let mut s = String::with_capacity(a.len() + b.len());
@@ -48,7 +48,7 @@ fn __axle_stdlib_io___string_concat(a: AxleString, b: AxleString) -> AxleString 
 }
 
 // ============================================================================
-// Class methods — handle-table FFI (audit §4.5, §8)
+// Class methods — handle-table FFI
 // ============================================================================
 //
 // Every `native fn` declared on a class in `axle/io.axle` has a
@@ -59,8 +59,7 @@ fn __axle_stdlib_io___string_concat(a: AxleString, b: AxleString) -> AxleString 
 //
 // Functions declared `throws` on the Axle side take an
 // `out: *mut T` and `err: *mut AxleException` tail pair and
-// return `bool` (true = success, false = exception pending) —
-// matching the out-param ABI from §8.5.
+// return `bool` (true = success, false = exception pending).
 
 use crate::native::handles;
 use crate::native::marshal::AxleException;

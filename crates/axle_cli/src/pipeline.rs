@@ -18,11 +18,11 @@ use axle_sema;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-/// Deserialize the embedded `stdlib_meta.bin` (audit §6.4) once
-/// per process. The bytes live in `axle_stdlib::STDLIB_METADATA`
-/// — produced by `axle_stdlib/build.rs` and linked in through
-/// `include_bytes!`. Panics on failure: a corrupt stdlib binary
-/// must not silently degrade to the inline shim and emit wrong code.
+/// Deserialize the embedded `stdlib_meta.bin` once per process.
+/// The bytes live in `axle_stdlib::STDLIB_METADATA` — produced by
+/// `axle_stdlib/build.rs` and linked in through `include_bytes!`.
+/// Panics on failure: a corrupt stdlib binary must not silently
+/// degrade to an inline shim and emit wrong code.
 fn stdlib_metadata() -> &'static StdlibMetadata {
     static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
@@ -45,10 +45,10 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
 #[allow(clippy::result_unit_err)]
 fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, HirProgram), ()> {
     // Register the main source file so every emitted span carries a
-    // real SourceId (audit §4). The map is currently discarded after
-    // parse — diagnostic rendering still reads the raw `source`
-    // string. Future work: thread the SourceMap through error
-    // rendering instead of passing `source: &str` separately.
+    // real SourceId. The map is currently discarded after parse —
+    // diagnostic rendering still reads the raw `source` string.
+    // Future work: thread the SourceMap through error rendering
+    // instead of passing `source: &str` separately.
     let mut source_map = SourceMap::new();
     let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
 
@@ -70,12 +70,10 @@ fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, HirProgra
         }
     };
 
-    // Pass 3: Semantic analysis. When the embedded
-    // `stdlib_meta.bin` deserializes cleanly, sema consumes the
-    // real stdlib metadata instead of the inline fallback (audit
-    // §6.4 + §10.5). Otherwise we fall back to the hardcoded
-    // shim so broken stdlib metadata doesn't stop user
-    // compilation.
+    // Pass 3: Semantic analysis. Sema consumes the deserialised
+    // stdlib metadata so user code sees real stdlib signatures;
+    // `stdlib_metadata()` panics if the embedded blob is
+    // unreadable rather than silently degrading to an inline shim.
     let sema_result = axle_sema::analyze_with_stdlib(&program, stdlib_metadata().clone());
     let hir = match sema_result {
         Ok(hir) => hir,
