@@ -15,16 +15,19 @@
 //! so codegen can surface `CodegenError::Unsupported` instead of
 //! quietly evaluating to `false` on every comparison.
 
+use crate::ids::LocalId;
+
 /// A pattern that appears as the left-hand side of a match arm.
 #[derive(Debug, Clone, PartialEq)]
 pub enum HirPattern {
     /// `_` — matches anything, binds nothing.
     Wildcard,
-    /// `name` — matches anything, binds the scrutinee to `name` in
-    /// the arm body. Name lookup still happens at the arm-body walk
-    /// today; capturing it here lets the codegen introduce the
-    /// binding in a future pass.
-    Binding(String),
+    /// `name` — matches anything, binds the scrutinee to the local
+    /// `LocalId` in the arm body. Sema allocates the id and pushes
+    /// an entry into `ctx.current_locals`, so codegen can address
+    /// the slot via `cg.locals[local.0]` at emit time (audit §3.9 /
+    /// BUG-CG-27 prerequisite).
+    Binding(LocalId),
     /// An integer / bool / char literal scrutinee. Lowered to an
     /// `icmp eq` against the scrutinee value.
     IntLiteral(i64),

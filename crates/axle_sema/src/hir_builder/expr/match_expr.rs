@@ -8,6 +8,7 @@
 //! the first arm's body (MVP).
 
 use super::super::ctx::SemaCtx;
+use super::super::scope::{Symbol, SymbolKind};
 use super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -15,17 +16,46 @@ use axle_ast::expression::ExpressionKind as AstKind;
 use axle_ast::pattern::Pattern as AstPattern;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
+use axle_ast::Mutability;
 use axle_common::Span;
-use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirLocal, HirMatch, HirMatchArm, HirPattern, HirType};
 
 /// Convert an AST pattern to a HIR pattern. Shapes that codegen does
 /// not yet lower surface as [`HirPattern::Unsupported`] so the codegen
 /// side can emit `CodegenError::Unsupported` instead of silently
 /// matching `false` (BUG-CG-19).
-fn convert_pattern(p: &AstPattern) -> HirPattern {
+///
+/// `Binding(name)` allocates a fresh `LocalId` bound to the scrutinee
+/// type and pushes it into the current scope + `current_locals` so the
+/// arm body resolves references to it (audit §3.9 / prerequisite for
+/// BUG-CG-27). Callers should `scope.push()` before and `scope.pop()`
+/// after converting an arm so bindings stay local to the arm body.
+fn convert_pattern(
+    ctx: &mut SemaCtx,
+    p: &AstPattern,
+    scrutinee_ty: &HirType,
+    span: Span,
+) -> HirPattern {
     match p {
         AstPattern::Wildcard => HirPattern::Wildcard,
-        AstPattern::Binding(name) => HirPattern::Binding(name.clone()),
+        AstPattern::Binding(name) => {
+            let local = ctx.alloc_local_id();
+            ctx.scope.declare(
+                name.clone(),
+                Symbol {
+                    kind: SymbolKind::Local(local),
+                    ty: scrutinee_ty.clone(),
+                    mutability: Mutability::Mutable,
+                },
+            );
+            ctx.current_locals.push(HirLocal {
+                id: local,
+                name: name.clone(),
+                ty: scrutinee_ty.clone(),
+                span,
+            });
+            HirPattern::Binding(local)
+        }
         AstPattern::Literal(expr) => match &expr.kind {
             AstKind::IntLiteral(n) => HirPattern::IntLiteral(*n),
             AstKind::BoolLiteral(b) => HirPattern::BoolLiteral(*b),
@@ -54,13 +84,22 @@ pub fn check(
     // When the parser grows `match x { 0 if cond => … }` support,
     // lift the AST `Option<Expression>` through here, lower it, and
     // type-check as `HirType::Bool`.
+    let scrutinee_ty = scrutinee.ty.clone();
     let hir_arms: Vec<HirMatchArm> = arms
         .iter()
-        .map(|arm| HirMatchArm {
-            pattern: convert_pattern(&arm.pattern),
-            guard: None,
-            body: convert_expression(ctx, &arm.body),
-            span: arm.span,
+        .map(|arm| {
+            // Each arm owns its scope so a `Binding` pattern from one
+            // arm doesn't leak into the next.
+            ctx.scope.push();
+            let pattern = convert_pattern(ctx, &arm.pattern, &scrutinee_ty, arm.span);
+            let body = convert_expression(ctx, &arm.body);
+            ctx.scope.pop();
+            HirMatchArm {
+                pattern,
+                guard: None,
+                body,
+                span: arm.span,
+            }
         })
         .collect();
     let ty = hir_arms
@@ -125,35 +164,57 @@ mod tests {
 
     #[test]
     fn converts_wildcard_and_binding() {
-        assert_eq!(convert_pattern(&AstPattern::Wildcard), HirPattern::Wildcard);
+        let mut ctx = SemaCtx::new();
         assert_eq!(
-            convert_pattern(&AstPattern::Binding("x".into())),
-            HirPattern::Binding("x".into())
+            convert_pattern(&mut ctx, &AstPattern::Wildcard, &HirType::I32, sp()),
+            HirPattern::Wildcard
         );
+        // Binding allocates a LocalId and registers a HirLocal.
+        let before = ctx.current_locals.len();
+        let pat = convert_pattern(&mut ctx, &AstPattern::Binding("x".into()), &HirType::I32, sp());
+        assert!(matches!(pat, HirPattern::Binding(_)));
+        assert_eq!(ctx.current_locals.len(), before + 1);
     }
 
     #[test]
     fn converts_int_bool_char_literal_patterns() {
-        let sp = Span::new(0, 1);
-        let e = |k| Expression::new(k, sp, NodeId::new(0));
+        let mut ctx = SemaCtx::new();
+        let sp0 = Span::new(0, 1);
+        let e = |k| Expression::new(k, sp0, NodeId::new(0));
         assert_eq!(
-            convert_pattern(&AstPattern::Literal(e(ExpressionKind::IntLiteral(42)))),
+            convert_pattern(
+                &mut ctx,
+                &AstPattern::Literal(e(ExpressionKind::IntLiteral(42))),
+                &HirType::I32,
+                sp0,
+            ),
             HirPattern::IntLiteral(42)
         );
         assert_eq!(
-            convert_pattern(&AstPattern::Literal(e(ExpressionKind::BoolLiteral(true)))),
+            convert_pattern(
+                &mut ctx,
+                &AstPattern::Literal(e(ExpressionKind::BoolLiteral(true))),
+                &HirType::Bool,
+                sp0,
+            ),
             HirPattern::BoolLiteral(true)
         );
         assert_eq!(
-            convert_pattern(&AstPattern::Literal(e(ExpressionKind::CharLiteral('x')))),
+            convert_pattern(
+                &mut ctx,
+                &AstPattern::Literal(e(ExpressionKind::CharLiteral('x'))),
+                &HirType::Char,
+                sp0,
+            ),
             HirPattern::CharLiteral('x')
         );
     }
 
     #[test]
     fn unsupported_patterns_surface_clearly() {
+        let mut ctx = SemaCtx::new();
         let or_pat = AstPattern::Or(vec![AstPattern::Wildcard]);
-        match convert_pattern(&or_pat) {
+        match convert_pattern(&mut ctx, &or_pat, &HirType::I32, sp()) {
             HirPattern::Unsupported(msg) => assert!(msg.contains("or-pattern")),
             other => panic!("expected Unsupported, got {:?}", other),
         }
