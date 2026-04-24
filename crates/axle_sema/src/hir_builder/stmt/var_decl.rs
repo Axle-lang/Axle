@@ -17,16 +17,12 @@ use super::super::types::resolve_type;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
+use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::types::AxleType;
 use axle_common::Span;
 use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
 pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
-    let init = decl
-        .initializer
-        .as_ref()
-        .map(|e| expr::convert_expression(ctx, e));
-
     // `auto x = expr` parses as `Some(AxleType::Inferred)` (see
     // axle_parser/src/types.rs). Route it through the same
     // "infer from initializer" path as explicit `None` so the HIR
@@ -35,8 +31,24 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
         Some(AxleType::Inferred) | None => None,
         Some(t) => Some(t),
     };
-    let ty = match declared {
-        Some(t) => resolve_type(ctx, t, span),
+    // Resolve the declared type first so we can thread it into
+    // literal lowering as target context (audit §2.1 BUG-SEMA-24).
+    // Without this, `let n : i64 = 600_851_475_143;` would land as
+    // an I32 literal that silently wraps before widening.
+    let declared_ty: Option<HirType> = declared.map(|t| resolve_type(ctx, t, span));
+
+    let init = decl.initializer.as_ref().map(|e| {
+        // Only IntLiteral benefits from target-type propagation
+        // today; other expression kinds ignore it.
+        if let AstExprKind::IntLiteral(v) = &e.kind {
+            expr::literals::int_literal_with_target(ctx, *v, declared_ty.as_ref(), e.span)
+        } else {
+            expr::convert_expression(ctx, e)
+        }
+    });
+
+    let ty = match declared_ty.clone() {
+        Some(t) => t,
         None => init
             .as_ref()
             .map(|e| e.ty.clone())
