@@ -4,7 +4,6 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Token;
 use axle_ast::{Expression, ExpressionKind, Span, StringPart};
 
 impl Parser {

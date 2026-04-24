@@ -32,7 +32,14 @@ pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
     }
 }
 
-/// Get prefix operator binding power
+/// Get prefix operator binding power.
+///
+/// Retained for the precedence table used by the unit tests; the
+/// live parser dispatches prefix operators through
+/// [`Parser::parse_prefix_expression`] rather than consulting this
+/// table directly. Keeping it gives future Pratt-style experiments
+/// a single source of truth.
+#[allow(dead_code)]
 pub fn prefix_binding_power(op: &Token) -> Option<u8> {
     match op {
         Token::Minus | Token::Not | Token::Tilde | Token::Star | Token::Ampersand => Some(27),
