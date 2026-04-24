@@ -1,4 +1,4 @@
-//! Single source of truth for builtin names (audit D-03).
+//! Single source of truth for builtin names.
 //! Index in `BUILTIN_NAMES` == numeric value of `BuiltinId`.
 //! Append-only: reordering or removing breaks serialised HIR.
 

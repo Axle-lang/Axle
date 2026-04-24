@@ -2,11 +2,10 @@
 /// Assigned sequentially by the parser via its own counter.
 /// NodeId is a pure immutable value type; the parser manages the counter separately.
 ///
-/// Audit §3.15: aligned with [`axle_hir::ids`]' newtype style
-/// (`pub u32` field + `const fn new`) so every id in the project
-/// reads the same. The [`raw`](Self::raw) accessor is preserved as
-/// a sugar for callers that prefer a semantic name over the tuple
-/// field index.
+/// Aligned with [`axle_hir::ids`]' newtype style (`pub u32` field +
+/// `const fn new`) so every id in the project reads the same. The
+/// [`raw`](Self::raw) accessor is a sugar for callers that prefer a
+/// semantic name over the tuple field index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId(pub u32);
 

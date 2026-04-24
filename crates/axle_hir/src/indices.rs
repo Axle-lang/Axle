@@ -1,11 +1,9 @@
 //! Pre-computed indices over an `HirProgram`.
 //!
-//! Rebuilding these tables inline inside [`HirCodegen`] costs an
-//! O(T + F) scan per compile and pollutes the struct with four
-//! mirror fields (`constructors`, `class_bases`, `class_by_name`,
-//! `class_defs`). Audit `AXLE_AUDIT.md` §5.1 / §6 centralises them
-//! here so the invariant "rebuilt once, then read-only" lives with
-//! the type.
+//! Centralises the `constructors`, `class_bases`, `class_by_name`,
+//! and `class_defs` maps so the invariant "rebuilt once, then
+//! read-only" lives with the type. Rebuilding them inline inside
+//! [`HirCodegen`] would cost an O(T + F) scan per compile.
 //!
 //! [`HirCodegen`]: ../../../axle_codegen/src/hir_codegen/mod.rs
 

@@ -1,9 +1,7 @@
 //! Error messages catalog for parser — one place to rename or
-//! localise every user-facing string.
-//!
-//! Constants that never got referenced by any parser site were
-//! pruned in Phase P10; the remaining set is exactly what the
-//! current call graph produces.
+//! localise every user-facing string. Every constant is referenced
+//! somewhere in the parser; dead entries should be pruned rather
+//! than retained.
 
 // === For-loop messages ===
 pub const ERR_EXPECTED_OF_OR_IN: &str = "Expected 'of' or 'in' in for-of/for-in loop";
@@ -12,9 +10,8 @@ pub const ERR_TRY_MUST_HAVE_CATCH: &str = "try statement must have at least one 
 
 // === Import/module messages ===
 /// `import { X } from "path";` was retired in favour of Rust-style
-/// `use path::X;` — see `.claude/audit/AXLE_IMPORTS_MIGRATION_ROADMAP.md`
-/// Phase 6. Keep the token reserved so typing `import` in a source
-/// file surfaces a targeted error with a rewrite hint instead of a
+/// `use path::X;`. The token stays reserved so typing `import` in a
+/// source file surfaces a targeted rewrite hint instead of a
 /// generic "Expected declaration" message.
 pub const ERR_IMPORT_RETIRED: &str =
     "`import { X } from \"path\";` was retired. Rewrite as `use path::X;` \

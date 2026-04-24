@@ -1,11 +1,10 @@
 //! Serializable stdlib metadata — the payload of `stdlib_meta.bin`.
 //!
-//! Audit `AXLE_STDLIB_REFONTE.md` §6.1. The metadata is produced by
-//! the stdlib's build pipeline (§5) and embedded verbatim in
-//! `axle.exe` via `include_bytes!` (§6.4). Sema reads it once at
-//! process start (through a `OnceLock`) to populate the prelude
-//! and expose stdlib symbols to user code without ever re-parsing
-//! an `.axle` file.
+//! Produced by the stdlib's build pipeline and embedded verbatim in
+//! `axle.exe` via `include_bytes!`. Sema reads it once at process
+//! start (through a `OnceLock`) to populate the prelude and expose
+//! stdlib symbols to user code without ever re-parsing an `.axle`
+//! file.
 //!
 //! Design rules:
 //!
@@ -24,11 +23,6 @@
 //!   loudly: a `axle.exe` with stale metadata is broken by
 //!   construction.
 //!
-//! At the time this module is introduced (audit Phase 7), nothing
-//! actually writes or reads a `StdlibMetadata`. It lands here as a
-//! type-level contract so the later build-pipeline and sema-consumer
-//! phases (S.5/S.6 for emission, S.9 for consumption) can be
-//! developed in parallel.
 
 use axle_common::abi::{fn_name, mod_path, symbol};
 use serde::{Deserialize, Serialize};
@@ -42,8 +36,7 @@ pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 ///
 /// Runtime Rust code (`axle_stdlib/native/marshal.rs`) and HIR-level
 /// exception checks both need to agree on the spelling. Centralising
-/// them here keeps the two sides in lockstep; renaming an exception
-/// becomes a one-line edit (audit V4 §16.2).
+/// them here keeps the two sides in lockstep.
 pub mod exception_class_name {
     pub const IO_EXCEPTION: &str = "std/io::IOException";
     pub const FILE_NOT_FOUND: &str = "std/io::FileNotFoundException";
@@ -82,10 +75,9 @@ impl StdlibMetadata {
     }
 
     /// Build metadata with all standard internal-role bindings
-    /// pre-populated from `axle_common::abi` constants. This is
-    /// the default used by `compile_hir_to_module` so that
-    /// `AbiResolver::resolve_internal` never needs a hardcoded
-    /// fallback (audit V3 Phase 4).
+    /// pre-populated from `axle_common::abi` constants. Used by
+    /// `compile_hir_to_module` so `AbiResolver::resolve_internal`
+    /// never needs a hardcoded fallback.
     ///
     /// Runtime-primitive roles (Throw, Free, …) are stored with
     /// an empty module string; `AbiResolver` treats an empty module

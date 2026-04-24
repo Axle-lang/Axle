@@ -1,8 +1,7 @@
 //! Export declaration parsing. `import` was retired in favour of
-//! Rust-style `use` in
-//! `.claude/audit/AXLE_IMPORTS_MIGRATION_ROADMAP.md` Phase 6 — the
-//! keyword is kept reserved so bare occurrences in source surface a
-//! targeted rewrite message via [`parse_import_retired`].
+//! Rust-style `use`; the keyword stays reserved so bare occurrences
+//! in source surface a targeted rewrite message via
+//! [`parse_import_retired`].
 
 use crate::error::ParseError;
 use crate::messages::ERR_IMPORT_RETIRED;

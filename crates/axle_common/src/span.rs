@@ -14,12 +14,12 @@ const SYNTHETIC: u32 = u32::MAX;
 ///
 /// NOTE: `Hash/Eq` are preserved for backward compatibility with
 /// existing `HashMap<Span, T>` usages; new code should key on
-/// `NodeId` instead (audit §S3.5).
+/// `NodeId` instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Span {
     /// Source file this span belongs to. Defaults to
-    /// [`SourceId::ANONYMOUS`] for spans constructed before the
-    /// SourceMap migration (see audit §4).
+    /// [`SourceId::ANONYMOUS`] for spans that predate the
+    /// `SourceMap` integration.
     pub source: SourceId,
     pub start: u32,
     pub end: u32,

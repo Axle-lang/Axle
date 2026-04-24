@@ -8,22 +8,17 @@
 
 /// Stdlib FFI symbol mangling — single source of truth for the
 /// `__axle_stdlib_*` names produced by
-/// `crates/axle_stdlib/native/*.rs` and consumed by both the
-/// legacy `axle_codegen::runtime::stdlib_ffi` and the new
-/// `axle_codegen::hir_codegen` paths.
+/// `crates/axle_stdlib/native/*.rs` and consumed by
+/// `axle_codegen::hir_codegen`.
 ///
-/// Audit `AXLE_STDLIB_REFONTE.md` §7. The mangling rule is
+/// Mangling rule: `__axle_stdlib_{module_flat}_{symbol_flat}` where
+/// `module_flat` is the `"std/…"` path with `/` → `_` and lowercased,
+/// and `symbol_flat` is the Axle symbol path with `.` → `_` and the
+/// original casing preserved.
 ///
-///   `__axle_stdlib_{module_flat}_{symbol_flat}`
-///
-/// where `module_flat` is the `"std/…"` path stripped of its
-/// prefix, `/` → `_`, lowercased; and `symbol_flat` is the Axle
-/// symbol path with `.` → `_` and the original casing preserved.
-///
-/// Only the prefix is exposed as a constant — every other name
-/// is built at the call site via [`mangle`] / [`mangle_method`]
-/// so there is exactly one definition of the rule in the
-/// codebase.
+/// Only the prefix is exposed as a constant — every other name is
+/// built at the call site via [`mangle`] / [`mangle_method`] so the
+/// rule has exactly one definition in the codebase.
 pub mod stdlib_symbol {
     /// Shared prefix for every stdlib FFI export.
     pub const PREFIX: &str = "__axle_stdlib_";
@@ -118,8 +113,6 @@ pub mod mod_path {
 /// between the `axle_stdlib` build script (which emits factory
 /// functions) and the sema synthesiser (`stdlib_class::synthesize`)
 /// + the codegen allocator (`allocation::stdlib_handle_new`).
-///
-/// Audit `AXLE_AUDIT.md` §4.1 / §4.2.
 pub mod stdlib_naming {
     /// Suffix appended to the camelCase class name to form the
     /// factory function name exposed by the compiled stdlib.
@@ -190,11 +183,9 @@ pub mod stdlib_naming {
 ///
 /// Each variant of the Axle printf family
 /// (`axle_printf_d`, `axle_printf_ld`, …) expects a specific
-/// format specifier. Before this module the two halves were
-/// defined in separate files — the format strings in
-/// `axle_codegen::hir_codegen::builtins` and the symbols in
-/// `fn_name` / `symbol`. A unilateral rename of one half would
-/// silently drift. Audit `AXLE_AUDIT.md` §4.6.
+/// format specifier. Pairing the format strings with their
+/// symbols here keeps the two halves from drifting under a
+/// unilateral rename.
 pub mod printf_spec {
     use super::fn_name;
 
@@ -259,8 +250,8 @@ pub mod fn_name {
     pub const PRINTLN: &str = "println";
 
     /// Program entry-point name. Emitted as-is by codegen (never mangled);
-    /// treated specially in `effective_return_type` (`i32` even if the
-    /// user declared `void`). Ref BUG-CG-23.
+    /// treated specially in `effective_return_type` (`i32` even if
+    /// the user declared `void`).
     pub const MAIN: &str = "main";
 
     // Axle runtime functions (may have different LLVM symbols for namespace)
@@ -306,15 +297,15 @@ pub mod fn_name {
     pub const SHARED_ALLOC: &str = "shared_alloc";
     pub const SHARED_FREE: &str = "shared_free";
 
-    // Synchronization (audit V4 §18 Phase H.4). Mutex lock/unlock
-    // bracket the body of a `synchronized (lock) { … }` statement;
-    // the runtime impl is in axle_runtime::mutex.
+    // Synchronization. Mutex lock/unlock bracket the body of a
+    // `synchronized (lock) { … }` statement; the runtime impl is
+    // in axle_runtime::mutex.
     pub const MUTEX_LOCK: &str = "mutex_lock";
     pub const MUTEX_UNLOCK: &str = "mutex_unlock";
 
-    // Exception runtime (audit V4 §18 Phase H.6 MVP). Only the
-    // current-exception slot accessors are live — real propagation
-    // needs LLVM invoke/landingpad wiring in a follow-up.
+    // Exception runtime. Only the current-exception slot accessors
+    // are live — real propagation needs LLVM invoke/landingpad
+    // wiring in a follow-up.
     pub const CURRENT_EXCEPTION: &str = "current_exception";
     pub const CLEAR_EXCEPTION: &str = "clear_exception";
 }
@@ -364,18 +355,18 @@ pub mod symbol {
     pub const SHARED_ALLOC: &str = "axle_shared_alloc";
     pub const SHARED_FREE: &str = "axle_shared_free";
 
-    // Synchronization (audit V4 §18 Phase H.4).
+    // Synchronization.
     pub const MUTEX_LOCK: &str = "axle_mutex_lock";
     pub const MUTEX_UNLOCK: &str = "axle_mutex_unlock";
 
-    // Exception runtime (audit V4 §18 Phase H.6 MVP). Real
-    // unwinding pending LLVM invoke/landingpad wiring.
+    // Exception runtime. Real unwinding pending LLVM
+    // invoke/landingpad wiring.
     pub const CURRENT_EXCEPTION: &str = "axle_current_exception";
     pub const CLEAR_EXCEPTION: &str = "axle_clear_exception";
 
-    // Thread-based spawn/await ABI (audit §4.2 BUG-CG-15).
-    // Uniform `i64` handle + `i64`-widened return so every target
-    // fits the same `i64 (*mut u8) -> i64` thunk signature.
+    // Thread-based spawn/await ABI. Uniform `i64` handle +
+    // `i64`-widened return so every target fits the same
+    // `i64 (*mut u8) -> i64` thunk signature.
     /// `axle_spawn_i64(thunk_ptr, args_ptr) -> i64` — register a thread.
     pub const SPAWN_I64: &str = "axle_spawn_i64";
     /// `axle_await_i64(handle) -> i64` — block until the handle resolves.
@@ -390,7 +381,7 @@ pub mod symbol {
     /// Prefix used for the internal-linkage thunks generated by
     /// `spawn fn(args...)`. Each spawn site emits a unique thunk
     /// named `{SPAWN_THUNK_PREFIX}{idx}` that unpacks the heap
-    /// args struct and calls the real target. Audit §4.4.
+    /// args struct and calls the real target.
     pub const SPAWN_THUNK_PREFIX: &str = "__axle_spawn_thunk_";
 
     /// Build the spawn thunk symbol for a given spawn-site index.

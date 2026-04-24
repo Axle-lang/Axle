@@ -1,10 +1,10 @@
 //! HIR visitors — `HirVisit` (read-only) and `HirVisitMut` (in-place).
 //!
-//! Audit §3.5 — one exhaustive walker exposed, each pass implements
-//! only the hooks it cares about. Default implementations delegate
-//! to free `walk_hir_*` functions that match exhaustively on every
-//! variant; adding a new `HirExprKind`/`HirStmtKind` variant forces
-//! a compile error in the walker until handled, so passes cannot
+//! One exhaustive walker exposed, each pass implements only the
+//! hooks it cares about. Default implementations delegate to free
+//! `walk_hir_*` functions that match exhaustively on every variant;
+//! adding a new `HirExprKind` / `HirStmtKind` variant forces a
+//! compile error in the walker until handled, so passes cannot
 //! silently drop new shapes.
 
 use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirLValue, HirMatchArm};

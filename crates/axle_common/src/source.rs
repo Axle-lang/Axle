@@ -1,8 +1,8 @@
 //! Source-file identity, byte offsets, and source maps.
 //!
-//! See audit §4 (REARCHITECTURE) for the full design rationale. The
-//! goal is to replace the fragile `span_shift.rs` global-offset
-//! remapping with per-file [`SourceId`]s carried on every [`Span`].
+//! Per-file [`SourceId`]s are carried on every [`Span`], replacing
+//! the fragile global-offset remapping used by the retired
+//! `span_shift.rs`.
 
 use std::path::PathBuf;
 
@@ -130,14 +130,11 @@ impl SourceMap {
     /// positions suitable for the Language Server Protocol's
     /// `Position` type.
     ///
-    /// Audit V4 §19 L.PRE.2 + §3.10 BUG-LSP-01: the LSP wire format
-    /// uses 0-based line numbers and 0-based **UTF-16 code unit**
-    /// `character` offsets. Before this fix, the helper surfaced
-    /// UTF-8 byte offsets — VS Code's default (UTF-16) client
-    /// therefore reported diagnostics one column too far right for
-    /// every multi-byte character earlier on the line. We now
-    /// convert each `character` through `column_bytes_to_utf16`
-    /// on the way out.
+    /// LSP uses 0-based line numbers and 0-based **UTF-16 code unit**
+    /// `character` offsets. Each `character` is converted through
+    /// `column_bytes_to_utf16` on the way out so VS Code's default
+    /// (UTF-16) client places diagnostics at the right column on
+    /// lines with multi-byte characters.
     ///
     /// Returns `None` if the span's source isn't known to this map
     /// or if the start / end offsets are out of range.
@@ -181,10 +178,7 @@ fn column_bytes_to_utf16(text: &str, offset: u32, col_bytes: u32) -> u32 {
 
 /// Zero-based `(line, character)` position in LSP wire format.
 /// `character` counts **UTF-16 code units** from the start of the
-/// line, per the LSP 3.17 default encoding (`utf-16`). Audit §3.10
-/// fixed this to stop VS Code's default (UTF-16) client from
-/// rendering diagnostics one column to the right of every
-/// multi-byte character.
+/// line, per the LSP 3.17 default encoding (`utf-16`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LspPosition {
     pub line: u32,
@@ -273,10 +267,10 @@ mod tests {
         assert!(sm.span_to_lsp_range(Span::new(0, 1)).is_none());
     }
 
-    /// Audit §3.10 / BUG-LSP-01: `character` counts UTF-16 code
-    /// units, not UTF-8 bytes. The accented `é` is 2 bytes in UTF-8
-    /// but 1 code unit in UTF-16 — before the fix, a diagnostic one
-    /// character past `é` pointed one column too far right in VS Code.
+    /// `character` counts UTF-16 code units, not UTF-8 bytes. The
+    /// accented `é` is 2 bytes in UTF-8 but 1 code unit in UTF-16,
+    /// so a diagnostic one character past `é` must report column 1
+    /// (not 2) so VS Code lines up.
     #[test]
     fn span_to_lsp_range_uses_utf16_characters() {
         use crate::Span;

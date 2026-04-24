@@ -7,8 +7,7 @@
 //! program. Unlike the AST, every expression carries a concrete
 //! type (no `Inferred` / `Error`), every call's target is resolved
 //! (function, method, builtin, …), and every allocation's storage is
-//! chosen (stack, arena, heap). Audit §3.1–§3.2 specifies the
-//! complete shape.
+//! chosen (stack, arena, heap).
 //!
 //! # Module layout
 //!
@@ -81,12 +80,6 @@ pub use visitor::{
     walk_hir_stmt, walk_hir_stmt_mut, walk_hir_switch_case, walk_hir_switch_case_mut, HirVisit,
     HirVisitMut,
 };
-
-// `TypedProgram` retired by audit v5 Phase M — `axle_sema::analyze`
-// now returns `HirProgram` directly. The separate memory-safety
-// crate that used to consume `Program` was itself retired once its
-// seven analyses turned out to be `Ok(())` stubs; future HIR-based
-// safety checks will land as `HirVisit` walkers inside `axle_sema`.
 
 #[cfg(test)]
 mod tests {

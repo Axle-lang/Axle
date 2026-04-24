@@ -13,7 +13,7 @@ use axle_ast::{DeclarationKind, Token};
 impl Parser {
     /// Parse a `use ...;` directive.
     ///
-    /// Grammar (audit §4):
+    /// Grammar:
     ///
     /// ```text
     /// use_decl      ::= "use" use_path ";"

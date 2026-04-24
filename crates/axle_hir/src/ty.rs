@@ -5,18 +5,15 @@
 //!
 //! - Has **no `Inferred` variant** — by the time sema produces HIR,
 //!   every expression carries a concrete type.
-//! - Has a dedicated [`HirType::Error`] variant (audit C1 /
-//!   BUG-CG-10): distinct from `Unit` so `Unit` means real `void`
-//!   return and `Error` signals "sema emitted a diagnostic; don't
-//!   cascade further type errors from this subtree".
+//! - Has a dedicated [`HirType::Error`] variant — distinct from
+//!   `Unit` so `Unit` means real `void` return and `Error` signals
+//!   "sema emitted a diagnostic; don't cascade further type errors
+//!   from this subtree".
 //! - Gives **memory-aware pointer variants** (`ArenaRef`, `HeapOwned`,
 //!   `HeapShared`, `Borrow`) rather than a single ambiguous
 //!   `Pointer(Box<AxleType>)`.
 //! - References user-defined types by [`TypeId`] (interned key), not
 //!   by string name.
-//!
-//! See audit §3.2 for the full spec and §S4.4 for why the pointer
-//! split matters.
 
 use crate::ids::{ArenaId, TypeId};
 

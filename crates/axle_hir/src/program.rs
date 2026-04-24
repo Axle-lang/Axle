@@ -1,15 +1,9 @@
 //! `HirFunction` / `HirProgram` — the top-level HIR container.
 //!
-//! See audit §3.1–§3.2. `HirProgram` is the eventual replacement for
-//! the current `TypedProgram` (which today bundles an AST-muted
-//! Program with the three NodeId-keyed maps). `HirProgram` keeps
-//! each HIR item addressed by a typed id so the tree stays flat and
-//! references stay Copy.
-//!
-//! The types here are deliberately **minimal but complete**: enough
-//! to hold every kind of declaration Axle supports, but no helpers
-//! yet for AST→HIR construction. That conversion is a separate
-//! phase.
+//! Each HIR item is addressed by a typed id so the tree stays flat
+//! and cross-references stay `Copy`. The types here hold every kind
+//! of declaration Axle supports; AST→HIR construction is a separate
+//! phase in `axle_sema`.
 
 use crate::ids::{FunctionId, GlobalId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::stmt::HirBlock;
@@ -140,26 +134,21 @@ pub struct HirGlobal {
     pub span: Span,
 }
 
-/// Top-level HIR container — analogous to the audit's §3.1
-/// `HirProgram`. Every item is addressed by id; references are
-/// Copy-cheap indices.
+/// Top-level HIR container. Every item is addressed by id;
+/// references are Copy-cheap indices.
 #[derive(Debug, Clone, Default)]
 pub struct HirProgram {
     pub functions: Vec<HirFunction>,
     pub types: Vec<(TypeId, HirTypeDef)>,
     pub lambdas: Vec<HirLambda>,
     /// Top-level `let` / `const` bindings, addressed by [`GlobalId`].
-    /// Audit C2 / BUG-SEMA-02: every user-visible global goes through
-    /// this table, replacing the old `LocalId(u32::MAX)` sentinel.
     pub globals: Vec<HirGlobal>,
     /// Interned string literals addressed by `StringId`.
     pub strings: Vec<String>,
     /// Reverse index `string bytes → StringId`, kept in lockstep
-    /// with `strings` by `intern_string`. Gives O(1) deduplication
-    /// instead of the linear `strings.iter().position(…)` scan the
-    /// first implementation used (audit §3.12). Never serialised —
-    /// the invariant "re-derive from `strings` after
-    /// deserialization" is trivial if this shape changes.
+    /// with `strings` by `intern_string`. O(1) deduplication.
+    /// Never serialised — "re-derive from `strings` after
+    /// deserialization" is trivial.
     string_index: std::collections::HashMap<String, StringId>,
     /// TypeIds whose LLVM representation is a 32-bit handle (not
     /// a heap struct). Populated by `axle_sema::stdlib_class` when
@@ -211,7 +200,7 @@ impl HirProgram {
 
     /// Intern a string literal and return its [`StringId`]. If the
     /// same bytes were already interned, return the existing id —
-    /// O(1) amortised via `string_index` (audit §3.12).
+    /// O(1) amortised via `string_index`.
     pub fn intern_string(&mut self, s: String) -> StringId {
         if let Some(&id) = self.string_index.get(&s) {
             return id;
@@ -281,13 +270,12 @@ impl HirProgram {
                 i
             );
         }
-        // Audit §5.4 / §9.5: once sema emits any diagnostic it bails
-        // out before we get here, so a clean `HirProgram` reaching
-        // this assert must not carry any `HirType::Error` on a
-        // function signature, local, field, or interface method —
-        // those would crash codegen with
-        // `msg::HIR_TYPE_ERROR_REACHED_CODEGEN`. Catch the leak at
-        // sema time with a pointer to the site instead.
+        // Once sema emits any diagnostic it bails out before we get
+        // here, so a clean `HirProgram` reaching this assert must
+        // not carry any `HirType::Error` on a function signature,
+        // local, field, or interface method — those would crash
+        // codegen downstream. Catch the leak at sema time with a
+        // pointer to the site instead.
         for f in &self.functions {
             assert_ty_no_error(&f.return_type, || format!("function `{}` return type", f.name));
             for p in &f.params {
@@ -350,11 +338,8 @@ impl HirProgram {
     /// on class `class_id`. Checks `methods` on the `Class` variant;
     /// returns `None` if the type is not a class or has no such method.
     ///
-    /// Audit §3.11: the old implementation allocated a fresh `.{name}`
-    /// `String` per candidate via `format!(".{}", method_name)`. For
-    /// a method-heavy class this meant M allocations per lookup.
-    /// Compare via slices against the `LLVM_SEP` byte instead —
-    /// zero allocations, same O(M) scan.
+    /// Compares name suffixes via slices against the `LLVM_SEP`
+    /// byte — zero allocations per candidate, O(M) scan.
     pub fn method_fn_id(&self, class_id: TypeId, method_name: &str) -> Option<FunctionId> {
         let HirTypeDef::Class { methods, .. } = &self.types.get(class_id.0 as usize)?.1 else {
             return None;
@@ -401,7 +386,7 @@ impl HirProgram {
 }
 
 /// Recursive check: `HirType::Error` must not appear anywhere in
-/// the tree. Used by `assert_well_formed`. Audit §5.4.
+/// the tree. Used by `assert_well_formed`.
 #[cfg(debug_assertions)]
 fn assert_ty_no_error(ty: &HirType, label: impl FnOnce() -> String) {
     if contains_error(ty) {
