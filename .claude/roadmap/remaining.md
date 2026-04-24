@@ -147,95 +147,97 @@ One reviewer warning deliberately skipped + two near-term follow-ups:
    Not urgent — `type_check::check` is still a clean public entry
    point and the split is documented in-file.
 
-### User-discovered bugs (not in the retired audit)
+### ✅ User-discovered bugs (2026-04-24) — **ALL CLOSED**
 
-These surfaced during sample-program testing after the audit
-closed. Each is independently critical and needs its own fix pass.
+Four run-time bugs surfaced during sample-program testing after
+the v5 audit retired. All four are fixed, each with a dedicated
+`EXPECTED_EXIT` regression sample in
+`tests/samples/compile_pass/`:
 
-1. **BUG-SEMA-24 — integer literal truncated to i32 before i64 widening** (**critical**)
-   `let n : i64 = 600851475143;` ends up as `3851020999` at runtime
-   (= `600851475143 mod 2^32`). The literal is parsed / lowered as
-   `i32`, overflows silently, and only then gets widened to `i64`.
-   Repro: any integer literal larger than `i32::MAX` (2 147 483 647)
-   bound to an `i64` — e.g. `600851475143`, or `600851 * 1_000_000 +
-   475143` written as a single literal. Observed while running
-   `tests/samples/problems/primes/largest_prime_factor.axle` (gave
-   `688543` instead of the expected `6857`). Workaround used in
-   that sample: construct the big value from runtime i64 arithmetic
-   (`high * million + low`) so each operand stays within i32 range
-   while the product stays in i64.
-   Fix: literal lowering should pick the target type's width from
-   the surrounding context (the `AssignContext::VariableInit`
-   already carries the target type) *before* folding, and fall
-   back to `i64` when the literal exceeds `i32::MAX`. Unblock:
-   confirms `widening.axle`'s promised behaviour (`let b : i64 =
-   1000000000000` — the spec says "too big for i32, must stay i64"
-   but the current codegen contradicts it).
+- **BUG-SEMA-24** — integer literal truncated to i32 before i64
+  widening. Commit `8e6bf1e`. `int_literal_with_target` now
+  threads the declared type (`AssignContext::VariableInit`)
+  through so `let n : i64 = 600_851_475_143;` keeps the full
+  value. Regression sample:
+  `integers/literal_i64_no_truncation.axle`.
 
-2. **BUG-CG-24 — `for (x in a..b)` runs once with x = 0** (**critical**)
-   Both `for (i in 1..5) { println(i) }` and `for (j of 1..5) { println(j) }`
-   print `0` and exit — the loop body executes exactly once with the
-   induction variable pinned at `0`, regardless of the range bounds.
-   Samples in `tests/samples/compile_pass/operators/range.axle` *compile*
-   clean but were never run-checked, so the bug went unnoticed.
-   Observed on
-   `tests/samples/problems/palindromes/largest_palindrome_product.axle`
-   (gave `0` instead of `906609` with for-in; switched to `while`).
-   Likely location: `hir_codegen/loops.rs` range-lowering path
-   (`HirLoopBuilder` + `LoopShape::Range` or equivalent) — the range
-   start / end are probably read as `const_i32_zero()` or an
-   un-initialised slot. Priority 3's `range_binary` refactor (Range<T>
-   stdlib struct) **does not fix this** — that one is for standalone
-   range expressions, not for-in loops. Fix: repair the range-for
-   lowering to emit `induction = start`, `while induction < end { body;
-   induction += 1 }` with the correct bounds.
+- **BUG-CG-24** — `for (x of a..b)` executed once with `x = 0`.
+  Commit `747ab54`. `stmt::lower` now intercepts `ForOf` / `ForIn`
+  whose iterable type is `HirType::Range(_)` and routes to
+  `loops::for_of_range`, which emits the canonical
+  `i = lo; while i < hi { body; i += 1 }` shape with an entry-BB
+  induction slot. Regression sample:
+  `control_flow/for_of_range_iterates.axle`.
 
-3. **BUG-CG-25 — `let` inside loop body allocates per iteration** (**critical**)
-   `while (i < N) { let x : i32 = i * 2; i = i + 1; }` stack-overflows
-   for any `N` above ~60 k (observed with `N = 100_000`). LLVM
-   `alloca` for loop-body locals is emitted inside the loop's body
-   block instead of the function's entry block, so every iteration
-   bumps the stack pointer without reclaiming. Standard LLVM idiom
-   is to sink every `alloca` into the function entry BB; the mem2reg
-   pass then promotes them to SSA. Workaround in
-   `tests/samples/problems/palindromes/largest_palindrome_product.axle`:
-   hoist every per-iteration `let` above the `while` and assign
-   inside. Fix: move `build_alloca` calls in `hir_codegen::stmt`'s
-   `Let` path to `HirCodegen::entry_builder` (a builder positioned at
-   the function's entry BB), the same way most LLVM frontends do it.
-   Until this lands, large loops with per-iteration locals either
-   crash (release) or allocate ~N × sizeof(locals) of stack (debug).
+- **BUG-CG-25** — `let` inside a loop body overflowed the stack
+  after ~60 k iterations. Commit `a539092`. Every `build_alloca`
+  site migrated to the new `HirCodegen::build_entry_alloca`
+  helper, which repositions the builder in the function's entry
+  BB before emitting the alloca. Regression sample:
+  `control_flow/let_in_loop_no_overflow.axle` (100 k iterations).
 
-4. **BUG-CG-26 — `arr[i] = value` segfaults the compiler** (**critical**)
-   Minimal repro (causes `axle build` to exit with SIGSEGV / exit
-   code 139):
-   ```axle
-   fn main() : void {
-       let arr = [10, 20, 30];
-       arr[0] = 99;
-       println(arr[0]);
-   }
-   ```
-   Reading with a variable index (`arr[i]`) works fine; only the
-   *assignment* form crashes, and it crashes the compiler itself —
-   not the generated binary. Affects both literal indices (`arr[0]`)
-   and, presumably, variable indices. No diagnostic is emitted;
-   the process just dies.
-   Likely location: `hir_codegen::assignment` when the LHS is a
-   `HirLValue::Index` — probably a missing `HirLValue` arm or a
-   null-ptr deref in the GEP builder. Check `axle_sema`'s lvalue
-   lowerer (`lvalue_typing` + `assignment` HIR builder) first, then
-   the codegen side.
-   Workaround: none if you need mutable arrays. Problems that need
-   them (e.g. Project Euler #25 big-integer addition, #14 with
-   memoisation) currently use alternative algorithms — Binet's
-   formula in `tests/samples/problems/sequences/fibonacci_1000_digits.axle`
-   sidesteps the need for a mutable digit array.
-   Note: stdlib `ArrayList<T>` (`crates/axle_stdlib/axle/collections.axle`)
-   is a stub (fields `elements : i32` is just a count, `add` /
-   `remove` / `contains` / `iterator` don't actually store data), so
-   it is **not** a viable workaround for now — a separate stdlib
-   tracking item.
+- **BUG-CG-26** — `arr[i] = value` crashed the compiler.
+  Commit `e974ffe`. Read and write paths now share
+  `mem::compute_index_gep` so they dispatch on `peel_to_array`
+  uniformly, and `receiver_base_ptr` special-cases Local/Param
+  receivers so the write lands on the canonical alloca slot
+  instead of a fresh rvalue spill. Regression sample:
+  `arrays/array_index_write.axle`.
+
+### ✅ AXLE_AUDIT.md Phase A–G — **CLOSED (22 / 28 audit items)**
+
+`AXLE_AUDIT.md` tracked 28 follow-on items after v5. Phases A–G
+landed across commits `2a94c52..af92582` on `dev`:
+
+- **Phase A — foundations** (`2a94c52`): `axle_common::abi::{stdlib_naming,
+  printf_spec, symbol::SPAWN_THUNK_PREFIX}`; `axle_hir::indices::TypeIndices`;
+  `HirCodegen::build_entry_alloca`; `hir_codegen::numeric`.
+- **Phase B — 7 critical bugs** (`a539092..747ab54`): listed above
+  plus BUG-CG-27 match-binding (`3cecad9`), BUG-CG-28 Downcast
+  refusal (`f36f1db`), BUG-CG-cross-lib-suffix (`55093de`).
+- **Phase C / E polish** (`2ed6154`, `7273bee`): cmp coercion via
+  `numeric::coerce_numeric`; `resolve_type` unknown → `HirType::Error`;
+  `SemanticError::*` factories migrated to `&str`; `Compiler::with_stdlib`
+  override; `span_index::smallest_enclosing` rev-iter (output-sensitive).
+- **Phase D — centralisation** (`01e6148`): `stdlib_naming` consumed
+  in sema + codegen; `printf_spec` unified in `builtins`; `TypeIndices`
+  replaces the three inline mirror HashMaps in `HirCodegen`;
+  `resolve_method` O(T) → O(1) via `indices.class_defs`.
+- **Phase F — perf** (`83c5096`): `HirProgram::intern_string` O(1) via
+  reverse `HashMap`; `method_fn_id` zero-alloc (byte-slice compare);
+  `StackPromoter` borrows the handle-class set.
+- **Phase G — hygiene** (`82d668b`, `c32f300`, `6432558`, `8e9c58f`):
+  retire legacy `axle_hir::{call_graph, field_resolution, ownership_map}`
+  (zero consumers); `Target::initialize_native` via `Result`;
+  `stdlib_class` drift → `SemanticError` channel instead of stderr;
+  `target.rs` silent-fallback (was stderr); `LL_PRINT` rename to
+  disambiguate from `fn_name::PRINT`; `assert_well_formed` catches
+  `HirType::Error` leaks; `ddbb484` UTF-16 LSP positions + ScopeEnv
+  rev-indices.
+- **Range standalone reject** (`923dd42`): new
+  `hir_builder::range_check` pass emits E0001 for
+  `HirExprKind::RangeBinary` outside the iterable position of a
+  for-of / for-in.
+- **SafeField lowering** (`af92582`): `mem::safe_field` emits the
+  null-guard diamond for `obj?.field` — reference-typed fields
+  lower end-to-end; scalar fields return `Unsupported` with a
+  message pointing at the wrap-in-reference workaround.
+- **Migration `import` → `use`** (`e80947c`, `929407a`): Rust-style
+  `use path::X;` fully replaces `import { X } from "path";`.
+  `import` kept as a reserved token that surfaces a rewrite-hint
+  error. All samples + inline tests migrated.
+
+### Open audit items (not addressed, too big / blocked)
+
+| # | Audit section | Reason |
+|---|---|---|
+| BUG-CG-28 Option B | §2.6 | RTTI tag + typeinfo globals — new feature |
+| SafeField scalar | §3.3 | Requires boxed Nullable<scalar> design |
+| NodeId vs HirIds | §3.15 | ~200 mechanical site changes, churn |
+| LSP Phase 5 | imports roadmap §5 | path-aware completion — multi-day |
+| stdlib Range<T> | priority 3 | blocked on stdlib design decision |
+| Real TryCatch | priority 1 | landing-pad + personality function, 1-2 weeks |
+| Async refactor | priority 4 | blocked on TryCatch |
 
 ### ✅ Memory pass retirement — **CLOSED**
 

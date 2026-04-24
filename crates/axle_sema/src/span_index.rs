@@ -76,10 +76,25 @@ impl SpanIndex {
                 // Hit a different source — no further entries match.
                 break;
             }
+            // Multiple nodes can share the same start (a binary and
+            // its left operand both begin at the same byte). Pick
+            // the tightest among the bucket — HIR spans always nest
+            // properly, so within one bucket "smallest end" is
+            // equivalent to "innermost".
+            if start > offset {
+                continue;
+            }
+            let mut best: Option<(u32, HirNodeId)> = None;
             for entry in bucket {
-                if start <= offset && entry.end > offset {
-                    return Some(entry.node);
+                if entry.end > offset {
+                    match best {
+                        Some((best_end, _)) if best_end <= entry.end => {}
+                        _ => best = Some((entry.end, entry.node)),
+                    }
                 }
+            }
+            if let Some((_, node)) = best {
+                return Some(node);
             }
         }
         None
