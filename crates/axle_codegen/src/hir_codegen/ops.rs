@@ -5,7 +5,7 @@
 //! Range produces a runtime value and is punted until the stdlib
 //! wrappers land.
 
-use super::numeric::{coerce_numeric, is_float};
+use super::numeric::{coerce_numeric, is_float, promote_pair};
 use super::HirCodegen;
 use crate::error::CodegenError;
 use crate::labels;
@@ -79,16 +79,26 @@ fn arith_float<'ctx, 'hir>(
 }
 
 /// Lower a comparison. Always yields an `i1` (bool).
+///
+/// Audit §3.2: the old implementation dispatched on `lhs.ty` and
+/// called `into_int_value()` / `into_float_value()` on each operand
+/// directly. A mixed pair such as `let x : i32 = ...; if x == 1.5`
+/// passes sema (assignability accepts it in `AssignContext::Equality`)
+/// but crashed inkwell because rhs came back as a `FloatValue`. Now
+/// both operands are promoted to a common numeric type through
+/// `numeric::coerce_numeric` before the dispatch, mirroring `arith`.
 pub(super) fn cmp<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     op: CmpOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let l = cg.lower_expr(lhs)?;
-    let r = cg.lower_expr(rhs)?;
-    // Use the operand type to pick int vs float comparison.
-    if is_float(&lhs.ty) {
+    let l_raw = cg.lower_expr(lhs)?;
+    let r_raw = cg.lower_expr(rhs)?;
+    let common_ty = promote_pair(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
+    let l = coerce_numeric(cg, l_raw, &common_ty)?;
+    let r = coerce_numeric(cg, r_raw, &common_ty)?;
+    if is_float(&common_ty) {
         let pred = match op {
             CmpOp::Eq => FloatPredicate::OEQ,
             CmpOp::NotEq => FloatPredicate::ONE,

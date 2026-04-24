@@ -1,0 +1,41 @@
+// Project Euler #15 — Lattice paths
+//
+// Starting in the top-left corner of a 2×2 grid, and only being
+// able to move right and down, there are exactly 6 routes to the
+// bottom-right corner.
+//
+// How many such routes are there through a 20×20 grid?
+//
+// The answer is the central binomial coefficient C(2n, n) for n = 20:
+//   C(40, 20) = 137_846_528_820
+//
+// Computed via the multiplicative recurrence
+//     C(n, 0) = 1
+//     C(n, i) = C(n, i-1) * (n - i + 1) / i
+// which keeps the running value an integer at every step (the
+// classical invariant: result after step i equals C(n, i)).
+//
+// Expected answer: 137846528820
+//
+// Implementation notes (compiler quirks — see
+// `.claude/roadmap/remaining.md`):
+//   • i64 for the accumulator: the final answer (~1.38 × 10^11)
+//     overflows i32.  All literals used (1, 20, 40) are small
+//     enough to sidestep BUG-SEMA-24 (large-literal truncation).
+//   • `while` instead of `for (i in 1..=grid)` (BUG-CG-24).
+//   • No `let` inside the loop body (BUG-CG-25).
+
+fn main() : void {
+    let n : i64 = 40;
+    let grid : i64 = 20;
+    let result : i64 = 1;
+    let i : i64 = 1;
+
+    while (i <= grid) {
+        result = result * (n - i + 1) / i;
+        i = i + 1;
+    }
+
+    println("Number of lattice paths through a 20x20 grid (expected 137846528820):")
+    println(result)
+}

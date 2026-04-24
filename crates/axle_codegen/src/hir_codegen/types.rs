@@ -8,7 +8,7 @@
 //! overlap.
 
 use crate::error::{internal_err, msg, CodegenError};
-use axle_hir::{ArraySize, FunctionSig, HirType};
+use axle_hir::{ArraySize, HirType};
 use inkwell::context::Context;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use std::collections::{HashMap, HashSet};
@@ -150,9 +150,6 @@ impl<'ctx> HirTypeMapper<'ctx> {
     pub(crate) fn user_type(&self, id: u32) -> Option<inkwell::types::StructType<'ctx>> {
         self.user_types.get(&id).copied()
     }
-
-    #[allow(dead_code)]
-    pub(crate) fn _unused_sig_helper(&self, _sig: &FunctionSig) {}
 }
 
 #[cfg(test)]

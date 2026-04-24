@@ -144,8 +144,20 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
                     // there; user code always sees the diagnostic.
                     if !ctx.is_stdlib_module {
                         ctx.err(SemanticError::undefined_type(name, span));
+                        // Audit §3.4 / BUG-SEMA-14: user-code
+                        // fallback to `Error` so assignability does
+                        // not silently accept `let x : UnknownType
+                        // = 42;` via the Unit-absorbs-anything rule.
+                        HirType::Error
+                    } else {
+                        // Stdlib sources historically lean on `Unit`
+                        // as a placeholder for unresolved types
+                        // (IOException & co). Keep that behaviour
+                        // here; swapping to `Error` would break
+                        // `axle_stdlib` build which consumes the
+                        // bitcode.
+                        HirType::Unit
                     }
-                    HirType::Unit
                 }
             }
         }
@@ -155,11 +167,11 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
                 "`Inferred` type leaked into HIR construction",
                 span,
             ));
-            HirType::Unit
+            HirType::Error
         }
 
         // Parser already reported its issue; keep the tree walkable.
-        AxleType::Error => HirType::Unit,
+        AxleType::Error => HirType::Error,
     }
 }
 
@@ -304,7 +316,10 @@ mod tests {
     }
 
     #[test]
-    fn named_unknown_emits_e0014_and_returns_unit() {
+    fn named_unknown_emits_e0014_and_returns_error() {
+        // Audit §3.4: unknown named types in user code resolve to
+        // `HirType::Error` so assignability's Unit-absorbs-anything
+        // rule can't mask secondary diagnostics.
         let mut c = ctx();
         let r = resolve_type(
             &mut c,
@@ -314,7 +329,7 @@ mod tests {
             },
             sp(),
         );
-        assert_eq!(r, HirType::Unit, "unknown type must resolve to Unit");
+        assert_eq!(r, HirType::Error, "unknown type must resolve to Error");
         assert!(
             !c.errors.is_empty(),
             "E0014 must have been emitted for unknown type"
@@ -373,10 +388,10 @@ mod tests {
     }
 
     #[test]
-    fn inferred_raises_error_and_returns_unit() {
+    fn inferred_raises_error_and_returns_error_ty() {
         let mut c = ctx();
         let r = resolve_type(&mut c, &AxleType::Inferred, sp());
-        assert_eq!(r, HirType::Unit);
+        assert_eq!(r, HirType::Error);
         assert_eq!(c.errors.len(), 1);
     }
 
@@ -384,7 +399,7 @@ mod tests {
     fn error_type_passes_through_silently() {
         let mut c = ctx();
         let r = resolve_type(&mut c, &AxleType::Error, sp());
-        assert_eq!(r, HirType::Unit);
+        assert_eq!(r, HirType::Error);
         assert!(c.errors.is_empty());
     }
 }

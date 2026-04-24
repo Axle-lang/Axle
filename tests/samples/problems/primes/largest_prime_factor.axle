@@ -1,0 +1,31 @@
+// Project Euler #3 — Largest prime factor
+//
+// The prime factors of 13195 are 5, 7, 13 and 29.
+// What is the largest prime factor of the number 600851475143?
+//
+// Algorithm: trial division. Strip every small factor from n; when
+// the divisor squared exceeds the remaining n, whatever is left
+// (if > 1) is itself prime and is the largest factor.
+//
+// Expected answer: 6857
+
+fn main() : void {
+    let n : i64 = 600851475143;
+    let d : i64 = 2;
+    let largest : i64 = 1;
+
+    while (d * d <= n) {
+        while (n % d == 0) {
+            largest = d;
+            n = n / d;
+        }
+        d = d + 1;
+    }
+
+    if (n > 1) {
+        largest = n;
+    }
+
+    println("Largest prime factor of 600851475143 (expected 6857):")
+    println(largest)
+}

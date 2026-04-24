@@ -1,0 +1,53 @@
+// Project Euler #4 — Largest palindrome product
+//
+// A palindromic number reads the same both ways. The largest
+// palindrome made from the product of two 2-digit numbers is
+// 9009 = 91 × 99.
+//
+// Find the largest palindrome made from the product of two
+// 3-digit numbers.
+//
+// Expected answer: 906609 (= 913 × 993)
+//
+// Implementation notes (compiler quirks — see
+// `.claude/roadmap/remaining.md`):
+//   • `for (x in start..end)` is buggy (runs once with x = 0),
+//     so we use nested `while` loops.
+//   • `let` declared inside a loop body allocates a fresh stack
+//     slot per iteration (stack-overflow in a ~900k-iteration
+//     double loop), so every working variable is hoisted to the
+//     enclosing function's entry.
+
+fn is_palindrome(n : i32) : boolean {
+    let reversed : i32 = 0;
+    let x : i32 = n;
+    while (x > 0) {
+        reversed = reversed * 10 + x % 10;
+        x = x / 10;
+    }
+    return reversed == n;
+}
+
+fn main() : void {
+    let best : i32 = 0;
+    let a : i32 = 100;
+    let b : i32 = 0;
+    let product : i32 = 0;
+
+    while (a < 1000) {
+        b = a;
+        while (b < 1000) {
+            product = a * b;
+            if (product > best) {
+                if (is_palindrome(product)) {
+                    best = product;
+                }
+            }
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+
+    println("Largest palindrome product of two 3-digit numbers (expected 906609):")
+    println(best)
+}

@@ -87,3 +87,30 @@ pub(crate) fn float_bits(ty: inkwell::types::FloatType<'_>) -> u32 {
 pub(crate) fn is_float(ty: &HirType) -> bool {
     matches!(ty, HirType::F32 | HirType::F64)
 }
+
+/// Pick the wider of two numeric types so both operands can coerce
+/// to a common LLVM shape before dispatching to int vs float
+/// comparison / arithmetic. Mirrors
+/// `axle_sema::assignability::promote_numeric` without pulling the
+/// `axle_sema` dependency across the layer boundary (audit rule R-06).
+///
+/// Returns `None` if either operand is non-numeric — the caller
+/// falls back to the original `lhs` type, matching sema's behaviour
+/// when assignability already accepted the pair.
+pub(crate) fn promote_pair(a: &HirType, b: &HirType) -> Option<HirType> {
+    fn rank(t: &HirType) -> Option<(u8, bool)> {
+        // (width-in-priority-order, is_float)
+        Some(match t {
+            HirType::I8 => (1, false),
+            HirType::I16 => (2, false),
+            HirType::I32 => (3, false),
+            HirType::I64 => (4, false),
+            HirType::F32 => (5, true),
+            HirType::F64 => (6, true),
+            _ => return None,
+        })
+    }
+    let (ra, _) = rank(a)?;
+    let (rb, _) = rank(b)?;
+    Some(if ra >= rb { a.clone() } else { b.clone() })
+}
