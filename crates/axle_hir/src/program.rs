@@ -154,6 +154,13 @@ pub struct HirProgram {
     pub globals: Vec<HirGlobal>,
     /// Interned string literals addressed by `StringId`.
     pub strings: Vec<String>,
+    /// Reverse index `string bytes → StringId`, kept in lockstep
+    /// with `strings` by `intern_string`. Gives O(1) deduplication
+    /// instead of the linear `strings.iter().position(…)` scan the
+    /// first implementation used (audit §3.12). Never serialised —
+    /// the invariant "re-derive from `strings` after
+    /// deserialization" is trivial if this shape changes.
+    string_index: std::collections::HashMap<String, StringId>,
     /// TypeIds whose LLVM representation is a 32-bit handle (not
     /// a heap struct). Populated by `axle_sema::stdlib_class` when
     /// it synthesises stdlib classes from metadata — the native FFI
@@ -203,13 +210,14 @@ impl HirProgram {
     }
 
     /// Intern a string literal and return its [`StringId`]. If the
-    /// same bytes were already interned, returns the existing id —
-    /// O(n) today, sufficient for a first pass.
+    /// same bytes were already interned, return the existing id —
+    /// O(1) amortised via `string_index` (audit §3.12).
     pub fn intern_string(&mut self, s: String) -> StringId {
-        if let Some(i) = self.strings.iter().position(|x| x == &s) {
-            return StringId::new(i as u32);
+        if let Some(&id) = self.string_index.get(&s) {
+            return id;
         }
         let id = StringId::new(self.strings.len() as u32);
+        self.string_index.insert(s.clone(), id);
         self.strings.push(s);
         id
     }
@@ -290,15 +298,30 @@ impl HirProgram {
     /// Return the `FunctionId` of the first method named `method_name`
     /// on class `class_id`. Checks `methods` on the `Class` variant;
     /// returns `None` if the type is not a class or has no such method.
+    ///
+    /// Audit §3.11: the old implementation allocated a fresh `.{name}`
+    /// `String` per candidate via `format!(".{}", method_name)`. For
+    /// a method-heavy class this meant M allocations per lookup.
+    /// Compare via slices against the `LLVM_SEP` byte instead —
+    /// zero allocations, same O(M) scan.
     pub fn method_fn_id(&self, class_id: TypeId, method_name: &str) -> Option<FunctionId> {
         let HirTypeDef::Class { methods, .. } = &self.types.get(class_id.0 as usize)?.1 else {
             return None;
         };
+        let sep = crate::naming::LLVM_SEP.as_bytes();
+        debug_assert_eq!(sep.len(), 1, "LLVM_SEP must be single-byte ASCII");
+        let sep_byte = sep[0];
         methods.iter().copied().find(|&fid| {
-            self.functions
-                .get(fid.0 as usize)
-                .map(|f| f.name.ends_with(&format!(".{}", method_name)))
-                .unwrap_or(false)
+            let Some(f) = self.functions.get(fid.0 as usize) else {
+                return false;
+            };
+            let suffix_len = method_name.len() + 1; // +1 for the separator
+            if f.name.len() < suffix_len {
+                return false;
+            }
+            let start = f.name.len() - suffix_len;
+            let bytes = f.name.as_bytes();
+            bytes[start] == sep_byte && &f.name[start + 1..] == method_name
         })
     }
 

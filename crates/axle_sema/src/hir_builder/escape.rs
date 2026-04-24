@@ -38,21 +38,31 @@ use std::collections::HashSet;
 /// Rewrite all non-escaped `HeapAlloc` nodes in `program` to `StackAlloc`.
 ///
 /// Called from `build_with_ctx` after the full HIR is built.
+///
+/// Audit §5.7: the old implementation cloned `stdlib_handle_classes`
+/// once per function (and per lambda), even though `StackPromoter`
+/// only reads the set. Split `program` so we can borrow the set and
+/// mutably iterate bodies concurrently.
 pub fn promote_stack_allocations(program: &mut HirProgram) {
-    let stdlib_handle_classes = program.stdlib_handle_classes.clone();
-    for function in &mut program.functions {
+    let HirProgram {
+        functions,
+        lambdas,
+        stdlib_handle_classes,
+        ..
+    } = program;
+    for function in functions.iter_mut() {
         let escaped = collect_escaped_block(&function.body);
         StackPromoter {
             escaped,
-            stdlib_handle_classes: stdlib_handle_classes.clone(),
+            stdlib_handle_classes,
         }
         .visit_block(&mut function.body);
     }
-    for lambda in &mut program.lambdas {
+    for lambda in lambdas.iter_mut() {
         let escaped = collect_escaped_block(&lambda.body);
         StackPromoter {
             escaped,
-            stdlib_handle_classes: stdlib_handle_classes.clone(),
+            stdlib_handle_classes,
         }
         .visit_block(&mut lambda.body);
     }
@@ -163,12 +173,12 @@ impl HirVisit for EscapeCollector {
 
 // ── Phase 2: Stack promotion (mutable) ───────────────────────────────────────
 
-struct StackPromoter {
+struct StackPromoter<'h> {
     escaped: HashSet<HirNodeId>,
-    stdlib_handle_classes: HashSet<axle_hir::TypeId>,
+    stdlib_handle_classes: &'h HashSet<axle_hir::TypeId>,
 }
 
-impl HirVisitMut for StackPromoter {
+impl<'h> HirVisitMut for StackPromoter<'h> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         // Walk children first so inner HeapAlloc nodes are also considered.
         walk_hir_expr_mut(self, expr);
