@@ -66,15 +66,22 @@ pub(super) fn lower<'ctx, 'hir>(
 
         HirStmtKind::ForLoop(fl) => super::loops::for_loop(cg, fl),
 
-        HirStmtKind::ForOf(axle_hir::HirForOfStmt{ pattern, body, .. })
-        | HirStmtKind::ForIn(axle_hir::HirForInStmt{ pattern, body, .. }) => {
-            // MVP: walk the body once, binding the iteration
-            // pattern(s) to zeroed allocas so any `Local(id)`
-            // reference inside the body resolves. Real iteration
-            // lowering (counted / iterator protocol) lands when
-            // runtime iterators are wired — the test matrix that
-            // exercises real iteration coverage is
-            // `crates/axle_cli/tests/hir_ab.rs`.
+        HirStmtKind::ForOf(axle_hir::HirForOfStmt{ pattern, iterable, body }) => {
+            // Audit §2.2 BUG-CG-24: intercept `for x of (lo..hi)` so
+            // the body actually iterates over the range instead of
+            // being walked once with a zeroed induction slot.
+            if let axle_hir::HirType::Range(elem_ty) = &iterable.ty {
+                return super::loops::for_of_range(cg, pattern, iterable, elem_ty, body);
+            }
+            // Fallback: degenerate walk for non-range iterables
+            // (iterator protocol lowering lives in a follow-up).
+            bind_for_pattern(cg, pattern)?;
+            lower_degenerate_loop(cg, body)
+        }
+        HirStmtKind::ForIn(axle_hir::HirForInStmt{ pattern, iterable, body }) => {
+            if let axle_hir::HirType::Range(elem_ty) = &iterable.ty {
+                return super::loops::for_of_range(cg, pattern, iterable, elem_ty, body);
+            }
             bind_for_pattern(cg, pattern)?;
             lower_degenerate_loop(cg, body)
         }

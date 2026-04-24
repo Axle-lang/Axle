@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 10
+// Regression test for BUG-CG-24 (AXLE_AUDIT.md §2.2).
+//
+// Before the fix, `for (i of 1..5)` lowered to `bind_for_pattern +
+// lower_degenerate_loop`: the body executed exactly once with i = 0
+// regardless of the range bounds. Samples in
+// `tests/samples/compile_pass/operators/range.axle` compiled clean
+// but were never run-checked, so the bug went unnoticed.
+//
+// After: `stmt::lower` now intercepts `HirStmtKind::ForOf` (and
+// `ForIn`) whose iterable type is `HirType::Range(_)` and routes to
+// `loops::for_of_range`, which emits the canonical
+//     induction = lo; while induction < hi { body; induction += 1; }
+// with break / continue routed to the update / exit blocks.
+//
+// Sum of 1..5 exclusive = 1 + 2 + 3 + 4 = 10.
+
+fn main() : i32 {
+    let sum : i32 = 0;
+    for (x of 1..5) {
+        sum = sum + x;
+    }
+    return sum;
+}

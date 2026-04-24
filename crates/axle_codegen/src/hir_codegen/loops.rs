@@ -219,3 +219,106 @@ pub(super) fn for_loop<'ctx, 'hir>(
     }
     b.build(&fl.body)
 }
+
+/// Lower `for x of (lo..hi)` / `for x in (lo..hi)` when the iterable
+/// is a `HirType::Range(_)` whose producing expression is a
+/// `HirExprKind::RangeBinary`. Emits the canonical
+///   induction = lo; while induction < hi { body; induction += 1; }
+/// shape using the loop builder so break / continue resolve to the
+/// expected blocks. Audit §2.2 BUG-CG-24.
+///
+/// Falls back to `Err(internal_err(...))` when the iterable isn't the
+/// expected RangeBinary shape — sema must only route here if it is.
+pub(super) fn for_of_range<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    pattern: &axle_hir::HirForPattern,
+    iterable: &HirExpr,
+    elem_ty: &axle_hir::HirType,
+    body: &HirBlock,
+) -> Result<(), CodegenError> {
+    use axle_hir::{HirExprKind, HirForPattern};
+
+    let local_id = match pattern {
+        HirForPattern::Identifier(id) => *id,
+        HirForPattern::Destructure(_) => {
+            return Err(crate::error::internal_err(
+                "destructuring for-of over Range is not supported",
+            ));
+        }
+    };
+    let range = match &iterable.kind {
+        HirExprKind::RangeBinary(r) => r,
+        _ => {
+            return Err(crate::error::internal_err(
+                "for_of_range iterable is not a RangeBinary",
+            ));
+        }
+    };
+
+    // Induction slot in entry BB so mem2reg can promote it.
+    let ll_elem = cg.type_mapper.map(elem_ty)?;
+    let induction = cg.build_entry_alloca(ll_elem, labels::LL_FOR_BIND)?;
+    cg.locals.insert(local_id.0, induction);
+
+    let lo_val = cg.lower_expr(&range.lo)?;
+    // Coerce lo to the slot's int type so `store` doesn't widen
+    // silently when literals hit the i32 default but the element
+    // type is i64 (the same coercion applies to hi below).
+    let lo_val = super::numeric::coerce_numeric(cg, lo_val, elem_ty)?;
+    cg.builder.build_store(induction, lo_val)?;
+
+    let function = cg.current_function()?;
+    let header_bb = cg.context.append_basic_block(function, labels::LL_FOR_HEADER);
+    let body_bb = cg.context.append_basic_block(function, labels::LL_FOR_BODY);
+    let update_bb = cg.context.append_basic_block(function, labels::LL_FOR_UPDATE);
+    let exit_bb = cg.context.append_basic_block(function, labels::LL_FOR_EXIT);
+
+    cg.builder.build_unconditional_branch(header_bb)?;
+    cg.builder.position_at_end(header_bb);
+
+    let i_now = cg
+        .builder
+        .build_load(ll_elem, induction, labels::LL_LOOP_IND_LOAD)?
+        .into_int_value();
+    let hi_val = cg.lower_expr(&range.hi)?;
+    let hi_val = super::numeric::coerce_numeric(cg, hi_val, elem_ty)?;
+    let hi_int = hi_val.into_int_value();
+    let pred = if range.inclusive {
+        inkwell::IntPredicate::SLE
+    } else {
+        inkwell::IntPredicate::SLT
+    };
+    let cond = cg
+        .builder
+        .build_int_compare(pred, i_now, hi_int, labels::LL_LOOP_IND_CMP)?;
+    cg.builder
+        .build_conditional_branch(cond, body_bb, exit_bb)?;
+
+    // Body — push loop ctx so break/continue land correctly.
+    cg.builder.position_at_end(body_bb);
+    cg.loop_stack.push(LoopContext {
+        continue_block: update_bb,
+        break_block: exit_bb,
+    });
+    lower_block(cg, body)?;
+    cg.loop_stack.pop();
+    if !cg.current_block_is_terminated() {
+        cg.builder.build_unconditional_branch(update_bb)?;
+    }
+
+    // Update: induction = induction + 1.
+    cg.builder.position_at_end(update_bb);
+    let i_now = cg
+        .builder
+        .build_load(ll_elem, induction, labels::LL_LOOP_IND_LOAD)?
+        .into_int_value();
+    let one = i_now.get_type().const_int(1, false);
+    let next = cg
+        .builder
+        .build_int_add(i_now, one, labels::LL_LOOP_IND_INC)?;
+    cg.builder.build_store(induction, next)?;
+    cg.builder.build_unconditional_branch(header_bb)?;
+
+    cg.builder.position_at_end(exit_bb);
+    Ok(())
+}
