@@ -18,14 +18,13 @@ pub(super) fn match_expr<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let scrutinee_val = cg.lower_expr(scrutinee)?;
+    let scrutinee_ll_ty = cg.type_mapper.map(&scrutinee.ty)?;
     let llvm_result_ty = cg.type_mapper.map(result_ty)?;
 
     let current_fn = cg.current_function()?;
 
     let merge_bb = cg.context.append_basic_block(current_fn, labels::LL_MATCH_MERGE);
-    let merge_alloca = cg
-        .builder
-        .build_alloca(llvm_result_ty, labels::LL_MATCH_SLOT)?;
+    let merge_alloca = cg.build_entry_alloca(llvm_result_ty, labels::LL_MATCH_SLOT)?;
     cg.builder
         .build_store(merge_alloca, cg.zero_of(llvm_result_ty))?;
 
@@ -43,6 +42,14 @@ pub(super) fn match_expr<'ctx, 'hir>(
             .build_conditional_branch(matches, arm_body_bb, next_bb)?;
 
         cg.builder.position_at_end(arm_body_bb);
+        // BUG-CG-27: a `Binding(local_id)` pattern must materialise
+        // the scrutinee in that local's slot before the arm body
+        // runs, or `y => y * 2` reads from an unbound id.
+        if let HirPattern::Binding(local_id) = &arm.pattern {
+            let slot = cg.build_entry_alloca(scrutinee_ll_ty, labels::LL_MATCH_BIND)?;
+            cg.builder.build_store(slot, scrutinee_val)?;
+            cg.locals.insert(local_id.0, slot);
+        }
         let body_val = cg.lower_expr(&arm.body)?;
         cg.builder.build_store(merge_alloca, body_val)?;
         cg.builder.build_unconditional_branch(merge_bb)?;

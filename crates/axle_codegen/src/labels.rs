@@ -52,6 +52,7 @@ pub const LL_MATCH_MERGE: &str = "match.merge";
 pub const LL_MATCH_SLOT: &str = "match.slot";
 pub const LL_MATCH_EQ: &str = "match.eq";
 pub const LL_MATCH_VAL: &str = "match.val";
+pub const LL_MATCH_BIND: &str = "match.bind";
 
 // ── String ───────────────────────────────────────────────────────────────────
 pub const LL_STR_CONCAT: &str = "str.concat";
