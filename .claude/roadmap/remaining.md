@@ -158,16 +158,6 @@ the full rationale.
 
 ## Small cleanups (schedule when bored)
 
-### A.5 — `wildcard_enum_match_arm = deny`
-
-Add `#![deny(clippy::wildcard_enum_match_arm)]` to each crate root.
-Measured at **92 sites** as of 2026-04-24 via
-`cargo clippy --workspace -- -W clippy::wildcard_enum_match_arm`.
-Each arm needs a decision: intentional wildcard (keep with a
-`// SAFETY:` comment explaining why future variants are out of
-scope for this dispatch) vs genuine dispatch (enumerate).
-Half-day of work.
-
 ### R-09 — TODO/FIXME/MVP inventory
 
 Count dropped from 72 → ~21 after the v5 refonte + memory crate
@@ -215,7 +205,6 @@ invariant green as new code lands.
       2. **LSP Phase 5 salsa** (Priority 2).
       3. **stdlib `Range<T>`** (Priority 3).
       4. **Async refactor** (Priority 4, blocked on TryCatch).
-      5. **A.5 wildcard_enum_match_arm = deny** (92 sites).
 
 ---
 

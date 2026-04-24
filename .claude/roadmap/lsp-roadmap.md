@@ -42,20 +42,6 @@ Scope: 1-2 weeks. Not blocked on anything external.
 
 ---
 
-## Spec doc corrections (for future spec update)
-
-`.claude/docs/specs/12-TOOLING-LSP.md` still cites the old
-architecture in a few places. When someone updates the spec:
-
-| Spec | Correct |
-|---|---|
-| `use axle_safety` / `use axle_memory` | Drop — no dedicated safety crate; HIR walkers live in `axle_sema` |
-| `TypedProgram { call_graph, field_resolution, ownership_map, hir, program }` | `HirProgram` (single type returned from `axle_sema::analyze*`) |
-| `stdlib_decls: Vec<axle_ast::Declaration>` loaded at startup | Use `axle_stdlib::STDLIB_METADATA` + `bincode::deserialize::<axle_hir::stdlib_metadata::StdlibMetadata>` + `analyze_with_stdlib` |
-| `SourceMap::locate` described as missing | Already implemented in `axle_common::source`; `character` counts UTF-16 code units per LSP 3.17 |
-
----
-
 ## Invariants to preserve
 
 - `Document.last_good_analysis` — survives error states so code
