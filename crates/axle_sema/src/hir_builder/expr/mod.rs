@@ -93,10 +93,6 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
             expr: inner,
             check_type,
         } => type_ops::type_check(ctx, inner, check_type, false, expr.span),
-        ExpressionKind::TypeCheckNot {
-            expr: inner,
-            check_type,
-        } => type_ops::type_check(ctx, inner, check_type, true, expr.span),
 
         ExpressionKind::Assignment { target, value } => {
             assignment::assign(ctx, target, value, expr.span)

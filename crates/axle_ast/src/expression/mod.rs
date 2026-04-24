@@ -160,8 +160,10 @@ pub enum ExpressionKind {
     /// spawn expression
     Spawn(Box<Expression>),
 
-    /// async { block } — creates a Future without explicit function
-    /// TODO(axle_parser): not yet parsed — planned for async block support
+    /// async { block } — creates a Future without explicit function.
+    /// Parsed by `expressions::prefix::parse_async_block`; codegen
+    /// returns `CodegenError::Unsupported` until closure conversion
+    /// lands (tracked as Priority 4 in `.claude/roadmap/remaining.md`).
     AsyncBlock(Block),
 
     /// { statements... } — block expression (e.g., match arm body, inline block)
@@ -194,15 +196,10 @@ pub enum ExpressionKind {
         target_type: AxleType,
     },
 
-    /// expr is Type
+    /// expr is Type. `!is` is parsed as `Unary(LogicalNot, TypeCheck(..))`
+    /// rather than a dedicated variant, so a single `TypeCheck` shape
+    /// covers both the positive and negated forms.
     TypeCheck {
-        expr: Box<Expression>,
-        check_type: AxleType,
-    },
-
-    /// expr !is Type
-    /// TODO(axle_parser): not yet parsed — negated type check support planned
-    TypeCheckNot {
         expr: Box<Expression>,
         check_type: AxleType,
     },

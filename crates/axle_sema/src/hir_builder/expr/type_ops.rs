@@ -8,7 +8,10 @@
 //! we can't place confidently falls back to [`CastKind::Reinterpret`]
 //! — that's MVP, a dedicated classifier pass will tighten it.
 //!
-//! `TypeCheck` / `TypeCheckNot` collapse to a single HIR variant
+//! `TypeCheck` (positive) is the only AST variant — `!is` is
+//! parsed as `Unary(LogicalNot, TypeCheck(..))` by the infix
+//! handler. The `negated` param in the helper is kept for future
+//! extensions but only receives `false` from the current parser.
 //! with a `negated: bool` flag.
 
 use super::super::ctx::SemaCtx;

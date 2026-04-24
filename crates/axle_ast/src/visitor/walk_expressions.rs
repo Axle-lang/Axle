@@ -67,8 +67,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
             walk_expression(visitor, expr);
             walk_type(visitor, target_type);
         }
-        ExpressionKind::TypeCheck { expr, check_type }
-        | ExpressionKind::TypeCheckNot { expr, check_type } => {
+        ExpressionKind::TypeCheck { expr, check_type } => {
             walk_expression(visitor, expr);
             walk_type(visitor, check_type);
         }
@@ -188,8 +187,7 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::declaration::{Declaration, DeclarationKind, FunctionDecl};
-    use crate::program::Program;
+    use crate::declaration::{Declaration, FunctionDecl};
     use crate::statement::Block;
     use axle_common::{NodeId, Span};
 
