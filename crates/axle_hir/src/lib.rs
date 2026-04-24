@@ -46,6 +46,7 @@
 pub mod builtins;
 pub mod expr;
 pub mod ids;
+pub mod indices;
 pub mod naming;
 pub mod ops;
 pub mod program;
@@ -71,6 +72,7 @@ pub use ids::{
     ArenaId, BuiltinId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId, MethodId,
     ParamId, StringId, TypeId,
 };
+pub use indices::TypeIndices;
 pub mod pattern;
 pub use pattern::HirPattern;
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
