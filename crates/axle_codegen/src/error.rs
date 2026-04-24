@@ -238,6 +238,12 @@ pub mod msg {
         format!("Index lvalue over non-indexable type: {:?}", other)
     }
 
+    /// Index receiver that isn't a pointer / array at all — shared
+    /// by the read and write paths through [`super::super::hir_codegen::mem::compute_index_gep`].
+    pub fn index_receiver_not_indexable(other: impl std::fmt::Debug) -> String {
+        format!("Index receiver is not a pointer or array: {:?}", other)
+    }
+
     /// Stdlib-handle-class lookup returned a non-class `HirTypeDef`.
     pub fn stdlib_handle_not_class(id: TypeId) -> String {
         format!("stdlib handle TypeId({}) is not a class", id.0)

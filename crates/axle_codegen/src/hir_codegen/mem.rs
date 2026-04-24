@@ -41,51 +41,113 @@ pub(super) fn field<'ctx, 'hir>(
 
 /// `arr[i]` — pick the GEP shape from `receiver.ty`.
 ///
-/// Audit §16 / BUG-CG-04: the old implementation tried a `[0, i]`
-/// GEP first with the *element* type as the source and fell back to
-/// `[i]` on error. A `[0, i]` GEP with a scalar source type is
-/// malformed LLVM, and inkwell's builder doesn't catch every shape
-/// mismatch — some versions would silently emit bytes at the wrong
-/// offset. We now dispatch on the HIR receiver type:
-///
-/// * Receiver is an `Array<T, N>` (or any pointer wrapper around one)
-///   → GEP `[0, i]` with source type `[N x T]`.
-/// * Receiver is any other pointer wrapper (typically
-///   `HeapOwned<T>` returned by `malloc<T>(count)`) → GEP `[i]` with
-///   source type `T`.
+/// Thin wrapper over [`compute_index_gep`] that loads the element.
+/// Audit §16 / BUG-CG-04 + BUG-CG-26 (§2.4): read and write paths
+/// used to dispatch differently — read used `peel_to_array`, write
+/// blindly tried `[0, i]` then fell back to `[i]` via `or_else`.
+/// Both now share [`compute_index_gep`].
 pub(super) fn index<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     idx: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let recv_val = cg.lower_expr(receiver)?;
-    let idx_val = cg.lower_expr(idx)?.into_int_value();
-    let ptr: PointerValue<'ctx> = match recv_val {
-        BasicValueEnum::PointerValue(p) => p,
-        BasicValueEnum::ArrayValue(_) => {
-            let ty = recv_val.get_type();
-            let tmp = cg.build_entry_alloca(ty, labels::LL_ARR_TMP)?;
-            cg.builder.build_store(tmp, recv_val)?;
-            tmp
-        }
-        _ => return Err(internal_err("Index receiver is not an array or pointer")),
-    };
+    let gep = compute_index_gep(
+        cg,
+        receiver,
+        idx,
+        labels::LL_ARR_TMP,
+        labels::LL_INDEX_GEP,
+    )?;
     let elem_ty = cg.type_mapper.map(result_ty)?;
+    cg.builder
+        .build_load(elem_ty, gep, labels::LL_IDX_LOAD)
+        .map_err(Into::into)
+}
+
+/// Shared GEP computation for `arr[i]` — used by both the read
+/// path ([`index`]) and the write path
+/// ([`super::assignment::assign`] for `HirLValue::Index`).
+///
+/// Dispatches on the HIR receiver type:
+///
+/// * Receiver peels to `Array<T, N>` → GEP `[0, i]` on source
+///   type `[N x T]`.
+/// * Receiver is any other pointer wrapper (`HeapOwned<T>`,
+///   `HeapShared<T>`, `Borrow<T>`, `Nullable<T>`, `ArenaRef<T>`)
+///   → GEP `[i]` on source type `T`.
+///
+/// Keeping read and write on the same dispatcher is what closes
+/// BUG-CG-26: a mismatched `[0, i]` GEP on a pointer-to-scalar
+/// (malformed in LLVM IR) used to silently emit at the wrong
+/// offset on the write path.
+pub(super) fn compute_index_gep<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    idx: &HirExpr,
+    tmp_label: &str,
+    gep_label: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let idx_val = cg.lower_expr(idx)?.into_int_value();
+    let ptr = receiver_base_ptr(cg, receiver, tmp_label)?;
     let gep = unsafe {
         if let Some(arr_hir) = peel_to_array(&receiver.ty) {
             let arr_llvm = cg.type_mapper.map(arr_hir)?;
             let zero = cg.const_i32_zero();
             cg.builder
-                .build_in_bounds_gep(arr_llvm, ptr, &[zero, idx_val], labels::LL_INDEX_GEP)?
+                .build_in_bounds_gep(arr_llvm, ptr, &[zero, idx_val], gep_label)?
         } else {
+            let elem_hir = peel_pointer_element(&receiver.ty)
+                .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
+            let elem_llvm = cg.type_mapper.map(elem_hir)?;
             cg.builder
-                .build_in_bounds_gep(elem_ty, ptr, &[idx_val], labels::LL_INDEX_GEP)?
+                .build_in_bounds_gep(elem_llvm, ptr, &[idx_val], gep_label)?
         }
     };
-    cg.builder
-        .build_load(elem_ty, gep, labels::LL_IDX_LOAD)
-        .map_err(Into::into)
+    Ok(gep)
+}
+
+/// Obtain the LLVM pointer that addresses `receiver`'s backing
+/// storage. For `HirExprKind::Local` / `Param` we read the alloca
+/// directly from `cg.locals` / `cg.params` so writes through an
+/// `arr[i] = ...` expression land on the original slot instead of a
+/// fresh rvalue spill (which silently discarded the write — see
+/// BUG-CG-26 deep repro in `array_index_write.axle`).
+///
+/// For every other receiver shape we fall back to the legacy path
+/// (`lower_expr` + pointer-or-spill), which is correct for reads and
+/// best-effort for writes.
+fn receiver_base_ptr<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    tmp_label: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    use axle_hir::HirExprKind;
+    match &receiver.kind {
+        HirExprKind::Local(id) => cg
+            .locals
+            .get(&id.0)
+            .copied()
+            .ok_or_else(|| internal_err(msg::local_not_bound("index receiver", id.0))),
+        HirExprKind::Param(id) => cg
+            .params
+            .get(&id.0)
+            .copied()
+            .ok_or_else(|| internal_err(msg::param_not_bound("index receiver", id.0))),
+        _ => {
+            let recv_val = cg.lower_expr(receiver)?;
+            match recv_val {
+                BasicValueEnum::PointerValue(p) => Ok(p),
+                BasicValueEnum::ArrayValue(_) => {
+                    let ty = recv_val.get_type();
+                    let tmp = cg.build_entry_alloca(ty, tmp_label)?;
+                    cg.builder.build_store(tmp, recv_val)?;
+                    Ok(tmp)
+                }
+                _ => Err(internal_err(msg::index_receiver_not_indexable(&receiver.ty))),
+            }
+        }
+    }
 }
 
 /// Peel through pointer/borrow wrappers and return the innermost
@@ -104,6 +166,21 @@ fn peel_to_array(ty: &HirType) -> Option<&HirType> {
     }
 }
 
+/// Strip one pointer wrapper and return the element type, for the
+/// non-array branch of [`compute_index_gep`]. `malloc<T>(count)`
+/// returns `HeapOwned<T>`, `shared<T>`-borrow combinations etc. —
+/// the element to GEP at `[i]` is the immediate inner type.
+fn peel_pointer_element(ty: &HirType) -> Option<&HirType> {
+    match ty {
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::Nullable(inner) => Some(inner.as_ref()),
+        HirType::ArenaRef(inner, _) => Some(inner.as_ref()),
+        _ => None,
+    }
+}
+
 /// `StructName { field: value, ... }` — allocate, populate in
 /// declared order, load the resulting struct value.
 pub(super) fn struct_init<'ctx, 'hir>(
@@ -115,10 +192,7 @@ pub(super) fn struct_init<'ctx, 'hir>(
         .type_mapper
         .user_type(ty.0)
         .ok_or_else(|| internal_err(msg::struct_layout_missing(ty)))?;
-    let alloca = cg
-        .builder
-        .build_alloca(st.as_basic_type_enum(), labels::LL_STRUCT_INIT)
-        ?;
+    let alloca = cg.build_entry_alloca(st.as_basic_type_enum(), labels::LL_STRUCT_INIT)?;
     for f in fields {
         let v = cg.lower_expr(&f.value)?;
         let gep = cg.builder.build_struct_gep(

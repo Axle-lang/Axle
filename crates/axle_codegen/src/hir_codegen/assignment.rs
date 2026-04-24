@@ -77,50 +77,17 @@ fn field_lvalue_ptr<'ctx, 'hir>(
         .map_err(Into::into)
 }
 
-/// GEP for `receiver[idx] = …`. Mirrors `super::mem::index` up to
-/// the load.
+/// GEP for `receiver[idx] = …`. Delegates to
+/// [`super::mem::compute_index_gep`] so read and write paths stay in
+/// lockstep. Audit §2.4 / BUG-CG-26: the old implementation used
+/// `or_else` to retry a `[0, i]` GEP as `[i]`, which silently emitted
+/// at wrong offsets on pointer-to-scalar receivers.
 fn index_lvalue_ptr<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     idx: &HirExpr,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let recv_val = cg.lower_expr(receiver)?;
-    let idx_val = cg.lower_expr(idx)?.into_int_value();
-    let ptr: PointerValue<'ctx> = match recv_val {
-        BasicValueEnum::PointerValue(p) => p,
-        BasicValueEnum::ArrayValue(_) => {
-            let ty = recv_val.get_type();
-            let tmp = cg.build_entry_alloca(ty, labels::LL_LV_ARR_TMP)?;
-            cg.builder.build_store(tmp, recv_val)?;
-            tmp
-        }
-        _ => {
-            return Err(internal_err(
-                "Index lvalue receiver is not an array or pointer",
-            ))
-        }
-    };
-    // HIR doesn't carry the element LLVM type at the lvalue site;
-    // `receiver.ty` is either `Array { elem }` or `HeapOwned(elem)`.
-    // Use the elem type for the GEP. The store will then reinterpret
-    // the pointer as the assignment's value type (which should match).
-    let elem_ty = match &receiver.ty {
-        HirType::Array { elem, .. } => cg.type_mapper.map(elem)?,
-        HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
-            cg.type_mapper.map(inner)?
-        }
-        other => return Err(internal_err(msg::index_lvalue_non_indexable(other))),
-    };
-    let gep = unsafe {
-        let zero = cg.const_i32_zero();
-        cg.builder
-            .build_in_bounds_gep(elem_ty, ptr, &[zero, idx_val], labels::LL_LV_IDX)
-            .or_else(|_| {
-                cg.builder
-                    .build_in_bounds_gep(elem_ty, ptr, &[idx_val], labels::LL_LV_IDX)
-            })?
-    };
-    Ok(gep)
+    super::mem::compute_index_gep(cg, receiver, idx, labels::LL_LV_ARR_TMP, labels::LL_LV_IDX)
 }
 
 pub(super) fn assign<'ctx, 'hir>(

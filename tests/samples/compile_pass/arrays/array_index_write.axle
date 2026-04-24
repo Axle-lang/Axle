@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 99
+// Regression test for BUG-CG-26 (AXLE_AUDIT.md §2.4).
+//
+// `arr[i] = value` used to crash `axle build` with SIGSEGV because
+// `assignment::index_lvalue_ptr` tried a `[0, i]` GEP and fell back
+// to `[i]` via `or_else` on malformed LLVM — independent of the
+// receiver shape. `mem::index` (the read side) already dispatched
+// correctly via `peel_to_array`. The two paths now share
+// `mem::compute_index_gep` so write mirrors read.
+
+fn main() : i32 {
+    let arr = [10, 20, 30];
+    arr[1] = 99;
+    return arr[1];
+}
