@@ -14,7 +14,7 @@
 //!   `stmt_terminates`.
 //!
 //! The type-compatibility check for `return e` lives next door in
-//! `type_check::ReturnTypeChecker` — it's a genuine type rule, not a
+//! `return_type::ReturnTypeChecker` — it's a genuine type rule, not a
 //! control-flow rule. Keep the two together in `build_with_ctx`
 //! but in separate files so "where is break-outside-loop enforced?"
 //! and "where is return-type-mismatch enforced?" are two-second
@@ -25,7 +25,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType};
 
 /// Run every control-flow walker in this module against `program`.
-/// Mirrors `type_check::check`'s loop; called alongside it from
+/// Mirrors `return_type::check`'s loop; called alongside it from
 /// `build_with_ctx`.
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     for f in &program.functions {

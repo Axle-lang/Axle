@@ -112,7 +112,7 @@ Sema 385/385, codegen 64/64, samples integration green throughout.
 
 ### Reviewer + Coherence pass — remaining items
 
-One reviewer warning deliberately skipped + two near-term follow-ups:
+One reviewer warning deliberately skipped + one documented non-goal:
 
 1. **S3-005 — `hir_builder/expr/mod.rs` dispatcher (508 L)**
    (**deliberately skipped, do not revisit without fresh evidence**)
@@ -140,12 +140,10 @@ One reviewer warning deliberately skipped + two near-term follow-ups:
    marginal gain. Re-open only if a new pass needs to consume
    exactly one half.
 
-3. **Coherence F-02 naming sanity** (**minor, aesthetic**)
-   `type_check.rs` is now 68 lines with a single `ReturnTypeChecker`
-   inside. Some readers might prefer renaming it to e.g.
-   `return_type.rs` for a name that matches the sole inhabitant.
-   Not urgent — `type_check::check` is still a clean public entry
-   point and the split is documented in-file.
+3. ✅ **Coherence F-02 naming sanity** — `type_check.rs` renamed to
+   `return_type.rs` (matches the sole inhabitant `ReturnTypeChecker`).
+   Public entry point `return_type::check`. Cross-references updated
+   in `flow.rs` + `mod.rs`.
 
 ### ✅ User-discovered bugs (2026-04-24) — **ALL CLOSED**
 
@@ -436,13 +434,17 @@ emitted independently via the normal top-level function walk.
 No closure captures yet (would need a full env-threading pass);
 an outer local referenced from a nested fn surfaces as E0002.
 
-### Global variable proper codegen
+### ✅ Global variable proper codegen — **CLOSED**
 
-`identifier::check` currently returns `HirExprKind::Local(u32::MAX)`
-as a placeholder for globals. Real support: add
-`HirExprKind::Global(GlobalId)` variant, track `globals: Vec<HirGlobal>`
-on `SemaCtx`, codegen loads from `@<name>` LLVM globals, emit
-initialisers in a module-level ctor.
+Landed with v5 Phase C: `HirExprKind::Global(GlobalId)` variant +
+`HirGlobal` entries on `HirProgram.globals`. `identifier::check`
+now produces `Global(id)` instead of the retired
+`Local(u32::MAX)` sentinel; codegen's `expr::lower` handles the
+variant directly (`HirExprKind::Global(id) => ...` in
+`hir_codegen/expr.rs`). The only remaining `u32::MAX` references
+in the codebase are doc comments or a single defensive sentinel
+on an already-diagnosed field path (commented
+`field_not_found` branch in `expr/allocation.rs`).
 
 ### ✅ Forward-reference return types — **CLOSED** (commit `bf7e53d`)
 
@@ -457,12 +459,16 @@ now surface the expected type-mismatch diagnostic instead of being
 masked by `Unit`-source permissiveness. Regression test:
 `tests::core::test_forward_reference_return_type_resolves`.
 
-### Match pattern lowering
+### ✅ Match pattern lowering — **CLOSED**
 
-`HirMatchArm` carries `axle_ast::Pattern` verbatim. No `HirPattern`
-yet. For exhaustiveness checks, destructuring, or pattern-based
-codegen this needs designing. Low priority until a concrete use
-(exhaustiveness is the most likely first client).
+Landed with v5 Phase C (commit `ae5e3ea`): `HirMatchArm.pattern`
+is now `crate::pattern::HirPattern`, not `axle_ast::Pattern`. Sema
+lowers via `hir_builder::expr::match_expr::convert_pattern`.
+Codegen consumes `HirPattern` directly in `match_expr::pattern_matches`.
+`HirPattern::Binding` further migrated from `String` →
+`LocalId` in commit `e7a5245` so codegen can bind the scrutinee
+(fixes BUG-CG-27). Exhaustiveness + destructuring stay as future
+work when a concrete consumer needs them.
 
 ### ✅ Mutex blocking (H.4 follow-up) — **CLOSED**
 
@@ -480,21 +486,35 @@ lock actually serialises.
 
 ## Resumption checklist
 
-- [ ] `cargo test --workspace` → 59 suites green (sema 385, codegen 64).
+- [ ] `cargo test --workspace` green (sema 388, codegen 66, hir 45,
+      common 27, parser 73+, lexer 14, LSP 7+, CLI integration 6/6).
+      Zero warnings on `cargo build --workspace`.
 - [ ] `cargo run -p axle_cli -- build
       tests/samples/compile_pass/control_flow/try_catch_basic.axle`
       + run → prints `in try` then `after`, exit 0.
+- [x] **BUG-SEMA-24 / BUG-CG-24 / BUG-CG-25 / BUG-CG-26** — all
+      four user-discovered critical bugs CLOSED (2026-04-24). See
+      §"User-discovered bugs" above for commit pointers.
+- [x] **AXLE_AUDIT.md Phases A–G** — 24 / 28 items closed on `dev`
+      between commits `2a94c52..2c2196f`. The four that remain
+      are listed in §"Open audit items" and all require either a
+      product decision or multi-day work.
+- [x] **Migration `import` → `use`** — Phases 1–6 complete; old
+      syntax rejected with rewrite-hint error.
 - [ ] Next in priority order:
-      1. **BUG-SEMA-24 / BUG-CG-24 / BUG-CG-25 / BUG-CG-26** —
-         four user-discovered critical bugs (integer literal
-         truncation, for-in range broken, per-iteration alloca
-         stack overflow, `arr[i] = value` segfaults the compiler).
-         See §"User-discovered bugs" above.
-      2. **Real TryCatch** with LLVM landing pads.
-      3. **LSP Phase 5 salsa** (see `lsp-roadmap.md`).
-      4. **stdlib `Range<T>`**.
-      5. **Async refactor** (blocked on TryCatch).
-      6. **A.5 / R-09 / misc cleanups** (when bored).
+      1. **Real TryCatch** with LLVM landing pads (Priority 1).
+      2. **LSP Phase 5 salsa** (Priority 2 — see `lsp-roadmap.md`).
+      3. **stdlib `Range<T>`** (Priority 3).
+      4. **Async refactor** (Priority 4, blocked on TryCatch).
+      5. **A.5 wildcard_enum_match_arm = deny** — 92 sites as of
+         2026-04-24; mechanical but each arm needs a decision
+         about whether wildcards signal "we intentionally don't
+         care about new variants" (keep the wildcard with a
+         `// SAFETY` comment) or "genuine dispatch" (enumerate).
+         Half-day of work.
+      6. **R-09 TODO/FIXME inventory** — ~36 remaining, mostly MVP
+         markers (e.g. "MVP: every AST pointer becomes HeapOwned")
+         documenting intentionally-scoped behaviour, not bugs.
 
 ---
 

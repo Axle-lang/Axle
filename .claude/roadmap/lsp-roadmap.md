@@ -42,7 +42,7 @@ Flipped to full propagation in Phase G.6.6. `analyze_inner` drops its
 code-filter and returns every HIR builder error through `analyze()`'s
 `Err` channel.
 
-### L.PRE.2 — `SourceMap::span_to_lsp_range` helper ✅ DONE (`bc7e79a`)
+### L.PRE.2 — `SourceMap::span_to_lsp_range` helper ✅ DONE (`bc7e79a` + `ddbb484`)
 
 Lives in `crates/axle_common/src/source.rs`. Exposes
 `LspPosition` + `LspRange` as plain structs (0-based lines and
@@ -54,7 +54,15 @@ Signature:
 pub fn span_to_lsp_range(&self, span: crate::Span) -> Option<LspRange>
 ```
 
-### L.PRE.3 — `SpanIndex` builder in `axle_sema` ✅ DONE (`a01953a`)
+**UTF-16 fix (`ddbb484`)** — `character` now counts UTF-16 code
+units per LSP 3.17's default encoding, not UTF-8 bytes. Files with
+multi-byte characters (accents, emoji, non-ASCII) no longer
+mis-render diagnostics one column to the right per multi-byte char
+in VS Code. Helper `column_bytes_to_utf16` re-walks the line slice
+and sums `char::len_utf16()`. Regression test
+`span_to_lsp_range_uses_utf16_characters` covers `é` on line 1.
+
+### L.PRE.3 — `SpanIndex` builder in `axle_sema` ✅ DONE (`a01953a` + `2c2196f`)
 
 Lives in `crates/axle_sema/src/span_index.rs`. Built via `HirVisit`,
 records `(SourceId, byte_offset) → HirNodeId` for every `HirExpr`.
@@ -63,9 +71,19 @@ Anonymous spans skipped. Query:
 pub fn smallest_enclosing(&self, source: SourceId, offset: u32) -> Option<HirNodeId>
 ```
 
-Returns the innermost node whose span contains the cursor in O(log n).
+Returns the innermost node whose span contains the cursor.
 Statement nodes don't carry ids, so only expressions land in the map —
 good enough for hover + go-to-def which always anchor on an expression.
+
+**Output-sensitive fix (`7273bee` + `2c2196f`)** — the original
+implementation scanned every entry with `start ≤ offset` then
+tracked the tightest `(end - start)`, which is O(n) on a cursor
+at end-of-file. The current implementation walks the
+`BTreeMap::range(..=cursor)` in **reverse** so the outer
+iteration visits decreasing `start`; within each same-start
+bucket it picks the tightest `end` to pass the
+enclosing-span tie-break. Typically visits O(1) entries,
+O(depth) for deeply-nested scrutinees.
 
 ---
 

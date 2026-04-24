@@ -402,8 +402,10 @@ pub enum HirLValue {
 /// One arm of a `Match` expression.
 ///
 /// NOTE: HIR patterns are not yet designed in detail. For now we
-/// carry the AST pattern as-is via a boxed value; a future phase
-/// will introduce `HirPattern`.
+/// One arm of a `match` expression. The `pattern` field uses
+/// [`crate::pattern::HirPattern`] — the AST pattern is already
+/// lowered to HIR by `axle_sema::hir_builder::expr::match_expr`
+/// so codegen never touches `axle_ast::Pattern` (audit C4).
 #[derive(Debug, Clone)]
 pub struct HirMatchArm {
     pub pattern: crate::pattern::HirPattern,
