@@ -60,9 +60,11 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     if declared.is_some() {
         if let Some(init_expr) = &init {
             if !ctx.is_assignable_in(&init_expr.ty, &ty, AssignContext::VariableInit) {
+                let declared_pretty = ctx.pretty_type(&ty);
+                let init_pretty = ctx.pretty_type(&init_expr.ty);
                 ctx.err(SemanticError::var_decl_type_mismatch(
-                    ty.clone(),
-                    init_expr.ty.clone(),
+                    &declared_pretty,
+                    &init_pretty,
                     init_expr.span,
                 ));
             }

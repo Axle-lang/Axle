@@ -25,11 +25,9 @@ pub fn check(
     // numeric lands here it's a real error. Ported from
     // pass2_resolution::expr_binary_arith.
     if !is_numeric_or_deferred(&lhs.ty) || !is_numeric_or_deferred(&rhs.ty) {
-        ctx.err(SemanticError::arithmetic_non_numeric(
-            lhs.ty.clone(),
-            rhs.ty.clone(),
-            span,
-        ));
+        let l = ctx.pretty_type(&lhs.ty);
+        let r = ctx.pretty_type(&rhs.ty);
+        ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
     }
     // Promote to the wider of the two operand types. Falls back to
     // the LHS type when either side is non-numeric (already

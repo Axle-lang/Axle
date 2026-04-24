@@ -105,11 +105,10 @@ fn check_builtin_signature(
     }
     for (arg, pty) in args.iter().zip(params.iter()) {
         if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
+            let exp = ctx.pretty_type(pty);
+            let got = ctx.pretty_type(&arg.ty);
             ctx.err(SemanticError::builtin_arg_type_mismatch(
-                name,
-                pty.clone(),
-                arg.ty.clone(),
-                arg.span,
+                name, &exp, &got, arg.span,
             ));
         }
     }
@@ -140,11 +139,9 @@ fn check_call_signature(
     let params: Vec<HirType> = func.params.iter().map(|p| p.ty.clone()).collect();
     for (arg, pty) in args.iter().zip(params.iter()) {
         if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
-            ctx.err(SemanticError::argument_type_mismatch(
-                pty.clone(),
-                arg.ty.clone(),
-                arg.span,
-            ));
+            let exp = ctx.pretty_type(pty);
+            let got = ctx.pretty_type(&arg.ty);
+            ctx.err(SemanticError::argument_type_mismatch(&exp, &got, arg.span));
         }
     }
 }

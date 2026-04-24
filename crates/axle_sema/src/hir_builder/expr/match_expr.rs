@@ -112,11 +112,9 @@ pub fn check(
     // pass2_resolution::expr_match.
     for arm in hir_arms.iter().skip(1) {
         if !ctx.is_assignable_in(&arm.body.ty, &ty, AssignContext::MatchArm) {
-            ctx.err(SemanticError::match_arm_mismatch(
-                ty.clone(),
-                arm.body.ty.clone(),
-                arm.span,
-            ));
+            let first = ctx.pretty_type(&ty);
+            let this = ctx.pretty_type(&arm.body.ty);
+            ctx.err(SemanticError::match_arm_mismatch(&first, &this, arm.span));
         }
     }
     ctx.make_expr(span, ty, HirExprKind::Match(HirMatch {

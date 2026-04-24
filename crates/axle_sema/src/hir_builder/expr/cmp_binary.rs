@@ -45,18 +45,14 @@ fn build(
     // already-errored.
     if require_ordered {
         if !is_ordered(&lhs.ty) || !is_ordered(&rhs.ty) {
-            ctx.err(SemanticError::comparison_unordered(
-                lhs.ty.clone(),
-                rhs.ty.clone(),
-                span,
-            ));
+            let l = ctx.pretty_type(&lhs.ty);
+            let r = ctx.pretty_type(&rhs.ty);
+            ctx.err(SemanticError::comparison_unordered(&l, &r, span));
         }
     } else if !ctx.is_assignable_in(&lhs.ty, &rhs.ty, AssignContext::MatchArm) {
-        ctx.err(SemanticError::equality_incompatible(
-            lhs.ty.clone(),
-            rhs.ty.clone(),
-            span,
-        ));
+        let l = ctx.pretty_type(&lhs.ty);
+        let r = ctx.pretty_type(&rhs.ty);
+        ctx.err(SemanticError::equality_incompatible(&l, &r, span));
     }
     ctx.make_expr(span, HirType::Bool, HirExprKind::CmpBinary(HirCmpBinary {
         op,

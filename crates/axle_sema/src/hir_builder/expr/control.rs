@@ -59,10 +59,10 @@ pub fn ternary(
     let t = convert_expression(ctx, then_expr);
     let e = convert_expression(ctx, else_expr);
     if !ctx.is_assignable_in(&t.ty, &e.ty, AssignContext::TernaryBranch) {
+        let then_ty = ctx.pretty_type(&t.ty);
+        let else_ty = ctx.pretty_type(&e.ty);
         ctx.err(SemanticError::ternary_branch_mismatch(
-            t.ty.clone(),
-            e.ty.clone(),
-            span,
+            &then_ty, &else_ty, span,
         ));
     }
     let ty = t.ty.clone();

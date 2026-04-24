@@ -282,11 +282,11 @@ impl SemanticError {
 
     /// Create a missing-return error (E0001) — a non-Unit function
     /// whose body doesn't terminate on every path.
-    pub fn missing_return(fn_name: &str, return_ty: impl fmt::Debug, span: Span) -> Self {
+    pub fn missing_return(fn_name: &str, return_ty: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "Function '{}' with return type '{:?}' is missing a return statement",
+                "Function '{}' with return type '{}' is missing a return statement",
                 fn_name, return_ty
             ),
             span,
@@ -296,14 +296,10 @@ impl SemanticError {
     /// Create a non-bool condition error (E0001) — `if` / `while` /
     /// `do-while` expects a `bool`. `context` is the control-flow
     /// keyword so the diagnostic reads naturally.
-    pub fn non_bool_condition(
-        context: &str,
-        found: impl fmt::Debug,
-        span: Span,
-    ) -> Self {
+    pub fn non_bool_condition(context: &str, found: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
-            format!("{} condition must be boolean, got {:?}", context, found),
+            format!("{} condition must be boolean, got {}", context, found),
             span,
         )
     }
@@ -312,14 +308,10 @@ impl SemanticError {
     /// existing `return_type_mismatch` uses E0009 for bare `return;`
     /// with a missing value; this one is for `return expr` whose
     /// type doesn't match the declared return).
-    pub fn return_expr_type_mismatch(
-        expected: impl fmt::Debug,
-        found: impl fmt::Debug,
-        span: Span,
-    ) -> Self {
+    pub fn return_expr_type_mismatch(expected: &str, found: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
-            format!("Return type mismatch: expected {:?}, found {:?}", expected, found),
+            format!("Return type mismatch: expected {}, found {}", expected, found),
             span,
         )
     }
@@ -384,10 +376,10 @@ impl SemanticError {
     // would otherwise pollute the call site. All share ErrorCode::E0001.
 
     /// `malloc count must be an integer, got …`
-    pub fn malloc_count_not_integer(found: impl fmt::Debug, span: Span) -> Self {
+    pub fn malloc_count_not_integer(found: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
-            format!("malloc count must be an integer, got {:?}", found),
+            format!("malloc count must be an integer, got {}", found),
             span,
         )
     }
@@ -395,14 +387,14 @@ impl SemanticError {
     /// `Builtin '{name}' argument type mismatch: expected {exp}, found {got}`
     pub fn builtin_arg_type_mismatch(
         name: &str,
-        expected: impl fmt::Debug,
-        found: impl fmt::Debug,
+        expected: &str,
+        found: &str,
         span: Span,
     ) -> Self {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "Builtin '{}' argument type mismatch: expected {:?}, found {:?}",
+                "Builtin '{}' argument type mismatch: expected {}, found {}",
                 name, expected, found
             ),
             span,
@@ -410,15 +402,11 @@ impl SemanticError {
     }
 
     /// `Argument type mismatch: expected {exp}, found {got}`
-    pub fn argument_type_mismatch(
-        expected: impl fmt::Debug,
-        found: impl fmt::Debug,
-        span: Span,
-    ) -> Self {
+    pub fn argument_type_mismatch(expected: &str, found: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "Argument type mismatch: expected {:?}, found {:?}",
+                "Argument type mismatch: expected {}, found {}",
                 expected, found
             ),
             span,
@@ -447,15 +435,11 @@ impl SemanticError {
     }
 
     /// `Arithmetic operator requires numeric operands, got … and …`
-    pub fn arithmetic_non_numeric(
-        lhs: impl fmt::Debug,
-        rhs: impl fmt::Debug,
-        span: Span,
-    ) -> Self {
+    pub fn arithmetic_non_numeric(lhs: &str, rhs: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "Arithmetic operator requires numeric operands, got {:?} and {:?}",
+                "Arithmetic operator requires numeric operands, got {} and {}",
                 lhs, rhs
             ),
             span,
@@ -463,15 +447,11 @@ impl SemanticError {
     }
 
     /// `Array elements must be homogeneous: first is {a}, found {b}`
-    pub fn array_heterogeneous(
-        first: impl fmt::Debug,
-        found: impl fmt::Debug,
-        span: Span,
-    ) -> Self {
+    pub fn array_heterogeneous(first: &str, found: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "Array elements must be homogeneous: first is {:?}, found {:?}",
+                "Array elements must be homogeneous: first is {}, found {}",
                 first, found
             ),
             span,
@@ -488,15 +468,11 @@ impl SemanticError {
     }
 
     /// `Ternary branches have incompatible types: {t} vs {e}`
-    pub fn ternary_branch_mismatch(
-        then_ty: impl fmt::Debug,
-        else_ty: impl fmt::Debug,
-        span: Span,
-    ) -> Self {
+    pub fn ternary_branch_mismatch(then_ty: &str, else_ty: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "Ternary branches have incompatible types: {:?} vs {:?}",
+                "Ternary branches have incompatible types: {} vs {}",
                 then_ty, else_ty
             ),
             span,
@@ -504,15 +480,11 @@ impl SemanticError {
     }
 
     /// `Match arms must share a type: first is {a}, this arm is {b}`
-    pub fn match_arm_mismatch(
-        first: impl fmt::Debug,
-        this: impl fmt::Debug,
-        span: Span,
-    ) -> Self {
+    pub fn match_arm_mismatch(first: &str, this: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "Match arms must share a type: first is {:?}, this arm is {:?}",
+                "Match arms must share a type: first is {}, this arm is {}",
                 first, this
             ),
             span,
@@ -520,11 +492,11 @@ impl SemanticError {
     }
 
     /// `Logical operator expects a boolean on the {side}, got …`
-    pub fn logic_non_bool(side: &str, found: impl fmt::Debug, span: Span) -> Self {
+    pub fn logic_non_bool(side: &str, found: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "Logical operator expects a boolean on the {}, got {:?}",
+                "Logical operator expects a boolean on the {}, got {}",
                 side, found
             ),
             span,
@@ -532,15 +504,11 @@ impl SemanticError {
     }
 
     /// `Comparison operator requires ordered operands, got … and …`
-    pub fn comparison_unordered(
-        lhs: impl fmt::Debug,
-        rhs: impl fmt::Debug,
-        span: Span,
-    ) -> Self {
+    pub fn comparison_unordered(lhs: &str, rhs: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "Comparison operator requires ordered operands, got {:?} and {:?}",
+                "Comparison operator requires ordered operands, got {} and {}",
                 lhs, rhs
             ),
             span,
@@ -548,15 +516,11 @@ impl SemanticError {
     }
 
     /// `Equality operator operands must be compatible, got … and …`
-    pub fn equality_incompatible(
-        lhs: impl fmt::Debug,
-        rhs: impl fmt::Debug,
-        span: Span,
-    ) -> Self {
+    pub fn equality_incompatible(lhs: &str, rhs: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "Equality operator operands must be compatible, got {:?} and {:?}",
+                "Equality operator operands must be compatible, got {} and {}",
                 lhs, rhs
             ),
             span,
@@ -564,15 +528,11 @@ impl SemanticError {
     }
 
     /// `Type mismatch: declared {d}, initializer is {i}` — `let x: T = e`.
-    pub fn var_decl_type_mismatch(
-        declared: impl fmt::Debug,
-        initializer: impl fmt::Debug,
-        span: Span,
-    ) -> Self {
+    pub fn var_decl_type_mismatch(declared: &str, initializer: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "Type mismatch: declared {:?}, initializer is {:?}",
+                "Type mismatch: declared {}, initializer is {}",
                 declared, initializer
             ),
             span,
@@ -613,11 +573,11 @@ impl SemanticError {
     }
 
     /// `is / !is can only test against a class or struct type, got …`
-    pub fn is_op_non_user_type(found: impl fmt::Debug, span: Span) -> Self {
+    pub fn is_op_non_user_type(found: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "`is` / `!is` can only test against a class or struct type, got {:?}",
+                "`is` / `!is` can only test against a class or struct type, got {}",
                 found
             ),
             span,

@@ -154,8 +154,9 @@ pub fn malloc(
     // Floats / strings / objects / null land here as hard errors
     // (legacy pass2_resolution::expr_malloc).
     if !count_hir.ty.is_integer() && !matches!(count_hir.ty, HirType::Unit) {
+        let found = ctx.pretty_type(&count_hir.ty);
         ctx.err(SemanticError::malloc_count_not_integer(
-            count_hir.ty.clone(),
+            &found,
             count_hir.span,
         ));
     }

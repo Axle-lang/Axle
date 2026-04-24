@@ -39,7 +39,7 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             if !block_terminates(&f.body) {
                 errors.push(SemanticError::missing_return(
                     &f.name,
-                    &f.return_type,
+                    &format!("{:?}", f.return_type),
                     f.span,
                 ));
             }
@@ -82,7 +82,11 @@ impl<'a> HirVisit for BoolConditionChecker<'a> {
 
 fn require_bool(expr: &HirExpr, ctx_name: &str, errors: &mut Vec<SemanticError>) {
     if !matches!(expr.ty, HirType::Bool) {
-        errors.push(SemanticError::non_bool_condition(ctx_name, &expr.ty, expr.span));
+        errors.push(SemanticError::non_bool_condition(
+            ctx_name,
+            &format!("{:?}", expr.ty),
+            expr.span,
+        ));
     }
 }
 

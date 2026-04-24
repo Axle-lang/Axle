@@ -15,24 +15,75 @@
 use crate::binary::module_to_binary;
 use crate::error::CodegenError;
 use crate::target::TargetSpec;
+use axle_hir::stdlib_metadata::StdlibMetadata;
 use inkwell::context::Context;
 use std::path::Path;
+
+/// Convenience helper for the repeated error-wrapping idiom.
+/// Audit §3.16.
+fn codegen_err_vec(message: impl Into<String>) -> Vec<CodegenError> {
+    vec![CodegenError::LlvmError { message: message.into() }]
+}
 
 /// Configuration for a single codegen run.
 #[derive(Debug, Clone)]
 pub struct Compiler {
     module_name: String,
     target: Option<TargetSpec>,
+    /// Optional override for `StdlibMetadata`. `None` = use
+    /// `StdlibMetadata::with_defaults()` (the historical behaviour
+    /// of every `compile_hir_to_module` call). Audit §3.16 /
+    /// BUG-CG-29: without this hook, every `Compiler`-routed build
+    /// consumed the default metadata; forks that override
+    /// `InternalRole::StringConcat` or ship custom stdlib modules
+    /// had to skip `Compiler` entirely.
+    stdlib_meta: Option<StdlibMetadata>,
 }
 
 impl Compiler {
     pub fn new(module_name: impl Into<String>) -> Self {
-        Self { module_name: module_name.into(), target: None }
+        Self {
+            module_name: module_name.into(),
+            target: None,
+            stdlib_meta: None,
+        }
     }
 
     pub fn with_target(mut self, target: TargetSpec) -> Self {
         self.target = Some(target);
         self
+    }
+
+    /// Override the `StdlibMetadata` used by codegen. Falls back to
+    /// `StdlibMetadata::with_defaults()` when unset. Audit §3.16.
+    pub fn with_stdlib(mut self, meta: StdlibMetadata) -> Self {
+        self.stdlib_meta = Some(meta);
+        self
+    }
+
+    /// Build the module through the explicit-metadata codegen entry
+    /// point so every `Compiler` path observes
+    /// [`Self::with_stdlib`]. Internal helper — factored out so the
+    /// four entry points below don't duplicate the branch.
+    fn compile_module<'ctx>(
+        &self,
+        hir: &axle_hir::HirProgram,
+        context: &'ctx Context,
+    ) -> Result<inkwell::module::Module<'ctx>, Vec<CodegenError>> {
+        let default_meta;
+        let meta = match &self.stdlib_meta {
+            Some(m) => m,
+            None => {
+                default_meta = StdlibMetadata::with_defaults();
+                &default_meta
+            }
+        };
+        crate::hir_codegen::compile_hir_to_module_with_meta(
+            hir,
+            context,
+            &self.module_name,
+            meta,
+        )
     }
 
     /// Resolve the effective target spec — the one set via
@@ -50,8 +101,7 @@ impl Compiler {
         hir: &axle_hir::HirProgram,
     ) -> Result<String, Vec<CodegenError>> {
         let context = Context::create();
-        let module =
-            crate::hir_codegen::compile_hir_to_module(hir, &context, &self.module_name)?;
+        let module = self.compile_module(hir, &context)?;
         // Tag the IR with the requested triple so downstream tools
         // (and humans reading the IR) see the real target.
         module.set_triple(&inkwell::targets::TargetTriple::create(
@@ -67,14 +117,10 @@ impl Compiler {
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
         let context = Context::create();
-        let module =
-            crate::hir_codegen::compile_hir_to_module(hir, &context, &self.module_name)?;
+        let module = self.compile_module(hir, &context)?;
         let target = self.effective_target();
-        module_to_binary(&context, &module, &target, output).map_err(|e| {
-            vec![CodegenError::LlvmError {
-                message: format!("Failed to emit binary: {}", e),
-            }]
-        })
+        module_to_binary(&context, &module, &target, output)
+            .map_err(|e| codegen_err_vec(format!("Failed to emit binary: {}", e)))
     }
 
     /// Compile an [`axle_hir::HirProgram`] straight to LLVM bitcode.
@@ -86,8 +132,7 @@ impl Compiler {
         hir: &axle_hir::HirProgram,
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
         let context = Context::create();
-        let module =
-            crate::hir_codegen::compile_hir_to_module(hir, &context, &self.module_name)?;
+        let module = self.compile_module(hir, &context)?;
         Ok(module.write_bitcode_to_memory().as_slice().to_vec())
     }
 
@@ -101,16 +146,12 @@ impl Compiler {
         if let Some(parent) = output.parent() {
             if !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent).map_err(|e| {
-                    vec![CodegenError::LlvmError {
-                        message: format!("failed to create {}: {}", parent.display(), e),
-                    }]
+                    codegen_err_vec(format!("failed to create {}: {}", parent.display(), e))
                 })?;
             }
         }
         std::fs::write(output, &bytes).map_err(|e| {
-            vec![CodegenError::LlvmError {
-                message: format!("failed to write {}: {}", output.display(), e),
-            }]
+            codegen_err_vec(format!("failed to write {}: {}", output.display(), e))
         })
     }
 
@@ -123,8 +164,7 @@ impl Compiler {
         stdlib_bitcode: &[u8],
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
         let context = Context::create();
-        let user_module =
-            crate::hir_codegen::compile_hir_to_module(user_hir, &context, &self.module_name)?;
+        let user_module = self.compile_module(user_hir, &context)?;
 
         let stdlib_mem = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(
             stdlib_bitcode,
@@ -132,18 +172,12 @@ impl Compiler {
         );
         let stdlib_module =
             inkwell::module::Module::parse_bitcode_from_buffer(&stdlib_mem, &context).map_err(
-                |e| {
-                    vec![CodegenError::LlvmError {
-                        message: format!("failed to parse stdlib bitcode: {}", e),
-                    }]
-                },
+                |e| codegen_err_vec(format!("failed to parse stdlib bitcode: {}", e)),
             )?;
 
-        user_module.link_in_module(stdlib_module).map_err(|e| {
-            vec![CodegenError::LlvmError {
-                message: format!("llvm-link failed: {}", e),
-            }]
-        })?;
+        user_module
+            .link_in_module(stdlib_module)
+            .map_err(|e| codegen_err_vec(format!("llvm-link failed: {}", e)))?;
 
         Ok(user_module.write_bitcode_to_memory().as_slice().to_vec())
     }
@@ -159,15 +193,9 @@ impl Compiler {
             let name = format!("merge-input-{}", idx);
             let buf = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(bc, &name);
             let module = inkwell::module::Module::parse_bitcode_from_buffer(&buf, &context)
-                .map_err(|e| {
-                    vec![CodegenError::LlvmError {
-                        message: format!("failed to parse {}: {}", name, e),
-                    }]
-                })?;
+                .map_err(|e| codegen_err_vec(format!("failed to parse {}: {}", name, e)))?;
             accumulator.link_in_module(module).map_err(|e| {
-                vec![CodegenError::LlvmError {
-                    message: format!("llvm-link of {} failed: {}", name, e),
-                }]
+                codegen_err_vec(format!("llvm-link of {} failed: {}", name, e))
             })?;
         }
         Ok(accumulator.write_bitcode_to_memory().as_slice().to_vec())

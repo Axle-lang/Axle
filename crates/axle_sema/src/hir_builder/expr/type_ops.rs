@@ -63,10 +63,8 @@ pub fn type_check(
     let against_id = match resolved {
         HirType::User(id) => id,
         other => {
-            ctx.err(crate::error::SemanticError::is_op_non_user_type(
-                other,
-                span,
-            ));
+            let found = ctx.pretty_type(&other);
+            ctx.err(crate::error::SemanticError::is_op_non_user_type(&found, span));
             return ctx.make_error(span, HirType::Bool);
         }
     };

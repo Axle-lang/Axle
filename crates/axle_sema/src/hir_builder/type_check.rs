@@ -57,8 +57,8 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
             );
             if !ok {
                 self.errors.push(SemanticError::return_expr_type_mismatch(
-                    self.expected,
-                    &e.ty,
+                    &format!("{:?}", self.expected),
+                    &format!("{:?}", e.ty),
                     e.span,
                 ));
             }

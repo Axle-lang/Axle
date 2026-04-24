@@ -18,18 +18,12 @@ pub fn check(
     // Both operands of `&&` / `||` must be boolean. Ported from
     // pass2_resolution::expr_binary_logic.
     if !matches!(lhs.ty, HirType::Bool) {
-        ctx.err(SemanticError::logic_non_bool(
-            "left",
-            lhs.ty.clone(),
-            lhs.span,
-        ));
+        let found = ctx.pretty_type(&lhs.ty);
+        ctx.err(SemanticError::logic_non_bool("left", &found, lhs.span));
     }
     if !matches!(rhs.ty, HirType::Bool) {
-        ctx.err(SemanticError::logic_non_bool(
-            "right",
-            rhs.ty.clone(),
-            rhs.span,
-        ));
+        let found = ctx.pretty_type(&rhs.ty);
+        ctx.err(SemanticError::logic_non_bool("right", &found, rhs.span));
     }
     ctx.make_expr(span, HirType::Bool, HirExprKind::LogicBinary(HirLogicBinary {
         op,

@@ -57,29 +57,32 @@ impl SpanIndex {
     /// Return the innermost HIR node whose span contains the
     /// `(source, byte_offset)` cursor position.
     ///
-    /// O(log n) in the number of indexed nodes. Returns `None` if
-    /// no node covers the cursor.
+    /// Walks the reverse range from the cursor back to the
+    /// beginning and returns the first entry whose span encloses
+    /// the offset. The BTreeMap is keyed by `(source, start)`, so
+    /// reverse iteration visits decreasing `start` — the first hit
+    /// is the one with the start closest to the cursor, which by
+    /// construction has the tightest span.
+    ///
+    /// Audit §3.17 / BUG-SEMA-28: the previous implementation
+    /// walked forwards through every entry with `start <= offset`
+    /// and tracked the current best — O(n) worst-case on a cursor
+    /// at the end of a large file. Returning at the first match
+    /// during reverse iteration is output-sensitive: it typically
+    /// visits O(1) entries, O(depth) for deeply nested scrutinees.
     pub fn smallest_enclosing(&self, source: SourceId, offset: u32) -> Option<HirNodeId> {
-        let mut best: Option<(u32, HirNodeId)> = None;
-        // BTreeMap's range iterator is forwards; walk from the
-        // lowest start key up to the cursor, keeping every entry
-        // whose `end > offset`. The last such entry has the tightest
-        // span because its start is closest to the cursor.
-        for (&(src, start), bucket) in self.entries.range(..=(source, offset)) {
+        for (&(src, start), bucket) in self.entries.range(..=(source, offset)).rev() {
             if src != source {
-                continue;
+                // Hit a different source — no further entries match.
+                break;
             }
             for entry in bucket {
-                if entry.end > offset && start <= offset {
-                    let span_len = entry.end - start;
-                    match best {
-                        Some((best_len, _)) if best_len <= span_len => {}
-                        _ => best = Some((span_len, entry.node)),
-                    }
+                if start <= offset && entry.end > offset {
+                    return Some(entry.node);
                 }
             }
         }
-        best.map(|(_, id)| id)
+        None
     }
 
     /// Number of recorded entries — useful for tests and metrics.

@@ -27,11 +27,9 @@ pub fn array_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> 
     // literals can sit alongside typed int slots).
     for e in hir_elems.iter().skip(1) {
         if !ctx.is_assignable_in(&e.ty, &elem_ty, AssignContext::MatchArm) {
-            ctx.err(SemanticError::array_heterogeneous(
-                elem_ty.clone(),
-                e.ty.clone(),
-                e.span,
-            ));
+            let first = ctx.pretty_type(&elem_ty);
+            let found = ctx.pretty_type(&e.ty);
+            ctx.err(SemanticError::array_heterogeneous(&first, &found, e.span));
         }
     }
     let ty = HirType::Array {
