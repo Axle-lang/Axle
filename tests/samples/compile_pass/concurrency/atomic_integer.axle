@@ -4,7 +4,7 @@
 // `__axle_stdlib_concurrent_AtomicInteger_new(7)` which returns an
 // i32 registry handle. Method calls pass that handle as the first
 // argument to the corresponding `#[axle_native]` Rust impls.
-import { AtomicInteger } from "std/concurrent";
+use std::concurrent::AtomicInteger;
 
 fn main() : i32 {
     let ai : AtomicInteger = new AtomicInteger(7);

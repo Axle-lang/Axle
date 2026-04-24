@@ -1,4 +1,4 @@
-import { println } from "std/io";
+use std::io::println;
 
 fn main() : void {
     let result : i32 = 42;

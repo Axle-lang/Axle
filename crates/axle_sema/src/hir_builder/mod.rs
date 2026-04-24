@@ -178,8 +178,8 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
     }
 }
 
-/// Pre-pass: walk every `import` and synthesise the stdlib type /
-/// free-function signatures the user referenced.
+/// Pre-pass: walk every `import` / `use` directive and synthesise
+/// the stdlib type / free-function signatures the user referenced.
 ///
 /// Runs **before** `passes::preregister_ids` so the stdlib ids
 /// occupy `program.functions[0..N]`; user ids reserved later start
@@ -188,13 +188,51 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
 /// moved the three `preregister_*` / `lower_declarations` passes
 /// into `passes.rs`; this synthesis step stays here because it
 /// isn't visitor-based.
+///
+/// Both the legacy `import { X } from "std/io";` and the new
+/// `use std::io::X;` shapes (audit
+/// `AXLE_IMPORTS_MIGRATION_ROADMAP.md`) route through
+/// [`stdlib_class::synthesize`] by leaf name — the module path is
+/// not consulted, so both syntaxes are equivalent at this stage.
 fn synthesize_imports(ctx: &mut SemaCtx, ast: &Program) {
     for decl in &ast.declarations {
-        let DeclarationKind::Import(imp) = &decl.kind else {
-            continue;
-        };
-        for item in &imp.items {
-            stdlib_class::synthesize(ctx, &item.name, decl.span);
+        match &decl.kind {
+            DeclarationKind::Import(imp) => {
+                for item in &imp.items {
+                    stdlib_class::synthesize(ctx, &item.name, decl.span);
+                }
+            }
+            DeclarationKind::Use(u) => {
+                walk_use_tree(&u.tree, decl.span, &mut |name, span| {
+                    stdlib_class::synthesize(ctx, name, span);
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Walk a [`axle_ast::UseTree`] and invoke `f(leaf_name, span)` for
+/// every leaf the user brought into scope. Module-only bindings
+/// (`use std::io;` — the `io` tail would map to a module at sema
+/// time but no symbol) invoke `f` with the segment name too; today
+/// the stdlib metadata lookup accepts either shape so a module name
+/// that isn't a known symbol is harmlessly a no-op.
+fn walk_use_tree(
+    tree: &axle_ast::declaration::UseTree,
+    span: axle_common::Span,
+    f: &mut dyn FnMut(&str, axle_common::Span),
+) {
+    use axle_ast::declaration::{UseItem, UseTree};
+    match tree {
+        UseTree::Leaf { name, .. } => f(name, span),
+        UseTree::Group(items) => {
+            for item in items {
+                match item {
+                    UseItem::Leaf { name, .. } => f(name, span),
+                    UseItem::Nested { tree, .. } => walk_use_tree(tree, span, f),
+                }
+            }
         }
     }
 }

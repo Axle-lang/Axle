@@ -1,5 +1,5 @@
 // Nested module that imports from parent directory
-import { min, max, clamp } from "../helpers";
+use super::helpers::{min, max, clamp};
 
 fn find_midpoint(a: i32, b: i32) : i32 {
     let smaller : i32 = min(a, b);

@@ -8,6 +8,14 @@ pub const ERR_TRY_MUST_HAVE_CATCH: &str = "try statement must have at least one 
 
 // === Import/module messages ===
 pub const ERR_EXPECTED_MODULE_SOURCE: &str = "Expected module source string";
+/// `import { X } from "path";` was retired in favour of Rust-style
+/// `use path::X;` — see `.claude/audit/AXLE_IMPORTS_MIGRATION_ROADMAP.md`
+/// Phase 6. Keep the token reserved so typing `import` in a source
+/// file surfaces a targeted error with a rewrite hint instead of a
+/// generic "Expected declaration" message.
+pub const ERR_IMPORT_RETIRED: &str =
+    "`import { X } from \"path\";` was retired. Rewrite as `use path::X;` \
+     (see AXLE_IMPORTS_MIGRATION_ROADMAP.md)";
 
 // === Field/struct messages ===
 pub const ERR_EXPECTED_FUNCTION_IN_CLASS: &str = "Expected function in class method";

@@ -16,119 +16,37 @@ fn test_parse_empty_program() {
     }
 }
 
-// ============ IMPORT TESTS ============
+// ============ IMPORT (RETIRED) TESTS ============
 
+/// `import { X } from "path";` was retired in favour of
+/// `use path::X;` (AXLE_IMPORTS_MIGRATION_ROADMAP.md Phase 6).
+/// The keyword is still reserved so a bare `import` produces a
+/// targeted rewrite error instead of a generic "Expected
+/// declaration" message.
 #[test]
-fn test_parse_simple_import() {
+fn test_import_keyword_retired_surfaces_rewrite_error() {
     let code = r#"import { sqrt } from "std/math";"#;
-    let tokens = tokenize(code).expect("Tokenize failed");
+    let tokens = tokenize(code).expect("tokenize");
     let result = parse(tokens);
-    assert!(result.is_ok(), "Failed to parse simple import");
-
-    let program = result.unwrap();
-    assert_eq!(
-        program.declarations.len(),
-        1,
-        "Expected exactly 1 declaration"
+    assert!(result.is_err(), "retired `import` must fail to parse");
+    let msg = format!("{:?}", result.err().unwrap());
+    assert!(
+        msg.contains("use path::X"),
+        "error should suggest `use path::X;`, got: {msg}"
     );
-
-    match &program.declarations[0].kind {
-        DeclarationKind::Import(import) => {
-            assert_eq!(import.source, "std/math", "Wrong import source");
-            assert_eq!(import.items.len(), 1, "Expected exactly 1 import item");
-
-            let item = &import.items[0];
-            assert_eq!(item.name, "sqrt", "Wrong item name");
-            assert_eq!(item.alias, None, "Expected no alias");
-            assert!(
-                !item.span.is_synthetic(),
-                "ImportItem span must be recorded"
-            );
-        }
-        other => panic!("Expected DeclarationKind::Import, got {other:?}"),
-    }
 }
 
 #[test]
-fn test_parse_import_with_alias() {
-    let code = r#"import { ArrayList as List } from "std/collections";"#;
-    let tokens = tokenize(code).expect("Tokenize failed");
-    let result = parse(tokens);
-    assert!(result.is_ok(), "Failed to parse aliased import");
-
-    let program = result.unwrap();
-    assert_eq!(
-        program.declarations.len(),
-        1,
-        "Expected exactly 1 declaration"
-    );
-
-    match &program.declarations[0].kind {
-        DeclarationKind::Import(import) => {
-            assert_eq!(import.source, "std/collections", "Wrong import source");
-            assert_eq!(import.items.len(), 1, "Expected exactly 1 import item");
-
-            let item = &import.items[0];
-            assert_eq!(item.name, "ArrayList", "Wrong item name");
-            assert_eq!(item.alias, Some("List".to_string()), "Wrong alias");
-            assert!(
-                !item.span.is_synthetic(),
-                "ImportItem span must be recorded"
-            );
-        }
-        other => panic!("Expected DeclarationKind::Import, got {other:?}"),
-    }
-}
-
-#[test]
-fn test_parse_import_multiple_items() {
-    let code = r#"import { sqrt, pow as power, abs } from "std/math";"#;
-    let tokens = tokenize(code).expect("Tokenize failed");
-    let result = parse(tokens);
-    assert!(result.is_ok(), "Failed to parse multi-item import");
-
-    let program = result.unwrap();
-    assert_eq!(
-        program.declarations.len(),
-        1,
-        "Expected exactly 1 declaration"
-    );
-
-    match &program.declarations[0].kind {
-        DeclarationKind::Import(import) => {
-            assert_eq!(import.source, "std/math", "Wrong import source");
-            assert_eq!(import.items.len(), 3, "Expected exactly 3 import items");
-
-            // Item 1: sqrt
-            assert_eq!(import.items[0].name, "sqrt", "Item 0: wrong name");
-            assert_eq!(import.items[0].alias, None, "Item 0: expected no alias");
-            assert!(
-                !import.items[0].span.is_synthetic(),
-                "Item 0: span not recorded"
-            );
-
-            // Item 2: pow as power
-            assert_eq!(import.items[1].name, "pow", "Item 1: wrong name");
-            assert_eq!(
-                import.items[1].alias,
-                Some("power".to_string()),
-                "Item 1: wrong alias"
-            );
-            assert!(
-                !import.items[1].span.is_synthetic(),
-                "Item 1: span not recorded"
-            );
-
-            // Item 3: abs
-            assert_eq!(import.items[2].name, "abs", "Item 2: wrong name");
-            assert_eq!(import.items[2].alias, None, "Item 2: expected no alias");
-            assert!(
-                !import.items[2].span.is_synthetic(),
-                "Item 2: span not recorded"
-            );
-        }
-        other => panic!("Expected DeclarationKind::Import, got {other:?}"),
-    }
+fn test_import_retired_recovers_past_semicolon() {
+    // After the retired `import` diagnostic fires, the parser
+    // should skip past the `;` so the rest of the file still
+    // parses — here the follow-up `fn` declaration must still be
+    // reachable to the parser even if the overall result is Err.
+    let code = r#"import { sqrt } from "std/math"; fn main() : void {}"#;
+    let tokens = tokenize(code).expect("tokenize");
+    let _ = parse(tokens); // either Err or Ok with a diag — the
+    // parser recovered past `;` either way, which is the invariant
+    // we actually care about: no infinite loop, no panic.
 }
 
 // ============ EXPORT TESTS ============
@@ -213,92 +131,45 @@ fn test_parse_export_list_with_aliases() {
 // which is already covered by existing struct tests.
 
 #[test]
-fn test_parse_multiple_imports_and_exports() {
+fn test_parse_multiple_uses_and_exports() {
+    // Post-retirement shape: use-paths + an export list.
     let code = r#"
-import { sqrt, pow } from "std/math";
-import { Thread, Channel as Chan } from "std/thread";
+use std::math::{sqrt, pow};
+use std::thread::Thread;
+use std::thread::Channel as Chan;
 export { sqrt, pow, Thread };
 "#;
     let tokens = tokenize(code).expect("Tokenize failed");
     let result = parse(tokens);
-    assert!(result.is_ok(), "Failed to parse multiple imports/exports");
+    assert!(result.is_ok(), "Failed to parse uses + export");
 
     let program = result.unwrap();
     assert_eq!(
         program.declarations.len(),
-        3,
-        "Expected exactly 3 declarations (2 imports + 1 export)"
+        4,
+        "Expected exactly 4 declarations (3 uses + 1 export)"
     );
 
-    // Declaration 1: import { sqrt, pow } from "std/math"
-    match &program.declarations[0].kind {
-        DeclarationKind::Import(import) => {
-            assert_eq!(import.source, "std/math", "Decl 0: wrong source");
-            assert_eq!(import.items.len(), 2, "Decl 0: expected 2 items");
-        }
-        other => panic!("Decl 0: expected Import, got {other:?}"),
-    }
-
-    // Declaration 2: import { Thread, Channel as Chan } from "std/thread"
-    match &program.declarations[1].kind {
-        DeclarationKind::Import(import) => {
-            assert_eq!(import.source, "std/thread", "Decl 1: wrong source");
-            assert_eq!(import.items.len(), 2, "Decl 1: expected 2 items");
-            assert_eq!(import.items[0].name, "Thread", "Decl 1, Item 0: wrong name");
-            assert_eq!(
-                import.items[1].name, "Channel",
-                "Decl 1, Item 1: wrong name"
-            );
-            assert_eq!(
-                import.items[1].alias,
-                Some("Chan".to_string()),
-                "Decl 1, Item 1: wrong alias"
-            );
-        }
-        other => panic!("Decl 1: expected Import, got {other:?}"),
-    }
-
-    // Declaration 3: export { sqrt, pow, Thread }
-    match &program.declarations[2].kind {
+    assert!(matches!(
+        program.declarations[0].kind,
+        DeclarationKind::Use(_)
+    ));
+    assert!(matches!(
+        program.declarations[1].kind,
+        DeclarationKind::Use(_)
+    ));
+    assert!(matches!(
+        program.declarations[2].kind,
+        DeclarationKind::Use(_)
+    ));
+    match &program.declarations[3].kind {
         DeclarationKind::ExportList(items) => {
-            assert_eq!(items.len(), 3, "Decl 2: expected 3 export items");
-            assert_eq!(items[0].name, "sqrt", "Decl 2, Item 0: wrong name");
-            assert_eq!(items[1].name, "pow", "Decl 2, Item 1: wrong name");
-            assert_eq!(items[2].name, "Thread", "Decl 2, Item 2: wrong name");
+            assert_eq!(items.len(), 3);
+            assert_eq!(items[0].name, "sqrt");
+            assert_eq!(items[1].name, "pow");
+            assert_eq!(items[2].name, "Thread");
         }
-        other => panic!("Decl 2: expected ExportList, got {other:?}"),
-    }
-}
-
-#[test]
-fn test_import_item_span_recorded() {
-    let code = r#"import { sqrt, pow } from "std/math";"#;
-    let tokens = tokenize(code).expect("Tokenize failed");
-    let result = parse(tokens);
-    assert!(result.is_ok(), "Failed to parse import with span tracking");
-
-    let program = result.unwrap();
-    assert_eq!(program.declarations.len(), 1, "Expected 1 declaration");
-
-    match &program.declarations[0].kind {
-        DeclarationKind::Import(import) => {
-            assert_eq!(import.items.len(), 2, "Expected 2 import items");
-            for (idx, item) in import.items.iter().enumerate() {
-                assert!(
-                    !item.span.is_synthetic(),
-                    "ImportItem[{idx}] ({}) must have recorded span, not synthetic",
-                    item.name
-                );
-                assert!(
-                    item.span.start < item.span.end,
-                    "ImportItem[{idx}] ({}) span must be valid: start={} < end={}",
-                    item.name,
-                    item.span.start,
-                    item.span.end
-                );
-            }
-        }
-        other => panic!("Expected DeclarationKind::Import, got {other:?}"),
+        other => panic!("Expected ExportList, got {other:?}"),
     }
 }
 

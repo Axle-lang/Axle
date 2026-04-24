@@ -1,10 +1,14 @@
-//! Import and export declaration parsing.
+//! Export declaration parsing. `import` was retired in favour of
+//! Rust-style `use` in
+//! `.claude/audit/AXLE_IMPORTS_MIGRATION_ROADMAP.md` Phase 6 — the
+//! keyword is kept reserved so bare occurrences in source surface a
+//! targeted rewrite message via [`parse_import_retired`].
 
 use crate::error::ParseError;
-use crate::messages::ERR_EXPECTED_MODULE_SOURCE;
+use crate::messages::ERR_IMPORT_RETIRED;
 use crate::parser::Parser;
 use axle_ast::Token;
-use axle_ast::{DeclarationKind, ExportItem, ImportDecl, ImportItem};
+use axle_ast::{DeclarationKind, ExportItem};
 
 impl Parser {
     /// Parse a comma-separated list of `{ name [as alias], ... }` items.
@@ -33,28 +37,17 @@ impl Parser {
         Ok(items)
     }
 
-    /// Parse import declaration
-    pub(crate) fn parse_import(&mut self) -> Result<DeclarationKind, ParseError> {
-        self.expect(Token::Import)?;
-
-        let items = self
-            .parse_named_alias_list()?
-            .into_iter()
-            .map(|(name, alias, span)| ImportItem { name, alias, span })
-            .collect();
-
-        self.expect(Token::From)?;
-        let source = if let Token::StringLiteral(s) = self.peek() {
-            let s = s.clone();
+    /// Report the retired `import` keyword as a parser error. The
+    /// body is never lowered — we only skip past the declaration to
+    /// keep recovery useful.
+    pub(crate) fn parse_import_retired(&mut self) -> Result<DeclarationKind, ParseError> {
+        let err = self.error(ERR_IMPORT_RETIRED);
+        // Best-effort skip: consume until we find a `;` so the rest
+        // of the file still produces useful diagnostics.
+        while !self.is_at_end() && !self.match_token(&Token::Semicolon) {
             self.advance();
-            s
-        } else {
-            return Err(self.error(ERR_EXPECTED_MODULE_SOURCE));
-        };
-
-        self.expect(Token::Semicolon)?;
-
-        Ok(DeclarationKind::Import(ImportDecl { items, source }))
+        }
+        Err(err)
     }
 
     /// Parse export list: export { X, Y as Z };

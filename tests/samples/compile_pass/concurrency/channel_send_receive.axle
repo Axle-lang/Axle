@@ -2,7 +2,7 @@
 // Cross-thread message passing through an UnboundedChannel.
 // - Producer sends 123 into the channel.
 // - Main thread receives it and returns the value as exit code.
-import { UnboundedChannel } from "std/concurrent";
+use std::concurrent::UnboundedChannel;
 
 fn producer(ch: UnboundedChannel) : void {
     ch.send(123);

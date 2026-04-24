@@ -220,42 +220,42 @@ fn compile_fail_samples_fail_as_expected() {
     );
 }
 
-// ========== STDLIB IMPORT TESTS ==========
+// ========== STDLIB USE TESTS ==========
 
 #[test]
-fn stdlib_import_file() {
+fn stdlib_use_file() {
     let source = r#"
-import { File } from "std/io";
+use std::io::File;
 
 void main() {
 }
 "#;
     assert!(
-        run_check_pipeline(source, "stdlib_import_file.axle").is_ok(),
-        "stdlib File import should pass semantic analysis"
+        run_check_pipeline(source, "stdlib_use_file.axle").is_ok(),
+        "stdlib File `use` should pass semantic analysis"
     );
 }
 
 #[test]
-fn stdlib_import_atomic_integer() {
+fn stdlib_use_atomic_integer() {
     let source = r#"
-import { AtomicInteger } from "std/concurrent";
+use std::concurrent::AtomicInteger;
 
 void main() {
 }
 "#;
     assert!(
-        run_check_pipeline(source, "stdlib_import_atomic.axle").is_ok(),
-        "stdlib AtomicInteger import should pass semantic analysis"
+        run_check_pipeline(source, "stdlib_use_atomic.axle").is_ok(),
+        "stdlib AtomicInteger `use` should pass semantic analysis"
     );
 }
 
 #[test]
-fn stdlib_multiple_imports() {
+fn stdlib_multiple_uses() {
     let source = r#"
-import { File } from "std/io";
-import { HttpClient } from "std/net";
-import { AtomicInteger } from "std/concurrent";
+use std::io::File;
+use std::net::HttpClient;
+use std::concurrent::AtomicInteger;
 
 void helper() {
 }
@@ -265,7 +265,7 @@ void main() {
 }
 "#;
     assert!(
-        run_check_pipeline(source, "stdlib_multiple_imports.axle").is_ok(),
-        "multiple stdlib imports should pass semantic analysis"
+        run_check_pipeline(source, "stdlib_multiple_uses.axle").is_ok(),
+        "multiple stdlib `use` directives should pass semantic analysis"
     );
 }

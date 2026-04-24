@@ -82,6 +82,30 @@ fn push_type(ctx: &mut SemaCtx, def: HirTypeDef) {
     ctx.program.types.push((expected_id, def));
 }
 
+/// Flatten a `UseTree` into `(alias_in_scope, original_name)` pairs.
+/// The path prefix is ignored — stdlib metadata lookup is
+/// module-path-agnostic, matching the legacy `import` behaviour.
+fn collect_use_bindings(tree: &axle_ast::declaration::UseTree, out: &mut Vec<(String, String)>) {
+    use axle_ast::declaration::{UseItem, UseTree};
+    match tree {
+        UseTree::Leaf { name, alias, .. } => {
+            let local = alias.clone().unwrap_or_else(|| name.clone());
+            out.push((local, name.clone()));
+        }
+        UseTree::Group(items) => {
+            for item in items {
+                match item {
+                    UseItem::Leaf { name, alias, .. } => {
+                        let local = alias.clone().unwrap_or_else(|| name.clone());
+                        out.push((local, name.clone()));
+                    }
+                    UseItem::Nested { tree, .. } => collect_use_bindings(tree, out),
+                }
+            }
+        }
+    }
+}
+
 // ── Pass 2: SignatureVisitor ──────────────────────────────────────────────
 
 struct SignatureVisitor;
@@ -400,6 +424,44 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             // user function resolve to the wrong id. The
             // `synthesize_pending_imports` post-pass runs it once
             // the register pass has finished.
+        }
+    }
+
+    fn on_use(
+        &mut self,
+        ctx: &mut SemaCtx,
+        _decl: &axle_ast::Declaration,
+        u: &axle_ast::declaration::UseDecl,
+        span: Span,
+    ) {
+        // Flatten the UseTree into `(alias_in_scope, original_name)`
+        // pairs, then run the same alias-collision / dedup logic as
+        // `on_import`. Audit `AXLE_IMPORTS_MIGRATION_ROADMAP.md` §3.
+        let mut bindings: Vec<(String, String)> = Vec::new();
+        collect_use_bindings(&u.tree, &mut bindings);
+        for (alias, orig) in bindings {
+            let is_stdlib_synth = ctx.stdlib_meta.find_class_any_module(&orig).is_some()
+                || ctx
+                    .stdlib_meta
+                    .modules
+                    .iter()
+                    .any(|m| m.hir.functions.iter().any(|f| f.name == orig));
+            if !is_stdlib_synth
+                && (ctx.naming.functions_by_name.contains_key(&alias)
+                    || ctx.naming.types_by_name.contains_key(&alias))
+            {
+                ctx.err(SemanticError::duplicate_declaration(&alias, span));
+                continue;
+            }
+            if let Some(existing) = ctx.naming.imports_by_name.get(&alias) {
+                if existing != &orig {
+                    ctx.err(SemanticError::duplicate_declaration(&alias, span));
+                }
+                continue;
+            }
+            ctx.naming
+                .imports_by_name
+                .insert(alias.clone(), orig.clone());
         }
     }
 

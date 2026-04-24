@@ -1054,7 +1054,7 @@ use super::analyze_code;
     fn test_stdlib_import_basic() {
         // Test importing from stdlib (should parse and analyze correctly)
         let result = analyze_code(
-            "import { println } from \"std/io\"; \
+            "use std::io::println; \
              fn main() : void { println(\"test\"); }"
         );
         assert!(result.is_ok());
@@ -1064,7 +1064,7 @@ use super::analyze_code;
     fn test_stdlib_import_multiple_items() {
         // Test importing multiple items from stdlib
         let result = analyze_code(
-            "import { println, print } from \"std/io\"; \
+            "use std::io::{println, print}; \
              fn main() : void { println(\"test\"); print(\"hello\"); }"
         );
         assert!(result.is_ok());
@@ -1074,7 +1074,7 @@ use super::analyze_code;
     fn test_stdlib_import_with_alias() {
         // Test importing with alias
         let result = analyze_code(
-            "import { println as print } from \"std/io\"; \
+            "use std::io::println as print; \
              fn main() : void { print(\"test\"); }"
         );
         assert!(result.is_ok());
@@ -1084,7 +1084,7 @@ use super::analyze_code;
     fn test_stdlib_import_multiple_with_aliases() {
         // Test importing multiple items with mixed aliases
         let result = analyze_code(
-            "import { println as print, print as p } from \"std/io\"; \
+            "use std::io::{println as print, print as p}; \
              fn main() : void { print(\"test\"); p(\"hello\"); }"
         );
         assert!(result.is_ok());
@@ -1094,8 +1094,8 @@ use super::analyze_code;
     fn test_import_multiple_modules() {
         // Test importing from multiple stdlib modules
         let result = analyze_code(
-            "import { println } from \"std/io\"; \
-             import { exit } from \"std/system\"; \
+            "use std::io::println; \
+             use std::system::exit; \
              fn main() : void { println(\"test\"); exit(0); }"
         );
         assert!(result.is_ok());
@@ -1106,7 +1106,7 @@ use super::analyze_code;
         // Test parsing local imports (resolution not yet implemented)
         // This should at least parse without error
         let result = analyze_code(
-            "import { add } from \"./lib\"; \
+            "use lib::add; \
              fn main() : void { let x : i32 = add(1, 2); }"
         );
         // Should parse successfully even if import is opaque
@@ -1117,7 +1117,7 @@ use super::analyze_code;
     fn test_import_with_underscore_rename() {
         // Test importing and immediately using with alias
         let result = analyze_code(
-            "import { println as log } from \"std/io\"; \
+            "use std::io::println as log; \
              fn main() : void { log(\"debug message\"); }"
         );
         assert!(result.is_ok());
@@ -1127,7 +1127,7 @@ use super::analyze_code;
     fn test_import_and_function_definition() {
         // Test mixing imports with function definitions
         let result = analyze_code(
-            "import { println } from \"std/io\"; \
+            "use std::io::println; \
              fn greet(name : string) : void { \
                println(\"Hello\"); \
              } \
@@ -1166,7 +1166,7 @@ use super::analyze_code;
     fn test_import_nonexistent_stdlib_module() {
         // Importing from a non-existent stdlib module
         let result = analyze_code(
-            "import { something } from \"std/nonexistent\"; \
+            "use std::nonexistent::something; \
              fn main() : void { something(); }"
         );
         // This should succeed as opaque import (link-time resolution)
@@ -1177,7 +1177,7 @@ use super::analyze_code;
     fn test_import_undefined_symbol_from_stdlib() {
         // Importing a symbol that doesn't exist in the module
         let result = analyze_code(
-            "import { nonexistent } from \"std/io\"; \
+            "use std::io::nonexistent; \
              fn main() : void { nonexistent(); }"
         );
         // This should succeed as opaque import (not verified at sema time for non-stdlib)
@@ -1188,7 +1188,7 @@ use super::analyze_code;
     fn test_import_with_variadic_function() {
         // Test that variadic functions work with imports
         let result = analyze_code(
-            "import { println } from \"std/io\"; \
+            "use std::io::println; \
              fn main() : void { \
                println(\"one\"); \
                println(\"one\", \"two\"); \
@@ -1202,7 +1202,7 @@ use super::analyze_code;
     fn test_import_and_type_checking() {
         // Test that type checking works with imported functions
         let result = analyze_code(
-            "import { exit } from \"std/system\"; \
+            "use std::system::exit; \
              fn main() : void { \
                exit(0); \
              }"
@@ -1214,7 +1214,7 @@ use super::analyze_code;
     fn test_import_wrong_argument_count() {
         // Test that argument count checking works for imported functions
         let result = analyze_code(
-            "import { exit } from \"std/system\"; \
+            "use std::system::exit; \
              fn main() : void { \
                exit(0, 1); \
              }"
@@ -1227,7 +1227,7 @@ use super::analyze_code;
     fn test_import_wrong_argument_type() {
         // Test that type checking works for imported function arguments
         let result = analyze_code(
-            "import { exit } from \"std/system\"; \
+            "use std::system::exit; \
              fn main() : void { \
                exit(\"string\"); \
              }"
@@ -1240,8 +1240,8 @@ use super::analyze_code;
     fn test_multiple_imports_same_module() {
         // Test importing from the same module multiple times
         let result = analyze_code(
-            "import { println } from \"std/io\"; \
-             import { print } from \"std/io\"; \
+            "use std::io::println; \
+             use std::io::print; \
              fn main() : void { \
                println(\"test\"); \
                print(\"hello\"); \
@@ -1254,8 +1254,8 @@ use super::analyze_code;
     fn test_import_duplicate_symbol() {
         // Test importing the same symbol twice (duplicate imports are silently skipped for builtins)
         let result = analyze_code(
-            "import { println } from \"std/io\"; \
-             import { println } from \"std/io\"; \
+            "use std::io::println; \
+             use std::io::println; \
              fn main() : void { println(\"test\"); }"
         );
         // Duplicate imports of builtins are silently skipped
@@ -1267,7 +1267,7 @@ use super::analyze_code;
         // Test importing with an alias that collides with existing symbol
         let result = analyze_code(
             "fn println(x : i32) : void { } \
-             import { print as println } from \"std/io\"; \
+             use std::io::print as println; \
              fn main() : void { println(\"test\"); }"
         );
         // Aliasing to an existing function name should fail

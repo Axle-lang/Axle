@@ -16,7 +16,7 @@
 use super::ctx::SemaCtx;
 use axle_ast::declaration::{
     ClassDecl, EnumDecl, FunctionDecl, ImplBlockDecl, ImportDecl, InterfaceDecl, StructDecl,
-    TypeAliasDecl, VariableDecl,
+    TypeAliasDecl, UseDecl, VariableDecl,
 };
 use axle_ast::{Declaration, DeclarationKind, Program};
 use axle_common::Span;
@@ -55,6 +55,7 @@ pub(super) trait DeclarationVisitor {
     }
     fn on_import(&mut self, _ctx: &mut SemaCtx, _decl: &Declaration, _i: &ImportDecl, _span: Span) {
     }
+    fn on_use(&mut self, _ctx: &mut SemaCtx, _decl: &Declaration, _u: &UseDecl, _span: Span) {}
     fn on_variable(
         &mut self,
         _ctx: &mut SemaCtx,
@@ -89,11 +90,7 @@ pub(super) fn walk_declarations<V: DeclarationVisitor>(
             DeclarationKind::Variable(v) => visitor.on_variable(ctx, decl, v, decl.span),
             // Exported names don't introduce new ids at HIR level.
             DeclarationKind::ExportList(_) => {}
-            // `use` is parsed but not yet consumed by sema — the
-            // migration stays behind the legacy `import` path until
-            // a follow-up phase wires `on_use` into each visitor
-            // (AXLE_IMPORTS_MIGRATION_ROADMAP.md Phase 3).
-            DeclarationKind::Use(_) => {}
+            DeclarationKind::Use(u) => visitor.on_use(ctx, decl, u, decl.span),
         }
     }
 }

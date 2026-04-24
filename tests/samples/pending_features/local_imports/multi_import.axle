@@ -1,10 +1,5 @@
 // Test: Multiple imports with mixed aliases
-import {
-    min,
-    max as maximum,
-    clamp,
-    swap as exchange
-} from "./helpers";
+use helpers::{min, max as maximum, clamp, swap as exchange};
 
 fn main() : void {
     let x : i32 = 10;

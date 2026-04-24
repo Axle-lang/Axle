@@ -167,19 +167,14 @@ fn dot_separator_is_parse_error() {
 }
 
 #[test]
-fn import_and_use_coexist() {
-    // Both directives should parse in the same file during the
-    // migration window — neither is retired yet.
-    let code = r#"
-        import { println } from "std/io";
-        use std::system::exit;
-    "#;
-    let tokens = tokenize(code).expect("tokenize");
-    let program = parse(tokens).expect("parse");
-    assert_eq!(program.declarations.len(), 2);
-    assert!(matches!(
-        program.declarations[0].kind,
-        DeclarationKind::Import(_)
-    ));
-    assert!(matches!(program.declarations[1].kind, DeclarationKind::Use(_)));
+fn legacy_import_is_rejected_with_rewrite_hint() {
+    // After Phase 6 of the migration `import` is retired — parsing
+    // must fail and the message must suggest the `use` rewrite.
+    let tokens = tokenize(r#"import { println } from "std/io";"#).expect("tokenize");
+    let err = parse(tokens).expect_err("retired `import` must fail");
+    let msg = format!("{:?}", err);
+    assert!(
+        msg.contains("use path::X"),
+        "error should point to `use path::X;`, got: {msg}"
+    );
 }

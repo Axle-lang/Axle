@@ -147,8 +147,10 @@ impl Parser {
                 self.parse_impl_block()?
             }
             Token::Import => {
+                // Retired — produces a targeted rewrite error.
+                // Audit §6.2 Option (retire with guidance).
                 self.deny_async(is_async, "import")?;
-                self.parse_import()?
+                self.parse_import_retired()?
             }
             Token::Use => {
                 self.deny_async(is_async, "use")?;
