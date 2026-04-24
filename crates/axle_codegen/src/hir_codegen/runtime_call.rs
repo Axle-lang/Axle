@@ -3,15 +3,10 @@
 //! then invoke it" pattern shared by `misc::{refcount_inc,
 //! refcount_dec, free_stmt, throw_stmt, synchronized_stmt}`.
 //!
-//! Audit v5 §16.4 / §18.2. Replaces five ad-hoc copies of the same
-//! match-and-declare boilerplate with a single builder whose entry
-//! points read as one expression per site.
-//!
-//! The builder is intentionally narrow: every existing runtime
-//! primitive takes one pointer argument and returns either nothing
-//! (`void`) or an `i32` / `ptr`. More exotic signatures can be
-//! handled by `HirCodegen::declare_runtime_fn` directly — the
-//! wrapper is only worth it for the recurring shape.
+//! Intentionally narrow: every runtime primitive modelled here
+//! takes one pointer argument and returns either nothing (`void`)
+//! or an `i32` / `ptr`. More exotic signatures should call
+//! `HirCodegen::declare_runtime_fn` directly.
 
 use super::HirCodegen;
 use crate::error::CodegenError;

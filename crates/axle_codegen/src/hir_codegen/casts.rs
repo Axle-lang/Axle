@@ -71,14 +71,11 @@ pub(super) fn lower<'ctx, 'hir>(
         // child's LLVM struct layout is a prefix of the parent's, so
         // the pointer is already a valid parent pointer.
         CastKind::Upcast => v,
-        // Downcast (parent → child) needs a runtime type check. The
-        // old lowering emitted a no-op, which is a safety hole: reading
-        // child fields through the parent pointer lands at offsets that
-        // don't exist in the parent layout and returns arbitrary memory.
-        // Until RTTI lowering lands (audit §2.6 Option B — add a TypeId
-        // tag slot per object + emit a tag-equality check + ClassCastException
-        // throw), refuse the cast at codegen time so user programs don't
-        // silently return garbage. Audit §2.6 BUG-CG-28.
+        // Downcast (parent → child) needs a runtime type check.
+        // Until RTTI lowering lands (TypeId tag slot per object +
+        // tag-equality check + ClassCastException throw), refuse
+        // the cast at codegen time so user programs don't silently
+        // return garbage through a mismatched layout.
         CastKind::Downcast => return Err(unsupported(msg::DOWNCAST_NEEDS_RTTI)),
     };
     Ok(out)
@@ -94,9 +91,9 @@ mod tests {
     };
     use inkwell::context::Context;
 
-    /// Audit §2.6 BUG-CG-28: `CastKind::Downcast` must refuse to
-    /// lower. Sema's classifier today maps User→User to Reinterpret
-    /// (so this path isn't reachable from Axle source yet), but the
+    /// `CastKind::Downcast` must refuse to lower. Sema's classifier
+    /// today maps User→User to Reinterpret (so this path isn't
+    /// reachable from Axle source yet), but the
     /// HIR variant exists with the documented "runtime check required"
     /// contract. If sema ever starts emitting `Downcast` directly, we
     /// want codegen to fail loudly rather than emit a no-op. Keep the

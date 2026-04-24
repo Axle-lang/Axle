@@ -16,14 +16,10 @@ use inkwell::{FloatPredicate, IntPredicate};
 /// Lower an arithmetic binary op. Dispatches on whether both
 /// operands are floats; integer ops use signed semantics.
 ///
-/// Audit E5 / BUG-CG-06: the old implementation called
-/// `into_int_value()` / `into_float_value()` directly on operand LLVM
-/// values, assuming they already matched `result_ty`. Combined with
-/// sema widening (D3), `1_i32 + 2_i64` produces a HIR node typed
-/// `I64` but LHS lowers as `i32` — the later `into_int_value()` then
-/// fed mismatched widths to `build_int_add`, which panics with a
-/// type-assertion failure. Coerce each operand to `result_ty` before
-/// the op.
+/// Each operand is coerced to `result_ty` before the op so mixed-
+/// width pairs like `1_i32 + 2_i64` (where sema widens the HIR node
+/// to `I64` but the LHS lowers as `i32`) don't feed mismatched
+/// widths to `build_int_add`.
 pub(super) fn arith<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     op: ArithOp,
@@ -80,13 +76,10 @@ fn arith_float<'ctx, 'hir>(
 
 /// Lower a comparison. Always yields an `i1` (bool).
 ///
-/// Audit §3.2: the old implementation dispatched on `lhs.ty` and
-/// called `into_int_value()` / `into_float_value()` on each operand
-/// directly. A mixed pair such as `let x : i32 = ...; if x == 1.5`
-/// passes sema (assignability accepts it in `AssignContext::Equality`)
-/// but crashed inkwell because rhs came back as a `FloatValue`. Now
-/// both operands are promoted to a common numeric type through
-/// `numeric::coerce_numeric` before the dispatch, mirroring `arith`.
+/// Both operands are promoted to a common numeric type through
+/// `numeric::coerce_numeric` before dispatch, mirroring `arith` —
+/// mixed pairs like `x == 1.5` (where `x: i32`) would otherwise
+/// feed mismatched value kinds to inkwell.
 pub(super) fn cmp<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     op: CmpOp,
@@ -272,12 +265,10 @@ mod tests {
         m.verify().unwrap();
     }
 
-    /// Audit E5 / BUG-CG-06 regression: `i32 + i64 → i64` must
-    /// produce an `sext` on the LHS so both operands feed
-    /// `build_int_add` at the same width. Pre-fix this triggered
-    /// LLVM's type-assertion panic. Uses a parameter for the `i32`
-    /// side so LLVM's constant folder can't collapse the `sext`
-    /// away.
+    /// Regression: `i32 + i64 → i64` must produce an `sext` on the
+    /// LHS so both operands feed `build_int_add` at the same width.
+    /// Uses a parameter for the `i32` side so LLVM's constant folder
+    /// can't collapse the `sext` away.
     #[test]
     fn arith_i32_plus_i64_sign_extends_lhs() {
         use axle_hir::{HirParameter, ParamId};

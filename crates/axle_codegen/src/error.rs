@@ -147,10 +147,8 @@ impl From<inkwell::builder::BuilderError> for CodegenError {
 /// in place twice". Every message that appears more than once, and
 /// every structured phrase that weaves a HIR id / symbol name into a
 /// fixed template, lives here so renaming the spelling is a single
-/// edit and grep stays useful.
-///
-/// Audit X1 (post-Phase-E). Callers use `msg::struct_layout_missing(id)`
-/// etc. instead of inline `format!("struct layout for TypeId({}) missing", ty.0)`.
+/// edit and grep stays useful. Prefer `msg::struct_layout_missing(id)`
+/// to inline `format!("struct layout for TypeId({}) missing", ty.0)`.
 pub mod msg {
     use axle_hir::{FunctionId, MethodId, TypeId};
 
@@ -220,8 +218,7 @@ pub mod msg {
     }
 
     // ── Unique dynamic internal-error templates (one call site each,
-    //    kept here so every error string lives in one place — audit
-    //    X1-bis).
+    //    kept here so every error string lives in one place). ─────
 
     /// `no binding for {role} …` — `AbiResolver::resolve_internal`
     /// asked for a role the stdlib metadata doesn't carry.
@@ -327,8 +324,7 @@ pub mod msg {
     }
 
     /// Scoped path references a namespace that isn't an `enum` HIR
-    /// type — BUG-CG-01 / E1. Associated-constant lowering is a
-    /// follow-up.
+    /// type. Associated-constant lowering is a follow-up.
     pub fn scoped_path_not_enum(id: TypeId) -> String {
         format!(
             "ScopedPath namespace TypeId({}) is not an enum (only enum \
@@ -368,23 +364,13 @@ pub mod msg {
         "unset statement (no defined runtime semantics)";
     pub const UNSUPPORTED_NESTED_TYPE: &str =
         "nested type declarations (class/struct in fn)";
-    // `UNSUPPORTED_SAFE_FIELD` retired — `mem::safe_field` now emits
-    // a real null-guard diamond (audit §3.3). Kept in the git
-    // history: the placeholder lived here while the lowering was
-    // pending.
-    /// Audit §2.6 BUG-CG-28: `parent as Child` needs a runtime type
-    /// check. The previous no-op lowering was a safety hole — reading
-    /// child fields through a parent pointer landed at offsets that
-    /// don't exist in the parent layout. Refuse the cast until RTTI
-    /// lowering (tag slot + typeinfo globals + throw ClassCastException)
-    /// lands as a separate feature.
+    /// `parent as Child` needs a runtime type check — reading child
+    /// fields through a parent pointer would land at offsets that
+    /// don't exist in the parent layout. Refused until RTTI
+    /// lowering (tag slot + typeinfo globals + throw
+    /// ClassCastException) lands as a separate feature.
     pub const DOWNCAST_NEEDS_RTTI: &str =
         "downcast (parent → child) requires runtime type check; \
          RTTI lowering is not yet implemented";
 }
 
-// Audit C4 / BUG-CG-17: `type_not_found_err(&axle_ast::Expression)`
-// was declared here but never called. Removing it was the last
-// production-path `axle_ast` dependency in `axle_codegen`; the
-// remaining references are all inside `#[cfg(test)]` fixtures that
-// construct HirProgram values by hand.

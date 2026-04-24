@@ -2,9 +2,7 @@
 //!
 //! Heap / stack / arena / shared allocation lives in
 //! [`super::allocation`] — this file only handles direct struct
-//! accesses and the `malloc<T>(count)` array helper. Audit v5 Phase D
-//! extracted the alloc strategies to reduce `mem.rs` to one
-//! responsibility.
+//! accesses and the `malloc<T>(count)` array helper.
 
 use super::HirCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -42,10 +40,7 @@ pub(super) fn field<'ctx, 'hir>(
 /// `arr[i]` — pick the GEP shape from `receiver.ty`.
 ///
 /// Thin wrapper over [`compute_index_gep`] that loads the element.
-/// Audit §16 / BUG-CG-04 + BUG-CG-26 (§2.4): read and write paths
-/// used to dispatch differently — read used `peel_to_array`, write
-/// blindly tried `[0, i]` then fell back to `[i]` via `or_else`.
-/// Both now share [`compute_index_gep`].
+/// Read and write paths share the same dispatcher.
 pub(super) fn index<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
@@ -77,10 +72,9 @@ pub(super) fn index<'ctx, 'hir>(
 ///   `HeapShared<T>`, `Borrow<T>`, `Nullable<T>`, `ArenaRef<T>`)
 ///   → GEP `[i]` on source type `T`.
 ///
-/// Keeping read and write on the same dispatcher is what closes
-/// BUG-CG-26: a mismatched `[0, i]` GEP on a pointer-to-scalar
-/// (malformed in LLVM IR) used to silently emit at the wrong
-/// offset on the write path.
+/// Read and write share this dispatcher so the write path can't
+/// diverge and emit a mismatched `[0, i]` GEP on a pointer-to-
+/// scalar.
 pub(super) fn compute_index_gep<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
@@ -110,13 +104,12 @@ pub(super) fn compute_index_gep<'ctx, 'hir>(
 /// Obtain the LLVM pointer that addresses `receiver`'s backing
 /// storage. For `HirExprKind::Local` / `Param` we read the alloca
 /// directly from `cg.locals` / `cg.params` so writes through an
-/// `arr[i] = ...` expression land on the original slot instead of a
-/// fresh rvalue spill (which silently discarded the write — see
-/// BUG-CG-26 deep repro in `array_index_write.axle`).
+/// `arr[i] = ...` land on the original slot instead of a fresh
+/// rvalue spill (which would silently discard the write).
 ///
-/// For every other receiver shape we fall back to the legacy path
-/// (`lower_expr` + pointer-or-spill), which is correct for reads and
-/// best-effort for writes.
+/// For every other receiver shape we fall back to `lower_expr` +
+/// pointer-or-spill, which is correct for reads and best-effort
+/// for writes.
 fn receiver_base_ptr<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
@@ -150,9 +143,7 @@ fn receiver_base_ptr<'ctx, 'hir>(
     }
 }
 
-/// `obj?.field` — null-guarded field access.
-///
-/// Audit §3.3 / BUG-SEMA-11. Lowering shape:
+/// `obj?.field` — null-guarded field access. Lowering shape:
 /// ```text
 ///    recv_ptr = lower(receiver)
 ///    is_null  = recv_ptr == null
@@ -305,12 +296,12 @@ pub(super) fn struct_init<'ctx, 'hir>(
 }
 
 /// `malloc<T>(count)` — array allocation on the heap via LLVM's
-/// `@malloc(sizeof(T) * count)` lowering. Audit §16 / BUG-CG-05:
-/// previously used `build_array_alloca`, which places the buffer in
-/// the current stack frame. Any pointer returned to the caller was
-/// a guaranteed use-after-free as soon as the enclosing function
-/// unwound. `build_array_malloc` routes through the same `@malloc`
-/// declaration the single-element `HeapAlloc` path uses, so the
+/// `@malloc(sizeof(T) * count)` lowering. Must use
+/// `build_array_malloc` (not `build_array_alloca`, which would
+/// place the buffer in the current stack frame and guarantee a
+/// use-after-free once the caller returned). Routes through the
+/// same `@malloc` declaration the single-element `HeapAlloc` path
+/// uses, so the
 /// buffer survives the function that asked for it.
 pub(super) fn malloc_array<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
@@ -423,11 +414,10 @@ mod tests {
         compile_hir_to_module(&hir, &ctx, "t").unwrap().verify().unwrap();
     }
 
-    /// Audit §7 + C.HIR.10b — `new ClassWithCtor()` must invoke
-    /// `ClassWithCtor::__ctor(ptr)` after zero-init. The test
-    /// builds a tiny class with a constructor body, calls
-    /// `new Box(7)` from a function, and asserts the emitted IR
-    /// contains a call to `Box::__ctor`.
+    /// `new ClassWithCtor()` must invoke `ClassWithCtor::__ctor(ptr)`
+    /// after zero-init. Builds a tiny class with a constructor body,
+    /// calls `new Box(7)` from a function, and asserts the emitted
+    /// IR contains a call to `Box::__ctor`.
     #[test]
     fn heap_alloc_invokes_registered_constructor() {
         use axle_hir::{naming, HirParameter};
@@ -523,11 +513,9 @@ mod tests {
         );
     }
 
-    /// Audit §16 / BUG-CG-05 regression: `malloc<T>(count)` MUST
-    /// lower to the LLVM `@malloc` intrinsic, not `alloca`. A stack
-    /// alloca returned across function boundaries is a guaranteed
-    /// use-after-free. The IR must contain a `call` to `@malloc`
-    /// and must NOT contain `alloca` inside `fn mk`.
+    /// Regression: `malloc<T>(count)` must lower to `@malloc`, not
+    /// `alloca` — a stack alloca returned across function boundaries
+    /// would be a use-after-free.
     #[test]
     fn malloc_array_lowers_to_heap_not_stack() {
         let malloc_arr = HirExpr::new(
@@ -575,10 +563,10 @@ mod tests {
         );
     }
 
-    /// Audit §16 / BUG-CG-04 regression: indexing an `Array<T, N>`
-    /// must emit a two-index GEP `[0, i]` on the array type as the
-    /// source, not `[0, i]` on a scalar — the old try-shape-else-
-    /// try-other-shape path was type-unsafe.
+    /// Regression: indexing an `Array<T, N>` must emit a two-index
+    /// GEP `[0, i]` on the array type as the source, not `[0, i]`
+    /// on a scalar — a try-shape-else-try-other-shape path would
+    /// be type-unsafe.
     #[test]
     fn index_array_uses_two_index_gep() {
         use axle_hir::{ArraySize, HirIndexExpr};

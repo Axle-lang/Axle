@@ -1,14 +1,15 @@
 //! Dynamic ABI resolution — routes compiler-internal roles and runtime
 //! function keys to their actual LLVM symbol names.
 //!
-//! Audit V3 Phase 4. Every role must be registered in
-//! `StdlibMetadata::internal_functions` (use `StdlibMetadata::with_defaults()`
-//! for the standard bindings). `AbiResolver::resolve_internal` performs a pure
-//! lookup with no hardcoded fallback — an unregistered role is an error.
+//! Every role must be registered in
+//! `StdlibMetadata::internal_functions` (use
+//! `StdlibMetadata::with_defaults()` for the standard bindings).
+//! `AbiResolver::resolve_internal` performs a pure lookup with no
+//! hardcoded fallback — an unregistered role is an error.
 //!
 //! `resolve_runtime` maps `axle_common::abi::fn_name` keys to the
-//! corresponding `axle_common::abi::symbol` constants; it also has no
-//! implicit defaults beyond the constants in `axle_common`.
+//! corresponding `axle_common::abi::symbol` constants; it also has
+//! no implicit defaults.
 
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol, symbol};
 use axle_hir::stdlib_metadata::{InternalRole, StdlibMetadata};

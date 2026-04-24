@@ -36,11 +36,9 @@ pub(super) fn lower<'ctx, 'hir>(
 
         HirExprKind::Local(id) => load_local(cg, id.0, &expr.ty),
         HirExprKind::Param(id) => load_param(cg, id.0, &expr.ty),
-        // Audit C2: top-level `let`/`const` have a dedicated variant
-        // so they can never collide with the old `Local(u32::MAX)`
-        // sentinel. Module-level LLVM global emission is still a
-        // follow-up (real samples don't exercise it yet), so surface
-        // as `Unsupported` rather than silently falling through.
+        // Top-level `let`/`const` get their own HIR variant;
+        // module-level LLVM global emission is still a follow-up, so
+        // surface as `Unsupported` rather than silently falling through.
         HirExprKind::Global(id) => {
             let name = cg
                 .hir
@@ -92,9 +90,8 @@ pub(super) fn lower<'ctx, 'hir>(
         HirExprKind::Field(f) => {
             super::mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty)
         }
-        // Audit §3.3 / BUG-SEMA-11: `?.` emits a real null-guard
-        // diamond — null → null, else GEP + load. See
-        // `mem::safe_field`.
+        // `?.` emits a real null-guard diamond — null → null, else
+        // GEP + load. See `mem::safe_field`.
         HirExprKind::SafeField(f) => {
             super::mem::safe_field(cg, &f.receiver, f.index, f.origin, &expr.ty)
         }

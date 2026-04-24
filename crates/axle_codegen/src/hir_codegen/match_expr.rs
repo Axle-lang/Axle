@@ -1,9 +1,8 @@
-//! `match value { arm... }` chained-compare lowering. Audit §5.1 +
-//! C.HIR.10e. Honours `HirPattern::{Wildcard, Binding, IntLiteral,
-//! BoolLiteral, CharLiteral}`; `HirPattern::Unsupported` fails loudly
-//! via `CodegenError::Unsupported` (audit C4 / BUG-CG-19) rather than
-//! the previous silent `const_int(0, false)` fallback that made every
-//! variant / range / or pattern "never match".
+//! `match value { arm... }` chained-compare lowering. Honours
+//! `HirPattern::{Wildcard, Binding, IntLiteral, BoolLiteral,
+//! CharLiteral}`; `HirPattern::Unsupported` fails loudly via
+//! `CodegenError::Unsupported` so uncovered patterns never silently
+//! compile as "never match".
 
 use super::HirCodegen;
 use crate::error::{unsupported, CodegenError};
@@ -42,9 +41,9 @@ pub(super) fn match_expr<'ctx, 'hir>(
             .build_conditional_branch(matches, arm_body_bb, next_bb)?;
 
         cg.builder.position_at_end(arm_body_bb);
-        // BUG-CG-27: a `Binding(local_id)` pattern must materialise
-        // the scrutinee in that local's slot before the arm body
-        // runs, or `y => y * 2` reads from an unbound id.
+        // A `Binding(local_id)` pattern must materialise the
+        // scrutinee in that local's slot before the arm body runs,
+        // or `y => y * 2` reads from an unbound id.
         if let HirPattern::Binding(local_id) = &arm.pattern {
             let slot = cg.build_entry_alloca(scrutinee_ll_ty, labels::LL_MATCH_BIND)?;
             cg.builder.build_store(slot, scrutinee_val)?;
@@ -66,9 +65,9 @@ pub(super) fn match_expr<'ctx, 'hir>(
 }
 
 /// Lower a `HirPattern` into the `i1` comparison value that drives
-/// `build_conditional_branch`. `HirPattern::Unsupported` escalates to
-/// `CodegenError::Unsupported` so the match never silently treats an
-/// uncovered pattern as "always false" (BUG-CG-19).
+/// `build_conditional_branch`. `HirPattern::Unsupported` escalates
+/// to `CodegenError::Unsupported` so the match never silently
+/// treats an uncovered pattern as "always false".
 fn pattern_matches<'ctx, 'hir>(
     cg: &HirCodegen<'ctx, 'hir>,
     pat: &HirPattern,

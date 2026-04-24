@@ -1,11 +1,8 @@
 //! Thread-based `spawn` / `await` lowering.
 //!
-//! The spec-level plan in `.claude/audit/AXLE_ASYNC_AUDIT.md` is
-//! state-machines + `mio` event loop + ~5000 lines of scheduler.
-//! This module delivers a pragmatic subset: one OS thread per
-//! `spawn`, a unified `i64` task-handle ABI, register-sized
-//! argument / return types. Async state-machines remain a follow-up
-//! tracked under Priority 4 in `remaining.md`.
+//! Pragmatic subset: one OS thread per `spawn`, a unified `i64`
+//! task-handle ABI, register-sized argument / return types. Full
+//! state-machine async (event loop + scheduler) is a follow-up.
 //!
 //! ## Shape
 //!

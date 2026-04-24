@@ -41,8 +41,8 @@ impl<'ctx> HirTypeMapper<'ctx> {
     }
 
     /// Opaque LLVM pointer in the default address space — mirrors
-    /// `HirCodegen::opaque_ptr_type` (audit X2) so both sides of the
-    /// codegen spell it the same way.
+    /// `HirCodegen::opaque_ptr_type` so both sides of the codegen
+    /// spell it the same way.
     fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
         self.context.ptr_type(inkwell::AddressSpace::default())
     }

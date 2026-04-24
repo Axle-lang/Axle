@@ -2,7 +2,7 @@
 //!
 //! Grouping all `CodegenError::Unsupported` returns in one file keeps
 //! the feature boundary explicit — each function listed here is a
-//! known TODO, not a silent placeholder. Audit v5 Phase F / B-03.
+//! known TODO, not a silent placeholder.
 
 use super::HirCodegen;
 use crate::error::{unsupported, CodegenError};
@@ -10,8 +10,8 @@ use axle_hir::HirExpr;
 use inkwell::values::BasicValueEnum;
 
 // ── Feature descriptions — centralised so renaming or rewording
-// a message happens in one place and the diagnostic text stays
-// consistent across tests that pattern-match on it. Audit X1.
+// a message happens in one place and tests that pattern-match on
+// the diagnostic text stay in sync.
 
 const FEATURE_RANGE: &str =
     "range expression — Range<T> stdlib lowering not yet implemented";
@@ -22,11 +22,9 @@ const FEATURE_IS_CHECK: &str =
 const FEATURE_LAMBDA: &str =
     "lambda — closure lowering not yet implemented";
 
-/// `a..b` / `a..=b` — B-03 fix. Previously produced a silent `i8 0`
-/// placeholder, which compiled to a no-op iteration. Now surfaces
-/// as `Unsupported` until `Range<T>` is backed by a stdlib struct
-/// and the `InternalRole::RangeExclusive` / `RangeInclusive` paths
-/// are wired up.
+/// `a..b` / `a..=b` — surfaces as `Unsupported` until `Range<T>`
+/// is backed by a stdlib struct and the `InternalRole::RangeExclusive`
+/// / `RangeInclusive` paths are wired up.
 pub(super) fn range_binary<'ctx, 'hir>(
     _cg: &mut HirCodegen<'ctx, 'hir>,
     _lo: &HirExpr,

@@ -1,14 +1,12 @@
-//! Heap / stack / arena / shared allocation lowering (audit v5
-//! Phase D / §16.1). Each [`AllocKind`] picks the underlying LLVM
-//! pattern; [`build_alloc`] factors out the shared "allocate →
-//! zero-init → invoke ctor" sequence so the four public entry points
-//! (`heap_alloc`, `stack_alloc`, `arena_alloc`, `shared_alloc`) are
-//! one-liners that delegate to the free function.
+//! Heap / stack / arena / shared allocation lowering. Each
+//! [`AllocKind`] picks the underlying LLVM pattern; [`build_alloc`]
+//! factors out the shared "allocate → zero-init → invoke ctor"
+//! sequence so the four public entry points (`heap_alloc`,
+//! `stack_alloc`, `arena_alloc`, `shared_alloc`) delegate to the
+//! same free function.
 //!
-//! Also uses [`RuntimeCall`] for arena/shared allocator calls (which
-//! take `i64 size` and return `ptr`), eliminating the last
-//! hand-spelled `module.get_function().or(add_function)` pattern in
-//! the codegen.
+//! Arena / shared allocator calls go through [`RuntimeCall`], which
+//! takes `i64 size` and returns `ptr`.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::HirCodegen;
@@ -40,11 +38,6 @@ pub(super) enum AllocKind {
 /// registered constructor (if any). The four public entry points
 /// [`heap_alloc`] / [`stack_alloc`] / [`arena_alloc`] /
 /// [`shared_alloc`] all delegate here.
-///
-/// (Ref audit B6: the old `HirAllocBuilder` fluent-builder pattern
-/// added no value over a plain free function — `new(...).build(args)`
-/// was always called in a single expression. Replaced with this
-/// direct entry point.)
 fn build_alloc<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     kind: AllocKind,
@@ -112,8 +105,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
     // FunctionId last in the class's `methods` vec and names the
     // LLVM function with the mangled suffix from
     // `stdlib_naming::CTOR_METHOD_SUFFIX` ("_new"). Look it up by
-    // suffix — more robust than hard-coding `methods.last()` since
-    // future reordering might invalidate that. Audit §4.2.
+    // suffix — more robust than hard-coding `methods.last()`.
     let ctor_suffix = axle_common::abi::stdlib_naming::CTOR_METHOD_SUFFIX;
     let new_fid = methods
         .iter()

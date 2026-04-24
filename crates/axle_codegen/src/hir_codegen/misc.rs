@@ -1,11 +1,6 @@
 //! Runtime-effect expressions and statements that don't warrant
 //! their own themed module: refcount fiddling, `free`, and the
 //! `super(...)` dispatch inside a derived-class constructor.
-//!
-//! Audit v5 Phase F split the old 620-line `misc.rs` into themed
-//! files (`strings`, `match_expr`, `exceptions`, `synchronized`,
-//! `pending`). What remains here is the small residue of ptr-shaped
-//! runtime ops plus `super_call`.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::HirCodegen;
@@ -73,7 +68,7 @@ pub(super) fn free_stmt<'ctx, 'hir>(
 
 /// `super(args)` inside a derived-class constructor. Resolves the
 /// base class via `cg.indices.class_bases[cg.current_class]`, then
-/// calls `Base::__ctor(self, args…)`. Audit V4 §18 Phase H.5.
+/// calls `Base::__ctor(self, args…)`.
 pub(super) fn super_call<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     args: &[HirExpr],

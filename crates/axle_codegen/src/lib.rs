@@ -66,8 +66,8 @@ mod tests {
         assert!(ir.contains("@main"), "IR must contain main");
     }
 
-    /// Audit AXLE_STDLIB_REFONTE.md §5.6 — `compile_hir_to_bitcode`
-    /// accepts a raw `HirProgram` and returns LLVM bitcode bytes.
+    /// `compile_hir_to_bitcode` accepts a raw `HirProgram` and
+    /// returns LLVM bitcode bytes.
     #[test]
     fn compile_hir_to_bitcode_emits_bitcode_magic() {
         use axle_common::Span;
@@ -114,8 +114,8 @@ mod tests {
         );
     }
 
-    /// Audit AXLE_STDLIB_REFONTE.md §5.6 — `merge_bitcodes` folds
-    /// an array of precompiled bitcode blobs into one.
+    /// `merge_bitcodes` folds an array of precompiled bitcode blobs
+    /// into one.
     #[test]
     fn merge_bitcodes_folds_multiple_blobs() {
         use axle_common::Span;
@@ -168,9 +168,8 @@ mod tests {
         assert_eq!(&empty[..4], &[0x42, 0x43, 0xC0, 0xDE]);
     }
 
-    /// Audit E9 / BUG-CG-12/13 regression: `Compiler::with_target(…)`
-    /// must stamp the chosen triple onto the emitted IR. Before the
-    /// fix, the triple was silently the host's.
+    /// `Compiler::with_target(…)` must stamp the chosen triple onto
+    /// the emitted IR (regression: previously defaulted to host).
     #[test]
     fn with_target_sets_llvm_triple_on_emitted_ir() {
         use axle_common::Span;
@@ -219,8 +218,8 @@ mod tests {
         );
     }
 
-    /// Audit AXLE_STDLIB_REFONTE.md §11 — `link_with_stdlib` merges
-    /// user module with precompiled stdlib bitcode.
+    /// `link_with_stdlib` merges user module with precompiled stdlib
+    /// bitcode.
     #[test]
     fn link_with_stdlib_merges_two_modules() {
         use axle_common::Span;

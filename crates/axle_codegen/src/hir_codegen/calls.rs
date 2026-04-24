@@ -2,10 +2,9 @@
 //!
 //! `HirCallTarget::Function` dispatches to the registered user
 //! function. `HirCallTarget::Builtin` delegates to
-//! [`super::builtins::lower_builtin_call`] (audit §9.1 Class 1).
-//! Method, Constructor, Lambda, Import targets still return an
-//! Internal error — they need runtime-function tables / type
-//! layouts not yet plugged into the HIR codegen (C.HIR.10b+).
+//! [`super::builtins::lower_builtin_call`]. Lambda / Import targets
+//! still return an Internal error — they need runtime-function
+//! tables that are not yet plugged into the HIR codegen.
 
 use super::HirCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -59,10 +58,9 @@ fn lower_llvm_call<'ctx, 'hir>(
         // Unit placeholder (`i8 0`) so the surrounding expression
         // still has a value.
         (None, HirType::Unit) => Ok(cg.unit_placeholder()),
-        // Callee is void but HIR expected a non-Unit return. That's a
-        // sema bug — fail loudly instead of silently synthesising a
-        // zero that LLVM's verifier may or may not catch downstream
-        // (audit v5 B-04 / C-15).
+        // Callee is void but HIR expected a non-Unit return. That's
+        // a sema bug — fail loudly instead of silently synthesising
+        // a zero that LLVM's verifier may or may not catch downstream.
         (None, _) => Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
     }
 }

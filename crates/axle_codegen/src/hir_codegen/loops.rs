@@ -1,17 +1,10 @@
-//! Unified loop lowering (audit v5 Phase E / §16.3).
-//!
-//! Before this module, `lower_while`, `lower_do_while`, and
-//! `lower_for_loop` each repeated the same scaffolding: allocate
-//! basic blocks, seed the pre-header branch, position on the
-//! condition block, push a [`LoopContext`], lower the body,
-//! conditionally branch back, land on the exit block. Three
-//! copies, ~30 lines each, diverging only in *which* block holds
-//! the condition and where `continue` lands.
+//! Unified loop lowering for `while` / `do-while` / `for`.
 //!
 //! [`HirLoopBuilder`] captures the variation as [`LoopShape`] and
-//! runs the shared plumbing in one place. Adding tracing, fusion,
-//! or profiling callbacks later means touching one file instead of
-//! four.
+//! runs the shared plumbing in one place: allocate basic blocks,
+//! seed the pre-header branch, position on the condition block,
+//! push a [`LoopContext`], lower the body, conditionally branch
+//! back, land on the exit block.
 
 use super::stmt::lower_block;
 use super::HirCodegen;
@@ -225,7 +218,7 @@ pub(super) fn for_loop<'ctx, 'hir>(
 /// `HirExprKind::RangeBinary`. Emits the canonical
 ///   induction = lo; while induction < hi { body; induction += 1; }
 /// shape using the loop builder so break / continue resolve to the
-/// expected blocks. Audit §2.2 BUG-CG-24.
+/// expected blocks.
 ///
 /// Falls back to `Err(internal_err(...))` when the iterable isn't the
 /// expected RangeBinary shape — sema must only route here if it is.

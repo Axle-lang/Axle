@@ -1,4 +1,4 @@
-//! `synchronized (lock) { body }` lowering. Audit V4 §18 Phase H.4.
+//! `synchronized (lock) { body }` lowering.
 //!
 //! Wraps `body` between `axle_mutex_lock(lock)` and
 //! `axle_mutex_unlock(lock)` runtime calls. If the body itself

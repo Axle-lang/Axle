@@ -51,10 +51,9 @@ const LINKER_LIB_WS2_32: &str = "/DEFAULTLIB:ws2_32.lib";
 const LINKER_LIB_ADVAPI32: &str = "/DEFAULTLIB:advapi32.lib";
 const LINKER_LIB_USERENV: &str = "/DEFAULTLIB:userenv.lib";
 const LINKER_LIB_UCRT: &str = "/DEFAULTLIB:ucrt.lib";
-// Audit E10 / BUG-CG-14: the `/DEFAULTLIB:libcmt.lib` constant used
-// to live here but was never referenced — it's mutually exclusive
-// with `msvcrt.lib` (dynamic CRT) which the Windows linker setup does
-// select. Dropped to avoid a stale dead-code warning.
+// `/DEFAULTLIB:libcmt.lib` (static CRT) is mutually exclusive with
+// `msvcrt.lib` (dynamic CRT), which the Windows linker setup below
+// already selects — so libcmt is intentionally not wired up.
 const LINKER_LIB_MSVCRT: &str = "/DEFAULTLIB:msvcrt.lib";
 const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
 
@@ -78,13 +77,9 @@ use inkwell::OptimizationLevel;
 /// 3. Link using LLVM linker (`lld-link` for a Windows target,
 ///    `lld` otherwise).
 ///
-/// Audit E9 / BUG-CG-12/13: the old implementation ignored the
-/// supplied `TargetSpec` and used `cfg!(windows)` of the *host* to
-/// decide both the object-file extension and the linker shape. So
-/// `Compiler::with_target(…)` was silently cosmetic — cross-compile
-/// couldn't work. Threading `target` through fixes the triple
-/// selection, the `.obj` vs `.o` choice, and the `lld-link` vs
-/// `lld` linker choice.
+/// `target` drives triple selection, the `.obj` vs `.o` extension,
+/// and the `lld-link` vs `lld` linker choice — anything that reads
+/// `cfg!(windows)` here would silently ignore cross-compile requests.
 pub fn module_to_binary(
     _context: &Context,
     module: &Module,
@@ -308,11 +303,9 @@ fn get_llvm_linker(target: &TargetSpec) -> Result<String, CodegenError> {
 /// Search for a compiled Axle library by stem name.
 ///
 /// # Arguments
-/// * `target` - Target triple (NOT the host) — picks `.lib` on Windows
-///   and `lib{stem}.a` everywhere else. Fixes audit §2.5
-///   BUG-CG-cross-lib-suffix: the old implementation read `cfg!(windows)`
-///   on the host so cross-compiling from Linux to Windows looked for
-///   `libaxle_stdlib.a` and failed before reaching the linker.
+/// * `target` - Target triple (NOT the host) — picks `.lib` on
+///   Windows and `lib{stem}.a` everywhere else so cross-compiling
+///   from Linux to Windows picks the right suffix.
 /// * `stem` - Library stem (e.g., "axle_stdlib")
 /// * `build_time_path` - Path embedded at build time via build.rs env!()
 /// * `env_var_full` - Full path environment variable name (e.g., "AXLE_STDLIB")
@@ -394,14 +387,11 @@ mod tests {
         }
     }
 
-    /// BUG-CG-cross-lib-suffix (audit §2.5): `find_axle_lib` must
-    /// pick the library suffix from the **target**, not the host,
-    /// so cross-compiling from one platform to another finds the
-    /// right library. Exercise both Windows (`.lib`) and Unix
+    /// `find_axle_lib` must pick the library suffix from the
+    /// **target**, not the host, so cross-compile finds the right
+    /// library. Exercise both Windows (`.lib`) and Unix
     /// (`libaxle_stdlib.a`) suffix selection through a stubbed
-    /// `AXLE_STDLIB` path — if the function asked the host `cfg`,
-    /// one of the two asserts would never fire on a given CI
-    /// runner.
+    /// `AXLE_STDLIB` path.
     #[test]
     fn find_axle_lib_suffix_follows_target_not_host() {
         // Test via the AXLE_STDLIB env override path — we don't

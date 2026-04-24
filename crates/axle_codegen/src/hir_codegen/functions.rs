@@ -47,16 +47,15 @@ pub(super) fn emit_body<'ctx, 'hir>(
     cg.locals.clear();
     cg.params.clear();
     // Track the `self` param id for methods so `this_expr` doesn't
-    // need to hardcode ParamId(0) (audit §7.5).
+    // need to hardcode ParamId(0).
     cg.current_this = f.params
         .first()
         .filter(|p| p.name == naming::SELF_PARAM_NAME)
         .map(|p| p.id.0);
     // Track the enclosing class id so `misc::super_call` can find
-    // the base constructor (audit V4 §18 Phase H.5). Derived from
-    // the function name prefix — valid for `Class::method` /
-    // `Class::__ctor` / `Class::__dtor` names produced by
-    // `hir_builder::naming`. We look the prefix up in
+    // the base constructor. Derived from the function name prefix
+    // produced by `hir_builder::naming` (`Class::method`,
+    // `Class::__ctor`, `Class::__dtor`) and resolved via
     // `indices.class_by_name` populated at `compile()` entry.
     cg.current_class = axle_hir::naming::strip_qualifier(&f.name)
         .and_then(|(class_name, _)| cg.indices.class_by_name.get(class_name).copied())
@@ -66,8 +65,7 @@ pub(super) fn emit_body<'ctx, 'hir>(
 
     // Push a fresh defer frame for this function. `HirStmtKind::Defer`
     // appends onto `.last_mut()` and both `lower_return` and the
-    // fallback below flush the frame in LIFO before the terminator
-    // (audit V4 §18 Phase H.1).
+    // fallback below flush the frame in LIFO before the terminator.
     cg.defer_stack.push(Vec::new());
 
     // Lower the body. When the source used an implicit tail
@@ -148,20 +146,17 @@ pub(super) fn effective_return_type(f: &HirFunction) -> HirType {
 }
 
 /// Terminate a function body that fell off the end without an
-/// explicit `return`. Audit E16 / BUG-CG-24: the old fallback always
-/// emitted `ret 0` for non-Unit types, which silently masked
-/// sema-level "missing return" bugs — an `fn f() : i32 { 1 + 1; }`
-/// would link and return 0 instead of either 2 or a diagnostic.
+/// explicit `return`.
 ///
 /// Policy:
-/// - `Unit` return → `ret void` (normal void fall-through).
+/// - `Unit` return → `ret void`.
 /// - `fn main()` whose source declared `void` but was promoted to
 ///   `i32` → `ret 0`, since C expects main to exit cleanly when it
 ///   falls off the end.
-/// - Any other shape → `unreachable`. Sema's `type_check` is
-///   supposed to have emitted a "missing return" diagnostic, so we
-///   never reach this branch in a sema-clean program; emitting
-///   `unreachable` makes LLVM verify loud if it does.
+/// - Any other shape → `unreachable`. Sema's `type_check` emits a
+///   "missing return" diagnostic so this branch is unreachable in a
+///   sema-clean program; emitting `unreachable` makes LLVM verify
+///   loud if one slips through.
 fn emit_default_return<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     f: &HirFunction,

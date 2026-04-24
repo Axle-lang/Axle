@@ -1,10 +1,7 @@
 //! Numeric coercion helpers — widening / narrowing operands to a
-//! common LLVM type.
-//!
-//! Extracted from `hir_codegen::ops` so arithmetic *and* comparison
-//! lowering share one source of truth. Audit `AXLE_AUDIT.md` §3.2:
-//! `cmp` must also coerce before dispatching int vs float, or a
-//! mixed `i32 == f64` crashes inkwell inside `into_int_value`.
+//! common LLVM type. Shared between `ops::arith` and `ops::cmp` so
+//! a mixed pair like `i32 == f64` doesn't crash inkwell inside
+//! `into_int_value`.
 
 use super::HirCodegen;
 use crate::error::{internal_err, CodegenError};
@@ -90,9 +87,9 @@ pub(crate) fn is_float(ty: &HirType) -> bool {
 
 /// Pick the wider of two numeric types so both operands can coerce
 /// to a common LLVM shape before dispatching to int vs float
-/// comparison / arithmetic. Mirrors
+/// arithmetic / comparison. Mirrors
 /// `axle_sema::assignability::promote_numeric` without pulling the
-/// `axle_sema` dependency across the layer boundary (audit rule R-06).
+/// `axle_sema` dependency across the layer boundary.
 ///
 /// Returns `None` if either operand is non-numeric — the caller
 /// falls back to the original `lhs` type, matching sema's behaviour

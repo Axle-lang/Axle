@@ -49,20 +49,18 @@ fn diamond<'ctx, 'hir>(
 
     cg.builder.build_conditional_branch(c, then_bb, else_bb)?;
 
-    // Audit E2 / BUG-CG-03: guard the fall-through branch into merge
-    // against a branch body that already terminated (inner `return`,
-    // `throw`, `break`). LLVM rejects a second terminator on the same
-    // block, and the merge's phi would receive a stale block anyway.
+    // Guard the fall-through branch into merge against a body that
+    // already terminated (inner `return`, `throw`, `break`). LLVM
+    // rejects a second terminator on the same block.
     let (t_val, t_exit) = lower_branch(cg, then_bb, then_expr, merge_bb)?;
     let (e_val, e_exit) = lower_branch(cg, else_bb, else_expr, merge_bb)?;
 
     cg.builder.position_at_end(merge_bb);
     let ty = cg.type_mapper.map(result_ty)?;
 
-    // Audit E2 / BUG-CG-02: both arms must produce the same LLVM
-    // type or the phi is malformed. A sema bug upstream (permissive
-    // assignability) would otherwise crash LLVM verify far from the
-    // real source.
+    // Both arms must produce the same LLVM type or the phi is
+    // malformed. A sema bug upstream (permissive assignability)
+    // would otherwise crash LLVM verify far from the real source.
     match (t_val, e_val) {
         (Some(tv), Some(ev)) => {
             if tv.get_type() != ev.get_type() {

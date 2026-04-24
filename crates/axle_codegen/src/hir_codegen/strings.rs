@@ -1,4 +1,4 @@
-//! `"a" + "b"` / string interpolation lowering. Audit §9.3 Class 3.
+//! `"a" + "b"` / string interpolation lowering.
 //!
 //! Routes through [`AbiResolver`] so custom stdlibs can override the
 //! concat symbol via `StdlibMetadata::internal_functions`. Folds

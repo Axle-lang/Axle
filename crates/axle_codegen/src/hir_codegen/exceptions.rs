@@ -1,17 +1,16 @@
 //! Exception-related statement lowering — `throw` and `try/catch`.
 //!
-//! The real `invoke` / `landingpad` / `resume` story is Phase F
-//! material (audit V4 §18 Phase H.6). Until it lands:
+//! Real `invoke` / `landingpad` / `resume` dispatch is still
+//! pending. Current behaviour:
 //!
 //! - `throw` lowers to a direct call to the `__axle_throw` runtime
 //!   stub followed by an `unreachable` terminator. The stub aborts
 //!   the process; no stack unwinding happens.
 //! - `try/catch` lowers the try body inline and drops the catch
-//!   handlers (BUG-CG-07). The sample
+//!   handlers. The sample
 //!   `tests/samples/compile_pass/control_flow/try_catch_basic.axle`
-//!   documents this contract explicitly — it expects the try body
-//!   to run to completion when nothing throws. Real handler
-//!   dispatch ships with Phase F.
+//!   documents this contract — the try body must run to completion
+//!   when nothing throws.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::HirCodegen;
@@ -40,12 +39,11 @@ pub(super) fn throw_stmt<'ctx, 'hir>(
     Ok(())
 }
 
-/// Audit E6 / BUG-CG-07. The handlers list is intentionally dropped
-/// here — real dispatch via LLVM `invoke` / `landingpad` is a Phase F
-/// chantier. Until then the try body is inlined: a non-throwing
-/// execution runs to completion (the common path, exercised by
-/// `tests/samples/compile_pass/control_flow/try_catch_basic.axle`),
-/// and any throw bypasses the stub and aborts via `__axle_throw`.
+/// Handlers are intentionally dropped here — real dispatch via
+/// LLVM `invoke` / `landingpad` is pending. Non-throwing execution
+/// runs to completion (the common path, exercised by
+/// `tests/samples/compile_pass/control_flow/try_catch_basic.axle`);
+/// any throw bypasses the stub and aborts via `__axle_throw`.
 pub(super) fn try_catch_stmt<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     try_block: &axle_hir::HirBlock,

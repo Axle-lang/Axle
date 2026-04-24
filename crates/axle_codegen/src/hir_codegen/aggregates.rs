@@ -70,7 +70,7 @@ pub(super) fn array_init<'ctx, 'hir>(
 /// `convert_method` injects a compiler-generated `"self"` parameter
 /// at position 0 of every method (invisible to the user who writes
 /// `this`). `emit_body` records its `ParamId` in `cg.current_this`
-/// so this function never needs to assume a fixed index (audit §7.5).
+/// so this function never needs to assume a fixed index.
 pub(super) fn this_expr<'ctx, 'hir>(
     cg: &HirCodegen<'ctx, 'hir>,
     result_ty: &HirType,
@@ -91,15 +91,13 @@ pub(super) fn this_expr<'ctx, 'hir>(
 
 /// `ScopedPath { namespace, name }` — enum variant access.
 ///
-/// Audit E1 / BUG-CG-01: the old MVP lowered *every* scoped path to
-/// `i32 0`, so `match Color::Red` always selected the first arm. The
-/// variant index now comes from the enum definition registered on
-/// `HirProgram.types` — we look up `name` in the enum's `variants`
+/// The variant index comes from the enum definition registered on
+/// `HirProgram.types` — look up `name` in the enum's `variants`
 /// list and emit its position as an `i32`.
 ///
-/// Associated constants on a non-enum (`SomeClass::CONST_NAME`) are
-/// still future work; that path surfaces as an internal error rather
-/// than silently returning zero.
+/// Associated constants on a non-enum (`SomeClass::CONST_NAME`)
+/// are still future work; that path surfaces as an internal error
+/// rather than silently returning zero.
 pub(super) fn scoped_path<'ctx, 'hir>(
     cg: &HirCodegen<'ctx, 'hir>,
     namespace: TypeId,
@@ -133,10 +131,8 @@ mod tests {
     };
     use inkwell::context::Context;
 
-    /// Audit E1 / BUG-CG-01 regression: `Color::Blue` on
-    /// `enum Color { Red, Green, Blue }` must lower to `i32 1`, not
-    /// `i32 0`. The old MVP lowered every scoped path to zero, so
-    /// every `match` arm after the first was dead.
+    /// Regression: `Color::Blue` on `enum Color { Red, Green, Blue }`
+    /// must lower to the variant's index (2), not `i32 0`.
     #[test]
     fn scoped_path_lowers_to_variant_index() {
         let color_id = TypeId::new(0);

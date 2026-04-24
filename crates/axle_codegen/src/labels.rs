@@ -214,17 +214,15 @@ pub const LL_STDLIB_HANDLE_NEW: &str = "stdlib_handle_new";
 
 // ── Builtins ─────────────────────────────────────────────────────────────────
 /// LLVM call-site label for the `printf` wrapper emitted by
-/// `emit_print_arg`. Renamed from the ambiguous `LL_PRINT` to
-/// disambiguate from `axle_common::abi::fn_name::PRINT` — the two
-/// shared the exact same `"print"` text with disjoint domains
-/// (LLVM label vs HIR builtin key). Audit §4.5.
+/// `emit_print_arg`. Disambiguated from `axle_common::abi::fn_name::PRINT`
+/// (which is a HIR builtin key, not an LLVM label).
 pub const LL_PRINT_CALL: &str = "print";
 pub const LL_CSTR: &str = "cstr";
 
 // ── Synchronized ─────────────────────────────────────────────────────────────
 pub const LL_SYNC_CALL: &str = "sync.call";
 
-// ── Concurrency: spawn / await (ref BUG-CG-15/16) ────────────────────────────
+// ── Concurrency: spawn / await ───────────────────────────────────────────────
 pub const LL_SPAWN_CALL: &str = "spawn_call";
 pub const LL_AWAIT_CALL: &str = "await_call";
 pub const LL_SPAWN_ARGS_ALLOC: &str = "spawn_args_alloc";
@@ -244,10 +242,8 @@ pub const LL_AWAIT_F64_TO_F32: &str = "await_f64_to_f32";
 pub const LL_AWAIT_I64_TO_PTR: &str = "await_i64_to_ptr";
 
 // ── Factories (concurrency + misc) ───────────────────────────────────────────
-// `ll_spawn_thunk` moved to `axle_common::abi::symbol::spawn_thunk_name`
-// (audit §4.4) — it's a real ABI symbol, not just an LLVM label, and
-// deserved to live next to the other `__axle_*` prefixes rather than
-// mixed with in-function labels.
+// `ll_spawn_thunk` lives in `axle_common::abi::symbol::spawn_thunk_name`
+// — it's a real ABI symbol, not just an LLVM label.
 
 pub fn ll_spawn_arg_ptr(i: usize) -> String {
     format!("spawn_arg_{}_ptr", i)

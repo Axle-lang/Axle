@@ -67,9 +67,9 @@ pub(super) fn lower<'ctx, 'hir>(
         HirStmtKind::ForLoop(fl) => super::loops::for_loop(cg, fl),
 
         HirStmtKind::ForOf(axle_hir::HirForOfStmt{ pattern, iterable, body }) => {
-            // Audit §2.2 BUG-CG-24: intercept `for x of (lo..hi)` so
-            // the body actually iterates over the range instead of
-            // being walked once with a zeroed induction slot.
+            // Intercept `for x of (lo..hi)` so the body iterates
+            // over the range instead of running once with a zeroed
+            // induction slot.
             if let axle_hir::HirType::Range(elem_ty) = &iterable.ty {
                 return super::loops::for_of_range(cg, pattern, iterable, elem_ty, body);
             }
@@ -93,14 +93,12 @@ pub(super) fn lower<'ctx, 'hir>(
         HirStmtKind::Throw(e) => super::exceptions::throw_stmt(cg, e),
         HirStmtKind::Free(e) => super::misc::free_stmt(cg, e),
 
-        // Audit V4 §4.1 / §18 Phase H.2 + v5 Phase O — statements
-        // that have no runtime implementation yet fail loudly with
-        // `CodegenError::Unsupported` instead of silently walking
-        // their bodies and returning Ok. A `try { … } catch { … }`
-        // used to "compile" and produce a binary that never caught
-        // anything; a `defer free(ptr)` ran eagerly instead of at
-        // scope exit. Both classes of bug are surface-level
-        // diagnostics at codegen time.
+        // Statements whose runtime implementation is pending fail
+        // loudly with `CodegenError::Unsupported` — silently walking
+        // their bodies would produce binaries that appear to
+        // "compile" but don't honour the source semantics (a
+        // `try { … } catch { … }` that never catches, a
+        // `defer free(ptr)` that runs eagerly).
         HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { try_block, catches }) => {
             super::exceptions::try_catch_stmt(cg, try_block, catches)
         }
@@ -110,8 +108,7 @@ pub(super) fn lower<'ctx, 'hir>(
         }
         HirStmtKind::Defer(inner) => {
             // Push onto the current function's defer frame. Flushed
-            // in LIFO order by `lower_return` / `emit_body` fallback
-            // (audit V4 §18 Phase H.1).
+            // in LIFO order by `lower_return` / `emit_body` fallback.
             if let Some(frame) = cg.defer_stack.last_mut() {
                 frame.push((**inner).clone());
             }
@@ -236,8 +233,7 @@ fn lower_return<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     // Evaluate the return value (if any) BEFORE flushing defers so
     // any locals referenced by the expression are still live. Defers
-    // then run in LIFO, after which the terminator closes the block
-    // (audit V4 §18 Phase H.1).
+    // then run in LIFO, after which the terminator closes the block.
     let return_value = match value {
         Some(e) => Some(expr::lower(cg, e)?),
         None => None,
@@ -306,14 +302,9 @@ fn lower_if<'ctx, 'hir>(
     // the merge, and if it stays empty LLVM verify will catch an
     // unterminated block. We insert an unreachable if needed.
     cg.builder.position_at_end(merge_bb);
-    // Audit E13 / BUG-CG-20: the old `then_is_dead` helper introspected
-    // the terminator operands by index to decide whether anything
-    // branches into `merge_bb`. That's brittle — inkwell exposes the
-    // operand slots in different orders across LLVM versions. Query
-    // the block directly instead: if `merge_bb` has no incoming uses
+    // Query the block directly: if `merge_bb` has no incoming uses
     // after the two branches were lowered, nothing jumps to it, so
-    // it's unreachable and we terminate it with `unreachable` so the
-    // function still verifies.
+    // terminate it with `unreachable` to keep verify happy.
     if merge_bb.get_first_use().is_none() {
         cg.builder.build_unreachable()?;
     }

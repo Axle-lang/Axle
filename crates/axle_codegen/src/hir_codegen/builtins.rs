@@ -1,5 +1,4 @@
-//! Real-call lowering for `HirCallTarget::Builtin(id)` (audit §9.1,
-//! C.HIR.10a).
+//! Real-call lowering for `HirCallTarget::Builtin(id)`.
 //!
 //! The five builtins registered by
 //! `axle_sema::hir_builder::builtins::BUILTIN_NAMES` get routed to
@@ -29,8 +28,8 @@ use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
 use inkwell::AddressSpace;
 
 /// Which builtin a `BuiltinId` refers to. Resolved by name via
-/// `axle_hir::builtins::name_for` (audit D-03) so reordering
-/// `BUILTIN_NAMES` never silently breaks this match.
+/// `axle_hir::builtins::name_for` so reordering `BUILTIN_NAMES`
+/// never silently breaks this match.
 #[derive(Clone, Copy)]
 enum Builtin {
     Print,
@@ -78,14 +77,9 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
 /// `print(a, b, …)` / `println(a, b, …)` — emit one typed
 /// `axle_printf_*` call per argument (from `axle_runtime.lib`, which
 /// removes the direct `printf` / ucrt.lib dependency). `println`
-/// appends a final `\n` via `axle_printf_0`.
-///
-/// Audit E8 / BUG-CG-09: the old implementation rejected any arity
-/// other than 1 even though sema flags `print` / `println` as
-/// variadic. A call site like `println(1, 2, 3)` passed sema and
-/// crashed codegen with an internal error. Now each argument is
-/// lowered and emitted individually; zero-arg `print()` does
-/// nothing, zero-arg `println()` still emits the newline.
+/// appends a final `\n` via `axle_printf_0`. Variadic by design —
+/// zero-arg `print()` is a no-op and zero-arg `println()` just
+/// emits the newline.
 fn emit_print<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     args: &[HirExpr],
@@ -124,8 +118,8 @@ fn emit_print_arg<'ctx, 'hir>(
     // Each arm produces (printf-spec, coerced-value). Coercions:
     // sub-i32 ints → sext i32; f32 → fpext f64; pointers →
     // ptrtoint i64. The (fmt-string, wrapper-symbol) pair comes
-    // from `axle_common::abi::printf_spec` — a single source of
-    // truth for the printf family ABI. Audit §4.6.
+    // from `axle_common::abi::printf_spec` — single source of
+    // truth for the printf family ABI.
     use axle_common::abi::printf_spec::{
         PrintfSpec, PRINTF_CHAR_SPEC, PRINTF_D_SPEC, PRINTF_F_SPEC, PRINTF_LD_SPEC, PRINTF_S_SPEC,
     };
@@ -319,10 +313,8 @@ mod tests {
         );
     }
 
-    /// Audit E8 / BUG-CG-09 regression: sema flags `print` / `println`
-    /// as variadic, so `println(1, "two", 3.0)` passes sema but the
-    /// old codegen rejected any arity ≠ 1. Now each arg emits its
-    /// own typed `axle_printf_*` call; println closes with
+    /// Regression: `println(1, "two", 3.0)` must emit one typed
+    /// `axle_printf_*` call per arg and close with
     /// `axle_printf_0("\n")`.
     #[test]
     fn println_variadic_emits_one_printf_per_arg() {

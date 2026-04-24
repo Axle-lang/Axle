@@ -78,10 +78,8 @@ fn field_lvalue_ptr<'ctx, 'hir>(
 }
 
 /// GEP for `receiver[idx] = …`. Delegates to
-/// [`super::mem::compute_index_gep`] so read and write paths stay in
-/// lockstep. Audit §2.4 / BUG-CG-26: the old implementation used
-/// `or_else` to retry a `[0, i]` GEP as `[i]`, which silently emitted
-/// at wrong offsets on pointer-to-scalar receivers.
+/// [`super::mem::compute_index_gep`] so read and write paths stay
+/// in lockstep.
 fn index_lvalue_ptr<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     receiver: &HirExpr,

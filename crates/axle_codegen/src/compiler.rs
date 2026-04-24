@@ -8,9 +8,6 @@
 //! - [`Compiler::compile_hir_to_bitcode`] — `HirProgram` → LLVM bitcode
 //! - [`Compiler::link_with_stdlib`] — user HIR + stdlib bitcode → merged
 //! - [`Compiler::merge_bitcodes`] — N bitcode blobs → 1
-//!
-//! Audit v5 Phase M retired the transitional `TypedProgram`-based
-//! wrappers (`compile_to_ir`, `compile_to_binary`, `compile_hir_to_ir`).
 
 use crate::binary::module_to_binary;
 use crate::error::CodegenError;
@@ -20,7 +17,6 @@ use inkwell::context::Context;
 use std::path::Path;
 
 /// Convenience helper for the repeated error-wrapping idiom.
-/// Audit §3.16.
 fn codegen_err_vec(message: impl Into<String>) -> Vec<CodegenError> {
     vec![CodegenError::LlvmError { message: message.into() }]
 }
@@ -31,12 +27,9 @@ pub struct Compiler {
     module_name: String,
     target: Option<TargetSpec>,
     /// Optional override for `StdlibMetadata`. `None` = use
-    /// `StdlibMetadata::with_defaults()` (the historical behaviour
-    /// of every `compile_hir_to_module` call). Audit §3.16 /
-    /// BUG-CG-29: without this hook, every `Compiler`-routed build
-    /// consumed the default metadata; forks that override
+    /// `StdlibMetadata::with_defaults()`. Lets forks that override
     /// `InternalRole::StringConcat` or ship custom stdlib modules
-    /// had to skip `Compiler` entirely.
+    /// feed their own metadata in without skipping `Compiler`.
     stdlib_meta: Option<StdlibMetadata>,
 }
 
@@ -55,7 +48,7 @@ impl Compiler {
     }
 
     /// Override the `StdlibMetadata` used by codegen. Falls back to
-    /// `StdlibMetadata::with_defaults()` when unset. Audit §3.16.
+    /// `StdlibMetadata::with_defaults()` when unset.
     pub fn with_stdlib(mut self, meta: StdlibMetadata) -> Self {
         self.stdlib_meta = Some(meta);
         self
@@ -88,14 +81,13 @@ impl Compiler {
 
     /// Resolve the effective target spec — the one set via
     /// [`Self::with_target`], falling back to [`TargetSpec::host`].
-    /// Audit E9 / BUG-CG-12/13: every codegen entry point routes
-    /// through this instead of reading `cfg!(windows)` of the host
-    /// directly, so cross-compile actually honours `with_target`.
+    /// Every codegen entry point routes through this so cross-compile
+    /// honours `with_target`.
     fn effective_target(&self) -> TargetSpec {
         self.target.clone().unwrap_or_else(TargetSpec::host)
     }
 
-    /// Compile a [`HirProgram`] to LLVM IR text (preferred, audit Phase 13).
+    /// Compile a [`HirProgram`] to LLVM IR text.
     pub fn compile_hir_to_ir_str(
         &self,
         hir: &axle_hir::HirProgram,
@@ -110,7 +102,7 @@ impl Compiler {
         Ok(module.print_to_string().to_string())
     }
 
-    /// Compile a [`HirProgram`] directly to a native binary (preferred, audit Phase 13).
+    /// Compile a [`HirProgram`] directly to a native binary.
     pub fn compile_hir_to_binary(
         &self,
         hir: &axle_hir::HirProgram,
@@ -124,9 +116,7 @@ impl Compiler {
     }
 
     /// Compile an [`axle_hir::HirProgram`] straight to LLVM bitcode.
-    ///
-    /// Audit `AXLE_STDLIB_REFONTE.md` §5.6 — entry point for the stdlib
-    /// build pipeline.
+    /// Entry point for the stdlib build pipeline.
     pub fn compile_hir_to_bitcode(
         &self,
         hir: &axle_hir::HirProgram,
@@ -156,8 +146,6 @@ impl Compiler {
     }
 
     /// Compile user HIR and link against the supplied stdlib bitcode.
-    ///
-    /// Audit `AXLE_STDLIB_REFONTE.md` §11.
     pub fn link_with_stdlib(
         &self,
         user_hir: &axle_hir::HirProgram,
@@ -183,8 +171,6 @@ impl Compiler {
     }
 
     /// Merge N precompiled bitcode blobs into one.
-    ///
-    /// Audit `AXLE_STDLIB_REFONTE.md` §5.6.
     pub fn merge_bitcodes(&self, bitcodes: &[&[u8]]) -> Result<Vec<u8>, Vec<CodegenError>> {
         let context = Context::create();
         let accumulator = context.create_module(&self.module_name);
