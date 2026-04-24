@@ -572,6 +572,24 @@ impl SemanticError {
         )
     }
 
+    /// Audit §3.6 / BUG-CG-31. `a..b` / `a..=b` only has a runtime
+    /// lowering when it is the iterable of a for-of / for-in loop;
+    /// `let r = 0..10;` and friends would land on codegen's
+    /// `range_binary` which today returns `CodegenError::Unsupported`
+    /// without a span. Emit a proper sema diagnostic pointing at
+    /// the misplaced range instead.
+    pub fn range_outside_for_of(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            "Range expression (`a..b` / `a..=b`) is only valid as the iterable \
+             of a `for … of` / `for … in` loop",
+            span,
+            "Use the range directly: `for (x of 1..10) { … }`. Standalone \
+             range values (`let r = 0..10;`) require a `Range<T>` stdlib \
+             type that hasn't shipped yet.",
+        )
+    }
+
     /// `is / !is can only test against a class or struct type, got …`
     pub fn is_op_non_user_type(found: &str, span: Span) -> Self {
         Self::new(

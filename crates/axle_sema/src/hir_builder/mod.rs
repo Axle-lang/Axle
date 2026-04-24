@@ -23,6 +23,7 @@ pub mod expr;
 pub mod function;
 pub mod function_builder;
 pub mod ownership_check;
+pub mod range_check;
 pub mod scope;
 pub mod stmt;
 pub mod flow;
@@ -163,6 +164,11 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
         // from `flow::check` because it's a genuine type rule, not
         // a control-flow one.
         type_check::check(&ctx.program, &mut errors);
+        // Range only supports the for-of / for-in iterable position.
+        // Standalone `let r = 0..10;` is rejected at sema with a span
+        // so the user doesn't get a spanless codegen Unsupported
+        // (audit §3.6 / BUG-CG-31).
+        range_check::check(&ctx.program, &mut errors);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();
