@@ -512,9 +512,8 @@ use super::analyze_code;
 
     #[test]
     fn test_numeric_type_promotion_i8_to_i16_ok() {
-        // Audit §2.1 / BUG-SEMA-24: literal 5 is now typed from the
-        // declared target `i16` directly rather than defaulting to i32
-        // and then narrowing. The assignment is well-formed.
+        // Literal 5 is typed from the declared target `i16` directly
+        // rather than defaulting to i32 and then narrowing.
         assert!(analyze_code("fn main() : void { let x : i16 = 5; }").is_ok());
     }
 

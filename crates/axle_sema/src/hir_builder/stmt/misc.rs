@@ -61,13 +61,9 @@ pub fn unset(ctx: &mut SemaCtx, name: &str, span: Span) -> HirStmt {
     match ctx.scope.lookup(name).cloned() {
         Some(sym) => match sym.kind {
             SymbolKind::Local(id) => HirStmt::new(HirStmtKind::Unset(id), span),
-            // Params can't be unset. Reviewer S2-002: the previous
-            // branch emitted the diagnostic *and* pushed
-            // `HirStmtKind::Unset(LocalId::new(0))`, leaking the
-            // zero-id sentinel past the diagnostic gate. Mirror the
-            // `None =>` recovery path — emit an `Expression(Error)`
-            // stub so the HIR shape stays well-formed without a
-            // fabricated local id.
+            // Params can't be unset. Mirror the `None =>` recovery
+            // path — emit an `Expression(Error)` stub so the HIR
+            // shape stays well-formed without a fabricated local id.
             SymbolKind::Param(_) => {
                 ctx.err(SemanticError::undefined_variable(name, span));
                 let err = HirExpr::error(ctx.alloc_hir_node_id(), span, HirType::Unit);
@@ -143,9 +139,9 @@ mod tests {
         assert!(ctx.errors.is_empty());
     }
 
-    /// Reviewer S2-002 regression: unsetting a param must emit a
-    /// diagnostic *and* produce an error-typed Expression stub,
-    /// not a sentinel `Unset(Local(0))` node that aliases local 0.
+    /// Regression: unsetting a param must emit a diagnostic *and*
+    /// produce an error-typed Expression stub, not a sentinel
+    /// `Unset(Local(0))` node that aliases local 0.
     #[test]
     fn unset_param_emits_expression_error_not_unset_zero() {
         use axle_hir::{HirExprKind, ParamId};

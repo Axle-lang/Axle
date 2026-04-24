@@ -3,9 +3,7 @@
 //! Single-pass HIR-first pipeline: every diagnostic is emitted
 //! either by a pre-registration walker (`preregister_ids`) or by
 //! one of the HIR-based checks (`ownership_check`, `exception_check`,
-//! `type_check`, `escape`). Audit v5 Phase L retired the legacy
-//! `Analyzer` / `SymbolTable` / `pass1_declare` scaffolding — the
-//! HIR builder now owns the whole pipeline end-to-end.
+//! `type_check`, `escape`).
 
 pub mod assignability;
 pub mod error;
@@ -32,16 +30,14 @@ pub type SemanticResult<T> = Result<T, Vec<SemanticError>>;
 
 /// Analyze a user program with no stdlib metadata. Prefer
 /// [`analyze_with_stdlib`] when the caller owns the real
-/// `stdlib_meta.bin` blob. Audit v5 Phase M: returns `HirProgram`
-/// directly — the `TypedProgram` wrapper that used to bundle the AST
-/// with the HIR has been retired.
+/// `stdlib_meta.bin` blob.
 pub fn analyze(program: &Program) -> SemanticResult<HirProgram> {
     hir_builder::build_hir(program)
 }
 
-/// Analyze a program against the caller-supplied stdlib metadata
-/// (audit §6.4). Production entry point for `axle_cli` once it
-/// `include_bytes!`s the real `stdlib_meta.bin`.
+/// Analyze a program against the caller-supplied stdlib metadata.
+/// Production entry point for `axle_cli` once it `include_bytes!`s
+/// the real `stdlib_meta.bin`.
 pub fn analyze_with_stdlib(
     program: &Program,
     metadata: StdlibMetadata,
@@ -58,8 +54,7 @@ pub fn analyze_stdlib_module(program: &Program) -> SemanticResult<HirProgram> {
     hir_builder::build_hir_for_stdlib(program)
 }
 
-/// Unified entry point — every other `analyze*` wrapper funnels
-/// here. Audit v5 Phase N / §15.5.
+/// Unified entry point — every other `analyze*` wrapper funnels here.
 pub fn analyze_with_opts(
     program: &Program,
     opts: AnalyzeOptions<'_>,

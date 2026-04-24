@@ -20,10 +20,9 @@ use axle_hir::naming::INTERNAL_PREFIX;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType};
 
 pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
-    // Audit AXLE_STDLIB_REFONTE.md §12.5. `__`-prefixed identifiers
-    // are reserved for the compiler / stdlib; user code must not
-    // reference them. The stdlib itself does (e.g. `__string_concat`
-    // used by factory functions), so the rule is gated on
+    // `__`-prefixed identifiers are reserved for the compiler and
+    // stdlib; user code must not reference them. The stdlib itself
+    // does (e.g. `__string_concat`), so the rule is gated on
     // `is_stdlib_module`.
     if !ctx.is_stdlib_module && name.starts_with(INTERNAL_PREFIX) {
         ctx.err(SemanticError::new(
@@ -49,20 +48,18 @@ pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
             ctx.make_expr(span, sym.ty, kind)
         }
         None => {
-            // Audit §5.1 — inside a class method, bare names that
-            // aren't locals / params resolve to implicit
-            // `self.field`. Class-method convert pins
-            // `ctx.current_class` to the enclosing TypeId; we look
-            // up `name` in that class's field layout and, on hit,
-            // rewrite the expression to a `Field { receiver: self,
-            // index, origin }` read.
+            // Inside a class method, bare names that aren't locals /
+            // params resolve to implicit `self.field`. Class-method
+            // convert pins `ctx.current_class` to the enclosing
+            // TypeId; we look up `name` in that class's field layout
+            // and, on hit, rewrite the expression to a `Field
+            // { receiver: self, index, origin }` read.
             if let Some(hir) = try_resolve_as_self_field(ctx, name, span) {
                 return hir;
             }
-            // Top-level `let` / `const` globals. Audit C2 / BUG-SEMA-02:
-            // emit the dedicated `HirExprKind::Global` variant so
-            // codegen can look it up through `HirProgram.globals`
-            // rather than through the old `Local(u32::MAX)` sentinel.
+            // Top-level `let` / `const` globals — emit the dedicated
+            // `HirExprKind::Global` variant so codegen looks them up
+            // through `HirProgram.globals`.
             if let Some((gid, ty)) = ctx.naming.globals_by_name.get(name).cloned() {
                 return ctx.make_expr(span, ty, HirExprKind::Global(gid));
             }
@@ -143,8 +140,6 @@ mod tests {
         assert_eq!(errs.len(), 1);
         assert!(errs[0].message.contains("ghost"));
     }
-
-    // S.12 — keyword reservation (audit §12.5).
 
     #[test]
     fn double_underscore_identifier_rejected_in_user_code() {

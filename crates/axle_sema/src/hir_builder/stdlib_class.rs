@@ -1,47 +1,39 @@
 //! Synthesise HIR declarations for stdlib classes referenced via
-//! `import { Foo } from "std/bar";`.
+//! `use path::Foo;`.
 //!
-//! User code imports Axle-visible class names from modules the
-//! stdlib has precompiled into `stdlib.bc`. The stdlib's own
-//! `.axle` sources define those classes, but user compilation
-//! units never see them — sema only has access to the serialised
-//! metadata in `StdlibMetadata`. Without this pass, any
-//! `let x : AtomicInteger = …` emits `E0014 Undefined type`
-//! because `types_by_name` never learns the class exists.
+//! User code brings Axle-visible class names into scope from
+//! modules the stdlib has precompiled into `stdlib.bc`. The
+//! stdlib's own `.axle` sources define those classes but user
+//! compilation units never see them — sema only has the serialised
+//! `StdlibMetadata`. This pass re-materialises each referenced
+//! class as a `HirTypeDef::Class` so `resolve_type` and friends
+//! work against the same tables as user-declared types.
 //!
-//! For every import item that matches a class in the stdlib
-//! metadata, this module:
+//! Stdlib classes are **handle-backed**: every instance is an i32
+//! registry index owned by the Rust FFI side. No struct is
+//! allocated on the Axle side — the `type_mapper`'s
+//! `stdlib_handle_classes` check short-circuits `User(id)` lowering
+//! to `i32`. `new Foo(args)` routes directly to the native `_new`
+//! via `allocation::stdlib_handle_new`.
+//!
+//! For every referenced class this module:
 //!
 //! 1. Allocates a fresh [`TypeId`] and pushes a
 //!    [`HirTypeDef::Class`] onto `program.types` with the field
 //!    layout from [`HirClassExport`].
-//! 2. Looks up each method name in the same module's
-//!    `functions` list, synthesises a `native` [`HirFunction`]
-//!    with the mangled FFI symbol as its `name`, and registers
-//!    it against both `functions_by_name` and the class's
-//!    `method_tables` entry. Also synthesises a `_new` ctor
-//!    routed to `__axle_stdlib_<module>_<Class>_new` (signature
-//!    mirrored from the `<lowerFirst(name)>New` factory).
+//! 2. Looks up each method name in the module's `functions` list,
+//!    synthesises a `native` [`HirFunction`] with the mangled FFI
+//!    symbol as its `name`, and registers it against
+//!    `functions_by_name` + the class's `method_tables`. Also
+//!    synthesises a `_new` ctor routed to
+//!    `__axle_stdlib_<module>_<Class>_new`.
 //! 3. Records the class in `types_by_name`,
-//!    `stdlib_handle_classes` (NOT `class_type_ids` — see the
-//!    note on representation below), and `field_layouts` so
-//!    `resolve_type` returns a bare `User(id)` and codegen's
-//!    `type_mapper` lowers that id to LLVM `i32`.
-//!
-//! Stdlib classes are **handle-backed**: every instance is an i32
-//! registry index owned by the Rust FFI side. Unlike regular user
-//! classes, no struct is ever allocated on the Axle side — the
-//! `type_mapper`'s `stdlib_handle_classes` check short-circuits
-//! `User(id)` lowering to `i32`. `new Foo(args)` routes directly
-//! to the native `_new` via `allocation::stdlib_handle_new`.
+//!    `stdlib_handle_classes`, and `field_layouts`.
 //!
 //! Field and parameter types carried as `HirTypeRef::User(name)`
-//! are resolved against `types_by_name`; when the referenced
-//! class hasn't been synthesised yet, [`HirType::Unit`] is
-//! substituted. Callers concerned about transitive class
-//! references should import the dependent class first — no
-//! recursion is attempted here (would complicate cycle handling
-//! for a feature MVP).
+//! are resolved against `types_by_name`; unresolved references
+//! fall back to [`HirType::Error`] so codegen fails loudly rather
+//! than silently substituting `Unit`.
 
 use super::ctx::{FieldLayoutEntry, MethodEntry, SemaCtx};
 use crate::error::SemanticError;
@@ -239,9 +231,9 @@ fn register_synthetic_ctor(
     method_idx: u32,
     span: Span,
 ) -> Option<FunctionId> {
-    // Factory naming lives in the single-source `stdlib_naming`
-    // module so the contract between `axle_stdlib/build.rs` and
-    // this synthesiser never drifts. Audit §4.1.
+    // Factory naming lives in `axle_common::abi::stdlib_naming` so
+    // the contract between `axle_stdlib/build.rs` and this
+    // synthesiser can't drift.
     let factory_name = axle_common::abi::stdlib_naming::factory_name_for(class_name);
     let factory = ctx.stdlib_meta.lookup_function(module_path, &factory_name).cloned();
 
@@ -319,14 +311,10 @@ fn register_methods(
         let qualified = format!("{}.{}", class_name, method_name);
         let Some(export_fn) = ctx.stdlib_meta.lookup_function(module_path, &qualified).cloned()
         else {
-            // Reviewer S2-004 / audit §3.8: the loop used to emit a
-            // stderr warning before skipping. `eprintln!` bypassed
-            // the diagnostic channel, so the warning was invisible
-            // to LSP / CI log scrapers. Route through
-            // `SemanticError::stdlib_method_missing_metadata`
-            // instead — user code never hits this path (stdlib-only
-            // callers), and the stdlib build reports all misses as
-            // a proper diagnostic list.
+            // Drift between a class's declared methods and the
+            // bitcode metadata surfaces through the normal
+            // diagnostic channel (user code never hits this path
+            // — stdlib-only callers).
             ctx.err(SemanticError::stdlib_method_missing_metadata(
                 method_name,
                 class_name,
@@ -369,14 +357,6 @@ fn register_methods(
 /// metadata stored — `HeapOwned(User(_))` for regular classes) so
 /// the `type_mapper` lowers it to LLVM `i32` for handle-based
 /// classes, matching the native FFI's `_method(handle, …)` shape.
-///
-/// Audit BUG-SEMA-21: the caller owns `class_id` and threads it in
-/// as a parameter. The old `types_by_name.get(...).unwrap_or_else(||
-/// TypeId::new(0))` sentinel lookup is gone.
-///
-/// Coherence S3-006 / P-4.2 extracted this out of
-/// [`synthesise_native_fn`] so the parent function stays under the
-/// 40-line mark.
 fn make_native_params(
     ctx: &mut SemaCtx,
     class_id: TypeId,
@@ -486,16 +466,11 @@ fn lower_type_ref(ctx: &SemaCtx, r: &HirTypeRef) -> HirType {
                 HirType::HeapOwned(Box::new(HirType::User(id)))
             }
             Some(id) => HirType::User(id),
-            None => {
-                // Audit §3.8: previously stderr-eprintlnt; now silent
-                // because this branch only fires for the stdlib's own
-                // bitcode build (user code threads through the normal
-                // `resolve_type` which already emits `undefined_type`).
-                // An unresolved stdlib user type is a metadata-build
-                // problem, not a user-code problem, and surfaces as
-                // `HirType::Error` in the consumed signatures.
-                HirType::Error
-            }
+            // Unresolved stdlib user type — a metadata-build problem,
+            // not user code. Surfaces as `HirType::Error` in the
+            // consumed signatures; user-facing `resolve_type` has its
+            // own `undefined_type` diagnostic.
+            None => HirType::Error,
         },
         HeapOwned(inner) => HirType::HeapOwned(Box::new(lower_type_ref(ctx, inner))),
         HeapShared(inner) => HirType::HeapShared(Box::new(lower_type_ref(ctx, inner))),

@@ -1,15 +1,15 @@
 //! HIR-based escape analysis + stack promotion.
 //!
-//! Runs after the initial AST→HIR lowering to rewrite `HeapAlloc` nodes
-//! to `StackAlloc` for objects that provably don't escape their declaring
-//! function. This disconnects allocation decisions from the AST-based
-//! `pass5_ownership::storage_strategy` and grounds them directly in the HIR.
+//! Runs after the initial AST→HIR lowering to rewrite `HeapAlloc`
+//! nodes to `StackAlloc` for objects that provably don't escape
+//! their declaring function. Allocation decisions are grounded in
+//! the HIR rather than the AST.
 //!
 //! Two passes per function body:
 //!
 //! 1. **Escape collection** — read-only `HirVisit` walk. Marks the
-//!    `HirNodeId` of each `HeapAlloc` that appears in a position that
-//!    forces it to outlive its declaring scope:
+//!    `HirNodeId` of each `HeapAlloc` that appears in a position
+//!    that forces it to outlive its declaring scope:
 //!    - Returned from the function / block tail expression
 //!    - Thrown (propagates out of the function)
 //!    - Passed as an argument to a call (conservative: callee may store it)
@@ -19,14 +19,11 @@
 //!    - Bound to a `try-resources` declaration
 //!    - Materialised as either branch of a `Ternary` / `If` expression
 //!
-//! 2. **Stack promotion** (`StackPromoter` via `HirVisitMut`) — in-place
-//!    rewrite. For every `HeapAlloc` whose `HirNodeId` is **not** in the
-//!    escaped set, replace the kind with `StackAlloc`. The `ty` annotation
-//!    is kept as-is: codegen dispatches on kind, not on type.
-//!
-//! Audit v5 Phase J / §17.1: the collector used to be ~260 lines of
-//! hand-rolled match cascades. It's now ~45 lines of `HirVisit`
-//! overrides with recursion delegated to `walk_hir_*`.
+//! 2. **Stack promotion** (`StackPromoter` via `HirVisitMut`) —
+//!    in-place rewrite. For every `HeapAlloc` whose `HirNodeId` is
+//!    **not** in the escaped set, replace the kind with `StackAlloc`.
+//!    The `ty` annotation is kept as-is: codegen dispatches on kind,
+//!    not on type.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, HirVisit};
 use axle_hir::{
@@ -38,11 +35,8 @@ use std::collections::HashSet;
 /// Rewrite all non-escaped `HeapAlloc` nodes in `program` to `StackAlloc`.
 ///
 /// Called from `build_with_ctx` after the full HIR is built.
-///
-/// Audit §5.7: the old implementation cloned `stdlib_handle_classes`
-/// once per function (and per lambda), even though `StackPromoter`
-/// only reads the set. Split `program` so we can borrow the set and
-/// mutably iterate bodies concurrently.
+/// Splits `program` so `stdlib_handle_classes` can be borrowed
+/// while function / lambda bodies are iterated mutably.
 pub fn promote_stack_allocations(program: &mut HirProgram) {
     let HirProgram {
         functions,

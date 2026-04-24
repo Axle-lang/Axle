@@ -1,12 +1,9 @@
 //! `Namespace::name` — enum variant or associated constant access.
 //!
 //! The AST stores the namespace as a free-form `Expression`; HIR
-//! requires a `TypeId` because codegen needs a static table lookup.
-//! Real resolution — walking `namespace` to find the declared
-//! class/struct/enum — lands when the `HirProgram.types` table is
-//! populated (P.8). Until then we emit a placeholder `TypeId(0)` and
-//! keep the variant name verbatim, so the shape of the HIR is
-//! correct even if the target id isn't.
+//! requires a `TypeId` so codegen can do a static table lookup.
+//! Only bare-identifier namespaces are resolvable today — richer
+//! paths emit a diagnostic.
 
 use super::super::ctx::SemaCtx;
 use crate::error::SemanticError;
@@ -23,12 +20,8 @@ pub fn check(
     // Typical shape is `Color::Red` — a bare `Identifier` holding
     // the enum / class name. We look that up in the type table;
     // anything more structured (`Module::Color::Red`) is not yet
-    // resolvable and emits an error.
-    //
-    // Audit v5 Phase P: on miss we now return `HirExpr::Error`
-    // instead of synthesising a `ScopedPath` pointing at
-    // `TypeId::new(0)` — the sentinel used to silently reference
-    // whichever user type occupied slot 0.
+    // resolvable and emits an error. On miss we return
+    // `HirExpr::Error` rather than a sentinel `TypeId(0)`.
     let ns_id = match &namespace.kind {
         ExpressionKind::Identifier(ns_name) => {
             let Some(id) = ctx.naming.types_by_name.get(ns_name).copied() else {
@@ -62,10 +55,8 @@ mod tests {
 
     #[test]
     fn undefined_namespace_emits_error_node() {
-        // Audit v5 Phase P: undefined namespace used to emit a
-        // `ScopedPath { namespace: TypeId(0) }` sentinel. It now
-        // returns `HirExpr::Error` so the TypeId table can't be
-        // silently referenced by an unresolved access.
+        // Undefined namespace returns `HirExpr::Error` so the TypeId
+        // table can't be silently referenced by an unresolved access.
         let mut ctx = SemaCtx::new();
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),

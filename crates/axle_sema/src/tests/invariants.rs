@@ -2,17 +2,13 @@
 //!
 //! Exercises the post-analyze invariant that every HIR expression
 //! carries a concrete `HirType` (not an `Option`) and guards against
-//! span-collision bugs (BUG-S1): two HIR expressions sharing
-//! `span.start` must carry distinct resolved types.
-//!
-//! Audit V4 §18 Phase G.6.2 — migrated from AST `resolved_type`
-//! lookups to HIR `HirExpr.ty` walks so we can retire the legacy
-//! pass2/pass3 AST annotators.
+//! span-collision bugs: two HIR expressions sharing `span.start` must
+//! carry distinct resolved types.
 
 use super::analyze_code;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmtKind, HirType};
 
-// ─── HIR walker helpers (replace the legacy AST walker) ────────────────────
+// ─── HIR walker helpers ────────────────────────────────────────────────────
 
 fn find_hir_expr<'a, F>(hir: &'a HirProgram, pred: &F) -> Option<&'a HirExpr>
 where

@@ -25,7 +25,7 @@ use axle_common::Span;
 use axle_hir::{naming, HirFunction, HirParameter, HirType, TypeId};
 
 /// Bundles the class-specific inputs to `convert_method` so the
-/// function stays under the 4-argument limit (C-15 / audit §17).
+/// function stays under the 4-argument limit.
 pub struct MethodCtx<'a> {
     pub class_name: &'a str,
     pub class_type_id: TypeId,
@@ -37,11 +37,10 @@ pub struct MethodCtx<'a> {
 pub(super) fn lower_param(ctx: &mut SemaCtx, p: &Parameter) -> HirParameter {
     let ty = resolve_type(ctx, &p.param_type, p.span);
     let id = ctx.alloc_param_id();
-    // Duplicate parameter names in the same signature are rejected —
-    // ported from the retired `pass1_declare` scope check (audit v5
-    // Phase L). Emits one diagnostic per collision; later references
-    // to the name resolve to the latest declaration so the rest of
-    // the body still type-checks. Uses E0003 (duplicate declaration)
+    // Duplicate parameter names in the same signature are rejected.
+    // Emits one diagnostic per collision; later references to the
+    // name resolve to the latest declaration so the rest of the
+    // body still type-checks. Uses E0003 (duplicate declaration)
     // so param collisions share a code with other "same name twice"
     // errors.
     if ctx.scope.has_in_top_frame(&p.name) {
@@ -87,18 +86,16 @@ pub fn convert(ctx: &mut SemaCtx, decl: &AstFunctionDecl, span: Span) -> HirFunc
 }
 
 /// Build a `HirFunction` for one `ClassMember::Method`. The
-/// resulting function is named `{ClassName}.{methodName}` (audit
-/// §5.1 — qualified HIR name so cross-module class methods don't
-/// collide at LLVM-link time) and carries an implicit
-/// `self : HeapOwned<ClassType>` as its first parameter, bound to
-/// `ParamId(0)` so `HirExprKind::This` resolves to it via
-/// `cg.params[&0]` on the codegen side.
+/// resulting function is named `{ClassName}.{methodName}` so
+/// cross-module class methods don't collide at LLVM-link time,
+/// and carries an implicit `self : HeapOwned<ClassType>` as its
+/// first parameter, bound to `ParamId(0)` so `HirExprKind::This`
+/// resolves to it via `cg.params[&0]` on the codegen side.
 ///
-/// For `native fn` methods the body is parsed but never emitted
-/// (audit §14): the codegen treats it as an extern declaration
-/// whose LLVM name matches the mangled FFI symbol set by the
-/// post-sema `rewrite_native_names` pass in the stdlib build
-/// script.
+/// For `native fn` methods the body is parsed but never emitted:
+/// codegen treats it as an extern declaration whose LLVM name
+/// matches the mangled FFI symbol set by the post-sema
+/// `rewrite_native_names` pass in the stdlib build script.
 pub fn convert_method(
     ctx: &mut SemaCtx,
     mc: &MethodCtx<'_>,
@@ -142,13 +139,11 @@ pub fn convert_constructor(
 ) -> HirFunction {
     // `preregister_ids` guarantees `class_name` is registered — every
     // `ClassDecl` that produces a constructor also calls `reg_type`
-    // for the enclosing class. Audit v5 Phase P: previously the
-    // `None` branch fell back to `TypeId::new(0)`, silently pointing
-    // the ctor's `self` at whatever user type occupied slot 0. Now
-    // we emit the diagnostic + synthesise a body-less stub with a
-    // `HirType::Unit` self, so the `FunctionId` ordering from the
-    // pre-pass is preserved but nothing downstream can mistake the
-    // ctor for one that belongs to a real class.
+    // for the enclosing class. On a miss we emit the diagnostic and
+    // synthesise a body-less stub with a `HirType::Unit` self, so the
+    // `FunctionId` ordering from the pre-pass is preserved but nothing
+    // downstream can mistake the ctor for one that belongs to a real
+    // class.
     let Some(class_type_id) = ctx.lookup_type_or_err(class_name, span) else {
         return HirFunctionBuilder::new(ctx, naming::ctor_of(class_name), span)
             .with_return_type(HirType::Unit)

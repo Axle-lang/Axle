@@ -1,10 +1,9 @@
 //! AST unary expression → HIR `Unary`.
 //!
-//! Audit §5.1 — `Unary { op, operand }` dispatches here. The
-//! operand is converted first (recurses through the dispatcher),
+//! The operand is converted first (recurses through the dispatcher),
 //! then the AST's `UnaryOp` is translated to its HIR counterpart.
 //!
-//! Operator / operand-type compatibility (audit D5 / BUG-SEMA-07):
+//! Operator / operand-type compatibility:
 //! - `Neg`        — accepts any numeric type.
 //! - `LogicalNot` — accepts `Bool` only. `!42` is rejected.
 //! - `BitNot`     — accepts integer types only.
@@ -107,7 +106,7 @@ mod tests {
         ));
     }
 
-    // Regression for BUG-SEMA-07 — `!42` must diagnose.
+    // Regression: `!42` must diagnose.
     #[test]
     fn logical_not_on_int_errors() {
         let mut ctx = SemaCtx::new();

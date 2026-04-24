@@ -1,8 +1,6 @@
 //! HIR-based ownership diagnostics (E0280 / E0281).
 //!
-//! Replaces the AST-walking `analyzer::pass5_ownership::move_analysis`
-//! and `borrow_check` (audit V4 §18 Phase G.3). Runs after HIR
-//! construction over each `HirFunction` in `HirProgram`:
+//! Runs after HIR construction over each `HirFunction`:
 //!
 //! - **E0280 / move analysis**: `own<T>` parameters may be consumed
 //!   at most once. We count `HirExprKind::Param(id)` references and
@@ -14,11 +12,8 @@
 //!   misleading). We scan for assignments / compound / inc-dec
 //!   whose `HirLValue::Param(id)` matches. Absence → E0281.
 //!
-//! Audit v5 Phase J / §17: the two passes used to open-code ~280
-//! lines of exhaustive `match` cascades over every `HirStmtKind` /
-//! `HirExprKind`. Each is now a 20-line `HirVisit` implementation
-//! that overrides only the arms that matter and delegates recursion
-//! to `walk_hir_*`.
+//! Each check is a small `HirVisit` implementation that overrides
+//! only the relevant arms and delegates recursion to `walk_hir_*`.
 
 use crate::error::SemanticError;
 use axle_ast::OwnershipKind;

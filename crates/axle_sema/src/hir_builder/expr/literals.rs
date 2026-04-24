@@ -10,20 +10,13 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 
 /// Lower an integer literal, honouring an optional target type.
 ///
-/// Audit §2.1 BUG-SEMA-24. The old implementation unconditionally
-/// typed every literal as `I32`; any `let n : i64 = 600851475143;`
-/// produced a `HirExpr{ ty: I32, kind: IntLiteral(600851475143) }`.
-/// Assignability accepted the assignment (`I32 ≤ I64`), so codegen
-/// emitted `i32 600851475143` — which wraps to `3851020999` before
-/// the subsequent `sext` widens it to i64. Result: the stored value
-/// is silently wrong.
-///
 /// Selection rule:
 /// 1. If `target` is a sized integer type (I8 / I16 / I32 / I64),
 ///    use it. Truncation checks remain assignability's job.
-/// 2. Else, if the value exceeds the i32 range, fall back to I64.
-/// 3. Else I32 (the historical default, preserved for code that
-///    doesn't care and never crosses 2^31).
+/// 2. Else, if the value exceeds the i32 range, fall back to I64 —
+///    otherwise a literal like `600851475143` would be typed `I32`
+///    and silently wrap before being widened at codegen time.
+/// 3. Else I32 (the default for code that never crosses 2^31).
 pub fn int_literal_with_target(
     ctx: &mut SemaCtx,
     value: i64,

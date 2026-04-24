@@ -1,17 +1,11 @@
 //! Trait + generic walker shared by `preregister_ids` and
-//! `lower_declarations`. Audit v5 Phase I / §16 R-08.
+//! `lower_declarations`.
 //!
-//! Both passes used to open-code the same `match &decl.kind { … }`
-//! cascade plus the `decl.id.is_synthetic()` filter (synthetic
+//! The walker applies the `decl.id.is_synthetic()` filter (synthetic
 //! class-method decls must be skipped because HIR lowers class
-//! methods directly from `ClassMember::Method`). Factoring the
-//! dispatch into [`walk_declarations`] gives one place where adding
-//! a new `DeclarationKind` variant fails to compile until every
-//! visitor picks it up — no more silently-ignored declarations in
-//! one of the two passes.
-//!
-//! Each pass implements [`DeclarationVisitor`]; the shared walker
-//! runs the loop and routes each decl to the matching method.
+//! methods directly from `ClassMember::Method`) and dispatches each
+//! `DeclarationKind` variant to the matching method. Adding a new
+//! variant fails to compile until every visitor picks it up.
 
 use super::ctx::SemaCtx;
 use axle_ast::declaration::{

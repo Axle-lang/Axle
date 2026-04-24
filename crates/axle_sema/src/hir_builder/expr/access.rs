@@ -2,15 +2,13 @@
 //! `future.await(timeout)`, `spawn f(...)`.
 //!
 //! `FieldAccess` lowers to `HirExprKind::Field` when the field is
-//! found in `ctx.naming.field_layouts`; unknown fields emit a diagnostic and
-//! return `HirExpr::Error` (no sentinel `TypeId(0)` — C-06).
-//! `SafeFieldAccess` (the `?.` operator) has no dedicated HIR
-//! variant; it shares the same `Field` lowering for now. A later
-//! pass will desugar the null check properly.
-//!
-//! Coherence P-05 / F-05 moved `spawn` here from `pointer_ops.rs`
-//! so it lives next to its sibling `await_expr` — the two are
-//! the two halves of the same concurrency expression surface.
+//! found in `ctx.naming.field_layouts`; unknown fields emit a
+//! diagnostic and return `HirExpr::Error` — no sentinel `TypeId(0)`
+//! that could silently reach codegen.
+//! `SafeFieldAccess` (the `?.` operator) shares the same field
+//! lowering for now; a later pass will desugar the null check.
+//! `spawn` lives here (next to `await_expr`) since the two are the
+//! two halves of the same concurrency expression surface.
 
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
@@ -30,7 +28,7 @@ pub fn field_access(
     let origin = receiver_type_id(&receiver.ty);
     // If the field isn't found on the receiver type, emit a diagnostic
     // and return an error node immediately — no Field node with a
-    // sentinel TypeId(0) that would silently reach codegen (C-06).
+    // sentinel TypeId(0) that would silently reach codegen.
     let (index, ty, class_id) = match origin.and_then(|id| lookup_field(ctx, id, field)) {
         Some((idx, ty)) => {
             // origin is guaranteed Some here since lookup_field requires it.
@@ -46,13 +44,11 @@ pub fn field_access(
         }
     };
 
-    // S.12b — audit §12.3 visibility enforcement. The field is
-    // reachable if either: public, we're inside the stdlib, or the
-    // owning type was declared in the current compile unit (which
-    // in today's single-file sema means `ctx.naming.types_by_name`
-    // contains its id). The last clause will become
-    // `field.owner_module == ctx.current_module` once sema tracks
-    // multi-module state (post-S.9).
+    // Visibility enforcement. The field is reachable if either:
+    // public, we're inside the stdlib, or the owning type was
+    // declared in the current compile unit (single-file sema keeps
+    // this via `ctx.naming.types_by_name`). The last clause becomes
+    // a real cross-module check once sema tracks multi-module state.
     if let Some(entry) = ctx.naming
         .field_layouts
         .get(&class_id)
@@ -78,12 +74,12 @@ pub fn field_access(
     }))
 }
 
-/// `obj?.field` — null-guarded read. Audit C3 / BUG-SEMA-11. Shares
-/// the same field-lookup machinery as [`field_access`], but emits
-/// [`HirExprKind::SafeField`] so codegen can insert the explicit
-/// null guard (returning `null` when the receiver is `null` instead
-/// of dereferencing). The result type is wrapped in `Nullable<T>`
-/// so the caller can chain further `?.` reads.
+/// `obj?.field` — null-guarded read. Shares the same field-lookup
+/// machinery as [`field_access`], but emits [`HirExprKind::SafeField`]
+/// so codegen can insert the explicit null guard (returning `null`
+/// when the receiver is `null` instead of dereferencing). The result
+/// type is wrapped in `Nullable<T>` so the caller can chain further
+/// `?.` reads.
 pub fn safe_field_access(
     ctx: &mut SemaCtx,
     object: &AstExpression,
@@ -116,10 +112,9 @@ pub fn safe_field_access(
     }))
 }
 
-/// Audit §12.3 access rule. Today "same module" collapses to
-/// "declared in the current compile unit" since sema is
-/// single-file; when `ctx.current_module` lands (S.9 follow-up)
-/// this turns into a real cross-module check.
+/// Visibility check. Today "same module" collapses to "declared in
+/// the current compile unit" since sema is single-file; when
+/// `ctx.current_module` lands this turns into a real cross-module check.
 fn is_field_visible_here(
     ctx: &SemaCtx,
     owner: TypeId,
@@ -226,10 +221,9 @@ pub fn await_expr(
 /// `spawn e` — schedule `e` on a worker thread and return a
 /// `Future<T>` for the eventual result. Sibling of [`await_expr`].
 ///
-/// Audit D5 / BUG-SEMA-10: `spawn e` only makes sense when `e` is
-/// a call expression — `spawn 42` has no thread target. Diagnose
-/// eagerly here rather than letting codegen's `concurrency.rs`
-/// surface a later `Unsupported`.
+/// Only call expressions make sense — `spawn 42` has no thread
+/// target. Diagnose eagerly here rather than surfacing a later
+/// `Unsupported` from codegen.
 pub fn spawn(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
     if !matches!(operand.kind, AstKind::FunctionCall { .. } | AstKind::MethodCall { .. }) {
         ctx.err(SemanticError::type_mismatch(
@@ -328,8 +322,7 @@ mod tests {
         assert_eq!(ty, HirType::I32);
     }
 
-    /// Regression for BUG-SEMA-10 — `spawn 42` must diagnose.
-    /// Moved here with the function (coherence P-05 / F-05).
+    /// Regression: `spawn 42` must diagnose.
     #[test]
     fn spawn_non_call_errors() {
         let mut ctx = SemaCtx::new();

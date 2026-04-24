@@ -147,11 +147,9 @@ impl SemanticError {
         )
     }
 
-    /// Audit §3.8: stdlib class declares a method that's absent
-    /// from the module's generated metadata. Surfaced as a sema
-    /// diagnostic (was a silent `eprintln!`) so stdlib build
-    /// failures land in the normal error channel instead of
-    /// stderr.
+    /// Stdlib class declares a method that's absent from the
+    /// module's generated metadata. Surfaced through the normal
+    /// error channel so stdlib-build drift is visible in CI logs.
     pub fn stdlib_method_missing_metadata(
         method: &str,
         class: &str,
@@ -317,10 +315,9 @@ impl SemanticError {
     }
 
     /// `expr as T` where the cast pair isn't one the compiler
-    /// supports — e.g. `42 as bool`, `"x" as i32`. Audit BUG-SEMA-17:
-    /// the old classifier fell through to `CastKind::Reinterpret` for
-    /// everything it didn't recognise, producing silent LLVM bitcasts
-    /// on incompatible widths. Now rejected at sema.
+    /// supports — e.g. `42 as bool`, `"x" as i32`. Unsupported
+    /// pairs are rejected at sema rather than falling through to a
+    /// silent LLVM bitcast on mismatched widths.
     pub fn invalid_cast(from: &str, to: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
@@ -332,13 +329,13 @@ impl SemanticError {
     /// Internal compiler invariant violation — the pre-registration
     /// pass (`RegisterVisitor` / `preregister_ids`) should have
     /// populated a naming table entry before `HirBuilder` tried to
-    /// read it, but the entry is missing. Audit D10 / BUG-SEMA-22
-    /// lifted the 11 `.expect("pre-pass …")` panic sites into this
-    /// factory so a tooling change that skips the pre-pass surfaces
-    /// a real diagnostic instead of a process abort.
+    /// read it, but the entry is missing. Routes through the
+    /// diagnostic channel so a tooling change that skips the
+    /// pre-pass surfaces a real error instead of a process abort.
     ///
-    /// `what` should be a short phrase naming the missing registration
-    /// (e.g. `"struct Point"`, `"impl-block method Foo::bar"`).
+    /// `what` should be a short phrase naming the missing
+    /// registration (e.g. `"struct Point"`,
+    /// `"impl-block method Foo::bar"`).
     pub fn pre_pass_missing(what: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
@@ -354,9 +351,7 @@ impl SemanticError {
     /// Create a throw-not-throwable error (E0001) — `throw` expects
     /// a heap reference (typically a `new SomeException(...)`), not
     /// a primitive. Emitted by
-    /// [`crate::hir_builder::stmt::exceptions::throw`]; audit E7 /
-    /// BUG-CG-08 lifted this from a post-codegen crash into a real
-    /// sema diagnostic.
+    /// [`crate::hir_builder::stmt::exceptions::throw`].
     pub fn throw_not_throwable(found: &str, span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0001,
@@ -371,9 +366,9 @@ impl SemanticError {
     }
 
     // ──────────────────────────────────────────────────────────────
-    // Unique type-mismatch factories — audit X3-bis. Each replaces a
-    // multi-line `SemanticError::type_mismatch(format!(...))` that
-    // would otherwise pollute the call site. All share ErrorCode::E0001.
+    // Unique type-mismatch factories — named alternatives to the
+    // generic `SemanticError::type_mismatch(format!(...))` so the
+    // diagnostic text stays in one place. All share ErrorCode::E0001.
 
     /// `malloc count must be an integer, got …`
     pub fn malloc_count_not_integer(found: &str, span: Span) -> Self {
@@ -572,12 +567,11 @@ impl SemanticError {
         )
     }
 
-    /// Audit §3.6 / BUG-CG-31. `a..b` / `a..=b` only has a runtime
-    /// lowering when it is the iterable of a for-of / for-in loop;
-    /// `let r = 0..10;` and friends would land on codegen's
-    /// `range_binary` which today returns `CodegenError::Unsupported`
-    /// without a span. Emit a proper sema diagnostic pointing at
-    /// the misplaced range instead.
+    /// `a..b` / `a..=b` only has a runtime lowering as the iterable
+    /// of a `for … of` / `for … in` loop. Standalone uses
+    /// (`let r = 0..10;`) are rejected here so the user sees a
+    /// proper sema diagnostic with a span instead of a spanless
+    /// `CodegenError::Unsupported` further down.
     pub fn range_outside_for_of(span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0001,

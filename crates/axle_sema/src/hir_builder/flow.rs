@@ -1,8 +1,5 @@
 //! Control-flow validity + reachability checks.
 //!
-//! Split out of `type_check.rs` (coherence P-02 / F-02) so the
-//! file name matches the audit grouping the walkers belong to:
-//!
 //! - **E0001 non-bool condition on `if` / `while` / `do-while` /
 //!   `for`** — `BoolConditionChecker`.
 //! - **E0008 / E0013 `break` / `continue` outside loop/switch** —
@@ -13,12 +10,8 @@
 //!   driven by the reachability helpers `block_terminates` /
 //!   `stmt_terminates`.
 //!
-//! The type-compatibility check for `return e` lives next door in
-//! `return_type::ReturnTypeChecker` — it's a genuine type rule, not a
-//! control-flow rule. Keep the two together in `build_with_ctx`
-//! but in separate files so "where is break-outside-loop enforced?"
-//! and "where is return-type-mismatch enforced?" are two-second
-//! navigation questions.
+//! The type-compatibility check for `return e` is a type rule and
+//! lives in `return_type::ReturnTypeChecker`, not here.
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};

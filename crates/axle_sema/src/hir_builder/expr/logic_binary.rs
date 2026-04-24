@@ -1,7 +1,7 @@
 //! Short-circuit logical operators: `&& ||`.
 //!
-//! Audit §3.2 — kept separate from `BitBinary` because codegen must
-//! emit a branching pattern, not a bitwise op.
+//! Kept separate from `BitBinary` because codegen must emit a
+//! branching pattern, not a bitwise op.
 
 use super::super::ctx::SemaCtx;
 use crate::error::SemanticError;

@@ -1,10 +1,10 @@
 //! Bitwise / shift operators: `& | ^ << >>`.
 //!
-//! Audit D5 / BUG-SEMA-06: both operands must be integer types.
-//! Floats, booleans, strings, pointers — all rejected with E0001 so
-//! codegen's `ops::bit` (which assumes `into_int_value()`) can't
-//! crash on an ill-typed operand. Already-errored subtrees (`Unit` /
-//! `Error`) pass through without a duplicate diagnostic.
+//! Both operands must be integer types. Floats, booleans, strings,
+//! pointers — all rejected with E0001 so codegen's `ops::bit`
+//! (which assumes `into_int_value()`) can't crash on an ill-typed
+//! operand. Already-errored subtrees (`Unit` / `Error`) pass
+//! through without a duplicate diagnostic.
 
 use super::super::ctx::SemaCtx;
 use crate::error::SemanticError;

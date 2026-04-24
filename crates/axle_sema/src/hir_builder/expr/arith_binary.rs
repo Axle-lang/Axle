@@ -1,10 +1,10 @@
 //! Arithmetic binary operators: `+ - * / %`.
 //!
-//! Audit §5.1. The operands must both be numeric; the result type is
-//! their promoted-numeric join so `1 + 1.5` types as `F64` instead of
-//! the LHS's `I32` (audit D3 / BUG-SEMA-08). The promotion helper
-//! lives on [`crate::assignability::promote_numeric`] — shared with
-//! the `cmp_binary` path so widening stays consistent.
+//! The operands must both be numeric; the result type is their
+//! promoted-numeric join so `1 + 1.5` types as `F64` instead of
+//! the LHS's `I32`. The promotion helper lives on
+//! [`crate::assignability::promote_numeric`] — shared with the
+//! `cmp_binary` path so widening stays consistent.
 
 use super::super::ctx::SemaCtx;
 use crate::assignability::promote_numeric;
@@ -19,11 +19,9 @@ pub fn check(
     rhs: HirExpr,
     span: Span,
 ) -> HirExpr {
-    // Reject the obvious primitive mismatches that the AST path
-    // used to catch (`"str" * 2`, `10 - "5"`, etc.). String+anything
-    // goes through StringConcat, not ArithBinary, so if a non-
-    // numeric lands here it's a real error. Ported from
-    // pass2_resolution::expr_binary_arith.
+    // Reject obvious primitive mismatches (`"str" * 2`, `10 - "5"`).
+    // String+anything goes through StringConcat, not ArithBinary, so
+    // a non-numeric landing here is a real error.
     if !is_numeric_or_deferred(&lhs.ty) || !is_numeric_or_deferred(&rhs.ty) {
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
@@ -74,8 +72,8 @@ mod tests {
         ));
     }
 
-    // Regression for BUG-SEMA-08 — mixing int and float must widen
-    // to the float, not silently carry the LHS integer type.
+    // Regression: mixing int and float must widen to the float,
+    // not silently carry the LHS integer type.
     #[test]
     fn int_plus_float_widens_to_f64() {
         let mut ctx = SemaCtx::new();

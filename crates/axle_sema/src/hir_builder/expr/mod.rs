@@ -1,8 +1,7 @@
 //! AST expression → HIR expression conversion dispatcher.
 //!
-//! Per audit §5.1, every `ExpressionKind` variant routes to a
-//! dedicated thematic module. Themes are added one at a time; any
-//! variant not yet implemented falls through to
+//! Every `ExpressionKind` variant routes to a dedicated thematic
+//! module; any variant not yet implemented falls through to
 //! [`error_placeholder`] which produces a `HirExpr::Error` so the
 //! rest of the tree can still be walked.
 
@@ -456,9 +455,8 @@ mod tests {
     #[test]
     fn scoped_path_routes_to_scoped_path_variant() {
         let mut ctx = SemaCtx::new();
-        // Audit v5 Phase P: the namespace must be registered, else
-        // `scoped_path::check` now returns `HirExpr::Error` instead
-        // of a sentinel `ScopedPath { namespace: TypeId(0) }`.
+        // The namespace must be registered, else `scoped_path::check`
+        // returns `HirExpr::Error` rather than a sentinel id.
         ctx.naming.types_by_name
             .insert("Color".into(), axle_hir::TypeId::new(0));
         let ns = Expression::new(

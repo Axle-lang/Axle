@@ -1,8 +1,7 @@
 //! HIR-based checked-exception analysis (E0005).
 //!
-//! Replaces the AST-walking `analyzer::pass4_exceptions` (audit V4
-//! §18 Phase G.4). For each function, verifies that every call to a
-//! callee that declares `throws X` is either:
+//! For each function, verifies that every call to a callee that
+//! declares `throws X` is either:
 //!
 //! 1. Wrapped in a `try-catch` whose catch clause covers `X`, or
 //! 2. Inside a function that also declares `throws X`.
@@ -11,11 +10,10 @@
 //!
 //! Works only for `HirCallTarget::Function(id)` — method calls,
 //! constructor invocations via `new`, and import calls are not yet
-//! covered (matches the legacy scope).
+//! covered.
 //!
-//! Audit v5 Phase J / §17: replaces the hand-rolled ~200-line walker
-//! with a `HirVisit` implementation. Recursion into sub-expressions
-//! / sub-blocks is delegated to `walk_hir_*`; only the two arms that
+//! Implemented as a `HirVisit`: recursion into sub-expressions /
+//! sub-blocks is delegated to `walk_hir_*`; only the two arms that
 //! need custom logic (`HirStmtKind::TryCatch` for stack push/pop and
 //! `HirExprKind::Call` for coverage checking) are overridden.
 

@@ -1,9 +1,8 @@
 //! Built-in function registry for the HIR builder.
 //!
-//! Delegates to [`axle_hir::builtins`] — the canonical single source
-//! of truth for the ordered `BUILTIN_NAMES` list (audit D-03). This
-//! module keeps the same public API (`lookup`, `BUILTIN_NAMES`) so
-//! call-sites in `expr::calls` do not change.
+//! Thin re-export over [`axle_hir::builtins`] — the canonical source
+//! of truth for the ordered `BUILTIN_NAMES` list. Keeps the local API
+//! (`lookup`, `BUILTIN_NAMES`) stable for call-sites in `expr::calls`.
 
 use axle_hir::BuiltinId;
 

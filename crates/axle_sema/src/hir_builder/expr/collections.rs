@@ -53,9 +53,7 @@ pub fn index_access(
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
     let idx = convert_expression(ctx, index);
-    // Audit D5 / BUG-SEMA-13: the index must be an integer. Previous
-    // behaviour accepted any expression and relied on `peel_indexable`
-    // returning `Unit` for the receiver as a coincidental error signal.
+    // The index must be an integer.
     if !matches!(
         idx.ty,
         HirType::I8
@@ -74,11 +72,6 @@ pub fn index_access(
         idx: Box::new(idx),
     }))
 }
-
-/// Walk through pointer wrappers to find an indexable inner and
-// Reviewer S3-003 moved `peel_indexable` to `hir_builder::types`
-// so `assignment.rs`'s narrower duplicate doesn't diverge from this
-// recursive version.
 
 #[cfg(test)]
 mod tests {

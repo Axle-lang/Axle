@@ -1,6 +1,6 @@
 //! Builder that collapses the four `convert_*` entry points in
 //! `function.rs` (top-level fn, method, constructor, destructor)
-//! onto one shared implementation. Audit v5 Phase G / §15.1.
+//! onto one shared implementation.
 //!
 //! The common shape:
 //!   1. `ctx.begin_function()` — scope reset, id counters reset.
@@ -114,7 +114,7 @@ impl<'a> HirFunctionBuilder<'a> {
 
     /// Pin `ctx.current_class` to the given class `TypeId` during
     /// the body walk so bare-name references to class fields resolve
-    /// as implicit `this.field` (audit §5.1).
+    /// as implicit `this.field`.
     pub(super) fn pin_class(mut self, class_type_id: TypeId) -> Self {
         self.pin_class = Some(class_type_id);
         self

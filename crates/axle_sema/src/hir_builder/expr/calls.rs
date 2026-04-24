@@ -162,11 +162,8 @@ fn resolve_return_type(ctx: &SemaCtx, target: &HirCallTarget) -> HirType {
         // the pre-pass didn't see. Lets forward references resolve to
         // their real return type instead of the `Unit` placeholder.
         HirCallTarget::Function(id) => fn_return_type(ctx, *id),
-        // Audit D9 / BUG-SEMA-20: the old arm returned `Unit` for
-        // every Method target — `method_call` then duplicated the
-        // lookup logic locally. Route through the same
-        // `fn_return_type` helper by walking the class's method
-        // table to find the backing FunctionId.
+        // Walk the class's method table to find the backing
+        // `FunctionId`, then reuse `fn_return_type`.
         HirCallTarget::Method { class, method } => ctx
             .naming
             .method_tables
@@ -216,8 +213,7 @@ pub fn method_call(
     // Look up the method on the receiver's concrete class, then
     // walk the `extends` chain if the class didn't declare it
     // locally — so `derived.handle()` calls `Base::handle` when
-    // the derived class inherits without overriding (audit §5.1 +
-    // inherited_method sample).
+    // the derived class inherits without overriding.
     let resolution =
         super::access::receiver_type_id(&receiver.ty).and_then(|id| resolve_method(ctx, id, method));
     let (class, method_id, fn_id) = match resolution {

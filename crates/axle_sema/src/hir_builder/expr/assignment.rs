@@ -30,10 +30,9 @@ pub fn assign(
 ) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
     let rhs = convert_expression(ctx, value);
-    // Audit D2 / BUG-SEMA-04: the expression type of an assignment is
-    // the *target* type, not the RHS. `int_field = 42` where
-    // `int_field: i64` must surface as `i64`, not the `i32` of the
-    // literal. Same helper `lvalue_type` inc_dec now consumes.
+    // The expression type of an assignment is the *target* type,
+    // not the RHS: `int_field = 42` where `int_field: i64` must
+    // surface as `i64`, not the `i32` of the literal.
     let lv_ty = lvalue_type(ctx, &lv);
     if !ctx.is_assignable_in(&rhs.ty, &lv_ty, AssignContext::VariableInit) {
         let rhs_p = ctx.pretty_type(&rhs.ty);
@@ -123,9 +122,8 @@ fn classify_bit(op: &AstBinaryOp) -> Option<BitOp> {
 }
 
 /// Real walk of a [`HirLValue`] to determine its type. Used by
-/// `inc_dec` (and soon `assign` / `compound` in D2) so the result
-/// expression is typed from the lvalue rather than a hardcoded
-/// `I32` (BUG-SEMA-05).
+/// `assign` / `compound` / `inc_dec` so the result expression is
+/// typed from the lvalue rather than a hardcoded `I32`.
 ///
 /// * `Local(id)` / `Param(id)` — looked up in scope via
 ///   [`ScopeEnv::type_of_local`] / [`type_of_param`]. Unknown IDs
@@ -154,11 +152,6 @@ pub(crate) fn lvalue_type(ctx: &SemaCtx, lv: &HirLValue) -> HirType {
         HirLValue::Error => HirType::Unit,
     }
 }
-
-// Reviewer S3-003: the narrower `peel_indexable` that used to
-// live here diverged from `collections.rs`'s recursive version on
-// nested pointer wrappers (`HeapOwned<Array<T>>`) and `Nullable`.
-// Both now route through `hir_builder::types::peel_indexable`.
 
 fn peel_pointer(ty: &HirType) -> HirType {
     match ty {

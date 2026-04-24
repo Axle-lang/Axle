@@ -1,9 +1,6 @@
 //! Three sequential declaration-level passes run by `build_with_ctx`.
 //!
-//! Coherence P-03 / F-06 split these out of `hir_builder/mod.rs`
-//! (which used to be 797 L) so the file name advertises the pass
-//! machinery directly. Each pass is a `DeclarationVisitor`
-//! walked across the AST:
+//! Each pass is a `DeclarationVisitor` walked across the AST:
 //!
 //! 1. [`preregister_ids`] — seed `FunctionId` / `TypeId` slots so
 //!    forward references and mutually-recursive declarations resolve
@@ -15,10 +12,6 @@
 //! 3. [`lower_declarations`] — walk each declaration and build its
 //!    `HirFunction` / `HirTypeDef` body, overwriting the placeholders
 //!    at the ids reserved in pass 1.
-//!
-//! The three walker structs + their private helpers
-//! (`reg_fn`, `reg_type`, `push_type`) live here; `mod.rs` calls
-//! the three entry-point functions and nothing more.
 
 use super::ctx::SemaCtx;
 use super::{declaration_visitor, function, type_def, types};
@@ -80,6 +73,38 @@ fn reg_type(ctx: &mut SemaCtx, name: String, id: TypeId, span: Span) {
 fn push_type(ctx: &mut SemaCtx, def: HirTypeDef) {
     let expected_id = TypeId::new(ctx.program.types.len() as u32);
     ctx.program.types.push((expected_id, def));
+}
+
+/// Register an `(alias_in_scope, original_name)` pair produced by
+/// either an `import` or a `use` directive. Shared alias-collision /
+/// dedup logic so the two front-ends stay in lockstep: stdlib-
+/// synthesised names skip the collision check (the directive is
+/// what asked for them); duplicates of the same original are
+/// silently deduped; anything else with a conflicting alias is
+/// `E0004`.
+fn register_import_binding(ctx: &mut SemaCtx, alias: &str, orig: &str, span: Span) {
+    let stdlib = &ctx.stdlib_meta;
+    let is_stdlib_synth = stdlib.find_class_any_module(orig).is_some()
+        || stdlib
+            .modules
+            .iter()
+            .any(|m| m.hir.functions.iter().any(|f| f.name == orig));
+    if !is_stdlib_synth
+        && (ctx.naming.functions_by_name.contains_key(alias)
+            || ctx.naming.types_by_name.contains_key(alias))
+    {
+        ctx.err(SemanticError::duplicate_declaration(alias, span));
+        return;
+    }
+    if let Some(existing) = ctx.naming.imports_by_name.get(alias) {
+        if existing != orig {
+            ctx.err(SemanticError::duplicate_declaration(alias, span));
+        }
+        return;
+    }
+    ctx.naming
+        .imports_by_name
+        .insert(alias.to_string(), orig.to_string());
 }
 
 /// Flatten a `UseTree` into `(alias_in_scope, original_name)` pairs.
@@ -271,9 +296,8 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         f: &axle_ast::declaration::FunctionDecl,
         span: Span,
     ) {
-        // Audit AXLE_STDLIB_REFONTE.md §13.1 / §13.4 — a top-level user `fn`
-        // cannot shadow a prelude name. The stdlib itself is allowed (the
-        // prelude lives inside it).
+        // A top-level user `fn` cannot shadow a prelude name. The
+        // stdlib itself is allowed (the prelude lives inside it).
         if !ctx.is_stdlib_module && ctx.prelude_has(&f.name) {
             ctx.err(SemanticError::prelude_name_reserved(&f.name, span));
         }
@@ -377,53 +401,13 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         imp: &axle_ast::declaration::ImportDecl,
         span: Span,
     ) {
+        // Actual stdlib symbol synthesis runs in the
+        // `synthesize_pending_imports` post-pass — pushing onto
+        // `program.functions` mid-`RegisterVisitor` would desync
+        // `next_fn` from the real `functions.len()`.
         for item in &imp.items {
-            let alias = item.alias.clone().unwrap_or_else(|| item.name.clone());
-            // Audit v5 Phase L: an import alias that collides with an
-            // already-declared user function or type is E0004 — ported
-            // from the retired `analyzer::collect_import` check.
-            // Duplicate imports of the *same* original name are allowed
-            // silently (matches `test_import_duplicate_symbol`).
-            //
-            // Names introduced by `synthesize_imports` (the stdlib
-            // class / free-fn shim registered before this pass)
-            // must **not** trip the duplicate check — the import
-            // literally *is* what asked for them. Consulting the
-            // stdlib metadata disambiguates: if the alias matches a
-            // stdlib class or free function in any module, skip the
-            // collision diagnostic.
-            let is_stdlib_synth = ctx
-                .stdlib_meta
-                .find_class_any_module(&item.name)
-                .is_some()
-                || ctx
-                    .stdlib_meta
-                    .modules
-                    .iter()
-                    .any(|m| m.hir.functions.iter().any(|f| f.name == item.name));
-            if !is_stdlib_synth
-                && (ctx.naming.functions_by_name.contains_key(&alias)
-                    || ctx.naming.types_by_name.contains_key(&alias))
-            {
-                ctx.err(SemanticError::duplicate_declaration(&alias, span));
-                continue;
-            }
-            if let Some(existing) = ctx.naming.imports_by_name.get(&alias) {
-                if existing != &item.name {
-                    ctx.err(SemanticError::duplicate_declaration(&alias, span));
-                }
-                continue;
-            }
-            ctx.naming
-                .imports_by_name
-                .insert(alias.clone(), item.name.clone());
-            // Stdlib class / free-function synthesis does **not**
-            // run here — pushing onto `program.functions` mid-pass
-            // would desync `RegisterVisitor::next_fn` from the real
-            // `program.functions.len()` and make every subsequent
-            // user function resolve to the wrong id. The
-            // `synthesize_pending_imports` post-pass runs it once
-            // the register pass has finished.
+            let alias = item.alias.as_deref().unwrap_or(&item.name);
+            register_import_binding(ctx, alias, &item.name, span);
         }
     }
 
@@ -434,34 +418,10 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         u: &axle_ast::declaration::UseDecl,
         span: Span,
     ) {
-        // Flatten the UseTree into `(alias_in_scope, original_name)`
-        // pairs, then run the same alias-collision / dedup logic as
-        // `on_import`. Audit `AXLE_IMPORTS_MIGRATION_ROADMAP.md` §3.
         let mut bindings: Vec<(String, String)> = Vec::new();
         collect_use_bindings(&u.tree, &mut bindings);
         for (alias, orig) in bindings {
-            let is_stdlib_synth = ctx.stdlib_meta.find_class_any_module(&orig).is_some()
-                || ctx
-                    .stdlib_meta
-                    .modules
-                    .iter()
-                    .any(|m| m.hir.functions.iter().any(|f| f.name == orig));
-            if !is_stdlib_synth
-                && (ctx.naming.functions_by_name.contains_key(&alias)
-                    || ctx.naming.types_by_name.contains_key(&alias))
-            {
-                ctx.err(SemanticError::duplicate_declaration(&alias, span));
-                continue;
-            }
-            if let Some(existing) = ctx.naming.imports_by_name.get(&alias) {
-                if existing != &orig {
-                    ctx.err(SemanticError::duplicate_declaration(&alias, span));
-                }
-                continue;
-            }
-            ctx.naming
-                .imports_by_name
-                .insert(alias.clone(), orig.clone());
+            register_import_binding(ctx, &alias, &orig, span);
         }
     }
 
@@ -501,11 +461,10 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
     ) {
         // Overwrite the placeholder slot reserved by `RegisterVisitor`.
         // `push_function` here would append a fresh slot past any
-        // nested fns that were pushed during the body walk — see the
-        // `outer()+another()` bug fix. Audit D10 / BUG-SEMA-22: a
-        // missing registration is a compiler-bug, not a user-facing
-        // one, but we emit it as a diagnostic and skip the body
-        // instead of panicking.
+        // nested fns that were pushed during the body walk. A missing
+        // registration is a compiler-bug, not a user-facing one, but
+        // we emit it as a diagnostic and skip the body instead of
+        // panicking.
         let Some(&reserved) = ctx.naming.functions_by_name.get(&f.name) else {
             ctx.err(SemanticError::pre_pass_missing(
                 &format!("top-level fn `{}`", f.name),

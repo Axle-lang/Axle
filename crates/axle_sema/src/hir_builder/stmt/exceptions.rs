@@ -20,15 +20,12 @@ use axle_hir::{HirCatchClause, HirResourceDecl, HirStmt, HirStmtKind, HirType};
 
 pub fn throw(ctx: &mut SemaCtx, value: &AstExpression, span: Span) -> HirStmt {
     let v = expr::convert_expression(ctx, value);
-    // Audit E7 / BUG-CG-08: `throw` only makes sense for a throwable
-    // object — in practice a `new SomeException(...)` that produces
-    // `HeapOwned<User>`. Codegen requires a pointer for the
-    // `__axle_throw` runtime stub; an integer or bool would have
-    // crash-landed there with an internal error. Reject it at sema
-    // with a real diagnostic so the compilation stops cleanly on the
-    // source line. Error types are ignored — sema has already emitted
-    // a diagnostic for the inner expression and we don't want to
-    // cascade a second one.
+    // `throw` only makes sense for a throwable object — in practice
+    // a `new SomeException(...)` producing `HeapOwned<User>`. Codegen
+    // requires a pointer for the `__axle_throw` runtime stub; reject
+    // non-pointer throws at sema so compilation stops cleanly on the
+    // source line. `Error`-typed operands skip the check since the
+    // inner expression already produced a diagnostic.
     if !matches!(v.ty, HirType::Error) && !v.ty.is_pointer_like() {
         let found = ctx.pretty_type(&v.ty);
         ctx.err(SemanticError::throw_not_throwable(&found, v.span));
@@ -146,9 +143,8 @@ mod tests {
         assert!(matches!(s.kind, HirStmtKind::Throw(_)));
     }
 
-    /// Audit E7 / BUG-CG-08: a non-pointer-like throw operand must
-    /// produce a sema diagnostic rather than crashing codegen with
-    /// an internal error.
+    /// A non-pointer-like throw operand must produce a sema
+    /// diagnostic rather than crashing codegen.
     #[test]
     fn throw_primitive_emits_diagnostic() {
         let mut ctx = SemaCtx::new();

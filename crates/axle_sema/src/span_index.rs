@@ -1,13 +1,12 @@
 //! Span → HIR-node index built after analysis.
 //!
-//! Audit V4 §19 L.PRE.3. The LSP server answers `hover`, `go to
-//! definition`, and `find references` by mapping a cursor position
-//! (line, character) onto the smallest HIR node whose span
-//! contains it. Doing that walk for every request would cost
-//! O(n) per keystroke; instead we precompute a BTreeMap at build
-//! time: key is `(SourceId, byte_offset)`, value is the
-//! [`HirNodeId`] that owns the smallest span starting at that
-//! offset.
+//! The LSP server answers `hover`, `go to definition`, and `find
+//! references` by mapping a cursor position (line, character) onto
+//! the smallest HIR node whose span contains it. Doing that walk
+//! for every request would cost O(n) per keystroke; instead we
+//! precompute a BTreeMap at build time: key is
+//! `(SourceId, byte_offset)`, value is the [`HirNodeId`] that owns
+//! the smallest span starting at that offset.
 //!
 //! The BTreeMap's ordering lets the LSP resolver use
 //! `range(..=cursor).last()` to find the innermost enclosing node
@@ -62,14 +61,8 @@ impl SpanIndex {
     /// the offset. The BTreeMap is keyed by `(source, start)`, so
     /// reverse iteration visits decreasing `start` — the first hit
     /// is the one with the start closest to the cursor, which by
-    /// construction has the tightest span.
-    ///
-    /// Audit §3.17 / BUG-SEMA-28: the previous implementation
-    /// walked forwards through every entry with `start <= offset`
-    /// and tracked the current best — O(n) worst-case on a cursor
-    /// at the end of a large file. Returning at the first match
-    /// during reverse iteration is output-sensitive: it typically
-    /// visits O(1) entries, O(depth) for deeply nested scrutinees.
+    /// construction has the tightest span. Output-sensitive:
+    /// typically O(1) entries, O(depth) for deeply nested scrutinees.
     pub fn smallest_enclosing(&self, source: SourceId, offset: u32) -> Option<HirNodeId> {
         for (&(src, start), bucket) in self.entries.range(..=(source, offset)).rev() {
             if src != source {

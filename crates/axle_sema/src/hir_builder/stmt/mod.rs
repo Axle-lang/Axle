@@ -1,8 +1,8 @@
 //! AST statement → HIR statement conversion dispatcher.
 //!
-//! Per audit §5.1, every `StatementKind` variant routes to a
-//! dedicated thematic module. Variants not yet implemented fall
-//! through to [`error_placeholder`] which produces an
+//! Every `StatementKind` variant routes to a dedicated thematic
+//! module. Variants not yet implemented fall through to
+//! [`error_placeholder`] which produces
 //! `HirStmtKind::Expression(HirExpr::Error)` so the surrounding
 //! block can still be walked.
 

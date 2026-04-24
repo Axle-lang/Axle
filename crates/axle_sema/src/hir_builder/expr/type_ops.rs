@@ -1,18 +1,17 @@
 //! `expr as T`, `expr is T`, `expr !is T`.
 //!
 //! The HIR `Cast` variant carries a [`CastKind`] that tells codegen
-//! which LLVM instruction to emit (integer widen / truncate /
-//! signed-or-unsigned conversion, float-to-int, up / downcast, …).
-//! Picking the right kind requires both the source and target types
-//! to be known. We classify the simple numeric cases here; anything
-//! we can't place confidently falls back to [`CastKind::Reinterpret`]
-//! — that's MVP, a dedicated classifier pass will tighten it.
+//! which LLVM instruction to emit (integer widen / truncate,
+//! float-to-int, up / downcast, …). Picking the right kind requires
+//! both the source and target types to be known. We classify the
+//! simple numeric cases here; genuine reinterpret candidates (same
+//! shape, pointer ↔ pointer) get `Reinterpret`; everything else
+//! yields `None` and the caller emits a diagnostic.
 //!
 //! `TypeCheck` (positive) is the only AST variant — `!is` is
 //! parsed as `Unary(LogicalNot, TypeCheck(..))` by the infix
 //! handler. The `negated` param in the helper is kept for future
 //! extensions but only receives `false` from the current parser.
-//! with a `negated: bool` flag.
 
 use super::super::ctx::SemaCtx;
 use super::super::types::resolve_type;
@@ -30,12 +29,9 @@ pub fn cast(
 ) -> HirExpr {
     let source = convert_expression(ctx, inner);
     let to = resolve_type(ctx, target, span);
-    // Audit BUG-SEMA-17: the old classifier fell through to
-    // `CastKind::Reinterpret` for *any* pair it didn't recognise, so
-    // `42 as bool` and `"x" as i32` both produced a silent LLVM
-    // bitcast. Route unclassifiable pairs through a diagnostic and
-    // hand back an error-typed node so downstream passes don't
-    // cascade.
+    // Unclassifiable casts (`42 as bool`, `"x" as i32`) get a
+    // diagnostic rather than a silent LLVM bitcast — return an
+    // error-typed node so downstream passes don't cascade.
     let Some(kind) = classify_cast(&source.ty, &to) else {
         let from_p = ctx.pretty_type(&source.ty);
         let to_p = ctx.pretty_type(&to);
@@ -59,9 +55,8 @@ pub fn type_check(
     let source = convert_expression(ctx, inner);
     // `TypeCheck.against` requires a `TypeId`; only user types carry
     // one. Primitive / structural targets (`x is i32`, `x is (int,int)`)
-    // are rejected here — audit v5 Phase P: previously fell back to
-    // `TypeId::new(0)`, which silently referenced whichever user type
-    // happened to occupy that slot.
+    // are rejected here rather than falling back to a sentinel id
+    // that would silently reference whichever type occupies slot 0.
     let resolved = resolve_type(ctx, against, span);
     let against_id = match resolved {
         HirType::User(id) => id,
@@ -79,13 +74,9 @@ pub fn type_check(
 }
 
 /// Decide which [`CastKind`] lowers `from → to`, or `None` if the
-/// pair isn't a supported cast. Audit BUG-SEMA-17: the old
-/// implementation fell through to `CastKind::Reinterpret` for any
-/// pair not in the explicit numeric arms, so `42 as bool` and
-/// `"x" as i32` passed sema and produced invalid LLVM bitcasts.
-/// Now only genuine reinterpret candidates (same-shape identity,
-/// pointer ↔ pointer) get `Reinterpret`; everything else yields
-/// `None` and the caller emits a diagnostic.
+/// pair isn't a supported cast. Only genuine reinterpret candidates
+/// (same-shape identity, pointer ↔ pointer) get `Reinterpret`;
+/// everything else yields `None` so the caller can diagnose.
 fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
     use HirType::*;
     // Exact match is a no-op reinterpret — keeps `x as T` a trivial
@@ -163,10 +154,9 @@ mod tests {
         assert_eq!(c.kind, CastKind::IntToFloat);
     }
 
-    /// Audit BUG-SEMA-17 regression: the old classifier fell through
-    /// to `CastKind::Reinterpret` for `int → bool`, which then
-    /// produced an invalid LLVM bitcast. Now rejected at sema with a
-    /// diagnostic; the HIR node returned is `HirExprKind::Error`.
+    /// Regression: `int → bool` must be rejected at sema with a
+    /// diagnostic; returning `HirExprKind::Error` keeps codegen
+    /// from lowering it to a stray LLVM bitcast.
     #[test]
     fn int_to_bool_cast_is_rejected() {
         let mut ctx = SemaCtx::new();
@@ -209,9 +199,8 @@ mod tests {
     #[test]
     fn type_check_has_bool_type() {
         let mut ctx = SemaCtx::new();
-        // Audit v5 Phase P: `type_check` now requires a registered
-        // user type as the target; primitive / unresolved targets
-        // produce `HirExpr::Error`.
+        // `type_check` requires a registered user type as the
+        // target; primitive / unresolved targets produce `HirExpr::Error`.
         ctx.naming.types_by_name
             .insert("Animal".into(), axle_hir::TypeId::new(0));
         let ty = AxleType::Named {

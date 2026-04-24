@@ -1,22 +1,10 @@
 //! Canonical HIR type assignability.
 //!
-//! The HIR builder used to carry seven near-identical helpers
-//! (`return_compatible`, `hir_assignable`, `hir_types_assignable`,
-//! `types_compatible`, `arm_types_compatible`, `elems_compatible`,
-//! `cmp_compatible`) whose rules diverged on the margins — exactly
-//! the bugfarm flagged by audit §5. This module replaces all seven
-//! with a single [`is_assignable`] call parameterised on the
-//! [`AssignContext`] that describes the surrounding language site.
-//!
-//! The canonical rule set is the *union* of behaviours each caller
-//! had, re-exposed per context rather than duplicated. No site's
-//! accept/reject verdict changes. Future tightening (e.g.
-//! BUG-SEMA-18 User↔User needing a real inheritance walk) happens
-//! here once and propagates to all seven sites.
-//!
-//! Numeric promotion factoring out of `arith_binary::check` (audit
-//! §9.3) also reaches in here via [`numeric_rank`] so widening and
-//! assignability share the same rank table.
+//! [`is_assignable`] is the single rule set every HIR builder call
+//! site goes through — parameterised on [`AssignContext`] so e.g.
+//! `return` semantics differ from `==` without duplicating the
+//! walk. [`numeric_rank`] is shared with `arith_binary::check` so
+//! widening and assignability agree on the rank table.
 //!
 //! ## Fast path
 //!
@@ -35,15 +23,12 @@ pub const MAX_INHERITANCE_DEPTH: usize = 64;
 /// Is `sub` the same type as `sup`, or a (transitive) subclass of
 /// it? Walks the `base` chain on `types[sub]`. Non-class user types
 /// (struct / interface / enum / alias) accept only the identity
-/// case. A cyclic chain bails after [`MAX_INHERITANCE_DEPTH`]
-/// steps.
+/// case. Bails after [`MAX_INHERITANCE_DEPTH`] on a cyclic chain.
 ///
 /// Free-function form so both
 /// [`SemaCtx::is_subclass_or_same`](crate::hir_builder::ctx::SemaCtx::is_subclass_or_same)
-/// and the late `ReturnTypeChecker` (which holds only
-/// `&[(TypeId, HirTypeDef)]`) can share the same implementation.
-/// Reviewer S2-003 collapsed two 25-line copies into this one
-/// helper.
+/// and the late `ReturnTypeChecker` (which holds only a
+/// `&[(TypeId, HirTypeDef)]`) share one implementation.
 pub fn walk_class_base(
     types: &[(TypeId, HirTypeDef)],
     sub: TypeId,
@@ -123,7 +108,7 @@ pub enum AssignContext {
 /// [`SemaCtx::is_assignable_in`](crate::hir_builder::ctx::SemaCtx::is_assignable_in)
 /// when you have a sema context on hand — it walks the `base` chain
 /// via [`is_assignable_with_class_base`] and enforces real subclass
-/// assignability (audit D7 / BUG-SEMA-18).
+/// assignability.
 pub fn is_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
     is_assignable_with_class_base(from, to, ctx, |_, _| true)
 }
@@ -177,8 +162,7 @@ where
     // `from` is a subclass of `to`, or the caller didn't pass one
     // (bare `is_assignable`) and we accept anything — the looser
     // behaviour is only used in tests and in legacy call sites that
-    // haven't been migrated to `ctx.is_assignable_in`. Audit D7 /
-    // BUG-SEMA-18.
+    // haven't been migrated to `ctx.is_assignable_in`.
     if let (HirType::User(a), HirType::User(b)) = (from, to) {
         return class_base(*a, *b);
     }
@@ -304,11 +288,6 @@ pub fn numeric_rank(ty: &HirType) -> Option<u8> {
 /// either operand is non-numeric — callers handle that case
 /// explicitly (usually by emitting a diagnostic or falling back to
 /// `lhs.ty`).
-///
-/// Audit §9.3 / BUG-SEMA-08: `arith_binary::check` naively propagated
-/// `lhs.ty`, so `1 + 1.5` was typed `I32` instead of `F64`. `cmp_binary`
-/// had the same issue when picking int vs float comparison. This
-/// helper is the canonical answer; see D3 for the wiring commit.
 pub fn promote_numeric(a: &HirType, b: &HirType) -> Option<HirType> {
     let ra = numeric_rank(a)?;
     let rb = numeric_rank(b)?;
@@ -455,7 +434,7 @@ mod tests {
         }
     }
 
-    // ── User subclass walk — audit D7 / BUG-SEMA-18 ─────────────────
+    // ── User subclass walk ─────────────────────────────────────────────
 
     /// With a hierarchy lookup that says `Cat` extends `Animal`,
     /// `Cat → Animal` is assignable but `Animal → Cat` is not.
@@ -497,8 +476,8 @@ mod tests {
             AssignContext::Return,
             no_base,
         ));
-        // But bare is_assignable still accepts unrelated — that's
-        // the legacy-loose behaviour the audit flagged.
+        // Bare is_assignable still accepts unrelated — the looser
+        // variant with no hierarchy walker.
         assert!(is_assignable(&cat, &plane, AssignContext::Return));
     }
 

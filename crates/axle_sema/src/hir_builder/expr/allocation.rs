@@ -29,7 +29,6 @@ use axle_hir::TypeId;
 
 /// Shape of a named-class allocation — selects the outer HIR type
 /// and the `HirExprKind` variant built by [`lower_named_alloc`].
-/// Audit v5 Phase H / §15.2.
 #[derive(Clone, Copy)]
 enum AllocShape {
     /// `new ClassName(args)` → `HeapOwned<User(ty)>` + `HeapAlloc`.
@@ -180,12 +179,9 @@ pub fn struct_init(
         }
         return ctx.make_error(span, HirType::Unit);
     };
-    // Audit D1 / BUG-SEMA-01: the struct-literal lowering used to
-    // use the *input* ordering as the HIR field index, which
-    // silently swapped `Point { y: 2, x: 1 }` when the layout
-    // declared `x` before `y`. Look the name up in the recorded
-    // field layout so the emitted index always matches the
-    // struct's declaration order. Unknown field names emit E0016
+    // Look each written name up in the recorded field layout so the
+    // emitted HIR index always matches the struct's declaration
+    // order (not the write order). Unknown field names emit E0016
     // and keep lowering so later diagnostics still surface.
     let layout = ctx.naming.field_layouts.get(&ty_id).cloned();
     let hir_fields = fields
@@ -301,9 +297,8 @@ mod tests {
         assert!(ctx.errors.is_empty());
     }
 
-    // Regression for BUG-SEMA-01 — writing fields out of declaration
-    // order must map each name back to its real layout index instead
-    // of using the write order.
+    // Regression: writing fields out of declaration order must map
+    // each name back to its real layout index.
     #[test]
     fn struct_init_respects_field_names_not_write_order() {
         let mut ctx = SemaCtx::new();

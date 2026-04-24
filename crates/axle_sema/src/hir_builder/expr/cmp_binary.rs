@@ -1,9 +1,9 @@
 //! Comparison operators: `== != < <= > >=`. Result is always `Bool`.
 //!
-//! Audit §5.1 splits equality (`==`, `!=`) from ordering (`<`, …)
-//! because the typing rules differ — equality works on any two
-//! same-typed values, ordering requires an ordered domain. Both
-//! share a HIR variant.
+//! Equality (`==`, `!=`) is split from ordering (`<`, …) because
+//! the typing rules differ — equality works on any two same-typed
+//! values, ordering requires an ordered domain. Both share a HIR
+//! variant.
 
 use super::super::ctx::SemaCtx;
 use crate::assignability::AssignContext;

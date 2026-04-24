@@ -1,17 +1,10 @@
 //! AST → HIR construction.
 //!
-//! Audit §5.1 / §7 Phase 4. `build_hir` is the (eventual) replacement
-//! for `axle_sema::analyze` — it consumes a pure AST and produces an
-//! owned [`HirProgram`] without mutating the input.
-//!
-//! This module is currently a **skeleton**: only the entry point and
-//! the expression dispatcher are present. Conversion is filled in
-//! theme by theme (literals, unary, binary, …) — see the subsequent
-//! commits in this series.
-//!
-//! During the migration, the existing `analyze()` pipeline keeps
-//! running unchanged; nothing calls `build_hir` from production
-//! code yet.
+//! [`build_hir`] / [`build_with_ctx`] consume a pure AST and
+//! produce an owned [`HirProgram`] + the accumulated
+//! [`SemanticError`] list. Conversion is split into thematic
+//! submodules (literals, arith, assignment, …) under [`expr`] /
+//! [`stmt`]; orchestration lives here and in [`passes`].
 
 pub mod builtins;
 pub mod ctx;
@@ -59,11 +52,10 @@ use axle_hir::HirProgram;
 ///    into the IDs allocated in pre-pass.
 ///
 /// Errors accumulated in `ctx` become the `Err` variant; otherwise
-/// we hand back the populated program.
-/// Options controlling the HIR builder run. Audit v5 Phase N /
-/// §15.5: collapses the four previous `build_hir*` entry points
-/// (whose signatures only differed by two orthogonal flags) into a
-/// single [`build_hir`] + `AnalyzeOptions` form.
+/// Options controlling the HIR builder run. Collapses the four
+/// previous `build_hir*` entry points (whose signatures only
+/// differed by two orthogonal flags) into [`build_hir`] +
+/// `AnalyzeOptions`.
 #[derive(Default, Clone)]
 pub struct AnalyzeOptions<'a> {
     /// Real stdlib metadata emitted by `axle_stdlib`'s build
@@ -99,7 +91,7 @@ pub fn build_hir(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
 
 /// Variant of [`build_hir`] that feeds a real
 /// `axle_hir::stdlib_metadata::StdlibMetadata` into `SemaCtx`. Used
-/// by the CLI once it loads the real `stdlib_meta.bin` (audit §6.4).
+/// by the CLI once it loads the real `stdlib_meta.bin`.
 pub fn build_hir_with_stdlib(
     ast: &Program,
     metadata: &axle_hir::stdlib_metadata::StdlibMetadata,
@@ -141,33 +133,24 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
 
     let mut errors = ctx.take_errors();
     if errors.is_empty() {
-        // HIR-based escape analysis: rewrite non-escaping HeapAlloc → StackAlloc.
-        // This disconnects storage decisions from the AST-based pass5_ownership
-        // and grounds them in the HIR itself (audit V3 §15).
+        // HIR-based escape analysis: rewrite non-escaping
+        // HeapAlloc → StackAlloc so storage decisions live with the
+        // HIR, not a separate AST walker.
         escape::promote_stack_allocations(&mut ctx.program);
-        // Ownership diagnostics (E0280 / E0281) run on the finished
-        // HIR — the AST-based `move_analysis` + `borrow_check` that
-        // produced these in Analyzer.pass5_ownership are retired in
-        // the same commit (audit V4 §18 Phase G.3).
+        // Ownership diagnostics (E0280 / E0281).
         ownership_check::check(&ctx.program, &mut errors);
-        // Checked-exception analysis (E0005) — replaces the AST-based
-        // `analyzer::pass4_exceptions` (audit V4 §18 Phase G.4).
+        // Checked-exception propagation (E0005).
         exception_check::check(&ctx.program, &mut errors);
         // Control-flow validity + reachability (E0008 / E0013
         // break/continue outside loop, E0001 non-bool condition,
-        // E0009 missing return value, E0001 missing return
-        // statement). Split out of the old `type_check.rs` — see
-        // coherence P-02. Replaces the AST-based
-        // `pass2_typecheck::{check_return, check_function_body}`.
+        // E0009 missing return value, E0001 missing return).
         flow::check(&ctx.program, &mut errors);
-        // Return-expression type compatibility (E0001). Separate
-        // from `flow::check` because it's a genuine type rule, not
-        // a control-flow one.
+        // Return-expression type compatibility (E0001) — separate
+        // from `flow::check` because it's a type rule, not a
+        // control-flow one.
         return_type::check(&ctx.program, &mut errors);
-        // Range only supports the for-of / for-in iterable position.
-        // Standalone `let r = 0..10;` is rejected at sema with a span
-        // so the user doesn't get a spanless codegen Unsupported
-        // (audit §3.6 / BUG-CG-31).
+        // Reject standalone `a..b` — range only has a codegen
+        // lowering as the iterable of a for-of / for-in.
         range_check::check(&ctx.program, &mut errors);
         #[cfg(debug_assertions)]
         {
@@ -190,16 +173,12 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
 /// Runs **before** `passes::preregister_ids` so the stdlib ids
 /// occupy `program.functions[0..N]`; user ids reserved later start
 /// from `N`, keeping `functions_by_name` lookups consistent with
-/// the positions `lower_declarations` pushes to. Coherence P-03
-/// moved the three `preregister_*` / `lower_declarations` passes
-/// into `passes.rs`; this synthesis step stays here because it
-/// isn't visitor-based.
+/// the positions `lower_declarations` pushes to.
 ///
-/// Both the legacy `import { X } from "std/io";` and the new
-/// `use std::io::X;` shapes (audit
-/// `AXLE_IMPORTS_MIGRATION_ROADMAP.md`) route through
+/// Both the legacy `import { X } from "std/io";` and the current
+/// `use std::io::X;` shapes route through
 /// [`stdlib_class::synthesize`] by leaf name — the module path is
-/// not consulted, so both syntaxes are equivalent at this stage.
+/// not consulted, so both syntaxes are equivalent here.
 fn synthesize_imports(ctx: &mut SemaCtx, ast: &Program) {
     for decl in &ast.declarations {
         match &decl.kind {

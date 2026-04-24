@@ -32,9 +32,9 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
         Some(t) => Some(t),
     };
     // Resolve the declared type first so we can thread it into
-    // literal lowering as target context (audit §2.1 BUG-SEMA-24).
-    // Without this, `let n : i64 = 600_851_475_143;` would land as
-    // an I32 literal that silently wraps before widening.
+    // literal lowering as target context. Without this,
+    // `let n : i64 = 600_851_475_143;` would land as an I32 literal
+    // that silently wraps before widening.
     let declared_ty: Option<HirType> = declared.map(|t| resolve_type(ctx, t, span));
 
     let init = decl.initializer.as_ref().map(|e| {

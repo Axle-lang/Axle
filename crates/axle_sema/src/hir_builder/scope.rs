@@ -1,15 +1,13 @@
 //! Lexical scope for name resolution during AST→HIR conversion.
 //!
-//! Audit §3.3 / §5.1 — every identifier lookup must resolve to a
-//! typed [`HirExprKind`] variant (`Local`, `Param`, `Call`, …). The
-//! scope env is a lightweight stack of frames: `push` on block
-//! entry, `pop` on exit, `declare` to add a binding, `lookup` to
-//! walk frames from innermost to outermost.
+//! Every identifier lookup must resolve to a typed [`HirExprKind`]
+//! variant (`Local`, `Param`, `Call`, …). The scope env is a stack
+//! of frames: `push` on block entry, `pop` on exit, `declare` to
+//! add a binding, `lookup` to walk frames innermost → outermost.
 //!
-//! This is the MVP shape: it tracks locals and parameters only, by
-//! name. Globals / functions / types will live in separate maps on
-//! the `HirProgram` once P.8 lands; identifier resolution will fall
-//! back to those once the local/param lookup misses.
+//! Tracks locals and parameters only, by name. Globals / functions
+//! / types live in separate maps on the `HirProgram`; identifier
+//! resolution falls back to those when the local/param lookup misses.
 
 use axle_ast::Mutability;
 use axle_hir::{HirType, LocalId, ParamId};
@@ -45,8 +43,6 @@ pub struct ScopeEnv {
     /// [`reset`](Self::reset). Local ids are minted from a
     /// monotonic per-function counter, so shadowing a binding
     /// doesn't collide here — a "new x" gets a fresh `LocalId`.
-    /// Audit §6 / §5.1 replaced a frame-walking O(F × S) scan on
-    /// every lvalue / inc-dec lookup.
     local_types: HashMap<u32, HirType>,
     /// `ParamId.0 → HirType` reverse index. Same design as
     /// `local_types`.
@@ -102,8 +98,7 @@ impl ScopeEnv {
 
     /// `true` if the innermost frame already has `name`. Used by the
     /// var-decl lowering to reject duplicate declarations in the
-    /// same scope (legacy pass2_resolution / test_duplicate_variable_
-    /// same_scope). Outer-scope bindings are allowed to be shadowed.
+    /// same scope. Outer-scope bindings are allowed to be shadowed.
     pub fn has_in_top_frame(&self, name: &str) -> bool {
         self.frames
             .last()
@@ -132,8 +127,8 @@ impl ScopeEnv {
     /// Find the type of a local variable by its [`LocalId`] in O(1).
     ///
     /// Used by [`crate::hir_builder::expr::assignment::lvalue_type`]
-    /// (BUG-SEMA-05) so `x++` / `x += v` / `x = v` can produce a
-    /// result typed from the lvalue rather than a hardcoded `I32`.
+    /// so `x++` / `x += v` / `x = v` can produce a result typed from
+    /// the lvalue rather than a hardcoded `I32`.
     pub fn type_of_local(&self, id: LocalId) -> Option<HirType> {
         self.local_types.get(&id.0).cloned()
     }

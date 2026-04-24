@@ -1,14 +1,13 @@
 //! `this` / `self` — receiver of the enclosing method.
 //!
-//! Audit §5.1 maps the AST's `This` directly to `HirExprKind::This`.
-//! The expression type is the enclosing class's
-//! `HeapOwned<User(id)>` — picked up from `ctx.current_class`, which
+//! Maps the AST's `This` directly to `HirExprKind::This`. The
+//! expression type is the enclosing class's `HeapOwned<User(id)>`
+//! — picked up from `ctx.current_class`, which
 //! `function::convert_method` and `function::convert_constructor`
 //! pin around the body walk.
 //!
-//! Audit D5 / BUG-SEMA-14: when used outside a class body we now
-//! emit E0281 ("`this` used outside of a class method") and produce
-//! an `HirType::Error` placeholder so downstream checks short-circuit
+//! Used outside a class body: emit E0281 and produce an
+//! `HirType::Error` placeholder so downstream checks short-circuit
 //! instead of silently propagating an untyped value.
 
 use super::super::ctx::SemaCtx;
@@ -35,7 +34,7 @@ mod tests {
         Span::new(0, 1)
     }
 
-    // Regression for BUG-SEMA-14 — `this` outside a class must error.
+    // Regression: `this` outside a class must error.
     #[test]
     fn this_outside_class_emits_diagnostic_and_error_type() {
         let mut ctx = SemaCtx::new();

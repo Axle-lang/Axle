@@ -1,16 +1,13 @@
 //! AST `Block` → HIR `HirBlock`.
 //!
-//! A block is a sequence of statements with its own lexical scope.
-//! We push a fresh scope frame, convert each statement in order,
-//! then pop.
+//! A block is a sequence of statements with its own lexical scope:
+//! push a fresh scope frame, convert each statement, pop.
 //!
-//! Audit D4 / BUG-SEMA-03: if the trailing statement is a
-//! `StatementKind::Expression` that isn't punctuated with a
-//! semicolon, we lift it into the block's `result` slot (invariant
-//! I11). This makes block-as-expression reach the right type —
-//! `fn f() : i32 { 1 + 1 }` now produces an `I32`-typed block body
-//! instead of a silent `Unit` fall-through that `emit_default_return`
-//! used to mask with `ret 0`.
+//! If the trailing statement is a `StatementKind::Expression` that
+//! isn't punctuated with a semicolon, we lift it into the block's
+//! `result` slot (invariant I11). This makes block-as-expression
+//! reach the right type — `fn f() : i32 { 1 + 1 }` produces an
+//! `I32`-typed block body instead of a silent `Unit` fall-through.
 
 use super::super::ctx::SemaCtx;
 use super::super::expr::convert_expression;

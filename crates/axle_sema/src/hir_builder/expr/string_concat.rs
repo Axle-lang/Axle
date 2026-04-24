@@ -1,9 +1,8 @@
 //! String concatenation — `"a" + "b"` and `f"hello ${name}"`.
 //!
-//! Audit §3.2 promotes string-concat to a first-class HIR variant
-//! (`StringConcat`) so codegen can emit a single runtime call rather
-//! than walking a left-leaning `Binary(Add)` chain. Interpolation
-//! lowers to the same variant.
+//! Both shapes lower to the first-class `StringConcat` HIR variant
+//! so codegen can emit a single runtime call rather than walking a
+//! left-leaning `Binary(Add)` chain.
 
 use super::super::ctx::SemaCtx;
 use super::literals;

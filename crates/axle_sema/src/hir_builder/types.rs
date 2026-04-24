@@ -29,11 +29,7 @@ use axle_hir::TypeId;
 /// Peel pointer wrappers and `Nullable` / `Array` containers to
 /// find the element type for indexing. Returns the indexable
 /// element when one exists, otherwise `HirType::Unit` (callers
-/// emit a diagnostic if they need one). Reviewer S3-003
-/// consolidated two divergent copies (one in `expr::assignment`,
-/// one in `expr::collections`) into this canonical version, whose
-/// `collections` heritage gives it the recursive-wrapper + Nullable
-/// handling both sites actually need.
+/// emit a diagnostic if they need one).
 pub fn peel_indexable(ty: &HirType) -> HirType {
     match ty {
         HirType::Array { elem, .. } => (**elem).clone(),
@@ -144,18 +140,16 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
                     // there; user code always sees the diagnostic.
                     if !ctx.is_stdlib_module {
                         ctx.err(SemanticError::undefined_type(name, span));
-                        // Audit §3.4 / BUG-SEMA-14: user-code
-                        // fallback to `Error` so assignability does
+                        // Fallback to `Error` so assignability does
                         // not silently accept `let x : UnknownType
                         // = 42;` via the Unit-absorbs-anything rule.
                         HirType::Error
                     } else {
-                        // Stdlib sources historically lean on `Unit`
-                        // as a placeholder for unresolved types
+                        // Stdlib sources lean on `Unit` as a
+                        // placeholder for unresolved types
                         // (IOException & co). Keep that behaviour
-                        // here; swapping to `Error` would break
-                        // `axle_stdlib` build which consumes the
-                        // bitcode.
+                        // here; `Error` would break the bitcode-
+                        // producing `axle_stdlib` build.
                         HirType::Unit
                     }
                 }
@@ -317,9 +311,9 @@ mod tests {
 
     #[test]
     fn named_unknown_emits_e0014_and_returns_error() {
-        // Audit §3.4: unknown named types in user code resolve to
+        // Unknown named types in user code must resolve to
         // `HirType::Error` so assignability's Unit-absorbs-anything
-        // rule can't mask secondary diagnostics.
+        // rule cannot mask secondary diagnostics.
         let mut c = ctx();
         let r = resolve_type(
             &mut c,

@@ -44,11 +44,10 @@ pub fn check(
     };
     let id = ctx.program.push_lambda(lambda);
 
-    // Audit D8 / BUG-SEMA-19: non-async lambdas used to type as
-    // `Unit`, which made `let f = (x: i32) => x + 1; f(42)` see a
-    // Unit-typed callee. Emit a real function signature so downstream
-    // users see the lambda as a first-class function value. Async
-    // lambdas still wrap the return type in `AsyncFuture`.
+    // Non-async lambdas get a real function signature so `let f =
+    // (x: i32) => x + 1; f(42)` sees the lambda as a first-class
+    // function value. Async lambdas wrap the return type in
+    // `AsyncFuture`.
     let ty = if is_async {
         HirType::AsyncFuture(Box::new(return_type))
     } else {
@@ -168,8 +167,8 @@ mod tests {
         assert_eq!(*inner, HirType::I32);
     }
 
-    // Regression for BUG-SEMA-19 — non-async lambdas must carry a
-    // real `Function(sig)` type, not `Unit`.
+    // Regression: non-async lambdas must carry a real
+    // `Function(sig)` type, not `Unit`.
     #[test]
     fn non_async_lambda_has_function_type() {
         let mut ctx = SemaCtx::new();

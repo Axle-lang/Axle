@@ -29,8 +29,8 @@ pub fn struct_def(
         .iter()
         .map(|f| lower_field(ctx, f, span))
         .collect();
-    // S.12b: capture per-field visibility from the AST so
-    // `access::field_access` can enforce the audit §12 rules.
+    // Capture per-field visibility from the AST so
+    // `access::field_access` can enforce the visibility rules.
     let layout: Vec<FieldLayoutEntry> = decl
         .fields
         .iter()
@@ -42,9 +42,9 @@ pub fn struct_def(
         })
         .collect();
     record_field_layout_with_vis(ctx, id, layout);
-    // Audit v5 Phase P: on a miss we emit the diagnostic but skip the
-    // entry — no `TypeId::new(0)` sentinel leaks into the `implements`
-    // list where it would silently reference whichever type owns slot 0.
+    // On a miss we emit the diagnostic but skip the entry — no
+    // `TypeId::new(0)` sentinel leaks into the `implements` list
+    // where it would silently reference whichever type owns slot 0.
     let implements = decl
         .implements
         .iter()

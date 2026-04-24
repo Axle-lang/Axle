@@ -20,16 +20,16 @@ use axle_ast::Mutability;
 use axle_common::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLocal, HirMatch, HirMatchArm, HirPattern, HirType};
 
-/// Convert an AST pattern to a HIR pattern. Shapes that codegen does
-/// not yet lower surface as [`HirPattern::Unsupported`] so the codegen
-/// side can emit `CodegenError::Unsupported` instead of silently
-/// matching `false` (BUG-CG-19).
+/// Convert an AST pattern to a HIR pattern. Shapes that codegen
+/// does not yet lower surface as [`HirPattern::Unsupported`] so the
+/// codegen side can emit `CodegenError::Unsupported` instead of
+/// silently matching `false`.
 ///
-/// `Binding(name)` allocates a fresh `LocalId` bound to the scrutinee
-/// type and pushes it into the current scope + `current_locals` so the
-/// arm body resolves references to it (audit §3.9 / prerequisite for
-/// BUG-CG-27). Callers should `scope.push()` before and `scope.pop()`
-/// after converting an arm so bindings stay local to the arm body.
+/// `Binding(name)` allocates a fresh `LocalId` bound to the
+/// scrutinee type and pushes it into the current scope +
+/// `current_locals` so the arm body resolves references to it.
+/// Callers should `scope.push()` before and `scope.pop()` after
+/// converting an arm so bindings stay local to the arm body.
 fn convert_pattern(
     ctx: &mut SemaCtx,
     p: &AstPattern,
@@ -77,13 +77,11 @@ pub fn check(
     span: Span,
 ) -> HirExpr {
     let scrutinee = convert_expression(ctx, value);
-    // Audit D6 / BUG-SEMA-12 verdict: `axle_ast::statement::MatchArm`
-    // has no `guard` field (grep confirmed — only `pattern`, `body`,
-    // `span`), so the hardcoded `guard: None` below is not dropping
-    // user-supplied guards; it's the only shape the AST can produce.
-    // When the parser grows `match x { 0 if cond => … }` support,
-    // lift the AST `Option<Expression>` through here, lower it, and
-    // type-check as `HirType::Bool`.
+    // `axle_ast::statement::MatchArm` has no `guard` field today, so
+    // the hardcoded `guard: None` below is the only shape the AST
+    // can produce. When the parser grows `match x { 0 if cond => … }`
+    // support, lift the AST `Option<Expression>` through here, lower
+    // it, and type-check as `HirType::Bool`.
     let scrutinee_ty = scrutinee.ty.clone();
     let hir_arms: Vec<HirMatchArm> = arms
         .iter()
@@ -106,10 +104,9 @@ pub fn check(
         .first()
         .map(|a| a.body.ty.clone())
         .unwrap_or(HirType::Unit);
-    // All arm bodies must share a compatible type — the whole match
-    // expression collapses to one slot, so mixing `42` and `"text"`
-    // across arms is a hard error. Ported from legacy
-    // pass2_resolution::expr_match.
+    // All arm bodies must share a compatible type — the whole
+    // match expression collapses to one slot, so mixing `42` and
+    // `"text"` across arms is a hard error.
     for arm in hir_arms.iter().skip(1) {
         if !ctx.is_assignable_in(&arm.body.ty, &ty, AssignContext::MatchArm) {
             let first = ctx.pretty_type(&ty);

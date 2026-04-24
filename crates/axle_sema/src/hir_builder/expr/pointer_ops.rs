@@ -5,14 +5,10 @@
 //! All of these recurse on a single operand and emit the matching
 //! HIR variant. Their HIR types are derived structurally:
 //!
-//! - `&x` → `HeapOwned(inner)` (MVP; pass 5 refines to HeapShared /
-//!          ArenaRef / Borrow as needed).
+//! - `&x` → `HeapOwned(inner)` (MVP; later refined to HeapShared /
+//!          ArenaRef / Borrow by escape analysis).
 //! - `*p` → the pointee type peeled one level.
 //! - refcount ops preserve the operand type.
-//!
-//! Coherence P-05 / F-05 moved `spawn` to `access.rs` so it lives
-//! next to its `await_expr` sibling; this file now covers only
-//! genuine pointer / memory operations.
 
 use super::super::ctx::SemaCtx;
 use super::convert_expression;
@@ -29,9 +25,9 @@ pub fn address_of(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> Hir
 
 pub fn dereference(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
-    // Audit D5 / BUG-SEMA-09: a non-pointer operand must diagnose
-    // rather than silently re-using the operand type. Skip when the
-    // operand has already errored upstream.
+    // A non-pointer operand must diagnose rather than silently
+    // re-using the operand type. Skip when the operand has already
+    // errored upstream.
     let ty = match peel_pointer_strict(&inner.ty) {
         Some(inner_ty) => inner_ty,
         None => {
@@ -47,8 +43,8 @@ pub fn dereference(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> Hi
 
 pub fn refcount_inc(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
-    // Audit D5 / BUG-SEMA-16: refcount ops require HeapShared<T>
-    // (the refcount header lives on the shared-alloc side only).
+    // Refcount ops require HeapShared<T> (the refcount header lives
+    // on the shared-alloc side only).
     check_heap_shared(ctx, &inner.ty, span);
     let ty = inner.ty.clone();
     ctx.make_expr(span, ty, HirExprKind::RefcountInc(Box::new(inner)))
@@ -113,8 +109,8 @@ mod tests {
         assert_eq!(e.ty, HirType::I32);
     }
 
-    // Regression for BUG-SEMA-09 — `*42` must diagnose, not silently
-    // propagate the integer type.
+    // Regression: `*42` must diagnose rather than propagate the
+    // integer type.
     #[test]
     fn dereference_non_pointer_errors() {
         let mut ctx = SemaCtx::new();
@@ -123,7 +119,7 @@ mod tests {
         assert!(!ctx.errors.is_empty());
     }
 
-    // Regression for BUG-SEMA-16 — refcount ops require HeapShared.
+    // Regression: refcount ops require HeapShared.
     #[test]
     fn refcount_on_int_errors() {
         let mut ctx = SemaCtx::new();

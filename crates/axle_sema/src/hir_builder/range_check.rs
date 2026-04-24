@@ -1,22 +1,15 @@
 //! Reject standalone `a..b` / `a..=b` expressions.
 //!
-//! Audit §3.6 / BUG-CG-31. `HirExprKind::RangeBinary` only has a
-//! real lowering when it appears as the `iterable` of a
-//! [`HirForOfStmt`] / [`HirForInStmt`] (see
-//! `axle_codegen::hir_codegen::loops::for_of_range`). In every other
-//! position codegen returns `CodegenError::Unsupported` from
-//! `pending::range_binary` — a message without a span.
+//! `HirExprKind::RangeBinary` only has a real lowering when it
+//! appears as the `iterable` of a [`HirForOfStmt`] / [`HirForInStmt`]
+//! (see `axle_codegen::hir_codegen::loops::for_of_range`). In every
+//! other position codegen would fail with `Unsupported`.
 //!
 //! This pass walks the finished HIR once, skipping the iterable of
-//! every for-of / for-in, and emits [`SemanticError::range_outside_for_of`]
-//! for any `RangeBinary` that survives the filter. Users get a
-//! pointed diagnostic at sema time instead of a generic
-//! `Unsupported` at codegen time.
-//!
-//! Runs late in `build_with_ctx` — after escape + ownership +
-//! exception + flow + type checks, since those don't look inside
-//! ranges and we want range misuse to surface even when earlier
-//! passes also flagged issues elsewhere.
+//! every for-of / for-in, and emits
+//! [`SemanticError::range_outside_for_of`] for any `RangeBinary`
+//! that survives the filter — users get a pointed diagnostic at
+//! sema time with a real span.
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
