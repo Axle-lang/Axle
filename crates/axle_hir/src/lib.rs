@@ -32,17 +32,7 @@
 //! - [`visitor`] — `HirVisit` / `HirVisitMut` traits with exhaustive
 //!   `walk_hir_*` defaults.
 //!
-//! # Transitional: `TypedProgram`
-//!
-//! The [`TypedProgram`] struct plus its three NodeId-keyed maps
-//! ([`CallGraph`], [`FieldResolution`], [`OwnershipMap`]) are the
-//! **legacy** bundle that current sema produces and current codegen
-//! consumes. They coexist with [`HirProgram`] while the migration
-//! is in flight; future phases fold the legacy contract into HIR
-//! proper. See audit §S1.3–S1.5 for the rationale and §5 / §7 for
-//! the migration plan.
-
-// === New HIR modules ===
+// === HIR modules ===
 pub mod builtins;
 pub mod expr;
 pub mod ids;
@@ -51,14 +41,9 @@ pub mod naming;
 pub mod ops;
 pub mod program;
 pub mod stmt;
+pub mod stdlib_metadata;
 pub mod ty;
 pub mod visitor;
-
-// === Legacy contract modules (to be absorbed later) ===
-pub mod call_graph;
-pub mod field_resolution;
-pub mod ownership_map;
-pub mod stdlib_metadata;
 
 // === Re-exports: new HIR ===
 pub use expr::{
@@ -96,11 +81,6 @@ pub use visitor::{
     walk_hir_stmt, walk_hir_stmt_mut, walk_hir_switch_case, walk_hir_switch_case_mut, HirVisit,
     HirVisitMut,
 };
-
-// === Re-exports: legacy sema-internal types ===
-pub use call_graph::{CallGraph, ResolvedCallTarget};
-pub use field_resolution::{FieldResolution, ResolvedField};
-pub use ownership_map::{OwnershipMap, Storage};
 
 // `TypedProgram` retired by audit v5 Phase M — `axle_sema::analyze`
 // now returns `HirProgram` directly. The separate memory-safety

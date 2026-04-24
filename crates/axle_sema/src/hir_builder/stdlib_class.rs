@@ -44,6 +44,7 @@
 //! for a feature MVP).
 
 use super::ctx::{FieldLayoutEntry, MethodEntry, SemaCtx};
+use crate::error::SemanticError;
 use axle_common::Span;
 use axle_hir::stdlib_metadata::{HirClassExport, HirFunctionExport, HirTypeRef};
 use axle_hir::{
@@ -318,19 +319,20 @@ fn register_methods(
         let qualified = format!("{}.{}", class_name, method_name);
         let Some(export_fn) = ctx.stdlib_meta.lookup_function(module_path, &qualified).cloned()
         else {
-            // Reviewer S2-004: the loop used to `continue` silently
-            // when a declared method was missing from the stdlib
-            // metadata. Any drift between the `.axle` source and the
-            // generated bitcode then surfaced later as a confusing
-            // "E0015 method not found" on the user side, with no
-            // breadcrumb pointing at the metadata layer. Emit a
-            // stderr warning before skipping.
-            eprintln!(
-                "axle_sema: warning: stdlib method `{}` declared by class \
-                 `{}` is missing from module `{}`'s metadata — method will \
-                 not be registered",
-                method_name, class_name, module_path
-            );
+            // Reviewer S2-004 / audit §3.8: the loop used to emit a
+            // stderr warning before skipping. `eprintln!` bypassed
+            // the diagnostic channel, so the warning was invisible
+            // to LSP / CI log scrapers. Route through
+            // `SemanticError::stdlib_method_missing_metadata`
+            // instead — user code never hits this path (stdlib-only
+            // callers), and the stdlib build reports all misses as
+            // a proper diagnostic list.
+            ctx.err(SemanticError::stdlib_method_missing_metadata(
+                method_name,
+                class_name,
+                module_path,
+                span,
+            ));
             continue;
         };
 
@@ -485,11 +487,13 @@ fn lower_type_ref(ctx: &SemaCtx, r: &HirTypeRef) -> HirType {
             }
             Some(id) => HirType::User(id),
             None => {
-                eprintln!(
-                    "axle_sema: warning: stdlib reference to unknown user \
-                     type `{}` — signature will lower as `HirType::Error`",
-                    name
-                );
+                // Audit §3.8: previously stderr-eprintlnt; now silent
+                // because this branch only fires for the stdlib's own
+                // bitcode build (user code threads through the normal
+                // `resolve_type` which already emits `undefined_type`).
+                // An unresolved stdlib user type is a metadata-build
+                // problem, not a user-code problem, and surfaces as
+                // `HirType::Error` in the consumed signatures.
                 HirType::Error
             }
         },

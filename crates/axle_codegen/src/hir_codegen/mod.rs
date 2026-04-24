@@ -71,12 +71,13 @@ pub fn compile_hir_to_module<'ctx, 'hir>(
 /// [`crate::abi_resolver::AbiResolver`] can route internal roles through the
 /// metadata's `internal_functions` map (audit V3 Phase 4).
 pub fn compile_hir_to_module_with_meta<'ctx, 'hir>(
-    hir: &HirProgram,
+    hir: &'hir HirProgram,
     context: &'ctx Context,
     module_name: &str,
     meta: &StdlibMetadata,
 ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-    let mut cg = HirCodegen::new(context, module_name, meta.clone(), hir);
+    let mut cg = HirCodegen::new(context, module_name, meta.clone(), hir)
+        .map_err(|e| vec![e])?;
     cg.compile(hir)?;
     Ok(cg.into_module())
 }
@@ -151,17 +152,22 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         module_name: &str,
         stdlib_meta: StdlibMetadata,
         hir: &'hir HirProgram,
-    ) -> Self {
+    ) -> Result<Self, CodegenError> {
         // Initialize the native target so the module carries a valid
-        // triple for `binary::compile_module_to_object`.
+        // triple for `binary::compile_module_to_object`. Audit §3.7 /
+        // BUG-CG-30: the old implementation crashed the whole process
+        // via `.expect(...)` when LLVM was built without the host
+        // backend (CI, minimal Docker images). Propagate as an
+        // internal codegen error so the caller can report it
+        // cleanly.
         Target::initialize_native(&InitializationConfig::default())
-            .expect("Failed to initialize native LLVM target");
+            .map_err(|e| internal_err(format!("LLVM native target init failed: {}", e)))?;
         let module = context.create_module(module_name);
         module.set_triple(&TargetMachine::get_default_triple());
         let builder = context.create_builder();
         let mut type_mapper = types::HirTypeMapper::new(context);
         type_mapper.set_stdlib_handle_classes(&hir.stdlib_handle_classes);
-        Self {
+        Ok(Self {
             context,
             module,
             builder,
@@ -178,7 +184,7 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             current_this: None,
             defer_stack: Vec::new(),
             thunk_counter: 0,
-        }
+        })
     }
 
     pub(crate) fn into_module(self) -> Module<'ctx> {

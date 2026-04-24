@@ -147,6 +147,28 @@ impl SemanticError {
         )
     }
 
+    /// Audit §3.8: stdlib class declares a method that's absent
+    /// from the module's generated metadata. Surfaced as a sema
+    /// diagnostic (was a silent `eprintln!`) so stdlib build
+    /// failures land in the normal error channel instead of
+    /// stderr.
+    pub fn stdlib_method_missing_metadata(
+        method: &str,
+        class: &str,
+        module: &str,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0015,
+            format!(
+                "stdlib method `{}` declared by class `{}` is missing \
+                 from module `{}`'s metadata — method will not be registered",
+                method, class, module
+            ),
+            span,
+        )
+    }
+
     /// Create a field-not-found error (E0016).
     pub fn field_not_found(type_name: &str, field: &str, span: Span) -> Self {
         Self::new(
