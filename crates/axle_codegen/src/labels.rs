@@ -205,7 +205,12 @@ pub const LL_SUPER_CTOR: &str = "super.ctor";
 pub const LL_STDLIB_HANDLE_NEW: &str = "stdlib_handle_new";
 
 // ── Builtins ─────────────────────────────────────────────────────────────────
-pub const LL_PRINT: &str = "print";
+/// LLVM call-site label for the `printf` wrapper emitted by
+/// `emit_print_arg`. Renamed from the ambiguous `LL_PRINT` to
+/// disambiguate from `axle_common::abi::fn_name::PRINT` — the two
+/// shared the exact same `"print"` text with disjoint domains
+/// (LLVM label vs HIR builtin key). Audit §4.5.
+pub const LL_PRINT_CALL: &str = "print";
 pub const LL_CSTR: &str = "cstr";
 
 // ── Synchronized ─────────────────────────────────────────────────────────────

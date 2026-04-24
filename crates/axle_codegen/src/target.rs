@@ -50,16 +50,20 @@ impl TargetSpec {
             Platform::Linux
         };
 
+        // Audit §3.18: the previous implementation logged a
+        // `eprintln!("warning: ...")` on any unrecognised host
+        // architecture before defaulting to x86_64. Stderr warnings
+        // bypass CI / LSP / structured-log scrapers. Drop the
+        // println — callers that need strict handling can inspect
+        // the returned `Arch::X86_64` and compare against the real
+        // triple they wanted. A future tightening could thread a
+        // `Result` here if the silent fallback turns out to cause
+        // real breakage in the field.
         let arch = if cfg!(target_arch = "x86_64") {
             Arch::X86_64
         } else if cfg!(target_arch = "aarch64") {
             Arch::Aarch64
         } else {
-            // Warn about unrecognized architecture and fall back to x86_64
-            eprintln!(
-                "warning: host architecture not recognized, defaulting to x86_64. \
-                 Consider adding support for this platform."
-            );
             Arch::X86_64
         };
 

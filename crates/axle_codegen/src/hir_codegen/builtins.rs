@@ -174,7 +174,7 @@ fn emit_print_arg<'ctx, 'hir>(
     let fmt_ptr = intern_cstring(cg, spec.fmt)?;
     let fn_val = declare_axle_printf(cg, spec.symbol, &[ptr_ty.into(), call_val.get_type().into()]);
     cg.builder
-        .build_call(fn_val, &[fmt_ptr.into(), call_val.into()], labels::LL_PRINT)?;
+        .build_call(fn_val, &[fmt_ptr.into(), call_val.into()], labels::LL_PRINT_CALL)?;
     Ok(())
 }
 
