@@ -126,38 +126,65 @@ impl SourceMap {
         })
     }
 
-    /// Turn a [`crate::Span`] into a pair of 0-based `(line, column)`
+    /// Turn a [`crate::Span`] into a pair of 0-based `(line, character)`
     /// positions suitable for the Language Server Protocol's
     /// `Position` type.
     ///
-    /// Audit V4 §19 L.PRE.2 — the LSP wire format uses 0-based line
-    /// numbers and 0-based UTF-16 column offsets. This helper takes
-    /// care of the 1-based → 0-based translation and returns the
-    /// start/end pair bundled together. Call sites can forward the
-    /// pair directly into `tower-lsp::lsp_types::Range`.
+    /// Audit V4 §19 L.PRE.2 + §3.10 BUG-LSP-01: the LSP wire format
+    /// uses 0-based line numbers and 0-based **UTF-16 code unit**
+    /// `character` offsets. Before this fix, the helper surfaced
+    /// UTF-8 byte offsets — VS Code's default (UTF-16) client
+    /// therefore reported diagnostics one column too far right for
+    /// every multi-byte character earlier on the line. We now
+    /// convert each `character` through `column_bytes_to_utf16`
+    /// on the way out.
     ///
     /// Returns `None` if the span's source isn't known to this map
     /// or if the start / end offsets are out of range.
     pub fn span_to_lsp_range(&self, span: crate::Span) -> Option<LspRange> {
+        let file = self.file(span.source)?;
         let start = self.locate(span.source, span.start)?;
         let end = self.locate(span.source, span.end)?;
+        let start_char =
+            column_bytes_to_utf16(&file.text, span.start, start.column.saturating_sub(1));
+        let end_char = column_bytes_to_utf16(&file.text, span.end, end.column.saturating_sub(1));
         Some(LspRange {
             start: LspPosition {
                 line: start.line.saturating_sub(1),
-                character: start.column.saturating_sub(1),
+                character: start_char,
             },
             end: LspPosition {
                 line: end.line.saturating_sub(1),
-                character: end.column.saturating_sub(1),
+                character: end_char,
             },
         })
     }
 }
 
+/// Convert a UTF-8 byte column into its UTF-16 code-unit count,
+/// measured from the start of the line that contains `offset`.
+///
+/// `col_bytes` is already relative to the line start (the
+/// `column - 1` form produced by [`SourceMap::locate`]); the
+/// function re-walks that stretch of bytes in the source text to
+/// count UTF-16 code units instead of bytes. Falls back to the
+/// byte count when the slice isn't valid UTF-8 (shouldn't happen
+/// — `SourceFile::text` is a `String`).
+fn column_bytes_to_utf16(text: &str, offset: u32, col_bytes: u32) -> u32 {
+    let end = offset as usize;
+    let start = end.saturating_sub(col_bytes as usize);
+    let Some(slice) = text.get(start..end) else {
+        return col_bytes;
+    };
+    slice.chars().map(|c| c.len_utf16() as u32).sum()
+}
+
 /// Zero-based `(line, character)` position in LSP wire format.
-/// UTF-16 indexing is what the protocol technically mandates;
-/// we surface UTF-8 byte offsets and let the server adapter do
-/// the UTF-8/UTF-16 dance if it cares.
+/// `character` counts **UTF-16 code units** from the start of the
+/// line, per the LSP 3.17 default encoding (`utf-16`). Audit §3.10
+/// fixed this to stop VS Code's default (UTF-16) client from
+/// rendering diagnostics one column to the right of every
+/// multi-byte character.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LspPosition {
     pub line: u32,
@@ -244,5 +271,26 @@ mod tests {
         use crate::Span;
         let sm = SourceMap::new();
         assert!(sm.span_to_lsp_range(Span::new(0, 1)).is_none());
+    }
+
+    /// Audit §3.10 / BUG-LSP-01: `character` counts UTF-16 code
+    /// units, not UTF-8 bytes. The accented `é` is 2 bytes in UTF-8
+    /// but 1 code unit in UTF-16 — before the fix, a diagnostic one
+    /// character past `é` pointed one column too far right in VS Code.
+    #[test]
+    fn span_to_lsp_range_uses_utf16_characters() {
+        use crate::Span;
+        let mut sm = SourceMap::new();
+        // Line: "é x" — `é` = 2 bytes, ` ` = 1 byte, `x` = 1 byte.
+        // Byte offsets: 0..2 = é, 2 = ' ', 3 = 'x'. Target: span
+        // covering just `x` (bytes 3..4) should yield character 2
+        // in UTF-16 (é is 1 code unit + ' ' is 1 code unit).
+        let id = sm.add_file(PathBuf::from("x.axle"), "é x".into());
+        let range = sm.span_to_lsp_range(Span::with_source(id, 3, 4)).unwrap();
+        assert_eq!(range.start.line, 0);
+        assert_eq!(
+            range.start.character, 2,
+            "character must be UTF-16 code-unit count (2), not UTF-8 bytes (3)"
+        );
     }
 }

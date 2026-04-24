@@ -39,12 +39,26 @@ pub struct Symbol {
 #[derive(Debug, Default)]
 pub struct ScopeEnv {
     frames: Vec<HashMap<String, Symbol>>,
+    /// `LocalId.0 → HirType` reverse index for O(1)
+    /// [`type_of_local`](Self::type_of_local). Populated on
+    /// [`declare`](Self::declare) and cleared only by
+    /// [`reset`](Self::reset). Local ids are minted from a
+    /// monotonic per-function counter, so shadowing a binding
+    /// doesn't collide here — a "new x" gets a fresh `LocalId`.
+    /// Audit §6 / §5.1 replaced a frame-walking O(F × S) scan on
+    /// every lvalue / inc-dec lookup.
+    local_types: HashMap<u32, HirType>,
+    /// `ParamId.0 → HirType` reverse index. Same design as
+    /// `local_types`.
+    param_types: HashMap<u32, HirType>,
 }
 
 impl ScopeEnv {
     pub fn new() -> Self {
         Self {
             frames: vec![HashMap::new()],
+            local_types: HashMap::new(),
+            param_types: HashMap::new(),
         }
     }
 
@@ -55,6 +69,13 @@ impl ScopeEnv {
 
     /// Leave the innermost scope. Does nothing if only the root
     /// frame remains.
+    ///
+    /// Does **not** purge entries from the `local_types` /
+    /// `param_types` rev-indices — local ids are monotonic, so a
+    /// popped frame's ids can never be re-resolved under a new
+    /// binding; keeping them simplifies `type_of_local` without
+    /// changing observable behaviour. The real cleanup is done by
+    /// [`reset`](Self::reset) between function bodies.
     pub fn pop(&mut self) {
         if self.frames.len() > 1 {
             self.frames.pop();
@@ -64,6 +85,14 @@ impl ScopeEnv {
     /// Install `name -> sym` in the innermost frame. Shadows any
     /// outer binding with the same name.
     pub fn declare(&mut self, name: String, sym: Symbol) {
+        match &sym.kind {
+            SymbolKind::Local(id) => {
+                self.local_types.insert(id.0, sym.ty.clone());
+            }
+            SymbolKind::Param(id) => {
+                self.param_types.insert(id.0, sym.ty.clone());
+            }
+        }
         let top = self
             .frames
             .last_mut()
@@ -96,36 +125,22 @@ impl ScopeEnv {
     pub fn reset(&mut self) {
         self.frames.clear();
         self.frames.push(HashMap::new());
+        self.local_types.clear();
+        self.param_types.clear();
     }
 
-    /// Find the type of a local variable by its [`LocalId`]. Walks
-    /// every frame; returns the first hit.
+    /// Find the type of a local variable by its [`LocalId`] in O(1).
     ///
     /// Used by [`crate::hir_builder::expr::assignment::lvalue_type`]
     /// (BUG-SEMA-05) so `x++` / `x += v` / `x = v` can produce a
     /// result typed from the lvalue rather than a hardcoded `I32`.
     pub fn type_of_local(&self, id: LocalId) -> Option<HirType> {
-        for frame in &self.frames {
-            for sym in frame.values() {
-                if matches!(sym.kind, SymbolKind::Local(lid) if lid.0 == id.0) {
-                    return Some(sym.ty.clone());
-                }
-            }
-        }
-        None
+        self.local_types.get(&id.0).cloned()
     }
 
-    /// Find the type of a parameter by its [`ParamId`]. Walks every
-    /// frame; returns the first hit.
+    /// Find the type of a parameter by its [`ParamId`] in O(1).
     pub fn type_of_param(&self, id: ParamId) -> Option<HirType> {
-        for frame in &self.frames {
-            for sym in frame.values() {
-                if matches!(sym.kind, SymbolKind::Param(pid) if pid.0 == id.0) {
-                    return Some(sym.ty.clone());
-                }
-            }
-        }
-        None
+        self.param_types.get(&id.0).cloned()
     }
 }
 
