@@ -16,6 +16,7 @@ mod import;
 mod interface;
 mod struct_decl;
 mod type_alias;
+mod use_decl;
 mod variable;
 
 #[cfg(test)]
@@ -30,6 +31,7 @@ pub use import::{ExportItem, ImportDecl, ImportItem};
 pub use interface::{InterfaceDecl, InterfaceMethod};
 pub use struct_decl::{StructDecl, StructField};
 pub use type_alias::TypeAliasDecl;
+pub use use_decl::{PathSegment, UseDecl, UseItem, UseTree};
 pub use variable::{Mutability, OwnershipKind, VariableDecl};
 
 use axle_common::{NodeId, Span};
@@ -89,6 +91,13 @@ pub enum DeclarationKind {
 
     /// import { X, Y } from "module";
     Import(ImportDecl),
+
+    /// use std::io::{X, Y as Z};
+    ///
+    /// Rust-style path-based import; lives in parallel with `Import`
+    /// during the migration tracked in
+    /// `.claude/audit/AXLE_IMPORTS_MIGRATION_ROADMAP.md`.
+    Use(UseDecl),
 
     /// export { X, Y };
     ExportList(Vec<ExportItem>),

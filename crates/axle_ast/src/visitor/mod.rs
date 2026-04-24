@@ -31,6 +31,7 @@ pub trait AstVisitor {
     fn visit_enum(&mut self, _enum_decl: &crate::declaration::EnumDecl) {}
     fn visit_impl_block(&mut self, _impl_block: &ImplBlockDecl) {}
     fn visit_import(&mut self, _import: &crate::declaration::ImportDecl) {}
+    fn visit_use(&mut self, _use_decl: &crate::declaration::UseDecl) {}
     fn visit_export_list(&mut self, _exports: &[crate::declaration::ExportItem]) {}
     fn visit_statement(&mut self, stmt: &Statement);
     fn visit_expression(&mut self, expr: &Expression);

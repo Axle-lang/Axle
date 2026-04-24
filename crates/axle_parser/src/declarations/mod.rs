@@ -24,6 +24,7 @@ pub(crate) mod annotations;
 pub(crate) mod functions;
 pub(crate) mod imports;
 pub(crate) mod structs;
+pub(crate) mod use_decl;
 
 use crate::error::ParseError;
 use crate::messages::ERR_EXPECTED_TYPE_AFTER_ASYNC;
@@ -148,6 +149,10 @@ impl Parser {
             Token::Import => {
                 self.deny_async(is_async, "import")?;
                 self.parse_import()?
+            }
+            Token::Use => {
+                self.deny_async(is_async, "use")?;
+                self.parse_use()?
             }
             _ if self.is_variable_decl_start() => {
                 self.deny_async(is_async, "variable declaration")?;

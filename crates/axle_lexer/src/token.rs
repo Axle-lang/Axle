@@ -146,6 +146,11 @@ pub enum Token {
     Export,
     #[token("from")]
     From,
+    /// Rust-style `use a::b::c;` / `use a::b::{X, Y as Z};` directive.
+    /// Coexists with `import { X } from "a/b";` during the migration
+    /// described in `.claude/audit/AXLE_IMPORTS_MIGRATION_ROADMAP.md`.
+    #[token("use")]
+    Use,
 
     // === KEYWORDS: MISC ===
     #[token("as")]

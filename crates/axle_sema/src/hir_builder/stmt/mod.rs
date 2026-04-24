@@ -122,6 +122,7 @@ pub fn convert_statement(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirStmt {
             | axle_ast::DeclarationKind::TypeAlias(_)
             | axle_ast::DeclarationKind::Variable(_)
             | axle_ast::DeclarationKind::Import(_)
+            | axle_ast::DeclarationKind::Use(_)
             | axle_ast::DeclarationKind::ExportList(_)
             | axle_ast::DeclarationKind::ImplBlock(_) => error_placeholder(ctx, stmt),
         },

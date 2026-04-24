@@ -89,6 +89,11 @@ pub(super) fn walk_declarations<V: DeclarationVisitor>(
             DeclarationKind::Variable(v) => visitor.on_variable(ctx, decl, v, decl.span),
             // Exported names don't introduce new ids at HIR level.
             DeclarationKind::ExportList(_) => {}
+            // `use` is parsed but not yet consumed by sema — the
+            // migration stays behind the legacy `import` path until
+            // a follow-up phase wires `on_use` into each visitor
+            // (AXLE_IMPORTS_MIGRATION_ROADMAP.md Phase 3).
+            DeclarationKind::Use(_) => {}
         }
     }
 }
