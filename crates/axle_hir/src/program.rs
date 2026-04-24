@@ -281,6 +281,57 @@ impl HirProgram {
                 i
             );
         }
+        // Audit §5.4 / §9.5: once sema emits any diagnostic it bails
+        // out before we get here, so a clean `HirProgram` reaching
+        // this assert must not carry any `HirType::Error` on a
+        // function signature, local, field, or interface method —
+        // those would crash codegen with
+        // `msg::HIR_TYPE_ERROR_REACHED_CODEGEN`. Catch the leak at
+        // sema time with a pointer to the site instead.
+        for f in &self.functions {
+            assert_ty_no_error(&f.return_type, || format!("function `{}` return type", f.name));
+            for p in &f.params {
+                assert_ty_no_error(&p.ty, || {
+                    format!("function `{}` param `{}`", f.name, p.name)
+                });
+            }
+            for l in &f.locals {
+                assert_ty_no_error(&l.ty, || {
+                    format!("function `{}` local `{}`", f.name, l.name)
+                });
+            }
+        }
+        for (tid, def) in &self.types {
+            match def {
+                HirTypeDef::Struct { name, fields, .. }
+                | HirTypeDef::Class { name, fields, .. } => {
+                    for fld in fields {
+                        assert_ty_no_error(&fld.ty, || {
+                            format!("type `{}` (TypeId({})) field `{}`", name, tid.0, fld.name)
+                        });
+                    }
+                }
+                HirTypeDef::Interface { name, methods } => {
+                    for m in methods {
+                        assert_ty_no_error(&m.return_type, || {
+                            format!(
+                                "interface `{}` method `{}` return type",
+                                name, m.name
+                            )
+                        });
+                        for p in &m.params {
+                            assert_ty_no_error(&p.ty, || {
+                                format!(
+                                    "interface `{}` method `{}` param `{}`",
+                                    name, m.name, p.name
+                                )
+                            });
+                        }
+                    }
+                }
+                HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {}
+            }
+        }
     }
 
     /// Return the direct base-class `TypeId` of a class type, if any.
@@ -346,6 +397,35 @@ impl HirProgram {
                 }
             }
         }
+    }
+}
+
+/// Recursive check: `HirType::Error` must not appear anywhere in
+/// the tree. Used by `assert_well_formed`. Audit §5.4.
+#[cfg(debug_assertions)]
+fn assert_ty_no_error(ty: &HirType, label: impl FnOnce() -> String) {
+    if contains_error(ty) {
+        panic!(
+            "HirType::Error leaked into {}; sema must have emitted a diagnostic \
+             and returned before reaching `assert_well_formed`",
+            label()
+        );
+    }
+}
+
+#[cfg(debug_assertions)]
+fn contains_error(ty: &HirType) -> bool {
+    match ty {
+        HirType::Error => true,
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::Nullable(inner)
+        | HirType::Range(inner)
+        | HirType::AsyncFuture(inner) => contains_error(inner),
+        HirType::ArenaRef(inner, _) => contains_error(inner),
+        HirType::Array { elem, .. } => contains_error(elem),
+        _ => false,
     }
 }
 
