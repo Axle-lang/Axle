@@ -153,7 +153,6 @@ the full rationale.
 |---|---|---|
 | BUG-CG-28 Option B | §2.6 | RTTI tag + typeinfo globals — feature work |
 | SafeField scalar | §3.3 | Requires boxed Nullable<scalar> design decision |
-| NodeId vs HirIds | §3.15 | ~200 mechanical site changes, churn |
 
 ---
 
