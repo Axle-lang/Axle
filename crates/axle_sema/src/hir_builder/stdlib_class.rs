@@ -238,11 +238,17 @@ fn register_synthetic_ctor(
     method_idx: u32,
     span: Span,
 ) -> Option<FunctionId> {
-    let factory_name = lower_first(class_name) + "New";
+    // Factory naming lives in the single-source `stdlib_naming`
+    // module so the contract between `axle_stdlib/build.rs` and
+    // this synthesiser never drifts. Audit §4.1.
+    let factory_name = axle_common::abi::stdlib_naming::factory_name_for(class_name);
     let factory = ctx.stdlib_meta.lookup_function(module_path, &factory_name).cloned();
 
-    let ffi_symbol =
-        axle_common::abi::stdlib_symbol::mangle_method(module_path, class_name, "new");
+    let ffi_symbol = axle_common::abi::stdlib_symbol::mangle_method(
+        module_path,
+        class_name,
+        axle_common::abi::stdlib_naming::CTOR_METHOD_KEY,
+    );
     // Params: mirror the factory's params (skipping any synthesized
     // self) or default to zero args.
     let mut params = Vec::new();
@@ -287,22 +293,11 @@ fn register_synthetic_ctor(
         method: MethodId::new(method_idx),
         function: fid,
     };
-    ctx.naming
-        .method_tables
-        .entry(class_id)
-        .or_default()
-        .insert("new".to_string(), entry);
+    ctx.naming.method_tables.entry(class_id).or_default().insert(
+        axle_common::abi::stdlib_naming::CTOR_METHOD_KEY.to_string(),
+        entry,
+    );
     Some(fid)
-}
-
-fn lower_first(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars();
-    if let Some(c) = chars.next() {
-        out.extend(c.to_lowercase());
-    }
-    out.extend(chars);
-    out
 }
 
 fn register_methods(

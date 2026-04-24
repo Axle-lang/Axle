@@ -94,28 +94,21 @@ pub(crate) struct HirCodegen<'ctx, 'hir> {
     /// mirror maps (audit V4 R-08).
     pub(crate) hir: &'hir HirProgram,
     pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
-    /// `TypeId.0` → constructor FunctionId position in `functions`.
-    /// Populated by `compile` after walking `HirProgram.functions`
-    /// for names matching `{ClassName}::__ctor`. Used by `mem::heap_alloc`
-    /// et al. to call the constructor after zero-init (audit §7 +
-    /// C.HIR.10b).
-    pub(crate) constructors: HashMap<u32, usize>,
-    /// `TypeId.0` → `Option<TypeId.0>` of direct base class, or `None`
-    /// for root classes. Populated by `compile` from
-    /// `HirTypeDef::Class.base` so `misc::super_call` can resolve the
-    /// parent ctor without walking `hir.types` at emit time
-    /// (audit V4 §18 Phase H.5).
-    pub(crate) class_bases: HashMap<u32, Option<u32>>,
+    /// Pre-computed indices over `hir` — ctor map, base-class
+    /// chain, name ↔ TypeId reverse index, plus the full
+    /// `TypeId → &HirTypeDef` map for O(1) method resolution.
+    /// Audit §5.1 / §6: replaces the four inline mirror tables
+    /// (`constructors`, `class_bases`, `class_by_name`, plus the
+    /// ad-hoc `hir.types.iter().find` calls in `resolve_method`)
+    /// with one struct whose invariants live next to its
+    /// definition in `axle_hir::indices`. Populated in `compile`;
+    /// immutable afterwards.
+    pub(crate) indices: axle_hir::TypeIndices<'hir>,
     /// `TypeId.0` of the class whose method/ctor body we're currently
     /// lowering. Set by `functions::emit_body` when the function name
     /// matches `ClassName::method` / `ClassName::__ctor`; consumed by
     /// `misc::super_call` to resolve the parent ctor.
     pub(crate) current_class: Option<u32>,
-    /// Reverse index `ClassName` → `TypeId.0`. Populated by `compile`
-    /// from `HirTypeDef::Class.name`. Lets `emit_body` recover the
-    /// enclosing class id from a qualified function name
-    /// (audit V4 §18 Phase H.5).
-    pub(crate) class_by_name: HashMap<String, u32>,
     // method_tables retired (audit V4 R-08 / this commit) — callers
     // now resolve methods via `cg.hir.types[class].methods[method]`
     // directly. See `calls::lower_call`.
@@ -175,10 +168,8 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             type_mapper,
             hir,
             functions: Vec::new(),
-            constructors: HashMap::new(),
-            class_bases: HashMap::new(),
+            indices: axle_hir::TypeIndices::default(),
             current_class: None,
-            class_by_name: HashMap::new(),
             string_globals: HashMap::new(),
             locals: HashMap::new(),
             params: HashMap::new(),
@@ -348,19 +339,21 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
     }
 
     /// Resolve `(class TypeId, MethodId)` to its LLVM `FunctionValue`
-    /// by reading the class's method list on the HIR program directly
-    /// — no mirror table (audit R-08). The `MethodId` indexes the
-    /// class's `methods: Vec<FunctionId>`. Audit v5 §18.2.
+    /// by reading the class's method list on the HIR program via the
+    /// pre-computed `TypeIndices.class_defs` map — O(1). The old
+    /// implementation walked `self.hir.types.iter().find(…)` on every
+    /// method call, so a 100-class program paid O(T) per dispatch
+    /// (audit §5.1 / §6).
     pub(crate) fn resolve_method(
         &self,
         class: axle_hir::TypeId,
         method: axle_hir::MethodId,
     ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
-        let (_, def) = self
-            .hir
-            .types
-            .iter()
-            .find(|(id, _)| *id == class)
+        let def = self
+            .indices
+            .class_defs
+            .get(&class)
+            .copied()
             .ok_or_else(|| internal_err(msg::class_type_not_found(class)))?;
         let methods = match def {
             axle_hir::HirTypeDef::Class { methods, .. } => methods,
@@ -451,7 +444,7 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
     /// 1. (future) declare user types.
     /// 2. declare every function signature.
     /// 3. emit bodies.
-    pub(crate) fn compile(&mut self, hir: &HirProgram) -> Result<(), Vec<CodegenError>> {
+    pub(crate) fn compile(&mut self, hir: &'hir HirProgram) -> Result<(), Vec<CodegenError>> {
         let mut errors = Vec::new();
 
         // Pass 0 — declare LLVM struct types for every user type.
@@ -469,33 +462,12 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             return Err(errors);
         }
 
-        // Build the TypeId → constructor-fn-index map so
-        // `mem::heap_alloc` can invoke `ClassName::__ctor` after
-        // zero-init. Ctors are pushed by `hir_builder::mod` under
-        // the name `ClassName::__ctor` (see
-        // `function::convert_constructor`).
-        //
-        // Same walk also populates the method table: each class
-        // carries a `methods: Vec<FunctionId>`, and those raw ids
-        // are what `HirCallTarget::Method { class, method }`
-        // indexes into at call time (C.HIR.10c).
-        self.constructors.clear();
-        self.class_bases.clear();
-        self.class_by_name.clear();
-        for (type_id, def) in &hir.types {
-            if let axle_hir::HirTypeDef::Class { name, base, .. } = def {
-                let ctor_name = axle_hir::naming::ctor_of(name);
-                if let Some(idx) = hir.functions.iter().position(|f| f.name == ctor_name) {
-                    self.constructors.insert(type_id.0, idx);
-                }
-                // Stash the base-class id + name reverse index so
-                // `emit_body` can set `current_class` and `misc::super_call`
-                // can resolve the parent ctor. Method resolution reads
-                // `self.hir.types[class].methods` on demand (R-08).
-                self.class_bases.insert(type_id.0, base.map(|b| b.0));
-                self.class_by_name.insert(name.clone(), type_id.0);
-            }
-        }
+        // Populate the derived TypeIndices in one shot. Audit §5.1:
+        // replaces the three inline mirror HashMaps
+        // (`constructors`, `class_bases`, `class_by_name`) with a
+        // single pre-computed struct whose invariants live in
+        // `axle_hir::indices`.
+        self.indices = axle_hir::TypeIndices::compute(hir);
 
         for (i, f) in hir.functions.iter().enumerate() {
             // `native fn` bodies are extern declarations — the

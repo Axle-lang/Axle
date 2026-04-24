@@ -72,27 +72,28 @@ pub(super) fn free_stmt<'ctx, 'hir>(
 }
 
 /// `super(args)` inside a derived-class constructor. Resolves the
-/// base class via `cg.class_bases[cg.current_class]`, then calls
-/// `Base::__ctor(self, args…)`. Audit V4 §18 Phase H.5.
+/// base class via `cg.indices.class_bases[cg.current_class]`, then
+/// calls `Base::__ctor(self, args…)`. Audit V4 §18 Phase H.5.
 pub(super) fn super_call<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<(), CodegenError> {
-    let Some(class_id) = cg.current_class else {
+    let Some(class_id_raw) = cg.current_class else {
         return Err(unsupported(
             "super(...) outside of a class method (no enclosing class)",
         ));
     };
-    let Some(&Some(base_id)) = cg.class_bases.get(&class_id) else {
+    let class_id = axle_hir::TypeId::new(class_id_raw);
+    let Some(&Some(base_id)) = cg.indices.class_bases.get(&class_id) else {
         return Err(unsupported("super(...) in a class with no base"));
     };
-    let Some(&ctor_idx) = cg.constructors.get(&base_id) else {
+    let Some(&ctor_fid) = cg.indices.constructors.get(&base_id) else {
         return Err(unsupported(format!(
             "super(...): base class TypeId({}) has no constructor",
-            base_id
+            base_id.0
         )));
     };
-    let base_ctor = cg.functions[ctor_idx];
+    let base_ctor = cg.functions[ctor_fid.0 as usize];
 
     // Resolve `self` — the first param of the enclosing function.
     let self_param_id = cg.current_this.ok_or_else(|| internal_err(msg::SELF_PARAM_MISSING))?;

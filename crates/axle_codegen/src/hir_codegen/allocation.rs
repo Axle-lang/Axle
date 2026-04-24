@@ -110,9 +110,11 @@ fn stdlib_handle_new<'ctx, 'hir>(
     };
     // `stdlib_class::register_synthetic_ctor` appends the ctor
     // FunctionId last in the class's `methods` vec and names the
-    // LLVM function with the mangled `..._new` suffix. Look it up
-    // by suffix — more robust than hard-coding `methods.last()`
-    // since future reordering might invalidate that.
+    // LLVM function with the mangled suffix from
+    // `stdlib_naming::CTOR_METHOD_SUFFIX` ("_new"). Look it up by
+    // suffix — more robust than hard-coding `methods.last()` since
+    // future reordering might invalidate that. Audit §4.2.
+    let ctor_suffix = axle_common::abi::stdlib_naming::CTOR_METHOD_SUFFIX;
     let new_fid = methods
         .iter()
         .copied()
@@ -120,7 +122,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
             cg.hir
                 .functions
                 .get(fid.0 as usize)
-                .map(|f| f.name.ends_with("_new"))
+                .map(|f| f.name.ends_with(ctor_suffix))
                 .unwrap_or(false)
         })
         .ok_or_else(|| internal_err(msg::stdlib_class_no_new_ctor(&class_name)))?;
@@ -210,8 +212,8 @@ fn invoke_ctor<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
     args: &[HirExpr],
 ) -> Result<(), CodegenError> {
-    if let Some(&ctor_idx) = cg.constructors.get(&ty.0) {
-        let ctor = cg.functions[ctor_idx];
+    if let Some(&ctor_fid) = cg.indices.constructors.get(&ty) {
+        let ctor = cg.functions[ctor_fid.0 as usize];
         let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
             Vec::with_capacity(args.len() + 1);
         lowered.push(ptr.into());

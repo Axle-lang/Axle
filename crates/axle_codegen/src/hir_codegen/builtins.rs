@@ -121,9 +121,15 @@ fn emit_print_arg<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let f64_ty = cg.context.f64_type();
 
-    // Each arm produces (format-string, wrapper-symbol, coerced-value).
-    // Coercions: sub-i32 ints → sext i32; f32 → fpext f64; pointers → ptrtoint i64.
-    let (fmt, sym, call_val): (&str, &str, BasicValueEnum) = match ty {
+    // Each arm produces (printf-spec, coerced-value). Coercions:
+    // sub-i32 ints → sext i32; f32 → fpext f64; pointers →
+    // ptrtoint i64. The (fmt-string, wrapper-symbol) pair comes
+    // from `axle_common::abi::printf_spec` — a single source of
+    // truth for the printf family ABI. Audit §4.6.
+    use axle_common::abi::printf_spec::{
+        PrintfSpec, PRINTF_CHAR_SPEC, PRINTF_D_SPEC, PRINTF_F_SPEC, PRINTF_LD_SPEC, PRINTF_S_SPEC,
+    };
+    let (spec, call_val): (&PrintfSpec, BasicValueEnum) = match ty {
         HirType::I8 | HirType::I16 | HirType::I32 | HirType::Bool => {
             let v = match value {
                 BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
@@ -132,9 +138,9 @@ fn emit_print_arg<'ctx, 'hir>(
                     .into(),
                 other => other,
             };
-            ("%d", fn_name::PRINTF_D, v)
+            (&PRINTF_D_SPEC, v)
         }
-        HirType::I64 => ("%ld", fn_name::PRINTF_LD, value),
+        HirType::I64 => (&PRINTF_LD_SPEC, value),
         HirType::F32 => {
             let v = match value {
                 BasicValueEnum::FloatValue(fv) => cg
@@ -143,13 +149,13 @@ fn emit_print_arg<'ctx, 'hir>(
                     .into(),
                 other => other,
             };
-            ("%f", fn_name::PRINTF_F, v)
+            (&PRINTF_F_SPEC, v)
         }
-        HirType::F64 => ("%f", fn_name::PRINTF_F, value),
+        HirType::F64 => (&PRINTF_F_SPEC, value),
         // Char is i32 in HIR (types.rs maps Char → i32).
-        HirType::Char => ("%c", fn_name::PRINTF_D, value),
+        HirType::Char => (&PRINTF_CHAR_SPEC, value),
         // String is an opaque pointer to a C string in HIR.
-        HirType::String => ("%s", fn_name::PRINTF_S, value),
+        HirType::String => (&PRINTF_S_SPEC, value),
         // Class instances / borrows / nullable: ptrtoint so the typed
         // wrapper receives an i64, avoiding variadic-boundary UB.
         HirType::HeapOwned(_)
@@ -161,12 +167,12 @@ fn emit_print_arg<'ctx, 'hir>(
                 i64_ty,
                 labels::LL_PTR_INT,
             )?;
-            ("%ld", fn_name::PRINTF_LD, as_int.into())
+            (&PRINTF_LD_SPEC, as_int.into())
         }
         _ => return Err(internal_err(format!("print: unsupported HIR type {:?}", ty))),
     };
-    let fmt_ptr = intern_cstring(cg, fmt)?;
-    let fn_val = declare_axle_printf(cg, sym, &[ptr_ty.into(), call_val.get_type().into()]);
+    let fmt_ptr = intern_cstring(cg, spec.fmt)?;
+    let fn_val = declare_axle_printf(cg, spec.symbol, &[ptr_ty.into(), call_val.get_type().into()]);
     cg.builder
         .build_call(fn_val, &[fmt_ptr.into(), call_val.into()], labels::LL_PRINT)?;
     Ok(())
