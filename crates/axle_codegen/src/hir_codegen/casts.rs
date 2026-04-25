@@ -150,9 +150,17 @@ mod tests {
         let ctx = Context::create();
         let result = compile_hir_to_module(&hir, &ctx, "t");
         let errs = result.expect_err("downcast should bail out of codegen");
+        // F-30: assert against the structured `Unsupported` variant +
+        // its `feature` payload rather than a `format!("{:?}", e)`
+        // round-trip. Decouples the test from the Debug representation
+        // — adding fields to the enum can no longer silently regress
+        // the assertion.
         assert!(
-            errs.iter().any(|e| format!("{:?}", e).contains("downcast")),
-            "errors should mention downcast: {:?}",
+            errs.iter().any(|e| matches!(
+                e,
+                crate::error::CodegenError::Unsupported { feature } if feature.contains("downcast")
+            )),
+            "errors should be an Unsupported variant mentioning downcast: {:?}",
             errs
         );
     }

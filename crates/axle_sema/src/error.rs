@@ -25,6 +25,10 @@ pub enum ErrorCode {
     E0280, // own<T> parameter used more than once
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
+    /// Use after free — a binding read after `free(x)` has dropped it.
+    /// Emitted by the vague-4 flow-sensitive ownership tracker
+    /// (`AXLE_REARCHITECTURE.md` §3.7).
+    E0506,
 }
 
 impl fmt::Display for ErrorCode {
@@ -247,6 +251,20 @@ impl SemanticError {
                 uses = uses,
             ),
             span,
+        )
+    }
+
+    /// Create a use-after-free error (E0506) — a binding read after
+    /// `free(x)`. Emitted by the flow-sensitive ownership tracker.
+    pub fn use_after_free(name: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0506,
+            format!(
+                "Use of '{}' after free — the binding was dropped earlier on this path",
+                name
+            ),
+            span,
+            "Move the read above the `free(...)` call, or rebind the value before reading it.",
         )
     }
 

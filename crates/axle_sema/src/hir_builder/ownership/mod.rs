@@ -32,9 +32,12 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         }
         consume::check_function(f, errors);
         mutate::check_function(f, errors);
-        // `flow::check_function` is intentionally NOT called here — it
-        // is the upcoming flow-sensitive tracker (vague 4) and would
-        // produce false positives on existing samples until the
-        // refinements documented in `flow.rs` land.
+        // Vague 4 (E0506 — use after free): a linear, non-CFG-aware
+        // walker that flags the trivial `free(x); ...; use(x);` shape.
+        // The richer Consumed/MaybeConsumed/free-balance/refcount-balance
+        // diagnostics from the rearchitecture catalog (E0501/E0504/
+        // E0505/E0507/E0508) wire in once the CFG meet lands. The
+        // current check has no false positives on the existing samples.
+        flow::check_function(program, f, errors);
     }
 }

@@ -428,10 +428,17 @@ mod tests {
         hir.push_function(empty_function("f", stmts, HirType::Unit));
         let ctx = Context::create();
         let errs = compile_hir_to_module(&hir, &ctx, "t").unwrap_err();
+        // F-30: assert against the structured `Internal` variant +
+        // its message text, not a `format!("{:?}", e)` Debug round-trip.
+        // The original test would silently keep passing if the
+        // CodegenError variant rename, since `{:?}` re-emits whatever
+        // shape Debug gave it.
         assert!(
-            errs.iter()
-                .any(|e| format!("{:?}", e).contains("BuiltinId(99)")),
-            "expected 'BuiltinId(99) not in BUILTIN_NAMES' — got {:?}",
+            errs.iter().any(|e| matches!(
+                e,
+                crate::error::CodegenError::Internal { message } if message.contains("BuiltinId(99)")
+            )),
+            "expected an Internal CodegenError mentioning BuiltinId(99) — got {:?}",
             errs,
         );
     }
