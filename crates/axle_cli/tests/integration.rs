@@ -93,28 +93,47 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
     use std::process::Command;
 
     let samples_dir = workspace_root().join("tests/samples/compile_pass");
-    let files = collect_axle_files(&samples_dir);
+    let all_files = collect_axle_files(&samples_dir);
+    let mut targets = Vec::new();
+    for path in all_files {
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("IO error reading {:?}: {}", path, e));
+        if let Some(expected) = expected_exit_code(&source) {
+            targets.push((path, source, expected));
+        }
+    }
 
     let mut checked = 0;
     let mut failures: Vec<String> = Vec::new();
+    let total_start = std::time::Instant::now();
+    live_log(&format!(
+        "[expected_exit] {} sample(s) (compile + run)",
+        targets.len()
+    ));
 
-    for path in files {
+    for (path, source, expected) in targets {
         let relative = path.strip_prefix(&samples_dir).unwrap();
         let name = relative.to_string_lossy().to_string();
-        let source = fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("IO error reading {}: {}", name, e));
-        let Some(expected) = expected_exit_code(&source) else {
-            continue;
-        };
+        let started = std::time::Instant::now();
         let exe = compile_sample_to_exe(&name, &source, &path.to_string_lossy());
+        let compile_ms = started.elapsed().as_millis();
+        let run_started = std::time::Instant::now();
         let status = Command::new(&exe)
             .status()
             .unwrap_or_else(|e| panic!("failed to run {}: {}", exe.display(), e));
+        let run_ms = run_started.elapsed().as_millis();
         let actual = status.code();
         if actual == Some(expected) {
             checked += 1;
-            println!("✓ {} (exit {})", name, expected);
+            live_log(&format!(
+                "  ✓ build {:>5} ms · run {:>4} ms · {} (exit {})",
+                compile_ms, run_ms, name, expected
+            ));
         } else {
+            live_log(&format!(
+                "  ✗ build {:>5} ms · run {:>4} ms · {} (expected {}, got {:?})",
+                compile_ms, run_ms, name, expected, actual
+            ));
             failures.push(format!(
                 "{}: expected exit {}, got {:?}",
                 name, expected, actual
@@ -123,10 +142,13 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
         let _ = fs::remove_file(&exe);
     }
 
-    println!("\n========== EXPECTED_EXIT RESULTS ==========");
-    println!("Checked: {}", checked);
+    live_log(&format!(
+        "[expected_exit] {} passed in {} ms",
+        checked,
+        total_start.elapsed().as_millis()
+    ));
     if !failures.is_empty() {
-        println!("Failed: {:#?}", failures);
+        live_log(&format!("[expected_exit] failed: {:#?}", failures));
     }
     assert!(
         failures.is_empty(),
@@ -134,6 +156,15 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
         failures.len(),
         failures
     );
+}
+
+/// Per-file progress is written to stderr (unbuffered) so `cargo test
+/// -- --nocapture` streams sample names live instead of dumping the
+/// whole batch at the end. Set `AXLE_TEST_QUIET=1` to suppress.
+fn live_log(line: &str) {
+    if std::env::var_os("AXLE_TEST_QUIET").is_none() {
+        eprintln!("{}", line);
+    }
 }
 
 #[test]
@@ -148,6 +179,11 @@ fn compile_pass_samples_pass_full_pipeline() {
     }
 
     let files = collect_axle_files(&samples_dir);
+    let total_start = std::time::Instant::now();
+    live_log(&format!(
+        "[compile_pass] {} sample(s)",
+        files.len()
+    ));
 
     for path in files {
         let relative = path.strip_prefix(&samples_dir).unwrap();
@@ -155,19 +191,25 @@ fn compile_pass_samples_pass_full_pipeline() {
         let source = fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("IO error reading {}: {}", name, e));
 
-        if run_check_pipeline(&source, &name).is_ok() {
+        let started = std::time::Instant::now();
+        let outcome = run_check_pipeline(&source, &name);
+        let elapsed_ms = started.elapsed().as_millis();
+        if outcome.is_ok() {
             success_count += 1;
-            println!("✓ {}", name);
+            live_log(&format!("  ✓ {:>5} ms  {}", elapsed_ms, name));
         } else {
             failures.push(name.clone());
-            println!("✗ {}", name);
+            live_log(&format!("  ✗ {:>5} ms  {}", elapsed_ms, name));
         }
     }
 
-    println!("\n========== COMPILE_PASS RESULTS ==========");
-    println!("Passed: {}", success_count);
+    live_log(&format!(
+        "[compile_pass] {} passed in {} ms",
+        success_count,
+        total_start.elapsed().as_millis()
+    ));
     if !failures.is_empty() {
-        println!("Failed: {:?}", failures);
+        live_log(&format!("[compile_pass] failed: {:?}", failures));
     }
 
     assert!(
@@ -190,6 +232,11 @@ fn compile_fail_samples_fail_as_expected() {
     }
 
     let files = collect_axle_files(&samples_dir);
+    let total_start = std::time::Instant::now();
+    live_log(&format!(
+        "[compile_fail] {} sample(s)",
+        files.len()
+    ));
 
     for path in files {
         let relative = path.strip_prefix(&samples_dir).unwrap();
@@ -197,20 +244,26 @@ fn compile_fail_samples_fail_as_expected() {
         let source = fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("IO error reading {}: {}", name, e));
 
+        let started = std::time::Instant::now();
         // For compile_fail samples, we expect them to FAIL
-        if run_check_pipeline(&source, &name).is_err() {
+        let outcome = run_check_pipeline(&source, &name);
+        let elapsed_ms = started.elapsed().as_millis();
+        if outcome.is_err() {
             success_count += 1;
-            println!("✓ {} (correctly failed)", name);
+            live_log(&format!("  ✓ {:>5} ms  {} (correctly failed)", elapsed_ms, name));
         } else {
             failures.push(name.clone());
-            println!("✗ {} (should have failed)", name);
+            live_log(&format!("  ✗ {:>5} ms  {} (should have failed)", elapsed_ms, name));
         }
     }
 
-    println!("\n========== COMPILE_FAIL RESULTS ==========");
-    println!("Correctly failed: {}", success_count);
+    live_log(&format!(
+        "[compile_fail] {} correctly failed in {} ms",
+        success_count,
+        total_start.elapsed().as_millis()
+    ));
     if !failures.is_empty() {
-        println!("Incorrectly passed: {:?}", failures);
+        live_log(&format!("[compile_fail] incorrectly passed: {:?}", failures));
     }
 
     assert!(
