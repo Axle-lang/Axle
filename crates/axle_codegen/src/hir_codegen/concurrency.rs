@@ -49,15 +49,31 @@ use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
 use inkwell::module::Linkage;
-use inkwell::types::BasicType;
+use inkwell::types::{BasicType, StructType};
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 use inkwell::AddressSpace;
+
+/// What the thunk actually invokes. Plain function calls route
+/// through `SpawnKind::Function`; `spawn new Class(args)` needs an
+/// allocate-then-ctor sequence that only `SpawnKind::Constructor`
+/// carries enough information to emit.
+enum SpawnKind<'ctx> {
+    /// Direct call to a top-level user function.
+    Function(FunctionValue<'ctx>),
+    /// `spawn new Class(args)` — allocate the class struct inside
+    /// the thunk via `@malloc`, zero it, call `Class::__ctor(self, args…)`,
+    /// then widen `self` (a pointer) to `i64` for the handle.
+    Constructor {
+        ctor: FunctionValue<'ctx>,
+        struct_ty: StructType<'ctx>,
+    },
+}
 
 pub(super) fn spawn_expr<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let (target_fn, fut_ty, args_plan) = resolve_target(cg, inner)?;
+    let (kind, fut_ty, args_plan) = resolve_target(cg, inner)?;
 
     // Evaluate arguments at the spawn site (not inside the thunk) so
     // they observe the caller's stack frame and local values.
@@ -66,7 +82,7 @@ pub(super) fn spawn_expr<'ctx, 'hir>(
     // Pack into a heap struct (or use null when no args).
     let (args_ptr, args_struct_size) = pack_args(cg, &args_plan.arg_llvm_tys, &evaluated_args)?;
 
-    let thunk = build_thunk(cg, target_fn, fut_ty, &args_plan, args_struct_size)?;
+    let thunk = build_thunk(cg, kind, fut_ty, &args_plan, args_struct_size)?;
 
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
@@ -114,49 +130,87 @@ struct SpawnArgsPlan<'a, 'ctx> {
     arg_llvm_tys: Vec<inkwell::types::BasicTypeEnum<'ctx>>,
 }
 
-/// Validate `inner` as a spawnable call and collect the function,
+/// Validate `inner` as a spawnable call and collect the target,
 /// the outer (future-wrapped) HIR type, and the args plan.
+///
+/// Accepts two shapes: a `HirExprKind::Call` targeting a top-level
+/// function, and `HirExprKind::HeapAlloc` for `spawn new Class(args)`.
+/// Stdlib handle classes (`AtomicInteger`, `UnboundedChannel`, …)
+/// fall back to `Unsupported` — their constructors use a different
+/// FFI shape that would need its own thunk.
 fn resolve_target<'a, 'ctx, 'hir>(
     cg: &HirCodegen<'ctx, 'hir>,
     inner: &'a HirExpr,
-) -> Result<(FunctionValue<'ctx>, HirType, SpawnArgsPlan<'a, 'ctx>), CodegenError> {
-    let call = match &inner.kind {
-        HirExprKind::Call(c) => c,
-        _ => {
-            return Err(unsupported(
-                "spawn expression must be a direct function call — closure capture not yet implemented",
-            ));
+) -> Result<(SpawnKind<'ctx>, HirType, SpawnArgsPlan<'a, 'ctx>), CodegenError> {
+    match &inner.kind {
+        HirExprKind::Call(call) => {
+            let fid = match call.target {
+                HirCallTarget::Function(fid) => fid,
+                HirCallTarget::Constructor(_)
+                | HirCallTarget::Method { .. }
+                | HirCallTarget::Builtin(_)
+                | HirCallTarget::Lambda(_)
+                | HirCallTarget::Import(_) => {
+                    return Err(unsupported(
+                        "spawn only supports top-level functions in this MVP",
+                    ));
+                }
+            };
+            let target_fn = cg.resolve_function(fid)?;
+            let arg_llvm_tys = lower_arg_types(cg, &call.args)?;
+            Ok((
+                SpawnKind::Function(target_fn),
+                inner.ty.clone(),
+                SpawnArgsPlan {
+                    arg_exprs: &call.args,
+                    arg_llvm_tys,
+                },
+            ))
         }
-    };
-    let fid = match call.target {
-        HirCallTarget::Function(fid) => fid,
-        HirCallTarget::Constructor(_)
-        | HirCallTarget::Method { .. }
-        | HirCallTarget::Builtin(_)
-        | HirCallTarget::Lambda(_)
-        | HirCallTarget::Import(_) => {
-            return Err(unsupported(
-                "spawn only supports top-level functions in this MVP",
-            ));
+        HirExprKind::HeapAlloc(alloc) => {
+            if cg.hir.stdlib_handle_classes.contains(&alloc.ty) {
+                return Err(unsupported(
+                    "spawn on a stdlib handle class is not supported — \
+                     construct it outside the spawn and pass the handle",
+                ));
+            }
+            let struct_ty = cg
+                .type_mapper
+                .user_type(alloc.ty.0)
+                .ok_or_else(|| internal_err(msg::struct_layout_missing(alloc.ty)))?;
+            let &ctor_fid = cg.indices.constructors.get(&alloc.ty).ok_or_else(|| {
+                unsupported(
+                    "spawn on a class with no constructor is not supported — \
+                     default-init isn't defined for concurrent construction",
+                )
+            })?;
+            let ctor = cg.resolve_function(ctor_fid)?;
+            let arg_llvm_tys = lower_arg_types(cg, &alloc.args)?;
+            Ok((
+                SpawnKind::Constructor { ctor, struct_ty },
+                inner.ty.clone(),
+                SpawnArgsPlan {
+                    arg_exprs: &alloc.args,
+                    arg_llvm_tys,
+                },
+            ))
         }
-    };
-    let target_fn = cg.resolve_function(fid)?;
-
-    // Lower each arg type once and remember — used by both the
-    // spawn-site pack and the thunk-side unpack.
-    let mut arg_llvm_tys = Vec::with_capacity(call.args.len());
-    for a in &call.args {
-        arg_llvm_tys.push(cg.type_mapper.map(&a.ty)?);
+        _ => Err(unsupported(
+            "spawn expression must be a direct function call or constructor — \
+             closure capture not yet implemented",
+        )),
     }
+}
 
-    Ok((
-        target_fn,
-        inner.ty.clone(),
-        SpawnArgsPlan {
-            arg_exprs: &call.args,
-            arg_llvm_tys,
-        },
-    ))
+fn lower_arg_types<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
+    args: &[HirExpr],
+) -> Result<Vec<inkwell::types::BasicTypeEnum<'ctx>>, CodegenError> {
+    let mut out = Vec::with_capacity(args.len());
+    for a in args {
+        out.push(cg.type_mapper.map(&a.ty)?);
+    }
+    Ok(out)
 }
 
 /// Eagerly evaluate each argument expression. Values are produced
@@ -222,12 +276,13 @@ fn pack_args<'ctx, 'hir>(
     Ok((ptr, size_guess.max(1)))
 }
 
-/// Emit a fresh `internal i64 (*mut u8)` function that loads each
-/// argument from the heap struct (if any), calls `target`, frees
-/// the struct, coerces the return to `i64`, and returns.
+/// Emit a fresh `internal i64 (*mut u8)` function that unpacks the
+/// args struct, executes the target (plain call or constructor
+/// sequence), frees the struct, coerces the result to `i64`, and
+/// returns.
 fn build_thunk<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
-    target: FunctionValue<'ctx>,
+    kind: SpawnKind<'ctx>,
     fut_ty: HirType,
     args_plan: &SpawnArgsPlan<'_, 'ctx>,
     args_struct_size: u64,
@@ -252,28 +307,23 @@ fn build_thunk<'ctx, 'hir>(
         .into_pointer_value();
 
     // Unpack each argument from the heap struct.
-    let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
-        Vec::with_capacity(args_plan.arg_llvm_tys.len());
-    if !args_plan.arg_llvm_tys.is_empty() {
-        let struct_ty = cg.context.struct_type(&args_plan.arg_llvm_tys, false);
-        for (i, field_ty) in args_plan.arg_llvm_tys.iter().enumerate() {
-            let field_ptr = cg.builder.build_struct_gep(
-                struct_ty,
-                args_ptr,
-                i as u32,
-                &labels::ll_thunk_arg_ptr(i),
-            )?;
-            let loaded = cg
-                .builder
-                .build_load(*field_ty, field_ptr, &labels::ll_thunk_arg(i))?;
-            call_args.push(loaded.into());
-        }
-    }
+    let unpacked = unpack_args(cg, args_ptr, &args_plan.arg_llvm_tys)?;
 
-    let call_site = cg
-        .builder
-        .build_call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
-    let widened = widen_call_result_to_i64(cg, call_site, &fut_ty)?;
+    let result: Option<BasicValueEnum<'ctx>> = match kind {
+        SpawnKind::Function(target) => {
+            let call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+                unpacked.iter().copied().map(|v| v.into()).collect();
+            let site =
+                cg.builder
+                    .build_call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
+            site.try_as_basic_value().left()
+        }
+        SpawnKind::Constructor { ctor, struct_ty } => {
+            Some(emit_ctor_alloc_call(cg, ctor, struct_ty, &unpacked)?.into())
+        }
+    };
+
+    let widened = widen_value_to_i64(cg, result, &fut_ty)?;
 
     // Free the args struct before returning so spawn-with-args
     // doesn't leak. Zero-arg case was passed null — match that with
@@ -298,15 +348,64 @@ fn build_thunk<'ctx, 'hir>(
     Ok(thunk)
 }
 
-/// Convert whatever the target's call site produced into an `i64`
-/// suitable for the runtime's uniform thread-handle ABI.
-fn widen_call_result_to_i64<'ctx, 'hir>(
+/// Load every arg from the packed heap struct. Empty arg lists skip
+/// the struct dance entirely and return an empty vec.
+fn unpack_args<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
+    args_ptr: PointerValue<'ctx>,
+    arg_llvm_tys: &[inkwell::types::BasicTypeEnum<'ctx>],
+) -> Result<Vec<BasicValueEnum<'ctx>>, CodegenError> {
+    if arg_llvm_tys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let struct_ty = cg.context.struct_type(arg_llvm_tys, false);
+    let mut out = Vec::with_capacity(arg_llvm_tys.len());
+    for (i, field_ty) in arg_llvm_tys.iter().enumerate() {
+        let field_ptr =
+            cg.builder
+                .build_struct_gep(struct_ty, args_ptr, i as u32, &labels::ll_thunk_arg_ptr(i))?;
+        let loaded =
+            cg.builder
+                .build_load(*field_ty, field_ptr, &labels::ll_thunk_arg(i))?;
+        out.push(loaded);
+    }
+    Ok(out)
+}
+
+/// Emit the `malloc + memset + ctor(self, args…)` sequence inside a
+/// spawn thunk and return the `self` pointer so the caller can widen
+/// it to i64 for the task handle.
+fn emit_ctor_alloc_call<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
-    site: inkwell::values::CallSiteValue<'ctx>,
+    ctor: FunctionValue<'ctx>,
+    struct_ty: StructType<'ctx>,
+    unpacked_args: &[BasicValueEnum<'ctx>],
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let self_ptr = cg
+        .builder
+        .build_malloc(struct_ty.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
+    cg.builder.build_store(self_ptr, struct_ty.const_zero())?;
+    let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+        Vec::with_capacity(unpacked_args.len() + 1);
+    call_args.push(self_ptr.into());
+    for v in unpacked_args {
+        call_args.push((*v).into());
+    }
+    cg.builder
+        .build_call(ctor, &call_args, labels::LL_CTOR_CALL)?;
+    Ok(self_ptr)
+}
+
+/// Convert whatever the thunk produced (via a call or a ctor
+/// sequence) into an `i64` suitable for the runtime's uniform
+/// thread-handle ABI. `value == None` represents a `void`-returning
+/// target.
+fn widen_value_to_i64<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    value: Option<BasicValueEnum<'ctx>>,
     fut_ty: &HirType,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
-    let value = site.try_as_basic_value().left();
 
     let t = match fut_ty {
         HirType::Future(t) | HirType::AsyncFuture(t) => t.as_ref(),
@@ -358,8 +457,8 @@ fn widen_call_result_to_i64<'ctx, 'hir>(
     }
 }
 
-/// Inverse of [`widen_call_result_to_i64`]: convert the `i64`
-/// returned by `axle_await_i64` into a value of `target_ty`.
+/// Inverse of [`widen_value_to_i64`]: convert the `i64` returned
+/// by `axle_await_i64` into a value of `target_ty`.
 fn narrow_i64_to_hir_type<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     raw: IntValue<'ctx>,

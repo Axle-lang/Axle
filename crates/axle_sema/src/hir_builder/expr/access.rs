@@ -221,13 +221,16 @@ pub fn await_expr(
 /// `spawn e` — schedule `e` on a worker thread and return a
 /// `Future<T>` for the eventual result. Sibling of [`await_expr`].
 ///
-/// Only call expressions make sense — `spawn 42` has no thread
-/// target. Diagnose eagerly here rather than surfacing a later
-/// `Unsupported` from codegen.
+/// Only call / constructor expressions make sense — `spawn 42`
+/// has no thread target. Diagnose eagerly here rather than
+/// surfacing a later `Unsupported` from codegen.
 pub fn spawn(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
-    if !matches!(operand.kind, AstKind::FunctionCall { .. } | AstKind::MethodCall { .. }) {
+    if !matches!(
+        operand.kind,
+        AstKind::FunctionCall { .. } | AstKind::MethodCall { .. } | AstKind::New { .. }
+    ) {
         ctx.err(SemanticError::type_mismatch(
-            "`spawn` requires a function or method call expression",
+            "`spawn` requires a function, method, or constructor call",
             span,
         ));
     }

@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 42
+// `spawn new Foo(args)` — the thunk runs the allocation + ctor
+// sequence on the worker thread and returns the instance pointer
+// widened to an i64 handle. `await` narrows back to `Box` and the
+// caller reads the final `value` field.
+
+class Box {
+    value : i32,
+
+    constructor(v : i32) {
+        this.value = v;
+    }
+}
+
+fn main() : i32 {
+    let f : Future<Box> = spawn new Box(42);
+    let b : Box = await f;
+    return b.value;
+}

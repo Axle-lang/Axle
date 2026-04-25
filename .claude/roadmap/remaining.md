@@ -106,12 +106,20 @@ as first arg. Verified end-to-end:
 - `channel_send_receive.axle` — cross-thread i32 through
   `UnboundedChannel` → exit 123.
 
+Also **live**: `spawn new Class(args)` for user classes. The
+thunk runs `@malloc + memset + ctor(self, args…)` on the worker,
+then widens `self` to the i64 handle. `await f` narrows back to
+the class pointer. Stdlib handle classes are still `Unsupported`
+(different FFI shape). Verified via
+`tests/samples/compile_pass/concurrency/spawn_constructor.axle`
+(exit 42).
+
 Still open (priority order):
 
-1. **`spawn` on method / constructor / builtin / lambda / import
-   targets** — currently `Unsupported`. Same thunk pattern as the
-   top-level function case; constructor case is the most natural
-   next step.
+1. **`spawn` on method / builtin / lambda / import targets** —
+   currently `Unsupported`. Method case is the next natural step:
+   same thunk shape as constructor, with `self` as arg 0 instead
+   of a fresh `malloc`.
 2. **Composite return types** from `spawn` — structs / tuples
    don't fit in an i64, need to box into a separate result struct.
 3. **`Thread.start(runnable)` / `ThreadPoolExecutor.execute(task)`**
