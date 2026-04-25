@@ -1,5 +1,4 @@
-//! Member access and concurrency: `obj.field`, `obj?.field`,
-//! `future.await(timeout)`, `spawn f(...)`.
+//! Member access: `obj.field`, `obj?.field`.
 //!
 //! `FieldAccess` lowers to `HirExprKind::Field` when the field is
 //! found in `ctx.naming.sigs.field_layouts`; unknown fields emit a
@@ -7,16 +6,17 @@
 //! that could silently reach codegen.
 //! `SafeFieldAccess` (the `?.` operator) shares the same field
 //! lowering for now; a later pass will desugar the null check.
-//! `spawn` lives here (next to `await_expr`) since the two are the
-//! two halves of the same concurrency expression surface.
+//!
+//! Vague 3 of the rearchitecture (`AXLE_REARCHITECTURE.md` §2.7 / F-26)
+//! moved `spawn` and `await_expr` to `expr/concurrency.rs` — they're
+//! paired surface forms but didn't belong in a file named `access`.
 
 use super::super::ctx::LowerCtx;
 use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
-use axle_ast::ExpressionKind as AstKind;
 use axle_diagnostics::Span;
-use axle_hir::{HirAwait, HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
+use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
 
 pub fn field_access(
     ctx: &mut LowerCtx,
@@ -200,51 +200,9 @@ pub(super) fn self_field_ref(
     })
 }
 
-pub fn await_expr(
-    ctx: &mut LowerCtx,
-    future: &AstExpression,
-    timeout: Option<&AstExpression>,
-    span: Span,
-) -> HirExpr {
-    let fut = convert_expression(ctx, future);
-    // If we can see through a `Future<T>` / `AsyncFuture<T>`, the
-    // awaited value has type `T`. Otherwise fall back to Unit.
-    let ty = match &fut.ty {
-        HirType::Future(inner) | HirType::AsyncFuture(inner) => (**inner).clone(),
-        _ => HirType::Unit,
-    };
-    let timeout_hir = timeout.map(|t| Box::new(convert_expression(ctx, t)));
-    ctx.make_expr(span, ty, HirExprKind::Await(HirAwait {
-        future: Box::new(fut),
-        timeout: timeout_hir,
-    }))
-}
-
-/// `spawn e` — schedule `e` on a worker thread and return a
-/// `Future<T>` for the eventual result. Sibling of [`await_expr`].
-///
-/// Only call / constructor expressions make sense — `spawn 42`
-/// has no thread target. Diagnose eagerly here rather than
-/// surfacing a later `Unsupported` from codegen.
-pub fn spawn(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
-    if !matches!(
-        operand.kind,
-        AstKind::FunctionCall { .. } | AstKind::MethodCall { .. } | AstKind::New { .. }
-    ) {
-        ctx.err(SemanticError::type_mismatch(
-            "`spawn` requires a function, method, or constructor call",
-            span,
-        ));
-    }
-    let inner = convert_expression(ctx, operand);
-    let ty = HirType::Future(Box::new(inner.ty.clone()));
-    ctx.make_expr(span, ty, HirExprKind::Spawn(Box::new(inner)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::pointer_ops;
     use axle_ast::{Expression, ExpressionKind, NodeId};
 
     fn sp() -> Span {
@@ -269,7 +227,6 @@ mod tests {
     #[test]
     fn field_access_with_layout_resolves_index_and_type() {
         use super::super::super::ctx::FieldLayoutEntry;
-        use axle_ast::{Expression, ExpressionKind, NodeId};
         let mut ctx = LowerCtx::new();
         let point_id = axle_hir::TypeId::new(3);
         ctx.naming.sigs.field_layouts.insert(
@@ -309,36 +266,5 @@ mod tests {
         };
         assert_eq!(f.index, 1);
         assert_eq!(f.origin, point_id);
-    }
-
-    #[test]
-    fn await_peels_future_type() {
-        let mut ctx = LowerCtx::new();
-        // Build `spawn 0` so the inner future has Future(I32).
-        // (`spawn` emits a diagnostic because `0` isn't a call
-        // expression — we only care about the HIR shape here.)
-        let f = spawn(&mut ctx, &int(0), sp());
-        assert_eq!(f.ty, HirType::Future(Box::new(HirType::I32)));
-        // Directly construct an Await HIR from it.
-        let ty = match &f.ty {
-            HirType::Future(inner) | HirType::AsyncFuture(inner) => (**inner).clone(),
-            _ => HirType::Unit,
-        };
-        assert_eq!(ty, HirType::I32);
-    }
-
-    /// Regression: `spawn 42` must diagnose.
-    #[test]
-    fn spawn_non_call_errors() {
-        let mut ctx = LowerCtx::new();
-        let _ = spawn(&mut ctx, &int(42), sp());
-        assert!(!ctx.errors.is_empty());
-    }
-
-    #[test]
-    fn await_without_future_type_defaults_to_unit() {
-        let mut ctx = LowerCtx::new();
-        let e = await_expr(&mut ctx, &int(0), None, sp());
-        assert_eq!(e.ty, HirType::Unit);
     }
 }

@@ -13,6 +13,7 @@ pub mod bit_binary;
 pub mod calls;
 pub mod cmp_binary;
 pub mod collections;
+pub mod concurrency;
 pub mod control;
 pub mod identifier;
 pub mod lambda;
@@ -71,7 +72,7 @@ pub fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
 
         ExpressionKind::AddressOf(inner) => pointer_ops::address_of(ctx, inner, expr.span),
         ExpressionKind::Dereference(inner) => pointer_ops::dereference(ctx, inner, expr.span),
-        ExpressionKind::Spawn(inner) => access::spawn(ctx, inner, expr.span),
+        ExpressionKind::Spawn(inner) => concurrency::spawn(ctx, inner, expr.span),
         ExpressionKind::RefcountIncrement { object } => {
             pointer_ops::refcount_inc(ctx, object, expr.span)
         }
@@ -122,7 +123,7 @@ pub fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
             access::safe_field_access(ctx, object, field, expr.span)
         }
         ExpressionKind::Await { future, timeout } => {
-            access::await_expr(ctx, future, timeout.as_deref(), expr.span)
+            concurrency::await_expr(ctx, future, timeout.as_deref(), expr.span)
         }
 
         ExpressionKind::FunctionCall { callee, args, .. } => {
