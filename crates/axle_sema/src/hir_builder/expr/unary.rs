@@ -11,7 +11,7 @@
 //! `Unit` / `Error` operands skip the check so already-errored
 //! subtrees don't produce duplicate diagnostics.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
 use axle_ast::expression::UnaryOp as AstUnaryOp;
 use axle_ast::Expression as AstExpression;
@@ -19,7 +19,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType, HirUnaryExpr, UnaryOp};
 
 pub fn check(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     op: &AstUnaryOp,
     operand: &AstExpression,
     span: Span,
@@ -34,7 +34,7 @@ pub fn check(
     }))
 }
 
-fn check_operand_ty(ctx: &mut SemaCtx, op: UnaryOp, ty: &HirType, span: Span) {
+fn check_operand_ty(ctx: &mut LowerCtx, op: UnaryOp, ty: &HirType, span: Span) {
     if matches!(ty, HirType::Unit | HirType::Error) {
         // Already-errored upstream; don't cascade.
         return;
@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn negate_int_preserves_i32() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let operand = Expression::new(ExpressionKind::IntLiteral(5), sp(), NodeId::new(0));
         let hir = check(&mut ctx, &AstUnaryOp::Negate, &operand, sp());
         assert_eq!(hir.ty, HirType::I32);
@@ -96,7 +96,7 @@ mod tests {
 
     #[test]
     fn logical_not_preserves_bool() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let operand = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
         let hir = check(&mut ctx, &AstUnaryOp::LogicalNot, &operand, sp());
         assert_eq!(hir.ty, HirType::Bool);
@@ -109,7 +109,7 @@ mod tests {
     // Regression: `!42` must diagnose.
     #[test]
     fn logical_not_on_int_errors() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let operand = Expression::new(ExpressionKind::IntLiteral(42), sp(), NodeId::new(0));
         let _ = check(&mut ctx, &AstUnaryOp::LogicalNot, &operand, sp());
         assert!(!ctx.errors.is_empty());
@@ -117,7 +117,7 @@ mod tests {
 
     #[test]
     fn negate_on_bool_errors() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let operand = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
         let _ = check(&mut ctx, &AstUnaryOp::Negate, &operand, sp());
         assert!(!ctx.errors.is_empty());
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn bit_not_on_bool_errors() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let operand = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
         let _ = check(&mut ctx, &AstUnaryOp::BitNot, &operand, sp());
         assert!(!ctx.errors.is_empty());
@@ -133,7 +133,7 @@ mod tests {
 
     #[test]
     fn bit_not_preserves_operand_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let operand = Expression::new(ExpressionKind::IntLiteral(0xff), sp(), NodeId::new(0));
         let hir = check(&mut ctx, &AstUnaryOp::BitNot, &operand, sp());
         assert_eq!(hir.ty, HirType::I32);

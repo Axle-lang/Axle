@@ -10,7 +10,7 @@
 //! MVP we leave that list empty since block::convert doesn't
 //! currently track per-scope locals separately).
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::scope::{Symbol, SymbolKind};
 use super::super::stmt::block;
 use super::super::types::resolve_type;
@@ -22,7 +22,7 @@ use axle_hir::{
 };
 
 pub fn check(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     params: &[LambdaParam],
     body: &LambdaBody,
     is_async: bool,
@@ -62,7 +62,7 @@ pub fn check(
 }
 
 fn lower_params(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     params: &[LambdaParam],
     span: Span,
 ) -> Vec<HirParameter> {
@@ -94,7 +94,7 @@ fn lower_params(
         .collect()
 }
 
-fn lower_body(ctx: &mut SemaCtx, body: &LambdaBody) -> (HirBlock, HirType) {
+fn lower_body(ctx: &mut LowerCtx, body: &LambdaBody) -> (HirBlock, HirType) {
     match body {
         LambdaBody::Expression(e) => {
             let hir_expr = convert_expression(ctx, e);
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn expression_body_produces_block_with_result() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let body_expr = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let body = LambdaBody::Expression(Box::new(body_expr));
         let params = vec![LambdaParam {
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn block_body_lambda_has_no_result() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let body = LambdaBody::Block(AstBlock::empty(sp()));
         let e = check(&mut ctx, &[], &body, false, sp());
         let HirExprKind::Lambda(id) = e.kind else {
@@ -157,7 +157,7 @@ mod tests {
 
     #[test]
     fn async_lambda_has_async_future_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let body_expr = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         let body = LambdaBody::Expression(Box::new(body_expr));
         let e = check(&mut ctx, &[], &body, true, sp());
@@ -171,7 +171,7 @@ mod tests {
     // `Function(sig)` type, not `Unit`.
     #[test]
     fn non_async_lambda_has_function_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let body_expr = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         let body = LambdaBody::Expression(Box::new(body_expr));
         let params = vec![LambdaParam {
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn lambda_params_scoped_to_body_only() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let body = LambdaBody::Expression(Box::new(Expression::new(
             ExpressionKind::IntLiteral(0),
             sp(),

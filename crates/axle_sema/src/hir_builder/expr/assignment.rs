@@ -8,7 +8,7 @@
 //! right-hand side is the corresponding `BitBinary`. The AST value
 //! expression is walked once on each path.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::types::peel_indexable;
 use super::convert_expression;
 use super::lvalue;
@@ -23,7 +23,7 @@ use axle_hir::{
 };
 
 pub fn assign(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     target: &AstExpression,
     value: &AstExpression,
     span: Span,
@@ -46,7 +46,7 @@ pub fn assign(
 }
 
 pub fn compound(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     target: &AstExpression,
     op: &AstBinaryOp,
     value: &AstExpression,
@@ -89,7 +89,7 @@ pub fn compound(
 }
 
 pub fn inc_dec(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     target: &AstExpression,
     op: IncDecOp,
     span: Span,
@@ -136,7 +136,7 @@ fn classify_bit(op: &AstBinaryOp) -> Option<BitOp> {
 ///   wrappers to find the element).
 /// * `Deref(inner)` — peels one pointer wrapper of `inner.ty`.
 /// * `Error` — already-errored placeholder, type is `Unit`.
-pub(crate) fn lvalue_type(ctx: &SemaCtx, lv: &HirLValue) -> HirType {
+pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
     match lv {
         HirLValue::Local(id) => ctx.scope.type_of_local(*id).unwrap_or(HirType::Unit),
         HirLValue::Param(id) => ctx.scope.type_of_param(*id).unwrap_or(HirType::Unit),
@@ -188,7 +188,7 @@ mod tests {
         )
     }
 
-    fn declare(ctx: &mut SemaCtx, name: &str, id: u32, ty: HirType) {
+    fn declare(ctx: &mut LowerCtx, name: &str, id: u32, ty: HirType) {
         ctx.scope.declare(
             name.into(),
             Symbol {
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn plain_assign_of_int_literal_to_local() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         declare(&mut ctx, "x", 1, HirType::I32);
         let e = assign(&mut ctx, &ident("x"), &int(42), sp());
         assert_eq!(e.ty, HirType::I32);
@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn arith_compound_produces_compound_variant() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         declare(&mut ctx, "x", 1, HirType::I32);
         let e = compound(&mut ctx, &ident("x"), &AstBinaryOp::Add, &int(1), sp());
         let HirExprKind::Compound(c) = e.kind else {
@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn bit_compound_desugars_to_assign_of_bit_binary() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         declare(&mut ctx, "x", 1, HirType::I32);
         let e = compound(&mut ctx, &ident("x"), &AstBinaryOp::BitOr, &int(1), sp());
         let HirExprKind::Assign(a) = e.kind else {
@@ -235,7 +235,7 @@ mod tests {
 
     #[test]
     fn inc_dec_carries_op_flag() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         declare(&mut ctx, "x", 1, HirType::I32);
         let e = inc_dec(&mut ctx, &ident("x"), IncDecOp::PostInc, sp());
         let HirExprKind::IncDec(d) = e.kind else {

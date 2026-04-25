@@ -4,7 +4,7 @@
 //! so codegen can emit a single runtime call rather than walking a
 //! left-leaning `Binary(Add)` chain.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::literals;
 use axle_ast::expression::StringPart;
 use axle_diagnostics::Span;
@@ -12,7 +12,7 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 
 /// Build a `StringConcat` from a `Binary(Add, _, _)` whose left or
 /// right operand is of `HirType::String`.
-pub fn concat_two(ctx: &mut SemaCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
+pub fn concat_two(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
     ctx.make_expr(span, HirType::String, HirExprKind::StringConcat { parts: vec![lhs, rhs] })
 }
 
@@ -20,7 +20,7 @@ pub fn concat_two(ctx: &mut SemaCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> 
 /// `StringConcat` of its parts. Literal segments become
 /// interned `StringLiteral`s; embedded expressions are converted
 /// recursively.
-pub fn from_interpolation(ctx: &mut SemaCtx, parts: &[StringPart], span: Span) -> HirExpr {
+pub fn from_interpolation(ctx: &mut LowerCtx, parts: &[StringPart], span: Span) -> HirExpr {
     let hir_parts: Vec<HirExpr> = parts
         .iter()
         .map(|part| match part {
@@ -41,7 +41,7 @@ mod tests {
 
     #[test]
     fn concat_two_strings() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let a = literals::string_literal(&mut ctx, "a", sp());
         let b = literals::string_literal(&mut ctx, "b", sp());
         let e = concat_two(&mut ctx, a, b, sp());
@@ -55,7 +55,7 @@ mod tests {
     #[test]
     fn from_interpolation_lowers_literal_and_expression() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let parts = vec![
             StringPart::Literal("hello ".to_string()),
             StringPart::Expression(Box::new(Expression::new(

@@ -6,13 +6,13 @@
 //! operand. Already-errored subtrees (`Unit` / `Error`) pass
 //! through without a duplicate diagnostic.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{BitOp, HirBitBinary, HirExpr, HirExprKind, HirType};
 
 pub fn check(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     op: BitOp,
     lhs: HirExpr,
     rhs: HirExpr,
@@ -47,7 +47,7 @@ mod tests {
 
     #[test]
     fn and_preserves_i32() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let lhs = literals::int_literal(&mut ctx, 0xff, sp());
         let rhs = literals::int_literal(&mut ctx, 0x0f, sp());
         let e = check(&mut ctx, BitOp::And, lhs, rhs, sp());

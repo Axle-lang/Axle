@@ -9,13 +9,13 @@
 //! reach the right type — `fn f() : i32 { 1 + 1 }` produces an
 //! `I32`-typed block body instead of a silent `Unit` fall-through.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::expr::convert_expression;
 use super::convert_statement;
 use axle_ast::statement::{Block as AstBlock, StatementKind};
 use axle_hir::HirBlock;
 
-pub fn convert(ctx: &mut SemaCtx, block: &AstBlock) -> HirBlock {
+pub fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
     ctx.scope.push();
 
     // Split the AST statements into "leading stmts" + optional
@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn empty_block_converts_to_empty_hir_block() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let b = AstBlock::empty(sp());
         let hb = convert(&mut ctx, &b);
         assert!(hb.stmts.is_empty());
@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn statements_are_converted_in_order() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let s1 = Statement::new(
             StatementKind::Expression(Expression::new(
                 ExpressionKind::IntLiteral(1),
@@ -102,7 +102,7 @@ mod tests {
     fn block_pops_its_scope_on_exit() {
         use super::super::var_decl;
         use axle_ast::declaration::{Mutability, VariableDecl};
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // Simulate a block containing a `let x: i32 = ...` statement.
         let decl = VariableDecl {
             name: "x".into(),

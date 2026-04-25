@@ -11,7 +11,7 @@
 //! `HirProgram`; for now any name that isn't a local or param is an
 //! "undefined variable".
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::scope::SymbolKind;
 use super::access::self_field_ref;
 use crate::error::SemanticError;
@@ -19,7 +19,7 @@ use axle_diagnostics::Span;
 use axle_hir::naming::INTERNAL_PREFIX;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType};
 
-pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
+pub fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
     // `__`-prefixed identifiers are reserved for the compiler and
     // stdlib; user code must not reference them. The stdlib itself
     // does (e.g. `__string_concat`), so the rule is gated on
@@ -70,7 +70,7 @@ pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
 }
 
 fn try_resolve_as_self_field(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     name: &str,
     span: Span,
 ) -> Option<HirExpr> {
@@ -94,7 +94,7 @@ mod tests {
 
     #[test]
     fn resolves_local_to_local_variant() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.scope.declare(
             "x".into(),
             Symbol {
@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn resolves_param_to_param_variant() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.scope.declare(
             "p".into(),
             Symbol {
@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn unresolved_name_emits_error_and_placeholder() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = check(&mut ctx, "ghost", sp());
         assert!(matches!(e.kind, HirExprKind::Error));
         assert_eq!(e.ty, HirType::Unit);
@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn double_underscore_identifier_rejected_in_user_code() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // Default ctx has is_stdlib_module = false.
         let e = check(&mut ctx, "__string_concat", sp());
         assert!(matches!(e.kind, HirExprKind::Error));
@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn double_underscore_identifier_allowed_in_stdlib_module() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.is_stdlib_module = true;
         // Should NOT emit a reserved-identifier error. An
         // undefined-variable diagnostic is still expected because

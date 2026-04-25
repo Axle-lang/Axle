@@ -7,7 +7,7 @@
 //! but leave the pattern untouched. The result type is taken from
 //! the first arm's body (MVP).
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::scope::{Symbol, SymbolKind};
 use super::convert_expression;
 use crate::assignability::AssignContext;
@@ -31,7 +31,7 @@ use axle_hir::{HirExpr, HirExprKind, HirLocal, HirMatch, HirMatchArm, HirPattern
 /// Callers should `scope.push()` before and `scope.pop()` after
 /// converting an arm so bindings stay local to the arm body.
 fn convert_pattern(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     p: &AstPattern,
     scrutinee_ty: &HirType,
     span: Span,
@@ -71,7 +71,7 @@ fn convert_pattern(
 }
 
 pub fn check(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     value: &AstExpression,
     arms: &[MatchArm],
     span: Span,
@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn match_with_one_arm_takes_that_arm_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let scrut = int(1);
         let arm = MatchArm {
             pattern: AstPattern::Wildcard,
@@ -152,14 +152,14 @@ mod tests {
 
     #[test]
     fn match_with_zero_arms_defaults_to_unit() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = check(&mut ctx, &int(1), &[], sp());
         assert_eq!(e.ty, HirType::Unit);
     }
 
     #[test]
     fn converts_wildcard_and_binding() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         assert_eq!(
             convert_pattern(&mut ctx, &AstPattern::Wildcard, &HirType::I32, sp()),
             HirPattern::Wildcard
@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn converts_int_bool_char_literal_patterns() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let sp0 = Span::new(0, 1);
         let e = |k| Expression::new(k, sp0, NodeId::new(0));
         assert_eq!(
@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn unsupported_patterns_surface_clearly() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let or_pat = AstPattern::Or(vec![AstPattern::Wildcard]);
         match convert_pattern(&mut ctx, &or_pat, &HirType::I32, sp()) {
             HirPattern::Unsupported(msg) => assert!(msg.contains("or-pattern")),

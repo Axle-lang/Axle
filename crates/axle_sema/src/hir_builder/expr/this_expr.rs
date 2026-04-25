@@ -10,12 +10,12 @@
 //! `HirType::Error` placeholder so downstream checks short-circuit
 //! instead of silently propagating an untyped value.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
-pub fn check(ctx: &mut SemaCtx, span: Span) -> HirExpr {
+pub fn check(ctx: &mut LowerCtx, span: Span) -> HirExpr {
     let ty = match ctx.current_class {
         Some(class_id) => HirType::HeapOwned(Box::new(HirType::User(class_id))),
         None => {
@@ -37,7 +37,7 @@ mod tests {
     // Regression: `this` outside a class must error.
     #[test]
     fn this_outside_class_emits_diagnostic_and_error_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = check(&mut ctx, sp());
         assert!(matches!(e.kind, HirExprKind::This));
         assert_eq!(e.ty, HirType::Error);
@@ -47,7 +47,7 @@ mod tests {
 
     #[test]
     fn this_inside_class_carries_heap_owned_user_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let class_id = axle_hir::TypeId::new(3);
         ctx.current_class = Some(class_id);
         let e = check(&mut ctx, sp());

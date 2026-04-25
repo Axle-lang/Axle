@@ -4,12 +4,12 @@
 //! type. The `inclusive` flag on the HIR variant distinguishes the
 //! two.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirRangeBinary, HirType};
 
 pub fn check(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     inclusive: bool,
     lo: HirExpr,
     hi: HirExpr,
@@ -34,7 +34,7 @@ mod tests {
 
     #[test]
     fn exclusive_range_of_i32() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let lo = literals::int_literal(&mut ctx, 0, sp());
         let hi = literals::int_literal(&mut ctx, 10, sp());
         let e = check(&mut ctx, false, lo, hi, sp());
@@ -50,7 +50,7 @@ mod tests {
 
     #[test]
     fn inclusive_range_flag() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let lo = literals::int_literal(&mut ctx, 0, sp());
         let hi = literals::int_literal(&mut ctx, 10, sp());
         let e = check(&mut ctx, true, lo, hi, sp());

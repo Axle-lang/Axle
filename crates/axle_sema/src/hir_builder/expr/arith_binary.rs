@@ -6,14 +6,14 @@
 //! [`crate::assignability::promote_numeric`] — shared with the
 //! `cmp_binary` path so widening stays consistent.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use crate::assignability::promote_numeric;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType};
 
 pub fn check(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     op: ArithOp,
     lhs: HirExpr,
     rhs: HirExpr,
@@ -58,7 +58,7 @@ mod tests {
 
     #[test]
     fn add_i32_preserves_i32() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let lhs = literals::int_literal(&mut ctx, 1, sp());
         let rhs = literals::int_literal(&mut ctx, 2, sp());
         let e = check(&mut ctx, ArithOp::Add, lhs, rhs, sp());
@@ -76,7 +76,7 @@ mod tests {
     // not silently carry the LHS integer type.
     #[test]
     fn int_plus_float_widens_to_f64() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let lhs = literals::int_literal(&mut ctx, 1, sp());
         let rhs = literals::float_literal(&mut ctx, 1.5, sp());
         let e = check(&mut ctx, ArithOp::Add, lhs, rhs, sp());
@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn i8_plus_i64_widens_to_i64() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let lhs = HirExpr::new(
             axle_hir::HirNodeId::new(0),
             sp(),

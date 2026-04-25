@@ -15,7 +15,7 @@
 //! The `FunctionId` is assigned by `HirProgram::push_function`; we
 //! place a placeholder id in the struct until that happens.
 
-use super::ctx::SemaCtx;
+use super::ctx::LowerCtx;
 use super::function_builder::{resolve_throws, HirFunctionBuilder};
 use super::scope::{Symbol, SymbolKind};
 use super::types::resolve_type;
@@ -34,7 +34,7 @@ pub struct MethodCtx<'a> {
 /// Lower one AST `Parameter` into a `HirParameter` and register
 /// it in the current scope frame. Shared by `convert`,
 /// `convert_method`, and `convert_constructor`.
-pub(super) fn lower_param(ctx: &mut SemaCtx, p: &Parameter) -> HirParameter {
+pub(super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
     let ty = resolve_type(ctx, &p.param_type, p.span);
     let id = ctx.alloc_param_id();
     // Duplicate parameter names in the same signature are rejected.
@@ -75,7 +75,7 @@ pub(super) fn lower_param(ctx: &mut SemaCtx, p: &Parameter) -> HirParameter {
 /// Build a `HirFunction` from an AST function declaration. The
 /// caller is expected to install it on `ctx.program` via
 /// `push_function` to get a real id.
-pub fn convert(ctx: &mut SemaCtx, decl: &AstFunctionDecl, span: Span) -> HirFunction {
+pub fn convert(ctx: &mut LowerCtx, decl: &AstFunctionDecl, span: Span) -> HirFunction {
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
     HirFunctionBuilder::new(ctx, decl.name.clone(), span)
@@ -99,7 +99,7 @@ pub fn convert(ctx: &mut SemaCtx, decl: &AstFunctionDecl, span: Span) -> HirFunc
 /// matches the mangled FFI symbol set by the post-sema
 /// `rewrite_native_names` pass in the stdlib build script.
 pub fn convert_method(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     mc: &MethodCtx<'_>,
     decl: &AstFunctionDecl,
     span: Span,
@@ -134,7 +134,7 @@ pub fn convert_method(
 /// contract; a future commit will surface them as an implicit
 /// head statement.
 pub fn convert_constructor(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     class_name: &str,
     decl: &ConstructorDecl,
     span: Span,
@@ -162,7 +162,7 @@ pub fn convert_constructor(
 /// Lower a destructor `Block` into a synthetic `HirFunction` named
 /// `{Class}::__dtor`. Destructors take no parameters.
 pub fn convert_destructor(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     class_name: &str,
     body: &AstBlock,
     span: Span,
@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn empty_function_i32_noop() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let f = decl("main", vec![], AxleType::I32, Block::empty(sp()));
         let hf = convert(&mut ctx, &f, sp());
         assert_eq!(hf.name, "main");
@@ -220,7 +220,7 @@ mod tests {
 
     #[test]
     fn parameters_registered_in_scope_with_fresh_param_ids() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let params = vec![
             Parameter {
                 name: "x".into(),
@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn body_locals_are_drained_onto_function() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let var = VariableDecl {
             name: "y".into(),
             var_type: Some(AxleType::I32),
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn fresh_scope_between_functions() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let f1 = decl(
             "a",
             vec![Parameter {

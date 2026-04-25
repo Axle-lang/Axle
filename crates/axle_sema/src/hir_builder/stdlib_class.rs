@@ -35,7 +35,7 @@
 //! fall back to [`HirType::Error`] so codegen fails loudly rather
 //! than silently substituting `Unit`.
 
-use super::ctx::{FieldLayoutEntry, MethodEntry, SemaCtx};
+use super::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::{HirClassExport, HirFunctionExport, HirTypeRef};
@@ -50,7 +50,7 @@ use axle_hir::{
 ///
 /// Safe to call redundantly — if `types_by_name` already has the
 /// name, the existing id is returned.
-pub(super) fn synthesize(ctx: &mut SemaCtx, class_name: &str, span: Span) -> Option<TypeId> {
+pub(super) fn synthesize(ctx: &mut LowerCtx, class_name: &str, span: Span) -> Option<TypeId> {
     if let Some(id) = ctx.naming.ids.types_by_name.get(class_name).copied() {
         return Some(id);
     }
@@ -128,7 +128,7 @@ pub(super) fn synthesize(ctx: &mut SemaCtx, class_name: &str, span: Span) -> Opt
 /// Unlike class methods, free functions don't take an implicit
 /// `self` — the stdlib's `HirFunctionExport.params` is used
 /// verbatim as the function's parameter list.
-fn synthesize_free_function(ctx: &mut SemaCtx, name: &str, span: Span) -> bool {
+fn synthesize_free_function(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
     if ctx.naming.ids.functions_by_name.contains_key(name) {
         return true;
     }
@@ -190,7 +190,7 @@ fn synthesize_free_function(ctx: &mut SemaCtx, name: &str, span: Span) -> bool {
 }
 
 fn lower_fields(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     export: &HirClassExport,
     span: Span,
 ) -> (Vec<HirField>, Vec<FieldLayoutEntry>) {
@@ -221,7 +221,7 @@ fn lower_fields(
 /// `"new"` so codegen's `stdlib_handle_new` can find it via
 /// `find_method(class, "new")`.
 fn register_synthetic_ctor(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     class_id: TypeId,
     class_name: &str,
     module_path: &str,
@@ -291,7 +291,7 @@ fn register_synthetic_ctor(
 }
 
 fn register_methods(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     class_id: TypeId,
     class_name: &str,
     module_path: &str,
@@ -355,7 +355,7 @@ fn register_methods(
 /// the `type_mapper` lowers it to LLVM `i32` for handle-based
 /// classes, matching the native FFI's `_method(handle, …)` shape.
 fn make_native_params(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     class_id: TypeId,
     export: &HirFunctionExport,
     span: Span,
@@ -391,7 +391,7 @@ fn make_native_params(
 /// `functions::declare_llvm_signature` emits the extern decl the
 /// linker pairs with the Rust `#[axle_native]` impl.
 fn synthesise_native_fn(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     class_id: TypeId,
     module_path: &str,
     class_name: &str,
@@ -445,7 +445,7 @@ fn synthesise_native_fn(
 /// is absorbed by the assignability / `assert_well_formed` gates
 /// before emission, so a missing stdlib type dependency surfaces as
 /// a compile-time signal instead of an ABI corruption.
-fn lower_type_ref(ctx: &SemaCtx, r: &HirTypeRef) -> HirType {
+fn lower_type_ref(ctx: &LowerCtx, r: &HirTypeRef) -> HirType {
     use HirTypeRef::*;
     match r {
         Void => HirType::Unit,

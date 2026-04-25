@@ -9,7 +9,7 @@
 //! once the tables exist on `HirProgram`.
 
 use super::super::builtins;
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -18,7 +18,7 @@ use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId};
 
 pub fn function_call(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     callee: &AstExpression,
     args: &[AstExpression],
     span: Span,
@@ -80,7 +80,7 @@ pub fn function_call(
 /// Fixed signature table for non-variadic builtins. Variadic ones
 /// (`print`, `println`) are accepted with any arg count/type here.
 fn check_builtin_signature(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     id: axle_hir::BuiltinId,
     args: &[HirExpr],
     span: Span,
@@ -120,7 +120,7 @@ fn check_builtin_signature(
 /// The callee must already be lowered (`ctx.program.functions[fid]`
 /// available). No-op for forward references.
 fn check_call_signature(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     fid: FunctionId,
     args: &[HirExpr],
     call_span: Span,
@@ -154,7 +154,7 @@ fn check_call_signature(
 /// Forward references (calling a function declared later) still
 /// land on `Unit`; sharpening those is a later pass that
 /// precomputes signatures.
-fn resolve_return_type(ctx: &SemaCtx, target: &HirCallTarget) -> HirType {
+fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> HirType {
     match target {
         // Prefer the pre-registered signature (populated by
         // `preregister_signatures` between pass 1 and pass 3), then
@@ -184,7 +184,7 @@ fn resolve_return_type(ctx: &SemaCtx, target: &HirCallTarget) -> HirType {
 /// `preregister_signatures`), then falls back to the live
 /// `program.functions` entry. Falls back to `Unit` when both miss —
 /// the caller is expected to have already diagnosed the situation.
-fn fn_return_type(ctx: &SemaCtx, id: FunctionId) -> HirType {
+fn fn_return_type(ctx: &LowerCtx, id: FunctionId) -> HirType {
     ctx.naming
         .sigs
         .fn_return_types
@@ -200,7 +200,7 @@ fn fn_return_type(ctx: &SemaCtx, id: FunctionId) -> HirType {
 }
 
 pub fn method_call(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     object: &AstExpression,
     method: &str,
     args: &[AstExpression],
@@ -255,7 +255,7 @@ pub fn method_call(
 /// a derived class can be declared before its base and still
 /// resolve its inherited methods.
 fn resolve_method(
-    ctx: &SemaCtx,
+    ctx: &LowerCtx,
     class: TypeId,
     method: &str,
 ) -> Option<(TypeId, MethodId, FunctionId)> {
@@ -295,7 +295,7 @@ mod tests {
 
     #[test]
     fn function_call_with_two_args_resolves_known_function() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // Pre-register "f" so the callee resolves.
         ctx.naming.ids.functions_by_name.insert("f".into(), axle_hir::FunctionId::new(0));
         let callee = Expression::new(
@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn function_call_emits_error_for_unknown_function() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let callee = Expression::new(
             ExpressionKind::Identifier("ghost".into()),
             sp(),
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn function_call_emits_error_for_non_identifier_callee() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // An integer literal is not a callable expression.
         let e = function_call(&mut ctx, &int(1), &[], sp());
         assert!(matches!(e.kind, HirExprKind::Error));
@@ -336,7 +336,7 @@ mod tests {
 
     #[test]
     fn method_call_emits_error_when_receiver_has_no_method() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // Receiver is i32 — no method table → error.
         let e = method_call(&mut ctx, &int(1), "inc", &[int(2)], sp());
         assert!(matches!(e.kind, HirExprKind::Error));
@@ -348,7 +348,7 @@ mod tests {
         use super::super::super::ctx::MethodEntry;
         use super::super::super::scope::{Symbol, SymbolKind};
         use axle_hir::{HirType, LocalId};
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let counter_id = TypeId::new(5);
         let mut table = std::collections::HashMap::new();
         table.insert(

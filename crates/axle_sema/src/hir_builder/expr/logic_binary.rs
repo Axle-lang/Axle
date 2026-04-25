@@ -3,13 +3,13 @@
 //! Kept separate from `BitBinary` because codegen must emit a
 //! branching pattern, not a bitwise op.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLogicBinary, HirType, LogicOp};
 
 pub fn check(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     op: LogicOp,
     lhs: HirExpr,
     rhs: HirExpr,
@@ -43,7 +43,7 @@ mod tests {
 
     #[test]
     fn and_returns_bool() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let lhs = literals::bool_literal(&mut ctx, true, sp());
         let rhs = literals::bool_literal(&mut ctx, false, sp());
         let e = check(&mut ctx, LogicOp::And, lhs, rhs, sp());

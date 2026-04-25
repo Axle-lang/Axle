@@ -7,7 +7,7 @@
 //! pushes a diagnostic and returns `HirLValue::Error` — no sentinel
 //! `TypeId(0)` or `LocalId(0)` flows into codegen (C-06).
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::scope::SymbolKind;
 use super::access::self_field_ref;
 use super::convert_expression;
@@ -16,7 +16,7 @@ use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::HirLValue;
 
-pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
+pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
     match &expr.kind {
         ExpressionKind::Identifier(name) => match ctx.scope.lookup(name).cloned() {
             Some(sym) => {
@@ -84,7 +84,7 @@ pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
     }
 }
 
-fn try_self_field_lvalue(ctx: &mut SemaCtx, name: &str, span: Span) -> Option<HirLValue> {
+fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirLValue> {
     let r = self_field_ref(ctx, name, span)?;
     Some(HirLValue::Field {
         receiver: Box::new(r.receiver),
@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn identifier_local_becomes_local_lvalue() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.scope.declare(
             "x".into(),
             Symbol {
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn identifier_param_becomes_param_lvalue() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.scope.declare(
             "p".into(),
             Symbol {
@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn undefined_identifier_errors_and_returns_error_lvalue() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Identifier("ghost".into()),
             sp(),
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn literal_is_not_a_valid_lvalue() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let _ = convert(&mut ctx, &e);
         assert_eq!(ctx.errors.len(), 1);

@@ -17,7 +17,7 @@
 //! Each `convert_*` now boils down to constructing the builder with
 //! the appropriate shape and calling `.build(body)`.
 
-use super::ctx::SemaCtx;
+use super::ctx::{LowerCtx, SemaCtx};
 use super::function::lower_param;
 use super::scope::{Symbol, SymbolKind};
 use super::stmt::block;
@@ -195,7 +195,7 @@ impl<'a> HirFunctionBuilder<'a> {
 
 /// Resolve a `throws` clause list to `HirType`s.
 pub(super) fn resolve_throws(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     throws: &[axle_ast::types::AxleType],
     span: Span,
 ) -> Vec<HirType> {

@@ -10,20 +10,20 @@
 //! - `*p` → the pointee type peeled one level.
 //! - refcount ops preserve the operand type.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
-pub fn address_of(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
+pub fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     let ty = HirType::HeapOwned(Box::new(inner.ty.clone()));
     ctx.make_expr(span, ty, HirExprKind::AddrOf(Box::new(inner)))
 }
 
-pub fn dereference(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
+pub fn dereference(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     // A non-pointer operand must diagnose rather than silently
     // re-using the operand type. Skip when the operand has already
@@ -41,7 +41,7 @@ pub fn dereference(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> Hi
     ctx.make_expr(span, ty, HirExprKind::Deref(Box::new(inner)))
 }
 
-pub fn refcount_inc(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
+pub fn refcount_inc(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     // Refcount ops require HeapShared<T> (the refcount header lives
     // on the shared-alloc side only).
@@ -50,14 +50,14 @@ pub fn refcount_inc(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> H
     ctx.make_expr(span, ty, HirExprKind::RefcountInc(Box::new(inner)))
 }
 
-pub fn refcount_dec(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
+pub fn refcount_dec(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
     check_heap_shared(ctx, &inner.ty, span);
     let ty = inner.ty.clone();
     ctx.make_expr(span, ty, HirExprKind::RefcountDec(Box::new(inner)))
 }
 
-fn check_heap_shared(ctx: &mut SemaCtx, ty: &HirType, span: Span) {
+fn check_heap_shared(ctx: &mut LowerCtx, ty: &HirType, span: Span) {
     if matches!(
         ty,
         HirType::HeapShared(_) | HirType::Unit | HirType::Error
@@ -95,14 +95,14 @@ mod tests {
 
     #[test]
     fn address_of_i32_is_heap_owned_i32() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = address_of(&mut ctx, &int(1), sp());
         assert_eq!(e.ty, HirType::HeapOwned(Box::new(HirType::I32)));
     }
 
     #[test]
     fn dereference_peels_one_level() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let addr = address_of(&mut ctx, &int(1), sp());
         let peeled = peel_pointer_strict(&addr.ty).unwrap();
         let e = ctx.make_expr(sp(), peeled, HirExprKind::Deref(Box::new(addr)));
@@ -113,7 +113,7 @@ mod tests {
     // integer type.
     #[test]
     fn dereference_non_pointer_errors() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = dereference(&mut ctx, &int(42), sp());
         assert_eq!(e.ty, HirType::Error);
         assert!(!ctx.errors.is_empty());
@@ -122,7 +122,7 @@ mod tests {
     // Regression: refcount ops require HeapShared.
     #[test]
     fn refcount_on_int_errors() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let _ = refcount_inc(&mut ctx, &int(0), sp());
         assert!(!ctx.errors.is_empty());
     }

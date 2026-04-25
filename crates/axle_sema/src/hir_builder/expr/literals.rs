@@ -4,7 +4,7 @@
 //! `HirType`. No scope or context lookups needed; the shape is determined
 //! entirely by the literal value.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
@@ -18,7 +18,7 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 ///    and silently wrap before being widened at codegen time.
 /// 3. Else I32 (the default for code that never crosses 2^31).
 pub fn int_literal_with_target(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     value: i64,
     target: Option<&HirType>,
     span: Span,
@@ -34,7 +34,7 @@ pub fn int_literal_with_target(
 /// Backward-compatible wrapper that propagates no target context.
 /// Call sites that know the target should invoke
 /// [`int_literal_with_target`] directly.
-pub fn int_literal(ctx: &mut SemaCtx, value: i64, span: Span) -> HirExpr {
+pub fn int_literal(ctx: &mut LowerCtx, value: i64, span: Span) -> HirExpr {
     int_literal_with_target(ctx, value, None, span)
 }
 
@@ -42,24 +42,24 @@ fn is_sized_int(t: &HirType) -> bool {
     matches!(t, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
 }
 
-pub fn float_literal(ctx: &mut SemaCtx, value: f64, span: Span) -> HirExpr {
+pub fn float_literal(ctx: &mut LowerCtx, value: f64, span: Span) -> HirExpr {
     ctx.make_expr(span, HirType::F64, HirExprKind::FloatLiteral(value))
 }
 
-pub fn bool_literal(ctx: &mut SemaCtx, value: bool, span: Span) -> HirExpr {
+pub fn bool_literal(ctx: &mut LowerCtx, value: bool, span: Span) -> HirExpr {
     ctx.make_expr(span, HirType::Bool, HirExprKind::BoolLiteral(value))
 }
 
-pub fn char_literal(ctx: &mut SemaCtx, value: char, span: Span) -> HirExpr {
+pub fn char_literal(ctx: &mut LowerCtx, value: char, span: Span) -> HirExpr {
     ctx.make_expr(span, HirType::Char, HirExprKind::CharLiteral(value))
 }
 
-pub fn string_literal(ctx: &mut SemaCtx, value: &str, span: Span) -> HirExpr {
+pub fn string_literal(ctx: &mut LowerCtx, value: &str, span: Span) -> HirExpr {
     let id = ctx.intern_string(value.to_string());
     ctx.make_expr(span, HirType::String, HirExprKind::StringLiteral(id))
 }
 
-pub fn null_literal(ctx: &mut SemaCtx, span: Span) -> HirExpr {
+pub fn null_literal(ctx: &mut LowerCtx, span: Span) -> HirExpr {
     ctx.make_expr(span, HirType::Nullable(Box::new(HirType::Unit)), HirExprKind::NullLiteral)
 }
 
@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn int_literal_is_i32() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = int_literal(&mut ctx, 42, sp());
         assert_eq!(e.ty, HirType::I32);
         assert!(matches!(e.kind, HirExprKind::IntLiteral(42)));
@@ -83,7 +83,7 @@ mod tests {
         // 600_851_475_143 > i32::MAX — must become I64 regardless of
         // ambient context so assignability sees a correctly-widened
         // value, not a silently truncated one.
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = int_literal(&mut ctx, 600_851_475_143, sp());
         assert_eq!(e.ty, HirType::I64);
         assert!(matches!(e.kind, HirExprKind::IntLiteral(600_851_475_143)));
@@ -91,7 +91,7 @@ mod tests {
 
     #[test]
     fn int_literal_follows_target_when_provided() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // Target I64 even for a small value — sema must honour it so
         // the literal's LLVM type matches the declared slot width.
         let e = int_literal_with_target(&mut ctx, 7, Some(&HirType::I64), sp());
@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn int_literal_keeps_i32_when_target_not_integer() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // Non-numeric target → fall through to the value-based default.
         let e = int_literal_with_target(&mut ctx, 7, Some(&HirType::Bool), sp());
         assert_eq!(e.ty, HirType::I32);
@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn float_literal_is_f64() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = float_literal(&mut ctx, 3.14, sp());
         assert_eq!(e.ty, HirType::F64);
         match e.kind {
@@ -119,7 +119,7 @@ mod tests {
 
     #[test]
     fn bool_literal_is_bool() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = bool_literal(&mut ctx, true, sp());
         assert_eq!(e.ty, HirType::Bool);
         assert!(matches!(e.kind, HirExprKind::BoolLiteral(true)));
@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn char_literal_is_char() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = char_literal(&mut ctx, 'a', sp());
         assert_eq!(e.ty, HirType::Char);
         assert!(matches!(e.kind, HirExprKind::CharLiteral('a')));
@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn string_literal_interns_value() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let a = string_literal(&mut ctx, "hello", sp());
         let b = string_literal(&mut ctx, "hello", sp());
         assert_eq!(a.ty, HirType::String);
@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn null_literal_is_nullable_unit() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = null_literal(&mut ctx, sp());
         assert_eq!(e.ty, HirType::Nullable(Box::new(HirType::Unit)));
         assert!(matches!(e.kind, HirExprKind::NullLiteral));

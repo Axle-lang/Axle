@@ -5,14 +5,14 @@
 //! Only bare-identifier namespaces are resolvable today — richer
 //! paths emit a diagnostic.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 pub fn check(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     namespace: &AstExpression,
     name: &str,
     span: Span,
@@ -57,7 +57,7 @@ mod tests {
     fn undefined_namespace_emits_error_node() {
         // Undefined namespace returns `HirExpr::Error` so the TypeId
         // table can't be silently referenced by an unresolved access.
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),
             sp(),
@@ -70,7 +70,7 @@ mod tests {
 
     #[test]
     fn resolves_known_namespace() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let color_id = axle_hir::TypeId::new(7);
         ctx.naming.ids.types_by_name.insert("Color".into(), color_id);
         let ns = Expression::new(

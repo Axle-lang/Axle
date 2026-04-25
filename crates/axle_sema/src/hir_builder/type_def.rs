@@ -6,7 +6,7 @@
 //! AST declaration and the id its stub already occupies, so the
 //! returned `HirTypeDef` can be slotted in by index.
 
-use super::ctx::{FieldLayoutEntry, MethodEntry, SemaCtx};
+use super::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 use super::types::resolve_type;
 use crate::error::SemanticError;
 use axle_ast::declaration::{
@@ -19,7 +19,7 @@ use axle_hir::{
 };
 
 pub fn struct_def(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     id: TypeId,
     decl: &StructDecl,
     span: Span,
@@ -64,7 +64,7 @@ pub fn struct_def(
 }
 
 pub fn class_def(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     id: TypeId,
     decl: &ClassDecl,
     span: Span,
@@ -175,14 +175,14 @@ pub fn class_def(
 /// Called from `struct_def` / `class_def` once the AST source is
 /// aligned with the lowered HIR fields.
 fn record_field_layout_with_vis(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     id: TypeId,
     entries: Vec<FieldLayoutEntry>,
 ) {
     ctx.naming.sigs.field_layouts.insert(id, entries);
 }
 
-pub fn interface_def(ctx: &mut SemaCtx, decl: &InterfaceDecl, _span: Span) -> HirTypeDef {
+pub fn interface_def(ctx: &mut LowerCtx, decl: &InterfaceDecl, _span: Span) -> HirTypeDef {
     let methods = decl
         .methods
         .iter()
@@ -219,7 +219,7 @@ pub fn interface_def(ctx: &mut SemaCtx, decl: &InterfaceDecl, _span: Span) -> Hi
     }
 }
 
-pub fn enum_def(ctx: &mut SemaCtx, decl: &EnumDecl, _span: Span) -> HirTypeDef {
+pub fn enum_def(ctx: &mut LowerCtx, decl: &EnumDecl, _span: Span) -> HirTypeDef {
     let variants = decl
         .variants
         .iter()
@@ -239,14 +239,14 @@ pub fn enum_def(ctx: &mut SemaCtx, decl: &EnumDecl, _span: Span) -> HirTypeDef {
     }
 }
 
-pub fn alias_def(ctx: &mut SemaCtx, decl: &TypeAliasDecl, span: Span) -> HirTypeDef {
+pub fn alias_def(ctx: &mut LowerCtx, decl: &TypeAliasDecl, span: Span) -> HirTypeDef {
     HirTypeDef::Alias {
         name: decl.name.clone(),
         target: resolve_type(ctx, &decl.target, span),
     }
 }
 
-fn lower_field(ctx: &mut SemaCtx, f: &StructField, _span: Span) -> HirField {
+fn lower_field(ctx: &mut LowerCtx, f: &StructField, _span: Span) -> HirField {
     HirField {
         name: f.name.clone(),
         ty: resolve_type(ctx, &f.field_type, f.span),
@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn struct_with_two_fields_records_layout() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let decl = StructDecl {
             name: "Point".into(),
             fields: vec![field("x", AxleType::I32), field("y", AxleType::I32)],
@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn enum_with_variants() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let decl = EnumDecl {
             name: "Color".into(),
             variants: vec![
@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn alias_resolves_target() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let decl = TypeAliasDecl {
             name: "Word".into(),
             target: AxleType::I32,

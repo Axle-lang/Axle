@@ -6,13 +6,13 @@
 //! signature is checked in a later pass (the caller does not yet
 //! track enclosing-function state).
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::expr;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirStmt, HirStmtKind};
 
-pub fn check(ctx: &mut SemaCtx, value: Option<&AstExpression>, span: Span) -> HirStmt {
+pub fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Span) -> HirStmt {
     let hir = value.map(|e| expr::convert_expression(ctx, e));
     HirStmt::new(HirStmtKind::Return(hir), span)
 }
@@ -30,7 +30,7 @@ mod tests {
 
     #[test]
     fn return_with_value() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let v = Expression::new(ExpressionKind::IntLiteral(3), sp(), NodeId::new(0));
         let stmt = check(&mut ctx, Some(&v), sp());
         let HirStmtKind::Return(Some(e)) = stmt.kind else {
@@ -41,7 +41,7 @@ mod tests {
 
     #[test]
     fn bare_return() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let stmt = check(&mut ctx, None, sp());
         assert!(matches!(stmt.kind, HirStmtKind::Return(None)));
     }

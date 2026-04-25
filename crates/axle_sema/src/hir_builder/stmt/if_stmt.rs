@@ -4,7 +4,7 @@
 //! then-block, the optional else-block, and (if present) recurse
 //! into the chained `else if` statement.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::expr;
 use super::{block, convert_statement};
 use axle_ast::statement::Block as AstBlock;
@@ -13,7 +13,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirIfStmt, HirStmt, HirStmtKind};
 
 pub fn check(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     condition: &AstExpression,
     then_block: &AstBlock,
     else_block: Option<&AstBlock>,
@@ -47,7 +47,7 @@ mod tests {
 
     #[test]
     fn if_then_without_else() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let cond = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
         let then_b = AstBlock::empty(sp());
         let stmt = check(&mut ctx, &cond, &then_b, None, None, sp());
@@ -60,7 +60,7 @@ mod tests {
 
     #[test]
     fn if_with_else_block() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let cond = Expression::new(ExpressionKind::BoolLiteral(false), sp(), NodeId::new(0));
         let then_b = AstBlock::empty(sp());
         let else_b = AstBlock::empty(sp());

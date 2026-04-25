@@ -12,7 +12,7 @@
 //! the children of the expression are still walked so their type
 //! info propagates.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::types::resolve_type;
 use super::convert_expression;
 use crate::error::SemanticError;
@@ -44,7 +44,7 @@ enum AllocShape {
 /// errors and emit `HirExpr::Error` → otherwise lower args, build
 /// the outer wrapper type, emit the correct `HirExprKind` variant.
 fn lower_named_alloc(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     class_name: &str,
     args: &[AstExpression],
     span: Span,
@@ -97,7 +97,7 @@ fn lower_named_alloc(
 
 /// `new ClassName(args)` → heap-allocated object with a known type.
 pub fn new_expr(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     class_name: &str,
     args: &[AstExpression],
     span: Span,
@@ -113,7 +113,7 @@ pub fn new_expr(
 /// implicitly — the user's arg count compares against
 /// `params.len() - 1`. No-op if the ctor hasn't been registered yet
 /// (forward reference / parameterless default).
-fn check_ctor_signature(ctx: &mut SemaCtx, class_name: &str, args: &[HirExpr], span: Span) {
+fn check_ctor_signature(ctx: &mut LowerCtx, class_name: &str, args: &[HirExpr], span: Span) {
     let ctor_name = naming::ctor_of(class_name);
     let Some(fid) = ctx.naming.ids.functions_by_name.get(&ctor_name).copied() else {
         return;
@@ -132,7 +132,7 @@ fn check_ctor_signature(ctx: &mut SemaCtx, class_name: &str, args: &[HirExpr], s
 /// Compiler-inserted arena allocation (pass 5 decides to keep an
 /// object stack-local in its arena).
 pub fn arena_allocate(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     class_name: &str,
     args: &[AstExpression],
     span: Span,
@@ -142,7 +142,7 @@ pub fn arena_allocate(
 
 /// `malloc<T>(count)` — typed-count array allocation on the heap.
 pub fn malloc(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     target: &AxleType,
     count: &AstExpression,
     span: Span,
@@ -168,7 +168,7 @@ pub fn malloc(
 
 /// `StructName { field: value, ... }` — struct literal.
 pub fn struct_init(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     name: &str,
     fields: &[FieldInit],
     span: Span,
@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn new_emits_heap_alloc() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let point_id = TypeId::new(0);
         ctx.naming.ids.types_by_name.insert("Point".into(), point_id);
         let e = new_expr(&mut ctx, "Point", &[int(1), int(2)], sp());
@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn new_emits_error_for_unknown_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = new_expr(&mut ctx, "Ghost", &[int(1)], sp());
         assert!(matches!(e.kind, HirExprKind::Error));
         assert_eq!(ctx.errors.len(), 1);
@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn malloc_wraps_elem_type_in_heap_owned() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = malloc(&mut ctx, &AxleType::I32, &int(10), sp());
         assert_eq!(e.ty, HirType::HeapOwned(Box::new(HirType::I32)));
         let HirExprKind::MallocArray(m) = e.kind else {
@@ -259,7 +259,7 @@ mod tests {
         assert_eq!(m.elem, HirType::I32);
     }
 
-    fn seed_point_layout(ctx: &mut SemaCtx) -> TypeId {
+    fn seed_point_layout(ctx: &mut LowerCtx) -> TypeId {
         let id = TypeId::new(0);
         ctx.naming.ids.types_by_name.insert("Point".into(), id);
         ctx.naming.sigs.field_layouts.insert(
@@ -282,7 +282,7 @@ mod tests {
 
     #[test]
     fn struct_init_indexes_fields_in_order() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         seed_point_layout(&mut ctx);
         let fields = vec![
             FieldInit { name: "x".into(), value: int(1), span: sp() },
@@ -301,7 +301,7 @@ mod tests {
     // each name back to its real layout index.
     #[test]
     fn struct_init_respects_field_names_not_write_order() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         seed_point_layout(&mut ctx);
         let fields = vec![
             FieldInit { name: "y".into(), value: int(2), span: sp() },
@@ -319,7 +319,7 @@ mod tests {
 
     #[test]
     fn struct_init_rejects_unknown_field_name() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         seed_point_layout(&mut ctx);
         let fields = vec![
             FieldInit { name: "z".into(), value: int(99), span: sp() },
@@ -331,7 +331,7 @@ mod tests {
 
     #[test]
     fn struct_init_emits_error_for_unknown_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let fields = vec![FieldInit { name: "x".into(), value: int(1), span: sp() }];
         let e = struct_init(&mut ctx, "Ghost", &fields, sp());
         assert!(matches!(e.kind, HirExprKind::Error));
@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn arena_allocate_carries_arena_id() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.naming.ids.types_by_name.insert("Point".into(), TypeId::new(0));
         let e = arena_allocate(&mut ctx, "Point", &[int(1)], sp());
         assert!(matches!(e.kind, HirExprKind::ArenaAlloc { .. }));
@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn arena_allocate_emits_error_for_unknown_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = arena_allocate(&mut ctx, "Ghost", &[], sp());
         assert!(matches!(e.kind, HirExprKind::Error));
         assert_eq!(ctx.errors.len(), 1);

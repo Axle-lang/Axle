@@ -7,7 +7,7 @@
 //! scope. `try(resources)` allocates a local per resource, same
 //! idea.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::expr;
 use super::super::scope::{Symbol, SymbolKind};
 use super::super::types::resolve_type;
@@ -18,7 +18,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirCatchClause, HirResourceDecl, HirStmt, HirStmtKind, HirType};
 
-pub fn throw(ctx: &mut SemaCtx, value: &AstExpression, span: Span) -> HirStmt {
+pub fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
     let v = expr::convert_expression(ctx, value);
     // `throw` only makes sense for a throwable object — in practice
     // a `new SomeException(...)` producing `HeapOwned<User>`. Codegen
@@ -34,7 +34,7 @@ pub fn throw(ctx: &mut SemaCtx, value: &AstExpression, span: Span) -> HirStmt {
 }
 
 pub fn try_catch(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     try_block: &AstBlock,
     catches: &[CatchClause],
     span: Span,
@@ -51,7 +51,7 @@ pub fn try_catch(
 }
 
 pub fn try_resources(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     resources: &[ResourceDecl],
     body: &AstBlock,
     span: Span,
@@ -77,7 +77,7 @@ pub fn try_resources(
     )
 }
 
-fn lower_catch(ctx: &mut SemaCtx, c: &CatchClause) -> HirCatchClause {
+fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
     let exc_ty = resolve_type(ctx, &c.exception_type, c.span);
     let local = ctx.alloc_local_id();
     ctx.scope.push();
@@ -100,7 +100,7 @@ fn lower_catch(ctx: &mut SemaCtx, c: &CatchClause) -> HirCatchClause {
     }
 }
 
-fn lower_resource(ctx: &mut SemaCtx, r: &ResourceDecl) -> HirResourceDecl {
+fn lower_resource(ctx: &mut LowerCtx, r: &ResourceDecl) -> HirResourceDecl {
     let ty = resolve_type(ctx, &r.resource_type, r.span);
     let init = expr::convert_expression(ctx, &r.initializer);
     let local = ctx.alloc_local_id();
@@ -137,7 +137,7 @@ mod tests {
         // `throw 1` still builds a HIR node — we don't stop compilation
         // — but sema records a type-mismatch diagnostic (see
         // `throw_primitive_emits_diagnostic`).
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let v = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let s = throw(&mut ctx, &v, sp());
         assert!(matches!(s.kind, HirStmtKind::Throw(_)));
@@ -147,7 +147,7 @@ mod tests {
     /// diagnostic rather than crashing codegen.
     #[test]
     fn throw_primitive_emits_diagnostic() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let v = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let _ = throw(&mut ctx, &v, sp());
         assert_eq!(ctx.errors.len(), 1);
@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn try_catch_binds_exception_in_catch_body_only() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let catch = CatchClause {
             exception_type: AxleType::Named {
                 name: "Error".into(),
@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn try_resources_keeps_bindings_visible_in_body() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let r = ResourceDecl {
             name: "f".into(),
             resource_type: AxleType::I32,

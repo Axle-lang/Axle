@@ -15,13 +15,13 @@ pub mod return_stmt;
 pub mod switch;
 pub mod var_decl;
 
-use super::ctx::SemaCtx;
+use super::ctx::LowerCtx;
 use super::expr;
 use axle_ast::{Statement as AstStatement, StatementKind};
 use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType};
 
 /// Convert an AST statement to its HIR counterpart.
-pub fn convert_statement(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirStmt {
+pub fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirStmt {
     match &stmt.kind {
         StatementKind::VariableDecl(decl) => var_decl::check(ctx, decl, stmt.span),
 
@@ -139,7 +139,7 @@ pub fn convert_statement(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirStmt {
 /// referring to an outer local therefore surfaces as `E0002`, which
 /// is correct — true closures are a separate feature (spec §14).
 fn lower_nested_function(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     fdecl: &axle_ast::FunctionDecl,
     span: axle_diagnostics::Span,
 ) -> HirStmt {
@@ -166,7 +166,7 @@ fn lower_nested_function(
 
 /// Emit a statement whose payload is `HirExpr::Error`. Used for
 /// variants that have not been wired yet.
-pub(super) fn error_placeholder(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirStmt {
+pub(super) fn error_placeholder(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirStmt {
     let err = HirExpr::error(ctx.alloc_hir_node_id(), stmt.span, HirType::Unit);
     HirStmt::new(HirStmtKind::Expression(err), stmt.span)
 }
@@ -197,7 +197,7 @@ mod tests {
 
     #[test]
     fn expression_stmt_routes_to_expression_kind() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let hir = convert_statement(&mut ctx, &int_stmt(7));
         let HirStmtKind::Expression(e) = hir.kind else {
             panic!("expected Expression");
@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn break_continue_are_mapped_directly() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let br = AstStatement::new(StatementKind::Break, sp(), NodeId::new(0));
         let co = AstStatement::new(StatementKind::Continue, sp(), NodeId::new(0));
         assert!(matches!(
@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn nested_declaration_falls_through_to_error_until_p8d() {
         use axle_ast::declaration::{Declaration, DeclarationKind, VariableDecl};
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // A nested `let` is one of the unsupported decl shapes that
         // currently lands on the error placeholder.
         let var = VariableDecl {

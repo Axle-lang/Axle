@@ -12,7 +12,7 @@
 //! nested items is P.8d's responsibility, once `HirProgram.functions`
 //! / `.types` are being populated.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::expr;
 use super::super::scope::SymbolKind;
 use super::{block, convert_statement};
@@ -23,7 +23,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType};
 
 pub fn synchronized(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     lock: Option<&AstExpression>,
     body: &AstBlock,
     span: Span,
@@ -39,17 +39,17 @@ pub fn synchronized(
     )
 }
 
-pub fn defer(ctx: &mut SemaCtx, inner: &AstStatement, span: Span) -> HirStmt {
+pub fn defer(ctx: &mut LowerCtx, inner: &AstStatement, span: Span) -> HirStmt {
     let inner_hir = Box::new(convert_statement(ctx, inner));
     HirStmt::new(HirStmtKind::Defer(inner_hir), span)
 }
 
-pub fn free(ctx: &mut SemaCtx, value: &AstExpression, span: Span) -> HirStmt {
+pub fn free(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
     let v = expr::convert_expression(ctx, value);
     HirStmt::new(HirStmtKind::Free(v), span)
 }
 
-pub fn super_call(ctx: &mut SemaCtx, args: &[AstExpression], span: Span) -> HirStmt {
+pub fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> HirStmt {
     let hir_args = args
         .iter()
         .map(|a| expr::convert_expression(ctx, a))
@@ -57,7 +57,7 @@ pub fn super_call(ctx: &mut SemaCtx, args: &[AstExpression], span: Span) -> HirS
     HirStmt::new(HirStmtKind::SuperCall(axle_hir::HirSuperCall{ args: hir_args }), span)
 }
 
-pub fn unset(ctx: &mut SemaCtx, name: &str, span: Span) -> HirStmt {
+pub fn unset(ctx: &mut LowerCtx, name: &str, span: Span) -> HirStmt {
     match ctx.scope.lookup(name).cloned() {
         Some(sym) => match sym.kind {
             SymbolKind::Local(id) => HirStmt::new(HirStmtKind::Unset(id), span),
@@ -91,7 +91,7 @@ mod tests {
 
     #[test]
     fn synchronized_with_lock() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let lock = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let s = synchronized(&mut ctx, Some(&lock), &AstBlock::empty(sp()), sp());
         let HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt{ lock, .. }) = s.kind else {
@@ -102,7 +102,7 @@ mod tests {
 
     #[test]
     fn free_wraps_expression() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let v = Expression::new(ExpressionKind::IntLiteral(7), sp(), NodeId::new(0));
         let s = free(&mut ctx, &v, sp());
         assert!(matches!(s.kind, HirStmtKind::Free(_)));
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn super_call_forwards_args() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let a = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let s = super_call(&mut ctx, &[a], sp());
         let HirStmtKind::SuperCall(axle_hir::HirSuperCall{ args }) = s.kind else {
@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn unset_known_local_emits_unset() {
         use axle_hir::LocalId;
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.scope.declare(
             "x".into(),
             Symbol {
@@ -145,7 +145,7 @@ mod tests {
     #[test]
     fn unset_param_emits_expression_error_not_unset_zero() {
         use axle_hir::{HirExprKind, ParamId};
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.scope.declare(
             "p".into(),
             Symbol {
@@ -168,7 +168,7 @@ mod tests {
 
     #[test]
     fn unset_unknown_name_errors() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let s = unset(&mut ctx, "ghost", sp());
         assert!(matches!(s.kind, HirStmtKind::Expression(_)));
         assert_eq!(ctx.errors.len(), 1);

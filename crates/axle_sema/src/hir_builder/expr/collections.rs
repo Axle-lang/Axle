@@ -6,7 +6,7 @@
 //! (or `Unit` if empty), a `TupleInit` builds a `HirType::Tuple`
 //! from each child's type. A later pass can sharpen this.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::types::peel_indexable;
 use super::convert_expression;
 use crate::assignability::AssignContext;
@@ -15,7 +15,7 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType};
 
-pub fn array_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> HirExpr {
+pub fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     let hir_elems: Vec<HirExpr> = elements.iter().map(|e| convert_expression(ctx, e)).collect();
     let elem_ty = hir_elems
         .first()
@@ -55,7 +55,7 @@ pub fn array_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> 
 /// because `boolean[2_000_000]` would blow Windows' 1 MiB default
 /// stack on entry.
 pub fn array_repeat(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     value: &AstExpression,
     count: &AstExpression,
     span: Span,
@@ -85,14 +85,14 @@ pub fn array_repeat(
     )
 }
 
-pub fn tuple_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> HirExpr {
+pub fn tuple_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     let hir_elems: Vec<HirExpr> = elements.iter().map(|e| convert_expression(ctx, e)).collect();
     let ty = HirType::Tuple(hir_elems.iter().map(|e| e.ty.clone()).collect());
     ctx.make_expr(span, ty, HirExprKind::TupleInit(hir_elems))
 }
 
 pub fn index_access(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     object: &AstExpression,
     index: &AstExpression,
     span: Span,
@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn array_init_takes_first_element_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = array_init(&mut ctx, &[int_ast(1), int_ast(2), int_ast(3)], sp());
         let HirType::Array { elem, size } = &e.ty else {
             panic!("expected array");
@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn empty_array_is_unit_element() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = array_init(&mut ctx, &[], sp());
         let HirType::Array { elem, size } = &e.ty else {
             panic!();
@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn tuple_init_types_each_element() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let b = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
         let e = tuple_init(&mut ctx, &[int_ast(1), b], sp());
         let HirType::Tuple(elems) = &e.ty else {
@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn index_access_of_array_peels_element_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // Build `[1, 2, 3][0]`.
         let arr = array_init(&mut ctx, &[int_ast(1), int_ast(2), int_ast(3)], sp());
         let idx = literals::int_literal(&mut ctx, 0, sp());
@@ -191,7 +191,7 @@ mod tests {
         // `T[count](value)` should lower to `HeapOwned<elem>` where
         // `elem` is the value's HIR type.
         use axle_ast::{Expression, ExpressionKind, NodeId};
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let value = Expression::new(ExpressionKind::BoolLiteral(false), sp(), NodeId::new(0));
         let count = int_ast(1024);
         let e = array_repeat(&mut ctx, &value, &count, sp());
@@ -206,7 +206,7 @@ mod tests {
         // `T[N]` requires a literal count; identifier expressions are
         // rejected at sema time.
         use axle_ast::{Expression, ExpressionKind, NodeId};
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let value = int_ast(0);
         let count = Expression::new(
             ExpressionKind::Identifier("dynamic_count".into()),

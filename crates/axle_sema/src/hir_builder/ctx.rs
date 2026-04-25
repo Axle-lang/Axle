@@ -122,6 +122,19 @@ pub struct NamingCache {
     pub sigs: SignatureTable,
 }
 
+/// Phase-3 context for the AST → HIR lowering walk.
+///
+/// Type alias over [`SemaCtx`] for now (vague 2.5 of the
+/// rearchitecture, `AXLE_REARCHITECTURE.md` §3.4) — the long-term
+/// shape pulls scope, locals, id counters, and the in-construction
+/// `HirProgram` into a dedicated struct that borrows
+/// `&IdTable + &SignatureTable` read-only. The alias lets
+/// `lower::expr::*` / `lower::stmt::*` / `function::convert_*` /
+/// `type_def::*` express their phase identity in their signatures
+/// today; switching to a concrete struct only changes the
+/// definition here, not 159 call-site signatures.
+pub type LowerCtx = SemaCtx;
+
 /// Opaque snapshot of the per-function fields of [`SemaCtx`]. Captured
 /// by [`SemaCtx::save_function_state`] before lowering a nested
 /// declaration, restored by [`SemaCtx::restore_function_state`] once

@@ -10,7 +10,7 @@
 //! `spawn` lives here (next to `await_expr`) since the two are the
 //! two halves of the same concurrency expression surface.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
@@ -19,7 +19,7 @@ use axle_diagnostics::Span;
 use axle_hir::{HirAwait, HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
 
 pub fn field_access(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     object: &AstExpression,
     field: &str,
     span: Span,
@@ -83,7 +83,7 @@ pub fn field_access(
 /// type is wrapped in `Nullable<T>` so the caller can chain further
 /// `?.` reads.
 pub fn safe_field_access(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     object: &AstExpression,
     field: &str,
     span: Span,
@@ -118,7 +118,7 @@ pub fn safe_field_access(
 /// the current compile unit" since sema is single-file; when
 /// `ctx.current_module` lands this turns into a real cross-module check.
 fn is_field_visible_here(
-    ctx: &SemaCtx,
+    ctx: &LowerCtx,
     owner: TypeId,
     visibility: axle_ast::Visibility,
 ) -> bool {
@@ -153,7 +153,7 @@ pub(super) fn receiver_type_id(ty: &HirType) -> Option<TypeId> {
 }
 
 pub(super) fn lookup_field(
-    ctx: &SemaCtx,
+    ctx: &LowerCtx,
     id: TypeId,
     name: &str,
 ) -> Option<(u32, HirType)> {
@@ -183,7 +183,7 @@ pub(super) struct SelfFieldRef {
 /// `function::convert_method` — so the `self` receiver is never hardcoded
 /// as `ParamId(0)`.
 pub(super) fn self_field_ref(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     name: &str,
     span: Span,
 ) -> Option<SelfFieldRef> {
@@ -201,7 +201,7 @@ pub(super) fn self_field_ref(
 }
 
 pub fn await_expr(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     future: &AstExpression,
     timeout: Option<&AstExpression>,
     span: Span,
@@ -226,7 +226,7 @@ pub fn await_expr(
 /// Only call / constructor expressions make sense — `spawn 42`
 /// has no thread target. Diagnose eagerly here rather than
 /// surfacing a later `Unsupported` from codegen.
-pub fn spawn(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {
+pub fn spawn(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     if !matches!(
         operand.kind,
         AstKind::FunctionCall { .. } | AstKind::MethodCall { .. } | AstKind::New { .. }
@@ -259,7 +259,7 @@ mod tests {
     fn field_access_without_layout_emits_error_and_returns_error_node() {
         // Receiver is an i32 literal — no user type, no layout.
         // Now returns HirExpr::Error (not a Field node with sentinel ids).
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let obj = int(1);
         let e = field_access(&mut ctx, &obj, "x", sp());
         assert!(matches!(e.kind, HirExprKind::Error), "must return Error node");
@@ -270,7 +270,7 @@ mod tests {
     fn field_access_with_layout_resolves_index_and_type() {
         use super::super::super::ctx::FieldLayoutEntry;
         use axle_ast::{Expression, ExpressionKind, NodeId};
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let point_id = axle_hir::TypeId::new(3);
         ctx.naming.sigs.field_layouts.insert(
             point_id,
@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn await_peels_future_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // Build `spawn 0` so the inner future has Future(I32).
         // (`spawn` emits a diagnostic because `0` isn't a call
         // expression — we only care about the HIR shape here.)
@@ -330,14 +330,14 @@ mod tests {
     /// Regression: `spawn 42` must diagnose.
     #[test]
     fn spawn_non_call_errors() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let _ = spawn(&mut ctx, &int(42), sp());
         assert!(!ctx.errors.is_empty());
     }
 
     #[test]
     fn await_without_future_type_defaults_to_unit() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = await_expr(&mut ctx, &int(0), None, sp());
         assert_eq!(e.ty, HirType::Unit);
     }

@@ -10,7 +10,7 @@
 //! (propagation, default int widening, unification) is a later pass
 //! on the HIR itself.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::expr;
 use super::super::scope::{Symbol, SymbolKind};
 use super::super::types::resolve_type;
@@ -22,7 +22,7 @@ use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
-pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
+pub fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     // `auto x = expr` parses as `Some(AxleType::Inferred)` (see
     // axle_parser/src/types.rs). Route it through the same
     // "infer from initializer" path as explicit `None` so the HIR
@@ -174,7 +174,7 @@ mod tests {
 
     #[test]
     fn typed_decl_with_initializer() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let init = Expression::new(ExpressionKind::IntLiteral(42), sp(), NodeId::new(0));
         let d = decl_with_init("x", Some(AxleType::I32), Some(init));
         let stmt = check(&mut ctx, &d, sp());
@@ -192,7 +192,7 @@ mod tests {
 
     #[test]
     fn untyped_decl_infers_from_initializer() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let init = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
         let d = decl_with_init("flag", None, Some(init));
         let stmt = check(&mut ctx, &d, sp());
@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn uninitialized_untyped_decl_falls_back_to_unit() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let d = decl_with_init("y", None, None);
         let stmt = check(&mut ctx, &d, sp());
         let HirStmtKind::VariableDecl(v) = stmt.kind else {

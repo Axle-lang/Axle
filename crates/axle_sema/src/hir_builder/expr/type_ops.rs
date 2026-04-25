@@ -13,7 +13,7 @@
 //! handler. The `negated` param in the helper is kept for future
 //! extensions but only receives `false` from the current parser.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::types::resolve_type;
 use super::convert_expression;
 use axle_ast::types::AxleType;
@@ -22,7 +22,7 @@ use axle_diagnostics::Span;
 use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck};
 
 pub fn cast(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     inner: &AstExpression,
     target: &AxleType,
     span: Span,
@@ -46,7 +46,7 @@ pub fn cast(
 }
 
 pub fn type_check(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     inner: &AstExpression,
     against: &AxleType,
     negated: bool,
@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn i32_to_i64_is_widening() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = cast(&mut ctx, &int(1), &AxleType::I64, sp());
         let HirExprKind::Cast(c) = e.kind else {
             panic!();
@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn i32_to_f64_is_int_to_float() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = cast(&mut ctx, &int(1), &AxleType::F64, sp());
         let HirExprKind::Cast(c) = e.kind else {
             panic!();
@@ -159,7 +159,7 @@ mod tests {
     /// from lowering it to a stray LLVM bitcast.
     #[test]
     fn int_to_bool_cast_is_rejected() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = cast(&mut ctx, &int(1), &AxleType::Boolean, sp());
         assert!(matches!(e.kind, HirExprKind::Error));
         assert_eq!(ctx.errors.len(), 1);
@@ -175,7 +175,7 @@ mod tests {
     /// pointee type".
     #[test]
     fn pointer_to_pointer_cast_is_reinterpret() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // Resolve_type maps `ptr<i32>` via `AxleType::Pointer`.
         let from_ty = AxleType::Pointer(Box::new(AxleType::I32));
         let to_ty = AxleType::Pointer(Box::new(AxleType::I64));
@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn type_check_has_bool_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // `type_check` requires a registered user type as the
         // target; primitive / unresolved targets produce `HirExpr::Error`.
         ctx.naming.ids.types_by_name
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn type_check_not_has_negated_flag() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.naming.ids.types_by_name
             .insert("Animal".into(), axle_hir::TypeId::new(0));
         let ty = AxleType::Named {
@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn type_check_against_primitive_emits_error() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = type_check(&mut ctx, &int(1), &AxleType::I32, false, sp());
         assert!(matches!(e.kind, HirExprKind::Error));
         assert_eq!(ctx.errors.len(), 1);

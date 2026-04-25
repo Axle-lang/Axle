@@ -28,14 +28,14 @@ pub mod this_expr;
 pub mod type_ops;
 pub mod unary;
 
-use super::ctx::SemaCtx;
+use super::ctx::LowerCtx;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, IncDecOp, LogicOp};
 
 /// Convert an AST expression to its HIR counterpart.
-pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
+pub fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
     match &expr.kind {
         ExpressionKind::IntLiteral(v) => literals::int_literal(ctx, *v, expr.span),
         ExpressionKind::FloatLiteral(v) => literals::float_literal(ctx, *v, expr.span),
@@ -163,7 +163,7 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
 
 /// Classify a binary operator and dispatch to its thematic module.
 fn dispatch_binary(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     left: &AstExpression,
     op: &AstBinaryOp,
     right: &AstExpression,
@@ -211,7 +211,7 @@ fn dispatch_binary(
 
 /// Emit a `HirExpr::Error` placeholder for a not-yet-converted
 /// expression variant.
-pub(super) fn error_placeholder(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
+pub(super) fn error_placeholder(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
     ctx.make_error(expr.span, HirType::Unit)
 }
 
@@ -237,7 +237,7 @@ mod tests {
 
     #[test]
     fn add_two_ints_produces_arith_binary() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(int_ast(1)),
@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn less_than_produces_cmp_binary_of_bool() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(int_ast(1)),
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn and_produces_logic_binary() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(bool_ast(true)),
@@ -306,7 +306,7 @@ mod tests {
 
     #[test]
     fn bit_or_produces_bit_binary() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(int_ast(0xff)),
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn exclusive_range_produces_range_binary() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(int_ast(0)),
@@ -360,7 +360,7 @@ mod tests {
 
     #[test]
     fn add_two_strings_produces_string_concat() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(str_ast("a")),
@@ -380,7 +380,7 @@ mod tests {
 
     #[test]
     fn add_string_and_int_still_string_concat() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(str_ast("x")),
@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn add_two_ints_is_not_string_concat() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(int_ast(1)),
@@ -415,7 +415,7 @@ mod tests {
     fn identifier_hits_scope_as_local() {
         use super::super::scope::{Symbol, SymbolKind};
         use axle_hir::LocalId;
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.scope.declare(
             "x".into(),
             Symbol {
@@ -436,7 +436,7 @@ mod tests {
 
     #[test]
     fn identifier_miss_emits_error_and_placeholder() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Identifier("ghost".into()),
             sp(),
@@ -449,7 +449,7 @@ mod tests {
 
     #[test]
     fn this_routes_to_this_variant() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(ExpressionKind::This, sp(), NodeId::new(0));
         let hir = convert_expression(&mut ctx, &e);
         assert!(matches!(hir.kind, HirExprKind::This));
@@ -457,7 +457,7 @@ mod tests {
 
     #[test]
     fn scoped_path_routes_to_scoped_path_variant() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // The namespace must be registered, else `scoped_path::check`
         // returns `HirExpr::Error` rather than a sentinel id.
         ctx.naming.ids.types_by_name
@@ -485,7 +485,7 @@ mod tests {
     #[test]
     fn interpolation_lowers_to_string_concat() {
         use axle_ast::expression::StringPart;
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let parts = vec![
             StringPart::Literal("hello ".to_string()),
             StringPart::Expression(Box::new(int_ast(42))),

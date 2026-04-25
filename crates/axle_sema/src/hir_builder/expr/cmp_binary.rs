@@ -5,14 +5,14 @@
 //! values, ordering requires an ordered domain. Both share a HIR
 //! variant.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType};
 
 pub fn equality(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     op: CmpOp,
     lhs: HirExpr,
     rhs: HirExpr,
@@ -22,7 +22,7 @@ pub fn equality(
 }
 
 pub fn ordering(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     op: CmpOp,
     lhs: HirExpr,
     rhs: HirExpr,
@@ -32,7 +32,7 @@ pub fn ordering(
 }
 
 fn build(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     op: CmpOp,
     lhs: HirExpr,
     rhs: HirExpr,
@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn lt_returns_bool() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let lhs = literals::int_literal(&mut ctx, 1, sp());
         let rhs = literals::int_literal(&mut ctx, 2, sp());
         let e = ordering(&mut ctx, CmpOp::Less, lhs, rhs, sp());

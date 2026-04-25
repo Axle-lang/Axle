@@ -17,7 +17,7 @@
 //! - `AxleType::Error` silently becomes `HirType::Unit`: the parser
 //!   has already reported its syntactic issue.
 
-use super::ctx::SemaCtx;
+use super::ctx::{IdTable, SemaCtx, SignatureTable};
 use crate::SemanticError;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
@@ -55,10 +55,44 @@ pub fn peel_indexable(ty: &HirType) -> HirType {
 
 /// Resolve an `AxleType` into its `HirType` counterpart.
 ///
+/// Façade over [`resolve_type_in`] that takes a `&mut SemaCtx` for
+/// the 59 existing call sites. New code that only needs `&IdTable`
+/// + `&SignatureTable` should call [`resolve_type_in`] directly.
+///
 /// `span` is used to locate error diagnostics (e.g. `Inferred` leak).
-/// Callers that resolve a type purely for HIR construction — where
-/// the origin span is already known — should pass it through.
 pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
+    resolve_type_in(
+        &ctx.naming.ids,
+        &ctx.naming.sigs,
+        &mut ctx.errors,
+        ctx.is_stdlib_module,
+        ty,
+        span,
+    )
+}
+
+/// Resolve an `AxleType` into its `HirType` counterpart with explicit
+/// table references — the canonical implementation.
+///
+/// Vague 2.4 of the rearchitecture (`AXLE_REARCHITECTURE.md` §3.4 / F-02)
+/// extracted this from the `&mut SemaCtx` shape so phases that only
+/// need name + class tables (e.g. signature collection) can resolve
+/// types without holding the whole context.
+///
+/// * `ids` — the program-wide `IdTable` (read-only).
+/// * `sigs` — the program-wide `SignatureTable` (read-only — only
+///   `class_type_ids` is consulted to decide HeapOwned-wrap).
+/// * `errors` — append-only diagnostic sink.
+/// * `is_stdlib_module` — `true` when compiling a stdlib `.axle`
+///   source: suppresses `E0014` for implicit exception types.
+pub fn resolve_type_in(
+    ids: &IdTable,
+    sigs: &SignatureTable,
+    errors: &mut Vec<SemanticError>,
+    is_stdlib_module: bool,
+    ty: &AxleType,
+    span: Span,
+) -> HirType {
     match ty {
         AxleType::I8 => HirType::I8,
         AxleType::I16 => HirType::I16,
@@ -74,10 +108,17 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
         // MVP: every AST pointer becomes an owning heap pointer.
         // Pass 6 (memory) narrows this to Borrow / HeapShared /
         // ArenaRef based on escape analysis.
-        AxleType::Pointer(inner) => HirType::HeapOwned(Box::new(resolve_type(ctx, inner, span))),
+        AxleType::Pointer(inner) => HirType::HeapOwned(Box::new(resolve_type_in(
+            ids,
+            sigs,
+            errors,
+            is_stdlib_module,
+            inner,
+            span,
+        ))),
 
         AxleType::Array { element_type, size } => {
-            let elem = resolve_type(ctx, element_type, span);
+            let elem = resolve_type_in(ids, sigs, errors, is_stdlib_module, element_type, span);
             let size = match size {
                 Some(n) => ArraySize::Static(*n),
                 None => ArraySize::Dynamic,
@@ -88,21 +129,48 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
             }
         }
 
-        AxleType::Nullable(inner) => {
-            HirType::Nullable(Box::new(resolve_type(ctx, inner, span)))
-        }
+        AxleType::Nullable(inner) => HirType::Nullable(Box::new(resolve_type_in(
+            ids,
+            sigs,
+            errors,
+            is_stdlib_module,
+            inner,
+            span,
+        ))),
 
-        AxleType::Tuple(elems) => {
-            HirType::Tuple(elems.iter().map(|t| resolve_type(ctx, t, span)).collect())
-        }
+        AxleType::Tuple(elems) => HirType::Tuple(
+            elems
+                .iter()
+                .map(|t| resolve_type_in(ids, sigs, errors, is_stdlib_module, t, span))
+                .collect(),
+        ),
 
-        AxleType::Range(inner) => HirType::Range(Box::new(resolve_type(ctx, inner, span))),
+        AxleType::Range(inner) => HirType::Range(Box::new(resolve_type_in(
+            ids,
+            sigs,
+            errors,
+            is_stdlib_module,
+            inner,
+            span,
+        ))),
 
-        AxleType::Future(inner) => HirType::Future(Box::new(resolve_type(ctx, inner, span))),
+        AxleType::Future(inner) => HirType::Future(Box::new(resolve_type_in(
+            ids,
+            sigs,
+            errors,
+            is_stdlib_module,
+            inner,
+            span,
+        ))),
 
-        AxleType::AsyncFuture(inner) => {
-            HirType::AsyncFuture(Box::new(resolve_type(ctx, inner, span)))
-        }
+        AxleType::AsyncFuture(inner) => HirType::AsyncFuture(Box::new(resolve_type_in(
+            ids,
+            sigs,
+            errors,
+            is_stdlib_module,
+            inner,
+            span,
+        ))),
 
         AxleType::Function {
             params,
@@ -110,8 +178,18 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
             is_async,
             is_variadic,
         } => HirType::Function(FunctionSig {
-            params: params.iter().map(|t| resolve_type(ctx, t, span)).collect(),
-            return_type: Box::new(resolve_type(ctx, return_type, span)),
+            params: params
+                .iter()
+                .map(|t| resolve_type_in(ids, sigs, errors, is_stdlib_module, t, span))
+                .collect(),
+            return_type: Box::new(resolve_type_in(
+                ids,
+                sigs,
+                errors,
+                is_stdlib_module,
+                return_type,
+                span,
+            )),
             is_async: *is_async,
             is_variadic: *is_variadic,
         }),
@@ -133,15 +211,27 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
             // future type rather than an undefined user name.
             if let Some(inner) = builtin_generic_wrapper(name, generic_args) {
                 return match name.as_str() {
-                    FUTURE_TYPE_NAME => HirType::Future(Box::new(resolve_type(ctx, inner, span))),
-                    ASYNC_FUTURE_TYPE_NAME => {
-                        HirType::AsyncFuture(Box::new(resolve_type(ctx, inner, span)))
-                    }
+                    FUTURE_TYPE_NAME => HirType::Future(Box::new(resolve_type_in(
+                        ids,
+                        sigs,
+                        errors,
+                        is_stdlib_module,
+                        inner,
+                        span,
+                    ))),
+                    ASYNC_FUTURE_TYPE_NAME => HirType::AsyncFuture(Box::new(resolve_type_in(
+                        ids,
+                        sigs,
+                        errors,
+                        is_stdlib_module,
+                        inner,
+                        span,
+                    ))),
                     _ => unreachable!("builtin_generic_wrapper returned Some for unknown name"),
                 };
             }
-            match ctx.naming.ids.types_by_name.get(name).copied() {
-                Some(id) if ctx.naming.sigs.class_type_ids.contains(&id) => {
+            match ids.types_by_name.get(name).copied() {
+                Some(id) if sigs.class_type_ids.contains(&id) => {
                     HirType::HeapOwned(Box::new(HirType::User(id)))
                 }
                 Some(id) => HirType::User(id),
@@ -149,8 +239,8 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
                     // Stdlib files reference implicit exception types (IOException, …)
                     // that are not declared as classes in the same file. Suppress E0014
                     // there; user code always sees the diagnostic.
-                    if !ctx.is_stdlib_module {
-                        ctx.err(SemanticError::undefined_type(name, span));
+                    if !is_stdlib_module {
+                        errors.push(SemanticError::undefined_type(name, span));
                         // Fallback to `Error` so assignability does
                         // not silently accept `let x : UnknownType
                         // = 42;` via the Unit-absorbs-anything rule.
@@ -168,7 +258,7 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
         }
 
         AxleType::Inferred => {
-            ctx.err(SemanticError::type_mismatch(
+            errors.push(SemanticError::type_mismatch(
                 "`Inferred` type leaked into HIR construction",
                 span,
             ));
