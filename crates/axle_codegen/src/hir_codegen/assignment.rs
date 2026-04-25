@@ -18,13 +18,13 @@ pub(super) fn lvalue_ptr<'ctx, 'hir>(
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     match lv {
         HirLValue::Local(id) => {
-            cg.locals
+            cg.state.locals
                 .get(&id.0)
                 .copied()
                 .ok_or_else(|| internal_err(msg::local_not_bound("lvalue", id.0)))
         }
         HirLValue::Param(id) => {
-            cg.params
+            cg.state.params
                 .get(&id.0)
                 .copied()
                 .ok_or_else(|| internal_err(msg::param_not_bound("lvalue", id.0)))
@@ -190,14 +190,14 @@ pub(super) fn addr_of<'ctx, 'hir>(
     use axle_hir::HirExprKind;
     match &operand.kind {
         HirExprKind::Local(id) => {
-            cg.locals
+            cg.state.locals
                 .get(&id.0)
                 .copied()
                 .map(|p| p.into())
                 .ok_or_else(|| internal_err(msg::local_not_bound("addr_of", id.0)))
         }
         HirExprKind::Param(id) => {
-            cg.params
+            cg.state.params
                 .get(&id.0)
                 .copied()
                 .map(|p| p.into())

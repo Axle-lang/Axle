@@ -193,6 +193,7 @@ fn load_local<'ctx, 'hir>(
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = cg
+        .state
         .locals
         .get(&id)
         .copied()
@@ -207,6 +208,7 @@ fn load_param<'ctx, 'hir>(
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = cg
+        .state
         .params
         .get(&id)
         .copied()

@@ -273,7 +273,7 @@ pub mod msg {
     }
 
     /// `super(...)`'s synthesised `self` ParamId missing from
-    /// `cg.params`.
+    /// `cg.state.params`.
     pub fn super_self_not_bound(id: impl std::fmt::Display) -> String {
         format!("super(...): self ParamId({}) not bound", id)
     }

@@ -151,16 +151,17 @@ pub(super) fn fill_heap_buffer<'ctx, 'hir>(
 ///
 /// `convert_method` injects a compiler-generated `"self"` parameter
 /// at position 0 of every method (invisible to the user who writes
-/// `this`). `emit_body` records its `ParamId` in `cg.current_this`
+/// `this`). `emit_body` records its `ParamId` in `cg.state.current_this`
 /// so this function never needs to assume a fixed index.
 pub(super) fn this_expr<'ctx, 'hir>(
     cg: &HirCodegen<'ctx, 'hir>,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let self_id = cg.current_this.ok_or_else(|| {
+    let self_id = cg.state.current_this.ok_or_else(|| {
         internal_err("`this` used outside a method (no self parameter in current function)")
     })?;
     let ptr = cg
+        .state
         .params
         .get(&self_id)
         .copied()

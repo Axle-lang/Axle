@@ -67,13 +67,13 @@ pub(super) fn free_stmt<'ctx, 'hir>(
 }
 
 /// `super(args)` inside a derived-class constructor. Resolves the
-/// base class via `cg.indices.class_bases[cg.current_class]`, then
+/// base class via `cg.indices.class_bases[cg.state.current_class]`, then
 /// calls `Base::__ctor(self, args…)`.
 pub(super) fn super_call<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<(), CodegenError> {
-    let Some(class_id_raw) = cg.current_class else {
+    let Some(class_id_raw) = cg.state.current_class else {
         return Err(unsupported(
             "super(...) outside of a class method (no enclosing class)",
         ));
@@ -91,8 +91,9 @@ pub(super) fn super_call<'ctx, 'hir>(
     let base_ctor = cg.functions[ctor_fid.0 as usize];
 
     // Resolve `self` — the first param of the enclosing function.
-    let self_param_id = cg.current_this.ok_or_else(|| internal_err(msg::SELF_PARAM_MISSING))?;
+    let self_param_id = cg.state.current_this.ok_or_else(|| internal_err(msg::SELF_PARAM_MISSING))?;
     let self_ptr = cg
+        .state
         .params
         .get(&self_param_id)
         .copied()

@@ -103,7 +103,7 @@ pub(super) fn compute_index_gep<'ctx, 'hir>(
 
 /// Obtain the LLVM pointer that addresses `receiver`'s backing
 /// storage. For `HirExprKind::Local` / `Param` we read the alloca
-/// directly from `cg.locals` / `cg.params` so writes through an
+/// directly from `cg.state.locals` / `cg.state.params` so writes through an
 /// `arr[i] = ...` land on the original slot instead of a fresh
 /// rvalue spill (which would silently discard the write).
 ///
@@ -123,6 +123,7 @@ fn receiver_base_ptr<'ctx, 'hir>(
         // first so the subsequent GEP walks the heap buffer instead.
         HirExprKind::Local(id) => {
             let slot = cg
+                .state
                 .locals
                 .get(&id.0)
                 .copied()
@@ -131,6 +132,7 @@ fn receiver_base_ptr<'ctx, 'hir>(
         }
         HirExprKind::Param(id) => {
             let slot = cg
+                .state
                 .params
                 .get(&id.0)
                 .copied()

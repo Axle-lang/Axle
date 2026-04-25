@@ -80,22 +80,51 @@ pub fn compile_hir_to_module_with_meta<'ctx>(
     Ok(cg.into_module())
 }
 
-/// Carrier for the HIR-driven compilation state.
+/// Per-function ephemeral codegen state.
 ///
 /// Vague 5 of the rearchitecture (`AXLE_REARCHITECTURE.md` §3.5 / F-03)
-/// will split this god object in two:
+/// extracts these fields out of [`HirCodegen`] (the god-object) so
+/// that:
 ///
-/// * `LlvmCtx` (immutable) — `context`, `module`, `hir`, `indices`,
-///   `abi`, `stdlib_meta`. Read-only after construction.
-/// * `EmitState` (per-function, ephemeral) — `builder`, `current_fn`,
-///   `locals`, `params`, `loop_stack`, `defer_stack`, `current_class`,
-///   `current_this`. Created fresh by `emit_function`, dropped at the
-///   end so per-function fields cannot leak between bodies.
+/// 1. `emit_function` resets them through a single `Default::default()`
+///    swap rather than reaching into half a dozen scattered fields.
+/// 2. The state shape is named, documented, and constructible in
+///    isolation — useful for unit-testing helpers that depend on it.
+/// 3. P-35 ("`current_class` / `current_this` duplicated") is closed
+///    by lifecycle: nothing per-function exists outside this struct.
 ///
-/// Today the alias [`LlvmCtx`] resolves to `HirCodegen` itself; switching
-/// to a real struct only changes the type definition, not the 28
-/// downstream files that already use the `&mut LlvmCtx` shape. Same
-/// strangler-fig pattern as `LowerCtx` (vague 2.5).
+/// `EmitState` is held as a sub-field of `HirCodegen` (`cg.state`) so
+/// downstream call sites read `cg.state.locals` etc. The eventual
+/// stricter form keeps `EmitState<'ctx, 'ef>` parameterised by a
+/// shorter `'ef` ("emit-fn") lifetime that the borrow checker would
+/// reject as outliving any single body — that finalisation is queued.
+#[derive(Default)]
+pub(crate) struct EmitState<'ctx> {
+    /// `TypeId.0` of the class whose method/ctor/dtor body is being
+    /// lowered, or `None` for a free function. Set from
+    /// `f.kind.class()` at the start of `emit_body` (vague 5 / F-37).
+    pub(crate) current_class: Option<u32>,
+    /// `ParamId.0` of the implicit `self`, `None` outside methods.
+    /// Consumed by `aggregates::this_expr` — keeps lowering free of
+    /// the hardcoded `ParamId(0)` assumption.
+    pub(crate) current_this: Option<u32>,
+    /// `LocalId.0` → alloca pointer.
+    pub(crate) locals: HashMap<u32, PointerValue<'ctx>>,
+    /// `ParamId.0` → alloca pointer.
+    pub(crate) params: HashMap<u32, PointerValue<'ctx>>,
+    /// Stack of loop contexts for `break` / `continue` resolution.
+    pub(crate) loop_stack: Vec<LoopContext<'ctx>>,
+    /// LIFO stack of statements registered by `defer stmt;`. Each
+    /// `emit_body` pushes a fresh frame; `flush_pending_defers` pops
+    /// the top before each terminator.
+    pub(crate) defer_stack: Vec<Vec<axle_hir::HirStmt>>,
+}
+
+/// Carrier for the HIR-driven compilation state.
+///
+/// Program-wide fields (context, module, hir, indices, type_mapper,
+/// stdlib_meta, string_globals, functions table, thunk counter) live
+/// here. Per-function ephemeral fields live in [`EmitState`].
 pub(crate) struct HirCodegen<'ctx, 'hir> {
     pub(crate) context: &'ctx Context,
     pub(crate) module: Module<'ctx>,
@@ -112,39 +141,21 @@ pub(crate) struct HirCodegen<'ctx, 'hir> {
     /// `TypeId → &HirTypeDef` map for O(1) method resolution.
     /// Populated in `compile`; immutable afterwards.
     pub(crate) indices: axle_hir::TypeIndices<'hir>,
-    /// `TypeId.0` of the class whose method/ctor body we're currently
-    /// lowering. Set by `functions::emit_body` when the function name
-    /// matches `ClassName::method` / `ClassName::__ctor`; consumed by
-    /// `misc::super_call` to resolve the parent ctor.
-    pub(crate) current_class: Option<u32>,
     /// Lazily-allocated LLVM globals backing string literals,
     /// keyed by `StringId.0`. The literal bodies themselves live on
     /// `HirProgram::strings` and are read via `cg.hir.strings[id]`.
     pub(crate) string_globals: HashMap<u32, GlobalValue<'ctx>>,
-    /// `LocalId.0` → alloca pointer, populated per-function.
-    pub(crate) locals: HashMap<u32, PointerValue<'ctx>>,
-    /// `ParamId.0` → alloca pointer, populated at function entry.
-    pub(crate) params: HashMap<u32, PointerValue<'ctx>>,
-    /// Stack of loop contexts for `break` / `continue` resolution.
-    pub(crate) loop_stack: Vec<LoopContext<'ctx>>,
     /// Stdlib metadata used by [`crate::abi_resolver::AbiResolver`] to
     /// resolve internal roles to LLVM symbol names.
     pub(crate) stdlib_meta: StdlibMetadata,
-    /// `ParamId` of `self` within the current method, `None` outside
-    /// methods. Set by `functions::emit_body` and consumed by
-    /// `aggregates::this_expr` — keeps lowering free of the hardcoded
-    /// `ParamId(0)` assumption.
-    pub(crate) current_this: Option<u32>,
-    /// LIFO stack of statements registered by `defer stmt;` during the
-    /// current function's lowering. Each `emit_body` pushes a fresh
-    /// frame, every `HirStmtKind::Defer(s)` appends `s` to the top
-    /// frame, and `lower_return` / `emit_default_return` flush the
-    /// frame in reverse order before emitting the terminator.
-    pub(crate) defer_stack: Vec<Vec<axle_hir::HirStmt>>,
     /// Monotonic counter for synthesising unique LLVM thunk names
     /// (`__axle_spawn_thunk_<n>`). Bumped by `concurrency::spawn_expr`
     /// every time it emits a thunk.
     pub(crate) thunk_counter: u32,
+    /// Per-function ephemeral state. Reset by
+    /// [`HirCodegen::reset_per_function_state`] at the start of every
+    /// `emit_body`.
+    pub(crate) state: EmitState<'ctx>,
 }
 
 /// Phase-3 codegen carrier alias.
@@ -184,15 +195,10 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             hir,
             functions: Vec::new(),
             indices: axle_hir::TypeIndices::default(),
-            current_class: None,
             string_globals: HashMap::new(),
-            locals: HashMap::new(),
-            params: HashMap::new(),
-            loop_stack: Vec::new(),
             stdlib_meta,
-            current_this: None,
-            defer_stack: Vec::new(),
             thunk_counter: 0,
+            state: EmitState::default(),
         })
     }
 
@@ -216,20 +222,23 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
     /// the bug at the boundary instead of letting it produce IR
     /// against the wrong scope.
     pub(crate) fn reset_per_function_state(&mut self) {
-        self.locals.clear();
-        self.params.clear();
-        self.current_class = None;
-        self.current_this = None;
+        // The previous per-function state must have left both stacks
+        // drained — `loop_stack` by exiting every loop scope it
+        // pushed, `defer_stack` by `flush_pending_defers` before the
+        // terminator. Trip a debug-assert if either leaked so the bug
+        // surfaces at the function boundary instead of producing IR
+        // against the wrong scope.
         debug_assert!(
-            self.loop_stack.is_empty(),
+            self.state.loop_stack.is_empty(),
             "loop_stack leaked across functions: {} frame(s) still pending",
-            self.loop_stack.len(),
+            self.state.loop_stack.len(),
         );
         debug_assert!(
-            self.defer_stack.is_empty(),
+            self.state.defer_stack.is_empty(),
             "defer_stack leaked across functions: {} frame(s) still pending",
-            self.defer_stack.len(),
+            self.state.defer_stack.len(),
         );
+        self.state = EmitState::default();
     }
 
     /// Return the zero / null constant for `ty`.
@@ -300,6 +309,7 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         // instead of silently dropping the deferred statement.
         loop {
             let Some(stmt) = self
+                .state
                 .defer_stack
                 .last_mut()
                 .and_then(|frame| frame.pop())
@@ -307,7 +317,7 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
                 return Ok(());
             };
             if let Err(e) = stmt::lower(self, &stmt) {
-                if let Some(frame) = self.defer_stack.last_mut() {
+                if let Some(frame) = self.state.defer_stack.last_mut() {
                     frame.push(stmt);
                 }
                 return Err(e);

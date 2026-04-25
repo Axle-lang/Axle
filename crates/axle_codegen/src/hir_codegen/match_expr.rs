@@ -47,7 +47,7 @@ pub(super) fn match_expr<'ctx, 'hir>(
         if let HirPattern::Binding(local_id) = &arm.pattern {
             let slot = cg.build_entry_alloca(scrutinee_ll_ty, labels::LL_MATCH_BIND)?;
             cg.builder.build_store(slot, scrutinee_val)?;
-            cg.locals.insert(local_id.0, slot);
+            cg.state.locals.insert(local_id.0, slot);
         }
         let body_val = cg.lower_expr(&arm.body)?;
         cg.builder.build_store(merge_alloca, body_val)?;

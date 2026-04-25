@@ -50,7 +50,7 @@ pub(super) fn emit_body<'ctx, 'hir>(
     cg.reset_per_function_state();
     // Track the `self` param id for methods so `this_expr` doesn't
     // need to hardcode ParamId(0).
-    cg.current_this = f.params
+    cg.state.current_this = f.params
         .first()
         .filter(|p| p.name == naming::SELF_PARAM_NAME)
         .map(|p| p.id.0);
@@ -63,14 +63,14 @@ pub(super) fn emit_body<'ctx, 'hir>(
     // The HIR builder records the class on `HirFunctionKind::Method
     // / Constructor / Destructor`, so a mangling-scheme change can
     // never silently mis-resolve `current_class`.
-    cg.current_class = f.kind.class().map(|tid| tid.0);
+    cg.state.current_class = f.kind.class().map(|tid| tid.0);
 
     bind_parameters(cg, llvm_fn, &f.params)?;
 
     // Push a fresh defer frame for this function. `HirStmtKind::Defer`
     // appends onto `.last_mut()` and both `lower_return` and the
     // fallback below flush the frame in LIFO before the terminator.
-    cg.defer_stack.push(Vec::new());
+    cg.state.defer_stack.push(Vec::new());
 
     // Lower the body. When the source used an implicit tail
     // expression for a non-Unit return (`fn f() : i32 { 1 + 1 }` —
@@ -86,7 +86,7 @@ pub(super) fn emit_body<'ctx, 'hir>(
         emit_default_return(cg, f, &effective_return)?;
     }
 
-    cg.defer_stack.pop();
+    cg.state.defer_stack.pop();
     body_result
     // NOTE: early-return paths inside the body already flushed their
     // own defers via `lower_return`; the fallback branch above covers
@@ -135,7 +135,7 @@ fn bind_parameters<'ctx, 'hir>(
             .get_nth_param(i as u32)
             .ok_or_else(|| internal_err(format!("param index {} missing on LLVM function", i)))?;
         cg.builder.build_store(alloca, incoming)?;
-        cg.params.insert(p.id.0, alloca);
+        cg.state.params.insert(p.id.0, alloca);
     }
     Ok(())
 }

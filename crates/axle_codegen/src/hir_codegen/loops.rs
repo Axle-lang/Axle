@@ -133,12 +133,12 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             LoopShape::DoWhile => header_bb, // header is the cond block here
             LoopShape::For => update_bb.unwrap_or(header_bb),
         };
-        cg.loop_stack.push(LoopContext {
+        cg.state.loop_stack.push(LoopContext {
             continue_block: continue_target,
             break_block: exit_bb,
         });
         lower_block(cg, body)?;
-        cg.loop_stack.pop();
+        cg.state.loop_stack.pop();
         if !cg.current_block_is_terminated() {
             cg.builder.build_unconditional_branch(continue_target)?;
         }
@@ -252,7 +252,7 @@ pub(super) fn for_of_range<'ctx, 'hir>(
     // Induction slot in entry BB so mem2reg can promote it.
     let ll_elem = cg.type_mapper.map(elem_ty)?;
     let induction = cg.build_entry_alloca(ll_elem, labels::LL_FOR_BIND)?;
-    cg.locals.insert(local_id.0, induction);
+    cg.state.locals.insert(local_id.0, induction);
 
     let lo_val = cg.lower_expr(&range.lo)?;
     // Coerce lo to the slot's int type so `store` doesn't widen
@@ -290,12 +290,12 @@ pub(super) fn for_of_range<'ctx, 'hir>(
 
     // Body — push loop ctx so break/continue land correctly.
     cg.builder.position_at_end(body_bb);
-    cg.loop_stack.push(LoopContext {
+    cg.state.loop_stack.push(LoopContext {
         continue_block: update_bb,
         break_block: exit_bb,
     });
     lower_block(cg, body)?;
-    cg.loop_stack.pop();
+    cg.state.loop_stack.pop();
     if !cg.current_block_is_terminated() {
         cg.builder.build_unconditional_branch(update_bb)?;
     }

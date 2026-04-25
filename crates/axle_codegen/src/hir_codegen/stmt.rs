@@ -109,7 +109,7 @@ pub(super) fn lower<'ctx, 'hir>(
         HirStmtKind::Defer(inner) => {
             // Push onto the current function's defer frame. Flushed
             // in LIFO order by `lower_return` / `emit_body` fallback.
-            if let Some(frame) = cg.defer_stack.last_mut() {
+            if let Some(frame) = cg.state.defer_stack.last_mut() {
                 frame.push((**inner).clone());
             }
             // Statement itself emits no IR — the body is deferred.
@@ -148,12 +148,12 @@ fn bind_for_pattern<'ctx, 'hir>(
     };
     let elem_ty = cg.context.i64_type();
     for id in ids {
-        if cg.locals.contains_key(&id) {
+        if cg.state.locals.contains_key(&id) {
             continue;
         }
         let alloca = cg.build_entry_alloca(elem_ty.into(), labels::LL_FOR_BIND)?;
         cg.builder.build_store(alloca, elem_ty.const_zero())?;
-        cg.locals.insert(id, alloca);
+        cg.state.locals.insert(id, alloca);
     }
     Ok(())
 }
@@ -167,12 +167,12 @@ fn lower_degenerate_loop<'ctx, 'hir>(
     let exit_bb = cg.context.append_basic_block(function, labels::LL_LOOP_EXIT);
     cg.builder.build_unconditional_branch(body_bb)?;
     cg.builder.position_at_end(body_bb);
-    cg.loop_stack.push(LoopContext {
+    cg.state.loop_stack.push(LoopContext {
         continue_block: exit_bb,
         break_block: exit_bb,
     });
     lower_block(cg, body)?;
-    cg.loop_stack.pop();
+    cg.state.loop_stack.pop();
     if !cg.current_block_is_terminated() {
         cg.builder.build_unconditional_branch(exit_bb)?;
     }
@@ -259,7 +259,7 @@ fn lower_variable_decl<'ctx, 'hir>(
         let v = expr::lower(cg, init_expr)?;
         cg.builder.build_store(alloca, v)?;
     }
-    cg.locals.insert(local_id, alloca);
+    cg.state.locals.insert(local_id, alloca);
     Ok(())
 }
 
@@ -313,6 +313,7 @@ fn lower_if<'ctx, 'hir>(
 
 fn lower_break(cg: &mut HirCodegen) -> Result<(), CodegenError> {
     let target = cg
+        .state
         .loop_stack
         .last()
         .copied()
@@ -323,6 +324,7 @@ fn lower_break(cg: &mut HirCodegen) -> Result<(), CodegenError> {
 
 fn lower_continue<'ctx, 'hir>(cg: &mut HirCodegen<'ctx, 'hir>) -> Result<(), CodegenError> {
     let target = cg
+        .state
         .loop_stack
         .last()
         .copied()
