@@ -96,17 +96,17 @@ fn resolve_callee<'a>(call: &HirCallExpr, hir: &'a HirProgram) -> Option<&'a Hir
             let suffix = format!("{}::__ctor", name);
             hir.functions.iter().find(|f| f.name == suffix)
         }
-        HirCallTarget::Method { class, .. } => {
+        HirCallTarget::Method { class, method } => {
             let (_, def) = hir.types.get(class.0 as usize)?;
             let methods = match def {
                 axle_hir::HirTypeDef::Class { methods, .. } => methods,
                 _ => return None,
             };
-            // Pick the first method — insufficient to disambiguate
-            // overloads (not a concept in Axle yet), but correct for
-            // every single-method access. A richer implementation
-            // would match on the argument count.
-            methods.first().and_then(|&mid| hir.functions.get(mid.0 as usize))
+            // `method` indexes into the class's method list (same
+            // shape codegen uses in `resolve_method`) — read the
+            // specific callee, not `methods.first()`.
+            let fid = methods.get(method.0 as usize).copied()?;
+            hir.functions.get(fid.0 as usize)
         }
         HirCallTarget::Builtin(_) | HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => None,
     }

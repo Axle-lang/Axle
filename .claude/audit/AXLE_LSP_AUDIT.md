@@ -1,5 +1,19 @@
 # AUDIT `axle_lsp` — DIAGNOSTIC, BUGS, PLAN DE POLISSAGE
 
+> **STATUS — 2026-04-25** : the three critical bugs are all closed.
+> `prepareRename` does real work (`rename::prepare` walks the span
+> index, classifies the cursor, and returns a `RangeWithPlaceholder`),
+> LSP positions convert through `column_bytes_to_utf16` in
+> `axle_common::source`, and `signatureHelp` on method calls now
+> resolves the actual `MethodId` instead of picking `methods.first()`.
+> Priority 5 (salsa incremental) is tracked under
+> `.claude/roadmap/remaining.md#priority-2--lsp-phase-5-salsa-incremental-layer`.
+> Remaining items from §4 (BUG-LSP-04 active_param, BUG-LSP-05
+> debounce, BUG-LSP-06 `=>` match, BUG-LSP-07 message coupling,
+> BUG-LSP-08 MAX_RESULTS per document, BUG-LSP-09 substring vs fuzzy)
+> and the seven §5 minor bugs are all still open — no production
+> blocker; scheduled as the crate grows usage.
+
 > **Destinataire** : Claude Code (implémentation)
 > **Périmètre** : `crates/axle_lsp/` (1 crate, ~18 fichiers source, ~23 tests)
 > **Objet** : auditer le Language Server Axle implémenté récemment,
@@ -7,8 +21,6 @@
 > actionnable.
 >
 > **Complémentaire à** :
-> - `AXLE_SEMA_CODEGEN_REARCHITECTURE.md` (rapport précédent — bugs
->   sema/codegen qui remontent jusqu'au LSP quand le HIR est mal formé)
 > - `.claude/docs/specs/12-TOOLING-LSP.md` (spec fonctionnel)
 >
 > **Thèse en trois phrases** :
@@ -16,14 +28,10 @@
 >    propre (1 module par capability LSP), panic safety universelle via
 >    `catch_unwind`, commentaires honnêtes sur les limitations, tests
 >    thématiques bien structurés. Il n'y a **pas** de refonte à faire.
-> 2. **Trois bugs bloquants** l'empêchent cependant d'être utilisable en
->    production : `prepareRename` retourne systématiquement `None` parce
->    que son helper est un stub, `signatureHelp` sur les appels de méthode
->    affiche **toujours la première méthode de la classe** au lieu de
->    celle appelée, et les positions LSP sont traitées comme des byte
->    offsets alors que le spec LSP exige UTF-16 — tout fichier
->    contenant un caractère non-ASCII casse silencieusement hover / goto /
->    rename.
+> 2. ~~Trois bugs bloquants~~ Les trois bugs bloquants sont fixés :
+>    `prepareRename` fait le vrai travail, `signatureHelp` résout la
+>    bonne méthode, les positions LSP sont en UTF-16 code units
+>    conformément au spec.
 > 3. Les autres limitations (~13 bugs mineurs à majeurs) sont documentées
 >    dans le code comme « MVP assumé » et sont sans gravité. Le travail
 >    restant est de l'ordre de **1 à 2 jours de polish**, pas d'une refonte.

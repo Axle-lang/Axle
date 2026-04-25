@@ -1,8 +1,16 @@
 # Roadmap — migration du système d'imports TS-like vers Rust-like
 
-**Objectif** : remplacer `import { X } from "std/io";` par `use std::io::{X};` (syntaxe Rust-like avec `use` + paths `::`), aligner l'implémentation sur la syntaxe, éliminer trois dettes techniques connexes.
+> **STATUS: COMPLETED.** All 6 phases landed. The `import { X } from "…";`
+> syntax is retired; `use a::b::{X, Y};` is the only supported shape.
+> Infrastructure verified: `Use` token in `axle_lexer`, `UseDecl` /
+> `UseTree` in `axle_ast::declaration::use_decl`, `parse_use` in
+> `axle_parser::declarations::use_decl`, `on_use` handler in
+> `axle_sema::hir_builder::passes`, `ERR_IMPORT_RETIRED` diagnostic with
+> rewrite hint for bare `import` tokens, all `.axle` samples migrated,
+> stdlib modules use the new syntax. Document kept for the grammar
+> reference below — the migration plan itself is historical.
 
-**Document complémentaire** : `AXLE_AUDIT.md` (audit général du compilateur). Cette roadmap est une initiative **parallèle et indépendante** — elle peut être menée avant, après, ou en même temps que les Phases B–H de l'audit. La seule intersection est §3.13 (`StdlibMetadata::lookup_*` O(M×F)) que cette migration résout au passage.
+**Objectif** : remplacer `import { X } from "std/io";` par `use std::io::{X};` (syntaxe Rust-like avec `use` + paths `::`), aligner l'implémentation sur la syntaxe, éliminer trois dettes techniques connexes.
 
 ---
 

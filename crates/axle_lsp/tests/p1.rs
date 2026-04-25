@@ -44,6 +44,46 @@ fn signature_help_outside_call_returns_none() {
     assert!(signature_help::signature_at(&doc, Position::new(0, 18)).is_none());
 }
 
+#[test]
+fn signature_help_resolves_specific_method_not_first() {
+    // A class with two methods where the second is called — the
+    // signature-help label must describe the second method, not
+    // silently report the first.
+    let src = "\
+class Box {
+    value : i32,
+    fn first(a: i32) : i32 { return a; }
+    fn second(b: i64) : i64 { return b; }
+}
+fn main() : i32 {
+    let b = new Box(0);
+    return b.second(7) as i32;
+}
+";
+    let doc = doc_with(src);
+    // Cursor on the `7` argument inside `b.second(7)`.
+    let line_idx = src.lines().position(|l| l.contains("b.second")).unwrap() as u32;
+    let col = src
+        .lines()
+        .nth(line_idx as usize)
+        .unwrap()
+        .find('7')
+        .unwrap() as u32;
+    let sh = signature_help::signature_at(&doc, Position::new(line_idx, col))
+        .expect("signature help on method call must return a payload");
+    let label = &sh.signatures[0].label;
+    assert!(
+        label.contains("second"),
+        "signature help picked the wrong method — expected `second`, label was: {}",
+        label
+    );
+    assert!(
+        !label.contains("first"),
+        "signature help label leaked `first` — regression to BUG-LSP-02. Label: {}",
+        label
+    );
+}
+
 // -- References --------------------------------------------------------
 
 #[test]

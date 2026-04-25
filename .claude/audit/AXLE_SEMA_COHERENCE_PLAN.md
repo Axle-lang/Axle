@@ -3,7 +3,20 @@
 Crate: `crates/axle_sema`  
 Files analysed: 55 Rust source files, ~7 900 lines (excluding tests)  
 Date: 2026-04-23  
-Status: Plan only — no files modified.
+**Status: COMPLETED.** All five proposed steps (P-01 … P-05) landed:
+- P-01: `src/types.rs` deleted; `lib.rs` re-export removed.
+- P-02: `src/hir_builder/flow.rs` carries the three control-flow
+  walkers; return-type checking lives in
+  `src/hir_builder/return_type.rs` (the shim `type_check.rs` was
+  absorbed in a later cleanup).
+- P-03: `src/hir_builder/passes.rs` carries `RegisterVisitor`,
+  `SignatureVisitor`, `LowerVisitor`.
+- P-04: `NamingCache` has the "Name → Id resolution" / "Semantic shape
+  tables" section dividers in `ctx.rs`.
+- P-05: `spawn` lives in `expr/access.rs` alongside `await_expr`.
+
+Document kept for the rationale in Sections 1 and 4 (the non-goals
+still apply to future work on the crate).
 
 ---
 

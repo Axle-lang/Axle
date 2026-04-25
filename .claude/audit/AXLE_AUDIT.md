@@ -6,6 +6,55 @@
 
 ---
 
+## STATUS — 2026-04-25 update
+
+Of the 28 issues listed in §12, **26 are closed** and documented via
+the original BUG-SEMA-* / BUG-CG-* codes in the git log. Verified
+mappings:
+
+| # | Item | Landed as |
+|---|---|---|
+| 1 | BUG-SEMA-24 literal truncation | `expr::literals::int_literal_with_target` threads target context from `var_decl` / `calls` |
+| 2 | BUG-CG-24 for-of range | `loops::for_of_range` + `HirStmtKind::ForOf` intercept in `stmt.rs` |
+| 3 | BUG-CG-25 alloca in loop | `cg.build_entry_alloca` — every alloca routes through it |
+| 4 | BUG-CG-26 `arr[i] = v` asymmetry | `compute_index_gep` shared between read and write paths |
+| 5 | Cross-lib-suffix | `find_axle_lib(target, …)` uses `target.is_windows()` |
+| 6 | BUG-CG-28 downcast no-op | `msg::DOWNCAST_NEEDS_RTTI` refuses the cast at codegen time |
+| 7 | BUG-CG-27 pattern Binding | `match_expr` allocas + stores + inserts the LocalId |
+| 8 | `cmp` coercion | `ops::cmp` routes operands through `numeric::coerce_numeric` |
+| 9 | SafeField `Unsupported` | `mem::safe_field` emits a real null-guard diamond |
+| 10 | `HirType::Error` residual | `resolve_type` returns `Error` for unknown types in user code |
+| 11 | Factories `{:?}` | `SemanticError::*` factories receive `&str` from `ctx.pretty_type` |
+| 12 | Range standalone | `range_check::check` emits `range_outside_for_of` at sema time |
+| 13 | `Target::initialize_native.expect` | `.map_err(internal_err)` in `HirCodegen::new` |
+| 14 | `eprintln!` in stdlib_class | No `eprintln!` remains in `stdlib_class.rs` |
+| 15 | `HirPattern::Binding(String)` | `Binding(LocalId)` — string form retired |
+| 16 | LSP UTF-8 vs UTF-16 | `column_bytes_to_utf16` in `axle_common::source` |
+| 17 | `method_fn_id` alloc-in-loop | Slice comparison against `naming::LLVM_SEP` — zero allocations |
+| 18 | `intern_string` O(n) | `HirProgram::string_index: HashMap<String, StringId>` |
+| 20 | Legacy modules dead | `call_graph.rs`, `field_resolution.rs`, `ownership_map.rs` all deleted from `axle_hir` |
+| 21 | `NodeId` vs `HirIds` convention | `NodeId` has `pub u32` + `const fn new` + `.raw()` sugar |
+| 22 | `compiler.rs` StdlibMetadata injection | `Compiler::with_stdlib(meta)` threads through `compile_module` |
+| 23 | `span_index` complexity | `smallest_enclosing` uses reverse `BTreeMap::range` — output-sensitive |
+| 24 | `target.rs` `eprintln!` | Silent fallback to `Arch::X86_64`, no stderr warning |
+| 25 | `HirCodegen` mirror tables | `TypeIndices::compute` — populated once, read-only afterwards |
+| 26 | Double API factories | Factories now take pre-formatted `&str` from `ctx.pretty_type` |
+| 27 | `method_tables` asymmetric | Documented in `passes.rs`; codegen resolves via `hir.types[class]` |
+| 28 | `escape::clone()` per fn | `HirProgram` split-borrow in `promote_stack_allocations` |
+
+Remaining partial:
+- **#19 `StdlibMetadata::lookup_*` O(M×F)** — still a linear scan over
+  modules. Migration to `use path::X` short-circuits the module
+  lookup to one comparison per call. Net impact on user compile time
+  is negligible (≤ 6 stdlib modules today); re-open if the stdlib
+  grows past ~50 modules.
+
+The "Top 7 actions" from §1 are all landed. The phase B–H plan in
+§10 is closed. The audit is effectively retired; it's kept as a
+historical reference for the per-bug rationale.
+
+---
+
 ## Sommaire
 
 1. [Résumé exécutif](#1-résumé-exécutif)
