@@ -21,8 +21,8 @@ axle_stdlib_macros = { path = "../axle_stdlib_macros" }
 # axle_hir::stdlib_metadata::exception_class_name; native/marshal.rs
 # uses them so the Rust side and compiler-side spellings never drift.
 axle_hir = { path = "../axle_hir" }
-crossbeam-channel = "0.5"
-reqwest = { version = "0.11", features = ["json", "blocking"] }
+crossbeam-channel.workspace = true
+reqwest.workspace = true
 parking_lot.workspace = true
 thiserror.workspace = true
 
@@ -40,12 +40,12 @@ axle_hir = { path = "../axle_hir" }
 axle_codegen = { path = "../axle_codegen" }
 axle_ast = { path = "../axle_ast" }
 bincode.workspace = true
-syn = { version = "2", features = ["full", "extra-traits"] }
+syn.workspace = true
 
 # tests/ffi_symbols.rs parses native/*.rs to count `#[axle_native]`
 # exports (must be ≥ 50).
 [dev-dependencies]
-syn = { version = "2", features = ["full", "extra-traits"] }
+syn.workspace = true
 axle_lexer = { path = "../axle_lexer" }
 axle_parser = { path = "../axle_parser" }
 axle_sema = { path = "../axle_sema" }

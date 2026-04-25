@@ -7,5 +7,5 @@ edition = "2021"
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-libc = "0.2"
+libc.workspace = true
 parking_lot.workspace = true

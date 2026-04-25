@@ -14,19 +14,18 @@ name = "axle-lsp"
 path = "src/bin/axle-lsp.rs"
 
 [dependencies]
-axle_ast     = { path = "../axle_ast" }
-axle_common  = { path = "../axle_common" }
-axle_diagnostics  = { path = "../axle_diagnostics" }
-axle_hir     = { path = "../axle_hir" }
-axle_lexer   = { path = "../axle_lexer" }
-axle_parser  = { path = "../axle_parser" }
-axle_sema    = { path = "../axle_sema" }
-axle_stdlib  = { path = "../axle_stdlib" }
+axle_common      = { path = "../axle_common" }
+axle_diagnostics = { path = "../axle_diagnostics" }
+axle_hir         = { path = "../axle_hir" }
+axle_lexer       = { path = "../axle_lexer" }
+axle_parser      = { path = "../axle_parser" }
+axle_sema        = { path = "../axle_sema" }
+axle_stdlib      = { path = "../axle_stdlib" }
 
 bincode.workspace = true
-dashmap            = "6"
-ropey              = "1"
-tokio              = { version = "1", features = ["io-std", "rt-multi-thread", "macros", "sync"] }
-tower-lsp          = "0.20"
-tracing            = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+dashmap.workspace = true
+ropey.workspace = true
+tokio.workspace = true
+tower-lsp.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

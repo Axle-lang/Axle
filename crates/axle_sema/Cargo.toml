@@ -16,4 +16,3 @@ axle_lexer = { path = "../axle_lexer" }
 axle_parser = { path = "../axle_parser" }
 axle_stdlib = { path = "../axle_stdlib" }
 bincode.workspace = true
-insta.workspace = true
