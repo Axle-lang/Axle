@@ -81,6 +81,21 @@ pub fn compile_hir_to_module_with_meta<'ctx>(
 }
 
 /// Carrier for the HIR-driven compilation state.
+///
+/// Vague 5 of the rearchitecture (`AXLE_REARCHITECTURE.md` §3.5 / F-03)
+/// will split this god object in two:
+///
+/// * `LlvmCtx` (immutable) — `context`, `module`, `hir`, `indices`,
+///   `abi`, `stdlib_meta`. Read-only after construction.
+/// * `EmitState` (per-function, ephemeral) — `builder`, `current_fn`,
+///   `locals`, `params`, `loop_stack`, `defer_stack`, `current_class`,
+///   `current_this`. Created fresh by `emit_function`, dropped at the
+///   end so per-function fields cannot leak between bodies.
+///
+/// Today the alias [`LlvmCtx`] resolves to `HirCodegen` itself; switching
+/// to a real struct only changes the type definition, not the 28
+/// downstream files that already use the `&mut LlvmCtx` shape. Same
+/// strangler-fig pattern as `LowerCtx` (vague 2.5).
 pub(crate) struct HirCodegen<'ctx, 'hir> {
     pub(crate) context: &'ctx Context,
     pub(crate) module: Module<'ctx>,
@@ -131,6 +146,16 @@ pub(crate) struct HirCodegen<'ctx, 'hir> {
     /// every time it emits a thunk.
     pub(crate) thunk_counter: u32,
 }
+
+/// Phase-3 codegen carrier alias.
+///
+/// Resolves to [`HirCodegen`] today — vague 5 will substitute a real
+/// struct that distinguishes immutable program-wide state (the current
+/// `context`/`module`/`hir`/`indices` fields) from per-function
+/// ephemeral state. The alias gives downstream call sites a stable
+/// name to migrate towards without churning during the transition.
+#[allow(dead_code)]
+pub(crate) type LlvmCtx<'ctx, 'hir> = HirCodegen<'ctx, 'hir>;
 
 impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
     pub(crate) fn new(
