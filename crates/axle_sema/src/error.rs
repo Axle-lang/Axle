@@ -25,10 +25,22 @@ pub enum ErrorCode {
     E0280, // own<T> parameter used more than once
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
+    // ── Vague-4 flow-sensitive ownership diagnostics (AXLE_REARCHITECTURE.md §3.7).
+    /// `own<T>` consumed multiple times along a control-flow path.
+    /// Refines E0280 with branch-awareness.
+    E0501,
+    /// `own<T>` argument transferred from a binding the caller only
+    /// borrowed. The caller can't move what it doesn't own.
+    E0504,
+    /// Conditional consume: one branch consumed the binding, another
+    /// reached past it without consuming, and a later read merges
+    /// them into a `MaybeConsumed` state.
+    E0505,
     /// Use after free — a binding read after `free(x)` has dropped it.
-    /// Emitted by the vague-4 flow-sensitive ownership tracker
-    /// (`AXLE_REARCHITECTURE.md` §3.7).
     E0506,
+    /// Refcount imbalance — `__retain(x)` calls outnumber
+    /// `__release(x)` calls (or vice versa) on a binding.
+    E0508,
 }
 
 impl fmt::Display for ErrorCode {
@@ -251,6 +263,69 @@ impl SemanticError {
                 uses = uses,
             ),
             span,
+        )
+    }
+
+    /// Create a use-of-consumed-binding error (E0501) — a binding
+    /// read after it was passed by `own<T>` to another function.
+    pub fn use_after_consume(name: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0501,
+            format!(
+                "Use of '{}' after it was consumed by an `own<T>` argument earlier on this path",
+                name
+            ),
+            span,
+            "Move the read above the consuming call, or clone the value before passing it.",
+        )
+    }
+
+    /// Create an own-from-borrow error (E0504) — passed a binding
+    /// the caller only borrowed to a function expecting `own<T>`.
+    pub fn own_from_borrow(name: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0504,
+            format!(
+                "Cannot transfer ownership of '{}' to an `own<T>` parameter — \
+                 the caller only borrowed it",
+                name
+            ),
+            span,
+            "Receive the binding as `own<T>` yourself, or clone before passing.",
+        )
+    }
+
+    /// Create a conditional-consume error (E0505) — a read past a
+    /// branch that consumed the binding on one side but not the other.
+    pub fn conditional_consume(name: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0505,
+            format!(
+                "Use of '{}' after a conditional consume — \
+                 one branch consumed it, another did not",
+                name
+            ),
+            span,
+            "Either consume in both branches, or read before the branch.",
+        )
+    }
+
+    /// Create a refcount-imbalance error (E0508) — `__retain(x)` and
+    /// `__release(x)` counts don't match on `x` along this function.
+    pub fn refcount_imbalance(
+        name: &str,
+        retains: usize,
+        releases: usize,
+        span: Span,
+    ) -> Self {
+        Self::with_hint(
+            ErrorCode::E0508,
+            format!(
+                "Refcount imbalance on '{}': {} `__retain` vs {} `__release`",
+                name, retains, releases,
+            ),
+            span,
+            "Match every `__retain` with exactly one `__release`.",
         )
     }
 
