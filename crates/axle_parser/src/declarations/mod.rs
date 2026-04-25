@@ -42,30 +42,17 @@ impl Parser {
 
     /// Check if this looks like a function declaration (type name(...))
     /// by peeking ahead through type + identifier + checking for LParen
+    /// or generic-list `<`. Heuristic: a variable decl would have `= ; ,`
+    /// after the identifier instead.
     fn is_function_declaration(&self) -> bool {
-        // Save current position by checking lookahead pattern
-        // If we see: [type] [identifier] [LParen] -> function
-        // If we see: [type] [identifier] [=|;|,] -> variable
-
-        // The current token should be a type keyword
         let peek_token = self.peek();
         if !Self::is_type_token(&peek_token) && !matches!(&peek_token, Token::Identifier(_)) {
             return false;
         }
-
-        // Peek at tokens without consuming
-        // This is a heuristic: check if peek_ahead(2) is LParen
-        // (after type keyword, should be identifier, then LParen for function)
-        let peek1 = self.peek_ahead(1);
-        let peek2 = self.peek_ahead(2);
-        match (&peek1, &peek2) {
-            // type identifier LParen -> function
-            (Token::Identifier(_), Token::LParen) => true,
-            // type identifier Generic< -> function with generics
-            (Token::Identifier(_), Token::Less) => true,
-            // type identifier [anything else] -> variable
-            _ => false,
-        }
+        matches!(
+            (&self.peek_ahead(1), &self.peek_ahead(2)),
+            (Token::Identifier(_), Token::LParen | Token::Less),
+        )
     }
 
     /// Parse top-level declaration
@@ -78,32 +65,16 @@ impl Parser {
 
         let kind = match self.peek() {
             Token::Fn => self.parse_fn_function_decl(is_async)?,
-            // C++ style: type name(params) { body } or variable declaration
+            // C++ style: type name(params) { body } or variable declaration.
             token if Self::is_type_token(&token) || is_async => {
-                if !is_async && !Self::is_type_token(&token) {
-                    return Err(self.error(&format!("Expected declaration, got {:?}", self.peek())));
-                }
-
-                if is_async && !Self::is_type_token(&token) {
-                    // Just async with no type after? This is an error
+                if !Self::is_type_token(&token) {
                     return Err(self.error(ERR_EXPECTED_TYPE_AFTER_ASYNC));
                 }
-
-                // At this point: either (async + type) or (just type)
-                // We need to check if it's a function or variable
-                // Heuristic: if we see type identifier LParen, it's a function
-                // Otherwise it's a variable declaration
-
-                // Try to determine if this is a function or variable
-                // by looking at what comes after the identifier
-                let is_function = self.is_function_declaration();
-
-                if is_function {
+                if self.is_function_declaration() {
                     self.parse_function_decl(is_async)?
                 } else {
                     self.deny_async(is_async, "variable declaration")?;
-                    let var_decl = self.parse_variable_decl()?;
-                    DeclarationKind::Variable(var_decl)
+                    DeclarationKind::Variable(self.parse_variable_decl()?)
                 }
             }
             Token::Class => {

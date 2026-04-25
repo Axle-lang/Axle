@@ -45,19 +45,18 @@ impl Parser {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::This, start))
             }
-            // Identifier (including keywords used as identifiers like 'ptr', 'shared')
             Token::Identifier(_) => self.parse_identifier_expr(),
-            Token::Ptr => {
+            // Memory-qualifier keywords are also legal identifiers in
+            // expression position (e.g. fields named `ptr`, `shared`).
+            Token::Ptr | Token::Shared | Token::Volatile => {
+                let name = match self.peek() {
+                    Token::Ptr => "ptr",
+                    Token::Shared => "shared",
+                    Token::Volatile => "volatile",
+                    _ => unreachable!(),
+                };
                 self.advance();
-                Ok(self.make_expr(ExpressionKind::Identifier("ptr".to_string()), start))
-            }
-            Token::Shared => {
-                self.advance();
-                Ok(self.make_expr(ExpressionKind::Identifier("shared".to_string()), start))
-            }
-            Token::Volatile => {
-                self.advance();
-                Ok(self.make_expr(ExpressionKind::Identifier("volatile".to_string()), start))
+                Ok(self.make_expr(ExpressionKind::Identifier(name.to_string()), start))
             }
             // Parenthesis or tuple or lambda
             Token::LParen => self.parse_paren_or_tuple_or_lambda(),
@@ -175,7 +174,11 @@ impl Parser {
     }
 
     /// Parse struct initialization
-    pub(super) fn parse_struct_init(&mut self, name: String, start: Span) -> Result<Expression, ParseError> {
+    pub(super) fn parse_struct_init(
+        &mut self,
+        name: String,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
         self.expect(Token::LBrace)?;
         let mut fields = vec![];
 
@@ -216,7 +219,11 @@ impl Parser {
     }
 
     /// Parse unary operation
-    pub(super) fn parse_unary(&mut self, op: UnaryOp, start: Span) -> Result<Expression, ParseError> {
+    pub(super) fn parse_unary(
+        &mut self,
+        op: UnaryOp,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
         self.advance();
         let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
         Ok(self.make_expr(
@@ -227,5 +234,4 @@ impl Parser {
             start,
         ))
     }
-
 }

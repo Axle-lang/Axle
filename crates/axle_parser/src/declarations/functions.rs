@@ -79,7 +79,15 @@ impl Parser {
             AxleType::Void
         };
 
-        self.build_function_decl(name, params, return_type, generic_params, is_async, is_native, false)
+        self.build_function_decl(
+            name,
+            params,
+            return_type,
+            generic_params,
+            is_async,
+            is_native,
+            false,
+        )
     }
 
     /// Parse function declaration with type-first syntax.
@@ -97,7 +105,15 @@ impl Parser {
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
 
-        self.build_function_decl(name, params, return_type, generic_params, is_async, false, true)
+        self.build_function_decl(
+            name,
+            params,
+            return_type,
+            generic_params,
+            is_async,
+            false,
+            true,
+        )
     }
 
     /// Parse parameter list

@@ -15,5 +15,4 @@ impl Parser {
 
         Ok(DeclarationKind::TypeAlias(TypeAliasDecl { name, target }))
     }
-
 }

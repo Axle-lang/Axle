@@ -46,7 +46,6 @@ impl Parser {
                 }
             }
             Token::IntLiteral(v) => {
-                let v = v;
                 self.advance();
                 let start_expr = self.make_expr(ExpressionKind::IntLiteral(v), start);
                 // Check for range pattern: 1..10 or 1..=10
@@ -59,7 +58,11 @@ impl Parser {
                     if let Token::IntLiteral(end_v) = self.peek().clone() {
                         self.advance();
                         let end_expr = self.make_expr(ExpressionKind::IntLiteral(end_v), end_start);
-                        return Ok(Pattern::Range { start: start_expr, end: end_expr, inclusive });
+                        return Ok(Pattern::Range {
+                            start: start_expr,
+                            end: end_expr,
+                            inclusive,
+                        });
                     }
                 }
                 Ok(Pattern::Literal(start_expr))

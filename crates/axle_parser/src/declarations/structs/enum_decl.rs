@@ -47,5 +47,4 @@ impl Parser {
 
         Ok(DeclarationKind::Enum(EnumDecl { name, variants }))
     }
-
 }

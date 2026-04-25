@@ -10,22 +10,15 @@ impl Parser {
     pub(crate) fn parse_annotation_arg(&mut self) -> Result<AnnotationArg, ParseError> {
         if let Token::Identifier(key) = &self.peek() {
             let key = key.clone();
-            let saved_pos = self.pos();
-            self.advance();
-            if self.check(&Token::Assign) {
-                self.advance();
-                let value = self.parse_expression()?;
-                Ok(AnnotationArg::Named { name: key, value })
-            } else {
-                // Not a named arg, backtrack and parse as positional
-                self.set_pos(saved_pos);
-                let value = self.parse_expression()?;
-                Ok(AnnotationArg::Positional(value))
+            if let Ok(value) = self.with_speculation(|p| {
+                p.advance();
+                p.expect(Token::Assign)?;
+                p.parse_expression()
+            }) {
+                return Ok(AnnotationArg::Named { name: key, value });
             }
-        } else {
-            let value = self.parse_expression()?;
-            Ok(AnnotationArg::Positional(value))
         }
+        Ok(AnnotationArg::Positional(self.parse_expression()?))
     }
 
     /// Parse annotations: `@Name` or `@Name(args, ...)` repeated.

@@ -58,5 +58,4 @@ impl Parser {
             generic_params,
         }))
     }
-
 }

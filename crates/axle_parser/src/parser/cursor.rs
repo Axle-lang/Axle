@@ -187,14 +187,9 @@ impl Parser {
         self.peek() == Token::Eof
     }
 
-    /// Get current position (for lookahead backtracking).
+    /// Get current position (used by `with_speculation` for rollback).
     pub(crate) fn pos(&self) -> usize {
         self.pos
-    }
-
-    /// Set position (for lookahead backtracking).
-    pub(crate) fn set_pos(&mut self, pos: usize) {
-        self.pos = pos;
     }
 
     /// Get token at position.

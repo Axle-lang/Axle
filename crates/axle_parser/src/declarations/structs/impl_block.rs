@@ -42,5 +42,4 @@ impl Parser {
             span: start.merge(self.previous_span()),
         }))
     }
-
 }

@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use crate::naming::{ctor_of, CTOR_SUFFIX};
+use crate::naming::ctor_of;
 use crate::program::{HirProgram, HirTypeDef};
 use crate::{FunctionId, TypeId};
 
@@ -66,18 +66,11 @@ impl<'hir> TypeIndices<'hir> {
         // qualified name `{ClassName}::__ctor` in the function
         // table. This is the same convention `RegisterVisitor`
         // uses in sema (see `axle_hir::naming::ctor_of`).
-        let ctor_suffix_len = CTOR_SUFFIX.len();
         for (class_id, def) in &program.types {
             if let HirTypeDef::Class { name, .. } = def {
                 let qualified = ctor_of(name);
-                for f in &program.functions {
-                    if f.name.len() >= ctor_suffix_len
-                        && f.name.ends_with(CTOR_SUFFIX)
-                        && f.name == qualified
-                    {
-                        indices.constructors.insert(*class_id, f.id);
-                        break;
-                    }
+                if let Some(ctor_fn) = program.functions.iter().find(|f| f.name == qualified) {
+                    indices.constructors.insert(*class_id, ctor_fn.id);
                 }
             }
         }
