@@ -39,6 +39,52 @@ pub fn array_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> 
     ctx.make_expr(span, ty, HirExprKind::ArrayInit(hir_elems))
 }
 
+/// Lower the typed-array constructor `T[count]` (zero-init) or
+/// `T[count](value)` (explicit fill). The parser synthesises a
+/// language-default value when the explicit-fill form is omitted, so
+/// sema receives a uniform `(value, count)` shape regardless of which
+/// surface form the user wrote.
+///
+/// `count` must be a non-negative integer literal — sema records it on
+/// the static-size field of the resulting type so codegen can both
+/// size the malloc and emit a fill loop without re-deriving the bound.
+///
+/// The expression evaluates to a heap pointer (`HeapOwned<elem>`),
+/// which is what `malloc_array` already returns and what every
+/// downstream pointer-indexed path expects. Stack alloca was rejected
+/// because `boolean[2_000_000]` would blow Windows' 1 MiB default
+/// stack on entry.
+pub fn array_repeat(
+    ctx: &mut SemaCtx,
+    value: &AstExpression,
+    count: &AstExpression,
+    span: Span,
+) -> HirExpr {
+    let hir_value = convert_expression(ctx, value);
+    let hir_count = convert_expression(ctx, count);
+    let elem_ty = hir_value.ty.clone();
+
+    if !matches!(
+        &count.kind,
+        axle_ast::ExpressionKind::IntLiteral(n) if *n >= 0
+    ) {
+        ctx.err(SemanticError::array_repeat_non_const(span));
+    }
+
+    // Heap-backed: returning `HeapOwned<elem>` lets indexing flow
+    // through the existing `peel_pointer_element` path. The static
+    // count is preserved on the let binding via `promote_array_size`
+    // when the user spells out the array shape on the LHS.
+    ctx.make_expr(
+        span,
+        HirType::HeapOwned(Box::new(elem_ty)),
+        HirExprKind::ArrayRepeat {
+            value: Box::new(hir_value),
+            count: Box::new(hir_count),
+        },
+    )
+}
+
 pub fn tuple_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     let hir_elems: Vec<HirExpr> = elements.iter().map(|e| convert_expression(ctx, e)).collect();
     let ty = HirType::Tuple(hir_elems.iter().map(|e| e.ty.clone()).collect());
@@ -138,5 +184,39 @@ mod tests {
             idx: Box::new(idx),
         }));
         assert_eq!(e.ty, HirType::I32);
+    }
+
+    #[test]
+    fn array_repeat_returns_heap_owned_of_value_type() {
+        // `T[count](value)` should lower to `HeapOwned<elem>` where
+        // `elem` is the value's HIR type.
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        let mut ctx = SemaCtx::new();
+        let value = Expression::new(ExpressionKind::BoolLiteral(false), sp(), NodeId::new(0));
+        let count = int_ast(1024);
+        let e = array_repeat(&mut ctx, &value, &count, sp());
+        match &e.ty {
+            HirType::HeapOwned(inner) => assert_eq!(**inner, HirType::Bool),
+            other => panic!("expected HeapOwned<Bool>, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn array_repeat_rejects_non_literal_count() {
+        // `T[N]` requires a literal count; identifier expressions are
+        // rejected at sema time.
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        let mut ctx = SemaCtx::new();
+        let value = int_ast(0);
+        let count = Expression::new(
+            ExpressionKind::Identifier("dynamic_count".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let _ = array_repeat(&mut ctx, &value, &count, sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "expected a sema diagnostic for non-literal repeat count"
+        );
     }
 }

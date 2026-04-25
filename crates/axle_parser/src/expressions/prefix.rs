@@ -105,6 +105,22 @@ impl Parser {
             Token::Await => self.parse_await_expr(start),
             // Async block expression: async { ... }
             Token::Async => self.parse_async_block_expr(start),
+            // Typed array constructor: `T[count]` (zero-init) or
+            // `T[count](value)`. Type keywords appear in expression
+            // position only here.
+            Token::TypeI8
+            | Token::TypeI16
+            | Token::TypeI32
+            | Token::TypeI64
+            | Token::TypeF32
+            | Token::TypeF64
+            | Token::TypeBoolean
+            | Token::TypeChar
+            | Token::TypeString
+                if matches!(self.peek_ahead(1), Token::LBracket) =>
+            {
+                self.parse_typed_array_constructor(start)
+            }
             _ => Err(self.error(&format!(
                 "Unexpected token in expression: {:?}",
                 self.peek()
@@ -201,7 +217,9 @@ impl Parser {
         Ok(self.make_expr(ExpressionKind::StructInit { name, fields }, start))
     }
 
-    /// Parse array literal
+    /// Parse array literal: `[a, b, c]` (list of elements).
+    /// Bulk initialisers use the typed constructor `T[count]` (or
+    /// `T[count](value)`) — see `parse_typed_array_constructor`.
     pub(super) fn parse_array_literal(&mut self) -> Result<Expression, ParseError> {
         let start = self.current_span();
         self.expect(Token::LBracket)?;
@@ -216,6 +234,61 @@ impl Parser {
 
         self.expect(Token::RBracket)?;
         Ok(self.make_expr(ExpressionKind::ArrayInit(elements), start))
+    }
+
+    /// Parse a typed array constructor.
+    ///
+    /// Two shapes:
+    /// * `T[count]`        — zero / `false` / `null` fill (default).
+    /// * `T[count](value)` — every slot initialised to `value`.
+    ///
+    /// `T` is one of the primitive type keywords (`i32`, `boolean`, …).
+    /// The type keyword is on the cursor on entry; this helper consumes
+    /// the type, `[`, the size expression, `]`, then optionally
+    /// `(` value `)`.
+    pub(super) fn parse_typed_array_constructor(
+        &mut self,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
+        let elem_token = self.peek().clone();
+        self.advance();
+        self.expect(Token::LBracket)?;
+        let count = self.parse_expression()?;
+        self.expect(Token::RBracket)?;
+
+        let value = if self.match_token(&Token::LParen) {
+            let v = self.parse_expression()?;
+            self.expect(Token::RParen)?;
+            v
+        } else {
+            self.synth_type_default(&elem_token, start)
+        };
+
+        Ok(self.make_expr(
+            ExpressionKind::ArrayRepeat {
+                value: Box::new(value),
+                count: Box::new(count),
+            },
+            start,
+        ))
+    }
+
+    /// Synthesise the language-level default value for a primitive
+    /// type token. Used by `T[N]` (no explicit fill argument) so the
+    /// HIR still carries a concrete value into codegen — no special
+    /// "uninitialised" sentinel required.
+    fn synth_type_default(&self, ty_token: &Token, span: Span) -> Expression {
+        let kind = match ty_token {
+            Token::TypeI8 | Token::TypeI16 | Token::TypeI32 | Token::TypeI64 => {
+                ExpressionKind::IntLiteral(0)
+            }
+            Token::TypeF32 | Token::TypeF64 => ExpressionKind::FloatLiteral(0.0),
+            Token::TypeBoolean => ExpressionKind::BoolLiteral(false),
+            Token::TypeChar => ExpressionKind::CharLiteral('\0'),
+            Token::TypeString => ExpressionKind::StringLiteral(String::new()),
+            _ => ExpressionKind::IntLiteral(0),
+        };
+        Expression::new(kind, span, axle_ast::NodeId::new(0))
     }
 
     /// Parse unary operation

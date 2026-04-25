@@ -155,6 +155,7 @@ fn describe_kind(kind: &HirExprKind, hir: &axle_hir::HirProgram) -> String {
         MallocArray(_) => "malloc'd array".into(),
         StructInit(s) => format!("struct literal — {}", user_type_name(s.ty, hir)),
         ArrayInit(_) => "array literal".into(),
+        ArrayRepeat { .. } => "repeated array literal".into(),
         TupleInit(_) => "tuple literal".into(),
         Block(_) => "block expression".into(),
         If(_) => "if expression".into(),

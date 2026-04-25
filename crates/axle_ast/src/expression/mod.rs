@@ -179,6 +179,16 @@ pub enum ExpressionKind {
     /// [expr1, expr2, ...]
     ArrayInit(Vec<Expression>),
 
+    /// `T[count]` (zero-init) or `T[count](value)` typed-array
+    /// constructor. The parser synthesises a default `value` when the
+    /// explicit-fill form is omitted, so this variant always carries a
+    /// concrete value alongside its `count`. `count` must be a
+    /// non-negative integer literal — sema enforces that.
+    ArrayRepeat {
+        value: Box<Expression>,
+        count: Box<Expression>,
+    },
+
     /// (expr1, expr2) — tuple
     TupleInit(Vec<Expression>),
 

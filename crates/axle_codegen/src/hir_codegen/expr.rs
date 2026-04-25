@@ -82,6 +82,9 @@ pub(super) fn lower<'ctx, 'hir>(
         HirExprKind::Cast(c) => super::casts::lower(cg, &c.expr, &c.to, c.kind),
         HirExprKind::TupleInit(elems) => super::aggregates::tuple_init(cg, elems, &expr.ty),
         HirExprKind::ArrayInit(elems) => super::aggregates::array_init(cg, elems, &expr.ty),
+        HirExprKind::ArrayRepeat { value, count } => {
+            super::aggregates::array_repeat(cg, value, count)
+        }
         HirExprKind::This => super::aggregates::this_expr(cg, &expr.ty),
         HirExprKind::ScopedPath { namespace, name } => {
             super::aggregates::scoped_path(cg, *namespace, name)

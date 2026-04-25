@@ -139,6 +139,15 @@ pub enum HirExprKind {
     StructInit(HirStructInit),
     /// `[a, b, c]` array literal.
     ArrayInit(Vec<HirExpr>),
+    /// `T[count]` / `T[count](value)` typed-array constructor (the
+    /// surface form is normalised in the parser — see
+    /// `axle_ast::ExpressionKind::ArrayRepeat`). The HIR type is
+    /// `HeapOwned<elem>` because sema heap-allocates these arrays
+    /// rather than letting them inflate the caller's stack frame.
+    ArrayRepeat {
+        value: Box<HirExpr>,
+        count: Box<HirExpr>,
+    },
     /// `(a, b)` tuple literal.
     TupleInit(Vec<HirExpr>),
 

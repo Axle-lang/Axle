@@ -46,13 +46,15 @@ pub(super) fn lower_param(ctx: &mut SemaCtx, p: &Parameter) -> HirParameter {
     if ctx.scope.has_in_top_frame(&p.name) {
         ctx.err(crate::error::SemanticError::duplicate_parameter(&p.name, p.span));
     }
-    // A parameter is writable only when declared `mut<T>` — the
-    // other ownership kinds (Borrowed / Owned / Shared) are
-    // read-only from the callee's point of view.
-    let mutability = match p.ownership {
-        axle_ast::OwnershipKind::Mutable => axle_ast::Mutability::Mutable,
-        _ => axle_ast::Mutability::Const,
-    };
+    // Parameters bind like `let`: mutable by default. Axle has no
+    // by-reference parameter passing today — every callee receives a
+    // local copy of the argument, so reassigning the parameter inside
+    // the function does not leak back to the caller. Treating params
+    // as mutable matches the natural digit-extraction / accumulator
+    // patterns (`while (n > 0) { … n = n / 10; }`). `OwnershipKind`
+    // still carries the calling convention; only the writeability of
+    // the local copy is relaxed here.
+    let mutability = axle_ast::Mutability::Mutable;
     ctx.scope.declare(
         p.name.clone(),
         Symbol {

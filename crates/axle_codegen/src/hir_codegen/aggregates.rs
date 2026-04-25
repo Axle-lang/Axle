@@ -1,8 +1,11 @@
-//! Aggregate literal lowering — `TupleInit`, `ArrayInit`, plus
-//! the `This` / `ScopedPath` placeholders.
+//! Aggregate literal lowering — `TupleInit`, `ArrayInit`,
+//! `ArrayRepeat`, plus the `This` / `ScopedPath` placeholders.
 //!
-//! Tuples and arrays are alloca'd in the entry path, populated
-//! field-by-field via GEPs, then loaded as a basic value.
+//! Tuples and `[a, b, c]` arrays alloca in the entry block, populate
+//! their slots via GEPs, then load as a basic value. `T[count]` /
+//! `T[count](value)` constructors instead heap-allocate via
+//! `build_array_malloc` and keep the buffer pointer as the SSA result,
+//! so multi-megabyte arrays never round-trip through a register.
 
 use super::HirCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -10,6 +13,7 @@ use crate::labels;
 use axle_hir::{HirExpr, HirType, HirTypeDef, TypeId};
 use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
+use inkwell::IntPredicate;
 
 
 pub(super) fn tuple_init<'ctx, 'hir>(
@@ -63,6 +67,82 @@ pub(super) fn array_init<'ctx, 'hir>(
     cg.builder
         .build_load(llvm_ty, alloca, labels::LL_ARR_LOAD)
         .map_err(Into::into)
+}
+
+/// `T[count]` / `T[count](value)` lowering. The parser normalised the
+/// surface form so we always have a concrete `value` expression
+/// alongside the count. The result is `HeapOwned<T>` so large arrays
+/// (`boolean[2_000_000]`) live on the heap rather than burning the
+/// caller's stack frame; sema already enforced the count is a
+/// non-negative integer literal, so the runtime just has to malloc,
+/// fill, and hand back the heap pointer.
+pub(super) fn array_repeat<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    value: &HirExpr,
+    count: &HirExpr,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let elem_ty = cg.type_mapper.map(&value.ty)?;
+    let count_v = cg.lower_expr(count)?.into_int_value();
+    let buffer = cg
+        .builder
+        .build_array_malloc(elem_ty, count_v, labels::LL_MALLOC_ARR)?;
+    fill_heap_buffer(cg, buffer, elem_ty, count_v, value)?;
+    Ok(buffer.into())
+}
+
+/// Walk a freshly-malloc'd `count`-element heap buffer and store
+/// `value` into every slot via a tight LLVM-level fill loop. The loop
+/// counter takes its width from `count` so a 64-bit count drives a
+/// 64-bit induction variable and we don't truncate above 2^31 — the
+/// only bound on the array size becomes the system allocator.
+pub(super) fn fill_heap_buffer<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    buffer: inkwell::values::PointerValue<'ctx>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    count: inkwell::values::IntValue<'ctx>,
+    value: &HirExpr,
+) -> Result<(), CodegenError> {
+    let counter_ty = count.get_type();
+    let zero = counter_ty.const_int(0, false);
+    let one = counter_ty.const_int(1, false);
+    let v = cg.lower_expr(value)?;
+
+    let function = cg
+        .builder
+        .get_insert_block()
+        .ok_or_else(|| internal_err("fill_heap_buffer: no insert block"))?
+        .get_parent()
+        .ok_or_else(|| internal_err("fill_heap_buffer: detached block"))?;
+    let cond_bb = cg.context.append_basic_block(function, "arr_fill_cond");
+    let body_bb = cg.context.append_basic_block(function, "arr_fill_body");
+    let exit_bb = cg.context.append_basic_block(function, "arr_fill_exit");
+
+    let counter = cg.build_entry_alloca(counter_ty.into(), "arr_fill_i")?;
+    cg.builder.build_store(counter, zero)?;
+    cg.builder.build_unconditional_branch(cond_bb)?;
+
+    cg.builder.position_at_end(cond_bb);
+    let cur = cg
+        .builder
+        .build_load(counter_ty, counter, "arr_fill_cur")?
+        .into_int_value();
+    let cmp = cg
+        .builder
+        .build_int_compare(IntPredicate::ULT, cur, count, "arr_fill_cmp")?;
+    cg.builder.build_conditional_branch(cmp, body_bb, exit_bb)?;
+
+    cg.builder.position_at_end(body_bb);
+    let gep = unsafe {
+        cg.builder
+            .build_in_bounds_gep(elem_ty, buffer, &[cur], "arr_fill_gep")?
+    };
+    cg.builder.build_store(gep, v)?;
+    let next = cg.builder.build_int_add(cur, one, "arr_fill_next")?;
+    cg.builder.build_store(counter, next)?;
+    cg.builder.build_unconditional_branch(cond_bb)?;
+
+    cg.builder.position_at_end(exit_bb);
+    Ok(())
 }
 
 /// `this` — loads the implicit receiver pointer.

@@ -148,6 +148,9 @@ impl HirVisit for EscapeCollector {
                     self.mark_if_heap(x);
                 }
             }
+            HirExprKind::ArrayRepeat { value, .. } => {
+                self.mark_if_heap(value);
+            }
             HirExprKind::Assign(a) if matches!(a.target, HirLValue::Field { .. }) => {
                 self.mark_if_heap(&a.value);
             }

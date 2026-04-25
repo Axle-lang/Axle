@@ -196,6 +196,17 @@ where
         {
             return is_assignable(a, b, ctx);
         }
+        // `T[count]` / `T[count](value)` constructors return
+        // `HeapOwned<T>` (the array lives on the heap to keep large
+        // sieves off the stack). When the user spelled out
+        // `let arr : T[N] = …`, the LHS is an `Array` shape; treat the
+        // heap-pointer init as compatible so the let-decl pass can
+        // promote the local to the heap form.
+        if let (HirType::HeapOwned(elem_from), HirType::Array { elem: elem_to, .. }) =
+            (from, to)
+        {
+            return is_assignable(elem_from, elem_to, ctx);
+        }
     }
 
     false

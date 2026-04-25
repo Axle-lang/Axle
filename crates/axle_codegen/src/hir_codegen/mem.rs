@@ -117,16 +117,26 @@ fn receiver_base_ptr<'ctx, 'hir>(
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     use axle_hir::HirExprKind;
     match &receiver.kind {
-        HirExprKind::Local(id) => cg
-            .locals
-            .get(&id.0)
-            .copied()
-            .ok_or_else(|| internal_err(msg::local_not_bound("index receiver", id.0))),
-        HirExprKind::Param(id) => cg
-            .params
-            .get(&id.0)
-            .copied()
-            .ok_or_else(|| internal_err(msg::param_not_bound("index receiver", id.0))),
+        // Local of a heap-pointer type stores **the pointer** in its
+        // alloca, not the buffer. GEPing into the alloca directly would
+        // index into the stack-resident pointer slot. Load the pointer
+        // first so the subsequent GEP walks the heap buffer instead.
+        HirExprKind::Local(id) => {
+            let slot = cg
+                .locals
+                .get(&id.0)
+                .copied()
+                .ok_or_else(|| internal_err(msg::local_not_bound("index receiver", id.0)))?;
+            heap_pointer_payload(cg, &receiver.ty, slot)
+        }
+        HirExprKind::Param(id) => {
+            let slot = cg
+                .params
+                .get(&id.0)
+                .copied()
+                .ok_or_else(|| internal_err(msg::param_not_bound("index receiver", id.0)))?;
+            heap_pointer_payload(cg, &receiver.ty, slot)
+        }
         _ => {
             let recv_val = cg.lower_expr(receiver)?;
             match recv_val {
@@ -140,6 +150,35 @@ fn receiver_base_ptr<'ctx, 'hir>(
                 _ => Err(internal_err(msg::index_receiver_not_indexable(&receiver.ty))),
             }
         }
+    }
+}
+
+/// If `receiver_ty` is a heap-pointer wrapper (`HeapOwned<T>`,
+/// `HeapShared<T>`, `Borrow<T>`, `ArenaRef<T>`), the alloca at `slot`
+/// holds the pointer to the heap buffer; load it so callers GEP into
+/// the buffer rather than into the alloca itself. Other shapes
+/// (inline `Array`, scalars used as element-indexable) keep the
+/// alloca pointer unchanged.
+fn heap_pointer_payload<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
+    receiver_ty: &HirType,
+    slot: PointerValue<'ctx>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    if matches!(
+        receiver_ty,
+        HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::Borrow(_)
+            | HirType::ArenaRef(_, _)
+    ) {
+        let ptr_ty = cg.opaque_ptr_type();
+        let loaded = cg
+            .builder
+            .build_load(ptr_ty, slot, "heap_ptr_load")?
+            .into_pointer_value();
+        Ok(loaded)
+    } else {
+        Ok(slot)
     }
 }
 

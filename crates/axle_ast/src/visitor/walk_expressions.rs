@@ -55,6 +55,10 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
                 walk_expression(visitor, expr);
             }
         }
+        ExpressionKind::ArrayRepeat { value, count } => {
+            walk_expression(visitor, value);
+            walk_expression(visitor, count);
+        }
         ExpressionKind::TupleInit(exprs) => {
             for expr in exprs {
                 walk_expression(visitor, expr);

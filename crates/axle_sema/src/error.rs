@@ -462,6 +462,16 @@ impl SemanticError {
         )
     }
 
+    /// `T[count]` / `T[count](value)` requires a non-negative integer
+    /// literal count.
+    pub fn array_repeat_non_const(span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            "Array repeat count must be a non-negative integer literal",
+            span,
+        )
+    }
+
     /// `Ternary branches have incompatible types: {t} vs {e}`
     pub fn ternary_branch_mismatch(then_ty: &str, else_ty: &str, span: Span) -> Self {
         Self::new(

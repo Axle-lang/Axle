@@ -61,6 +61,9 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
         }
 
         ExpressionKind::ArrayInit(elems) => collections::array_init(ctx, elems, expr.span),
+        ExpressionKind::ArrayRepeat { value, count } => {
+            collections::array_repeat(ctx, value, count, expr.span)
+        }
         ExpressionKind::TupleInit(elems) => collections::tuple_init(ctx, elems, expr.span),
         ExpressionKind::IndexAccess { object, index } => {
             collections::index_access(ctx, object, index, expr.span)

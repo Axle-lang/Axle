@@ -48,7 +48,7 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     });
 
     let ty = match declared_ty.clone() {
-        Some(t) => t,
+        Some(t) => promote_array_size(t, init.as_ref().map(|e| &e.ty)),
         None => init
             .as_ref()
             .map(|e| e.ty.clone())
@@ -108,6 +108,41 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
         }),
         span,
     )
+}
+
+/// Reconcile a declared array type with its initializer's actual type.
+/// Two shapes need attention:
+///
+/// * `let arr : T[]  = init` — user left the count to the initializer;
+///   bind the local to whatever shape the init produced.
+/// * `let arr : T[N] = T[N]` (or `T[N](v)`) — the typed constructor
+///   heap-allocates (returns `HeapOwned<T>`) but the user spelled out
+///   the inline shape on the LHS. Promote the local to the heap form
+///   so indexing routes through the pointer path and codegen never
+///   tries to materialise the array as a multi-megabyte SSA value.
+fn promote_array_size(declared: HirType, init_ty: Option<&HirType>) -> HirType {
+    use axle_hir::ArraySize;
+    match (&declared, init_ty) {
+        (
+            HirType::Array {
+                elem,
+                size: ArraySize::Dynamic,
+            },
+            Some(HirType::Array {
+                elem: init_elem,
+                size: init_size @ ArraySize::Static(_),
+            }),
+        ) if elem == init_elem => HirType::Array {
+            elem: elem.clone(),
+            size: *init_size,
+        },
+        (HirType::Array { elem, .. }, Some(HirType::HeapOwned(init_elem)))
+            if elem == init_elem =>
+        {
+            HirType::HeapOwned(elem.clone())
+        }
+        _ => declared,
+    }
 }
 
 #[cfg(test)]
