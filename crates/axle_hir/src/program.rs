@@ -9,7 +9,7 @@ use crate::ids::{FunctionId, GlobalId, LambdaId, LocalId, ParamId, StringId, Typ
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
 use axle_ast::OwnershipKind;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 /// One parameter of a function — resolved name, type, ownership, id.
 #[derive(Debug, Clone)]

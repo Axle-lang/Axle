@@ -193,7 +193,8 @@ mod tests {
     use super::*;
     use crate::declaration::{Declaration, FunctionDecl};
     use crate::statement::Block;
-    use axle_common::{NodeId, Span};
+    use axle_common::NodeId;
+    use axle_diagnostics::Span;
 
     struct CountingVisitor {
         expression_count: usize,

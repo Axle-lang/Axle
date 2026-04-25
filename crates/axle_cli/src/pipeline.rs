@@ -10,7 +10,7 @@
 use crate::errors;
 use axle_ast::{tokenize_with_source, Program};
 use axle_codegen;
-use axle_common::SourceMap;
+use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_parser;
 use axle_hir::HirProgram;

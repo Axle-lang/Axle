@@ -15,7 +15,7 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::Expression as AstExpression;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirConditional, HirExpr, HirExprKind, HirType};
 
 pub fn block_expr(ctx: &mut SemaCtx, body: &AstBlock, span: Span) -> HirExpr {

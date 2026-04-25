@@ -8,7 +8,7 @@
 //! requires the salsa layer and a file-crawler — spec §23.
 
 use crate::document::Document;
-use axle_common::SourceMap;
+use axle_diagnostics::SourceMap;
 use axle_hir::{HirProgram, HirTypeDef};
 use dashmap::DashMap;
 use tower_lsp::lsp_types::{Location, SymbolInformation, SymbolKind, Url};
@@ -45,7 +45,7 @@ fn collect_symbols(
     out: &mut Vec<SymbolInformation>,
 ) {
     for f in &hir.functions {
-        if f.span.source.is_anonymous() {
+        if f.span.source().is_anonymous() {
             continue;
         }
         if f.name.contains("::__") {
@@ -105,7 +105,7 @@ fn matches(name: &str, needle: &str) -> bool {
     name.to_lowercase().contains(needle)
 }
 
-fn first_span(def: &HirTypeDef, hir: &HirProgram) -> Option<axle_common::Span> {
+fn first_span(def: &HirTypeDef, hir: &HirProgram) -> Option<axle_diagnostics::Span> {
     match def {
         HirTypeDef::Class { methods, fields, .. } => {
             if let Some(&mid) = methods.first() {
@@ -122,7 +122,7 @@ fn first_span(def: &HirTypeDef, hir: &HirProgram) -> Option<axle_common::Span> {
     }
 }
 
-fn location_from_span(uri: &Url, span: axle_common::Span, source_map: &SourceMap) -> Option<Location> {
+fn location_from_span(uri: &Url, span: axle_diagnostics::Span, source_map: &SourceMap) -> Option<Location> {
     let range = source_map.span_to_lsp_range(span)?;
     Some(Location {
         uri: uri.clone(),

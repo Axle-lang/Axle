@@ -141,7 +141,7 @@ pub fn convert_statement(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirStmt {
 fn lower_nested_function(
     ctx: &mut SemaCtx,
     fdecl: &axle_ast::FunctionDecl,
-    span: axle_common::Span,
+    span: axle_diagnostics::Span,
 ) -> HirStmt {
     let snapshot = ctx.save_function_state();
     let hf = super::function::convert(ctx, fdecl, span);
@@ -153,6 +153,7 @@ fn lower_nested_function(
     // follow-up tracked under "Nested function proper support" in
     // .claude/roadmap/remaining.md.
     ctx.naming
+        .ids
         .functions_by_name
         .insert(fdecl.name.clone(), fid);
     ctx.restore_function_state(snapshot);
@@ -174,7 +175,8 @@ pub(super) fn error_placeholder(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirSt
 mod tests {
     use super::*;
     use axle_ast::{Expression, ExpressionKind};
-    use axle_common::{NodeId, Span};
+    use axle_common::NodeId;
+    use axle_diagnostics::Span;
     use axle_hir::HirExprKind;
 
     fn sp() -> Span {

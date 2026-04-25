@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 axle_ast = { path = "../axle_ast" }
 axle_common = { path = "../axle_common" }
+axle_diagnostics = { path = "../axle_diagnostics" }
 axle_hir = { path = "../axle_hir" }
 
 [dev-dependencies]

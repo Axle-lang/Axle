@@ -29,7 +29,7 @@ use crate::ids::{
 };
 use crate::ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 use crate::ty::HirType;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 /// A typed expression node.
 #[derive(Debug, Clone)]

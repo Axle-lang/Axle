@@ -14,7 +14,7 @@ use super::super::ctx::SemaCtx;
 use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 pub fn address_of(ctx: &mut SemaCtx, operand: &AstExpression, span: Span) -> HirExpr {

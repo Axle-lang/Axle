@@ -15,7 +15,7 @@ use super::super::ctx::SemaCtx;
 use super::super::scope::SymbolKind;
 use super::access::self_field_ref;
 use crate::error::SemanticError;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::naming::INTERNAL_PREFIX;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType};
 
@@ -60,7 +60,7 @@ pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
             // Top-level `let` / `const` globals — emit the dedicated
             // `HirExprKind::Global` variant so codegen looks them up
             // through `HirProgram.globals`.
-            if let Some((gid, ty)) = ctx.naming.globals_by_name.get(name).cloned() {
+            if let Some((gid, ty)) = ctx.naming.ids.globals_by_name.get(name).cloned() {
                 return ctx.make_expr(span, ty, HirExprKind::Global(gid));
             }
             ctx.err(SemanticError::undefined_variable(name, span));

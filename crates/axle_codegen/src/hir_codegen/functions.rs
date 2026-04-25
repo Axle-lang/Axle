@@ -181,7 +181,7 @@ fn emit_default_return<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use super::super::compile_hir_to_module;
-    use axle_common::Span;
+    use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
     use inkwell::context::Context;
 

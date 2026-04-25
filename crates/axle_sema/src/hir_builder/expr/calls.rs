@@ -14,7 +14,7 @@ use super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId};
 
 pub fn function_call(
@@ -34,16 +34,16 @@ pub fn function_call(
         ExpressionKind::Identifier(name) => {
             if let Some(id) = builtins::lookup(name) {
                 HirCallTarget::Builtin(id)
-            } else if let Some(id) = ctx.naming.functions_by_name.get(name).copied() {
+            } else if let Some(id) = ctx.naming.ids.functions_by_name.get(name).copied() {
                 HirCallTarget::Function(id)
-            } else if let Some(orig) = ctx.naming.imports_by_name.get(name).cloned() {
+            } else if let Some(orig) = ctx.naming.ids.imports_by_name.get(name).cloned() {
                 // `import { println as log }` → calling `log` resolves
                 // to the original `println` builtin. A non-stdlib
                 // import stays opaque — surfaces as
                 // `HirCallTarget::Import` with a placeholder id.
                 if let Some(id) = builtins::lookup(&orig) {
                     HirCallTarget::Builtin(id)
-                } else if let Some(id) = ctx.naming.functions_by_name.get(&orig).copied() {
+                } else if let Some(id) = ctx.naming.ids.functions_by_name.get(&orig).copied() {
                     HirCallTarget::Function(id)
                 } else {
                     HirCallTarget::Import(axle_hir::ImportId::new(0))
@@ -166,6 +166,7 @@ fn resolve_return_type(ctx: &SemaCtx, target: &HirCallTarget) -> HirType {
         // `FunctionId`, then reuse `fn_return_type`.
         HirCallTarget::Method { class, method } => ctx
             .naming
+            .sigs
             .method_tables
             .get(class)
             .and_then(|table| table.values().find(|entry| entry.method == *method))
@@ -185,6 +186,7 @@ fn resolve_return_type(ctx: &SemaCtx, target: &HirCallTarget) -> HirType {
 /// the caller is expected to have already diagnosed the situation.
 fn fn_return_type(ctx: &SemaCtx, id: FunctionId) -> HirType {
     ctx.naming
+        .sigs
         .fn_return_types
         .get(&id)
         .cloned()
@@ -257,7 +259,9 @@ fn resolve_method(
     class: TypeId,
     method: &str,
 ) -> Option<(TypeId, MethodId, FunctionId)> {
-    if let Some(entry) = ctx.naming
+    if let Some(entry) = ctx
+        .naming
+        .sigs
         .method_tables
         .get(&class)
         .and_then(|m| m.get(method))
@@ -293,7 +297,7 @@ mod tests {
     fn function_call_with_two_args_resolves_known_function() {
         let mut ctx = SemaCtx::new();
         // Pre-register "f" so the callee resolves.
-        ctx.naming.functions_by_name.insert("f".into(), axle_hir::FunctionId::new(0));
+        ctx.naming.ids.functions_by_name.insert("f".into(), axle_hir::FunctionId::new(0));
         let callee = Expression::new(
             ExpressionKind::Identifier("f".into()),
             sp(),
@@ -354,7 +358,7 @@ mod tests {
                 function: FunctionId::new(9),
             },
         );
-        ctx.naming.method_tables.insert(counter_id, table);
+        ctx.naming.sigs.method_tables.insert(counter_id, table);
         // Receiver `c: Counter`.
         ctx.scope.declare(
             "c".into(),

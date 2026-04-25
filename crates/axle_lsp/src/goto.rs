@@ -7,7 +7,7 @@
 
 use crate::conversions::position_to_offset;
 use crate::document::Document;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::ids::TypeId;
 use axle_hir::{
     walk_hir_expr, walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,

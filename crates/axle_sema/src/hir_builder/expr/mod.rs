@@ -31,7 +31,7 @@ pub mod unary;
 use super::ctx::SemaCtx;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, IncDecOp, LogicOp};
 
 /// Convert an AST expression to its HIR counterpart.
@@ -460,7 +460,7 @@ mod tests {
         let mut ctx = SemaCtx::new();
         // The namespace must be registered, else `scoped_path::check`
         // returns `HirExpr::Error` rather than a sentinel id.
-        ctx.naming.types_by_name
+        ctx.naming.ids.types_by_name
             .insert("Color".into(), axle_hir::TypeId::new(0));
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),

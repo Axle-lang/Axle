@@ -17,7 +17,7 @@ use axle_ast::pattern::Pattern as AstPattern;
 use axle_ast::statement::MatchArm;
 use axle_ast::Expression as AstExpression;
 use axle_ast::Mutability;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLocal, HirMatch, HirMatchArm, HirPattern, HirType};
 
 /// Convert an AST pattern to a HIR pattern. Shapes that codegen

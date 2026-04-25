@@ -37,7 +37,7 @@
 
 use super::ctx::{FieldLayoutEntry, MethodEntry, SemaCtx};
 use crate::error::SemanticError;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::{HirClassExport, HirFunctionExport, HirTypeRef};
 use axle_hir::{
     FunctionId, HirBlock, HirField, HirFunction, HirParameter, HirType, HirTypeDef, MethodId,
@@ -51,7 +51,7 @@ use axle_hir::{
 /// Safe to call redundantly — if `types_by_name` already has the
 /// name, the existing id is returned.
 pub(super) fn synthesize(ctx: &mut SemaCtx, class_name: &str, span: Span) -> Option<TypeId> {
-    if let Some(id) = ctx.naming.types_by_name.get(class_name).copied() {
+    if let Some(id) = ctx.naming.ids.types_by_name.get(class_name).copied() {
         return Some(id);
     }
     // Free-function imports (factories like `atomicIntegerNew`,
@@ -78,6 +78,7 @@ pub(super) fn synthesize(ctx: &mut SemaCtx, class_name: &str, span: Span) -> Opt
         methods: Vec::new(),
     });
     ctx.naming
+        .ids
         .types_by_name
         .insert(class_name.to_string(), type_id);
     // Stdlib classes are represented at runtime as i32 handles that
@@ -88,9 +89,9 @@ pub(super) fn synthesize(ctx: &mut SemaCtx, class_name: &str, span: Span) -> Opt
     // i32` / `_method(handle, args)` native surface. The
     // `stdlib_handle_classes` set is the LLVM-level marker that
     // drives `hir_codegen::types` to lower `User(id)` as `i32`.
-    ctx.naming.stdlib_handle_classes.insert(type_id);
+    ctx.naming.sigs.stdlib_handle_classes.insert(type_id);
     ctx.program.stdlib_handle_classes.insert(type_id);
-    ctx.naming.field_layouts.insert(type_id, layout);
+    ctx.naming.sigs.field_layouts.insert(type_id, layout);
 
     let mut method_ids =
         register_methods(ctx, type_id, class_name, &module_path, &class_export, span);
@@ -128,7 +129,7 @@ pub(super) fn synthesize(ctx: &mut SemaCtx, class_name: &str, span: Span) -> Opt
 /// `self` — the stdlib's `HirFunctionExport.params` is used
 /// verbatim as the function's parameter list.
 fn synthesize_free_function(ctx: &mut SemaCtx, name: &str, span: Span) -> bool {
-    if ctx.naming.functions_by_name.contains_key(name) {
+    if ctx.naming.ids.functions_by_name.contains_key(name) {
         return true;
     }
     // Walk every module looking for a top-level function with this
@@ -181,9 +182,9 @@ fn synthesize_free_function(ctx: &mut SemaCtx, name: &str, span: Span) -> bool {
     let fid = ctx.program.push_function(hf);
     // Register under the unmangled name so `foo(...)` in user code
     // resolves. The `ffi_symbol` is what the LLVM decl carries.
-    ctx.naming.functions_by_name.insert(name.to_string(), fid);
-    ctx.naming.functions_by_name.insert(ffi_symbol, fid);
-    ctx.naming.fn_return_types.insert(fid, return_type);
+    ctx.naming.ids.functions_by_name.insert(name.to_string(), fid);
+    ctx.naming.ids.functions_by_name.insert(ffi_symbol, fid);
+    ctx.naming.sigs.fn_return_types.insert(fid, return_type);
     ctx.reset_function_ids();
     true
 }
@@ -269,8 +270,8 @@ fn register_synthetic_ctor(
         span,
     };
     let fid = ctx.program.push_function(hf);
-    ctx.naming.functions_by_name.insert(ffi_symbol, fid);
-    ctx.naming.fn_return_types.insert(fid, return_type);
+    ctx.naming.ids.functions_by_name.insert(ffi_symbol, fid);
+    ctx.naming.sigs.fn_return_types.insert(fid, return_type);
     ctx.reset_function_ids();
 
     // Wire into the class's method table under the "new" key.
@@ -282,7 +283,7 @@ fn register_synthetic_ctor(
         method: MethodId::new(method_idx),
         function: fid,
     };
-    ctx.naming.method_tables.entry(class_id).or_default().insert(
+    ctx.naming.sigs.method_tables.entry(class_id).or_default().insert(
         axle_common::abi::stdlib_naming::CTOR_METHOD_KEY.to_string(),
         entry,
     );
@@ -339,7 +340,7 @@ fn register_methods(
             },
         );
     }
-    ctx.naming.method_tables.insert(class_id, table);
+    ctx.naming.sigs.method_tables.insert(class_id, table);
     method_ids
 }
 
@@ -427,8 +428,8 @@ fn synthesise_native_fn(
         span,
     };
     let fid = ctx.program.push_function(hf);
-    ctx.naming.functions_by_name.insert(ffi_symbol.clone(), fid);
-    ctx.naming.fn_return_types.insert(fid, return_type);
+    ctx.naming.ids.functions_by_name.insert(ffi_symbol.clone(), fid);
+    ctx.naming.sigs.fn_return_types.insert(fid, return_type);
     // Reset the param id counter so subsequent real function
     // conversions start at ParamId(0). `alloc_param_id` was only
     // called for the synthesised method above.
@@ -457,8 +458,8 @@ fn lower_type_ref(ctx: &SemaCtx, r: &HirTypeRef) -> HirType {
         F64 => HirType::F64,
         Char => HirType::Char,
         String => HirType::String,
-        User(name) => match ctx.naming.types_by_name.get(name).copied() {
-            Some(id) if ctx.naming.class_type_ids.contains(&id) => {
+        User(name) => match ctx.naming.ids.types_by_name.get(name).copied() {
+            Some(id) if ctx.naming.sigs.class_type_ids.contains(&id) => {
                 HirType::HeapOwned(Box::new(HirType::User(id)))
             }
             Some(id) => HirType::User(id),

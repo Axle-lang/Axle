@@ -11,7 +11,7 @@
 //! deltas from the previous token — handled by [`encode_tokens`].
 
 use crate::document::Document;
-use axle_common::{SourceId, Span};
+use axle_diagnostics::{SourceId, Span};
 use axle_hir::{walk_hir_expr, walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirVisit};
 use tower_lsp::lsp_types::{
     SemanticToken, SemanticTokenType, SemanticTokens, SemanticTokensLegend,
@@ -87,7 +87,7 @@ impl TokenCollector {
 
 impl HirVisit for TokenCollector {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if expr.span.source == self.source && !expr.span.source.is_anonymous() {
+        if expr.span.source() == self.source && !expr.span.source().is_anonymous() {
             match &expr.kind {
                 HirExprKind::Local(_) => self.push(expr.span, T_VARIABLE),
                 HirExprKind::Param(_) => self.push(expr.span, T_PARAMETER),
@@ -116,16 +116,16 @@ impl HirVisit for TokenCollector {
 /// via the SourceMap, then encode as delta-compressed LSP tokens.
 fn encode_tokens(
     raw: &[RawToken],
-    source_map: &axle_common::SourceMap,
+    source_map: &axle_diagnostics::SourceMap,
     source: SourceId,
 ) -> Vec<SemanticToken> {
     let mut resolved: Vec<(u32, u32, u32, u32)> = Vec::with_capacity(raw.len());
     for t in raw {
-        let start = match source_map.locate(source, t.span.start) {
+        let start = match source_map.locate(source, t.span.start()) {
             Some(l) => l,
             None => continue,
         };
-        let end = match source_map.locate(source, t.span.end) {
+        let end = match source_map.locate(source, t.span.end()) {
             Some(l) => l,
             None => continue,
         };

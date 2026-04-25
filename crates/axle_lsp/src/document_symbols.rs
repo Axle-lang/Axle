@@ -8,7 +8,7 @@
 
 use crate::conversions::to_tower_range;
 use crate::document::Document;
-use axle_common::{Span, SourceMap};
+use axle_diagnostics::{SourceMap, Span};
 use axle_hir::{HirFunction, HirProgram, HirTypeDef};
 use tower_lsp::lsp_types::{DocumentSymbol, SymbolKind};
 
@@ -44,7 +44,7 @@ pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
         if method_fn_ids.contains(&f.id) {
             continue;
         }
-        if f.span.source.is_anonymous() {
+        if f.span.source().is_anonymous() {
             continue;
         }
         if let Some(sym) =
@@ -173,7 +173,7 @@ fn function_symbol(
     source_map: &SourceMap,
     hir: &HirProgram,
 ) -> Option<DocumentSymbol> {
-    if f.span.source.is_anonymous() {
+    if f.span.source().is_anonymous() {
         return None;
     }
     let range = to_tower_range(source_map.span_to_lsp_range(f.span)?);
@@ -210,7 +210,7 @@ fn simple_symbol(
     span: Span,
     source_map: &SourceMap,
 ) -> Option<DocumentSymbol> {
-    if span.source.is_anonymous() {
+    if span.source().is_anonymous() {
         return None;
     }
     let range = to_tower_range(source_map.span_to_lsp_range(span)?);

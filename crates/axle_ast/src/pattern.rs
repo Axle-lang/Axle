@@ -43,7 +43,8 @@ pub enum ForPattern {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_common::{NodeId, Span};
+    use axle_common::NodeId;
+    use axle_diagnostics::Span;
 
     #[test]
     fn test_pattern_binding() {

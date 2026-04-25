@@ -1,7 +1,7 @@
 //! Annotation declarations and their argument shapes.
 
 use crate::expression::Expression;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
 pub struct Annotation {

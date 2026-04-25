@@ -84,7 +84,7 @@ mod tests {
     use super::*;
     use crate::program::{HirFunction, HirProgram, HirTypeDef};
     use crate::{FunctionId, HirBlock, HirType};
-    use axle_common::Span;
+    use axle_diagnostics::Span;
 
     fn empty_fn(name: &str) -> HirFunction {
         HirFunction {

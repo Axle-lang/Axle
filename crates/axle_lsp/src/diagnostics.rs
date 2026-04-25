@@ -1,14 +1,14 @@
 //! Render compiler errors as `lsp_types::Diagnostic`.
 //!
 //! Every stage's error type exposes a `Span`; converting to an LSP
-//! range goes through [`axle_common::SourceMap::span_to_lsp_range`].
+//! range goes through [`axle_diagnostics::SourceMap::span_to_lsp_range`].
 //! Spans that can't be mapped (anonymous source id, or offsets past
 //! the buffer end) fall back to a zero-length range at the document
 //! origin — better than dropping the diagnostic.
 
 use crate::analysis::AnalysisReport;
-use axle_common::source::LspRange;
-use axle_common::Span;
+use axle_diagnostics::source::LspRange;
+use axle_diagnostics::Span;
 use axle_parser::ParseError;
 use axle_sema::{ErrorCode, SemanticError};
 use tower_lsp::lsp_types::{

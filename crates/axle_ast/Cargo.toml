@@ -5,4 +5,5 @@ edition = "2021"
 
 [dependencies]
 axle_common = { path = "../axle_common" }
+axle_diagnostics = { path = "../axle_diagnostics" }
 axle_lexer = { path = "../axle_lexer" }

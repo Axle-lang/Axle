@@ -32,7 +32,8 @@ pub use type_alias::TypeAliasDecl;
 pub use use_decl::{PathSegment, UseDecl, UseItem, UseTree};
 pub use variable::{Mutability, OwnershipKind, VariableDecl};
 
-use axle_common::{NodeId, Span};
+use axle_common::NodeId;
+use axle_diagnostics::Span;
 
 /// Field visibility: public, private, or protected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

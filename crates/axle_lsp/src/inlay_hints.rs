@@ -11,7 +11,7 @@
 
 use crate::conversions::to_tower_range;
 use crate::document::Document;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{walk_hir_program, HirBlock, HirFunction, HirStmt, HirStmtKind, HirVisit};
 use ropey::Rope;
 use tower_lsp::lsp_types::{
@@ -52,7 +52,7 @@ struct Collector<'a> {
     rope: &'a Rope,
     visible_start: u32,
     visible_end: u32,
-    source_map: &'a axle_common::SourceMap,
+    source_map: &'a axle_diagnostics::SourceMap,
     hir: &'a axle_hir::HirProgram,
 }
 
@@ -67,7 +67,7 @@ impl<'a> HirVisit for Collector<'a> {
 
     fn visit_stmt(&mut self, s: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &s.kind {
-            if s.span.start >= self.visible_end || s.span.end <= self.visible_start {
+            if s.span.start() >= self.visible_end || s.span.end() <= self.visible_start {
                 return;
             }
             if let Some(hint) = build_hint(
@@ -88,15 +88,15 @@ fn build_hint(
     stmt_span: Span,
     ty: &axle_hir::HirType,
     rope: &Rope,
-    source_map: &axle_common::SourceMap,
+    source_map: &axle_diagnostics::SourceMap,
     hir: &axle_hir::HirProgram,
 ) -> Option<InlayHint> {
     // Find the byte offset of the first `=` inside the statement.
-    let snippet = rope_slice(rope, stmt_span.start, stmt_span.end)?;
+    let snippet = rope_slice(rope, stmt_span.start(), stmt_span.end())?;
     let eq_off = snippet.find('=')?;
-    let anchor_byte = stmt_span.start + u32::try_from(eq_off).unwrap_or(0);
+    let anchor_byte = stmt_span.start() + u32::try_from(eq_off).unwrap_or(0);
 
-    let anchor_span = Span::with_source(stmt_span.source, anchor_byte, anchor_byte);
+    let anchor_span = Span::with_source(stmt_span.source(), anchor_byte, anchor_byte);
     let pos = source_map.span_to_lsp_range(anchor_span)?.start;
     let ty_str = crate::hover::format_type(ty, hir);
 

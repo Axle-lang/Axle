@@ -701,7 +701,7 @@ mod tests {
     use crate::expr::HirExprKind;
     use crate::ids::HirNodeId;
     use crate::ty::HirType;
-    use axle_common::Span;
+    use axle_diagnostics::Span;
 
     /// Counts IntLiteral nodes to exercise the read-only walker.
     #[derive(Default)]

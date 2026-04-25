@@ -169,8 +169,8 @@ fn test_span_operations() {
     let span2 = Span::new(3, 10);
     let merged = span1.merge(span2);
 
-    assert_eq!(merged.start, 0);
-    assert_eq!(merged.end, 10);
+    assert_eq!(merged.start(), 0);
+    assert_eq!(merged.end(), 10);
 }
 
 #[test]

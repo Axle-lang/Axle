@@ -1,7 +1,7 @@
 //! Conversions between LSP wire types and Axle's internal spans.
 //!
 //! The forward direction (Axle `Span` → `lsp_types::Range`) lives in
-//! [`axle_common::SourceMap::span_to_lsp_range`]. Here we handle the
+//! [`axle_diagnostics::SourceMap::span_to_lsp_range`]. Here we handle the
 //! reverse: an LSP `Position` back to a byte offset inside the
 //! rope-backed document, which is what
 //! [`axle_sema::span_index::SpanIndex::smallest_enclosing`] expects.
@@ -13,7 +13,7 @@
 //! a test forces us to (see spec §16.4). Rolling out proper UTF-8
 //! ↔ UTF-16 bookkeeping is a one-function change in this file.
 
-use axle_common::source::LspRange as AxleLspRange;
+use axle_diagnostics::source::LspRange as AxleLspRange;
 use ropey::Rope;
 use tower_lsp::lsp_types::{Position, Range};
 
@@ -29,7 +29,7 @@ pub fn position_to_offset(rope: &Rope, pos: Position) -> Option<u32> {
     u32::try_from(raw).ok()
 }
 
-/// Adapt `axle_common::LspRange` to `tower_lsp::lsp_types::Range`.
+/// Adapt `axle_diagnostics::LspRange` to `tower_lsp::lsp_types::Range`.
 /// Both are zero-based and half-open — purely a name conversion.
 pub fn to_tower_range(r: AxleLspRange) -> Range {
     Range {

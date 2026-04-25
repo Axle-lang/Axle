@@ -7,7 +7,7 @@
 use super::super::ctx::SemaCtx;
 use super::literals;
 use axle_ast::expression::StringPart;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 /// Build a `StringConcat` from a `Binary(Add, _, _)` whose left or

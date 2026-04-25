@@ -19,7 +19,7 @@ use crate::error::SemanticError;
 use axle_ast::expression::FieldInit;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{
     naming, ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirFieldInit,
     HirStructInit, HirType,
@@ -63,7 +63,7 @@ fn lower_named_alloc(
             // handle verbatim. The resulting expression's type is
             // `User(id)` (no `HeapOwned` wrap) so the declared type
             // of a `let ai : AtomicInteger` matches without a cast.
-            if ctx.naming.stdlib_handle_classes.contains(&ty_id) {
+            if ctx.naming.sigs.stdlib_handle_classes.contains(&ty_id) {
                 return ctx.make_expr(
                     span,
                     HirType::User(ty_id),
@@ -115,7 +115,7 @@ pub fn new_expr(
 /// (forward reference / parameterless default).
 fn check_ctor_signature(ctx: &mut SemaCtx, class_name: &str, args: &[HirExpr], span: Span) {
     let ctor_name = naming::ctor_of(class_name);
-    let Some(fid) = ctx.naming.functions_by_name.get(&ctor_name).copied() else {
+    let Some(fid) = ctx.naming.ids.functions_by_name.get(&ctor_name).copied() else {
         return;
     };
     let Some(func) = ctx.program.functions.get(fid.0 as usize) else {
@@ -183,7 +183,7 @@ pub fn struct_init(
     // emitted HIR index always matches the struct's declaration
     // order (not the write order). Unknown field names emit E0016
     // and keep lowering so later diagnostics still surface.
-    let layout = ctx.naming.field_layouts.get(&ty_id).cloned();
+    let layout = ctx.naming.sigs.field_layouts.get(&ty_id).cloned();
     let hir_fields = fields
         .iter()
         .map(|f| {
@@ -230,7 +230,7 @@ mod tests {
     fn new_emits_heap_alloc() {
         let mut ctx = SemaCtx::new();
         let point_id = TypeId::new(0);
-        ctx.naming.types_by_name.insert("Point".into(), point_id);
+        ctx.naming.ids.types_by_name.insert("Point".into(), point_id);
         let e = new_expr(&mut ctx, "Point", &[int(1), int(2)], sp());
         let HirExprKind::HeapAlloc(alloc) = e.kind else {
             panic!("expected HeapAlloc node");
@@ -261,8 +261,8 @@ mod tests {
 
     fn seed_point_layout(ctx: &mut SemaCtx) -> TypeId {
         let id = TypeId::new(0);
-        ctx.naming.types_by_name.insert("Point".into(), id);
-        ctx.naming.field_layouts.insert(
+        ctx.naming.ids.types_by_name.insert("Point".into(), id);
+        ctx.naming.sigs.field_layouts.insert(
             id,
             vec![
                 crate::hir_builder::ctx::FieldLayoutEntry {
@@ -341,7 +341,7 @@ mod tests {
     #[test]
     fn arena_allocate_carries_arena_id() {
         let mut ctx = SemaCtx::new();
-        ctx.naming.types_by_name.insert("Point".into(), TypeId::new(0));
+        ctx.naming.ids.types_by_name.insert("Point".into(), TypeId::new(0));
         let e = arena_allocate(&mut ctx, "Point", &[int(1)], sp());
         assert!(matches!(e.kind, HirExprKind::ArenaAlloc { .. }));
         assert!(ctx.errors.is_empty());

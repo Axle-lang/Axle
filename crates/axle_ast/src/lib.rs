@@ -12,7 +12,8 @@ pub mod types;
 pub mod visitor;
 
 // Re-export commonly used types
-pub use axle_common::{NodeId, Span};
+pub use axle_common::NodeId;
+pub use axle_diagnostics::Span;
 // Single source of truth: axle_lexer defines tokens, axle_ast re-exports them
 pub use axle_lexer::{tokenize, tokenize_with_source, LexError, SpannedToken, Token};
 pub use declaration::{

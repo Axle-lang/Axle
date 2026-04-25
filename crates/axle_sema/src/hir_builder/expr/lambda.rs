@@ -16,7 +16,7 @@ use super::super::stmt::block;
 use super::super::types::resolve_type;
 use super::convert_expression;
 use axle_ast::expression::{LambdaBody, LambdaParam};
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{
     FunctionSig, HirBlock, HirExpr, HirExprKind, HirLambda, HirParameter, HirType, LambdaId,
 };

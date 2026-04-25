@@ -89,11 +89,15 @@ impl Parser {
         // Axle enforces a 4 GiB file size limit via Span using u32.
         let expr_offset_u32 = u32::try_from(expr_offset).unwrap_or(u32::MAX);
         let base_offset = string_start
-            .start
+            .start()
             .saturating_add(1)
             .saturating_add(expr_offset_u32);
-        err.span.start = err.span.start.saturating_add(base_offset);
-        err.span.end = err.span.end.saturating_add(base_offset);
+        let primary = err.span.primary();
+        err.span = Span::with_source(
+            primary.source,
+            primary.start.saturating_add(base_offset),
+            primary.end.saturating_add(base_offset),
+        );
         err
     }
 

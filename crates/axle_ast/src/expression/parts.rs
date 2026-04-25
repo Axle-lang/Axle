@@ -4,7 +4,7 @@
 //! - [`StringPart`] is used by `ExpressionKind::StringInterpolation`.
 
 use super::Expression;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
 pub struct FieldInit {

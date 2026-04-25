@@ -13,7 +13,7 @@ use axle_ast::declaration::{
     UseDecl, VariableDecl,
 };
 use axle_ast::{Declaration, DeclarationKind, Program};
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 /// Visitor interface consumed by [`walk_declarations`]. Each method
 /// handles one `DeclarationKind` variant; defaults are no-ops so a

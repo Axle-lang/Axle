@@ -12,7 +12,7 @@ use super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType};
 
 pub fn array_init(ctx: &mut SemaCtx, elements: &[AstExpression], span: Span) -> HirExpr {

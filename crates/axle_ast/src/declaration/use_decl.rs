@@ -16,7 +16,7 @@
 //! use std::{io::{println, eprintln}};       // Nested groups
 //! ```
 
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 /// A single path segment — one identifier between `::` separators.
 #[derive(Debug, Clone)]

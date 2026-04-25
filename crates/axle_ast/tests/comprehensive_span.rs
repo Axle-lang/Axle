@@ -8,8 +8,8 @@ use axle_ast::*;
 #[test]
 fn test_span_creation() {
     let span = Span::new(0, 10);
-    assert_eq!(span.start, 0);
-    assert_eq!(span.end, 10);
+    assert_eq!(span.start(), 0);
+    assert_eq!(span.end(), 10);
 }
 
 #[test]
@@ -23,8 +23,8 @@ fn test_span_merge_adjacent() {
     let span1 = Span::new(0, 5);
     let span2 = Span::new(5, 10);
     let merged = span1.merge(span2);
-    assert_eq!(merged.start, 0);
-    assert_eq!(merged.end, 10);
+    assert_eq!(merged.start(), 0);
+    assert_eq!(merged.end(), 10);
 }
 
 #[test]
@@ -32,8 +32,8 @@ fn test_span_merge_overlapping() {
     let span1 = Span::new(0, 10);
     let span2 = Span::new(5, 15);
     let merged = span1.merge(span2);
-    assert_eq!(merged.start, 0);
-    assert_eq!(merged.end, 15);
+    assert_eq!(merged.start(), 0);
+    assert_eq!(merged.end(), 15);
 }
 
 #[test]
@@ -41,8 +41,8 @@ fn test_span_merge_non_adjacent() {
     let span1 = Span::new(0, 5);
     let span2 = Span::new(10, 15);
     let merged = span1.merge(span2);
-    assert_eq!(merged.start, 0);
-    assert_eq!(merged.end, 15);
+    assert_eq!(merged.start(), 0);
+    assert_eq!(merged.end(), 15);
 }
 
 #[test]

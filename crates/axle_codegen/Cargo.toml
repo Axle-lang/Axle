@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 axle_common = { path = "../axle_common" }
+axle_diagnostics = { path = "../axle_diagnostics" }
 axle_ast = { path = "../axle_ast" }
 axle_hir = { path = "../axle_hir" }
 inkwell.workspace = true

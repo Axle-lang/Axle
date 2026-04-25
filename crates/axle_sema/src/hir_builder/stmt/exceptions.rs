@@ -15,7 +15,7 @@ use super::block;
 use crate::error::SemanticError;
 use axle_ast::statement::{Block as AstBlock, CatchClause, ResourceDecl};
 use axle_ast::Expression as AstExpression;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirCatchClause, HirResourceDecl, HirStmt, HirStmtKind, HirType};
 
 pub fn throw(ctx: &mut SemaCtx, value: &AstExpression, span: Span) -> HirStmt {

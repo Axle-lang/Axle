@@ -25,7 +25,7 @@ use super::types::resolve_type;
 use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::OwnershipKind;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, HirFunction, HirParameter, HirType, TypeId};
 
 /// Builder for [`HirFunction`]. Construct one, chain setters for the

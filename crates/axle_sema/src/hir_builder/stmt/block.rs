@@ -64,7 +64,8 @@ mod tests {
     use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::statement::{Statement, StatementKind};
-    use axle_common::{NodeId, Span};
+    use axle_common::NodeId;
+    use axle_diagnostics::Span;
 
     fn sp() -> Span {
         Span::new(0, 1)

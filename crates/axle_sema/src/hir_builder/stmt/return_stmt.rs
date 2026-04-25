@@ -9,7 +9,7 @@
 use super::super::ctx::SemaCtx;
 use super::super::expr;
 use axle_ast::Expression as AstExpression;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirStmt, HirStmtKind};
 
 pub fn check(ctx: &mut SemaCtx, value: Option<&AstExpression>, span: Span) -> HirStmt {

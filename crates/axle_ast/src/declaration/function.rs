@@ -3,7 +3,7 @@
 use super::variable::OwnershipKind;
 use crate::statement::Block;
 use crate::types::AxleType;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
 pub struct FunctionDecl {

@@ -21,7 +21,7 @@ use super::scope::{Symbol, SymbolKind};
 use super::types::resolve_type;
 use axle_ast::declaration::{ConstructorDecl, FunctionDecl as AstFunctionDecl, Parameter};
 use axle_ast::statement::Block as AstBlock;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirParameter, HirType, TypeId};
 
 /// Bundles the class-specific inputs to `convert_method` so the

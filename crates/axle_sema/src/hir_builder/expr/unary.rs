@@ -15,7 +15,7 @@ use super::super::ctx::SemaCtx;
 use crate::error::SemanticError;
 use axle_ast::expression::UnaryOp as AstUnaryOp;
 use axle_ast::Expression as AstExpression;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType, HirUnaryExpr, UnaryOp};
 
 pub fn check(

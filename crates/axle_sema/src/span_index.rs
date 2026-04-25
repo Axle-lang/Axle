@@ -13,7 +13,7 @@
 //! in O(log n). Pair it with the node's stored span to check
 //! `end > cursor` and the lookup is complete.
 
-use axle_common::{SourceId, Span};
+use axle_diagnostics::{SourceId, Span};
 use axle_hir::{
     walk_hir_expr, walk_hir_program, walk_hir_stmt, HirExpr, HirNodeId, HirProgram, HirStmt,
     HirVisit,
@@ -109,15 +109,15 @@ struct Collector {
 
 impl Collector {
     fn record(&mut self, span: Span, node: HirNodeId) {
-        if span.source.is_anonymous() {
+        if span.source().is_anonymous() {
             return;
         }
         self.entries
-            .entry((span.source, span.start))
+            .entry((span.source(), span.start()))
             .or_default()
             .push(SpanEntry {
                 node,
-                end: span.end,
+                end: span.end(),
             });
     }
 }
@@ -138,7 +138,7 @@ impl HirVisit for Collector {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_common::Span;
+    use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, FunctionId};
 
     fn sp(src: SourceId, a: u32, b: u32) -> Span {

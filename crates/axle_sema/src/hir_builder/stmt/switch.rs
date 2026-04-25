@@ -11,7 +11,7 @@ use super::super::expr;
 use super::block;
 use axle_ast::statement::SwitchCase;
 use axle_ast::{statement::Block as AstBlock, Expression as AstExpression};
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirStmt, HirStmtKind, HirSwitchCase};
 
 pub fn check(

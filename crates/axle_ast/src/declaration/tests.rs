@@ -1,7 +1,7 @@
 use super::*;
 use crate::statement::Block;
 use crate::types::AxleType;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 #[test]
 fn test_declaration_creation() {

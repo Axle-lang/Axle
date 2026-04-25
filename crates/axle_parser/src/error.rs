@@ -33,7 +33,7 @@ impl fmt::Display for ParseError {
         write!(
             f,
             "Parse error at {}..{}: {}",
-            self.span.start, self.span.end, self.message
+            self.span.start(), self.span.end(), self.message
         )?;
         if let Some(hint) = &self.hint {
             write!(f, "\n  hint: {}", hint)?;
@@ -73,8 +73,8 @@ mod tests {
     fn test_parse_error_creation() {
         let error = ParseError::new("test error", Span::new(0, 10));
         assert_eq!(error.message, "test error");
-        assert_eq!(error.span.start, 0);
-        assert_eq!(error.span.end, 10);
+        assert_eq!(error.span.start(), 0);
+        assert_eq!(error.span.end(), 10);
         assert_eq!(error.hint, None);
     }
 

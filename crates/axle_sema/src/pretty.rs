@@ -1,0 +1,121 @@
+//! User-facing rendering of HIR types — extracted from
+//! [`crate::hir_builder::ctx::SemaCtx::pretty_type`] so the late-pass
+//! checkers (`flow`, `return_type`, …) can format diagnostics without
+//! holding a `&SemaCtx`. The function takes only the program-level
+//! type table.
+//!
+//! ★ KEY INVARIANT (vague 1, AXLE_REARCHITECTURE.md §2.6/F-15):
+//!   diagnostics never embed `format!("{:?}", ty)` output. Use this
+//!   helper or `SemaCtx::pretty_type` (which now wraps it).
+//!
+//! Recurses through pointer / collection wrappers so a
+//! `HeapOwned(User(TypeId(3)))` shows as `Point*` — exactly like the
+//! original `SemaCtx::pretty_type` body.
+//!
+//! `tools/check_no_debug_format_in_diag.sh` enforces zero `{:?}` on
+//! types in user-facing strings.
+
+use axle_hir::{HirType, HirTypeDef, TypeId};
+
+/// Pretty-print a [`HirType`] for user-facing diagnostics.
+pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
+    match ty {
+        HirType::I8 => "i8".into(),
+        HirType::I16 => "i16".into(),
+        HirType::I32 => "i32".into(),
+        HirType::I64 => "i64".into(),
+        HirType::F32 => "f32".into(),
+        HirType::F64 => "f64".into(),
+        HirType::Bool => "bool".into(),
+        HirType::Char => "char".into(),
+        HirType::String => "String".into(),
+        HirType::Unit => "void".into(),
+        HirType::Error => "<type error>".into(),
+        HirType::User(id) => pretty_type_id(types, *id),
+        HirType::HeapOwned(inner) => format!("{}*", pretty_type(types, inner)),
+        HirType::HeapShared(inner) => format!("shared<{}>", pretty_type(types, inner)),
+        HirType::Borrow(inner) => format!("&{}", pretty_type(types, inner)),
+        HirType::ArenaRef(inner, _) => format!("arena<{}>", pretty_type(types, inner)),
+        HirType::Nullable(inner) => format!("{}?", pretty_type(types, inner)),
+        HirType::Array { elem, .. } => format!("Array<{}>", pretty_type(types, elem)),
+        HirType::Tuple(elems) => {
+            let parts: Vec<String> = elems.iter().map(|t| pretty_type(types, t)).collect();
+            format!("({})", parts.join(", "))
+        }
+        HirType::Range(inner) => format!("Range<{}>", pretty_type(types, inner)),
+        HirType::Future(inner) => format!("Future<{}>", pretty_type(types, inner)),
+        HirType::AsyncFuture(inner) => format!("AsyncFuture<{}>", pretty_type(types, inner)),
+        HirType::Function(sig) => {
+            let params: Vec<String> = sig.params.iter().map(|t| pretty_type(types, t)).collect();
+            format!(
+                "fn({}) : {}",
+                params.join(", "),
+                pretty_type(types, &sig.return_type)
+            )
+        }
+    }
+}
+
+/// Render a [`TypeId`] for user-facing diagnostics: declared name
+/// if available, `TypeId(N)` fallback if the id hasn't been
+/// registered yet.
+pub fn pretty_type_id(types: &[(TypeId, HirTypeDef)], id: TypeId) -> String {
+    type_name(types, id)
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("TypeId({})", id.0))
+}
+
+/// Reverse-lookup the declared name of a user type out of the program
+/// type table. `None` if the id hasn't been registered yet.
+fn type_name(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<&str> {
+    let (_, def) = types.get(id.0 as usize)?;
+    Some(match def {
+        HirTypeDef::Struct { name, .. }
+        | HirTypeDef::Class { name, .. }
+        | HirTypeDef::Interface { name, .. }
+        | HirTypeDef::Enum { name, .. }
+        | HirTypeDef::Alias { name, .. } => name.as_str(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn primitives_have_canonical_names() {
+        assert_eq!(pretty_type(&[], &HirType::I32), "i32");
+        assert_eq!(pretty_type(&[], &HirType::Bool), "bool");
+        assert_eq!(pretty_type(&[], &HirType::Unit), "void");
+        assert_eq!(pretty_type(&[], &HirType::Error), "<type error>");
+    }
+
+    #[test]
+    fn heap_owned_renders_with_star() {
+        assert_eq!(
+            pretty_type(&[], &HirType::HeapOwned(Box::new(HirType::I32))),
+            "i32*"
+        );
+    }
+
+    #[test]
+    fn user_type_renders_declared_name() {
+        let types = vec![(
+            TypeId::new(0),
+            HirTypeDef::Struct {
+                name: "Point".into(),
+                fields: vec![],
+                implements: vec![],
+            },
+        )];
+        assert_eq!(pretty_type(&types, &HirType::User(TypeId::new(0))), "Point");
+    }
+
+    #[test]
+    fn unregistered_user_type_falls_back_to_typeid() {
+        assert_eq!(
+            pretty_type(&[], &HirType::User(TypeId::new(99))),
+            "TypeId(99)"
+        );
+    }
+}

@@ -1,5 +1,5 @@
 use crate::token::Token;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use logos::Logos;
 use std::fmt;
 
@@ -71,7 +71,7 @@ fn saturate_usize_to_u32(pos: usize) -> u32 {
 /// assert_eq!(tokens.last().unwrap().token, Token::Eof);
 /// ```
 pub fn tokenize(source: &str) -> Result<Vec<SpannedToken>, Vec<LexError>> {
-    tokenize_with_source(source, axle_common::SourceId::ANONYMOUS)
+    tokenize_with_source(source, axle_diagnostics::SourceId::ANONYMOUS)
 }
 
 /// Tokenize `source`, tagging every emitted span with `source_id`.
@@ -82,7 +82,7 @@ pub fn tokenize(source: &str) -> Result<Vec<SpannedToken>, Vec<LexError>> {
 /// [`SourceId::ANONYMOUS`].
 pub fn tokenize_with_source(
     source: &str,
-    source_id: axle_common::SourceId,
+    source_id: axle_diagnostics::SourceId,
 ) -> Result<Vec<SpannedToken>, Vec<LexError>> {
     let mut lexer = Token::lexer(source);
     let mut tokens = Vec::new();
@@ -138,7 +138,7 @@ fn fixup_notis_glued_to_identifier(tokens: &mut Vec<SpannedToken>, source: &str)
             i += 1;
             continue;
         }
-        let notis_end = tokens[i].span.end as usize;
+        let notis_end = tokens[i].span.end() as usize;
         let glued = bytes
             .get(notis_end)
             .is_some_and(|&b| b == b'_' || b.is_ascii_alphanumeric());
@@ -146,8 +146,8 @@ fn fixup_notis_glued_to_identifier(tokens: &mut Vec<SpannedToken>, source: &str)
             i += 1;
             continue;
         }
-        let notis_start = tokens[i].span.start;
-        let bang_span = Span::with_source(tokens[i].span.source, notis_start, notis_start + 1);
+        let notis_start = tokens[i].span.start();
+        let bang_span = Span::with_source(tokens[i].span.source(), notis_start, notis_start + 1);
         // The next token (if any) is the identifier logos lexed starting just
         // after `!is`. Re-stitch it with the leading "is" so the source surface
         // round-trips.
@@ -156,10 +156,10 @@ fn fixup_notis_glued_to_identifier(tokens: &mut Vec<SpannedToken>, source: &str)
             Some(SpannedToken {
                 token: Token::Identifier(name),
                 span: ident_span,
-            }) if ident_span.start as usize == notis_end => {
+            }) if ident_span.start() as usize == notis_end => {
                 let stitched_name = format!("is{}", name);
                 let stitched_span =
-                    Span::with_source(ident_span.source, notis_start + 1, ident_span.end);
+                    Span::with_source(ident_span.source(), notis_start + 1, ident_span.end());
                 tokens[i] = SpannedToken::new(Token::Not, bang_span);
                 tokens[i + 1] =
                     SpannedToken::new(Token::Identifier(stitched_name), stitched_span);
@@ -172,9 +172,9 @@ fn fixup_notis_glued_to_identifier(tokens: &mut Vec<SpannedToken>, source: &str)
                 // `!is.foo`). The downstream `is` literal is recovered by
                 // re-injecting an `Is` token at the right span.
                 let is_span = Span::with_source(
-                    tokens[i].span.source,
+                    tokens[i].span.source(),
                     notis_start + 1,
-                    tokens[i].span.end,
+                    tokens[i].span.end(),
                 );
                 tokens[i] = SpannedToken::new(Token::Not, bang_span);
                 tokens.insert(i + 1, SpannedToken::new(Token::Is, is_span));
@@ -332,10 +332,10 @@ mod tests {
         let source = "!is_prime";
         let tokens = tokenize(source).expect("lex");
         assert_eq!(tokens[0].token, Token::Not);
-        assert_eq!(tokens[0].span.start, 0);
-        assert_eq!(tokens[0].span.end, 1);
+        assert_eq!(tokens[0].span.start(), 0);
+        assert_eq!(tokens[0].span.end(), 1);
         assert_eq!(tokens[1].token, Token::Identifier("is_prime".into()));
-        assert_eq!(tokens[1].span.start, 1);
-        assert_eq!(tokens[1].span.end, source.len() as u32);
+        assert_eq!(tokens[1].span.start(), 1);
+        assert_eq!(tokens[1].span.end(), source.len() as u32);
     }
 }

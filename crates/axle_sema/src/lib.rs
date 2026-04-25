@@ -8,6 +8,7 @@
 pub mod assignability;
 pub mod error;
 pub mod hir_builder;
+pub mod pretty;
 pub mod span_index;
 
 #[cfg(test)]

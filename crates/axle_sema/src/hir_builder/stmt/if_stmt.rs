@@ -9,7 +9,7 @@ use super::super::expr;
 use super::{block, convert_statement};
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirIfStmt, HirStmt, HirStmtKind};
 
 pub fn check(

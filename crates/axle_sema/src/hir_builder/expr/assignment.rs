@@ -16,7 +16,7 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, BitOp, HirAssignExpr, HirBitBinary, HirCompoundExpr, HirExpr, HirExprKind,
     HirIncDecExpr, HirLValue, HirType, IncDecOp,
@@ -130,7 +130,7 @@ fn classify_bit(op: &AstBinaryOp) -> Option<BitOp> {
 ///   fall back to `HirType::Unit` (an upstream error path dropped
 ///   the binding; caller already emitted a diagnostic).
 /// * `Field { origin, index, .. }` — indexed into
-///   `naming.field_layouts[origin]`.
+///   `naming.sigs.field_layouts[origin]`.
 /// * `Index { receiver, .. }` — element type of `receiver.ty`
 ///   (peeling `HeapOwned` / `HeapShared` / `Borrow` / `Array` / `ArenaRef`
 ///   wrappers to find the element).
@@ -142,6 +142,7 @@ pub(crate) fn lvalue_type(ctx: &SemaCtx, lv: &HirLValue) -> HirType {
         HirLValue::Param(id) => ctx.scope.type_of_param(*id).unwrap_or(HirType::Unit),
         HirLValue::Field { origin, index, .. } => ctx
             .naming
+            .sigs
             .field_layouts
             .get(origin)
             .and_then(|layout| layout.get(*index as usize))

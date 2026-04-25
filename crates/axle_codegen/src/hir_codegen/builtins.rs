@@ -251,7 +251,7 @@ fn system_signature<'ctx, 'hir>(
 mod tests {
     use super::super::compile_hir_to_module;
     use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
-    use axle_common::Span;
+    use axle_diagnostics::Span;
     use axle_hir::{
         BuiltinId, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction,
         HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,

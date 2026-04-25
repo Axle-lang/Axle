@@ -29,7 +29,8 @@ mod tests {
         use axle_ast::expression::{Expression, ExpressionKind};
         use axle_ast::statement::{Block, Statement, StatementKind};
         use axle_ast::types::AxleType;
-        use axle_common::{NodeId, Span};
+        use axle_common::NodeId;
+        use axle_diagnostics::Span;
 
         let sp = || Span::new(0, 1);
         let body = Block::new(
@@ -70,7 +71,7 @@ mod tests {
     /// returns LLVM bitcode bytes.
     #[test]
     fn compile_hir_to_bitcode_emits_bitcode_magic() {
-        use axle_common::Span;
+        use axle_diagnostics::Span;
         use axle_hir::{
             FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
             HirStmt, HirStmtKind, HirType,
@@ -118,7 +119,7 @@ mod tests {
     /// into one.
     #[test]
     fn merge_bitcodes_folds_multiple_blobs() {
-        use axle_common::Span;
+        use axle_diagnostics::Span;
         use axle_hir::{
             FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
             HirStmt, HirStmtKind, HirType,
@@ -172,7 +173,7 @@ mod tests {
     /// the emitted IR (regression: previously defaulted to host).
     #[test]
     fn with_target_sets_llvm_triple_on_emitted_ir() {
-        use axle_common::Span;
+        use axle_diagnostics::Span;
         use axle_hir::{
             FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
             HirStmt, HirStmtKind, HirType,
@@ -222,7 +223,7 @@ mod tests {
     /// bitcode.
     #[test]
     fn link_with_stdlib_merges_two_modules() {
-        use axle_common::Span;
+        use axle_diagnostics::Span;
         use axle_hir::{
             FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
             HirStmt, HirStmtKind, HirType,

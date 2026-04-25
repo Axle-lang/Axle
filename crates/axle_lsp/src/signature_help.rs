@@ -38,7 +38,7 @@ struct CallHit {
 
 fn find_enclosing_call(
     hir: &HirProgram,
-    source: axle_common::SourceId,
+    source: axle_diagnostics::SourceId,
     offset: u32,
 ) -> Option<CallHit> {
     let mut finder = CallFinder {
@@ -51,26 +51,26 @@ fn find_enclosing_call(
 }
 
 struct CallFinder {
-    source: axle_common::SourceId,
+    source: axle_diagnostics::SourceId,
     offset: u32,
     best: Option<CallHit>,
 }
 
 impl HirVisit for CallFinder {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if expr.span.source == self.source
-            && expr.span.start <= self.offset
-            && self.offset < expr.span.end
+        if expr.span.source() == self.source
+            && expr.span.start() <= self.offset
+            && self.offset < expr.span.end()
         {
             if let HirExprKind::Call(call) = &expr.kind {
-                let length = expr.span.end - expr.span.start;
+                let length = expr.span.end() - expr.span.start();
                 match &self.best {
                     Some(b) if (b.end - b.start) <= length => {}
                     _ => {
                         self.best = Some(CallHit {
                             call: call.clone(),
-                            start: expr.span.start,
-                            end: expr.span.end,
+                            start: expr.span.start(),
+                            end: expr.span.end(),
                         });
                     }
                 }

@@ -8,7 +8,7 @@
 use super::super::ctx::SemaCtx;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType};
 
 pub fn equality(

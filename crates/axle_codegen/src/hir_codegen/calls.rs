@@ -68,7 +68,7 @@ fn lower_llvm_call<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use super::super::compile_hir_to_module;
-    use axle_common::Span;
+    use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, HirType,

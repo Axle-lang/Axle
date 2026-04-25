@@ -9,7 +9,7 @@ use crate::expr::HirExpr;
 use crate::ids::LocalId;
 use crate::ty::HirType;
 use axle_ast::Mutability;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 /// A sequence of statements — the body of a function, block
 /// expression, `if`-branch, loop body, etc.

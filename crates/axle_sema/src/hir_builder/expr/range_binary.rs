@@ -5,7 +5,7 @@
 //! two.
 
 use super::super::ctx::SemaCtx;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirRangeBinary, HirType};
 
 pub fn check(

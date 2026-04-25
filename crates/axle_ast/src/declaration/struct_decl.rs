@@ -5,7 +5,7 @@ use super::function::FunctionDecl;
 use super::variable::Mutability;
 use super::{GenericParam, Visibility};
 use crate::types::AxleType;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
 pub struct StructDecl {

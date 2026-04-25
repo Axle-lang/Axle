@@ -8,6 +8,7 @@
 
 use crate::assignability::{is_assignable_with_class_base, walk_class_base, AssignContext};
 use crate::error::SemanticError;
+use crate::pretty::pretty_type;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
 
@@ -46,8 +47,8 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
             );
             if !ok {
                 self.errors.push(SemanticError::return_expr_type_mismatch(
-                    &format!("{:?}", self.expected),
-                    &format!("{:?}", e.ty),
+                    &pretty_type(self.types, self.expected),
+                    &pretty_type(self.types, &e.ty),
                     e.span,
                 ));
             }

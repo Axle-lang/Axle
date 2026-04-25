@@ -9,7 +9,7 @@
 use super::super::ctx::SemaCtx;
 use crate::assignability::promote_numeric;
 use crate::error::SemanticError;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType};
 
 pub fn check(

@@ -36,20 +36,20 @@ pub struct MethodEntry {
     pub function: FunctionId,
 }
 
-/// Program-wide naming / layout tables. Splitting them out of
-/// `SemaCtx` keeps the top-level struct focused on per-function
-/// state (scope, current_locals, id counters) while name-resolution
-/// / shape lookups share one home.
+/// Phase-1 output: maps every top-level *name* to its identifier.
+///
+/// Filled exactly once by `passes::preregister_ids` and treated as
+/// read-only afterwards. Vague 2.1 of the rearchitecture splits
+/// what was a flat `NamingCache` into [`IdTable`] (this struct) and
+/// [`SignatureTable`] so phase-2 / phase-3 passes can express
+/// "I read names" vs "I read signatures" in their type signatures.
+///
+/// The four maps answer: "does this name exist, and what id does it
+/// resolve to?". They never grow once the pre-pass returns.
 #[derive(Default)]
-pub struct NamingCache {
-    // ── Name → id resolution (pre-pass populates; read throughout) ──────
-    //
-    // The four fields below answer "does this name exist, and what id
-    // does it resolve to?" Filled by `passes::preregister_ids` before
-    // any body walk and treated as read-only afterwards.
-
-    /// Top-level type name → `TypeId`. Populated by the pre-pass
-    /// in `build_hir` so declaration order no longer matters.
+pub struct IdTable {
+    /// Top-level type name → `TypeId`. Populated by the pre-pass in
+    /// `build_hir` so declaration order no longer matters.
     pub types_by_name: HashMap<String, TypeId>,
     /// Top-level function name → `FunctionId`. Same pre-pass as
     /// `types_by_name`.
@@ -67,16 +67,19 @@ pub struct NamingCache {
     /// Identifier resolution in nested scopes reads this map to emit
     /// `HirExprKind::Global(id)`. Value: `(GlobalId, declared_ty)`.
     pub globals_by_name: HashMap<String, (axle_hir::GlobalId, HirType)>,
+}
 
-    // ── Semantic shape tables (grow during lowering; consumed by type
-    //    and call checking) ─────────────────────────────────────────────
-    //
-    // The five fields below answer "what is the shape of this entity?" —
-    // field layouts, method tables, return types, etc. They're populated
-    // incrementally as `passes::lower_declarations` walks each
-    // declaration, and consumed by the expression-level type checks in
-    // `hir_builder/expr/`.
-
+/// Phase-2 output: shape information for every type and function
+/// reachable in the program.
+///
+/// Filled incrementally as `passes::lower_declarations` walks each
+/// declaration, and consumed by the expression-level type checks in
+/// `hir_builder/expr/`. Vague 2 of the rearchitecture aims to flip
+/// this to a "filled before any body lower" model so forward
+/// references resolve through the table even when the declaration
+/// order is reversed (cf. `AXLE_REARCHITECTURE.md` §2.3 / P-08).
+#[derive(Default)]
+pub struct SignatureTable {
     /// Field layout for every struct / class TypeId. The entry's
     /// position in the Vec is its HIR `Field.index`.
     pub field_layouts: HashMap<TypeId, Vec<FieldLayoutEntry>>,
@@ -106,6 +109,17 @@ pub struct NamingCache {
     /// `helper` is declared later in the file) without waiting for
     /// the body walk to populate `program.functions[fid]`.
     pub fn_return_types: HashMap<FunctionId, HirType>,
+}
+
+/// Façade combining [`IdTable`] (phase 1) and [`SignatureTable`]
+/// (phase 2) — kept temporarily so the existing 78 call sites that
+/// reach `ctx.naming.<field>` continue to compile while vague 2
+/// finishes splitting the contexts. New code should consume
+/// `&IdTable` or `&SignatureTable` directly.
+#[derive(Default)]
+pub struct NamingCache {
+    pub ids: IdTable,
+    pub sigs: SignatureTable,
 }
 
 /// Opaque snapshot of the per-function fields of [`SemaCtx`]. Captured
@@ -307,19 +321,19 @@ impl SemaCtx {
 
     /// Allocate a fresh [`HirNodeId`] and wrap `(kind, ty, span)` into
     /// a [`HirExpr`].
-    pub fn make_expr(&mut self, span: axle_common::Span, ty: HirType, kind: HirExprKind) -> HirExpr {
+    pub fn make_expr(&mut self, span: axle_diagnostics::Span, ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(self.alloc_hir_node_id(), span, ty, kind)
     }
 
     /// Allocate a fresh [`HirNodeId`] and produce an `HirExpr::Error`
     /// placeholder — used when an expression cannot be lowered
     /// (undefined type, missing symbol, …).
-    pub fn make_error(&mut self, span: axle_common::Span, ty: HirType) -> HirExpr {
+    pub fn make_error(&mut self, span: axle_diagnostics::Span, ty: HirType) -> HirExpr {
         HirExpr::error(self.alloc_hir_node_id(), span, ty)
     }
 
     /// Wrap a `HirStmtKind` with a span into a `HirStmt`.
-    pub fn make_stmt(&self, span: axle_common::Span, kind: HirStmtKind) -> HirStmt {
+    pub fn make_stmt(&self, span: axle_diagnostics::Span, kind: HirStmtKind) -> HirStmt {
         HirStmt::new(kind, span)
     }
 
@@ -332,9 +346,9 @@ impl SemaCtx {
     pub fn lookup_type_or_err(
         &mut self,
         name: &str,
-        span: axle_common::Span,
+        span: axle_diagnostics::Span,
     ) -> Option<TypeId> {
-        match self.naming.types_by_name.get(name).copied() {
+        match self.naming.ids.types_by_name.get(name).copied() {
             Some(id) => Some(id),
             None => {
                 self.err(SemanticError::undefined_type(name, span));
@@ -360,9 +374,9 @@ impl SemaCtx {
     pub fn lookup_function_or_err(
         &mut self,
         name: &str,
-        span: axle_common::Span,
+        span: axle_diagnostics::Span,
     ) -> Option<axle_hir::FunctionId> {
-        match self.naming.functions_by_name.get(name).copied() {
+        match self.naming.ids.functions_by_name.get(name).copied() {
             Some(id) => Some(id),
             None => {
                 self.err(SemanticError::undefined_variable(name, span));
@@ -398,48 +412,13 @@ impl SemaCtx {
     /// Pretty-print a [`HirType`] for user-facing diagnostics.
     /// Recurses through pointer / collection wrappers so a
     /// `HeapOwned(User(TypeId(3)))` shows as `Point*`.
+    ///
+    /// Thin wrapper around [`crate::pretty::pretty_type`] — the
+    /// canonical implementation lives there so late-pass checkers
+    /// (`flow`, `return_type`, …) can format diagnostics without
+    /// holding a `&SemaCtx`.
     pub fn pretty_type(&self, ty: &axle_hir::HirType) -> String {
-        use axle_hir::HirType as T;
-        match ty {
-            T::I8 => "i8".into(),
-            T::I16 => "i16".into(),
-            T::I32 => "i32".into(),
-            T::I64 => "i64".into(),
-            T::F32 => "f32".into(),
-            T::F64 => "f64".into(),
-            T::Bool => "bool".into(),
-            T::Char => "char".into(),
-            T::String => "String".into(),
-            T::Unit => "void".into(),
-            T::Error => "<type error>".into(),
-            T::User(id) => self.pretty_type_id(*id),
-            T::HeapOwned(inner) => format!("{}*", self.pretty_type(inner)),
-            T::HeapShared(inner) => format!("shared<{}>", self.pretty_type(inner)),
-            T::Borrow(inner) => format!("&{}", self.pretty_type(inner)),
-            T::ArenaRef(inner, _) => format!("arena<{}>", self.pretty_type(inner)),
-            T::Nullable(inner) => format!("{}?", self.pretty_type(inner)),
-            T::Array { elem, .. } => format!("Array<{}>", self.pretty_type(elem)),
-            T::Tuple(elems) => {
-                let parts: Vec<String> =
-                    elems.iter().map(|t| self.pretty_type(t)).collect();
-                format!("({})", parts.join(", "))
-            }
-            T::Range(inner) => format!("Range<{}>", self.pretty_type(inner)),
-            T::Future(inner) => format!("Future<{}>", self.pretty_type(inner)),
-            T::AsyncFuture(inner) => format!("AsyncFuture<{}>", self.pretty_type(inner)),
-            T::Function(sig) => {
-                let params: Vec<String> = sig
-                    .params
-                    .iter()
-                    .map(|t| self.pretty_type(t))
-                    .collect();
-                format!(
-                    "fn({}) : {}",
-                    params.join(", "),
-                    self.pretty_type(&sig.return_type)
-                )
-            }
-        }
+        crate::pretty::pretty_type(&self.program.types, ty)
     }
 
     /// Drain the per-function `current_locals` buffer. Called at the

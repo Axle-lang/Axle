@@ -19,7 +19,7 @@ use crate::error::SemanticError;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::types::AxleType;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
 pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {

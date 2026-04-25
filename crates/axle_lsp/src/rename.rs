@@ -102,7 +102,7 @@ fn identifier_at_node(
     _hir: &HirProgram,
     _node: HirNodeId,
     _rope: &ropey::Rope,
-) -> Option<(axle_common::Span, String)> {
+) -> Option<(axle_diagnostics::Span, String)> {
     // The HIR's classification doesn't store the raw identifier
     // string — we'd recover it by slicing the rope at the cursor's
     // word boundary. For L.P1 we keep the implementation simple and
@@ -137,7 +137,7 @@ fn refuse_if_synthetic(hir: &HirProgram, target: RefTarget) -> Result<(), Error>
                 "Cannot rename compiler-synthesised functions (constructors / destructors).",
             ));
         }
-        if f.span.source.is_anonymous() {
+        if f.span.source().is_anonymous() {
             return Err(invalid_params(
                 "Cannot rename a function that has no source location.",
             ));

@@ -13,12 +13,13 @@
 //!    `HirFunction` / `HirTypeDef` body, overwriting the placeholders
 //!    at the ids reserved in pass 1.
 
-use super::ctx::SemaCtx;
+use super::ctx::{IdTable, SemaCtx};
 use super::{declaration_visitor, function, type_def, types};
 use crate::error::SemanticError;
 use axle_ast::{declaration::ClassMember, Program};
-use axle_common::Span;
-use axle_hir::{naming, FunctionId, HirTypeDef, TypeId};
+use axle_diagnostics::Span;
+use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::{naming, FunctionId, HirProgram, HirTypeDef, TypeId};
 
 // ── Pass entry points (pub(super) — called from `build_with_ctx`) ─────────
 
@@ -57,22 +58,51 @@ pub(super) fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
 }
 
 // ── Private helpers shared across passes ──────────────────────────────────
+//
+// Vague 2.3 of the rearchitecture (cf. `AXLE_REARCHITECTURE.md` §3.3 / F-02)
+// narrowed these helpers to take only the slices of state they actually
+// touch — `&mut IdTable` for the name maps, `&mut Vec<SemanticError>`
+// for the diagnostic sink, `&mut HirProgram` for the type table — instead
+// of the whole `&mut SemaCtx`. Moving them off the god object surfaces
+// the real dependencies in their signatures and lets future phases
+// (vague 5 codegen, vague 6 layer enforcement) compose against
+// `IdTable` / `SignatureTable` without dragging the rest of `SemaCtx`.
 
-fn reg_fn(ctx: &mut SemaCtx, key: String, id: FunctionId, span: Span) {
-    if ctx.naming.functions_by_name.insert(key.clone(), id).is_some() {
-        ctx.err(SemanticError::duplicate_declaration(&key, span));
+/// Insert a fresh `(name → FunctionId)` mapping. Records `E0003` if
+/// the name was already registered.
+fn reg_fn(
+    ids: &mut IdTable,
+    errors: &mut Vec<SemanticError>,
+    key: String,
+    id: FunctionId,
+    span: Span,
+) {
+    if ids.functions_by_name.insert(key.clone(), id).is_some() {
+        errors.push(SemanticError::duplicate_declaration(&key, span));
     }
 }
 
-fn reg_type(ctx: &mut SemaCtx, name: String, id: TypeId, span: Span) {
-    if ctx.naming.types_by_name.insert(name.clone(), id).is_some() {
-        ctx.err(SemanticError::duplicate_declaration(&name, span));
+/// Insert a fresh `(name → TypeId)` mapping. Records `E0003` on
+/// duplicate.
+fn reg_type(
+    ids: &mut IdTable,
+    errors: &mut Vec<SemanticError>,
+    name: String,
+    id: TypeId,
+    span: Span,
+) {
+    if ids.types_by_name.insert(name.clone(), id).is_some() {
+        errors.push(SemanticError::duplicate_declaration(&name, span));
     }
 }
 
-fn push_type(ctx: &mut SemaCtx, def: HirTypeDef) {
-    let expected_id = TypeId::new(ctx.program.types.len() as u32);
-    ctx.program.types.push((expected_id, def));
+/// Push a `HirTypeDef` to `program.types`, allocating its `TypeId`
+/// from the current vector length. Lower-pass uses this to commit
+/// the resolved type definition once a struct / class / interface /
+/// enum / alias has been walked.
+fn push_type(program: &mut HirProgram, def: HirTypeDef) {
+    let expected_id = TypeId::new(program.types.len() as u32);
+    program.types.push((expected_id, def));
 }
 
 /// Register an `(alias_in_scope, original_name)` pair produced by
@@ -82,28 +112,32 @@ fn push_type(ctx: &mut SemaCtx, def: HirTypeDef) {
 /// what asked for them); duplicates of the same original are
 /// silently deduped; anything else with a conflicting alias is
 /// `E0004`.
-fn register_import_binding(ctx: &mut SemaCtx, alias: &str, orig: &str, span: Span) {
-    let stdlib = &ctx.stdlib_meta;
+fn register_import_binding(
+    ids: &mut IdTable,
+    stdlib: &StdlibMetadata,
+    errors: &mut Vec<SemanticError>,
+    alias: &str,
+    orig: &str,
+    span: Span,
+) {
     let is_stdlib_synth = stdlib.find_class_any_module(orig).is_some()
         || stdlib
             .modules
             .iter()
             .any(|m| m.hir.functions.iter().any(|f| f.name == orig));
     if !is_stdlib_synth
-        && (ctx.naming.functions_by_name.contains_key(alias)
-            || ctx.naming.types_by_name.contains_key(alias))
+        && (ids.functions_by_name.contains_key(alias) || ids.types_by_name.contains_key(alias))
     {
-        ctx.err(SemanticError::duplicate_declaration(alias, span));
+        errors.push(SemanticError::duplicate_declaration(alias, span));
         return;
     }
-    if let Some(existing) = ctx.naming.imports_by_name.get(alias) {
+    if let Some(existing) = ids.imports_by_name.get(alias) {
         if existing != orig {
-            ctx.err(SemanticError::duplicate_declaration(alias, span));
+            errors.push(SemanticError::duplicate_declaration(alias, span));
         }
         return;
     }
-    ctx.naming
-        .imports_by_name
+    ids.imports_by_name
         .insert(alias.to_string(), orig.to_string());
 }
 
@@ -150,10 +184,13 @@ impl SignatureVisitor {
         ast_params: &[axle_ast::declaration::Parameter],
         span: Span,
     ) {
-        let Some(fid) = ctx.naming.functions_by_name.get(fn_name).copied() else {
+        let Some(fid) = ctx.naming.ids.functions_by_name.get(fn_name).copied() else {
             return;
         };
-        ctx.naming.fn_return_types.insert(fid, return_ty.clone());
+        ctx.naming
+            .sigs
+            .fn_return_types
+            .insert(fid, return_ty.clone());
 
         // Lower the AST params to HIR so the placeholder carries the
         // right arity for `check_call_signature`.
@@ -302,7 +339,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             ctx.err(SemanticError::prelude_name_reserved(&f.name, span));
         }
         let id = self.take_fn(ctx, &f.name, span);
-        reg_fn(ctx, f.name.clone(), id, span);
+        reg_fn(&mut ctx.naming.ids, &mut ctx.errors, f.name.clone(), id, span);
     }
 
     fn on_struct(
@@ -313,7 +350,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         span: Span,
     ) {
         let id = self.take_type();
-        reg_type(ctx, s.name.clone(), id, span);
+        reg_type(&mut ctx.naming.ids, &mut ctx.errors, s.name.clone(), id, span);
     }
 
     fn on_class(
@@ -324,23 +361,23 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         span: Span,
     ) {
         let id = self.take_type();
-        reg_type(ctx, c.name.clone(), id, span);
+        reg_type(&mut ctx.naming.ids, &mut ctx.errors, c.name.clone(), id, span);
         for m in &c.members {
             match m {
                 ClassMember::Method(meth) => {
                     let qualified = naming::qualify(&c.name, &meth.name);
                     let fid = self.take_fn(ctx, &qualified, span);
-                    reg_fn(ctx, qualified, fid, span);
+                    reg_fn(&mut ctx.naming.ids, &mut ctx.errors, qualified, fid, span);
                 }
                 ClassMember::Constructor(_) => {
                     let ctor = naming::ctor_of(&c.name);
                     let fid = self.take_fn(ctx, &ctor, span);
-                    reg_fn(ctx, ctor, fid, span);
+                    reg_fn(&mut ctx.naming.ids, &mut ctx.errors, ctor, fid, span);
                 }
                 ClassMember::Destructor(_) => {
                     let dtor = naming::dtor_of(&c.name);
                     let fid = self.take_fn(ctx, &dtor, span);
-                    reg_fn(ctx, dtor, fid, span);
+                    reg_fn(&mut ctx.naming.ids, &mut ctx.errors, dtor, fid, span);
                 }
                 ClassMember::Field(_) => {}
             }
@@ -355,7 +392,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         span: Span,
     ) {
         let id = self.take_type();
-        reg_type(ctx, i.name.clone(), id, span);
+        reg_type(&mut ctx.naming.ids, &mut ctx.errors, i.name.clone(), id, span);
     }
 
     fn on_enum(
@@ -366,7 +403,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         span: Span,
     ) {
         let id = self.take_type();
-        reg_type(ctx, e.name.clone(), id, span);
+        reg_type(&mut ctx.naming.ids, &mut ctx.errors, e.name.clone(), id, span);
     }
 
     fn on_type_alias(
@@ -377,7 +414,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         span: Span,
     ) {
         let id = self.take_type();
-        reg_type(ctx, a.name.clone(), id, span);
+        reg_type(&mut ctx.naming.ids, &mut ctx.errors, a.name.clone(), id, span);
     }
 
     fn on_impl_block(
@@ -390,7 +427,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         for m in &b.methods {
             let qualified = naming::qualify(&b.type_name, &m.name);
             let fid = self.take_fn(ctx, &qualified, span);
-            reg_fn(ctx, qualified, fid, span);
+            reg_fn(&mut ctx.naming.ids, &mut ctx.errors, qualified, fid, span);
         }
     }
 
@@ -404,7 +441,14 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         let mut bindings: Vec<(String, String)> = Vec::new();
         collect_use_bindings(&u.tree, &mut bindings);
         for (alias, orig) in bindings {
-            register_import_binding(ctx, &alias, &orig, span);
+            register_import_binding(
+                &mut ctx.naming.ids,
+                &ctx.stdlib_meta,
+                &mut ctx.errors,
+                &alias,
+                &orig,
+                span,
+            );
         }
     }
 
@@ -426,7 +470,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             ty: ty.clone(),
             span,
         });
-        ctx.naming.globals_by_name.insert(v.name.clone(), (id, ty));
+        ctx.naming.ids.globals_by_name.insert(v.name.clone(), (id, ty));
     }
 }
 
@@ -448,7 +492,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         // registration is a compiler-bug, not a user-facing one, but
         // we emit it as a diagnostic and skip the body instead of
         // panicking.
-        let Some(&reserved) = ctx.naming.functions_by_name.get(&f.name) else {
+        let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&f.name) else {
             ctx.err(SemanticError::pre_pass_missing(
                 &format!("top-level fn `{}`", f.name),
                 span,
@@ -466,7 +510,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         s: &axle_ast::declaration::StructDecl,
         span: Span,
     ) {
-        let Some(&id) = ctx.naming.types_by_name.get(&s.name) else {
+        let Some(&id) = ctx.naming.ids.types_by_name.get(&s.name) else {
             ctx.err(SemanticError::pre_pass_missing(
                 &format!("struct `{}`", s.name),
                 span,
@@ -474,7 +518,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
             return;
         };
         let def = type_def::struct_def(ctx, id, s, span);
-        push_type(ctx, def);
+        push_type(&mut ctx.program, def);
     }
 
     fn on_class(
@@ -484,7 +528,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         c: &axle_ast::declaration::ClassDecl,
         span: Span,
     ) {
-        let Some(&id) = ctx.naming.types_by_name.get(&c.name) else {
+        let Some(&id) = ctx.naming.ids.types_by_name.get(&c.name) else {
             ctx.err(SemanticError::pre_pass_missing(
                 &format!("class `{}`", c.name),
                 span,
@@ -492,12 +536,12 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
             return;
         };
         let def = type_def::class_def(ctx, id, c, span);
-        push_type(ctx, def);
+        push_type(&mut ctx.program, def);
         for m in &c.members {
             match m {
                 ClassMember::Method(fd) => {
                     let key = naming::qualify(&c.name, &fd.name);
-                    let Some(&reserved) = ctx.naming.functions_by_name.get(&key) else {
+                    let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
                         ctx.err(SemanticError::pre_pass_missing(
                             &format!("class method `{}`", key),
                             span,
@@ -517,7 +561,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
                 }
                 ClassMember::Constructor(ctor) => {
                     let key = naming::ctor_of(&c.name);
-                    let Some(&reserved) = ctx.naming.functions_by_name.get(&key) else {
+                    let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
                         ctx.err(SemanticError::pre_pass_missing(
                             &format!("constructor `{}`", key),
                             span,
@@ -529,7 +573,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
                 }
                 ClassMember::Destructor(body) => {
                     let key = naming::dtor_of(&c.name);
-                    let Some(&reserved) = ctx.naming.functions_by_name.get(&key) else {
+                    let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
                         ctx.err(SemanticError::pre_pass_missing(
                             &format!("destructor `{}`", key),
                             span,
@@ -551,10 +595,10 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         b: &axle_ast::declaration::ImplBlockDecl,
         span: Span,
     ) {
-        let class_type_id = ctx.naming.types_by_name.get(&b.type_name).copied();
+        let class_type_id = ctx.naming.ids.types_by_name.get(&b.type_name).copied();
         for m in &b.methods {
             let key = naming::qualify(&b.type_name, &m.name);
-            let Some(&reserved) = ctx.naming.functions_by_name.get(&key) else {
+            let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
                 ctx.err(SemanticError::pre_pass_missing(
                     &format!("impl-block method `{}`", key),
                     span,
@@ -578,11 +622,11 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         }
         // Also extend the method_table of the target type so method
         // calls on that class resolve correctly.
-        if let Some(type_id) = ctx.naming.types_by_name.get(&b.type_name).copied() {
-            let table = ctx.naming.method_tables.entry(type_id).or_default();
+        if let Some(type_id) = ctx.naming.ids.types_by_name.get(&b.type_name).copied() {
+            let table = ctx.naming.sigs.method_tables.entry(type_id).or_default();
             for m in &b.methods {
                 let key = naming::qualify(&b.type_name, &m.name);
-                let Some(fn_id) = ctx.naming.functions_by_name.get(&key).copied() else {
+                let Some(fn_id) = ctx.naming.ids.functions_by_name.get(&key).copied() else {
                     // Skip silently here — the diagnostic already
                     // fired in the loop above when we tried to
                     // convert the body. Adding a second error would
@@ -609,7 +653,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         span: Span,
     ) {
         let def = type_def::interface_def(ctx, i, span);
-        push_type(ctx, def);
+        push_type(&mut ctx.program, def);
     }
 
     fn on_enum(
@@ -620,7 +664,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         span: Span,
     ) {
         let def = type_def::enum_def(ctx, e, span);
-        push_type(ctx, def);
+        push_type(&mut ctx.program, def);
     }
 
     fn on_type_alias(
@@ -631,7 +675,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         span: Span,
     ) {
         let def = type_def::alias_def(ctx, a, span);
-        push_type(ctx, def);
+        push_type(&mut ctx.program, def);
     }
 }
 

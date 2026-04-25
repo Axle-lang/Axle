@@ -212,7 +212,7 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_common::Span;
+    use axle_diagnostics::Span;
     use axle_hir::{FunctionId, HirFunction, HirNodeId, HirProgram, HirStmt, HirType, TypeId};
 
     fn sp() -> Span {

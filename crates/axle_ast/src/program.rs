@@ -1,5 +1,5 @@
 use crate::declaration::Declaration;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 /// Root of the AST: a program is a list of top-level declarations.
 #[derive(Debug, Clone)]

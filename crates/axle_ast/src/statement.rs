@@ -2,7 +2,8 @@ use crate::declaration::{Declaration, VariableDecl};
 use crate::expression::Expression;
 use crate::pattern::ForPattern;
 use crate::types::AxleType;
-use axle_common::{NodeId, Span};
+use axle_common::NodeId;
+use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
 pub struct Block {

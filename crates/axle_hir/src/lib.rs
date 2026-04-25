@@ -84,7 +84,7 @@ pub use visitor::{
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_common::Span;
+    use axle_diagnostics::Span;
 
     /// End-to-end construction of a minimal `HirProgram`:
     /// `fn main() { 42 }` as pure HIR.

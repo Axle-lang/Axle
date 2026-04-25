@@ -18,7 +18,7 @@ use super::super::types::resolve_type;
 use super::convert_expression;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck};
 
 pub fn cast(
@@ -201,7 +201,7 @@ mod tests {
         let mut ctx = SemaCtx::new();
         // `type_check` requires a registered user type as the
         // target; primitive / unresolved targets produce `HirExpr::Error`.
-        ctx.naming.types_by_name
+        ctx.naming.ids.types_by_name
             .insert("Animal".into(), axle_hir::TypeId::new(0));
         let ty = AxleType::Named {
             name: "Animal".into(),
@@ -218,7 +218,7 @@ mod tests {
     #[test]
     fn type_check_not_has_negated_flag() {
         let mut ctx = SemaCtx::new();
-        ctx.naming.types_by_name
+        ctx.naming.ids.types_by_name
             .insert("Animal".into(), axle_hir::TypeId::new(0));
         let ty = AxleType::Named {
             name: "Animal".into(),

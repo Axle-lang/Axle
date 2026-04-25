@@ -1,18 +1,19 @@
 //! Source-file identity, byte offsets, and source maps.
 //!
-//! Per-file [`SourceId`]s are carried on every [`Span`], replacing
-//! the fragile global-offset remapping used by the retired
-//! `span_shift.rs`.
+//! Per-file [`SourceId`]s are carried on every [`crate::Span`].
+//! Moved here from `axle_common::source` in vague 1 of the
+//! rearchitecture so the diagnostics renderer is colocated with
+//! the position machinery; `axle_common::source` re-exports this
+//! module for back-compat.
 
+use crate::Span;
 use std::path::PathBuf;
 
 /// Identifier for a source file in a [`SourceMap`].
 ///
 /// A compilation unit may pull in multiple source files (main + imports);
 /// each gets its own `SourceId`. The parser attaches the correct
-/// `SourceId` to every [`Span`] it emits, which removes the need to
-/// shift byte offsets when merging an imported module into the main
-/// program (see `span_shift.rs`, superseded by this mechanism).
+/// `SourceId` to every [`Span`] it emits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SourceId(pub u32);
 
@@ -126,7 +127,7 @@ impl SourceMap {
         })
     }
 
-    /// Turn a [`crate::Span`] into a pair of 0-based `(line, character)`
+    /// Turn a [`Span`] into a pair of 0-based `(line, character)`
     /// positions suitable for the Language Server Protocol's
     /// `Position` type.
     ///
@@ -138,13 +139,14 @@ impl SourceMap {
     ///
     /// Returns `None` if the span's source isn't known to this map
     /// or if the start / end offsets are out of range.
-    pub fn span_to_lsp_range(&self, span: crate::Span) -> Option<LspRange> {
-        let file = self.file(span.source)?;
-        let start = self.locate(span.source, span.start)?;
-        let end = self.locate(span.source, span.end)?;
+    pub fn span_to_lsp_range(&self, span: Span) -> Option<LspRange> {
+        let primary = span.primary();
+        let file = self.file(primary.source)?;
+        let start = self.locate(primary.source, primary.start)?;
+        let end = self.locate(primary.source, primary.end)?;
         let start_char =
-            column_bytes_to_utf16(&file.text, span.start, start.column.saturating_sub(1));
-        let end_char = column_bytes_to_utf16(&file.text, span.end, end.column.saturating_sub(1));
+            column_bytes_to_utf16(&file.text, primary.start, start.column.saturating_sub(1));
+        let end_char = column_bytes_to_utf16(&file.text, primary.end, end.column.saturating_sub(1));
         Some(LspRange {
             start: LspPosition {
                 line: start.line.saturating_sub(1),
@@ -227,15 +229,12 @@ mod tests {
     fn source_map_location() {
         let mut sm = SourceMap::new();
         let id = sm.add_file(PathBuf::from("x.axle"), "ab\ncd\n".into());
-        // Offset 0 = line 1, col 1.
         let loc = sm.locate(id, 0).unwrap();
         assert_eq!(loc.line, 1);
         assert_eq!(loc.column, 1);
-        // Offset 3 = 'c' = line 2, col 1.
         let loc = sm.locate(id, 3).unwrap();
         assert_eq!(loc.line, 2);
         assert_eq!(loc.column, 1);
-        // Offset 4 = 'd' = line 2, col 2.
         let loc = sm.locate(id, 4).unwrap();
         assert_eq!(loc.line, 2);
         assert_eq!(loc.column, 2);
@@ -249,10 +248,8 @@ mod tests {
 
     #[test]
     fn span_to_lsp_range_is_zero_based() {
-        use crate::Span;
         let mut sm = SourceMap::new();
         let id = sm.add_file(PathBuf::from("x.axle"), "ab\ncd\n".into());
-        // Range over "b\nc" — offsets 1..4.
         let range = sm.span_to_lsp_range(Span::with_source(id, 1, 4)).unwrap();
         assert_eq!(range.start.line, 0);
         assert_eq!(range.start.character, 1);
@@ -262,7 +259,6 @@ mod tests {
 
     #[test]
     fn span_to_lsp_range_anonymous_returns_none() {
-        use crate::Span;
         let sm = SourceMap::new();
         assert!(sm.span_to_lsp_range(Span::new(0, 1)).is_none());
     }
@@ -273,12 +269,7 @@ mod tests {
     /// (not 2) so VS Code lines up.
     #[test]
     fn span_to_lsp_range_uses_utf16_characters() {
-        use crate::Span;
         let mut sm = SourceMap::new();
-        // Line: "é x" — `é` = 2 bytes, ` ` = 1 byte, `x` = 1 byte.
-        // Byte offsets: 0..2 = é, 2 = ' ', 3 = 'x'. Target: span
-        // covering just `x` (bytes 3..4) should yield character 2
-        // in UTF-16 (é is 1 code unit + ' ' is 1 code unit).
         let id = sm.add_file(PathBuf::from("x.axle"), "é x".into());
         let range = sm.span_to_lsp_range(Span::with_source(id, 3, 4)).unwrap();
         assert_eq!(range.start.line, 0);

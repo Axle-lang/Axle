@@ -5,7 +5,7 @@
 //! entirely by the literal value.
 
 use super::super::ctx::SemaCtx;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 /// Lower an integer literal, honouring an optional target type.

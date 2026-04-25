@@ -10,7 +10,7 @@
 
 use crate::conversions::{position_to_offset, to_tower_range};
 use crate::document::Document;
-use axle_common::{SourceMap, Span};
+use axle_diagnostics::{SourceMap, Span};
 use axle_hir::{
     walk_hir_expr, walk_hir_program, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction,
     HirNodeId, HirProgram, HirVisit, LocalId, ParamId,

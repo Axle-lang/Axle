@@ -1,7 +1,7 @@
 //! Full compilation pipeline condensed to one call.
 //!
 //! [`analyze_once`] owns the document's [`SourceMap`] — every emitted
-//! [`axle_common::Span`] in the resulting HIR / errors therefore
+//! [`axle_diagnostics::Span`] in the resulting HIR / errors therefore
 //! references the same [`SourceId`] the caller gets back, so
 //! `source_map.span_to_lsp_range(span)` is well-formed.
 //!
@@ -11,7 +11,7 @@
 //! the full pipeline is fast enough for files under ~1 kLOC.
 
 use axle_ast::{tokenize_with_source, LexError};
-use axle_common::{SourceId, SourceMap};
+use axle_diagnostics::{SourceId, SourceMap};
 use axle_hir::HirProgram;
 use axle_parser::ParseError;
 use axle_sema::{span_index::SpanIndex, SemanticError};

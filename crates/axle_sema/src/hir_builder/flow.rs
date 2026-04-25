@@ -14,8 +14,9 @@
 //! lives in `return_type::ReturnTypeChecker`, not here.
 
 use crate::error::SemanticError;
+use crate::pretty::pretty_type;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
-use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
 
 /// Run every control-flow walker in this module against `program`.
 /// Mirrors `return_type::check`'s loop; called alongside it from
@@ -32,7 +33,7 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             if !block_terminates(&f.body) {
                 errors.push(SemanticError::missing_return(
                     &f.name,
-                    &format!("{:?}", f.return_type),
+                    &pretty_type(&program.types, &f.return_type),
                     f.span,
                 ));
             }
@@ -42,7 +43,11 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             errors,
         }
         .visit_block(&f.body);
-        BoolConditionChecker { errors }.visit_block(&f.body);
+        BoolConditionChecker {
+            errors,
+            types: &program.types,
+        }
+        .visit_block(&f.body);
     }
 }
 
@@ -54,17 +59,20 @@ fn is_non_unit(ty: &HirType) -> bool {
 
 struct BoolConditionChecker<'a> {
     errors: &'a mut Vec<SemanticError>,
+    types: &'a [(TypeId, HirTypeDef)],
 }
 
 impl<'a> HirVisit for BoolConditionChecker<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
-            HirStmtKind::If(i) => require_bool(&i.condition, "if", self.errors),
-            HirStmtKind::While(w) => require_bool(&w.condition, "while", self.errors),
-            HirStmtKind::DoWhile(dw) => require_bool(&dw.condition, "do-while", self.errors),
+            HirStmtKind::If(i) => require_bool(&i.condition, "if", self.types, self.errors),
+            HirStmtKind::While(w) => require_bool(&w.condition, "while", self.types, self.errors),
+            HirStmtKind::DoWhile(dw) => {
+                require_bool(&dw.condition, "do-while", self.types, self.errors)
+            }
             HirStmtKind::ForLoop(fl) => {
                 if let Some(c) = &fl.condition {
-                    require_bool(c, "for", self.errors);
+                    require_bool(c, "for", self.types, self.errors);
                 }
             }
             _ => {}
@@ -73,11 +81,16 @@ impl<'a> HirVisit for BoolConditionChecker<'a> {
     }
 }
 
-fn require_bool(expr: &HirExpr, ctx_name: &str, errors: &mut Vec<SemanticError>) {
+fn require_bool(
+    expr: &HirExpr,
+    ctx_name: &str,
+    types: &[(TypeId, HirTypeDef)],
+    errors: &mut Vec<SemanticError>,
+) {
     if !matches!(expr.ty, HirType::Bool) {
         errors.push(SemanticError::non_bool_condition(
             ctx_name,
-            &format!("{:?}", expr.ty),
+            &pretty_type(types, &expr.ty),
             expr.span,
         ));
     }

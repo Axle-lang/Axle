@@ -8,7 +8,7 @@
 use super::super::ctx::SemaCtx;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
 pub fn check(
@@ -24,7 +24,7 @@ pub fn check(
     // `HirExpr::Error` rather than a sentinel `TypeId(0)`.
     let ns_id = match &namespace.kind {
         ExpressionKind::Identifier(ns_name) => {
-            let Some(id) = ctx.naming.types_by_name.get(ns_name).copied() else {
+            let Some(id) = ctx.naming.ids.types_by_name.get(ns_name).copied() else {
                 ctx.err(SemanticError::undefined_namespace(ns_name, namespace.span));
                 return ctx.make_error(span, HirType::Unit);
             };
@@ -72,7 +72,7 @@ mod tests {
     fn resolves_known_namespace() {
         let mut ctx = SemaCtx::new();
         let color_id = axle_hir::TypeId::new(7);
-        ctx.naming.types_by_name.insert("Color".into(), color_id);
+        ctx.naming.ids.types_by_name.insert("Color".into(), color_id);
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),
             sp(),

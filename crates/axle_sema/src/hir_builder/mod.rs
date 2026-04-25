@@ -44,7 +44,7 @@ use axle_hir::HirProgram;
 ///    `TypeAliasDecl` and a `FunctionId` to every `FunctionDecl`
 ///    (plus class methods under `Class::method` mangled names).
 ///    No body is walked; only names. IDs are recorded in
-///    `ctx.naming.types_by_name` / `ctx.naming.functions_by_name` so every
+///    `ctx.naming.ids.types_by_name` / `ctx.naming.ids.functions_by_name` so every
 ///    subsequent resolver step is position-independent.
 ///
 /// 2. **Conversion pass** — walk again and convert each declaration
@@ -196,8 +196,8 @@ fn synthesize_imports(ctx: &mut SemaCtx, ast: &Program) {
 /// that isn't a known symbol is harmlessly a no-op.
 fn walk_use_tree(
     tree: &axle_ast::declaration::UseTree,
-    span: axle_common::Span,
-    f: &mut dyn FnMut(&str, axle_common::Span),
+    span: axle_diagnostics::Span,
+    f: &mut dyn FnMut(&str, axle_diagnostics::Span),
 ) {
     use axle_ast::declaration::{UseItem, UseTree};
     match tree {
@@ -217,7 +217,7 @@ fn walk_use_tree(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_common::Span;
+    use axle_diagnostics::Span;
 
     #[test]
     fn build_hir_returns_empty_program_for_empty_ast() {

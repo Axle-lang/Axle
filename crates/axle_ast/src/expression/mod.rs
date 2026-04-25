@@ -18,7 +18,8 @@ pub use parts::{FieldInit, StringPart};
 
 use crate::statement::{Block, MatchArm};
 use crate::types::AxleType;
-use axle_common::{NodeId, Span};
+use axle_common::NodeId;
+use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
 pub struct Expression {

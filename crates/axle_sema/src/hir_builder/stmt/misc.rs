@@ -19,7 +19,7 @@ use super::{block, convert_statement};
 use crate::error::SemanticError;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirStmt, HirStmtKind, HirType};
 
 pub fn synchronized(

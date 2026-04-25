@@ -13,7 +13,7 @@ use super::access::self_field_ref;
 use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::HirLValue;
 
 pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
@@ -98,7 +98,8 @@ mod tests {
     use super::*;
     use super::super::super::scope::Symbol;
     use axle_ast::expression::{Expression, ExpressionKind};
-    use axle_common::{NodeId, Span};
+    use axle_common::NodeId;
+    use axle_diagnostics::Span;
     use axle_hir::{HirType, LocalId, ParamId};
 
     fn sp() -> Span {

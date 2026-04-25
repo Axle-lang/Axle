@@ -12,7 +12,7 @@ use crate::error::SemanticError;
 use axle_ast::declaration::{
     ClassDecl, ClassMember, EnumDecl, InterfaceDecl, StructDecl, StructField, TypeAliasDecl,
 };
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{
     naming, FunctionId, HirEnumVariant, HirField, HirInterfaceMethod, HirParameter, HirTypeDef,
     MethodId, TypeId,
@@ -48,7 +48,7 @@ pub fn struct_def(
     let implements = decl
         .implements
         .iter()
-        .filter_map(|name| match ctx.naming.types_by_name.get(name).copied() {
+        .filter_map(|name| match ctx.naming.ids.types_by_name.get(name).copied() {
             Some(id) => Some(id),
             None => {
                 ctx.err(SemanticError::undefined_type(name, span));
@@ -89,7 +89,7 @@ pub fn class_def(
             }
             ClassMember::Method(m) => {
                 let key = naming::qualify(&decl.name, &m.name);
-                let Some(fn_id) = ctx.naming.functions_by_name.get(&key).copied() else {
+                let Some(fn_id) = ctx.naming.ids.functions_by_name.get(&key).copied() else {
                     ctx.err(SemanticError::pre_pass_missing(
                         &format!("class method `{}`", key),
                         span,
@@ -108,7 +108,7 @@ pub fn class_def(
             }
             ClassMember::Constructor(_) => {
                 let key = axle_hir::naming::ctor_of(&decl.name);
-                let Some(fn_id) = ctx.naming.functions_by_name.get(&key).copied() else {
+                let Some(fn_id) = ctx.naming.ids.functions_by_name.get(&key).copied() else {
                     ctx.err(crate::error::SemanticError::pre_pass_missing(
                         &format!("constructor `{}`", key),
                         span,
@@ -127,7 +127,7 @@ pub fn class_def(
             }
             ClassMember::Destructor(_) => {
                 let key = axle_hir::naming::dtor_of(&decl.name);
-                let Some(fn_id) = ctx.naming.functions_by_name.get(&key).copied() else {
+                let Some(fn_id) = ctx.naming.ids.functions_by_name.get(&key).copied() else {
                     ctx.err(crate::error::SemanticError::pre_pass_missing(
                         &format!("destructor `{}`", key),
                         span,
@@ -148,17 +148,17 @@ pub fn class_def(
     }
 
     record_field_layout_with_vis(ctx, id, layout);
-    ctx.naming.method_tables.insert(id, method_table);
-    ctx.naming.class_type_ids.insert(id);
+    ctx.naming.sigs.method_tables.insert(id, method_table);
+    ctx.naming.sigs.class_type_ids.insert(id);
 
     let base = decl
         .base_class
         .as_ref()
-        .and_then(|t| as_named(t).and_then(|n| ctx.naming.types_by_name.get(n).copied()));
+        .and_then(|t| as_named(t).and_then(|n| ctx.naming.ids.types_by_name.get(n).copied()));
     let interfaces = decl
         .interfaces
         .iter()
-        .filter_map(|t| as_named(t).and_then(|n| ctx.naming.types_by_name.get(n).copied()))
+        .filter_map(|t| as_named(t).and_then(|n| ctx.naming.ids.types_by_name.get(n).copied()))
         .collect();
     HirTypeDef::Class {
         name: decl.name.clone(),
@@ -179,7 +179,7 @@ fn record_field_layout_with_vis(
     id: TypeId,
     entries: Vec<FieldLayoutEntry>,
 ) {
-    ctx.naming.field_layouts.insert(id, entries);
+    ctx.naming.sigs.field_layouts.insert(id, entries);
 }
 
 pub fn interface_def(ctx: &mut SemaCtx, decl: &InterfaceDecl, _span: Span) -> HirTypeDef {
@@ -306,7 +306,7 @@ mod tests {
         assert_eq!(fields.len(), 2);
         assert_eq!(fields[0].ty, HirType::I32);
         // Layout registered under `id`.
-        let layout = ctx.naming.field_layouts.get(&id).unwrap();
+        let layout = ctx.naming.sigs.field_layouts.get(&id).unwrap();
         assert_eq!(layout.len(), 2);
         assert_eq!(layout[0].name, "x");
         assert_eq!(layout[1].name, "y");
