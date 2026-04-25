@@ -29,17 +29,28 @@ pub fn field_access(
     // If the field isn't found on the receiver type, emit a diagnostic
     // and return an error node immediately — no Field node with a
     // sentinel TypeId(0) that would silently reach codegen.
-    let (index, ty, class_id) = match origin.and_then(|id| lookup_field(ctx, id, field)) {
-        Some((idx, ty)) => {
-            // origin is guaranteed Some here since lookup_field requires it.
-            (idx, ty, origin.unwrap())
-        }
+    //
+    // F-29: destructure `origin` into the success arm so we no longer
+    // need an `.unwrap()` whose invariant is "origin must be Some when
+    // lookup_field returned Some" — the type system enforces it now.
+    let (index, ty, class_id) = match origin {
+        Some(id) => match lookup_field(ctx, id, field) {
+            Some((idx, ty)) => (idx, ty, id),
+            None => {
+                ctx.err(SemanticError::field_not_found(
+                    &ctx.pretty_type_id(id),
+                    field,
+                    span,
+                ));
+                return ctx.make_error(span, HirType::Unit);
+            }
+        },
         None => {
-            let type_desc = origin.map_or_else(
-                || "(non-object type)".to_string(),
-                |id| ctx.pretty_type_id(id),
-            );
-            ctx.err(SemanticError::field_not_found(&type_desc, field, span));
+            ctx.err(SemanticError::field_not_found(
+                "(non-object type)",
+                field,
+                span,
+            ));
             return ctx.make_error(span, HirType::Unit);
         }
     };
@@ -90,14 +101,24 @@ pub fn safe_field_access(
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
     let origin = receiver_type_id(&receiver.ty);
-    let (index, base_ty, class_id) = match origin.and_then(|id| lookup_field(ctx, id, field)) {
-        Some((idx, ty)) => (idx, ty, origin.unwrap()),
+    let (index, base_ty, class_id) = match origin {
+        Some(id) => match lookup_field(ctx, id, field) {
+            Some((idx, ty)) => (idx, ty, id),
+            None => {
+                ctx.err(SemanticError::field_not_found(
+                    &ctx.pretty_type_id(id),
+                    field,
+                    span,
+                ));
+                return ctx.make_error(span, HirType::Unit);
+            }
+        },
         None => {
-            let type_desc = origin.map_or_else(
-                || "(non-object type)".to_string(),
-                |id| ctx.pretty_type_id(id),
-            );
-            ctx.err(SemanticError::field_not_found(&type_desc, field, span));
+            ctx.err(SemanticError::field_not_found(
+                "(non-object type)",
+                field,
+                span,
+            ));
             return ctx.make_error(span, HirType::Unit);
         }
     };

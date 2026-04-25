@@ -9,7 +9,7 @@
 use super::stmt::lower_block;
 use super::HirCodegen;
 use super::LoopContext;
-use crate::error::CodegenError;
+use crate::error::{internal_err, CodegenError};
 use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirStmt};
 
@@ -117,9 +117,10 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                 // The header block is the post-body condition. We
                 // emit the cond + back-edge here so the body can
                 // `continue` to it.
-                let cond = cg
-                    .lower_expr(condition.expect("do-while requires a condition"))?
-                    .into_int_value();
+                let cond_expr = condition.ok_or_else(|| {
+                    internal_err("do-while requires a condition expression")
+                })?;
+                let cond = cg.lower_expr(cond_expr)?.into_int_value();
                 cg.builder
                     .build_conditional_branch(cond, body_bb, exit_bb)?;
             }

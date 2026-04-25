@@ -49,18 +49,31 @@ pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
         ExpressionKind::FieldAccess { object, field } => {
             let receiver = convert_expression(ctx, object);
             let origin = super::access::receiver_type_id(&receiver.ty);
-            match origin.and_then(|id| super::access::lookup_field(ctx, id, field)) {
-                Some((index, _ty)) => HirLValue::Field {
-                    receiver: Box::new(receiver),
-                    index,
-                    origin: origin.unwrap(),
+            // F-29: destructure `origin` first so the success arm holds
+            // the id directly — no `unwrap` whose invariant is "origin
+            // was Some when lookup_field returned Some".
+            match origin {
+                Some(id) => match super::access::lookup_field(ctx, id, field) {
+                    Some((index, _ty)) => HirLValue::Field {
+                        receiver: Box::new(receiver),
+                        index,
+                        origin: id,
+                    },
+                    None => {
+                        ctx.err(SemanticError::field_not_found(
+                            &ctx.pretty_type_id(id),
+                            field,
+                            expr.span,
+                        ));
+                        HirLValue::Error
+                    }
                 },
                 None => {
-                    let type_desc = origin.map_or_else(
-                        || "(non-object type)".to_string(),
-                        |id| ctx.pretty_type_id(id),
-                    );
-                    ctx.err(SemanticError::field_not_found(&type_desc, field, expr.span));
+                    ctx.err(SemanticError::field_not_found(
+                        "(non-object type)",
+                        field,
+                        expr.span,
+                    ));
                     HirLValue::Error
                 }
             }

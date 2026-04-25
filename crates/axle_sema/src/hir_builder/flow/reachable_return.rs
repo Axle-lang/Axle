@@ -39,8 +39,13 @@ fn block_terminates(block: &HirBlock) -> bool {
         return true;
     }
     // Otherwise, inspect the last statement for structural termination.
-    let last = stmts.last().expect("non-empty");
-    stmt_terminates(last) || block.result.is_some()
+    // The early return at the top guards `stmts.is_empty()`, so the
+    // `if let Some` is just a defensive shape — no expect() needed (F-29).
+    if let Some(last) = stmts.last() {
+        stmt_terminates(last) || block.result.is_some()
+    } else {
+        block.result.is_some()
+    }
 }
 
 fn stmt_terminates(stmt: &HirStmt) -> bool {

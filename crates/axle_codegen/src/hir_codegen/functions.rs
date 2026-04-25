@@ -113,7 +113,9 @@ fn lower_body<'ctx, 'hir>(
             return Ok(());
         }
     }
-    let v = cg.lower_expr(tail.expect("tail_returns implies Some"))?;
+    let v = cg.lower_expr(
+        tail.ok_or_else(|| internal_err("tail_returns set but body has no result expression"))?,
+    )?;
     cg.flush_pending_defers()?;
     cg.builder.build_return(Some(&v))?;
     Ok(())
