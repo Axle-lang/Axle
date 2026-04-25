@@ -1,0 +1,10 @@
+// E0506: Use of a binding after `free(...)` has dropped it.
+//
+// Vague 4 of the rearchitecture (AXLE_REARCHITECTURE.md §3.7 / F-18)
+// added a flow-sensitive ownership tracker; the linear pass currently
+// shipped catches `free(x); ...; use(x);` shapes and fires E0506.
+fn main() : void {
+    let x : i32 = 42;
+    free(x);
+    let y : i32 = x;
+}
