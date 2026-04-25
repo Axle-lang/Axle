@@ -1,9 +1,6 @@
 //! Rust-style `use` declaration parsing.
 //!
-//! See `.claude/audit/AXLE_IMPORTS_MIGRATION_ROADMAP.md` §4 for the
-//! target grammar. This module handles Phase 2 of that roadmap —
-//! parser only; sema still consumes the legacy `ImportDecl` until a
-//! follow-up rolls over the lowering.
+//! Grammar reference: `.claude/audit/AXLE_AUDIT.md` §5.
 
 use crate::error::ParseError;
 use crate::parser::Parser;

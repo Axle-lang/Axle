@@ -1,9 +1,6 @@
 //! Integration tests for the Rust-style `use` directive parsing.
 //!
-//! Matches the grammar described in
-//! `.claude/audit/AXLE_IMPORTS_MIGRATION_ROADMAP.md` §4. The legacy
-//! `import { … } from "…";` shape still parses — both coexist during
-//! the migration.
+//! Grammar reference: `.claude/audit/AXLE_AUDIT.md` §5.
 
 use axle_lexer::tokenize;
 use axle_parser::parse;

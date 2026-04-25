@@ -19,10 +19,9 @@ fn test_parse_empty_program() {
 // ============ IMPORT (RETIRED) TESTS ============
 
 /// `import { X } from "path";` was retired in favour of
-/// `use path::X;` (AXLE_IMPORTS_MIGRATION_ROADMAP.md Phase 6).
-/// The keyword is still reserved so a bare `import` produces a
-/// targeted rewrite error instead of a generic "Expected
-/// declaration" message.
+/// `use path::X;`. The keyword is still reserved so a bare
+/// `import` produces a targeted rewrite error instead of a
+/// generic "Expected declaration" message.
 #[test]
 fn test_import_keyword_retired_surfaces_rewrite_error() {
     let code = r#"import { sqrt } from "std/math";"#;

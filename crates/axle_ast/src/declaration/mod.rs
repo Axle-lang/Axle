@@ -94,9 +94,8 @@ pub enum DeclarationKind {
 
     /// use std::io::{X, Y as Z};
     ///
-    /// Rust-style path-based import; lives in parallel with `Import`
-    /// during the migration tracked in
-    /// `.claude/audit/AXLE_IMPORTS_MIGRATION_ROADMAP.md`.
+    /// Rust-style path-based import. Grammar reference:
+    /// `.claude/audit/AXLE_AUDIT.md` §5.
     Use(UseDecl),
 
     /// export { X, Y };

@@ -1,11 +1,9 @@
 //! Rust-style `use` declarations.
 //!
-//! `.claude/audit/AXLE_IMPORTS_MIGRATION_ROADMAP.md` tracks the
-//! migration from the TS-shaped `import { X } from "std/io";` to
-//! `use std::io::X;`. Phase 1 adds the lexer token (`Token::Use`),
-//! the AST shapes below, and the parser. Sema keeps consuming the
-//! legacy `ImportDecl` until a follow-up phase ports it to the new
-//! shape — the two coexist during the rollout.
+//! `.claude/audit/AXLE_AUDIT.md` §5 carries the grammar reference
+//! and design constraints. The legacy `import { X } from "…";`
+//! shape is retired — `Token::Import` stays reserved purely to
+//! surface a rewrite-hint diagnostic.
 //!
 //! # Shapes covered by the grammar
 //!

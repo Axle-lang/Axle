@@ -1,9 +1,8 @@
 //! Thread-based concurrency runtime.
 //!
-//! This is the **MVP** path tracked under Priority 1 of
-//! `.claude/roadmap/remaining.md#async`. The full state-machine /
-//! epoll model described in `.claude/audit/AXLE_ASYNC_AUDIT.md`
-//! lands incrementally on top of this foundation.
+//! Status overview lives in `.claude/audit/AXLE_AUDIT.md` §4.
+//! State-machine / event-loop async is the long-horizon goal —
+//! the thread-based MVP here is the foundation it builds on.
 //!
 //! ## Surface
 //!

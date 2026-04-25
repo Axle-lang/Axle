@@ -75,7 +75,7 @@ struct? iteration via trait impl? integration with the prelude?
 
 ## Priority 4 — Async refactor
 
-Audit: `.claude/audit/AXLE_ASYNC_AUDIT.md`. Thread-based
+Audit: `.claude/audit/AXLE_AUDIT.md` §4. Thread-based
 concurrency is **live with arguments**:
 
 - `spawn fn(args...)` on any top-level function with primitive /

@@ -14,8 +14,7 @@ pub const ERR_TRY_MUST_HAVE_CATCH: &str = "try statement must have at least one 
 /// source file surfaces a targeted rewrite hint instead of a
 /// generic "Expected declaration" message.
 pub const ERR_IMPORT_RETIRED: &str =
-    "`import { X } from \"path\";` was retired. Rewrite as `use path::X;` \
-     (see AXLE_IMPORTS_MIGRATION_ROADMAP.md)";
+    "`import { X } from \"path\";` was retired. Rewrite as `use path::X;`.";
 
 // === Field/struct messages ===
 pub const ERR_EXPECTED_FUNCTION_IN_CLASS: &str = "Expected function in class method";

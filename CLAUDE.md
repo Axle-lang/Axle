@@ -38,15 +38,13 @@ This is a specification-first repository. All implementation decisions are docum
     ├── 13-ERROR-MESSAGES.md   Developer error UX (catalog, hints)
     └── 14-GPU.md              GPU compute design (forward-looking)
 
-.claude/audit/         Multi-phase refactor reports (diagnosis + plan)
-├── AXLE_SEMA_CODEGEN_REARCHITECTURE.md  Sema + codegen audit (81 % applied, see roadmap)
-├── AXLE_LSP_AUDIT.md                    axle_lsp bugs + polish plan
-├── AXLE_ASYNC_AUDIT.md                  Async/await pipeline refonte plan
-└── AXLE_PERF_DEBUG_GUIDE.md             Performance + LLVM inspection + debugging guide
+.claude/audit/         Audit ledgers
+├── AXLE_AUDIT.md             Consolidated audit (sema/codegen/ABI, sema coherence, LSP, async, imports)
+└── AXLE_PERF_DEBUG_GUIDE.md  Performance + LLVM inspection + debugging guide
 
-.claude/roadmap/       Open-work ledger for in-flight audits
-├── README.md          Current audit state (post-rearchitecture, 81 % done)
-├── remaining.md       Open items (BUG-SEMA-*, BUG-CG-*, priorities)
+.claude/roadmap/       Open-work ledger
+├── README.md          Current audit state + how-to-resume
+├── remaining.md       Open items (priorities, BUG-* references)
 └── lsp-roadmap.md     LSP-specific follow-ups
 
 .claude/rules/
