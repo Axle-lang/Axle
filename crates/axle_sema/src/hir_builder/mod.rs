@@ -15,7 +15,7 @@ pub mod exception_check;
 pub mod expr;
 pub mod function;
 pub mod function_builder;
-pub mod ownership_check;
+pub mod ownership;
 pub mod range_check;
 pub mod scope;
 pub mod stmt;
@@ -138,7 +138,7 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
         // HIR, not a separate AST walker.
         escape::promote_stack_allocations(&mut ctx.program);
         // Ownership diagnostics (E0280 / E0281).
-        ownership_check::check(&ctx.program, &mut errors);
+        ownership::check(&ctx.program, &mut errors);
         // Checked-exception propagation (E0005).
         exception_check::check(&ctx.program, &mut errors);
         // Control-flow validity + reachability (E0008 / E0013
