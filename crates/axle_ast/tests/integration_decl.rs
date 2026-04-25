@@ -114,27 +114,6 @@ fn test_declaration_interface() {
 }
 
 #[test]
-fn test_declaration_import() {
-    let import_item = ImportItem {
-        name: "ArrayList".to_string(),
-        alias: None,
-        span: Span::new(0, 10),
-    };
-
-    let import = ImportDecl {
-        items: vec![import_item],
-        source: "std/collections".to_string(),
-    };
-
-    let decl = Declaration::new(
-        DeclarationKind::Import(import),
-        Span::new(0, 10),
-        NodeId::new(0),
-    );
-    assert!(matches!(decl.kind, DeclarationKind::Import(_)));
-}
-
-#[test]
 fn test_declaration_variable() {
     let var = VariableDecl {
         name: "x".to_string(),

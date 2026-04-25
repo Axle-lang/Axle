@@ -9,8 +9,8 @@
 
 use super::ctx::SemaCtx;
 use axle_ast::declaration::{
-    ClassDecl, EnumDecl, FunctionDecl, ImplBlockDecl, ImportDecl, InterfaceDecl, StructDecl,
-    TypeAliasDecl, UseDecl, VariableDecl,
+    ClassDecl, EnumDecl, FunctionDecl, ImplBlockDecl, InterfaceDecl, StructDecl, TypeAliasDecl,
+    UseDecl, VariableDecl,
 };
 use axle_ast::{Declaration, DeclarationKind, Program};
 use axle_common::Span;
@@ -47,8 +47,6 @@ pub(super) trait DeclarationVisitor {
         _span: Span,
     ) {
     }
-    fn on_import(&mut self, _ctx: &mut SemaCtx, _decl: &Declaration, _i: &ImportDecl, _span: Span) {
-    }
     fn on_use(&mut self, _ctx: &mut SemaCtx, _decl: &Declaration, _u: &UseDecl, _span: Span) {}
     fn on_variable(
         &mut self,
@@ -80,10 +78,7 @@ pub(super) fn walk_declarations<V: DeclarationVisitor>(
             DeclarationKind::Enum(e) => visitor.on_enum(ctx, decl, e, decl.span),
             DeclarationKind::TypeAlias(a) => visitor.on_type_alias(ctx, decl, a, decl.span),
             DeclarationKind::ImplBlock(b) => visitor.on_impl_block(ctx, decl, b, decl.span),
-            DeclarationKind::Import(i) => visitor.on_import(ctx, decl, i, decl.span),
             DeclarationKind::Variable(v) => visitor.on_variable(ctx, decl, v, decl.span),
-            // Exported names don't introduce new ids at HIR level.
-            DeclarationKind::ExportList(_) => {}
             DeclarationKind::Use(u) => visitor.on_use(ctx, decl, u, decl.span),
         }
     }

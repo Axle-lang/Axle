@@ -1,10 +1,10 @@
-//! Declaration AST nodes — top-level functions, types, imports, and
-//! their associated metadata.
+//! Declaration AST nodes — top-level functions, types, use
+//! directives, and their associated metadata.
 //!
-//! The `Declaration` struct carries span, id, annotations, and the
-//! `is_export` flag. Every concrete declaration shape lives in a
-//! thematic submodule: [`function`], [`variable`], [`struct_decl`],
-//! [`class`], [`interface`], [`enum_decl`], [`type_alias`], [`import`],
+//! The `Declaration` struct carries span, id, and annotations.
+//! Every concrete shape lives in a thematic submodule:
+//! [`function`], [`variable`], [`struct_decl`], [`class`],
+//! [`interface`], [`enum_decl`], [`type_alias`], [`use_decl`],
 //! [`annotation`], [`impl_block`].
 
 mod annotation;
@@ -12,7 +12,6 @@ mod class;
 mod enum_decl;
 mod function;
 mod impl_block;
-mod import;
 mod interface;
 mod struct_decl;
 mod type_alias;
@@ -27,7 +26,6 @@ pub use class::{ClassDecl, ClassMember, ConstructorDecl};
 pub use enum_decl::{EnumDecl, EnumVariant};
 pub use function::{FunctionDecl, GenericParam, Parameter};
 pub use impl_block::ImplBlockDecl;
-pub use import::{ExportItem, ImportDecl, ImportItem};
 pub use interface::{InterfaceDecl, InterfaceMethod};
 pub use struct_decl::{StructDecl, StructField};
 pub use type_alias::TypeAliasDecl;
@@ -51,7 +49,6 @@ pub struct Declaration {
     pub span: Span,
     pub id: NodeId,
     pub annotations: Vec<Annotation>,
-    pub is_export: bool,
 }
 
 impl Declaration {
@@ -61,7 +58,6 @@ impl Declaration {
             span,
             id,
             annotations: vec![],
-            is_export: false,
         }
     }
 }
@@ -89,17 +85,11 @@ pub enum DeclarationKind {
     /// type Alias = ExistingType;
     TypeAlias(TypeAliasDecl),
 
-    /// import { X, Y } from "module";
-    Import(ImportDecl),
-
     /// use std::io::{X, Y as Z};
     ///
     /// Rust-style path-based import. Grammar reference:
     /// `.claude/audit/AXLE_AUDIT.md` §5.
     Use(UseDecl),
-
-    /// export { X, Y };
-    ExportList(Vec<ExportItem>),
 
     /// impl TypeName { methods }
     ImplBlock(ImplBlockDecl),

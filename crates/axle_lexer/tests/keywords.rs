@@ -107,11 +107,8 @@ fn test_exception_keywords() {
 
 #[test]
 fn test_module_keywords() {
-    let tokens = tokenize("import export from use").unwrap();
-    assert_eq!(tokens[0].token, Token::Import);
-    assert_eq!(tokens[1].token, Token::Export);
-    assert_eq!(tokens[2].token, Token::From);
-    assert_eq!(tokens[3].token, Token::Use);
+    let tokens = tokenize("use").unwrap();
+    assert_eq!(tokens[0].token, Token::Use);
 }
 
 #[test]

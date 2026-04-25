@@ -23,9 +23,9 @@ ledger.
 - **LSP** — L.0-L.4 shipped. `crates/axle_lsp` covers every
   handler from Phases 1-4 of the spec. Phase 5 (salsa
   incremental) is the only remaining LSP scope.
-- **Import migration** — `use path::X;` fully replaces the
-  legacy `import { X } from "path";`. `Token::Import` stays
-  reserved, surfacing a rewrite-hint error.
+- **Import migration** — `use path::X;` is the only supported
+  module-import shape. The legacy `import { X } from "path";`
+  syntax has been fully removed (token, AST, parser, sema, tests).
 - **28-item post-v5 audit (`AXLE_AUDIT.md` §1)** — 26 / 28 closed.
   The lone partial (#19 StdlibMetadata O(M×F)) is documented in
   the audit; the design-kept item (#6 downcast refused via
@@ -125,6 +125,7 @@ plus the retired `AXLE_SEMA_CODEGEN_REARCHITECTURE.md`,
   invariant is that the only matches in
   `crates/axle_sema/src/hir_builder/` are inside `#[cfg(test)]`
   blocks.
-- **`import { X } from "path";` stays retired.** `Token::Import`
-  emits a rewrite-hint error via `parse_import_retired`; every
-  sample, inline test, and sema test uses `use path::X;`.
+- **`use path::X;` is the only module-import shape.** The legacy
+  `import { X } from "path";` token + AST + parser + sema arm have
+  been removed; `import` / `export` / `from` are no longer
+  reserved keywords.

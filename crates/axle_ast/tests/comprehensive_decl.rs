@@ -24,7 +24,6 @@ fn test_decl_function_simple() {
         NodeId::new(1),
     );
     assert_eq!(decl.id, NodeId::new(1));
-    assert!(!decl.is_export);
 }
 
 #[test]
@@ -232,24 +231,6 @@ fn test_decl_type_alias() {
         NodeId::new(10),
     );
     assert!(matches!(decl.kind, DeclarationKind::TypeAlias(_)));
-}
-
-#[test]
-fn test_decl_import() {
-    let import = ImportDecl {
-        items: vec![ImportItem {
-            name: "sqrt".to_string(),
-            alias: None,
-            span: Span::new(0, 4),
-        }],
-        source: "math".to_string(),
-    };
-    let decl = Declaration::new(
-        DeclarationKind::Import(import),
-        Span::new(0, 25),
-        NodeId::new(11),
-    );
-    assert!(matches!(decl.kind, DeclarationKind::Import(_)));
 }
 
 #[test]

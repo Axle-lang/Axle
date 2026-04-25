@@ -97,17 +97,16 @@ fn test_defer_statement() {
 }
 
 #[test]
-fn test_import_statement() {
-    let source = "import { sqrt, pow } from \"math\";";
+fn test_use_statement() {
+    let source = "use std::io::println;";
     let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[0].token, Token::Import);
-    assert_eq!(tokens[1].token, Token::LBrace);
-    assert_eq!(tokens[2].token, Token::Identifier("sqrt".to_string()));
-    assert_eq!(tokens[3].token, Token::Comma);
-    assert_eq!(tokens[4].token, Token::Identifier("pow".to_string()));
-    assert_eq!(tokens[5].token, Token::RBrace);
-    assert_eq!(tokens[6].token, Token::From);
-    assert_eq!(tokens[7].token, Token::StringLiteral("math".to_string()));
+    assert_eq!(tokens[0].token, Token::Use);
+    assert_eq!(tokens[1].token, Token::Identifier("std".to_string()));
+    assert_eq!(tokens[2].token, Token::ColonColon);
+    assert_eq!(tokens[3].token, Token::Identifier("io".to_string()));
+    assert_eq!(tokens[4].token, Token::ColonColon);
+    assert_eq!(tokens[5].token, Token::Identifier("println".to_string()));
+    assert_eq!(tokens[6].token, Token::Semicolon);
 }
 
 #[test]

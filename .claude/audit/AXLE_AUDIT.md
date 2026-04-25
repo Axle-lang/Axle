@@ -348,10 +348,10 @@ Priority order. Full list mirrors
 
 ## 5. Imports — `use path::X` reference
 
-> **Status: COMPLETED.** The migration from `import { X } from "…";`
-> to Rust-style `use a::b::X;` is fully landed. The legacy `import`
-> token stays reserved and surfaces a rewrite hint via
-> `ERR_IMPORT_RETIRED`.
+> **Status: COMPLETED.** `use a::b::X;` is the only module-import
+> shape. Token, AST, parser, and sema support for the legacy
+> `import { X } from "…";` syntax has been deleted. `import`,
+> `export`, and `from` are no longer reserved keywords.
 
 ### 5.1 Grammar (current)
 
@@ -413,4 +413,3 @@ use std::garbage::something;   // sema E0021: unknown module
 - AST: `axle_ast::declaration::use_decl::{UseDecl, UseTree, UseItem, PathSegment}`
 - Parser: `axle_parser::declarations::use_decl::parse_use`
 - Sema handler: `axle_sema::hir_builder::passes::on_use`
-- Retired-token diagnostic: `axle_parser::messages::ERR_IMPORT_RETIRED`

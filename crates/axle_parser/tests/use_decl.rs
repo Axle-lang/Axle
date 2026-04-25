@@ -163,15 +163,3 @@ fn dot_separator_is_parse_error() {
     assert!(parse(tokens).is_err(), "`.` between segments must fail");
 }
 
-#[test]
-fn legacy_import_is_rejected_with_rewrite_hint() {
-    // After Phase 6 of the migration `import` is retired — parsing
-    // must fail and the message must suggest the `use` rewrite.
-    let tokens = tokenize(r#"import { println } from "std/io";"#).expect("tokenize");
-    let err = parse(tokens).expect_err("retired `import` must fail");
-    let msg = format!("{:?}", err);
-    assert!(
-        msg.contains("use path::X"),
-        "error should point to `use path::X;`, got: {msg}"
-    );
-}

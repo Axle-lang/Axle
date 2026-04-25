@@ -1,9 +1,7 @@
 //! Rust-style `use` declarations.
 //!
 //! `.claude/audit/AXLE_AUDIT.md` §5 carries the grammar reference
-//! and design constraints. The legacy `import { X } from "…";`
-//! shape is retired — `Token::Import` stays reserved purely to
-//! surface a rewrite-hint diagnostic.
+//! and design constraints.
 //!
 //! # Shapes covered by the grammar
 //!
@@ -17,11 +15,6 @@
 //! use std::{io::println, system::sleep};    // Group with nested leafs
 //! use std::{io::{println, eprintln}};       // Nested groups
 //! ```
-//!
-//! The payload is deliberately more expressive than the legacy
-//! `ImportDecl` so the migration can surface shapes that were
-//! previously impossible (module-level binding for call-site paths
-//! like `io::println(...)`).
 
 use axle_common::Span;
 

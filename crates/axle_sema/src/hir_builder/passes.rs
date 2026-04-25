@@ -109,7 +109,7 @@ fn register_import_binding(ctx: &mut SemaCtx, alias: &str, orig: &str, span: Spa
 
 /// Flatten a `UseTree` into `(alias_in_scope, original_name)` pairs.
 /// The path prefix is ignored — stdlib metadata lookup is
-/// module-path-agnostic, matching the legacy `import` behaviour.
+/// module-path-agnostic.
 fn collect_use_bindings(tree: &axle_ast::declaration::UseTree, out: &mut Vec<(String, String)>) {
     use axle_ast::declaration::{UseItem, UseTree};
     match tree {
@@ -391,23 +391,6 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             let qualified = naming::qualify(&b.type_name, &m.name);
             let fid = self.take_fn(ctx, &qualified, span);
             reg_fn(ctx, qualified, fid, span);
-        }
-    }
-
-    fn on_import(
-        &mut self,
-        ctx: &mut SemaCtx,
-        _decl: &axle_ast::Declaration,
-        imp: &axle_ast::declaration::ImportDecl,
-        span: Span,
-    ) {
-        // Actual stdlib symbol synthesis runs in the
-        // `synthesize_pending_imports` post-pass — pushing onto
-        // `program.functions` mid-`RegisterVisitor` would desync
-        // `next_fn` from the real `functions.len()`.
-        for item in &imp.items {
-            let alias = item.alias.as_deref().unwrap_or(&item.name);
-            register_import_binding(ctx, alias, &item.name, span);
         }
     }
 

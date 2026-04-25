@@ -224,7 +224,6 @@ pub struct Declaration {
     pub span:        Span,
     pub id:          NodeId,
     pub annotations: Vec<Annotation>, // @override, @NodeExport, @GPU, etc.
-    pub is_export:   bool,
 }
 
 #[derive(Debug, Clone)]
@@ -236,8 +235,8 @@ pub enum DeclarationKind {
     Interface(InterfaceDecl),
     Enum(EnumDecl),
     TypeAlias(TypeAliasDecl),
-    Import(ImportDecl),
-    ExportList(Vec<String>),
+    Use(UseDecl),
+    ImplBlock(ImplBlockDecl),
 }
 ```
 
@@ -523,29 +522,15 @@ pub struct EnumVariantField {
 }
 ```
 
-### ImportDecl
+### UseDecl
 
 ```axle
-import { ArrayList, HashMap }        from "std/collections";
-import { Thread as T }               from "std/thread";
-import { nativeFunc }                from "./libcustom.so";
+use std::collections::{ArrayList, HashMap};
+use std::thread::Thread as T;
 ```
 
-```rust
-#[derive(Debug, Clone)]
-pub struct ImportDecl {
-    pub items:  Vec<ImportItem>,
-    pub source: String,   // "std/collections", "./module", "./lib.so"
-    pub span:   Span,
-}
-
-#[derive(Debug, Clone)]
-pub struct ImportItem {
-    pub name:  String,
-    pub alias: Option<String>,   // `as Y` dans `import { X as Y }`
-    pub span:  Span,
-}
-```
+Concrete shapes live in `axle_ast::declaration::use_decl`. See
+`.claude/audit/AXLE_AUDIT.md` §5 for the grammar reference.
 
 ### TypeAliasDecl
 
@@ -1106,8 +1091,8 @@ pub fn walk_declaration(v: &mut dyn AstVisitor, decl: &Declaration) {
         }
         DeclarationKind::Enum(_)
         | DeclarationKind::TypeAlias(_)
-        | DeclarationKind::Import(_)
-        | DeclarationKind::ExportList(_) => {}
+        | DeclarationKind::Use(_)
+        | DeclarationKind::ImplBlock(_) => {}
     }
 }
 

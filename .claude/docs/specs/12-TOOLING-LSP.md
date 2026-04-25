@@ -1936,7 +1936,7 @@ pub fn compute(
         Context::Member { receiver_offset } => member_completion(db, file, receiver_offset),
         Context::Type => type_completion(db, file, offset),
         Context::Expr => expr_completion(db, file, offset),
-        Context::Import => import_completion(db),
+        Context::Use => use_path_completion(db),
         Context::AfterIf => vec![make_keyword_item("else")],
     }
 }
@@ -1945,7 +1945,7 @@ enum Context {
     Expr,
     Member { receiver_offset: u32 },
     Type,
-    Import,
+    Use,
     AfterIf,
 }
 
@@ -1963,8 +1963,8 @@ fn detect_context(buf: &TextBuffer, offset: u32, ctx: Option<&LspContext>) -> Co
         let recv = offset.saturating_sub(1);
         return Context::Member { receiver_offset: recv };
     }
-    if before_cursor.trim_start().starts_with("import") {
-        return Context::Import;
+    if before_cursor.trim_start().starts_with("use ") {
+        return Context::Use;
     }
     if before_cursor.trim_end().ends_with(':') {
         return Context::Type;

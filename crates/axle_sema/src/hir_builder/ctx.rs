@@ -54,13 +54,13 @@ pub struct NamingCache {
     /// Top-level function name → `FunctionId`. Same pre-pass as
     /// `types_by_name`.
     pub functions_by_name: HashMap<String, FunctionId>,
-    /// Top-level imported name (either raw or `as`-aliased) →
-    /// original name. `import { println as log } from "std/io"`
-    /// registers `"log" → "println"`; subsequent `log(…)` calls
-    /// in `function_call` lookup their target through this map
-    /// before surfacing an undefined-variable diagnostic.
-    /// Non-stdlib imports stay opaque — the target resolves to a
-    /// placeholder `HirCallTarget::Import` at link time.
+    /// Top-level `use`-bound name (either leaf or `as`-aliased) →
+    /// original symbol name. `use std::io::println as log;`
+    /// registers `"log" → "println"`; subsequent `log(…)` calls in
+    /// `function_call` look up their target through this map before
+    /// surfacing an undefined-variable diagnostic. Non-stdlib `use`
+    /// targets stay opaque — they resolve to a placeholder
+    /// `HirCallTarget::Import` at link time.
     pub imports_by_name: HashMap<String, String>,
     /// Top-level `let x : T = …;` declarations — seeded as the
     /// `HirGlobal` entries get pushed to `HirProgram::globals`.

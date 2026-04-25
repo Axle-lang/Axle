@@ -8,14 +8,6 @@ pub const ERR_EXPECTED_OF_OR_IN: &str = "Expected 'of' or 'in' in for-of/for-in 
 pub const ERR_FOR_PATTERN_EXPECTED_CLOSE: &str = "Expected identifier in destructuring pattern";
 pub const ERR_TRY_MUST_HAVE_CATCH: &str = "try statement must have at least one catch block";
 
-// === Import/module messages ===
-/// `import { X } from "path";` was retired in favour of Rust-style
-/// `use path::X;`. The token stays reserved so typing `import` in a
-/// source file surfaces a targeted rewrite hint instead of a
-/// generic "Expected declaration" message.
-pub const ERR_IMPORT_RETIRED: &str =
-    "`import { X } from \"path\";` was retired. Rewrite as `use path::X;`.";
-
 // === Field/struct messages ===
 pub const ERR_EXPECTED_FUNCTION_IN_CLASS: &str = "Expected function in class method";
 pub const ERR_FIELD_INITIALIZERS_NOT_SUPPORTED: &str =

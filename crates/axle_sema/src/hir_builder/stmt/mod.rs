@@ -121,9 +121,7 @@ pub fn convert_statement(ctx: &mut SemaCtx, stmt: &AstStatement) -> HirStmt {
             | axle_ast::DeclarationKind::Interface(_)
             | axle_ast::DeclarationKind::TypeAlias(_)
             | axle_ast::DeclarationKind::Variable(_)
-            | axle_ast::DeclarationKind::Import(_)
             | axle_ast::DeclarationKind::Use(_)
-            | axle_ast::DeclarationKind::ExportList(_)
             | axle_ast::DeclarationKind::ImplBlock(_) => error_placeholder(ctx, stmt),
         },
     }
@@ -222,13 +220,21 @@ mod tests {
 
     #[test]
     fn nested_declaration_falls_through_to_error_until_p8d() {
-        use axle_ast::declaration::{Declaration, DeclarationKind};
+        use axle_ast::declaration::{Declaration, DeclarationKind, VariableDecl};
         let mut ctx = SemaCtx::new();
-        let decl = Declaration::new(
-            DeclarationKind::ExportList(vec![]),
-            sp(),
-            NodeId::new(0),
-        );
+        // A nested `let` is one of the unsupported decl shapes that
+        // currently lands on the error placeholder.
+        let var = VariableDecl {
+            name: "x".into(),
+            var_type: None,
+            initializer: None,
+            mutability: axle_ast::Mutability::Const,
+            is_shared: false,
+            is_atomic: false,
+            is_volatile: false,
+            span: sp(),
+        };
+        let decl = Declaration::new(DeclarationKind::Variable(var), sp(), NodeId::new(0));
         let stmt = AstStatement::new(
             StatementKind::Declaration(decl),
             sp(),

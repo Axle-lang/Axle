@@ -213,7 +213,6 @@ Le parser distingue déclaration de fonction vs variable par lookahead :
 fn parse_declaration(&mut self) -> Result<Declaration, ParseError> {
     let start       = self.current_span();
     let annotations = self.parse_annotations()?;
-    let is_export   = self.match_token(&Token::Export);
 
     // Modificateurs avant le type/nom
     let visibility      = self.parse_visibility();
@@ -228,7 +227,7 @@ fn parse_declaration(&mut self) -> Result<Declaration, ParseError> {
         Token::Interface => DeclarationKind::Interface(self.parse_interface_decl()?),
         Token::Enum      => DeclarationKind::Enum(self.parse_enum_decl()?),
         Token::TypeAlias => DeclarationKind::TypeAlias(self.parse_type_alias()?),
-        Token::Import    => DeclarationKind::Import(self.parse_import()?),
+        Token::Use       => DeclarationKind::Use(self.parse_use()?),
         // Tout ce qui commence par un type (primitif ou identifiant) → variable ou fonction
         Token::TypeI8 | Token::TypeI16 | Token::TypeI32 | Token::TypeI64
         | Token::TypeF32 | Token::TypeF64 | Token::TypeBoolean
@@ -249,12 +248,12 @@ fn parse_declaration(&mut self) -> Result<Declaration, ParseError> {
             }
         }
         _ => return Err(self.error(
-            "Expected declaration (class, struct, interface, enum, import, or ReturnType name(...))"
+            "Expected declaration (class, struct, interface, enum, use, or ReturnType name(...))"
         )),
     };
 
     let span = start.merge(self.current_span());
-    Ok(Declaration { kind, span, id: self.next_node_id(), annotations, is_export })
+    Ok(Declaration { kind, span, id: self.next_node_id(), annotations })
 }
 
 fn parse_visibility(&mut self) -> Visibility {
@@ -764,40 +763,15 @@ fn parse_enum_decl(&mut self) -> Result<EnumDecl, ParseError> {
 }
 ```
 
-### ImportDecl
+### UseDecl
 
 ```axle
-import { ArrayList, HashMap }      from "std/collections";
-import { Thread as T, Channel }    from "std/thread";
+use std::collections::{ArrayList, HashMap};
+use std::thread::{Thread as T, Channel};
 ```
 
-```rust
-fn parse_import(&mut self) -> Result<ImportDecl, ParseError> {
-    let start = self.current_span();
-    self.expect(Token::Import)?;
-    self.expect(Token::LBrace)?;
-
-    let mut items = Vec::new();
-    loop {
-        let item_start = self.current_span();
-        let name  = self.expect_identifier()?;
-        let alias = if self.match_token(&Token::As) { Some(self.expect_identifier()?) } else { None };
-        let item_span = item_start.merge(self.current_span());
-        items.push(ImportItem { name, alias, span: item_span });
-        if !self.match_token(&Token::Comma) { break; }
-    }
-
-    self.expect(Token::RBrace)?;
-    self.expect(Token::From)?;
-    let source = match self.advance().token.clone() {
-        Token::StringLiteral(s) => s,
-        _ => return Err(self.error("Expected string literal for import source")),
-    };
-    self.expect(Token::Semicolon)?;
-    let span = start.merge(self.current_span());
-    Ok(ImportDecl { items, source, span })
-}
-```
+Grammar + parser implementation: see `.claude/audit/AXLE_AUDIT.md`
+§5 and `axle_parser::declarations::use_decl::parse_use`.
 
 ### Helpers
 
@@ -1580,7 +1554,7 @@ fn synchronize(&mut self) {
         // Tokens qui indiquent le début d'une nouvelle déclaration
         match self.peek() {
             Token::Class | Token::Struct | Token::Interface | Token::Enum
-            | Token::Import | Token::TypeInt | Token::TypeLong | Token::TypeShort
+            | Token::Use | Token::TypeInt | Token::TypeLong | Token::TypeShort
             | Token::TypeFloat | Token::TypeDouble | Token::TypeBoolean
             | Token::TypeChar | Token::TypeString | Token::Void
             | Token::Public | Token::Private | Token::Protected
@@ -1648,9 +1622,9 @@ fn synchronize(&mut self) {
     parse_ok("enum TaskStatus { Pending, Running, Done, Failed(message: string) }");
 }
 
-// Import
-#[test] fn test_parse_import()       { parse_ok(r#"import { ArrayList, HashMap } from "std/collections";"#); }
-#[test] fn test_parse_import_alias() { parse_ok(r#"import { Thread as T } from "std/thread";"#); }
+// Use
+#[test] fn test_parse_use()       { parse_ok("use std::collections::{ArrayList, HashMap};"); }
+#[test] fn test_parse_use_alias() { parse_ok("use std::thread::Thread as T;"); }
 
 // Erreurs attendues
 #[test] fn test_error_nullable_primitive() { parse_fail("public void f(x: i32 | null): void { }"); }

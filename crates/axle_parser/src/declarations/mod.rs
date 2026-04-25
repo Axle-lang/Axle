@@ -1,28 +1,26 @@
-//! Declaration parsing — functions, structs, classes, enums, interfaces, imports, exports, and annotations.
+//! Declaration parsing — functions, structs, classes, enums,
+//! interfaces, `use` directives, and annotations.
 //!
-//! All parsing is implemented as methods on `Parser` via `impl` blocks.
-//! Entry point is `Parser::parse_declaration()` which dispatches to specialized parsers:
+//! All parsing is implemented as methods on `Parser` via `impl`
+//! blocks. Entry point is `Parser::parse_declaration()` which
+//! dispatches to specialised parsers:
 //!
-//! - **Functions**: `parse_fn_function_decl`, `parse_function_decl`, `build_function_decl`
-//! - **Structs/Classes**: `parse_struct_decl`, `parse_class_decl`, `parse_struct_field`, `parse_class_field`
-//! - **Other types**: `parse_enum_decl`, `parse_interface_decl`, `parse_impl_block`, `parse_type_alias`
-//! - **Module level**: `parse_import`, `parse_export_list`
+//! - **Functions**: `parse_fn_function_decl`, `parse_function_decl`,
+//!   `build_function_decl`
+//! - **Structs / Classes**: `parse_struct_decl`, `parse_class_decl`,
+//!   `parse_struct_field`, `parse_class_field`
+//! - **Other types**: `parse_enum_decl`, `parse_interface_decl`,
+//!   `parse_impl_block`, `parse_type_alias`
+//! - **Modules**: `parse_use`
 //! - **Annotations**: `parse_annotations`, `parse_annotation_arg`
 //!
-//! Error handling: all parsing errors are accumulated in `parser.errors` without panicking.
-//! Speculative parsing (e.g., distinguishing function declarations from variable declarations)
-//! uses `with_speculation()` for atomic backtracking.
-//!
-//! ## Module Organization
-//!
-//! - `annotations.rs` — Annotation parsing
-//! - `functions.rs` — Function and parameter parsing
-//! - `imports.rs` — Import and export declarations
-//! - `structs.rs` — Struct, class, enum, interface, impl, and type alias parsing
+//! Error handling: all parsing errors are accumulated in
+//! `parser.errors` without panicking. Speculative parsing
+//! (e.g. distinguishing function declarations from variable
+//! declarations) uses `with_speculation()` for atomic backtracking.
 
 pub(crate) mod annotations;
 pub(crate) mod functions;
-pub(crate) mod imports;
 pub(crate) mod structs;
 pub(crate) mod use_decl;
 
@@ -76,20 +74,6 @@ impl Parser {
         let id = self.next_id();
 
         let annotations = self.parse_annotations()?;
-        let is_export = self.match_token(&Token::Export);
-
-        // Handle export { X, Y }; syntax specially
-        if is_export && self.check(&Token::LBrace) {
-            let kind = self.parse_export_list()?;
-            return Ok(Declaration {
-                kind,
-                span: start.merge(self.previous_span()),
-                id,
-                annotations,
-                is_export: false, // ExportList is itself the declaration, not a modifier
-            });
-        }
-
         let is_async = self.match_token(&Token::Async);
 
         let kind = match self.peek() {
@@ -146,11 +130,6 @@ impl Parser {
                 self.deny_async(is_async, "impl block")?;
                 self.parse_impl_block()?
             }
-            Token::Import => {
-                // Retired — produces a targeted rewrite error.
-                self.deny_async(is_async, "import")?;
-                self.parse_import_retired()?
-            }
             Token::Use => {
                 self.deny_async(is_async, "use")?;
                 self.parse_use()?
@@ -165,7 +144,6 @@ impl Parser {
 
         let mut decl = Declaration::new(kind, start, id);
         decl.annotations = annotations;
-        decl.is_export = is_export;
         Ok(decl)
     }
 }

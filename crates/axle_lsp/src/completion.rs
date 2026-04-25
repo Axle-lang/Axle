@@ -20,8 +20,7 @@ const KEYWORDS: &[&str] = &[
     "let", "const", "fn", "return", "if", "else", "while", "do", "for", "in", "of", "break",
     "continue", "class", "struct", "enum", "interface", "extends", "implements", "throw",
     "throws", "try", "catch", "finally", "new", "null", "true", "false", "this", "self", "async",
-    "await", "spawn", "match", "mut", "own", "shared", "pub", "private", "protected", "import",
-    "module",
+    "await", "spawn", "match", "mut", "own", "shared", "pub", "private", "protected", "use",
 ];
 
 pub fn items(doc: &Document) -> Vec<CompletionItem> {

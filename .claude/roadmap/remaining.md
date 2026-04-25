@@ -236,7 +236,7 @@ invariant green as new code lands.
   invariant is that the only matches in
   `crates/axle_sema/src/hir_builder/` are inside `#[cfg(test)]`
   blocks.
-- **`import { X } from "path";` is retired.** `Token::Import`
-  routes to `parse_import_retired` which emits
-  `ERR_IMPORT_RETIRED` with a rewrite hint to `use path::X;`.
-  Samples, inline tests, and sema tests all use the `use` form.
+- **`use path::X;` is the only module-import shape.** Token, AST,
+  parser, and sema support for the legacy
+  `import { X } from "path";` syntax has been deleted. `import`,
+  `export`, and `from` are no longer reserved keywords.

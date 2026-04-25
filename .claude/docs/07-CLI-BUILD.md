@@ -466,23 +466,17 @@ pub fn resolve_imports(entry: &str, source: &str) -> Result<IndexMap<String, Str
 
 ### Merge des ASTs
 
+> **Note**: cross-file visibility is currently file-private — every
+> declaration is reachable within its own file only. A future
+> `pub` / module-visibility design will reintroduce export
+> tracking; the legacy `is_export` flag was removed alongside the
+> `import { X } from "…"` syntax.
+
 ```rust
 pub fn merge_programs(asts: Vec<(String, Program)>) -> Result<Program, Vec<CompileError>> {
     let mut all_decls = Vec::new();
-    let mut exported: HashMap<String, String> = HashMap::new();
-
-    for (file, program) in asts {
-        for decl in program.declarations {
-            if decl.is_export {
-                if let Some(name) = exported_name(&decl) {
-                    if let Some(existing) = exported.get(&name) {
-                        return Err(vec![CompileError::duplicate_export(&name, existing, &file)]);
-                    }
-                    exported.insert(name, file.clone());
-                }
-            }
-            all_decls.push(decl);
-        }
+    for (_file, program) in asts {
+        all_decls.extend(program.declarations);
     }
     Ok(Program { declarations: all_decls, span: Span::dummy() })
 }

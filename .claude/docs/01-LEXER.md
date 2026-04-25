@@ -167,10 +167,8 @@ Ce crate est **L2 — Analysis**. Il ne doit :
 ### 2.8 Mots-clés de modules
 
 ```rust
-#[token("import")]      Import,
-#[token("export")]      Export,
-#[token("from")]        From,
-#[token("as")]          As,             // import { X as Y } from "..."
+#[token("use")]         Use,
+#[token("as")]          As,             // use std::io::println as log
 ```
 
 ### 2.9 Opérateurs de type et boucle
@@ -558,9 +556,7 @@ pub enum Token {
     #[token("finally")]     Finally,
 
     // ─── Modules ───
-    #[token("import")]      Import,
-    #[token("export")]      Export,
-    #[token("from")]        From,
+    #[token("use")]         Use,
     #[token("as")]          As,
 
     // ─── Opérateurs de type / boucle ───

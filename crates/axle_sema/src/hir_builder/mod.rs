@@ -175,24 +175,15 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
 /// from `N`, keeping `functions_by_name` lookups consistent with
 /// the positions `lower_declarations` pushes to.
 ///
-/// Both the legacy `import { X } from "std/io";` and the current
-/// `use std::io::X;` shapes route through
-/// [`stdlib_class::synthesize`] by leaf name — the module path is
-/// not consulted, so both syntaxes are equivalent here.
+/// Each `use` directive's leaf names route through
+/// [`stdlib_class::synthesize`]; the module path is not consulted
+/// — the stdlib metadata lookup accepts plain leaf names.
 fn synthesize_imports(ctx: &mut SemaCtx, ast: &Program) {
     for decl in &ast.declarations {
-        match &decl.kind {
-            DeclarationKind::Import(imp) => {
-                for item in &imp.items {
-                    stdlib_class::synthesize(ctx, &item.name, decl.span);
-                }
-            }
-            DeclarationKind::Use(u) => {
-                walk_use_tree(&u.tree, decl.span, &mut |name, span| {
-                    stdlib_class::synthesize(ctx, name, span);
-                });
-            }
-            _ => {}
+        if let DeclarationKind::Use(u) = &decl.kind {
+            walk_use_tree(&u.tree, decl.span, &mut |name, span| {
+                stdlib_class::synthesize(ctx, name, span);
+            });
         }
     }
 }
