@@ -1,0 +1,32 @@
+// Find the first 4 perfect numbers (sum of proper divisors = n).
+// Print their sum: 6 + 28 + 496 + 8128 = 8658.
+
+fn proper_divisor_sum(n : i32) : i32 {
+    let total : i32 = 1;
+    let i : i32 = 2;
+    while (i * i <= n) {
+        if (n % i == 0) {
+            total = total + i;
+            let pair : i32 = n / i;
+            if (pair != i) {
+                total = total + pair;
+            }
+        }
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : void {
+    let found : i32 = 0;
+    let total : i32 = 0;
+    let n : i32 = 2;
+    while (found < 4) {
+        if (proper_divisor_sum(n) == n) {
+            total = total + n;
+            found = found + 1;
+        }
+        n = n + 1;
+    }
+    println(total);
+}

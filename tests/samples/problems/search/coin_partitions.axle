@@ -1,0 +1,18 @@
+// Project Euler Problem 31 (lite — target 50p instead of £2).
+// Number of ways to make 50 pence with coins of 1, 2, 5, 10, 20, 50.
+
+fn main() : void {
+    let target : i32 = 50;
+    let coins : i32[6] = [1, 2, 5, 10, 20, 50];
+    let ways : i32[51] = i32[51];
+    ways[0] = 1;
+    for (i of 0..6) {
+        let coin : i32 = coins[i];
+        let amount : i32 = coin;
+        while (amount <= target) {
+            ways[amount] = ways[amount] + ways[amount - coin];
+            amount = amount + 1;
+        }
+    }
+    println(ways[target]);
+}

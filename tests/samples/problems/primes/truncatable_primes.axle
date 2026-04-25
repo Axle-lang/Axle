@@ -1,0 +1,79 @@
+// Project Euler Problem 37
+// Sum of the only eleven primes that are truncatable from both
+// left and right.
+
+fn is_prime(n : i32) : boolean {
+    if (n < 2) {
+        return false;
+    }
+    if (n < 4) {
+        return true;
+    }
+    if (n % 2 == 0) {
+        return false;
+    }
+    let i : i32 = 3;
+    while (i * i <= n) {
+        if (n % i == 0) {
+            return false;
+        }
+        i = i + 2;
+    }
+    return true;
+}
+
+fn pow10(k : i32) : i32 {
+    let p : i32 = 1;
+    for (i of 0..k) {
+        p = p * 10;
+    }
+    return p;
+}
+
+fn digit_count(n : i32) : i32 {
+    let c : i32 = 0;
+    while (n > 0) {
+        c = c + 1;
+        n = n / 10;
+    }
+    return c;
+}
+
+fn truncatable(n : i32) : boolean {
+    if (n < 10) {
+        return false;
+    }
+    // right-truncate
+    let r : i32 = n;
+    while (r > 0) {
+        if (!is_prime(r)) {
+            return false;
+        }
+        r = r / 10;
+    }
+    // left-truncate
+    let l : i32 = n;
+    let digits : i32 = digit_count(n);
+    while (digits > 0) {
+        if (!is_prime(l)) {
+            return false;
+        }
+        l = l % pow10(digits - 1);
+        digits = digits - 1;
+    }
+    return true;
+}
+
+fn main() : void {
+    let total : i32 = 0;
+    let found : i32 = 0;
+    let n : i32 = 11;
+    while (found < 11) {
+        if (truncatable(n)) {
+            total = total + n;
+            found = found + 1;
+        }
+        n = n + 2;
+    }
+    println(total);
+}

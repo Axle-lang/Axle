@@ -1,0 +1,44 @@
+# Expected stdout (trimmed) for each Axle Project-Euler-style problem.
+# Format: <relative_path_without_extension> = <expected_output>
+# Lines starting with '#' and blank lines are ignored.
+# When a problem prints multiple lines, separate them with '\n'.
+
+arithmetic/factorial = 479001600
+arithmetic/gcd = 21
+arithmetic/integer_pow = 1073741824
+arithmetic/lcm = 42
+arithmetic/triangle_number_divisors = 76576500
+
+collatz/longest_chain = 837799
+
+combinatorics/distinct_powers = 9183
+combinatorics/lattice_paths = 40116600
+combinatorics/number_spiral = 669171001
+
+digits/digit_factorials = 40730
+digits/digit_fifth_powers = 443839
+digits/double_base_palindromes = 872187
+digits/largest_palindrome_product = 906609
+digits/permuted_multiples = 142857
+
+fibonacci/even_fibonacci = 4613732
+fibonacci/fibonacci_index = 45
+
+fractions/reciprocal_cycles = 983
+
+number_theory/amicable_numbers = 31626
+number_theory/multiples_of_3_and_5 = 233168
+number_theory/pythagorean_triplet = 31875000
+number_theory/smallest_multiple = 232792560
+number_theory/sum_square_difference = 25164150
+
+primes/circular_primes = 55
+primes/largest_prime_factor = 6857
+primes/nth_prime = 104743
+primes/sum_of_primes = 142913828922
+primes/truncatable_primes = 748317
+
+search/abundant_count = 245
+search/armstrong_numbers = 1301
+search/coin_partitions = 451
+search/perfect_numbers = 8658

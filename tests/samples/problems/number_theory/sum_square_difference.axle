@@ -1,0 +1,12 @@
+// Project Euler Problem 6
+// Difference between the square of the sum of 1..100 and the sum of the squares.
+
+fn main() : void {
+    let sum : i64 = 0;
+    let sum_sq : i64 = 0;
+    for (n of 1..101) {
+        sum = sum + n;
+        sum_sq = sum_sq + n * n;
+    }
+    println(sum * sum - sum_sq);
+}

@@ -1,0 +1,26 @@
+// Project Euler Problem 30
+// Sum of all numbers that can be written as the sum of fifth powers
+// of their digits. Upper bound 6 * 9^5 = 354294.
+
+fn fifth_power(d : i32) : i32 {
+    return d * d * d * d * d;
+}
+
+fn digit_power_sum(n : i32) : i32 {
+    let total : i32 = 0;
+    while (n > 0) {
+        total = total + fifth_power(n % 10);
+        n = n / 10;
+    }
+    return total;
+}
+
+fn main() : void {
+    let total : i64 = 0;
+    for (n of 2..354295) {
+        if (digit_power_sum(n) == n) {
+            total = total + n;
+        }
+    }
+    println(total);
+}

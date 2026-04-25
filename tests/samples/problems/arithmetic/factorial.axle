@@ -1,0 +1,16 @@
+// Compute 12! iteratively. (12! is the largest factorial that
+// fits in an i32; 13! overflows.)
+
+fn factorial(n : i32) : i32 {
+    let f : i32 = 1;
+    let i : i32 = 2;
+    while (i <= n) {
+        f = f * i;
+        i = i + 1;
+    }
+    return f;
+}
+
+fn main() : void {
+    println(factorial(12));
+}
