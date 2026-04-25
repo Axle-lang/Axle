@@ -407,10 +407,25 @@ fn contains_error(ty: &HirType) -> bool {
         | HirType::Borrow(inner)
         | HirType::Nullable(inner)
         | HirType::Range(inner)
-        | HirType::AsyncFuture(inner) => contains_error(inner),
+        | HirType::AsyncFuture(inner)
+        | HirType::Future(inner) => contains_error(inner),
         HirType::ArenaRef(inner, _) => contains_error(inner),
         HirType::Array { elem, .. } => contains_error(elem),
-        _ => false,
+        HirType::Tuple(elems) => elems.iter().any(contains_error),
+        HirType::Function(sig) => {
+            sig.params.iter().any(contains_error) || contains_error(&sig.return_type)
+        }
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit
+        | HirType::String
+        | HirType::User(_) => false,
     }
 }
 

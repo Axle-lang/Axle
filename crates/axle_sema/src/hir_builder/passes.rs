@@ -40,7 +40,7 @@ pub(super) fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
 }
 
 /// Pass 2 — fill pre-reserved placeholders with resolved return-type
-/// + param-type information. Lets forward references and recursive
+/// and param-type information. Lets forward references and recursive
 /// calls resolve against the real signature before pass 3 lowers
 /// bodies.
 pub(super) fn preregister_signatures(ctx: &mut SemaCtx, ast: &Program) {

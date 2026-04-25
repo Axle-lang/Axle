@@ -109,10 +109,8 @@ impl HirVisit for MutationTracker {
             HirExprKind::IncDec(d) => Some(&d.target),
             _ => None,
         };
-        if let Some(lv) = target {
-            if let HirLValue::Param(id) = lv {
-                self.mutated.insert(id.0);
-            }
+        if let Some(HirLValue::Param(id)) = target {
+            self.mutated.insert(id.0);
         }
         walk_hir_expr(self, expr);
     }

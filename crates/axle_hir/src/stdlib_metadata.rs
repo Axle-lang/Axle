@@ -239,17 +239,12 @@ pub struct HirFunctionExport {
 }
 
 /// Visibility of a class member or a module-level declaration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Visibility {
+    #[default]
     Public,
     Protected,
     Private,
-}
-
-impl Default for Visibility {
-    fn default() -> Self {
-        Visibility::Public
-    }
 }
 
 /// Shallow reference to an Axle type. Covers every shape that

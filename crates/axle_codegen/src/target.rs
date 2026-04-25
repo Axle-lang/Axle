@@ -19,9 +19,9 @@ pub enum Platform {
     Linux,
 }
 
-/// ============================================================================
-/// LLVM Target Triple Strings
-/// ============================================================================
+// ============================================================================
+// LLVM Target Triple Strings
+// ============================================================================
 
 pub const TARGET_TRIPLE_WINDOWS_X86_64: &str = "x86_64-pc-windows-msvc";
 pub const TARGET_TRIPLE_WINDOWS_AARCH64: &str = "aarch64-pc-windows-msvc";

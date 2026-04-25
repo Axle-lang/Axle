@@ -57,7 +57,7 @@ pub(crate) struct LoopContext<'ctx> {
 /// Compile an HIR program into a fresh LLVM module (empty stdlib metadata).
 ///
 /// The caller owns the [`Context`] so multiple modules can share one.
-pub fn compile_hir_to_module<'ctx, 'hir>(
+pub fn compile_hir_to_module<'ctx>(
     hir: &HirProgram,
     context: &'ctx Context,
     module_name: &str,
@@ -68,8 +68,8 @@ pub fn compile_hir_to_module<'ctx, 'hir>(
 /// Like [`compile_hir_to_module`] but with explicit stdlib metadata
 /// so the [`crate::abi_resolver::AbiResolver`] can route internal
 /// roles through the metadata's `internal_functions` map.
-pub fn compile_hir_to_module_with_meta<'ctx, 'hir>(
-    hir: &'hir HirProgram,
+pub fn compile_hir_to_module_with_meta<'ctx>(
+    hir: &HirProgram,
     context: &'ctx Context,
     module_name: &str,
     meta: &StdlibMetadata,

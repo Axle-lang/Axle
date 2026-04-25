@@ -140,9 +140,14 @@ impl Parser {
         };
         self.expect(Token::Semicolon)?;
 
-        let update = if has_paren && self.check(&Token::RParen) {
-            None
-        } else if !has_paren && self.check(&Token::LBrace) {
+        // Update slot is empty when the next token closes the for-header:
+        // `)` if parens are in use, `{` otherwise (the body brace).
+        let header_closer = if has_paren {
+            Token::RParen
+        } else {
+            Token::LBrace
+        };
+        let update = if self.check(&header_closer) {
             None
         } else {
             Some(self.parse_expression()?)

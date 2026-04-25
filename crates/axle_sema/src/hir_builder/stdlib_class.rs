@@ -111,14 +111,10 @@ pub(super) fn synthesize(ctx: &mut SemaCtx, class_name: &str, span: Span) -> Opt
 
     // Back-fill the method list now that every method FunctionId is known.
     // `program.push_type` already consumed the def; rewrite it in place.
-    if let Some((_, def)) = ctx.program.types.get_mut(type_id.0 as usize) {
-        if let HirTypeDef::Class {
-            methods: ref mut slot,
-            ..
-        } = def
-        {
-            *slot = method_ids;
-        }
+    if let Some((_, HirTypeDef::Class { methods: slot, .. })) =
+        ctx.program.types.get_mut(type_id.0 as usize)
+    {
+        *slot = method_ids;
     }
 
     Some(type_id)

@@ -77,7 +77,7 @@ pub(super) fn spawn_expr<'ctx, 'hir>(
 
     // Evaluate arguments at the spawn site (not inside the thunk) so
     // they observe the caller's stack frame and local values.
-    let evaluated_args = lower_spawn_args(cg, &args_plan.arg_exprs)?;
+    let evaluated_args = lower_spawn_args(cg, args_plan.arg_exprs)?;
 
     // Pack into a heap struct (or use null when no args).
     let (args_ptr, args_struct_size) = pack_args(cg, &args_plan.arg_llvm_tys, &evaluated_args)?;

@@ -6,7 +6,7 @@
 //! HIR variant. Their HIR types are derived structurally:
 //!
 //! - `&x` → `HeapOwned(inner)` (MVP; later refined to HeapShared /
-//!          ArenaRef / Borrow by escape analysis).
+//!   ArenaRef / Borrow by escape analysis).
 //! - `*p` → the pointee type peeled one level.
 //! - refcount ops preserve the operand type.
 
