@@ -113,31 +113,33 @@ pub(super) fn fill_heap_buffer<'ctx, 'hir>(
         .ok_or_else(|| internal_err("fill_heap_buffer: no insert block"))?
         .get_parent()
         .ok_or_else(|| internal_err("fill_heap_buffer: detached block"))?;
-    let cond_bb = cg.context.append_basic_block(function, "arr_fill_cond");
-    let body_bb = cg.context.append_basic_block(function, "arr_fill_body");
-    let exit_bb = cg.context.append_basic_block(function, "arr_fill_exit");
+    let cond_bb = cg.context.append_basic_block(function, labels::LL_ARR_FILL_COND);
+    let body_bb = cg.context.append_basic_block(function, labels::LL_ARR_FILL_BODY);
+    let exit_bb = cg.context.append_basic_block(function, labels::LL_ARR_FILL_EXIT);
 
-    let counter = cg.build_entry_alloca(counter_ty.into(), "arr_fill_i")?;
+    let counter = cg.build_entry_alloca(counter_ty.into(), labels::LL_ARR_FILL_I)?;
     cg.builder.build_store(counter, zero)?;
     cg.builder.build_unconditional_branch(cond_bb)?;
 
     cg.builder.position_at_end(cond_bb);
     let cur = cg
         .builder
-        .build_load(counter_ty, counter, "arr_fill_cur")?
+        .build_load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?
         .into_int_value();
     let cmp = cg
         .builder
-        .build_int_compare(IntPredicate::ULT, cur, count, "arr_fill_cmp")?;
+        .build_int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
     cg.builder.build_conditional_branch(cmp, body_bb, exit_bb)?;
 
     cg.builder.position_at_end(body_bb);
     let gep = unsafe {
         cg.builder
-            .build_in_bounds_gep(elem_ty, buffer, &[cur], "arr_fill_gep")?
+            .build_in_bounds_gep(elem_ty, buffer, &[cur], labels::LL_ARR_FILL_GEP)?
     };
     cg.builder.build_store(gep, v)?;
-    let next = cg.builder.build_int_add(cur, one, "arr_fill_next")?;
+    let next = cg
+        .builder
+        .build_int_add(cur, one, labels::LL_ARR_FILL_NEXT)?;
     cg.builder.build_store(counter, next)?;
     cg.builder.build_unconditional_branch(cond_bb)?;
 

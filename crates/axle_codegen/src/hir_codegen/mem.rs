@@ -174,7 +174,7 @@ fn heap_pointer_payload<'ctx, 'hir>(
         let ptr_ty = cg.opaque_ptr_type();
         let loaded = cg
             .builder
-            .build_load(ptr_ty, slot, "heap_ptr_load")?
+            .build_load(ptr_ty, slot, labels::LL_HEAP_PTR_LOAD)?
             .into_pointer_value();
         Ok(loaded)
     } else {

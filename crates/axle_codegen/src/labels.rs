@@ -118,6 +118,19 @@ pub const LL_REFCOUNT_DEC: &str = "rc.dec";
 pub const LL_TUPLE_LOAD: &str = "tuple.load";
 pub const LL_ARR_LOAD: &str = "arr.load";
 
+// ── `T[count]` / `T[count](value)` heap fill loop ────────────────────────────
+pub const LL_ARR_FILL_COND: &str = "arr.fill.cond";
+pub const LL_ARR_FILL_BODY: &str = "arr.fill.body";
+pub const LL_ARR_FILL_EXIT: &str = "arr.fill.exit";
+pub const LL_ARR_FILL_I: &str = "arr.fill.i";
+pub const LL_ARR_FILL_CUR: &str = "arr.fill.cur";
+pub const LL_ARR_FILL_CMP: &str = "arr.fill.cmp";
+pub const LL_ARR_FILL_GEP: &str = "arr.fill.gep";
+pub const LL_ARR_FILL_NEXT: &str = "arr.fill.next";
+
+// ── Heap-pointer dereference (loaded payload of a `HeapOwned<T>` local) ──────
+pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";
+
 // ── Indexed label factories ──────────────────────────────────────────────────
 // Format strings that previously lived inline in the lowerers. Keeps the
 // spelling convention ("match.arm0", "switch.case.3", …) enforced in one place.
