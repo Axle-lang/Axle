@@ -69,29 +69,36 @@ fn diamond<'ctx, 'hir>(
                     ev.get_type(),
                 )));
             }
+            // Invariant: a branch that returned `Some(value)` must have
+            // a live exit block to wire the phi against. Vague 5 (F-29)
+            // turned the former `expect()` panics into typed Internal
+            // errors so a sema bug surfaces as a Diagnostic instead of
+            // crashing the compiler.
+            let t_exit = t_exit
+                .ok_or_else(|| internal_err("if-expression then-branch produced a value but no exit block"))?;
+            let e_exit = e_exit
+                .ok_or_else(|| internal_err("if-expression else-branch produced a value but no exit block"))?;
             let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
             phi.add_incoming(&[
-                (&tv as &dyn BasicValue<'ctx>, t_exit.expect("live branch has exit")),
-                (&ev as &dyn BasicValue<'ctx>, e_exit.expect("live branch has exit")),
+                (&tv as &dyn BasicValue<'ctx>, t_exit),
+                (&ev as &dyn BasicValue<'ctx>, e_exit),
             ]);
             Ok(phi.as_basic_value())
         }
         // One branch terminated early — phi has a single incoming
         // and the merge value mirrors the live branch.
         (Some(v), None) => {
+            let t_exit = t_exit
+                .ok_or_else(|| internal_err("if-expression then-branch produced a value but no exit block"))?;
             let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
-            phi.add_incoming(&[(
-                &v as &dyn BasicValue<'ctx>,
-                t_exit.expect("then branch produced a value"),
-            )]);
+            phi.add_incoming(&[(&v as &dyn BasicValue<'ctx>, t_exit)]);
             Ok(phi.as_basic_value())
         }
         (None, Some(v)) => {
+            let e_exit = e_exit
+                .ok_or_else(|| internal_err("if-expression else-branch produced a value but no exit block"))?;
             let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
-            phi.add_incoming(&[(
-                &v as &dyn BasicValue<'ctx>,
-                e_exit.expect("else branch produced a value"),
-            )]);
+            phi.add_incoming(&[(&v as &dyn BasicValue<'ctx>, e_exit)]);
             Ok(phi.as_basic_value())
         }
         // Both branches terminated early (e.g. both `return`). The

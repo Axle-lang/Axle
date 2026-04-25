@@ -74,7 +74,7 @@ use axle_hir::{HirFunction, HirProgram};
 /// **No-op until vague 4 wires the implementation.** The signature is
 /// stable so [`super::check`] can call it without a churn-inducing
 /// API change later.
-#[allow(unused_variables, dead_code)]
+#[allow(unused_variables, dead_code, clippy::ptr_arg)]
 pub fn check_function(
     program: &HirProgram,
     f: &HirFunction,

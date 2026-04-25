@@ -236,14 +236,25 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
     ///   - `functions::emit_body` fallback — before the default
     ///     terminator.
     pub(crate) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
+        // ★ KEY FIX (P-32, AXLE_REARCHITECTURE.md §2.9 / F-32): if
+        // `stmt::lower` returns Err, the popped stmt would be lost.
+        // We restore it on the failure path so the defer stack stays
+        // coherent — a later retry can resume from the same point
+        // instead of silently dropping the deferred statement.
         loop {
-            let Some(frame) = self.defer_stack.last_mut() else {
+            let Some(stmt) = self
+                .defer_stack
+                .last_mut()
+                .and_then(|frame| frame.pop())
+            else {
                 return Ok(());
             };
-            let Some(stmt) = frame.pop() else {
-                return Ok(());
-            };
-            stmt::lower(self, &stmt)?;
+            if let Err(e) = stmt::lower(self, &stmt) {
+                if let Some(frame) = self.defer_stack.last_mut() {
+                    frame.push(stmt);
+                }
+                return Err(e);
+            }
         }
     }
 

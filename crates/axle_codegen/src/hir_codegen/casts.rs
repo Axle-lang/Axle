@@ -5,7 +5,7 @@
 //! target) pair.
 
 use super::HirCodegen;
-use crate::error::{msg, unsupported, CodegenError};
+use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{CastKind, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
@@ -60,12 +60,24 @@ pub(super) fn lower<'ctx, 'hir>(
         // pointers are typeless since opaque pointers, so a
         // pointer-to-pointer cast is a no-op. For numeric
         // reinterpret we bitcast explicitly.
+        //
+        // ★ KEY FIX (P-38, AXLE_REARCHITECTURE.md §6.3 / F-38):
+        // any other shape is a sema bug. Surface it loudly via an
+        // internal error rather than returning the operand verbatim,
+        // which would either fail LLVM verification or — worse —
+        // produce silently-undefined IR.
         CastKind::Reinterpret => match (v, target_ty) {
             (BasicValueEnum::IntValue(_), inkwell::types::BasicTypeEnum::IntType(_))
             | (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => {
                 b.build_bit_cast(v, target_ty, labels::LL_BITCAST)?
             }
-            _ => v,
+            (
+                BasicValueEnum::PointerValue(_),
+                inkwell::types::BasicTypeEnum::PointerType(_),
+            ) => v,
+            (got, expected) => {
+                return Err(internal_err(msg::reinterpret_type_mismatch(got, expected)));
+            }
         },
         // Upcast (child → parent) is a no-op since by construction the
         // child's LLVM struct layout is a prefix of the parent's, so

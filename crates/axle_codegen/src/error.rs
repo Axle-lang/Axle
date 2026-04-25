@@ -372,5 +372,25 @@ pub mod msg {
     pub const DOWNCAST_NEEDS_RTTI: &str =
         "downcast (parent → child) requires runtime type check; \
          RTTI lowering is not yet implemented";
+
+    /// `Reinterpret` only makes sense between same-LLVM-category
+    /// values (int↔int, float↔float, ptr↔ptr). Any other shape is a
+    /// sema bug — the type checker should have routed to
+    /// `IntToFloat` / `FloatToInt` / `Upcast` / `Downcast` instead.
+    /// Refusing here surfaces the bug loudly instead of producing
+    /// IR with mismatched value/type categories that the LLVM
+    /// verifier rejects (or worse, silently UB).
+    pub fn reinterpret_type_mismatch(
+        got: inkwell::values::BasicValueEnum<'_>,
+        expected: inkwell::types::BasicTypeEnum<'_>,
+    ) -> String {
+        format!(
+            "Reinterpret cast across incompatible LLVM categories: \
+             got {got:?}, expected {expected:?}. This is a sema bug — \
+             reinterpret requires same-category operands. \
+             Use IntToFloat / FloatToInt / Upcast / Downcast for \
+             cross-category conversions."
+        )
+    }
 }
 

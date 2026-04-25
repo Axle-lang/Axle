@@ -39,7 +39,10 @@ pub(super) fn logic<'ctx, 'hir>(
         LogicOp::Or => cg.const_bool(true),
     };
 
-    let lhs_block = cg.builder.get_insert_block().unwrap();
+    let lhs_block = cg
+        .builder
+        .get_insert_block()
+        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     match op {
         LogicOp::And => {
             cg.builder.build_conditional_branch(l, rhs_block, merge_block)?;
@@ -52,7 +55,10 @@ pub(super) fn logic<'ctx, 'hir>(
     // Emit rhs evaluation.
     cg.builder.position_at_end(rhs_block);
     let r = cg.lower_expr(rhs)?.into_int_value();
-    let rhs_exit = cg.builder.get_insert_block().unwrap();
+    let rhs_exit = cg
+        .builder
+        .get_insert_block()
+        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     cg.builder
         .build_unconditional_branch(merge_block)
         ?;
