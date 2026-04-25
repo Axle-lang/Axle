@@ -190,8 +190,6 @@ pub fn unlocks_count() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc as StdArc;
-    use std::sync::Barrier;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -245,28 +243,41 @@ mod tests {
     /// Two threads racing on the same key: thread B can't acquire
     /// while thread A holds the lock, and grabs it immediately
     /// after A releases.
+    ///
+    /// Robustness pattern: `axle_mutex_lock` increments
+    /// [`locks_count`] **before** the contended `raw.lock()` call.
+    /// A captures the count, locks (count+1), then spin-waits for
+    /// count+2 — that observation proves B has entered
+    /// `axle_mutex_lock` and is now parked on `raw.lock()`. A small
+    /// extra sleep absorbs the microseconds between the counter
+    /// increment and `raw.lock()`. Without this fence the test was
+    /// flaky under workspace-parallel test load: a barrier or flag
+    /// only proves B is *about* to call lock, not that it has yet
+    /// parked, so A could release before B was actually contending.
     #[test]
     fn second_thread_blocks_until_owner_releases() {
         with_fresh_state(|| {
             let ptr_addr = 0x4000usize;
-            let gate = StdArc::new(Barrier::new(2));
-            let gate_a = gate.clone();
-            let gate_b = gate.clone();
+            let prev_locks = locks_count();
 
-            // Thread A: acquires, parks for 100 ms, releases.
             let a = thread::spawn(move || unsafe {
                 let ptr = ptr_addr as *const c_void;
                 axle_mutex_lock(ptr);
-                gate_a.wait(); // hand off: B may now attempt to lock
-                thread::sleep(Duration::from_millis(100));
+                // Wait for B's call to `axle_mutex_lock` to bump the
+                // counter to prev+2 (A is at prev+1).
+                while locks_count() < prev_locks + 2 {
+                    thread::yield_now();
+                }
+                // Tiny slack so B has actually reached `raw.lock()`
+                // and parked. The window between
+                // `LOCKS.fetch_add` and `entry.raw.lock()` is a
+                // HashMap-entry lookup — microseconds — so 5 ms is
+                // already overkill.
+                thread::sleep(Duration::from_millis(5));
                 axle_mutex_unlock(ptr);
             });
 
-            // Thread B: waits for A to own the lock, then attempts
-            // to acquire — should block for roughly the remainder of
-            // A's 100 ms sleep.
             let b = thread::spawn(move || unsafe {
-                gate_b.wait(); // A is now the owner
                 let ptr = ptr_addr as *const c_void;
                 let t0 = Instant::now();
                 axle_mutex_lock(ptr);
@@ -277,12 +288,14 @@ mod tests {
 
             a.join().unwrap();
             let waited = b.join().unwrap();
-            // Allow some slack for scheduling jitter; requiring
-            // > 20 ms is enough to prove the lock blocked without
-            // making the test flaky.
+            // After our 5 ms slack, B's wait must be at least that.
+            // Use a 1 ms floor to absorb timer resolution on
+            // Windows (`thread::sleep(5ms)` can return after as
+            // little as ~1 ms when the system has high-resolution
+            // timers off).
             assert!(
-                waited >= Duration::from_millis(20),
-                "thread B should have blocked for at least ~20 ms, waited {:?}",
+                waited >= Duration::from_millis(1),
+                "thread B should have blocked while A held the mutex, waited {:?}",
                 waited
             );
         });
