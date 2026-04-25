@@ -190,10 +190,26 @@ pub fn unlocks_count() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Arc as StdArc, Mutex as StdMutex};
     use std::thread;
     use std::time::{Duration, Instant};
 
+    /// All tests in this module mutate the process-global lock
+    /// registry (`KEYS`) and the `LOCKS` / `UNLOCKS` counters via
+    /// `__reset_counters_for_tests`. Rust's test runner schedules
+    /// tests in parallel by default, so without serialisation a
+    /// concurrent neighbour can clear the registry mid-test (→
+    /// "no matching lock" on unlock) or reset the counter
+    /// underneath a spin-wait (→ infinite freeze). Serialising the
+    /// whole module via this lock makes the global-state pattern
+    /// safe.
+    static TEST_LOCK: StdMutex<()> = StdMutex::new(());
+
     fn with_fresh_state(f: impl FnOnce()) {
+        // Hold the guard for the entire test body so concurrent
+        // tests can't observe partial state.
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         __reset_counters_for_tests();
         f();
     }
@@ -244,40 +260,48 @@ mod tests {
     /// while thread A holds the lock, and grabs it immediately
     /// after A releases.
     ///
-    /// Robustness pattern: `axle_mutex_lock` increments
-    /// [`locks_count`] **before** the contended `raw.lock()` call.
-    /// A captures the count, locks (count+1), then spin-waits for
-    /// count+2 — that observation proves B has entered
-    /// `axle_mutex_lock` and is now parked on `raw.lock()`. A small
-    /// extra sleep absorbs the microseconds between the counter
-    /// increment and `raw.lock()`. Without this fence the test was
-    /// flaky under workspace-parallel test load: a barrier or flag
-    /// only proves B is *about* to call lock, not that it has yet
-    /// parked, so A could release before B was actually contending.
+    /// Synchronisation has two halves:
+    ///
+    /// 1. **B doesn't attempt the lock until A is the confirmed
+    ///    owner.** Without this guard the thread-spawn race could
+    ///    schedule B first; B would lock+unlock instantly (no
+    ///    contention), and A's later spin-wait on `locks_count()`
+    ///    would observe count=2 immediately.
+    /// 2. **A doesn't release until B is parked on `raw.lock()`.**
+    ///    `axle_mutex_lock` bumps `LOCKS` *before* the contended
+    ///    raw call, so A spin-waits on `locks_count() >= 2`. The
+    ///    5 ms sleep then absorbs the HashMap-entry lookup gap
+    ///    between the counter bump and `entry.raw.lock()`.
+    ///
+    /// `with_fresh_state` resets `LOCKS` to 0 before the body and
+    /// the module-wide `TEST_LOCK` keeps neighbouring tests from
+    /// touching it during the run.
     #[test]
     fn second_thread_blocks_until_owner_releases() {
         with_fresh_state(|| {
             let ptr_addr = 0x4000usize;
-            let prev_locks = locks_count();
+            let a_holds = StdArc::new(AtomicBool::new(false));
+            let a_holds_a = a_holds.clone();
+            let a_holds_b = a_holds.clone();
 
             let a = thread::spawn(move || unsafe {
                 let ptr = ptr_addr as *const c_void;
                 axle_mutex_lock(ptr);
-                // Wait for B's call to `axle_mutex_lock` to bump the
-                // counter to prev+2 (A is at prev+1).
-                while locks_count() < prev_locks + 2 {
+                a_holds_a.store(true, Ordering::Release);
+                // Wait for B's `axle_mutex_lock` to bump the
+                // counter; the 5 ms sleep absorbs the gap to its
+                // `raw.lock()` call.
+                while locks_count() < 2 {
                     thread::yield_now();
                 }
-                // Tiny slack so B has actually reached `raw.lock()`
-                // and parked. The window between
-                // `LOCKS.fetch_add` and `entry.raw.lock()` is a
-                // HashMap-entry lookup — microseconds — so 5 ms is
-                // already overkill.
                 thread::sleep(Duration::from_millis(5));
                 axle_mutex_unlock(ptr);
             });
 
             let b = thread::spawn(move || unsafe {
+                while !a_holds_b.load(Ordering::Acquire) {
+                    thread::yield_now();
+                }
                 let ptr = ptr_addr as *const c_void;
                 let t0 = Instant::now();
                 axle_mutex_lock(ptr);
@@ -288,11 +312,10 @@ mod tests {
 
             a.join().unwrap();
             let waited = b.join().unwrap();
-            // After our 5 ms slack, B's wait must be at least that.
-            // Use a 1 ms floor to absorb timer resolution on
-            // Windows (`thread::sleep(5ms)` can return after as
-            // little as ~1 ms when the system has high-resolution
-            // timers off).
+            // After A's 5 ms hold, B's wait must be observable.
+            // The 1 ms floor absorbs Windows timer resolution
+            // (`thread::sleep(5ms)` can return after as little as
+            // ~1 ms when the host's high-resolution timer is off).
             assert!(
                 waited >= Duration::from_millis(1),
                 "thread B should have blocked while A held the mutex, waited {:?}",
