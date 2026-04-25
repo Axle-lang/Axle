@@ -43,9 +43,11 @@ pub(super) fn emit_body<'ctx, 'hir>(
     let entry = cg.context.append_basic_block(llvm_fn, LL_ENTRY_BB);
     cg.builder.position_at_end(entry);
 
-    // Reset per-function state.
-    cg.locals.clear();
-    cg.params.clear();
+    // Reset per-function state via the centralised helper. Vague 5
+    // moves these fields onto a dedicated `EmitState` whose lifetime
+    // forbids leakage across functions; the helper makes the reset
+    // explicit + asserts-checkable for now.
+    cg.reset_per_function_state();
     // Track the `self` param id for methods so `this_expr` doesn't
     // need to hardcode ParamId(0).
     cg.current_this = f.params

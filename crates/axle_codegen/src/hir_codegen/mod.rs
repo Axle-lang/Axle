@@ -200,6 +200,38 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         self.module
     }
 
+    /// Reset all per-function ("EmitState"-shape) fields to their
+    /// fresh-function defaults.
+    ///
+    /// Vague 5 of the rearchitecture (`AXLE_REARCHITECTURE.md` §3.5 /
+    /// F-03) plans to lift these fields into a dedicated
+    /// `EmitState<'ctx, 'ef>` struct whose lifetime makes leakage
+    /// across function bodies a compile error. Until that lands, this
+    /// method centralises the reset logic so `emit_body` can't
+    /// accidentally forget one of the per-function fields and let
+    /// state leak from an earlier body — the failure mode behind P-35.
+    ///
+    /// In debug builds, the `assert!`s below also trip if a previous
+    /// body left a non-empty `loop_stack` / `defer_stack`, surfacing
+    /// the bug at the boundary instead of letting it produce IR
+    /// against the wrong scope.
+    pub(crate) fn reset_per_function_state(&mut self) {
+        self.locals.clear();
+        self.params.clear();
+        self.current_class = None;
+        self.current_this = None;
+        debug_assert!(
+            self.loop_stack.is_empty(),
+            "loop_stack leaked across functions: {} frame(s) still pending",
+            self.loop_stack.len(),
+        );
+        debug_assert!(
+            self.defer_stack.is_empty(),
+            "defer_stack leaked across functions: {} frame(s) still pending",
+            self.defer_stack.len(),
+        );
+    }
+
     /// Return the zero / null constant for `ty`.
     pub(crate) fn zero_of(
         &self,
