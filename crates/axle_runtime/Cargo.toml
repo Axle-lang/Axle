@@ -8,4 +8,4 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 libc = "0.2"
-parking_lot = "0.12"
+parking_lot.workspace = true

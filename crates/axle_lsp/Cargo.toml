@@ -21,10 +21,9 @@ axle_parser  = { path = "../axle_parser" }
 axle_sema    = { path = "../axle_sema" }
 axle_stdlib  = { path = "../axle_stdlib" }
 
-bincode            = "1.3"
+bincode.workspace = true
 dashmap            = "6"
 ropey              = "1"
-serde_json         = { workspace = true }
 tokio              = { version = "1", features = ["io-std", "rt-multi-thread", "macros", "sync"] }
 tower-lsp          = "0.20"
 tracing            = "0.1"
