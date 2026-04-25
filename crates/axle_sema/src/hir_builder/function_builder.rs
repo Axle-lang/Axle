@@ -26,7 +26,23 @@ use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir::{naming, FunctionId, HirFunction, HirParameter, HirType, TypeId};
+use axle_hir::{naming, FunctionId, HirFunction, HirFunctionKind, HirParameter, HirType, TypeId};
+
+/// "Phase-1" kind tag used by the builder before the `self_param`
+/// id is allocated. `build()` converts the template into a concrete
+/// [`HirFunctionKind`] once `self_param` is known.
+///
+/// `Free` is the default; the explicit constructor exists for
+/// `convert_destructor` once it carries a class id (today it doesn't,
+/// so the variant lives behind `#[allow(dead_code)]`).
+#[derive(Debug, Clone, Copy)]
+#[allow(dead_code)]
+pub(super) enum KindTemplate {
+    Free,
+    Method(TypeId),
+    Constructor(TypeId),
+    Destructor(TypeId),
+}
 
 /// Builder for [`HirFunction`]. Construct one, chain setters for the
 /// bits that apply (self param, params, return type, class pinning),
@@ -48,6 +64,10 @@ pub(super) struct HirFunctionBuilder<'a> {
     /// Class `TypeId` to pin into `ctx.current_class` around the body
     /// walk. Set for methods, constructors, and destructors.
     pin_class: Option<TypeId>,
+    /// What this function represents (Free / Method / Ctor / Dtor)
+    /// — finalised in [`HirFunctionBuilder::build`] once the
+    /// implicit `self_param` id is allocated.
+    kind_template: KindTemplate,
 }
 
 struct SelfBinding {
@@ -68,7 +88,16 @@ impl<'a> HirFunctionBuilder<'a> {
             is_async: false,
             is_native: false,
             pin_class: None,
+            kind_template: KindTemplate::Free,
         }
+    }
+
+    /// Tag the function with its role (Method / Constructor /
+    /// Destructor) before `build()`. Free functions need no call —
+    /// it's the default.
+    pub(super) fn with_kind(mut self, template: KindTemplate) -> Self {
+        self.kind_template = template;
+        self
     }
 
     /// Inject a leading `self : HeapOwned<User(class)>` parameter.
@@ -135,6 +164,7 @@ impl<'a> HirFunctionBuilder<'a> {
             is_async,
             is_native,
             pin_class,
+            kind_template,
         } = self;
 
         ctx.begin_function();
@@ -178,9 +208,33 @@ impl<'a> HirFunctionBuilder<'a> {
         }
         let locals = ctx.take_current_locals();
 
+        // Translate the template into a concrete `HirFunctionKind`
+        // now that we know the `self_param`'s id (or that there's
+        // none for free functions). Closes P-37 — codegen no longer
+        // re-derives `current_class` by name-parsing.
+        let self_param_alloc_id = params.first().map(|p| p.id);
+        let kind = match (kind_template, self_param_alloc_id) {
+            (KindTemplate::Free, _) => HirFunctionKind::Free,
+            (KindTemplate::Method(class), Some(self_param)) => {
+                HirFunctionKind::Method { class, self_param }
+            }
+            (KindTemplate::Constructor(class), Some(self_param)) => {
+                HirFunctionKind::Constructor { class, self_param }
+            }
+            (KindTemplate::Destructor(class), Some(self_param)) => {
+                HirFunctionKind::Destructor { class, self_param }
+            }
+            // Defensive: a Method/Ctor/Dtor template without a leading
+            // self param means the caller forgot `with_self`. Fall
+            // back to Free so the HIR stays consistent — sema will
+            // surface its own diagnostic upstream.
+            _ => HirFunctionKind::Free,
+        };
+
         HirFunction {
             id: FunctionId::new(0),
             name,
+            kind,
             params,
             return_type,
             body: hir_body,

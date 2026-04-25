@@ -61,8 +61,8 @@ pub mod pattern;
 pub use pattern::HirPattern;
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use program::{
-    HirEnumVariant, HirField, HirFunction, HirGlobal, HirInterfaceMethod, HirLambda, HirLocal,
-    HirParameter, HirProgram, HirTypeDef,
+    HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal, HirInterfaceMethod,
+    HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef,
 };
 pub use stmt::{
     HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt,
@@ -109,6 +109,7 @@ mod tests {
 
         // Placeholder function id; push_function overwrites it.
         let f = HirFunction {
+            kind: crate::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "main".into(),
             params: Vec::new(),
@@ -151,6 +152,7 @@ mod tests {
             Span::dummy(),
         );
         p.push_function(HirFunction {
+            kind: crate::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "main".into(),
             params: Vec::new(),

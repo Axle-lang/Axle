@@ -264,6 +264,7 @@ mod tests {
 
     fn empty_function(name: &str, body: Vec<HirStmt>, ret: HirType) -> HirFunction {
         HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: name.into(),
             params: vec![],

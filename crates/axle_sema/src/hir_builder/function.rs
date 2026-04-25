@@ -16,7 +16,7 @@
 //! place a placeholder id in the struct until that happens.
 
 use super::ctx::LowerCtx;
-use super::function_builder::{resolve_throws, HirFunctionBuilder};
+use super::function_builder::{resolve_throws, HirFunctionBuilder, KindTemplate};
 use super::scope::{Symbol, SymbolKind};
 use super::types::resolve_type;
 use axle_ast::declaration::{ConstructorDecl, FunctionDecl as AstFunctionDecl, Parameter};
@@ -118,6 +118,7 @@ pub fn convert_method(
     .async_flag(decl.is_async)
     .native_flag(decl.is_native)
     .pin_class(mc.class_type_id)
+    .with_kind(KindTemplate::Method(mc.class_type_id))
     .build(&decl.body)
 }
 
@@ -156,6 +157,7 @@ pub fn convert_constructor(
         .with_params(&decl.params)
         .with_return_type(HirType::Unit)
         .pin_class(class_type_id)
+        .with_kind(KindTemplate::Constructor(class_type_id))
         .build(&decl.body)
 }
 

@@ -431,6 +431,7 @@ mod tests {
             }),
         );
         let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],
@@ -483,6 +484,7 @@ mod tests {
 
         // Ctor `Box::__ctor(self : ptr<Box>, v : i32) { }`.
         let ctor = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "Box::__ctor".into(),
             params: vec![
@@ -522,6 +524,7 @@ mod tests {
             }),
         );
         let make = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "make".into(),
             params: vec![],
@@ -567,6 +570,7 @@ mod tests {
             }),
         );
         let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "mk".into(),
             params: vec![],
@@ -629,6 +633,7 @@ mod tests {
             }),
         );
         let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "g".into(),
             params: vec![],

@@ -368,6 +368,7 @@ mod tests {
 
     fn mk(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
         HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: axle_hir::FunctionId::new(0),
             name: name.into(),
             params: vec![],

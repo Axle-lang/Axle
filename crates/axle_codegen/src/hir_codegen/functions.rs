@@ -53,13 +53,15 @@ pub(super) fn emit_body<'ctx, 'hir>(
         .filter(|p| p.name == naming::SELF_PARAM_NAME)
         .map(|p| p.id.0);
     // Track the enclosing class id so `misc::super_call` can find
-    // the base constructor. Derived from the function name prefix
-    // produced by `hir_builder::naming` (`Class::method`,
-    // `Class::__ctor`, `Class::__dtor`) and resolved via
-    // `indices.class_by_name` populated at `compile()` entry.
-    cg.current_class = axle_hir::naming::strip_qualifier(&f.name)
-        .and_then(|(class_name, _)| cg.indices.class_by_name.get(class_name).copied())
-        .map(|tid| tid.0);
+    // the base constructor.
+    //
+    // ★ KEY FIX (P-37, AXLE_REARCHITECTURE.md §6.2 / F-37): the
+    // class id is now read directly from `f.kind` rather than
+    // re-parsed from `f.name` ("Class::method" / "Class::__ctor").
+    // The HIR builder records the class on `HirFunctionKind::Method
+    // / Constructor / Destructor`, so a mangling-scheme change can
+    // never silently mis-resolve `current_class`.
+    cg.current_class = f.kind.class().map(|tid| tid.0);
 
     bind_parameters(cg, llvm_fn, &f.params)?;
 
@@ -187,6 +189,7 @@ mod tests {
 
     fn bare_fn(name: &str, ret: HirType) -> HirFunction {
         HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: axle_hir::FunctionId::new(0),
             name: name.to_string(),
             params: vec![],
@@ -240,6 +243,7 @@ mod tests {
 
     fn fn_with_body(name: &str, ret: HirType, body: HirBlock) -> HirFunction {
         HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: axle_hir::FunctionId::new(0),
             name: name.to_string(),
             params: vec![],

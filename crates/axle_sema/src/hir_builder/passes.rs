@@ -307,6 +307,7 @@ impl RegisterVisitor {
     /// rather than the real `another()`.
     fn take_fn(&mut self, ctx: &mut SemaCtx, name: &str, span: Span) -> FunctionId {
         let placeholder = axle_hir::HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: name.to_string(),
             params: Vec::new(),

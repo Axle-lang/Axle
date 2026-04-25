@@ -88,6 +88,7 @@ mod tests {
 
     fn empty_fn(name: &str) -> HirFunction {
         HirFunction {
+            kind: crate::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: name.into(),
             params: Vec::new(),

@@ -168,6 +168,7 @@ mod tests {
         let stmt = HirStmt::new(HirStmtKind::Return(Some(lit)), sp(src, 0, 8));
         let body = HirBlock::new(vec![stmt], sp(src, 0, 8));
         let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],
@@ -202,6 +203,7 @@ mod tests {
         let stmt = HirStmt::new(HirStmtKind::Return(Some(lit)), Span::new(0, 2));
         let body = HirBlock::new(vec![stmt], Span::new(0, 2));
         let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],

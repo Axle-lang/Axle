@@ -110,6 +110,7 @@ mod tests {
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(and)), Span::dummy());
         let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: axle_hir::FunctionId::new(0),
             name: "f".into(),
             params: vec![],
@@ -142,6 +143,7 @@ mod tests {
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(or)), Span::dummy());
         let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: axle_hir::FunctionId::new(0),
             name: "f".into(),
             params: vec![],

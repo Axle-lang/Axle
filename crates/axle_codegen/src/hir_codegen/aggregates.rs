@@ -254,6 +254,7 @@ mod tests {
             },
         );
         let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "pick".into(),
             params: vec![],
@@ -327,6 +328,7 @@ mod tests {
             },
         );
         let mk_fn = |name: &str, body_expr: HirExpr| HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: name.into(),
             params: vec![],

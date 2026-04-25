@@ -58,6 +58,7 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
     }
     let return_type = lower_type_ref(ctx, &export.return_type);
     let hf = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: ffi_symbol.clone(),
         params,

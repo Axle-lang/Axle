@@ -8,7 +8,7 @@
 use crate::ids::{FunctionId, GlobalId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
-use axle_ast::OwnershipKind;
+use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
 /// One parameter of a function — resolved name, type, ownership, id.
@@ -30,12 +30,66 @@ pub struct HirLocal {
     pub span: Span,
 }
 
+/// What a `HirFunction` represents at the call/declaration site.
+///
+/// Vague 5 of the rearchitecture (cf. `AXLE_REARCHITECTURE.md` §6.2 /
+/// F-37) added this enum so codegen no longer has to *parse* the
+/// function name (`Class::method` / `Class::__ctor`) to recover the
+/// containing class — and so `current_this` is no longer redundantly
+/// re-derived from the parameter list. The `self_param` for methods,
+/// constructors, and destructors lives directly on the kind.
+///
+/// `Free` is the dominant case (any top-level `fn` without an
+/// enclosing class).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum HirFunctionKind {
+    /// Top-level free function. No enclosing class, no implicit `self`.
+    #[default]
+    Free,
+    /// Class method — `class.method(args)` lowering. `class` is the
+    /// owning type id; `self_param` is the `ParamId` of the implicit
+    /// `self` (always param 0 in current sema, but the field is
+    /// authoritative — codegen reads it instead of guessing).
+    Method { class: TypeId, self_param: ParamId },
+    /// Class constructor — emits `_new(args) -> heap-owned class`.
+    Constructor { class: TypeId, self_param: ParamId },
+    /// Class destructor — runs at refcount → 0.
+    Destructor { class: TypeId, self_param: ParamId },
+}
+
+impl HirFunctionKind {
+    /// `Some(class)` when the function lives inside a class
+    /// (Method / Constructor / Destructor); `None` for a free fn.
+    pub fn class(self) -> Option<TypeId> {
+        match self {
+            HirFunctionKind::Free => None,
+            HirFunctionKind::Method { class, .. }
+            | HirFunctionKind::Constructor { class, .. }
+            | HirFunctionKind::Destructor { class, .. } => Some(class),
+        }
+    }
+
+    /// `Some(self_param)` for methods/ctors/dtors; `None` for free fns.
+    pub fn self_param(self) -> Option<ParamId> {
+        match self {
+            HirFunctionKind::Free => None,
+            HirFunctionKind::Method { self_param, .. }
+            | HirFunctionKind::Constructor { self_param, .. }
+            | HirFunctionKind::Destructor { self_param, .. } => Some(self_param),
+        }
+    }
+}
+
 /// A top-level function — name, signature, body, and the locals
 /// table accumulated during HIR construction.
 #[derive(Debug, Clone)]
 pub struct HirFunction {
     pub id: FunctionId,
     pub name: String,
+    /// Free / Method / Constructor / Destructor + class & self param
+    /// (vague 5 / F-37). Replaces the former pattern of re-parsing the
+    /// function name to recover the class context.
+    pub kind: HirFunctionKind,
     pub params: Vec<HirParameter>,
     pub return_type: HirType,
     pub body: HirBlock,
@@ -447,6 +501,7 @@ mod tests {
         let f = HirFunction {
             id: FunctionId::new(999), // will be overwritten
             name: "main".into(),
+            kind: HirFunctionKind::Free,
             params: Vec::new(),
             return_type: HirType::Unit,
             body: HirBlock::empty(Span::dummy()),

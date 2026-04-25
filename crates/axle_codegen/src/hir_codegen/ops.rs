@@ -192,6 +192,7 @@ mod tests {
 
     fn fn_with(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
         HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: axle_hir::FunctionId::new(0),
             name: name.into(),
             params: vec![],

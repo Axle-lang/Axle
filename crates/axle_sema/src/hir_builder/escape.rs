@@ -231,6 +231,7 @@ mod tests {
     fn make_program_with_body(body: HirBlock) -> HirProgram {
         let mut prog = HirProgram::new();
         prog.push_function(HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],

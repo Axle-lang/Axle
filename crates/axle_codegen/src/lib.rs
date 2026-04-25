@@ -79,6 +79,7 @@ mod tests {
 
         let sp = Span::dummy();
         let main = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "main".into(),
             params: vec![],
@@ -128,6 +129,7 @@ mod tests {
         fn bc_for(fn_name: &str) -> Vec<u8> {
             let sp = Span::dummy();
             let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
                 id: FunctionId::new(0),
                 name: fn_name.into(),
                 params: vec![],
@@ -181,6 +183,7 @@ mod tests {
 
         let sp = Span::dummy();
         let main = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "main".into(),
             params: vec![],
@@ -232,6 +235,7 @@ mod tests {
         fn one_fn_hir(name: &str) -> HirProgram {
             let sp = Span::dummy();
             let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
                 id: FunctionId::new(0),
                 name: name.into(),
                 params: vec![],

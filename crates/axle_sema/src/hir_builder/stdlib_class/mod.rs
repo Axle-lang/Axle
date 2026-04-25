@@ -192,6 +192,7 @@ fn register_synthetic_ctor(
     let return_type = HirType::User(class_id);
 
     let hf = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: ffi_symbol.clone(),
         params,
@@ -350,6 +351,7 @@ fn synthesise_native_fn(
 
     let body = HirBlock::empty(span);
     let hf = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: ffi_symbol.clone(),
         params,
