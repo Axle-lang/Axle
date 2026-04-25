@@ -16,7 +16,8 @@ pub(crate) mod types;
 pub use error::ParseError;
 pub use parser::Parser;
 
-use axle_ast::{Program, SpannedToken};
+use axle_ast::Program;
+use axle_lexer::SpannedToken;
 
 /// Main parsing entry point
 /// Input: tokens from lexer

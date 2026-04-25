@@ -3,7 +3,7 @@
 use crate::error::ParseError;
 use crate::messages::ERR_EXPECTED_FUNCTION_IN_IMPL;
 use crate::parser::Parser;
-use axle_ast::Token;
+use axle_lexer::Token;
 use axle_ast::{DeclarationKind, ImplBlockDecl};
 
 impl Parser {

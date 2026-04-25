@@ -5,7 +5,7 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Token;
+use axle_lexer::Token;
 use axle_ast::{Expression, ExpressionKind, LambdaBody, LambdaParam, Span};
 
 impl Parser {

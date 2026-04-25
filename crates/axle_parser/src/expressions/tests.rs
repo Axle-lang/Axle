@@ -3,7 +3,8 @@
 #[cfg(test)]
 mod tests {
     use crate::parser::Parser;
-    use axle_ast::{tokenize, Expression, ExpressionKind};
+    use axle_ast::{Expression, ExpressionKind};
+    use axle_lexer::tokenize;
 
     fn parse_expr_ok(source: &str) -> Expression {
         let tokens = tokenize(source).expect("Lexer failed");

@@ -5,7 +5,7 @@
 use super::PREFIX_BINDING_POWER;
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Token;
+use axle_lexer::Token;
 use axle_ast::{Expression, ExpressionKind, FieldInit, Span, UnaryOp};
 
 impl Parser {

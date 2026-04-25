@@ -3,7 +3,7 @@
 use crate::error::ParseError;
 use crate::messages::ERR_EXPECTED_CASE_OR_DEFAULT;
 use crate::parser::Parser;
-use axle_ast::Token;
+use axle_lexer::Token;
 use axle_ast::{Block, Statement, StatementKind, SwitchCase};
 
 impl Parser {

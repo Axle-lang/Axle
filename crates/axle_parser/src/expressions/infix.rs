@@ -4,7 +4,7 @@
 use crate::error::ParseError;
 use crate::operator::compound_to_binary_op;
 use crate::parser::Parser;
-use axle_ast::Token;
+use axle_lexer::Token;
 use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
 
 impl Parser {

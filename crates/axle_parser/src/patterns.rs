@@ -8,7 +8,7 @@
 use crate::error::ParseError;
 use crate::messages::{ERR_EXPECTED_MATCH_ARM_SEPARATOR, ERR_EXPECTED_PATTERN};
 use crate::parser::Parser;
-use axle_ast::Token;
+use axle_lexer::Token;
 use axle_ast::{ExpressionKind, MatchArm, Pattern};
 
 impl Parser {

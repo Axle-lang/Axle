@@ -301,7 +301,7 @@ mod tests {
             id: ParamId::new(0),
             name: "a".into(),
             ty: HirType::I32,
-            ownership: axle_ast::OwnershipKind::Borrowed,
+            ownership: axle_common::OwnershipKind::Borrowed,
             span: Span::dummy(),
         });
         let mut hir = HirProgram::new();
@@ -352,7 +352,7 @@ mod tests {
             id: ParamId::new(0),
             name: "a".into(),
             ty: HirType::I32,
-            ownership: axle_ast::OwnershipKind::Borrowed,
+            ownership: axle_common::OwnershipKind::Borrowed,
             span: Span::dummy(),
         });
         let mut hir = HirProgram::new();

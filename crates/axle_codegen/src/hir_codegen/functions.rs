@@ -290,7 +290,7 @@ mod tests {
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int_literal(7)),
-                    mutability: axle_ast::Mutability::Mutable,
+                    mutability: axle_common::Mutability::Mutable,
                 }),
                 Span::dummy(),
             ),
@@ -320,7 +320,7 @@ mod tests {
             id: param_id,
             name: "x".into(),
             ty: HirType::I32,
-            ownership: axle_ast::OwnershipKind::default(),
+            ownership: axle_common::OwnershipKind::default(),
             span: Span::dummy(),
         };
         let body = HirBlock::new(

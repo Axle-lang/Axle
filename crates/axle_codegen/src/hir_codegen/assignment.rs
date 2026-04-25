@@ -259,7 +259,7 @@ mod tests {
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int(0)),
-                    mutability: axle_ast::Mutability::Mutable,
+                    mutability: axle_common::Mutability::Mutable,
                 }),
                 Span::dummy(),
             ),
@@ -315,7 +315,7 @@ mod tests {
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int(1)),
-                    mutability: axle_ast::Mutability::Mutable,
+                    mutability: axle_common::Mutability::Mutable,
                 }),
                 Span::dummy(),
             ),
@@ -366,7 +366,7 @@ mod tests {
         // struct Point { x: i32 }; fn f(p : &Point) : void {
         //   p.x = 42;
         // }
-        use axle_ast::OwnershipKind;
+        use axle_common::OwnershipKind;
         use axle_hir::{HirField, HirParameter, HirTypeDef, ParamId, TypeId};
         let point_id = TypeId::new(0);
         let p_param = ParamId::new(0);
@@ -436,7 +436,7 @@ mod tests {
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int(0)),
-                    mutability: axle_ast::Mutability::Mutable,
+                    mutability: axle_common::Mutability::Mutable,
                 }),
                 Span::dummy(),
             ),

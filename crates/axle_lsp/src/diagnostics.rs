@@ -33,7 +33,7 @@ pub fn collect(report: &AnalysisReport) -> Vec<Diagnostic> {
     out
 }
 
-fn lex_to_diagnostic(e: &axle_ast::LexError, report: &AnalysisReport) -> Diagnostic {
+fn lex_to_diagnostic(e: &axle_lexer::LexError, report: &AnalysisReport) -> Diagnostic {
     Diagnostic {
         range: range_of(&e.span, report),
         severity: Some(DiagnosticSeverity::ERROR),

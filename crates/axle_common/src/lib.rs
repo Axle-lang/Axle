@@ -17,7 +17,9 @@
 //! [`SourceMap`]: axle_diagnostics::SourceMap
 
 pub mod abi;
+pub mod lang;
 pub mod node_id;
 
 pub use abi::resolve_symbol;
+pub use lang::{Mutability, OwnershipKind};
 pub use node_id::NodeId;

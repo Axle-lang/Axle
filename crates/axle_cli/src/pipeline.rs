@@ -8,7 +8,8 @@
 //! 5. Code generation (AST → LLVM IR)
 
 use crate::errors;
-use axle_ast::{tokenize_with_source, Program};
+use axle_ast::Program;
+use axle_lexer::tokenize_with_source;
 use axle_codegen;
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;

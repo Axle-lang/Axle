@@ -56,8 +56,10 @@ RULES=(
 
 # Legacy violations carried over from before the rearchitecture.
 # Each entry is "<crate>:<forbidden>". To be cleared by vague 6.
+#
+# `axle_ast:axle_lexer` was cleared by removing the lexer-token
+# re-export from `axle_ast`'s `lib.rs` (vague 6).
 KNOWN_VIOLATIONS=(
-    "axle_ast:axle_lexer"
     "axle_codegen:axle_ast"
 )
 

@@ -21,7 +21,7 @@ mod type_alias;
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Token;
+use axle_lexer::Token;
 use axle_ast::{DeclarationKind, Mutability, Visibility};
 
 impl Parser {

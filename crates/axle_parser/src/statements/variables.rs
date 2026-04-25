@@ -6,7 +6,7 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Token;
+use axle_lexer::Token;
 use axle_ast::{Mutability, Span, VariableDecl};
 
 /// Variable declaration modifiers parsed from keyword tokens.

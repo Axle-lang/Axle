@@ -3,7 +3,8 @@
 
 use super::Parser;
 use crate::error::ParseError;
-use axle_ast::{BinaryOp, Span, SpannedToken, Token};
+use axle_ast::{BinaryOp, Span};
+use axle_lexer::{SpannedToken, Token};
 
 impl Parser {
     /// Convert token to binary operator with proper error handling (with span).

@@ -1,4 +1,4 @@
-use axle_ast::LexError;
+use axle_lexer::LexError;
 use axle_ast::Span;
 use std::fmt;
 

@@ -3,7 +3,7 @@
 use crate::error::ParseError;
 use crate::messages::ERR_TRY_MUST_HAVE_CATCH;
 use crate::parser::Parser;
-use axle_ast::Token;
+use axle_lexer::Token;
 use axle_ast::{CatchClause, ResourceDecl, Statement, StatementKind};
 
 impl Parser {

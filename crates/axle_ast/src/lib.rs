@@ -14,8 +14,11 @@ pub mod visitor;
 // Re-export commonly used types
 pub use axle_common::NodeId;
 pub use axle_diagnostics::Span;
-// Single source of truth: axle_lexer defines tokens, axle_ast re-exports them
-pub use axle_lexer::{tokenize, tokenize_with_source, LexError, SpannedToken, Token};
+// Tokens used to be re-exported from `axle_lexer` here, which made
+// `axle_ast` (L1) depend on `axle_lexer` (L2) — a layer violation
+// flagged by `tools/check_layers.sh`. Vague 6 of the rearchitecture
+// removed the re-export; downstream callers now import directly
+// from `axle_lexer`.
 pub use declaration::{
     Annotation, AnnotationArg, ClassDecl, ClassMember, ConstructorDecl, Declaration,
     DeclarationKind, EnumDecl, EnumVariant, FunctionDecl, GenericParam, ImplBlockDecl,

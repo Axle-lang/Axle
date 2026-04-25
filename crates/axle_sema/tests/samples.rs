@@ -46,7 +46,7 @@ fn collect_samples() -> Vec<(String, PathBuf)> {
 
 #[test]
 fn test_sema_all_samples() {
-    use axle_ast::tokenize;
+    use axle_lexer::tokenize;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_parser::Parser;
     use axle_sema::analyze_with_stdlib;

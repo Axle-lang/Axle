@@ -5,7 +5,7 @@ mod tests {
     #[test]
     fn test_parse_if_statement() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "if (x > 0) { let y : i32 = 1; } else { let y : i32 = 2; }";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -30,7 +30,7 @@ mod tests {
     #[test]
     fn test_parse_for_loop() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "for (let i : i32 = 0; i < 10; i++) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -47,7 +47,7 @@ mod tests {
     #[test]
     fn test_parse_for_in_simple() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "for i in items { }";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -64,7 +64,7 @@ mod tests {
     #[test]
     fn test_parse_for_of_simple() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "for item of items { }";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn test_parse_for_of_destructure() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "for [key, value] of entries { }";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -98,7 +98,7 @@ mod tests {
     #[test]
     fn test_parse_for_loops_integration() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
 
         // Test 1: for i in array
@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn test_parse_while_loop() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "while (condition) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn test_parse_return_statement() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "return 42;";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn test_parse_break_statement() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "break;";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn test_parse_continue_statement() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "continue;";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -206,7 +206,7 @@ mod tests {
     #[test]
     fn test_parse_defer_statement() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "defer cleanup();";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn test_parse_try_catch() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "try { risky(); } catch (IOException e) { }";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn test_parse_throw_statement() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "throw IOException();";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn test_parse_atomic_i32_variable() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "let counter : atomic<i32> = 0;";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -274,7 +274,7 @@ mod tests {
     #[test]
     fn test_parse_atomic_i64_variable() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "let bigCounter : atomic<i64> = 1000;";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -291,7 +291,7 @@ mod tests {
     #[test]
     fn test_parse_atomic_boolean_variable() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "let flag : atomic<boolean> = true;";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -308,7 +308,7 @@ mod tests {
     #[test]
     fn test_parse_multiple_atomic_variables() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "
             let a : atomic<i32> = 1;
@@ -346,7 +346,7 @@ mod tests {
     #[test]
     fn test_parse_const_with_atomic_type() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         let source = "const INITIAL : atomic<i32> = 0;";
         let tokens = tokenize(source).expect("Tokenize failed");
@@ -363,7 +363,7 @@ mod tests {
     #[test]
     fn test_parse_multiple_atomic_types() {
         use crate::Parser;
-        use axle_ast::tokenize;
+        use axle_lexer::tokenize;
         use axle_ast::StatementKind;
         // Test that atomic types work in variable declarations at statement level
         let source = "let v1 : atomic<i32> = 0; let v2 : atomic<i64> = 100;";

@@ -5,7 +5,7 @@ use crate::messages::{
     ERR_EXPECTED_FOR_PATTERN, ERR_EXPECTED_OF_OR_IN, ERR_FOR_PATTERN_EXPECTED_CLOSE,
 };
 use crate::parser::Parser;
-use axle_ast::Token;
+use axle_lexer::Token;
 use axle_ast::{ForPattern, Span, Statement, StatementKind};
 
 impl Parser {

@@ -1,8 +1,15 @@
-//! Variable declarations, mutability and ownership qualifiers.
+//! Variable declarations.
+//!
+//! `Mutability` and `OwnershipKind` moved to `axle_common::lang` in
+//! vague 6 of the rearchitecture so `axle_codegen` (L3) can stamp
+//! them on synthesised HIR nodes without reaching into `axle_ast` (L1).
+//! Re-exported here for back-compat with existing call sites.
 
 use crate::expression::Expression;
 use crate::types::AxleType;
 use axle_diagnostics::Span;
+
+pub use axle_common::lang::{Mutability, OwnershipKind};
 
 #[derive(Debug, Clone)]
 pub struct VariableDecl {
@@ -14,31 +21,4 @@ pub struct VariableDecl {
     pub is_atomic: bool,
     pub is_volatile: bool,
     pub span: Span,
-}
-
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub enum Mutability {
-    /// `let`-declared or `var`-declared binding — writable.
-    #[default]
-    Mutable,
-    /// `const`-declared binding — write attempts are rejected at
-    /// sema (E0004).
-    Const,
-}
-
-/// Ownership kind for function parameters.
-///
-/// Inferred from qualifier syntax: `mut<T>`, `own<T>`, `shared<T>`,
-/// or default (Borrowed).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum OwnershipKind {
-    /// Default — read-only borrow, caller retains ownership.
-    #[default]
-    Borrowed,
-    /// `mut<T>` — mutable borrow, caller retains ownership.
-    Mutable,
-    /// `own<T>` — ownership transfer, caller loses variable after call.
-    Owned,
-    /// `shared<T>` — reference-counted, multi-accessor.
-    Shared,
 }

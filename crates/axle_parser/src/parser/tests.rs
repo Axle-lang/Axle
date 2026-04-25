@@ -4,7 +4,8 @@ use super::Parser;
 use crate::operator::{
     compound_to_binary_op, infix_binding_power, postfix_binding_power, prefix_binding_power,
 };
-use axle_ast::{BinaryOp, ExpressionKind, Span, SpannedToken, Token};
+use axle_ast::{BinaryOp, ExpressionKind, Span};
+use axle_lexer::{SpannedToken, Token};
 
 #[test]
 fn test_parser_creation() {
@@ -116,7 +117,7 @@ fn test_compound_to_binary_op() {
 #[test]
 fn test_atomic_type_parsing_i32() {
     let source = "atomic<i32>";
-    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
     let mut parser = Parser::new(tokens);
 
     match parser.parse_type() {
@@ -131,7 +132,7 @@ fn test_atomic_type_parsing_i32() {
 #[test]
 fn test_atomic_type_parsing_i64() {
     let source = "atomic<i64>";
-    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
     let mut parser = Parser::new(tokens);
 
     match parser.parse_type() {
@@ -145,7 +146,7 @@ fn test_atomic_type_parsing_i64() {
 #[test]
 fn test_atomic_type_parsing_boolean() {
     let source = "atomic<boolean>";
-    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
     let mut parser = Parser::new(tokens);
 
     match parser.parse_type() {
@@ -159,7 +160,7 @@ fn test_atomic_type_parsing_boolean() {
 #[test]
 fn test_atomic_type_parsing_string() {
     let source = "atomic<string>";
-    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
     let mut parser = Parser::new(tokens);
 
     match parser.parse_type() {
@@ -173,7 +174,7 @@ fn test_atomic_type_parsing_string() {
 #[test]
 fn test_visibility_public_identifier() {
     let source = "public";
-    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
     assert_eq!(tokens.len(), 2); // public + EOF
     assert!(matches!(tokens[0].token, Token::Public));
 }
@@ -181,7 +182,7 @@ fn test_visibility_public_identifier() {
 #[test]
 fn test_visibility_private_identifier() {
     let source = "private";
-    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
     assert_eq!(tokens.len(), 2); // private + EOF
     assert!(matches!(tokens[0].token, Token::Private));
 }
@@ -189,7 +190,7 @@ fn test_visibility_private_identifier() {
 #[test]
 fn test_visibility_protected_identifier() {
     let source = "protected";
-    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
     assert_eq!(tokens.len(), 2); // protected + EOF
     assert!(matches!(tokens[0].token, Token::Protected));
 }
@@ -197,7 +198,7 @@ fn test_visibility_protected_identifier() {
 #[test]
 fn test_const_volatile_keywords() {
     let source = "const volatile";
-    let tokens = axle_ast::tokenize(source).expect("Tokenize failed");
+    let tokens = axle_lexer::tokenize(source).expect("Tokenize failed");
     assert_eq!(tokens.len(), 3); // const + volatile + EOF
     assert!(matches!(tokens[0].token, Token::Const));
     assert!(matches!(tokens[1].token, Token::Volatile));
