@@ -83,8 +83,5 @@ pub enum UseItem {
     /// //           ^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^
     /// //           Nested                 Nested
     /// ```
-    Nested {
-        segment: PathSegment,
-        tree: UseTree,
-    },
+    Nested { segment: PathSegment, tree: UseTree },
 }

@@ -66,7 +66,11 @@ pub(super) fn lower<'ctx, 'hir>(
 
         HirStmtKind::ForLoop(fl) => super::loops::for_loop(cg, fl),
 
-        HirStmtKind::ForOf(axle_hir::HirForOfStmt{ pattern, iterable, body }) => {
+        HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+            pattern,
+            iterable,
+            body,
+        }) => {
             // Intercept `for x of (lo..hi)` so the body iterates
             // over the range instead of running once with a zeroed
             // induction slot.
@@ -78,7 +82,11 @@ pub(super) fn lower<'ctx, 'hir>(
             bind_for_pattern(cg, pattern)?;
             lower_degenerate_loop(cg, body)
         }
-        HirStmtKind::ForIn(axle_hir::HirForInStmt{ pattern, iterable, body }) => {
+        HirStmtKind::ForIn(axle_hir::HirForInStmt {
+            pattern,
+            iterable,
+            body,
+        }) => {
             if let axle_hir::HirType::Range(elem_ty) = &iterable.ty {
                 return super::loops::for_of_range(cg, pattern, iterable, elem_ty, body);
             }
@@ -86,9 +94,11 @@ pub(super) fn lower<'ctx, 'hir>(
             lower_degenerate_loop(cg, body)
         }
 
-        HirStmtKind::Switch(axle_hir::HirSwitchStmt{ value, cases, default }) => {
-            lower_switch(cg, value, cases, default.as_ref())
-        }
+        HirStmtKind::Switch(axle_hir::HirSwitchStmt {
+            value,
+            cases,
+            default,
+        }) => lower_switch(cg, value, cases, default.as_ref()),
 
         HirStmtKind::Throw(e) => super::exceptions::throw_stmt(cg, e),
         HirStmtKind::Free(e) => super::misc::free_stmt(cg, e),
@@ -163,8 +173,12 @@ fn lower_degenerate_loop<'ctx, 'hir>(
     body: &HirBlock,
 ) -> Result<(), CodegenError> {
     let function = cg.current_function()?;
-    let body_bb = cg.context.append_basic_block(function, labels::LL_LOOP_BODY);
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_LOOP_EXIT);
+    let body_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_LOOP_BODY);
+    let exit_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_LOOP_EXIT);
     cg.builder.build_unconditional_branch(body_bb)?;
     cg.builder.position_at_end(body_bb);
     cg.state.loop_stack.push(LoopContext {
@@ -189,8 +203,12 @@ fn lower_switch<'ctx, 'hir>(
     let function = cg.current_function()?;
     let v = expr::lower(cg, value)?.into_int_value();
 
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_SWITCH_EXIT);
-    let default_bb = cg.context.append_basic_block(function, labels::LL_SWITCH_DEFAULT);
+    let exit_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_SWITCH_EXIT);
+    let default_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_SWITCH_DEFAULT);
 
     let mut case_blocks = Vec::with_capacity(cases.len());
     let mut case_values = Vec::new();
@@ -277,7 +295,8 @@ fn lower_if<'ctx, 'hir>(
     let else_bb = cg.context.append_basic_block(function, labels::LL_IF_ELSE);
     let merge_bb = cg.context.append_basic_block(function, labels::LL_IF_MERGE);
 
-    cg.builder.build_conditional_branch(cond, then_bb, else_bb)?;
+    cg.builder
+        .build_conditional_branch(cond, then_bb, else_bb)?;
 
     // then
     cg.builder.position_at_end(then_bb);
@@ -329,7 +348,8 @@ fn lower_continue<'ctx, 'hir>(cg: &mut HirCodegen<'ctx, 'hir>) -> Result<(), Cod
         .last()
         .copied()
         .ok_or_else(|| internal_err("continue outside loop"))?;
-    cg.builder.build_unconditional_branch(target.continue_block)?;
+    cg.builder
+        .build_unconditional_branch(target.continue_block)?;
     Ok(())
 }
 
@@ -338,8 +358,8 @@ mod tests {
     use super::super::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+        HirType,
     };
     use inkwell::context::Context;
 

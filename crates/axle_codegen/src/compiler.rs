@@ -18,7 +18,9 @@ use std::path::Path;
 
 /// Convenience helper for the repeated error-wrapping idiom.
 fn codegen_err_vec(message: impl Into<String>) -> Vec<CodegenError> {
-    vec![CodegenError::LlvmError { message: message.into() }]
+    vec![CodegenError::LlvmError {
+        message: message.into(),
+    }]
 }
 
 /// Configuration for a single codegen run.
@@ -71,12 +73,7 @@ impl Compiler {
                 &default_meta
             }
         };
-        crate::hir_codegen::compile_hir_to_module_with_meta(
-            hir,
-            context,
-            &self.module_name,
-            meta,
-        )
+        crate::hir_codegen::compile_hir_to_module_with_meta(hir, context, &self.module_name, meta)
     }
 
     /// Resolve the effective target spec — the one set via
@@ -115,8 +112,7 @@ impl Compiler {
         // the linker step at the very end. Prevents the misleading
         // `LLVM error: Failed to emit binary: …` prefix that wrapped
         // file-not-found diagnostics in earlier versions.
-        crate::binary::verify_runtime_libs_available(&target)
-            .map_err(|e| vec![e])?;
+        crate::binary::verify_runtime_libs_available(&target).map_err(|e| vec![e])?;
 
         let context = Context::create();
         let module = self.compile_module(hir, &context)?;
@@ -149,9 +145,8 @@ impl Compiler {
                 })?;
             }
         }
-        std::fs::write(output, &bytes).map_err(|e| {
-            codegen_err_vec(format!("failed to write {}: {}", output.display(), e))
-        })
+        std::fs::write(output, &bytes)
+            .map_err(|e| codegen_err_vec(format!("failed to write {}: {}", output.display(), e)))
     }
 
     /// Compile user HIR and link against the supplied stdlib bitcode.
@@ -168,9 +163,8 @@ impl Compiler {
             "stdlib.bc",
         );
         let stdlib_module =
-            inkwell::module::Module::parse_bitcode_from_buffer(&stdlib_mem, &context).map_err(
-                |e| codegen_err_vec(format!("failed to parse stdlib bitcode: {}", e)),
-            )?;
+            inkwell::module::Module::parse_bitcode_from_buffer(&stdlib_mem, &context)
+                .map_err(|e| codegen_err_vec(format!("failed to parse stdlib bitcode: {}", e)))?;
 
         user_module
             .link_in_module(stdlib_module)
@@ -189,9 +183,9 @@ impl Compiler {
             let buf = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(bc, &name);
             let module = inkwell::module::Module::parse_bitcode_from_buffer(&buf, &context)
                 .map_err(|e| codegen_err_vec(format!("failed to parse {}: {}", name, e)))?;
-            accumulator.link_in_module(module).map_err(|e| {
-                codegen_err_vec(format!("llvm-link of {} failed: {}", name, e))
-            })?;
+            accumulator
+                .link_in_module(module)
+                .map_err(|e| codegen_err_vec(format!("llvm-link of {} failed: {}", name, e)))?;
         }
         Ok(accumulator.write_bitcode_to_memory().as_slice().to_vec())
     }

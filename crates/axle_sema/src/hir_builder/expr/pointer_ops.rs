@@ -58,10 +58,7 @@ pub fn refcount_dec(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> 
 }
 
 fn check_heap_shared(ctx: &mut LowerCtx, ty: &HirType, span: Span) {
-    if matches!(
-        ty,
-        HirType::HeapShared(_) | HirType::Unit | HirType::Error
-    ) {
+    if matches!(ty, HirType::HeapShared(_) | HirType::Unit | HirType::Error) {
         return;
     }
     let ty_p = ctx.pretty_type(ty);

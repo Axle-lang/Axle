@@ -25,7 +25,9 @@
 //!    The `ty` annotation is kept as-is: codegen dispatches on kind,
 //!    not on type.
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{
+    walk_hir_block, walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, HirVisit,
+};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirProgram, HirStmt, HirStmtKind,
     HirVisitMut,

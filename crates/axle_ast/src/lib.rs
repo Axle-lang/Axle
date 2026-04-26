@@ -22,8 +22,8 @@ pub use axle_diagnostics::Span;
 pub use declaration::{
     Annotation, AnnotationArg, ClassDecl, ClassMember, ConstructorDecl, Declaration,
     DeclarationKind, EnumDecl, EnumVariant, FunctionDecl, GenericParam, ImplBlockDecl,
-    InterfaceDecl, InterfaceMethod, Mutability, OwnershipKind, Parameter, StructDecl,
-    StructField, TypeAliasDecl, VariableDecl, Visibility,
+    InterfaceDecl, InterfaceMethod, Mutability, OwnershipKind, Parameter, StructDecl, StructField,
+    TypeAliasDecl, VariableDecl, Visibility,
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, StringPart, UnaryOp,

@@ -15,7 +15,6 @@ use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
 
-
 pub(super) fn tuple_init<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     elements: &[HirExpr],
@@ -113,9 +112,15 @@ pub(super) fn fill_heap_buffer<'ctx, 'hir>(
         .ok_or_else(|| internal_err("fill_heap_buffer: no insert block"))?
         .get_parent()
         .ok_or_else(|| internal_err("fill_heap_buffer: detached block"))?;
-    let cond_bb = cg.context.append_basic_block(function, labels::LL_ARR_FILL_COND);
-    let body_bb = cg.context.append_basic_block(function, labels::LL_ARR_FILL_BODY);
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_ARR_FILL_EXIT);
+    let cond_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_ARR_FILL_COND);
+    let body_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_ARR_FILL_BODY);
+    let exit_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_ARR_FILL_EXIT);
 
     let counter = cg.build_entry_alloca(counter_ty.into(), labels::LL_ARR_FILL_I)?;
     cg.builder.build_store(counter, zero)?;
@@ -126,9 +131,9 @@ pub(super) fn fill_heap_buffer<'ctx, 'hir>(
         .builder
         .build_load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?
         .into_int_value();
-    let cmp = cg
-        .builder
-        .build_int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
+    let cmp =
+        cg.builder
+            .build_int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
     cg.builder.build_conditional_branch(cmp, body_bb, exit_bb)?;
 
     cg.builder.position_at_end(body_bb);
@@ -160,12 +165,12 @@ pub(super) fn this_expr<'ctx, 'hir>(
     let self_id = cg.state.current_this.ok_or_else(|| {
         internal_err("`this` used outside a method (no self parameter in current function)")
     })?;
-    let ptr = cg
-        .state
-        .params
-        .get(&self_id)
-        .copied()
-        .ok_or_else(|| internal_err(format!("`this` param id {} not found in params map", self_id)))?;
+    let ptr = cg.state.params.get(&self_id).copied().ok_or_else(|| {
+        internal_err(format!(
+            "`this` param id {} not found in params map",
+            self_id
+        ))
+    })?;
     let ty = cg.type_mapper.map(result_ty)?;
     cg.builder
         .build_load(ty, ptr, labels::LL_THIS_LOAD)
@@ -335,7 +340,10 @@ mod tests {
             params: vec![],
             return_type: HirType::I32,
             body: HirBlock::new(
-                vec![HirStmt::new(HirStmtKind::Return(Some(body_expr)), Span::dummy())],
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(body_expr)),
+                    Span::dummy(),
+                )],
                 Span::dummy(),
             ),
             throws: vec![],

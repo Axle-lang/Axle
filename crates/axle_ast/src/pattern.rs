@@ -72,7 +72,7 @@ mod tests {
         let expr = Expression::new(
             crate::expression::ExpressionKind::IntLiteral(42),
             Span::new(0, 2),
-        NodeId::new(0),
+            NodeId::new(0),
         );
         let pattern = Pattern::Literal(expr);
         assert!(matches!(pattern, Pattern::Literal(_)));

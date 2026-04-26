@@ -192,19 +192,22 @@ fn execute_ir_with_lli(ir: &str) -> Result<(), String> {
         );
     }
 
-    // Exit with the same code as lli, or 1 if the process was killed by a signal
+    // Exit with the same code as lli, or 1 if the process was killed by a
+    // signal (Unix) / exited abnormally (Windows).
     let exit_code = output.status.code().unwrap_or_else(|| {
         #[cfg(unix)]
         {
             use std::os::unix::process::ExitStatusExt;
-            eprintln!("error: lli was killed by signal");
-            1
+            match output.status.signal() {
+                Some(sig) => eprintln!("error: lli was killed by signal {}", sig),
+                None => eprintln!("error: lli exited abnormally"),
+            }
         }
         #[cfg(not(unix))]
         {
             eprintln!("error: lli exited abnormally");
-            1
         }
+        1
     });
     std::process::exit(exit_code);
 }

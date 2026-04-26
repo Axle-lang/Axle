@@ -38,11 +38,10 @@ impl<'a> AbiResolver<'a> {
     /// `HirCodegen` with `StdlibMetadata::with_defaults()` or a fully
     /// populated custom metadata.
     pub fn resolve_internal(&self, role: InternalRole) -> Result<String, CodegenError> {
-        let qn = self
-            .meta
-            .internal_functions
-            .get(&role)
-            .ok_or_else(|| crate::error::internal_err(crate::error::msg::no_abi_binding(role)))?;
+        let qn =
+            self.meta.internal_functions.get(&role).ok_or_else(|| {
+                crate::error::internal_err(crate::error::msg::no_abi_binding(role))
+            })?;
         if qn.module.is_empty() {
             Ok(qn.name.clone())
         } else {
@@ -107,7 +106,9 @@ mod tests {
         let meta = StdlibMetadata::empty();
         let resolver = AbiResolver::new(&meta);
         assert!(
-            resolver.resolve_internal(InternalRole::StringConcat).is_err(),
+            resolver
+                .resolve_internal(InternalRole::StringConcat)
+                .is_err(),
             "empty metadata must return Err for unregistered role"
         );
     }
@@ -116,7 +117,10 @@ mod tests {
     fn runtime_primitive_roles_return_direct_symbol() {
         let meta = StdlibMetadata::with_defaults();
         let r = AbiResolver::new(&meta);
-        assert_eq!(r.resolve_internal(InternalRole::Throw).unwrap(), "__axle_throw");
+        assert_eq!(
+            r.resolve_internal(InternalRole::Throw).unwrap(),
+            "__axle_throw"
+        );
         assert_eq!(r.resolve_internal(InternalRole::Free).unwrap(), "free");
         assert_eq!(
             r.resolve_internal(InternalRole::ArenaAllocate).unwrap(),
@@ -129,7 +133,10 @@ mod tests {
         let meta = StdlibMetadata::empty();
         let resolver = AbiResolver::new(&meta);
         assert_eq!(resolver.resolve_runtime(fn_name::THROW), "__axle_throw");
-        assert_eq!(resolver.resolve_runtime(fn_name::AXLE_THROW), "__axle_throw");
+        assert_eq!(
+            resolver.resolve_runtime(fn_name::AXLE_THROW),
+            "__axle_throw"
+        );
     }
 
     #[test]

@@ -46,7 +46,10 @@ fn probe_hir_codegen_on_every_stdlib_axle_file() {
         };
         println!(
             "  fns: {:?}",
-            hir.functions.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            hir.functions
+                .iter()
+                .map(|f| f.name.as_str())
+                .collect::<Vec<_>>(),
         );
         match axle_codegen::Compiler::new("probe").compile_hir_to_bitcode(&hir) {
             Ok(bytes) => println!("CODEGEN OK ({} bytes)", bytes.len()),

@@ -543,7 +543,13 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     RuntimeFnDef {
         axle_name: fn_name::STRING_CONCAT,
         llvm_symbol: symbol::STRING_CONCAT,
-        params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::I64, ParamTy::Ptr, ParamTy::I64],
+        params: &[
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+            ParamTy::I64,
+            ParamTy::Ptr,
+            ParamTy::I64,
+        ],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {

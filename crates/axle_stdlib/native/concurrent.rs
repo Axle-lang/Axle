@@ -53,9 +53,7 @@ fn __axle_stdlib_concurrent_Thread_start(_handle: i32) {
     // run on real OS threads and share state through handle-based
     // stdlib classes (AtomicInteger, channels, …) — see
     // `tests/samples/compile_pass/concurrency/`.
-    eprintln!(
-        "axle_stdlib: Thread.start() is a stub — use `spawn fn()` for real threading"
-    );
+    eprintln!("axle_stdlib: Thread.start() is a stub — use `spawn fn()` for real threading");
 }
 
 #[axle_native]
@@ -146,8 +144,7 @@ fn __axle_stdlib_concurrent_BoundedChannel_new(capacity: i32) -> i32 {
 }
 
 fn channel_send(handle: i32, value: i32, err: *mut AxleException) -> bool {
-    let Some(res) =
-        handles::with::<ConcurrentChannel, AxleResult<()>>(handle, |c| c.send(value))
+    let Some(res) = handles::with::<ConcurrentChannel, AxleResult<()>>(handle, |c| c.send(value))
     else {
         return invalid("Channel", err);
     };
@@ -282,9 +279,8 @@ fn __axle_stdlib_concurrent_ThreadPoolExecutor_execute(_handle: i32, _task_handl
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ThreadPoolExecutor_shutdown(handle: i32) {
-    let _ = handles::with::<Mutex<ThreadPoolExecutor>, AxleResult<()>>(handle, |m| {
-        m.lock().shutdown()
-    });
+    let _ =
+        handles::with::<Mutex<ThreadPoolExecutor>, AxleResult<()>>(handle, |m| m.lock().shutdown());
 }
 
 #[axle_native]

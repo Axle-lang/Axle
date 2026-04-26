@@ -138,9 +138,7 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
                 // the FFI boundary on MSVC (the runtime aborts with
                 // STATUS_STACK_BUFFER_OVERRUN). Stderr + no-op is
                 // the only observable option.
-                eprintln!(
-                    "axle_mutex_unlock: no matching lock for ptr {key:#x}"
-                );
+                eprintln!("axle_mutex_unlock: no matching lock for ptr {key:#x}");
                 return;
             }
         }
@@ -148,9 +146,7 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
 
     let tid = axle_thread_id();
     if entry.owner_tid.load(Ordering::Acquire) != tid {
-        eprintln!(
-            "axle_mutex_unlock: unlock called by non-owner for ptr {key:#x}"
-        );
+        eprintln!("axle_mutex_unlock: unlock called by non-owner for ptr {key:#x}");
         return;
     }
     let prev = entry.reentries.fetch_sub(1, Ordering::AcqRel);

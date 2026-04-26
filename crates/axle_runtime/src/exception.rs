@@ -56,10 +56,7 @@ pub unsafe extern "C" fn axle_clear_exception() {
 #[no_mangle]
 pub unsafe extern "C" fn __axle_throw(exception: *mut u8) -> ! {
     CURRENT_EXCEPTION.with(|c| c.set(exception));
-    eprintln!(
-        "Axle runtime: unhandled exception at {:p}",
-        exception
-    );
+    eprintln!("Axle runtime: unhandled exception at {:p}", exception);
     std::process::exit(1)
 }
 

@@ -63,9 +63,9 @@ fn __axle_stdlib_net_Socket_getInputStream(
     out: *mut i32,
     err: *mut AxleException,
 ) -> bool {
-    let Some(res) = handles::with::<LockedSocket, AxleResult<Vec<u8>>>(handle, |s| {
-        s.lock().get_input_stream()
-    }) else {
+    let Some(res) =
+        handles::with::<LockedSocket, AxleResult<Vec<u8>>>(handle, |s| s.lock().get_input_stream())
+    else {
         return invalid("Socket", err);
     };
     let Some(_bytes) = fail_with(res, err) else {

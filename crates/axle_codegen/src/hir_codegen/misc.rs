@@ -91,7 +91,10 @@ pub(super) fn super_call<'ctx, 'hir>(
     let base_ctor = cg.functions[ctor_fid.0 as usize];
 
     // Resolve `self` — the first param of the enclosing function.
-    let self_param_id = cg.state.current_this.ok_or_else(|| internal_err(msg::SELF_PARAM_MISSING))?;
+    let self_param_id = cg
+        .state
+        .current_this
+        .ok_or_else(|| internal_err(msg::SELF_PARAM_MISSING))?;
     let self_ptr = cg
         .state
         .params

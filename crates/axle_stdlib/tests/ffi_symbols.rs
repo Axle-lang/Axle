@@ -109,8 +109,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     let bad: Vec<&String> = fns
         .iter()
         .filter(|n| {
-            !n.starts_with("__axle_stdlib_")
-                && !RUNTIME_EXTERNS.iter().any(|r| *r == n.as_str())
+            !n.starts_with("__axle_stdlib_") && !RUNTIME_EXTERNS.iter().any(|r| *r == n.as_str())
         })
         .collect();
     assert!(
@@ -129,8 +128,8 @@ fn stdlib_meta_deserializes_with_current_schema() {
     use axle_hir::stdlib_metadata::{StdlibMetadata, CURRENT_SCHEMA_VERSION};
 
     let bytes = axle_stdlib::STDLIB_METADATA;
-    let meta: StdlibMetadata = bincode::deserialize(bytes)
-        .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
+    let meta: StdlibMetadata =
+        bincode::deserialize(bytes).expect("STDLIB_METADATA must deserialize as StdlibMetadata");
     assert_eq!(meta.schema_version, CURRENT_SCHEMA_VERSION);
     let paths: Vec<&str> = meta.modules.iter().map(|m| m.path.as_str()).collect();
     for required in ["std/system", "std/io", "std/net", "std/concurrent"] {

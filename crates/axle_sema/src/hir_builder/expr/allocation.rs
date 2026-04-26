@@ -20,12 +20,12 @@ use axle_ast::expression::FieldInit;
 use axle_ast::types::AxleType;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
+#[cfg(test)]
+use axle_hir::TypeId;
 use axle_hir::{
     naming, ArenaId, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind, HirFieldInit,
     HirStructInit, HirType,
 };
-#[cfg(test)]
-use axle_hir::TypeId;
 
 /// Shape of a named-class allocation — selects the outer HIR type
 /// and the `HirExprKind` variant built by [`lower_named_alloc`].
@@ -141,12 +141,7 @@ pub fn arena_allocate(
 }
 
 /// `malloc<T>(count)` — typed-count array allocation on the heap.
-pub fn malloc(
-    ctx: &mut LowerCtx,
-    target: &AxleType,
-    count: &AstExpression,
-    span: Span,
-) -> HirExpr {
+pub fn malloc(ctx: &mut LowerCtx, target: &AxleType, count: &AstExpression, span: Span) -> HirExpr {
     let elem = resolve_type(ctx, target, span);
     let count_hir = convert_expression(ctx, count);
     // The count is the number of elements — it must be integer.
@@ -162,17 +157,15 @@ pub fn malloc(
     ctx.make_expr(
         span,
         HirType::HeapOwned(Box::new(elem.clone())),
-        HirExprKind::MallocArray(axle_hir::HirMallocArray { elem, count: Box::new(count_hir) }),
+        HirExprKind::MallocArray(axle_hir::HirMallocArray {
+            elem,
+            count: Box::new(count_hir),
+        }),
     )
 }
 
 /// `StructName { field: value, ... }` — struct literal.
-pub fn struct_init(
-    ctx: &mut LowerCtx,
-    name: &str,
-    fields: &[FieldInit],
-    span: Span,
-) -> HirExpr {
+pub fn struct_init(ctx: &mut LowerCtx, name: &str, fields: &[FieldInit], span: Span) -> HirExpr {
     let Some(ty_id) = ctx.lookup_type_or_err(name, span) else {
         for f in fields {
             let _ = convert_expression(ctx, &f.value);
@@ -207,10 +200,14 @@ pub fn struct_init(
             }
         })
         .collect();
-    ctx.make_expr(span, HirType::User(ty_id), HirExprKind::StructInit(HirStructInit {
-        ty: ty_id,
-        fields: hir_fields,
-    }))
+    ctx.make_expr(
+        span,
+        HirType::User(ty_id),
+        HirExprKind::StructInit(HirStructInit {
+            ty: ty_id,
+            fields: hir_fields,
+        }),
+    )
 }
 
 #[cfg(test)]
@@ -230,7 +227,10 @@ mod tests {
     fn new_emits_heap_alloc() {
         let mut ctx = LowerCtx::new();
         let point_id = TypeId::new(0);
-        ctx.naming.ids.types_by_name.insert("Point".into(), point_id);
+        ctx.naming
+            .ids
+            .types_by_name
+            .insert("Point".into(), point_id);
         let e = new_expr(&mut ctx, "Point", &[int(1), int(2)], sp());
         let HirExprKind::HeapAlloc(alloc) = e.kind else {
             panic!("expected HeapAlloc node");
@@ -285,8 +285,16 @@ mod tests {
         let mut ctx = LowerCtx::new();
         seed_point_layout(&mut ctx);
         let fields = vec![
-            FieldInit { name: "x".into(), value: int(1), span: sp() },
-            FieldInit { name: "y".into(), value: int(2), span: sp() },
+            FieldInit {
+                name: "x".into(),
+                value: int(1),
+                span: sp(),
+            },
+            FieldInit {
+                name: "y".into(),
+                value: int(2),
+                span: sp(),
+            },
         ];
         let e = struct_init(&mut ctx, "Point", &fields, sp());
         let HirExprKind::StructInit(s) = e.kind else {
@@ -304,8 +312,16 @@ mod tests {
         let mut ctx = LowerCtx::new();
         seed_point_layout(&mut ctx);
         let fields = vec![
-            FieldInit { name: "y".into(), value: int(2), span: sp() },
-            FieldInit { name: "x".into(), value: int(1), span: sp() },
+            FieldInit {
+                name: "y".into(),
+                value: int(2),
+                span: sp(),
+            },
+            FieldInit {
+                name: "x".into(),
+                value: int(1),
+                span: sp(),
+            },
         ];
         let e = struct_init(&mut ctx, "Point", &fields, sp());
         let HirExprKind::StructInit(s) = e.kind else {
@@ -321,9 +337,11 @@ mod tests {
     fn struct_init_rejects_unknown_field_name() {
         let mut ctx = LowerCtx::new();
         seed_point_layout(&mut ctx);
-        let fields = vec![
-            FieldInit { name: "z".into(), value: int(99), span: sp() },
-        ];
+        let fields = vec![FieldInit {
+            name: "z".into(),
+            value: int(99),
+            span: sp(),
+        }];
         let _ = struct_init(&mut ctx, "Point", &fields, sp());
         assert_eq!(ctx.errors.len(), 1);
         assert!(ctx.errors[0].message.contains("`z`"));
@@ -332,7 +350,11 @@ mod tests {
     #[test]
     fn struct_init_emits_error_for_unknown_type() {
         let mut ctx = LowerCtx::new();
-        let fields = vec![FieldInit { name: "x".into(), value: int(1), span: sp() }];
+        let fields = vec![FieldInit {
+            name: "x".into(),
+            value: int(1),
+            span: sp(),
+        }];
         let e = struct_init(&mut ctx, "Ghost", &fields, sp());
         assert!(matches!(e.kind, HirExprKind::Error));
         assert_eq!(ctx.errors.len(), 1);
@@ -341,7 +363,10 @@ mod tests {
     #[test]
     fn arena_allocate_carries_arena_id() {
         let mut ctx = LowerCtx::new();
-        ctx.naming.ids.types_by_name.insert("Point".into(), TypeId::new(0));
+        ctx.naming
+            .ids
+            .types_by_name
+            .insert("Point".into(), TypeId::new(0));
         let e = arena_allocate(&mut ctx, "Point", &[int(1)], sp());
         assert!(matches!(e.kind, HirExprKind::ArenaAlloc { .. }));
         assert!(ctx.errors.is_empty());

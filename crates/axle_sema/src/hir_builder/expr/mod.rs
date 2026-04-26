@@ -142,10 +142,9 @@ pub fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
         ExpressionKind::ArenaAllocate {
             class_name, args, ..
         } => allocation::arena_allocate(ctx, class_name, args, expr.span),
-        ExpressionKind::Malloc {
-            target_type,
-            count,
-        } => allocation::malloc(ctx, target_type, count, expr.span),
+        ExpressionKind::Malloc { target_type, count } => {
+            allocation::malloc(ctx, target_type, count, expr.span)
+        }
         ExpressionKind::StructInit { name, fields } => {
             allocation::struct_init(ctx, name, fields, expr.span)
         }
@@ -331,10 +330,7 @@ mod tests {
         assert_eq!(hir.ty, HirType::I32);
         assert!(matches!(
             hir.kind,
-            HirExprKind::BitBinary(HirBitBinary {
-                op: BitOp::Or,
-                ..
-            })
+            HirExprKind::BitBinary(HirBitBinary { op: BitOp::Or, .. })
         ));
     }
 
@@ -435,11 +431,7 @@ mod tests {
                 mutability: axle_ast::Mutability::Mutable,
             },
         );
-        let e = Expression::new(
-            ExpressionKind::Identifier("x".into()),
-            sp(),
-            NodeId::new(0),
-        );
+        let e = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
         let hir = convert_expression(&mut ctx, &e);
         assert_eq!(hir.ty, HirType::I32);
         assert!(matches!(hir.kind, HirExprKind::Local(id) if id.0 == 2));
@@ -471,7 +463,9 @@ mod tests {
         let mut ctx = LowerCtx::new();
         // The namespace must be registered, else `scoped_path::check`
         // returns `HirExpr::Error` rather than a sentinel id.
-        ctx.naming.ids.types_by_name
+        ctx.naming
+            .ids
+            .types_by_name
             .insert("Color".into(), axle_hir::TypeId::new(0));
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),

@@ -1,5 +1,5 @@
-use axle_lexer::LexError;
 use axle_ast::Span;
+use axle_lexer::LexError;
 use std::fmt;
 
 /// Parse error with position information
@@ -33,7 +33,9 @@ impl fmt::Display for ParseError {
         write!(
             f,
             "Parse error at {}..{}: {}",
-            self.span.start(), self.span.end(), self.message
+            self.span.start(),
+            self.span.end(),
+            self.message
         )?;
         if let Some(hint) = &self.hint {
             write!(f, "\n  hint: {}", hint)?;

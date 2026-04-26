@@ -57,7 +57,7 @@ fn test_declaration_struct() {
 fn test_declaration_class() {
     let class = ClassDecl {
         is_abstract: false,
-            name: "MyClass".to_string(),
+        name: "MyClass".to_string(),
         base_class: None,
         interfaces: vec![],
         members: vec![],
@@ -122,7 +122,7 @@ fn test_declaration_variable() {
         initializer: Some(Expression::new(
             ExpressionKind::IntLiteral(42),
             Span::new(0, 2),
-        NodeId::new(0),
+            NodeId::new(0),
         )),
         is_shared: false,
         is_atomic: false,
@@ -137,4 +137,3 @@ fn test_declaration_variable() {
     );
     assert!(matches!(decl.kind, DeclarationKind::Variable(_)));
 }
-

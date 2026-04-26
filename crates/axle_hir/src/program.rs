@@ -150,10 +150,7 @@ pub enum HirTypeDef {
         variants: Vec<HirEnumVariant>,
     },
     /// `type Alias = Existing` — resolves to another HirType.
-    Alias {
-        name: String,
-        target: HirType,
-    },
+    Alias { name: String, target: HirType },
 }
 
 /// One method signature on an `interface`.
@@ -299,29 +296,23 @@ impl HirProgram {
     pub fn assert_well_formed(&self) {
         for (i, f) in self.functions.iter().enumerate() {
             assert_eq!(
-                f.id.0 as usize,
-                i,
+                f.id.0 as usize, i,
                 "FunctionId({}) at index {} — function IDs must be dense",
-                f.id.0,
-                i
+                f.id.0, i
             );
         }
         for (i, l) in self.lambdas.iter().enumerate() {
             assert_eq!(
-                l.id.0 as usize,
-                i,
+                l.id.0 as usize, i,
                 "LambdaId({}) at index {} — lambda IDs must be dense",
-                l.id.0,
-                i
+                l.id.0, i
             );
         }
         for (i, (type_id, _)) in self.types.iter().enumerate() {
             assert_eq!(
-                type_id.0 as usize,
-                i,
+                type_id.0 as usize, i,
                 "TypeId({}) at index {} — type IDs must be dense",
-                type_id.0,
-                i
+                type_id.0, i
             );
         }
         // Once sema emits any diagnostic it bails out before we get
@@ -331,7 +322,9 @@ impl HirProgram {
         // codegen downstream. Catch the leak at sema time with a
         // pointer to the site instead.
         for f in &self.functions {
-            assert_ty_no_error(&f.return_type, || format!("function `{}` return type", f.name));
+            assert_ty_no_error(&f.return_type, || {
+                format!("function `{}` return type", f.name)
+            });
             for p in &f.params {
                 assert_ty_no_error(&p.ty, || {
                     format!("function `{}` param `{}`", f.name, p.name)
@@ -356,10 +349,7 @@ impl HirProgram {
                 HirTypeDef::Interface { name, methods } => {
                     for m in methods {
                         assert_ty_no_error(&m.return_type, || {
-                            format!(
-                                "interface `{}` method `{}` return type",
-                                name, m.name
-                            )
+                            format!("interface `{}` method `{}` return type", name, m.name)
                         });
                         for p in &m.params {
                             assert_ty_no_error(&p.ty, || {

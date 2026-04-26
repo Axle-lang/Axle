@@ -22,9 +22,9 @@ use crate::SemanticError;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::naming::{ASYNC_FUTURE_TYPE_NAME, FUTURE_TYPE_NAME};
-use axle_hir::{ArraySize, FunctionSig, HirType};
 #[cfg(test)]
 use axle_hir::TypeId;
+use axle_hir::{ArraySize, FunctionSig, HirType};
 
 /// Peel pointer wrappers and `Nullable` / `Array` containers to
 /// find the element type for indexing. Returns the indexable
@@ -305,7 +305,10 @@ mod tests {
         assert_eq!(resolve_type(&mut c, &AxleType::I64, sp()), HirType::I64);
         assert_eq!(resolve_type(&mut c, &AxleType::F32, sp()), HirType::F32);
         assert_eq!(resolve_type(&mut c, &AxleType::F64, sp()), HirType::F64);
-        assert_eq!(resolve_type(&mut c, &AxleType::Boolean, sp()), HirType::Bool);
+        assert_eq!(
+            resolve_type(&mut c, &AxleType::Boolean, sp()),
+            HirType::Bool
+        );
         assert_eq!(resolve_type(&mut c, &AxleType::Char, sp()), HirType::Char);
         assert_eq!(
             resolve_type(&mut c, &AxleType::String, sp()),
@@ -318,8 +321,7 @@ mod tests {
     #[test]
     fn pointer_becomes_heap_owned() {
         let mut c = ctx();
-        let resolved =
-            resolve_type(&mut c, &AxleType::Pointer(Box::new(AxleType::I32)), sp());
+        let resolved = resolve_type(&mut c, &AxleType::Pointer(Box::new(AxleType::I32)), sp());
         assert_eq!(resolved, HirType::HeapOwned(Box::new(HirType::I32)));
     }
 
@@ -434,7 +436,10 @@ mod tests {
     #[test]
     fn named_known_resolves_from_table() {
         let mut c = ctx();
-        c.naming.ids.types_by_name.insert("Point".into(), TypeId::new(7));
+        c.naming
+            .ids
+            .types_by_name
+            .insert("Point".into(), TypeId::new(7));
         let r = resolve_type(
             &mut c,
             &AxleType::Named {

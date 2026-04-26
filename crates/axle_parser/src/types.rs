@@ -1,7 +1,7 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{AxleType, GenericParam};
+use axle_lexer::Token;
 
 impl Parser {
     /// Parse type annotation (with suffixes like [] and | null)

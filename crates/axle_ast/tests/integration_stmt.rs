@@ -11,7 +11,7 @@ fn test_statement_variable_decl() {
         initializer: Some(Expression::new(
             ExpressionKind::IntLiteral(42),
             Span::new(0, 2),
-        NodeId::new(0),
+            NodeId::new(0),
         )),
         is_shared: false,
         is_atomic: false,
@@ -19,13 +19,21 @@ fn test_statement_variable_decl() {
         span: Span::dummy(),
     };
 
-    let stmt = Statement::new(StatementKind::VariableDecl(var_decl), Span::new(0, 10), NodeId::new(0));
+    let stmt = Statement::new(
+        StatementKind::VariableDecl(var_decl),
+        Span::new(0, 10),
+        NodeId::new(0),
+    );
     assert!(matches!(stmt.kind, StatementKind::VariableDecl(_)));
 }
 
 #[test]
 fn test_statement_if_else() {
-    let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4), NodeId::new(0));
+    let cond = Expression::new(
+        ExpressionKind::BoolLiteral(true),
+        Span::new(0, 4),
+        NodeId::new(0),
+    );
     let then_block = Block::empty(Span::new(5, 7));
     let else_block = Block::empty(Span::new(10, 12));
 
@@ -49,12 +57,16 @@ fn test_statement_for_loop() {
         StatementKind::Expression(Expression::new(
             ExpressionKind::IntLiteral(0),
             Span::new(0, 1),
-        NodeId::new(0),
+            NodeId::new(0),
         )),
         Span::new(0, 1),
         NodeId::new(0),
     );
-    let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4), NodeId::new(0));
+    let cond = Expression::new(
+        ExpressionKind::BoolLiteral(true),
+        Span::new(0, 4),
+        NodeId::new(0),
+    );
     let body = Block::empty(Span::new(0, 2));
 
     let for_stmt = Statement::new(
@@ -139,7 +151,11 @@ fn test_statement_for_of_destructure() {
 
 #[test]
 fn test_statement_while_loop() {
-    let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4), NodeId::new(0));
+    let cond = Expression::new(
+        ExpressionKind::BoolLiteral(true),
+        Span::new(0, 4),
+        NodeId::new(0),
+    );
     let body = Block::empty(Span::new(0, 2));
 
     let while_stmt = Statement::new(
@@ -156,8 +172,16 @@ fn test_statement_while_loop() {
 
 #[test]
 fn test_statement_return() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
-    let return_stmt = Statement::new(StatementKind::Return(Some(expr)), Span::new(0, 8), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
+    let return_stmt = Statement::new(
+        StatementKind::Return(Some(expr)),
+        Span::new(0, 8),
+        NodeId::new(0),
+    );
 
     assert!(matches!(return_stmt.kind, StatementKind::Return(Some(_))));
 }
@@ -178,7 +202,7 @@ fn test_statement_defer() {
             callee: Box::new(Expression::new(
                 ExpressionKind::Identifier("cleanup".to_string()),
                 Span::new(0, 7),
-        NodeId::new(0),
+                NodeId::new(0),
             )),
             args: vec![],
             generic_args: vec![],
@@ -190,7 +214,7 @@ fn test_statement_defer() {
         StatementKind::Defer(Box::new(Statement::new(
             StatementKind::Expression(expr),
             Span::new(0, 9),
-        NodeId::new(0),
+            NodeId::new(0),
         ))),
         Span::new(0, 9),
         NodeId::new(0),
@@ -243,12 +267,23 @@ fn test_statement_try_catch() {
 
 #[test]
 fn test_statement_block() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
-    let stmt = Statement::new(StatementKind::Expression(expr), Span::new(0, 2), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
+    let stmt = Statement::new(
+        StatementKind::Expression(expr),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
     let block = Block::new(vec![stmt], Span::new(0, 4));
 
-    let block_stmt = Statement::new(StatementKind::Block(Box::new(block)), Span::new(0, 4), NodeId::new(0));
+    let block_stmt = Statement::new(
+        StatementKind::Block(Box::new(block)),
+        Span::new(0, 4),
+        NodeId::new(0),
+    );
 
     assert!(matches!(block_stmt.kind, StatementKind::Block(_)));
 }
-

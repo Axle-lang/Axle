@@ -1,7 +1,5 @@
 use crate::pattern::Pattern;
-use crate::statement::{
-    Block, CatchClause, ResourceDecl, Statement, StatementKind, SwitchCase,
-};
+use crate::statement::{Block, CatchClause, ResourceDecl, Statement, StatementKind, SwitchCase};
 
 use super::{walk_declaration, walk_expression, walk_type, AstVisitor};
 

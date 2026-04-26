@@ -233,7 +233,10 @@ fn write_string_struct(out: *mut StringStruct, s: String) {
     unsafe {
         let raw = libc::malloc(bytes.len() + 1) as *mut c_char;
         if raw.is_null() {
-            *out = StringStruct { ptr: std::ptr::null_mut(), len: 0 };
+            *out = StringStruct {
+                ptr: std::ptr::null_mut(),
+                len: 0,
+            };
             return;
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), raw as *mut u8, bytes.len());
@@ -255,7 +258,10 @@ pub extern "C" fn axle_string_concat(
         if !out.is_null() {
             // SAFETY: `out` is non-null per the guard above.
             unsafe {
-                *out = StringStruct { ptr: std::ptr::null_mut(), len: 0 };
+                *out = StringStruct {
+                    ptr: std::ptr::null_mut(),
+                    len: 0,
+                };
             }
         }
         return;
@@ -288,7 +294,11 @@ pub extern "C" fn axle_f64_to_string(out: *mut StringStruct, v: f64) {
 pub extern "C" fn axle_bool_to_string(out: *mut StringStruct, v: i32) {
     write_string_struct(
         out,
-        if v != 0 { "true".to_string() } else { "false".to_string() },
+        if v != 0 {
+            "true".to_string()
+        } else {
+            "false".to_string()
+        },
     );
 }
 
@@ -304,8 +314,7 @@ pub extern "C" fn axle_char_to_string(out: *mut StringStruct, v: i32) {
 // Re-exported here for documentation coherence.
 pub use crate::arena::{axle_arena_allocate, axle_arena_reset};
 pub use crate::refcount::{
-    axle_refcount_increment, axle_refcount_decrement,
-    axle_shared_alloc, axle_shared_free,
+    axle_refcount_decrement, axle_refcount_increment, axle_shared_alloc, axle_shared_free,
 };
 
 // ============ Concurrency ============

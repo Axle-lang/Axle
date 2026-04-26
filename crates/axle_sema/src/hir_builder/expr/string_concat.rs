@@ -13,7 +13,13 @@ use axle_hir::{HirExpr, HirExprKind, HirType};
 /// Build a `StringConcat` from a `Binary(Add, _, _)` whose left or
 /// right operand is of `HirType::String`.
 pub fn concat_two(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
-    ctx.make_expr(span, HirType::String, HirExprKind::StringConcat { parts: vec![lhs, rhs] })
+    ctx.make_expr(
+        span,
+        HirType::String,
+        HirExprKind::StringConcat {
+            parts: vec![lhs, rhs],
+        },
+    )
 }
 
 /// Lower a template string (`StringInterpolation`) into a
@@ -28,7 +34,11 @@ pub fn from_interpolation(ctx: &mut LowerCtx, parts: &[StringPart], span: Span) 
             StringPart::Expression(expr) => super::convert_expression(ctx, expr),
         })
         .collect();
-    ctx.make_expr(span, HirType::String, HirExprKind::StringConcat { parts: hir_parts })
+    ctx.make_expr(
+        span,
+        HirType::String,
+        HirExprKind::StringConcat { parts: hir_parts },
+    )
 }
 
 #[cfg(test)]

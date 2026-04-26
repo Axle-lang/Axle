@@ -104,11 +104,7 @@ impl<'a> HirFunctionBuilder<'a> {
     /// `pin_self_param` controls whether `ctx.current_self_param` is
     /// updated for the body walk — methods need it, destructors (no
     /// user body references to `self`) can skip it.
-    pub(super) fn with_self(
-        mut self,
-        class_type_id: TypeId,
-        pin_self_param: bool,
-    ) -> Self {
+    pub(super) fn with_self(mut self, class_type_id: TypeId, pin_self_param: bool) -> Self {
         self.self_class = Some(SelfBinding {
             class_type_id,
             pin_self_param,

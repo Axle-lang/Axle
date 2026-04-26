@@ -9,12 +9,12 @@
 
 use crate::errors;
 use axle_ast::Program;
-use axle_lexer::tokenize_with_source;
 use axle_codegen;
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_parser;
 use axle_hir::HirProgram;
+use axle_lexer::tokenize_with_source;
+use axle_parser;
 use axle_sema;
 use std::path::PathBuf;
 use std::sync::OnceLock;

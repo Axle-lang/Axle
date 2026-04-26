@@ -21,16 +21,10 @@ pub(super) fn lower<'ctx, 'hir>(
     match &expr.kind {
         HirExprKind::IntLiteral(v) => lower_int_literal(cg, *v, &expr.ty),
         HirExprKind::FloatLiteral(v) => lower_float_literal(cg, *v, &expr.ty),
-        HirExprKind::BoolLiteral(b) => Ok(cg
-            .context
-            .bool_type()
-            .const_int(*b as u64, false)
-            .into()),
-        HirExprKind::CharLiteral(c) => Ok(cg
-            .context
-            .i32_type()
-            .const_int(*c as u64, false)
-            .into()),
+        HirExprKind::BoolLiteral(b) => {
+            Ok(cg.context.bool_type().const_int(*b as u64, false).into())
+        }
+        HirExprKind::CharLiteral(c) => Ok(cg.context.i32_type().const_int(*c as u64, false).into()),
         HirExprKind::StringLiteral(id) => lower_string_literal(cg, id.0),
         HirExprKind::NullLiteral => Ok(cg.opaque_ptr_type().const_null().into()),
 
@@ -65,9 +59,7 @@ pub(super) fn lower<'ctx, 'hir>(
         HirExprKind::Compound(c) => {
             super::assignment::compound(cg, c.op, &c.target, &c.value, &expr.ty)
         }
-        HirExprKind::IncDec(d) => {
-            super::assignment::inc_dec(cg, &d.target, d.op, &expr.ty)
-        }
+        HirExprKind::IncDec(d) => super::assignment::inc_dec(cg, &d.target, d.op, &expr.ty),
         HirExprKind::AddrOf(inner) => super::assignment::addr_of(cg, inner),
         HirExprKind::Deref(inner) => super::assignment::deref(cg, inner, &expr.ty),
 
@@ -90,17 +82,13 @@ pub(super) fn lower<'ctx, 'hir>(
             super::aggregates::scoped_path(cg, *namespace, name)
         }
 
-        HirExprKind::Field(f) => {
-            super::mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty)
-        }
+        HirExprKind::Field(f) => super::mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty),
         // `?.` emits a real null-guard diamond — null → null, else
         // GEP + load. See `mem::safe_field`.
         HirExprKind::SafeField(f) => {
             super::mem::safe_field(cg, &f.receiver, f.index, f.origin, &expr.ty)
         }
-        HirExprKind::Index(i) => {
-            super::mem::index(cg, &i.receiver, &i.idx, &expr.ty)
-        }
+        HirExprKind::Index(i) => super::mem::index(cg, &i.receiver, &i.idx, &expr.ty),
         HirExprKind::StructInit(s) => super::mem::struct_init(cg, s.ty, &s.fields),
         HirExprKind::HeapAlloc(a) => super::allocation::heap_alloc(cg, a.ty, &a.args),
         HirExprKind::StackAlloc(a) => super::allocation::stack_alloc(cg, a.ty, &a.args),
@@ -116,18 +104,13 @@ pub(super) fn lower<'ctx, 'hir>(
 
         HirExprKind::Spawn(inner) => super::concurrency::spawn_expr(cg, inner),
         HirExprKind::AsyncBlock(b) => super::pending::async_block(cg, b),
-        HirExprKind::Await(a) => super::concurrency::await_expr(
-            cg,
-            &a.future,
-            a.timeout.as_deref(),
-            &expr.ty,
-        ),
+        HirExprKind::Await(a) => {
+            super::concurrency::await_expr(cg, &a.future, a.timeout.as_deref(), &expr.ty)
+        }
 
         HirExprKind::TypeCheck(_) => super::pending::type_check(cg),
 
-        HirExprKind::Match(m) => {
-            super::match_expr::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty)
-        }
+        HirExprKind::Match(m) => super::match_expr::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty),
 
         HirExprKind::Lambda(_) => super::pending::lambda(cg),
 
@@ -179,10 +162,9 @@ fn lower_string_literal<'ctx, 'hir>(
     let bytes = std::ffi::CString::new(s.as_bytes())
         .map_err(|e| internal_err(format!("interior NUL in string literal: {}", e)))?;
     let name = labels::ll_string_global(id);
-    let global = cg.builder.build_global_string_ptr(
-        bytes.to_str().unwrap_or(""),
-        &name,
-    )?;
+    let global = cg
+        .builder
+        .build_global_string_ptr(bytes.to_str().unwrap_or(""), &name)?;
     cg.string_globals.insert(id, global);
     Ok(global.as_pointer_value().into())
 }
@@ -199,7 +181,9 @@ fn load_local<'ctx, 'hir>(
         .copied()
         .ok_or_else(|| internal_err(msg::local_not_bound("load", id)))?;
     let llvm_ty = cg.type_mapper.map(ty)?;
-    Ok(cg.builder.build_load(llvm_ty, ptr, &labels::ll_load_local(id))?)
+    Ok(cg
+        .builder
+        .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?)
 }
 
 fn load_param<'ctx, 'hir>(
@@ -214,5 +198,7 @@ fn load_param<'ctx, 'hir>(
         .copied()
         .ok_or_else(|| internal_err(msg::param_not_bound("load", id)))?;
     let llvm_ty = cg.type_mapper.map(ty)?;
-    Ok(cg.builder.build_load(llvm_ty, ptr, &labels::ll_load_param(id))?)
+    Ok(cg
+        .builder
+        .build_load(llvm_ty, ptr, &labels::ll_load_param(id))?)
 }

@@ -14,12 +14,10 @@
 use crate::conversions::{position_to_offset, to_tower_range};
 use crate::document::Document;
 use crate::references::{classify_cursor, collect_reference_spans, RefTarget};
-use axle_hir::{HirProgram, HirNodeId};
+use axle_hir::{HirNodeId, HirProgram};
 use std::collections::HashMap;
 use tower_lsp::jsonrpc::{Error, ErrorCode};
-use tower_lsp::lsp_types::{
-    PrepareRenameResponse, Position, TextEdit, Url, WorkspaceEdit,
-};
+use tower_lsp::lsp_types::{Position, PrepareRenameResponse, TextEdit, Url, WorkspaceEdit};
 
 /// `textDocument/prepareRename` — return the current identifier's
 /// range iff it's renameable.
@@ -27,14 +25,13 @@ pub fn prepare(doc: &Document, position: Position) -> Option<PrepareRenameRespon
     let report = doc.report.as_ref()?;
     let analysis = report.analysis.as_ref()?;
     let offset = position_to_offset(&doc.rope, position)?;
-    let node = analysis.span_index.smallest_enclosing(report.source_id, offset)?;
+    let node = analysis
+        .span_index
+        .smallest_enclosing(report.source_id, offset)?;
     let _target = classify_cursor(&analysis.hir, node)?;
     let (span, placeholder) = identifier_at_node(&analysis.hir, node, &doc.rope)?;
     let range = to_tower_range(report.source_map.span_to_lsp_range(span)?);
-    Some(PrepareRenameResponse::RangeWithPlaceholder {
-        range,
-        placeholder,
-    })
+    Some(PrepareRenameResponse::RangeWithPlaceholder { range, placeholder })
 }
 
 /// `textDocument/rename`. Returns either the workspace edit or a
@@ -153,4 +150,3 @@ fn invalid_params(message: impl Into<String>) -> Error {
         data: None,
     }
 }
-

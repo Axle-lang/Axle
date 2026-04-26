@@ -145,9 +145,8 @@ fn rename_on_local_returns_workspace_edit() {
 fn rename_refuses_invalid_identifier() {
     let src = "fn main() : i32 { let x = 1; return x; }";
     let doc = doc_with(src);
-    let err = rename::rename(&doc, &uri(), Position::new(0, 36), "123bad").expect_err(
-        "an invalid identifier must be reported as a structured LSP error",
-    );
+    let err = rename::rename(&doc, &uri(), Position::new(0, 36), "123bad")
+        .expect_err("an invalid identifier must be reported as a structured LSP error");
     assert!(err.message.contains("not a valid"));
 }
 

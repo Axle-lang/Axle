@@ -40,9 +40,9 @@ pub mod types;
 use crate::error::{internal_err, msg, CodegenError};
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
+use inkwell::basic_block::BasicBlock;
 use inkwell::context::Context;
 use inkwell::module::Module;
-use inkwell::basic_block::BasicBlock;
 use inkwell::targets::{InitializationConfig, Target, TargetMachine};
 use inkwell::values::{GlobalValue, PointerValue};
 use std::collections::HashMap;
@@ -74,8 +74,7 @@ pub fn compile_hir_to_module_with_meta<'ctx>(
     module_name: &str,
     meta: &StdlibMetadata,
 ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-    let mut cg = HirCodegen::new(context, module_name, meta.clone(), hir)
-        .map_err(|e| vec![e])?;
+    let mut cg = HirCodegen::new(context, module_name, meta.clone(), hir).map_err(|e| vec![e])?;
     cg.compile(hir)?;
     Ok(cg.into_module())
 }

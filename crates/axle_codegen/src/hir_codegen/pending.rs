@@ -13,14 +13,11 @@ use inkwell::values::BasicValueEnum;
 // a message happens in one place and tests that pattern-match on
 // the diagnostic text stay in sync.
 
-const FEATURE_RANGE: &str =
-    "range expression — Range<T> stdlib lowering not yet implemented";
+const FEATURE_RANGE: &str = "range expression — Range<T> stdlib lowering not yet implemented";
 const FEATURE_ASYNC_BLOCK: &str =
     "async block — closure conversion for async bodies not yet implemented";
-const FEATURE_IS_CHECK: &str =
-    "is-check (RTTI) — vtable lowering not yet implemented";
-const FEATURE_LAMBDA: &str =
-    "lambda — closure lowering not yet implemented";
+const FEATURE_IS_CHECK: &str = "is-check (RTTI) — vtable lowering not yet implemented";
+const FEATURE_LAMBDA: &str = "lambda — closure lowering not yet implemented";
 
 /// `a..b` / `a..=b` — surfaces as `Unsupported` until `Range<T>`
 /// is backed by a stdlib struct and the `InternalRole::RangeExclusive`

@@ -2,8 +2,8 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{Annotation, AnnotationArg};
+use axle_lexer::Token;
 
 impl Parser {
     /// Parse a single annotation argument: `key = value` (named) or `value` (positional).

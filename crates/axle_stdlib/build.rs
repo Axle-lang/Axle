@@ -87,7 +87,8 @@ fn run_pipeline() -> Result<(), BuildError> {
         if let Some(native) = &m.native_file {
             match extract_axle_native_symbols(native) {
                 Ok(rust_symbols) => {
-                    if let Err(e) = validate_coherence(&m.module_path, &m.axle_file, &rust_symbols) {
+                    if let Err(e) = validate_coherence(&m.module_path, &m.axle_file, &rust_symbols)
+                    {
                         issues.push(e.0);
                     }
                 }
@@ -132,9 +133,7 @@ fn run_pipeline() -> Result<(), BuildError> {
 /// to `stdlib_meta.bin`. Both land in `$OUT_DIR` and are surfaced
 /// via `cargo:rustc-env` so consumers know where to
 /// `include_bytes!` them from.
-fn emit_stdlib_artifacts(
-    compiled: &[(String, axle_hir::HirProgram)],
-) -> Result<(), BuildError> {
+fn emit_stdlib_artifacts(compiled: &[(String, axle_hir::HirProgram)]) -> Result<(), BuildError> {
     use axle_codegen::Compiler;
 
     let out_dir = env_path("OUT_DIR")?;
@@ -222,11 +221,7 @@ fn emit_stdlib_artifacts(
 fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
     for f in hir.functions.iter_mut() {
         if let Some((class, method)) = f.name.split_once('.') {
-            f.name = axle_common::abi::stdlib_symbol::mangle_method(
-                module_path,
-                class,
-                method,
-            );
+            f.name = axle_common::abi::stdlib_symbol::mangle_method(module_path, class, method);
         } else {
             f.name = axle_common::abi::stdlib_symbol::mangle(module_path, &f.name);
         }
@@ -242,8 +237,8 @@ fn build_stdlib_metadata(
     compiled: &[(String, axle_hir::HirProgram)],
 ) -> axle_hir::stdlib_metadata::StdlibMetadata {
     use axle_hir::stdlib_metadata::{
-        CURRENT_SCHEMA_VERSION, HirClassExport, HirFieldExport, HirFunctionExport,
-        HirModuleExport, PreludeSpec, QualifiedName, StdlibMetadata, StdlibModule, Visibility,
+        HirClassExport, HirFieldExport, HirFunctionExport, HirModuleExport, PreludeSpec,
+        QualifiedName, StdlibMetadata, StdlibModule, Visibility, CURRENT_SCHEMA_VERSION,
     };
     use axle_hir::HirTypeDef;
     use std::collections::HashMap;
@@ -314,10 +309,8 @@ fn build_stdlib_metadata(
                                 .unwrap_or_else(|| f.name.clone())
                         })
                         .collect();
-                    let extends: Vec<String> = base
-                        .iter()
-                        .filter_map(|b| type_name_of(hir, *b))
-                        .collect();
+                    let extends: Vec<String> =
+                        base.iter().filter_map(|b| type_name_of(hir, *b)).collect();
                     let implements: Vec<String> = interfaces
                         .iter()
                         .filter_map(|i| type_name_of(hir, *i))
@@ -397,15 +390,13 @@ fn build_stdlib_metadata(
 /// Returns `None` for an out-of-range id — callers treat that as
 /// "opaque" and downgrade to `Void` in the exported type ref.
 fn type_name_of(hir: &axle_hir::HirProgram, id: axle_hir::TypeId) -> Option<String> {
-    hir.types
-        .get(id.0 as usize)
-        .map(|(_, def)| match def {
-            axle_hir::HirTypeDef::Class { name, .. }
-            | axle_hir::HirTypeDef::Struct { name, .. }
-            | axle_hir::HirTypeDef::Interface { name, .. }
-            | axle_hir::HirTypeDef::Enum { name, .. }
-            | axle_hir::HirTypeDef::Alias { name, .. } => name.clone(),
-        })
+    hir.types.get(id.0 as usize).map(|(_, def)| match def {
+        axle_hir::HirTypeDef::Class { name, .. }
+        | axle_hir::HirTypeDef::Struct { name, .. }
+        | axle_hir::HirTypeDef::Interface { name, .. }
+        | axle_hir::HirTypeDef::Enum { name, .. }
+        | axle_hir::HirTypeDef::Alias { name, .. } => name.clone(),
+    })
 }
 
 /// Like [`hir_type_to_ref`] but resolves `User(TypeId)` to
@@ -438,7 +429,11 @@ fn hir_type_to_ref_with_hir(
                 size,
             }
         }
-        T::Tuple(ts) => R::Tuple(ts.iter().map(|t| hir_type_to_ref_with_hir(hir, t)).collect()),
+        T::Tuple(ts) => R::Tuple(
+            ts.iter()
+                .map(|t| hir_type_to_ref_with_hir(hir, t))
+                .collect(),
+        ),
         T::Range(inner) => R::Range(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::Future(inner) => R::Future(Box::new(hir_type_to_ref_with_hir(hir, inner))),
         T::AsyncFuture(inner) => R::AsyncFuture(Box::new(hir_type_to_ref_with_hir(hir, inner))),
@@ -504,9 +499,10 @@ struct PreludeToml {
 fn load_prelude_toml() -> Result<PreludeToml, String> {
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
         .map_err(|_| "CARGO_MANIFEST_DIR not set".to_string())?;
-    let path = PathBuf::from(manifest_dir).join("axle").join("prelude.toml");
-    let text = fs::read_to_string(&path)
-        .map_err(|e| format!("{}: {}", path.display(), e))?;
+    let path = PathBuf::from(manifest_dir)
+        .join("axle")
+        .join("prelude.toml");
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {}", path.display(), e))?;
     let mut out = PreludeToml {
         free_fns: Vec::new(),
         types: Vec::new(),
@@ -594,10 +590,8 @@ fn enumerate_stdlib_modules() -> Result<Vec<ModuleSource>, BuildError> {
 fn parse_axle_file(path: &Path) -> Result<Option<axle_hir::HirProgram>, String> {
     let _ = path; // kept for future module-context dispatch
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let tokens = axle_lexer::tokenize(&text)
-        .map_err(|errs| format!("lex errors: {:?}", errs))?;
-    let program = axle_parser::parse(tokens)
-        .map_err(|errs| format!("parse errors: {:?}", errs))?;
+    let tokens = axle_lexer::tokenize(&text).map_err(|errs| format!("lex errors: {:?}", errs))?;
+    let program = axle_parser::parse(tokens).map_err(|errs| format!("parse errors: {:?}", errs))?;
     let hir = axle_sema::analyze_stdlib_module(&program).map_err(|errs| {
         let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
         format!(

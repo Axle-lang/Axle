@@ -12,13 +12,7 @@ use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{ArithOp, HirArithBinary, HirExpr, HirExprKind, HirType};
 
-pub fn check(
-    ctx: &mut LowerCtx,
-    op: ArithOp,
-    lhs: HirExpr,
-    rhs: HirExpr,
-    span: Span,
-) -> HirExpr {
+pub fn check(ctx: &mut LowerCtx, op: ArithOp, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
     // Reject obvious primitive mismatches (`"str" * 2`, `10 - "5"`).
     // String+anything goes through StringConcat, not ArithBinary, so
     // a non-numeric landing here is a real error.
@@ -32,11 +26,15 @@ pub fn check(
     // diagnosed) so an `Error`-tainted subtree doesn't spawn follow-on
     // cascades.
     let ty = promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
-    ctx.make_expr(span, ty, HirExprKind::ArithBinary(HirArithBinary {
-        op,
-        lhs: Box::new(lhs),
-        rhs: Box::new(rhs),
-    }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::ArithBinary(HirArithBinary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }),
+    )
 }
 
 /// Accept numeric types and known placeholders so we don't
@@ -48,8 +46,8 @@ fn is_numeric_or_deferred(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::literals;
+    use super::*;
     use axle_hir::HirType;
 
     fn sp() -> Span {

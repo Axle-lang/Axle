@@ -3,9 +3,9 @@
 //! Converts HIR (produced by `axle_sema::analyze`) into LLVM IR, then to
 //! native machine code. The public entry point is the [`Compiler`] builder.
 
-mod compiler;
 pub mod abi_resolver;
 pub mod binary;
+mod compiler;
 pub mod error;
 pub mod hir_codegen;
 pub mod labels;
@@ -63,7 +63,10 @@ mod tests {
         let ir = Compiler::new("hir_smoke")
             .compile_hir_to_ir_str(&hir)
             .expect("hir_codegen must produce IR");
-        assert!(ir.contains("define"), "IR must define at least one function");
+        assert!(
+            ir.contains("define"),
+            "IR must define at least one function"
+        );
         assert!(ir.contains("@main"), "IR must contain main");
     }
 
@@ -129,7 +132,7 @@ mod tests {
         fn bc_for(fn_name: &str) -> Vec<u8> {
             let sp = Span::dummy();
             let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+                kind: axle_hir::HirFunctionKind::Free,
                 id: FunctionId::new(0),
                 name: fn_name.into(),
                 params: vec![],
@@ -235,7 +238,7 @@ mod tests {
         fn one_fn_hir(name: &str) -> HirProgram {
             let sp = Span::dummy();
             let f = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+                kind: axle_hir::HirFunctionKind::Free,
                 id: FunctionId::new(0),
                 name: name.into(),
                 params: vec![],

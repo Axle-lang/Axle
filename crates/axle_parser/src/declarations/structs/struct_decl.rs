@@ -2,8 +2,8 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{DeclarationKind, StructDecl};
+use axle_lexer::Token;
 
 impl Parser {
     /// Parse struct declaration: struct Name [implements Interface, ...] { field: type, ... }

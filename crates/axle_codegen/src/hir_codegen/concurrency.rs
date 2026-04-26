@@ -313,9 +313,9 @@ fn build_thunk<'ctx, 'hir>(
         SpawnKind::Function(target) => {
             let call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
                 unpacked.iter().copied().map(|v| v.into()).collect();
-            let site =
-                cg.builder
-                    .build_call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
+            let site = cg
+                .builder
+                .build_call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
             site.try_as_basic_value().left()
         }
         SpawnKind::Constructor { ctor, struct_ty } => {
@@ -361,12 +361,15 @@ fn unpack_args<'ctx, 'hir>(
     let struct_ty = cg.context.struct_type(arg_llvm_tys, false);
     let mut out = Vec::with_capacity(arg_llvm_tys.len());
     for (i, field_ty) in arg_llvm_tys.iter().enumerate() {
-        let field_ptr =
-            cg.builder
-                .build_struct_gep(struct_ty, args_ptr, i as u32, &labels::ll_thunk_arg_ptr(i))?;
-        let loaded =
-            cg.builder
-                .build_load(*field_ty, field_ptr, &labels::ll_thunk_arg(i))?;
+        let field_ptr = cg.builder.build_struct_gep(
+            struct_ty,
+            args_ptr,
+            i as u32,
+            &labels::ll_thunk_arg_ptr(i),
+        )?;
+        let loaded = cg
+            .builder
+            .build_load(*field_ty, field_ptr, &labels::ll_thunk_arg(i))?;
         out.push(loaded);
     }
     Ok(out)

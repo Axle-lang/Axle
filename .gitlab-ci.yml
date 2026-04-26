@@ -1,0 +1,71 @@
+# GitLab CI for the Axle compiler.
+#
+# Pipeline stages:
+#   test     — fmt + clippy + unit tests        (every push / MR)
+#   build    — Linux native + Windows cross     (tags v*.*.* only)
+#   package  — .deb + .msi                      (tags v*.*.* only)
+#   release  — upload to GitLab Releases        (tags v*.*.* only)
+#
+# All jobs run on Linux runners (Docker executor). The Windows binaries
+# are produced in the `build:windows-x64-cross` job via cargo-xwin and
+# pre-built LLVM 18 Windows static libs baked into the CI image.
+#
+# CI image is built and pushed manually via:
+#     ./.gitlab/docker/build-and-push.sh
+# Anything that changes about the toolchain (Rust bump, LLVM bump,
+# cargo-xwin / cargo-deb / wixl bumps) requires re-running that script.
+
+stages:
+  - test
+  - build
+  - package
+  - release
+
+default:
+  image: $CI_REGISTRY_IMAGE/ci:latest
+  interruptible: true
+  tags:
+    - docker
+
+variables:
+  # Cargo's incremental cache fights the CI cache — disable it.
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+  # Keep cargo's caches inside the project so GitLab's per-job cache
+  # picks them up.
+  CARGO_HOME: "$CI_PROJECT_DIR/.cargo"
+  # Shallow clone — full history isn't needed by any job.
+  GIT_DEPTH: "20"
+  # CRLF disabled so .wxs / .gitlab-ci.yml stay diff-clean across hosts.
+  GIT_AUTOCRLF: "false"
+
+# ── Reusable templates ─────────────────────────────────────────────
+
+.cargo-cache: &cargo-cache
+  cache:
+    key:
+      files:
+        - Cargo.lock
+    paths:
+      - .cargo/registry/index
+      - .cargo/registry/cache
+      - .cargo/git/db
+      - target/
+    policy: pull-push
+
+.rules-tag: &rules-tag
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+
+.rules-mr-or-default-branch: &rules-mr-or-default-branch
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+
+include:
+  - local: .gitlab/ci/test.yml
+  - local: .gitlab/ci/build.yml
+  - local: .gitlab/ci/package.yml
+  - local: .gitlab/ci/release.yml

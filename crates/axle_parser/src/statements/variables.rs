@@ -6,8 +6,8 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{Mutability, Span, VariableDecl};
+use axle_lexer::Token;
 
 /// Variable declaration modifiers parsed from keyword tokens.
 /// Self-documenting alternative to (bool, bool, bool, bool) tuples.

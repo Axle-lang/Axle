@@ -80,11 +80,15 @@ pub fn field_access(
         }
     }
 
-    ctx.make_expr(span, ty, HirExprKind::Field(HirFieldExpr {
-        receiver: Box::new(receiver),
-        index,
-        origin: class_id,
-    }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Field(HirFieldExpr {
+            receiver: Box::new(receiver),
+            index,
+            origin: class_id,
+        }),
+    )
 }
 
 /// `obj?.field` — null-guarded read. Shares the same field-lookup
@@ -128,21 +132,21 @@ pub fn safe_field_access(
         HirType::Nullable(_) => base_ty,
         other => HirType::Nullable(Box::new(other)),
     };
-    ctx.make_expr(span, ty, HirExprKind::SafeField(HirFieldExpr {
-        receiver: Box::new(receiver),
-        index,
-        origin: class_id,
-    }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::SafeField(HirFieldExpr {
+            receiver: Box::new(receiver),
+            index,
+            origin: class_id,
+        }),
+    )
 }
 
 /// Visibility check. Today "same module" collapses to "declared in
 /// the current compile unit" since sema is single-file; when
 /// `ctx.current_module` lands this turns into a real cross-module check.
-fn is_field_visible_here(
-    ctx: &LowerCtx,
-    owner: TypeId,
-    visibility: axle_ast::Visibility,
-) -> bool {
+fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Visibility) -> bool {
     match visibility {
         axle_ast::Visibility::Public => true,
         axle_ast::Visibility::Private | axle_ast::Visibility::Protected => {
@@ -164,20 +168,16 @@ fn is_field_visible_here(
 pub(super) fn receiver_type_id(ty: &HirType) -> Option<TypeId> {
     match ty {
         HirType::User(id) => Some(*id),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner) => receiver_type_id(inner),
+        HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
+            receiver_type_id(inner)
+        }
         HirType::ArenaRef(inner, _) => receiver_type_id(inner),
         HirType::Nullable(inner) => receiver_type_id(inner),
         _ => None,
     }
 }
 
-pub(super) fn lookup_field(
-    ctx: &LowerCtx,
-    id: TypeId,
-    name: &str,
-) -> Option<(u32, HirType)> {
+pub(super) fn lookup_field(ctx: &LowerCtx, id: TypeId, name: &str) -> Option<(u32, HirType)> {
     let layout = ctx.naming.sigs.field_layouts.get(&id)?;
     layout
         .iter()
@@ -203,11 +203,7 @@ pub(super) struct SelfFieldRef {
 /// implicit `self.field` access. Uses `ctx.current_self_param` — set by
 /// `function::convert_method` — so the `self` receiver is never hardcoded
 /// as `ParamId(0)`.
-pub(super) fn self_field_ref(
-    ctx: &mut LowerCtx,
-    name: &str,
-    span: Span,
-) -> Option<SelfFieldRef> {
+pub(super) fn self_field_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<SelfFieldRef> {
     let class_id = ctx.current_class?;
     let self_id = ctx.current_self_param?;
     let (index, field_ty) = lookup_field(ctx, class_id, name)?;
@@ -241,7 +237,10 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let obj = int(1);
         let e = field_access(&mut ctx, &obj, "x", sp());
-        assert!(matches!(e.kind, HirExprKind::Error), "must return Error node");
+        assert!(
+            matches!(e.kind, HirExprKind::Error),
+            "must return Error node"
+        );
         assert_eq!(ctx.errors.len(), 1, "field-not-found error must be emitted");
     }
 
@@ -275,11 +274,7 @@ mod tests {
                 mutability: axle_ast::Mutability::Mutable,
             },
         );
-        let recv = Expression::new(
-            ExpressionKind::Identifier("p".into()),
-            sp(),
-            NodeId::new(0),
-        );
+        let recv = Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0));
         let e = field_access(&mut ctx, &recv, "y", sp());
         assert_eq!(e.ty, HirType::I64);
         let HirExprKind::Field(f) = e.kind else {

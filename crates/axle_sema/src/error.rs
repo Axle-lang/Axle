@@ -222,7 +222,11 @@ impl SemanticError {
     /// [`crate::hir_builder::expr::this_expr::check`] when
     /// `ctx.current_class` is `None`.
     pub fn this_outside_class(span: Span) -> Self {
-        Self::new(ErrorCode::E0001, "`this` used outside of a class method", span)
+        Self::new(
+            ErrorCode::E0001,
+            "`this` used outside of a class method",
+            span,
+        )
     }
 
     /// Create an immutable-assignment error (E0004) — `x = v` where
@@ -312,12 +316,7 @@ impl SemanticError {
 
     /// Create a refcount-imbalance error (E0508) — `__retain(x)` and
     /// `__release(x)` counts don't match on `x` along this function.
-    pub fn refcount_imbalance(
-        name: &str,
-        retains: usize,
-        releases: usize,
-        span: Span,
-    ) -> Self {
+    pub fn refcount_imbalance(name: &str, retains: usize, releases: usize, span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0508,
             format!(
@@ -402,7 +401,10 @@ impl SemanticError {
     pub fn return_expr_type_mismatch(expected: &str, found: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
-            format!("Return type mismatch: expected {}, found {}", expected, found),
+            format!(
+                "Return type mismatch: expected {}, found {}",
+                expected, found
+            ),
             span,
         )
     }
@@ -473,12 +475,7 @@ impl SemanticError {
     }
 
     /// `Builtin '{name}' argument type mismatch: expected {exp}, found {got}`
-    pub fn builtin_arg_type_mismatch(
-        name: &str,
-        expected: &str,
-        found: &str,
-        span: Span,
-    ) -> Self {
+    pub fn builtin_arg_type_mismatch(name: &str, expected: &str, found: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
             format!(

@@ -84,10 +84,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     /// Idempotently declare the function and emit the call.
     /// Returns `Some(value)` when the callee has a non-void return
     /// and LLVM produced a basic value for it; `None` for void.
-    pub(crate) fn build(
-        self,
-        label: &str,
-    ) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
+    pub(crate) fn build(self, label: &str) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
         let Self {
             cg,
             symbol,

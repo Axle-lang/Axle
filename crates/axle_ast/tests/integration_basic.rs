@@ -26,8 +26,16 @@ fn test_create_simple_program() {
 
 #[test]
 fn test_create_expression_tree() {
-    let left = Expression::new(ExpressionKind::IntLiteral(10), Span::new(0, 2), NodeId::new(0));
-    let right = Expression::new(ExpressionKind::IntLiteral(20), Span::new(5, 7), NodeId::new(0));
+    let left = Expression::new(
+        ExpressionKind::IntLiteral(10),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
+    let right = Expression::new(
+        ExpressionKind::IntLiteral(20),
+        Span::new(5, 7),
+        NodeId::new(0),
+    );
 
     let add = Expression::new(
         ExpressionKind::Binary {
@@ -95,7 +103,7 @@ fn test_create_class_with_members() {
 
     let class = ClassDecl {
         is_abstract: false,
-            name: "Point".to_string(),
+        name: "Point".to_string(),
         base_class: None,
         interfaces: vec![],
         members: vec![ClassMember::Field(field)],
@@ -187,10 +195,17 @@ fn test_generic_types() {
 
 #[test]
 fn test_statement_construction() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
 
-    let stmt = Statement::new(StatementKind::Expression(expr), Span::new(0, 2), NodeId::new(0));
+    let stmt = Statement::new(
+        StatementKind::Expression(expr),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
 
     assert!(matches!(stmt.kind, StatementKind::Expression(_)));
 }
-

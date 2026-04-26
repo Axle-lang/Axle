@@ -175,9 +175,9 @@ fn __axle_stdlib_io_BufferedReader_readLine(
     out: *mut AxleString,
     err: *mut AxleException,
 ) -> bool {
-    let Some(res) = handles::with::<BufferedReader, AxleResult<Option<String>>>(handle, |br| {
-        br.read_line()
-    }) else {
+    let Some(res) =
+        handles::with::<BufferedReader, AxleResult<Option<String>>>(handle, |br| br.read_line())
+    else {
         unsafe { *err = AxleException::io_exception("invalid BufferedReader handle") };
         return false;
     };
@@ -205,8 +205,7 @@ fn __axle_stdlib_io_BufferedReader_readAll(
     out: *mut AxleString,
     err: *mut AxleException,
 ) -> bool {
-    let Some(res) =
-        handles::with::<BufferedReader, AxleResult<String>>(handle, |br| br.read_all())
+    let Some(res) = handles::with::<BufferedReader, AxleResult<String>>(handle, |br| br.read_all())
     else {
         unsafe { *err = AxleException::io_exception("invalid BufferedReader handle") };
         return false;
@@ -284,9 +283,7 @@ fn __axle_stdlib_io_BufferedWriter_writeLine(
 
 #[axle_native]
 fn __axle_stdlib_io_BufferedWriter_flush(handle: i32, err: *mut AxleException) -> bool {
-    let Some(res) =
-        handles::with::<BufferedWriter, AxleResult<()>>(handle, |bw| bw.flush())
-    else {
+    let Some(res) = handles::with::<BufferedWriter, AxleResult<()>>(handle, |bw| bw.flush()) else {
         unsafe { *err = AxleException::io_exception("invalid BufferedWriter handle") };
         return false;
     };
@@ -318,9 +315,9 @@ fn __axle_stdlib_io_PrintWriter_print(
     text: AxleString,
     err: *mut AxleException,
 ) -> bool {
-    let Some(res) = handles::with::<PrintWriter, AxleResult<()>>(handle, |pw| {
-        pw.print(text.as_str())
-    }) else {
+    let Some(res) =
+        handles::with::<PrintWriter, AxleResult<()>>(handle, |pw| pw.print(text.as_str()))
+    else {
         unsafe { *err = AxleException::io_exception("invalid PrintWriter handle") };
         return false;
     };
@@ -339,9 +336,9 @@ fn __axle_stdlib_io_PrintWriter_println(
     text: AxleString,
     err: *mut AxleException,
 ) -> bool {
-    let Some(res) = handles::with::<PrintWriter, AxleResult<()>>(handle, |pw| {
-        pw.println(text.as_str())
-    }) else {
+    let Some(res) =
+        handles::with::<PrintWriter, AxleResult<()>>(handle, |pw| pw.println(text.as_str()))
+    else {
         unsafe { *err = AxleException::io_exception("invalid PrintWriter handle") };
         return false;
     };
@@ -362,9 +359,9 @@ fn __axle_stdlib_io_PrintWriter_printf(
 ) -> bool {
     // Treat `printf` as `print` — variadic arg packing is a runtime
     // feature that arrives with the full marshalling refonte.
-    let Some(res) = handles::with::<PrintWriter, AxleResult<()>>(handle, |pw| {
-        pw.print(format.as_str())
-    }) else {
+    let Some(res) =
+        handles::with::<PrintWriter, AxleResult<()>>(handle, |pw| pw.print(format.as_str()))
+    else {
         unsafe { *err = AxleException::io_exception("invalid PrintWriter handle") };
         return false;
     };

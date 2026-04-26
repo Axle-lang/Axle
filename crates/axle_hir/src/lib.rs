@@ -39,8 +39,8 @@ pub mod indices;
 pub mod naming;
 pub mod ops;
 pub mod program;
-pub mod stmt;
 pub mod stdlib_metadata;
+pub mod stmt;
 pub mod ty;
 pub mod visitor;
 
@@ -58,8 +58,8 @@ pub use ids::{
 };
 pub use indices::TypeIndices;
 pub mod pattern;
-pub use pattern::HirPattern;
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
+pub use pattern::HirPattern;
 pub use program::{
     HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal, HirInterfaceMethod,
     HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef,

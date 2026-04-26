@@ -3,8 +3,8 @@
 use crate::error::ParseError;
 use crate::messages::ERR_EXPECTED_FUNCTION_IN_IMPL;
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{DeclarationKind, ImplBlockDecl};
+use axle_lexer::Token;
 
 impl Parser {
     pub(crate) fn parse_impl_block(&mut self) -> Result<DeclarationKind, ParseError> {

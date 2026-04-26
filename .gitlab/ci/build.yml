@@ -1,0 +1,91 @@
+# Build stage — produces the four artefacts the compiler ships with,
+# for both Linux and Windows targets.
+#
+# Linux (native): `axle`, `axle-lsp`, `libaxle_stdlib.a`, `libaxle_runtime.a`
+# Windows (cross via cargo-xwin):
+#                 `axle.exe`, `axle-lsp.exe`,
+#                 `axle_stdlib.lib`, `axle_runtime.lib`
+#
+# Tag-only — the test stage already gates non-release pushes. Building
+# the full release on every commit would chew runner minutes for no
+# reason.
+
+build:linux-x64:
+  stage: build
+  rules:
+    - !reference [.rules-tag, rules]
+  cache:
+    key:
+      prefix: linux-x64
+      files:
+        - Cargo.lock
+    paths:
+      - .cargo/registry/index
+      - .cargo/registry/cache
+      - .cargo/git/db
+      - target/
+    policy: pull-push
+  variables:
+    LLVM_SYS_180_PREFIX: /usr/lib/llvm-18
+  script:
+    - rustup target add x86_64-unknown-linux-gnu
+    - cargo build --release --target x86_64-unknown-linux-gnu --workspace
+    - mkdir -p artifacts/linux-x64
+    - cp target/x86_64-unknown-linux-gnu/release/axle              artifacts/linux-x64/
+    - cp target/x86_64-unknown-linux-gnu/release/axle-lsp          artifacts/linux-x64/
+    - cp target/x86_64-unknown-linux-gnu/release/libaxle_stdlib.a  artifacts/linux-x64/
+    - cp target/x86_64-unknown-linux-gnu/release/libaxle_runtime.a artifacts/linux-x64/
+    # Belt-and-braces: even with `strip = "symbols"` in the release
+    # profile, `strip` here trims any leftover debug info that snuck in
+    # via build-deps — saves a couple of MB on the staticlibs.
+    - strip --strip-unneeded artifacts/linux-x64/libaxle_*.a
+    - ls -lh artifacts/linux-x64/
+  artifacts:
+    name: "axle-linux-x64-$CI_COMMIT_TAG"
+    paths:
+      - artifacts/linux-x64/
+    expire_in: 1 month
+
+build:windows-x64-cross:
+  stage: build
+  rules:
+    - !reference [.rules-tag, rules]
+  # No cache on this job. cargo:rerun-if-changed=/opt/llvm-windows
+  # watches the directory mtime, not recursive contents, so a shim
+  # rebuild inside the image isn't seen by a restored cache and
+  # llvm-sys's build script gets reused with stale output. Building
+  # from scratch every time is ~5-10 min slower but reliable.
+  variables:
+    LLVM_SYS_180_PREFIX: /opt/llvm-windows
+    XWIN_CACHE_DIR: /opt/xwin-cache
+    CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: lld-link
+  before_script:
+    # Sanity-check the shim is the version we expect, so a stale
+    # image (forgot to docker push) fails fast instead of producing
+    # an exe with the wrong link list. Capture into a file then cat
+    # so a closed-stdin pipe (head, less, …) can never SIGPIPE the
+    # shim and trigger pipefail in the GitLab job runner.
+    - /opt/llvm-windows/bin/llvm-config --version
+    - TARGET=x86_64-pc-windows-msvc /opt/llvm-windows/bin/llvm-config --libnames --link-static > /tmp/shim-libnames.out
+    - 'echo "--libnames --link-static (first 400 chars):"'
+    - cut -c1-400 /tmp/shim-libnames.out
+    - 'echo "--libnames total tokens:"'
+    - wc -w /tmp/shim-libnames.out
+    - 'echo "--system-libs:"'
+    - TARGET=x86_64-pc-windows-msvc /opt/llvm-windows/bin/llvm-config --system-libs
+    # Bump dir mtime so cargo's rerun-if-changed picks up shim updates.
+    - touch /opt/llvm-windows
+    - rustup target add x86_64-pc-windows-msvc
+  script:
+    - cargo xwin build --release --target x86_64-pc-windows-msvc --workspace
+    - mkdir -p artifacts/windows-x64
+    - cp target/x86_64-pc-windows-msvc/release/axle.exe          artifacts/windows-x64/
+    - cp target/x86_64-pc-windows-msvc/release/axle-lsp.exe      artifacts/windows-x64/
+    - cp target/x86_64-pc-windows-msvc/release/axle_stdlib.lib   artifacts/windows-x64/
+    - cp target/x86_64-pc-windows-msvc/release/axle_runtime.lib  artifacts/windows-x64/
+    - ls -lh artifacts/windows-x64/
+  artifacts:
+    name: "axle-windows-x64-$CI_COMMIT_TAG"
+    paths:
+      - artifacts/windows-x64/
+    expire_in: 1 month

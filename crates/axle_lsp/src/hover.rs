@@ -11,8 +11,8 @@
 use crate::analysis::Analysis;
 use crate::conversions::position_to_offset;
 use crate::document::Document;
-use axle_hir::{walk_hir_program, HirExpr, HirExprKind, HirNodeId, HirType, HirVisit};
 use axle_hir::ids::TypeId;
+use axle_hir::{walk_hir_program, HirExpr, HirExprKind, HirNodeId, HirType, HirVisit};
 use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
 /// Compute the hover payload for `position` in `doc`.
@@ -20,7 +20,9 @@ pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
     let report = doc.report.as_ref()?;
     let analysis = report.analysis.as_ref()?;
     let offset = position_to_offset(&doc.rope, position)?;
-    let node = analysis.span_index.smallest_enclosing(report.source_id, offset)?;
+    let node = analysis
+        .span_index
+        .smallest_enclosing(report.source_id, offset)?;
     let expr = find_expr(&analysis.hir, node)?;
     Some(render_hover(&expr, analysis))
 }
@@ -137,7 +139,11 @@ fn describe_kind(kind: &HirExprKind, hir: &axle_hir::HirProgram) -> String {
         SafeField(_) => "safe field access (`?.`)".into(),
         Index(_) => "index expression".into(),
         ScopedPath { namespace, name } => {
-            format!("scoped path — {}::{}", user_type_name(*namespace, hir), name)
+            format!(
+                "scoped path — {}::{}",
+                user_type_name(*namespace, hir),
+                name
+            )
         }
         This => "self receiver".into(),
         ArithBinary(_) => "arithmetic expression".into(),

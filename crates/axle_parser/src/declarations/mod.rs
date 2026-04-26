@@ -27,8 +27,8 @@ pub(crate) mod use_decl;
 use crate::error::ParseError;
 use crate::messages::ERR_EXPECTED_TYPE_AFTER_ASYNC;
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{Declaration, DeclarationKind};
+use axle_lexer::Token;
 
 impl Parser {
     /// Check if the current token can be denied for async (syntactic check only)

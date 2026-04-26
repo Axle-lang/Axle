@@ -39,12 +39,15 @@ struct ArenaChunk {
 
 impl ArenaChunk {
     fn new() -> Self {
-        let layout = Layout::from_size_align(CHUNK_SIZE, ALIGN)
-            .expect("chunk layout is valid");
+        let layout = Layout::from_size_align(CHUNK_SIZE, ALIGN).expect("chunk layout is valid");
         // SAFETY: layout is non-zero and well-aligned.
         let ptr = unsafe { alloc(layout) };
         assert!(!ptr.is_null(), "arena: out of memory allocating chunk");
-        Self { ptr, layout, cursor: 0 }
+        Self {
+            ptr,
+            layout,
+            cursor: 0,
+        }
     }
 
     fn try_alloc(&mut self, size: usize) -> Option<*mut u8> {
@@ -154,7 +157,10 @@ fn big_alloc(size: usize) -> *mut u8 {
     let layout = Layout::from_size_align(size, ALIGN).expect("big_alloc layout");
     // SAFETY: layout is non-zero.
     let ptr = unsafe { alloc(layout) };
-    assert!(!ptr.is_null(), "arena: out of memory (big alloc {size} bytes)");
+    assert!(
+        !ptr.is_null(),
+        "arena: out of memory (big alloc {size} bytes)"
+    );
     ARENA.with(|cell| cell.borrow_mut().big_allocs.push((ptr, layout)));
     ptr
 }
@@ -206,7 +212,11 @@ mod tests {
     fn alignment_is_respected() {
         for _ in 0..16 {
             let p = axle_arena_allocate(1);
-            assert_eq!(p as usize % ALIGN, 0, "allocation must be {ALIGN}-byte aligned");
+            assert_eq!(
+                p as usize % ALIGN,
+                0,
+                "allocation must be {ALIGN}-byte aligned"
+            );
         }
         axle_arena_reset();
     }

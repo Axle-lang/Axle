@@ -12,7 +12,6 @@ use crate::labels::LL_CALL;
 use axle_hir::{HirCallTarget, HirExpr, HirType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
-
 pub(super) fn lower_call<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     target: &HirCallTarget,
@@ -124,10 +123,7 @@ mod tests {
         let main = mk(
             "main",
             HirType::I32,
-            vec![HirStmt::new(
-                HirStmtKind::Return(Some(call)),
-                Span::dummy(),
-            )],
+            vec![HirStmt::new(HirStmtKind::Return(Some(call)), Span::dummy())],
         );
         let mut hir = HirProgram::new();
         hir.push_function(helper);

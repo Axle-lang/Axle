@@ -98,8 +98,8 @@ fn build_and_run(key: &str) -> Result<(String, u128, u128), String> {
     let _guard = BUILD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
     let src_path = problems_dir().join(format!("{}.axle", key));
-    let source = fs::read_to_string(&src_path)
-        .map_err(|e| format!("read {}: {}", src_path.display(), e))?;
+    let source =
+        fs::read_to_string(&src_path).map_err(|e| format!("read {}: {}", src_path.display(), e))?;
 
     let stem = key.replace('/', "_");
     let out_dir = std::env::temp_dir().join("axle_problems").join(&stem);
@@ -107,12 +107,8 @@ fn build_and_run(key: &str) -> Result<(String, u128, u128), String> {
     let exe = out_dir.join(format!("{}.exe", stem));
 
     let build_started = std::time::Instant::now();
-    compile_to_binary(
-        &source,
-        &src_path.to_string_lossy(),
-        &exe.to_string_lossy(),
-    )
-    .map_err(|()| format!("compile_to_binary failed for {}", key))?;
+    compile_to_binary(&source, &src_path.to_string_lossy(), &exe.to_string_lossy())
+        .map_err(|()| format!("compile_to_binary failed for {}", key))?;
     let build_ms = build_started.elapsed().as_millis();
 
     let run_started = std::time::Instant::now();
@@ -187,7 +183,10 @@ fn problems_match_expected_output() {
                     ));
                     failures.push(Failure {
                         key: key.clone(),
-                        reason: format!("output mismatch: got {:?}, expected {:?}", stdout, expected),
+                        reason: format!(
+                            "output mismatch: got {:?}, expected {:?}",
+                            stdout, expected
+                        ),
                     });
                 }
             }

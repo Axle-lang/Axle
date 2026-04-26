@@ -17,18 +17,18 @@ pub(super) fn lvalue_ptr<'ctx, 'hir>(
     lv: &HirLValue,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     match lv {
-        HirLValue::Local(id) => {
-            cg.state.locals
-                .get(&id.0)
-                .copied()
-                .ok_or_else(|| internal_err(msg::local_not_bound("lvalue", id.0)))
-        }
-        HirLValue::Param(id) => {
-            cg.state.params
-                .get(&id.0)
-                .copied()
-                .ok_or_else(|| internal_err(msg::param_not_bound("lvalue", id.0)))
-        }
+        HirLValue::Local(id) => cg
+            .state
+            .locals
+            .get(&id.0)
+            .copied()
+            .ok_or_else(|| internal_err(msg::local_not_bound("lvalue", id.0))),
+        HirLValue::Param(id) => cg
+            .state
+            .params
+            .get(&id.0)
+            .copied()
+            .ok_or_else(|| internal_err(msg::param_not_bound("lvalue", id.0))),
         HirLValue::Deref(expr) => {
             let v = cg.lower_expr(expr)?;
             Ok(v.into_pointer_value())
@@ -67,9 +67,7 @@ fn field_lvalue_ptr<'ctx, 'hir>(
     let st = cg
         .type_mapper
         .user_type(origin)
-        .ok_or_else(|| {
-            internal_err(msg::struct_layout_missing(axle_hir::TypeId::new(origin)))
-        })?;
+        .ok_or_else(|| internal_err(msg::struct_layout_missing(axle_hir::TypeId::new(origin))))?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_LV_RECV_TMP)?;
     cg.builder
@@ -189,20 +187,20 @@ pub(super) fn addr_of<'ctx, 'hir>(
     // Only locals / params have a stable address today.
     use axle_hir::HirExprKind;
     match &operand.kind {
-        HirExprKind::Local(id) => {
-            cg.state.locals
-                .get(&id.0)
-                .copied()
-                .map(|p| p.into())
-                .ok_or_else(|| internal_err(msg::local_not_bound("addr_of", id.0)))
-        }
-        HirExprKind::Param(id) => {
-            cg.state.params
-                .get(&id.0)
-                .copied()
-                .map(|p| p.into())
-                .ok_or_else(|| internal_err(msg::param_not_bound("addr_of", id.0)))
-        }
+        HirExprKind::Local(id) => cg
+            .state
+            .locals
+            .get(&id.0)
+            .copied()
+            .map(|p| p.into())
+            .ok_or_else(|| internal_err(msg::local_not_bound("addr_of", id.0))),
+        HirExprKind::Param(id) => cg
+            .state
+            .params
+            .get(&id.0)
+            .copied()
+            .map(|p| p.into())
+            .ok_or_else(|| internal_err(msg::param_not_bound("addr_of", id.0))),
         _ => {
             // Fallback: evaluate the expression into a fresh alloca
             // and return its address. Not ideal semantically (no

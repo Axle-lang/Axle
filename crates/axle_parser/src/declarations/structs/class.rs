@@ -3,8 +3,8 @@
 use crate::error::ParseError;
 use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_FIELD_INITIALIZERS_NOT_SUPPORTED};
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{Annotation, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField};
+use axle_lexer::Token;
 
 impl Parser {
     pub(crate) fn parse_class_decl(&mut self) -> Result<DeclarationKind, ParseError> {

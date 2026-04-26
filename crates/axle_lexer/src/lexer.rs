@@ -161,8 +161,7 @@ fn fixup_notis_glued_to_identifier(tokens: &mut Vec<SpannedToken>, source: &str)
                 let stitched_span =
                     Span::with_source(ident_span.source(), notis_start + 1, ident_span.end());
                 tokens[i] = SpannedToken::new(Token::Not, bang_span);
-                tokens[i + 1] =
-                    SpannedToken::new(Token::Identifier(stitched_name), stitched_span);
+                tokens[i + 1] = SpannedToken::new(Token::Identifier(stitched_name), stitched_span);
                 i += 2;
             }
             _ => {

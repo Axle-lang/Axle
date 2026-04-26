@@ -139,11 +139,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
         })
     }
 
-    pub(crate) fn register_user_type(
-        &mut self,
-        id: u32,
-        st: inkwell::types::StructType<'ctx>,
-    ) {
+    pub(crate) fn register_user_type(&mut self, id: u32, st: inkwell::types::StructType<'ctx>) {
         self.user_types.insert(id, st);
     }
 

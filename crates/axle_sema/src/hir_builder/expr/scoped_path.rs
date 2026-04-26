@@ -11,12 +11,7 @@ use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
 
-pub fn check(
-    ctx: &mut LowerCtx,
-    namespace: &AstExpression,
-    name: &str,
-    span: Span,
-) -> HirExpr {
+pub fn check(ctx: &mut LowerCtx, namespace: &AstExpression, name: &str, span: Span) -> HirExpr {
     // Typical shape is `Color::Red` — a bare `Identifier` holding
     // the enum / class name. We look that up in the type table;
     // anything more structured (`Module::Color::Red`) is not yet
@@ -38,10 +33,14 @@ pub fn check(
             return ctx.make_error(span, HirType::Unit);
         }
     };
-    ctx.make_expr(span, HirType::User(ns_id), HirExprKind::ScopedPath {
-        namespace: ns_id,
-        name: name.to_string(),
-    })
+    ctx.make_expr(
+        span,
+        HirType::User(ns_id),
+        HirExprKind::ScopedPath {
+            namespace: ns_id,
+            name: name.to_string(),
+        },
+    )
 }
 
 #[cfg(test)]
@@ -65,14 +64,21 @@ mod tests {
         );
         let e = check(&mut ctx, &ns, "Red", sp());
         assert!(matches!(e.kind, HirExprKind::Error));
-        assert_eq!(ctx.errors.len(), 1, "undefined namespace must emit an error");
+        assert_eq!(
+            ctx.errors.len(),
+            1,
+            "undefined namespace must emit an error"
+        );
     }
 
     #[test]
     fn resolves_known_namespace() {
         let mut ctx = LowerCtx::new();
         let color_id = axle_hir::TypeId::new(7);
-        ctx.naming.ids.types_by_name.insert("Color".into(), color_id);
+        ctx.naming
+            .ids
+            .types_by_name
+            .insert("Color".into(), color_id);
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),
             sp(),

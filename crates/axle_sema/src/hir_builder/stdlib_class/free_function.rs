@@ -10,8 +10,8 @@
 //! `self`; the stdlib's `HirFunctionExport.params` is used verbatim
 //! as the function's parameter list.
 
-use super::lower_type_ref;
 use super::super::ctx::LowerCtx;
+use super::lower_type_ref;
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter};
 
@@ -58,7 +58,7 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
     }
     let return_type = lower_type_ref(ctx, &export.return_type);
     let hf = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+        kind: axle_hir::HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: ffi_symbol.clone(),
         params,
@@ -73,7 +73,10 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
     let fid = ctx.program.push_function(hf);
     // Register under the unmangled name so `foo(...)` in user code
     // resolves. The `ffi_symbol` is what the LLVM decl carries.
-    ctx.naming.ids.functions_by_name.insert(name.to_string(), fid);
+    ctx.naming
+        .ids
+        .functions_by_name
+        .insert(name.to_string(), fid);
     ctx.naming.ids.functions_by_name.insert(ffi_symbol, fid);
     ctx.naming.sigs.fn_return_types.insert(fid, return_type);
     ctx.reset_function_ids();

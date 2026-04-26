@@ -86,16 +86,56 @@ impl StdlibMetadata {
         let mut m = Self::empty();
         // Stdlib roles — resolved via stdlib_symbol::mangle(module, name).
         let stdlib_roles: &[(InternalRole, &str, &str)] = &[
-            (InternalRole::StringConcat,       mod_path::IO,          fn_name::STRING_CONCAT_INTERNAL),
-            (InternalRole::StringifyAndConcat, mod_path::IO,          fn_name::STRING_CONCAT_INTERNAL),
-            (InternalRole::SpawnTask,          mod_path::CONCURRENT,  fn_name::SPAWN_TASK_INTERNAL),
-            (InternalRole::MakeAsyncFuture,    mod_path::CONCURRENT,  fn_name::SPAWN_TASK_INTERNAL),
-            (InternalRole::AwaitFuture,        mod_path::CONCURRENT,  fn_name::FUTURE_GET_INTERNAL),
-            (InternalRole::FutureGet,          mod_path::CONCURRENT,  fn_name::FUTURE_GET_INTERNAL),
-            (InternalRole::ArrayIndexGet,      mod_path::COLLECTIONS, fn_name::ARRAY_INDEX_GET),
-            (InternalRole::ArrayIndexSet,      mod_path::COLLECTIONS, fn_name::ARRAY_INDEX_SET),
-            (InternalRole::RangeExclusive,     mod_path::COLLECTIONS, fn_name::RANGE_EXCLUSIVE),
-            (InternalRole::RangeInclusive,     mod_path::COLLECTIONS, fn_name::RANGE_INCLUSIVE),
+            (
+                InternalRole::StringConcat,
+                mod_path::IO,
+                fn_name::STRING_CONCAT_INTERNAL,
+            ),
+            (
+                InternalRole::StringifyAndConcat,
+                mod_path::IO,
+                fn_name::STRING_CONCAT_INTERNAL,
+            ),
+            (
+                InternalRole::SpawnTask,
+                mod_path::CONCURRENT,
+                fn_name::SPAWN_TASK_INTERNAL,
+            ),
+            (
+                InternalRole::MakeAsyncFuture,
+                mod_path::CONCURRENT,
+                fn_name::SPAWN_TASK_INTERNAL,
+            ),
+            (
+                InternalRole::AwaitFuture,
+                mod_path::CONCURRENT,
+                fn_name::FUTURE_GET_INTERNAL,
+            ),
+            (
+                InternalRole::FutureGet,
+                mod_path::CONCURRENT,
+                fn_name::FUTURE_GET_INTERNAL,
+            ),
+            (
+                InternalRole::ArrayIndexGet,
+                mod_path::COLLECTIONS,
+                fn_name::ARRAY_INDEX_GET,
+            ),
+            (
+                InternalRole::ArrayIndexSet,
+                mod_path::COLLECTIONS,
+                fn_name::ARRAY_INDEX_SET,
+            ),
+            (
+                InternalRole::RangeExclusive,
+                mod_path::COLLECTIONS,
+                fn_name::RANGE_EXCLUSIVE,
+            ),
+            (
+                InternalRole::RangeInclusive,
+                mod_path::COLLECTIONS,
+                fn_name::RANGE_INCLUSIVE,
+            ),
         ];
         for (role, module, name) in stdlib_roles {
             m.internal_functions
@@ -103,14 +143,14 @@ impl StdlibMetadata {
         }
         // Runtime-primitive roles — empty module signals "direct symbol, no mangle".
         let runtime_roles: &[(InternalRole, &str)] = &[
-            (InternalRole::Throw,          symbol::THROW),
-            (InternalRole::Free,           symbol::FREE),
-            (InternalRole::ArenaAllocate,  symbol::ARENA_ALLOCATE),
-            (InternalRole::ArenaReset,     symbol::ARENA_RESET),
+            (InternalRole::Throw, symbol::THROW),
+            (InternalRole::Free, symbol::FREE),
+            (InternalRole::ArenaAllocate, symbol::ARENA_ALLOCATE),
+            (InternalRole::ArenaReset, symbol::ARENA_RESET),
             (InternalRole::SharedAllocate, symbol::SHARED_ALLOC),
-            (InternalRole::SharedFree,     symbol::SHARED_FREE),
-            (InternalRole::RefcountInc,    symbol::REFCOUNT_INCREMENT),
-            (InternalRole::RefcountDec,    symbol::REFCOUNT_DECREMENT),
+            (InternalRole::SharedFree, symbol::SHARED_FREE),
+            (InternalRole::RefcountInc, symbol::REFCOUNT_INCREMENT),
+            (InternalRole::RefcountDec, symbol::REFCOUNT_DECREMENT),
         ];
         for (role, sym) in runtime_roles {
             m.internal_functions
@@ -374,10 +414,9 @@ mod tests {
                 classes: vec![],
             },
         });
-        m.prelude.free_functions.insert(
-            "println".into(),
-            QualifiedName::new("std/io", "println"),
-        );
+        m.prelude
+            .free_functions
+            .insert("println".into(), QualifiedName::new("std/io", "println"));
         m.internal_functions.insert(
             InternalRole::StringConcat,
             QualifiedName::new("std/io", "__string_concat"),
@@ -431,7 +470,10 @@ mod tests {
     #[test]
     fn internal_roles_are_hashable_as_map_keys() {
         let m = fixture();
-        let qn = m.internal_functions.get(&InternalRole::StringConcat).unwrap();
+        let qn = m
+            .internal_functions
+            .get(&InternalRole::StringConcat)
+            .unwrap();
         assert_eq!(qn.module, "std/io");
         assert_eq!(qn.name, "__string_concat");
     }

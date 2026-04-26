@@ -24,7 +24,9 @@ pub(super) fn declare<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let effective_return = effective_return_type(f);
     let param_types: Vec<HirType> = f.params.iter().map(|p| p.ty.clone()).collect();
-    let fn_ty = cg.type_mapper.function_type(&effective_return, &param_types)?;
+    let fn_ty = cg
+        .type_mapper
+        .function_type(&effective_return, &param_types)?;
     let llvm_fn = cg.module.add_function(&f.name, fn_ty, None);
     cg.functions.push(llvm_fn);
     Ok(())
@@ -50,7 +52,8 @@ pub(super) fn emit_body<'ctx, 'hir>(
     cg.reset_per_function_state();
     // Track the `self` param id for methods so `this_expr` doesn't
     // need to hardcode ParamId(0).
-    cg.state.current_this = f.params
+    cg.state.current_this = f
+        .params
         .first()
         .filter(|p| p.name == naming::SELF_PARAM_NAME)
         .map(|p| p.id.0);
@@ -104,8 +107,7 @@ fn lower_body<'ctx, 'hir>(
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
     let tail = f.body.result.as_ref();
-    let tail_returns = tail.is_some()
-        && !matches!(effective_return_type(f), HirType::Unit);
+    let tail_returns = tail.is_some() && !matches!(effective_return_type(f), HirType::Unit);
     if !tail_returns {
         return stmt::lower_block(cg, &f.body);
     }
@@ -172,8 +174,7 @@ fn emit_default_return<'ctx, 'hir>(
         cg.builder.build_return(None)?;
         return Ok(());
     }
-    let main_promoted =
-        f.name == fn_name::MAIN && matches!(f.return_type, HirType::Unit);
+    let main_promoted = f.name == fn_name::MAIN && matches!(f.return_type, HirType::Unit);
     if main_promoted {
         let ty = cg.type_mapper.map(effective_ret)?;
         let zero = cg.zero_of(ty);

@@ -2,9 +2,9 @@
 //!
 //! Grammar reference: `.claude/audit/AXLE_AUDIT.md` §5.
 
+use axle_ast::declaration::{DeclarationKind, UseItem, UseTree};
 use axle_lexer::tokenize;
 use axle_parser::parse;
-use axle_ast::declaration::{DeclarationKind, UseItem, UseTree};
 
 fn parse_use(code: &str) -> axle_ast::program::Program {
     let tokens = tokenize(code).expect("tokenize");
@@ -162,4 +162,3 @@ fn dot_separator_is_parse_error() {
     let tokens = tokenize("use std.io::println;").expect("tokenize");
     assert!(parse(tokens).is_err(), "`.` between segments must fail");
 }
-

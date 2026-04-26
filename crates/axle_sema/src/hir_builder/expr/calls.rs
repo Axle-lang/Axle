@@ -15,7 +15,9 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId};
+use axle_hir::{
+    FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId,
+};
 
 pub fn function_call(
     ctx: &mut LowerCtx,
@@ -74,7 +76,14 @@ pub fn function_call(
         _ => {}
     }
     let ty = resolve_return_type(ctx, &target);
-    ctx.make_expr(span, ty, HirExprKind::Call(HirCallExpr { target, args: hir_args }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Call(HirCallExpr {
+            target,
+            args: hir_args,
+        }),
+    )
 }
 
 /// Fixed signature table for non-variadic builtins. Variadic ones
@@ -100,7 +109,11 @@ fn check_builtin_signature(
     };
     let (params, variadic) = sig;
     if !variadic && params.len() != args.len() {
-        ctx.err(SemanticError::wrong_argument_count(params.len(), args.len(), span));
+        ctx.err(SemanticError::wrong_argument_count(
+            params.len(),
+            args.len(),
+            span,
+        ));
         return;
     }
     for (arg, pty) in args.iter().zip(params.iter()) {
@@ -119,19 +132,16 @@ fn check_builtin_signature(
 /// for each argument whose type doesn't match its parameter slot.
 /// The callee must already be lowered (`ctx.program.functions[fid]`
 /// available). No-op for forward references.
-fn check_call_signature(
-    ctx: &mut LowerCtx,
-    fid: FunctionId,
-    args: &[HirExpr],
-    call_span: Span,
-) {
+fn check_call_signature(ctx: &mut LowerCtx, fid: FunctionId, args: &[HirExpr], call_span: Span) {
     let Some(func) = ctx.program.functions.get(fid.0 as usize) else {
         return;
     };
     let expected = func.params.len();
     let found = args.len();
     if expected != found {
-        ctx.err(SemanticError::wrong_argument_count(expected, found, call_span));
+        ctx.err(SemanticError::wrong_argument_count(
+            expected, found, call_span,
+        ));
         return;
     }
     // Clone the param types so we can release the immutable borrow on
@@ -216,8 +226,8 @@ pub fn method_call(
     // walk the `extends` chain if the class didn't declare it
     // locally — so `derived.handle()` calls `Base::handle` when
     // the derived class inherits without overriding.
-    let resolution =
-        super::access::receiver_type_id(&receiver.ty).and_then(|id| resolve_method(ctx, id, method));
+    let resolution = super::access::receiver_type_id(&receiver.ty)
+        .and_then(|id| resolve_method(ctx, id, method));
     let (class, method_id, fn_id) = match resolution {
         Some(r) => r,
         None => {
@@ -241,10 +251,17 @@ pub fn method_call(
     // Arity + arg-type checks against the method's full signature
     // (params[0] is the implicit `self`, mirrored by `hir_args[0]`).
     check_call_signature(ctx, fn_id, &hir_args, span);
-    ctx.make_expr(span, ty, HirExprKind::Call(HirCallExpr {
-        target: HirCallTarget::Method { class, method: method_id },
-        args: hir_args,
-    }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Method {
+                class,
+                method: method_id,
+            },
+            args: hir_args,
+        }),
+    )
 }
 
 /// Look up a method on `class`, falling through to its base
@@ -297,12 +314,11 @@ mod tests {
     fn function_call_with_two_args_resolves_known_function() {
         let mut ctx = LowerCtx::new();
         // Pre-register "f" so the callee resolves.
-        ctx.naming.ids.functions_by_name.insert("f".into(), axle_hir::FunctionId::new(0));
-        let callee = Expression::new(
-            ExpressionKind::Identifier("f".into()),
-            sp(),
-            NodeId::new(0),
-        );
+        ctx.naming
+            .ids
+            .functions_by_name
+            .insert("f".into(), axle_hir::FunctionId::new(0));
+        let callee = Expression::new(ExpressionKind::Identifier("f".into()), sp(), NodeId::new(0));
         let e = function_call(&mut ctx, &callee, &[int(1), int(2)], sp());
         let HirExprKind::Call(c) = e.kind else {
             panic!("expected Call node");
@@ -321,7 +337,10 @@ mod tests {
             NodeId::new(0),
         );
         let e = function_call(&mut ctx, &callee, &[int(1)], sp());
-        assert!(matches!(e.kind, HirExprKind::Error), "must return error node");
+        assert!(
+            matches!(e.kind, HirExprKind::Error),
+            "must return error node"
+        );
         assert_eq!(ctx.errors.len(), 1, "one error emitted");
     }
 
@@ -368,11 +387,7 @@ mod tests {
                 mutability: axle_ast::Mutability::Mutable,
             },
         );
-        let recv = Expression::new(
-            ExpressionKind::Identifier("c".into()),
-            sp(),
-            NodeId::new(0),
-        );
+        let recv = Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0));
         let e = method_call(&mut ctx, &recv, "inc", &[], sp());
         let HirExprKind::Call(c) = e.kind else {
             panic!();

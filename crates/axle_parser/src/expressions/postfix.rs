@@ -3,8 +3,8 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{Expression, ExpressionKind, Span};
+use axle_lexer::Token;
 
 impl Parser {
     pub(super) fn parse_postfix_dot(
@@ -129,5 +129,4 @@ impl Parser {
         self.expect(Token::RParen)?;
         Ok(args)
     }
-
 }

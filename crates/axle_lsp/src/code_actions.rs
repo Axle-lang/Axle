@@ -84,11 +84,21 @@ fn parse_undefined_name(message: &str) -> Option<String> {
     // `SemanticError::undefined_variable` formats as "Undefined variable: NAME".
     message
         .split_once("Undefined variable:")
-        .map(|(_, n)| n.trim().trim_end_matches('\'').trim_start_matches('\'').to_string())
+        .map(|(_, n)| {
+            n.trim()
+                .trim_end_matches('\'')
+                .trim_start_matches('\'')
+                .to_string()
+        })
         .filter(|s| !s.is_empty())
 }
 
-fn suggest_replacements(undefined: &str, range: Range, uri: &Url, hir: &HirProgram) -> Vec<CodeAction> {
+fn suggest_replacements(
+    undefined: &str,
+    range: Range,
+    uri: &Url,
+    hir: &HirProgram,
+) -> Vec<CodeAction> {
     let mut candidates: Vec<(usize, String)> = Vec::new();
     for f in &hir.functions {
         if f.name.contains("::__") {
@@ -165,12 +175,9 @@ fn levenshtein(a: &str, b: &str) -> usize {
         curr[0] = i;
         for j in 1..=m {
             let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
-            curr[j] = (prev[j] + 1)
-                .min(curr[j - 1] + 1)
-                .min(prev[j - 1] + cost);
+            curr[j] = (prev[j] + 1).min(curr[j - 1] + 1).min(prev[j - 1] + cost);
         }
         std::mem::swap(&mut prev, &mut curr);
     }
     prev[m]
 }
-

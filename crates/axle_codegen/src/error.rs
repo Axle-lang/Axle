@@ -63,14 +63,13 @@ pub enum CodegenError {
     /// dedicated variant — and detected before the LLVM module is
     /// produced — so the user never sees a misleading
     /// `LLVM error: …` prefix for a missing-file problem.
-    #[error("{lib_name} not found.\n\
+    #[error(
+        "{lib_name} not found.\n\
              Searched (in order):\n\
              {searched}\n\
-             Drop {lib_name} next to axle.exe, or set AXLE_LIB_DIR to its folder.")]
-    RuntimeLibNotFound {
-        lib_name: String,
-        searched: String,
-    },
+             Drop {lib_name} next to axle.exe, or set AXLE_LIB_DIR to its folder."
+    )]
+    RuntimeLibNotFound { lib_name: String, searched: String },
 }
 
 impl CodegenError {
@@ -153,7 +152,9 @@ pub fn unsupported(feature: impl Into<String>) -> CodegenError {
 
 impl From<inkwell::builder::BuilderError> for CodegenError {
     fn from(e: inkwell::builder::BuilderError) -> Self {
-        CodegenError::LlvmError { message: e.to_string() }
+        CodegenError::LlvmError {
+            message: e.to_string(),
+        }
     }
 }
 
@@ -376,17 +377,14 @@ pub mod msg {
 
     pub const UNSUPPORTED_TRY_RESOURCES: &str =
         "try-with-resources — RAII-style resource cleanup not yet lowered";
-    pub const UNSUPPORTED_UNSET: &str =
-        "unset statement (no defined runtime semantics)";
-    pub const UNSUPPORTED_NESTED_TYPE: &str =
-        "nested type declarations (class/struct in fn)";
+    pub const UNSUPPORTED_UNSET: &str = "unset statement (no defined runtime semantics)";
+    pub const UNSUPPORTED_NESTED_TYPE: &str = "nested type declarations (class/struct in fn)";
     /// `parent as Child` needs a runtime type check — reading child
     /// fields through a parent pointer would land at offsets that
     /// don't exist in the parent layout. Refused until RTTI
     /// lowering (tag slot + typeinfo globals + throw
     /// ClassCastException) lands as a separate feature.
-    pub const DOWNCAST_NEEDS_RTTI: &str =
-        "downcast (parent → child) requires runtime type check; \
+    pub const DOWNCAST_NEEDS_RTTI: &str = "downcast (parent → child) requires runtime type check; \
          RTTI lowering is not yet implemented";
 
     /// `Reinterpret` only makes sense between same-LLVM-category
@@ -409,4 +407,3 @@ pub mod msg {
         )
     }
 }
-

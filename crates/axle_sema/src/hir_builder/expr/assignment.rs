@@ -39,10 +39,14 @@ pub fn assign(
         let lv_p = ctx.pretty_type(&lv_ty);
         ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
     }
-    ctx.make_expr(span, lv_ty, HirExprKind::Assign(HirAssignExpr {
-        target: lv,
-        value: Box::new(rhs),
-    }))
+    ctx.make_expr(
+        span,
+        lv_ty,
+        HirExprKind::Assign(HirAssignExpr {
+            target: lv,
+            value: Box::new(rhs),
+        }),
+    )
 }
 
 pub fn compound(
@@ -59,11 +63,15 @@ pub fn compound(
         // Same target-type rule as plain `assign` — `x += y`
         // reports `x`'s type, not `y`'s.
         let ty = lvalue_type(ctx, &lv);
-        return ctx.make_expr(span, ty, HirExprKind::Compound(HirCompoundExpr {
-            op: arith,
-            target: lv,
-            value: Box::new(rhs),
-        }));
+        return ctx.make_expr(
+            span,
+            ty,
+            HirExprKind::Compound(HirCompoundExpr {
+                op: arith,
+                target: lv,
+                value: Box::new(rhs),
+            }),
+        );
     }
 
     if let Some(bit) = classify_bit(op) {
@@ -72,15 +80,23 @@ pub fn compound(
         // version of the target; re-convert by hand.
         let target_expr = convert_expression(ctx, target);
         let ty = lvalue_type(ctx, &lv);
-        let bit_binop = ctx.make_expr(span, ty.clone(), HirExprKind::BitBinary(HirBitBinary {
-            op: bit,
-            lhs: Box::new(target_expr),
-            rhs: Box::new(rhs),
-        }));
-        return ctx.make_expr(span, ty, HirExprKind::Assign(HirAssignExpr {
-            target: lv,
-            value: Box::new(bit_binop),
-        }));
+        let bit_binop = ctx.make_expr(
+            span,
+            ty.clone(),
+            HirExprKind::BitBinary(HirBitBinary {
+                op: bit,
+                lhs: Box::new(target_expr),
+                rhs: Box::new(rhs),
+            }),
+        );
+        return ctx.make_expr(
+            span,
+            ty,
+            HirExprKind::Assign(HirAssignExpr {
+                target: lv,
+                value: Box::new(bit_binop),
+            }),
+        );
     }
 
     // Any operator that isn't arith or bit is not a legal compound
@@ -88,15 +104,14 @@ pub fn compound(
     ctx.make_error(span, HirType::Unit)
 }
 
-pub fn inc_dec(
-    ctx: &mut LowerCtx,
-    target: &AstExpression,
-    op: IncDecOp,
-    span: Span,
-) -> HirExpr {
+pub fn inc_dec(ctx: &mut LowerCtx, target: &AstExpression, op: IncDecOp, span: Span) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
     let ty = lvalue_type(ctx, &lv);
-    ctx.make_expr(span, ty, HirExprKind::IncDec(HirIncDecExpr { target: lv, op }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::IncDec(HirIncDecExpr { target: lv, op }),
+    )
 }
 
 fn classify_arith(op: &AstBinaryOp) -> Option<ArithOp> {
@@ -164,11 +179,10 @@ fn peel_pointer(ty: &HirType) -> HirType {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::super::scope::{Symbol, SymbolKind};
+    use super::*;
     use axle_ast::{Expression, ExpressionKind, NodeId};
     use axle_hir::{HirType, LocalId};
 
@@ -230,7 +244,10 @@ mod tests {
         let HirExprKind::Assign(a) = e.kind else {
             panic!("expected desugared Assign");
         };
-        assert!(matches!(a.value.kind, HirExprKind::BitBinary(HirBitBinary { op: BitOp::Or, .. })));
+        assert!(matches!(
+            a.value.kind,
+            HirExprKind::BitBinary(HirBitBinary { op: BitOp::Or, .. })
+        ));
     }
 
     #[test]

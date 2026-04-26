@@ -5,8 +5,8 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{Expression, ExpressionKind, LambdaBody, LambdaParam, Span};
+use axle_lexer::Token;
 
 impl Parser {
     pub(super) fn parse_paren_or_tuple_or_lambda(&mut self) -> Result<Expression, ParseError> {

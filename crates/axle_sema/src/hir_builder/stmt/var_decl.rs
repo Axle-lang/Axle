@@ -49,10 +49,7 @@ pub fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
 
     let ty = match declared_ty.clone() {
         Some(t) => promote_array_size(t, init.as_ref().map(|e| &e.ty)),
-        None => init
-            .as_ref()
-            .map(|e| e.ty.clone())
-            .unwrap_or(HirType::Unit),
+        None => init.as_ref().map(|e| e.ty.clone()).unwrap_or(HirType::Unit),
     };
 
     // Port of legacy pass2_typecheck::variable_decl type check: an
@@ -136,9 +133,7 @@ fn promote_array_size(declared: HirType, init_ty: Option<&HirType>) -> HirType {
             elem: elem.clone(),
             size: *init_size,
         },
-        (HirType::Array { elem, .. }, Some(HirType::HeapOwned(init_elem)))
-            if elem == init_elem =>
-        {
+        (HirType::Array { elem, .. }, Some(HirType::HeapOwned(init_elem))) if elem == init_elem => {
             HirType::HeapOwned(elem.clone())
         }
         _ => declared,
@@ -147,8 +142,8 @@ fn promote_array_size(declared: HirType, init_ty: Option<&HirType>) -> HirType {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::super::scope::SymbolKind;
+    use super::*;
     use axle_ast::declaration::Mutability;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::types::AxleType;

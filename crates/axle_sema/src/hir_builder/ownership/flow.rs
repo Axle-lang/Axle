@@ -61,8 +61,8 @@ use crate::error::SemanticError;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue,
-    HirProgram, HirStmt, HirStmtKind,
+    HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
+    HirStmt, HirStmtKind,
 };
 use std::collections::HashMap;
 
@@ -102,11 +102,17 @@ enum BindingState {
     LiveOwned,
     LiveBorrow,
     LiveShared,
-    Consumed { at: Span },
-    Dropped { at: Span },
+    Consumed {
+        at: Span,
+    },
+    Dropped {
+        at: Span,
+    },
     /// Branch join where one path consumed and another didn't.
     /// Carries the consume span for diagnostic context.
-    MaybeConsumed { at: Span },
+    MaybeConsumed {
+        at: Span,
+    },
 }
 
 impl BindingState {
@@ -156,12 +162,13 @@ impl State {
                 }
                 // Drop on one side + anything else → Dropped takes
                 // precedence (use-after-free already a known error).
-                (Some(BindingState::Dropped { at }), _) | (_, Some(BindingState::Dropped { at })) => {
-                    BindingState::Dropped { at }
-                }
+                (Some(BindingState::Dropped { at }), _)
+                | (_, Some(BindingState::Dropped { at })) => BindingState::Dropped { at },
                 // MaybeConsumed sticks.
                 (Some(BindingState::MaybeConsumed { at }), _)
-                | (_, Some(BindingState::MaybeConsumed { at })) => BindingState::MaybeConsumed { at },
+                | (_, Some(BindingState::MaybeConsumed { at })) => {
+                    BindingState::MaybeConsumed { at }
+                }
                 // One side missing, take the other.
                 (None, Some(b)) => b,
                 (Some(a), None) => a,

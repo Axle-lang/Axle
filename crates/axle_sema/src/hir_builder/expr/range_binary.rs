@@ -8,25 +8,23 @@ use super::super::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirRangeBinary, HirType};
 
-pub fn check(
-    ctx: &mut LowerCtx,
-    inclusive: bool,
-    lo: HirExpr,
-    hi: HirExpr,
-    span: Span,
-) -> HirExpr {
+pub fn check(ctx: &mut LowerCtx, inclusive: bool, lo: HirExpr, hi: HirExpr, span: Span) -> HirExpr {
     let ty = HirType::Range(Box::new(lo.ty.clone()));
-    ctx.make_expr(span, ty, HirExprKind::RangeBinary(HirRangeBinary {
-        inclusive,
-        lo: Box::new(lo),
-        hi: Box::new(hi),
-    }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::RangeBinary(HirRangeBinary {
+            inclusive,
+            lo: Box::new(lo),
+            hi: Box::new(hi),
+        }),
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::literals;
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

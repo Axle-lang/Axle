@@ -5,8 +5,8 @@
 use super::PREFIX_BINDING_POWER;
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{Expression, ExpressionKind, FieldInit, Span, UnaryOp};
+use axle_lexer::Token;
 
 impl Parser {
     pub fn parse_prefix(&mut self) -> Result<Expression, ParseError> {

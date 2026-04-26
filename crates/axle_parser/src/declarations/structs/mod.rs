@@ -21,8 +21,8 @@ mod type_alias;
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{DeclarationKind, Mutability, Visibility};
+use axle_lexer::Token;
 
 impl Parser {
     /// Parse visibility + mutability + `volatile`/`final` modifiers on

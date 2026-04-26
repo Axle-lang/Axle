@@ -61,11 +61,7 @@ pub fn check(
     ctx.make_expr(span, ty, HirExprKind::Lambda(id))
 }
 
-fn lower_params(
-    ctx: &mut LowerCtx,
-    params: &[LambdaParam],
-    span: Span,
-) -> Vec<HirParameter> {
+fn lower_params(ctx: &mut LowerCtx, params: &[LambdaParam], span: Span) -> Vec<HirParameter> {
     params
         .iter()
         .map(|p| {

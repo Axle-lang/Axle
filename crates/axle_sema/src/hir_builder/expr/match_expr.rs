@@ -70,12 +70,7 @@ fn convert_pattern(
     }
 }
 
-pub fn check(
-    ctx: &mut LowerCtx,
-    value: &AstExpression,
-    arms: &[MatchArm],
-    span: Span,
-) -> HirExpr {
+pub fn check(ctx: &mut LowerCtx, value: &AstExpression, arms: &[MatchArm], span: Span) -> HirExpr {
     let scrutinee = convert_expression(ctx, value);
     // `axle_ast::statement::MatchArm` has no `guard` field today, so
     // the hardcoded `guard: None` below is the only shape the AST
@@ -114,10 +109,14 @@ pub fn check(
             ctx.err(SemanticError::match_arm_mismatch(&first, &this, arm.span));
         }
     }
-    ctx.make_expr(span, ty, HirExprKind::Match(HirMatch {
-        scrutinee: Box::new(scrutinee),
-        arms: hir_arms,
-    }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Match(HirMatch {
+            scrutinee: Box::new(scrutinee),
+            arms: hir_arms,
+        }),
+    )
 }
 
 #[cfg(test)]
@@ -166,7 +165,12 @@ mod tests {
         );
         // Binding allocates a LocalId and registers a HirLocal.
         let before = ctx.current_locals.len();
-        let pat = convert_pattern(&mut ctx, &AstPattern::Binding("x".into()), &HirType::I32, sp());
+        let pat = convert_pattern(
+            &mut ctx,
+            &AstPattern::Binding("x".into()),
+            &HirType::I32,
+            sp(),
+        );
         assert!(matches!(pat, HirPattern::Binding(_)));
         assert_eq!(ctx.current_locals.len(), before + 1);
     }

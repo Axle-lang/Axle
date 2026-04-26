@@ -66,11 +66,15 @@ pub fn ternary(
         ));
     }
     let ty = t.ty.clone();
-    ctx.make_expr(span, ty, HirExprKind::Ternary(HirConditional {
-        cond: Box::new(cond),
-        then_expr: Box::new(t),
-        else_expr: Box::new(e),
-    }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Ternary(HirConditional {
+            cond: Box::new(cond),
+            then_expr: Box::new(t),
+            else_expr: Box::new(e),
+        }),
+    )
 }
 
 #[cfg(test)]

@@ -15,7 +15,7 @@ fn test_decl_function_simple() {
         throws: vec![],
         is_synchronized: false,
         is_async: false,
-            is_native: false,
+        is_native: false,
         generic_params: vec![],
     };
     let decl = Declaration::new(
@@ -50,7 +50,7 @@ fn test_decl_function_with_params() {
         throws: vec![],
         is_synchronized: false,
         is_async: false,
-            is_native: false,
+        is_native: false,
         generic_params: vec![],
     };
     let decl = Declaration::new(
@@ -69,7 +69,7 @@ fn test_decl_variable() {
         initializer: Some(Expression::new(
             ExpressionKind::IntLiteral(0),
             Span::new(15, 16),
-        NodeId::new(0),
+            NodeId::new(0),
         )),
         mutability: Mutability::Mutable,
         is_shared: false,
@@ -143,7 +143,7 @@ fn test_decl_struct_with_fields() {
 fn test_decl_class_simple() {
     let class = ClassDecl {
         is_abstract: false,
-            name: "Animal".to_string(),
+        name: "Animal".to_string(),
         base_class: None,
         interfaces: vec![],
         members: vec![],
@@ -161,8 +161,11 @@ fn test_decl_class_simple() {
 fn test_decl_class_with_base() {
     let class = ClassDecl {
         is_abstract: false,
-            name: "Dog".to_string(),
-        base_class: Some(AxleType::Named { name: "Animal".to_string(), generic_args: vec![] }),
+        name: "Dog".to_string(),
+        base_class: Some(AxleType::Named {
+            name: "Animal".to_string(),
+            generic_args: vec![],
+        }),
         interfaces: vec![],
         members: vec![],
         generic_params: vec![],
@@ -265,7 +268,11 @@ fn test_constructor_decl() {
 
 #[test]
 fn test_constructor_with_super() {
-    let super_arg = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
+    let super_arg = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
     let ctor = ConstructorDecl {
         params: vec![],
         body: Block::empty(Span::new(0, 2)),

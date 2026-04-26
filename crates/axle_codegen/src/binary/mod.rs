@@ -249,7 +249,7 @@ fn configure_windows_linker(
     cmd.arg(LINKER_LIB_ADVAPI32); // Registry
     cmd.arg(LINKER_LIB_USERENV); // User environment
     cmd.arg(LINKER_LIB_UCRT); // Universal C runtime
-    // NOTE: LINKER_LIB_LIBCMT intentionally excluded; mutually exclusive with MSVCRT
+                              // NOTE: LINKER_LIB_LIBCMT intentionally excluded; mutually exclusive with MSVCRT
     cmd.arg(LINKER_LIB_MSVCRT); // C runtime dynamic
     cmd.arg(LINKER_LIB_VCRUNTIME); // C++ runtime
 }
@@ -317,9 +317,13 @@ fn get_llvm_linker(target: &TargetSpec) -> Result<String, CodegenError> {
 /// 2. `<exe_dir>/lib/{lib_name}` — alternative `bin/` + `lib/` split.
 /// 3. `<exe_dir>/../{lib_name}` — covers `cargo test` (test bin lives
 ///    in `target/{profile}/deps/`, the staticlib in `target/{profile}/`).
-/// 4. `AXLE_STDLIB` / `AXLE_RUNTIME` env vars (explicit full-path override).
-/// 5. `AXLE_LIB_DIR` env var (directory override).
-/// 6. Typed `RuntimeLibNotFound` error.
+/// 4. `<exe_dir>/../lib/axle/{lib_name}` — FHS layout used by the
+///    `.deb` package: binary at `/usr/bin/axle`, libs under
+///    `/usr/lib/axle/`. Also covers any prefix install
+///    (`<prefix>/bin/axle` ⇒ `<prefix>/lib/axle/<lib>`).
+/// 5. `AXLE_STDLIB` / `AXLE_RUNTIME` env vars (explicit full-path override).
+/// 6. `AXLE_LIB_DIR` env var (directory override).
+/// 7. Typed `RuntimeLibNotFound` error.
 ///
 /// No build-time absolute path is embedded — that would leak the
 /// developer's workspace path into every published `axle.exe`.
@@ -334,19 +338,20 @@ fn find_axle_lib(
         format!("lib{}.a", stem)
     };
 
-    let mut tried: Vec<String> = Vec::with_capacity(5);
+    let mut tried: Vec<String> = Vec::with_capacity(6);
 
-    // (1)–(3): relocatable lookup around the running exe.
+    // (1)–(4): relocatable lookup around the running exe.
     // `current_exe()` can fail on exotic platforms (chroot, /proc
     // unreadable) — treat that as "no relocatable lookup possible".
     if let Ok(exe) = std::env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
+            let parent = exe_dir.parent();
             let candidates = [
                 exe_dir.join(&lib_name),
                 exe_dir.join("lib").join(&lib_name),
-                exe_dir
-                    .parent()
-                    .map(|p| p.join(&lib_name))
+                parent.map(|p| p.join(&lib_name)).unwrap_or_default(),
+                parent
+                    .map(|p| p.join("lib").join("axle").join(&lib_name))
                     .unwrap_or_default(),
             ];
             for c in candidates {

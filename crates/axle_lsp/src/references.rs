@@ -36,7 +36,9 @@ pub fn references_at(
     let report = doc.report.as_ref()?;
     let analysis = report.analysis.as_ref()?;
     let offset = position_to_offset(&doc.rope, position)?;
-    let node = analysis.span_index.smallest_enclosing(report.source_id, offset)?;
+    let node = analysis
+        .span_index
+        .smallest_enclosing(report.source_id, offset)?;
     let target = classify_cursor(&analysis.hir, node)?;
     let spans = collect_reference_spans(&analysis.hir, target, include_declaration);
     let locations = spans
@@ -82,12 +84,14 @@ impl HirVisit for CursorClassifier {
         }
         if expr.id == self.target {
             self.result = match &expr.kind {
-                HirExprKind::Local(local) => self
-                    .current_fn
-                    .map(|fn_id| RefTarget::Local { fn_id, local: *local }),
-                HirExprKind::Param(param) => self
-                    .current_fn
-                    .map(|fn_id| RefTarget::Param { fn_id, param: *param }),
+                HirExprKind::Local(local) => self.current_fn.map(|fn_id| RefTarget::Local {
+                    fn_id,
+                    local: *local,
+                }),
+                HirExprKind::Param(param) => self.current_fn.map(|fn_id| RefTarget::Param {
+                    fn_id,
+                    param: *param,
+                }),
                 HirExprKind::Call(call) => match call.target {
                     HirCallTarget::Function(fid) => Some(RefTarget::Function(fid)),
                     HirCallTarget::Method { .. }

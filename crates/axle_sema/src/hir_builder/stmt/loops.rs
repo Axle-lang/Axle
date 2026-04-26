@@ -95,7 +95,7 @@ pub fn for_of(
     let body_hir = lower_body_same_scope(ctx, body);
     ctx.scope.pop();
     HirStmt::new(
-        HirStmtKind::ForOf(axle_hir::HirForOfStmt{
+        HirStmtKind::ForOf(axle_hir::HirForOfStmt {
             pattern: hir_pat,
             iterable: iter_hir,
             body: body_hir,
@@ -118,7 +118,7 @@ pub fn for_in(
     let body_hir = lower_body_same_scope(ctx, body);
     ctx.scope.pop();
     HirStmt::new(
-        HirStmtKind::ForIn(axle_hir::HirForInStmt{
+        HirStmtKind::ForIn(axle_hir::HirForInStmt {
             pattern: hir_pat,
             iterable: iter_hir,
             body: body_hir,
@@ -157,11 +157,7 @@ fn lower_body_same_scope(ctx: &mut LowerCtx, body: &AstBlock) -> HirBlock {
 /// binding each to the iterable's peeled element type. Used by
 /// both for-of and for-in; `elem_ty` comes from `element_type_of`
 /// on the iterable's `HirType`.
-fn bind_pattern(
-    ctx: &mut LowerCtx,
-    pattern: &ForPattern,
-    elem_ty: &HirType,
-) -> HirForPattern {
+fn bind_pattern(ctx: &mut LowerCtx, pattern: &ForPattern, elem_ty: &HirType) -> HirForPattern {
     match pattern {
         ForPattern::Identifier(name) => {
             let id = ctx.alloc_local_id();
@@ -228,7 +224,7 @@ mod tests {
         let pat = ForPattern::Identifier("item".into());
         let it = int(0);
         let stmt = for_of(&mut ctx, &pat, &it, &AstBlock::empty(sp()), sp());
-        let HirStmtKind::ForOf(axle_hir::HirForOfStmt{ pattern, .. }) = stmt.kind else {
+        let HirStmtKind::ForOf(axle_hir::HirForOfStmt { pattern, .. }) = stmt.kind else {
             panic!();
         };
         assert!(matches!(pattern, HirForPattern::Identifier(_)));
@@ -242,7 +238,7 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let pat = ForPattern::Destructure(vec!["k".into(), "v".into()]);
         let stmt = for_in(&mut ctx, &pat, &int(0), &AstBlock::empty(sp()), sp());
-        let HirStmtKind::ForIn(axle_hir::HirForInStmt{ pattern, .. }) = stmt.kind else {
+        let HirStmtKind::ForIn(axle_hir::HirForInStmt { pattern, .. }) = stmt.kind else {
             panic!();
         };
         let HirForPattern::Destructure(ids) = pattern else {

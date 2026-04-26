@@ -14,9 +14,7 @@ use crate::document::Document;
 use axle_diagnostics::Span;
 use axle_hir::{walk_hir_program, HirBlock, HirFunction, HirStmt, HirStmtKind, HirVisit};
 use ropey::Rope;
-use tower_lsp::lsp_types::{
-    InlayHint, InlayHintKind, InlayHintLabel, Position, Range,
-};
+use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
 
 pub fn hints_in_range(doc: &Document, range: Range) -> Vec<InlayHint> {
     let Some(report) = &doc.report else {
@@ -70,13 +68,7 @@ impl<'a> HirVisit for Collector<'a> {
             if s.span.start() >= self.visible_end || s.span.end() <= self.visible_start {
                 return;
             }
-            if let Some(hint) = build_hint(
-                s.span,
-                &decl.ty,
-                self.rope,
-                self.source_map,
-                self.hir,
-            ) {
+            if let Some(hint) = build_hint(s.span, &decl.ty, self.rope, self.source_map, self.hir) {
                 self.hints.push(hint);
             }
         }

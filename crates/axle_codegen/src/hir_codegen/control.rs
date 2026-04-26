@@ -9,7 +9,6 @@ use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirType};
 use inkwell::values::{BasicValue, BasicValueEnum};
 
-
 pub(super) fn ternary<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     cond: &HirExpr,
@@ -45,7 +44,9 @@ fn diamond<'ctx, 'hir>(
     let c = cg.lower_expr(cond)?.into_int_value();
     let then_bb = cg.context.append_basic_block(function, labels::LL_IFX_THEN);
     let else_bb = cg.context.append_basic_block(function, labels::LL_IFX_ELSE);
-    let merge_bb = cg.context.append_basic_block(function, labels::LL_IFX_MERGE);
+    let merge_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_IFX_MERGE);
 
     cg.builder.build_conditional_branch(c, then_bb, else_bb)?;
 
@@ -74,10 +75,12 @@ fn diamond<'ctx, 'hir>(
             // turned the former `expect()` panics into typed Internal
             // errors so a sema bug surfaces as a Diagnostic instead of
             // crashing the compiler.
-            let t_exit = t_exit
-                .ok_or_else(|| internal_err("if-expression then-branch produced a value but no exit block"))?;
-            let e_exit = e_exit
-                .ok_or_else(|| internal_err("if-expression else-branch produced a value but no exit block"))?;
+            let t_exit = t_exit.ok_or_else(|| {
+                internal_err("if-expression then-branch produced a value but no exit block")
+            })?;
+            let e_exit = e_exit.ok_or_else(|| {
+                internal_err("if-expression else-branch produced a value but no exit block")
+            })?;
             let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
             phi.add_incoming(&[
                 (&tv as &dyn BasicValue<'ctx>, t_exit),
@@ -88,15 +91,17 @@ fn diamond<'ctx, 'hir>(
         // One branch terminated early — phi has a single incoming
         // and the merge value mirrors the live branch.
         (Some(v), None) => {
-            let t_exit = t_exit
-                .ok_or_else(|| internal_err("if-expression then-branch produced a value but no exit block"))?;
+            let t_exit = t_exit.ok_or_else(|| {
+                internal_err("if-expression then-branch produced a value but no exit block")
+            })?;
             let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
             phi.add_incoming(&[(&v as &dyn BasicValue<'ctx>, t_exit)]);
             Ok(phi.as_basic_value())
         }
         (None, Some(v)) => {
-            let e_exit = e_exit
-                .ok_or_else(|| internal_err("if-expression else-branch produced a value but no exit block"))?;
+            let e_exit = e_exit.ok_or_else(|| {
+                internal_err("if-expression else-branch produced a value but no exit block")
+            })?;
             let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
             phi.add_incoming(&[(&v as &dyn BasicValue<'ctx>, e_exit)]);
             Ok(phi.as_basic_value())
@@ -230,7 +235,10 @@ mod tests {
         let mut hir = HirProgram::new();
         hir.push_function(wrap(t, HirType::I32));
         let ctx = Context::create();
-        compile_hir_to_module(&hir, &ctx, "t").unwrap().verify().unwrap();
+        compile_hir_to_module(&hir, &ctx, "t")
+            .unwrap()
+            .verify()
+            .unwrap();
     }
 
     #[test]
@@ -248,7 +256,10 @@ mod tests {
         let mut hir = HirProgram::new();
         hir.push_function(wrap(i, HirType::I32));
         let ctx = Context::create();
-        compile_hir_to_module(&hir, &ctx, "t").unwrap().verify().unwrap();
+        compile_hir_to_module(&hir, &ctx, "t")
+            .unwrap()
+            .verify()
+            .unwrap();
     }
 
     #[test]
@@ -263,6 +274,9 @@ mod tests {
         let mut hir = HirProgram::new();
         hir.push_function(wrap(e, HirType::I32));
         let ctx = Context::create();
-        compile_hir_to_module(&hir, &ctx, "t").unwrap().verify().unwrap();
+        compile_hir_to_module(&hir, &ctx, "t")
+            .unwrap()
+            .verify()
+            .unwrap();
     }
 }

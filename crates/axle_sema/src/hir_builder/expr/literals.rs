@@ -60,7 +60,11 @@ pub fn string_literal(ctx: &mut LowerCtx, value: &str, span: Span) -> HirExpr {
 }
 
 pub fn null_literal(ctx: &mut LowerCtx, span: Span) -> HirExpr {
-    ctx.make_expr(span, HirType::Nullable(Box::new(HirType::Unit)), HirExprKind::NullLiteral)
+    ctx.make_expr(
+        span,
+        HirType::Nullable(Box::new(HirType::Unit)),
+        HirExprKind::NullLiteral,
+    )
 }
 
 #[cfg(test)]
@@ -68,7 +72,9 @@ mod tests {
     use super::*;
     use axle_hir::StringId;
 
-    fn sp() -> Span { Span::new(0, 1) }
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
 
     #[test]
     fn int_literal_is_i32() {
@@ -139,7 +145,8 @@ mod tests {
         let a = string_literal(&mut ctx, "hello", sp());
         let b = string_literal(&mut ctx, "hello", sp());
         assert_eq!(a.ty, HirType::String);
-        if let (HirExprKind::StringLiteral(ia), HirExprKind::StringLiteral(ib)) = (&a.kind, &b.kind) {
+        if let (HirExprKind::StringLiteral(ia), HirExprKind::StringLiteral(ib)) = (&a.kind, &b.kind)
+        {
             assert_eq!(ia, ib);
             assert_eq!(ctx.program.string(*ia), "hello");
         } else {

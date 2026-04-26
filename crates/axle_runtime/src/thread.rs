@@ -62,10 +62,7 @@ fn tasks() -> &'static Mutex<HashMap<i64, JoinHandle<i64>>> {
 /// that stays live until the thread exits — by convention the thunk
 /// calls `axle_raw_free` on it before returning.
 #[no_mangle]
-pub unsafe extern "C" fn axle_spawn_i64(
-    f: extern "C" fn(*mut u8) -> i64,
-    arg: *mut u8,
-) -> i64 {
+pub unsafe extern "C" fn axle_spawn_i64(f: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -> i64 {
     let id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
     // Pointers aren't `Send`; launder through `usize` and reconstitute
     // on the worker side. Safety of the target object is the thunk /

@@ -18,20 +18,19 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType, HirUnaryExpr, UnaryOp};
 
-pub fn check(
-    ctx: &mut LowerCtx,
-    op: &AstUnaryOp,
-    operand: &AstExpression,
-    span: Span,
-) -> HirExpr {
+pub fn check(ctx: &mut LowerCtx, op: &AstUnaryOp, operand: &AstExpression, span: Span) -> HirExpr {
     let hir_operand = super::convert_expression(ctx, operand);
     let hir_op = translate_op(op);
     check_operand_ty(ctx, hir_op, &hir_operand.ty, span);
     let ty = hir_operand.ty.clone();
-    ctx.make_expr(span, ty, HirExprKind::Unary(HirUnaryExpr {
-        op: hir_op,
-        operand: Box::new(hir_operand),
-    }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Unary(HirUnaryExpr {
+            op: hir_op,
+            operand: Box::new(hir_operand),
+        }),
+    )
 }
 
 fn check_operand_ty(ctx: &mut LowerCtx, op: UnaryOp, ty: &HirType, span: Span) {
@@ -102,7 +101,10 @@ mod tests {
         assert_eq!(hir.ty, HirType::Bool);
         assert!(matches!(
             hir.kind,
-            HirExprKind::Unary(HirUnaryExpr { op: UnaryOp::LogicalNot, .. })
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::LogicalNot,
+                ..
+            })
         ));
     }
 
@@ -139,7 +141,10 @@ mod tests {
         assert_eq!(hir.ty, HirType::I32);
         assert!(matches!(
             hir.kind,
-            HirExprKind::Unary(HirUnaryExpr { op: UnaryOp::BitNot, .. })
+            HirExprKind::Unary(HirUnaryExpr {
+                op: UnaryOp::BitNot,
+                ..
+            })
         ));
     }
 }

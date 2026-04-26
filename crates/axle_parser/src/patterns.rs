@@ -8,8 +8,8 @@
 use crate::error::ParseError;
 use crate::messages::{ERR_EXPECTED_MATCH_ARM_SEPARATOR, ERR_EXPECTED_PATTERN};
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{ExpressionKind, MatchArm, Pattern};
+use axle_lexer::Token;
 
 impl Parser {
     /// Parse a single base pattern (without Or).

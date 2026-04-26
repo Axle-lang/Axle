@@ -2,8 +2,8 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{DeclarationKind, TypeAliasDecl};
+use axle_lexer::Token;
 
 impl Parser {
     pub(crate) fn parse_type_alias(&mut self) -> Result<DeclarationKind, ParseError> {

@@ -117,9 +117,7 @@ fn type_symbol(
             let span = variants.first()?.span;
             let children: Vec<_> = variants
                 .iter()
-                .filter_map(|v| {
-                    simple_symbol(&v.name, SymbolKind::ENUM_MEMBER, v.span, source_map)
-                })
+                .filter_map(|v| simple_symbol(&v.name, SymbolKind::ENUM_MEMBER, v.span, source_map))
                 .collect();
             Some(DocumentSymbol {
                 name: name.clone(),

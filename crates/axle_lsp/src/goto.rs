@@ -20,12 +20,12 @@ pub fn definition_at(doc: &Document, uri: &Url, position: Position) -> Option<Lo
     let report = doc.report.as_ref()?;
     let analysis = report.analysis.as_ref()?;
     let offset = position_to_offset(&doc.rope, position)?;
-    let node = analysis.span_index.smallest_enclosing(report.source_id, offset)?;
+    let node = analysis
+        .span_index
+        .smallest_enclosing(report.source_id, offset)?;
     let (expr, enclosing) = find_expr_with_fn(&analysis.hir, node)?;
     let span = resolve_definition_span(&expr, enclosing, &analysis.hir)?;
-    let range = crate::conversions::to_tower_range(
-        report.source_map.span_to_lsp_range(span)?,
-    );
+    let range = crate::conversions::to_tower_range(report.source_map.span_to_lsp_range(span)?);
     Some(Location {
         uri: uri.clone(),
         range,
@@ -109,7 +109,10 @@ fn type_head_span(ty: &axle_hir::HirType, hir: &HirProgram) -> Option<Span> {
 /// Locate the `HirExpr` matching `target` and the function that
 /// encloses it (if any). Returning both lets callers resolve `Local`
 /// and `Param` references against their declaring function.
-fn find_expr_with_fn(hir: &HirProgram, target: HirNodeId) -> Option<(HirExpr, Option<&HirFunction>)> {
+fn find_expr_with_fn(
+    hir: &HirProgram,
+    target: HirNodeId,
+) -> Option<(HirExpr, Option<&HirFunction>)> {
     let mut v = Finder {
         target,
         found: None,
@@ -118,7 +121,9 @@ fn find_expr_with_fn(hir: &HirProgram, target: HirNodeId) -> Option<(HirExpr, Op
     };
     walk_hir_program(&mut v, hir);
     let found = v.found?;
-    let enclosing = v.fn_of_match.and_then(|fid| hir.functions.get(fid.0 as usize));
+    let enclosing = v
+        .fn_of_match
+        .and_then(|fid| hir.functions.get(fid.0 as usize));
     Some((found, enclosing))
 }
 

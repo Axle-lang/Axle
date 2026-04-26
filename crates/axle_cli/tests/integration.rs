@@ -67,9 +67,7 @@ fn compile_sample_to_exe(name: &str, source: &str, source_path: &str) -> std::pa
         .unwrap_or_default()
         .to_string_lossy()
         .replace(['/', '\\'], "_");
-    let out_dir = std::env::temp_dir()
-        .join("axle_samples_exec")
-        .join(&stem);
+    let out_dir = std::env::temp_dir().join("axle_samples_exec").join(&stem);
     let _ = fs::create_dir_all(&out_dir);
     let exe = out_dir.join(format!("{}.exe", stem));
     let out_str = exe.to_string_lossy().to_string();
@@ -180,10 +178,7 @@ fn compile_pass_samples_pass_full_pipeline() {
 
     let files = collect_axle_files(&samples_dir);
     let total_start = std::time::Instant::now();
-    live_log(&format!(
-        "[compile_pass] {} sample(s)",
-        files.len()
-    ));
+    live_log(&format!("[compile_pass] {} sample(s)", files.len()));
 
     for path in files {
         let relative = path.strip_prefix(&samples_dir).unwrap();
@@ -233,10 +228,7 @@ fn compile_fail_samples_fail_as_expected() {
 
     let files = collect_axle_files(&samples_dir);
     let total_start = std::time::Instant::now();
-    live_log(&format!(
-        "[compile_fail] {} sample(s)",
-        files.len()
-    ));
+    live_log(&format!("[compile_fail] {} sample(s)", files.len()));
 
     for path in files {
         let relative = path.strip_prefix(&samples_dir).unwrap();
@@ -250,10 +242,16 @@ fn compile_fail_samples_fail_as_expected() {
         let elapsed_ms = started.elapsed().as_millis();
         if outcome.is_err() {
             success_count += 1;
-            live_log(&format!("  ✓ {:>5} ms  {} (correctly failed)", elapsed_ms, name));
+            live_log(&format!(
+                "  ✓ {:>5} ms  {} (correctly failed)",
+                elapsed_ms, name
+            ));
         } else {
             failures.push(name.clone());
-            live_log(&format!("  ✗ {:>5} ms  {} (should have failed)", elapsed_ms, name));
+            live_log(&format!(
+                "  ✗ {:>5} ms  {} (should have failed)",
+                elapsed_ms, name
+            ));
         }
     }
 
@@ -263,7 +261,10 @@ fn compile_fail_samples_fail_as_expected() {
         total_start.elapsed().as_millis()
     ));
     if !failures.is_empty() {
-        live_log(&format!("[compile_fail] incorrectly passed: {:?}", failures));
+        live_log(&format!(
+            "[compile_fail] incorrectly passed: {:?}",
+            failures
+        ));
     }
 
     assert!(

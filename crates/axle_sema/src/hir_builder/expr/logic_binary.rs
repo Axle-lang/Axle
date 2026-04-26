@@ -8,13 +8,7 @@ use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLogicBinary, HirType, LogicOp};
 
-pub fn check(
-    ctx: &mut LowerCtx,
-    op: LogicOp,
-    lhs: HirExpr,
-    rhs: HirExpr,
-    span: Span,
-) -> HirExpr {
+pub fn check(ctx: &mut LowerCtx, op: LogicOp, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
     // Both operands of `&&` / `||` must be boolean. Ported from
     // pass2_resolution::expr_binary_logic.
     if !matches!(lhs.ty, HirType::Bool) {
@@ -25,17 +19,21 @@ pub fn check(
         let found = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::logic_non_bool("right", &found, rhs.span));
     }
-    ctx.make_expr(span, HirType::Bool, HirExprKind::LogicBinary(HirLogicBinary {
-        op,
-        lhs: Box::new(lhs),
-        rhs: Box::new(rhs),
-    }))
+    ctx.make_expr(
+        span,
+        HirType::Bool,
+        HirExprKind::LogicBinary(HirLogicBinary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }),
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::literals;
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

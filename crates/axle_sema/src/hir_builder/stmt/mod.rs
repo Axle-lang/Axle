@@ -91,10 +91,9 @@ pub fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirStmt {
         } => switch::check(ctx, value, cases, default.as_ref(), stmt.span),
 
         StatementKind::Throw(e) => exceptions::throw(ctx, e, stmt.span),
-        StatementKind::TryCatch {
-            try_block,
-            catches,
-        } => exceptions::try_catch(ctx, try_block, catches, stmt.span),
+        StatementKind::TryCatch { try_block, catches } => {
+            exceptions::try_catch(ctx, try_block, catches, stmt.span)
+        }
         StatementKind::TryResources { resources, body } => {
             exceptions::try_resources(ctx, resources, body, stmt.span)
         }
@@ -237,11 +236,7 @@ mod tests {
             span: sp(),
         };
         let decl = Declaration::new(DeclarationKind::Variable(var), sp(), NodeId::new(0));
-        let stmt = AstStatement::new(
-            StatementKind::Declaration(decl),
-            sp(),
-            NodeId::new(0),
-        );
+        let stmt = AstStatement::new(StatementKind::Declaration(decl), sp(), NodeId::new(0));
         let hir = convert_statement(&mut ctx, &stmt);
         let HirStmtKind::Expression(e) = hir.kind else {
             panic!("expected placeholder Expression");

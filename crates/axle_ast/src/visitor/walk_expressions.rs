@@ -220,7 +220,11 @@ mod tests {
 
     #[test]
     fn test_walk_expression() {
-        let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
+        let expr = Expression::new(
+            ExpressionKind::IntLiteral(42),
+            Span::new(0, 2),
+            NodeId::new(0),
+        );
         let mut visitor = CountingVisitor {
             expression_count: 0,
             type_count: 0,

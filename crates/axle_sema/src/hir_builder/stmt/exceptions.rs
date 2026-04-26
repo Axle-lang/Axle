@@ -42,7 +42,7 @@ pub fn try_catch(
     let try_hir = block::convert(ctx, try_block);
     let hir_catches = catches.iter().map(|c| lower_catch(ctx, c)).collect();
     HirStmt::new(
-        HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt{
+        HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt {
             try_block: try_hir,
             catches: hir_catches,
         }),
@@ -69,7 +69,7 @@ pub fn try_resources(
     let body_hir = axle_hir::HirBlock::new(stmts, body.span);
     ctx.scope.pop();
     HirStmt::new(
-        HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt{
+        HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt {
             resources: hir_resources,
             body: body_hir,
         }),
@@ -109,7 +109,7 @@ fn lower_resource(ctx: &mut LowerCtx, r: &ResourceDecl) -> HirResourceDecl {
         Symbol {
             kind: SymbolKind::Local(local),
             ty: ty.clone(),
-        mutability: axle_ast::Mutability::Mutable,
+            mutability: axle_ast::Mutability::Mutable,
         },
     );
     HirResourceDecl {
@@ -171,7 +171,7 @@ mod tests {
             span: sp(),
         };
         let s = try_catch(&mut ctx, &AstBlock::empty(sp()), &[catch], sp());
-        let HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt{ catches, .. }) = s.kind else {
+        let HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { catches, .. }) = s.kind else {
             panic!();
         };
         assert_eq!(catches.len(), 1);
@@ -190,7 +190,8 @@ mod tests {
             span: sp(),
         };
         let s = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), sp());
-        let HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt{ resources, .. }) = s.kind else {
+        let HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt { resources, .. }) = s.kind
+        else {
             panic!();
         };
         assert_eq!(resources.len(), 1);

@@ -51,9 +51,6 @@ mod tests {
         let class_id = axle_hir::TypeId::new(3);
         ctx.current_class = Some(class_id);
         let e = check(&mut ctx, sp());
-        assert_eq!(
-            e.ty,
-            HirType::HeapOwned(Box::new(HirType::User(class_id)))
-        );
+        assert_eq!(e.ty, HirType::HeapOwned(Box::new(HirType::User(class_id))));
     }
 }

@@ -11,7 +11,6 @@ use crate::labels;
 use axle_hir::{HirExpr, LogicOp};
 use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
 
-
 pub(super) fn logic<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     op: LogicOp,
@@ -26,8 +25,12 @@ pub(super) fn logic<'ctx, 'hir>(
         .and_then(|b| b.get_parent())
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
 
-    let rhs_block = cg.context.append_basic_block(function, labels::LL_LOGIC_RHS);
-    let merge_block = cg.context.append_basic_block(function, labels::LL_LOGIC_MERGE);
+    let rhs_block = cg
+        .context
+        .append_basic_block(function, labels::LL_LOGIC_RHS);
+    let merge_block = cg
+        .context
+        .append_basic_block(function, labels::LL_LOGIC_MERGE);
 
     // Short-circuit rules:
     //   `&&` — if lhs is true, need to evaluate rhs; else skip to
@@ -45,10 +48,12 @@ pub(super) fn logic<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     match op {
         LogicOp::And => {
-            cg.builder.build_conditional_branch(l, rhs_block, merge_block)?;
+            cg.builder
+                .build_conditional_branch(l, rhs_block, merge_block)?;
         }
         LogicOp::Or => {
-            cg.builder.build_conditional_branch(l, merge_block, rhs_block)?;
+            cg.builder
+                .build_conditional_branch(l, merge_block, rhs_block)?;
         }
     }
 
@@ -59,16 +64,13 @@ pub(super) fn logic<'ctx, 'hir>(
         .builder
         .get_insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    cg.builder
-        .build_unconditional_branch(merge_block)
-        ?;
+    cg.builder.build_unconditional_branch(merge_block)?;
 
     // Merge with phi.
     cg.builder.position_at_end(merge_block);
     let phi: PhiValue<'ctx> = cg
         .builder
-        .build_phi(cg.context.bool_type(), labels::LL_LOGIC_PHI)
-        ?;
+        .build_phi(cg.context.bool_type(), labels::LL_LOGIC_PHI)?;
     phi.add_incoming(&[
         (&lhs_shortcircuit_value as &dyn BasicValue<'ctx>, lhs_block),
         (&r as &dyn BasicValue<'ctx>, rhs_exit),
@@ -81,8 +83,8 @@ mod tests {
     use super::super::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType, LogicOp,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+        HirType, LogicOp,
     };
     use inkwell::context::Context;
 

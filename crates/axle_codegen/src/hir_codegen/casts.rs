@@ -71,10 +71,7 @@ pub(super) fn lower<'ctx, 'hir>(
             | (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => {
                 b.build_bit_cast(v, target_ty, labels::LL_BITCAST)?
             }
-            (
-                BasicValueEnum::PointerValue(_),
-                inkwell::types::BasicTypeEnum::PointerType(_),
-            ) => v,
+            (BasicValueEnum::PointerValue(_), inkwell::types::BasicTypeEnum::PointerType(_)) => v,
             (got, expected) => {
                 return Err(internal_err(msg::reinterpret_type_mismatch(got, expected)));
             }

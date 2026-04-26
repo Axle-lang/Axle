@@ -11,7 +11,6 @@ use axle_hir::{HirExpr, HirFieldInit, HirType, TypeId};
 use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, PointerValue};
 
-
 /// `obj.field` — receiver must resolve to a value-or-pointer of a
 /// user type. We GEP at the given field index on the struct layout
 /// registered for `origin`, then load.
@@ -28,9 +27,9 @@ pub(super) fn field<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::struct_layout_missing(origin)))?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
-    let gep =
-        cg.builder
-            .build_struct_gep(st, recv_ptr, index, &labels::ll_field_gep(index))?;
+    let gep = cg
+        .builder
+        .build_struct_gep(st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let llvm_ty = cg.type_mapper.map(result_ty)?;
     cg.builder
         .build_load(llvm_ty, gep, labels::LL_FIELD_LOAD)
@@ -47,13 +46,7 @@ pub(super) fn index<'ctx, 'hir>(
     idx: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let gep = compute_index_gep(
-        cg,
-        receiver,
-        idx,
-        labels::LL_ARR_TMP,
-        labels::LL_INDEX_GEP,
-    )?;
+    let gep = compute_index_gep(cg, receiver, idx, labels::LL_ARR_TMP, labels::LL_INDEX_GEP)?;
     let elem_ty = cg.type_mapper.map(result_ty)?;
     cg.builder
         .build_load(elem_ty, gep, labels::LL_IDX_LOAD)
@@ -149,7 +142,9 @@ fn receiver_base_ptr<'ctx, 'hir>(
                     cg.builder.build_store(tmp, recv_val)?;
                     Ok(tmp)
                 }
-                _ => Err(internal_err(msg::index_receiver_not_indexable(&receiver.ty))),
+                _ => Err(internal_err(msg::index_receiver_not_indexable(
+                    &receiver.ty,
+                ))),
             }
         }
     }
@@ -243,13 +238,17 @@ pub(super) fn safe_field<'ctx, 'hir>(
     cg.builder.build_store(slot, cg.zero_of(result_llvm))?;
 
     let function = cg.current_function()?;
-    let null_bb = cg.context.append_basic_block(function, labels::LL_SAFE_NULL);
-    let load_bb = cg.context.append_basic_block(function, labels::LL_SAFE_LOAD);
-    let merge_bb = cg.context.append_basic_block(function, labels::LL_SAFE_MERGE);
+    let null_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_SAFE_NULL);
+    let load_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_SAFE_LOAD);
+    let merge_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_SAFE_MERGE);
 
-    let is_null = cg
-        .builder
-        .build_is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
+    let is_null = cg.builder.build_is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
     cg.builder
         .build_conditional_branch(is_null, null_bb, load_bb)?;
 
@@ -362,8 +361,8 @@ mod tests {
     use super::super::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction,
-        HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId,
+        FunctionId, HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirNodeId,
+        HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId,
     };
     use inkwell::context::Context;
 
@@ -453,7 +452,10 @@ mod tests {
         };
         hir.push_function(f);
         let ctx = Context::create();
-        compile_hir_to_module(&hir, &ctx, "t").unwrap().verify().unwrap();
+        compile_hir_to_module(&hir, &ctx, "t")
+            .unwrap()
+            .verify()
+            .unwrap();
     }
 
     /// `new ClassWithCtor()` must invoke `ClassWithCtor::__ctor(ptr)`
@@ -532,10 +534,7 @@ mod tests {
             params: vec![],
             return_type: HirType::Unit,
             body: HirBlock::new(
-                vec![HirStmt::new(
-                    HirStmtKind::Expression(alloc),
-                    Span::dummy(),
-                )],
+                vec![HirStmt::new(HirStmtKind::Expression(alloc), Span::dummy())],
                 Span::dummy(),
             ),
             throws: vec![],
@@ -641,10 +640,7 @@ mod tests {
             params: vec![],
             return_type: HirType::I32,
             body: HirBlock::new(
-                vec![HirStmt::new(
-                    HirStmtKind::Return(Some(ix)),
-                    Span::dummy(),
-                )],
+                vec![HirStmt::new(HirStmtKind::Return(Some(ix)), Span::dummy())],
                 Span::dummy(),
             ),
             throws: vec![],

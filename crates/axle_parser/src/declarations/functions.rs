@@ -4,8 +4,8 @@ use crate::error::ParseError;
 use crate::messages::ERR_WHERE_CLAUSES_UNIMPLEMENTED;
 use crate::messages::HINT_WHERE_CLAUSES;
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{AxleType, DeclarationKind, FunctionDecl, OwnershipKind, Parameter};
+use axle_lexer::Token;
 
 /// Already-parsed signature pieces that `build_function_decl` finishes
 /// into a `FunctionDecl`. Grouped to keep the finisher's arity sane.

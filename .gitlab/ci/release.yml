@@ -1,0 +1,45 @@
+# Release stage — publish the .deb and .msi as a GitLab Release on
+# every `v*.*.*` tag.
+#
+# Uses the official `release-cli` image — the only thing the job is
+# allowed to do is compose the Release. The actual asset upload goes
+# through the `release:assets:links:url` references, which point at
+# the artifact endpoints on the `package:*` jobs. GitLab will resolve
+# those links at Release-page render time.
+#
+# Note: GitLab Releases keep the artifacts visible long after their
+# job's `expire_in` window; the package jobs already set 1-year
+# expiry, but the Release page itself stays forever.
+
+release:gitlab:
+  stage: release
+  rules:
+    - !reference [.rules-tag, rules]
+  needs:
+    - job: package:deb
+      artifacts: false
+    - job: package:msi
+      artifacts: false
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  script:
+    - echo "Publishing Axle $CI_COMMIT_TAG"
+  release:
+    tag_name: "$CI_COMMIT_TAG"
+    name: "Axle $CI_COMMIT_TAG"
+    description: |
+      Axle compiler $CI_COMMIT_TAG.
+
+      Cross-compiled binaries:
+        * `axle_<version>_amd64.deb` — Debian / Ubuntu (signed)
+        * `axle-<version>-x86_64.msi` — Windows installer (unsigned)
+
+      Each package ships the compiler, the language server, and the
+      runtime static libraries needed to produce user binaries.
+    assets:
+      links:
+        - name: "axle_${CI_COMMIT_TAG#v}_amd64.deb (Debian/Ubuntu)"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/artifacts/deb/axle_${CI_COMMIT_TAG#v}_amd64.deb?job=package:deb"
+          link_type: package
+        - name: "axle-${CI_COMMIT_TAG#v}-x86_64.msi (Windows)"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/artifacts/msi/axle-${CI_COMMIT_TAG#v}-x86_64.msi?job=package:msi"
+          link_type: package

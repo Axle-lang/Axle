@@ -43,15 +43,13 @@ pub const STDLIB_VERSION: &str = "0.1.0";
 /// `std/…` symbol a user program references is resolved
 /// statically, without re-parsing any `.axle` file at user-compile
 /// time.
-pub const STDLIB_BITCODE: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/stdlib.bc"));
+pub const STDLIB_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stdlib.bc"));
 
 /// `bincode`-serialized [`axle_hir::stdlib_metadata::StdlibMetadata`]
 /// describing every stdlib module. Sema consumes this via
 /// `SemaCtx::with_stdlib_metadata` to populate the prelude, resolve
 /// compiler-lowered intrinsics, and enforce visibility rules.
-pub const STDLIB_METADATA: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/stdlib_meta.bin"));
+pub const STDLIB_METADATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stdlib_meta.bin"));
 
 #[cfg(test)]
 mod tests {

@@ -28,8 +28,8 @@ use tower_lsp::lsp_types::{
     SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
     SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SignatureHelp,
     SignatureHelpOptions, SignatureHelpParams, SymbolInformation, TextDocumentPositionParams,
-    TextDocumentSyncCapability, TextDocumentSyncKind, Url, WorkDoneProgressOptions,
-    WorkspaceEdit, WorkspaceSymbolParams,
+    TextDocumentSyncCapability, TextDocumentSyncKind, Url, WorkDoneProgressOptions, WorkspaceEdit,
+    WorkspaceSymbolParams,
 };
 use tower_lsp::{Client, LanguageServer};
 use tracing::instrument;
@@ -183,7 +183,11 @@ impl LanguageServer for AxleLanguageServer {
 
     #[instrument(skip_all)]
     async fn hover(&self, params: HoverParams) -> LspResult<Option<Hover>> {
-        let uri = params.text_document_position_params.text_document.uri.clone();
+        let uri = params
+            .text_document_position_params
+            .text_document
+            .uri
+            .clone();
         let pos = params.text_document_position_params.position;
         let out = self.with_doc(&uri, None, |doc| hover::hover_at(doc, pos));
         Ok(out)
@@ -194,7 +198,11 @@ impl LanguageServer for AxleLanguageServer {
         &self,
         params: GotoDefinitionParams,
     ) -> LspResult<Option<GotoDefinitionResponse>> {
-        let uri = params.text_document_position_params.text_document.uri.clone();
+        let uri = params
+            .text_document_position_params
+            .text_document
+            .uri
+            .clone();
         let pos = params.text_document_position_params.position;
         let out = self
             .with_doc(&uri, None, |doc| goto::definition_at(doc, &uri, pos))
@@ -216,10 +224,7 @@ impl LanguageServer for AxleLanguageServer {
     }
 
     #[instrument(skip_all)]
-    async fn completion(
-        &self,
-        params: CompletionParams,
-    ) -> LspResult<Option<CompletionResponse>> {
+    async fn completion(&self, params: CompletionParams) -> LspResult<Option<CompletionResponse>> {
         let uri = params.text_document_position.text_document.uri.clone();
         let items: Vec<CompletionItem> = self.with_doc(&uri, Vec::new(), completion::items);
         Ok(Some(CompletionResponse::Array(items)))
@@ -230,7 +235,11 @@ impl LanguageServer for AxleLanguageServer {
         &self,
         params: SignatureHelpParams,
     ) -> LspResult<Option<SignatureHelp>> {
-        let uri = params.text_document_position_params.text_document.uri.clone();
+        let uri = params
+            .text_document_position_params
+            .text_document
+            .uri
+            .clone();
         let pos = params.text_document_position_params.position;
         let out = self.with_doc(&uri, None, |doc| signature_help::signature_at(doc, pos));
         Ok(out)
@@ -295,7 +304,9 @@ impl LanguageServer for AxleLanguageServer {
     async fn inlay_hint(&self, params: InlayHintParams) -> LspResult<Option<Vec<InlayHint>>> {
         let uri = params.text_document.uri.clone();
         let range = params.range;
-        let hints = self.with_doc(&uri, Vec::new(), |doc| inlay_hints::hints_in_range(doc, range));
+        let hints = self.with_doc(&uri, Vec::new(), |doc| {
+            inlay_hints::hints_in_range(doc, range)
+        });
         if hints.is_empty() {
             return Ok(None);
         }
@@ -323,8 +334,9 @@ impl LanguageServer for AxleLanguageServer {
         let Some(doc) = self.documents.get(&uri) else {
             return Ok(None);
         };
-        let result =
-            std::panic::catch_unwind(AssertUnwindSafe(|| rename::rename(&doc, &uri, pos, &new_name)));
+        let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            rename::rename(&doc, &uri, pos, &new_name)
+        }));
         match result {
             Ok(r) => r,
             Err(panic) => {
@@ -334,4 +346,3 @@ impl LanguageServer for AxleLanguageServer {
         }
     }
 }
-

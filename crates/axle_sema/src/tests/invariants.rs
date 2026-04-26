@@ -39,10 +39,7 @@ where
     None
 }
 
-fn find_in_hir_stmt<'a, F>(
-    stmt: &'a axle_hir::HirStmt,
-    pred: &F,
-) -> Option<&'a HirExpr>
+fn find_in_hir_stmt<'a, F>(stmt: &'a axle_hir::HirStmt, pred: &F) -> Option<&'a HirExpr>
 where
     F: Fn(&HirExpr) -> bool,
 {
@@ -53,7 +50,11 @@ where
         HirStmtKind::Block(b) => find_in_hir_block(b, pred),
         HirStmtKind::If(i) => find_in_hir_expr(&i.condition, pred)
             .or_else(|| find_in_hir_block(&i.then_block, pred))
-            .or_else(|| i.else_block.as_ref().and_then(|b| find_in_hir_block(b, pred)))
+            .or_else(|| {
+                i.else_block
+                    .as_ref()
+                    .and_then(|b| find_in_hir_block(b, pred))
+            })
             .or_else(|| i.else_if.as_ref().and_then(|s| find_in_hir_stmt(s, pred))),
         _ => None,
     }
@@ -67,23 +68,27 @@ where
         return Some(expr);
     }
     match &expr.kind {
-        HirExprKind::ArithBinary(b) => find_in_hir_expr(&b.lhs, pred)
-            .or_else(|| find_in_hir_expr(&b.rhs, pred)),
-        HirExprKind::CmpBinary(b) => find_in_hir_expr(&b.lhs, pred)
-            .or_else(|| find_in_hir_expr(&b.rhs, pred)),
-        HirExprKind::LogicBinary(b) => find_in_hir_expr(&b.lhs, pred)
-            .or_else(|| find_in_hir_expr(&b.rhs, pred)),
-        HirExprKind::BitBinary(b) => find_in_hir_expr(&b.lhs, pred)
-            .or_else(|| find_in_hir_expr(&b.rhs, pred)),
-        HirExprKind::RangeBinary(b) => find_in_hir_expr(&b.lo, pred)
-            .or_else(|| find_in_hir_expr(&b.hi, pred)),
-        HirExprKind::StringConcat { parts } => {
-            parts.iter().find_map(|p| find_in_hir_expr(p, pred))
+        HirExprKind::ArithBinary(b) => {
+            find_in_hir_expr(&b.lhs, pred).or_else(|| find_in_hir_expr(&b.rhs, pred))
         }
+        HirExprKind::CmpBinary(b) => {
+            find_in_hir_expr(&b.lhs, pred).or_else(|| find_in_hir_expr(&b.rhs, pred))
+        }
+        HirExprKind::LogicBinary(b) => {
+            find_in_hir_expr(&b.lhs, pred).or_else(|| find_in_hir_expr(&b.rhs, pred))
+        }
+        HirExprKind::BitBinary(b) => {
+            find_in_hir_expr(&b.lhs, pred).or_else(|| find_in_hir_expr(&b.rhs, pred))
+        }
+        HirExprKind::RangeBinary(b) => {
+            find_in_hir_expr(&b.lo, pred).or_else(|| find_in_hir_expr(&b.hi, pred))
+        }
+        HirExprKind::StringConcat { parts } => parts.iter().find_map(|p| find_in_hir_expr(p, pred)),
         HirExprKind::Unary(u) => find_in_hir_expr(&u.operand, pred),
         HirExprKind::Field(f) => find_in_hir_expr(&f.receiver, pred),
-        HirExprKind::Index(i) => find_in_hir_expr(&i.receiver, pred)
-            .or_else(|| find_in_hir_expr(&i.idx, pred)),
+        HirExprKind::Index(i) => {
+            find_in_hir_expr(&i.receiver, pred).or_else(|| find_in_hir_expr(&i.idx, pred))
+        }
         _ => None,
     }
 }
@@ -132,10 +137,9 @@ fn test_resolved_type_populated_on_binary() {
 /// collision is possible.
 #[test]
 fn test_no_type_collision_on_same_span_start() {
-    let tp = analyze_code(
-        "fn main() : void { let x : i32 = 1 + 2; let y : string = \"a\" + \"b\"; }",
-    )
-    .unwrap();
+    let tp =
+        analyze_code("fn main() : void { let x : i32 = 1 + 2; let y : string = \"a\" + \"b\"; }")
+            .unwrap();
 
     let inits = collect_let_inits(&tp);
     assert_eq!(inits.len(), 2, "expected two variable initializers");
@@ -191,9 +195,12 @@ fn test_nested_function_preserves_outer_return_type() {
 /// (ownership consumed more than once).
 #[test]
 fn test_owned_param_used_twice_rejected() {
-    let result =
-        analyze_code("fn take(x : own<i32>) : void { let a : i32 = x; let b : i32 = x; }");
-    assert!(result.is_err(), "expected an ownership error, got {:?}", result);
+    let result = analyze_code("fn take(x : own<i32>) : void { let a : i32 = x; let b : i32 = x; }");
+    assert!(
+        result.is_err(),
+        "expected an ownership error, got {:?}",
+        result
+    );
     let errs = result.unwrap_err();
     assert!(
         errs.iter()
@@ -228,7 +235,11 @@ fn test_mut_param_mutated_ok() {
 #[test]
 fn test_if_only_one_branch_returns_rejected() {
     let result = analyze_code("fn f(x : boolean) : i32 { if (x) { return 1; } }");
-    assert!(result.is_err(), "expected missing-return error, got {:?}", result);
+    assert!(
+        result.is_err(),
+        "expected missing-return error, got {:?}",
+        result
+    );
     let errs = result.unwrap_err();
     assert!(
         errs.iter().any(|e| e.message.contains("missing a return")),

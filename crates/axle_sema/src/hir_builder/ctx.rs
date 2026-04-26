@@ -334,7 +334,12 @@ impl SemaCtx {
 
     /// Allocate a fresh [`HirNodeId`] and wrap `(kind, ty, span)` into
     /// a [`HirExpr`].
-    pub fn make_expr(&mut self, span: axle_diagnostics::Span, ty: HirType, kind: HirExprKind) -> HirExpr {
+    pub fn make_expr(
+        &mut self,
+        span: axle_diagnostics::Span,
+        ty: HirType,
+        kind: HirExprKind,
+    ) -> HirExpr {
         HirExpr::new(self.alloc_hir_node_id(), span, ty, kind)
     }
 

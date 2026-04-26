@@ -9,19 +9,19 @@
 pub mod builtins;
 pub mod ctx;
 pub mod declaration_visitor;
-pub mod stdlib_class;
 pub mod escape;
 pub mod exception_check;
 pub mod expr;
+pub mod flow;
 pub mod function;
 pub mod function_builder;
 pub mod ownership;
-pub mod range_check;
-pub mod scope;
-pub mod stmt;
-pub mod flow;
 mod passes;
+pub mod range_check;
 pub mod return_type;
+pub mod scope;
+pub mod stdlib_class;
+pub mod stmt;
 pub mod type_def;
 pub mod types;
 
@@ -212,7 +212,6 @@ fn walk_use_tree(
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {

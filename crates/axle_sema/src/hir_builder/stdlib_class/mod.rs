@@ -106,9 +106,14 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, class_name: &str, span: Span) -> Op
     // regular method so there's no overlap with `method_tables`
     // entries populated by `register_methods` above.
     let ctor_method_idx = method_ids.len() as u32;
-    if let Some(ctor_fid) =
-        register_synthetic_ctor(ctx, type_id, class_name, &module_path, ctor_method_idx, span)
-    {
+    if let Some(ctor_fid) = register_synthetic_ctor(
+        ctx,
+        type_id,
+        class_name,
+        &module_path,
+        ctor_method_idx,
+        span,
+    ) {
         method_ids.push(ctor_fid);
     }
 
@@ -166,7 +171,10 @@ fn register_synthetic_ctor(
     // the contract between `axle_stdlib/build.rs` and this
     // synthesiser can't drift.
     let factory_name = axle_common::abi::stdlib_naming::factory_name_for(class_name);
-    let factory = ctx.stdlib_meta.lookup_function(module_path, &factory_name).cloned();
+    let factory = ctx
+        .stdlib_meta
+        .lookup_function(module_path, &factory_name)
+        .cloned();
 
     let ffi_symbol = axle_common::abi::stdlib_symbol::mangle_method(
         module_path,
@@ -192,7 +200,7 @@ fn register_synthetic_ctor(
     let return_type = HirType::User(class_id);
 
     let hf = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+        kind: axle_hir::HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: ffi_symbol.clone(),
         params,
@@ -218,10 +226,15 @@ fn register_synthetic_ctor(
         method: MethodId::new(method_idx),
         function: fid,
     };
-    ctx.naming.sigs.method_tables.entry(class_id).or_default().insert(
-        axle_common::abi::stdlib_naming::CTOR_METHOD_KEY.to_string(),
-        entry,
-    );
+    ctx.naming
+        .sigs
+        .method_tables
+        .entry(class_id)
+        .or_default()
+        .insert(
+            axle_common::abi::stdlib_naming::CTOR_METHOD_KEY.to_string(),
+            entry,
+        );
     Some(fid)
 }
 
@@ -241,7 +254,10 @@ fn register_methods(
         // Stdlib functions export their class methods as
         // `"ClassName.methodName"` — see `axle_stdlib/build.rs`.
         let qualified = format!("{}.{}", class_name, method_name);
-        let Some(export_fn) = ctx.stdlib_meta.lookup_function(module_path, &qualified).cloned()
+        let Some(export_fn) = ctx
+            .stdlib_meta
+            .lookup_function(module_path, &qualified)
+            .cloned()
         else {
             // Drift between a class's declared methods and the
             // bitcode metadata surfaces through the normal
@@ -351,7 +367,7 @@ fn synthesise_native_fn(
 
     let body = HirBlock::empty(span);
     let hf = HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+        kind: axle_hir::HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: ffi_symbol.clone(),
         params,
@@ -364,7 +380,10 @@ fn synthesise_native_fn(
         span,
     };
     let fid = ctx.program.push_function(hf);
-    ctx.naming.ids.functions_by_name.insert(ffi_symbol.clone(), fid);
+    ctx.naming
+        .ids
+        .functions_by_name
+        .insert(ffi_symbol.clone(), fid);
     ctx.naming.sigs.fn_return_types.insert(fid, return_type);
     // Reset the param id counter so subsequent real function
     // conversions start at ParamId(0). `alloc_param_id` was only
@@ -434,4 +453,3 @@ fn stdlib_visibility_to_ast(v: axle_hir::stdlib_metadata::Visibility) -> axle_as
         axle_hir::stdlib_metadata::Visibility::Private => axle_ast::Visibility::Private,
     }
 }
-

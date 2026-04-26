@@ -69,23 +69,23 @@ pub fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
     }
 }
 
-fn try_resolve_as_self_field(
-    ctx: &mut LowerCtx,
-    name: &str,
-    span: Span,
-) -> Option<HirExpr> {
+fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr> {
     let r = self_field_ref(ctx, name, span)?;
-    Some(ctx.make_expr(span, r.field_ty, HirExprKind::Field(HirFieldExpr {
-        receiver: Box::new(r.receiver),
-        index: r.index,
-        origin: r.class_id,
-    })))
+    Some(ctx.make_expr(
+        span,
+        r.field_ty,
+        HirExprKind::Field(HirFieldExpr {
+            receiver: Box::new(r.receiver),
+            index: r.index,
+            origin: r.class_id,
+        }),
+    ))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::super::scope::Symbol;
+    use super::*;
     use axle_hir::{LocalId, ParamId};
 
     fn sp() -> Span {

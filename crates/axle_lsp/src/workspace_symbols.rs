@@ -107,7 +107,9 @@ fn matches(name: &str, needle: &str) -> bool {
 
 fn first_span(def: &HirTypeDef, hir: &HirProgram) -> Option<axle_diagnostics::Span> {
     match def {
-        HirTypeDef::Class { methods, fields, .. } => {
+        HirTypeDef::Class {
+            methods, fields, ..
+        } => {
             if let Some(&mid) = methods.first() {
                 if let Some(f) = hir.functions.get(mid.0 as usize) {
                     return Some(f.span);
@@ -122,7 +124,11 @@ fn first_span(def: &HirTypeDef, hir: &HirProgram) -> Option<axle_diagnostics::Sp
     }
 }
 
-fn location_from_span(uri: &Url, span: axle_diagnostics::Span, source_map: &SourceMap) -> Option<Location> {
+fn location_from_span(
+    uri: &Url,
+    span: axle_diagnostics::Span,
+    source_map: &SourceMap,
+) -> Option<Location> {
     let range = source_map.span_to_lsp_range(span)?;
     Some(Location {
         uri: uri.clone(),

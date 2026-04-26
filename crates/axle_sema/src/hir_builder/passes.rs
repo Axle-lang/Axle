@@ -340,7 +340,13 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             ctx.err(SemanticError::prelude_name_reserved(&f.name, span));
         }
         let id = self.take_fn(ctx, &f.name, span);
-        reg_fn(&mut ctx.naming.ids, &mut ctx.errors, f.name.clone(), id, span);
+        reg_fn(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            f.name.clone(),
+            id,
+            span,
+        );
     }
 
     fn on_struct(
@@ -351,7 +357,13 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         span: Span,
     ) {
         let id = self.take_type();
-        reg_type(&mut ctx.naming.ids, &mut ctx.errors, s.name.clone(), id, span);
+        reg_type(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            s.name.clone(),
+            id,
+            span,
+        );
     }
 
     fn on_class(
@@ -362,7 +374,13 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         span: Span,
     ) {
         let id = self.take_type();
-        reg_type(&mut ctx.naming.ids, &mut ctx.errors, c.name.clone(), id, span);
+        reg_type(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            c.name.clone(),
+            id,
+            span,
+        );
         for m in &c.members {
             match m {
                 ClassMember::Method(meth) => {
@@ -393,7 +411,13 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         span: Span,
     ) {
         let id = self.take_type();
-        reg_type(&mut ctx.naming.ids, &mut ctx.errors, i.name.clone(), id, span);
+        reg_type(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            i.name.clone(),
+            id,
+            span,
+        );
     }
 
     fn on_enum(
@@ -404,7 +428,13 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         span: Span,
     ) {
         let id = self.take_type();
-        reg_type(&mut ctx.naming.ids, &mut ctx.errors, e.name.clone(), id, span);
+        reg_type(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            e.name.clone(),
+            id,
+            span,
+        );
     }
 
     fn on_type_alias(
@@ -415,7 +445,13 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
         span: Span,
     ) {
         let id = self.take_type();
-        reg_type(&mut ctx.naming.ids, &mut ctx.errors, a.name.clone(), id, span);
+        reg_type(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            a.name.clone(),
+            id,
+            span,
+        );
     }
 
     fn on_impl_block(
@@ -471,7 +507,10 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             ty: ty.clone(),
             span,
         });
-        ctx.naming.ids.globals_by_name.insert(v.name.clone(), (id, ty));
+        ctx.naming
+            .ids
+            .globals_by_name
+            .insert(v.name.clone(), (id, ty));
     }
 }
 

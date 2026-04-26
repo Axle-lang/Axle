@@ -46,8 +46,8 @@ fn collect_samples() -> Vec<(String, PathBuf)> {
 
 #[test]
 fn test_codegen_compile_pass_samples() {
-    use axle_lexer::tokenize;
     use axle_codegen::Compiler;
+    use axle_lexer::tokenize;
     use axle_parser::Parser;
     use axle_sema::analyze;
 
@@ -72,9 +72,7 @@ fn test_codegen_compile_pass_samples() {
                             Ok(program) => {
                                 match analyze(&program) {
                                     Ok(hir) => {
-                                        match Compiler::new("sample")
-                                            .compile_hir_to_ir_str(&hir)
-                                        {
+                                        match Compiler::new("sample").compile_hir_to_ir_str(&hir) {
                                             Ok(_) => {
                                                 println!("✓ {}", name);
                                                 passed += 1;

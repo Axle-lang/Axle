@@ -34,7 +34,11 @@ fn hover_on_int_literal_shows_i32() {
         tower_lsp::lsp_types::HoverContents::Markup(m) => m.value,
         other => panic!("expected Markup contents, got {:?}", other),
     };
-    assert!(text.contains("i32"), "hover should mention i32, got:\n{}", text);
+    assert!(
+        text.contains("i32"),
+        "hover should mention i32, got:\n{}",
+        text
+    );
     assert!(text.contains("integer literal"));
 }
 

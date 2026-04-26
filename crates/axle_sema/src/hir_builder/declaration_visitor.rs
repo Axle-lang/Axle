@@ -19,8 +19,16 @@ use axle_diagnostics::Span;
 /// handles one `DeclarationKind` variant; defaults are no-ops so a
 /// visitor that only cares about functions can leave the rest alone.
 pub(super) trait DeclarationVisitor {
-    fn on_function(&mut self, _ctx: &mut SemaCtx, _decl: &Declaration, _f: &FunctionDecl, _span: Span) {}
-    fn on_struct(&mut self, _ctx: &mut SemaCtx, _decl: &Declaration, _s: &StructDecl, _span: Span) {}
+    fn on_function(
+        &mut self,
+        _ctx: &mut SemaCtx,
+        _decl: &Declaration,
+        _f: &FunctionDecl,
+        _span: Span,
+    ) {
+    }
+    fn on_struct(&mut self, _ctx: &mut SemaCtx, _decl: &Declaration, _s: &StructDecl, _span: Span) {
+    }
     fn on_class(&mut self, _ctx: &mut SemaCtx, _decl: &Declaration, _c: &ClassDecl, _span: Span) {}
     fn on_interface(
         &mut self,

@@ -18,12 +18,7 @@ use axle_hir::{
     MethodId, TypeId,
 };
 
-pub fn struct_def(
-    ctx: &mut LowerCtx,
-    id: TypeId,
-    decl: &StructDecl,
-    span: Span,
-) -> HirTypeDef {
+pub fn struct_def(ctx: &mut LowerCtx, id: TypeId, decl: &StructDecl, span: Span) -> HirTypeDef {
     let fields: Vec<HirField> = decl
         .fields
         .iter()
@@ -48,13 +43,15 @@ pub fn struct_def(
     let implements = decl
         .implements
         .iter()
-        .filter_map(|name| match ctx.naming.ids.types_by_name.get(name).copied() {
-            Some(id) => Some(id),
-            None => {
-                ctx.err(SemanticError::undefined_type(name, span));
-                None
-            }
-        })
+        .filter_map(
+            |name| match ctx.naming.ids.types_by_name.get(name).copied() {
+                Some(id) => Some(id),
+                None => {
+                    ctx.err(SemanticError::undefined_type(name, span));
+                    None
+                }
+            },
+        )
         .collect();
     HirTypeDef::Struct {
         name: decl.name.clone(),
@@ -63,12 +60,7 @@ pub fn struct_def(
     }
 }
 
-pub fn class_def(
-    ctx: &mut LowerCtx,
-    id: TypeId,
-    decl: &ClassDecl,
-    span: Span,
-) -> HirTypeDef {
+pub fn class_def(ctx: &mut LowerCtx, id: TypeId, decl: &ClassDecl, span: Span) -> HirTypeDef {
     let mut fields: Vec<HirField> = Vec::new();
     // S.12b — capture visibility alongside the HIR layout.
     let mut layout: Vec<FieldLayoutEntry> = Vec::new();
@@ -174,11 +166,7 @@ pub fn class_def(
 /// so access checks and codegen can look up fields by TypeId.
 /// Called from `struct_def` / `class_def` once the AST source is
 /// aligned with the lowered HIR fields.
-fn record_field_layout_with_vis(
-    ctx: &mut LowerCtx,
-    id: TypeId,
-    entries: Vec<FieldLayoutEntry>,
-) {
+fn record_field_layout_with_vis(ctx: &mut LowerCtx, id: TypeId, entries: Vec<FieldLayoutEntry>) {
     ctx.naming.sigs.field_layouts.insert(id, entries);
 }
 

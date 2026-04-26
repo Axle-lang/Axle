@@ -117,9 +117,8 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                 // The header block is the post-body condition. We
                 // emit the cond + back-edge here so the body can
                 // `continue` to it.
-                let cond_expr = condition.ok_or_else(|| {
-                    internal_err("do-while requires a condition expression")
-                })?;
+                let cond_expr = condition
+                    .ok_or_else(|| internal_err("do-while requires a condition expression"))?;
                 let cond = cg.lower_expr(cond_expr)?.into_int_value();
                 cg.builder
                     .build_conditional_branch(cond, body_bb, exit_bb)?;
@@ -164,11 +163,7 @@ fn labels_for(shape: LoopShape) -> (&'static str, &'static str, &'static str) {
             labels::LL_WHILE_BODY,
             labels::LL_WHILE_EXIT,
         ),
-        LoopShape::DoWhile => (
-            labels::LL_DO_COND,
-            labels::LL_DO_BODY,
-            labels::LL_DO_EXIT,
-        ),
+        LoopShape::DoWhile => (labels::LL_DO_COND, labels::LL_DO_BODY, labels::LL_DO_EXIT),
         LoopShape::For => (
             labels::LL_FOR_HEADER,
             labels::LL_FOR_BODY,
@@ -262,9 +257,13 @@ pub(super) fn for_of_range<'ctx, 'hir>(
     cg.builder.build_store(induction, lo_val)?;
 
     let function = cg.current_function()?;
-    let header_bb = cg.context.append_basic_block(function, labels::LL_FOR_HEADER);
+    let header_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_FOR_HEADER);
     let body_bb = cg.context.append_basic_block(function, labels::LL_FOR_BODY);
-    let update_bb = cg.context.append_basic_block(function, labels::LL_FOR_UPDATE);
+    let update_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_FOR_UPDATE);
     let exit_bb = cg.context.append_basic_block(function, labels::LL_FOR_EXIT);
 
     cg.builder.build_unconditional_branch(header_bb)?;

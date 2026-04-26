@@ -16,7 +16,10 @@ use axle_diagnostics::Span;
 use axle_hir::{ArraySize, HirExpr, HirExprKind, HirIndexExpr, HirType};
 
 pub fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
-    let hir_elems: Vec<HirExpr> = elements.iter().map(|e| convert_expression(ctx, e)).collect();
+    let hir_elems: Vec<HirExpr> = elements
+        .iter()
+        .map(|e| convert_expression(ctx, e))
+        .collect();
     let elem_ty = hir_elems
         .first()
         .map(|e| e.ty.clone())
@@ -86,7 +89,10 @@ pub fn array_repeat(
 }
 
 pub fn tuple_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
-    let hir_elems: Vec<HirExpr> = elements.iter().map(|e| convert_expression(ctx, e)).collect();
+    let hir_elems: Vec<HirExpr> = elements
+        .iter()
+        .map(|e| convert_expression(ctx, e))
+        .collect();
     let ty = HirType::Tuple(hir_elems.iter().map(|e| e.ty.clone()).collect());
     ctx.make_expr(span, ty, HirExprKind::TupleInit(hir_elems))
 }
@@ -102,27 +108,26 @@ pub fn index_access(
     // The index must be an integer.
     if !matches!(
         idx.ty,
-        HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::Unit
-            | HirType::Error
+        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 | HirType::Unit | HirType::Error
     ) {
         let idx_p = ctx.pretty_type(&idx.ty);
         ctx.err(SemanticError::array_index_not_integer(&idx_p, span));
     }
     let ty = peel_indexable(&receiver.ty);
-    ctx.make_expr(span, ty, HirExprKind::Index(HirIndexExpr {
-        receiver: Box::new(receiver),
-        idx: Box::new(idx),
-    }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(receiver),
+            idx: Box::new(idx),
+        }),
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::literals;
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -179,10 +184,14 @@ mod tests {
             HirType::Array { elem, .. } => (**elem).clone(),
             _ => HirType::Unit,
         };
-        let e = ctx.make_expr(sp(), elem_ty, HirExprKind::Index(HirIndexExpr {
-            receiver: Box::new(arr),
-            idx: Box::new(idx),
-        }));
+        let e = ctx.make_expr(
+            sp(),
+            elem_ty,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(arr),
+                idx: Box::new(idx),
+            }),
+        );
         assert_eq!(e.ty, HirType::I32);
     }
 

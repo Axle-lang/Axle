@@ -11,16 +11,15 @@ use axle_diagnostics::source::LspRange;
 use axle_diagnostics::Span;
 use axle_parser::ParseError;
 use axle_sema::{ErrorCode, SemanticError};
-use tower_lsp::lsp_types::{
-    Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range,
-};
+use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString, Position, Range};
 
 const AXLE_SOURCE: &str = "axle";
 
 /// Collect every stage's errors into a single diagnostic list.
 pub fn collect(report: &AnalysisReport) -> Vec<Diagnostic> {
-    let mut out =
-        Vec::with_capacity(report.lex_errors.len() + report.parse_errors.len() + report.semantic_errors.len());
+    let mut out = Vec::with_capacity(
+        report.lex_errors.len() + report.parse_errors.len() + report.semantic_errors.len(),
+    );
     for e in &report.lex_errors {
         out.push(lex_to_diagnostic(e, report));
     }

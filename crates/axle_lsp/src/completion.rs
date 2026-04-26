@@ -17,10 +17,47 @@ use axle_hir::{HirProgram, HirTypeDef};
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 
 const KEYWORDS: &[&str] = &[
-    "let", "const", "fn", "return", "if", "else", "while", "do", "for", "in", "of", "break",
-    "continue", "class", "struct", "enum", "interface", "extends", "implements", "throw",
-    "throws", "try", "catch", "finally", "new", "null", "true", "false", "this", "self", "async",
-    "await", "spawn", "match", "mut", "own", "shared", "pub", "private", "protected", "use",
+    "let",
+    "const",
+    "fn",
+    "return",
+    "if",
+    "else",
+    "while",
+    "do",
+    "for",
+    "in",
+    "of",
+    "break",
+    "continue",
+    "class",
+    "struct",
+    "enum",
+    "interface",
+    "extends",
+    "implements",
+    "throw",
+    "throws",
+    "try",
+    "catch",
+    "finally",
+    "new",
+    "null",
+    "true",
+    "false",
+    "this",
+    "self",
+    "async",
+    "await",
+    "spawn",
+    "match",
+    "mut",
+    "own",
+    "shared",
+    "pub",
+    "private",
+    "protected",
+    "use",
 ];
 
 pub fn items(doc: &Document) -> Vec<CompletionItem> {
@@ -39,7 +76,11 @@ pub fn items(doc: &Document) -> Vec<CompletionItem> {
             out.push(CompletionItem {
                 label: f.name.clone(),
                 kind: Some(CompletionItemKind::FUNCTION),
-                detail: Some(format!("{} · stdlib {}", describe_signature(f), module.path)),
+                detail: Some(format!(
+                    "{} · stdlib {}",
+                    describe_signature(f),
+                    module.path
+                )),
                 ..Default::default()
             });
         }
@@ -111,11 +152,7 @@ fn append_user_symbols(out: &mut Vec<CompletionItem>, hir: &HirProgram) {
 }
 
 fn describe_signature(f: &axle_hir::stdlib_metadata::HirFunctionExport) -> String {
-    let params: Vec<_> = f
-        .params
-        .iter()
-        .map(format_type_ref)
-        .collect();
+    let params: Vec<_> = f.params.iter().map(format_type_ref).collect();
     format!(
         "fn {}({}) : {}",
         f.name,

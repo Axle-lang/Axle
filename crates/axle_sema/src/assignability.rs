@@ -29,11 +29,7 @@ pub const MAX_INHERITANCE_DEPTH: usize = 64;
 /// [`SemaCtx::is_subclass_or_same`](crate::hir_builder::ctx::SemaCtx::is_subclass_or_same)
 /// and the late `ReturnTypeChecker` (which holds only a
 /// `&[(TypeId, HirTypeDef)]`) share one implementation.
-pub fn walk_class_base(
-    types: &[(TypeId, HirTypeDef)],
-    sub: TypeId,
-    sup: TypeId,
-) -> bool {
+pub fn walk_class_base(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) -> bool {
     if sub == sup {
         return true;
     }
@@ -189,11 +185,7 @@ where
     // Array element flexibility — Static flows into Dynamic when
     // elements line up. `VariableInit` only; call args don't do this.
     if matches!(ctx, AssignContext::VariableInit) {
-        if let (
-            HirType::Array { elem: a, .. },
-            HirType::Array { elem: b, .. },
-        ) = (from, to)
-        {
+        if let (HirType::Array { elem: a, .. }, HirType::Array { elem: b, .. }) = (from, to) {
             return is_assignable(a, b, ctx);
         }
         // `T[count]` / `T[count](value)` constructors return
@@ -202,9 +194,7 @@ where
         // `let arr : T[N] = …`, the LHS is an `Array` shape; treat the
         // heap-pointer init as compatible so the let-decl pass can
         // promote the local to the heap form.
-        if let (HirType::HeapOwned(elem_from), HirType::Array { elem: elem_to, .. }) =
-            (from, to)
-        {
+        if let (HirType::HeapOwned(elem_from), HirType::Array { elem: elem_to, .. }) = (from, to) {
             return is_assignable(elem_from, elem_to, ctx);
         }
     }

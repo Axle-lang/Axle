@@ -44,7 +44,9 @@ pub(super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
     // so param collisions share a code with other "same name twice"
     // errors.
     if ctx.scope.has_in_top_frame(&p.name) {
-        ctx.err(crate::error::SemanticError::duplicate_parameter(&p.name, p.span));
+        ctx.err(crate::error::SemanticError::duplicate_parameter(
+            &p.name, p.span,
+        ));
     }
     // Parameters bind like `let`: mutable by default. Axle has no
     // by-reference parameter passing today — every callee receives a
@@ -106,20 +108,16 @@ pub fn convert_method(
 ) -> HirFunction {
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
-    HirFunctionBuilder::new(
-        ctx,
-        naming::llvm_name(mc.class_name, &decl.name),
-        span,
-    )
-    .with_self(mc.class_type_id, true)
-    .with_params(&decl.params)
-    .with_return_type(return_type)
-    .with_throws(throws)
-    .async_flag(decl.is_async)
-    .native_flag(decl.is_native)
-    .pin_class(mc.class_type_id)
-    .with_kind(KindTemplate::Method(mc.class_type_id))
-    .build(&decl.body)
+    HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
+        .with_self(mc.class_type_id, true)
+        .with_params(&decl.params)
+        .with_return_type(return_type)
+        .with_throws(throws)
+        .async_flag(decl.is_async)
+        .native_flag(decl.is_native)
+        .pin_class(mc.class_type_id)
+        .with_kind(KindTemplate::Method(mc.class_type_id))
+        .build(&decl.body)
 }
 
 /// Lower a `ConstructorDecl` into a synthetic `HirFunction` named
@@ -178,10 +176,10 @@ pub fn convert_destructor(
 mod tests {
     use super::*;
     use axle_ast::declaration::{Mutability, Parameter, VariableDecl};
-    use axle_ast::OwnershipKind;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::statement::{Block, Statement, StatementKind};
     use axle_ast::types::AxleType;
+    use axle_ast::OwnershipKind;
     use axle_common::NodeId;
     use axle_hir::HirType;
 

@@ -11,23 +11,11 @@ use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{CmpOp, HirCmpBinary, HirExpr, HirExprKind, HirType};
 
-pub fn equality(
-    ctx: &mut LowerCtx,
-    op: CmpOp,
-    lhs: HirExpr,
-    rhs: HirExpr,
-    span: Span,
-) -> HirExpr {
+pub fn equality(ctx: &mut LowerCtx, op: CmpOp, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
     build(ctx, op, lhs, rhs, span, /* require_ordered */ false)
 }
 
-pub fn ordering(
-    ctx: &mut LowerCtx,
-    op: CmpOp,
-    lhs: HirExpr,
-    rhs: HirExpr,
-    span: Span,
-) -> HirExpr {
+pub fn ordering(ctx: &mut LowerCtx, op: CmpOp, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
     build(ctx, op, lhs, rhs, span, /* require_ordered */ true)
 }
 
@@ -54,11 +42,15 @@ fn build(
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::equality_incompatible(&l, &r, span));
     }
-    ctx.make_expr(span, HirType::Bool, HirExprKind::CmpBinary(HirCmpBinary {
-        op,
-        lhs: Box::new(lhs),
-        rhs: Box::new(rhs),
-    }))
+    ctx.make_expr(
+        span,
+        HirType::Bool,
+        HirExprKind::CmpBinary(HirCmpBinary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }),
+    )
 }
 
 fn is_ordered(ty: &HirType) -> bool {
@@ -67,8 +59,8 @@ fn is_ordered(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::literals;
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

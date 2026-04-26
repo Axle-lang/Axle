@@ -22,7 +22,9 @@ pub(super) fn match_expr<'ctx, 'hir>(
 
     let current_fn = cg.current_function()?;
 
-    let merge_bb = cg.context.append_basic_block(current_fn, labels::LL_MATCH_MERGE);
+    let merge_bb = cg
+        .context
+        .append_basic_block(current_fn, labels::LL_MATCH_MERGE);
     let merge_alloca = cg.build_entry_alloca(llvm_result_ty, labels::LL_MATCH_SLOT)?;
     cg.builder
         .build_store(merge_alloca, cg.zero_of(llvm_result_ty))?;
@@ -97,8 +99,6 @@ fn pattern_matches<'ctx, 'hir>(
                 .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
                 .map_err(Into::into)
         }
-        HirPattern::Unsupported(what) => {
-            Err(unsupported(format!("match arm pattern — {}", what)))
-        }
+        HirPattern::Unsupported(what) => Err(unsupported(format!("match arm pattern — {}", what))),
     }
 }

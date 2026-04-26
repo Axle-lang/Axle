@@ -31,7 +31,7 @@ pub fn synchronized(
     let lock_hir = lock.map(|l| expr::convert_expression(ctx, l));
     let body_hir = block::convert(ctx, body);
     HirStmt::new(
-        HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt{
+        HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt {
             lock: lock_hir,
             body: body_hir,
         }),
@@ -54,7 +54,10 @@ pub fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> Hir
         .iter()
         .map(|a| expr::convert_expression(ctx, a))
         .collect();
-    HirStmt::new(HirStmtKind::SuperCall(axle_hir::HirSuperCall{ args: hir_args }), span)
+    HirStmt::new(
+        HirStmtKind::SuperCall(axle_hir::HirSuperCall { args: hir_args }),
+        span,
+    )
 }
 
 pub fn unset(ctx: &mut LowerCtx, name: &str, span: Span) -> HirStmt {
@@ -80,8 +83,8 @@ pub fn unset(ctx: &mut LowerCtx, name: &str, span: Span) -> HirStmt {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::super::scope::Symbol;
+    use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
 
@@ -94,7 +97,7 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let lock = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let s = synchronized(&mut ctx, Some(&lock), &AstBlock::empty(sp()), sp());
-        let HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt{ lock, .. }) = s.kind else {
+        let HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, .. }) = s.kind else {
             panic!();
         };
         assert!(lock.is_some());
@@ -113,7 +116,7 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let a = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let s = super_call(&mut ctx, &[a], sp());
-        let HirStmtKind::SuperCall(axle_hir::HirSuperCall{ args }) = s.kind else {
+        let HirStmtKind::SuperCall(axle_hir::HirSuperCall { args }) = s.kind else {
             panic!();
         };
         assert_eq!(args.len(), 1);

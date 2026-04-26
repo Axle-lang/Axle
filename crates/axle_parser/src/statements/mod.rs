@@ -25,8 +25,8 @@ mod tests;
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_lexer::Token;
 use axle_ast::{Block, Statement, StatementKind};
+use axle_lexer::Token;
 
 impl Parser {
     /// Parse statement - dispatcher.

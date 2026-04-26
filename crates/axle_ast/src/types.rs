@@ -52,7 +52,7 @@ pub enum AxleType {
         params: Vec<AxleType>,
         return_type: Box<AxleType>,
         is_async: bool,
-        is_variadic: bool,  // true if accepts ...arguments
+        is_variadic: bool, // true if accepts ...arguments
     },
 
     /// Unknown type (to be inferred) — used when var without explicit type
@@ -85,10 +85,18 @@ impl AxleType {
     pub fn is_builtin(&self) -> bool {
         matches!(
             self,
-            AxleType::I8 | AxleType::I16 | AxleType::I32 | AxleType::I64
-                | AxleType::F32 | AxleType::F64
-                | AxleType::Boolean | AxleType::Char | AxleType::String | AxleType::Void
-                | AxleType::Inferred | AxleType::Error
+            AxleType::I8
+                | AxleType::I16
+                | AxleType::I32
+                | AxleType::I64
+                | AxleType::F32
+                | AxleType::F64
+                | AxleType::Boolean
+                | AxleType::Char
+                | AxleType::String
+                | AxleType::Void
+                | AxleType::Inferred
+                | AxleType::Error
         )
     }
 

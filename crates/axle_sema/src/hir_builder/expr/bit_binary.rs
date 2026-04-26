@@ -11,24 +11,22 @@ use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{BitOp, HirBitBinary, HirExpr, HirExprKind, HirType};
 
-pub fn check(
-    ctx: &mut LowerCtx,
-    op: BitOp,
-    lhs: HirExpr,
-    rhs: HirExpr,
-    span: Span,
-) -> HirExpr {
+pub fn check(ctx: &mut LowerCtx, op: BitOp, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
     if !is_integer_or_deferred(&lhs.ty) || !is_integer_or_deferred(&rhs.ty) {
         let lhs_p = ctx.pretty_type(&lhs.ty);
         let rhs_p = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::bitwise_non_integer(&lhs_p, &rhs_p, span));
     }
     let ty = lhs.ty.clone();
-    ctx.make_expr(span, ty, HirExprKind::BitBinary(HirBitBinary {
-        op,
-        lhs: Box::new(lhs),
-        rhs: Box::new(rhs),
-    }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::BitBinary(HirBitBinary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }),
+    )
 }
 
 fn is_integer_or_deferred(ty: &HirType) -> bool {
@@ -37,8 +35,8 @@ fn is_integer_or_deferred(ty: &HirType) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::literals;
+    use super::*;
     use axle_hir::HirType;
 
     fn sp() -> Span {
@@ -54,10 +52,7 @@ mod tests {
         assert_eq!(e.ty, HirType::I32);
         assert!(matches!(
             e.kind,
-            HirExprKind::BitBinary(HirBitBinary {
-                op: BitOp::And,
-                ..
-            })
+            HirExprKind::BitBinary(HirBitBinary { op: BitOp::And, .. })
         ));
     }
 }
