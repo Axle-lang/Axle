@@ -1,0 +1,18 @@
+// Fast integer exponentiation by squaring.
+
+fn pow(base : i64, exp : i32) : i64 {
+    let result : i64 = 1;
+    let b : i64 = base;
+    while (exp > 0) {
+        if (exp % 2 == 1) {
+            result = result * b;
+        }
+        b = b * b;
+        exp = exp / 2;
+    }
+    return result;
+}
+
+fn main() : void {
+    println(pow(2, 30));
+}

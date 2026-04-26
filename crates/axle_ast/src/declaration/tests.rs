@@ -1,7 +1,7 @@
 use super::*;
 use crate::statement::Block;
 use crate::types::AxleType;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 #[test]
 fn test_declaration_creation() {
@@ -22,7 +22,6 @@ fn test_declaration_creation() {
         NodeId::new(0),
     );
     assert_eq!(decl.id, NodeId::new(0));
-    assert!(!decl.is_export);
 }
 
 #[test]
@@ -95,20 +94,6 @@ fn test_class_decl() {
         generic_params: vec![],
     };
     assert_eq!(class.name, "Animal");
-}
-
-#[test]
-fn test_import_decl() {
-    let import = ImportDecl {
-        items: vec![ImportItem {
-            name: "sqrt".to_string(),
-            alias: None,
-            span: Span::dummy(),
-        }],
-        source: "math".to_string(),
-    };
-    assert_eq!(import.items.len(), 1);
-    assert_eq!(import.source, "math");
 }
 
 #[test]

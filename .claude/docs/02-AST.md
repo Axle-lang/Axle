@@ -195,7 +195,8 @@ use axle_common::Span;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeId(pub u32);
 
-/// Clé pour référencer un nœud d'expression dans TypedProgram.type_map.
+/// Clé pour référencer un nœud d'expression (usage historique ; le
+/// type résolu vit désormais directement sur `HirExpr.ty`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeKey {
     pub node_id:    NodeId,
@@ -223,7 +224,6 @@ pub struct Declaration {
     pub span:        Span,
     pub id:          NodeId,
     pub annotations: Vec<Annotation>, // @override, @NodeExport, @GPU, etc.
-    pub is_export:   bool,
 }
 
 #[derive(Debug, Clone)]
@@ -235,8 +235,8 @@ pub enum DeclarationKind {
     Interface(InterfaceDecl),
     Enum(EnumDecl),
     TypeAlias(TypeAliasDecl),
-    Import(ImportDecl),
-    ExportList(Vec<String>),
+    Use(UseDecl),
+    ImplBlock(ImplBlockDecl),
 }
 ```
 
@@ -522,29 +522,15 @@ pub struct EnumVariantField {
 }
 ```
 
-### ImportDecl
+### UseDecl
 
 ```axle
-import { ArrayList, HashMap }        from "std/collections";
-import { Thread as T }               from "std/thread";
-import { nativeFunc }                from "./libcustom.so";
+use std::collections::{ArrayList, HashMap};
+use std::thread::Thread as T;
 ```
 
-```rust
-#[derive(Debug, Clone)]
-pub struct ImportDecl {
-    pub items:  Vec<ImportItem>,
-    pub source: String,   // "std/collections", "./module", "./lib.so"
-    pub span:   Span,
-}
-
-#[derive(Debug, Clone)]
-pub struct ImportItem {
-    pub name:  String,
-    pub alias: Option<String>,   // `as Y` dans `import { X as Y }`
-    pub span:  Span,
-}
-```
+Concrete shapes live in `axle_ast::declaration::use_decl`. See
+`.claude/audit/AXLE_AUDIT.md` §5 for the grammar reference.
 
 ### TypeAliasDecl
 
@@ -1012,7 +998,8 @@ cache.users.add(user)            → implicit Shared (auto-wrapped)
 The parser produces `OwnershipKind::Borrowed` by default. The semantic analyzer:
 1. Detects `mut<Type>` and `own<Type>` syntax → sets `OwnershipKind`
 2. Auto-wraps collection parameters in `shared<>`
-3. Produces a **TypedProgram** with `OwnershipKind` on each parameter
+3. Produces a **`HirProgram`** whose `HirParameter.ownership` carries
+   the resolved `OwnershipKind` per parameter.
 
 ### Arena Allocation Flow
 
@@ -1023,7 +1010,7 @@ process(user)
 cache.users.add(user)
 ```
 
-**Semantic analyzer output (TypedProgram):**
+**Semantic analyzer output (HIR):**
 ```
 Expression::New { class_name: "User", args: [...] }
   → marked as "request-scoped, doesn't escape"
@@ -1104,8 +1091,8 @@ pub fn walk_declaration(v: &mut dyn AstVisitor, decl: &Declaration) {
         }
         DeclarationKind::Enum(_)
         | DeclarationKind::TypeAlias(_)
-        | DeclarationKind::Import(_)
-        | DeclarationKind::ExportList(_) => {}
+        | DeclarationKind::Use(_)
+        | DeclarationKind::ImplBlock(_) => {}
     }
 }
 

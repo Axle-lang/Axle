@@ -4,8 +4,8 @@
 use crate::error::ParseError;
 use crate::operator::compound_to_binary_op;
 use crate::parser::Parser;
-use axle_ast::Token;
 use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
+use axle_lexer::Token;
 
 impl Parser {
     /// Dispatch infix operator: routes to specific handler based on token kind.
@@ -159,5 +159,4 @@ impl Parser {
             span,
         ))
     }
-
 }

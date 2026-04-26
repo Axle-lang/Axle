@@ -358,7 +358,7 @@ volatile sensorValue: i32 = 0
 shared requestCount: i64 = 0
 let shared log: ArrayList<string> log = new ArrayList<string>()
 
-// axle_safety vérifie que tout accès à une shared var est protégé par un lock
+// axle_sema (walker HirVisit) vérifie que tout accès à une shared var est protégé par un lock
  handleRequest(): void {
     synchronized {
         requestCount++;  // ✅ OK sous synchronized

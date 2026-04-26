@@ -107,10 +107,29 @@ fn test_exception_keywords() {
 
 #[test]
 fn test_module_keywords() {
-    let tokens = tokenize("import export from").unwrap();
-    assert_eq!(tokens[0].token, Token::Import);
-    assert_eq!(tokens[1].token, Token::Export);
-    assert_eq!(tokens[2].token, Token::From);
+    let tokens = tokenize("use").unwrap();
+    assert_eq!(tokens[0].token, Token::Use);
+}
+
+#[test]
+fn test_use_path_tokenisation() {
+    // Covers the full `use a::b::{X, Y as Z};` shape — no new tokens
+    // needed since `::` / `{` / `}` / `as` / `,` / `;` all exist.
+    let tokens = tokenize("use std::io::{println, exit as quit};").unwrap();
+    let kinds: Vec<_> = tokens.iter().map(|t| t.token.clone()).collect();
+    assert!(matches!(kinds[0], Token::Use));
+    assert!(matches!(kinds[1], Token::Identifier(ref s) if s == "std"));
+    assert!(matches!(kinds[2], Token::ColonColon));
+    assert!(matches!(kinds[3], Token::Identifier(ref s) if s == "io"));
+    assert!(matches!(kinds[4], Token::ColonColon));
+    assert!(matches!(kinds[5], Token::LBrace));
+    assert!(matches!(kinds[6], Token::Identifier(ref s) if s == "println"));
+    assert!(matches!(kinds[7], Token::Comma));
+    assert!(matches!(kinds[8], Token::Identifier(ref s) if s == "exit"));
+    assert!(matches!(kinds[9], Token::As));
+    assert!(matches!(kinds[10], Token::Identifier(ref s) if s == "quit"));
+    assert!(matches!(kinds[11], Token::RBrace));
+    assert!(matches!(kinds[12], Token::Semicolon));
 }
 
 #[test]

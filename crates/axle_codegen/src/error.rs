@@ -1,6 +1,6 @@
 //! Code generation error types.
 
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 /// Errors that can occur during LLVM code generation.
 #[derive(Debug, Clone, thiserror::Error)]
@@ -56,6 +56,20 @@ pub enum CodegenError {
     /// Internal codegen error.
     #[error("Internal codegen error: {message}")]
     Internal { message: String },
+
+    /// A required Axle runtime/stdlib staticlib (`axle_stdlib.lib`,
+    /// `axle_runtime.lib`, or their `lib*.a` Unix counterparts) was
+    /// not found in any of the searched locations. Surfaced as a
+    /// dedicated variant — and detected before the LLVM module is
+    /// produced — so the user never sees a misleading
+    /// `LLVM error: …` prefix for a missing-file problem.
+    #[error(
+        "{lib_name} not found.\n\
+             Searched (in order):\n\
+             {searched}\n\
+             Drop {lib_name} next to axle.exe, or set AXLE_LIB_DIR to its folder."
+    )]
+    RuntimeLibNotFound { lib_name: String, searched: String },
 }
 
 impl CodegenError {
@@ -73,7 +87,8 @@ impl CodegenError {
             CodegenError::LlvmError { .. }
             | CodegenError::EmitError { .. }
             | CodegenError::Unsupported { .. }
-            | CodegenError::Internal { .. } => None,
+            | CodegenError::Internal { .. }
+            | CodegenError::RuntimeLibNotFound { .. } => None,
         }
     }
 
@@ -124,20 +139,271 @@ pub fn internal_err(message: impl Into<String>) -> CodegenError {
     }
 }
 
-impl From<inkwell::builder::BuilderError> for CodegenError {
-    fn from(e: inkwell::builder::BuilderError) -> Self {
-        CodegenError::LlvmError { message: e.to_string() }
+/// Helper to create a `CodegenError::Unsupported` without inline struct
+/// syntax. Mirrors [`internal_err`] / [`llvm_err`] / [`emit_err`] — the
+/// codegen uses this to signal features the HIR accepts but the
+/// backend has not yet lowered (e.g. `try/catch`, lambda capture,
+/// `Range<T>`).
+pub fn unsupported(feature: impl Into<String>) -> CodegenError {
+    CodegenError::Unsupported {
+        feature: feature.into(),
     }
 }
 
-/// Helper: Format a detailed error when expression type information is missing.
+impl From<inkwell::builder::BuilderError> for CodegenError {
+    fn from(e: inkwell::builder::BuilderError) -> Self {
+        CodegenError::LlvmError {
+            message: e.to_string(),
+        }
+    }
+}
+
+/// Error message templates and builders for repeated diagnostics.
 ///
-/// Used when the type map doesn't contain type information for an expression,
-/// which indicates the semantic analysis phase did not properly resolve the type.
-pub fn type_not_found_err(expr: &axle_ast::Expression) -> CodegenError {
-    internal_err(format!(
-        "Type not found for expression at byte offset {} (kind: {:?}). \
-         This usually means semantic analysis didn't populate type information.",
-        expr.span.start, expr.kind
-    ))
+/// Production-grade codegen errors should never be "a string written
+/// in place twice". Every message that appears more than once, and
+/// every structured phrase that weaves a HIR id / symbol name into a
+/// fixed template, lives here so renaming the spelling is a single
+/// edit and grep stays useful. Prefer `msg::struct_layout_missing(id)`
+/// to inline `format!("struct layout for TypeId({}) missing", ty.0)`.
+pub mod msg {
+    use axle_hir::{FunctionId, MethodId, TypeId};
+
+    /// `struct layout for TypeId(N) missing` — emitted wherever the
+    /// codegen needs a user type's struct layout but
+    /// `type_mapper.user_type(id)` returned `None` (sema should have
+    /// populated it earlier). Appears in allocation / mem /
+    /// assignment / decl_types.
+    pub fn struct_layout_missing(id: TypeId) -> String {
+        format!("struct layout for TypeId({}) missing", id.0)
+    }
+
+    /// `unresolved user type TypeId(N)` — similar to [`struct_layout_missing`]
+    /// but with the "unresolved" wording the type mapper uses when it
+    /// is asked to map a reference to an unknown user type.
+    pub fn unresolved_user_type(id: TypeId) -> String {
+        format!("unresolved user type TypeId({})", id.0)
+    }
+
+    /// `opaque struct for TypeId(N) not registered` — emitted by
+    /// `decl_types` when the set-body pass can't find the
+    /// pre-declared opaque struct for a class/struct.
+    pub fn opaque_struct_missing(kind: &str, id: TypeId) -> String {
+        format!("opaque struct for {} TypeId({}) missing", kind, id.0)
+    }
+
+    /// `{ctx}: Local(N) not bound` — the LocalId lookup in
+    /// `HirCodegen::locals` missed. `ctx` names the path that tried
+    /// the lookup (`"lvalue"`, `"addr_of"`, `"load"`) so diagnostics
+    /// stay distinguishable in the IR dump.
+    pub fn local_not_bound(ctx: &str, id: u32) -> String {
+        format!("{}: Local({}) not bound", ctx, id)
+    }
+
+    /// `{ctx}: Param(N) not bound` — same shape as
+    /// [`local_not_bound`] but for `HirCodegen::params`.
+    pub fn param_not_bound(ctx: &str, id: u32) -> String {
+        format!("{}: Param({}) not bound", ctx, id)
+    }
+
+    /// `FunctionId(N) not registered` — `HirCodegen::functions`
+    /// lookup missed. Emitted by `resolve_function`.
+    pub fn function_not_registered(id: FunctionId) -> String {
+        format!("FunctionId({}) not registered", id.0)
+    }
+
+    /// `class TypeId(N) not found` — the class referenced by a
+    /// method dispatch isn't present in `HirProgram::types`.
+    pub fn class_type_not_found(id: TypeId) -> String {
+        format!("class TypeId({}) not found", id.0)
+    }
+
+    /// `TypeId(N) is not a class` — the resolved user type entry
+    /// isn't a `HirTypeDef::Class` even though a method call
+    /// required one.
+    pub fn type_id_not_class(id: TypeId) -> String {
+        format!("TypeId({}) is not a class", id.0)
+    }
+
+    /// `MethodId(M) out of range on class TypeId(C)` — the method
+    /// index the caller asked for is past the class's methods vec.
+    pub fn method_out_of_range(method: MethodId, class: TypeId) -> String {
+        format!(
+            "MethodId({}) out of range on class TypeId({})",
+            method.0, class.0
+        )
+    }
+
+    // ── Unique dynamic internal-error templates (one call site each,
+    //    kept here so every error string lives in one place). ─────
+
+    /// `no binding for {role} …` — `AbiResolver::resolve_internal`
+    /// asked for a role the stdlib metadata doesn't carry.
+    pub fn no_abi_binding(role: impl std::fmt::Debug) -> String {
+        format!(
+            "no binding for {:?} in StdlibMetadata::internal_functions \
+             — initialise HirCodegen with StdlibMetadata::with_defaults()",
+            role
+        )
+    }
+
+    /// Index lvalue whose receiver isn't a pointer / array.
+    pub fn index_lvalue_non_indexable(other: impl std::fmt::Debug) -> String {
+        format!("Index lvalue over non-indexable type: {:?}", other)
+    }
+
+    /// Index receiver that isn't a pointer / array at all — shared
+    /// by the read and write paths through [`super::super::hir_codegen::mem::compute_index_gep`].
+    pub fn index_receiver_not_indexable(other: impl std::fmt::Debug) -> String {
+        format!("Index receiver is not a pointer or array: {:?}", other)
+    }
+
+    /// Stdlib-handle-class lookup returned a non-class `HirTypeDef`.
+    pub fn stdlib_handle_not_class(id: TypeId) -> String {
+        format!("stdlib handle TypeId({}) is not a class", id.0)
+    }
+
+    /// Stdlib handle class's method list is missing the synthetic
+    /// `_new` ctor that `stdlib_class::register_synthetic_ctor`
+    /// should have appended.
+    pub fn stdlib_class_no_new_ctor(class_name: &str) -> String {
+        format!(
+            "stdlib class `{}` has no `_new` ctor registered on its method list",
+            class_name
+        )
+    }
+
+    /// `throw` operand evaluated to a non-pointer LLVM value.
+    pub fn throw_operand_not_pointer(ty: impl std::fmt::Debug) -> String {
+        format!(
+            "throw operand is not a pointer — got {:?}; sema should have rejected this",
+            ty
+        )
+    }
+
+    /// `free` operand evaluated to a non-pointer LLVM value.
+    pub fn free_operand_not_pointer(ty: impl std::fmt::Debug) -> String {
+        format!(
+            "free operand is not a pointer — got {:?}; sema should have rejected this",
+            ty
+        )
+    }
+
+    /// `super(...)`'s synthesised `self` ParamId missing from
+    /// `cg.state.params`.
+    pub fn super_self_not_bound(id: impl std::fmt::Display) -> String {
+        format!("super(...): self ParamId({}) not bound", id)
+    }
+
+    /// `HirCallTarget` variant the codegen doesn't lower yet
+    /// (Lambda / Import).
+    pub fn call_target_not_implemented(discrim: impl std::fmt::Debug) -> String {
+        format!(
+            "hir_codegen: call target not yet implemented: {:?}",
+            discrim
+        )
+    }
+
+    /// Callee returned `void` while the HIR result type was non-Unit.
+    pub fn callee_void_but_non_unit(result_ty: impl std::fmt::Debug) -> String {
+        format!(
+            "callee returned void but HIR expected non-Unit result type {:?} \
+             — sema should have rejected this call",
+            result_ty
+        )
+    }
+
+    /// BuiltinId indexed past `BUILTIN_NAMES`.
+    pub fn builtin_id_out_of_range(id: impl std::fmt::Display) -> String {
+        format!("BuiltinId({}) not in BUILTIN_NAMES", id)
+    }
+
+    /// The two branches of a ternary/if-expr produced different
+    /// LLVM types — symptom of a permissive sema path.
+    pub fn diamond_type_mismatch(
+        then_ty: impl std::fmt::Debug,
+        else_ty: impl std::fmt::Debug,
+    ) -> String {
+        format!(
+            "diamond branches produced mismatched LLVM types: {:?} vs {:?}",
+            then_ty, else_ty
+        )
+    }
+
+    /// `IntLiteral` carries a non-integer `HirType`.
+    pub fn int_literal_non_integer_type(ty: impl std::fmt::Debug) -> String {
+        format!("IntLiteral with non-integer HirType: {:?}", ty)
+    }
+
+    /// `FloatLiteral` carries a non-float `HirType`.
+    pub fn float_literal_non_float_type(ty: impl std::fmt::Debug) -> String {
+        format!("FloatLiteral with non-float HirType: {:?}", ty)
+    }
+
+    /// Scoped path references a namespace that isn't an `enum` HIR
+    /// type. Associated-constant lowering is a follow-up.
+    pub fn scoped_path_not_enum(id: TypeId) -> String {
+        format!(
+            "ScopedPath namespace TypeId({}) is not an enum (only enum \
+             variants are supported as scoped paths)",
+            id.0
+        )
+    }
+
+    /// Scoped path with a variant name that isn't in the enum's
+    /// variants list — sema should have rejected this.
+    pub fn scoped_path_unknown_variant(name: &str, id: TypeId) -> String {
+        format!(
+            "ScopedPath variant `{}` not found on enum TypeId({})",
+            name, id.0
+        )
+    }
+
+    // ── Internal invariant violations — phrasing shared across sites.
+
+    pub const HIR_ERROR_REACHED_CODEGEN: &str =
+        "HirExprKind::Error reached codegen — sema should have stopped compilation";
+    pub const HIR_STMT_ERROR_REACHED_CODEGEN: &str =
+        "HirStmtKind::Error reached codegen — sema should have stopped compilation";
+    pub const HIR_TYPE_ERROR_REACHED_CODEGEN: &str =
+        "HirType::Error reached codegen — sema should have stopped compilation";
+    pub const NO_ENCLOSING_FUNCTION: &str =
+        "no enclosing function (builder has no insertion block)";
+    pub const SELF_PARAM_MISSING: &str =
+        "super(...) called outside a method/ctor — current_this missing";
+    pub const ARGV_PARAM_MISSING: &str = "thunk missing argv parameter";
+
+    // ── Unsupported feature templates.
+
+    pub const UNSUPPORTED_TRY_RESOURCES: &str =
+        "try-with-resources — RAII-style resource cleanup not yet lowered";
+    pub const UNSUPPORTED_UNSET: &str = "unset statement (no defined runtime semantics)";
+    pub const UNSUPPORTED_NESTED_TYPE: &str = "nested type declarations (class/struct in fn)";
+    /// `parent as Child` needs a runtime type check — reading child
+    /// fields through a parent pointer would land at offsets that
+    /// don't exist in the parent layout. Refused until RTTI
+    /// lowering (tag slot + typeinfo globals + throw
+    /// ClassCastException) lands as a separate feature.
+    pub const DOWNCAST_NEEDS_RTTI: &str = "downcast (parent → child) requires runtime type check; \
+         RTTI lowering is not yet implemented";
+
+    /// `Reinterpret` only makes sense between same-LLVM-category
+    /// values (int↔int, float↔float, ptr↔ptr). Any other shape is a
+    /// sema bug — the type checker should have routed to
+    /// `IntToFloat` / `FloatToInt` / `Upcast` / `Downcast` instead.
+    /// Refusing here surfaces the bug loudly instead of producing
+    /// IR with mismatched value/type categories that the LLVM
+    /// verifier rejects (or worse, silently UB).
+    pub fn reinterpret_type_mismatch(
+        got: inkwell::values::BasicValueEnum<'_>,
+        expected: inkwell::types::BasicTypeEnum<'_>,
+    ) -> String {
+        format!(
+            "Reinterpret cast across incompatible LLVM categories: \
+             got {got:?}, expected {expected:?}. This is a sema bug — \
+             reinterpret requires same-category operands. \
+             Use IntToFloat / FloatToInt / Upcast / Downcast for \
+             cross-category conversions."
+        )
+    }
 }

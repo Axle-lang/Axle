@@ -1,353 +1,242 @@
 # Remaining Work
 
-Master index of what's left across the whole rearchitecture effort.
+Open-work ledger. Everything listed here is either (a) actively
+blocked on a product decision, (b) a multi-day feature, or (c) a
+mechanical cleanup that hasn't been scheduled.
 
-**Snapshot**: commit `a01953a`. 1005 tests pass, 0 fail, 6 pre-existing
-ignored across 58 suites. All of Phases A/B/C/D/E.3/F.1/G.1-G.6.6/H.1/H.2/
-H.4/H.5/H.6 MVP/I/R-07/R-08/R-10 + L.PRE.2/L.PRE.3 are closed.
-
-See [`../../memory/audit_v4_progress.md`](../../memory/audit_v4_progress.md)
-(tracked in auto-memory, updated every session) for the DONE ledger.
-
----
-
-## Audit V4 open items
-
-| Phase | Items | Status |
-|-------|-------|--------|
-| **E.1** HirFunctionBuilder | full builder | **TODO** — low ROI; direct functions already idiomatic after `begin_function` |
-| **E.2/E.4** Builders | Call / Alloc / Loop | **TODO** — low ROI; same reasoning |
-| **G.6.7** Simplify TypedProgram | drop `.program` field + AST clone | **BLOCKED** on axle_memory migration |
-| **H.3** range_binary | InternalRole lowering | **DEFERRED** — needs stdlib `Range<T>` struct |
-| **H.6 real** TryCatch | LLVM `invoke`/`landingpad`/`resume` | **TODO** — biggest single remaining feature |
-| **R-01 / D-02** Sentinel diagnostics | 7 sites in `hir_builder/expr/` | **TODO** — medium-sized, well-scoped |
-| **R-06** Dead HIR variants | ArenaAllocate / RefcountInc / RefcountDec | **OUTDATED** — all three ARE emitted; only R-06's assessment needs removing from audits |
-| **R-09** TODO/FIXME cleanup | 72 comments | **TODO** — informational |
-| **A.5** wildcard_enum_match_arm | 107 sites | **TODO** — one afternoon |
+Closed history lives in the git log and in `.claude/audit/` —
+consult those when you need the rationale for a past change.
 
 ---
 
 ## Priority 1 — Real TryCatch with LLVM landing pads (H.6 full)
 
-**Why**: the current MVP drops catch clauses; a throw unconditionally
-aborts the program. Real `try { … } catch(T e) { … }` needs stack
-unwinding that crosses call frames.
+The current MVP (`hir_codegen::exceptions::try_catch_stmt`) drops
+catch clauses — a throw unconditionally aborts via
+`__axle_throw` + `unreachable`.
 
-**Why not setjmp/longjmp**: investigated in commits `eb2416d / ca2fa71 /
+Why not `setjmp`/`longjmp`: see commits `eb2416d / ca2fa71 /
 4deeeeb`. Two walls:
-1. Wrapping `setjmp` in a Rust/C function is UB — longjmp restores SP
-   to a frame that has already returned.
-2. Emitting `_setjmp` directly into LLVM IR on Windows MSVC needs SEH
-   unwind metadata (`.xdata` / `.pdata`) that inkwell doesn't
-   synthesise — causes `STATUS_ACCESS_VIOLATION` at the setjmp site.
+1. Wrapping `setjmp` in a Rust/C function is UB — longjmp restores
+   SP to a frame that has already returned.
+2. Emitting `_setjmp` directly on Windows MSVC needs SEH unwind
+   metadata (`.xdata` / `.pdata`) that inkwell doesn't synthesise.
 
-**Correct path**: LLVM's native exception handling via
-`invoke`/`landingpad`/`resume`. inkwell 0.5 exposes all three:
-- `Builder::build_invoke(fn, args, normal_bb, catch_bb)`
-- `Builder::build_landing_pad(exc_ty, personality, catch_types, is_cleanup, name)`
-- `Builder::build_resume(val)`
-- `FunctionValue::set_personality_function(personality_fn)`
+Correct path: LLVM's native exception handling via
+`invoke` / `landingpad` / `resume`. inkwell 0.5 exposes all three:
+`Builder::build_invoke(fn, args, normal_bb, catch_bb)`,
+`Builder::build_landing_pad(...)`, `Builder::build_resume(val)`,
+`FunctionValue::set_personality_function(...)`.
 
-**Shape**:
-
-```text
-define i32 @main() personality ptr @__axle_personality {
-entry:
-  %rv = invoke ptr @maythrow(i1 true)
-          to label %try.body.cont unwind label %try.catch
-try.body.cont:
-  ; … body …
-  br label %try.merge
-try.catch:
-  %lpad = landingpad { ptr, i32 }
-            catch ptr @MyException_typeinfo
-  %exc = extractvalue { ptr, i32 } %lpad, 0
-  ; bind %exc to local, run catch body
-  br label %try.merge
-try.merge:
-  ret i32 0
-}
-```
-
-**Subtasks**:
-1. Write `__axle_personality` in `axle_runtime::exception`. Follow
-   Itanium ABI on Linux/macOS; on Windows MSVC, the same ABI works via
-   LLVM's `WinEH` if we mark the function appropriately.
-2. Add a `HirCodegen` side-table that, when building an expression
-   inside a try scope, picks the landing-pad BB as its unwind target.
+Subtasks:
+1. Write `__axle_personality` in `axle_runtime::exception`.
+2. `HirCodegen` side-table mapping "current try-scope" → landing-pad BB.
 3. Replace every `build_call` inside a try scope with `build_invoke`
-   routing to that landing pad (all direct calls, constructor calls,
-   method calls).
-4. Lower `HirTryCatchStmt` to: landing-pad BB + typeinfo comparison
-   chain (one block per catch clause) + unreachable rethrow tail.
-5. RTTI: a minimal class-name global per class (`<ClassName>_typeinfo`)
-   plus runtime `strcmp` dispatch. Raffinable later with proper
-   Itanium typeinfo tables.
+   routing to that landing pad.
+4. Lower `HirTryCatchStmt` to landing-pad + typeinfo comparison chain
+   + unreachable rethrow tail.
+5. Minimal RTTI: a `<ClassName>_typeinfo` global per class + runtime
+   `strcmp` dispatch.
 
-**Scope**: 1–2 weeks. Ship behind a feature flag until the happy-path
-sample `try_catch_basic.axle` runs AND throws/catches correctly.
-
----
-
-## Priority 2 — Memory pass migration + G.6.7 (TypedProgram simplification)
-
-**Why**: `axle_memory::SafetyAnalyzer::analyze` still walks
-`typed.program.declarations` (AST). To drop `TypedProgram.program` and
-the `program.clone()` in `analyze_inner` (R-03 + G.6.7), the memory
-pass must consume `HirProgram` instead.
-
-**Files to port** (~2000 lines):
-
-```
-crates/axle_memory/src/
-├── cfg/builder.rs     CFG built from FunctionDecl → HirFunction
-├── cfg/traversal.rs
-├── cfg/mod.rs
-└── analysis/
-    ├── auto_defer.rs
-    ├── bounds_checking.rs
-    ├── data_race.rs
-    ├── double_free.rs
-    ├── escape.rs
-    ├── expr_walker.rs
-    ├── null_safety.rs
-    └── use_after_free.rs
-```
-
-**Subtasks**:
-1. `CfgBuilder::build_from_hir_function(&HirFunction) → CFG` — mirror
-   of `build_from_function` but consuming HIR stmts + exprs.
-2. Adapt each analysis module's walker to `HirExpr` / `HirStmt` /
-   `HirLValue` shapes. The lowerers in `hir_builder/expr/` are the
-   inventory of patterns to cover.
-3. Change `SafetyAnalyzer::analyze` signature to take `&HirProgram`
-   instead of `&TypedProgram`.
-4. Update `axle_cli::pipeline::run_analysis_pipeline` to pass
-   `typed.hir.as_ref().unwrap()` to the safety analyzer.
-5. Drop `TypedProgram.program` from `axle_hir::lib.rs`. Update callers
-   of `typed.program` to use `typed.hir` directly.
-6. Delete `program.clone()` from `analyzer::analyze_inner`.
-
-**Scope**: 1 dedicated session (~5–10 commits).
+Scope: 1-2 weeks. Ship behind a feature flag until
+`tests/samples/compile_pass/control_flow/try_catch_basic.axle` runs
+AND catches correctly.
 
 ---
 
-## Priority 3 — R-01 / D-02 sentinel diagnostics
+## Priority 2 — LSP Phase 5 salsa incremental layer
 
-**Sites** (grep `'unwrap_or(TypeId::new(0))'` in `hir_builder/expr/`):
+`crates/axle_lsp` ships every handler through Phase 4 of the spec
+(`.claude/docs/specs/12-TOOLING-LSP.md` §1-5). Phase 5 is the
+salsa incremental layer (spec §6-10) for O(uses) reference
+lookups and sub-300-ms re-analysis on files > 1 kLOC, plus
+ancillary polish (VSCode extension, formatter, find-impl).
 
-| File | Line | Sentinel |
-|------|------|----------|
-| `access.rs` | ~70 | unknown field on a non-object receiver |
-| `lvalue.rs` | ~55 | assignment to a non-lvalue target |
-| `scoped_path.rs` | ~33, ~39 | `Namespace::name` with unknown namespace or variant |
-| `function.rs` | ~189 | (inside HIR-builder function lowering) |
-| `types.rs` | ~105 | generic type param with no binding |
-| `type_ops.rs` | ~59 | cast to unknown type |
-
-**Fix**:
-1. Add `ErrorCode::E0015` … `E0018` to `axle_sema/src/error.rs` with
-   helper constructors (`SemanticError::method_not_found`,
-   `field_not_found`, `unknown_namespace`, `invalid_cast_target` —
-   some already exist, reuse where possible).
-2. At each site:
-   - Replace `unwrap_or(TypeId::new(0))` with a matching `Some` /
-     `None` block.
-   - On `None`: `ctx.err(SemanticError::…)` + `return
-     HirExpr::error(span, HirType::Unit);`.
-3. Add compile_fail samples for any site that doesn't already have
-   one in `tests/samples/compile_fail/`.
-
-**Scope**: 1 session, 6–8 commits.
+See [`lsp-roadmap.md`](lsp-roadmap.md) for the L.0-L.4 history and
+the remaining scope.
 
 ---
 
-## Priority 4 — LSP (L.0 + L.1 + L.2)
+## Priority 3 — stdlib `Range<T>` + real `range_binary` lowering
 
-Prerequisites are done (L.PRE.1 ✓, L.PRE.2 ✓ in `bc7e79a`,
-L.PRE.3 ✓ in `a01953a`). Foundation is ready — the rest is greenfield.
-
-See [`lsp-roadmap.md`](lsp-roadmap.md) for the full phase ledger.
-
-### L.0 — `axle_lsp` scaffold
-
-**New crate**: `crates/axle_lsp/` with:
-
-```toml
-[dependencies]
-tower-lsp   = "0.20"
-tokio       = { version = "1", features = ["full"] }
-ropey       = "1"
-dashmap     = "6"
-lsp-types   = "0.95"
-serde_json  = "1"
-axle_common = { path = "../axle_common" }
-axle_sema   = { path = "../axle_sema" }
-axle_stdlib = { path = "../axle_stdlib" }
-axle_parser = { path = "../axle_parser" }
-axle_hir    = { path = "../axle_hir" }
-```
-
-**Modules**: `server.rs`, `document.rs`, `analysis.rs`,
-`diagnostics.rs`, `hover.rs`, `goto.rs`, `completion.rs`, `stdlib.rs`.
-
-**Deliverable**: binary responds to `initialize` + empty diagnostics
-on `textDocument/didOpen`.
-
-### L.1 — Stdlib integration
-
-Load `axle_stdlib::STDLIB_METADATA` via `bincode::deserialize` once
-at startup. Always call `axle_sema::analyze_with_stdlib`, never a
-hardcoded declaration list. Derive completion items from the metadata.
-
-### L.2 — P0 features
-
-- Diagnostics (already done via L.PRE.1 — just wire up the render
-  path through `span_to_lsp_range`).
-- Go-to-definition: `SpanIndex::smallest_enclosing(source, offset)`
-  → resolve target span → `lsp_types::Location`.
-- Hover: same lookup → render a type/signature markdown string.
-
----
-
-## Priority 5 — H.3 range_binary (stdlib `Range<T>`)
-
-Current placeholder in `hir_codegen/misc.rs::range_binary` emits an
-i8 zero. Real implementation needs:
+`range_binary` emits `CodegenError::Unsupported` for standalone
+`a..b` / `a..=b` expressions (for-of / for-in iterables already
+work via `loops::for_of_range`). A real implementation needs:
 
 1. `Range<T>` struct in a new `crates/axle_stdlib/axle/range.axle`.
 2. `HirExprKind::RangeBinary` lowering to a `StructInit` of the
    runtime `Range` type.
-3. The `for x of 0..n` lowering in HIR builder must accept the new
-   shape (it already does for iteration — just needs the element-type
-   extraction to peel `Range<T>` → `T`).
+3. `for x of 0..n` lowering in HIR builder accepts the new shape.
 
-**Blocked on**: stdlib Range design decision (inclusive/exclusive
-flag? iteration via trait impl?).
+**Blocked on** stdlib Range design: inclusive/exclusive flag on the
+struct? iteration via trait impl? integration with the prelude?
 
 ---
 
-## Priority 6 — Async refactor
+## Priority 4 — Async refactor
 
-**Audit**: `.claude/audit/AXLE_ASYNC_AUDIT.md`.
+Audit: `.claude/audit/AXLE_AUDIT.md` §4. Thread-based
+concurrency is **live with arguments**:
 
-HIR variants `Spawn`/`Await`/`AsyncBlock` lower to null/zero
-placeholders. Full support needs:
+- `spawn fn(args...)` on any top-level function with primitive /
+  pointer args compiles end-to-end. Args are evaluated eagerly,
+  packed into a heap struct via `axle_raw_alloc`, the thunk
+  unpacks via `struct_gep` + `load`, calls the target, frees the
+  struct, and widens the return to i64.
+- `await future` retrieves the i64 result and narrows to the
+  HIR target type (trunc / bitcast / inttoptr).
+- Five samples exercise the pipeline end-to-end under
+  `tests/samples/compile_pass/concurrency/`:
+  `spawn_await_basic`, `spawn_void`, `parallel_spawn`,
+  `spawn_with_args`, `spawn_mixed_args`.
+- See `axle_codegen::hir_codegen::concurrency` +
+  `axle_runtime::thread`.
 
-1. Coroutine representation in HIR (`HirType::Future` partially there).
-2. Runtime scheduler in `axle_runtime`.
-3. Futures monomorphisation pass (generates state machines).
+Also **live**: stdlib classes with handle-backed ABI.
+`use std::concurrent::AtomicInteger;` synthesises a
+`HirTypeDef::Class` (added to `program.stdlib_handle_classes`)
+that codegen lowers to LLVM `i32`. `new Foo(args)` routes directly
+to `__axle_stdlib_<module>_<Class>_new(args)` (a `#[axle_native]`
+symbol the Rust FFI side provides). Method calls pass the handle
+as first arg. Verified end-to-end:
 
-**Blocked on**: memory pass migration (Priority 2). `axle_memory`'s
-`data_race.rs` and `escape.rs` already stub async patterns; a clean
-HIR-only memory pass is the foundation for real coroutine analysis.
+- `atomic_integer.axle` — single-thread counter → exit 9.
+- `atomic_across_threads.axle` — two workers share an
+  `AtomicInteger`, increment 5 each → exit 10.
+- `channel_send_receive.axle` — cross-thread i32 through
+  `UnboundedChannel` → exit 123.
+
+Also **live**: `spawn new Class(args)` for user classes. The
+thunk runs `@malloc + memset + ctor(self, args…)` on the worker,
+then widens `self` to the i64 handle. `await f` narrows back to
+the class pointer. Stdlib handle classes are still `Unsupported`
+(different FFI shape). Verified via
+`tests/samples/compile_pass/concurrency/spawn_constructor.axle`
+(exit 42).
+
+Still open (priority order):
+
+1. **`spawn` on method / builtin / lambda / import targets** —
+   currently `Unsupported`. Method case is the next natural step:
+   same thunk shape as constructor, with `self` as arg 0 instead
+   of a fresh `malloc`.
+2. **Composite return types** from `spawn` — structs / tuples
+   don't fit in an i64, need to box into a separate result struct.
+3. **`Thread.start(runnable)` / `ThreadPoolExecutor.execute(task)`**
+   — native impls intentionally stubbed and log to stderr. A real
+   impl needs a Runnable callback ABI (Axle closure boxed + called
+   from Rust). Recommendation: **use `spawn fn()` instead** — it's
+   strictly more capable than `Thread.start` for current Axle,
+   since the class-based API carries no closure support either.
+4. **Panic propagation** — a panic in a spawned thread currently
+   logs `eprintln!` and returns `0` to await. Propagating it as an
+   Axle exception needs the real TryCatch landing-pad work
+   (Priority 1).
+5. **`async fn` / `async { block }` state-machine lowering** —
+   still returns `Unsupported`. Needs coroutine transformation.
+6. **Event-loop runtime** (`mio` / epoll) for non-blocking I/O —
+   current `await` blocks the calling OS thread.
+7. **Non-handle stdlib classes** (if any arise later) — the
+   handle-i32 representation assumes every stdlib class is backed
+   by a Rust `handles::register` entry. Classes with different
+   native shapes (variadic fields, multi-field opaque values)
+   would need a second representation mode.
+8. **Factory-function bodies** (`atomicIntegerNew`, etc.) remain
+   in the stdlib bitcode but that bitcode isn't linked into user
+   binaries. The synthesised ctor routes around them by calling
+   the native `_new` directly, so factories are effectively
+   redundant — candidate for removal in a stdlib cleanup pass.
+9. **Data-race / escape detection** as `HirVisit` walkers inside
+   `axle_sema` (blocker cleared by the `axle_memory` removal).
 
 ---
 
-## Small cleanups (drop-in afternoons)
+## Audit follow-ups explicitly deferred
 
-### A.5 — `wildcard_enum_match_arm = deny`
+Items from `.claude/audit/AXLE_AUDIT.md` left open because they
+require product decisions or multi-day effort. See the audit for
+the full rationale.
 
-Add `#![deny(clippy::wildcard_enum_match_arm)]` to each crate root.
-Estimated 107 sites; fix each by enumerating the missing variants.
-One afternoon.
+| # | Audit section | Reason |
+|---|---|---|
+| BUG-CG-28 Option B | §2.6 | RTTI tag + typeinfo globals — feature work |
+| SafeField scalar | §3.3 | Requires boxed Nullable<scalar> design decision |
 
-### R-09 — 72 TODO/FIXME/MVP comments
+---
 
-Inventory:
+## Small cleanups (schedule when bored)
 
-```bash
-rg -c 'TODO|FIXME|MVP' crates/
-```
+### R-09 — TODO/FIXME/MVP inventory
 
-Of these, 15 `MVP` comments flag known-incorrect behaviour. Each
-needs a ticket:
+Count dropped from 72 → ~21 after the v5 refonte + memory crate
+purge + the post-v5 sweeps. Remaining comments are mostly **MVP**
+markers documenting intentionally-scoped behaviour (e.g. "MVP:
+every AST pointer becomes HeapOwned") — they read as roadmap
+pointers, not bugs. No actionable item left; keep the grep
+invariant green as new code lands.
 
-- `storage_strategy` always Heap (since H.6 MVP)
-- `throw_ctx_stack` stub (retired with pass4 — comment leftover)
-- `HirType::Future` null placeholder (async refactor)
-- … (audit each one, file or delete)
+### Reviewer-sweep items deliberately skipped
 
-### Nested function proper support
+1. **S3-005 — `hir_builder/expr/mod.rs` dispatcher (508 L)**
+   (do not revisit without fresh evidence). The 350-line
+   `convert_expression` match is already thematically grouped
+   with blank-line blocks (literals → identifier/this/scoped →
+   unary → binary → string → …) and each arm is 1-3 lines.
+   Splitting into sub-dispatchers adds indirection without
+   reducing navigation cost. Re-open only if a **new** code
+   smell emerges (e.g. two variants start sharing non-trivial
+   pre/post logic).
 
-`stmt/mod.rs::StatementKind::Declaration(Function)` currently just
-registers `f.name` in `imports_by_name` to keep the test passing.
-Real support:
-1. Save/restore `ctx.scope`, `ctx.current_locals`, id counters.
-2. Call `function::convert` on the nested decl.
-3. Emit `HirStmtKind::NestedItem(NestedItemRef::Function(fid))`.
-4. Codegen: lower `NestedItem` as a LLVM-level nested function or
-   hoisted function with mangled name.
-
-### Global variable proper codegen
-
-`identifier::check` currently returns `HirExprKind::Local(u32::MAX)`
-as a placeholder for globals. Real support:
-1. Add `HirExprKind::Global(GlobalId)` variant.
-2. `SemaCtx` tracks `globals: Vec<HirGlobal>` with id, name, type,
-   init expression.
-3. Codegen lowers `Global(id)` to a load from a `@<name>` LLVM global.
-4. Global initializers emit in a module-level ctor.
-
-### Forward-reference return types
-
-`calls::resolve_return_type` reads `ctx.program.functions[fid]` —
-fine for same-position/later calls but not for forward references
-of un-lowered functions (return type defaults to `Unit`). Fix:
-three-pass build:
-1. `preregister_ids` (current — assigns ids)
-2. **New** `preregister_signatures` (walk params + return type, no
-   body, populate a `fn_signatures: HashMap<FunctionId, (Vec<HirType>,
-   HirType)>` table)
-3. `lower_declarations` (current — bodies)
-
-### Match pattern lowering
-
-`HirMatchArm` carries `axle_ast::Pattern` verbatim. No `HirPattern`
-yet. For exhaustiveness checks, destructuring, or pattern-based
-codegen this needs designing. Low priority until a concrete use
-(exhaustiveness is the most likely first client).
-
-### Mutex blocking (H.4 follow-up)
-
-`axle_runtime::mutex` is an advisory counter — no actual blocking.
-Real support:
-1. Replace the counter with `parking_lot::Mutex` per key.
-2. `axle_mutex_lock` blocks; `axle_mutex_unlock` wakes.
-3. Cross-thread: keyed by pointer, survives across `spawn` once
-   concurrency runtime exists.
+2. **Coherence F-03 / P-04 Option B — split `SemaCtx` or
+   `NamingCache`** (documented non-goal). `SemaCtx` mixes
+   per-function transient state with program-wide persistent
+   state; `NamingCache` mixes name-resolution maps with semantic
+   shape tables. `save_function_state` /
+   `restore_function_state` need both clusters mutated
+   atomically, and splitting `NamingCache` would churn ~30 call
+   sites for marginal gain. Re-open only if a new pass needs to
+   consume exactly one half.
 
 ---
 
 ## Resumption checklist
 
-- [ ] `git log --oneline -15` — most recent should be `a01953a` or
-      later.
-- [ ] `cargo test --workspace` → 1005 passed, 0 failed, 6 ignored,
-      58 suites.
+- [ ] `cargo test --workspace` green. Current baseline: sema 388,
+      codegen 66, hir 45, common 27, parser 73+, lexer 14, LSP 7+,
+      CLI integration 6/6. Zero warnings on
+      `cargo build --workspace`.
 - [ ] `cargo run -p axle_cli -- build
       tests/samples/compile_pass/control_flow/try_catch_basic.axle`
       + run → prints `in try` then `after`, exit 0.
 - [ ] Next in priority order:
-      1. **H.6 real TryCatch** with LLVM landing pads (Priority 1)
-      2. **Memory pass migration + G.6.7** (Priority 2)
-      3. **R-01 / D-02 sentinel diagnostics** (Priority 3)
-      4. **L.0 LSP scaffold** (Priority 4, prerequisites done)
-      5. **H.3 `Range<T>`** (Priority 5, blocked on stdlib design)
-      6. **Async refactor** (Priority 6, blocked on #2)
-      7. **A.5 / R-09 / misc cleanups** (when bored)
+      1. **Real TryCatch** with LLVM landing pads (Priority 1).
+      2. **LSP Phase 5 salsa** (Priority 2).
+      3. **stdlib `Range<T>`** (Priority 3).
+      4. **Async refactor** (Priority 4, blocked on TryCatch).
 
 ---
 
 ## Invariants to preserve
 
-- **HIR is the only codegen path.** Do not re-add an AST fallback.
+- **HIR is the only codegen path.** `axle_sema::analyze*` returns
+  `HirProgram` directly (v5 Phase M). Do not re-introduce a
+  `TypedProgram`-style wrapper.
 - **`try_catch_basic.axle` compiles + runs end-to-end.** Any rewrite
-  of H.6 must preserve at least the happy-path sample.
+  of Priority 1 must preserve at least the happy-path sample.
 - **Stdlib metadata is load-bearing.** `stdlib_metadata()` panics on
-  bad deserialization. The `prelude.toml` → `stdlib_meta.bin` path
+  bad deserialisation. The `prelude.toml` → `stdlib_meta.bin` path
   is authoritative.
 - **Builtin registry is centralised.** `axle_hir::builtins`
   `BUILTIN_NAMES` is the single source of truth.
-- **No `#[ignore]` with "G.6.5 TODO"** — that category is closed.
-  Do not re-introduce ignored tests pointing at it.
+- **All HIR walkers ride `HirVisit`.** Adding a new `HirExprKind` /
+  `HirStmtKind` / `DeclarationKind` must fail to compile in every
+  pass that cares (sema walkers + codegen dispatchers +
+  `walk_hir_*`). No silent-if-forgotten cascades.
+- **No production-code `TypeId::new(0)` sentinels.** The grep
+  invariant is that the only matches in
+  `crates/axle_sema/src/hir_builder/` are inside `#[cfg(test)]`
+  blocks.
+- **`use path::X;` is the only module-import shape.** Token, AST,
+  parser, and sema support for the legacy
+  `import { X } from "path";` syntax has been deleted. `import`,
+  `export`, and `from` are no longer reserved keywords.

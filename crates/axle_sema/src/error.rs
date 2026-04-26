@@ -1,21 +1,21 @@
 use axle_ast::Span;
 use std::fmt;
 
-/// Semantic error code for classification
+/// Semantic error code for classification.
+///
+/// Retired codes (E0007, E0010-E0012) were only produced by
+/// constructor helpers that no pass actually called; they are
+/// reservable for future re-use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
     E0001, // Type mismatch
     E0002, // Undefined variable
     E0003, // Duplicate declaration
-    E0004, // Cannot assign to immutable
+    E0004, // Cannot assign to immutable / access violation
     E0005, // Unhandled exception
     E0006, // Wrong number of arguments
-    E0007, // Cannot infer type
     E0008, // Break outside loop
     E0009, // Return type mismatch
-    E0010, // Non-nullable used without check
-    E0011, // Cannot dereference non-pointer
-    E0012, // Shared without lock
     E0013, // Continue outside loop
     E0014, // Undefined type
     E0015, // Method not found on type
@@ -25,6 +25,22 @@ pub enum ErrorCode {
     E0280, // own<T> parameter used more than once
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
+    // ── Vague-4 flow-sensitive ownership diagnostics (AXLE_REARCHITECTURE.md §3.7).
+    /// `own<T>` consumed multiple times along a control-flow path.
+    /// Refines E0280 with branch-awareness.
+    E0501,
+    /// `own<T>` argument transferred from a binding the caller only
+    /// borrowed. The caller can't move what it doesn't own.
+    E0504,
+    /// Conditional consume: one branch consumed the binding, another
+    /// reached past it without consuming, and a later read merges
+    /// them into a `MaybeConsumed` state.
+    E0505,
+    /// Use after free — a binding read after `free(x)` has dropped it.
+    E0506,
+    /// Refcount imbalance — `__retain(x)` calls outnumber
+    /// `__release(x)` calls (or vice versa) on a binding.
+    E0508,
 }
 
 impl fmt::Display for ErrorCode {
@@ -82,8 +98,7 @@ impl SemanticError {
         )
     }
 
-    /// Create a duplicate declaration error
-    /// TODO(04-SEMA): Not yet integrated into analyzer
+    /// Create a duplicate declaration error (E0003).
     pub fn duplicate_declaration(name: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0003,
@@ -92,34 +107,7 @@ impl SemanticError {
         )
     }
 
-    /// Create an immutable assignment error
-    /// TODO(04-SEMA): Not yet integrated into analyzer
-    pub fn cannot_assign_immutable(name: &str, span: Span) -> Self {
-        Self::new(
-            ErrorCode::E0004,
-            format!("Cannot assign to immutable variable: {}", name),
-            span,
-        )
-    }
-
-    /// Create an unhandled exception error with recovery hint
-    /// TODO(04-SEMA): Not yet integrated into analyzer
-    pub fn unhandled_exception(exception: &str, span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0005,
-            format!(
-                "Unhandled exception: {}. Must catch or declare 'throws {}'",
-                exception, exception
-            ),
-            span,
-            format!(
-                "Add try/catch or declare 'throws {}' in function signature",
-                exception
-            ),
-        )
-    }
-
-    /// Create a wrong argument count error
+    /// Create a wrong argument count error (E0006).
     pub fn wrong_argument_count(expected: usize, found: usize, span: Span) -> Self {
         Self::new(
             ErrorCode::E0006,
@@ -131,28 +119,17 @@ impl SemanticError {
         )
     }
 
-    /// Create a type inference error with hint
-    /// TODO(04-SEMA): Not yet integrated into analyzer
-    pub fn cannot_infer_type(span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0007,
-            "Cannot infer type: variable must have initializer or explicit type",
-            span,
-            "Add explicit type annotation: int x",
-        )
-    }
-
-    /// Create a break-outside-loop error
+    /// Create a break-outside-loop error (E0008).
     pub fn break_outside_loop(span: Span) -> Self {
         Self::new(ErrorCode::E0008, "break outside loop", span)
     }
 
-    /// Create a continue-outside-loop error
+    /// Create a continue-outside-loop error (E0013).
     pub fn continue_outside_loop(span: Span) -> Self {
         Self::new(ErrorCode::E0013, "continue outside loop", span)
     }
 
-    /// Create a return type mismatch error
+    /// Create a return type mismatch error (E0009).
     pub fn return_type_mismatch(
         expected: impl fmt::Display,
         found: impl fmt::Display,
@@ -165,38 +142,6 @@ impl SemanticError {
                 expected, found
             ),
             span,
-        )
-    }
-
-    /// Create a non-nullable-without-check error with hint
-    /// TODO(04-SEMA): Used when safety analysis is integrated
-    pub fn non_nullable_without_check(name: &str, span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0010,
-            format!("Non-nullable check required for: {}", name),
-            span,
-            "Add null check: if (x != null) { ... }",
-        )
-    }
-
-    /// Create a non-pointer dereference error
-    /// TODO(04-SEMA): Used when safety analysis is integrated
-    pub fn cannot_dereference_non_pointer(span: Span) -> Self {
-        Self::new(
-            ErrorCode::E0011,
-            "Cannot dereference non-pointer type",
-            span,
-        )
-    }
-
-    /// Create a shared-without-lock error with hint
-    /// TODO(04-SEMA): Used when safety analysis is integrated
-    pub fn shared_without_lock(span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0012,
-            "Cannot access shared variable without synchronized block",
-            span,
-            "Wrap access in: synchronized { ... }",
         )
     }
 
@@ -214,6 +159,26 @@ impl SemanticError {
         Self::new(
             ErrorCode::E0015,
             format!("Method `{}` not found on type `{}`", method, type_name),
+            span,
+        )
+    }
+
+    /// Stdlib class declares a method that's absent from the
+    /// module's generated metadata. Surfaced through the normal
+    /// error channel so stdlib-build drift is visible in CI logs.
+    pub fn stdlib_method_missing_metadata(
+        method: &str,
+        class: &str,
+        module: &str,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0015,
+            format!(
+                "stdlib method `{}` declared by class `{}` is missing \
+                 from module `{}`'s metadata — method will not be registered",
+                method, class, module
+            ),
             span,
         )
     }
@@ -246,13 +211,488 @@ impl SemanticError {
         )
     }
 
-    /// Create an invalid defer error (defer only wraps Free or Expression statements)
-    pub fn invalid_defer(span: Span) -> Self {
+    /// Create an invalid assignment target error (E0001). Emitted
+    /// when the AST on the LHS of `=` isn't one of the five allowed
+    /// lvalue shapes.
+    pub fn invalid_assignment_target(span: Span) -> Self {
+        Self::new(ErrorCode::E0001, "invalid assignment target", span)
+    }
+
+    /// Create a `this`-outside-class error (E0001). Emitted by
+    /// [`crate::hir_builder::expr::this_expr::check`] when
+    /// `ctx.current_class` is `None`.
+    pub fn this_outside_class(span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            "`this` used outside of a class method",
+            span,
+        )
+    }
+
+    /// Create an immutable-assignment error (E0004) — `x = v` where
+    /// the binding was declared `const` / without `mut`.
+    pub fn immutable_assignment(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0004,
+            format!("Cannot assign to immutable variable '{}'", name),
+            span,
+        )
+    }
+
+    /// Create a duplicate-parameter error (E0003) — two parameters
+    /// of the same function share a name.
+    pub fn duplicate_parameter(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0003,
+            format!("Duplicate parameter name '{}'", name),
+            span,
+        )
+    }
+
+    /// Create a missing-return-value error (E0009) — bare `return;`
+    /// inside a function whose declared return type is non-Unit.
+    pub fn missing_return_value(span: Span) -> Self {
+        Self::new(ErrorCode::E0009, "Missing return value", span)
+    }
+
+    /// Create an own-parameter-multi-use error (E0280). `name` is
+    /// the parameter name; `uses` the count we observed.
+    pub fn own_param_multi_use(name: &str, uses: usize, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0280,
+            format!(
+                "own<{name}> parameter '{name}' used {uses} times; \
+                 ownership may only be consumed once",
+                name = name,
+                uses = uses,
+            ),
+            span,
+        )
+    }
+
+    /// Create a use-of-consumed-binding error (E0501) — a binding
+    /// read after it was passed by `own<T>` to another function.
+    pub fn use_after_consume(name: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0501,
+            format!(
+                "Use of '{}' after it was consumed by an `own<T>` argument earlier on this path",
+                name
+            ),
+            span,
+            "Move the read above the consuming call, or clone the value before passing it.",
+        )
+    }
+
+    /// Create an own-from-borrow error (E0504) — passed a binding
+    /// the caller only borrowed to a function expecting `own<T>`.
+    pub fn own_from_borrow(name: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0504,
+            format!(
+                "Cannot transfer ownership of '{}' to an `own<T>` parameter — \
+                 the caller only borrowed it",
+                name
+            ),
+            span,
+            "Receive the binding as `own<T>` yourself, or clone before passing.",
+        )
+    }
+
+    /// Create a conditional-consume error (E0505) — a read past a
+    /// branch that consumed the binding on one side but not the other.
+    pub fn conditional_consume(name: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0505,
+            format!(
+                "Use of '{}' after a conditional consume — \
+                 one branch consumed it, another did not",
+                name
+            ),
+            span,
+            "Either consume in both branches, or read before the branch.",
+        )
+    }
+
+    /// Create a refcount-imbalance error (E0508) — `__retain(x)` and
+    /// `__release(x)` counts don't match on `x` along this function.
+    pub fn refcount_imbalance(name: &str, retains: usize, releases: usize, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0508,
+            format!(
+                "Refcount imbalance on '{}': {} `__retain` vs {} `__release`",
+                name, retains, releases,
+            ),
+            span,
+            "Match every `__retain` with exactly one `__release`.",
+        )
+    }
+
+    /// Create a use-after-free error (E0506) — a binding read after
+    /// `free(x)`. Emitted by the flow-sensitive ownership tracker.
+    pub fn use_after_free(name: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0506,
+            format!(
+                "Use of '{}' after free — the binding was dropped earlier on this path",
+                name
+            ),
+            span,
+            "Move the read above the `free(...)` call, or rebind the value before reading it.",
+        )
+    }
+
+    /// Create a mut-parameter-never-mutated error (E0281) — the
+    /// body never writes to the parameter that was declared `mut<>`.
+    pub fn mut_param_never_mutated(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0281,
+            format!(
+                "mut<> parameter '{}' is never mutated; drop the 'mut<>' qualifier",
+                name
+            ),
+            span,
+        )
+    }
+
+    /// Create a prelude-name-reserved error (E0003) — a top-level
+    /// user `fn` tried to shadow a prelude name.
+    pub fn prelude_name_reserved(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0003,
+            format!(
+                "`{}` is a reserved prelude function name and \
+                 cannot be redeclared at the top level. \
+                 Define a method on a class instead if you need a custom `{}`.",
+                name, name
+            ),
+            span,
+        )
+    }
+
+    /// Create a missing-return error (E0001) — a non-Unit function
+    /// whose body doesn't terminate on every path.
+    pub fn missing_return(fn_name: &str, return_ty: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Function '{}' with return type '{}' is missing a return statement",
+                fn_name, return_ty
+            ),
+            span,
+        )
+    }
+
+    /// Create a non-bool condition error (E0001) — `if` / `while` /
+    /// `do-while` expects a `bool`. `context` is the control-flow
+    /// keyword so the diagnostic reads naturally.
+    pub fn non_bool_condition(context: &str, found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!("{} condition must be boolean, got {}", context, found),
+            span,
+        )
+    }
+
+    /// Create a return-type-mismatch error (E0001 variant — the
+    /// existing `return_type_mismatch` uses E0009 for bare `return;`
+    /// with a missing value; this one is for `return expr` whose
+    /// type doesn't match the declared return).
+    pub fn return_expr_type_mismatch(expected: &str, found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Return type mismatch: expected {}, found {}",
+                expected, found
+            ),
+            span,
+        )
+    }
+
+    /// `expr as T` where the cast pair isn't one the compiler
+    /// supports — e.g. `42 as bool`, `"x" as i32`. Unsupported
+    /// pairs are rejected at sema rather than falling through to a
+    /// silent LLVM bitcast on mismatched widths.
+    pub fn invalid_cast(from: &str, to: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!("invalid cast: cannot cast {} to {}", from, to),
+            span,
+        )
+    }
+
+    /// Internal compiler invariant violation — the pre-registration
+    /// pass (`RegisterVisitor` / `preregister_ids`) should have
+    /// populated a naming table entry before `HirBuilder` tried to
+    /// read it, but the entry is missing. Routes through the
+    /// diagnostic channel so a tooling change that skips the
+    /// pre-pass surfaces a real error instead of a process abort.
+    ///
+    /// `what` should be a short phrase naming the missing
+    /// registration (e.g. `"struct Point"`,
+    /// `"impl-block method Foo::bar"`).
+    pub fn pre_pass_missing(what: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "internal: pre-registration pass did not register {}; \
+                 this is a compiler bug — please report it",
+                what
+            ),
+            span,
+        )
+    }
+
+    /// Create a throw-not-throwable error (E0001) — `throw` expects
+    /// a heap reference (typically a `new SomeException(...)`), not
+    /// a primitive. Emitted by
+    /// [`crate::hir_builder::stmt::exceptions::throw`].
+    pub fn throw_not_throwable(found: &str, span: Span) -> Self {
         Self::with_hint(
             ErrorCode::E0001,
-            "defer must wrap a free() or expression statement",
+            format!(
+                "`throw` expects a throwable object (heap reference), got {}",
+                found,
+            ),
             span,
-            "Use: defer free(ptr); or defer expr();",
+            "Use `throw new SomeException(...)` — exceptions must be \
+             heap-allocated class instances.",
+        )
+    }
+
+    // ──────────────────────────────────────────────────────────────
+    // Unique type-mismatch factories — named alternatives to the
+    // generic `SemanticError::type_mismatch(format!(...))` so the
+    // diagnostic text stays in one place. All share ErrorCode::E0001.
+
+    /// `malloc count must be an integer, got …`
+    pub fn malloc_count_not_integer(found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!("malloc count must be an integer, got {}", found),
+            span,
+        )
+    }
+
+    /// `Builtin '{name}' argument type mismatch: expected {exp}, found {got}`
+    pub fn builtin_arg_type_mismatch(name: &str, expected: &str, found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Builtin '{}' argument type mismatch: expected {}, found {}",
+                name, expected, found
+            ),
+            span,
+        )
+    }
+
+    /// `Argument type mismatch: expected {exp}, found {got}`
+    pub fn argument_type_mismatch(expected: &str, found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Argument type mismatch: expected {}, found {}",
+                expected, found
+            ),
+            span,
+        )
+    }
+
+    /// `Bitwise operator requires integer operands, got … and …`
+    pub fn bitwise_non_integer(lhs: &str, rhs: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Bitwise operator requires integer operands, got {} and {}",
+                lhs, rhs
+            ),
+            span,
+        )
+    }
+
+    /// `Cannot assign {rhs} to a slot of type {lvty}`
+    pub fn assignment_type_mismatch(rhs: &str, lv_ty: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!("Cannot assign {} to a slot of type {}", rhs, lv_ty),
+            span,
+        )
+    }
+
+    /// `Arithmetic operator requires numeric operands, got … and …`
+    pub fn arithmetic_non_numeric(lhs: &str, rhs: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Arithmetic operator requires numeric operands, got {} and {}",
+                lhs, rhs
+            ),
+            span,
+        )
+    }
+
+    /// `Array elements must be homogeneous: first is {a}, found {b}`
+    pub fn array_heterogeneous(first: &str, found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Array elements must be homogeneous: first is {}, found {}",
+                first, found
+            ),
+            span,
+        )
+    }
+
+    /// `Array index must be an integer, got …`
+    pub fn array_index_not_integer(found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!("Array index must be an integer, got {}", found),
+            span,
+        )
+    }
+
+    /// `T[count]` / `T[count](value)` requires a non-negative integer
+    /// literal count.
+    pub fn array_repeat_non_const(span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            "Array repeat count must be a non-negative integer literal",
+            span,
+        )
+    }
+
+    /// `Ternary branches have incompatible types: {t} vs {e}`
+    pub fn ternary_branch_mismatch(then_ty: &str, else_ty: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Ternary branches have incompatible types: {} vs {}",
+                then_ty, else_ty
+            ),
+            span,
+        )
+    }
+
+    /// `Match arms must share a type: first is {a}, this arm is {b}`
+    pub fn match_arm_mismatch(first: &str, this: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Match arms must share a type: first is {}, this arm is {}",
+                first, this
+            ),
+            span,
+        )
+    }
+
+    /// `Logical operator expects a boolean on the {side}, got …`
+    pub fn logic_non_bool(side: &str, found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Logical operator expects a boolean on the {}, got {}",
+                side, found
+            ),
+            span,
+        )
+    }
+
+    /// `Comparison operator requires ordered operands, got … and …`
+    pub fn comparison_unordered(lhs: &str, rhs: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Comparison operator requires ordered operands, got {} and {}",
+                lhs, rhs
+            ),
+            span,
+        )
+    }
+
+    /// `Equality operator operands must be compatible, got … and …`
+    pub fn equality_incompatible(lhs: &str, rhs: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Equality operator operands must be compatible, got {} and {}",
+                lhs, rhs
+            ),
+            span,
+        )
+    }
+
+    /// `Type mismatch: declared {d}, initializer is {i}` — `let x: T = e`.
+    pub fn var_decl_type_mismatch(declared: &str, initializer: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Type mismatch: declared {}, initializer is {}",
+                declared, initializer
+            ),
+            span,
+        )
+    }
+
+    /// `Cannot dereference non-pointer type …`
+    pub fn deref_non_pointer(found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!("Cannot dereference non-pointer type {}", found),
+            span,
+        )
+    }
+
+    /// `Refcount operations require a shared<T> (HeapShared) operand, got …`
+    pub fn refcount_non_shared(found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Refcount operations require a `shared<T>` (HeapShared) operand, got {}",
+                found
+            ),
+            span,
+        )
+    }
+
+    /// `Unary `{op}` cannot be applied to operand of type …`
+    pub fn unary_invalid_operand(op: &str, found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "Unary `{}` cannot be applied to operand of type {}",
+                op, found
+            ),
+            span,
+        )
+    }
+
+    /// `a..b` / `a..=b` only has a runtime lowering as the iterable
+    /// of a `for … of` / `for … in` loop. Standalone uses
+    /// (`let r = 0..10;`) are rejected here so the user sees a
+    /// proper sema diagnostic with a span instead of a spanless
+    /// `CodegenError::Unsupported` further down.
+    pub fn range_outside_for_of(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            "Range expression (`a..b` / `a..=b`) is only valid as the iterable \
+             of a `for … of` / `for … in` loop",
+            span,
+            "Use the range directly: `for (x of 1..10) { … }`. Standalone \
+             range values (`let r = 0..10;`) require a `Range<T>` stdlib \
+             type that hasn't shipped yet.",
+        )
+    }
+
+    /// `is / !is can only test against a class or struct type, got …`
+    pub fn is_op_non_user_type(found: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "`is` / `!is` can only test against a class or struct type, got {}",
+                found
+            ),
+            span,
         )
     }
 }

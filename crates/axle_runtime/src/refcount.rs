@@ -36,8 +36,7 @@ struct Header {
 }
 
 fn layout_for(user_size: usize) -> Layout {
-    Layout::from_size_align(HEADER_SIZE + user_size, ALIGN)
-        .expect("shared alloc layout is valid")
+    Layout::from_size_align(HEADER_SIZE + user_size, ALIGN).expect("shared alloc layout is valid")
 }
 
 /// Allocate `size` bytes for a shared object.
@@ -100,7 +99,11 @@ pub extern "C" fn axle_refcount_decrement(user_ptr: *mut u8) -> i32 {
     unsafe {
         let header = user_ptr.sub(HEADER_SIZE) as *const Header;
         let prev = (*header).strong.fetch_sub(1, Ordering::AcqRel);
-        if prev == 1 { 1 } else { 0 }
+        if prev == 1 {
+            1
+        } else {
+            0
+        }
     }
 }
 

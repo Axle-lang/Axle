@@ -1,6 +1,0 @@
-import { println } from "std/io";
-
-fn main() : void {
-    let result : i32 = 42;
-    println("Result computed");
-}

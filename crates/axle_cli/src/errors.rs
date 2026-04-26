@@ -1,7 +1,7 @@
 /// Unified error display across all compilation passes.
 pub fn print_lex_errors(path: &str, source: &str, errors: &[axle_lexer::LexError]) {
     for error in errors {
-        let (line, col) = span_to_line_col(source, error.span.start);
+        let (line, col) = span_to_line_col(source, error.span.start());
         eprintln!(
             "error[LEX]: {}\n  --> {}:{}:{}",
             error.message, path, line, col
@@ -11,7 +11,7 @@ pub fn print_lex_errors(path: &str, source: &str, errors: &[axle_lexer::LexError
 
 pub fn print_parse_errors(path: &str, source: &str, errors: &[axle_parser::ParseError]) {
     for error in errors {
-        let (line, col) = span_to_line_col(source, error.span.start);
+        let (line, col) = span_to_line_col(source, error.span.start());
         eprintln!(
             "error[PARSE]: {}\n  --> {}:{}:{}",
             error.message, path, line, col
@@ -24,7 +24,7 @@ pub fn print_parse_errors(path: &str, source: &str, errors: &[axle_parser::Parse
 
 pub fn print_semantic_errors(path: &str, source: &str, errors: &[axle_sema::SemanticError]) {
     for error in errors {
-        let (line, col) = span_to_line_col(source, error.span.start);
+        let (line, col) = span_to_line_col(source, error.span.start());
         eprintln!(
             "error[SEMA]: {}\n  --> {}:{}:{}",
             error.message, path, line, col
@@ -35,26 +35,11 @@ pub fn print_semantic_errors(path: &str, source: &str, errors: &[axle_sema::Sema
     }
 }
 
-pub fn print_safety_errors(path: &str, source: &str, errors: &[axle_memory::SafetyError]) {
-    for error in errors {
-        let message = error.message();
-        let span = error.span();
-        let (line, col) = span_to_line_col(source, span.start);
-        eprintln!(
-            "error[SAFETY]: {}\n  --> {}:{}:{}",
-            message, path, line, col
-        );
-        if let Some(hint) = error.hint() {
-            eprintln!("  hint: {}", hint);
-        }
-    }
-}
-
 pub fn print_codegen_errors(path: &str, source: &str, errors: &[axle_codegen::CodegenError]) {
     for error in errors {
         match error.span() {
             Some(span) => {
-                let (line, col) = span_to_line_col(source, span.start);
+                let (line, col) = span_to_line_col(source, span.start());
                 eprintln!("error[CODEGEN]: {}\n  --> {}:{}:{}", error, path, line, col);
             }
             None => {

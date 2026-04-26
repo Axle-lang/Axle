@@ -1,0 +1,348 @@
+//! `tower-lsp` dispatcher. Each handler is wrapped in
+//! [`std::panic::AssertUnwindSafe::catch_unwind`] so that a bug in
+//! one request can't poison the whole server process.
+//!
+//! The server keeps one [`Document`] per open URI in a `DashMap`.
+//! Every `didOpen`/`didChange` runs the full analysis pipeline and
+//! stashes the resulting [`AnalysisReport`] on the document so
+//! request handlers can query without re-analysing.
+
+use crate::analysis::analyze_once;
+use crate::diagnostics;
+use crate::document::Document;
+use crate::{
+    code_actions, completion, document_symbols, goto, hover, inlay_hints, references, rename,
+    semantic_tokens, signature_help, workspace_symbols,
+};
+use dashmap::DashMap;
+use std::panic::AssertUnwindSafe;
+use tower_lsp::jsonrpc::Result as LspResult;
+use tower_lsp::lsp_types::{
+    CodeActionOrCommand, CodeActionParams, CodeActionProviderCapability, CompletionItem,
+    CompletionOptions, CompletionParams, CompletionResponse, DidChangeTextDocumentParams,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DocumentSymbolParams,
+    DocumentSymbolResponse, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams,
+    HoverProviderCapability, InitializeParams, InitializeResult, InitializedParams, InlayHint,
+    InlayHintParams, Location, MessageType, OneOf, PrepareRenameResponse, ReferenceParams,
+    RenameOptions, RenameParams, SemanticTokens, SemanticTokensFullOptions, SemanticTokensLegend,
+    SemanticTokensOptions, SemanticTokensParams, SemanticTokensResult,
+    SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo, SignatureHelp,
+    SignatureHelpOptions, SignatureHelpParams, SymbolInformation, TextDocumentPositionParams,
+    TextDocumentSyncCapability, TextDocumentSyncKind, Url, WorkDoneProgressOptions, WorkspaceEdit,
+    WorkspaceSymbolParams,
+};
+use tower_lsp::{Client, LanguageServer};
+use tracing::instrument;
+
+pub struct AxleLanguageServer {
+    pub client: Client,
+    pub documents: DashMap<Url, Document>,
+}
+
+impl AxleLanguageServer {
+    pub fn new(client: Client) -> Self {
+        Self {
+            client,
+            documents: DashMap::new(),
+        }
+    }
+
+    /// Re-run the full pipeline for `uri`, replace the document's
+    /// cached report, and push the resulting diagnostics.
+    async fn reanalyze(&self, uri: Url) {
+        let (text, path) = match self.documents.get(&uri) {
+            Some(d) => (d.text(), uri.path().to_string()),
+            None => return,
+        };
+
+        let report = analyze_once(&text, &path);
+        let diagnostics = diagnostics::collect(&report);
+        let version = self.documents.get(&uri).map(|d| d.version);
+        let new_good = report.analysis.clone();
+
+        if let Some(mut d) = self.documents.get_mut(&uri) {
+            if let Some(good) = new_good {
+                d.last_good_analysis = Some(good);
+            }
+            d.report = Some(report);
+        }
+
+        self.client
+            .publish_diagnostics(uri, diagnostics, version)
+            .await;
+    }
+
+    /// Run `f` against the cached document, trapping panics. Returns
+    /// the fallback value if the document is unknown or `f` panics.
+    fn with_doc<R>(&self, uri: &Url, fallback: R, f: impl FnOnce(&Document) -> R) -> R {
+        let Some(doc) = self.documents.get(uri) else {
+            return fallback;
+        };
+        match std::panic::catch_unwind(AssertUnwindSafe(|| f(&doc))) {
+            Ok(v) => v,
+            Err(panic) => {
+                tracing::error!(?uri, ?panic, "handler panicked");
+                fallback
+            }
+        }
+    }
+}
+
+#[tower_lsp::async_trait]
+impl LanguageServer for AxleLanguageServer {
+    #[instrument(skip_all)]
+    async fn initialize(&self, _params: InitializeParams) -> LspResult<InitializeResult> {
+        Ok(InitializeResult {
+            capabilities: ServerCapabilities {
+                text_document_sync: Some(TextDocumentSyncCapability::Kind(
+                    TextDocumentSyncKind::FULL,
+                )),
+                hover_provider: Some(HoverProviderCapability::Simple(true)),
+                definition_provider: Some(OneOf::Left(true)),
+                document_symbol_provider: Some(OneOf::Left(true)),
+                completion_provider: Some(CompletionOptions {
+                    resolve_provider: Some(false),
+                    trigger_characters: Some(vec![".".into(), ":".into()]),
+                    ..Default::default()
+                }),
+                signature_help_provider: Some(SignatureHelpOptions {
+                    trigger_characters: Some(vec!["(".into(), ",".into()]),
+                    retrigger_characters: None,
+                    work_done_progress_options: WorkDoneProgressOptions::default(),
+                }),
+                references_provider: Some(OneOf::Left(true)),
+                rename_provider: Some(OneOf::Right(RenameOptions {
+                    prepare_provider: Some(true),
+                    work_done_progress_options: WorkDoneProgressOptions::default(),
+                })),
+                code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
+                workspace_symbol_provider: Some(OneOf::Left(true)),
+                inlay_hint_provider: Some(OneOf::Left(true)),
+                semantic_tokens_provider: Some(
+                    SemanticTokensServerCapabilities::SemanticTokensOptions(
+                        SemanticTokensOptions {
+                            legend: SemanticTokensLegend {
+                                token_types: semantic_tokens::token_types(),
+                                token_modifiers: Vec::new(),
+                            },
+                            range: Some(false),
+                            full: Some(SemanticTokensFullOptions::Bool(true)),
+                            work_done_progress_options: WorkDoneProgressOptions::default(),
+                        },
+                    ),
+                ),
+                ..ServerCapabilities::default()
+            },
+            server_info: Some(ServerInfo {
+                name: "axle-lsp".into(),
+                version: Some(env!("CARGO_PKG_VERSION").into()),
+            }),
+        })
+    }
+
+    async fn initialized(&self, _params: InitializedParams) {
+        self.client
+            .log_message(MessageType::INFO, "axle-lsp ready")
+            .await;
+    }
+
+    async fn shutdown(&self) -> LspResult<()> {
+        Ok(())
+    }
+
+    #[instrument(skip_all, fields(uri = %params.text_document.uri))]
+    async fn did_open(&self, params: DidOpenTextDocumentParams) {
+        let uri = params.text_document.uri.clone();
+        self.documents.insert(
+            uri.clone(),
+            Document::new(&params.text_document.text, params.text_document.version),
+        );
+        self.reanalyze(uri).await;
+    }
+
+    #[instrument(skip_all, fields(uri = %params.text_document.uri))]
+    async fn did_change(&self, params: DidChangeTextDocumentParams) {
+        let uri = params.text_document.uri.clone();
+        let version = params.text_document.version;
+        if let Some(change) = params.content_changes.into_iter().next_back() {
+            if let Some(mut d) = self.documents.get_mut(&uri) {
+                d.replace_all(&change.text, version);
+            }
+        }
+        self.reanalyze(uri).await;
+    }
+
+    #[instrument(skip_all, fields(uri = %params.text_document.uri))]
+    async fn did_close(&self, params: DidCloseTextDocumentParams) {
+        self.documents.remove(&params.text_document.uri);
+        // Clear diagnostics so stale squiggles don't stick around.
+        self.client
+            .publish_diagnostics(params.text_document.uri, Vec::new(), None)
+            .await;
+    }
+
+    #[instrument(skip_all)]
+    async fn hover(&self, params: HoverParams) -> LspResult<Option<Hover>> {
+        let uri = params
+            .text_document_position_params
+            .text_document
+            .uri
+            .clone();
+        let pos = params.text_document_position_params.position;
+        let out = self.with_doc(&uri, None, |doc| hover::hover_at(doc, pos));
+        Ok(out)
+    }
+
+    #[instrument(skip_all)]
+    async fn goto_definition(
+        &self,
+        params: GotoDefinitionParams,
+    ) -> LspResult<Option<GotoDefinitionResponse>> {
+        let uri = params
+            .text_document_position_params
+            .text_document
+            .uri
+            .clone();
+        let pos = params.text_document_position_params.position;
+        let out = self
+            .with_doc(&uri, None, |doc| goto::definition_at(doc, &uri, pos))
+            .map(GotoDefinitionResponse::Scalar);
+        Ok(out)
+    }
+
+    #[instrument(skip_all)]
+    async fn document_symbol(
+        &self,
+        params: DocumentSymbolParams,
+    ) -> LspResult<Option<DocumentSymbolResponse>> {
+        let uri = params.text_document.uri.clone();
+        let symbols = self.with_doc(&uri, Vec::new(), document_symbols::symbols);
+        if symbols.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(DocumentSymbolResponse::Nested(symbols)))
+    }
+
+    #[instrument(skip_all)]
+    async fn completion(&self, params: CompletionParams) -> LspResult<Option<CompletionResponse>> {
+        let uri = params.text_document_position.text_document.uri.clone();
+        let items: Vec<CompletionItem> = self.with_doc(&uri, Vec::new(), completion::items);
+        Ok(Some(CompletionResponse::Array(items)))
+    }
+
+    #[instrument(skip_all)]
+    async fn signature_help(
+        &self,
+        params: SignatureHelpParams,
+    ) -> LspResult<Option<SignatureHelp>> {
+        let uri = params
+            .text_document_position_params
+            .text_document
+            .uri
+            .clone();
+        let pos = params.text_document_position_params.position;
+        let out = self.with_doc(&uri, None, |doc| signature_help::signature_at(doc, pos));
+        Ok(out)
+    }
+
+    #[instrument(skip_all)]
+    async fn references(&self, params: ReferenceParams) -> LspResult<Option<Vec<Location>>> {
+        let uri = params.text_document_position.text_document.uri.clone();
+        let pos = params.text_document_position.position;
+        let include_decl = params.context.include_declaration;
+        let out = self.with_doc(&uri, None, |doc| {
+            references::references_at(doc, &uri, pos, include_decl)
+        });
+        Ok(out)
+    }
+
+    #[instrument(skip_all)]
+    async fn prepare_rename(
+        &self,
+        params: TextDocumentPositionParams,
+    ) -> LspResult<Option<PrepareRenameResponse>> {
+        let uri = params.text_document.uri.clone();
+        let pos = params.position;
+        let out = self.with_doc(&uri, None, |doc| rename::prepare(doc, pos));
+        Ok(out)
+    }
+
+    #[instrument(skip_all)]
+    async fn code_action(
+        &self,
+        params: CodeActionParams,
+    ) -> LspResult<Option<Vec<CodeActionOrCommand>>> {
+        let uri = params.text_document.uri.clone();
+        let actions = self.with_doc(&uri, Vec::new(), |doc| code_actions::actions(doc, &params));
+        if actions.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(actions))
+    }
+
+    #[instrument(skip_all)]
+    async fn symbol(
+        &self,
+        params: WorkspaceSymbolParams,
+    ) -> LspResult<Option<Vec<SymbolInformation>>> {
+        let result = match std::panic::catch_unwind(AssertUnwindSafe(|| {
+            workspace_symbols::search(&self.documents, &params.query)
+        })) {
+            Ok(r) => r,
+            Err(panic) => {
+                tracing::error!(?panic, "workspace/symbol handler panicked");
+                Vec::new()
+            }
+        };
+        if result.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(result))
+    }
+
+    #[instrument(skip_all)]
+    async fn inlay_hint(&self, params: InlayHintParams) -> LspResult<Option<Vec<InlayHint>>> {
+        let uri = params.text_document.uri.clone();
+        let range = params.range;
+        let hints = self.with_doc(&uri, Vec::new(), |doc| {
+            inlay_hints::hints_in_range(doc, range)
+        });
+        if hints.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(hints))
+    }
+
+    #[instrument(skip_all)]
+    async fn semantic_tokens_full(
+        &self,
+        params: SemanticTokensParams,
+    ) -> LspResult<Option<SemanticTokensResult>> {
+        let uri = params.text_document.uri.clone();
+        let toks = self.with_doc(&uri, SemanticTokens::default(), semantic_tokens::tokens);
+        Ok(Some(SemanticTokensResult::Tokens(toks)))
+    }
+
+    #[instrument(skip_all)]
+    async fn rename(&self, params: RenameParams) -> LspResult<Option<WorkspaceEdit>> {
+        let uri = params.text_document_position.text_document.uri.clone();
+        let pos = params.text_document_position.position;
+        let new_name = params.new_name;
+        // Rename returns a structured error instead of swallowing
+        // invalid-input cases, so route it through the non-`with_doc`
+        // path and propagate the Err straight to the client.
+        let Some(doc) = self.documents.get(&uri) else {
+            return Ok(None);
+        };
+        let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            rename::rename(&doc, &uri, pos, &new_name)
+        }));
+        match result {
+            Ok(r) => r,
+            Err(panic) => {
+                tracing::error!(?uri, ?panic, "rename handler panicked");
+                Ok(None)
+            }
+        }
+    }
+}

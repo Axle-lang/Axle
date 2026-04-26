@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 7
+// Nested function defined + called from within the outer. Exercises
+// the sema `lower_nested_function` path and codegen's
+// NestedItem(Function) no-op marker.
+
+fn outer() : i32 {
+    fn inner() : i32 {
+        return 7;
+    }
+    return inner();
+}
+
+fn main() : i32 {
+    return outer();
+}

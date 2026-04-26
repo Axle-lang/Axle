@@ -2,8 +2,8 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Token;
 use axle_ast::{DeclarationKind, InterfaceDecl, InterfaceMethod};
+use axle_lexer::Token;
 
 impl Parser {
     /// Parse interface declaration: interface Name { method(params) : type; ... }
@@ -58,5 +58,4 @@ impl Parser {
             generic_params,
         }))
     }
-
 }

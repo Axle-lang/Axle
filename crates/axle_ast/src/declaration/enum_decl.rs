@@ -1,7 +1,7 @@
 //! Enum declarations and their variants.
 
 use crate::types::AxleType;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
 pub struct EnumDecl {

@@ -1,0 +1,108 @@
+# Axle CI image — single base for every GitLab job.
+#
+# Layered intentionally so a `cargo`-tool reinstall doesn't invalidate
+# the LLVM / xwin layers (those are the slow ones).
+#
+# Built and pushed manually whenever its inputs change:
+#     ./.gitlab/docker/build-and-push.sh
+#
+# Tagging: `:latest` only. Reproducibility comes from pinning every apt
+# package, every URL hash, and every cargo install version below.
+
+FROM debian:12-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    PATH=/root/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+
+# ── Layer 1: base build tooling + Linux LLVM 18 ─────────────────────
+# `llvm-18-dev` provides the headers and static archives `llvm-sys`
+# binds to for native Linux builds.
+# `lld-18` is shipped to disk so the cross job can use `lld-link` as
+# the MSVC-compatible linker without yet another download.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential pkg-config ca-certificates curl wget xz-utils \
+      git make cmake ninja-build \
+      gnupg debsigs \
+      gettext-base jq \
+      libssl-dev zlib1g-dev libxml2-dev \
+      libzstd-dev libffi-dev libz3-dev libtinfo-dev libedit-dev \
+    && curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+       | gpg --dearmor > /usr/share/keyrings/llvm.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-18 main" \
+       > /etc/apt/sources.list.d/llvm-18.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
+      llvm-18-dev clang-18 lld-18 libclang-18-dev libpolly-18-dev \
+      libstdc++-12-dev \
+    && update-alternatives --install /usr/bin/lld-link lld-link /usr/bin/lld-link-18 100 \
+    && update-alternatives --install /usr/bin/lld lld /usr/bin/lld-18 100 \
+    && update-alternatives --install /usr/bin/clang clang /usr/bin/clang-18 100 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV LLVM_SYS_180_PREFIX=/usr/lib/llvm-18
+
+# ── Layer 2: Rust stable + Windows MSVC target ──────────────────────
+# rustup binary distribution. Pinned to a recent stable release; bump
+# alongside `rust-toolchain.toml` when the workspace MSRV moves.
+ARG RUST_VERSION=1.83.0
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+      | sh -s -- -y --default-toolchain ${RUST_VERSION} --profile minimal \
+                  --component rustfmt --component clippy \
+    && rustup target add x86_64-unknown-linux-gnu \
+    && rustup target add x86_64-pc-windows-msvc
+
+# ── Layer 3: cargo helpers (deb / xwin) ─────────────────────────────
+# Pin the binary versions so the image is reproducible across rebuilds.
+# `cargo-binstall` would be faster but adds a moving dep; one-time
+# `cargo install` cost is acceptable for a manually-rebuilt image.
+RUN cargo install --locked cargo-deb@2.7.0 \
+    && cargo install --locked cargo-xwin@0.18.0 \
+    && cargo install --locked --version 0.6.5 xwin
+
+# ── Layer 4: Windows LLVM 18 static libs (cross-compile target) ─────
+# llvm-sys 180 needs the LLVM static archives built for the *target*
+# (x86_64-pc-windows-msvc). The official LLVM project releases ship a
+# Windows tarball with bin/include/lib; we extract its `lib/` and
+# `include/` for cross-compile use, plus a shim `llvm-config` that
+# llvm-sys can run on Linux to discover paths (the bundled
+# `llvm-config.exe` won't execute on Linux).
+ARG LLVM_WIN_VERSION=18.1.8
+RUN mkdir -p /opt/llvm-windows && cd /tmp \
+    && curl -fsSL -o llvm-win.tar.xz \
+       "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_WIN_VERSION}/clang+llvm-${LLVM_WIN_VERSION}-x86_64-pc-windows-msvc.tar.xz" \
+    && tar -xJf llvm-win.tar.xz \
+    && mv "clang+llvm-${LLVM_WIN_VERSION}-x86_64-pc-windows-msvc"/* /opt/llvm-windows/ \
+    && rm -rf llvm-win.tar.xz "clang+llvm-${LLVM_WIN_VERSION}-x86_64-pc-windows-msvc"
+
+COPY llvm-config-windows-shim.sh /opt/llvm-windows/bin/llvm-config
+RUN chmod +x /opt/llvm-windows/bin/llvm-config
+
+# ── Layer 5: xwin cache (MSVC CRT + Windows SDK) ────────────────────
+# Pre-fetch so the cross-compile job doesn't spend ~2 minutes
+# downloading on every pipeline run. `--accept-license` acknowledges
+# Microsoft's redistribution terms for the SDK headers/libs.
+ENV XWIN_CACHE_DIR=/opt/xwin-cache
+RUN xwin --accept-license --cache-dir /opt/xwin-cache splat --output /opt/xwin
+
+# ── Layer 6: msitools for .msi build on Linux ───────────────────────
+# `wixl` (GNOME) parses WiX v3 .wxs and produces a Windows-compatible
+# .msi without requiring a Windows host. `msiinfo` lets the package
+# job spot-check what landed in the produced .msi.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      msitools wixl \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Sanity: print the toolchain versions at image build time ────────
+# Debian's `llvm-18-dev` ships the versioned `llvm-config-18` on PATH;
+# the unversioned `llvm-config` lives under `$LLVM_SYS_180_PREFIX/bin/`
+# (the path llvm-sys resolves at build time). Test both so a regression
+# in either symlink layout fails fast at image build time.
+RUN rustc --version && cargo --version \
+    && llvm-config-18 --version \
+    && "$LLVM_SYS_180_PREFIX/bin/llvm-config" --version \
+    && /opt/llvm-windows/bin/llvm-config --version \
+    && cargo deb --version \
+    && cargo xwin --version \
+    && wixl --version
+
+WORKDIR /work

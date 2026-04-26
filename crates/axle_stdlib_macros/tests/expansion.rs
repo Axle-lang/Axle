@@ -1,12 +1,11 @@
 //! Integration tests for `#[axle_native]`.
 //!
-//! Audit `AXLE_STDLIB_REFONTE.md` §5.3. Each test applies the
-//! macro to a plain Rust function and asserts the emitted function
-//! is callable under its original name — which, since the macro
-//! adds `#[no_mangle] pub extern "C"`, also confirms the symbol
-//! reaches the archive. The "nm finds the symbol" check is done
-//! by the downstream `axle_stdlib` crate's tests once the real
-//! impls are annotated.
+//! Each test applies the macro to a plain Rust function and
+//! asserts the emitted function is callable under its original
+//! name — which, since the macro adds `#[no_mangle] pub extern "C"`,
+//! also confirms the symbol reaches the archive. The "nm finds
+//! the symbol" check is done by the downstream `axle_stdlib`
+//! crate's tests.
 
 use axle_stdlib_macros::axle_native;
 

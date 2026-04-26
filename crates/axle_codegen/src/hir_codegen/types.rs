@@ -7,11 +7,11 @@
 //! conventions so the two paths are binary-compatible when they
 //! overlap.
 
-use crate::error::CodegenError;
-use axle_hir::{ArraySize, FunctionSig, HirType};
+use crate::error::{internal_err, msg, CodegenError};
+use axle_hir::{ArraySize, HirType};
 use inkwell::context::Context;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Mapper from [`HirType`] to LLVM [`BasicTypeEnum`]. Caches named
 /// user types (struct/class layouts) by `TypeId`.
@@ -19,6 +19,10 @@ pub(crate) struct HirTypeMapper<'ctx> {
     context: &'ctx Context,
     /// Cache of declared user types — keyed by the `TypeId.0` value.
     user_types: HashMap<u32, inkwell::types::StructType<'ctx>>,
+    /// TypeIds synthesised by sema as stdlib handle classes. Their
+    /// LLVM representation is `i32` (a registry handle owned by the
+    /// native FFI side) rather than a struct pointer.
+    stdlib_handle_classes: HashSet<u32>,
 }
 
 impl<'ctx> HirTypeMapper<'ctx> {
@@ -26,7 +30,21 @@ impl<'ctx> HirTypeMapper<'ctx> {
         Self {
             context,
             user_types: HashMap::new(),
+            stdlib_handle_classes: HashSet::new(),
         }
+    }
+
+    /// Seed the stdlib-handle marker set from the HIR. Called from
+    /// `HirCodegen::new` before any type lowering runs.
+    pub(crate) fn set_stdlib_handle_classes(&mut self, ids: &HashSet<axle_hir::TypeId>) {
+        self.stdlib_handle_classes = ids.iter().map(|t| t.0).collect();
+    }
+
+    /// Opaque LLVM pointer in the default address space — mirrors
+    /// `HirCodegen::opaque_ptr_type` so both sides of the codegen
+    /// spell it the same way.
+    fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
+        self.context.ptr_type(inkwell::AddressSpace::default())
     }
 
     /// Map a HIR type to its LLVM representation. `Unit` is
@@ -43,27 +61,28 @@ impl<'ctx> HirTypeMapper<'ctx> {
             F32 => self.context.f32_type().as_basic_type_enum(),
             F64 => self.context.f64_type().as_basic_type_enum(),
             Char => self.context.i32_type().as_basic_type_enum(),
-            String => self
-                .context
-                .ptr_type(inkwell::AddressSpace::default())
-                .as_basic_type_enum(),
+            String => self.opaque_ptr_type().as_basic_type_enum(),
             // All pointer-shaped HIR variants lower to an opaque LLVM
             // pointer — codegen keeps the distinction inside runtime
             // wrappers (refcount metadata etc.) rather than the LLVM
             // type system.
-            HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | Nullable(_) => self
-                .context
-                .ptr_type(inkwell::AddressSpace::default())
-                .as_basic_type_enum(),
+            HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | Nullable(_) => {
+                self.opaque_ptr_type().as_basic_type_enum()
+            }
             Unit => self.context.i8_type().as_basic_type_enum(),
-            User(id) => match self.user_types.get(&id.0) {
-                Some(st) => st.as_basic_type_enum(),
-                None => {
-                    return Err(CodegenError::Internal {
-                        message: format!("unresolved user type TypeId({})", id.0),
-                    });
+            User(id) => {
+                // Stdlib handle classes short-circuit the struct cache:
+                // every instance is a `i32` registry index, not a heap
+                // struct. Keeps method calls + `new Foo(args)` running
+                // on the same primitive ABI the native FFI expects.
+                if self.stdlib_handle_classes.contains(&id.0) {
+                    return Ok(self.context.i32_type().as_basic_type_enum());
                 }
-            },
+                match self.user_types.get(&id.0) {
+                    Some(st) => st.as_basic_type_enum(),
+                    None => return Err(internal_err(msg::unresolved_user_type(*id))),
+                }
+            }
             Array { elem, size } => {
                 let elem_ty = self.map(elem)?;
                 let len = match size {
@@ -81,14 +100,20 @@ impl<'ctx> HirTypeMapper<'ctx> {
                     .struct_type(&lowered, false)
                     .as_basic_type_enum()
             }
-            Range(_) | Future(_) | AsyncFuture(_) => self
-                .context
-                .ptr_type(inkwell::AddressSpace::default())
-                .as_basic_type_enum(),
-            Function(_) => self
-                .context
-                .ptr_type(inkwell::AddressSpace::default())
-                .as_basic_type_enum(),
+            // `Future<T>` / `AsyncFuture<T>` are represented at the
+            // LLVM level as a 64-bit task handle produced by
+            // `axle_spawn_i64` and consumed by `axle_await_i64`.
+            // `Range<T>` still lowers to an opaque pointer (no real
+            // range support yet — see `pending.rs`).
+            Future(_) | AsyncFuture(_) => self.context.i64_type().as_basic_type_enum(),
+            Range(_) => self.opaque_ptr_type().as_basic_type_enum(),
+            Function(_) => self.opaque_ptr_type().as_basic_type_enum(),
+            // Sema should have bailed out before reaching codegen with
+            // an `Error` placeholder. Surface as an internal error so
+            // the test suite catches any leak.
+            Error => {
+                return Err(internal_err(msg::HIR_TYPE_ERROR_REACHED_CODEGEN));
+            }
         };
         Ok(out)
     }
@@ -114,20 +139,13 @@ impl<'ctx> HirTypeMapper<'ctx> {
         })
     }
 
-    pub(crate) fn register_user_type(
-        &mut self,
-        id: u32,
-        st: inkwell::types::StructType<'ctx>,
-    ) {
+    pub(crate) fn register_user_type(&mut self, id: u32, st: inkwell::types::StructType<'ctx>) {
         self.user_types.insert(id, st);
     }
 
     pub(crate) fn user_type(&self, id: u32) -> Option<inkwell::types::StructType<'ctx>> {
         self.user_types.get(&id).copied()
     }
-
-    #[allow(dead_code)]
-    pub(crate) fn _unused_sig_helper(&self, _sig: &FunctionSig) {}
 }
 
 #[cfg(test)]

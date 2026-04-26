@@ -3,8 +3,8 @@
 use crate::error::ParseError;
 use crate::messages::ERR_TRY_MUST_HAVE_CATCH;
 use crate::parser::Parser;
-use axle_ast::Token;
 use axle_ast::{CatchClause, ResourceDecl, Statement, StatementKind};
+use axle_lexer::Token;
 
 impl Parser {
     pub(super) fn parse_throw(&mut self) -> Result<Statement, ParseError> {
@@ -13,7 +13,10 @@ impl Parser {
         let expr = self.parse_expression()?;
         // Semicolon is optional (for newline-based syntax)
         self.match_token(&Token::Semicolon);
-        Ok(self.make_stmt(StatementKind::Throw(expr), start.merge(self.previous_span())))
+        Ok(self.make_stmt(
+            StatementKind::Throw(expr),
+            start.merge(self.previous_span()),
+        ))
     }
 
     /// Parse try-catch or try-with-resources
@@ -49,10 +52,7 @@ impl Parser {
             self.expect(Token::RParen)?;
             let body = self.parse_block()?;
 
-            return Ok(self.make_stmt(
-                StatementKind::TryResources { resources, body },
-                start,
-            ));
+            return Ok(self.make_stmt(StatementKind::TryResources { resources, body }, start));
         }
 
         // Regular try-catch
@@ -79,10 +79,6 @@ impl Parser {
             return Err(self.error(ERR_TRY_MUST_HAVE_CATCH));
         }
 
-        Ok(self.make_stmt(
-            StatementKind::TryCatch { try_block, catches },
-            start,
-        ))
+        Ok(self.make_stmt(StatementKind::TryCatch { try_block, catches }, start))
     }
-
 }

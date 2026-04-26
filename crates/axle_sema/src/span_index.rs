@@ -1,20 +1,19 @@
 //! Span → HIR-node index built after analysis.
 //!
-//! Audit V4 §19 L.PRE.3. The LSP server answers `hover`, `go to
-//! definition`, and `find references` by mapping a cursor position
-//! (line, character) onto the smallest HIR node whose span
-//! contains it. Doing that walk for every request would cost
-//! O(n) per keystroke; instead we precompute a BTreeMap at build
-//! time: key is `(SourceId, byte_offset)`, value is the
-//! [`HirNodeId`] that owns the smallest span starting at that
-//! offset.
+//! The LSP server answers `hover`, `go to definition`, and `find
+//! references` by mapping a cursor position (line, character) onto
+//! the smallest HIR node whose span contains it. Doing that walk
+//! for every request would cost O(n) per keystroke; instead we
+//! precompute a BTreeMap at build time: key is
+//! `(SourceId, byte_offset)`, value is the [`HirNodeId`] that owns
+//! the smallest span starting at that offset.
 //!
 //! The BTreeMap's ordering lets the LSP resolver use
 //! `range(..=cursor).last()` to find the innermost enclosing node
 //! in O(log n). Pair it with the node's stored span to check
 //! `end > cursor` and the lookup is complete.
 
-use axle_common::{SourceId, Span};
+use axle_diagnostics::{SourceId, Span};
 use axle_hir::{
     walk_hir_expr, walk_hir_program, walk_hir_stmt, HirExpr, HirNodeId, HirProgram, HirStmt,
     HirVisit,
@@ -57,29 +56,41 @@ impl SpanIndex {
     /// Return the innermost HIR node whose span contains the
     /// `(source, byte_offset)` cursor position.
     ///
-    /// O(log n) in the number of indexed nodes. Returns `None` if
-    /// no node covers the cursor.
+    /// Walks the reverse range from the cursor back to the
+    /// beginning and returns the first entry whose span encloses
+    /// the offset. The BTreeMap is keyed by `(source, start)`, so
+    /// reverse iteration visits decreasing `start` — the first hit
+    /// is the one with the start closest to the cursor, which by
+    /// construction has the tightest span. Output-sensitive:
+    /// typically O(1) entries, O(depth) for deeply nested scrutinees.
     pub fn smallest_enclosing(&self, source: SourceId, offset: u32) -> Option<HirNodeId> {
-        let mut best: Option<(u32, HirNodeId)> = None;
-        // BTreeMap's range iterator is forwards; walk from the
-        // lowest start key up to the cursor, keeping every entry
-        // whose `end > offset`. The last such entry has the tightest
-        // span because its start is closest to the cursor.
-        for (&(src, start), bucket) in self.entries.range(..=(source, offset)) {
+        for (&(src, start), bucket) in self.entries.range(..=(source, offset)).rev() {
             if src != source {
+                // Hit a different source — no further entries match.
+                break;
+            }
+            // Multiple nodes can share the same start (a binary and
+            // its left operand both begin at the same byte). Pick
+            // the tightest among the bucket — HIR spans always nest
+            // properly, so within one bucket "smallest end" is
+            // equivalent to "innermost".
+            if start > offset {
                 continue;
             }
+            let mut best: Option<(u32, HirNodeId)> = None;
             for entry in bucket {
-                if entry.end > offset && start <= offset {
-                    let span_len = entry.end - start;
+                if entry.end > offset {
                     match best {
-                        Some((best_len, _)) if best_len <= span_len => {}
-                        _ => best = Some((span_len, entry.node)),
+                        Some((best_end, _)) if best_end <= entry.end => {}
+                        _ => best = Some((entry.end, entry.node)),
                     }
                 }
             }
+            if let Some((_, node)) = best {
+                return Some(node);
+            }
         }
-        best.map(|(_, id)| id)
+        None
     }
 
     /// Number of recorded entries — useful for tests and metrics.
@@ -98,15 +109,15 @@ struct Collector {
 
 impl Collector {
     fn record(&mut self, span: Span, node: HirNodeId) {
-        if span.source.is_anonymous() {
+        if span.source().is_anonymous() {
             return;
         }
         self.entries
-            .entry((span.source, span.start))
+            .entry((span.source(), span.start()))
             .or_default()
             .push(SpanEntry {
                 node,
-                end: span.end,
+                end: span.end(),
             });
     }
 }
@@ -127,8 +138,11 @@ impl HirVisit for Collector {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_common::Span;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, FunctionId};
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType,
+    };
 
     fn sp(src: SourceId, a: u32, b: u32) -> Span {
         Span::with_source(src, a, b)
@@ -157,6 +171,7 @@ mod tests {
         let stmt = HirStmt::new(HirStmtKind::Return(Some(lit)), sp(src, 0, 8));
         let body = HirBlock::new(vec![stmt], sp(src, 0, 8));
         let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],
@@ -191,6 +206,7 @@ mod tests {
         let stmt = HirStmt::new(HirStmtKind::Return(Some(lit)), Span::new(0, 2));
         let body = HirBlock::new(vec![stmt], Span::new(0, 2));
         let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],

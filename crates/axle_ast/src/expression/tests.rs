@@ -2,7 +2,11 @@ use super::*;
 
 #[test]
 fn test_int_literal() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
     assert!(matches!(expr.kind, ExpressionKind::IntLiteral(42)));
     assert_eq!(expr.resolved_type, None);
 }
@@ -20,8 +24,16 @@ fn test_expression_with_type() {
 
 #[test]
 fn test_binary_operation() {
-    let left = Expression::new(ExpressionKind::IntLiteral(1), Span::new(0, 1), NodeId::new(0));
-    let right = Expression::new(ExpressionKind::IntLiteral(2), Span::new(4, 5), NodeId::new(0));
+    let left = Expression::new(
+        ExpressionKind::IntLiteral(1),
+        Span::new(0, 1),
+        NodeId::new(0),
+    );
+    let right = Expression::new(
+        ExpressionKind::IntLiteral(2),
+        Span::new(4, 5),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::Binary {
             left: Box::new(left),
@@ -42,7 +54,11 @@ fn test_binary_operation() {
 
 #[test]
 fn test_unary_operation() {
-    let operand = Expression::new(ExpressionKind::IntLiteral(5), Span::new(1, 2), NodeId::new(0));
+    let operand = Expression::new(
+        ExpressionKind::IntLiteral(5),
+        Span::new(1, 2),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::Unary {
             op: UnaryOp::Negate,
@@ -67,7 +83,11 @@ fn test_function_call() {
         Span::new(0, 3),
         NodeId::new(0),
     );
-    let arg = Expression::new(ExpressionKind::IntLiteral(42), Span::new(4, 6), NodeId::new(0));
+    let arg = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(4, 6),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::FunctionCall {
             callee: Box::new(callee),
@@ -120,8 +140,16 @@ fn test_field_access() {
 
 #[test]
 fn test_array_init() {
-    let elem1 = Expression::new(ExpressionKind::IntLiteral(1), Span::new(1, 2), NodeId::new(0));
-    let elem2 = Expression::new(ExpressionKind::IntLiteral(2), Span::new(4, 5), NodeId::new(0));
+    let elem1 = Expression::new(
+        ExpressionKind::IntLiteral(1),
+        Span::new(1, 2),
+        NodeId::new(0),
+    );
+    let elem2 = Expression::new(
+        ExpressionKind::IntLiteral(2),
+        Span::new(4, 5),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::ArrayInit(vec![elem1, elem2]),
         Span::new(0, 6),
@@ -132,9 +160,21 @@ fn test_array_init() {
 
 #[test]
 fn test_ternary() {
-    let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4), NodeId::new(0));
-    let then_expr = Expression::new(ExpressionKind::IntLiteral(1), Span::new(7, 8), NodeId::new(0));
-    let else_expr = Expression::new(ExpressionKind::IntLiteral(2), Span::new(11, 12), NodeId::new(0));
+    let cond = Expression::new(
+        ExpressionKind::BoolLiteral(true),
+        Span::new(0, 4),
+        NodeId::new(0),
+    );
+    let then_expr = Expression::new(
+        ExpressionKind::IntLiteral(1),
+        Span::new(7, 8),
+        NodeId::new(0),
+    );
+    let else_expr = Expression::new(
+        ExpressionKind::IntLiteral(2),
+        Span::new(11, 12),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::Ternary {
             condition: Box::new(cond),
@@ -154,6 +194,10 @@ fn test_spawn() {
         Span::new(6, 9),
         NodeId::new(0),
     );
-    let expr = Expression::new(ExpressionKind::Spawn(Box::new(inner)), Span::new(0, 9), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::Spawn(Box::new(inner)),
+        Span::new(0, 9),
+        NodeId::new(0),
+    );
     assert!(matches!(expr.kind, ExpressionKind::Spawn(_)));
 }

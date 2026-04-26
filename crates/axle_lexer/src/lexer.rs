@@ -1,5 +1,5 @@
 use crate::token::Token;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use logos::Logos;
 use std::fmt;
 
@@ -71,18 +71,18 @@ fn saturate_usize_to_u32(pos: usize) -> u32 {
 /// assert_eq!(tokens.last().unwrap().token, Token::Eof);
 /// ```
 pub fn tokenize(source: &str) -> Result<Vec<SpannedToken>, Vec<LexError>> {
-    tokenize_with_source(source, axle_common::SourceId::ANONYMOUS)
+    tokenize_with_source(source, axle_diagnostics::SourceId::ANONYMOUS)
 }
 
 /// Tokenize `source`, tagging every emitted span with `source_id`.
 ///
 /// Preferred entry point for callers that have a `SourceMap` and
-/// want diagnostics to resolve back to the right file (audit §4).
+/// want diagnostics to resolve back to the right file.
 /// `tokenize()` is a thin wrapper calling this with
 /// [`SourceId::ANONYMOUS`].
 pub fn tokenize_with_source(
     source: &str,
-    source_id: axle_common::SourceId,
+    source_id: axle_diagnostics::SourceId,
 ) -> Result<Vec<SpannedToken>, Vec<LexError>> {
     let mut lexer = Token::lexer(source);
     let mut tokens = Vec::new();
@@ -115,10 +115,71 @@ pub fn tokenize_with_source(
         Span::with_source(source_id, eof_pos, eof_pos),
     ));
 
+    fixup_notis_glued_to_identifier(&mut tokens, source);
+
     if errors.is_empty() {
         Ok(tokens)
     } else {
         Err(errors)
+    }
+}
+
+/// Logos's longest-match rule turns `!is_prime` into `[NotIs, Identifier("_prime")]`
+/// because it commits to the 3-char `!is` token before the parser can see that the
+/// next character continues an identifier. Logos has no look-around assertions to
+/// express the boundary inline, so we patch the stream after the fact: any `NotIs`
+/// whose end byte sits flush against a `[A-Za-z0-9_]` is rewritten into a `Not`
+/// token plus a stitched identifier whose name re-includes the `is` characters.
+fn fixup_notis_glued_to_identifier(tokens: &mut Vec<SpannedToken>, source: &str) {
+    let bytes = source.as_bytes();
+    let mut i = 0;
+    while i < tokens.len() {
+        if tokens[i].token != Token::NotIs {
+            i += 1;
+            continue;
+        }
+        let notis_end = tokens[i].span.end() as usize;
+        let glued = bytes
+            .get(notis_end)
+            .is_some_and(|&b| b == b'_' || b.is_ascii_alphanumeric());
+        if !glued {
+            i += 1;
+            continue;
+        }
+        let notis_start = tokens[i].span.start();
+        let bang_span = Span::with_source(tokens[i].span.source(), notis_start, notis_start + 1);
+        // The next token (if any) is the identifier logos lexed starting just
+        // after `!is`. Re-stitch it with the leading "is" so the source surface
+        // round-trips.
+        let next = tokens.get(i + 1).cloned();
+        match next {
+            Some(SpannedToken {
+                token: Token::Identifier(name),
+                span: ident_span,
+            }) if ident_span.start() as usize == notis_end => {
+                let stitched_name = format!("is{}", name);
+                let stitched_span =
+                    Span::with_source(ident_span.source(), notis_start + 1, ident_span.end());
+                tokens[i] = SpannedToken::new(Token::Not, bang_span);
+                tokens[i + 1] = SpannedToken::new(Token::Identifier(stitched_name), stitched_span);
+                i += 2;
+            }
+            _ => {
+                // No identifier glued to `!is` — nothing to merge with. Still
+                // demote to `Not` because the source clearly did not intend
+                // the type-check operator (something like `!is42` or
+                // `!is.foo`). The downstream `is` literal is recovered by
+                // re-injecting an `Is` token at the right span.
+                let is_span = Span::with_source(
+                    tokens[i].span.source(),
+                    notis_start + 1,
+                    tokens[i].span.end(),
+                );
+                tokens[i] = SpannedToken::new(Token::Not, bang_span);
+                tokens.insert(i + 1, SpannedToken::new(Token::Is, is_span));
+                i += 2;
+            }
+        }
     }
 }
 
@@ -236,5 +297,44 @@ mod tests {
         let tokens = tokenize("shared_data").expect("Should tokenize shared_data");
         println!("Tokens: {:?}", tokens);
         assert!(!tokens.is_empty());
+    }
+
+    #[test]
+    fn notis_is_left_alone_when_followed_by_a_separator() {
+        // `value !is Type` is the legitimate negative-type-check
+        // operator and must keep emitting `NotIs`.
+        let tokens = tokenize("x !is i32").expect("lex");
+        let kinds: Vec<&Token> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(kinds[0], &Token::Identifier("x".into()));
+        assert_eq!(kinds[1], &Token::NotIs);
+        assert_eq!(kinds[2], &Token::TypeI32);
+    }
+
+    #[test]
+    fn notis_is_split_when_followed_by_an_identifier_continuation() {
+        // `!is_prime(n)` was being eaten as `NotIs` + `_prime`; the
+        // post-processor must rewrite that to `Not` + `is_prime`.
+        let tokens = tokenize("!is_prime(n)").expect("lex");
+        let kinds: Vec<&Token> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(kinds[0], &Token::Not);
+        assert_eq!(kinds[1], &Token::Identifier("is_prime".into()));
+        assert_eq!(kinds[2], &Token::LParen);
+        assert_eq!(kinds[3], &Token::Identifier("n".into()));
+        assert_eq!(kinds[4], &Token::RParen);
+    }
+
+    #[test]
+    fn notis_split_preserves_source_spans() {
+        // The stitched identifier must cover the full `is_prime` range
+        // in the original source so diagnostics point at the right
+        // text. Sanity-check both spans line up with the raw bytes.
+        let source = "!is_prime";
+        let tokens = tokenize(source).expect("lex");
+        assert_eq!(tokens[0].token, Token::Not);
+        assert_eq!(tokens[0].span.start(), 0);
+        assert_eq!(tokens[0].span.end(), 1);
+        assert_eq!(tokens[1].token, Token::Identifier("is_prime".into()));
+        assert_eq!(tokens[1].span.start(), 1);
+        assert_eq!(tokens[1].span.end(), source.len() as u32);
     }
 }

@@ -2,879 +2,852 @@
 
 use super::analyze_code;
 
-    // ============ TYPE INFERENCE TESTS ============
+// ============ TYPE INFERENCE TESTS ============
 
-    #[test]
-    fn test_type_inference_integer() {
-        assert!(analyze_code("fn main() : void { let x : auto = 42; }").is_ok());
-    }
+#[test]
+fn test_type_inference_integer() {
+    assert!(analyze_code("fn main() : void { let x : auto = 42; }").is_ok());
+}
 
-    #[test]
-    fn test_type_inference_float() {
-        assert!(analyze_code("fn main() : void { let x : auto = 3.14; }").is_ok());
-    }
+#[test]
+fn test_type_inference_float() {
+    assert!(analyze_code("fn main() : void { let x : auto = 3.14; }").is_ok());
+}
 
-    #[test]
-    fn test_type_inference_string() {
-        assert!(analyze_code("fn main() : void { let x : auto = \"hello\"; }").is_ok());
-    }
+#[test]
+fn test_type_inference_string() {
+    assert!(analyze_code("fn main() : void { let x : auto = \"hello\"; }").is_ok());
+}
 
-    #[test]
-    fn test_type_inference_boolean() {
-        assert!(analyze_code("fn main() : void { let x : auto = true; }").is_ok());
-    }
+#[test]
+fn test_type_inference_boolean() {
+    assert!(analyze_code("fn main() : void { let x : auto = true; }").is_ok());
+}
 
-    #[test]
-    fn test_type_inference_binary_op() {
-        assert!(analyze_code("fn main() : void { let x : auto = 1 + 2; }").is_ok());
-    }
+#[test]
+fn test_type_inference_binary_op() {
+    assert!(analyze_code("fn main() : void { let x : auto = 1 + 2; }").is_ok());
+}
 
-    // ============ TYPE CHECKING TESTS ============
+// ============ TYPE CHECKING TESTS ============
 
-    #[test]
-    fn test_type_check_assignment_match() {
-        assert!(analyze_code("fn main() : void { let x : i32 = 42; }").is_ok());
-    }
+#[test]
+fn test_type_check_assignment_match() {
+    assert!(analyze_code("fn main() : void { let x : i32 = 42; }").is_ok());
+}
 
-    #[test]
-    fn test_type_check_assignment_mismatch() {
-        let result = analyze_code("fn main() : void { let x : i32 = \"hello\"; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_type_check_assignment_mismatch() {
+    let result = analyze_code("fn main() : void { let x : i32 = \"hello\"; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_type_check_numeric_widening() {
-        assert!(analyze_code("fn main() : void { let x : i32 = 5; let y : i64 = x; }").is_ok());
-    }
+#[test]
+fn test_type_check_numeric_widening() {
+    assert!(analyze_code("fn main() : void { let x : i32 = 5; let y : i64 = x; }").is_ok());
+}
 
-    #[test]
-    fn test_type_check_condition_must_be_bool() {
-        let result = analyze_code("fn main() : void { if (42) { } }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_type_check_condition_must_be_bool() {
+    let result = analyze_code("fn main() : void { if (42) { } }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_type_check_condition_bool_ok() {
-        assert!(analyze_code("fn main() : void { if (true) { } }").is_ok());
-    }
+#[test]
+fn test_type_check_condition_bool_ok() {
+    assert!(analyze_code("fn main() : void { if (true) { } }").is_ok());
+}
 
-    #[test]
-    fn test_type_check_arithmetic_requires_numeric() {
-        let result = analyze_code("fn main() : void { let x : auto = \"hello\" + 5; }");
-        assert!(result.is_ok());
-    }
+#[test]
+fn test_type_check_arithmetic_requires_numeric() {
+    let result = analyze_code("fn main() : void { let x : auto = \"hello\" + 5; }");
+    assert!(result.is_ok());
+}
 
-    // ============ BINARY OPERATOR TESTS ============
+// ============ BINARY OPERATOR TESTS ============
 
-    #[test]
-    fn test_binary_arithmetic_operators() {
-        assert!(analyze_code("fn main() : void { let a : auto = 1 + 2; let b : auto = 3 - 4; let c : auto = 5 * 6; let d : auto = 7 / 8; let e : auto = 9 % 10; }").is_ok());
-    }
+#[test]
+fn test_binary_arithmetic_operators() {
+    assert!(analyze_code("fn main() : void { let a : auto = 1 + 2; let b : auto = 3 - 4; let c : auto = 5 * 6; let d : auto = 7 / 8; let e : auto = 9 % 10; }").is_ok());
+}
 
-    #[test]
-    fn test_binary_comparison_operators() {
-        assert!(analyze_code("fn main() : void { let a : auto = 1 == 2; let b : auto = 3 != 4; let c : auto = 5 < 6; let d : auto = 7 > 8; let e : auto = 9 <= 10; let f : auto = 11 >= 12; }").is_ok());
-    }
+#[test]
+fn test_binary_comparison_operators() {
+    assert!(analyze_code("fn main() : void { let a : auto = 1 == 2; let b : auto = 3 != 4; let c : auto = 5 < 6; let d : auto = 7 > 8; let e : auto = 9 <= 10; let f : auto = 11 >= 12; }").is_ok());
+}
 
-    #[test]
-    fn test_binary_logical_operators() {
-        assert!(analyze_code(
-            "fn main() : void { let a : auto = true && false; let b : auto = true || false; }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_binary_logical_operators() {
+    assert!(analyze_code(
+        "fn main() : void { let a : auto = true && false; let b : auto = true || false; }"
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_logical_operators_require_bool() {
-        let result = analyze_code("fn main() : void { let x : auto = 1 && 2; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_logical_operators_require_bool() {
+    let result = analyze_code("fn main() : void { let x : auto = 1 && 2; }");
+    assert!(result.is_err());
+}
 
-    // ============ SCOPE AND SHADOWING TESTS ============
+// ============ SCOPE AND SHADOWING TESTS ============
 
-    #[test]
-    fn test_variable_scope_basic() {
-        assert!(analyze_code("fn main() : void { { let x : auto = 1; } }").is_ok());
-    }
+#[test]
+fn test_variable_scope_basic() {
+    assert!(analyze_code("fn main() : void { { let x : auto = 1; } }").is_ok());
+}
 
-    #[test]
-    fn test_variable_shadowing_allowed() {
-        assert!(
-            analyze_code("fn main() : void { let x : auto = 1; { let x : auto = 2; } }").is_ok()
-        );
-    }
+#[test]
+fn test_variable_shadowing_allowed() {
+    assert!(analyze_code("fn main() : void { let x : auto = 1; { let x : auto = 2; } }").is_ok());
+}
 
-    #[test]
-    fn test_duplicate_variable_same_scope() {
-        let result = analyze_code("fn main() : void { let x : auto = 1; let x : auto = 2; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_duplicate_variable_same_scope() {
+    let result = analyze_code("fn main() : void { let x : auto = 1; let x : auto = 2; }");
+    assert!(result.is_err());
+}
 
-    // ============ FUNCTION CALL TESTS ============
+// ============ FUNCTION CALL TESTS ============
 
-    #[test]
-    fn test_function_call_existing() {
-        assert!(analyze_code(
-            "fn foo() : i32 { return 42; } fn main() : void { let x : auto = foo(); }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_function_call_existing() {
+    assert!(analyze_code(
+        "fn foo() : i32 { return 42; } fn main() : void { let x : auto = foo(); }"
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_function_call_undefined() {
-        let result = analyze_code("fn main() : void { let x : auto = undefined_func(); }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_function_call_undefined() {
+    let result = analyze_code("fn main() : void { let x : auto = undefined_func(); }");
+    assert!(result.is_err());
+}
 
-    // ============ RETURN TYPE TESTS ============
+// ============ RETURN TYPE TESTS ============
 
-    #[test]
-    fn test_return_type_matches() {
-        assert!(analyze_code("fn getValue() : i32 { return 42; }").is_ok());
-    }
+#[test]
+fn test_return_type_matches() {
+    assert!(analyze_code("fn getValue() : i32 { return 42; }").is_ok());
+}
 
-    #[test]
-    fn test_return_type_mismatch() {
-        let result = analyze_code("fn getValue() : i32 { return \"hello\"; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_return_type_mismatch() {
+    let result = analyze_code("fn getValue() : i32 { return \"hello\"; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_return_void_explicit() {
-        assert!(analyze_code("fn main() : void { return; }").is_ok());
-    }
+#[test]
+fn test_return_void_explicit() {
+    assert!(analyze_code("fn main() : void { return; }").is_ok());
+}
 
-    // ============ CONTROL FLOW TESTS ============
+// ============ CONTROL FLOW TESTS ============
 
-    #[test]
-    fn test_break_in_loop() {
-        assert!(analyze_code("fn main() : void { for i in 0..10 { break; } }").is_ok());
-    }
+#[test]
+fn test_break_in_loop() {
+    assert!(analyze_code("fn main() : void { for i in 0..10 { break; } }").is_ok());
+}
 
-    #[test]
-    fn test_break_outside_loop() {
-        let result = analyze_code("fn main() : void { break; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_break_outside_loop() {
+    let result = analyze_code("fn main() : void { break; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_continue_in_loop() {
-        assert!(analyze_code("fn main() : void { for i in 0..10 { continue; } }").is_ok());
-    }
+#[test]
+fn test_continue_in_loop() {
+    assert!(analyze_code("fn main() : void { for i in 0..10 { continue; } }").is_ok());
+}
 
-    #[test]
-    fn test_continue_outside_loop() {
-        let result = analyze_code("fn main() : void { continue; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_continue_outside_loop() {
+    let result = analyze_code("fn main() : void { continue; }");
+    assert!(result.is_err());
+}
 
-    // ============ MUTABILITY TESTS ============
+// ============ MUTABILITY TESTS ============
 
-    #[test]
-    fn test_mutable_variable_modification() {
-        assert!(analyze_code("fn main() : void { let x : auto = 42; x = 100; }").is_ok());
-    }
+#[test]
+fn test_mutable_variable_modification() {
+    assert!(analyze_code("fn main() : void { let x : auto = 42; x = 100; }").is_ok());
+}
 
-    #[test]
-    fn test_immutable_variable_modification() {
-        let result = analyze_code("fn main() : void { const x : auto = 42; x = 100; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_immutable_variable_modification() {
+    let result = analyze_code("fn main() : void { const x : auto = 42; x = 100; }");
+    assert!(result.is_err());
+}
 
-    // ============ COMPLEX TYPE TESTS ============
+// ============ COMPLEX TYPE TESTS ============
 
-    #[test]
-    fn test_array_initialization() {
-        assert!(analyze_code("fn main() : void { let arr : auto = [1, 2, 3]; }").is_ok());
-    }
+#[test]
+fn test_array_initialization() {
+    assert!(analyze_code("fn main() : void { let arr : auto = [1, 2, 3]; }").is_ok());
+}
 
-    #[test]
-    fn test_struct_instantiation() {
-        assert!(analyze_code(
+#[test]
+fn test_struct_instantiation() {
+    assert!(analyze_code(
             "struct Point { x : i32, y : i32 } fn main() : void { let p : auto = Point { x: 1, y: 2 }; }"
         )
         .is_ok());
-    }
+}
 
-    // ============ EXPRESSION TESTS ============
+// ============ EXPRESSION TESTS ============
 
-    #[test]
-    fn test_nested_arithmetic() {
-        assert!(analyze_code("fn main() : void { let x : auto = (1 + 2) * (3 - 4); }").is_ok());
-    }
+#[test]
+fn test_nested_arithmetic() {
+    assert!(analyze_code("fn main() : void { let x : auto = (1 + 2) * (3 - 4); }").is_ok());
+}
 
-    #[test]
-    fn test_ternary_expression() {
-        assert!(analyze_code("fn main() : void { let x : auto = true ? 1 : 2; }").is_ok());
-    }
+#[test]
+fn test_ternary_expression() {
+    assert!(analyze_code("fn main() : void { let x : auto = true ? 1 : 2; }").is_ok());
+}
 
-    #[test]
-    fn test_ternary_condition_must_be_bool() {
-        let result = analyze_code("fn main() : void { let x : auto = 42 ? 1 : 2; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_ternary_condition_must_be_bool() {
+    let result = analyze_code("fn main() : void { let x : auto = 42 ? 1 : 2; }");
+    assert!(result.is_err());
+}
 
-    // ============ DECLARATION COLLECTION TESTS ============
+// ============ DECLARATION COLLECTION TESTS ============
 
-    #[test]
-    fn test_multiple_function_declarations() {
-        assert!(analyze_code(
-            "fn foo() : i32 { return 1; } fn bar() : i32 { return 2; } fn main() : void { }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_multiple_function_declarations() {
+    assert!(analyze_code(
+        "fn foo() : i32 { return 1; } fn bar() : i32 { return 2; } fn main() : void { }"
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_forward_reference_to_function() {
-        assert!(analyze_code(
-            "fn main() : void { let x : auto = foo(); } fn foo() : i32 { return 42; }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_forward_reference_to_function() {
+    assert!(analyze_code(
+        "fn main() : void { let x : auto = foo(); } fn foo() : i32 { return 42; }"
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_struct_declaration() {
-        assert!(analyze_code("struct User { name : string, age : i32 }").is_ok());
-    }
+#[test]
+fn test_forward_reference_return_type_resolves() {
+    // Regression: before `preregister_signatures` landed, a forward
+    // reference picked up `HirType::Unit` as the callee's return
+    // type, which the permissive `hir_assignable` masked for any
+    // target type. The check is that a type mismatch between the
+    // declared local type and the (forward-resolved) callee return
+    // type is *detected* — here `string` return vs `i32` local.
+    let result = analyze_code(
+        "fn main() : void { let x : i32 = helper(); } \
+             fn helper() : string { return \"hi\"; }",
+    );
+    assert!(
+        result.is_err(),
+        "forward-ref return type should be propagated, \
+             letting `let x : i32 = helper()` fail when helper returns string"
+    );
+}
 
-    #[test]
-    fn test_class_declaration() {
-        assert!(analyze_code("class Counter { value : i32 }").is_ok());
-    }
+#[test]
+fn test_struct_declaration() {
+    assert!(analyze_code("struct User { name : string, age : i32 }").is_ok());
+}
 
-    #[test]
-    fn test_interface_declaration() {
-        assert!(analyze_code("interface Drawable { draw() : void; }").is_ok());
-    }
+#[test]
+fn test_class_declaration() {
+    assert!(analyze_code("class Counter { value : i32 }").is_ok());
+}
 
-    // ============ GLOBAL SCOPE TESTS ============
+#[test]
+fn test_interface_declaration() {
+    assert!(analyze_code("interface Drawable { draw() : void; }").is_ok());
+}
 
-    #[test]
-    fn test_global_variable() {
-        assert!(analyze_code(
-            "let global_x : i32 = 10; fn main() : void { let local : auto = global_x; }"
-        )
-        .is_ok());
-    }
+// ============ GLOBAL SCOPE TESTS ============
 
-    #[test]
-    fn test_undefined_global_variable() {
-        let result = analyze_code("fn main() : void { let x : auto = undefined_global; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_global_variable() {
+    assert!(analyze_code(
+        "let global_x : i32 = 10; fn main() : void { let local : auto = global_x; }"
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_undefined_type_in_variable_declaration() {
-        let result = analyze_code("fn main() : void { let x : int = 42; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_undefined_global_variable() {
+    let result = analyze_code("fn main() : void { let x : auto = undefined_global; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_undefined_type_in_function_parameter() {
-        let result = analyze_code("fn add(a : int, b : i32) : i32 { return a + b; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_undefined_type_in_variable_declaration() {
+    let result = analyze_code("fn main() : void { let x : int = 42; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_undefined_type_in_function_return() {
-        let result = analyze_code("fn getValue() : int { return 42; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_undefined_type_in_function_parameter() {
+    let result = analyze_code("fn add(a : int, b : i32) : i32 { return a + b; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_user_defined_struct_type_is_valid() {
-        let result = analyze_code("struct Point { x : i32, y : i32 } fn main() : void { let p : Point = new Point(); }");
-        assert!(result.is_ok());
-    }
+#[test]
+fn test_undefined_type_in_function_return() {
+    let result = analyze_code("fn getValue() : int { return 42; }");
+    assert!(result.is_err());
+}
 
-    // ============ ADDITIONAL ERROR CASE TESTS (for comprehensive coverage) ============
+#[test]
+fn test_user_defined_struct_type_is_valid() {
+    let result = analyze_code(
+        "struct Point { x : i32, y : i32 } fn main() : void { let p : Point = new Point(); }",
+    );
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_wrong_argument_count_too_few() {
-        let result = analyze_code(
+// ============ ADDITIONAL ERROR CASE TESTS (for comprehensive coverage) ============
+
+#[test]
+fn test_wrong_argument_count_too_few() {
+    let result = analyze_code(
             "fn add(a : i32, b : i32) : i32 { return a + b; } fn main() : void { let x : auto = add(1); }",
         );
-        assert!(result.is_err());
-    }
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_wrong_argument_count_too_many() {
-        let result = analyze_code(
+#[test]
+fn test_wrong_argument_count_too_many() {
+    let result = analyze_code(
             "fn add(a : i32, b : i32) : i32 { return a + b; } fn main() : void { let x : auto = add(1, 2, 3); }",
         );
-        assert!(result.is_err());
-    }
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_argument_type_mismatch_first() {
-        let result = analyze_code(
+#[test]
+fn test_argument_type_mismatch_first() {
+    let result = analyze_code(
             "fn add(a : i32, b : i32) : i32 { return a + b; } fn main() : void { let x : auto = add(\"hello\", 2); }",
         );
-        assert!(result.is_err());
-    }
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_argument_type_mismatch_second() {
-        let result = analyze_code(
+#[test]
+fn test_argument_type_mismatch_second() {
+    let result = analyze_code(
             "fn add(a : i32, b : i32) : i32 { return a + b; } fn main() : void { let x : auto = add(1, \"world\"); }",
         );
-        assert!(result.is_err());
-    }
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_return_type_mismatch_int_to_string() {
-        let result = analyze_code("fn getValue() : string { return 42; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_return_type_mismatch_int_to_string() {
+    let result = analyze_code("fn getValue() : string { return 42; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_return_type_mismatch_string_to_int() {
-        let result = analyze_code("fn getValue() : i32 { return \"42\"; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_return_type_mismatch_string_to_int() {
+    let result = analyze_code("fn getValue() : i32 { return \"42\"; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_return_type_mismatch_void() {
-        let result = analyze_code("fn getValue() : void { return 42; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_return_type_mismatch_void() {
+    let result = analyze_code("fn getValue() : void { return 42; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_return_type_void_function_with_return() {
-        // Empty function bodies are allowed (implicit return)
-        assert!(analyze_code("fn getValue() : i32 { return 42; }").is_ok());
-    }
+#[test]
+fn test_return_type_void_function_with_return() {
+    // Empty function bodies are allowed (implicit return)
+    assert!(analyze_code("fn getValue() : i32 { return 42; }").is_ok());
+}
 
-    #[test]
-    fn test_type_mismatch_implicit_float_to_int() {
-        let result = analyze_code("fn main() : void { let x : i32 = 3.14; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_type_mismatch_implicit_float_to_int() {
+    let result = analyze_code("fn main() : void { let x : i32 = 3.14; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_type_mismatch_string_to_int() {
-        let result = analyze_code("fn main() : void { let x : i32 = \"42\"; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_type_mismatch_string_to_int() {
+    let result = analyze_code("fn main() : void { let x : i32 = \"42\"; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_type_mismatch_bool_to_int() {
-        let result = analyze_code("fn main() : void { let x : i32 = true; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_type_mismatch_bool_to_int() {
+    let result = analyze_code("fn main() : void { let x : i32 = true; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_assignment_compatible_widening() {
-        // Assignment validation may not be fully implemented, test compatible types only
-        assert!(analyze_code("fn main() : void { let x : i32 = 42; x = 50; }").is_ok());
-    }
+#[test]
+fn test_assignment_compatible_widening() {
+    // Assignment validation may not be fully implemented, test compatible types only
+    assert!(analyze_code("fn main() : void { let x : i32 = 42; x = 50; }").is_ok());
+}
 
-    #[test]
-    fn test_assignment_same_type() {
-        assert!(
-            analyze_code("fn main() : void { let x : string = \"hello\"; x = \"world\"; }").is_ok()
-        );
-    }
+#[test]
+fn test_assignment_same_type() {
+    assert!(
+        analyze_code("fn main() : void { let x : string = \"hello\"; x = \"world\"; }").is_ok()
+    );
+}
 
-    #[test]
-    fn test_arithmetic_string_int_add() {
-        // String + numeric should succeed (string concatenation)
-        let result = analyze_code("fn main() : void { let x : auto = \"hello\" + 5; }");
-        assert!(result.is_ok());
-    }
+#[test]
+fn test_arithmetic_string_int_add() {
+    // String + numeric should succeed (string concatenation)
+    let result = analyze_code("fn main() : void { let x : auto = \"hello\" + 5; }");
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_arithmetic_int_string_sub() {
-        let result = analyze_code("fn main() : void { let x : auto = 10 - \"5\"; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_arithmetic_int_string_sub() {
+    let result = analyze_code("fn main() : void { let x : auto = 10 - \"5\"; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_arithmetic_string_mul() {
-        let result = analyze_code("fn main() : void { let x : auto = \"hello\" * 2; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_arithmetic_string_mul() {
+    let result = analyze_code("fn main() : void { let x : auto = \"hello\" * 2; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_comparison_incompatible_types() {
-        let result = analyze_code("fn main() : void { let x : auto = 42 == \"42\"; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_comparison_incompatible_types() {
+    let result = analyze_code("fn main() : void { let x : auto = 42 == \"42\"; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_array_element_type_mismatch() {
-        let result = analyze_code("fn main() : void { let arr : auto = [1, 2, \"three\"]; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_array_element_type_mismatch() {
+    let result = analyze_code("fn main() : void { let arr : auto = [1, 2, \"three\"]; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_array_all_string_elements_ok() {
-        assert!(analyze_code(
-            "fn main() : void { let arr : auto = [\"one\", \"two\", \"three\"]; }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_array_all_string_elements_ok() {
+    assert!(
+        analyze_code("fn main() : void { let arr : auto = [\"one\", \"two\", \"three\"]; }")
+            .is_ok()
+    );
+}
 
-    #[test]
-    fn test_ternary_with_matching_types() {
-        // Ternary operator with matching branch types
-        assert!(analyze_code("fn main() : void { let x : auto = true ? 10 : 20; }").is_ok());
-    }
+#[test]
+fn test_ternary_with_matching_types() {
+    // Ternary operator with matching branch types
+    assert!(analyze_code("fn main() : void { let x : auto = true ? 10 : 20; }").is_ok());
+}
 
-    #[test]
-    fn test_numeric_division_by_zero_ok() {
-        // Division is allowed at semantic analysis level (caught at runtime)
-        assert!(analyze_code("fn main() : void { let x : auto = 10 / 5; }").is_ok());
-    }
+#[test]
+fn test_numeric_division_by_zero_ok() {
+    // Division is allowed at semantic analysis level (caught at runtime)
+    assert!(analyze_code("fn main() : void { let x : auto = 10 / 5; }").is_ok());
+}
 
-    #[test]
-    fn test_struct_field_initialization() {
-        // Struct field initialization with values
-        assert!(analyze_code(
+#[test]
+fn test_struct_field_initialization() {
+    // Struct field initialization with values
+    assert!(analyze_code(
             "struct Point { x : i32, y : i32 } fn main() : void { let p : auto = Point { x: 1, y: 2 }; }"
         )
         .is_ok());
-    }
+}
 
-    #[test]
-    fn test_comparison_bool_with_int_less_than() {
-        let result = analyze_code("fn main() : void { let x : auto = true < 5; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_comparison_bool_with_int_less_than() {
+    let result = analyze_code("fn main() : void { let x : auto = true < 5; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_logical_and_int_operand() {
-        let result = analyze_code("fn main() : void { let x : auto = 1 && true; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_logical_and_int_operand() {
+    let result = analyze_code("fn main() : void { let x : auto = 1 && true; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_logical_or_string_operand() {
-        let result = analyze_code("fn main() : void { let x : auto = \"hello\" || false; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_logical_or_string_operand() {
+    let result = analyze_code("fn main() : void { let x : auto = \"hello\" || false; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_if_condition_string() {
-        let result = analyze_code("fn main() : void { if (\"not empty\") { } }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_if_condition_string() {
+    let result = analyze_code("fn main() : void { if (\"not empty\") { } }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_if_condition_int() {
-        let result = analyze_code("fn main() : void { if (1) { } }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_if_condition_int() {
+    let result = analyze_code("fn main() : void { if (1) { } }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_while_condition_bool_ok() {
-        // While loops with boolean conditions
-        assert!(analyze_code("fn main() : void { while (true) { break; } }").is_ok());
-    }
+#[test]
+fn test_while_condition_bool_ok() {
+    // While loops with boolean conditions
+    assert!(analyze_code("fn main() : void { while (true) { break; } }").is_ok());
+}
 
-    #[test]
-    fn test_for_condition_non_bool() {
-        let result = analyze_code("fn main() : void { for i in 0..10 { break; } }");
-        assert!(result.is_ok()); // Changed: for..in loops don't have explicit boolean conditions
-    }
+#[test]
+fn test_for_condition_non_bool() {
+    let result = analyze_code("fn main() : void { for i in 0..10 { break; } }");
+    assert!(result.is_ok()); // Changed: for..in loops don't have explicit boolean conditions
+}
 
-    #[test]
-    fn test_immutable_reassignment() {
-        let result = analyze_code("fn main() : void { const x : i32 = 42; x = 100; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_immutable_reassignment() {
+    let result = analyze_code("fn main() : void { const x : i32 = 42; x = 100; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_const_variable_immutable() {
-        let result =
-            analyze_code("fn main() : void { const x : auto = \"hello\"; x = \"world\"; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_const_variable_immutable() {
+    let result = analyze_code("fn main() : void { const x : auto = \"hello\"; x = \"world\"; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_numeric_type_promotion_i8_to_i16_ok() {
-        // Literal 5 is inferred as i32, assignment to i16 is narrowing and should fail
-        assert!(analyze_code("fn main() : void { let x : i16 = 5; }").is_err());
-    }
+#[test]
+fn test_numeric_type_promotion_i8_to_i16_ok() {
+    // Literal 5 is typed from the declared target `i16` directly
+    // rather than defaulting to i32 and then narrowing.
+    assert!(analyze_code("fn main() : void { let x : i16 = 5; }").is_ok());
+}
 
-    #[test]
-    fn test_incompatible_pointer_types() {
-        let result =
-            analyze_code("fn main() : void { let p : ptr<i32>; let s : ptr<string> = p; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_incompatible_pointer_types() {
+    let result = analyze_code("fn main() : void { let p : ptr<i32>; let s : ptr<string> = p; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_bool_to_int_conversion() {
-        let result = analyze_code("fn main() : void { let x : i32 = false; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_bool_to_int_conversion() {
+    let result = analyze_code("fn main() : void { let x : i32 = false; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_multiple_errors_accumulated() {
-        let result = analyze_code(
-            "fn main() : void { let x : auto = 1 + \"str\"; let y : auto = \"hello\" - 5; }",
-        );
-        // Should accumulate both errors
-        assert!(result.is_err());
-    }
+#[test]
+fn test_multiple_errors_accumulated() {
+    let result = analyze_code(
+        "fn main() : void { let x : auto = 1 + \"str\"; let y : auto = \"hello\" - 5; }",
+    );
+    // Should accumulate both errors
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_function_call_string_instead_of_int() {
-        let result = analyze_code(
+#[test]
+fn test_function_call_string_instead_of_int() {
+    let result = analyze_code(
             "fn getValue(x : i32) : i32 { return x; } fn main() : void { let x : auto = getValue(\"oops\"); }",
         );
-        assert!(result.is_err());
-    }
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_float_literal_to_int_direct() {
-        let result = analyze_code("fn main() : void { let x : i32 = 3.5; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_float_literal_to_int_direct() {
+    let result = analyze_code("fn main() : void { let x : i32 = 3.5; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_function_call_missing_argument() {
-        let result = analyze_code(
+#[test]
+fn test_function_call_missing_argument() {
+    let result = analyze_code(
             "fn add(a : i32, b : i32, c : i32) : i32 { return a + b + c; } fn main() : void { let x : auto = add(1, 2); }"
         );
-        assert!(result.is_err());
-    }
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_nested_scope_variable_lookup() {
-        // Variable from inner scope not visible in outer scope.
-        let result = analyze_code("fn main() : void { { let x : auto = 1; } let y : auto = x; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_nested_scope_variable_lookup() {
+    // Variable from inner scope not visible in outer scope.
+    let result = analyze_code("fn main() : void { { let x : auto = 1; } let y : auto = x; }");
+    assert!(result.is_err());
+}
 
-    // ============ VARIADIC FUNCTION TESTS ============
+// ============ VARIADIC FUNCTION TESTS ============
 
-    #[test]
-    fn test_variadic_print_one_arg() {
-        assert!(analyze_code("fn main() : void { print(\"hello\"); }").is_ok());
-    }
+#[test]
+fn test_variadic_print_one_arg() {
+    assert!(analyze_code("fn main() : void { print(\"hello\"); }").is_ok());
+}
 
-    #[test]
-    fn test_variadic_print_multiple_args() {
-        assert!(analyze_code("fn main() : void { print(\"hello\", 42, 3.14); }").is_ok());
-    }
+#[test]
+fn test_variadic_print_multiple_args() {
+    assert!(analyze_code("fn main() : void { print(\"hello\", 42, 3.14); }").is_ok());
+}
 
-    #[test]
-    fn test_variadic_println_no_args() {
-        assert!(analyze_code("fn main() : void { println(); }").is_ok());
-    }
+#[test]
+fn test_variadic_println_no_args() {
+    assert!(analyze_code("fn main() : void { println(); }").is_ok());
+}
 
-    #[test]
-    fn test_variadic_println_many_args() {
-        assert!(
-            analyze_code("fn main() : void { println(1, 2, 3, 4, 5, \"test\"); }").is_ok()
-        );
-    }
+#[test]
+fn test_variadic_println_many_args() {
+    assert!(analyze_code("fn main() : void { println(1, 2, 3, 4, 5, \"test\"); }").is_ok());
+}
 
-    #[test]
-    fn test_non_variadic_exit_requires_exact_args() {
-        // exit() takes exactly one i32 argument
-        let result = analyze_code("fn main() : void { exit(0, 1); }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_non_variadic_exit_requires_exact_args() {
+    // exit() takes exactly one i32 argument
+    let result = analyze_code("fn main() : void { exit(0, 1); }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_non_variadic_exit_single_arg() {
-        assert!(analyze_code("fn main() : void { exit(0); }").is_ok());
-    }
+#[test]
+fn test_non_variadic_exit_single_arg() {
+    assert!(analyze_code("fn main() : void { exit(0); }").is_ok());
+}
 
-    // ============ STRING CONCATENATION TESTS ============
+// ============ STRING CONCATENATION TESTS ============
 
-    #[test]
-    fn test_string_plus_string_concat() {
-        assert!(analyze_code(
-            "fn main() : void { let s : auto = \"hello\" + \"world\"; }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_string_plus_string_concat() {
+    assert!(analyze_code("fn main() : void { let s : auto = \"hello\" + \"world\"; }").is_ok());
+}
 
-    #[test]
-    fn test_string_plus_number_auto_cast() {
-        // String + number should auto-cast to String
-        assert!(analyze_code(
-            "fn main() : void { let s : auto = \"number: \" + 42; }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_string_plus_number_auto_cast() {
+    // String + number should auto-cast to String
+    assert!(analyze_code("fn main() : void { let s : auto = \"number: \" + 42; }").is_ok());
+}
 
-    #[test]
-    fn test_number_plus_string_auto_cast() {
-        // number + String should auto-cast to String
-        assert!(analyze_code(
-            "fn main() : void { let s : auto = 42 + \" is the answer\"; }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_number_plus_string_auto_cast() {
+    // number + String should auto-cast to String
+    assert!(analyze_code("fn main() : void { let s : auto = 42 + \" is the answer\"; }").is_ok());
+}
 
-    #[test]
-    fn test_number_plus_number_addition() {
-        assert!(analyze_code("fn main() : void { let n : auto = 10 + 20; }").is_ok());
-    }
+#[test]
+fn test_number_plus_number_addition() {
+    assert!(analyze_code("fn main() : void { let n : auto = 10 + 20; }").is_ok());
+}
 
-    #[test]
-    fn test_float_plus_float_addition() {
-        assert!(analyze_code("fn main() : void { let n : auto = 1.5 + 2.5; }").is_ok());
-    }
+#[test]
+fn test_float_plus_float_addition() {
+    assert!(analyze_code("fn main() : void { let n : auto = 1.5 + 2.5; }").is_ok());
+}
 
-    // ============ BINARY OPERATOR TESTS ============
+// ============ BINARY OPERATOR TESTS ============
 
-    #[test]
-    fn test_bitwise_and_integers() {
-        assert!(analyze_code("fn main() : void { let n : auto = 5 & 3; }").is_ok());
-    }
+#[test]
+fn test_bitwise_and_integers() {
+    assert!(analyze_code("fn main() : void { let n : auto = 5 & 3; }").is_ok());
+}
 
-    #[test]
-    fn test_bitwise_or_integers() {
-        assert!(analyze_code("fn main() : void { let n : auto = 5 | 3; }").is_ok());
-    }
+#[test]
+fn test_bitwise_or_integers() {
+    assert!(analyze_code("fn main() : void { let n : auto = 5 | 3; }").is_ok());
+}
 
-    #[test]
-    fn test_bitwise_xor_integers() {
-        assert!(analyze_code("fn main() : void { let n : auto = 5 ^ 3; }").is_ok());
-    }
+#[test]
+fn test_bitwise_xor_integers() {
+    assert!(analyze_code("fn main() : void { let n : auto = 5 ^ 3; }").is_ok());
+}
 
-    #[test]
-    fn test_shift_left() {
-        assert!(analyze_code("fn main() : void { let n : auto = 5 << 2; }").is_ok());
-    }
+#[test]
+fn test_shift_left() {
+    assert!(analyze_code("fn main() : void { let n : auto = 5 << 2; }").is_ok());
+}
 
-    #[test]
-    fn test_shift_right() {
-        assert!(analyze_code("fn main() : void { let n : auto = 20 >> 2; }").is_ok());
-    }
+#[test]
+fn test_shift_right() {
+    assert!(analyze_code("fn main() : void { let n : auto = 20 >> 2; }").is_ok());
+}
 
-    #[test]
-    fn test_range_operator() {
-        assert!(analyze_code(
-            "fn main() : void { for i in 0..10 { println(i); } }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_range_operator() {
+    assert!(analyze_code("fn main() : void { for i in 0..10 { println(i); } }").is_ok());
+}
 
-    #[test]
-    fn test_range_inclusive_operator() {
-        assert!(analyze_code(
-            "fn main() : void { for i in 0..=10 { println(i); } }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_range_inclusive_operator() {
+    assert!(analyze_code("fn main() : void { for i in 0..=10 { println(i); } }").is_ok());
+}
 
-    // ============ COMPLEX EXPRESSION TESTS ============
+// ============ COMPLEX EXPRESSION TESTS ============
 
-    #[test]
-    fn test_nested_function_calls() {
-        assert!(analyze_code(
-            "fn add(a : i32, b : i32) : i32 { return a + b; } \
+#[test]
+fn test_nested_function_calls() {
+    assert!(analyze_code(
+        "fn add(a : i32, b : i32) : i32 { return a + b; } \
              fn main() : void { let n : auto = add(add(1, 2), add(3, 4)); }"
-        )
-        .is_ok());
-    }
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_ternary_same_types() {
-        assert!(analyze_code(
-            "fn main() : void { let n : auto = true ? 10 : 20; }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_ternary_same_types() {
+    assert!(analyze_code("fn main() : void { let n : auto = true ? 10 : 20; }").is_ok());
+}
 
-    #[test]
-    fn test_ternary_incompatible_types() {
-        let result = analyze_code(
-            "fn main() : void { let x : auto = true ? \"hello\" : 42; }",
-        );
-        assert!(result.is_err());
-    }
+#[test]
+fn test_ternary_incompatible_types() {
+    let result = analyze_code("fn main() : void { let x : auto = true ? \"hello\" : 42; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_ternary_non_bool_condition() {
-        let result = analyze_code(
-            "fn main() : void { let x : auto = 42 ? 1 : 2; }",
-        );
-        assert!(result.is_err());
-    }
+#[test]
+fn test_ternary_non_bool_condition() {
+    let result = analyze_code("fn main() : void { let x : auto = 42 ? 1 : 2; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_logical_and() {
-        assert!(analyze_code(
-            "fn main() : void { let b : auto = true && false; }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_logical_and() {
+    assert!(analyze_code("fn main() : void { let b : auto = true && false; }").is_ok());
+}
 
-    #[test]
-    fn test_logical_or() {
-        assert!(analyze_code(
-            "fn main() : void { let b : auto = true || false; }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_logical_or() {
+    assert!(analyze_code("fn main() : void { let b : auto = true || false; }").is_ok());
+}
 
-    #[test]
-    fn test_logical_not() {
-        assert!(analyze_code(
-            "fn main() : void { let b : auto = !true; }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_logical_not() {
+    assert!(analyze_code("fn main() : void { let b : auto = !true; }").is_ok());
+}
 
-    // ============ ARRAY TESTS ============
+// ============ ARRAY TESTS ============
 
-    #[test]
-    fn test_array_literal_integers() {
-        assert!(analyze_code(
-            "fn main() : void { let arr : auto = [1, 2, 3]; }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_array_literal_integers() {
+    assert!(analyze_code("fn main() : void { let arr : auto = [1, 2, 3]; }").is_ok());
+}
 
-    #[test]
-    fn test_array_literal_strings() {
-        assert!(analyze_code(
-            "fn main() : void { let arr : auto = [\"a\", \"b\", \"c\"]; }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_array_literal_strings() {
+    assert!(analyze_code("fn main() : void { let arr : auto = [\"a\", \"b\", \"c\"]; }").is_ok());
+}
 
-    #[test]
-    fn test_array_mixed_types_fails() {
-        let result = analyze_code(
-            "fn main() : void { let arr : auto = [1, \"two\", 3]; }",
-        );
-        assert!(result.is_err());
-    }
+#[test]
+fn test_array_mixed_types_fails() {
+    let result = analyze_code("fn main() : void { let arr : auto = [1, \"two\", 3]; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_array_for_loop() {
-        assert!(analyze_code(
-            "fn main() : void { let arr : auto = [1, 2, 3]; for x in arr { println(x); } }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_array_for_loop() {
+    assert!(analyze_code(
+        "fn main() : void { let arr : auto = [1, 2, 3]; for x in arr { println(x); } }"
+    )
+    .is_ok());
+}
 
-    // ============ FUNCTION DECLARATION TESTS ============
+// ============ FUNCTION DECLARATION TESTS ============
 
-    #[test]
-    fn test_function_no_params() {
-        assert!(analyze_code("fn greet() : void { println(\"hello\"); } fn main() : void { greet(); }")
-            .is_ok());
-    }
+#[test]
+fn test_function_no_params() {
+    assert!(analyze_code(
+        "fn greet() : void { println(\"hello\"); } fn main() : void { greet(); }"
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_function_multiple_params() {
-        assert!(analyze_code(
-            "fn add(a : i32, b : i32, c : i32) : i32 { return a + b + c; } \
+#[test]
+fn test_function_multiple_params() {
+    assert!(analyze_code(
+        "fn add(a : i32, b : i32, c : i32) : i32 { return a + b + c; } \
              fn main() : void { let n : auto = add(1, 2, 3); }"
-        )
-        .is_ok());
-    }
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_function_return_type_mismatch() {
-        let result = analyze_code(
+#[test]
+fn test_function_return_type_mismatch() {
+    let result = analyze_code(
             "fn getValue() : i32 { return \"not a number\"; } fn main() : void { let x : auto = getValue(); }",
         );
-        assert!(result.is_err());
-    }
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_function_param_type_check() {
-        let result = analyze_code(
-            "fn process(n : i32) : void { println(n); } \
+#[test]
+fn test_function_param_type_check() {
+    let result = analyze_code(
+        "fn process(n : i32) : void { println(n); } \
              fn main() : void { process(\"string\"); }",
-        );
-        assert!(result.is_err());
-    }
+    );
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_function_recursion() {
-        assert!(analyze_code(
-            "fn factorial(n : i32) : i32 { \
+#[test]
+fn test_function_recursion() {
+    assert!(analyze_code(
+        "fn factorial(n : i32) : i32 { \
                if n <= 1 { return 1; } \
                return n * factorial(n - 1); \
              } \
              fn main() : void { let n : auto = factorial(5); }"
-        )
-        .is_ok());
-    }
+    )
+    .is_ok());
+}
 
-    // ============ CONTROL FLOW TESTS ============
+// ============ CONTROL FLOW TESTS ============
 
-    #[test]
-    fn test_if_without_else() {
-        assert!(analyze_code(
-            "fn main() : void { if true { println(\"yes\"); } }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_if_without_else() {
+    assert!(analyze_code("fn main() : void { if true { println(\"yes\"); } }").is_ok());
+}
 
-    #[test]
-    fn test_if_else_both_blocks() {
-        assert!(analyze_code(
-            "fn main() : void { if true { println(\"yes\"); } else { println(\"no\"); } }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_if_else_both_blocks() {
+    assert!(analyze_code(
+        "fn main() : void { if true { println(\"yes\"); } else { println(\"no\"); } }"
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_if_condition_non_bool() {
-        let result = analyze_code(
-            "fn main() : void { if 42 { println(\"yes\"); } }",
-        );
-        assert!(result.is_err());
-    }
+#[test]
+fn test_if_condition_non_bool() {
+    let result = analyze_code("fn main() : void { if 42 { println(\"yes\"); } }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_while_loop() {
-        assert!(analyze_code(
-            "fn main() : void { let i : i32 = 0; while i < 10 { i = i + 1; } }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_while_loop() {
+    assert!(
+        analyze_code("fn main() : void { let i : i32 = 0; while i < 10 { i = i + 1; } }").is_ok()
+    );
+}
 
-    #[test]
-    fn test_do_while_loop() {
-        assert!(analyze_code(
-            "fn main() : void { let i : i32 = 0; do { i = i + 1; } while i < 10; }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_do_while_loop() {
+    assert!(
+        analyze_code("fn main() : void { let i : i32 = 0; do { i = i + 1; } while i < 10; }")
+            .is_ok()
+    );
+}
 
-    #[test]
-    fn test_for_loop_with_condition() {
-        // Classic C-style for loop with declared loop variable
-        assert!(analyze_code(
-            "fn main() : void { let i : i32 = 0; for ; i < 10; i = i + 1 { println(i); } }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_for_loop_with_condition() {
+    // Classic C-style for loop with declared loop variable
+    assert!(analyze_code(
+        "fn main() : void { let i : i32 = 0; for ; i < 10; i = i + 1 { println(i); } }"
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_match_same_types() {
-        assert!(analyze_code(
-            "fn main() : void { \
+#[test]
+fn test_match_same_types() {
+    assert!(analyze_code(
+        "fn main() : void { \
                match 1 { \
                  1 => { println(\"one\"); } \
                  2 => { println(\"two\"); } \
                  _ => { println(\"other\"); } \
                } \
              }"
-        )
-        .is_ok());
-    }
+    )
+    .is_ok());
+}
 
-    // ============ SCOPE AND VARIABLE TESTS ============
+// ============ SCOPE AND VARIABLE TESTS ============
 
-    #[test]
-    fn test_variable_shadowing() {
-        assert!(analyze_code(
-            "fn main() : void { \
+#[test]
+fn test_variable_shadowing() {
+    assert!(analyze_code(
+        "fn main() : void { \
                let x : i32 = 5; \
                { \
                  let x : i32 = 10; \
@@ -882,108 +855,101 @@ use super::analyze_code;
                } \
                println(x); \
              }"
-        )
-        .is_ok());
-    }
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_mutable_variable_assignment() {
-        assert!(analyze_code(
-            "fn main() : void { \
+#[test]
+fn test_mutable_variable_assignment() {
+    assert!(analyze_code(
+        "fn main() : void { \
                let mut x : i32 = 5; \
                x = 10; \
                println(x); \
              }"
-        )
-        .is_ok());
-    }
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_immutable_variable_cannot_reassign() {
-        // `const` variables are immutable; `let` variables are mutable by default
-        let result = analyze_code(
-            "fn main() : void { const x : i32 = 5; x = 10; }",
-        );
-        assert!(result.is_err());
-    }
+#[test]
+fn test_immutable_variable_cannot_reassign() {
+    // `const` variables are immutable; `let` variables are mutable by default
+    let result = analyze_code("fn main() : void { const x : i32 = 5; x = 10; }");
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_multiple_declarations_same_scope() {
-        assert!(analyze_code(
-            "fn main() : void { \
+#[test]
+fn test_multiple_declarations_same_scope() {
+    assert!(analyze_code(
+        "fn main() : void { \
                let x : i32 = 1; \
                let y : i32 = 2; \
                let z : i32 = 3; \
                println(x); println(y); println(z); \
              }"
-        )
-        .is_ok());
-    }
+    )
+    .is_ok());
+}
 
-    // ============ TYPE COERCION TESTS ============
+// ============ TYPE COERCION TESTS ============
 
-    #[test]
-    fn test_int_to_int_assignment() {
-        // Cast using `as` keyword; assigning i32 cast to i64 variable
-        assert!(analyze_code("fn main() : void { let x : i64 = 42 as i64; }").is_ok());
-    }
+#[test]
+fn test_int_to_int_assignment() {
+    // Cast using `as` keyword; assigning i32 cast to i64 variable
+    assert!(analyze_code("fn main() : void { let x : i64 = 42 as i64; }").is_ok());
+}
 
-    #[test]
-    fn test_implicit_int_promotion_i32_to_i64() {
-        assert!(analyze_code("fn main() : void { let x : i64 = 42; }").is_ok());
-    }
+#[test]
+fn test_implicit_int_promotion_i32_to_i64() {
+    assert!(analyze_code("fn main() : void { let x : i64 = 42; }").is_ok());
+}
 
-    #[test]
-    fn test_float_no_implicit_to_int() {
-        let result = analyze_code("fn main() : void { let x : i32 = 3.14; }");
-        assert!(result.is_err());
-    }
+#[test]
+fn test_float_no_implicit_to_int() {
+    let result = analyze_code("fn main() : void { let x : i32 = 3.14; }");
+    assert!(result.is_err());
+}
 
-    // ============ POINTER AND MEMORY TESTS ============
+// ============ POINTER AND MEMORY TESTS ============
 
-    #[test]
-    fn test_malloc_expression() {
-        assert!(analyze_code(
-            "fn main() : void { let ptr : auto = malloc<i32>(10); }"
-        )
-        .is_ok());
-    }
+#[test]
+fn test_malloc_expression() {
+    assert!(analyze_code("fn main() : void { let ptr : auto = malloc<i32>(10); }").is_ok());
+}
 
-    #[test]
-    fn test_malloc_count_must_be_numeric() {
-        let result = analyze_code(
-            "fn main() : void { let ptr : auto = malloc<i32>(\"ten\"); }",
-        );
-        assert!(result.is_err());
-    }
+#[test]
+fn test_malloc_count_must_be_numeric() {
+    let result = analyze_code("fn main() : void { let ptr : auto = malloc<i32>(\"ten\"); }");
+    assert!(result.is_err());
+}
 
-    // ============ NESTED DECLARATION TESTS ============
+// ============ NESTED DECLARATION TESTS ============
 
-    #[test]
-    fn test_nested_function_declaration() {
-        assert!(analyze_code(
-            "fn outer() : void { \
+#[test]
+fn test_nested_function_declaration() {
+    assert!(analyze_code(
+        "fn outer() : void { \
                fn inner() : void { println(\"inner\"); } \
                inner(); \
              }"
-        )
-        .is_ok());
-    }
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_nested_struct_declaration() {
-        assert!(analyze_code(
-            "fn main() : void { \
+#[test]
+fn test_nested_struct_declaration() {
+    assert!(analyze_code(
+        "fn main() : void { \
                struct Point { x : i32, y : i32 } \
              }"
-        )
-        .is_ok());
-    }
+    )
+    .is_ok());
+}
 
-    #[test]
-    fn test_nested_scope_variable_shadowing() {
-        assert!(analyze_code(
-            "fn main() : void { \
+#[test]
+fn test_nested_scope_variable_shadowing() {
+    assert!(analyze_code(
+        "fn main() : void { \
                let x : i32 = 1; \
                { \
                  let x : i32 = 2; \
@@ -995,261 +961,325 @@ use super::analyze_code;
                } \
                println(x); \
              }"
-        )
-        .is_ok());
-    }
+    )
+    .is_ok());
+}
 
-    // ============ ERROR MESSAGE QUALITY TESTS ============
+// ============ ERROR MESSAGE QUALITY TESTS ============
 
-    #[test]
-    fn test_error_undefined_function() {
-        let result = analyze_code("fn main() : void { nonexistent(); }");
-        assert!(result.is_err());
-        let errors = result.unwrap_err();
-        assert!(errors.len() > 0);
-    }
+#[test]
+fn test_error_undefined_function() {
+    let result = analyze_code("fn main() : void { nonexistent(); }");
+    assert!(result.is_err());
+    let errors = result.unwrap_err();
+    assert!(errors.len() > 0);
+}
 
-    #[test]
-    fn test_error_wrong_argument_count() {
-        let result = analyze_code(
-            "fn add(a : i32, b : i32) : i32 { return a + b; } \
+#[test]
+fn test_error_wrong_argument_count() {
+    let result = analyze_code(
+        "fn add(a : i32, b : i32) : i32 { return a + b; } \
              fn main() : void { add(1); }",
-        );
-        assert!(result.is_err());
-    }
+    );
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_error_type_mismatch() {
-        let result = analyze_code(
-            "fn getValue() : i32 { return 42; } \
+#[test]
+fn test_error_type_mismatch() {
+    let result = analyze_code(
+        "fn getValue() : i32 { return 42; } \
              fn main() : void { let s : string = getValue(); }",
-        );
-        assert!(result.is_err());
-    }
+    );
+    assert!(result.is_err());
+}
 
-    // ============ IMPORT TESTS ============
+// ============ IMPORT TESTS ============
 
-    #[test]
-    fn test_stdlib_import_basic() {
-        // Test importing from stdlib (should parse and analyze correctly)
-        let result = analyze_code(
-            "import { println } from \"std/io\"; \
-             fn main() : void { println(\"test\"); }"
-        );
-        assert!(result.is_ok());
-    }
+#[test]
+fn test_stdlib_import_basic() {
+    // Test importing from stdlib (should parse and analyze correctly)
+    let result = analyze_code(
+        "use std::io::println; \
+             fn main() : void { println(\"test\"); }",
+    );
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_stdlib_import_multiple_items() {
-        // Test importing multiple items from stdlib
-        let result = analyze_code(
-            "import { println, print } from \"std/io\"; \
-             fn main() : void { println(\"test\"); print(\"hello\"); }"
-        );
-        assert!(result.is_ok());
-    }
+#[test]
+fn test_stdlib_import_multiple_items() {
+    // Test importing multiple items from stdlib
+    let result = analyze_code(
+        "use std::io::{println, print}; \
+             fn main() : void { println(\"test\"); print(\"hello\"); }",
+    );
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_stdlib_import_with_alias() {
-        // Test importing with alias
-        let result = analyze_code(
-            "import { println as print } from \"std/io\"; \
-             fn main() : void { print(\"test\"); }"
-        );
-        assert!(result.is_ok());
-    }
+#[test]
+fn test_stdlib_import_with_alias() {
+    // Test importing with alias
+    let result = analyze_code(
+        "use std::io::println as print; \
+             fn main() : void { print(\"test\"); }",
+    );
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_stdlib_import_multiple_with_aliases() {
-        // Test importing multiple items with mixed aliases
-        let result = analyze_code(
-            "import { println as print, print as p } from \"std/io\"; \
-             fn main() : void { print(\"test\"); p(\"hello\"); }"
-        );
-        assert!(result.is_ok());
-    }
+#[test]
+fn test_stdlib_import_multiple_with_aliases() {
+    // Test importing multiple items with mixed aliases
+    let result = analyze_code(
+        "use std::io::{println as print, print as p}; \
+             fn main() : void { print(\"test\"); p(\"hello\"); }",
+    );
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_import_multiple_modules() {
-        // Test importing from multiple stdlib modules
-        let result = analyze_code(
-            "import { println } from \"std/io\"; \
-             import { exit } from \"std/system\"; \
-             fn main() : void { println(\"test\"); exit(0); }"
-        );
-        assert!(result.is_ok());
-    }
+#[test]
+fn test_import_multiple_modules() {
+    // Test importing from multiple stdlib modules
+    let result = analyze_code(
+        "use std::io::println; \
+             use std::system::exit; \
+             fn main() : void { println(\"test\"); exit(0); }",
+    );
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_local_import_syntax() {
-        // Test parsing local imports (resolution not yet implemented)
-        // This should at least parse without error
-        let result = analyze_code(
-            "import { add } from \"./lib\"; \
-             fn main() : void { let x : i32 = add(1, 2); }"
-        );
-        // Should parse successfully even if import is opaque
-        assert!(result.is_ok() || result.is_err()); // Opaque imports may not fully resolve
-    }
+#[test]
+fn test_local_import_syntax() {
+    // Test parsing local imports (resolution not yet implemented)
+    // This should at least parse without error
+    let result = analyze_code(
+        "use lib::add; \
+             fn main() : void { let x : i32 = add(1, 2); }",
+    );
+    // Should parse successfully even if import is opaque
+    assert!(result.is_ok() || result.is_err()); // Opaque imports may not fully resolve
+}
 
-    #[test]
-    fn test_import_with_underscore_rename() {
-        // Test importing and immediately using with alias
-        let result = analyze_code(
-            "import { println as log } from \"std/io\"; \
-             fn main() : void { log(\"debug message\"); }"
-        );
-        assert!(result.is_ok());
-    }
+#[test]
+fn test_import_with_underscore_rename() {
+    // Test importing and immediately using with alias
+    let result = analyze_code(
+        "use std::io::println as log; \
+             fn main() : void { log(\"debug message\"); }",
+    );
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_import_and_function_definition() {
-        // Test mixing imports with function definitions
-        let result = analyze_code(
-            "import { println } from \"std/io\"; \
+#[test]
+fn test_import_and_function_definition() {
+    // Test mixing imports with function definitions
+    let result = analyze_code(
+        "use std::io::println; \
              fn greet(name : string) : void { \
                println(\"Hello\"); \
              } \
-             fn main() : void { greet(\"World\"); }"
-        );
-        assert!(result.is_ok());
-    }
+             fn main() : void { greet(\"World\"); }",
+    );
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_import_in_nested_scope() {
-        // Imports should only be at module level
-        // This tests that we handle import placement correctly
-        let result = analyze_code(
-            "fn main() : void { \
+#[test]
+fn test_import_in_nested_scope() {
+    // Imports should only be at module level
+    // This tests that we handle import placement correctly
+    let result = analyze_code(
+        "fn main() : void { \
                println(\"test\"); \
-             }"
-        );
-        // Using println without importing it should fail
-        assert!(result.is_ok()); // println is builtin
-    }
+             }",
+    );
+    // Using println without importing it should fail
+    assert!(result.is_ok()); // println is builtin
+}
 
-    #[test]
-    fn test_import_builtin_without_import() {
-        // Builtins should work without explicit import
-        let result = analyze_code(
-            "fn main() : void { \
+#[test]
+fn test_import_builtin_without_import() {
+    // Builtins should work without explicit import
+    let result = analyze_code(
+        "fn main() : void { \
                println(\"test\"); \
                print(\"hello\"); \
                exit(0); \
-             }"
-        );
-        assert!(result.is_ok());
-    }
+             }",
+    );
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_import_nonexistent_stdlib_module() {
-        // Importing from a non-existent stdlib module
-        let result = analyze_code(
-            "import { something } from \"std/nonexistent\"; \
-             fn main() : void { something(); }"
-        );
-        // This should succeed as opaque import (link-time resolution)
-        assert!(result.is_ok());
-    }
+#[test]
+fn test_import_nonexistent_stdlib_module() {
+    // Importing from a non-existent stdlib module
+    let result = analyze_code(
+        "use std::nonexistent::something; \
+             fn main() : void { something(); }",
+    );
+    // This should succeed as opaque import (link-time resolution)
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_import_undefined_symbol_from_stdlib() {
-        // Importing a symbol that doesn't exist in the module
-        let result = analyze_code(
-            "import { nonexistent } from \"std/io\"; \
-             fn main() : void { nonexistent(); }"
-        );
-        // This should succeed as opaque import (not verified at sema time for non-stdlib)
-        assert!(result.is_ok());
-    }
+#[test]
+fn test_import_undefined_symbol_from_stdlib() {
+    // Importing a symbol that doesn't exist in the module
+    let result = analyze_code(
+        "use std::io::nonexistent; \
+             fn main() : void { nonexistent(); }",
+    );
+    // This should succeed as opaque import (not verified at sema time for non-stdlib)
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_import_with_variadic_function() {
-        // Test that variadic functions work with imports
-        let result = analyze_code(
-            "import { println } from \"std/io\"; \
+#[test]
+fn test_import_with_variadic_function() {
+    // Test that variadic functions work with imports
+    let result = analyze_code(
+        "use std::io::println; \
              fn main() : void { \
                println(\"one\"); \
                println(\"one\", \"two\"); \
                println(\"one\", \"two\", \"three\"); \
-             }"
-        );
-        assert!(result.is_ok());
-    }
+             }",
+    );
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_import_and_type_checking() {
-        // Test that type checking works with imported functions
-        let result = analyze_code(
-            "import { exit } from \"std/system\"; \
+#[test]
+fn test_import_and_type_checking() {
+    // Test that type checking works with imported functions
+    let result = analyze_code(
+        "use std::system::exit; \
              fn main() : void { \
                exit(0); \
-             }"
-        );
-        assert!(result.is_ok());
-    }
+             }",
+    );
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_import_wrong_argument_count() {
-        // Test that argument count checking works for imported functions
-        let result = analyze_code(
-            "import { exit } from \"std/system\"; \
+#[test]
+fn test_import_wrong_argument_count() {
+    // Test that argument count checking works for imported functions
+    let result = analyze_code(
+        "use std::system::exit; \
              fn main() : void { \
                exit(0, 1); \
-             }"
-        );
-        // exit takes exactly 1 argument (i32), so passing 2 should fail
-        assert!(result.is_err());
-    }
+             }",
+    );
+    // exit takes exactly 1 argument (i32), so passing 2 should fail
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_import_wrong_argument_type() {
-        // Test that type checking works for imported function arguments
-        let result = analyze_code(
-            "import { exit } from \"std/system\"; \
+#[test]
+fn test_import_wrong_argument_type() {
+    // Test that type checking works for imported function arguments
+    let result = analyze_code(
+        "use std::system::exit; \
              fn main() : void { \
                exit(\"string\"); \
-             }"
-        );
-        // exit expects i32, not string
-        assert!(result.is_err());
-    }
+             }",
+    );
+    // exit expects i32, not string
+    assert!(result.is_err());
+}
 
-    #[test]
-    fn test_multiple_imports_same_module() {
-        // Test importing from the same module multiple times
-        let result = analyze_code(
-            "import { println } from \"std/io\"; \
-             import { print } from \"std/io\"; \
+#[test]
+fn test_multiple_imports_same_module() {
+    // Test importing from the same module multiple times
+    let result = analyze_code(
+        "use std::io::println; \
+             use std::io::print; \
              fn main() : void { \
                println(\"test\"); \
                print(\"hello\"); \
-             }"
-        );
-        assert!(result.is_ok());
-    }
+             }",
+    );
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_import_duplicate_symbol() {
-        // Test importing the same symbol twice (duplicate imports are silently skipped for builtins)
-        let result = analyze_code(
-            "import { println } from \"std/io\"; \
-             import { println } from \"std/io\"; \
-             fn main() : void { println(\"test\"); }"
-        );
-        // Duplicate imports of builtins are silently skipped
-        assert!(result.is_ok());
-    }
+#[test]
+fn test_import_duplicate_symbol() {
+    // Test importing the same symbol twice (duplicate imports are silently skipped for builtins)
+    let result = analyze_code(
+        "use std::io::println; \
+             use std::io::println; \
+             fn main() : void { println(\"test\"); }",
+    );
+    // Duplicate imports of builtins are silently skipped
+    assert!(result.is_ok());
+}
 
-    #[test]
-    fn test_import_alias_collision() {
-        // Test importing with an alias that collides with existing symbol
-        let result = analyze_code(
-            "fn println(x : i32) : void { } \
-             import { print as println } from \"std/io\"; \
-             fn main() : void { println(\"test\"); }"
-        );
-        // Aliasing to an existing function name should fail
-        assert!(result.is_err());
-    }
+#[test]
+fn test_import_alias_collision() {
+    // Test importing with an alias that collides with existing symbol
+    let result = analyze_code(
+        "fn println(x : i32) : void { } \
+             use std::io::print as println; \
+             fn main() : void { println(\"test\"); }",
+    );
+    // Aliasing to an existing function name should fail
+    assert!(result.is_err());
+}
 
+// ============ NESTED FUNCTION TESTS ============
+
+#[test]
+fn test_nested_function_declaration_compiles() {
+    // Nested `fn` inside another `fn` body should lower without
+    // error — previously treated as an unsupported stub.
+    let src = "fn outer() : void { fn inner() : void { } }";
+    assert!(analyze_code(src).is_ok(), "nested fn decl must compile");
+}
+
+#[test]
+fn test_nested_function_call_resolves() {
+    // Calling a nested function from the enclosing body must
+    // resolve to `HirCallTarget::Function(fid)` — the pre-fix
+    // behaviour registered it under `imports_by_name`, which
+    // emitted a link-time external instead of an in-module call.
+    let src = "fn outer() : void { fn helper() : void { } helper(); }";
+    let result = analyze_code(src);
+    assert!(
+        result.is_ok(),
+        "nested fn call must resolve: {:?}",
+        result.err()
+    );
+    let hir = result.unwrap();
+    // Both `outer` and `helper` should land on the program.
+    let names: Vec<_> = hir.functions.iter().map(|f| f.name.as_str()).collect();
+    assert!(names.contains(&"outer"), "outer missing: {:?}", names);
+    assert!(names.contains(&"helper"), "helper missing: {:?}", names);
+}
+
+#[test]
+fn test_nested_function_cannot_access_outer_locals() {
+    // No closure captures yet — an outer local is not visible
+    // from a nested fn body, must surface as an undefined-name
+    // diagnostic.
+    let src = "\
+            fn outer() : void { \
+                let x : i32 = 1; \
+                fn inner() : i32 { return x; } \
+            }";
+    assert!(
+        analyze_code(src).is_err(),
+        "nested fn must not silently capture outer locals"
+    );
+}
+
+#[test]
+fn test_outer_locals_survive_nested_function() {
+    // Lowering a nested fn snapshots + restores the parent's
+    // scope; locals declared *before* the nested fn must still
+    // resolve afterwards.
+    let src = "\
+            fn outer() : void { \
+                let x : i32 = 1; \
+                fn inner() : void { } \
+                let y : i32 = x; \
+            }";
+    let result = analyze_code(src);
+    assert!(
+        result.is_ok(),
+        "outer locals must survive nested fn: {:?}",
+        result.err()
+    );
+}

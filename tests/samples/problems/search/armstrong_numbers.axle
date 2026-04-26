@@ -1,0 +1,22 @@
+// Sum of all 3-digit Armstrong numbers (numbers equal to the sum of
+// the cubes of their digits). Expected: 153 + 370 + 371 + 407 = 1301.
+
+fn cube_digit_sum(n : i32) : i32 {
+    let total : i32 = 0;
+    while (n > 0) {
+        let d : i32 = n % 10;
+        total = total + d * d * d;
+        n = n / 10;
+    }
+    return total;
+}
+
+fn main() : void {
+    let total : i32 = 0;
+    for (n of 100..1000) {
+        if (cube_digit_sum(n) == n) {
+            total = total + n;
+        }
+    }
+    println(total);
+}

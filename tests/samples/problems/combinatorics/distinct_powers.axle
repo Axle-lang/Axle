@@ -1,0 +1,57 @@
+// Project Euler Problem 29
+// How many distinct terms are in a^b for 2 <= a <= 100, 2 <= b <= 100.
+// Strategy: reduce each (a, b) to a canonical (base, exponent) pair where
+// `base` is the smallest k with `a` a power of `k`, then count unique
+// (base, scaled_exponent) pairs encoded as a single integer.
+
+fn canonical_base_log(a : i32) : i32 {
+    // Returns the exponent k such that a = (smallest_root)^k.
+    let root : i32 = 2;
+    while (root * root <= a) {
+        let candidate : i32 = root;
+        let exp : i32 = 1;
+        while (candidate < a) {
+            candidate = candidate * root;
+            exp = exp + 1;
+        }
+        if (candidate == a) {
+            return exp;
+        }
+        root = root + 1;
+    }
+    return 1;
+}
+
+fn canonical_root(a : i32) : i32 {
+    let root : i32 = 2;
+    while (root * root <= a) {
+        let candidate : i32 = root;
+        while (candidate < a) {
+            candidate = candidate * root;
+        }
+        if (candidate == a) {
+            return root;
+        }
+        root = root + 1;
+    }
+    return a;
+}
+
+fn main() : void {
+    // Encode (root, scaled_exp) as root * 800 + b * k.
+    // root <= 100, b <= 100, k <= 7, so key < 100 * 800 + 700 = 80700.
+    let seen : boolean[81000] = boolean[81000];
+    let count : i32 = 0;
+    for (a of 2..101) {
+        let root : i32 = canonical_root(a);
+        let k : i32 = canonical_base_log(a);
+        for (b of 2..101) {
+            let key : i32 = root * 800 + b * k;
+            if (!seen[key]) {
+                seen[key] = true;
+                count = count + 1;
+            }
+        }
+    }
+    println(count);
+}

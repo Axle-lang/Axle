@@ -3,9 +3,9 @@
 //! Converts HIR (produced by `axle_sema::analyze`) into LLVM IR, then to
 //! native machine code. The public entry point is the [`Compiler`] builder.
 
-mod compiler;
 pub mod abi_resolver;
 pub mod binary;
+mod compiler;
 pub mod error;
 pub mod hir_codegen;
 pub mod labels;
@@ -29,7 +29,8 @@ mod tests {
         use axle_ast::expression::{Expression, ExpressionKind};
         use axle_ast::statement::{Block, Statement, StatementKind};
         use axle_ast::types::AxleType;
-        use axle_common::{NodeId, Span};
+        use axle_common::NodeId;
+        use axle_diagnostics::Span;
 
         let sp = || Span::new(0, 1);
         let body = Block::new(
@@ -58,20 +59,22 @@ mod tests {
         let decl = Declaration::new(DeclarationKind::Function(func), sp(), NodeId::new(0));
         let program = axle_ast::Program::new(vec![decl], sp());
 
-        let typed = axle_sema::analyze(&program).expect("sema must succeed");
-        assert!(typed.hir.is_some(), "analyze must attach HIR");
+        let hir = axle_sema::analyze(&program).expect("sema must succeed");
         let ir = Compiler::new("hir_smoke")
-            .compile_hir_to_ir(&typed)
+            .compile_hir_to_ir_str(&hir)
             .expect("hir_codegen must produce IR");
-        assert!(ir.contains("define"), "IR must define at least one function");
+        assert!(
+            ir.contains("define"),
+            "IR must define at least one function"
+        );
         assert!(ir.contains("@main"), "IR must contain main");
     }
 
-    /// Audit AXLE_STDLIB_REFONTE.md §5.6 — `compile_hir_to_bitcode`
-    /// accepts a raw `HirProgram` and returns LLVM bitcode bytes.
+    /// `compile_hir_to_bitcode` accepts a raw `HirProgram` and
+    /// returns LLVM bitcode bytes.
     #[test]
     fn compile_hir_to_bitcode_emits_bitcode_magic() {
-        use axle_common::Span;
+        use axle_diagnostics::Span;
         use axle_hir::{
             FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
             HirStmt, HirStmtKind, HirType,
@@ -79,6 +82,7 @@ mod tests {
 
         let sp = Span::dummy();
         let main = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "main".into(),
             params: vec![],
@@ -115,11 +119,11 @@ mod tests {
         );
     }
 
-    /// Audit AXLE_STDLIB_REFONTE.md §5.6 — `merge_bitcodes` folds
-    /// an array of precompiled bitcode blobs into one.
+    /// `merge_bitcodes` folds an array of precompiled bitcode blobs
+    /// into one.
     #[test]
     fn merge_bitcodes_folds_multiple_blobs() {
-        use axle_common::Span;
+        use axle_diagnostics::Span;
         use axle_hir::{
             FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
             HirStmt, HirStmtKind, HirType,
@@ -128,6 +132,7 @@ mod tests {
         fn bc_for(fn_name: &str) -> Vec<u8> {
             let sp = Span::dummy();
             let f = HirFunction {
+                kind: axle_hir::HirFunctionKind::Free,
                 id: FunctionId::new(0),
                 name: fn_name.into(),
                 params: vec![],
@@ -169,11 +174,62 @@ mod tests {
         assert_eq!(&empty[..4], &[0x42, 0x43, 0xC0, 0xDE]);
     }
 
-    /// Audit AXLE_STDLIB_REFONTE.md §11 — `link_with_stdlib` merges
-    /// user module with precompiled stdlib bitcode.
+    /// `Compiler::with_target(…)` must stamp the chosen triple onto
+    /// the emitted IR (regression: previously defaulted to host).
+    #[test]
+    fn with_target_sets_llvm_triple_on_emitted_ir() {
+        use axle_diagnostics::Span;
+        use axle_hir::{
+            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
+            HirStmt, HirStmtKind, HirType,
+        };
+
+        let sp = Span::dummy();
+        let main = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "main".into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(HirExpr::new(
+                        HirNodeId::new(0),
+                        sp,
+                        HirType::I32,
+                        HirExprKind::IntLiteral(0),
+                    ))),
+                    sp,
+                )],
+                sp,
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: sp,
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(main);
+
+        let target = TargetSpec::new(Platform::Linux, Arch::Aarch64);
+        let ir = Compiler::new("cross")
+            .with_target(target.clone())
+            .compile_hir_to_ir_str(&hir)
+            .expect("IR emission must succeed for cross target");
+        assert!(
+            ir.contains(target.triple()),
+            "expected `{}` in IR header; IR was:\n{}",
+            target.triple(),
+            ir,
+        );
+    }
+
+    /// `link_with_stdlib` merges user module with precompiled stdlib
+    /// bitcode.
     #[test]
     fn link_with_stdlib_merges_two_modules() {
-        use axle_common::Span;
+        use axle_diagnostics::Span;
         use axle_hir::{
             FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
             HirStmt, HirStmtKind, HirType,
@@ -182,6 +238,7 @@ mod tests {
         fn one_fn_hir(name: &str) -> HirProgram {
             let sp = Span::dummy();
             let f = HirFunction {
+                kind: axle_hir::HirFunctionKind::Free,
                 id: FunctionId::new(0),
                 name: name.into(),
                 params: vec![],

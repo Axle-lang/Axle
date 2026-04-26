@@ -7,6 +7,9 @@ edition = "2021"
 proc-macro = true
 
 [dependencies]
-proc-macro2 = "1"
-quote = "1"
-syn = { version = "2", features = ["full"] }
+quote.workspace = true
+# stdlib_macros only needs the parsing surface, not extra-traits.
+# Cargo unifies syn features across the workspace, so this still
+# pulls in `full + extra-traits` from the stdlib build deps — but
+# declaring the minimal set keeps intent clear.
+syn = { workspace = true }

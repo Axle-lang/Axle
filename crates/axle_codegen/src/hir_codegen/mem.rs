@@ -1,25 +1,15 @@
-//! Field / Index / StructInit / alloc lowering (audit V3 Phase 8).
+//! Field / Index / StructInit / array-malloc lowering.
 //!
-//! Each allocation strategy emits a distinct LLVM pattern:
-//!
-//! - `heap_alloc`   → `build_malloc(T)` (LLVM malloc intrinsic) + zero-init
-//! - `stack_alloc`  → `build_alloca(T)` + zero-init (stack storage)
-//! - `arena_alloc`  → `axle_arena_allocate(sizeof(T))` call + zero-init
-//! - `shared_alloc` → `axle_shared_alloc(sizeof(T))` call + zero-init
-//!
-//! All four strategies invoke `T::__ctor(ptr, args…)` if the type has a
-//! registered constructor. Helpers `get_struct_type`, `runtime_alloc`, and
-//! `invoke_ctor` are private and shared across the four paths.
+//! Heap / stack / arena / shared allocation lives in
+//! [`super::allocation`] — this file only handles direct struct
+//! accesses and the `malloc<T>(count)` array helper.
 
 use super::HirCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_common::abi::symbol;
 use axle_hir::{HirExpr, HirFieldInit, HirType, TypeId};
-use inkwell::types::{BasicType, StructType};
+use inkwell::types::BasicType;
 use inkwell::values::{BasicValueEnum, PointerValue};
-use inkwell::AddressSpace;
-
 
 /// `obj.field` — receiver must resolve to a value-or-pointer of a
 /// user type. We GEP at the given field index on the struct layout
@@ -34,59 +24,288 @@ pub(super) fn field<'ctx, 'hir>(
     let st = cg
         .type_mapper
         .user_type(origin.0)
-        .ok_or_else(|| CodegenError::Internal {
-            message: format!("struct layout for TypeId({}) missing", origin.0),
-        })?;
+        .ok_or_else(|| internal_err(msg::struct_layout_missing(origin)))?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
     let gep = cg
         .builder
-        .build_struct_gep(st, recv_ptr, index, &format!("f.{}", index))?;
+        .build_struct_gep(st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let llvm_ty = cg.type_mapper.map(result_ty)?;
     cg.builder
         .build_load(llvm_ty, gep, labels::LL_FIELD_LOAD)
         .map_err(Into::into)
 }
 
-/// `arr[i]` — peel pointer if the receiver is heap-owned, then GEP.
+/// `arr[i]` — pick the GEP shape from `receiver.ty`.
+///
+/// Thin wrapper over [`compute_index_gep`] that loads the element.
+/// Read and write paths share the same dispatcher.
 pub(super) fn index<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     idx: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let recv_val = cg.lower_expr(receiver)?;
-    let idx_val = cg.lower_expr(idx)?.into_int_value();
-    let ptr: PointerValue<'ctx> = match recv_val {
-        BasicValueEnum::PointerValue(p) => p,
-        BasicValueEnum::ArrayValue(_) => {
-            // Spill to memory to index.
-            let ty = recv_val.get_type();
-            let tmp = cg.builder.build_alloca(ty, labels::LL_ARR_TMP)?;
-            cg.builder.build_store(tmp, recv_val)?;
-            tmp
-        }
-        _ => {
-            return Err(CodegenError::Internal {
-                message: "Index receiver is not an array or pointer".into(),
-            })
-        }
-    };
+    let gep = compute_index_gep(cg, receiver, idx, labels::LL_ARR_TMP, labels::LL_INDEX_GEP)?;
     let elem_ty = cg.type_mapper.map(result_ty)?;
-    // For arrays we need a [0, i] GEP; for heap-owned element pointers a [i] GEP.
-    let gep = unsafe {
-        let zero = cg.context.i32_type().const_int(0, false);
-        cg.builder
-            .build_in_bounds_gep(elem_ty, ptr, &[zero, idx_val], "idx")
-            .or_else(|_| {
-                cg.builder
-                    .build_in_bounds_gep(elem_ty, ptr, &[idx_val], "idx")
-            })
-            ?
-    };
     cg.builder
         .build_load(elem_ty, gep, labels::LL_IDX_LOAD)
         .map_err(Into::into)
+}
+
+/// Shared GEP computation for `arr[i]` — used by both the read
+/// path ([`index`]) and the write path
+/// ([`super::assignment::assign`] for `HirLValue::Index`).
+///
+/// Dispatches on the HIR receiver type:
+///
+/// * Receiver peels to `Array<T, N>` → GEP `[0, i]` on source
+///   type `[N x T]`.
+/// * Receiver is any other pointer wrapper (`HeapOwned<T>`,
+///   `HeapShared<T>`, `Borrow<T>`, `Nullable<T>`, `ArenaRef<T>`)
+///   → GEP `[i]` on source type `T`.
+///
+/// Read and write share this dispatcher so the write path can't
+/// diverge and emit a mismatched `[0, i]` GEP on a pointer-to-
+/// scalar.
+pub(super) fn compute_index_gep<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    idx: &HirExpr,
+    tmp_label: &str,
+    gep_label: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let idx_val = cg.lower_expr(idx)?.into_int_value();
+    let ptr = receiver_base_ptr(cg, receiver, tmp_label)?;
+    let gep = unsafe {
+        if let Some(arr_hir) = peel_to_array(&receiver.ty) {
+            let arr_llvm = cg.type_mapper.map(arr_hir)?;
+            let zero = cg.const_i32_zero();
+            cg.builder
+                .build_in_bounds_gep(arr_llvm, ptr, &[zero, idx_val], gep_label)?
+        } else {
+            let elem_hir = peel_pointer_element(&receiver.ty)
+                .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
+            let elem_llvm = cg.type_mapper.map(elem_hir)?;
+            cg.builder
+                .build_in_bounds_gep(elem_llvm, ptr, &[idx_val], gep_label)?
+        }
+    };
+    Ok(gep)
+}
+
+/// Obtain the LLVM pointer that addresses `receiver`'s backing
+/// storage. For `HirExprKind::Local` / `Param` we read the alloca
+/// directly from `cg.state.locals` / `cg.state.params` so writes through an
+/// `arr[i] = ...` land on the original slot instead of a fresh
+/// rvalue spill (which would silently discard the write).
+///
+/// For every other receiver shape we fall back to `lower_expr` +
+/// pointer-or-spill, which is correct for reads and best-effort
+/// for writes.
+fn receiver_base_ptr<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    tmp_label: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    use axle_hir::HirExprKind;
+    match &receiver.kind {
+        // Local of a heap-pointer type stores **the pointer** in its
+        // alloca, not the buffer. GEPing into the alloca directly would
+        // index into the stack-resident pointer slot. Load the pointer
+        // first so the subsequent GEP walks the heap buffer instead.
+        HirExprKind::Local(id) => {
+            let slot = cg
+                .state
+                .locals
+                .get(&id.0)
+                .copied()
+                .ok_or_else(|| internal_err(msg::local_not_bound("index receiver", id.0)))?;
+            heap_pointer_payload(cg, &receiver.ty, slot)
+        }
+        HirExprKind::Param(id) => {
+            let slot = cg
+                .state
+                .params
+                .get(&id.0)
+                .copied()
+                .ok_or_else(|| internal_err(msg::param_not_bound("index receiver", id.0)))?;
+            heap_pointer_payload(cg, &receiver.ty, slot)
+        }
+        _ => {
+            let recv_val = cg.lower_expr(receiver)?;
+            match recv_val {
+                BasicValueEnum::PointerValue(p) => Ok(p),
+                BasicValueEnum::ArrayValue(_) => {
+                    let ty = recv_val.get_type();
+                    let tmp = cg.build_entry_alloca(ty, tmp_label)?;
+                    cg.builder.build_store(tmp, recv_val)?;
+                    Ok(tmp)
+                }
+                _ => Err(internal_err(msg::index_receiver_not_indexable(
+                    &receiver.ty,
+                ))),
+            }
+        }
+    }
+}
+
+/// If `receiver_ty` is a heap-pointer wrapper (`HeapOwned<T>`,
+/// `HeapShared<T>`, `Borrow<T>`, `ArenaRef<T>`), the alloca at `slot`
+/// holds the pointer to the heap buffer; load it so callers GEP into
+/// the buffer rather than into the alloca itself. Other shapes
+/// (inline `Array`, scalars used as element-indexable) keep the
+/// alloca pointer unchanged.
+fn heap_pointer_payload<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
+    receiver_ty: &HirType,
+    slot: PointerValue<'ctx>,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    if matches!(
+        receiver_ty,
+        HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::Borrow(_)
+            | HirType::ArenaRef(_, _)
+    ) {
+        let ptr_ty = cg.opaque_ptr_type();
+        let loaded = cg
+            .builder
+            .build_load(ptr_ty, slot, labels::LL_HEAP_PTR_LOAD)?
+            .into_pointer_value();
+        Ok(loaded)
+    } else {
+        Ok(slot)
+    }
+}
+
+/// `obj?.field` — null-guarded field access. Lowering shape:
+/// ```text
+///    recv_ptr = lower(receiver)
+///    is_null  = recv_ptr == null
+///    slot     = alloca(NullableT)  // zero-initialised in entry
+///    if is_null branch → safe.null  (leave slot at null)
+///    else branch        → safe.load (GEP + load + store into slot)
+///    merge branch        → load slot
+/// ```
+///
+/// Requires the field's LLVM representation to be pointer-shaped —
+/// `Nullable<T>` lowers to `opaque_ptr` per `HirTypeMapper::map`.
+/// Returns `Unsupported` for a safe-read of a scalar field so the
+/// user sees a clean diagnostic instead of a wrong-width load.
+pub(super) fn safe_field<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    index: u32,
+    origin: TypeId,
+    result_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // The field stored in the struct has type `inner` where
+    // `result_ty == Nullable(inner)` (or result_ty itself if inner
+    // was already Nullable and sema preserved it).
+    let inner_hir = match result_ty {
+        HirType::Nullable(inner) => inner.as_ref(),
+        other => other,
+    };
+    let inner_llvm = cg.type_mapper.map(inner_hir)?;
+    if !inner_llvm.is_pointer_type() {
+        return Err(crate::error::unsupported(format!(
+            "`?.` safe field access on non-pointer field type {} — wrap the \
+             field in a reference (class / struct pointer) or use the \
+             normal `.` operator with an explicit null check",
+            inner_llvm
+        )));
+    }
+
+    let st = cg
+        .type_mapper
+        .user_type(origin.0)
+        .ok_or_else(|| internal_err(msg::struct_layout_missing(origin)))?;
+    let recv_val = cg.lower_expr(receiver)?;
+    let recv_ptr = match recv_val {
+        BasicValueEnum::PointerValue(p) => p,
+        _ => {
+            return Err(internal_err(format!(
+                "safe_field expects a pointer receiver, got {:?}",
+                recv_val.get_type()
+            )));
+        }
+    };
+
+    let result_llvm = cg.type_mapper.map(result_ty)?;
+    let slot = cg.build_entry_alloca(result_llvm, labels::LL_SAFE_SLOT)?;
+    // Null-initialise the slot so the null branch is a no-op.
+    cg.builder.build_store(slot, cg.zero_of(result_llvm))?;
+
+    let function = cg.current_function()?;
+    let null_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_SAFE_NULL);
+    let load_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_SAFE_LOAD);
+    let merge_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_SAFE_MERGE);
+
+    let is_null = cg.builder.build_is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
+    cg.builder
+        .build_conditional_branch(is_null, null_bb, load_bb)?;
+
+    // Null branch — slot stays at its zero/null init; fall through.
+    cg.builder.position_at_end(null_bb);
+    cg.builder.build_unconditional_branch(merge_bb)?;
+
+    // Load branch — GEP into the struct layout, load the field with
+    // its *inner* LLVM type, and store it into the slot. The slot is
+    // pointer-shaped (Nullable<T> == ptr); the field is also
+    // pointer-shaped (checked above), so they share a layout.
+    cg.builder.position_at_end(load_bb);
+    let gep = cg
+        .builder
+        .build_struct_gep(st, recv_ptr, index, &labels::ll_field_gep(index))?;
+    let loaded = cg
+        .builder
+        .build_load(inner_llvm, gep, labels::LL_FIELD_LOAD)?;
+    cg.builder.build_store(slot, loaded)?;
+    cg.builder.build_unconditional_branch(merge_bb)?;
+
+    // Merge — reload the slot as the Nullable result.
+    cg.builder.position_at_end(merge_bb);
+    cg.builder
+        .build_load(result_llvm, slot, labels::LL_SAFE_VAL)
+        .map_err(Into::into)
+}
+
+/// Peel through pointer/borrow wrappers and return the innermost
+/// `HirType::Array {...}` when present. Indexing a pointer-to-array
+/// needs a `[0, i]` GEP on the array source; indexing a pointer-to-
+/// element-T (what `malloc<T>(count)` returns) needs `[i]` on T.
+fn peel_to_array(ty: &HirType) -> Option<&HirType> {
+    match ty {
+        HirType::Array { .. } => Some(ty),
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::Nullable(inner) => peel_to_array(inner),
+        HirType::ArenaRef(inner, _) => peel_to_array(inner),
+        _ => None,
+    }
+}
+
+/// Strip one pointer wrapper and return the element type, for the
+/// non-array branch of [`compute_index_gep`]. `malloc<T>(count)`
+/// returns `HeapOwned<T>`, `shared<T>`-borrow combinations etc. —
+/// the element to GEP at `[i]` is the immediate inner type.
+fn peel_pointer_element(ty: &HirType) -> Option<&HirType> {
+    match ty {
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::Nullable(inner) => Some(inner.as_ref()),
+        HirType::ArenaRef(inner, _) => Some(inner.as_ref()),
+        _ => None,
+    }
 }
 
 /// `StructName { field: value, ... }` — allocate, populate in
@@ -99,19 +318,16 @@ pub(super) fn struct_init<'ctx, 'hir>(
     let st = cg
         .type_mapper
         .user_type(ty.0)
-        .ok_or_else(|| CodegenError::Internal {
-            message: format!("struct layout for TypeId({}) missing", ty.0),
-        })?;
-    let alloca = cg
-        .builder
-        .build_alloca(st.as_basic_type_enum(), labels::LL_STRUCT_INIT)
-        ?;
+        .ok_or_else(|| internal_err(msg::struct_layout_missing(ty)))?;
+    let alloca = cg.build_entry_alloca(st.as_basic_type_enum(), labels::LL_STRUCT_INIT)?;
     for f in fields {
         let v = cg.lower_expr(&f.value)?;
-        let gep = cg
-            .builder
-            .build_struct_gep(st, alloca, f.index, &format!("init.{}", f.index))
-            ?;
+        let gep = cg.builder.build_struct_gep(
+            st,
+            alloca,
+            f.index,
+            &labels::ll_struct_init_gep(f.index),
+        )?;
         cg.builder.build_store(gep, v)?;
     }
     cg.builder
@@ -119,96 +335,14 @@ pub(super) fn struct_init<'ctx, 'hir>(
         .map_err(Into::into)
 }
 
-/// Allocation strategy — selects the underlying LLVM pattern used by
-/// `alloc_and_construct`. Audit V4 §15.3 / §18 Phase E.3.
-#[derive(Clone, Copy)]
-enum AllocStrategy {
-    /// `build_malloc` — LLVM `call ptr @malloc(i64 sizeof(T))`.
-    Heap,
-    /// `build_alloca` — stack slot in the current function's entry frame.
-    Stack,
-    /// `axle_arena_allocate(sizeof(T))` runtime call.
-    Arena,
-    /// `axle_shared_alloc(sizeof(T))` runtime call (refcount header prepended).
-    Shared,
-}
-
-/// One-shot allocator + zero-init + constructor dispatcher shared by
-/// `heap_alloc` / `stack_alloc` / `arena_alloc` / `shared_alloc`.
-/// Audit V4 §15.3.
-fn alloc_and_construct<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    strategy: AllocStrategy,
-    ty: TypeId,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let st = get_struct_type(cg, ty)?;
-    let ptr = match strategy {
-        AllocStrategy::Heap => {
-            let p = cg
-                .builder
-                .build_malloc(st.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
-            cg.emit_memset_zero(p, st)?;
-            p
-        }
-        AllocStrategy::Stack => {
-            let p = cg
-                .builder
-                .build_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?;
-            cg.emit_memset_zero(p, st)?;
-            p
-        }
-        AllocStrategy::Arena => {
-            runtime_alloc(cg, st, symbol::ARENA_ALLOCATE, labels::LL_ARENA_ALLOC)?
-        }
-        AllocStrategy::Shared => {
-            runtime_alloc(cg, st, symbol::SHARED_ALLOC, labels::LL_SHARED_ALLOC)?
-        }
-    };
-    invoke_ctor(cg, ty, ptr, args)?;
-    Ok(ptr.into())
-}
-
-/// `new Foo(args)` — heap allocation via the LLVM `malloc` intrinsic.
-pub(super) fn heap_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    alloc_and_construct(cg, AllocStrategy::Heap, ty, args)
-}
-
-/// `stack Foo(args)` — stack slot via LLVM `alloca`.
-pub(super) fn stack_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    alloc_and_construct(cg, AllocStrategy::Stack, ty, args)
-}
-
-/// `arena Foo(args)` — `axle_arena_allocate(sizeof(T))` runtime call.
-pub(super) fn arena_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    alloc_and_construct(cg, AllocStrategy::Arena, ty, args)
-}
-
-/// `shared Foo(args)` — reference-counted allocation via
-/// `axle_shared_alloc`. Runtime prepends the `{strong, weak}` header.
-pub(super) fn shared_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    alloc_and_construct(cg, AllocStrategy::Shared, ty, args)
-}
-
-/// `malloc<T>(count)` — array allocation via `build_array_alloca`.
-/// Stack-based for now; a follow-up will route to the real `malloc` for
-/// dynamically-sized arrays whose size isn't a compile-time constant.
+/// `malloc<T>(count)` — array allocation on the heap via LLVM's
+/// `@malloc(sizeof(T) * count)` lowering. Must use
+/// `build_array_malloc` (not `build_array_alloca`, which would
+/// place the buffer in the current stack frame and guarantee a
+/// use-after-free once the caller returned). Routes through the
+/// same `@malloc` declaration the single-element `HeapAlloc` path
+/// uses, so the
+/// buffer survives the function that asked for it.
 pub(super) fn malloc_array<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     elem: &HirType,
@@ -217,86 +351,18 @@ pub(super) fn malloc_array<'ctx, 'hir>(
     let count_v = cg.lower_expr(count)?.into_int_value();
     let elem_ty = cg.type_mapper.map(elem)?;
     cg.builder
-        .build_array_alloca(elem_ty, count_v, labels::LL_MALLOC_ARR)
+        .build_array_malloc(elem_ty, count_v, labels::LL_MALLOC_ARR)
         .map(|p| p.into())
         .map_err(Into::into)
-}
-
-// ── Private helpers ───────────────────────────────────────────────────────────
-
-/// Look up the LLVM struct type for `ty` in the type mapper.
-fn get_struct_type<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
-    ty: TypeId,
-) -> Result<StructType<'ctx>, CodegenError> {
-    cg.type_mapper.user_type(ty.0).ok_or_else(|| CodegenError::Internal {
-        message: format!("struct layout for TypeId({}) missing", ty.0),
-    })
-}
-
-/// Declare (idempotent) and call a runtime allocator that takes `i64 size`
-/// and returns `ptr`. The returned pointer is zero-initialized via a store.
-fn runtime_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    st: StructType<'ctx>,
-    runtime_sym: &str,
-    label: &str,
-) -> Result<PointerValue<'ctx>, CodegenError> {
-    let size = st.size_of().ok_or_else(|| CodegenError::Internal {
-        message: format!("cannot compute sizeof({:?}) for runtime alloc", st),
-    })?;
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
-    let alloc_fn = match cg.module.get_function(runtime_sym) {
-        Some(f) => f,
-        None => {
-            let fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
-            cg.module.add_function(runtime_sym, fn_ty, None)
-        }
-    };
-    // Cast size from i64 (LLVM `sizeof` gives a constant i64 expression).
-    let size_i64 = cg
-        .builder
-        .build_int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?;
-    let call = cg.builder.build_call(alloc_fn, &[size_i64.into()], label)?;
-    let ptr = call
-        .try_as_basic_value()
-        .left()
-        .ok_or_else(|| CodegenError::Internal {
-            message: format!("runtime allocator `{}` returned void", runtime_sym),
-        })?
-        .into_pointer_value();
-    cg.emit_memset_zero(ptr, st)?;
-    Ok(ptr)
-}
-
-/// Invoke `T::__ctor(ptr, args…)` if the type has a registered constructor.
-fn invoke_ctor<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    ty: TypeId,
-    ptr: PointerValue<'ctx>,
-    args: &[HirExpr],
-) -> Result<(), CodegenError> {
-    if let Some(&ctor_idx) = cg.constructors.get(&ty.0) {
-        let ctor = cg.functions[ctor_idx];
-        let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
-            Vec::with_capacity(args.len() + 1);
-        lowered.push(ptr.into());
-        for a in args {
-            lowered.push(cg.lower_expr(a)?.into());
-        }
-        cg.builder.build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::compile_hir_to_module;
-    use axle_common::Span;
+    use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction,
-        HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId,
+        FunctionId, HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirNodeId,
+        HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId,
     };
     use inkwell::context::Context;
 
@@ -366,6 +432,7 @@ mod tests {
             }),
         );
         let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],
@@ -385,14 +452,16 @@ mod tests {
         };
         hir.push_function(f);
         let ctx = Context::create();
-        compile_hir_to_module(&hir, &ctx, "t").unwrap().verify().unwrap();
+        compile_hir_to_module(&hir, &ctx, "t")
+            .unwrap()
+            .verify()
+            .unwrap();
     }
 
-    /// Audit §7 + C.HIR.10b — `new ClassWithCtor()` must invoke
-    /// `ClassWithCtor::__ctor(ptr)` after zero-init. The test
-    /// builds a tiny class with a constructor body, calls
-    /// `new Box(7)` from a function, and asserts the emitted IR
-    /// contains a call to `Box::__ctor`.
+    /// `new ClassWithCtor()` must invoke `ClassWithCtor::__ctor(ptr)`
+    /// after zero-init. Builds a tiny class with a constructor body,
+    /// calls `new Box(7)` from a function, and asserts the emitted
+    /// IR contains a call to `Box::__ctor`.
     #[test]
     fn heap_alloc_invokes_registered_constructor() {
         use axle_hir::{naming, HirParameter};
@@ -419,6 +488,7 @@ mod tests {
 
         // Ctor `Box::__ctor(self : ptr<Box>, v : i32) { }`.
         let ctor = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "Box::__ctor".into(),
             params: vec![
@@ -426,14 +496,14 @@ mod tests {
                     id: axle_hir::ParamId::new(0),
                     name: naming::SELF_PARAM_NAME.into(),
                     ty: HirType::HeapOwned(Box::new(HirType::User(box_id))),
-                    ownership: axle_ast::OwnershipKind::Borrowed,
+                    ownership: axle_common::OwnershipKind::Borrowed,
                     span: Span::dummy(),
                 },
                 HirParameter {
                     id: axle_hir::ParamId::new(1),
                     name: "v".into(),
                     ty: HirType::I32,
-                    ownership: axle_ast::OwnershipKind::Borrowed,
+                    ownership: axle_common::OwnershipKind::Borrowed,
                     span: Span::dummy(),
                 },
             ],
@@ -458,15 +528,13 @@ mod tests {
             }),
         );
         let make = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "make".into(),
             params: vec![],
             return_type: HirType::Unit,
             body: HirBlock::new(
-                vec![HirStmt::new(
-                    HirStmtKind::Expression(alloc),
-                    Span::dummy(),
-                )],
+                vec![HirStmt::new(HirStmtKind::Expression(alloc), Span::dummy())],
                 Span::dummy(),
             ),
             throws: vec![],
@@ -484,6 +552,113 @@ mod tests {
         assert!(
             ir.contains("call") && ir.contains("Box::__ctor"),
             "heap_alloc must emit a call to Box::__ctor — IR was:\n{}",
+            ir,
+        );
+    }
+
+    /// Regression: `malloc<T>(count)` must lower to `@malloc`, not
+    /// `alloca` — a stack alloca returned across function boundaries
+    /// would be a use-after-free.
+    #[test]
+    fn malloc_array_lowers_to_heap_not_stack() {
+        let malloc_arr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::HeapOwned(Box::new(HirType::I32)),
+            HirExprKind::MallocArray(axle_hir::HirMallocArray {
+                elem: HirType::I32,
+                count: Box::new(int(16)),
+            }),
+        );
+        let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "mk".into(),
+            params: vec![],
+            return_type: HirType::HeapOwned(Box::new(HirType::I32)),
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(malloc_arr)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("@malloc"),
+            "malloc<T>(count) must call @malloc — IR was:\n{}",
+            ir,
+        );
+        assert!(
+            !ir.contains("alloca"),
+            "malloc<T>(count) must not stack-alloca — IR was:\n{}",
+            ir,
+        );
+    }
+
+    /// Regression: indexing an `Array<T, N>` must emit a two-index
+    /// GEP `[0, i]` on the array type as the source, not `[0, i]`
+    /// on a scalar — a try-shape-else-try-other-shape path would
+    /// be type-unsafe.
+    #[test]
+    fn index_array_uses_two_index_gep() {
+        use axle_hir::{ArraySize, HirIndexExpr};
+        let arr_ty = HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Static(4),
+        };
+        let arr_init = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            arr_ty.clone(),
+            HirExprKind::ArrayInit(vec![int(10), int(20), int(30), int(40)]),
+        );
+        let ix = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(arr_init),
+                idx: Box::new(int(2)),
+            }),
+        );
+        let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "g".into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(HirStmtKind::Return(Some(ix)), Span::dummy())],
+                Span::dummy(),
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        let ir = module.print_to_string().to_string();
+        // The two-index GEP must appear against a `[N x T]` source.
+        assert!(
+            ir.contains("getelementptr inbounds [4 x i32]"),
+            "Array index must GEP through the [N x T] source type — IR was:\n{}",
             ir,
         );
     }

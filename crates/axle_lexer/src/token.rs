@@ -140,12 +140,9 @@ pub enum Token {
     Finally,
 
     // === KEYWORDS: MODULES ===
-    #[token("import")]
-    Import,
-    #[token("export")]
-    Export,
-    #[token("from")]
-    From,
+    /// Rust-style `use a::b::c;` / `use a::b::{X, Y as Z};` directive.
+    #[token("use")]
+    Use,
 
     // === KEYWORDS: MISC ===
     #[token("as")]

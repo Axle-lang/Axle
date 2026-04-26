@@ -3,10 +3,8 @@
 use crate::error::ParseError;
 use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_FIELD_INITIALIZERS_NOT_SUPPORTED};
 use crate::parser::Parser;
-use axle_ast::Token;
-use axle_ast::{
-    Annotation, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField,
-};
+use axle_ast::{Annotation, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField};
+use axle_lexer::Token;
 
 impl Parser {
     pub(crate) fn parse_class_decl(&mut self) -> Result<DeclarationKind, ParseError> {
@@ -28,37 +26,23 @@ impl Parser {
         let mut members = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            // Skip doc comments and parse annotations before each member
             self.skip_doc_comments();
+            // Annotations are parsed to consume them syntactically but
+            // not yet wired through ClassMember (struct fields keep theirs).
             let _member_annotations = self.parse_annotations()?;
 
             if self.check(&Token::Constructor) {
                 let ctor = self.parse_constructor()?;
                 members.push(ClassMember::Constructor(ctor));
-            } else {
-                // Check for async before function
-                let is_async = self.match_token(&Token::Async);
+                continue;
+            }
 
-                // Use fn syntax if we see 'native' or 'fn', otherwise try type-first syntax
-                let decl = if self.check(&Token::Native) || self.check(&Token::Fn) {
-                    self.parse_fn_function_decl(is_async)?
-                } else if self.is_function_declaration() {
-                    self.parse_function_decl(is_async)?
-                } else {
-                    self.deny_async(is_async, "field")?;
-                    let field = self.parse_class_field()?;
-                    members.push(ClassMember::Field(field));
-                    continue;
-                };
-
-                match decl {
-                    DeclarationKind::Function(method) => {
-                        members.push(ClassMember::Method(method));
-                    }
-                    _ => {
-                        return Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS));
-                    }
+            match self.try_parse_method()? {
+                Some(DeclarationKind::Function(method)) => {
+                    members.push(ClassMember::Method(method));
                 }
+                Some(_) => return Err(self.error(ERR_EXPECTED_FUNCTION_IN_CLASS)),
+                None => members.push(ClassMember::Field(self.parse_class_field()?)),
             }
         }
 
@@ -80,11 +64,9 @@ impl Parser {
         annotations: Vec<Annotation>,
     ) -> Result<StructField, ParseError> {
         let field_start = self.current_span();
-
-        // Parse visibility and modifiers
         let (visibility, mutability, is_volatile) = self.parse_field_modifiers();
 
-        // Official syntax: "name : type"
+        // Official syntax: "name : type" (kept distinct from a future type-first form).
         let field_name = self.expect_identifier()?;
         self.expect(Token::Colon)?;
         let mut field_type = self.parse_type()?;
@@ -114,14 +96,12 @@ impl Parser {
         self.parse_struct_field(vec![])
     }
 
-    /// Parse constructor
     pub(crate) fn parse_constructor(&mut self) -> Result<ConstructorDecl, ParseError> {
         self.expect(Token::Constructor)?;
         self.expect(Token::LParen)?;
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
 
-        // Optional super() call
         let super_args = if self.match_token(&Token::Colon) {
             self.expect_identifier_value("super")?;
             self.expect(Token::LParen)?;

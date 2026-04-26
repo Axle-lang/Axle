@@ -1,0 +1,213 @@
+//! Heap / stack / arena / shared allocation lowering. Each
+//! [`AllocKind`] picks the underlying LLVM pattern; [`build_alloc`]
+//! factors out the shared "allocate → zero-init → invoke ctor"
+//! sequence so the four public entry points (`heap_alloc`,
+//! `stack_alloc`, `arena_alloc`, `shared_alloc`) delegate to the
+//! same free function.
+//!
+//! Arena / shared allocator calls go through [`RuntimeCall`], which
+//! takes `i64 size` and returns `ptr`.
+
+use super::runtime_call::{RuntimeCall, RuntimeReturn};
+use super::HirCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
+use axle_common::abi::symbol;
+use axle_hir::{HirExpr, TypeId};
+use inkwell::types::{BasicType, StructType};
+use inkwell::values::{BasicValueEnum, PointerValue};
+
+/// Allocation strategy chosen at lowering time. The four kinds
+/// correspond one-to-one with the HIR variants `HeapAlloc`,
+/// `StackAlloc`, `ArenaAlloc`, `SharedAlloc`.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum AllocKind {
+    /// `build_malloc` — LLVM `call ptr @malloc(i64 sizeof(T))`.
+    Heap,
+    /// `build_alloca` — stack slot in the current function's entry frame.
+    Stack,
+    /// `axle_arena_allocate(sizeof(T))` runtime call — freed when
+    /// the arena resets.
+    Arena,
+    /// `axle_shared_alloc(sizeof(T))` runtime call — prepends a
+    /// refcount header and returns the user-visible payload ptr.
+    Shared,
+}
+
+/// Allocate storage for `ty`, zero-init it, and invoke the
+/// registered constructor (if any). The four public entry points
+/// [`heap_alloc`] / [`stack_alloc`] / [`arena_alloc`] /
+/// [`shared_alloc`] all delegate here.
+fn build_alloc<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    kind: AllocKind,
+    ty: TypeId,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let st = resolve_struct_type(cg, ty)?;
+    let ptr = match kind {
+        AllocKind::Heap => {
+            let p = cg
+                .builder
+                .build_malloc(st.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
+            cg.emit_memset_zero(p, st)?;
+            p
+        }
+        AllocKind::Stack => {
+            let p = cg
+                .builder
+                .build_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?;
+            cg.emit_memset_zero(p, st)?;
+            p
+        }
+        AllocKind::Arena => runtime_alloc(cg, st, symbol::ARENA_ALLOCATE, labels::LL_ARENA_ALLOC)?,
+        AllocKind::Shared => runtime_alloc(cg, st, symbol::SHARED_ALLOC, labels::LL_SHARED_ALLOC)?,
+    };
+    invoke_ctor(cg, ty, ptr, args)?;
+    Ok(ptr.into())
+}
+
+// ── Public entry points — each variant is a single `.build(…)` delegation.
+
+/// `new Foo(args)` — heap allocation via `@llvm.malloc`.
+///
+/// Stdlib handle classes short-circuit the allocator entirely: the
+/// native FFI's `_new(args)` returns a registry i32, which IS the
+/// class instance at the LLVM level. No struct is allocated.
+pub(super) fn heap_alloc<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if cg.hir.stdlib_handle_classes.contains(&ty) {
+        return stdlib_handle_new(cg, ty, args);
+    }
+    build_alloc(cg, AllocKind::Heap, ty, args)
+}
+
+/// `new Foo(args)` for a stdlib handle class — emit a direct call
+/// to the registered `__axle_stdlib_<module>_<Class>_new(args)` FFI
+/// and return its i32 result as the class instance value.
+fn stdlib_handle_new<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let (class_name, methods) = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
+        Some(axle_hir::HirTypeDef::Class { name, methods, .. }) => (name.clone(), methods.clone()),
+        _ => return Err(internal_err(msg::stdlib_handle_not_class(ty))),
+    };
+    // `stdlib_class::register_synthetic_ctor` appends the ctor
+    // FunctionId last in the class's `methods` vec and names the
+    // LLVM function with the mangled suffix from
+    // `stdlib_naming::CTOR_METHOD_SUFFIX` ("_new"). Look it up by
+    // suffix — more robust than hard-coding `methods.last()`.
+    let ctor_suffix = axle_common::abi::stdlib_naming::CTOR_METHOD_SUFFIX;
+    let new_fid = methods
+        .iter()
+        .copied()
+        .find(|&fid| {
+            cg.hir
+                .functions
+                .get(fid.0 as usize)
+                .map(|f| f.name.ends_with(ctor_suffix))
+                .unwrap_or(false)
+        })
+        .ok_or_else(|| internal_err(msg::stdlib_class_no_new_ctor(&class_name)))?;
+    let fn_val = cg.resolve_function(new_fid)?;
+
+    let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+        Vec::with_capacity(args.len());
+    for a in args {
+        lowered.push(cg.lower_expr(a)?.into());
+    }
+    let site = cg
+        .builder
+        .build_call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
+    cg.call_basic_value(site, "stdlib handle `_new` must return an i32")
+}
+
+/// `stack Foo(args)` — stack slot via LLVM `alloca`.
+pub(super) fn stack_alloc<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    build_alloc(cg, AllocKind::Stack, ty, args)
+}
+
+/// `arena Foo(args)` — arena-scoped runtime allocation.
+pub(super) fn arena_alloc<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    build_alloc(cg, AllocKind::Arena, ty, args)
+}
+
+/// `shared Foo(args)` — refcounted runtime allocation.
+pub(super) fn shared_alloc<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    args: &[HirExpr],
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    build_alloc(cg, AllocKind::Shared, ty, args)
+}
+
+// ── Private helpers ────────────────────────────────────────────────
+
+fn resolve_struct_type<'ctx, 'hir>(
+    cg: &HirCodegen<'ctx, 'hir>,
+    ty: TypeId,
+) -> Result<StructType<'ctx>, CodegenError> {
+    cg.type_mapper
+        .user_type(ty.0)
+        .ok_or_else(|| internal_err(msg::struct_layout_missing(ty)))
+}
+
+/// Declare-or-reuse a runtime allocator that takes `i64 size` and
+/// returns `ptr`, invoke it, zero the payload, return the pointer.
+fn runtime_alloc<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    st: StructType<'ctx>,
+    runtime_sym: &str,
+    label: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let size = st.size_of().ok_or_else(|| {
+        internal_err(format!("cannot compute sizeof({:?}) for runtime alloc", st))
+    })?;
+    let i64_ty = cg.context.i64_type();
+    let size_i64 =
+        cg.builder
+            .build_int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?;
+    let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
+    let ret = RuntimeCall::new(cg, runtime_sym, RuntimeReturn::Basic(ptr_ret))
+        .arg_int(size_i64)
+        .build(label)?;
+    let ptr = ret
+        .ok_or_else(|| internal_err(format!("runtime allocator `{}` returned void", runtime_sym)))?
+        .into_pointer_value();
+    cg.emit_memset_zero(ptr, st)?;
+    Ok(ptr)
+}
+
+/// Invoke `T::__ctor(ptr, args…)` if the type has a registered constructor.
+fn invoke_ctor<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    ptr: PointerValue<'ctx>,
+    args: &[HirExpr],
+) -> Result<(), CodegenError> {
+    if let Some(&ctor_fid) = cg.indices.constructors.get(&ty) {
+        let ctor = cg.functions[ctor_fid.0 as usize];
+        let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+            Vec::with_capacity(args.len() + 1);
+        lowered.push(ptr.into());
+        for a in args {
+            lowered.push(cg.lower_expr(a)?.into());
+        }
+        cg.builder
+            .build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
+    }
+    Ok(())
+}

@@ -1,5 +1,0 @@
-import { println as print } from "std/io";
-
-fn main() : void {
-    print("Hello from alias");
-}

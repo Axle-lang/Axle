@@ -8,7 +8,7 @@
 //!   guarantees completeness before handing the HIR downstream.
 //! - `kind: HirExprKind` — the variant.
 //!
-//! See audit §3.2 for the full enumeration. Notable design choices:
+//! Notable design choices:
 //!
 //! - Literals carry their classified type implicitly via `ty`, but the
 //!   variant name still names the primitive kind (`IntLiteral(i64)`,
@@ -24,12 +24,12 @@
 //!   sema — function / method / builtin / constructor / lambda / import.
 
 use crate::ids::{
-    ArenaId, BuiltinId, FunctionId, HirNodeId, ImportId, LambdaId, LocalId, MethodId, ParamId,
-    StringId, TypeId,
+    ArenaId, BuiltinId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId, MethodId,
+    ParamId, StringId, TypeId,
 };
 use crate::ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 use crate::ty::HirType;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 /// A typed expression node.
 #[derive(Debug, Clone)]
@@ -58,9 +58,8 @@ impl HirExpr {
     }
 }
 
-/// Discriminant of the expression. Field names match the audit
-/// spec; `Box<HirExpr>` is used everywhere a sub-expression appears
-/// to keep variant size small.
+/// Discriminant of the expression. `Box<HirExpr>` is used
+/// everywhere a sub-expression appears to keep variant size small.
 #[derive(Debug, Clone)]
 pub enum HirExprKind {
     // === Literals (type lives on HirExpr.ty) ===
@@ -79,9 +78,19 @@ pub enum HirExprKind {
     Local(LocalId),
     /// Read a parameter.
     Param(ParamId),
+    /// Read a top-level `let` / `const` global. Distinct variant
+    /// from [`HirExprKind::Local`] so globals don't share a sentinel
+    /// local id. Codegen looks up the backing LLVM global by the
+    /// name registered in `preregister_ids`.
+    Global(GlobalId),
     /// `receiver.field` where `field` is the i-th declared field of
     /// the class/struct whose id is `origin`.
     Field(HirFieldExpr),
+    /// `receiver?.field` — null-guarded field access. Distinct from
+    /// [`HirExprKind::Field`] so codegen can emit the
+    /// `if receiver == null then null else load` guard explicitly.
+    /// Shares the same shape as [`HirFieldExpr`].
+    SafeField(HirFieldExpr),
     /// `receiver[idx]` — array / pointer indexing.
     Index(HirIndexExpr),
     /// `Namespace::name` — enum variant or associated constant.
@@ -130,6 +139,15 @@ pub enum HirExprKind {
     StructInit(HirStructInit),
     /// `[a, b, c]` array literal.
     ArrayInit(Vec<HirExpr>),
+    /// `T[count]` / `T[count](value)` typed-array constructor (the
+    /// surface form is normalised in the parser — see
+    /// `axle_ast::ExpressionKind::ArrayRepeat`). The HIR type is
+    /// `HeapOwned<elem>` because sema heap-allocates these arrays
+    /// rather than letting them inflate the caller's stack frame.
+    ArrayRepeat {
+        value: Box<HirExpr>,
+        count: Box<HirExpr>,
+    },
     /// `(a, b)` tuple literal.
     TupleInit(Vec<HirExpr>),
 
@@ -189,15 +207,15 @@ pub struct HirFieldInit {
 
 /// Payload shared by `HeapAlloc`, `StackAlloc`, `SharedAlloc` — the
 /// allocation kind is discriminated by the enclosing `HirExprKind`
-/// variant (audit V4 §15.5).
+/// variant.
 #[derive(Debug, Clone)]
 pub struct HirAllocation {
     pub ty: TypeId,
     pub args: Vec<HirExpr>,
 }
 
-/// Payload for `ArenaAlloc` — like `HirAllocation` plus the arena id
-/// the object is pinned to (audit V4 §15.5).
+/// Payload for `ArenaAlloc` — like `HirAllocation` plus the arena
+/// id the object is pinned to.
 #[derive(Debug, Clone)]
 pub struct HirArenaAllocation {
     pub ty: TypeId,
@@ -277,8 +295,8 @@ pub struct HirMatch {
     pub arms: Vec<HirMatchArm>,
 }
 
-/// Call payload. `target` is already resolved by sema; codegen does no
-/// additional name lookup (audit V4 §15.5).
+/// Call payload. `target` is already resolved by sema; codegen does
+/// no additional name lookup.
 #[derive(Debug, Clone)]
 pub struct HirCallExpr {
     pub target: HirCallTarget,
@@ -388,14 +406,13 @@ pub enum HirLValue {
     Error,
 }
 
-/// One arm of a `Match` expression.
-///
-/// NOTE: HIR patterns are not yet designed in detail. For now we
-/// carry the AST pattern as-is via a boxed value; a future phase
-/// will introduce `HirPattern`.
+/// One arm of a `match` expression. The `pattern` field uses
+/// [`crate::pattern::HirPattern`] — the AST pattern is already
+/// lowered to HIR by `axle_sema::hir_builder::expr::match_expr`
+/// so codegen never touches `axle_ast::Pattern`.
 #[derive(Debug, Clone)]
 pub struct HirMatchArm {
-    pub pattern: axle_ast::Pattern,
+    pub pattern: crate::pattern::HirPattern,
     pub guard: Option<HirExpr>,
     pub body: HirExpr,
     pub span: Span,

@@ -1,16 +1,13 @@
-//! `SemaCtx` — shared state used by the AST→HIR conversion.
-//!
-//! Per audit §3.3, every `pass4_typecheck::expr::*` function takes
-//! `&mut SemaCtx` as its first argument. The context carries:
+//! `SemaCtx` — shared state threaded through every AST→HIR
+//! conversion function as `&mut SemaCtx`. The context owns:
 //!
 //! - the `HirProgram` under construction (functions, types, lambdas,
-//!   interned strings),
-//! - the accumulated [`SemanticError`] list,
+//!   interned strings);
+//! - the accumulated [`SemanticError`] list;
 //! - monotonic id generators for [`HirNodeId`], [`LocalId`],
-//!   [`ParamId`].
-//!
-//! More fields (scope tree, type environment, enclosing-function
-//! stack, etc.) will be added as subsequent conversion themes land.
+//!   [`ParamId`];
+//! - the [`NamingCache`] (program-wide lookup tables) and the
+//!   [`ScopeEnv`] (per-function scope stack).
 
 use super::scope::ScopeEnv;
 use crate::SemanticError;
@@ -26,9 +23,8 @@ use std::collections::{HashMap, HashSet};
 pub struct FieldLayoutEntry {
     pub name: String,
     pub ty: HirType,
-    /// Audit AXLE_STDLIB_REFONTE.md §12.3. Captured from the AST
-    /// `StructField.visibility` at registration time so
-    /// `access::field_access` can enforce the `Private` /
+    /// Captured from the AST `StructField.visibility` at registration
+    /// time so `access::field_access` can enforce the `Private` /
     /// `Protected` rules.
     pub visibility: axle_ast::Visibility,
 }
@@ -38,6 +34,118 @@ pub struct FieldLayoutEntry {
 pub struct MethodEntry {
     pub method: MethodId,
     pub function: FunctionId,
+}
+
+/// Phase-1 output: maps every top-level *name* to its identifier.
+///
+/// Filled exactly once by `passes::preregister_ids` and treated as
+/// read-only afterwards. Vague 2.1 of the rearchitecture splits
+/// what was a flat `NamingCache` into [`IdTable`] (this struct) and
+/// [`SignatureTable`] so phase-2 / phase-3 passes can express
+/// "I read names" vs "I read signatures" in their type signatures.
+///
+/// The four maps answer: "does this name exist, and what id does it
+/// resolve to?". They never grow once the pre-pass returns.
+#[derive(Default)]
+pub struct IdTable {
+    /// Top-level type name → `TypeId`. Populated by the pre-pass in
+    /// `build_hir` so declaration order no longer matters.
+    pub types_by_name: HashMap<String, TypeId>,
+    /// Top-level function name → `FunctionId`. Same pre-pass as
+    /// `types_by_name`.
+    pub functions_by_name: HashMap<String, FunctionId>,
+    /// Top-level `use`-bound name (either leaf or `as`-aliased) →
+    /// original symbol name. `use std::io::println as log;`
+    /// registers `"log" → "println"`; subsequent `log(…)` calls in
+    /// `function_call` look up their target through this map before
+    /// surfacing an undefined-variable diagnostic. Non-stdlib `use`
+    /// targets stay opaque — they resolve to a placeholder
+    /// `HirCallTarget::Import` at link time.
+    pub imports_by_name: HashMap<String, String>,
+    /// Top-level `let x : T = …;` declarations — seeded as the
+    /// `HirGlobal` entries get pushed to `HirProgram::globals`.
+    /// Identifier resolution in nested scopes reads this map to emit
+    /// `HirExprKind::Global(id)`. Value: `(GlobalId, declared_ty)`.
+    pub globals_by_name: HashMap<String, (axle_hir::GlobalId, HirType)>,
+}
+
+/// Phase-2 output: shape information for every type and function
+/// reachable in the program.
+///
+/// Filled incrementally as `passes::lower_declarations` walks each
+/// declaration, and consumed by the expression-level type checks in
+/// `hir_builder/expr/`. Vague 2 of the rearchitecture aims to flip
+/// this to a "filled before any body lower" model so forward
+/// references resolve through the table even when the declaration
+/// order is reversed (cf. `AXLE_REARCHITECTURE.md` §2.3 / P-08).
+#[derive(Default)]
+pub struct SignatureTable {
+    /// Field layout for every struct / class TypeId. The entry's
+    /// position in the Vec is its HIR `Field.index`.
+    pub field_layouts: HashMap<TypeId, Vec<FieldLayoutEntry>>,
+    /// Method table for every class TypeId. Maps method name to
+    /// the pair `(MethodId, FunctionId)` — the `MethodId` is the
+    /// position in the class's method list; the `FunctionId` is
+    /// where the body lives on `HirProgram.functions`.
+    pub method_tables: HashMap<TypeId, HashMap<String, MethodEntry>>,
+    /// TypeIds that correspond to `class` declarations (as opposed
+    /// to `struct`). Used by `resolve_type` to emit
+    /// `HeapOwned(User(id))` instead of bare `User(id)` for named
+    /// class types — classes are always reference types in Axle.
+    pub class_type_ids: HashSet<TypeId>,
+    /// TypeIds synthesised by `stdlib_class::synthesize` for classes
+    /// that the native FFI side represents as an i32 handle
+    /// (`AtomicInteger`, `Thread`, `File`, channels, …). Lowered by
+    /// `axle_codegen::hir_codegen::types` to LLVM `i32` rather than
+    /// a struct pointer, so method calls pass the handle verbatim
+    /// and `new Foo(args)` routes directly to `_new(args)` →
+    /// handle. Not added to `class_type_ids` so `resolve_type`
+    /// skips the `HeapOwned` wrap — the class **is** the handle.
+    pub stdlib_handle_classes: HashSet<TypeId>,
+    /// Pre-resolved return types keyed by `FunctionId`. Filled by
+    /// `preregister_signatures` between `preregister_ids` and
+    /// `lower_declarations`. Lets `calls::resolve_return_type` honour
+    /// forward references (e.g. `let x : i32 = helper()` when
+    /// `helper` is declared later in the file) without waiting for
+    /// the body walk to populate `program.functions[fid]`.
+    pub fn_return_types: HashMap<FunctionId, HirType>,
+}
+
+/// Façade combining [`IdTable`] (phase 1) and [`SignatureTable`]
+/// (phase 2) — kept temporarily so the existing 78 call sites that
+/// reach `ctx.naming.<field>` continue to compile while vague 2
+/// finishes splitting the contexts. New code should consume
+/// `&IdTable` or `&SignatureTable` directly.
+#[derive(Default)]
+pub struct NamingCache {
+    pub ids: IdTable,
+    pub sigs: SignatureTable,
+}
+
+/// Phase-3 context for the AST → HIR lowering walk.
+///
+/// Type alias over [`SemaCtx`] for now (vague 2.5 of the
+/// rearchitecture, `AXLE_REARCHITECTURE.md` §3.4) — the long-term
+/// shape pulls scope, locals, id counters, and the in-construction
+/// `HirProgram` into a dedicated struct that borrows
+/// `&IdTable + &SignatureTable` read-only. The alias lets
+/// `lower::expr::*` / `lower::stmt::*` / `function::convert_*` /
+/// `type_def::*` express their phase identity in their signatures
+/// today; switching to a concrete struct only changes the
+/// definition here, not 159 call-site signatures.
+pub type LowerCtx = SemaCtx;
+
+/// Opaque snapshot of the per-function fields of [`SemaCtx`]. Captured
+/// by [`SemaCtx::save_function_state`] before lowering a nested
+/// declaration, restored by [`SemaCtx::restore_function_state`] once
+/// the nested body has been pushed onto `program.functions`.
+pub struct FunctionSnapshot {
+    scope: ScopeEnv,
+    current_locals: Vec<HirLocal>,
+    next_local_id: u32,
+    next_param_id: u32,
+    current_class: Option<TypeId>,
+    current_self_param: Option<ParamId>,
 }
 
 /// Context threaded through every AST→HIR conversion function.
@@ -53,58 +161,25 @@ pub struct SemaCtx {
     /// end of function assembly.
     pub current_locals: Vec<HirLocal>,
     /// True when the current compilation target is a stdlib
-    /// `.axle` file. Audit `AXLE_STDLIB_REFONTE.md` §12.5 / §13 —
-    /// stdlib sources may reference `__`-prefixed identifiers and
-    /// declare free functions with prelude names; user code may
-    /// not. Defaulted to `false` in `SemaCtx::new()`; the stdlib
-    /// loader flips it to `true` once that path exists.
+    /// `.axle` file. Stdlib sources may reference `__`-prefixed
+    /// identifiers and declare free functions with prelude names;
+    /// user code may not. Defaulted to `false` in `SemaCtx::new()`;
+    /// the stdlib loader flips it to `true`.
     pub is_stdlib_module: bool,
-    /// Top-level type name → `TypeId`. Populated by the pre-pass
-    /// in `build_hir` so declaration order no longer matters.
-    pub types_by_name: HashMap<String, TypeId>,
-    /// Top-level function name → `FunctionId`. Same pre-pass as
-    /// `types_by_name`.
-    pub functions_by_name: HashMap<String, FunctionId>,
-    /// Top-level imported name (either raw or `as`-aliased) →
-    /// original name. `import { println as log } from "std/io"`
-    /// registers `"log" → "println"`; subsequent `log(…)` calls
-    /// in `function_call` lookup their target through this map
-    /// before surfacing an undefined-variable diagnostic.
-    /// Non-stdlib imports stay opaque — the target resolves to a
-    /// placeholder `HirCallTarget::Import` at link time.
-    pub imports_by_name: HashMap<String, String>,
-    /// Top-level `let x : T = …;` declarations — seeded by
-    /// `preregister_ids` so inner-function identifier resolution
-    /// can resolve globals. The value is the declared `HirType`;
-    /// the actual storage lives as an LLVM global at codegen time.
-    pub globals_by_name: HashMap<String, HirType>,
-    /// Field layout for every struct / class TypeId. The entry's
-    /// position in the Vec is its HIR `Field.index`.
-    pub field_layouts: HashMap<TypeId, Vec<FieldLayoutEntry>>,
-    /// Method table for every class TypeId. Maps method name to
-    /// the pair `(MethodId, FunctionId)` — the `MethodId` is the
-    /// position in the class's method list; the `FunctionId` is
-    /// where the body lives on `HirProgram.functions`.
-    pub method_tables: HashMap<TypeId, HashMap<String, MethodEntry>>,
-    /// TypeIds that correspond to `class` declarations (as opposed
-    /// to `struct`). Used by `resolve_type` to emit
-    /// `HeapOwned(User(id))` instead of bare `User(id)` for named
-    /// class types — classes are always reference types in Axle.
-    pub class_type_ids: HashSet<TypeId>,
-    /// Audit `AXLE_STDLIB_REFONTE.md` §6.1 / §10.5 — serialized
-    /// stdlib shape used for:
-    ///   1. Prelude injection (free fns like `println`, `exit`
-    ///      auto-visible in every user file).
-    ///   2. Internal-role lookups (`spawn` → `__spawn_task` etc.,
-    ///      audit §9.2).
+    /// Grouped naming / layout tables — see [`NamingCache`].
+    pub naming: NamingCache,
+    /// Serialized stdlib shape used for (1) prelude injection
+    /// (free fns like `println`, `exit` auto-visible in every
+    /// user file) and (2) internal-role lookups (`spawn` →
+    /// `__spawn_task` etc.).
     ///
-    /// `SemaCtx::new()` leaves this empty — the single source of
-    /// truth is `axle_stdlib/axle/prelude.toml`, serialized into
-    /// `stdlib_meta.bin` at stdlib-build time and injected by
-    /// callers through [`SemaCtx::with_stdlib_metadata`]
-    /// (production path: `axle_cli::pipeline::stdlib_metadata`).
-    /// Tests that need prelude behaviour must inject their own
-    /// metadata; there is no hardcoded fallback list in sema.
+    /// `SemaCtx::new()` leaves this empty — single source of truth
+    /// is `axle_stdlib/axle/prelude.toml`, serialised into
+    /// `stdlib_meta.bin` at stdlib-build time and injected through
+    /// [`SemaCtx::with_stdlib_metadata`] (production path:
+    /// `axle_cli::pipeline::stdlib_metadata`). Tests that need
+    /// prelude behaviour inject their own metadata; no hardcoded
+    /// fallback list lives in sema.
     pub stdlib_meta: StdlibMetadata,
 
     /// `Some(class_id)` while lowering the body of a class method,
@@ -132,13 +207,7 @@ impl SemaCtx {
             scope: ScopeEnv::new(),
             current_locals: Vec::new(),
             is_stdlib_module: false,
-            types_by_name: HashMap::new(),
-            functions_by_name: HashMap::new(),
-            imports_by_name: HashMap::new(),
-            globals_by_name: HashMap::new(),
-            field_layouts: HashMap::new(),
-            method_tables: HashMap::new(),
-            class_type_ids: HashSet::new(),
+            naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
             current_class: None,
             current_self_param: None,
@@ -158,19 +227,16 @@ impl SemaCtx {
         ctx
     }
 
-    /// Return `true` if `name` is a prelude free function.
-    /// Audit §9.1. Equivalent to
-    /// `self.stdlib_meta.prelude.free_functions.contains_key(name)`.
+    /// Return `true` if `name` is a prelude free function (sugar
+    /// for `self.stdlib_meta.prelude.free_functions.contains_key(name)`).
     pub fn prelude_has(&self, name: &str) -> bool {
         self.stdlib_meta.prelude.free_functions.contains_key(name)
     }
 
-    /// Audit §9.2 — locate the stdlib fn backing a compiler-
-    /// lowered language construct (`spawn`, `await`,
-    /// `__string_concat`, …). Returns `None` if the metadata
-    /// doesn't have an entry for the role (which means the
-    /// stdlib hasn't exposed it yet; codegen still falls back to
-    /// its inline lowering).
+    /// Locate the stdlib fn backing a compiler-lowered language
+    /// construct (`spawn`, `await`, `__string_concat`, …). Returns
+    /// `None` when the metadata has no entry (stdlib doesn't expose
+    /// the role yet; codegen falls back to its inline lowering).
     pub fn lookup_internal(&self, role: InternalRole) -> Option<&HirFunctionExport> {
         let qn = self.stdlib_meta.internal_functions.get(&role)?;
         self.stdlib_meta.lookup_function(&qn.module, &qn.name)
@@ -216,13 +282,39 @@ impl SemaCtx {
     }
 
     /// Begin lowering a fresh function body. Consolidates the three
-    /// resets every `function::convert_*` needs at the top (audit
-    /// V4 §15.1 prep — the HirFunctionBuilder will eventually absorb
-    /// this; meanwhile we keep the pattern in one place).
+    /// resets every `function::convert_*` needs at the top.
     pub fn begin_function(&mut self) {
         self.scope.reset();
         self.current_locals.clear();
         self.reset_function_ids();
+    }
+
+    /// Snapshot the per-function state before lowering a **nested**
+    /// function. Pairs with [`Self::restore_function_state`].
+    ///
+    /// After saving, the context looks like a blank slate so
+    /// `function::convert` can run normally — the caller restores
+    /// the parent's state once the nested body has been lowered
+    /// and pushed onto `program.functions`.
+    pub fn save_function_state(&mut self) -> FunctionSnapshot {
+        FunctionSnapshot {
+            scope: std::mem::replace(&mut self.scope, ScopeEnv::new()),
+            current_locals: std::mem::take(&mut self.current_locals),
+            next_local_id: std::mem::replace(&mut self.next_local_id, 0),
+            next_param_id: std::mem::replace(&mut self.next_param_id, 0),
+            current_class: self.current_class.take(),
+            current_self_param: self.current_self_param.take(),
+        }
+    }
+
+    /// Restore state captured by [`Self::save_function_state`].
+    pub fn restore_function_state(&mut self, snap: FunctionSnapshot) {
+        self.scope = snap.scope;
+        self.current_locals = snap.current_locals;
+        self.next_local_id = snap.next_local_id;
+        self.next_param_id = snap.next_param_id;
+        self.current_class = snap.current_class;
+        self.current_self_param = snap.current_self_param;
     }
 
     /// Push an error onto the sink without aborting.
@@ -240,40 +332,41 @@ impl SemaCtx {
         std::mem::take(&mut self.errors)
     }
 
-    /// Convenience: allocate a fresh [`HirNodeId`] and wrap `kind` + `ty` + `span`
-    /// into a [`HirExpr`]. Removes the recurring
-    /// `HirExpr::new(ctx.alloc_hir_node_id(), span, ty, kind)` boilerplate
-    /// (audit V3 Phase 7 / C-14 helper extraction).
-    pub fn make_expr(&mut self, span: axle_common::Span, ty: HirType, kind: HirExprKind) -> HirExpr {
+    /// Allocate a fresh [`HirNodeId`] and wrap `(kind, ty, span)` into
+    /// a [`HirExpr`].
+    pub fn make_expr(
+        &mut self,
+        span: axle_diagnostics::Span,
+        ty: HirType,
+        kind: HirExprKind,
+    ) -> HirExpr {
         HirExpr::new(self.alloc_hir_node_id(), span, ty, kind)
     }
 
-    /// Convenience: allocate a fresh [`HirNodeId`] and produce an
-    /// `HirExpr::Error` placeholder — used when an expression cannot be
-    /// lowered (undefined type, missing symbol, …).
-    pub fn make_error(&mut self, span: axle_common::Span, ty: HirType) -> HirExpr {
+    /// Allocate a fresh [`HirNodeId`] and produce an `HirExpr::Error`
+    /// placeholder — used when an expression cannot be lowered
+    /// (undefined type, missing symbol, …).
+    pub fn make_error(&mut self, span: axle_diagnostics::Span, ty: HirType) -> HirExpr {
         HirExpr::error(self.alloc_hir_node_id(), span, ty)
     }
 
-    /// Convenience: wrap a `HirStmtKind` with a span into a `HirStmt`.
-    /// Parallel to `make_expr` — removes the recurring `HirStmt::new(kind, span)`
-    /// boilerplate at call sites (C-14 / §22.3).
-    pub fn make_stmt(&self, span: axle_common::Span, kind: HirStmtKind) -> HirStmt {
+    /// Wrap a `HirStmtKind` with a span into a `HirStmt`.
+    pub fn make_stmt(&self, span: axle_diagnostics::Span, kind: HirStmtKind) -> HirStmt {
         HirStmt::new(kind, span)
     }
 
     /// Look up a type by name, emitting `E0014` on miss and returning
-    /// `None`. Callers in a position to early-return use let-else;
-    /// callers that must synthesise a placeholder wrap with
-    /// `.unwrap_or(TypeId::new(0))` — the miss already produced a
-    /// diagnostic so compilation will abort before codegen consumes
-    /// the sentinel (audit V4 §14.2).
+    /// `None`. Callers that must keep lowering despite a miss wrap
+    /// the expression in `ctx.make_error(span, HirType::Error)` —
+    /// never synthesise a `TypeId::new(0)` sentinel (reintroducing
+    /// one re-opens the silent-aliasing bug the purge was meant to
+    /// fix).
     pub fn lookup_type_or_err(
         &mut self,
         name: &str,
-        span: axle_common::Span,
+        span: axle_diagnostics::Span,
     ) -> Option<TypeId> {
-        match self.types_by_name.get(name).copied() {
+        match self.naming.ids.types_by_name.get(name).copied() {
             Some(id) => Some(id),
             None => {
                 self.err(SemanticError::undefined_type(name, span));
@@ -285,9 +378,8 @@ impl SemaCtx {
     /// Walk `args` purely for error collection. Used alongside
     /// `lookup_type_or_err` when the caller has already emitted its
     /// own diagnostic and wants the argument expressions type-checked
-    /// (so their own errors surface in the same compile pass) even
-    /// though the containing expression is being discarded (audit
-    /// V4 §14.2 / §17.1).
+    /// so their own errors surface in the same compile pass, even
+    /// though the containing expression is being discarded.
     pub fn walk_args_for_errors(&mut self, args: &[axle_ast::Expression]) {
         for a in args {
             let _ = super::expr::convert_expression(self, a);
@@ -295,20 +387,86 @@ impl SemaCtx {
     }
 
     /// Look up a top-level function by bare name, emitting `E0002`
-    /// (undefined variable) on miss. Callers use let-else to early-return
-    /// when the name fails to resolve (audit V4 §14.2).
+    /// (undefined variable) on miss. Callers use let-else to
+    /// early-return when the name fails to resolve.
     pub fn lookup_function_or_err(
         &mut self,
         name: &str,
-        span: axle_common::Span,
+        span: axle_diagnostics::Span,
     ) -> Option<axle_hir::FunctionId> {
-        match self.functions_by_name.get(name).copied() {
+        match self.naming.ids.functions_by_name.get(name).copied() {
             Some(id) => Some(id),
             None => {
                 self.err(SemanticError::undefined_variable(name, span));
                 None
             }
         }
+    }
+
+    /// Reverse-lookup: read the declared name of a user type out of
+    /// `program.types`. `None` if the id hasn't been registered yet.
+    /// Used by [`SemaCtx::pretty_type`] to surface readable names in
+    /// diagnostics instead of `TypeId(3)`.
+    pub fn type_name(&self, id: TypeId) -> Option<&str> {
+        let (_, def) = self.program.types.get(id.0 as usize)?;
+        Some(match def {
+            axle_hir::HirTypeDef::Struct { name, .. }
+            | axle_hir::HirTypeDef::Class { name, .. }
+            | axle_hir::HirTypeDef::Interface { name, .. }
+            | axle_hir::HirTypeDef::Enum { name, .. }
+            | axle_hir::HirTypeDef::Alias { name, .. } => name.as_str(),
+        })
+    }
+
+    /// Render a [`TypeId`] for user-facing diagnostics: declared name
+    /// if available, `TypeId(N)` fallback if the id hasn't been
+    /// registered yet.
+    pub fn pretty_type_id(&self, id: TypeId) -> String {
+        self.type_name(id)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("TypeId({})", id.0))
+    }
+
+    /// Pretty-print a [`HirType`] for user-facing diagnostics.
+    /// Recurses through pointer / collection wrappers so a
+    /// `HeapOwned(User(TypeId(3)))` shows as `Point*`.
+    ///
+    /// Thin wrapper around [`crate::pretty::pretty_type`] — the
+    /// canonical implementation lives there so late-pass checkers
+    /// (`flow`, `return_type`, …) can format diagnostics without
+    /// holding a `&SemaCtx`.
+    pub fn pretty_type(&self, ty: &axle_hir::HirType) -> String {
+        crate::pretty::pretty_type(&self.program.types, ty)
+    }
+
+    /// Drain the per-function `current_locals` buffer. Called at the
+    /// end of `function::convert_*` when assembling the `HirFunction`.
+    pub(crate) fn take_current_locals(&mut self) -> Vec<HirLocal> {
+        std::mem::take(&mut self.current_locals)
+    }
+
+    /// Walk a class's `base` chain and decide whether `sub` is the
+    /// same as, or a (transitive) subclass of, `sup`. Wraps
+    /// [`crate::assignability::walk_class_base`] so the late-pass
+    /// `ReturnTypeChecker` can share the same implementation.
+    pub fn is_subclass_or_same(&self, sub: TypeId, sup: TypeId) -> bool {
+        crate::assignability::walk_class_base(&self.program.types, sub, sup)
+    }
+
+    /// Context-aware assignability check that knows about the class
+    /// hierarchy — delegates to
+    /// [`crate::assignability::is_assignable_with_class_base`] so the
+    /// User↔User arm walks the `base` chain via
+    /// [`Self::is_subclass_or_same`].
+    pub fn is_assignable_in(
+        &self,
+        from: &axle_hir::HirType,
+        to: &axle_hir::HirType,
+        ctx: crate::assignability::AssignContext,
+    ) -> bool {
+        crate::assignability::is_assignable_with_class_base(from, to, ctx, |sub, sup| {
+            self.is_subclass_or_same(sub, sup)
+        })
     }
 }
 
@@ -339,9 +497,9 @@ mod tests {
         assert_eq!(a, b);
     }
 
-    // Audit §10 — no hardcoded stdlib fallback in sema.
     // `SemaCtx::new()` starts with `StdlibMetadata::empty()`;
-    // callers inject the real blob via `with_stdlib_metadata`.
+    // no hardcoded prelude fallback — callers inject the real blob
+    // via `with_stdlib_metadata`.
 
     #[test]
     fn default_ctx_has_no_prelude_or_internals() {

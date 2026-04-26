@@ -17,21 +17,41 @@ fn test_statement_variable_decl() {
         is_volatile: false,
         span: Span::dummy(),
     };
-    let stmt = Statement::new(StatementKind::VariableDecl(decl), Span::new(0, 5), NodeId::new(0));
+    let stmt = Statement::new(
+        StatementKind::VariableDecl(decl),
+        Span::new(0, 5),
+        NodeId::new(0),
+    );
     assert!(matches!(stmt.kind, StatementKind::VariableDecl(_)));
 }
 
 #[test]
 fn test_statement_expression() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
-    let stmt = Statement::new(StatementKind::Expression(expr), Span::new(0, 2), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
+    let stmt = Statement::new(
+        StatementKind::Expression(expr),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
     assert!(matches!(stmt.kind, StatementKind::Expression(_)));
 }
 
 #[test]
 fn test_statement_return_some() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(7, 9), NodeId::new(0));
-    let stmt = Statement::new(StatementKind::Return(Some(expr)), Span::new(0, 9), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(7, 9),
+        NodeId::new(0),
+    );
+    let stmt = Statement::new(
+        StatementKind::Return(Some(expr)),
+        Span::new(0, 9),
+        NodeId::new(0),
+    );
     assert!(matches!(stmt.kind, StatementKind::Return(Some(_))));
 }
 
@@ -56,13 +76,21 @@ fn test_statement_continue() {
 #[test]
 fn test_statement_block() {
     let block = Block::empty(Span::new(0, 2));
-    let stmt = Statement::new(StatementKind::Block(Box::new(block)), Span::new(0, 2), NodeId::new(0));
+    let stmt = Statement::new(
+        StatementKind::Block(Box::new(block)),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
     assert!(matches!(stmt.kind, StatementKind::Block(_)));
 }
 
 #[test]
 fn test_statement_if_then() {
-    let condition = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(3, 7), NodeId::new(0));
+    let condition = Expression::new(
+        ExpressionKind::BoolLiteral(true),
+        Span::new(3, 7),
+        NodeId::new(0),
+    );
     let then_block = Block::empty(Span::new(9, 11));
     let stmt = Statement::new(
         StatementKind::If {
@@ -79,7 +107,11 @@ fn test_statement_if_then() {
 
 #[test]
 fn test_statement_if_then_else() {
-    let condition = Expression::new(ExpressionKind::BoolLiteral(false), Span::new(3, 8), NodeId::new(0));
+    let condition = Expression::new(
+        ExpressionKind::BoolLiteral(false),
+        Span::new(3, 8),
+        NodeId::new(0),
+    );
     let then_block = Block::empty(Span::new(10, 12));
     let else_block = Block::empty(Span::new(18, 20));
     let stmt = Statement::new(
@@ -103,17 +135,33 @@ fn test_statement_if_then_else() {
 
 #[test]
 fn test_statement_while() {
-    let condition = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(7, 11), NodeId::new(0));
+    let condition = Expression::new(
+        ExpressionKind::BoolLiteral(true),
+        Span::new(7, 11),
+        NodeId::new(0),
+    );
     let body = Block::empty(Span::new(13, 15));
-    let stmt = Statement::new(StatementKind::While { condition, body }, Span::new(0, 15), NodeId::new(0));
+    let stmt = Statement::new(
+        StatementKind::While { condition, body },
+        Span::new(0, 15),
+        NodeId::new(0),
+    );
     assert!(matches!(stmt.kind, StatementKind::While { .. }));
 }
 
 #[test]
 fn test_statement_do_while() {
     let body = Block::empty(Span::new(3, 5));
-    let condition = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(13, 17), NodeId::new(0));
-    let stmt = Statement::new(StatementKind::DoWhile { body, condition }, Span::new(0, 17), NodeId::new(0));
+    let condition = Expression::new(
+        ExpressionKind::BoolLiteral(true),
+        Span::new(13, 17),
+        NodeId::new(0),
+    );
+    let stmt = Statement::new(
+        StatementKind::DoWhile { body, condition },
+        Span::new(0, 17),
+        NodeId::new(0),
+    );
     assert!(matches!(stmt.kind, StatementKind::DoWhile { .. }));
 }
 
@@ -210,7 +258,11 @@ fn test_statement_for_of_destructure() {
 
 #[test]
 fn test_statement_switch() {
-    let value = Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(8, 9), NodeId::new(0));
+    let value = Expression::new(
+        ExpressionKind::Identifier("x".to_string()),
+        Span::new(8, 9),
+        NodeId::new(0),
+    );
     let stmt = Statement::new(
         StatementKind::Switch {
             value,
@@ -226,7 +278,11 @@ fn test_statement_switch() {
 #[test]
 fn test_statement_defer() {
     let inner = Statement::new(StatementKind::Break, Span::new(6, 11), NodeId::new(0));
-    let stmt = Statement::new(StatementKind::Defer(Box::new(inner)), Span::new(0, 11), NodeId::new(0));
+    let stmt = Statement::new(
+        StatementKind::Defer(Box::new(inner)),
+        Span::new(0, 11),
+        NodeId::new(0),
+    );
     assert!(matches!(stmt.kind, StatementKind::Defer(_)));
 }
 
@@ -254,13 +310,21 @@ fn test_statement_free() {
 
 #[test]
 fn test_statement_unset() {
-    let stmt = Statement::new(StatementKind::Unset("x".to_string()), Span::new(0, 9), NodeId::new(0));
+    let stmt = Statement::new(
+        StatementKind::Unset("x".to_string()),
+        Span::new(0, 9),
+        NodeId::new(0),
+    );
     assert!(matches!(stmt.kind, StatementKind::Unset(_)));
 }
 
 #[test]
 fn test_statement_super_call() {
-    let arg = Expression::new(ExpressionKind::IntLiteral(42), Span::new(6, 8), NodeId::new(0));
+    let arg = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(6, 8),
+        NodeId::new(0),
+    );
     let stmt = Statement::new(
         StatementKind::SuperCall { args: vec![arg] },
         Span::new(0, 9),
@@ -303,7 +367,7 @@ fn test_statement_try_resources() {
         initializer: Expression::new(
             ExpressionKind::Identifier("open_file".to_string()),
             Span::new(20, 30),
-        NodeId::new(0),
+            NodeId::new(0),
         ),
         span: Span::new(5, 30),
     };

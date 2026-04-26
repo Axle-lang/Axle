@@ -55,4 +55,3 @@ fn test_type_function() {
 
     assert!(matches!(func_type, AxleType::Function { .. }));
 }
-

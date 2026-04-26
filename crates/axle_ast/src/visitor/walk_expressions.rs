@@ -55,6 +55,10 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
                 walk_expression(visitor, expr);
             }
         }
+        ExpressionKind::ArrayRepeat { value, count } => {
+            walk_expression(visitor, value);
+            walk_expression(visitor, count);
+        }
         ExpressionKind::TupleInit(exprs) => {
             for expr in exprs {
                 walk_expression(visitor, expr);
@@ -67,8 +71,7 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
             walk_expression(visitor, expr);
             walk_type(visitor, target_type);
         }
-        ExpressionKind::TypeCheck { expr, check_type }
-        | ExpressionKind::TypeCheckNot { expr, check_type } => {
+        ExpressionKind::TypeCheck { expr, check_type } => {
             walk_expression(visitor, expr);
             walk_type(visitor, check_type);
         }
@@ -188,10 +191,10 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::declaration::{Declaration, DeclarationKind, FunctionDecl};
-    use crate::program::Program;
+    use crate::declaration::{Declaration, FunctionDecl};
     use crate::statement::Block;
-    use axle_common::{NodeId, Span};
+    use axle_common::NodeId;
+    use axle_diagnostics::Span;
 
     struct CountingVisitor {
         expression_count: usize,
@@ -217,7 +220,11 @@ mod tests {
 
     #[test]
     fn test_walk_expression() {
-        let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
+        let expr = Expression::new(
+            ExpressionKind::IntLiteral(42),
+            Span::new(0, 2),
+            NodeId::new(0),
+        );
         let mut visitor = CountingVisitor {
             expression_count: 0,
             type_count: 0,

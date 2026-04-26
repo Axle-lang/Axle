@@ -1,0 +1,26 @@
+// Project Euler Problem 36
+// Sum of all numbers below one million that are palindromic in
+// both base 10 and base 2.
+
+fn reverse_in_base(n : i32, base : i32) : i32 {
+    let r : i32 = 0;
+    while (n > 0) {
+        r = r * base + n % base;
+        n = n / base;
+    }
+    return r;
+}
+
+fn palindrome_base(n : i32, base : i32) : boolean {
+    return n == reverse_in_base(n, base);
+}
+
+fn main() : void {
+    let total : i64 = 0;
+    for (n of 1..1000000) {
+        if (palindrome_base(n, 10) && palindrome_base(n, 2)) {
+            total = total + n;
+        }
+    }
+    println(total);
+}

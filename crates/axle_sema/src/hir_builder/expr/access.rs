@@ -1,22 +1,25 @@
-//! Member access and futures: `obj.field`, `obj?.field`,
-//! `future.await(timeout)`.
+//! Member access: `obj.field`, `obj?.field`.
 //!
 //! `FieldAccess` lowers to `HirExprKind::Field` when the field is
-//! found in `ctx.field_layouts`; unknown fields emit a diagnostic and
-//! return `HirExpr::Error` (no sentinel `TypeId(0)` — C-06).
-//! `SafeFieldAccess` (the `?.` operator) has no dedicated HIR
-//! variant; it shares the same `Field` lowering for now. A later
-//! pass will desugar the null check properly.
+//! found in `ctx.naming.sigs.field_layouts`; unknown fields emit a
+//! diagnostic and return `HirExpr::Error` — no sentinel `TypeId(0)`
+//! that could silently reach codegen.
+//! `SafeFieldAccess` (the `?.` operator) shares the same field
+//! lowering for now; a later pass will desugar the null check.
+//!
+//! Vague 3 of the rearchitecture (`AXLE_REARCHITECTURE.md` §2.7 / F-26)
+//! moved `spawn` and `await_expr` to `expr/concurrency.rs` — they're
+//! paired surface forms but didn't belong in a file named `access`.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
-use axle_common::Span;
-use axle_hir::{HirAwait, HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId};
 
 pub fn field_access(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     object: &AstExpression,
     field: &str,
     span: Span,
@@ -25,28 +28,41 @@ pub fn field_access(
     let origin = receiver_type_id(&receiver.ty);
     // If the field isn't found on the receiver type, emit a diagnostic
     // and return an error node immediately — no Field node with a
-    // sentinel TypeId(0) that would silently reach codegen (C-06).
-    let (index, ty, class_id) = match origin.and_then(|id| lookup_field(ctx, id, field)) {
-        Some((idx, ty)) => {
-            // origin is guaranteed Some here since lookup_field requires it.
-            (idx, ty, origin.unwrap())
-        }
+    // sentinel TypeId(0) that would silently reach codegen.
+    //
+    // F-29: destructure `origin` into the success arm so we no longer
+    // need an `.unwrap()` whose invariant is "origin must be Some when
+    // lookup_field returned Some" — the type system enforces it now.
+    let (index, ty, class_id) = match origin {
+        Some(id) => match lookup_field(ctx, id, field) {
+            Some((idx, ty)) => (idx, ty, id),
+            None => {
+                ctx.err(SemanticError::field_not_found(
+                    &ctx.pretty_type_id(id),
+                    field,
+                    span,
+                ));
+                return ctx.make_error(span, HirType::Unit);
+            }
+        },
         None => {
-            let type_desc = origin
-                .map_or_else(|| "(non-object type)".to_string(), |id| format!("{:?}", id));
-            ctx.err(SemanticError::field_not_found(&type_desc, field, span));
+            ctx.err(SemanticError::field_not_found(
+                "(non-object type)",
+                field,
+                span,
+            ));
             return ctx.make_error(span, HirType::Unit);
         }
     };
 
-    // S.12b — audit §12.3 visibility enforcement. The field is
-    // reachable if either: public, we're inside the stdlib, or the
-    // owning type was declared in the current compile unit (which
-    // in today's single-file sema means `ctx.types_by_name`
-    // contains its id). The last clause will become
-    // `field.owner_module == ctx.current_module` once sema tracks
-    // multi-module state (post-S.9).
+    // Visibility enforcement. The field is reachable if either:
+    // public, we're inside the stdlib, or the owning type was
+    // declared in the current compile unit (single-file sema keeps
+    // this via `ctx.naming.ids.types_by_name`). The last clause becomes
+    // a real cross-module check once sema tracks multi-module state.
     if let Some(entry) = ctx
+        .naming
+        .sigs
         .field_layouts
         .get(&class_id)
         .and_then(|layout| layout.iter().find(|e| e.name == field))
@@ -64,22 +80,73 @@ pub fn field_access(
         }
     }
 
-    ctx.make_expr(span, ty, HirExprKind::Field(HirFieldExpr {
-        receiver: Box::new(receiver),
-        index,
-        origin: class_id,
-    }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Field(HirFieldExpr {
+            receiver: Box::new(receiver),
+            index,
+            origin: class_id,
+        }),
+    )
 }
 
-/// Audit §12.3 access rule. Today "same module" collapses to
-/// "declared in the current compile unit" since sema is
-/// single-file; when `ctx.current_module` lands (S.9 follow-up)
-/// this turns into a real cross-module check.
-fn is_field_visible_here(
-    ctx: &SemaCtx,
-    owner: TypeId,
-    visibility: axle_ast::Visibility,
-) -> bool {
+/// `obj?.field` — null-guarded read. Shares the same field-lookup
+/// machinery as [`field_access`], but emits [`HirExprKind::SafeField`]
+/// so codegen can insert the explicit null guard (returning `null`
+/// when the receiver is `null` instead of dereferencing). The result
+/// type is wrapped in `Nullable<T>` so the caller can chain further
+/// `?.` reads.
+pub fn safe_field_access(
+    ctx: &mut LowerCtx,
+    object: &AstExpression,
+    field: &str,
+    span: Span,
+) -> HirExpr {
+    let receiver = convert_expression(ctx, object);
+    let origin = receiver_type_id(&receiver.ty);
+    let (index, base_ty, class_id) = match origin {
+        Some(id) => match lookup_field(ctx, id, field) {
+            Some((idx, ty)) => (idx, ty, id),
+            None => {
+                ctx.err(SemanticError::field_not_found(
+                    &ctx.pretty_type_id(id),
+                    field,
+                    span,
+                ));
+                return ctx.make_error(span, HirType::Unit);
+            }
+        },
+        None => {
+            ctx.err(SemanticError::field_not_found(
+                "(non-object type)",
+                field,
+                span,
+            ));
+            return ctx.make_error(span, HirType::Unit);
+        }
+    };
+    // `?.` returns `Nullable<T>` — the receiver may be null, in which
+    // case the result is null; otherwise the field load runs normally.
+    let ty = match base_ty {
+        HirType::Nullable(_) => base_ty,
+        other => HirType::Nullable(Box::new(other)),
+    };
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::SafeField(HirFieldExpr {
+            receiver: Box::new(receiver),
+            index,
+            origin: class_id,
+        }),
+    )
+}
+
+/// Visibility check. Today "same module" collapses to "declared in
+/// the current compile unit" since sema is single-file; when
+/// `ctx.current_module` lands this turns into a real cross-module check.
+fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Visibility) -> bool {
     match visibility {
         axle_ast::Visibility::Public => true,
         axle_ast::Visibility::Private | axle_ast::Visibility::Protected => {
@@ -89,7 +156,7 @@ fn is_field_visible_here(
             // Locally-declared classes keep their field ids
             // registered in `types_by_name`. A hit there means the
             // user's own class — private access allowed.
-            ctx.types_by_name.values().any(|id| *id == owner)
+            ctx.naming.ids.types_by_name.values().any(|id| *id == owner)
         }
     }
 }
@@ -101,21 +168,17 @@ fn is_field_visible_here(
 pub(super) fn receiver_type_id(ty: &HirType) -> Option<TypeId> {
     match ty {
         HirType::User(id) => Some(*id),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner) => receiver_type_id(inner),
+        HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
+            receiver_type_id(inner)
+        }
         HirType::ArenaRef(inner, _) => receiver_type_id(inner),
         HirType::Nullable(inner) => receiver_type_id(inner),
         _ => None,
     }
 }
 
-pub(super) fn lookup_field(
-    ctx: &SemaCtx,
-    id: TypeId,
-    name: &str,
-) -> Option<(u32, HirType)> {
-    let layout = ctx.field_layouts.get(&id)?;
+pub(super) fn lookup_field(ctx: &LowerCtx, id: TypeId, name: &str) -> Option<(u32, HirType)> {
+    let layout = ctx.naming.sigs.field_layouts.get(&id)?;
     layout
         .iter()
         .enumerate()
@@ -140,11 +203,7 @@ pub(super) struct SelfFieldRef {
 /// implicit `self.field` access. Uses `ctx.current_self_param` — set by
 /// `function::convert_method` — so the `self` receiver is never hardcoded
 /// as `ParamId(0)`.
-pub(super) fn self_field_ref(
-    ctx: &mut SemaCtx,
-    name: &str,
-    span: Span,
-) -> Option<SelfFieldRef> {
+pub(super) fn self_field_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<SelfFieldRef> {
     let class_id = ctx.current_class?;
     let self_id = ctx.current_self_param?;
     let (index, field_ty) = lookup_field(ctx, class_id, name)?;
@@ -158,30 +217,9 @@ pub(super) fn self_field_ref(
     })
 }
 
-pub fn await_expr(
-    ctx: &mut SemaCtx,
-    future: &AstExpression,
-    timeout: Option<&AstExpression>,
-    span: Span,
-) -> HirExpr {
-    let fut = convert_expression(ctx, future);
-    // If we can see through a `Future<T>` / `AsyncFuture<T>`, the
-    // awaited value has type `T`. Otherwise fall back to Unit.
-    let ty = match &fut.ty {
-        HirType::Future(inner) | HirType::AsyncFuture(inner) => (**inner).clone(),
-        _ => HirType::Unit,
-    };
-    let timeout_hir = timeout.map(|t| Box::new(convert_expression(ctx, t)));
-    ctx.make_expr(span, ty, HirExprKind::Await(HirAwait {
-        future: Box::new(fut),
-        timeout: timeout_hir,
-    }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::pointer_ops;
     use axle_ast::{Expression, ExpressionKind, NodeId};
 
     fn sp() -> Span {
@@ -196,20 +234,22 @@ mod tests {
     fn field_access_without_layout_emits_error_and_returns_error_node() {
         // Receiver is an i32 literal — no user type, no layout.
         // Now returns HirExpr::Error (not a Field node with sentinel ids).
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let obj = int(1);
         let e = field_access(&mut ctx, &obj, "x", sp());
-        assert!(matches!(e.kind, HirExprKind::Error), "must return Error node");
+        assert!(
+            matches!(e.kind, HirExprKind::Error),
+            "must return Error node"
+        );
         assert_eq!(ctx.errors.len(), 1, "field-not-found error must be emitted");
     }
 
     #[test]
     fn field_access_with_layout_resolves_index_and_type() {
         use super::super::super::ctx::FieldLayoutEntry;
-        use axle_ast::{Expression, ExpressionKind, NodeId};
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let point_id = axle_hir::TypeId::new(3);
-        ctx.field_layouts.insert(
+        ctx.naming.sigs.field_layouts.insert(
             point_id,
             vec![
                 FieldLayoutEntry {
@@ -234,11 +274,7 @@ mod tests {
                 mutability: axle_ast::Mutability::Mutable,
             },
         );
-        let recv = Expression::new(
-            ExpressionKind::Identifier("p".into()),
-            sp(),
-            NodeId::new(0),
-        );
+        let recv = Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0));
         let e = field_access(&mut ctx, &recv, "y", sp());
         assert_eq!(e.ty, HirType::I64);
         let HirExprKind::Field(f) = e.kind else {
@@ -246,26 +282,5 @@ mod tests {
         };
         assert_eq!(f.index, 1);
         assert_eq!(f.origin, point_id);
-    }
-
-    #[test]
-    fn await_peels_future_type() {
-        let mut ctx = SemaCtx::new();
-        // Build `spawn 0` so the inner future has Future(I32).
-        let f = pointer_ops::spawn(&mut ctx, &int(0), sp());
-        assert_eq!(f.ty, HirType::Future(Box::new(HirType::I32)));
-        // Directly construct an Await HIR from it.
-        let ty = match &f.ty {
-            HirType::Future(inner) | HirType::AsyncFuture(inner) => (**inner).clone(),
-            _ => HirType::Unit,
-        };
-        assert_eq!(ty, HirType::I32);
-    }
-
-    #[test]
-    fn await_without_future_type_defaults_to_unit() {
-        let mut ctx = SemaCtx::new();
-        let e = await_expr(&mut ctx, &int(0), None, sp());
-        assert_eq!(e.ty, HirType::Unit);
     }
 }

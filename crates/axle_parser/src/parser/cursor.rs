@@ -3,7 +3,8 @@
 
 use super::Parser;
 use crate::error::ParseError;
-use axle_ast::{BinaryOp, Span, SpannedToken, Token};
+use axle_ast::{BinaryOp, Span};
+use axle_lexer::{SpannedToken, Token};
 
 impl Parser {
     /// Convert token to binary operator with proper error handling (with span).
@@ -187,14 +188,9 @@ impl Parser {
         self.peek() == Token::Eof
     }
 
-    /// Get current position (for lookahead backtracking).
+    /// Get current position (used by `with_speculation` for rollback).
     pub(crate) fn pos(&self) -> usize {
         self.pos
-    }
-
-    /// Set position (for lookahead backtracking).
-    pub(crate) fn set_pos(&mut self, pos: usize) {
-        self.pos = pos;
     }
 
     /// Get token at position.

@@ -8,21 +8,22 @@
 //! 5. Code generation (AST → LLVM IR)
 
 use crate::errors;
-use axle_ast::{tokenize_with_source, Program};
+use axle_ast::Program;
 use axle_codegen;
-use axle_common::SourceMap;
+use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_memory::SafetyAnalyzer;
+use axle_hir::HirProgram;
+use axle_lexer::tokenize_with_source;
 use axle_parser;
-use axle_sema::{self, TypedProgram};
+use axle_sema;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-/// Deserialize the embedded `stdlib_meta.bin` (audit §6.4) once
-/// per process. The bytes live in `axle_stdlib::STDLIB_METADATA`
-/// — produced by `axle_stdlib/build.rs` and linked in through
-/// `include_bytes!`. Panics on failure: a corrupt stdlib binary
-/// must not silently degrade to the inline shim and emit wrong code.
+/// Deserialize the embedded `stdlib_meta.bin` once per process.
+/// The bytes live in `axle_stdlib::STDLIB_METADATA` — produced by
+/// `axle_stdlib/build.rs` and linked in through `include_bytes!`.
+/// Panics on failure: a corrupt stdlib binary must not silently
+/// degrade to an inline shim and emit wrong code.
 fn stdlib_metadata() -> &'static StdlibMetadata {
     static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
@@ -40,15 +41,15 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
 /// * `path` - File path (for error reporting)
 ///
 /// # Returns
-/// `Ok((program, typed_program))` if all passes succeed
+/// `Ok((program, hir))` if all passes succeed
 /// `Err(())` if any pass fails (errors already printed to stderr)
 #[allow(clippy::result_unit_err)]
-fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, TypedProgram), ()> {
+fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, HirProgram), ()> {
     // Register the main source file so every emitted span carries a
-    // real SourceId (audit §4). The map is currently discarded after
-    // parse — diagnostic rendering still reads the raw `source`
-    // string. Future work: thread the SourceMap through error
-    // rendering instead of passing `source: &str` separately.
+    // real SourceId. The map is currently discarded after parse —
+    // diagnostic rendering still reads the raw `source` string.
+    // Future work: thread the SourceMap through error rendering
+    // instead of passing `source: &str` separately.
     let mut source_map = SourceMap::new();
     let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
 
@@ -70,29 +71,20 @@ fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, TypedProg
         }
     };
 
-    // Pass 3: Semantic analysis. When the embedded
-    // `stdlib_meta.bin` deserializes cleanly, sema consumes the
-    // real stdlib metadata instead of the inline fallback (audit
-    // §6.4 + §10.5). Otherwise we fall back to the hardcoded
-    // shim so broken stdlib metadata doesn't stop user
-    // compilation.
+    // Pass 3: Semantic analysis. Sema consumes the deserialised
+    // stdlib metadata so user code sees real stdlib signatures;
+    // `stdlib_metadata()` panics if the embedded blob is
+    // unreadable rather than silently degrading to an inline shim.
     let sema_result = axle_sema::analyze_with_stdlib(&program, stdlib_metadata().clone());
-    let typed_program = match sema_result {
-        Ok(tp) => tp,
+    let hir = match sema_result {
+        Ok(hir) => hir,
         Err(sema_errors) => {
             errors::print_semantic_errors(path, source, &sema_errors);
             return Err(());
         }
     };
 
-    // Pass 4: Memory safety analysis
-    let mut safety_analyzer = SafetyAnalyzer::new();
-    if let Err(safety_errors) = safety_analyzer.analyze(&typed_program) {
-        errors::print_safety_errors(path, source, &safety_errors);
-        return Err(());
-    }
-
-    Ok((program, typed_program))
+    Ok((program, hir))
 }
 
 /// Run the complete compilation pipeline.
@@ -109,11 +101,10 @@ fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, TypedProg
 /// `Err(())` if any pass fails (errors already printed to stderr)
 #[allow(clippy::result_unit_err)]
 pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
-    let (_program, typed_program) = run_analysis_pipeline(source, path)?;
+    let (_program, hir) = run_analysis_pipeline(source, path)?;
 
-    // Pass 5: Code generation (the typed program carries resolved_type
-    // and the NodeId-keyed auxiliary maps consumed by codegen).
-    let ir = match axle_codegen::Compiler::new(path).compile_to_ir(&typed_program) {
+    // Pass 5: Code generation — HIR in, LLVM IR out.
+    let ir = match axle_codegen::Compiler::new(path).compile_hir_to_ir_str(&hir) {
         Ok(llvm_ir) => llvm_ir,
         Err(codegen_errors) => {
             errors::print_codegen_errors(path, source, &codegen_errors);
@@ -152,11 +143,11 @@ pub fn run_check_pipeline(source: &str, path: &str) -> Result<(), ()> {
 /// `Err(())` if any pass fails (errors already printed to stderr)
 #[allow(clippy::result_unit_err)]
 pub fn compile_to_binary(source: &str, path: &str, output: &str) -> Result<(), ()> {
-    let (_program, typed_program) = run_analysis_pipeline(source, path)?;
+    let (_program, hir) = run_analysis_pipeline(source, path)?;
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = std::path::PathBuf::from(output);
-    match axle_codegen::Compiler::new(path).compile_to_binary(&typed_program, &output_path) {
+    match axle_codegen::Compiler::new(path).compile_hir_to_binary(&hir, &output_path) {
         Ok(()) => Ok(()),
         Err(codegen_errors) => {
             errors::print_codegen_errors(path, source, &codegen_errors);

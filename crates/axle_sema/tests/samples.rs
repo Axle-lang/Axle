@@ -46,11 +46,21 @@ fn collect_samples() -> Vec<(String, PathBuf)> {
 
 #[test]
 fn test_sema_all_samples() {
-    use axle_ast::tokenize;
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+    use axle_lexer::tokenize;
     use axle_parser::Parser;
-    use axle_sema::analyze;
+    use axle_sema::analyze_with_stdlib;
 
     let samples = collect_samples();
+    // Load the real stdlib metadata once so samples that `import` a
+    // stdlib class (File, AtomicInteger, UnboundedChannel, …) hit
+    // the synthesis path in `hir_builder::stdlib_class` and their
+    // imported names resolve as types. Without this, the earlier
+    // `analyze(...)` call produced an empty stdlib metadata and
+    // every stdlib-class annotation surfaced `E0014 Undefined
+    // type`.
+    let stdlib_meta: StdlibMetadata =
+        bincode::deserialize(axle_stdlib::STDLIB_METADATA).expect("stdlib_meta.bin must decode");
     let mut passed = 0;
     let mut failed = vec![];
 
@@ -65,12 +75,12 @@ fn test_sema_all_samples() {
             continue;
         }
         // Skip the legacy showcase folders (05_types/, 06_oop/,
-        // 07_advanced/, 08_modules/, pending_features/). They pre-
-        // date the HIR builder and haven't been maintained as the
-        // type system evolved — generics, atomic wrappers, nested
-        // classes, local imports, etc. The maintained corpus is
-        // `tests/samples/compile_pass/`; restrict sema checks to
-        // that directory. Audit V4 §18 G.6.5.
+        // 07_advanced/, 08_modules/, pending_features/). They
+        // pre-date the HIR builder and haven't been maintained as
+        // the type system evolved — generics, atomic wrappers,
+        // nested classes, local imports, etc. The maintained corpus
+        // is `tests/samples/compile_pass/`; restrict sema checks to
+        // that directory.
         if !name.starts_with("compile_pass") {
             continue;
         }
@@ -80,7 +90,7 @@ fn test_sema_all_samples() {
                 Ok(tokens) => {
                     let mut parser = Parser::new(tokens);
                     match parser.parse_program() {
-                        Ok(program) => match analyze(&program) {
+                        Ok(program) => match analyze_with_stdlib(&program, stdlib_meta.clone()) {
                             Ok(_) => {
                                 println!("✓ {}", name);
                                 passed += 1;

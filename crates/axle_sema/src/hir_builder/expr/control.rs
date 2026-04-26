@@ -8,21 +8,30 @@
 //! [`HirBlock.result`](axle_hir::HirBlock::result) the type will
 //! become that of the tail.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::stmt::block;
 use super::convert_expression;
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::Expression as AstExpression;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirConditional, HirExpr, HirExprKind, HirType};
 
-pub fn block_expr(ctx: &mut SemaCtx, body: &AstBlock, span: Span) -> HirExpr {
+pub fn block_expr(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
     let hb = block::convert(ctx, body);
-    ctx.make_expr(span, HirType::Unit, HirExprKind::Block(Box::new(hb)))
+    // If the block lifted a trailing expression into `hb.result`,
+    // the whole block-expression inherits that type. Empty /
+    // statement-only blocks stay `Unit`.
+    let ty = hb
+        .result
+        .as_ref()
+        .map(|r| r.ty.clone())
+        .unwrap_or(HirType::Unit);
+    ctx.make_expr(span, ty, HirExprKind::Block(Box::new(hb)))
 }
 
-pub fn async_block(ctx: &mut SemaCtx, body: &AstBlock, span: Span) -> HirExpr {
+pub fn async_block(ctx: &mut LowerCtx, body: &AstBlock, span: Span) -> HirExpr {
     let hb = block::convert(ctx, body);
     ctx.make_expr(
         span,
@@ -32,7 +41,7 @@ pub fn async_block(ctx: &mut SemaCtx, body: &AstBlock, span: Span) -> HirExpr {
 }
 
 pub fn ternary(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     condition: &AstExpression,
     then_expr: &AstExpression,
     else_expr: &AstExpression,
@@ -49,36 +58,23 @@ pub fn ternary(
     }
     let t = convert_expression(ctx, then_expr);
     let e = convert_expression(ctx, else_expr);
-    if !types_compatible(&t.ty, &e.ty) {
-        ctx.err(SemanticError::type_mismatch(
-            format!(
-                "Ternary branches have incompatible types: {:?} vs {:?}",
-                t.ty, e.ty
-            ),
-            span,
+    if !ctx.is_assignable_in(&t.ty, &e.ty, AssignContext::TernaryBranch) {
+        let then_ty = ctx.pretty_type(&t.ty);
+        let else_ty = ctx.pretty_type(&e.ty);
+        ctx.err(SemanticError::ternary_branch_mismatch(
+            &then_ty, &else_ty, span,
         ));
     }
     let ty = t.ty.clone();
-    ctx.make_expr(span, ty, HirExprKind::Ternary(HirConditional {
-        cond: Box::new(cond),
-        then_expr: Box::new(t),
-        else_expr: Box::new(e),
-    }))
-}
-
-/// Accept two types as compatible for a ternary's branches when they
-/// are identical, both numeric (one will widen), or both user types
-/// (inheritance is resolved downstream). Everything else is
-/// rejected. Mirrors the permissive rule used by call-arg and
-/// variable-init checks.
-fn types_compatible(a: &HirType, b: &HirType) -> bool {
-    if a == b {
-        return true;
-    }
-    if a.is_numeric() && b.is_numeric() {
-        return true;
-    }
-    matches!((a, b), (HirType::User(_), HirType::User(_)))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Ternary(HirConditional {
+            cond: Box::new(cond),
+            then_expr: Box::new(t),
+            else_expr: Box::new(e),
+        }),
+    )
 }
 
 #[cfg(test)]
@@ -100,7 +96,7 @@ mod tests {
 
     #[test]
     fn block_expression_types_as_unit() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = block_expr(&mut ctx, &AstBlock::empty(sp()), sp());
         assert_eq!(e.ty, HirType::Unit);
         assert!(matches!(e.kind, HirExprKind::Block(_)));
@@ -108,7 +104,7 @@ mod tests {
 
     #[test]
     fn async_block_wraps_in_async_future() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = async_block(&mut ctx, &AstBlock::empty(sp()), sp());
         let HirType::AsyncFuture(_) = e.ty else {
             panic!("expected AsyncFuture");
@@ -118,7 +114,7 @@ mod tests {
 
     #[test]
     fn ternary_takes_then_branch_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = ternary(&mut ctx, &bool_ast(true), &int(1), &int(2), sp());
         assert_eq!(e.ty, HirType::I32);
         assert!(matches!(e.kind, HirExprKind::Ternary(_)));

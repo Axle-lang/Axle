@@ -5,8 +5,8 @@
 use super::PREFIX_BINDING_POWER;
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Token;
 use axle_ast::{Expression, ExpressionKind, FieldInit, Span, UnaryOp};
+use axle_lexer::Token;
 
 impl Parser {
     pub fn parse_prefix(&mut self) -> Result<Expression, ParseError> {
@@ -45,19 +45,18 @@ impl Parser {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::This, start))
             }
-            // Identifier (including keywords used as identifiers like 'ptr', 'shared')
             Token::Identifier(_) => self.parse_identifier_expr(),
-            Token::Ptr => {
+            // Memory-qualifier keywords are also legal identifiers in
+            // expression position (e.g. fields named `ptr`, `shared`).
+            Token::Ptr | Token::Shared | Token::Volatile => {
+                let name = match self.peek() {
+                    Token::Ptr => "ptr",
+                    Token::Shared => "shared",
+                    Token::Volatile => "volatile",
+                    _ => unreachable!(),
+                };
                 self.advance();
-                Ok(self.make_expr(ExpressionKind::Identifier("ptr".to_string()), start))
-            }
-            Token::Shared => {
-                self.advance();
-                Ok(self.make_expr(ExpressionKind::Identifier("shared".to_string()), start))
-            }
-            Token::Volatile => {
-                self.advance();
-                Ok(self.make_expr(ExpressionKind::Identifier("volatile".to_string()), start))
+                Ok(self.make_expr(ExpressionKind::Identifier(name.to_string()), start))
             }
             // Parenthesis or tuple or lambda
             Token::LParen => self.parse_paren_or_tuple_or_lambda(),
@@ -106,6 +105,22 @@ impl Parser {
             Token::Await => self.parse_await_expr(start),
             // Async block expression: async { ... }
             Token::Async => self.parse_async_block_expr(start),
+            // Typed array constructor: `T[count]` (zero-init) or
+            // `T[count](value)`. Type keywords appear in expression
+            // position only here.
+            Token::TypeI8
+            | Token::TypeI16
+            | Token::TypeI32
+            | Token::TypeI64
+            | Token::TypeF32
+            | Token::TypeF64
+            | Token::TypeBoolean
+            | Token::TypeChar
+            | Token::TypeString
+                if matches!(self.peek_ahead(1), Token::LBracket) =>
+            {
+                self.parse_typed_array_constructor(start)
+            }
             _ => Err(self.error(&format!(
                 "Unexpected token in expression: {:?}",
                 self.peek()
@@ -175,7 +190,11 @@ impl Parser {
     }
 
     /// Parse struct initialization
-    pub(super) fn parse_struct_init(&mut self, name: String, start: Span) -> Result<Expression, ParseError> {
+    pub(super) fn parse_struct_init(
+        &mut self,
+        name: String,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
         self.expect(Token::LBrace)?;
         let mut fields = vec![];
 
@@ -198,7 +217,9 @@ impl Parser {
         Ok(self.make_expr(ExpressionKind::StructInit { name, fields }, start))
     }
 
-    /// Parse array literal
+    /// Parse array literal: `[a, b, c]` (list of elements).
+    /// Bulk initialisers use the typed constructor `T[count]` (or
+    /// `T[count](value)`) — see `parse_typed_array_constructor`.
     pub(super) fn parse_array_literal(&mut self) -> Result<Expression, ParseError> {
         let start = self.current_span();
         self.expect(Token::LBracket)?;
@@ -215,8 +236,67 @@ impl Parser {
         Ok(self.make_expr(ExpressionKind::ArrayInit(elements), start))
     }
 
+    /// Parse a typed array constructor.
+    ///
+    /// Two shapes:
+    /// * `T[count]`        — zero / `false` / `null` fill (default).
+    /// * `T[count](value)` — every slot initialised to `value`.
+    ///
+    /// `T` is one of the primitive type keywords (`i32`, `boolean`, …).
+    /// The type keyword is on the cursor on entry; this helper consumes
+    /// the type, `[`, the size expression, `]`, then optionally
+    /// `(` value `)`.
+    pub(super) fn parse_typed_array_constructor(
+        &mut self,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
+        let elem_token = self.peek().clone();
+        self.advance();
+        self.expect(Token::LBracket)?;
+        let count = self.parse_expression()?;
+        self.expect(Token::RBracket)?;
+
+        let value = if self.match_token(&Token::LParen) {
+            let v = self.parse_expression()?;
+            self.expect(Token::RParen)?;
+            v
+        } else {
+            self.synth_type_default(&elem_token, start)
+        };
+
+        Ok(self.make_expr(
+            ExpressionKind::ArrayRepeat {
+                value: Box::new(value),
+                count: Box::new(count),
+            },
+            start,
+        ))
+    }
+
+    /// Synthesise the language-level default value for a primitive
+    /// type token. Used by `T[N]` (no explicit fill argument) so the
+    /// HIR still carries a concrete value into codegen — no special
+    /// "uninitialised" sentinel required.
+    fn synth_type_default(&self, ty_token: &Token, span: Span) -> Expression {
+        let kind = match ty_token {
+            Token::TypeI8 | Token::TypeI16 | Token::TypeI32 | Token::TypeI64 => {
+                ExpressionKind::IntLiteral(0)
+            }
+            Token::TypeF32 | Token::TypeF64 => ExpressionKind::FloatLiteral(0.0),
+            Token::TypeBoolean => ExpressionKind::BoolLiteral(false),
+            Token::TypeChar => ExpressionKind::CharLiteral('\0'),
+            Token::TypeString => ExpressionKind::StringLiteral(String::new()),
+            _ => ExpressionKind::IntLiteral(0),
+        };
+        Expression::new(kind, span, axle_ast::NodeId::new(0))
+    }
+
     /// Parse unary operation
-    pub(super) fn parse_unary(&mut self, op: UnaryOp, start: Span) -> Result<Expression, ParseError> {
+    pub(super) fn parse_unary(
+        &mut self,
+        op: UnaryOp,
+        start: Span,
+    ) -> Result<Expression, ParseError> {
         self.advance();
         let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
         Ok(self.make_expr(
@@ -227,5 +307,4 @@ impl Parser {
             start,
         ))
     }
-
 }

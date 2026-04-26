@@ -1,0 +1,14 @@
+// Project Euler Problem 28
+// Sum of the numbers on the diagonals of a 1001x1001 number spiral.
+// On the k-th ring (k >= 1) the four corners are
+// (2k+1)^2, (2k+1)^2 - 2k, (2k+1)^2 - 4k, (2k+1)^2 - 6k.
+// Their sum is 4(2k+1)^2 - 12k.
+
+fn main() : void {
+    let total : i64 = 1;
+    for (k of 1..501) {
+        let side : i64 = 2 * k + 1;
+        total = total + 4 * side * side - 12 * k;
+    }
+    println(total);
+}

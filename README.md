@@ -1,26 +1,27 @@
 # Axle Programming Language Compiler
 
-A modern, statically-typed programming language compiler written in Rust with LLVM backend. Designed for safety, performance, and expressiveness.
+A modern, statically-typed programming language compiler written in Rust with an LLVM 18 backend. Designed for TypeScript-shaped ergonomics with zero GC — arena + refcount allocation, ownership via four parameter keywords (`mut<T>`, `own<T>`, `shared<T>`, or borrowed), and compile-time safety without a borrow checker.
 
 ## Project Status
 
-**Phases Complete**: 00-06 (Setup, Lexer, AST, Parser, Semantic, Safety, Codegen) ✅  
-**Tests Passing**: 127 passed, 4 pre-existing failures ✅  
-**Lines of Code**: ~10,000+ LOC across 6+ phases  
+**Pipeline** : lexer → parser → sema (AST → HIR) → codegen (HIR → LLVM IR → binary) — end-to-end working.
+**Architecture** : HIR-first since audit v4 / v5 (the legacy AST codegen and the `axle_safety` crate were retired).
+**Open work** : sema + codegen rearchitecture is **81 % applied** — remaining items tracked in [`.claude/roadmap/remaining.md`](.claude/roadmap/remaining.md).
+**File extension** : `.axle`
 
-See [.claude/docs/README.md](.claude/docs/README.md) for the implementation roadmap.
+See [`.claude/docs/00-SETUP.md`](.claude/docs/00-SETUP.md) for the architectural rules and [`.claude/roadmap/README.md`](.claude/roadmap/README.md) for the current state of the migration.
 
 ## Quick Start
 
 ### Prerequisites
 
 - **Rust**: `rustup install stable` → https://rustup.rs/
-- **LLVM 18**: See platform-specific setup below
-- **C++ Build Tools**: Required for linking
+- **LLVM 18**: `LLVM_SYS_180_PREFIX` must point to the install
+- **C++ build tools**: required for linking (lld)
 
 ### Platform Setup
 
-- **Linux/Ubuntu**: See `.claude/docs/00-SETUP.md` section 2
+- **Linux/Ubuntu**: See `.claude/docs/00-SETUP.md` §3
 - **macOS**: `brew install llvm@18 && export LLVM_SYS_180_PREFIX=$(brew --prefix llvm@18)`
 - **Windows**: See [SETUP-WINDOWS.md](SETUP-WINDOWS.md)
 
@@ -39,7 +40,7 @@ cargo build --release --workspace
 # Check code without building
 cargo check --workspace
 
-# Lint
+# Lint (must pass with -D warnings)
 cargo clippy --workspace -- -D warnings
 
 # Format
@@ -47,31 +48,45 @@ cargo fmt
 
 # Build a single crate
 cargo build -p axle_lexer
+
+# Compile an Axle program
+cargo run -p axle_cli -- build tests/samples/compile_pass/hello.axle -o hello
+./hello
 ```
 
 ## Project Structure
 
 ```
 axle/
-├── .claude/docs/           Technical specifications (17 modules, 00-16)
-├── agents/                 Code review agents (@reviewer, @coherence)
-├── rules/                  Code quality guidelines
-├── crates/                 Compiler implementation (6 complete, 9 pending)
-│   ├── axle_lexer/        ✅ Phase 01 — Tokenizer (13 tests)
-│   ├── axle_ast/          ✅ Phase 02 — AST definitions (97 tests)
-│   ├── axle_parser/       ✅ Phase 03 — Parser (44 tests)
-│   ├── axle_sema/         ✅ Phase 04 — Semantic analysis (90 tests)
-│   ├── axle_safety/       ✅ Phase 05 — Memory safety (137 tests)
-│   ├── axle_codegen/      ⏳ Phase 06 — LLVM IR generation
-│   ├── axle_runtime/      ⏳ Phase 07 — Runtime library
-│   ├── axle_stdlib/       ⏳ Phase 08 — Standard library
-│   └── axle_cli/          ⏳ Phase 10 — Main CLI binary
-├── tests/                  End-to-end tests (Phase 11)
-│   ├── compile_pass/      Programs that should compile
-│   ├── compile_fail/      Programs that should fail
-│   └── run_pass/          Programs that should run correctly
-├── examples/              Example programs
-└── Cargo.toml             Workspace configuration
+├── .claude/
+│   ├── docs/              Technical specifications (00-SETUP … 09-MEMORY + specs/)
+│   ├── audit/             Multi-phase refactor reports (sema/codegen, LSP, async, perf)
+│   ├── roadmap/           Open-work ledger (remaining.md, lsp-roadmap.md)
+│   ├── agents/            @reviewer, @coherence
+│   └── rules/             core.md — Rust quality & clean-code rules
+├── crates/                Compiler implementation (12 crates)
+│   ├── axle_common/        L1 — Span, NodeId, AxleType, ABI constants, CompileError
+│   ├── axle_ast/           L1 — AST nodes + Visitor trait
+│   ├── axle_hir/           L1 — HIR nodes, HirVisit/HirVisitMut, naming, stdlib_metadata
+│   ├── axle_lexer/         L2 — Tokenizer (logos)
+│   ├── axle_parser/        L2 — Recursive descent + Pratt → AST
+│   ├── axle_sema/          L2 — AST → HIR + ownership / exception / type / escape walkers
+│   ├── axle_codegen/       L3 — HIR → LLVM IR (inkwell) + binary emission (lld)
+│   ├── axle_runtime/       L3 — libaxle_runtime.a: arena, refcount, mutex, exception, FFI
+│   ├── axle_stdlib/        L3 — Stdlib compiled to bitcode (embedded) + FFI native
+│   ├── axle_stdlib_macros/ L3 — `#[axle_native]` proc-macro
+│   ├── axle_cli/           L4 — CLI (clap), pipeline orchestration
+│   └── axle_lsp/           L4 — Language Server Protocol implementation
+├── tests/
+│   ├── samples/
+│   │   ├── compile_pass/   Programs that should compile
+│   │   ├── compile_fail/   Programs that should fail with a specific message
+│   │   └── pending_features/
+│   └── integration_samples.rs
+├── Cargo.toml              Workspace configuration
+├── CLAUDE.md               Claude Code guidance for this repo
+├── STDLIB_API.md           Standard library API reference
+└── SETUP-WINDOWS.md        Windows-specific setup
 ```
 
 ## Architecture
@@ -79,29 +94,42 @@ axle/
 ### Compilation Pipeline
 
 ```
-Source Code (.nx)
+Source Code (.axle)
     ↓
-[Lexer]      → Vec<Token>
+[Lexer]      axle_lexer        → Vec<SpannedToken>
     ↓
-[Parser]     → AST
+[Parser]     axle_parser       → axle_ast::Program
     ↓
-[Semantic]   → Typed AST
-    ↓
-[Safety]     → Safe AST
-    ↓
-[Codegen]    → LLVM IR
-    ↓
-[LLVM]       → Binary
+[Sema]       axle_sema         → axle_hir::HirProgram
+    ↓                            (AST → HIR, ownership / exception / type / escape walkers)
+[Codegen]    axle_codegen      → LLVM IR → .o
+    ↓                            (inkwell + RuntimeCall / HirAllocBuilder / HirLoopBuilder)
+[lld]        axle_codegen::binary → Native binary
 ```
 
-### Module Organization
+> Exceptions, strings, generics are **not** separate phases anymore — they are `HirExprKind` / `HirStmtKind` variants dispatched by `hir_codegen/{exceptions,strings,…}.rs`.
 
-- **Layer 1 (Domain)**: `axle_ast` — Pure data structures
-- **Layer 2 (Analysis)**: `axle_lexer`, `axle_parser`, `axle_sema`, `axle_safety` — Analysis passes
-- **Layer 3 (Generation)**: `axle_codegen`, `axle_runtime`, `axle_stdlib` — Code generation & runtime
-- **Layer 4 (Interface)**: `axle_cli` — User-facing CLI
+### Module Organization (L1–L4)
 
-Each crate is independent and can be tested in isolation.
+- **L1 Domain** : `axle_common`, `axle_ast`, `axle_hir` — pure types, zero external deps
+- **L2 Analysis** : `axle_lexer`, `axle_parser`, `axle_sema` — compiler passes (AST → HIR)
+- **L3 Generation** : `axle_codegen`, `axle_runtime`, `axle_stdlib`, `axle_stdlib_macros`
+- **L4 Interface** : `axle_cli`, `axle_lsp`
+
+Each crate is independent and can be tested in isolation. The 8 architectural rules (R-01 … R-08) are defined in [`.claude/docs/00-SETUP.md`](.claude/docs/00-SETUP.md) §6 and enforced by `@coherence`.
+
+## Memory Model
+
+Axle rejects both garbage collection and borrow checking. See [`.claude/docs/09-MEMORY.md`](.claude/docs/09-MEMORY.md) for details.
+
+| Tier | When | Allocator | Cleanup |
+|------|------|-----------|---------|
+| **Stack** | Object proven local (escape analysis) | LLVM `alloca` | Frame pop |
+| **Arena** | Request-scoped / short-lived (~95 %) | `axle_arena_allocate` | Arena reset O(1) |
+| **Shared** | Collections, cross-`spawn`, returned ctors (~4 %) | `axle_shared_alloc` | Atomic refcount → free |
+| **Heap** | Raw `new ClassName(args)` before escape analysis | malloc | Escape promotes most to Stack |
+
+Ownership is expressed with four parameter keywords — borrowed (default), `mut<T>` (readability marker), `own<T>` (move), `shared<T>` (refcount). The compiler rejects misuse via **E0280** (use-after-move) and **E0281** (unused `mut`).
 
 ## Development Workflow
 
@@ -110,68 +138,62 @@ Each crate is independent and can be tested in isolation.
 Each compiler phase has a detailed spec in `.claude/docs/`:
 
 ```bash
-# To start the lexer:
-cat .claude/docs/01-LEXER.md
+# Semantic analysis:
+cat .claude/docs/04-SEMA.md
 
-# To understand the parser:
-cat .claude/docs/03-PARSER.md
+# Codegen:
+cat .claude/docs/06-CODEGEN.md
+
+# Memory model:
+cat .claude/docs/09-MEMORY.md
 ```
 
-### 2. Code with Tests
+### 2. Check Open Work
 
-Write tests as you code. Each feature should have a corresponding test:
+```bash
+# What's still outstanding in the sema/codegen rearchitecture:
+cat .claude/roadmap/remaining.md
 
-```rust
-#[test]
-fn test_parse_function_declaration() {
-    let tokens = vec![Token::Function, Token::Identifier("main".to_string())];
-    let mut parser = Parser::new(tokens);
-    let ast = parser.parse().unwrap();
-    assert!(matches!(ast.declarations[0], Declaration::Function(_)));
-}
+# LSP polish items:
+cat .claude/roadmap/lsp-roadmap.md
 ```
 
-### 3. Validate with Checklist
+### 3. Code with Tests
 
-Each spec includes validation criteria. Don't move to the next phase until all are met.
+Write tests as you code. Each feature has a corresponding test; integration samples live in `tests/samples/`.
 
 ### 4. Use Code Review Agents
 
-Request review from specialized agents:
-
-```bash
-# Quality & security review
-@reviewer on crates/axle_lexer/src/
-
-# Architecture audit
+```
+@reviewer on crates/axle_sema/src/
 @coherence on the entire codebase
 ```
 
-See `agents/reviewer.md` and `agents/coherence.md` for details.
+See [`.claude/agents/reviewer.md`](.claude/agents/reviewer.md) and [`.claude/agents/coherence.md`](.claude/agents/coherence.md).
 
 ## Key Principles
 
 ### Error Handling
-- ❌ Never use `panic!()` in compiler code
-- ✅ Always return `Result<T, Vec<CompileError>>`
-- Every error includes source location (`Span`) and fix suggestion
+- Never `panic!()` / `unwrap()` in compiler code
+- Phase-specific typed error enums — `Vec<SemanticError>`, `Vec<ParseError>`, `Vec<CodegenError>` (no `CompileError` god-type)
+- Every error includes `Span` + actionable `hint`
+- Diagnostic messages are centralised: `axle_codegen::error::msg::*` / `SemanticError::*` factories (no inline multi-line `format!`)
 
 ### Code Quality
-- Functions under 40 lines
-- No nesting deeper than 3 levels
-- Exhaustive pattern matching
+- Functions under 40 lines, nesting ≤ 3
+- Exhaustive pattern matching (workspace lints deny wildcard match arms)
 - Doc comments on all public items
+- `unsafe` blocks require `// SAFETY:` comments
 
 ### Type Safety
-- Newtype wrappers for IDs (`TypeId`, not raw `u64`)
-- Exhaustive `match` expressions
-- No `unwrap()` outside tests
+- Newtype wrappers for IDs (`NodeId`, `TypeId`, `FunctionId`, …)
+- HIR variants are the single source of truth — no `LocalId(u32::MAX)` / `TypeId(0)` sentinels
+- ABI symbol names live only in `axle_common::abi`
 
 ### Testing
 - Unit tests in each crate
-- Integration tests in `tests/`
-- Example programs in `examples/`
-- Snapshot testing with `insta`
+- Integration samples in `tests/samples/`
+- Snapshot testing with `insta` for complex outputs
 
 ## Key Dependencies
 
@@ -180,86 +202,47 @@ See `agents/reviewer.md` and `agents/coherence.md` for details.
 | `inkwell` | LLVM bindings | 0.5 (LLVM 18) |
 | `logos` | Lexer generator | 0.14 |
 | `ariadne` | Error messages | 0.4 |
-| `clap` | CLI parsing | 4.0 |
-| `serde` | Serialization | 1.0 |
-| `colored` | Terminal colors | 2.0 |
+| `clap` | CLI parsing | 4 |
+| `serde` | Serialization | 1 |
+| `thiserror` | Error derive | 2 |
 
-## Implementation Phases
+Dev-only: `insta` (snapshot), `criterion` (bench).
 
-### ✅ Completed (6 phases, 381 tests passing)
-1. ✅ **SETUP** — Workspace, Rust/LLVM config, project structure
-2. ✅ **LEXER** — Tokenizer (logos-based, 13 tests)
-3. ✅ **AST** — Syntax tree nodes + visitor pattern (97 tests)
-4. ✅ **PARSER** — Recursive descent parser (44 tests)
-5. ✅ **SEMANTIC** — Type checking, name resolution (90 tests)
-6. ✅ **SAFETY** — Memory safety analysis (137 tests)
+## Language Features (Current State)
 
-### ⏳ Pending (11 phases, dependencies satisfied)
-7. ⏳ **CODEGEN** — LLVM IR generation (3-4 weeks) — READY TO START
-8. ⏳ **CONCURRENCY** — spawn, Future, channels
-9. ⏳ **STDLIB** — Standard library
-10. ⏳ **TOOLING** — LSP, IDE integration
-11. ⏳ **CLI** — Build system, imports
-12. ⏳ **EXCEPTIONS** — Throw/catch codegen
-13. ⏳ **STRINGS** — String runtime
-14. ⏳ **GENERICS** — Monomorphization
-15. ⏳ **ERROR-UX** — Error messages catalog
-16. ⏳ **ANNOTATIONS** — Runtime annotations, reflection, function refs
-17. 🟡 **TESTS** — E2E tests, CI/CD (continuous)
+### Core syntax
+- [x] Variables (`const` / `let` with explicit types, `mut<>` / `own<>` / `shared<>` modifiers)
+- [x] Functions with signatures, inline, async
+- [x] Structs, interfaces, classes (with inheritance, `constructor`, `~destructor`)
+- [x] Enums
+- [x] If/else, ternary, loops (`for..of`, `while`, `do..while`), `defer`
+- [x] Try / catch / throw (sema complete; codegen is MVP — real unwinding tracked in roadmap)
+- [x] Pattern matching (`match` expression + `HirPattern`)
+- [x] Nullable types (`T | null`) with flow-sensitive narrowing
+- [x] Union types (`"A" | "B"`)
 
-**Total**: 17 phases, ~6-12 months estimated with full-time development.
+### Type system
+- [x] Primitives (`i32`, `i64`, `f32`, `f64`, `bool`, `char`, `string`)
+- [x] Pointers, arrays, tuples
+- [x] Canonical assignability via `axle_sema::assignability::is_assignable` with `AssignContext` variants (variable init / call arg / return / ternary / match arm / array elem / equality / ordering)
+- [x] Pretty type names in diagnostics (no `TypeId(3)` leaks)
+- [x] Generics (monomorphisation-based)
 
-## Language Features (Roadmap)
+### Memory safety (in `axle_sema`, HIR walkers)
+- [x] Escape analysis → stack promotion of non-escaping `HeapAlloc`
+- [x] Ownership checks (E0280 / E0281) via `ParamCounter` + `MutationTracker`
+- [x] Exception flow checks (E0005) via `ExceptionVisitor`
+- [x] Type checks (E0001 / E0008 / E0009 / E0013)
 
-### Core (Phases 1-5)
-- [x] Lexical analysis (80+ tokens, logos-based)
-- [x] Full AST with visitor pattern
-- [x] Recursive descent parser with Pratt parsing
-- [x] Variables (var/immut/mut)
-- [x] Functions with signatures
-- [x] Structs, interfaces, classes, enums
-- [x] If/else, loops, try-catch
-- [x] Exception type validation
-- [ ] Pattern matching
+### Runtime
+- [x] Arena allocator (`axle_runtime::arena`) — thread-local, 64 KiB chunks, freelist
+- [x] Refcount allocator (`axle_runtime::refcount`) — 16 B header, atomic strong/weak
+- [x] Mutex + `synchronized` block
+- [x] Exception runtime (MVP — landingpad/invoke wiring in progress)
+- [ ] Async/await event loop — see [`.claude/audit/AXLE_AUDIT.md`](.claude/audit/AXLE_AUDIT.md) §4
 
-### Type System (Phase 4-5, 14)
-- [x] Primitive types (i32, f64, bool, char, string, null)
-- [x] Pointers and dereferences
-- [x] Arrays
-- [x] Type inference (basic)
-- [x] Exception types
-- [ ] Generic types (Phase 14)
-- [ ] Nullable types (?) (Phase 5)
-- [ ] Union types (Phase 14)
-
-### Memory Safety (Phase 5) ✅
-- [x] Control flow graph (CFG) analysis
-- [x] Auto-defer cleanup for non-escaping allocations
-- [x] Escape analysis
-- [x] Use-after-free detection
-- [x] Double-free prevention
-- [x] Null safety with flow-sensitive narrowing
-- [x] Static bounds checking
-- [x] Data race detection framework
-
-### Concurrency (Phase 7)
-- [ ] Goroutine-like `spawn()`
-- [ ] Channels for communication
-- [ ] Future/async-await
-- [ ] Mutex/locks
-
-### Standard Library (Phase 8)
-- [ ] Collections (ArrayList, HashMap, Set)
-- [ ] File I/O
-- [ ] JSON parsing
-- [ ] HTTP client/server
-- [ ] Crypto utilities
-
-### Runtime & Reflection (Phase 6, 16)
-- [ ] LLVM IR generation (Phase 6)
-- [ ] Annotations & runtime metadata (Phase 16)
-- [ ] Reflection API (Phase 16)
-- [ ] Function references (Phase 16)
+### Tooling
+- [x] LSP (`axle_lsp`) — hover / completion / goto / diagnostics. Bugs + polish tracked in [`.claude/audit/AXLE_AUDIT.md`](.claude/audit/AXLE_AUDIT.md) §3.
 
 ## Contributing
 
@@ -267,30 +250,30 @@ This project follows strict architectural guidelines:
 
 1. **Always read the spec** in `.claude/docs/NN-MODULE.md` before coding
 2. **One feature = one test**
-3. **No panic!()** — use `Result<T, E>`
-4. **Validate with agents** — @reviewer, @coherence
-5. **Follow the implementation order** — don't skip phases
+3. **No `panic!()`** — return `Result<T, Vec<…Error>>`
+4. **Validate with agents** — `@reviewer`, `@coherence`
+5. **Respect the 8 architectural rules** (R-01 … R-08 in `00-SETUP.md`)
 
 ## Code Quality Checklist
 
 Before submitting:
 
 - [ ] `cargo fmt` passes
-- [ ] `cargo clippy -- -D warnings` passes
+- [ ] `cargo clippy --workspace -- -D warnings` passes
 - [ ] `cargo test --workspace` passes
-- [ ] All tests have meaningful assertions
-- [ ] No `unwrap()` outside tests
+- [ ] No `unwrap()` / `panic!()` outside tests
 - [ ] All public functions have doc comments
-- [ ] Error messages are actionable
+- [ ] Error messages are actionable and live in their canonical home (`error::msg::*` / `SemanticError::*` factories)
+- [ ] ABI symbols sourced from `axle_common::abi`, LLVM labels from `axle_codegen::labels`
 
 ## CI/CD
 
 Automated checks on every push (see `.github/workflows/ci.yml`):
 
-- ✅ Compilation on Linux, macOS, Windows
-- ✅ Unit tests + doc tests
-- ✅ Clippy linting
-- ✅ Format checking
+- Compilation on Linux, macOS, Windows
+- Unit + integration tests
+- Clippy (must pass with `-D warnings`)
+- `cargo fmt --check`
 
 ## Troubleshooting
 
@@ -303,27 +286,27 @@ export LLVM_SYS_180_PREFIX=/usr/lib/llvm-18
 # macOS
 export LLVM_SYS_180_PREFIX=$(brew --prefix llvm@18)
 
-# Windows
-See SETUP-WINDOWS.md
+# Windows — see SETUP-WINDOWS.md
 ```
 
 ### Tests fail with "linker" errors
 Ensure C++ build tools are installed:
-- **Linux**: `sudo apt-get install build-essential`
+- **Linux**: `sudo apt-get install build-essential lld-18`
 - **macOS**: `xcode-select --install`
-- **Windows**: See SETUP-WINDOWS.md
+- **Windows**: See [SETUP-WINDOWS.md](SETUP-WINDOWS.md)
 
 ### Slow incremental builds
-Compilation is slow on first build due to LLVM. Subsequent builds are faster.
-Use `cargo check` instead of `cargo build` for quick validation.
+First build is slow due to LLVM; subsequent builds are fast thanks to `cargo` incremental compilation. Use `cargo check` instead of `cargo build` for quick validation.
 
 ## Documentation
 
-- **Technical Specs**: See [.claude/docs/README.md](.claude/docs/README.md) (17 phases)
-- **Project Instructions**: See [CLAUDE.md](CLAUDE.md)
-- **Standard Library API**: See [STDLIB_API.md](STDLIB_API.md)
-- **Code Quality**: See [.claude/rules/core.md](.claude/rules/core.md)
-- **Code Review**: See [.claude/agents/reviewer.md](.claude/agents/reviewer.md) and [.claude/agents/coherence.md](.claude/agents/coherence.md)
+- **Technical Specs**: [.claude/docs/](.claude/docs/) — `00-SETUP` through `09-MEMORY`, plus `specs/` for forward-looking topics (async, LSP, GPU, language design, error UX)
+- **Audit Reports**: [.claude/audit/](.claude/audit/) — sema/codegen rearchitecture, LSP, async, perf/debug
+- **Roadmap**: [.claude/roadmap/](.claude/roadmap/) — current open work
+- **Project Instructions**: [CLAUDE.md](CLAUDE.md)
+- **Standard Library API**: [STDLIB_API.md](STDLIB_API.md)
+- **Code Quality**: [.claude/rules/core.md](.claude/rules/core.md)
+- **Code Review Agents**: [.claude/agents/reviewer.md](.claude/agents/reviewer.md), [.claude/agents/coherence.md](.claude/agents/coherence.md)
 
 ## License
 
@@ -332,6 +315,6 @@ MIT License — See LICENSE file
 ## Contact
 
 For issues or questions:
-- Check [.claude/docs/README.md](.claude/docs/README.md) first
+- Check [.claude/docs/](.claude/docs/) first
 - Open an issue on GitHub
-- See CLAUDE.md for development guidelines
+- See [CLAUDE.md](CLAUDE.md) for development guidelines

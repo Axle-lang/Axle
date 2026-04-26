@@ -1,0 +1,71 @@
+# Package stage — turns the build artefacts into installable formats.
+#
+# `package:deb` invokes cargo-deb against the prebuilt staticlibs +
+# binaries (no rebuild) and signs the resulting .deb with the project
+# GPG key.
+#
+# `package:msi` substitutes $VERSION into the WiX template and runs
+# wixl on Linux to produce an .msi without ever touching a Windows host.
+# The .msi is unsigned (no Authenticode cert in scope) — Windows
+# SmartScreen will warn on first run but the install succeeds.
+
+package:deb:
+  stage: package
+  rules:
+    - !reference [.rules-tag, rules]
+  needs:
+    - job: build:linux-x64
+      artifacts: true
+  variables:
+    GPG_TTY: ""
+  script:
+    # cargo-deb expects the binaries at their canonical workspace
+    # target path. The build artefacts have already been copied into
+    # `artifacts/linux-x64/` — restore them under `target/.../release`
+    # so the `[package.metadata.deb] assets` paths resolve.
+    - mkdir -p target/x86_64-unknown-linux-gnu/release
+    - cp artifacts/linux-x64/*  target/x86_64-unknown-linux-gnu/release/
+    - cargo deb -p axle_cli --target x86_64-unknown-linux-gnu --no-build --no-strip
+    - mkdir -p artifacts/deb
+    - mv target/x86_64-unknown-linux-gnu/debian/*.deb artifacts/deb/
+    # Sign with the project GPG key (Settings → CI/CD → Variables,
+    # `GPG_PRIVATE_KEY_B64` and `GPG_KEY_ID`, both Masked + Protected).
+    # The key never lives on disk outside the ephemeral CI workspace.
+    # `debsigs` replaces the legacy `dpkg-sig` (removed from Debian 12);
+    # both embed a detached PGP signature inside the .deb's `ar` archive
+    # under the `_gpgorigin` member.
+    - echo "$GPG_PRIVATE_KEY_B64" | base64 -d | gpg --import --batch --yes
+    - debsigs --sign=origin -k "$GPG_KEY_ID" artifacts/deb/*.deb
+    # Smoke-check: the signature member must exist in the .ar archive.
+    - for d in artifacts/deb/*.deb; do ar t "$d" | grep -q '^_gpgorigin$' || { echo "missing _gpgorigin in $d"; exit 1; }; done
+    - ls -lh artifacts/deb/
+  artifacts:
+    name: "axle-deb-$CI_COMMIT_TAG"
+    paths:
+      - artifacts/deb/*.deb
+    expire_in: 1 year
+
+package:msi:
+  stage: package
+  rules:
+    - !reference [.rules-tag, rules]
+  needs:
+    - job: build:windows-x64-cross
+      artifacts: true
+  script:
+    # `wixl` reads the .wxs (no .wxs.in extension); generate it by
+    # substituting $VERSION (without the leading 'v').
+    - VERSION_NO_V="${CI_COMMIT_TAG#v}"
+    - export VERSION="$VERSION_NO_V"
+    - envsubst < packaging/windows/axle.wxs.in > packaging/windows/axle.wxs
+    - mkdir -p artifacts/msi
+    - wixl -v packaging/windows/axle.wxs -o "artifacts/msi/axle-${VERSION_NO_V}-x86_64.msi"
+    # Inspect what we shipped — useful when something goes missing.
+    - msiinfo tables artifacts/msi/axle-*.msi | head -40
+    - msiinfo extract artifacts/msi/axle-*.msi File 2>&1 | head -10 || true
+    - ls -lh artifacts/msi/
+  artifacts:
+    name: "axle-msi-$CI_COMMIT_TAG"
+    paths:
+      - artifacts/msi/*.msi
+    expire_in: 1 year

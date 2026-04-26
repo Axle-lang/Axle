@@ -10,22 +10,19 @@
 //! (propagation, default int widening, unification) is a later pass
 //! on the HIR itself.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::expr;
 use super::super::scope::{Symbol, SymbolKind};
 use super::super::types::resolve_type;
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
+use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::types::AxleType;
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
-pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
-    let init = decl
-        .initializer
-        .as_ref()
-        .map(|e| expr::convert_expression(ctx, e));
-
+pub fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     // `auto x = expr` parses as `Some(AxleType::Inferred)` (see
     // axle_parser/src/types.rs). Route it through the same
     // "infer from initializer" path as explicit `None` so the HIR
@@ -34,24 +31,37 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
         Some(AxleType::Inferred) | None => None,
         Some(t) => Some(t),
     };
-    let ty = match declared {
-        Some(t) => resolve_type(ctx, t, span),
-        None => init
-            .as_ref()
-            .map(|e| e.ty.clone())
-            .unwrap_or(HirType::Unit),
+    // Resolve the declared type first so we can thread it into
+    // literal lowering as target context. Without this,
+    // `let n : i64 = 600_851_475_143;` would land as an I32 literal
+    // that silently wraps before widening.
+    let declared_ty: Option<HirType> = declared.map(|t| resolve_type(ctx, t, span));
+
+    let init = decl.initializer.as_ref().map(|e| {
+        // Only IntLiteral benefits from target-type propagation
+        // today; other expression kinds ignore it.
+        if let AstExprKind::IntLiteral(v) = &e.kind {
+            expr::literals::int_literal_with_target(ctx, *v, declared_ty.as_ref(), e.span)
+        } else {
+            expr::convert_expression(ctx, e)
+        }
+    });
+
+    let ty = match declared_ty.clone() {
+        Some(t) => promote_array_size(t, init.as_ref().map(|e| &e.ty)),
+        None => init.as_ref().map(|e| e.ty.clone()).unwrap_or(HirType::Unit),
     };
 
     // Port of legacy pass2_typecheck::variable_decl type check: an
     // explicit `let x : T = init` must have `init.ty` assignable to T.
     if declared.is_some() {
         if let Some(init_expr) = &init {
-            if !hir_assignable(&init_expr.ty, &ty) {
-                ctx.err(SemanticError::type_mismatch(
-                    format!(
-                        "Type mismatch: declared {:?}, initializer is {:?}",
-                        ty, init_expr.ty
-                    ),
+            if !ctx.is_assignable_in(&init_expr.ty, &ty, AssignContext::VariableInit) {
+                let declared_pretty = ctx.pretty_type(&ty);
+                let init_pretty = ctx.pretty_type(&init_expr.ty);
+                ctx.err(SemanticError::var_decl_type_mismatch(
+                    &declared_pretty,
+                    &init_pretty,
                     init_expr.span,
                 ));
             }
@@ -97,58 +107,42 @@ pub fn check(ctx: &mut SemaCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     )
 }
 
-/// Best-effort assignability check for `let x : T = init`.
-/// Matches the permissive rule used by the call-arg checker:
-/// numeric widening and pointer-wrapper flexibility go through;
-/// a hard mismatch between two unrelated concrete types (e.g.
-/// `String` vs `I32`) is rejected.
-fn hir_assignable(from: &HirType, to: &HirType) -> bool {
-    if from == to {
-        return true;
-    }
-    match (from, to) {
-        // Integer widening only (source width ≤ target width).
-        // Narrowing needs an explicit `as` cast (legacy
-        // test_numeric_type_promotion_i8_to_i16_ok).
-        (a, b) if a.is_integer() && b.is_integer() => int_width(a) <= int_width(b),
-        // Float widening — f32 → f64 OK, f64 → f32 not.
-        (HirType::F32, HirType::F64) | (HirType::F64, HirType::F64) | (HirType::F32, HirType::F32) => true,
-        (HirType::HeapOwned(a), b) if a.as_ref() == b => true,
-        (a, HirType::HeapOwned(b)) if a == b.as_ref() => true,
-        (HirType::HeapShared(a), b) if a.as_ref() == b => true,
-        (a, HirType::HeapShared(b)) if a == b.as_ref() => true,
-        (HirType::User(_), HirType::User(_)) => true,
-        (HirType::HeapOwned(a), HirType::HeapOwned(b)) => hir_assignable(a, b),
-        (HirType::HeapShared(a), HirType::HeapShared(b)) => hir_assignable(a, b),
-        (HirType::Borrow(a), HirType::Borrow(b)) => hir_assignable(a, b),
-        // Array{Static(N)} flows freely into Array{Dynamic}, and the
-        // element types must be assignable. Lets `[1, 2, 3]` with
-        // Static(3) init satisfy a declared `Array<i32>` slot.
+/// Reconcile a declared array type with its initializer's actual type.
+/// Two shapes need attention:
+///
+/// * `let arr : T[]  = init` — user left the count to the initializer;
+///   bind the local to whatever shape the init produced.
+/// * `let arr : T[N] = T[N]` (or `T[N](v)`) — the typed constructor
+///   heap-allocates (returns `HeapOwned<T>`) but the user spelled out
+///   the inline shape on the LHS. Promote the local to the heap form
+///   so indexing routes through the pointer path and codegen never
+///   tries to materialise the array as a multi-megabyte SSA value.
+fn promote_array_size(declared: HirType, init_ty: Option<&HirType>) -> HirType {
+    use axle_hir::ArraySize;
+    match (&declared, init_ty) {
         (
-            HirType::Array { elem: a, .. },
-            HirType::Array { elem: b, .. },
-        ) => hir_assignable(a, b),
-        // `null` (Nullable(Unit)) is assignable to any nullable /
-        // user / pointer slot.
-        (HirType::Nullable(_), _) => true,
-        // Unit only escapes on the source side ("already errored").
-        (HirType::Unit, _) => true,
-        _ => false,
-    }
-}
-
-fn int_width(ty: &HirType) -> u8 {
-    match ty {
-        HirType::I8 => 8,
-        HirType::I16 => 16,
-        HirType::I32 => 32,
-        HirType::I64 => 64,
-        _ => 0,
+            HirType::Array {
+                elem,
+                size: ArraySize::Dynamic,
+            },
+            Some(HirType::Array {
+                elem: init_elem,
+                size: init_size @ ArraySize::Static(_),
+            }),
+        ) if elem == init_elem => HirType::Array {
+            elem: elem.clone(),
+            size: *init_size,
+        },
+        (HirType::Array { elem, .. }, Some(HirType::HeapOwned(init_elem))) if elem == init_elem => {
+            HirType::HeapOwned(elem.clone())
+        }
+        _ => declared,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::scope::SymbolKind;
     use super::*;
     use axle_ast::declaration::Mutability;
     use axle_ast::expression::{Expression, ExpressionKind};
@@ -175,7 +169,7 @@ mod tests {
 
     #[test]
     fn typed_decl_with_initializer() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let init = Expression::new(ExpressionKind::IntLiteral(42), sp(), NodeId::new(0));
         let d = decl_with_init("x", Some(AxleType::I32), Some(init));
         let stmt = check(&mut ctx, &d, sp());
@@ -193,7 +187,7 @@ mod tests {
 
     #[test]
     fn untyped_decl_infers_from_initializer() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let init = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
         let d = decl_with_init("flag", None, Some(init));
         let stmt = check(&mut ctx, &d, sp());
@@ -205,7 +199,7 @@ mod tests {
 
     #[test]
     fn uninitialized_untyped_decl_falls_back_to_unit() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let d = decl_with_init("y", None, None);
         let stmt = check(&mut ctx, &d, sp());
         let HirStmtKind::VariableDecl(v) = stmt.kind else {

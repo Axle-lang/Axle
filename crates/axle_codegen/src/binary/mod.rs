@@ -7,6 +7,7 @@
 //! No external `llc` dependency — uses inkwell for compilation.
 
 use crate::error::{emit_err, CodegenError};
+use crate::target::TargetSpec;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -50,7 +51,9 @@ const LINKER_LIB_WS2_32: &str = "/DEFAULTLIB:ws2_32.lib";
 const LINKER_LIB_ADVAPI32: &str = "/DEFAULTLIB:advapi32.lib";
 const LINKER_LIB_USERENV: &str = "/DEFAULTLIB:userenv.lib";
 const LINKER_LIB_UCRT: &str = "/DEFAULTLIB:ucrt.lib";
-const LINKER_LIB_LIBCMT: &str = "/DEFAULTLIB:libcmt.lib";
+// `/DEFAULTLIB:libcmt.lib` (static CRT) is mutually exclusive with
+// `msvcrt.lib` (dynamic CRT), which the Windows linker setup below
+// already selects — so libcmt is intentionally not wired up.
 const LINKER_LIB_MSVCRT: &str = "/DEFAULTLIB:msvcrt.lib";
 const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
 
@@ -68,37 +71,36 @@ use inkwell::OptimizationLevel;
 /// Emit a Module to a native executable via LLVM toolchain.
 ///
 /// Pipeline:
-/// 1. Compile Module to object file using inkwell's TargetMachine
-/// 2. Link using LLVM linker (`lld-link` on Windows, `lld` on Unix)
+/// 1. Tag the module with `target.triple()` so inkwell's
+///    `TargetMachine` generates code for the right architecture.
+/// 2. Compile Module to object file using inkwell.
+/// 3. Link using LLVM linker (`lld-link` for a Windows target,
+///    `lld` otherwise).
 ///
-/// # Arguments
-/// * `_context` - LLVM Context (needed for module lifetime)
-/// * `module` - LLVM Module to compile
-/// * `output` - Path where the executable should be written
-///
-/// # Returns
-/// `Ok(())` on success
-/// `Err(CodegenError)` if compilation or linking fails
+/// `target` drives triple selection, the `.obj` vs `.o` extension,
+/// and the `lld-link` vs `lld` linker choice — anything that reads
+/// `cfg!(windows)` here would silently ignore cross-compile requests.
 pub fn module_to_binary(
     _context: &Context,
     module: &Module,
+    target: &TargetSpec,
     output: &Path,
 ) -> Result<(), CodegenError> {
-    // Create a temporary directory for build artifacts
+    // Make sure the LLVM module knows which target it's compiling
+    // for — `compile_module_to_object` reads `module.get_triple()`.
+    module.set_triple(&inkwell::targets::TargetTriple::create(target.triple()));
+
     let temp_dir = create_temp_dir()?;
 
-    // Compile Module to object file using inkwell
-    let obj_file = temp_dir.join(if cfg!(windows) {
+    let obj_file = temp_dir.join(if target.is_windows() {
         OBJ_FILE_WINDOWS
     } else {
         OBJ_FILE_UNIX
     });
     compile_module_to_object(module, &obj_file)?;
 
-    // Link object file to executable using LLVM linker
-    link_to_executable(&obj_file, output)?;
+    link_to_executable(target, &obj_file, output)?;
 
-    // Clean up temporary directory
     if let Err(e) = fs::remove_dir_all(&temp_dir) {
         eprintln!(
             "Warning: Failed to clean up temporary directory {:?}: {}",
@@ -117,7 +119,7 @@ pub fn module_to_binary(
 /// # Returns
 /// `Ok(())` on success
 /// `Err(CodegenError)` if compilation or linking fails
-pub fn ir_to_binary(ir: &str, output: &Path) -> Result<(), CodegenError> {
+pub fn ir_to_binary(ir: &str, target: &TargetSpec, output: &Path) -> Result<(), CodegenError> {
     // Create context and parse IR string
     let context = Context::create();
 
@@ -128,7 +130,7 @@ pub fn ir_to_binary(ir: &str, output: &Path) -> Result<(), CodegenError> {
         .create_module_from_ir(memory_buffer)
         .map_err(|e| emit_err(format!("Failed to parse LLVM IR: {:?}", e)))?;
 
-    module_to_binary(&context, &module, output)
+    module_to_binary(&context, &module, target, output)
 }
 
 /// Compile LLVM Module to object file using inkwell's TargetMachine.
@@ -163,15 +165,22 @@ fn compile_module_to_object(module: &Module, obj_file: &Path) -> Result<(), Code
     Ok(())
 }
 
-/// Link object file to executable using LLVM linker.
-fn link_to_executable(obj_file: &Path, output: &Path) -> Result<(), CodegenError> {
-    let linker = get_llvm_linker()?;
-    let axle_stdlib_path = find_axle_stdlib()?;
-    let axle_runtime_path = find_axle_runtime()?;
+/// Link object file to executable using LLVM linker. Picks the
+/// linker binary and command shape from the target (not the host),
+/// so cross-compile to a Windows target uses `lld-link` even when
+/// the compilation is running on Linux.
+fn link_to_executable(
+    target: &TargetSpec,
+    obj_file: &Path,
+    output: &Path,
+) -> Result<(), CodegenError> {
+    let linker = get_llvm_linker(target)?;
+    let axle_stdlib_path = find_axle_stdlib(target)?;
+    let axle_runtime_path = find_axle_runtime(target)?;
 
     let mut cmd = Command::new(&linker);
 
-    if cfg!(windows) {
+    if target.is_windows() {
         configure_windows_linker(
             &mut cmd,
             obj_file,
@@ -240,7 +249,7 @@ fn configure_windows_linker(
     cmd.arg(LINKER_LIB_ADVAPI32); // Registry
     cmd.arg(LINKER_LIB_USERENV); // User environment
     cmd.arg(LINKER_LIB_UCRT); // Universal C runtime
-    // NOTE: LINKER_LIB_LIBCMT intentionally excluded; mutually exclusive with MSVCRT
+                              // NOTE: LINKER_LIB_LIBCMT intentionally excluded; mutually exclusive with MSVCRT
     cmd.arg(LINKER_LIB_MSVCRT); // C runtime dynamic
     cmd.arg(LINKER_LIB_VCRUNTIME); // C++ runtime
 }
@@ -262,10 +271,11 @@ fn configure_unix_linker(
     cmd.arg(LINKER_MAIN_SYMBOL);
 }
 
-/// Find LLVM linker (`lld-link` on Windows, `lld` on Unix).
-fn get_llvm_linker() -> Result<String, CodegenError> {
-    if cfg!(windows) {
-        // Try lld-link on Windows
+/// Find LLVM linker (`lld-link` for a Windows target, `lld`
+/// otherwise). Driven by `target`, not the host — so cross-compile
+/// to Windows from a Linux host still tries `lld-link`.
+fn get_llvm_linker(target: &TargetSpec) -> Result<String, CodegenError> {
+    if target.is_windows() {
         if Command::new(LINKER_WINDOWS_CMD)
             .arg(LINKER_VERSION_FLAG)
             .output()
@@ -277,7 +287,6 @@ fn get_llvm_linker() -> Result<String, CodegenError> {
             "Could not find lld-link.exe. Install LLVM 18 or ensure lld-link is in PATH.",
         ))
     } else {
-        // Try lld on Unix
         if Command::new(LINKER_UNIX_CMD)
             .arg(LINKER_VERSION_FLAG)
             .output()
@@ -294,38 +303,76 @@ fn get_llvm_linker() -> Result<String, CodegenError> {
 /// Search for a compiled Axle library by stem name.
 ///
 /// # Arguments
-/// * `stem` - Library stem (e.g., "axle_stdlib")
-/// * `build_time_path` - Path embedded at build time via build.rs env!()
-/// * `env_var_full` - Full path environment variable name (e.g., "AXLE_STDLIB")
+/// * `target` — picks `.lib` on Windows and `lib{stem}.a` everywhere
+///   else so cross-compiling from Linux to Windows picks the right
+///   suffix.
+/// * `stem` — library stem (e.g., `"axle_stdlib"`).
+/// * `env_var_full` — full path env var override (e.g., `"AXLE_STDLIB"`).
 ///
-/// # Search order
-/// 1. Build-time path (if it exists)
-/// 2. Environment variable override (full path)
-/// 3. AXLE_LIB_DIR with standard library name
-/// 4. Error with guidance
+/// # Search order (distribution-friendly: relocatable layouts first,
+/// nothing baked into the binary at build time)
+/// 1. `<exe_dir>/{lib_name}` — standard `rustc` / `clang` layout: when
+///    the user unzips a release archive, the `.exe` and `.lib` land
+///    in the same folder.
+/// 2. `<exe_dir>/lib/{lib_name}` — alternative `bin/` + `lib/` split.
+/// 3. `<exe_dir>/../{lib_name}` — covers `cargo test` (test bin lives
+///    in `target/{profile}/deps/`, the staticlib in `target/{profile}/`).
+/// 4. `<exe_dir>/../lib/axle/{lib_name}` — FHS layout used by the
+///    `.deb` package: binary at `/usr/bin/axle`, libs under
+///    `/usr/lib/axle/`. Also covers any prefix install
+///    (`<prefix>/bin/axle` ⇒ `<prefix>/lib/axle/<lib>`).
+/// 5. `AXLE_STDLIB` / `AXLE_RUNTIME` env vars (explicit full-path override).
+/// 6. `AXLE_LIB_DIR` env var (directory override).
+/// 7. Typed `RuntimeLibNotFound` error.
+///
+/// No build-time absolute path is embedded — that would leak the
+/// developer's workspace path into every published `axle.exe`.
 fn find_axle_lib(
+    target: &TargetSpec,
     stem: &str,
-    build_time_path: &str,
     env_var_full: &str,
 ) -> Result<String, CodegenError> {
-    let lib_name = if cfg!(windows) {
+    let lib_name = if target.is_windows() {
         format!("{}.lib", stem)
     } else {
         format!("lib{}.a", stem)
     };
 
-    if std::path::Path::new(build_time_path).exists() {
-        return Ok(build_time_path.to_string());
+    let mut tried: Vec<String> = Vec::with_capacity(6);
+
+    // (1)–(4): relocatable lookup around the running exe.
+    // `current_exe()` can fail on exotic platforms (chroot, /proc
+    // unreadable) — treat that as "no relocatable lookup possible".
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            let parent = exe_dir.parent();
+            let candidates = [
+                exe_dir.join(&lib_name),
+                exe_dir.join("lib").join(&lib_name),
+                parent.map(|p| p.join(&lib_name)).unwrap_or_default(),
+                parent
+                    .map(|p| p.join("lib").join("axle").join(&lib_name))
+                    .unwrap_or_default(),
+            ];
+            for c in candidates {
+                if c.as_os_str().is_empty() {
+                    continue;
+                }
+                if c.exists() {
+                    return Ok(c.display().to_string());
+                }
+                tried.push(c.display().to_string());
+            }
+        }
     }
 
     if let Ok(path) = std::env::var(env_var_full) {
         if std::path::Path::new(&path).exists() {
             return Ok(path);
         }
-        return Err(emit_err(format!(
-            "{} points to non-existent file: {}",
-            env_var_full, path
-        )));
+        tried.push(format!("{} env: {}", env_var_full, path));
+    } else {
+        tried.push(format!("{} env (unset)", env_var_full));
     }
 
     if let Ok(lib_dir) = std::env::var("AXLE_LIB_DIR") {
@@ -333,35 +380,46 @@ fn find_axle_lib(
         if lib_path.exists() {
             return Ok(lib_path.display().to_string());
         }
-        return Err(emit_err(format!(
-            "AXLE_LIB_DIR set to '{}' but '{}' not found there",
-            lib_dir, lib_name
-        )));
+        tried.push(format!("AXLE_LIB_DIR: {}", lib_path.display()));
+    } else {
+        tried.push("AXLE_LIB_DIR env (unset)".to_string());
     }
 
-    Err(emit_err(format!(
-        "Could not find {} library.\n\n\
-         Searched in: {}\n\n\
-         Override with:\n  \
-         - {}: full path (e.g., /path/to/{})\n  \
-         - AXLE_LIB_DIR: directory (e.g., /path/to/lib/)",
-        stem, build_time_path, env_var_full, lib_name
-    )))
+    let searched = tried
+        .iter()
+        .map(|p| format!("  - {}", p))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Err(CodegenError::RuntimeLibNotFound { lib_name, searched })
 }
 
 /// Find the axle_stdlib compiled library (staticlib: .lib on Windows, .a on Unix).
-fn find_axle_stdlib() -> Result<String, CodegenError> {
-    find_axle_lib("axle_stdlib", env!("AXLE_STDLIB_PATH"), "AXLE_STDLIB")
+fn find_axle_stdlib(target: &TargetSpec) -> Result<String, CodegenError> {
+    find_axle_lib(target, "axle_stdlib", "AXLE_STDLIB")
 }
 
 /// Find the axle_runtime compiled library (staticlib: .lib on Windows, .a on Unix).
-fn find_axle_runtime() -> Result<String, CodegenError> {
-    find_axle_lib("axle_runtime", env!("AXLE_RUNTIME_PATH"), "AXLE_RUNTIME")
+fn find_axle_runtime(target: &TargetSpec) -> Result<String, CodegenError> {
+    find_axle_lib(target, "axle_runtime", "AXLE_RUNTIME")
+}
+
+/// Pre-flight check: verify both runtime libraries are reachable
+/// before any LLVM work runs. Called from
+/// [`crate::compiler::Compiler::compile_hir_to_binary`] so a missing
+/// `axle_stdlib.lib` surfaces as a typed `RuntimeLibNotFound` error
+/// instead of being misclassified as `LLVM error: Failed to emit
+/// binary: …` when the linker step blows up at the end of a long
+/// codegen run.
+pub(crate) fn verify_runtime_libs_available(target: &TargetSpec) -> Result<(), CodegenError> {
+    find_axle_stdlib(target)?;
+    find_axle_runtime(target)?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::target::{Arch, Platform};
 
     #[test]
     fn test_create_temp_dir() {
@@ -371,5 +429,58 @@ mod tests {
             assert!(dir.exists());
             let _ = fs::remove_dir_all(dir);
         }
+    }
+
+    /// `find_axle_lib` must pick the library suffix from the
+    /// **target**, not the host, so cross-compile finds the right
+    /// library. Exercise both Windows (`.lib`) and Unix
+    /// (`libaxle_stdlib.a`) suffix selection.
+    #[test]
+    fn find_axle_lib_suffix_follows_target_not_host() {
+        // SAFETY: `std::env::set_var` is `unsafe` in Rust 2024; we
+        // isolate the mutation to this test and restore afterwards.
+        #[allow(unused_unsafe)]
+        let _ = unsafe {
+            std::env::remove_var("AXLE_STDLIB");
+        };
+
+        // Force AXLE_LIB_DIR to a directory that doesn't contain
+        // our stub so the lookup fails and the error message names
+        // the target-shaped lib_name.
+        let lib_dir = std::env::temp_dir().display().to_string();
+        let _ = unsafe {
+            std::env::set_var("AXLE_LIB_DIR", &lib_dir);
+        };
+
+        let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
+        let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
+
+        // Use a stem no real Axle staticlib uses, otherwise the
+        // `<exe_dir>/..` lookup would find the genuine
+        // `axle_stdlib.lib` in `target/{profile}/` and the test
+        // would no longer reach the failure branch.
+        let stem = "nonexistent_axle_stub_lib";
+
+        let win_err = find_axle_lib(&windows, stem, "AXLE_STDLIB")
+            .expect_err("should fail for nonexistent stub");
+        let linux_err = find_axle_lib(&linux, stem, "AXLE_STDLIB")
+            .expect_err("should fail for nonexistent stub");
+
+        let win_msg = format!("{}", win_err);
+        let linux_msg = format!("{}", linux_err);
+        assert!(
+            win_msg.contains("nonexistent_axle_stub_lib.lib"),
+            "windows target should look for `.lib`, got {}",
+            win_msg
+        );
+        assert!(
+            linux_msg.contains("libnonexistent_axle_stub_lib.a"),
+            "unix target should look for `lib{{stem}}.a`, got {}",
+            linux_msg
+        );
+
+        let _ = unsafe {
+            std::env::remove_var("AXLE_LIB_DIR");
+        };
     }
 }

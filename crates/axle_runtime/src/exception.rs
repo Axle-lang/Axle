@@ -1,25 +1,20 @@
 //! Exception runtime — `throw` + thread-local exception slot.
 //!
-//! Audit V4 §18 Phase H.6. Originally this module exported
-//! `setjmp`/`longjmp`-based `try_enter`/`try_leave` primitives, but
-//! that model is incompatible with LLVM-generated code on Windows
-//! MSVC (setjmp there needs SEH unwind metadata that LLVM doesn't
+//! `setjmp`/`longjmp`-based `try_enter`/`try_leave` were tried
+//! previously but are incompatible with LLVM-generated code on
+//! Windows MSVC (setjmp needs SEH unwind metadata LLVM doesn't
 //! emit automatically) and with Rust stack frames on any platform
 //! (setjmp must be in the caller's frame — wrapping it is UB once
-//! the wrapper returns).
-//!
-//! The proper cross-platform fix is LLVM's native
-//! `invoke`/`landingpad`/`resume` with a personality function; that
-//! lands in a follow-up. For now this module keeps only the pieces
-//! that remain useful:
+//! the wrapper returns). The cross-platform fix is LLVM's native
+//! `invoke`/`landingpad`/`resume`, which is pending. For now this
+//! module keeps:
 //!
 //! - `CURRENT_EXCEPTION` — thread-local slot populated by
 //!   `__axle_throw`, read by catch dispatchers once landing pads
 //!   exist.
 //! - `__axle_throw(exc)` — sets the slot, prints + exit(1). No
 //!   unwinding happens today, so a `throw` that isn't caught by a
-//!   proper landing pad terminates the program (same behaviour as
-//!   the pre-H.6 stub).
+//!   proper landing pad terminates the program.
 
 use std::cell::Cell;
 use std::ptr::null_mut;
@@ -61,10 +56,7 @@ pub unsafe extern "C" fn axle_clear_exception() {
 #[no_mangle]
 pub unsafe extern "C" fn __axle_throw(exception: *mut u8) -> ! {
     CURRENT_EXCEPTION.with(|c| c.set(exception));
-    eprintln!(
-        "Axle runtime: unhandled exception at {:p}",
-        exception
-    );
+    eprintln!("Axle runtime: unhandled exception at {:p}", exception);
     std::process::exit(1)
 }
 

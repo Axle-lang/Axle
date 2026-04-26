@@ -4,20 +4,26 @@ use crate::error::ParseError;
 use crate::messages::ERR_WHERE_CLAUSES_UNIMPLEMENTED;
 use crate::messages::HINT_WHERE_CLAUSES;
 use crate::parser::Parser;
-use axle_ast::Token;
 use axle_ast::{AxleType, DeclarationKind, FunctionDecl, OwnershipKind, Parameter};
+use axle_lexer::Token;
+
+/// Already-parsed signature pieces that `build_function_decl` finishes
+/// into a `FunctionDecl`. Grouped to keep the finisher's arity sane.
+pub(crate) struct FunctionHeader {
+    pub name: String,
+    pub params: Vec<Parameter>,
+    pub return_type: AxleType,
+    pub generic_params: Vec<axle_ast::GenericParam>,
+    pub is_async: bool,
+    pub is_native: bool,
+}
 
 impl Parser {
     /// Parse function body after signature.
     /// Shared finisher handles: throws, where-clause check, body parsing, FunctionDecl construction.
     pub(crate) fn build_function_decl(
         &mut self,
-        name: String,
-        params: Vec<Parameter>,
-        return_type: AxleType,
-        generic_params: Vec<axle_ast::GenericParam>,
-        is_async: bool,
-        is_native: bool,
+        header: FunctionHeader,
         check_where: bool,
     ) -> Result<DeclarationKind, ParseError> {
         let throws = if self.match_token(&Token::Throws) {
@@ -36,7 +42,7 @@ impl Parser {
             }
         }
 
-        let body = if is_native {
+        let body = if header.is_native {
             // Native functions have empty bodies and are terminated with semicolon
             self.expect(Token::Semicolon)?;
             axle_ast::Block::empty(self.current_span())
@@ -45,15 +51,15 @@ impl Parser {
         };
 
         Ok(DeclarationKind::Function(FunctionDecl {
-            name,
-            params,
-            return_type,
+            name: header.name,
+            params: header.params,
+            return_type: header.return_type,
             body,
             throws,
             is_synchronized: false,
-            is_async,
-            is_native,
-            generic_params,
+            is_async: header.is_async,
+            is_native: header.is_native,
+            generic_params: header.generic_params,
         }))
     }
 
@@ -79,7 +85,17 @@ impl Parser {
             AxleType::Void
         };
 
-        self.build_function_decl(name, params, return_type, generic_params, is_async, is_native, false)
+        self.build_function_decl(
+            FunctionHeader {
+                name,
+                params,
+                return_type,
+                generic_params,
+                is_async,
+                is_native,
+            },
+            false,
+        )
     }
 
     /// Parse function declaration with type-first syntax.
@@ -97,7 +113,17 @@ impl Parser {
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
 
-        self.build_function_decl(name, params, return_type, generic_params, is_async, false, true)
+        self.build_function_decl(
+            FunctionHeader {
+                name,
+                params,
+                return_type,
+                generic_params,
+                is_async,
+                is_native: false,
+            },
+            true,
+        )
     }
 
     /// Parse parameter list

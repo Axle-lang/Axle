@@ -5,15 +5,21 @@
 //! Range produces a runtime value and is punted until the stdlib
 //! wrappers land.
 
+use super::numeric::{coerce_numeric, is_float, promote_pair};
 use super::HirCodegen;
 use crate::error::CodegenError;
+use crate::labels;
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, UnaryOp};
 use inkwell::values::{BasicValueEnum, FloatValue, IntValue};
 use inkwell::{FloatPredicate, IntPredicate};
 
-
 /// Lower an arithmetic binary op. Dispatches on whether both
 /// operands are floats; integer ops use signed semantics.
+///
+/// Each operand is coerced to `result_ty` before the op so mixed-
+/// width pairs like `1_i32 + 2_i64` (where sema widens the HIR node
+/// to `I64` but the LHS lowers as `i32`) don't feed mismatched
+/// widths to `build_int_add`.
 pub(super) fn arith<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     op: ArithOp,
@@ -23,6 +29,8 @@ pub(super) fn arith<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let l = cg.lower_expr(lhs)?;
     let r = cg.lower_expr(rhs)?;
+    let l = coerce_numeric(cg, l, result_ty)?;
+    let r = coerce_numeric(cg, r, result_ty)?;
     if is_float(result_ty) {
         let lf = l.into_float_value();
         let rf = r.into_float_value();
@@ -42,11 +50,11 @@ fn arith_int<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let b = &cg.builder;
     Ok(match op {
-        ArithOp::Add => b.build_int_add(l, r, "add")?,
-        ArithOp::Sub => b.build_int_sub(l, r, "sub")?,
-        ArithOp::Mul => b.build_int_mul(l, r, "mul")?,
-        ArithOp::Div => b.build_int_signed_div(l, r, "sdiv")?,
-        ArithOp::Mod => b.build_int_signed_rem(l, r, "srem")?,
+        ArithOp::Add => b.build_int_add(l, r, labels::LL_ADD)?,
+        ArithOp::Sub => b.build_int_sub(l, r, labels::LL_SUB)?,
+        ArithOp::Mul => b.build_int_mul(l, r, labels::LL_MUL)?,
+        ArithOp::Div => b.build_int_signed_div(l, r, labels::LL_SDIV)?,
+        ArithOp::Mod => b.build_int_signed_rem(l, r, labels::LL_SREM)?,
     })
 }
 
@@ -58,25 +66,32 @@ fn arith_float<'ctx, 'hir>(
 ) -> Result<FloatValue<'ctx>, CodegenError> {
     let b = &cg.builder;
     Ok(match op {
-        ArithOp::Add => b.build_float_add(l, r, "fadd")?,
-        ArithOp::Sub => b.build_float_sub(l, r, "fsub")?,
-        ArithOp::Mul => b.build_float_mul(l, r, "fmul")?,
-        ArithOp::Div => b.build_float_div(l, r, "fdiv")?,
-        ArithOp::Mod => b.build_float_rem(l, r, "frem")?,
+        ArithOp::Add => b.build_float_add(l, r, labels::LL_FADD)?,
+        ArithOp::Sub => b.build_float_sub(l, r, labels::LL_FSUB)?,
+        ArithOp::Mul => b.build_float_mul(l, r, labels::LL_FMUL)?,
+        ArithOp::Div => b.build_float_div(l, r, labels::LL_FDIV)?,
+        ArithOp::Mod => b.build_float_rem(l, r, labels::LL_FREM)?,
     })
 }
 
 /// Lower a comparison. Always yields an `i1` (bool).
+///
+/// Both operands are promoted to a common numeric type through
+/// `numeric::coerce_numeric` before dispatch, mirroring `arith` —
+/// mixed pairs like `x == 1.5` (where `x: i32`) would otherwise
+/// feed mismatched value kinds to inkwell.
 pub(super) fn cmp<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     op: CmpOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let l = cg.lower_expr(lhs)?;
-    let r = cg.lower_expr(rhs)?;
-    // Use the operand type to pick int vs float comparison.
-    if is_float(&lhs.ty) {
+    let l_raw = cg.lower_expr(lhs)?;
+    let r_raw = cg.lower_expr(rhs)?;
+    let common_ty = promote_pair(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
+    let l = coerce_numeric(cg, l_raw, &common_ty)?;
+    let r = coerce_numeric(cg, r_raw, &common_ty)?;
+    if is_float(&common_ty) {
         let pred = match op {
             CmpOp::Eq => FloatPredicate::OEQ,
             CmpOp::NotEq => FloatPredicate::ONE,
@@ -91,9 +106,8 @@ pub(super) fn cmp<'ctx, 'hir>(
                 pred,
                 l.into_float_value(),
                 r.into_float_value(),
-                "fcmp",
-            )
-            ?
+                labels::LL_FCMP,
+            )?
             .into())
     } else {
         let pred = match op {
@@ -106,8 +120,12 @@ pub(super) fn cmp<'ctx, 'hir>(
         };
         Ok(cg
             .builder
-            .build_int_compare(pred, l.into_int_value(), r.into_int_value(), "icmp")
-            ?
+            .build_int_compare(
+                pred,
+                l.into_int_value(),
+                r.into_int_value(),
+                labels::LL_ICMP,
+            )?
             .into())
     }
 }
@@ -123,11 +141,11 @@ pub(super) fn bit<'ctx, 'hir>(
     let r = cg.lower_expr(rhs)?.into_int_value();
     let b = &cg.builder;
     Ok(match op {
-        BitOp::And => b.build_and(l, r, "and")?.into(),
-        BitOp::Or => b.build_or(l, r, "or")?.into(),
-        BitOp::Xor => b.build_xor(l, r, "xor")?.into(),
-        BitOp::Shl => b.build_left_shift(l, r, "shl")?.into(),
-        BitOp::Shr => b.build_right_shift(l, r, true, "ashr")?.into(),
+        BitOp::And => b.build_and(l, r, labels::LL_AND)?.into(),
+        BitOp::Or => b.build_or(l, r, labels::LL_OR)?.into(),
+        BitOp::Xor => b.build_xor(l, r, labels::LL_XOR)?.into(),
+        BitOp::Shl => b.build_left_shift(l, r, labels::LL_SHL)?.into(),
+        BitOp::Shr => b.build_right_shift(l, r, true, labels::LL_ASHR)?.into(),
     })
 }
 
@@ -142,34 +160,21 @@ pub(super) fn unary<'ctx, 'hir>(
     Ok(match op {
         UnaryOp::Neg => {
             if is_float(result_ty) {
-                b.build_float_neg(v.into_float_value(), "fneg")
-                    ?
+                b.build_float_neg(v.into_float_value(), labels::LL_FNEG)?
                     .into()
             } else {
-                b.build_int_neg(v.into_int_value(), "neg")
-                    ?
-                    .into()
+                b.build_int_neg(v.into_int_value(), labels::LL_NEG)?.into()
             }
         }
-        UnaryOp::LogicalNot => b
-            .build_not(v.into_int_value(), "lnot")
-            ?
-            .into(),
-        UnaryOp::BitNot => b
-            .build_not(v.into_int_value(), "bnot")
-            ?
-            .into(),
+        UnaryOp::LogicalNot => b.build_not(v.into_int_value(), labels::LL_LNOT)?.into(),
+        UnaryOp::BitNot => b.build_not(v.into_int_value(), labels::LL_BNOT)?.into(),
     })
-}
-
-fn is_float(ty: &HirType) -> bool {
-    matches!(ty, HirType::F32 | HirType::F64)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::compile_hir_to_module;
-    use axle_common::Span;
+    use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
         HirStmt, HirStmtKind, HirType,
@@ -187,6 +192,7 @@ mod tests {
 
     fn fn_with(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
         HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: axle_hir::FunctionId::new(0),
             name: name.into(),
             params: vec![],
@@ -258,6 +264,113 @@ mod tests {
         hir.push_function(fn_with("f", HirType::I32, vec![ret]));
         let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         m.verify().unwrap();
+    }
+
+    /// Regression: `i32 + i64 → i64` must produce an `sext` on the
+    /// LHS so both operands feed `build_int_add` at the same width.
+    /// Uses a parameter for the `i32` side so LLVM's constant folder
+    /// can't collapse the `sext` away.
+    #[test]
+    fn arith_i32_plus_i64_sign_extends_lhs() {
+        use axle_hir::{HirParameter, ParamId};
+        let ctx = Context::create();
+        let lhs = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let rhs = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::IntLiteral(2),
+        );
+        let add = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+                op: ArithOp::Add,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            }),
+        );
+        let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());
+        let mut f = fn_with("add64", HirType::I64, vec![ret]);
+        f.params.push(HirParameter {
+            id: ParamId::new(0),
+            name: "a".into(),
+            ty: HirType::I32,
+            ownership: axle_common::OwnershipKind::Borrowed,
+            span: Span::dummy(),
+        });
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        m.verify().unwrap();
+        let ir = m.print_to_string().to_string();
+        assert!(
+            ir.contains("sext"),
+            "expected sext on i32 operand; IR was:\n{}",
+            ir,
+        );
+    }
+
+    /// `i32 + f64 → f64` must `sitofp` the integer operand so the
+    /// add is `fadd`, not a type-mismatched `add`. Parameter trick
+    /// same as above keeps the cast instruction out of the constant
+    /// folder's reach.
+    #[test]
+    fn arith_int_plus_float_converts_int_to_float() {
+        use axle_hir::{HirParameter, ParamId};
+        let ctx = Context::create();
+        let lhs = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let rhs = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::F64,
+            HirExprKind::FloatLiteral(1.5),
+        );
+        let add = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::F64,
+            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+                op: ArithOp::Add,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            }),
+        );
+        let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());
+        let mut f = fn_with("addf", HirType::F64, vec![ret]);
+        f.params.push(HirParameter {
+            id: ParamId::new(0),
+            name: "a".into(),
+            ty: HirType::I32,
+            ownership: axle_common::OwnershipKind::Borrowed,
+            span: Span::dummy(),
+        });
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        m.verify().unwrap();
+        let ir = m.print_to_string().to_string();
+        assert!(
+            ir.contains("sitofp"),
+            "expected sitofp on the i32 operand; IR was:\n{}",
+            ir,
+        );
+        assert!(
+            ir.contains("fadd"),
+            "expected fadd (not add) once the int is widened; IR was:\n{}",
+            ir,
+        );
     }
 
     #[test]

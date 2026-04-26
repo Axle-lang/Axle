@@ -2,7 +2,7 @@
 //! existing type.
 
 use super::function::FunctionDecl;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
 pub struct ImplBlockDecl {

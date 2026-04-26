@@ -6,9 +6,6 @@
 //! comparison, etc. Each operator family gets its own enum so that
 //! HIR consumers (codegen, memory) match on a narrowed set without
 //! re-deriving the classification.
-//!
-//! See audit §3.2 / §S2.1 for the rationale (removes the duplicated
-//! string-concat dispatch between sema and codegen).
 
 /// Arithmetic operators: `+ - * / %`.
 ///

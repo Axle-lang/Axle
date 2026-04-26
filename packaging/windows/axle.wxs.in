@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  WiX manifest template — built on Linux via `wixl` (GNOME msitools).
+
+  Substitution: `envsubst < axle.wxs.in > axle.wxs` injects $VERSION.
+  Inputs (resolved relative to `wixl`'s working directory at package time):
+      artifacts/windows-x64/axle.exe
+      artifacts/windows-x64/axle-lsp.exe
+      artifacts/windows-x64/axle_stdlib.lib
+      artifacts/windows-x64/axle_runtime.lib
+      LICENSE
+      README.md
+
+  Layout shipped on the user's machine:
+      C:\Program Files\Axle\axle.exe
+      C:\Program Files\Axle\axle-lsp.exe
+      C:\Program Files\Axle\axle_stdlib.lib
+      C:\Program Files\Axle\axle_runtime.lib
+      C:\Program Files\Axle\LICENSE
+      C:\Program Files\Axle\README.md
+
+  `find_axle_lib` rule #1 (`<exe_dir>/{lib_name}`) resolves the staticlibs
+  from the same folder, so no env var or registry hint is required.
+
+  GUIDs below are STABLE FOR LIFE. Changing `UpgradeCode` makes the
+  installer unable to upgrade in-place from previous versions, so it is
+  treated as part of the public ABI of the .msi.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="Axle Language"
+           Version="${VERSION}"
+           Manufacturer="Axle Contributors"
+           UpgradeCode="7A2B1F50-3C9D-4E6F-B8A2-1D4E5F6C7D8E"
+           Language="1033">
+
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Manufacturer="Axle Contributors"
+             Description="Axle language compiler ${VERSION}"
+             Comments="MIT-licensed. https://gitlab.com/axle-lang/axle"/>
+
+    <MediaTemplate EmbedCab="yes"/>
+
+    <MajorUpgrade
+        AllowDowngrades="no"
+        DowngradeErrorMessage="A newer version of Axle is already installed. Uninstall it first."/>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Axle">
+
+          <Component Id="AxleCompiler" Guid="C1A2B3D4-E5F6-7890-ABCD-EF0123456789">
+            <File Id="axle_exe"
+                  Source="artifacts/windows-x64/axle.exe"
+                  Name="axle.exe"
+                  KeyPath="yes"/>
+          </Component>
+
+          <Component Id="AxleLsp" Guid="C2A2B3D4-E5F6-7890-ABCD-EF0123456789">
+            <File Id="axle_lsp_exe"
+                  Source="artifacts/windows-x64/axle-lsp.exe"
+                  Name="axle-lsp.exe"
+                  KeyPath="yes"/>
+          </Component>
+
+          <Component Id="AxleStdlibLib" Guid="C3A2B3D4-E5F6-7890-ABCD-EF0123456789">
+            <File Id="axle_stdlib_lib"
+                  Source="artifacts/windows-x64/axle_stdlib.lib"
+                  Name="axle_stdlib.lib"
+                  KeyPath="yes"/>
+          </Component>
+
+          <Component Id="AxleRuntimeLib" Guid="C4A2B3D4-E5F6-7890-ABCD-EF0123456789">
+            <File Id="axle_runtime_lib"
+                  Source="artifacts/windows-x64/axle_runtime.lib"
+                  Name="axle_runtime.lib"
+                  KeyPath="yes"/>
+          </Component>
+
+          <Component Id="AxleLicense" Guid="C5A2B3D4-E5F6-7890-ABCD-EF0123456789">
+            <File Id="axle_license"
+                  Source="LICENSE"
+                  Name="LICENSE"
+                  KeyPath="yes"/>
+          </Component>
+
+          <Component Id="AxleReadme" Guid="C6A2B3D4-E5F6-7890-ABCD-EF0123456789">
+            <File Id="axle_readme"
+                  Source="README.md"
+                  Name="README.md"
+                  KeyPath="yes"/>
+          </Component>
+
+          <!-- System PATH entry. Component lives in INSTALLDIR so it's
+               removed on uninstall along with the binaries. -->
+          <Component Id="PathEnv" Guid="5E8A4D2C-9F1B-4A3E-8C6D-2A1B9C4E5D6F">
+            <Environment Id="PATH"
+                         Name="PATH"
+                         Value="[INSTALLDIR]"
+                         Permanent="no"
+                         Part="last"
+                         Action="set"
+                         System="yes"/>
+            <RegistryKey Root="HKLM" Key="Software\Axle">
+              <RegistryValue Name="InstallDir"
+                             Type="string"
+                             Value="[INSTALLDIR]"
+                             KeyPath="yes"/>
+            </RegistryKey>
+          </Component>
+
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <Feature Id="MainFeature"
+             Title="Axle Compiler"
+             Level="1"
+             Display="expand"
+             ConfigurableDirectory="INSTALLDIR">
+      <ComponentRef Id="AxleCompiler"/>
+      <ComponentRef Id="AxleLsp"/>
+      <ComponentRef Id="AxleStdlibLib"/>
+      <ComponentRef Id="AxleRuntimeLib"/>
+      <ComponentRef Id="AxleLicense"/>
+      <ComponentRef Id="AxleReadme"/>
+      <ComponentRef Id="PathEnv"/>
+    </Feature>
+
+  </Product>
+</Wix>

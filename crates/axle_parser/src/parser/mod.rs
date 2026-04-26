@@ -24,7 +24,7 @@ mod tests;
 
 use crate::error::ParseError;
 use axle_ast::{Expression, ExpressionKind, NodeId, Program, Span};
-use axle_ast::{SpannedToken, Token};
+use axle_lexer::SpannedToken;
 
 /// Core parser structure.
 pub struct Parser {

@@ -4,7 +4,11 @@ use axle_ast::*;
 
 #[test]
 fn test_clone_expression() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
     let cloned = expr.clone();
 
     assert_eq!(expr.span, cloned.span);

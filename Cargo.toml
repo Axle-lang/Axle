@@ -2,17 +2,18 @@
 resolver = "2"
 members = [
     "crates/axle_common",
+    "crates/axle_diagnostics",
     "crates/axle_lexer",
     "crates/axle_parser",
     "crates/axle_ast",
     "crates/axle_hir",
     "crates/axle_sema",
-    "crates/axle_memory",
     "crates/axle_codegen",
     "crates/axle_runtime",
     "crates/axle_stdlib",
     "crates/axle_stdlib_macros",
     "crates/axle_cli",
+    "crates/axle_lsp",
 ]
 
 [workspace.package]
@@ -22,29 +23,86 @@ authors = ["Axle Contributors"]
 license = "MIT"
 
 [workspace.dependencies]
-# Core dependencies
+# ── Core compiler dependencies ──────────────────────────────────────
 inkwell = { version = "0.5", features = ["llvm18-0"] }
 logos = "0.14"
-ariadne = "0.4"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 colored = "2"
 thiserror = "2"
+bincode = "1.3"
+parking_lot = "0.12"
 
-# Dev dependencies
-insta = "1"
-criterion = "0.5"
+# ── Stdlib runtime backends ─────────────────────────────────────────
+libc = "0.2"
+crossbeam-channel = "0.5"
+# `default-features = false` strips reqwest's default-tls (native-tls):
+# we don't ship HTTPS in the stdlib MVP, only HTTP. If TLS support
+# lands later, add `rustls-tls` here.
+reqwest = { version = "0.11", default-features = false, features = ["json", "blocking"] }
+
+# ── proc-macro build dependencies ───────────────────────────────────
+quote = "1"
+syn = { version = "2", features = ["full", "extra-traits"] }
+
+# ── LSP / async stack (axle_lsp only) ───────────────────────────────
+dashmap = "6"
+ropey = "1"
+# Minimal tokio surface: I/O, multi-thread runtime, the `#[tokio::main]`
+# macro, and the broadcast/mpsc primitives. `default-features = false`
+# strips `time`, `signal`, `process`, `net` (TCP/UDP) etc. that the
+# LSP frontend doesn't use — saves ~30 transitive crates.
+tokio = { version = "1", default-features = false, features = ["io-std", "rt-multi-thread", "macros", "sync"] }
+tower-lsp = "0.20"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [profile.release]
-opt-level = 3
+# `opt-level = "z"` shaves ~5-10% off `.text` vs `3` with no measurable
+# wallclock cost — the compiler hot path is dominated by LLVM, not the
+# Rust glue, so size-tuned codegen on our side is essentially free.
+opt-level = "z"
 lto = true
 codegen-units = 1
+# `strip = "symbols"` removes the PE export symbol table on top of the
+# debuginfo strip — backtraces still resolve from the side-car PDB.
+strip = "symbols"
+# `abort` drops ~1 MB of unwind tables (`.pdata` + landing pads).
+# Catch_unwind isn't used anywhere in the compiler — every fallible
+# path returns a `Result<…, Vec<…Error>>`, so unwinding is dead weight.
+panic = "abort"
 
+# `[profile.dev]` is the workhorse. Two cuts to the artefact bulk
+# without crippling debugging:
+#
+# 1. `debug = "line-tables-only"` keeps file/line for stack traces
+#    but drops type / variable info that no one inspects in this
+#    project — typical 30-60% drop on .pdb / .rlib weight.
+# 2. `split-debuginfo = "unpacked"` writes debug info to side-car
+#    files (.pdb on Windows, .dwo on Linux) so the rlibs themselves
+#    stay thin. Both `axle.exe` and `axle.pdb` already follow this
+#    pattern; explicit-ing it makes the build reproducible.
 [profile.dev]
 opt-level = 0
+debug = "line-tables-only"
+split-debuginfo = "unpacked"
+
+# External dependencies are almost never stepped through — strip their
+# debug info entirely, and bump opt-level to 1 so the resulting code
+# is only marginally bigger than -O0 but compiles to less object code.
+# Massive impact on `axle_stdlib.lib` (the staticlib that pulls in
+# tokio / reqwest / parking_lot / libc / hyper / …).
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
 
 [profile.test]
+opt-level = 1
+debug = "line-tables-only"
+
+# Same trim for `cargo test` — external deps without debuginfo.
+[profile.test.package."*"]
+debug = false
 opt-level = 1
 
 # Workspace-wide lints. Strict on `unsafe` and wildcards (§H2 audit completed).

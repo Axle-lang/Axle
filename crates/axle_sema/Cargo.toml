@@ -8,9 +8,11 @@ license.workspace = true
 [dependencies]
 axle_ast = { path = "../axle_ast" }
 axle_common = { path = "../axle_common" }
+axle_diagnostics = { path = "../axle_diagnostics" }
 axle_hir = { path = "../axle_hir" }
 
 [dev-dependencies]
 axle_lexer = { path = "../axle_lexer" }
 axle_parser = { path = "../axle_parser" }
-insta.workspace = true
+axle_stdlib = { path = "../axle_stdlib" }
+bincode.workspace = true

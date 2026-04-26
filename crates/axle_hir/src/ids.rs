@@ -1,9 +1,9 @@
 //! Typed identifier newtypes used throughout the HIR.
 //!
-//! Per audit §3.1 and §3.2, HIR references everything through
-//! specific ID types rather than ambiguous `u32` / `String` values.
-//! This makes it impossible to pass a `FunctionId` where a `TypeId`
-//! was expected, and gives each domain its own address space.
+//! HIR references everything through specific ID types rather than
+//! ambiguous `u32` / `String` values. This makes it impossible to
+//! pass a `FunctionId` where a `TypeId` was expected, and gives
+//! each domain its own address space.
 //!
 //! All of these are plain `u32` newtypes — they're indices into their
 //! respective tables on the `HirProgram` (functions, types, locals,
@@ -133,6 +133,18 @@ impl ImportId {
 pub struct LambdaId(pub u32);
 
 impl LambdaId {
+    pub const fn new(id: u32) -> Self {
+        Self(id)
+    }
+}
+
+/// Identifier of a top-level `let` / `const` global variable. Used
+/// by [`crate::HirExprKind::Global`]. The numeric value is the
+/// index into the naming table populated by `preregister_ids`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct GlobalId(pub u32);
+
+impl GlobalId {
     pub const fn new(id: u32) -> Self {
         Self(id)
     }

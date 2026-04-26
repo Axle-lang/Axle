@@ -2,8 +2,8 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Token;
 use axle_ast::{DeclarationKind, EnumDecl, EnumVariant};
+use axle_lexer::Token;
 
 impl Parser {
     pub(crate) fn parse_enum_decl(&mut self) -> Result<DeclarationKind, ParseError> {
@@ -47,5 +47,4 @@ impl Parser {
 
         Ok(DeclarationKind::Enum(EnumDecl { name, variants }))
     }
-
 }

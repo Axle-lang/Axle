@@ -5,12 +5,17 @@ edition = "2021"
 
 [dependencies]
 axle_common = { path = "../axle_common" }
-axle_ast = { path = "../axle_ast" }
+axle_diagnostics = { path = "../axle_diagnostics" }
 axle_hir = { path = "../axle_hir" }
 inkwell.workspace = true
-ariadne.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# axle_ast pulled in for tests only — production codegen reads HIR
+# (see AXLE_REARCHITECTURE.md §3.2). Pre-vague-6 builds had this in
+# `[dependencies]` because Mutability / OwnershipKind lived in
+# axle_ast; vague 6 moved them to axle_common::lang.
+axle_ast = { path = "../axle_ast" }
+axle_lexer = { path = "../axle_lexer" }
 axle_parser = { path = "../axle_parser" }
 axle_sema = { path = "../axle_sema" }

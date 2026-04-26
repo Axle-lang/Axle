@@ -9,20 +9,16 @@ use crate::expr::HirExpr;
 use crate::ids::LocalId;
 use crate::ty::HirType;
 use axle_ast::Mutability;
-use axle_common::Span;
+use axle_diagnostics::Span;
 
 /// A sequence of statements — the body of a function, block
 /// expression, `if`-branch, loop body, etc.
 ///
-/// Per audit invariant I11, `stmts` captures side-effects only and
-/// the optional tail expression in `result` carries the block's
-/// return value when it's used in expression position
-/// (e.g. `let x = { compute(); answer };`). A plain block without
-/// trailing expression has `result: None` and is typed as
-/// `HirType::Unit` by the containing expression / function.
-///
-/// Splitting them explicitly removes the `block_has_return`
-/// guess-work flagged in audit §S2.4 / §I11.
+/// `stmts` captures side-effects only; the optional tail expression
+/// in `result` carries the block's return value when it's used in
+/// expression position (e.g. `let x = { compute(); answer };`). A
+/// plain block without trailing expression has `result: None` and
+/// is typed `HirType::Unit` by the containing expression / function.
 #[derive(Debug, Clone)]
 pub struct HirBlock {
     pub stmts: Vec<HirStmt>,

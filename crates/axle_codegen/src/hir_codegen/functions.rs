@@ -10,7 +10,9 @@
 
 use super::stmt;
 use super::HirCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, CodegenError};
+use crate::labels::LL_ENTRY_BB;
+use axle_common::abi::fn_name;
 use axle_hir::{naming, HirFunction, HirParameter, HirType};
 
 /// Register the LLVM function for a `HirFunction`. Stores the
@@ -22,7 +24,9 @@ pub(super) fn declare<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let effective_return = effective_return_type(f);
     let param_types: Vec<HirType> = f.params.iter().map(|p| p.ty.clone()).collect();
-    let fn_ty = cg.type_mapper.function_type(&effective_return, &param_types)?;
+    let fn_ty = cg
+        .type_mapper
+        .function_type(&effective_return, &param_types)?;
     let llvm_fn = cg.module.add_function(&f.name, fn_ty, None);
     cg.functions.push(llvm_fn);
     Ok(())
@@ -38,50 +42,87 @@ pub(super) fn emit_body<'ctx, 'hir>(
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
     let llvm_fn = cg.functions[index];
-    let entry = cg.context.append_basic_block(llvm_fn, "entry");
+    let entry = cg.context.append_basic_block(llvm_fn, LL_ENTRY_BB);
     cg.builder.position_at_end(entry);
 
-    // Reset per-function state.
-    cg.locals.clear();
-    cg.params.clear();
+    // Reset per-function state via the centralised helper. Vague 5
+    // moves these fields onto a dedicated `EmitState` whose lifetime
+    // forbids leakage across functions; the helper makes the reset
+    // explicit + asserts-checkable for now.
+    cg.reset_per_function_state();
     // Track the `self` param id for methods so `this_expr` doesn't
-    // need to hardcode ParamId(0) (audit §7.5).
-    cg.current_this = f.params
+    // need to hardcode ParamId(0).
+    cg.state.current_this = f
+        .params
         .first()
         .filter(|p| p.name == naming::SELF_PARAM_NAME)
         .map(|p| p.id.0);
     // Track the enclosing class id so `misc::super_call` can find
-    // the base constructor (audit V4 §18 Phase H.5). Derived from
-    // the function name prefix — valid for `Class::method` /
-    // `Class::__ctor` / `Class::__dtor` names produced by
-    // `hir_builder::naming`. We look the prefix up in `class_by_name`
-    // populated at `compile()` entry.
-    cg.current_class = axle_hir::naming::strip_qualifier(&f.name)
-        .and_then(|(class_name, _)| cg.class_by_name.get(class_name).copied());
+    // the base constructor.
+    //
+    // ★ KEY FIX (P-37, AXLE_REARCHITECTURE.md §6.2 / F-37): the
+    // class id is now read directly from `f.kind` rather than
+    // re-parsed from `f.name` ("Class::method" / "Class::__ctor").
+    // The HIR builder records the class on `HirFunctionKind::Method
+    // / Constructor / Destructor`, so a mangling-scheme change can
+    // never silently mis-resolve `current_class`.
+    cg.state.current_class = f.kind.class().map(|tid| tid.0);
 
     bind_parameters(cg, llvm_fn, &f.params)?;
 
     // Push a fresh defer frame for this function. `HirStmtKind::Defer`
     // appends onto `.last_mut()` and both `lower_return` and the
-    // fallback below flush the frame in LIFO before the terminator
-    // (audit V4 §18 Phase H.1).
-    cg.defer_stack.push(Vec::new());
+    // fallback below flush the frame in LIFO before the terminator.
+    cg.state.defer_stack.push(Vec::new());
 
-    // Lower the body.
-    let body_result = stmt::lower_block(cg, &f.body);
+    // Lower the body. When the source used an implicit tail
+    // expression for a non-Unit return (`fn f() : i32 { 1 + 1 }` —
+    // D4 lifted the tail into `block.result`), route the tail into
+    // a real `ret`. Everything else — explicit `return`, void fns,
+    // early terminators — stays on the standard `lower_block` path.
+    let body_result = lower_body(cg, f);
 
     // Insert a fallback terminator if the body didn't branch/return.
     if body_result.is_ok() && !cg.current_block_is_terminated() {
         cg.flush_pending_defers()?;
         let effective_return = effective_return_type(f);
-        emit_default_return(cg, &effective_return)?;
+        emit_default_return(cg, f, &effective_return)?;
     }
 
-    cg.defer_stack.pop();
+    cg.state.defer_stack.pop();
     body_result
     // NOTE: early-return paths inside the body already flushed their
     // own defers via `lower_return`; the fallback branch above covers
     // the "body falls off the end" case.
+}
+
+/// Lower a function body, turning an implicit tail expression into
+/// an explicit `return` when the function's effective return type is
+/// non-Unit. Covers the `fn f() : i32 { 1 + 1 }` shape that D4
+/// introduced at the HIR level — `lower_block` alone would discard
+/// the tail and the E16 default-return policy would then emit
+/// `unreachable`.
+fn lower_body<'ctx, 'hir>(
+    cg: &mut HirCodegen<'ctx, 'hir>,
+    f: &HirFunction,
+) -> Result<(), CodegenError> {
+    let tail = f.body.result.as_ref();
+    let tail_returns = tail.is_some() && !matches!(effective_return_type(f), HirType::Unit);
+    if !tail_returns {
+        return stmt::lower_block(cg, &f.body);
+    }
+    for s in &f.body.stmts {
+        stmt::lower(cg, s)?;
+        if cg.current_block_is_terminated() {
+            return Ok(());
+        }
+    }
+    let v = cg.lower_expr(
+        tail.ok_or_else(|| internal_err("tail_returns set but body has no result expression"))?,
+    )?;
+    cg.flush_pending_defers()?;
+    cg.builder.build_return(Some(&v))?;
+    Ok(())
 }
 
 fn bind_parameters<'ctx, 'hir>(
@@ -92,13 +133,11 @@ fn bind_parameters<'ctx, 'hir>(
     for (i, p) in params.iter().enumerate() {
         let llvm_ty = cg.type_mapper.map(&p.ty)?;
         let alloca = cg.builder.build_alloca(llvm_ty, &p.name)?;
-        let incoming = llvm_fn.get_nth_param(i as u32).ok_or_else(|| {
-            CodegenError::Internal {
-                message: format!("param index {} missing on LLVM function", i),
-            }
-        })?;
+        let incoming = llvm_fn
+            .get_nth_param(i as u32)
+            .ok_or_else(|| internal_err(format!("param index {} missing on LLVM function", i)))?;
         cg.builder.build_store(alloca, incoming)?;
-        cg.params.insert(p.id.0, alloca);
+        cg.state.params.insert(p.id.0, alloca);
     }
     Ok(())
 }
@@ -107,39 +146,55 @@ fn bind_parameters<'ctx, 'hir>(
 /// the C runtime sees a well-formed entry point. All other
 /// signatures pass through.
 pub(super) fn effective_return_type(f: &HirFunction) -> HirType {
-    if f.name == "main" && matches!(f.return_type, HirType::Unit) {
+    if f.name == fn_name::MAIN && matches!(f.return_type, HirType::Unit) {
         HirType::I32
     } else {
         f.return_type.clone()
     }
 }
 
+/// Terminate a function body that fell off the end without an
+/// explicit `return`.
+///
+/// Policy:
+/// - `Unit` return → `ret void`.
+/// - `fn main()` whose source declared `void` but was promoted to
+///   `i32` → `ret 0`, since C expects main to exit cleanly when it
+///   falls off the end.
+/// - Any other shape → `unreachable`. Sema's `type_check` emits a
+///   "missing return" diagnostic so this branch is unreachable in a
+///   sema-clean program; emitting `unreachable` makes LLVM verify
+///   loud if one slips through.
 fn emit_default_return<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
-    ret: &HirType,
+    f: &HirFunction,
+    effective_ret: &HirType,
 ) -> Result<(), CodegenError> {
-    match ret {
-        HirType::Unit => {
-            cg.builder.build_return(None)?;
-        }
-        other => {
-            let ty = cg.type_mapper.map(other)?;
-            let zero = cg.zero_of(ty);
-            cg.builder.build_return(Some(&zero))?;
-        }
+    if matches!(effective_ret, HirType::Unit) {
+        cg.builder.build_return(None)?;
+        return Ok(());
     }
+    let main_promoted = f.name == fn_name::MAIN && matches!(f.return_type, HirType::Unit);
+    if main_promoted {
+        let ty = cg.type_mapper.map(effective_ret)?;
+        let zero = cg.zero_of(ty);
+        cg.builder.build_return(Some(&zero))?;
+        return Ok(());
+    }
+    cg.builder.build_unreachable()?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::compile_hir_to_module;
-    use axle_common::Span;
+    use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
     use inkwell::context::Context;
 
     fn bare_fn(name: &str, ret: HirType) -> HirFunction {
         HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: axle_hir::FunctionId::new(0),
             name: name.to_string(),
             params: vec![],
@@ -193,6 +248,7 @@ mod tests {
 
     fn fn_with_body(name: &str, ret: HirType, body: HirBlock) -> HirFunction {
         HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: axle_hir::FunctionId::new(0),
             name: name.to_string(),
             params: vec![],
@@ -243,7 +299,7 @@ mod tests {
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int_literal(7)),
-                    mutability: axle_ast::Mutability::Mutable,
+                    mutability: axle_common::Mutability::Mutable,
                 }),
                 Span::dummy(),
             ),
@@ -273,7 +329,7 @@ mod tests {
             id: param_id,
             name: "x".into(),
             ty: HirType::I32,
-            ownership: axle_ast::OwnershipKind::default(),
+            ownership: axle_common::OwnershipKind::default(),
             span: Span::dummy(),
         };
         let body = HirBlock::new(

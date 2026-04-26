@@ -1,0 +1,15 @@
+// Project Euler Problem 3
+// Largest prime factor of 600851475143.
+
+fn main() : void {
+    let n : i64 = 600851475143;
+    let factor : i64 = 2;
+    while (factor * factor <= n) {
+        if (n % factor == 0) {
+            n = n / factor;
+        } else {
+            factor = factor + 1;
+        }
+    }
+    println(n);
+}

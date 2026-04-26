@@ -37,29 +37,19 @@ fn probe_hir_codegen_on_every_stdlib_axle_file() {
                 continue;
             }
         };
-        let typed = match axle_sema::analyze(&program) {
-            Ok(t) => t,
+        let hir = match axle_sema::analyze(&program) {
+            Ok(hir) => hir,
             Err(errs) => {
                 println!("SEMA: {} error(s)", errs.len());
                 continue;
             }
         };
-        let Some(hir) = typed.hir else {
-            println!("SEMA: no HIR attached — running build_hir directly to see why");
-            match axle_sema::hir_builder::build_hir(&program) {
-                Ok(_) => println!("  build_hir returned Ok but analyze didn't attach"),
-                Err(errs) => {
-                    println!("  build_hir errors: {}", errs.len());
-                    for e in errs.iter().take(5) {
-                        println!("    - {}", e);
-                    }
-                }
-            }
-            continue;
-        };
         println!(
             "  fns: {:?}",
-            hir.functions.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            hir.functions
+                .iter()
+                .map(|f| f.name.as_str())
+                .collect::<Vec<_>>(),
         );
         match axle_codegen::Compiler::new("probe").compile_hir_to_bitcode(&hir) {
             Ok(bytes) => println!("CODEGEN OK ({} bytes)", bytes.len()),

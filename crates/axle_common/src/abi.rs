@@ -8,22 +8,17 @@
 
 /// Stdlib FFI symbol mangling — single source of truth for the
 /// `__axle_stdlib_*` names produced by
-/// `crates/axle_stdlib/native/*.rs` and consumed by both the
-/// legacy `axle_codegen::runtime::stdlib_ffi` and the new
-/// `axle_codegen::hir_codegen` paths.
+/// `crates/axle_stdlib/native/*.rs` and consumed by
+/// `axle_codegen::hir_codegen`.
 ///
-/// Audit `AXLE_STDLIB_REFONTE.md` §7. The mangling rule is
+/// Mangling rule: `__axle_stdlib_{module_flat}_{symbol_flat}` where
+/// `module_flat` is the `"std/…"` path with `/` → `_` and lowercased,
+/// and `symbol_flat` is the Axle symbol path with `.` → `_` and the
+/// original casing preserved.
 ///
-///   `__axle_stdlib_{module_flat}_{symbol_flat}`
-///
-/// where `module_flat` is the `"std/…"` path stripped of its
-/// prefix, `/` → `_`, lowercased; and `symbol_flat` is the Axle
-/// symbol path with `.` → `_` and the original casing preserved.
-///
-/// Only the prefix is exposed as a constant — every other name
-/// is built at the call site via [`mangle`] / [`mangle_method`]
-/// so there is exactly one definition of the rule in the
-/// codebase.
+/// Only the prefix is exposed as a constant — every other name is
+/// built at the call site via [`mangle`] / [`mangle_method`] so the
+/// rule has exactly one definition in the codebase.
 pub mod stdlib_symbol {
     /// Shared prefix for every stdlib FFI export.
     pub const PREFIX: &str = "__axle_stdlib_";
@@ -114,6 +109,127 @@ pub mod mod_path {
     pub const CONCURRENT: &str = "std/concurrent";
 }
 
+/// Stdlib handle-class naming conventions — the ABI contract
+/// between the `axle_stdlib` build script (which emits factory
+/// functions) and the sema synthesiser (`stdlib_class::synthesize`)
+/// + the codegen allocator (`allocation::stdlib_handle_new`).
+pub mod stdlib_naming {
+    /// Suffix appended to the camelCase class name to form the
+    /// factory function name exposed by the compiled stdlib.
+    /// Example: `AtomicInteger` → `atomicIntegerNew`.
+    pub const FACTORY_SUFFIX: &str = "New";
+
+    /// Key used to index the ctor entry inside
+    /// `ctx.naming.method_tables[class_id]`. Stays distinct from
+    /// `axle_hir::naming::CTOR_NAME` (`"__ctor"`) because stdlib
+    /// handle classes have no mangled `__ctor` — only a native
+    /// `_new` symbol on the FFI side.
+    pub const CTOR_METHOD_KEY: &str = "new";
+
+    /// Suffix appended to the class name to build the mangled FFI
+    /// ctor symbol. Example: `__axle_stdlib_io_File_new`.
+    pub const CTOR_METHOD_SUFFIX: &str = "_new";
+
+    /// Build the factory function name for a stdlib handle class.
+    ///
+    /// Lowercases the first character, preserves the rest, then
+    /// appends [`FACTORY_SUFFIX`].
+    ///
+    /// ```
+    /// use axle_common::abi::stdlib_naming::factory_name_for;
+    /// assert_eq!(factory_name_for("AtomicInteger"), "atomicIntegerNew");
+    /// assert_eq!(factory_name_for("File"), "fileNew");
+    /// ```
+    pub fn factory_name_for(class_name: &str) -> String {
+        let mut chars = class_name.chars();
+        let first = match chars.next() {
+            Some(c) => c,
+            None => return FACTORY_SUFFIX.to_string(),
+        };
+        let first_lower: String = first.to_lowercase().collect();
+        let rest: String = chars.collect();
+        format!("{}{}{}", first_lower, rest, FACTORY_SUFFIX)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn factory_lowercases_first_char() {
+            assert_eq!(factory_name_for("AtomicInteger"), "atomicIntegerNew");
+            assert_eq!(factory_name_for("File"), "fileNew");
+            assert_eq!(factory_name_for("UnboundedChannel"), "unboundedChannelNew");
+        }
+
+        #[test]
+        fn factory_handles_already_lowercase() {
+            assert_eq!(factory_name_for("file"), "fileNew");
+        }
+
+        #[test]
+        fn factory_handles_single_char() {
+            assert_eq!(factory_name_for("A"), "aNew");
+        }
+
+        #[test]
+        fn factory_handles_empty() {
+            assert_eq!(factory_name_for(""), FACTORY_SUFFIX);
+        }
+    }
+}
+
+/// Printf format-string and runtime symbol pairs.
+///
+/// Each variant of the Axle printf family
+/// (`axle_printf_d`, `axle_printf_ld`, …) expects a specific
+/// format specifier. Pairing the format strings with their
+/// symbols here keeps the two halves from drifting under a
+/// unilateral rename.
+pub mod printf_spec {
+    use super::fn_name;
+
+    /// Format-string + runtime symbol pair for one printf variant.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct PrintfSpec {
+        /// C-style format string understood by the runtime.
+        pub fmt: &'static str,
+        /// Axle-visible symbol name (maps 1:1 to `symbol::PRINTF_*`).
+        pub symbol: &'static str,
+    }
+
+    /// `%d` — printed by `axle_printf_d(fmt, i32)`.
+    pub const PRINTF_D_SPEC: PrintfSpec = PrintfSpec {
+        fmt: "%d",
+        symbol: fn_name::PRINTF_D,
+    };
+
+    /// `%ld` — printed by `axle_printf_ld(fmt, i64)`.
+    pub const PRINTF_LD_SPEC: PrintfSpec = PrintfSpec {
+        fmt: "%ld",
+        symbol: fn_name::PRINTF_LD,
+    };
+
+    /// `%f` — printed by `axle_printf_f(fmt, f64)`.
+    pub const PRINTF_F_SPEC: PrintfSpec = PrintfSpec {
+        fmt: "%f",
+        symbol: fn_name::PRINTF_F,
+    };
+
+    /// `%s` — printed by `axle_printf_s(fmt, *const i8)`.
+    pub const PRINTF_S_SPEC: PrintfSpec = PrintfSpec {
+        fmt: "%s",
+        symbol: fn_name::PRINTF_S,
+    };
+
+    /// `%c` — reuses `axle_printf_d` (char is a 32-bit code point
+    /// widened to i32 by the caller).
+    pub const PRINTF_CHAR_SPEC: PrintfSpec = PrintfSpec {
+        fmt: "%c",
+        symbol: fn_name::PRINTF_D,
+    };
+}
+
 /// Axle-visible function names (used as HashMap keys in code generation).
 pub mod fn_name {
     // Standard C library functions
@@ -132,6 +248,11 @@ pub mod fn_name {
     // I/O functions (builtins, not extern C — handled directly by codegen)
     pub const PRINT: &str = "print";
     pub const PRINTLN: &str = "println";
+
+    /// Program entry-point name. Emitted as-is by codegen (never mangled);
+    /// treated specially in `effective_return_type` (`i32` even if
+    /// the user declared `void`).
+    pub const MAIN: &str = "main";
 
     // Axle runtime functions (may have different LLVM symbols for namespace)
     pub const EXIT: &str = "exit";
@@ -176,15 +297,15 @@ pub mod fn_name {
     pub const SHARED_ALLOC: &str = "shared_alloc";
     pub const SHARED_FREE: &str = "shared_free";
 
-    // Synchronization (audit V4 §18 Phase H.4). Mutex lock/unlock
-    // bracket the body of a `synchronized (lock) { … }` statement;
-    // the runtime impl is in axle_runtime::mutex.
+    // Synchronization. Mutex lock/unlock bracket the body of a
+    // `synchronized (lock) { … }` statement; the runtime impl is
+    // in axle_runtime::mutex.
     pub const MUTEX_LOCK: &str = "mutex_lock";
     pub const MUTEX_UNLOCK: &str = "mutex_unlock";
 
-    // Exception runtime (audit V4 §18 Phase H.6 MVP). Only the
-    // current-exception slot accessors are live — real propagation
-    // needs LLVM invoke/landingpad wiring in a follow-up.
+    // Exception runtime. Only the current-exception slot accessors
+    // are live — real propagation needs LLVM invoke/landingpad
+    // wiring in a follow-up.
     pub const CURRENT_EXCEPTION: &str = "current_exception";
     pub const CLEAR_EXCEPTION: &str = "clear_exception";
 }
@@ -234,14 +355,39 @@ pub mod symbol {
     pub const SHARED_ALLOC: &str = "axle_shared_alloc";
     pub const SHARED_FREE: &str = "axle_shared_free";
 
-    // Synchronization (audit V4 §18 Phase H.4).
+    // Synchronization.
     pub const MUTEX_LOCK: &str = "axle_mutex_lock";
     pub const MUTEX_UNLOCK: &str = "axle_mutex_unlock";
 
-    // Exception runtime (audit V4 §18 Phase H.6 MVP). Real
-    // unwinding pending LLVM invoke/landingpad wiring.
+    // Exception runtime. Real unwinding pending LLVM
+    // invoke/landingpad wiring.
     pub const CURRENT_EXCEPTION: &str = "axle_current_exception";
     pub const CLEAR_EXCEPTION: &str = "axle_clear_exception";
+
+    // Thread-based spawn/await ABI. Uniform `i64` handle +
+    // `i64`-widened return so every target fits the same
+    // `i64 (*mut u8) -> i64` thunk signature.
+    /// `axle_spawn_i64(thunk_ptr, args_ptr) -> i64` — register a thread.
+    pub const SPAWN_I64: &str = "axle_spawn_i64";
+    /// `axle_await_i64(handle) -> i64` — block until the handle resolves.
+    pub const AWAIT_I64: &str = "axle_await_i64";
+    /// `axle_raw_alloc(size) -> ptr` — untyped heap alloc for the
+    /// spawn args struct. Pairs with [`RAW_FREE`].
+    pub const RAW_ALLOC: &str = "axle_raw_alloc";
+    /// `axle_raw_free(ptr, size) -> void` — release the args struct
+    /// emitted by [`RAW_ALLOC`].
+    pub const RAW_FREE: &str = "axle_raw_free";
+
+    /// Prefix used for the internal-linkage thunks generated by
+    /// `spawn fn(args...)`. Each spawn site emits a unique thunk
+    /// named `{SPAWN_THUNK_PREFIX}{idx}` that unpacks the heap
+    /// args struct and calls the real target.
+    pub const SPAWN_THUNK_PREFIX: &str = "__axle_spawn_thunk_";
+
+    /// Build the spawn thunk symbol for a given spawn-site index.
+    pub fn spawn_thunk_name(idx: u32) -> String {
+        format!("{}{}", SPAWN_THUNK_PREFIX, idx)
+    }
 }
 
 /// Abstract LLVM parameter type independent of inkwell Context.
@@ -397,7 +543,13 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
     RuntimeFnDef {
         axle_name: fn_name::STRING_CONCAT,
         llvm_symbol: symbol::STRING_CONCAT,
-        params: &[ParamTy::Ptr, ParamTy::Ptr, ParamTy::I64, ParamTy::Ptr, ParamTy::I64],
+        params: &[
+            ParamTy::Ptr,
+            ParamTy::Ptr,
+            ParamTy::I64,
+            ParamTy::Ptr,
+            ParamTy::I64,
+        ],
         ret: ReturnTy::Void,
     },
     RuntimeFnDef {

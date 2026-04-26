@@ -1,8 +1,7 @@
 //! AST expression → HIR expression conversion dispatcher.
 //!
-//! Per audit §5.1, every `ExpressionKind` variant routes to a
-//! dedicated thematic module. Themes are added one at a time; any
-//! variant not yet implemented falls through to
+//! Every `ExpressionKind` variant routes to a dedicated thematic
+//! module; any variant not yet implemented falls through to
 //! [`error_placeholder`] which produces a `HirExpr::Error` so the
 //! rest of the tree can still be walked.
 
@@ -14,6 +13,7 @@ pub mod bit_binary;
 pub mod calls;
 pub mod cmp_binary;
 pub mod collections;
+pub mod concurrency;
 pub mod control;
 pub mod identifier;
 pub mod lambda;
@@ -29,14 +29,14 @@ pub mod this_expr;
 pub mod type_ops;
 pub mod unary;
 
-use super::ctx::SemaCtx;
+use super::ctx::LowerCtx;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, IncDecOp, LogicOp};
 
 /// Convert an AST expression to its HIR counterpart.
-pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
+pub fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
     match &expr.kind {
         ExpressionKind::IntLiteral(v) => literals::int_literal(ctx, *v, expr.span),
         ExpressionKind::FloatLiteral(v) => literals::float_literal(ctx, *v, expr.span),
@@ -62,6 +62,9 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
         }
 
         ExpressionKind::ArrayInit(elems) => collections::array_init(ctx, elems, expr.span),
+        ExpressionKind::ArrayRepeat { value, count } => {
+            collections::array_repeat(ctx, value, count, expr.span)
+        }
         ExpressionKind::TupleInit(elems) => collections::tuple_init(ctx, elems, expr.span),
         ExpressionKind::IndexAccess { object, index } => {
             collections::index_access(ctx, object, index, expr.span)
@@ -69,7 +72,7 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
 
         ExpressionKind::AddressOf(inner) => pointer_ops::address_of(ctx, inner, expr.span),
         ExpressionKind::Dereference(inner) => pointer_ops::dereference(ctx, inner, expr.span),
-        ExpressionKind::Spawn(inner) => pointer_ops::spawn(ctx, inner, expr.span),
+        ExpressionKind::Spawn(inner) => concurrency::spawn(ctx, inner, expr.span),
         ExpressionKind::RefcountIncrement { object } => {
             pointer_ops::refcount_inc(ctx, object, expr.span)
         }
@@ -93,10 +96,6 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
             expr: inner,
             check_type,
         } => type_ops::type_check(ctx, inner, check_type, false, expr.span),
-        ExpressionKind::TypeCheckNot {
-            expr: inner,
-            check_type,
-        } => type_ops::type_check(ctx, inner, check_type, true, expr.span),
 
         ExpressionKind::Assignment { target, value } => {
             assignment::assign(ctx, target, value, expr.span)
@@ -117,12 +116,14 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
             assignment::inc_dec(ctx, inner, IncDecOp::PreDec, expr.span)
         }
 
-        ExpressionKind::FieldAccess { object, field }
-        | ExpressionKind::SafeFieldAccess { object, field } => {
+        ExpressionKind::FieldAccess { object, field } => {
             access::field_access(ctx, object, field, expr.span)
         }
+        ExpressionKind::SafeFieldAccess { object, field } => {
+            access::safe_field_access(ctx, object, field, expr.span)
+        }
         ExpressionKind::Await { future, timeout } => {
-            access::await_expr(ctx, future, timeout.as_deref(), expr.span)
+            concurrency::await_expr(ctx, future, timeout.as_deref(), expr.span)
         }
 
         ExpressionKind::FunctionCall { callee, args, .. } => {
@@ -141,10 +142,9 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
         ExpressionKind::ArenaAllocate {
             class_name, args, ..
         } => allocation::arena_allocate(ctx, class_name, args, expr.span),
-        ExpressionKind::Malloc {
-            target_type,
-            count,
-        } => allocation::malloc(ctx, target_type, count, expr.span),
+        ExpressionKind::Malloc { target_type, count } => {
+            allocation::malloc(ctx, target_type, count, expr.span)
+        }
         ExpressionKind::StructInit { name, fields } => {
             allocation::struct_init(ctx, name, fields, expr.span)
         }
@@ -163,7 +163,7 @@ pub fn convert_expression(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
 
 /// Classify a binary operator and dispatch to its thematic module.
 fn dispatch_binary(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     left: &AstExpression,
     op: &AstBinaryOp,
     right: &AstExpression,
@@ -173,15 +173,10 @@ fn dispatch_binary(
     let rhs = convert_expression(ctx, right);
 
     match op {
-        // `+` is overloaded: if either operand is a `String`, we lower
-        // to `StringConcat`; otherwise it is arithmetic addition.
-        AstBinaryOp::Add => {
-            if matches!(lhs.ty, HirType::String) || matches!(rhs.ty, HirType::String) {
-                string_concat::concat_two(ctx, lhs, rhs, span)
-            } else {
-                arith_binary::check(ctx, ArithOp::Add, lhs, rhs, span)
-            }
-        }
+        // `+` is overloaded: arith vs string concat. The decision lives in
+        // a single helper so the dispatcher itself does *not* mix the two
+        // themes (cf. AXLE_REARCHITECTURE.md §2.7 P-25 / F-25).
+        AstBinaryOp::Add => route_add(ctx, lhs, rhs, span),
 
         AstBinaryOp::Sub => arith_binary::check(ctx, ArithOp::Sub, lhs, rhs, span),
         AstBinaryOp::Mul => arith_binary::check(ctx, ArithOp::Mul, lhs, rhs, span),
@@ -211,8 +206,23 @@ fn dispatch_binary(
 
 /// Emit a `HirExpr::Error` placeholder for a not-yet-converted
 /// expression variant.
-pub(super) fn error_placeholder(ctx: &mut SemaCtx, expr: &AstExpression) -> HirExpr {
+pub(super) fn error_placeholder(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
     ctx.make_error(expr.span, HirType::Unit)
+}
+
+/// Route a `+` whose operands have already been lowered. Either
+/// operand being a `String` selects [`string_concat::concat_two`];
+/// otherwise the operands are numeric and the call lands on
+/// [`arith_binary::check`] for an arith-add. Centralising this here
+/// keeps thematic concerns out of the dispatcher's `match` arm —
+/// adding a new "+" overload (BigInt, Vector, …) only edits this
+/// single function (cf. F-25).
+fn route_add(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
+    if matches!(lhs.ty, HirType::String) || matches!(rhs.ty, HirType::String) {
+        string_concat::concat_two(ctx, lhs, rhs, span)
+    } else {
+        arith_binary::check(ctx, ArithOp::Add, lhs, rhs, span)
+    }
 }
 
 #[cfg(test)]
@@ -237,7 +247,7 @@ mod tests {
 
     #[test]
     fn add_two_ints_produces_arith_binary() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(int_ast(1)),
@@ -260,7 +270,7 @@ mod tests {
 
     #[test]
     fn less_than_produces_cmp_binary_of_bool() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(int_ast(1)),
@@ -283,7 +293,7 @@ mod tests {
 
     #[test]
     fn and_produces_logic_binary() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(bool_ast(true)),
@@ -306,7 +316,7 @@ mod tests {
 
     #[test]
     fn bit_or_produces_bit_binary() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(int_ast(0xff)),
@@ -320,16 +330,13 @@ mod tests {
         assert_eq!(hir.ty, HirType::I32);
         assert!(matches!(
             hir.kind,
-            HirExprKind::BitBinary(HirBitBinary {
-                op: BitOp::Or,
-                ..
-            })
+            HirExprKind::BitBinary(HirBitBinary { op: BitOp::Or, .. })
         ));
     }
 
     #[test]
     fn exclusive_range_produces_range_binary() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(int_ast(0)),
@@ -360,7 +367,7 @@ mod tests {
 
     #[test]
     fn add_two_strings_produces_string_concat() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(str_ast("a")),
@@ -380,7 +387,7 @@ mod tests {
 
     #[test]
     fn add_string_and_int_still_string_concat() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(str_ast("x")),
@@ -397,7 +404,7 @@ mod tests {
 
     #[test]
     fn add_two_ints_is_not_string_concat() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Binary {
                 left: Box::new(int_ast(1)),
@@ -415,7 +422,7 @@ mod tests {
     fn identifier_hits_scope_as_local() {
         use super::super::scope::{Symbol, SymbolKind};
         use axle_hir::LocalId;
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.scope.declare(
             "x".into(),
             Symbol {
@@ -424,11 +431,7 @@ mod tests {
                 mutability: axle_ast::Mutability::Mutable,
             },
         );
-        let e = Expression::new(
-            ExpressionKind::Identifier("x".into()),
-            sp(),
-            NodeId::new(0),
-        );
+        let e = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
         let hir = convert_expression(&mut ctx, &e);
         assert_eq!(hir.ty, HirType::I32);
         assert!(matches!(hir.kind, HirExprKind::Local(id) if id.0 == 2));
@@ -436,7 +439,7 @@ mod tests {
 
     #[test]
     fn identifier_miss_emits_error_and_placeholder() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Identifier("ghost".into()),
             sp(),
@@ -449,7 +452,7 @@ mod tests {
 
     #[test]
     fn this_routes_to_this_variant() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(ExpressionKind::This, sp(), NodeId::new(0));
         let hir = convert_expression(&mut ctx, &e);
         assert!(matches!(hir.kind, HirExprKind::This));
@@ -457,7 +460,13 @@ mod tests {
 
     #[test]
     fn scoped_path_routes_to_scoped_path_variant() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
+        // The namespace must be registered, else `scoped_path::check`
+        // returns `HirExpr::Error` rather than a sentinel id.
+        ctx.naming
+            .ids
+            .types_by_name
+            .insert("Color".into(), axle_hir::TypeId::new(0));
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),
             sp(),
@@ -481,7 +490,7 @@ mod tests {
     #[test]
     fn interpolation_lowers_to_string_concat() {
         use axle_ast::expression::StringPart;
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let parts = vec![
             StringPart::Literal("hello ".to_string()),
             StringPart::Expression(Box::new(int_ast(42))),

@@ -1,0 +1,234 @@
+//! Thread-based concurrency runtime.
+//!
+//! Status overview lives in `.claude/audit/AXLE_AUDIT.md` §4.
+//! State-machine / event-loop async is the long-horizon goal —
+//! the thread-based MVP here is the foundation it builds on.
+//!
+//! ## Surface
+//!
+//! Three `extern "C"` symbols the codegen talks to:
+//!
+//! ```text
+//!   axle_spawn_i64(fn_ptr, arg_ptr)               -> i64 handle
+//!   axle_await_i64(handle)                        -> i64 value
+//!   axle_raw_alloc(size) / axle_raw_free(ptr, size)
+//! ```
+//!
+//! The thunk signature is uniformly `extern "C" fn(*mut u8) -> i64`;
+//! zero-arg callees receive a null `arg_ptr` and ignore it, multi-arg
+//! callees see a pointer to a heap-allocated args struct which the
+//! thunk unpacks, passes to the target, then frees. Return-type
+//! adaptation happens on both sides via primitive casts — `bool` /
+//! `i32` sign-extend into i64 before the spawn and truncate after the
+//! await; `void` returns 0 and the caller discards.
+//!
+//! A `JoinHandle` per task is stashed in a process-wide table keyed
+//! by a monotonic `i64` id. `axle_await_i64` removes the entry and
+//! `.join()`s — double-await panics in debug, returns 0 in release.
+//!
+//! Tasks that panic are caught: `std::thread::Result::Err` surfaces
+//! as a 0 return value and an `eprintln!` to stderr. A richer model
+//! (propagating the panic back into Axle as an exception) lands
+//! alongside the real TryCatch work.
+
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::OnceLock;
+use std::thread::{self, JoinHandle};
+
+/// Process-wide task registry. Populated by [`axle_spawn_i64`],
+/// drained by [`axle_await_i64`]. Double-await on the same handle
+/// returns `0` after an `eprintln!`.
+static TASKS: OnceLock<Mutex<HashMap<i64, JoinHandle<i64>>>> = OnceLock::new();
+
+/// Monotonic handle allocator. Starts at `1` — `0` is a sentinel
+/// for "never spawned" so callers can distinguish genuine task
+/// failures from uninitialised handles.
+static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+
+fn tasks() -> &'static Mutex<HashMap<i64, JoinHandle<i64>>> {
+    TASKS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Spawn a new OS thread running `f(arg)` and return a handle usable
+/// by [`axle_await_i64`]. `arg` is passed through verbatim; the thunk
+/// is responsible for interpreting (or ignoring) the pointer.
+///
+/// # Safety
+///
+/// `f` must be a valid function pointer for the duration of the
+/// spawned thread. If non-null, `arg` must point at a heap object
+/// that stays live until the thread exits — by convention the thunk
+/// calls `axle_raw_free` on it before returning.
+#[no_mangle]
+pub unsafe extern "C" fn axle_spawn_i64(f: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -> i64 {
+    let id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+    // Pointers aren't `Send`; launder through `usize` and reconstitute
+    // on the worker side. Safety of the target object is the thunk /
+    // caller's contract.
+    let arg_addr = arg as usize;
+    let jh = thread::spawn(move || {
+        let p = arg_addr as *mut u8;
+        f(p)
+    });
+    tasks().lock().insert(id, jh);
+    id
+}
+
+/// Wait for the task identified by `handle` to finish and return
+/// its i64 result. Removes the handle from the registry; calling
+/// `axle_await_i64` twice on the same handle logs to stderr and
+/// returns `0` — panicking would cross the `extern "C"` boundary
+/// and force a non-unwinding abort on MSVC.
+///
+/// # Safety
+///
+/// `handle` must be a value previously returned by
+/// [`axle_spawn_i64`]. Foreign integers miss the registry and
+/// return `0`.
+#[no_mangle]
+pub unsafe extern "C" fn axle_await_i64(handle: i64) -> i64 {
+    let jh = match tasks().lock().remove(&handle) {
+        Some(j) => j,
+        None => {
+            eprintln!(
+                "axle_await_i64: unknown or already-awaited handle {}",
+                handle
+            );
+            return 0;
+        }
+    };
+    match jh.join() {
+        Ok(v) => v,
+        Err(_) => {
+            eprintln!("axle_await_i64: awaiting task that panicked");
+            0
+        }
+    }
+}
+
+/// Count of outstanding (spawned but not yet awaited) tasks.
+/// Exposed for tests.
+#[doc(hidden)]
+pub fn outstanding() -> usize {
+    tasks().lock().len()
+}
+
+/// 8-byte-aligned raw heap allocation used by the codegen to ferry
+/// an args struct from a spawn site into its worker thread. Mirror
+/// of `std::alloc::alloc` with a C-stable signature.
+///
+/// # Safety
+///
+/// `size` must be `> 0`. Returned pointer must be freed exactly once
+/// via [`axle_raw_free`] with the same `size`.
+#[no_mangle]
+pub unsafe extern "C" fn axle_raw_alloc(size: i64) -> *mut u8 {
+    if size <= 0 {
+        return std::ptr::null_mut();
+    }
+    let layout = match std::alloc::Layout::from_size_align(size as usize, 8) {
+        Ok(l) => l,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    // SAFETY: `layout` is valid (checked above); the returned
+    // pointer is either null (on OOM) or exclusively owned by the
+    // caller. The codegen always pairs with `axle_raw_free`.
+    std::alloc::alloc(layout)
+}
+
+/// Pair of [`axle_raw_alloc`]. `size` must match the original alloc.
+///
+/// # Safety
+///
+/// `ptr` must have been returned by [`axle_raw_alloc`] with the same
+/// `size`, and must not have been freed already. Null pointers are a
+/// no-op.
+#[no_mangle]
+pub unsafe extern "C" fn axle_raw_free(ptr: *mut u8, size: i64) {
+    if ptr.is_null() || size <= 0 {
+        return;
+    }
+    let layout = match std::alloc::Layout::from_size_align(size as usize, 8) {
+        Ok(l) => l,
+        Err(_) => return,
+    };
+    std::alloc::dealloc(ptr, layout);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    extern "C" fn returns_42(_arg: *mut u8) -> i64 {
+        42
+    }
+
+    extern "C" fn reads_i32_arg(arg: *mut u8) -> i64 {
+        // Treat `arg` as a `*mut i32` and return its value widened.
+        // Matches the codegen pattern for `spawn fn(i32)`.
+        unsafe { (*(arg as *const i32)) as i64 }
+    }
+
+    #[test]
+    fn spawn_returns_monotonically_increasing_handles() {
+        unsafe {
+            let h1 = axle_spawn_i64(returns_42, std::ptr::null_mut());
+            let h2 = axle_spawn_i64(returns_42, std::ptr::null_mut());
+            assert!(h2 > h1, "{} should be > {}", h2, h1);
+            axle_await_i64(h1);
+            axle_await_i64(h2);
+        }
+    }
+
+    #[test]
+    fn await_retrieves_return_value() {
+        unsafe {
+            let h = axle_spawn_i64(returns_42, std::ptr::null_mut());
+            assert_eq!(axle_await_i64(h), 42);
+        }
+    }
+
+    #[test]
+    fn spawn_with_arg_pointer_round_trips() {
+        unsafe {
+            let buf = axle_raw_alloc(4);
+            *(buf as *mut i32) = 123;
+            let h = axle_spawn_i64(reads_i32_arg, buf);
+            let got = axle_await_i64(h);
+            assert_eq!(got, 123);
+            axle_raw_free(buf, 4);
+        }
+    }
+
+    #[test]
+    fn raw_alloc_zero_size_returns_null() {
+        unsafe {
+            assert!(axle_raw_alloc(0).is_null());
+            assert!(axle_raw_alloc(-1).is_null());
+        }
+    }
+
+    #[test]
+    fn many_concurrent_tasks_all_resolve() {
+        unsafe {
+            let handles: Vec<i64> = (0..32)
+                .map(|_| axle_spawn_i64(returns_42, std::ptr::null_mut()))
+                .collect();
+            let mut sum = 0i64;
+            for h in handles {
+                sum += axle_await_i64(h);
+            }
+            assert_eq!(sum, 42 * 32);
+        }
+    }
+
+    #[test]
+    fn unknown_handle_returns_zero_without_panicking() {
+        unsafe {
+            let bogus = i64::MAX - 1;
+            assert_eq!(axle_await_i64(bogus), 0);
+        }
+    }
+}

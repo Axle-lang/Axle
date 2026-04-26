@@ -7,16 +7,16 @@
 //! pushes a diagnostic and returns `HirLValue::Error` — no sentinel
 //! `TypeId(0)` or `LocalId(0)` flows into codegen (C-06).
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::scope::SymbolKind;
 use super::access::self_field_ref;
 use super::convert_expression;
-use crate::error::{ErrorCode, SemanticError};
+use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::HirLValue;
 
-pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
+pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
     match &expr.kind {
         ExpressionKind::Identifier(name) => match ctx.scope.lookup(name).cloned() {
             Some(sym) => {
@@ -27,11 +27,7 @@ pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
                 // `OwnershipKind`: only `mut<T>` makes it Mutable; the
                 // rest (Borrowed / Owned / Shared) → Const.
                 if matches!(sym.mutability, Mutability::Const) {
-                    ctx.err(SemanticError::new(
-                        ErrorCode::E0004,
-                        format!("Cannot assign to immutable variable '{}'", name),
-                        expr.span,
-                    ));
+                    ctx.err(SemanticError::immutable_assignment(name, expr.span));
                 }
                 match sym.kind {
                     SymbolKind::Local(id) => HirLValue::Local(id),
@@ -53,18 +49,31 @@ pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
         ExpressionKind::FieldAccess { object, field } => {
             let receiver = convert_expression(ctx, object);
             let origin = super::access::receiver_type_id(&receiver.ty);
-            match origin.and_then(|id| super::access::lookup_field(ctx, id, field)) {
-                Some((index, _ty)) => HirLValue::Field {
-                    receiver: Box::new(receiver),
-                    index,
-                    origin: origin.unwrap(),
+            // F-29: destructure `origin` first so the success arm holds
+            // the id directly — no `unwrap` whose invariant is "origin
+            // was Some when lookup_field returned Some".
+            match origin {
+                Some(id) => match super::access::lookup_field(ctx, id, field) {
+                    Some((index, _ty)) => HirLValue::Field {
+                        receiver: Box::new(receiver),
+                        index,
+                        origin: id,
+                    },
+                    None => {
+                        ctx.err(SemanticError::field_not_found(
+                            &ctx.pretty_type_id(id),
+                            field,
+                            expr.span,
+                        ));
+                        HirLValue::Error
+                    }
                 },
                 None => {
-                    let type_desc = origin.map_or_else(
-                        || "(non-object type)".to_string(),
-                        |id| format!("{:?}", id),
-                    );
-                    ctx.err(SemanticError::field_not_found(&type_desc, field, expr.span));
+                    ctx.err(SemanticError::field_not_found(
+                        "(non-object type)",
+                        field,
+                        expr.span,
+                    ));
                     HirLValue::Error
                 }
             }
@@ -82,17 +91,13 @@ pub fn convert(ctx: &mut SemaCtx, expr: &AstExpression) -> HirLValue {
             HirLValue::Deref(Box::new(inner_hir))
         }
         _ => {
-            ctx.err(SemanticError::new(
-                crate::error::ErrorCode::E0001,
-                "invalid assignment target",
-                expr.span,
-            ));
+            ctx.err(SemanticError::invalid_assignment_target(expr.span));
             HirLValue::Error
         }
     }
 }
 
-fn try_self_field_lvalue(ctx: &mut SemaCtx, name: &str, span: Span) -> Option<HirLValue> {
+fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirLValue> {
     let r = self_field_ref(ctx, name, span)?;
     Some(HirLValue::Field {
         receiver: Box::new(r.receiver),
@@ -103,10 +108,11 @@ fn try_self_field_lvalue(ctx: &mut SemaCtx, name: &str, span: Span) -> Option<Hi
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::super::scope::Symbol;
+    use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
-    use axle_common::{NodeId, Span};
+    use axle_common::NodeId;
+    use axle_diagnostics::Span;
     use axle_hir::{HirType, LocalId, ParamId};
 
     fn sp() -> Span {
@@ -115,7 +121,7 @@ mod tests {
 
     #[test]
     fn identifier_local_becomes_local_lvalue() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.scope.declare(
             "x".into(),
             Symbol {
@@ -131,7 +137,7 @@ mod tests {
 
     #[test]
     fn identifier_param_becomes_param_lvalue() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.scope.declare(
             "p".into(),
             Symbol {
@@ -147,7 +153,7 @@ mod tests {
 
     #[test]
     fn undefined_identifier_errors_and_returns_error_lvalue() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(
             ExpressionKind::Identifier("ghost".into()),
             sp(),
@@ -160,7 +166,7 @@ mod tests {
 
     #[test]
     fn literal_is_not_a_valid_lvalue() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let _ = convert(&mut ctx, &e);
         assert_eq!(ctx.errors.len(), 1);

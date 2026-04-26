@@ -1,21 +1,15 @@
 //! `HirFunction` / `HirProgram` — the top-level HIR container.
 //!
-//! See audit §3.1–§3.2. `HirProgram` is the eventual replacement for
-//! the current `TypedProgram` (which today bundles an AST-muted
-//! Program with the three NodeId-keyed maps). `HirProgram` keeps
-//! each HIR item addressed by a typed id so the tree stays flat and
-//! references stay Copy.
-//!
-//! The types here are deliberately **minimal but complete**: enough
-//! to hold every kind of declaration Axle supports, but no helpers
-//! yet for AST→HIR construction. That conversion is a separate
-//! phase.
+//! Each HIR item is addressed by a typed id so the tree stays flat
+//! and cross-references stay `Copy`. The types here hold every kind
+//! of declaration Axle supports; AST→HIR construction is a separate
+//! phase in `axle_sema`.
 
-use crate::ids::{FunctionId, LambdaId, LocalId, ParamId, StringId, TypeId};
+use crate::ids::{FunctionId, GlobalId, LambdaId, LocalId, ParamId, StringId, TypeId};
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
-use axle_ast::OwnershipKind;
-use axle_common::Span;
+use axle_common::OwnershipKind;
+use axle_diagnostics::Span;
 
 /// One parameter of a function — resolved name, type, ownership, id.
 #[derive(Debug, Clone)]
@@ -36,12 +30,66 @@ pub struct HirLocal {
     pub span: Span,
 }
 
+/// What a `HirFunction` represents at the call/declaration site.
+///
+/// Vague 5 of the rearchitecture (cf. `AXLE_REARCHITECTURE.md` §6.2 /
+/// F-37) added this enum so codegen no longer has to *parse* the
+/// function name (`Class::method` / `Class::__ctor`) to recover the
+/// containing class — and so `current_this` is no longer redundantly
+/// re-derived from the parameter list. The `self_param` for methods,
+/// constructors, and destructors lives directly on the kind.
+///
+/// `Free` is the dominant case (any top-level `fn` without an
+/// enclosing class).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum HirFunctionKind {
+    /// Top-level free function. No enclosing class, no implicit `self`.
+    #[default]
+    Free,
+    /// Class method — `class.method(args)` lowering. `class` is the
+    /// owning type id; `self_param` is the `ParamId` of the implicit
+    /// `self` (always param 0 in current sema, but the field is
+    /// authoritative — codegen reads it instead of guessing).
+    Method { class: TypeId, self_param: ParamId },
+    /// Class constructor — emits `_new(args) -> heap-owned class`.
+    Constructor { class: TypeId, self_param: ParamId },
+    /// Class destructor — runs at refcount → 0.
+    Destructor { class: TypeId, self_param: ParamId },
+}
+
+impl HirFunctionKind {
+    /// `Some(class)` when the function lives inside a class
+    /// (Method / Constructor / Destructor); `None` for a free fn.
+    pub fn class(self) -> Option<TypeId> {
+        match self {
+            HirFunctionKind::Free => None,
+            HirFunctionKind::Method { class, .. }
+            | HirFunctionKind::Constructor { class, .. }
+            | HirFunctionKind::Destructor { class, .. } => Some(class),
+        }
+    }
+
+    /// `Some(self_param)` for methods/ctors/dtors; `None` for free fns.
+    pub fn self_param(self) -> Option<ParamId> {
+        match self {
+            HirFunctionKind::Free => None,
+            HirFunctionKind::Method { self_param, .. }
+            | HirFunctionKind::Constructor { self_param, .. }
+            | HirFunctionKind::Destructor { self_param, .. } => Some(self_param),
+        }
+    }
+}
+
 /// A top-level function — name, signature, body, and the locals
 /// table accumulated during HIR construction.
 #[derive(Debug, Clone)]
 pub struct HirFunction {
     pub id: FunctionId,
     pub name: String,
+    /// Free / Method / Constructor / Destructor + class & self param
+    /// (vague 5 / F-37). Replaces the former pattern of re-parsing the
+    /// function name to recover the class context.
+    pub kind: HirFunctionKind,
     pub params: Vec<HirParameter>,
     pub return_type: HirType,
     pub body: HirBlock,
@@ -102,10 +150,7 @@ pub enum HirTypeDef {
         variants: Vec<HirEnumVariant>,
     },
     /// `type Alias = Existing` — resolves to another HirType.
-    Alias {
-        name: String,
-        target: HirType,
-    },
+    Alias { name: String, target: HirType },
 }
 
 /// One method signature on an `interface`.
@@ -126,16 +171,43 @@ pub struct HirEnumVariant {
     pub span: Span,
 }
 
-/// Top-level HIR container — analogous to the audit's §3.1
-/// `HirProgram`. Every item is addressed by id; references are
-/// Copy-cheap indices.
+/// A top-level `let` / `const` global variable declaration.
+///
+/// Addressed by [`GlobalId`], whose numeric value is the index into
+/// [`HirProgram::globals`]. Stored separately from locals (which live
+/// on each [`HirFunction`]) so codegen can materialise them as
+/// module-level LLVM globals rather than function-scoped allocas.
+#[derive(Debug, Clone)]
+pub struct HirGlobal {
+    pub id: GlobalId,
+    pub name: String,
+    pub ty: HirType,
+    pub span: Span,
+}
+
+/// Top-level HIR container. Every item is addressed by id;
+/// references are Copy-cheap indices.
 #[derive(Debug, Clone, Default)]
 pub struct HirProgram {
     pub functions: Vec<HirFunction>,
     pub types: Vec<(TypeId, HirTypeDef)>,
     pub lambdas: Vec<HirLambda>,
+    /// Top-level `let` / `const` bindings, addressed by [`GlobalId`].
+    pub globals: Vec<HirGlobal>,
     /// Interned string literals addressed by `StringId`.
     pub strings: Vec<String>,
+    /// Reverse index `string bytes → StringId`, kept in lockstep
+    /// with `strings` by `intern_string`. O(1) deduplication.
+    /// Never serialised — "re-derive from `strings` after
+    /// deserialization" is trivial.
+    string_index: std::collections::HashMap<String, StringId>,
+    /// TypeIds whose LLVM representation is a 32-bit handle (not
+    /// a heap struct). Populated by `axle_sema::stdlib_class` when
+    /// it synthesises stdlib classes from metadata — the native FFI
+    /// side treats each class instance as an `i32` registry index
+    /// (`__axle_stdlib_xxx_Foo_new` returns one, `_get/_set/...`
+    /// consume one), so the Axle side follows suit.
+    pub stdlib_handle_classes: std::collections::HashSet<TypeId>,
 }
 
 impl HirProgram {
@@ -149,6 +221,17 @@ impl HirProgram {
         f.id = id;
         self.functions.push(f);
         id
+    }
+
+    /// Overwrite the function at `id` with `hf`, preserving the id.
+    /// Used by the `hir_builder::LowerVisitor` to fill in the body
+    /// of a function whose slot was pre-reserved by
+    /// `RegisterVisitor`. Panics on out-of-range indices — ids are
+    /// always obtained from a prior `push_function`, so that's a
+    /// programming error.
+    pub fn set_function(&mut self, id: FunctionId, mut hf: HirFunction) {
+        hf.id = id;
+        self.functions[id.0 as usize] = hf;
     }
 
     /// Add a type definition and return its [`TypeId`].
@@ -167,13 +250,14 @@ impl HirProgram {
     }
 
     /// Intern a string literal and return its [`StringId`]. If the
-    /// same bytes were already interned, returns the existing id —
-    /// O(n) today, sufficient for a first pass.
+    /// same bytes were already interned, return the existing id —
+    /// O(1) amortised via `string_index`.
     pub fn intern_string(&mut self, s: String) -> StringId {
-        if let Some(i) = self.strings.iter().position(|x| x == &s) {
-            return StringId::new(i as u32);
+        if let Some(&id) = self.string_index.get(&s) {
+            return id;
         }
         let id = StringId::new(self.strings.len() as u32);
+        self.string_index.insert(s.clone(), id);
         self.strings.push(s);
         id
     }
@@ -212,30 +296,73 @@ impl HirProgram {
     pub fn assert_well_formed(&self) {
         for (i, f) in self.functions.iter().enumerate() {
             assert_eq!(
-                f.id.0 as usize,
-                i,
+                f.id.0 as usize, i,
                 "FunctionId({}) at index {} — function IDs must be dense",
-                f.id.0,
-                i
+                f.id.0, i
             );
         }
         for (i, l) in self.lambdas.iter().enumerate() {
             assert_eq!(
-                l.id.0 as usize,
-                i,
+                l.id.0 as usize, i,
                 "LambdaId({}) at index {} — lambda IDs must be dense",
-                l.id.0,
-                i
+                l.id.0, i
             );
         }
         for (i, (type_id, _)) in self.types.iter().enumerate() {
             assert_eq!(
-                type_id.0 as usize,
-                i,
+                type_id.0 as usize, i,
                 "TypeId({}) at index {} — type IDs must be dense",
-                type_id.0,
-                i
+                type_id.0, i
             );
+        }
+        // Once sema emits any diagnostic it bails out before we get
+        // here, so a clean `HirProgram` reaching this assert must
+        // not carry any `HirType::Error` on a function signature,
+        // local, field, or interface method — those would crash
+        // codegen downstream. Catch the leak at sema time with a
+        // pointer to the site instead.
+        for f in &self.functions {
+            assert_ty_no_error(&f.return_type, || {
+                format!("function `{}` return type", f.name)
+            });
+            for p in &f.params {
+                assert_ty_no_error(&p.ty, || {
+                    format!("function `{}` param `{}`", f.name, p.name)
+                });
+            }
+            for l in &f.locals {
+                assert_ty_no_error(&l.ty, || {
+                    format!("function `{}` local `{}`", f.name, l.name)
+                });
+            }
+        }
+        for (tid, def) in &self.types {
+            match def {
+                HirTypeDef::Struct { name, fields, .. }
+                | HirTypeDef::Class { name, fields, .. } => {
+                    for fld in fields {
+                        assert_ty_no_error(&fld.ty, || {
+                            format!("type `{}` (TypeId({})) field `{}`", name, tid.0, fld.name)
+                        });
+                    }
+                }
+                HirTypeDef::Interface { name, methods } => {
+                    for m in methods {
+                        assert_ty_no_error(&m.return_type, || {
+                            format!("interface `{}` method `{}` return type", name, m.name)
+                        });
+                        for p in &m.params {
+                            assert_ty_no_error(&p.ty, || {
+                                format!(
+                                    "interface `{}` method `{}` param `{}`",
+                                    name, m.name, p.name
+                                )
+                            });
+                        }
+                    }
+                }
+                HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {}
+            }
         }
     }
 
@@ -254,15 +381,27 @@ impl HirProgram {
     /// Return the `FunctionId` of the first method named `method_name`
     /// on class `class_id`. Checks `methods` on the `Class` variant;
     /// returns `None` if the type is not a class or has no such method.
+    ///
+    /// Compares name suffixes via slices against the `LLVM_SEP`
+    /// byte — zero allocations per candidate, O(M) scan.
     pub fn method_fn_id(&self, class_id: TypeId, method_name: &str) -> Option<FunctionId> {
         let HirTypeDef::Class { methods, .. } = &self.types.get(class_id.0 as usize)?.1 else {
             return None;
         };
+        let sep = crate::naming::LLVM_SEP.as_bytes();
+        debug_assert_eq!(sep.len(), 1, "LLVM_SEP must be single-byte ASCII");
+        let sep_byte = sep[0];
         methods.iter().copied().find(|&fid| {
-            self.functions
-                .get(fid.0 as usize)
-                .map(|f| f.name.ends_with(&format!(".{}", method_name)))
-                .unwrap_or(false)
+            let Some(f) = self.functions.get(fid.0 as usize) else {
+                return false;
+            };
+            let suffix_len = method_name.len() + 1; // +1 for the separator
+            if f.name.len() < suffix_len {
+                return false;
+            }
+            let start = f.name.len() - suffix_len;
+            let bytes = f.name.as_bytes();
+            bytes[start] == sep_byte && &f.name[start + 1..] == method_name
         })
     }
 
@@ -290,6 +429,50 @@ impl HirProgram {
     }
 }
 
+/// Recursive check: `HirType::Error` must not appear anywhere in
+/// the tree. Used by `assert_well_formed`.
+#[cfg(debug_assertions)]
+fn assert_ty_no_error(ty: &HirType, label: impl FnOnce() -> String) {
+    if contains_error(ty) {
+        panic!(
+            "HirType::Error leaked into {}; sema must have emitted a diagnostic \
+             and returned before reaching `assert_well_formed`",
+            label()
+        );
+    }
+}
+
+#[cfg(debug_assertions)]
+fn contains_error(ty: &HirType) -> bool {
+    match ty {
+        HirType::Error => true,
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::Nullable(inner)
+        | HirType::Range(inner)
+        | HirType::AsyncFuture(inner)
+        | HirType::Future(inner) => contains_error(inner),
+        HirType::ArenaRef(inner, _) => contains_error(inner),
+        HirType::Array { elem, .. } => contains_error(elem),
+        HirType::Tuple(elems) => elems.iter().any(contains_error),
+        HirType::Function(sig) => {
+            sig.params.iter().any(contains_error) || contains_error(&sig.return_type)
+        }
+        HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit
+        | HirType::String
+        | HirType::User(_) => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,6 +491,7 @@ mod tests {
         let f = HirFunction {
             id: FunctionId::new(999), // will be overwritten
             name: "main".into(),
+            kind: HirFunctionKind::Free,
             params: Vec::new(),
             return_type: HirType::Unit,
             body: HirBlock::empty(Span::dummy()),

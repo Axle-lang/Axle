@@ -1,0 +1,11 @@
+// EXPECTED_EXIT: 7
+// Future<void> — thunk returns 0, await discards.
+
+fn noop() : void {
+}
+
+fn main() : i32 {
+    let f : Future<void> = spawn noop();
+    await f;
+    return 7;
+}

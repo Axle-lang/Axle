@@ -6,16 +6,16 @@
 //! `HirSwitchCase` per AST case with a single-element `values` vec;
 //! grouping is a later optimisation.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::expr;
 use super::block;
 use axle_ast::statement::SwitchCase;
 use axle_ast::{statement::Block as AstBlock, Expression as AstExpression};
-use axle_common::Span;
+use axle_diagnostics::Span;
 use axle_hir::{HirStmt, HirStmtKind, HirSwitchCase};
 
 pub fn check(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     value: &AstExpression,
     cases: &[SwitchCase],
     default: Option<&AstBlock>,
@@ -53,7 +53,7 @@ mod tests {
 
     #[test]
     fn empty_switch_with_default() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let v = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         let def = AstBlock::empty(sp());
         let stmt = check(&mut ctx, &v, &[], Some(&def), sp());
@@ -66,7 +66,7 @@ mod tests {
 
     #[test]
     fn one_case_one_default() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let v = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         let case = SwitchCase {
             value: Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0)),

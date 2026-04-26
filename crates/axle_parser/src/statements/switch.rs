@@ -3,8 +3,8 @@
 use crate::error::ParseError;
 use crate::messages::ERR_EXPECTED_CASE_OR_DEFAULT;
 use crate::parser::Parser;
-use axle_ast::Token;
 use axle_ast::{Block, Statement, StatementKind, SwitchCase};
+use axle_lexer::Token;
 
 impl Parser {
     pub(super) fn parse_switch(&mut self) -> Result<Statement, ParseError> {
@@ -23,32 +23,15 @@ impl Parser {
                 let case_start = self.current_span();
                 let case_value = self.parse_expression()?;
                 self.expect(Token::Colon)?;
-
-                let mut body_stmts = vec![];
-                while !self.check(&Token::Case)
-                    && !self.check(&Token::Default)
-                    && !self.check(&Token::RBrace)
-                {
-                    body_stmts.push(self.parse_statement()?);
-                }
-
                 cases.push(SwitchCase {
                     value: case_value,
-                    body: Block::new(body_stmts, case_start),
+                    body: Block::new(self.parse_switch_case_body()?, case_start),
                     span: case_start,
                 });
             } else if self.match_token(&Token::Default) {
                 self.expect(Token::Colon)?;
-
-                let mut body_stmts = vec![];
-                while !self.check(&Token::Case)
-                    && !self.check(&Token::Default)
-                    && !self.check(&Token::RBrace)
-                {
-                    body_stmts.push(self.parse_statement()?);
-                }
-
-                default = Some(Block::new(body_stmts, self.current_span()));
+                let body = self.parse_switch_case_body()?;
+                default = Some(Block::new(body, self.current_span()));
             } else {
                 return Err(self.error(ERR_EXPECTED_CASE_OR_DEFAULT));
             }
@@ -66,4 +49,16 @@ impl Parser {
         ))
     }
 
+    /// Read statements until the next `case`, `default`, or `}` — used by
+    /// both case- and default-branch parsing.
+    fn parse_switch_case_body(&mut self) -> Result<Vec<Statement>, ParseError> {
+        let mut body = vec![];
+        while !self.check(&Token::Case)
+            && !self.check(&Token::Default)
+            && !self.check(&Token::RBrace)
+        {
+            body.push(self.parse_statement()?);
+        }
+        Ok(body)
+    }
 }

@@ -1,11 +1,10 @@
 //! Serializable stdlib metadata — the payload of `stdlib_meta.bin`.
 //!
-//! Audit `AXLE_STDLIB_REFONTE.md` §6.1. The metadata is produced by
-//! the stdlib's build pipeline (§5) and embedded verbatim in
-//! `axle.exe` via `include_bytes!` (§6.4). Sema reads it once at
-//! process start (through a `OnceLock`) to populate the prelude
-//! and expose stdlib symbols to user code without ever re-parsing
-//! an `.axle` file.
+//! Produced by the stdlib's build pipeline and embedded verbatim in
+//! `axle.exe` via `include_bytes!`. Sema reads it once at process
+//! start (through a `OnceLock`) to populate the prelude and expose
+//! stdlib symbols to user code without ever re-parsing an `.axle`
+//! file.
 //!
 //! Design rules:
 //!
@@ -24,11 +23,6 @@
 //!   loudly: a `axle.exe` with stale metadata is broken by
 //!   construction.
 //!
-//! At the time this module is introduced (audit Phase 7), nothing
-//! actually writes or reads a `StdlibMetadata`. It lands here as a
-//! type-level contract so the later build-pipeline and sema-consumer
-//! phases (S.5/S.6 for emission, S.9 for consumption) can be
-//! developed in parallel.
 
 use axle_common::abi::{fn_name, mod_path, symbol};
 use serde::{Deserialize, Serialize};
@@ -42,8 +36,7 @@ pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 ///
 /// Runtime Rust code (`axle_stdlib/native/marshal.rs`) and HIR-level
 /// exception checks both need to agree on the spelling. Centralising
-/// them here keeps the two sides in lockstep; renaming an exception
-/// becomes a one-line edit (audit V4 §16.2).
+/// them here keeps the two sides in lockstep.
 pub mod exception_class_name {
     pub const IO_EXCEPTION: &str = "std/io::IOException";
     pub const FILE_NOT_FOUND: &str = "std/io::FileNotFoundException";
@@ -82,10 +75,9 @@ impl StdlibMetadata {
     }
 
     /// Build metadata with all standard internal-role bindings
-    /// pre-populated from `axle_common::abi` constants. This is
-    /// the default used by `compile_hir_to_module` so that
-    /// `AbiResolver::resolve_internal` never needs a hardcoded
-    /// fallback (audit V3 Phase 4).
+    /// pre-populated from `axle_common::abi` constants. Used by
+    /// `compile_hir_to_module` so `AbiResolver::resolve_internal`
+    /// never needs a hardcoded fallback.
     ///
     /// Runtime-primitive roles (Throw, Free, …) are stored with
     /// an empty module string; `AbiResolver` treats an empty module
@@ -94,16 +86,56 @@ impl StdlibMetadata {
         let mut m = Self::empty();
         // Stdlib roles — resolved via stdlib_symbol::mangle(module, name).
         let stdlib_roles: &[(InternalRole, &str, &str)] = &[
-            (InternalRole::StringConcat,       mod_path::IO,          fn_name::STRING_CONCAT_INTERNAL),
-            (InternalRole::StringifyAndConcat, mod_path::IO,          fn_name::STRING_CONCAT_INTERNAL),
-            (InternalRole::SpawnTask,          mod_path::CONCURRENT,  fn_name::SPAWN_TASK_INTERNAL),
-            (InternalRole::MakeAsyncFuture,    mod_path::CONCURRENT,  fn_name::SPAWN_TASK_INTERNAL),
-            (InternalRole::AwaitFuture,        mod_path::CONCURRENT,  fn_name::FUTURE_GET_INTERNAL),
-            (InternalRole::FutureGet,          mod_path::CONCURRENT,  fn_name::FUTURE_GET_INTERNAL),
-            (InternalRole::ArrayIndexGet,      mod_path::COLLECTIONS, fn_name::ARRAY_INDEX_GET),
-            (InternalRole::ArrayIndexSet,      mod_path::COLLECTIONS, fn_name::ARRAY_INDEX_SET),
-            (InternalRole::RangeExclusive,     mod_path::COLLECTIONS, fn_name::RANGE_EXCLUSIVE),
-            (InternalRole::RangeInclusive,     mod_path::COLLECTIONS, fn_name::RANGE_INCLUSIVE),
+            (
+                InternalRole::StringConcat,
+                mod_path::IO,
+                fn_name::STRING_CONCAT_INTERNAL,
+            ),
+            (
+                InternalRole::StringifyAndConcat,
+                mod_path::IO,
+                fn_name::STRING_CONCAT_INTERNAL,
+            ),
+            (
+                InternalRole::SpawnTask,
+                mod_path::CONCURRENT,
+                fn_name::SPAWN_TASK_INTERNAL,
+            ),
+            (
+                InternalRole::MakeAsyncFuture,
+                mod_path::CONCURRENT,
+                fn_name::SPAWN_TASK_INTERNAL,
+            ),
+            (
+                InternalRole::AwaitFuture,
+                mod_path::CONCURRENT,
+                fn_name::FUTURE_GET_INTERNAL,
+            ),
+            (
+                InternalRole::FutureGet,
+                mod_path::CONCURRENT,
+                fn_name::FUTURE_GET_INTERNAL,
+            ),
+            (
+                InternalRole::ArrayIndexGet,
+                mod_path::COLLECTIONS,
+                fn_name::ARRAY_INDEX_GET,
+            ),
+            (
+                InternalRole::ArrayIndexSet,
+                mod_path::COLLECTIONS,
+                fn_name::ARRAY_INDEX_SET,
+            ),
+            (
+                InternalRole::RangeExclusive,
+                mod_path::COLLECTIONS,
+                fn_name::RANGE_EXCLUSIVE,
+            ),
+            (
+                InternalRole::RangeInclusive,
+                mod_path::COLLECTIONS,
+                fn_name::RANGE_INCLUSIVE,
+            ),
         ];
         for (role, module, name) in stdlib_roles {
             m.internal_functions
@@ -111,14 +143,14 @@ impl StdlibMetadata {
         }
         // Runtime-primitive roles — empty module signals "direct symbol, no mangle".
         let runtime_roles: &[(InternalRole, &str)] = &[
-            (InternalRole::Throw,          symbol::THROW),
-            (InternalRole::Free,           symbol::FREE),
-            (InternalRole::ArenaAllocate,  symbol::ARENA_ALLOCATE),
-            (InternalRole::ArenaReset,     symbol::ARENA_RESET),
+            (InternalRole::Throw, symbol::THROW),
+            (InternalRole::Free, symbol::FREE),
+            (InternalRole::ArenaAllocate, symbol::ARENA_ALLOCATE),
+            (InternalRole::ArenaReset, symbol::ARENA_RESET),
             (InternalRole::SharedAllocate, symbol::SHARED_ALLOC),
-            (InternalRole::SharedFree,     symbol::SHARED_FREE),
-            (InternalRole::RefcountInc,    symbol::REFCOUNT_INCREMENT),
-            (InternalRole::RefcountDec,    symbol::REFCOUNT_DECREMENT),
+            (InternalRole::SharedFree, symbol::SHARED_FREE),
+            (InternalRole::RefcountInc, symbol::REFCOUNT_INCREMENT),
+            (InternalRole::RefcountDec, symbol::REFCOUNT_DECREMENT),
         ];
         for (role, sym) in runtime_roles {
             m.internal_functions
@@ -138,6 +170,27 @@ impl StdlibMetadata {
     pub fn lookup_type(&self, module: &str, name: &str) -> Option<&HirTypeExport> {
         let m = self.modules.iter().find(|m| m.path == module)?;
         m.hir.types.iter().find(|t| t.name == name)
+    }
+
+    /// Locate a class by module + name.
+    pub fn lookup_class(&self, module: &str, name: &str) -> Option<&HirClassExport> {
+        let m = self.modules.iter().find(|m| m.path == module)?;
+        m.hir.classes.iter().find(|c| c.name == name)
+    }
+
+    /// Walk every module looking for a class matching `name`, and
+    /// return the first match plus the module path. Used by sema
+    /// for unqualified type references after an `import { Foo }` —
+    /// import doesn't carry the module of each symbol, and we'd
+    /// rather not reject the import vs a user type with the same
+    /// name at parse time.
+    pub fn find_class_any_module(&self, name: &str) -> Option<(&str, &HirClassExport)> {
+        for m in &self.modules {
+            if let Some(c) = m.hir.classes.iter().find(|c| c.name == name) {
+                return Some((m.path.as_str(), c));
+            }
+        }
+        None
     }
 }
 
@@ -226,17 +279,12 @@ pub struct HirFunctionExport {
 }
 
 /// Visibility of a class member or a module-level declaration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Visibility {
+    #[default]
     Public,
     Protected,
     Private,
-}
-
-impl Default for Visibility {
-    fn default() -> Self {
-        Visibility::Public
-    }
 }
 
 /// Shallow reference to an Axle type. Covers every shape that
@@ -366,10 +414,9 @@ mod tests {
                 classes: vec![],
             },
         });
-        m.prelude.free_functions.insert(
-            "println".into(),
-            QualifiedName::new("std/io", "println"),
-        );
+        m.prelude
+            .free_functions
+            .insert("println".into(), QualifiedName::new("std/io", "println"));
         m.internal_functions.insert(
             InternalRole::StringConcat,
             QualifiedName::new("std/io", "__string_concat"),
@@ -423,7 +470,10 @@ mod tests {
     #[test]
     fn internal_roles_are_hashable_as_map_keys() {
         let m = fixture();
-        let qn = m.internal_functions.get(&InternalRole::StringConcat).unwrap();
+        let qn = m
+            .internal_functions
+            .get(&InternalRole::StringConcat)
+            .unwrap();
         assert_eq!(qn.module, "std/io");
         assert_eq!(qn.name, "__string_concat");
     }

@@ -12,21 +12,21 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 // ============================================================================
-// FFI exports — audit AXLE_STDLIB_REFONTE.md §4.5 / §7 / §8
+// FFI exports
 // ============================================================================
 //
-// Runnable-taking methods (`Thread.start`, `ThreadPoolExecutor.execute`)
-// require a callback ABI that's out of scope for this phase:
-// the Axle side would pass an `i32` handle to a `Runnable`, the
-// Rust side would need a reverse-FFI to call back into Axle code.
-// Today those wrappers mark the state flags and return — full
-// wiring lands with audit Phase 10 (closure conversion +
-// runtime scheduler).
+// Runnable-taking methods (`Thread.start`,
+// `ThreadPoolExecutor.execute`) require a callback ABI that's not
+// wired yet: the Axle side would pass an `i32` handle to a
+// `Runnable`, and the Rust side would need reverse-FFI to call
+// back into Axle code. Today those wrappers mark the state flags
+// and return — real wiring needs closure conversion + a runtime
+// scheduler.
 //
 // `Channel<T>` is monomorphised to `Channel<i32>` at the FFI
 // boundary because Axle's `Channel` interface is typed `i32` in
-// the .axle file. Broader element types await audit Phase 12
-// (generic monomorphisation for stdlib symbols).
+// the .axle file. Broader element types need generic
+// monomorphisation for stdlib symbols.
 
 type ConcurrentChannel = Channel<i32>;
 type LockUnit = ReentrantLock<()>;
@@ -45,8 +45,15 @@ fn __axle_stdlib_concurrent_Thread_new(name: AxleString) -> i32 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_Thread_start(_handle: i32) {
-    // Stub — see module-level comment. The real wiring threads an
-    // Axle `Runnable` through a callback table.
+    // Intentional stub — see module-level comment. The Runnable
+    // callback ABI would route an Axle closure through a Rust
+    // trampoline, which needs closure boxing plus an `extern "C" fn
+    // (handle) -> i64` dispatch table. Users should prefer the
+    // built-in `spawn fn(args)` / `await future` primitives, which
+    // run on real OS threads and share state through handle-based
+    // stdlib classes (AtomicInteger, channels, …) — see
+    // `tests/samples/compile_pass/concurrency/`.
+    eprintln!("axle_stdlib: Thread.start() is a stub — use `spawn fn()` for real threading");
 }
 
 #[axle_native]
@@ -103,7 +110,7 @@ fn __axle_stdlib_concurrent_ReentrantLock_lock(handle: i32) {
     // `lock()` returns a guard; dropping it after we store nothing
     // semantically keeps the lock held briefly, but there's no way
     // to "hold across an FFI call" without a per-thread bookkeeping
-    // registry. Stub — audit Phase 12 covers proper lock state.
+    // registry. Stub — proper lock state needs a follow-up.
     let _ = handles::with::<LockUnit, ()>(handle, |l| {
         let _g = l.lock();
     });
@@ -137,8 +144,7 @@ fn __axle_stdlib_concurrent_BoundedChannel_new(capacity: i32) -> i32 {
 }
 
 fn channel_send(handle: i32, value: i32, err: *mut AxleException) -> bool {
-    let Some(res) =
-        handles::with::<ConcurrentChannel, AxleResult<()>>(handle, |c| c.send(value))
+    let Some(res) = handles::with::<ConcurrentChannel, AxleResult<()>>(handle, |c| c.send(value))
     else {
         return invalid("Channel", err);
     };
@@ -263,14 +269,18 @@ fn __axle_stdlib_concurrent_ThreadPoolExecutor_new(core: i32, max: i32) -> i32 {
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ThreadPoolExecutor_execute(_handle: i32, _task_handle: i32) {
-    // Stub — Runnable callback ABI pending.
+    // Same stub status as `Thread.start` — a real impl needs a
+    // Runnable callback ABI. Recommendation: use the `spawn` /
+    // `await` built-ins plus a `channels`-based work queue instead.
+    eprintln!(
+        "axle_stdlib: ThreadPoolExecutor.execute() is a stub — use `spawn fn()` for real threading"
+    );
 }
 
 #[axle_native]
 fn __axle_stdlib_concurrent_ThreadPoolExecutor_shutdown(handle: i32) {
-    let _ = handles::with::<Mutex<ThreadPoolExecutor>, AxleResult<()>>(handle, |m| {
-        m.lock().shutdown()
-    });
+    let _ =
+        handles::with::<Mutex<ThreadPoolExecutor>, AxleResult<()>>(handle, |m| m.lock().shutdown());
 }
 
 #[axle_native]

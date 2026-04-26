@@ -1,17 +1,14 @@
 //! Proc-macros that back the Axle stdlib FFI layer.
 //!
-//! Audit `AXLE_STDLIB_REFONTE.md` §5.3, §15.
-//!
 //! The sole entry point today is `#[axle_native]`, which marks a
 //! plain Rust function as an Axle stdlib FFI export. The macro
 //! expands to `#[no_mangle] pub extern "C" fn …` so the symbol
 //! ends up in the static archive with the name the function was
-//! declared under. Any type-level coherence check between the
-//! function's signature and the matching `native fn` in an
-//! `.axle` file is the responsibility of the `axle_stdlib`
-//! crate's `build.rs` (audit §5.5) — the macro itself is
-//! intentionally dumb so it fails loud at cargo-check time when
-//! misused but does not duplicate the validator's work.
+//! declared under. Type-level coherence between the function's
+//! signature and the matching `native fn` in an `.axle` file is
+//! `axle_stdlib/build.rs`'s job — the macro itself stays dumb so
+//! it fails loud at cargo-check time when misused without
+//! duplicating the validator.
 
 use proc_macro::TokenStream;
 
@@ -24,11 +21,11 @@ use proc_macro::TokenStream;
 /// (the `pub` on `extern "C"` is additive — `pub` functions stay
 /// `pub`, `pub(crate)` / private functions are promoted to `pub`).
 ///
-/// The macro does **not** mangle the function name — the caller is
-/// expected to follow the convention
-/// `__axle_stdlib_{module}_{ClassName}_{method}` (audit §7). A
-/// wrong name surfaces as a coherence error at
-/// `cargo build -p axle_stdlib` time.
+/// The macro does **not** mangle the function name — the caller
+/// must follow the convention
+/// `__axle_stdlib_{module}_{ClassName}_{method}`. A wrong name
+/// surfaces as a coherence error at `cargo build -p axle_stdlib`
+/// time.
 #[proc_macro_attribute]
 pub fn axle_native(_attr: TokenStream, item: TokenStream) -> TokenStream {
     // Re-parse the annotated item as a function definition. If it's

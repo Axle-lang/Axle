@@ -1,0 +1,55 @@
+# Test stage — gate every push / MR / tag through fmt + clippy + tests.
+#
+# `test:fmt` does no LLVM work and skips the cargo cache; the others
+# need both LLVM (to compile axle_codegen against llvm-sys) and the
+# shared cargo cache from the workspace.
+
+test:fmt:
+  stage: test
+  rules:
+    - !reference [.rules-mr-or-default-branch, rules]
+  script:
+    - cargo fmt --all -- --check
+
+test:clippy:
+  stage: test
+  rules:
+    - !reference [.rules-mr-or-default-branch, rules]
+  cache:
+    key:
+      files:
+        - Cargo.lock
+    paths:
+      - .cargo/registry/index
+      - .cargo/registry/cache
+      - .cargo/git/db
+      - target/
+    policy: pull-push
+  variables:
+    LLVM_SYS_180_PREFIX: /usr/lib/llvm-18
+  script:
+    # `--all-targets` flags pre-existing issues in some integration
+    # test files (unused imports, approx_constant) that aren't
+    # touched by the production code. Keep clippy on the library
+    # surface for now; clean those up in a dedicated MR before
+    # tightening this.
+    - cargo clippy --workspace -- -D warnings
+
+test:unit:
+  stage: test
+  rules:
+    - !reference [.rules-mr-or-default-branch, rules]
+  cache:
+    key:
+      files:
+        - Cargo.lock
+    paths:
+      - .cargo/registry/index
+      - .cargo/registry/cache
+      - .cargo/git/db
+      - target/
+    policy: pull-push
+  variables:
+    LLVM_SYS_180_PREFIX: /usr/lib/llvm-18
+  script:
+    - cargo test --workspace --no-fail-fast

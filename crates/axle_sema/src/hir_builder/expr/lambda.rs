@@ -10,17 +10,19 @@
 //! MVP we leave that list empty since block::convert doesn't
 //! currently track per-scope locals separately).
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::scope::{Symbol, SymbolKind};
 use super::super::stmt::block;
 use super::super::types::resolve_type;
 use super::convert_expression;
 use axle_ast::expression::{LambdaBody, LambdaParam};
-use axle_common::Span;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLambda, HirParameter, HirType, LambdaId};
+use axle_diagnostics::Span;
+use axle_hir::{
+    FunctionSig, HirBlock, HirExpr, HirExprKind, HirLambda, HirParameter, HirType, LambdaId,
+};
 
 pub fn check(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     params: &[LambdaParam],
     body: &LambdaBody,
     is_async: bool,
@@ -31,6 +33,7 @@ pub fn check(
     let (hir_body, return_type) = lower_body(ctx, body);
     ctx.scope.pop();
 
+    let param_types: Vec<HirType> = hir_params.iter().map(|p| p.ty.clone()).collect();
     let lambda = HirLambda {
         id: LambdaId::new(0),
         params: hir_params,
@@ -41,19 +44,24 @@ pub fn check(
     };
     let id = ctx.program.push_lambda(lambda);
 
+    // Non-async lambdas get a real function signature so `let f =
+    // (x: i32) => x + 1; f(42)` sees the lambda as a first-class
+    // function value. Async lambdas wrap the return type in
+    // `AsyncFuture`.
     let ty = if is_async {
         HirType::AsyncFuture(Box::new(return_type))
     } else {
-        HirType::Unit
+        HirType::Function(FunctionSig {
+            params: param_types,
+            return_type: Box::new(return_type),
+            is_async: false,
+            is_variadic: false,
+        })
     };
     ctx.make_expr(span, ty, HirExprKind::Lambda(id))
 }
 
-fn lower_params(
-    ctx: &mut SemaCtx,
-    params: &[LambdaParam],
-    span: Span,
-) -> Vec<HirParameter> {
+fn lower_params(ctx: &mut LowerCtx, params: &[LambdaParam], span: Span) -> Vec<HirParameter> {
     params
         .iter()
         .map(|p| {
@@ -82,7 +90,7 @@ fn lower_params(
         .collect()
 }
 
-fn lower_body(ctx: &mut SemaCtx, body: &LambdaBody) -> (HirBlock, HirType) {
+fn lower_body(ctx: &mut LowerCtx, body: &LambdaBody) -> (HirBlock, HirType) {
     match body {
         LambdaBody::Expression(e) => {
             let hir_expr = convert_expression(ctx, e);
@@ -113,7 +121,7 @@ mod tests {
 
     #[test]
     fn expression_body_produces_block_with_result() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let body_expr = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let body = LambdaBody::Expression(Box::new(body_expr));
         let params = vec![LambdaParam {
@@ -133,7 +141,7 @@ mod tests {
 
     #[test]
     fn block_body_lambda_has_no_result() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let body = LambdaBody::Block(AstBlock::empty(sp()));
         let e = check(&mut ctx, &[], &body, false, sp());
         let HirExprKind::Lambda(id) = e.kind else {
@@ -145,7 +153,7 @@ mod tests {
 
     #[test]
     fn async_lambda_has_async_future_type() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let body_expr = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         let body = LambdaBody::Expression(Box::new(body_expr));
         let e = check(&mut ctx, &[], &body, true, sp());
@@ -155,9 +163,29 @@ mod tests {
         assert_eq!(*inner, HirType::I32);
     }
 
+    // Regression: non-async lambdas must carry a real
+    // `Function(sig)` type, not `Unit`.
+    #[test]
+    fn non_async_lambda_has_function_type() {
+        let mut ctx = LowerCtx::new();
+        let body_expr = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
+        let body = LambdaBody::Expression(Box::new(body_expr));
+        let params = vec![LambdaParam {
+            name: "x".into(),
+            param_type: Some(AxleType::I32),
+        }];
+        let e = check(&mut ctx, &params, &body, false, sp());
+        let HirType::Function(sig) = e.ty else {
+            panic!("expected Function sig, got {:?}", e.ty);
+        };
+        assert_eq!(sig.params, vec![HirType::I32]);
+        assert_eq!(*sig.return_type, HirType::I32);
+        assert!(!sig.is_async);
+    }
+
     #[test]
     fn lambda_params_scoped_to_body_only() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let body = LambdaBody::Expression(Box::new(Expression::new(
             ExpressionKind::IntLiteral(0),
             sp(),

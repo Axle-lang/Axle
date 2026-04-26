@@ -57,7 +57,7 @@ fn test_declaration_struct() {
 fn test_declaration_class() {
     let class = ClassDecl {
         is_abstract: false,
-            name: "MyClass".to_string(),
+        name: "MyClass".to_string(),
         base_class: None,
         interfaces: vec![],
         members: vec![],
@@ -114,27 +114,6 @@ fn test_declaration_interface() {
 }
 
 #[test]
-fn test_declaration_import() {
-    let import_item = ImportItem {
-        name: "ArrayList".to_string(),
-        alias: None,
-        span: Span::new(0, 10),
-    };
-
-    let import = ImportDecl {
-        items: vec![import_item],
-        source: "std/collections".to_string(),
-    };
-
-    let decl = Declaration::new(
-        DeclarationKind::Import(import),
-        Span::new(0, 10),
-        NodeId::new(0),
-    );
-    assert!(matches!(decl.kind, DeclarationKind::Import(_)));
-}
-
-#[test]
 fn test_declaration_variable() {
     let var = VariableDecl {
         name: "x".to_string(),
@@ -143,7 +122,7 @@ fn test_declaration_variable() {
         initializer: Some(Expression::new(
             ExpressionKind::IntLiteral(42),
             Span::new(0, 2),
-        NodeId::new(0),
+            NodeId::new(0),
         )),
         is_shared: false,
         is_atomic: false,
@@ -158,4 +137,3 @@ fn test_declaration_variable() {
     );
     assert!(matches!(decl.kind, DeclarationKind::Variable(_)));
 }
-

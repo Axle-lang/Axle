@@ -19,6 +19,25 @@ pub const LL_STRUCT_LOAD: &str = "struct.load";
 // ── Constructor / destructor ─────────────────────────────────────────────────
 pub const LL_CTOR_CALL: &str = "ctor";
 
+// ── Function / entry ─────────────────────────────────────────────────────────
+pub const LL_ENTRY_BB: &str = "entry";
+pub const LL_CALL: &str = "call";
+pub const LL_MCALL: &str = "mcall";
+
+// ── Index / aggregates ───────────────────────────────────────────────────────
+pub const LL_INDEX_GEP: &str = "idx";
+pub const LL_TUPLE_ALLOCA: &str = "tuple";
+pub const LL_ARRAY_ALLOCA: &str = "arr";
+
+// ── Synchronized ─────────────────────────────────────────────────────────────
+pub const LL_SYNC_LOCK: &str = "sync.lock";
+
+// ── Loop prefixes (used by HirLoopBuilder, §16.3) ────────────────────────────
+pub const LOOP_PREFIX_WHILE: &str = "while";
+pub const LOOP_PREFIX_DO: &str = "do";
+pub const LOOP_PREFIX_FOR: &str = "for";
+pub const LOOP_PREFIX_INFINITE: &str = "loop";
+
 // ── Field / receiver ─────────────────────────────────────────────────────────
 pub const LL_RECV_TMP: &str = "recv.tmp";
 pub const LL_LV_RECV_TMP: &str = "lv.recv.tmp";
@@ -33,6 +52,15 @@ pub const LL_MATCH_MERGE: &str = "match.merge";
 pub const LL_MATCH_SLOT: &str = "match.slot";
 pub const LL_MATCH_EQ: &str = "match.eq";
 pub const LL_MATCH_VAL: &str = "match.val";
+pub const LL_MATCH_BIND: &str = "match.bind";
+
+// ── SafeField (`?.`) ─────────────────────────────────────────────────────────
+pub const LL_SAFE_SLOT: &str = "safe.slot";
+pub const LL_SAFE_NULL: &str = "safe.null";
+pub const LL_SAFE_LOAD: &str = "safe.load";
+pub const LL_SAFE_MERGE: &str = "safe.merge";
+pub const LL_SAFE_ISNULL: &str = "safe.isnull";
+pub const LL_SAFE_VAL: &str = "safe.val";
 
 // ── String ───────────────────────────────────────────────────────────────────
 pub const LL_STR_CONCAT: &str = "str.concat";
@@ -53,6 +81,9 @@ pub const LL_FOR_BODY: &str = "for.body";
 pub const LL_FOR_UPDATE: &str = "for.update";
 pub const LL_FOR_EXIT: &str = "for.exit";
 pub const LL_FOR_BIND: &str = "for.bind";
+pub const LL_LOOP_IND_LOAD: &str = "loop.i.load";
+pub const LL_LOOP_IND_CMP: &str = "loop.i.cmp";
+pub const LL_LOOP_IND_INC: &str = "loop.i.inc";
 pub const LL_LOOP_BODY: &str = "loop.body";
 pub const LL_LOOP_EXIT: &str = "loop.exit";
 pub const LL_DO_BODY: &str = "do.body";
@@ -87,6 +118,19 @@ pub const LL_REFCOUNT_DEC: &str = "rc.dec";
 pub const LL_TUPLE_LOAD: &str = "tuple.load";
 pub const LL_ARR_LOAD: &str = "arr.load";
 
+// ── `T[count]` / `T[count](value)` heap fill loop ────────────────────────────
+pub const LL_ARR_FILL_COND: &str = "arr.fill.cond";
+pub const LL_ARR_FILL_BODY: &str = "arr.fill.body";
+pub const LL_ARR_FILL_EXIT: &str = "arr.fill.exit";
+pub const LL_ARR_FILL_I: &str = "arr.fill.i";
+pub const LL_ARR_FILL_CUR: &str = "arr.fill.cur";
+pub const LL_ARR_FILL_CMP: &str = "arr.fill.cmp";
+pub const LL_ARR_FILL_GEP: &str = "arr.fill.gep";
+pub const LL_ARR_FILL_NEXT: &str = "arr.fill.next";
+
+// ── Heap-pointer dereference (loaded payload of a `HeapOwned<T>` local) ──────
+pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";
+
 // ── Indexed label factories ──────────────────────────────────────────────────
 // Format strings that previously lived inline in the lowerers. Keeps the
 // spelling convention ("match.arm0", "switch.case.3", …) enforced in one place.
@@ -109,4 +153,127 @@ pub fn ll_load_local(id: u32) -> String {
 
 pub fn ll_load_param(id: u32) -> String {
     format!("load.param.{}", id)
+}
+
+pub fn ll_tuple_field(i: usize) -> String {
+    format!("t.{}", i)
+}
+
+pub fn ll_array_elem(i: usize) -> String {
+    format!("a.{}", i)
+}
+
+pub fn ll_field_gep(i: u32) -> String {
+    format!("f.{}", i)
+}
+
+pub fn ll_struct_init_gep(i: u32) -> String {
+    format!("init.{}", i)
+}
+
+pub fn ll_string_global(id: u32) -> String {
+    format!(".str.{}", id)
+}
+
+// ── Arithmetic — integer ─────────────────────────────────────────────────────
+pub const LL_ADD: &str = "add";
+pub const LL_SUB: &str = "sub";
+pub const LL_MUL: &str = "mul";
+pub const LL_SDIV: &str = "sdiv";
+pub const LL_SREM: &str = "srem";
+
+// ── Arithmetic — float ───────────────────────────────────────────────────────
+pub const LL_FADD: &str = "fadd";
+pub const LL_FSUB: &str = "fsub";
+pub const LL_FMUL: &str = "fmul";
+pub const LL_FDIV: &str = "fdiv";
+pub const LL_FREM: &str = "frem";
+
+// ── Compare ──────────────────────────────────────────────────────────────────
+pub const LL_ICMP: &str = "icmp";
+pub const LL_FCMP: &str = "fcmp";
+
+// ── Bitwise ──────────────────────────────────────────────────────────────────
+pub const LL_AND: &str = "and";
+pub const LL_OR: &str = "or";
+pub const LL_XOR: &str = "xor";
+pub const LL_SHL: &str = "shl";
+pub const LL_ASHR: &str = "ashr";
+
+// ── Unary ────────────────────────────────────────────────────────────────────
+pub const LL_NEG: &str = "neg";
+pub const LL_FNEG: &str = "fneg";
+pub const LL_LNOT: &str = "lnot";
+pub const LL_BNOT: &str = "bnot";
+
+// ── Casts ────────────────────────────────────────────────────────────────────
+pub const LL_SEXT: &str = "sext";
+pub const LL_TRUNC: &str = "trunc";
+pub const LL_SITOFP: &str = "sitofp";
+pub const LL_FPTOSI: &str = "fptosi";
+pub const LL_FPEXT: &str = "fpext";
+pub const LL_FPTRUNC: &str = "fptrunc";
+pub const LL_BITCAST: &str = "bitcast";
+
+// ── Compound assignment / inc-dec / deref ────────────────────────────────────
+pub const LL_CPD: &str = "cpd";
+pub const LL_ID: &str = "id";
+pub const LL_DEREF: &str = "deref";
+
+// ── Super / ctor dispatch ────────────────────────────────────────────────────
+pub const LL_SUPER_SELF: &str = "super.self";
+pub const LL_SUPER_CTOR: &str = "super.ctor";
+pub const LL_STDLIB_HANDLE_NEW: &str = "stdlib_handle_new";
+
+// ── Builtins ─────────────────────────────────────────────────────────────────
+/// LLVM call-site label for the `printf` wrapper emitted by
+/// `emit_print_arg`. Disambiguated from `axle_common::abi::fn_name::PRINT`
+/// (which is a HIR builtin key, not an LLVM label).
+pub const LL_PRINT_CALL: &str = "print";
+pub const LL_CSTR: &str = "cstr";
+
+// ── Synchronized ─────────────────────────────────────────────────────────────
+pub const LL_SYNC_CALL: &str = "sync.call";
+
+// ── Concurrency: spawn / await ───────────────────────────────────────────────
+pub const LL_SPAWN_CALL: &str = "spawn_call";
+pub const LL_AWAIT_CALL: &str = "await_call";
+pub const LL_SPAWN_ARGS_ALLOC: &str = "spawn_args_alloc";
+pub const LL_SPAWN_ARGS_FREE: &str = "spawn_args_free";
+pub const LL_SPAWN_BODY_CALL: &str = "spawn_body_call";
+pub const LL_SPAWN_RET_ZEXT_I64: &str = "zext_i64";
+pub const LL_SPAWN_RET_SEXT_I64: &str = "sext_i64";
+pub const LL_SPAWN_RET_F32_TO_F64: &str = "spawn_ret_f32_to_f64";
+pub const LL_SPAWN_RET_F64_BITS: &str = "spawn_ret_f64_bits";
+pub const LL_SPAWN_RET_PTR_TO_I64: &str = "spawn_ret_ptr_to_i64";
+pub const LL_AWAIT_TRUNC_BOOL: &str = "trunc_bool";
+pub const LL_AWAIT_TRUNC_I8: &str = "trunc_i8";
+pub const LL_AWAIT_TRUNC_I16: &str = "trunc_i16";
+pub const LL_AWAIT_TRUNC_I32: &str = "trunc_i32";
+pub const LL_AWAIT_F64_BITS: &str = "await_f64_bits";
+pub const LL_AWAIT_F64_TO_F32: &str = "await_f64_to_f32";
+pub const LL_AWAIT_I64_TO_PTR: &str = "await_i64_to_ptr";
+
+// ── Factories (concurrency + misc) ───────────────────────────────────────────
+// `ll_spawn_thunk` lives in `axle_common::abi::symbol::spawn_thunk_name`
+// — it's a real ABI symbol, not just an LLVM label.
+
+pub fn ll_spawn_arg_ptr(i: usize) -> String {
+    format!("spawn_arg_{}_ptr", i)
+}
+
+pub fn ll_thunk_arg_ptr(i: usize) -> String {
+    format!("thunk_arg_{}_ptr", i)
+}
+
+pub fn ll_thunk_arg(i: usize) -> String {
+    format!("thunk_arg_{}", i)
+}
+
+pub fn ll_system_call(short_name: &str) -> String {
+    format!("call.{}", short_name)
+}
+
+pub fn ll_field_lvalue_gep(i: u32) -> String {
+    format!("lv.f.{}", i)
 }

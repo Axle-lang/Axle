@@ -1,10 +1,10 @@
 //! HIR visitors — `HirVisit` (read-only) and `HirVisitMut` (in-place).
 //!
-//! Audit §3.5 — one exhaustive walker exposed, each pass implements
-//! only the hooks it cares about. Default implementations delegate
-//! to free `walk_hir_*` functions that match exhaustively on every
-//! variant; adding a new `HirExprKind`/`HirStmtKind` variant forces
-//! a compile error in the walker until handled, so passes cannot
+//! One exhaustive walker exposed, each pass implements only the
+//! hooks it cares about. Default implementations delegate to free
+//! `walk_hir_*` functions that match exhaustively on every variant;
+//! adding a new `HirExprKind` / `HirStmtKind` variant forces a
+//! compile error in the walker until handled, so passes cannot
 //! silently drop new shapes.
 
 use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirFieldInit, HirLValue, HirMatchArm};
@@ -209,13 +209,14 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         | HirExprKind::NullLiteral
         | HirExprKind::Local(_)
         | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
         | HirExprKind::This
         | HirExprKind::Lambda(_)
         | HirExprKind::ScopedPath { .. }
         | HirExprKind::Error => {}
 
         // Sub-expression holders.
-        HirExprKind::Field(f) => v.visit_expr(&f.receiver),
+        HirExprKind::Field(f) | HirExprKind::SafeField(f) => v.visit_expr(&f.receiver),
         HirExprKind::Index(i) => {
             v.visit_expr(&i.receiver);
             v.visit_expr(&i.idx);
@@ -252,9 +253,7 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
                 v.visit_expr(a);
             }
         }
-        HirExprKind::StackAlloc(a)
-        | HirExprKind::HeapAlloc(a)
-        | HirExprKind::SharedAlloc(a) => {
+        HirExprKind::StackAlloc(a) | HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) => {
             for arg in &a.args {
                 v.visit_expr(arg);
             }
@@ -274,6 +273,10 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
             for e in elems {
                 v.visit_expr(e);
             }
+        }
+        HirExprKind::ArrayRepeat { value, count } => {
+            v.visit_expr(value);
+            v.visit_expr(count);
         }
         HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => v.visit_block(b),
         HirExprKind::If(c) | HirExprKind::Ternary(c) => {
@@ -542,12 +545,13 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         | HirExprKind::NullLiteral
         | HirExprKind::Local(_)
         | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
         | HirExprKind::This
         | HirExprKind::Lambda(_)
         | HirExprKind::ScopedPath { .. }
         | HirExprKind::Error => {}
 
-        HirExprKind::Field(f) => v.visit_expr(&mut f.receiver),
+        HirExprKind::Field(f) | HirExprKind::SafeField(f) => v.visit_expr(&mut f.receiver),
         HirExprKind::Index(i) => {
             v.visit_expr(&mut i.receiver);
             v.visit_expr(&mut i.idx);
@@ -584,9 +588,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
                 v.visit_expr(a);
             }
         }
-        HirExprKind::StackAlloc(a)
-        | HirExprKind::HeapAlloc(a)
-        | HirExprKind::SharedAlloc(a) => {
+        HirExprKind::StackAlloc(a) | HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) => {
             for arg in a.args.iter_mut() {
                 v.visit_expr(arg);
             }
@@ -606,6 +608,10 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
             for e in elems {
                 v.visit_expr(e);
             }
+        }
+        HirExprKind::ArrayRepeat { value, count } => {
+            v.visit_expr(value);
+            v.visit_expr(count);
         }
         HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => v.visit_block(b),
         HirExprKind::If(c) | HirExprKind::Ternary(c) => {
@@ -691,7 +697,7 @@ mod tests {
     use crate::expr::HirExprKind;
     use crate::ids::HirNodeId;
     use crate::ty::HirType;
-    use axle_common::Span;
+    use axle_diagnostics::Span;
 
     /// Counts IntLiteral nodes to exercise the read-only walker.
     #[derive(Default)]

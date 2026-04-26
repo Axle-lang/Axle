@@ -1,0 +1,155 @@
+//! `textDocument/definition` handler.
+//!
+//! Cursor → [`HirNodeId`] via [`SpanIndex`] → the expression at that
+//! node → the span of whatever the expression refers to. Each arm
+//! below covers one `HirExprKind` that can reasonably be "navigated
+//! to". Unsupported variants return `None` (LSP convention).
+
+use crate::conversions::position_to_offset;
+use crate::document::Document;
+use axle_diagnostics::Span;
+use axle_hir::ids::TypeId;
+use axle_hir::{
+    walk_hir_expr, walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+    HirProgram, HirTypeDef, HirVisit, LocalId, ParamId,
+};
+use tower_lsp::lsp_types::{Location, Position, Url};
+
+/// Compute a single `Location` that the cursor at `position` resolves to.
+pub fn definition_at(doc: &Document, uri: &Url, position: Position) -> Option<Location> {
+    let report = doc.report.as_ref()?;
+    let analysis = report.analysis.as_ref()?;
+    let offset = position_to_offset(&doc.rope, position)?;
+    let node = analysis
+        .span_index
+        .smallest_enclosing(report.source_id, offset)?;
+    let (expr, enclosing) = find_expr_with_fn(&analysis.hir, node)?;
+    let span = resolve_definition_span(&expr, enclosing, &analysis.hir)?;
+    let range = crate::conversions::to_tower_range(report.source_map.span_to_lsp_range(span)?);
+    Some(Location {
+        uri: uri.clone(),
+        range,
+    })
+}
+
+fn resolve_definition_span(
+    expr: &HirExpr,
+    enclosing: Option<&HirFunction>,
+    hir: &HirProgram,
+) -> Option<Span> {
+    use HirExprKind::*;
+    match &expr.kind {
+        Local(id) => enclosing.and_then(|f| local_span(f, *id)),
+        Param(id) => enclosing.and_then(|f| param_span(f, *id)),
+        Call(call) => call_target_span(&call.target, hir),
+        Field(f) => field_span(f.origin, f.index, hir),
+        StructInit(s) => type_span(s.ty, hir),
+        ScopedPath { namespace, .. } => type_span(*namespace, hir),
+        Cast(c) => type_head_span(&c.to, hir),
+        TypeCheck(tc) => type_span(tc.against, hir),
+        // Nothing meaningful to navigate to for literals, operators,
+        // control flow, allocations, etc.
+        _ => None,
+    }
+}
+
+fn local_span(f: &HirFunction, id: LocalId) -> Option<Span> {
+    f.locals.iter().find(|l| l.id == id).map(|l| l.span)
+}
+
+fn param_span(f: &HirFunction, id: ParamId) -> Option<Span> {
+    f.params.iter().find(|p| p.id == id).map(|p| p.span)
+}
+
+fn call_target_span(target: &HirCallTarget, hir: &HirProgram) -> Option<Span> {
+    use HirCallTarget::*;
+    match target {
+        Function(id) => hir.functions.get(id.0 as usize).map(|f| f.span),
+        Method { class, .. } => type_span(*class, hir),
+        Constructor(id) => type_span(*id, hir),
+        Builtin(_) | Lambda(_) | Import(_) => None,
+    }
+}
+
+fn field_span(class: TypeId, index: u32, hir: &HirProgram) -> Option<Span> {
+    let (_, def) = hir.types.get(class.0 as usize)?;
+    let fields = match def {
+        HirTypeDef::Struct { fields, .. } | HirTypeDef::Class { fields, .. } => fields,
+        HirTypeDef::Interface { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
+            return None;
+        }
+    };
+    fields.get(index as usize).map(|f| f.span)
+}
+
+fn type_span(id: TypeId, hir: &HirProgram) -> Option<Span> {
+    // Type definitions don't carry an explicit span today — lean on
+    // the first method's span for classes, or the first field's span
+    // for structs. Returning `None` is acceptable when neither is
+    // available.
+    let (_, def) = hir.types.get(id.0 as usize)?;
+    match def {
+        HirTypeDef::Class { methods, .. } => methods
+            .first()
+            .and_then(|&mid| hir.functions.get(mid.0 as usize).map(|f| f.span)),
+        HirTypeDef::Struct { fields, .. } => fields.first().map(|f| f.span),
+        HirTypeDef::Interface { methods, .. } => methods.first().map(|m| m.span),
+        HirTypeDef::Enum { variants, .. } => variants.first().map(|v| v.span),
+        HirTypeDef::Alias { .. } => None,
+    }
+}
+
+fn type_head_span(ty: &axle_hir::HirType, hir: &HirProgram) -> Option<Span> {
+    match ty {
+        axle_hir::HirType::User(id) => type_span(*id, hir),
+        _ => None,
+    }
+}
+
+/// Locate the `HirExpr` matching `target` and the function that
+/// encloses it (if any). Returning both lets callers resolve `Local`
+/// and `Param` references against their declaring function.
+fn find_expr_with_fn(
+    hir: &HirProgram,
+    target: HirNodeId,
+) -> Option<(HirExpr, Option<&HirFunction>)> {
+    let mut v = Finder {
+        target,
+        found: None,
+        fn_of_match: None,
+        current_fn: None,
+    };
+    walk_hir_program(&mut v, hir);
+    let found = v.found?;
+    let enclosing = v
+        .fn_of_match
+        .and_then(|fid| hir.functions.get(fid.0 as usize));
+    Some((found, enclosing))
+}
+
+struct Finder {
+    target: HirNodeId,
+    found: Option<HirExpr>,
+    fn_of_match: Option<axle_hir::FunctionId>,
+    current_fn: Option<axle_hir::FunctionId>,
+}
+
+impl HirVisit for Finder {
+    fn visit_function(&mut self, f: &HirFunction) {
+        let prev = self.current_fn.replace(f.id);
+        axle_hir::walk_hir_function(self, f);
+        self.current_fn = prev;
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if self.found.is_some() {
+            return;
+        }
+        if expr.id == self.target {
+            self.found = Some(expr.clone());
+            self.fn_of_match = self.current_fn;
+            return;
+        }
+        walk_hir_expr(self, expr);
+    }
+}

@@ -7,8 +7,7 @@
 //! program. Unlike the AST, every expression carries a concrete
 //! type (no `Inferred` / `Error`), every call's target is resolved
 //! (function, method, builtin, …), and every allocation's storage is
-//! chosen (stack, arena, heap). Audit §3.1–§3.2 specifies the
-//! complete shape.
+//! chosen (stack, arena, heap).
 //!
 //! # Module layout
 //!
@@ -32,32 +31,18 @@
 //! - [`visitor`] — `HirVisit` / `HirVisitMut` traits with exhaustive
 //!   `walk_hir_*` defaults.
 //!
-//! # Transitional: `TypedProgram`
-//!
-//! The [`TypedProgram`] struct plus its three NodeId-keyed maps
-//! ([`CallGraph`], [`FieldResolution`], [`OwnershipMap`]) are the
-//! **legacy** bundle that current sema produces and current codegen
-//! consumes. They coexist with [`HirProgram`] while the migration
-//! is in flight; future phases fold the legacy contract into HIR
-//! proper. See audit §S1.3–S1.5 for the rationale and §5 / §7 for
-//! the migration plan.
-
-// === New HIR modules ===
+// === HIR modules ===
 pub mod builtins;
 pub mod expr;
 pub mod ids;
+pub mod indices;
 pub mod naming;
 pub mod ops;
 pub mod program;
+pub mod stdlib_metadata;
 pub mod stmt;
 pub mod ty;
 pub mod visitor;
-
-// === Legacy contract modules (to be absorbed later) ===
-pub mod call_graph;
-pub mod field_resolution;
-pub mod ownership_map;
-pub mod stdlib_metadata;
 
 // === Re-exports: new HIR ===
 pub use expr::{
@@ -68,13 +53,16 @@ pub use expr::{
     HirTypeCheck, HirUnaryExpr, IncDecOp,
 };
 pub use ids::{
-    ArenaId, BuiltinId, FunctionId, HirNodeId, ImportId, LambdaId, LocalId, MethodId, ParamId,
-    StringId, TypeId,
+    ArenaId, BuiltinId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId, MethodId,
+    ParamId, StringId, TypeId,
 };
+pub use indices::TypeIndices;
+pub mod pattern;
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
+pub use pattern::HirPattern;
 pub use program::{
-    HirEnumVariant, HirField, HirFunction, HirInterfaceMethod, HirLambda, HirLocal, HirParameter,
-    HirProgram, HirTypeDef,
+    HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal, HirInterfaceMethod,
+    HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef,
 };
 pub use stmt::{
     HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt,
@@ -93,50 +81,10 @@ pub use visitor::{
     HirVisitMut,
 };
 
-// === Re-exports: legacy sema-internal types (not part of TypedProgram) ===
-pub use call_graph::{CallGraph, ResolvedCallTarget};
-pub use field_resolution::{FieldResolution, ResolvedField};
-pub use ownership_map::{OwnershipMap, Storage};
-
-use axle_ast::Program;
-
-/// Type-annotated program bundle produced by `axle_sema::analyze`.
-///
-/// - `program` — the AST with `Expression.resolved_type` populated.
-///   Still consumed by `axle_memory::SafetyAnalyzer`.
-/// - `hir` — HIR produced by the HIR builder; `None` only if the builder
-///   errored (rare: the builder's errors are currently dropped by `analyze`,
-///   so `None` means an internal panic or a program the builder can't
-///   handle yet).
-#[derive(Debug, Clone)]
-pub struct TypedProgram {
-    pub program: Program,
-    pub hir: Option<HirProgram>,
-}
-
-impl TypedProgram {
-    pub fn new(program: Program) -> Self {
-        Self { program, hir: None }
-    }
-
-    /// Attach a freshly-built `HirProgram` to this `TypedProgram`.
-    pub fn with_hir(mut self, hir: HirProgram) -> Self {
-        self.hir = Some(hir);
-        self
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_common::Span;
-
-    #[test]
-    fn typed_program_construction() {
-        let program = Program::empty(Span::dummy());
-        let tp = TypedProgram::new(program);
-        assert!(tp.hir.is_none());
-    }
+    use axle_diagnostics::Span;
 
     /// End-to-end construction of a minimal `HirProgram`:
     /// `fn main() { 42 }` as pure HIR.
@@ -161,6 +109,7 @@ mod tests {
 
         // Placeholder function id; push_function overwrites it.
         let f = HirFunction {
+            kind: crate::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "main".into(),
             params: Vec::new(),
@@ -203,6 +152,7 @@ mod tests {
             Span::dummy(),
         );
         p.push_function(HirFunction {
+            kind: crate::HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "main".into(),
             params: Vec::new(),

@@ -5,7 +5,7 @@
 
 use super::Parser;
 use crate::error::ParseError;
-use axle_ast::Token;
+use axle_lexer::Token;
 
 impl Parser {
     /// Error helper — builds a `ParseError` at the current span.

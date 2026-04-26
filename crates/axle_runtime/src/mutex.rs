@@ -1,50 +1,95 @@
 //! Runtime mutex primitives for `synchronized (lock) { ... }` lowering.
 //!
-//! Audit V4 §18 Phase H.4. Exposes two `#[no_mangle]` symbols the
-//! codegen brackets a `synchronized` body with:
+//! ## Semantics
 //!
-//!   axle_mutex_lock(lock_ptr)
+//! Per-key **re-entrant** blocking mutex, matching Java's
+//! `synchronized` semantics: a thread that already owns a lock can
+//! re-enter it without blocking; a different thread that attempts to
+//! acquire the same key blocks until the owner's reentrance counter
+//! drops to zero.
+//!
+//! Two `#[no_mangle]` symbols back the codegen:
+//!
+//! ```text
+//!   axle_mutex_lock(lock_ptr)     // may block
 //!   axle_mutex_unlock(lock_ptr)
+//! ```
 //!
-//! ## MVP scope
+//! The `lock_ptr` is treated purely as an opaque key — the runtime
+//! never dereferences it. A `HashMap<usize, Arc<PerKey>>` holds one
+//! mutex per live lock pointer; the outer `Mutex<HashMap<_, _>>`
+//! serialises registry access, which is off the hot path once a lock
+//! is already in the map.
 //!
-//! The runtime currently implements an **advisory / debug-only** lock
-//! that tracks acquire/release balance but does not actually block
-//! threads. Rationale: `MutexGuard` isn't `Send`, so a
-//! `HashMap<usize, MutexGuard>` stored in a global `OnceLock<Mutex<_>>`
-//! won't type-check without unsafe lifetime hackery. A full blocking
-//! implementation lands alongside the async runtime in a later phase
-//! (audit references `axle_mutex_lock/unlock` — semantics TBD).
-//!
-//! For now the codegen's call sequence (lock → body → unlock) is
-//! sufficient to prove the pipeline; programs that truly depend on
-//! cross-thread mutual exclusion don't exist yet (spawn/await are
-//! still `Unsupported`).
+//! Debug counters (`LOCKS` / `UNLOCKS`) are preserved so the existing
+//! balance test in `axle_codegen` still works — every
+//! `synchronized` entry still calls exactly one lock and one unlock.
 
+use parking_lot::lock_api::RawMutex as _;
+use parking_lot::{Mutex, RawMutex};
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
-/// Debug counter: total `axle_mutex_lock` calls. Exposed so tests
-/// can verify the codegen emits one lock per `synchronized` entry.
+/// Debug counter: total `axle_mutex_lock` calls. One per
+/// `synchronized` entry, regardless of whether the call blocks.
 static LOCKS: AtomicU64 = AtomicU64::new(0);
 /// Debug counter: total `axle_mutex_unlock` calls. Must equal
 /// `LOCKS` at program exit in a well-formed Axle program.
 static UNLOCKS: AtomicU64 = AtomicU64::new(0);
 
-/// Acquire-count registry. Each `lock_ptr` key maps to the number
-/// of currently-outstanding acquires. Zero or missing entries mean
-/// the lock is free. This is the advisory bookkeeping — it doesn't
-/// actually block threads.
-static ACQUIRE_COUNTS: OnceLock<parking_lot::Mutex<HashMap<usize, u32>>> = OnceLock::new();
-
-fn counts() -> &'static parking_lot::Mutex<HashMap<usize, u32>> {
-    ACQUIRE_COUNTS.get_or_init(|| parking_lot::Mutex::new(HashMap::new()))
+/// Per-lock state. `raw` serialises inter-thread acquisition;
+/// `owner_tid` + `reentries` implement the re-entrance accounting
+/// so a single owner can re-lock without dead-locking against
+/// itself.
+struct PerKey {
+    raw: RawMutex,
+    /// Non-zero "axle thread id" of the current owner, or `0` when
+    /// no one holds the lock. See [`axle_thread_id`] for how the
+    /// ids are minted — we don't use `std::thread::ThreadId` because
+    /// it's opaque (no stable integer extractor on stable Rust).
+    owner_tid: AtomicU64,
+    /// Number of outstanding re-entrant acquisitions from the owner.
+    /// Strictly positive while `raw` is held.
+    reentries: AtomicU32,
 }
 
-/// Advisory lock: increments the acquire counter for `lock_ptr`.
-/// Does not block — any competing thread proceeds.
+impl PerKey {
+    fn new() -> Self {
+        Self {
+            raw: RawMutex::INIT,
+            owner_tid: AtomicU64::new(0),
+            reentries: AtomicU32::new(0),
+        }
+    }
+}
+
+static KEYS: OnceLock<Mutex<HashMap<usize, Arc<PerKey>>>> = OnceLock::new();
+
+fn keys() -> &'static Mutex<HashMap<usize, Arc<PerKey>>> {
+    KEYS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Mint a stable non-zero id for the current thread.
+///
+/// `std::thread::ThreadId` is opaque; its `as_u64` accessor isn't
+/// stable yet. Using a thread-local counter gives each thread a
+/// distinct non-zero id that survives for its lifetime — enough to
+/// key re-entrance. The `1..` range lets `0` mean "no owner".
+fn axle_thread_id() -> u64 {
+    thread_local! {
+        static TID: u64 = {
+            static NEXT: AtomicU64 = AtomicU64::new(1);
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        };
+    }
+    TID.with(|v| *v)
+}
+
+/// Acquire the lock associated with `lock_ptr`. Blocks the current
+/// thread until it becomes available. Re-entrant: the same thread
+/// may lock the same key recursively without deadlocking.
 ///
 /// # Safety
 /// `lock_ptr` is used as an opaque key. It need not dereference.
@@ -52,40 +97,78 @@ fn counts() -> &'static parking_lot::Mutex<HashMap<usize, u32>> {
 pub unsafe extern "C" fn axle_mutex_lock(lock_ptr: *const c_void) {
     let key = lock_ptr as usize;
     LOCKS.fetch_add(1, Ordering::Relaxed);
-    let mut c = counts().lock();
-    *c.entry(key).or_insert(0) += 1;
+
+    let entry = {
+        let mut map = keys().lock();
+        map.entry(key)
+            .or_insert_with(|| Arc::new(PerKey::new()))
+            .clone()
+    };
+
+    let tid = axle_thread_id();
+    if entry.owner_tid.load(Ordering::Acquire) == tid {
+        entry.reentries.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+    // Slow path: contend for the raw mutex, then record ownership.
+    entry.raw.lock();
+    entry.owner_tid.store(tid, Ordering::Release);
+    entry.reentries.store(1, Ordering::Relaxed);
 }
 
-/// Release the advisory lock. Decrements the acquire counter; a
-/// stray release (no matching acquire) is a no-op in release builds
-/// and a `debug_assert!` failure in debug builds.
+/// Release the lock for `lock_ptr`. The caller must have previously
+/// acquired it via [`axle_mutex_lock`] from the same thread; an
+/// unbalanced unlock is a `debug_assert!` failure.
 ///
 /// # Safety
-/// `lock_ptr` must match a prior `axle_mutex_lock(lock_ptr)` call.
+/// `lock_ptr` must match a prior `axle_mutex_lock(lock_ptr)` call
+/// from the current thread.
 #[no_mangle]
 pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
     let key = lock_ptr as usize;
     UNLOCKS.fetch_add(1, Ordering::Relaxed);
-    let mut c = counts().lock();
-    match c.get_mut(&key) {
-        Some(n) if *n > 0 => {
-            *n -= 1;
-            if *n == 0 {
-                c.remove(&key);
+
+    let entry = {
+        let map = keys().lock();
+        match map.get(&key) {
+            Some(e) => e.clone(),
+            None => {
+                // Can't `debug_assert!` here — we're inside an
+                // `extern "C"` fn and a panic can't unwind across
+                // the FFI boundary on MSVC (the runtime aborts with
+                // STATUS_STACK_BUFFER_OVERRUN). Stderr + no-op is
+                // the only observable option.
+                eprintln!("axle_mutex_unlock: no matching lock for ptr {key:#x}");
+                return;
             }
         }
-        _ => {
-            debug_assert!(false, "axle_mutex_unlock: no matching lock for ptr {key:#x}");
-        }
+    };
+
+    let tid = axle_thread_id();
+    if entry.owner_tid.load(Ordering::Acquire) != tid {
+        eprintln!("axle_mutex_unlock: unlock called by non-owner for ptr {key:#x}");
+        return;
+    }
+    let prev = entry.reentries.fetch_sub(1, Ordering::AcqRel);
+    if prev == 1 {
+        entry.owner_tid.store(0, Ordering::Release);
+        // SAFETY: `raw` was acquired earlier in `axle_mutex_lock`
+        // (slow path) from this thread — see the paired balancing
+        // test. `RawMutex::unlock` is unsafe because it requires a
+        // prior `lock` on the same thread; that invariant holds.
+        entry.raw.unlock();
     }
 }
 
-/// Reset the debug counters. Exposed for tests only.
+/// Reset the debug counters and drop the registry. Exposed for
+/// tests only.
 #[doc(hidden)]
 pub fn __reset_counters_for_tests() {
     LOCKS.store(0, Ordering::Relaxed);
     UNLOCKS.store(0, Ordering::Relaxed);
-    counts().lock().clear();
+    if let Some(map) = KEYS.get() {
+        map.lock().clear();
+    }
 }
 
 /// Expose the current lock count for tests / debugging.
@@ -103,8 +186,26 @@ pub fn unlocks_count() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::{Arc as StdArc, Mutex as StdMutex};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    /// All tests in this module mutate the process-global lock
+    /// registry (`KEYS`) and the `LOCKS` / `UNLOCKS` counters via
+    /// `__reset_counters_for_tests`. Rust's test runner schedules
+    /// tests in parallel by default, so without serialisation a
+    /// concurrent neighbour can clear the registry mid-test (→
+    /// "no matching lock" on unlock) or reset the counter
+    /// underneath a spin-wait (→ infinite freeze). Serialising the
+    /// whole module via this lock makes the global-state pattern
+    /// safe.
+    static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 
     fn with_fresh_state(f: impl FnOnce()) {
+        // Hold the guard for the entire test body so concurrent
+        // tests can't observe partial state.
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         __reset_counters_for_tests();
         f();
     }
@@ -123,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn nested_locks_balance() {
+    fn reentrant_from_same_thread_does_not_deadlock() {
         with_fresh_state(|| {
             let ptr = 0x2000 as *const c_void;
             unsafe {
@@ -148,6 +249,74 @@ mod tests {
                 axle_mutex_unlock(b);
                 axle_mutex_unlock(a);
             }
+        });
+    }
+
+    /// Two threads racing on the same key: thread B can't acquire
+    /// while thread A holds the lock, and grabs it immediately
+    /// after A releases.
+    ///
+    /// Synchronisation has two halves:
+    ///
+    /// 1. **B doesn't attempt the lock until A is the confirmed
+    ///    owner.** Without this guard the thread-spawn race could
+    ///    schedule B first; B would lock+unlock instantly (no
+    ///    contention), and A's later spin-wait on `locks_count()`
+    ///    would observe count=2 immediately.
+    /// 2. **A doesn't release until B is parked on `raw.lock()`.**
+    ///    `axle_mutex_lock` bumps `LOCKS` *before* the contended
+    ///    raw call, so A spin-waits on `locks_count() >= 2`. The
+    ///    5 ms sleep then absorbs the HashMap-entry lookup gap
+    ///    between the counter bump and `entry.raw.lock()`.
+    ///
+    /// `with_fresh_state` resets `LOCKS` to 0 before the body and
+    /// the module-wide `TEST_LOCK` keeps neighbouring tests from
+    /// touching it during the run.
+    #[test]
+    fn second_thread_blocks_until_owner_releases() {
+        with_fresh_state(|| {
+            let ptr_addr = 0x4000usize;
+            let a_holds = StdArc::new(AtomicBool::new(false));
+            let a_holds_a = a_holds.clone();
+            let a_holds_b = a_holds.clone();
+
+            let a = thread::spawn(move || unsafe {
+                let ptr = ptr_addr as *const c_void;
+                axle_mutex_lock(ptr);
+                a_holds_a.store(true, Ordering::Release);
+                // Wait for B's `axle_mutex_lock` to bump the
+                // counter; the 5 ms sleep absorbs the gap to its
+                // `raw.lock()` call.
+                while locks_count() < 2 {
+                    thread::yield_now();
+                }
+                thread::sleep(Duration::from_millis(5));
+                axle_mutex_unlock(ptr);
+            });
+
+            let b = thread::spawn(move || unsafe {
+                while !a_holds_b.load(Ordering::Acquire) {
+                    thread::yield_now();
+                }
+                let ptr = ptr_addr as *const c_void;
+                let t0 = Instant::now();
+                axle_mutex_lock(ptr);
+                let waited = t0.elapsed();
+                axle_mutex_unlock(ptr);
+                waited
+            });
+
+            a.join().unwrap();
+            let waited = b.join().unwrap();
+            // After A's 5 ms hold, B's wait must be observable.
+            // The 1 ms floor absorbs Windows timer resolution
+            // (`thread::sleep(5ms)` can return after as little as
+            // ~1 ms when the host's high-resolution timer is off).
+            assert!(
+                waited >= Duration::from_millis(1),
+                "thread B should have blocked while A held the mutex, waited {:?}",
+                waited
+            );
         });
     }
 }

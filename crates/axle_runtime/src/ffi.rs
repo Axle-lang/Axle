@@ -233,7 +233,10 @@ fn write_string_struct(out: *mut StringStruct, s: String) {
     unsafe {
         let raw = libc::malloc(bytes.len() + 1) as *mut c_char;
         if raw.is_null() {
-            *out = StringStruct { ptr: std::ptr::null_mut(), len: 0 };
+            *out = StringStruct {
+                ptr: std::ptr::null_mut(),
+                len: 0,
+            };
             return;
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), raw as *mut u8, bytes.len());
@@ -255,7 +258,10 @@ pub extern "C" fn axle_string_concat(
         if !out.is_null() {
             // SAFETY: `out` is non-null per the guard above.
             unsafe {
-                *out = StringStruct { ptr: std::ptr::null_mut(), len: 0 };
+                *out = StringStruct {
+                    ptr: std::ptr::null_mut(),
+                    len: 0,
+                };
             }
         }
         return;
@@ -288,7 +294,11 @@ pub extern "C" fn axle_f64_to_string(out: *mut StringStruct, v: f64) {
 pub extern "C" fn axle_bool_to_string(out: *mut StringStruct, v: i32) {
     write_string_struct(
         out,
-        if v != 0 { "true".to_string() } else { "false".to_string() },
+        if v != 0 {
+            "true".to_string()
+        } else {
+            "false".to_string()
+        },
     );
 }
 
@@ -304,29 +314,14 @@ pub extern "C" fn axle_char_to_string(out: *mut StringStruct, v: i32) {
 // Re-exported here for documentation coherence.
 pub use crate::arena::{axle_arena_allocate, axle_arena_reset};
 pub use crate::refcount::{
-    axle_refcount_increment, axle_refcount_decrement,
-    axle_shared_alloc, axle_shared_free,
+    axle_refcount_decrement, axle_refcount_increment, axle_shared_alloc, axle_shared_free,
 };
 
-// ============ Concurrency (stubs) ============
-
-/// __axle_spawn(fn_ptr) → *mut u8 (opaque future handle)
-/// Stub: runs synchronously for MVP (no thread pool yet).
-#[no_mangle]
-pub extern "C" fn __axle_spawn(_fn_ptr: *mut u8) -> *mut u8 {
-    eprintln!("warning: __axle_spawn not fully implemented (runs synchronously)");
-    std::ptr::null_mut()
-}
-
-/// __axle_future_get(future) → *mut u8
-/// Stub: returns null since __axle_spawn returns null.
-#[no_mangle]
-pub extern "C" fn __axle_future_get(_future: *mut u8) -> *mut u8 {
-    std::ptr::null_mut()
-}
+// ============ Concurrency ============
+// Real implementations live in `crate::thread`. The
+// `axle_spawn_i64` / `axle_await_i64` symbols are the uniform ABI
+// that `hir_codegen::concurrency` lowers to.
+pub use crate::thread::{axle_await_i64, axle_raw_alloc, axle_raw_free, axle_spawn_i64};
 
 // ============ Exception Handling ============
-//
-// `__axle_throw` now lives in `crate::exception` — the real
-// setjmp/longjmp-backed implementation landed in Phase H.6.1.
-// Leaving this comment so greppers find the migration point.
+// `__axle_throw` lives in `crate::exception` (setjmp/longjmp-backed).

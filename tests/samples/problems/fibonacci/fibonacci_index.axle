@@ -1,0 +1,16 @@
+// Custom problem (Project Euler 25 lite)
+// First Fibonacci index whose value is >= 1_000_000_000.
+// F(1)=1, F(2)=1, F(3)=2, ...
+
+fn main() : void {
+    let a : i64 = 1;
+    let b : i64 = 1;
+    let index : i32 = 2;
+    while (b < 1000000000) {
+        let next : i64 = a + b;
+        a = b;
+        b = next;
+        index = index + 1;
+    }
+    println(index);
+}

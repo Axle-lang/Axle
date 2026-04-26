@@ -1,0 +1,28 @@
+// Project Euler Problem 10
+// Sum of all primes below 2_000_000.
+// Sieve of Eratosthenes — `composite[i] == true` means i is composite.
+
+fn main() : void {
+    let limit : i32 = 2000000;
+    let composite : boolean[2000000] = boolean[2000000];
+
+    let i : i32 = 2;
+    while (i * i < limit) {
+        if (!composite[i]) {
+            let j : i32 = i * i;
+            while (j < limit) {
+                composite[j] = true;
+                j = j + i;
+            }
+        }
+        i = i + 1;
+    }
+
+    let total : i64 = 0;
+    for (k of 2..limit) {
+        if (!composite[k]) {
+            total = total + k;
+        }
+    }
+    println(total);
+}

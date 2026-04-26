@@ -64,6 +64,15 @@ pub const INTERNAL_PREFIX: &str = "__";
 /// `hir_codegen::functions` to locate `current_this`.
 pub const SELF_PARAM_NAME: &str = "self";
 
+/// Built-in single-arg generic wrapper: `Future<T>` — thread-based
+/// spawn/await return type resolved by the sema type checker and
+/// lowered by the codegen concurrency module.
+pub const FUTURE_TYPE_NAME: &str = "Future";
+
+/// Built-in single-arg generic wrapper: `AsyncFuture<T>` — state-machine
+/// form of `Future` (spawn handle for an `async` lambda body).
+pub const ASYNC_FUTURE_TYPE_NAME: &str = "AsyncFuture";
+
 /// Return the LLVM symbol name for a class method.
 ///
 /// Uses `.` as separator (distinct from the HIR key which uses `::`).

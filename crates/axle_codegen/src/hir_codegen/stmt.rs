@@ -6,9 +6,9 @@
 
 use super::expr;
 use super::HirCodegen;
-use crate::labels;
 use super::LoopContext;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
 
 pub(super) fn lower_block<'ctx, 'hir>(
@@ -56,66 +56,70 @@ pub(super) fn lower<'ctx, 'hir>(
             i.else_if.as_deref(),
         ),
 
-        HirStmtKind::While(w) => lower_while(cg, &w.condition, &w.body),
-        HirStmtKind::DoWhile(dw) => lower_do_while(cg, &dw.body, &dw.condition),
+        HirStmtKind::While(w) => super::loops::while_stmt(cg, w),
+        HirStmtKind::DoWhile(dw) => super::loops::do_while(cg, dw),
 
         HirStmtKind::Break => lower_break(cg),
         HirStmtKind::Continue => lower_continue(cg),
 
         HirStmtKind::Block(b) => lower_block(cg, b),
 
-        HirStmtKind::ForLoop(fl) => lower_for_loop(
-            cg,
-            fl.init.as_deref(),
-            fl.condition.as_ref(),
-            fl.update.as_ref(),
-            &fl.body,
-        ),
+        HirStmtKind::ForLoop(fl) => super::loops::for_loop(cg, fl),
 
-        HirStmtKind::ForOf(axle_hir::HirForOfStmt{ pattern, body, .. })
-        | HirStmtKind::ForIn(axle_hir::HirForInStmt{ pattern, body, .. }) => {
-            // MVP: walk the body once, binding the iteration
-            // pattern(s) to zeroed allocas so any `Local(id)`
-            // reference inside the body resolves. Real iteration
-            // lowering (counted / iterator protocol) lands when
-            // runtime iterators are wired — the test matrix that
-            // exercises real iteration coverage is
-            // `crates/axle_cli/tests/hir_ab.rs`.
+        HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+            pattern,
+            iterable,
+            body,
+        }) => {
+            // Intercept `for x of (lo..hi)` so the body iterates
+            // over the range instead of running once with a zeroed
+            // induction slot.
+            if let axle_hir::HirType::Range(elem_ty) = &iterable.ty {
+                return super::loops::for_of_range(cg, pattern, iterable, elem_ty, body);
+            }
+            // Fallback: degenerate walk for non-range iterables
+            // (iterator protocol lowering lives in a follow-up).
+            bind_for_pattern(cg, pattern)?;
+            lower_degenerate_loop(cg, body)
+        }
+        HirStmtKind::ForIn(axle_hir::HirForInStmt {
+            pattern,
+            iterable,
+            body,
+        }) => {
+            if let axle_hir::HirType::Range(elem_ty) = &iterable.ty {
+                return super::loops::for_of_range(cg, pattern, iterable, elem_ty, body);
+            }
             bind_for_pattern(cg, pattern)?;
             lower_degenerate_loop(cg, body)
         }
 
-        HirStmtKind::Switch(axle_hir::HirSwitchStmt{ value, cases, default }) => {
-            lower_switch(cg, value, cases, default.as_ref())
-        }
+        HirStmtKind::Switch(axle_hir::HirSwitchStmt {
+            value,
+            cases,
+            default,
+        }) => lower_switch(cg, value, cases, default.as_ref()),
 
-        HirStmtKind::Throw(e) => super::misc::throw_stmt(cg, e),
+        HirStmtKind::Throw(e) => super::exceptions::throw_stmt(cg, e),
         HirStmtKind::Free(e) => super::misc::free_stmt(cg, e),
 
-        // Audit V4 §4.1 / §18 Phase H.2 — statements that have no
-        // runtime implementation yet now fail loudly with
-        // `CodegenError::Unsupported` instead of silently walking
-        // their bodies and returning Ok. A `try { … } catch { … }`
-        // used to "compile" and produce a binary that never caught
-        // anything; a `defer free(ptr)` ran eagerly instead of at
-        // scope exit. Both classes of bug are now surface-level
-        // diagnostics at codegen time.
-        //
-        // TryResources keeps the walk-body fallback because
-        // `tests/samples/compile_pass/control_flow/try_resources.axle`
-        // still relies on it; moving that sample is a separate commit.
+        // Statements whose runtime implementation is pending fail
+        // loudly with `CodegenError::Unsupported` — silently walking
+        // their bodies would produce binaries that appear to
+        // "compile" but don't honour the source semantics (a
+        // `try { … } catch { … }` that never catches, a
+        // `defer free(ptr)` that runs eagerly).
         HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { try_block, catches }) => {
-            super::misc::try_catch_stmt(cg, try_block, catches)
+            super::exceptions::try_catch_stmt(cg, try_block, catches)
         }
-        HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt{ body, .. }) => lower_block(cg, body),
+        HirStmtKind::TryResources(_) => Err(unsupported(msg::UNSUPPORTED_TRY_RESOURCES)),
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, body }) => {
-            super::misc::synchronized_stmt(cg, lock.as_ref(), body)
+            super::synchronized::synchronized_stmt(cg, lock.as_ref(), body)
         }
         HirStmtKind::Defer(inner) => {
             // Push onto the current function's defer frame. Flushed
-            // in LIFO order by `lower_return` / `emit_body` fallback
-            // (audit V4 §18 Phase H.1).
-            if let Some(frame) = cg.defer_stack.last_mut() {
+            // in LIFO order by `lower_return` / `emit_body` fallback.
+            if let Some(frame) = cg.state.defer_stack.last_mut() {
                 frame.push((**inner).clone());
             }
             // Statement itself emits no IR — the body is deferred.
@@ -124,62 +128,18 @@ pub(super) fn lower<'ctx, 'hir>(
         HirStmtKind::SuperCall(axle_hir::HirSuperCall { args }) => {
             super::misc::super_call(cg, args)
         }
-        HirStmtKind::Unset(_) => Err(CodegenError::Unsupported {
-            feature: "unset statement (no defined runtime semantics)".into(),
-        }),
-        HirStmtKind::NestedItem(_) => Err(CodegenError::Unsupported {
-            feature: "nested declarations (fn-in-fn / class-in-fn)".into(),
-        }),
-        HirStmtKind::Error => Err(CodegenError::Internal {
-            message: "HirStmtKind::Error reached codegen — sema should have stopped compilation"
-                .into(),
-        }),
+        HirStmtKind::Unset(_) => Err(unsupported(msg::UNSUPPORTED_UNSET)),
+        HirStmtKind::NestedItem(item) => match item {
+            // Nested functions are lifted to the top of
+            // `HirProgram.functions` during HIR construction — the
+            // body is emitted independently by the normal top-level
+            // function walk, so the nest-point marker is a no-op
+            // for codegen purposes.
+            axle_hir::NestedItemRef::Function(_) => Ok(()),
+            axle_hir::NestedItemRef::Type(_) => Err(unsupported(msg::UNSUPPORTED_NESTED_TYPE)),
+        },
+        HirStmtKind::Error => Err(internal_err(msg::HIR_STMT_ERROR_REACHED_CODEGEN)),
     }
-}
-
-fn lower_for_loop<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    init: Option<&HirStmt>,
-    condition: Option<&HirExpr>,
-    update: Option<&HirExpr>,
-    body: &HirBlock,
-) -> Result<(), CodegenError> {
-    if let Some(i) = init {
-        lower(cg, i)?;
-    }
-    let function = current_function(cg)?;
-    let header_bb = cg.context.append_basic_block(function, labels::LL_FOR_HEADER);
-    let body_bb = cg.context.append_basic_block(function, labels::LL_FOR_BODY);
-    let update_bb = cg.context.append_basic_block(function, labels::LL_FOR_UPDATE);
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_FOR_EXIT);
-
-    cg.builder.build_unconditional_branch(header_bb)?;
-
-    cg.builder.position_at_end(header_bb);
-    let cond = match condition {
-        Some(c) => expr::lower(cg, c)?.into_int_value(),
-        None => cg.context.bool_type().const_int(1, false),
-    };
-    cg.builder.build_conditional_branch(cond, body_bb, exit_bb)?;
-
-    cg.builder.position_at_end(body_bb);
-    cg.loop_stack.push(LoopContext {
-        continue_block: update_bb,
-        break_block: exit_bb,
-    });
-    lower_block(cg, body)?;
-    cg.loop_stack.pop();
-    if !cg.current_block_is_terminated() {
-        cg.builder.build_unconditional_branch(update_bb)?;
-    }
-
-    cg.builder.position_at_end(update_bb);
-    if let Some(u) = update {
-        let _ = expr::lower(cg, u)?;
-    }
-    cg.builder.build_unconditional_branch(header_bb)?;
-    cg.builder.position_at_end(exit_bb);
-    Ok(())
 }
 
 /// Allocate a zeroed i64 slot for each binding in an
@@ -198,12 +158,12 @@ fn bind_for_pattern<'ctx, 'hir>(
     };
     let elem_ty = cg.context.i64_type();
     for id in ids {
-        if cg.locals.contains_key(&id) {
+        if cg.state.locals.contains_key(&id) {
             continue;
         }
-        let alloca = cg.builder.build_alloca(elem_ty, labels::LL_FOR_BIND)?;
+        let alloca = cg.build_entry_alloca(elem_ty.into(), labels::LL_FOR_BIND)?;
         cg.builder.build_store(alloca, elem_ty.const_zero())?;
-        cg.locals.insert(id, alloca);
+        cg.state.locals.insert(id, alloca);
     }
     Ok(())
 }
@@ -212,17 +172,21 @@ fn lower_degenerate_loop<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
     body: &HirBlock,
 ) -> Result<(), CodegenError> {
-    let function = current_function(cg)?;
-    let body_bb = cg.context.append_basic_block(function, labels::LL_LOOP_BODY);
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_LOOP_EXIT);
+    let function = cg.current_function()?;
+    let body_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_LOOP_BODY);
+    let exit_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_LOOP_EXIT);
     cg.builder.build_unconditional_branch(body_bb)?;
     cg.builder.position_at_end(body_bb);
-    cg.loop_stack.push(LoopContext {
+    cg.state.loop_stack.push(LoopContext {
         continue_block: exit_bb,
         break_block: exit_bb,
     });
     lower_block(cg, body)?;
-    cg.loop_stack.pop();
+    cg.state.loop_stack.pop();
     if !cg.current_block_is_terminated() {
         cg.builder.build_unconditional_branch(exit_bb)?;
     }
@@ -236,11 +200,15 @@ fn lower_switch<'ctx, 'hir>(
     cases: &[axle_hir::HirSwitchCase],
     default: Option<&HirBlock>,
 ) -> Result<(), CodegenError> {
-    let function = current_function(cg)?;
+    let function = cg.current_function()?;
     let v = expr::lower(cg, value)?.into_int_value();
 
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_SWITCH_EXIT);
-    let default_bb = cg.context.append_basic_block(function, labels::LL_SWITCH_DEFAULT);
+    let exit_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_SWITCH_EXIT);
+    let default_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_SWITCH_DEFAULT);
 
     let mut case_blocks = Vec::with_capacity(cases.len());
     let mut case_values = Vec::new();
@@ -283,8 +251,7 @@ fn lower_return<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     // Evaluate the return value (if any) BEFORE flushing defers so
     // any locals referenced by the expression are still live. Defers
-    // then run in LIFO, after which the terminator closes the block
-    // (audit V4 §18 Phase H.1).
+    // then run in LIFO, after which the terminator closes the block.
     let return_value = match value {
         Some(e) => Some(expr::lower(cg, e)?),
         None => None,
@@ -305,22 +272,13 @@ fn lower_variable_decl<'ctx, 'hir>(
     init: Option<&axle_hir::HirExpr>,
 ) -> Result<(), CodegenError> {
     let llvm_ty = cg.type_mapper.map(ty)?;
-    let alloca = cg.builder.build_alloca(llvm_ty, name)?;
+    let alloca = cg.build_entry_alloca(llvm_ty, name)?;
     if let Some(init_expr) = init {
         let v = expr::lower(cg, init_expr)?;
         cg.builder.build_store(alloca, v)?;
     }
-    cg.locals.insert(local_id, alloca);
+    cg.state.locals.insert(local_id, alloca);
     Ok(())
-}
-
-fn current_function<'ctx, 'hir>(cg: &HirCodegen<'ctx, 'hir>) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
-    cg.builder
-        .get_insert_block()
-        .and_then(|b| b.get_parent())
-        .ok_or_else(|| CodegenError::Internal {
-            message: "no enclosing function".into(),
-        })
 }
 
 fn lower_if<'ctx, 'hir>(
@@ -330,14 +288,15 @@ fn lower_if<'ctx, 'hir>(
     else_block: Option<&HirBlock>,
     else_if: Option<&HirStmt>,
 ) -> Result<(), CodegenError> {
-    let function = current_function(cg)?;
+    let function = cg.current_function()?;
     let cond = expr::lower(cg, condition)?.into_int_value();
 
     let then_bb = cg.context.append_basic_block(function, labels::LL_IF_THEN);
     let else_bb = cg.context.append_basic_block(function, labels::LL_IF_ELSE);
     let merge_bb = cg.context.append_basic_block(function, labels::LL_IF_MERGE);
 
-    cg.builder.build_conditional_branch(cond, then_bb, else_bb)?;
+    cg.builder
+        .build_conditional_branch(cond, then_bb, else_bb)?;
 
     // then
     cg.builder.position_at_end(then_bb);
@@ -362,135 +321,45 @@ fn lower_if<'ctx, 'hir>(
     // the merge, and if it stays empty LLVM verify will catch an
     // unterminated block. We insert an unreachable if needed.
     cg.builder.position_at_end(merge_bb);
-    // If both branches terminated, merge is unreachable — drop it.
-    if then_is_dead(cg, then_bb, else_bb, merge_bb) {
-        // Both predecessors terminated with return/branch elsewhere;
-        // we still need merge terminated so the function verifies.
+    // Query the block directly: if `merge_bb` has no incoming uses
+    // after the two branches were lowered, nothing jumps to it, so
+    // terminate it with `unreachable` to keep verify happy.
+    if merge_bb.get_first_use().is_none() {
         cg.builder.build_unreachable()?;
     }
     Ok(())
 }
 
-fn then_is_dead<'ctx, 'hir>(
-    _cg: &HirCodegen<'ctx, 'hir>,
-    then_bb: inkwell::basic_block::BasicBlock<'ctx>,
-    else_bb: inkwell::basic_block::BasicBlock<'ctx>,
-    merge_bb: inkwell::basic_block::BasicBlock<'ctx>,
-) -> bool {
-    // If the merge block has no predecessors, nothing branches to
-    // it — it will never execute. Conservative check: was neither
-    // `then_bb` nor `else_bb` branched to `merge_bb` (i.e. both
-    // terminated with something else — a return, break, continue)?
-    let then_term = then_bb.get_terminator();
-    let else_term = else_bb.get_terminator();
-    // `merge_bb` is unreachable when both predecessors terminated
-    // without an unconditional branch INTO merge.
-    let branches_to_merge = |t: Option<inkwell::values::InstructionValue<'ctx>>| {
-        t.map(|ti| {
-            for i in 0..ti.get_num_operands() {
-                if let Some(op) = ti.get_operand(i) {
-                    if let Some(bb) = op.right() {
-                        if bb == merge_bb {
-                            return true;
-                        }
-                    }
-                }
-            }
-            false
-        })
-        .unwrap_or(false)
-    };
-    !(branches_to_merge(then_term) || branches_to_merge(else_term))
-}
-
-fn lower_while<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    condition: &HirExpr,
-    body: &HirBlock,
-) -> Result<(), CodegenError> {
-    let function = current_function(cg)?;
-    let header_bb = cg.context.append_basic_block(function, labels::LL_WHILE_HEADER);
-    let body_bb = cg.context.append_basic_block(function, labels::LL_WHILE_BODY);
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_WHILE_EXIT);
-
-    // Jump from the current block into the header.
-    cg.builder.build_unconditional_branch(header_bb)?;
-
-    // Header: evaluate cond, branch to body or exit.
-    cg.builder.position_at_end(header_bb);
-    let cond = expr::lower(cg, condition)?.into_int_value();
-    cg.builder.build_conditional_branch(cond, body_bb, exit_bb)?;
-
-    // Body — push loop context so break/continue resolve.
-    cg.builder.position_at_end(body_bb);
-    cg.loop_stack.push(LoopContext {
-        continue_block: header_bb,
-        break_block: exit_bb,
-    });
-    lower_block(cg, body)?;
-    cg.loop_stack.pop();
-    if !cg.current_block_is_terminated() {
-        cg.builder.build_unconditional_branch(header_bb)?;
-    }
-
-    cg.builder.position_at_end(exit_bb);
-    Ok(())
-}
-
-fn lower_do_while<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    body: &HirBlock,
-    condition: &HirExpr,
-) -> Result<(), CodegenError> {
-    let function = current_function(cg)?;
-    let body_bb = cg.context.append_basic_block(function, labels::LL_DO_BODY);
-    let cond_bb = cg.context.append_basic_block(function, labels::LL_DO_COND);
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_DO_EXIT);
-
-    cg.builder.build_unconditional_branch(body_bb)?;
-
-    cg.builder.position_at_end(body_bb);
-    cg.loop_stack.push(LoopContext {
-        continue_block: cond_bb,
-        break_block: exit_bb,
-    });
-    lower_block(cg, body)?;
-    cg.loop_stack.pop();
-    if !cg.current_block_is_terminated() {
-        cg.builder.build_unconditional_branch(cond_bb)?;
-    }
-
-    cg.builder.position_at_end(cond_bb);
-    let cond = expr::lower(cg, condition)?.into_int_value();
-    cg.builder.build_conditional_branch(cond, body_bb, exit_bb)?;
-
-    cg.builder.position_at_end(exit_bb);
-    Ok(())
-}
-
 fn lower_break(cg: &mut HirCodegen) -> Result<(), CodegenError> {
-    let target = cg.loop_stack.last().copied().ok_or_else(|| CodegenError::Internal {
-        message: "break outside loop".into(),
-    })?;
+    let target = cg
+        .state
+        .loop_stack
+        .last()
+        .copied()
+        .ok_or_else(|| internal_err("break outside loop"))?;
     cg.builder.build_unconditional_branch(target.break_block)?;
     Ok(())
 }
 
 fn lower_continue<'ctx, 'hir>(cg: &mut HirCodegen<'ctx, 'hir>) -> Result<(), CodegenError> {
-    let target = cg.loop_stack.last().copied().ok_or_else(|| CodegenError::Internal {
-        message: "continue outside loop".into(),
-    })?;
-    cg.builder.build_unconditional_branch(target.continue_block)?;
+    let target = cg
+        .state
+        .loop_stack
+        .last()
+        .copied()
+        .ok_or_else(|| internal_err("continue outside loop"))?;
+    cg.builder
+        .build_unconditional_branch(target.continue_block)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::compile_hir_to_module;
-    use axle_common::Span;
+    use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+        HirType,
     };
     use inkwell::context::Context;
 
@@ -521,6 +390,7 @@ mod tests {
 
     fn mk(name: &str, ret: HirType, stmts: Vec<HirStmt>) -> HirFunction {
         HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: axle_hir::FunctionId::new(0),
             name: name.into(),
             params: vec![],

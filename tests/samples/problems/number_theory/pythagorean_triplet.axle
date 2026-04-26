@@ -1,0 +1,14 @@
+// Project Euler Problem 9
+// Pythagorean triplet (a < b < c) such that a + b + c = 1000. Print abc.
+
+fn main() : void {
+    for (a of 1..334) {
+        for (b of (a + 1)..500) {
+            let c : i32 = 1000 - a - b;
+            if (c > b && a * a + b * b == c * c) {
+                println(a * b * c);
+                return;
+            }
+        }
+    }
+}

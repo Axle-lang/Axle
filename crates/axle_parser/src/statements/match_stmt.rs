@@ -2,8 +2,8 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Token;
 use axle_ast::{Statement, StatementKind};
+use axle_lexer::Token;
 
 impl Parser {
     pub(super) fn parse_match(&mut self) -> Result<Statement, ParseError> {
@@ -31,5 +31,4 @@ impl Parser {
         );
         Ok(self.make_stmt(StatementKind::Expression(match_expr), span))
     }
-
 }

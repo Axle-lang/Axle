@@ -7,14 +7,22 @@ use axle_ast::*;
 
 #[test]
 fn test_expr_int_literal() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
     assert!(matches!(expr.kind, ExpressionKind::IntLiteral(42)));
     assert_eq!(expr.resolved_type, None);
 }
 
 #[test]
 fn test_expr_float_literal() {
-    let expr = Expression::new(ExpressionKind::FloatLiteral(3.14), Span::new(0, 4), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::FloatLiteral(3.14),
+        Span::new(0, 4),
+        NodeId::new(0),
+    );
     assert!(matches!(expr.kind, ExpressionKind::FloatLiteral(_)));
 }
 
@@ -30,7 +38,11 @@ fn test_expr_string_literal() {
 
 #[test]
 fn test_expr_bool_literal() {
-    let expr = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::BoolLiteral(true),
+        Span::new(0, 4),
+        NodeId::new(0),
+    );
     assert!(matches!(expr.kind, ExpressionKind::BoolLiteral(true)));
 }
 
@@ -42,14 +54,26 @@ fn test_expr_null_literal() {
 
 #[test]
 fn test_expr_identifier() {
-    let expr = Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::Identifier("x".to_string()),
+        Span::new(0, 1),
+        NodeId::new(0),
+    );
     assert!(matches!(expr.kind, ExpressionKind::Identifier(ref s) if s == "x"));
 }
 
 #[test]
 fn test_expr_binary_add() {
-    let left = Expression::new(ExpressionKind::IntLiteral(1), Span::new(0, 1), NodeId::new(0));
-    let right = Expression::new(ExpressionKind::IntLiteral(2), Span::new(4, 5), NodeId::new(0));
+    let left = Expression::new(
+        ExpressionKind::IntLiteral(1),
+        Span::new(0, 1),
+        NodeId::new(0),
+    );
+    let right = Expression::new(
+        ExpressionKind::IntLiteral(2),
+        Span::new(4, 5),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::Binary {
             left: Box::new(left),
@@ -70,7 +94,11 @@ fn test_expr_binary_add() {
 
 #[test]
 fn test_expr_unary_negate() {
-    let operand = Expression::new(ExpressionKind::IntLiteral(5), Span::new(1, 2), NodeId::new(0));
+    let operand = Expression::new(
+        ExpressionKind::IntLiteral(5),
+        Span::new(1, 2),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::Unary {
             op: UnaryOp::Negate,
@@ -137,7 +165,11 @@ fn test_expr_index_access() {
         Span::new(0, 3),
         NodeId::new(0),
     );
-    let index = Expression::new(ExpressionKind::IntLiteral(0), Span::new(4, 5), NodeId::new(0));
+    let index = Expression::new(
+        ExpressionKind::IntLiteral(0),
+        Span::new(4, 5),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::IndexAccess {
             object: Box::new(object),
@@ -156,7 +188,11 @@ fn test_expr_function_call() {
         Span::new(0, 3),
         NodeId::new(0),
     );
-    let arg = Expression::new(ExpressionKind::IntLiteral(42), Span::new(4, 6), NodeId::new(0));
+    let arg = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(4, 6),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::FunctionCall {
             callee: Box::new(callee),
@@ -205,7 +241,11 @@ fn test_expr_new() {
 
 #[test]
 fn test_expr_malloc() {
-    let count = Expression::new(ExpressionKind::IntLiteral(10), Span::new(8, 10), NodeId::new(0));
+    let count = Expression::new(
+        ExpressionKind::IntLiteral(10),
+        Span::new(8, 10),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::Malloc {
             target_type: AxleType::I32,
@@ -224,14 +264,22 @@ fn test_expr_spawn() {
         Span::new(6, 9),
         NodeId::new(0),
     );
-    let expr = Expression::new(ExpressionKind::Spawn(Box::new(inner)), Span::new(0, 9), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::Spawn(Box::new(inner)),
+        Span::new(0, 9),
+        NodeId::new(0),
+    );
     assert!(matches!(expr.kind, ExpressionKind::Spawn(_)));
 }
 
 #[test]
 fn test_expr_async_block() {
     let block = Block::empty(Span::new(0, 2));
-    let expr = Expression::new(ExpressionKind::AsyncBlock(block), Span::new(0, 2), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::AsyncBlock(block),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
     assert!(matches!(expr.kind, ExpressionKind::AsyncBlock(_)));
 }
 
@@ -239,7 +287,11 @@ fn test_expr_async_block() {
 fn test_expr_struct_init() {
     let field = FieldInit {
         name: "x".to_string(),
-        value: Expression::new(ExpressionKind::IntLiteral(42), Span::new(12, 14), NodeId::new(0)),
+        value: Expression::new(
+            ExpressionKind::IntLiteral(42),
+            Span::new(12, 14),
+            NodeId::new(0),
+        ),
         span: Span::new(8, 14),
     };
     let expr = Expression::new(
@@ -255,8 +307,16 @@ fn test_expr_struct_init() {
 
 #[test]
 fn test_expr_array_init() {
-    let elem1 = Expression::new(ExpressionKind::IntLiteral(1), Span::new(1, 2), NodeId::new(0));
-    let elem2 = Expression::new(ExpressionKind::IntLiteral(2), Span::new(4, 5), NodeId::new(0));
+    let elem1 = Expression::new(
+        ExpressionKind::IntLiteral(1),
+        Span::new(1, 2),
+        NodeId::new(0),
+    );
+    let elem2 = Expression::new(
+        ExpressionKind::IntLiteral(2),
+        Span::new(4, 5),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::ArrayInit(vec![elem1, elem2]),
         Span::new(0, 6),
@@ -267,7 +327,11 @@ fn test_expr_array_init() {
 
 #[test]
 fn test_expr_tuple_init() {
-    let elem1 = Expression::new(ExpressionKind::IntLiteral(1), Span::new(1, 2), NodeId::new(0));
+    let elem1 = Expression::new(
+        ExpressionKind::IntLiteral(1),
+        Span::new(1, 2),
+        NodeId::new(0),
+    );
     let elem2 = Expression::new(
         ExpressionKind::StringLiteral("hello".to_string()),
         Span::new(4, 11),
@@ -283,7 +347,11 @@ fn test_expr_tuple_init() {
 
 #[test]
 fn test_expr_address_of() {
-    let operand = Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(1, 2), NodeId::new(0));
+    let operand = Expression::new(
+        ExpressionKind::Identifier("x".to_string()),
+        Span::new(1, 2),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::AddressOf(Box::new(operand)),
         Span::new(0, 2),
@@ -309,7 +377,11 @@ fn test_expr_dereference() {
 
 #[test]
 fn test_expr_cast() {
-    let expr_inner = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
+    let expr_inner = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::Cast {
             expr: Box::new(expr_inner),
@@ -323,7 +395,11 @@ fn test_expr_cast() {
 
 #[test]
 fn test_expr_type_check() {
-    let expr_inner = Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1), NodeId::new(0));
+    let expr_inner = Expression::new(
+        ExpressionKind::Identifier("x".to_string()),
+        Span::new(0, 1),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::TypeCheck {
             expr: Box::new(expr_inner),
@@ -337,9 +413,21 @@ fn test_expr_type_check() {
 
 #[test]
 fn test_expr_ternary() {
-    let cond = Expression::new(ExpressionKind::BoolLiteral(true), Span::new(0, 4), NodeId::new(0));
-    let then_expr = Expression::new(ExpressionKind::IntLiteral(1), Span::new(7, 8), NodeId::new(0));
-    let else_expr = Expression::new(ExpressionKind::IntLiteral(2), Span::new(11, 12), NodeId::new(0));
+    let cond = Expression::new(
+        ExpressionKind::BoolLiteral(true),
+        Span::new(0, 4),
+        NodeId::new(0),
+    );
+    let then_expr = Expression::new(
+        ExpressionKind::IntLiteral(1),
+        Span::new(7, 8),
+        NodeId::new(0),
+    );
+    let else_expr = Expression::new(
+        ExpressionKind::IntLiteral(2),
+        Span::new(11, 12),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::Ternary {
             condition: Box::new(cond),
@@ -377,8 +465,16 @@ fn test_expr_lambda_simple() {
 
 #[test]
 fn test_expr_assignment() {
-    let target = Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1), NodeId::new(0));
-    let value = Expression::new(ExpressionKind::IntLiteral(42), Span::new(4, 6), NodeId::new(0));
+    let target = Expression::new(
+        ExpressionKind::Identifier("x".to_string()),
+        Span::new(0, 1),
+        NodeId::new(0),
+    );
+    let value = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(4, 6),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::Assignment {
             target: Box::new(target),
@@ -392,8 +488,16 @@ fn test_expr_assignment() {
 
 #[test]
 fn test_expr_compound_assignment() {
-    let target = Expression::new(ExpressionKind::Identifier("x".to_string()), Span::new(0, 1), NodeId::new(0));
-    let value = Expression::new(ExpressionKind::IntLiteral(5), Span::new(5, 6), NodeId::new(0));
+    let target = Expression::new(
+        ExpressionKind::Identifier("x".to_string()),
+        Span::new(0, 1),
+        NodeId::new(0),
+    );
+    let value = Expression::new(
+        ExpressionKind::IntLiteral(5),
+        Span::new(5, 6),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::CompoundAssignment {
             target: Box::new(target),
@@ -411,7 +515,11 @@ fn test_expr_compound_assignment() {
 
 #[test]
 fn test_expr_post_increment() {
-    let operand = Expression::new(ExpressionKind::Identifier("i".to_string()), Span::new(0, 1), NodeId::new(0));
+    let operand = Expression::new(
+        ExpressionKind::Identifier("i".to_string()),
+        Span::new(0, 1),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::PostIncrement(Box::new(operand)),
         Span::new(0, 3),
@@ -422,7 +530,11 @@ fn test_expr_post_increment() {
 
 #[test]
 fn test_expr_pre_increment() {
-    let operand = Expression::new(ExpressionKind::Identifier("i".to_string()), Span::new(2, 3), NodeId::new(0));
+    let operand = Expression::new(
+        ExpressionKind::Identifier("i".to_string()),
+        Span::new(2, 3),
+        NodeId::new(0),
+    );
     let expr = Expression::new(
         ExpressionKind::PreIncrement(Box::new(operand)),
         Span::new(0, 3),
@@ -475,19 +587,31 @@ fn test_expr_match() {
         NodeId::new(0),
     ));
     let arms = vec![];
-    let expr = Expression::new(ExpressionKind::Match { value, arms }, Span::new(0, 10), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::Match { value, arms },
+        Span::new(0, 10),
+        NodeId::new(0),
+    );
     assert!(matches!(expr.kind, ExpressionKind::Match { .. }));
 }
 
 #[test]
 fn test_expr_resolved_type_none() {
-    let expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
+    let expr = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
     assert!(expr.resolved_type.is_none());
 }
 
 #[test]
 fn test_expr_resolved_type_set() {
-    let mut expr = Expression::new(ExpressionKind::IntLiteral(42), Span::new(0, 2), NodeId::new(0));
+    let mut expr = Expression::new(
+        ExpressionKind::IntLiteral(42),
+        Span::new(0, 2),
+        NodeId::new(0),
+    );
     expr.resolved_type = Some(AxleType::I32);
     assert_eq!(expr.resolved_type, Some(AxleType::I32));
 }

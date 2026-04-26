@@ -7,23 +7,34 @@
 //! scope. `try(resources)` allocates a local per resource, same
 //! idea.
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::expr;
 use super::super::scope::{Symbol, SymbolKind};
 use super::super::types::resolve_type;
 use super::block;
+use crate::error::SemanticError;
 use axle_ast::statement::{Block as AstBlock, CatchClause, ResourceDecl};
 use axle_ast::Expression as AstExpression;
-use axle_common::Span;
-use axle_hir::{HirCatchClause, HirResourceDecl, HirStmt, HirStmtKind};
+use axle_diagnostics::Span;
+use axle_hir::{HirCatchClause, HirResourceDecl, HirStmt, HirStmtKind, HirType};
 
-pub fn throw(ctx: &mut SemaCtx, value: &AstExpression, span: Span) -> HirStmt {
+pub fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
     let v = expr::convert_expression(ctx, value);
+    // `throw` only makes sense for a throwable object — in practice
+    // a `new SomeException(...)` producing `HeapOwned<User>`. Codegen
+    // requires a pointer for the `__axle_throw` runtime stub; reject
+    // non-pointer throws at sema so compilation stops cleanly on the
+    // source line. `Error`-typed operands skip the check since the
+    // inner expression already produced a diagnostic.
+    if !matches!(v.ty, HirType::Error) && !v.ty.is_pointer_like() {
+        let found = ctx.pretty_type(&v.ty);
+        ctx.err(SemanticError::throw_not_throwable(&found, v.span));
+    }
     HirStmt::new(HirStmtKind::Throw(v), span)
 }
 
 pub fn try_catch(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     try_block: &AstBlock,
     catches: &[CatchClause],
     span: Span,
@@ -31,7 +42,7 @@ pub fn try_catch(
     let try_hir = block::convert(ctx, try_block);
     let hir_catches = catches.iter().map(|c| lower_catch(ctx, c)).collect();
     HirStmt::new(
-        HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt{
+        HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt {
             try_block: try_hir,
             catches: hir_catches,
         }),
@@ -40,7 +51,7 @@ pub fn try_catch(
 }
 
 pub fn try_resources(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     resources: &[ResourceDecl],
     body: &AstBlock,
     span: Span,
@@ -58,7 +69,7 @@ pub fn try_resources(
     let body_hir = axle_hir::HirBlock::new(stmts, body.span);
     ctx.scope.pop();
     HirStmt::new(
-        HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt{
+        HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt {
             resources: hir_resources,
             body: body_hir,
         }),
@@ -66,7 +77,7 @@ pub fn try_resources(
     )
 }
 
-fn lower_catch(ctx: &mut SemaCtx, c: &CatchClause) -> HirCatchClause {
+fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
     let exc_ty = resolve_type(ctx, &c.exception_type, c.span);
     let local = ctx.alloc_local_id();
     ctx.scope.push();
@@ -89,7 +100,7 @@ fn lower_catch(ctx: &mut SemaCtx, c: &CatchClause) -> HirCatchClause {
     }
 }
 
-fn lower_resource(ctx: &mut SemaCtx, r: &ResourceDecl) -> HirResourceDecl {
+fn lower_resource(ctx: &mut LowerCtx, r: &ResourceDecl) -> HirResourceDecl {
     let ty = resolve_type(ctx, &r.resource_type, r.span);
     let init = expr::convert_expression(ctx, &r.initializer);
     let local = ctx.alloc_local_id();
@@ -98,7 +109,7 @@ fn lower_resource(ctx: &mut SemaCtx, r: &ResourceDecl) -> HirResourceDecl {
         Symbol {
             kind: SymbolKind::Local(local),
             ty: ty.clone(),
-        mutability: axle_ast::Mutability::Mutable,
+            mutability: axle_ast::Mutability::Mutable,
         },
     );
     HirResourceDecl {
@@ -123,15 +134,33 @@ mod tests {
 
     #[test]
     fn throw_wraps_expression() {
-        let mut ctx = SemaCtx::new();
+        // `throw 1` still builds a HIR node — we don't stop compilation
+        // — but sema records a type-mismatch diagnostic (see
+        // `throw_primitive_emits_diagnostic`).
+        let mut ctx = LowerCtx::new();
         let v = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let s = throw(&mut ctx, &v, sp());
         assert!(matches!(s.kind, HirStmtKind::Throw(_)));
     }
 
+    /// A non-pointer-like throw operand must produce a sema
+    /// diagnostic rather than crashing codegen.
+    #[test]
+    fn throw_primitive_emits_diagnostic() {
+        let mut ctx = LowerCtx::new();
+        let v = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
+        let _ = throw(&mut ctx, &v, sp());
+        assert_eq!(ctx.errors.len(), 1);
+        assert!(
+            ctx.errors[0].message.contains("throwable"),
+            "expected throwable-object error, got: {}",
+            ctx.errors[0].message
+        );
+    }
+
     #[test]
     fn try_catch_binds_exception_in_catch_body_only() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let catch = CatchClause {
             exception_type: AxleType::Named {
                 name: "Error".into(),
@@ -142,7 +171,7 @@ mod tests {
             span: sp(),
         };
         let s = try_catch(&mut ctx, &AstBlock::empty(sp()), &[catch], sp());
-        let HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt{ catches, .. }) = s.kind else {
+        let HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt { catches, .. }) = s.kind else {
             panic!();
         };
         assert_eq!(catches.len(), 1);
@@ -153,7 +182,7 @@ mod tests {
 
     #[test]
     fn try_resources_keeps_bindings_visible_in_body() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let r = ResourceDecl {
             name: "f".into(),
             resource_type: AxleType::I32,
@@ -161,7 +190,8 @@ mod tests {
             span: sp(),
         };
         let s = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), sp());
-        let HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt{ resources, .. }) = s.kind else {
+        let HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt { resources, .. }) = s.kind
+        else {
             panic!();
         };
         assert_eq!(resources.len(), 1);

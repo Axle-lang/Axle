@@ -1,0 +1,18 @@
+// Project Euler Problem 2
+// Sum of the even-valued Fibonacci terms whose values do not
+// exceed four million.
+
+fn main() : void {
+    let a : i64 = 1;
+    let b : i64 = 2;
+    let total : i64 = 0;
+    while (b <= 4000000) {
+        if (b % 2 == 0) {
+            total = total + b;
+        }
+        let next : i64 = a + b;
+        a = b;
+        b = next;
+    }
+    println(total);
+}

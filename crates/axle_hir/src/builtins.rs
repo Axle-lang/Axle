@@ -1,9 +1,9 @@
-//! Single source of truth for builtin names (audit D-03).
+//! Single source of truth for builtin names.
 //! Index in `BUILTIN_NAMES` == numeric value of `BuiltinId`.
 //! Append-only: reordering or removing breaks serialised HIR.
 
-use axle_common::abi::fn_name;
 use crate::BuiltinId;
+use axle_common::abi::fn_name;
 
 pub const BUILTIN_NAMES: &[&str] = &[
     fn_name::PRINT,
@@ -14,7 +14,10 @@ pub const BUILTIN_NAMES: &[&str] = &[
 ];
 
 pub fn id_for(name: &str) -> Option<BuiltinId> {
-    BUILTIN_NAMES.iter().position(|n| *n == name).map(|i| BuiltinId::new(i as u32))
+    BUILTIN_NAMES
+        .iter()
+        .position(|n| *n == name)
+        .map(|i| BuiltinId::new(i as u32))
 }
 
 pub fn name_for(id: BuiltinId) -> Option<&'static str> {

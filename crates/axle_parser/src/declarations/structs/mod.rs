@@ -21,8 +21,8 @@ mod type_alias;
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Token;
-use axle_ast::{Mutability, Visibility};
+use axle_ast::{DeclarationKind, Mutability, Visibility};
+use axle_lexer::Token;
 
 impl Parser {
     /// Parse visibility + mutability + `volatile`/`final` modifiers on
@@ -62,12 +62,35 @@ impl Parser {
         Ok(())
     }
 
-    /// Parse `implements` list — returns plain identifier strings.
-    pub(crate) fn parse_implements_list(&mut self) -> Result<Vec<String>, ParseError> {
+    /// Try to parse a method-shaped member (any of: `native fn`, `fn`,
+    /// `async [native] fn`, type-first `Type name(...)`, or
+    /// `async Type name(...)`). Returns `None` when the next tokens look
+    /// like a field — the caller is then responsible for parsing the
+    /// field. Errors if `async` was consumed but no method shape follows.
+    pub(crate) fn try_parse_method(&mut self) -> Result<Option<DeclarationKind>, ParseError> {
+        if self.check(&Token::Native) || self.check(&Token::Fn) {
+            return Ok(Some(self.parse_fn_function_decl(false)?));
+        }
+        let is_async = self.match_token(&Token::Async);
+        if self.check(&Token::Native) || self.check(&Token::Fn) {
+            return Ok(Some(self.parse_fn_function_decl(is_async)?));
+        }
+        if self.is_function_declaration() {
+            return Ok(Some(self.parse_function_decl(is_async)?));
+        }
+        self.deny_async(is_async, "field")?;
+        Ok(None)
+    }
+
+    /// Parse `implements A, B, …` with each element produced by `parse_one`.
+    fn parse_implements_list_with<T>(
+        &mut self,
+        mut parse_one: impl FnMut(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<Vec<T>, ParseError> {
         let mut list = vec![];
         if self.match_token(&Token::Implements) {
             loop {
-                list.push(self.expect_identifier()?);
+                list.push(parse_one(self)?);
                 if !self.match_token(&Token::Comma) {
                     break;
                 }
@@ -76,19 +99,15 @@ impl Parser {
         Ok(list)
     }
 
+    /// Parse `implements` list — returns plain identifier strings.
+    pub(crate) fn parse_implements_list(&mut self) -> Result<Vec<String>, ParseError> {
+        self.parse_implements_list_with(|p| p.expect_identifier())
+    }
+
     /// Parse `implements` list — returns AxleType (for ClassDecl).
     pub(crate) fn parse_implements_list_as_types(
         &mut self,
     ) -> Result<Vec<axle_ast::AxleType>, ParseError> {
-        let mut list = vec![];
-        if self.match_token(&Token::Implements) {
-            loop {
-                list.push(self.parse_type()?);
-                if !self.match_token(&Token::Comma) {
-                    break;
-                }
-            }
-        }
-        Ok(list)
+        self.parse_implements_list_with(|p| p.parse_type())
     }
 }

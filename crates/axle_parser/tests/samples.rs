@@ -46,7 +46,7 @@ fn collect_samples() -> Vec<(String, PathBuf)> {
 
 #[test]
 fn test_parser_all_samples() {
-    use axle_ast::tokenize;
+    use axle_lexer::tokenize;
     use axle_parser::Parser;
 
     let samples = collect_samples();

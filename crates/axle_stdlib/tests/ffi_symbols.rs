@@ -1,27 +1,17 @@
-//! Audit `AXLE_STDLIB_REFONTE.md` §annexe B item 5 — the stdlib
-//! must export at least 50 `__axle_stdlib_*` FFI symbols. The
-//! original diagnostic C1 was that the runtime had ≈ 6 plumbed
-//! symbols (print, println, exit, sleep, now, __string_concat).
-//! After the refonte the target is ≥ 50, with the current inventory
-//! sitting at 79 (system=3, io=23, net=18, concurrent=35).
+//! The stdlib must export at least 50 `__axle_stdlib_*` FFI symbols.
+//! Current inventory: 79 (system=3, io=23, net=18, concurrent=35).
 //!
 //! This test parses `native/*.rs` with `syn` and counts
 //! `#[axle_native]` annotations. The coupling to actual export
-//! symbols is guaranteed by two separate mechanisms already under
-//! test:
+//! symbols is guaranteed by two mechanisms:
 //!
 //! - The `#[axle_native]` proc-macro expands to a
 //!   `#[no_mangle] pub extern "C"` shim whose name is the mangled
 //!   `__axle_stdlib_*` form (verified by
 //!   `axle_stdlib_macros/tests/expansion.rs`).
-//! - `build.rs` asserts every `native fn` in the `.axle` sibling has
-//!   a matching Rust `#[axle_native]` export with the right mangled
-//!   name, and fails the build otherwise (§5.5).
-//!
-//! Together these guarantee "counted `#[axle_native]` == exported
-//! `__axle_stdlib_*` symbols". If either mechanism ever breaks the
-//! equivalence the build fails before this test runs, so the count
-//! here is trustworthy.
+//! - `build.rs` asserts every `native fn` in the `.axle` sibling
+//!   has a matching Rust `#[axle_native]` export with the right
+//!   mangled name, and fails the build otherwise.
 
 use std::fs;
 use std::path::PathBuf;
@@ -67,13 +57,13 @@ fn stdlib_exports_at_least_fifty_ffi_symbols() {
     let exports = collect_axle_native_exports();
     assert!(
         exports.len() >= MIN_EXPECTED,
-        "audit §annexe B item 5: expected ≥ {} `#[axle_native]` exports, got {}",
+        "expected ≥ {} `#[axle_native]` exports, got {}",
         MIN_EXPECTED,
         exports.len(),
     );
 }
 
-/// Audit §5.6 — the generated `stdlib.bc` must declare every Rust
+/// The generated `stdlib.bc` must declare every Rust
 /// `#[axle_native]` export under its mangled FFI name. Walks the
 /// bitcode emitted by the build pipeline and asserts that every
 /// function name in the resulting module starts with
@@ -119,8 +109,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     let bad: Vec<&String> = fns
         .iter()
         .filter(|n| {
-            !n.starts_with("__axle_stdlib_")
-                && !RUNTIME_EXTERNS.iter().any(|r| *r == n.as_str())
+            !n.starts_with("__axle_stdlib_") && !RUNTIME_EXTERNS.iter().any(|r| *r == n.as_str())
         })
         .collect();
     assert!(
@@ -130,18 +119,17 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     );
 }
 
-/// Audit §6.1 / §6.4 — the embedded `stdlib_meta.bin` must
-/// deserialize with the current schema version and list every
-/// stdlib module that has a compiled `.axle`. Catches a schema
-/// bump without a corresponding metadata rebuild, or a module
-/// disappearing from the build.
+/// The embedded `stdlib_meta.bin` must deserialize with the current
+/// schema version and list every stdlib module that has a compiled
+/// `.axle`. Catches a schema bump without a corresponding metadata
+/// rebuild, or a module disappearing from the build.
 #[test]
 fn stdlib_meta_deserializes_with_current_schema() {
     use axle_hir::stdlib_metadata::{StdlibMetadata, CURRENT_SCHEMA_VERSION};
 
     let bytes = axle_stdlib::STDLIB_METADATA;
-    let meta: StdlibMetadata = bincode::deserialize(bytes)
-        .expect("STDLIB_METADATA must deserialize as StdlibMetadata");
+    let meta: StdlibMetadata =
+        bincode::deserialize(bytes).expect("STDLIB_METADATA must deserialize as StdlibMetadata");
     assert_eq!(meta.schema_version, CURRENT_SCHEMA_VERSION);
     let paths: Vec<&str> = meta.modules.iter().map(|m| m.path.as_str()).collect();
     for required in ["std/system", "std/io", "std/net", "std/concurrent"] {

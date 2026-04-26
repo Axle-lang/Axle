@@ -19,9 +19,9 @@ pub enum Platform {
     Linux,
 }
 
-/// ============================================================================
-/// LLVM Target Triple Strings
-/// ============================================================================
+// ============================================================================
+// LLVM Target Triple Strings
+// ============================================================================
 
 pub const TARGET_TRIPLE_WINDOWS_X86_64: &str = "x86_64-pc-windows-msvc";
 pub const TARGET_TRIPLE_WINDOWS_AARCH64: &str = "aarch64-pc-windows-msvc";
@@ -50,16 +50,15 @@ impl TargetSpec {
             Platform::Linux
         };
 
+        // Unrecognised host architectures fall back to x86_64
+        // silently — callers that need strict handling can inspect
+        // the returned `Arch::X86_64` and compare against the real
+        // triple they wanted.
         let arch = if cfg!(target_arch = "x86_64") {
             Arch::X86_64
         } else if cfg!(target_arch = "aarch64") {
             Arch::Aarch64
         } else {
-            // Warn about unrecognized architecture and fall back to x86_64
-            eprintln!(
-                "warning: host architecture not recognized, defaulting to x86_64. \
-                 Consider adding support for this platform."
-            );
             Arch::X86_64
         };
 

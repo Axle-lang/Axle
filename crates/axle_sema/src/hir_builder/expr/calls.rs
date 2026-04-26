@@ -9,15 +9,18 @@
 //! once the tables exist on `HirProgram`.
 
 use super::super::builtins;
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::convert_expression;
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_common::Span;
-use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId};
+use axle_diagnostics::Span;
+use axle_hir::{
+    FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, MethodId, TypeId,
+};
 
 pub fn function_call(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     callee: &AstExpression,
     args: &[AstExpression],
     span: Span,
@@ -33,16 +36,16 @@ pub fn function_call(
         ExpressionKind::Identifier(name) => {
             if let Some(id) = builtins::lookup(name) {
                 HirCallTarget::Builtin(id)
-            } else if let Some(id) = ctx.functions_by_name.get(name).copied() {
+            } else if let Some(id) = ctx.naming.ids.functions_by_name.get(name).copied() {
                 HirCallTarget::Function(id)
-            } else if let Some(orig) = ctx.imports_by_name.get(name).cloned() {
+            } else if let Some(orig) = ctx.naming.ids.imports_by_name.get(name).cloned() {
                 // `import { println as log }` → calling `log` resolves
                 // to the original `println` builtin. A non-stdlib
                 // import stays opaque — surfaces as
                 // `HirCallTarget::Import` with a placeholder id.
                 if let Some(id) = builtins::lookup(&orig) {
                     HirCallTarget::Builtin(id)
-                } else if let Some(id) = ctx.functions_by_name.get(&orig).copied() {
+                } else if let Some(id) = ctx.naming.ids.functions_by_name.get(&orig).copied() {
                     HirCallTarget::Function(id)
                 } else {
                     HirCallTarget::Import(axle_hir::ImportId::new(0))
@@ -73,13 +76,20 @@ pub fn function_call(
         _ => {}
     }
     let ty = resolve_return_type(ctx, &target);
-    ctx.make_expr(span, ty, HirExprKind::Call(HirCallExpr { target, args: hir_args }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Call(HirCallExpr {
+            target,
+            args: hir_args,
+        }),
+    )
 }
 
 /// Fixed signature table for non-variadic builtins. Variadic ones
 /// (`print`, `println`) are accepted with any arg count/type here.
 fn check_builtin_signature(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     id: axle_hir::BuiltinId,
     args: &[HirExpr],
     span: Span,
@@ -99,17 +109,19 @@ fn check_builtin_signature(
     };
     let (params, variadic) = sig;
     if !variadic && params.len() != args.len() {
-        ctx.err(SemanticError::wrong_argument_count(params.len(), args.len(), span));
+        ctx.err(SemanticError::wrong_argument_count(
+            params.len(),
+            args.len(),
+            span,
+        ));
         return;
     }
     for (arg, pty) in args.iter().zip(params.iter()) {
-        if !hir_types_assignable(&arg.ty, pty) {
-            ctx.err(SemanticError::type_mismatch(
-                format!(
-                    "Builtin '{}' argument type mismatch: expected {:?}, found {:?}",
-                    name, pty, arg.ty
-                ),
-                arg.span,
+        if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
+            let exp = ctx.pretty_type(pty);
+            let got = ctx.pretty_type(&arg.ty);
+            ctx.err(SemanticError::builtin_arg_type_mismatch(
+                name, &exp, &got, arg.span,
             ));
         }
     }
@@ -120,65 +132,27 @@ fn check_builtin_signature(
 /// for each argument whose type doesn't match its parameter slot.
 /// The callee must already be lowered (`ctx.program.functions[fid]`
 /// available). No-op for forward references.
-fn check_call_signature(
-    ctx: &mut SemaCtx,
-    fid: FunctionId,
-    args: &[HirExpr],
-    call_span: Span,
-) {
+fn check_call_signature(ctx: &mut LowerCtx, fid: FunctionId, args: &[HirExpr], call_span: Span) {
     let Some(func) = ctx.program.functions.get(fid.0 as usize) else {
         return;
     };
     let expected = func.params.len();
     let found = args.len();
     if expected != found {
-        ctx.err(SemanticError::wrong_argument_count(expected, found, call_span));
+        ctx.err(SemanticError::wrong_argument_count(
+            expected, found, call_span,
+        ));
         return;
     }
     // Clone the param types so we can release the immutable borrow on
     // `ctx.program` before emitting diagnostics via `ctx.err`.
     let params: Vec<HirType> = func.params.iter().map(|p| p.ty.clone()).collect();
     for (arg, pty) in args.iter().zip(params.iter()) {
-        if !hir_types_assignable(&arg.ty, pty) {
-            ctx.err(SemanticError::type_mismatch(
-                format!(
-                    "Argument type mismatch: expected {:?}, found {:?}",
-                    pty, arg.ty
-                ),
-                arg.span,
-            ));
+        if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
+            let exp = ctx.pretty_type(pty);
+            let got = ctx.pretty_type(&arg.ty);
+            ctx.err(SemanticError::argument_type_mismatch(&exp, &got, arg.span));
         }
-    }
-}
-
-/// Best-effort assignability between HIR types. Accepts exact matches
-/// and the common numeric / null-compatibility patterns; anything
-/// ambiguous (User types, generics, placeholders) is let through to
-/// avoid false positives before codegen.
-fn hir_types_assignable(from: &HirType, to: &HirType) -> bool {
-    if from == to {
-        return true;
-    }
-    match (from, to) {
-        // Ints widen freely at the HIR level — strict width checks
-        // are the codegen's job.
-        (a, b) if a.is_integer() && b.is_integer() => true,
-        (a, b) if a.is_numeric() && b.is_numeric() => true,
-        // Any HeapOwned<T> is assignable to a `ptr`-shaped T slot.
-        (HirType::HeapOwned(a), b) if a.as_ref() == b => true,
-        (a, HirType::HeapOwned(b)) if a == b.as_ref() => true,
-        (HirType::HeapShared(a), b) if a.as_ref() == b => true,
-        (a, HirType::HeapShared(b)) if a == b.as_ref() => true,
-        // User ↔ User compatibility can't be judged without the base
-        // chain — accept optimistically. Inheritance verification
-        // happens when the class hierarchy is resolved downstream.
-        (HirType::User(_), HirType::User(_)) => true,
-        (HirType::HeapOwned(a), HirType::HeapOwned(b)) => hir_types_assignable(a, b),
-        (HirType::HeapShared(a), HirType::HeapShared(b)) => hir_types_assignable(a, b),
-        (HirType::Borrow(a), HirType::Borrow(b)) => hir_types_assignable(a, b),
-        // Placeholder / unknown receivers escape the check.
-        (HirType::Unit, _) | (_, HirType::Unit) => true,
-        _ => false,
     }
 }
 
@@ -190,15 +164,24 @@ fn hir_types_assignable(from: &HirType, to: &HirType) -> bool {
 /// Forward references (calling a function declared later) still
 /// land on `Unit`; sharpening those is a later pass that
 /// precomputes signatures.
-fn resolve_return_type(ctx: &SemaCtx, target: &HirCallTarget) -> HirType {
+fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> HirType {
     match target {
-        HirCallTarget::Function(id) => ctx
-            .program
-            .functions
-            .get(id.0 as usize)
-            .map(|f| f.return_type.clone())
+        // Prefer the pre-registered signature (populated by
+        // `preregister_signatures` between pass 1 and pass 3), then
+        // fall back to the live `program.functions` table for callees
+        // the pre-pass didn't see. Lets forward references resolve to
+        // their real return type instead of the `Unit` placeholder.
+        HirCallTarget::Function(id) => fn_return_type(ctx, *id),
+        // Walk the class's method table to find the backing
+        // `FunctionId`, then reuse `fn_return_type`.
+        HirCallTarget::Method { class, method } => ctx
+            .naming
+            .sigs
+            .method_tables
+            .get(class)
+            .and_then(|table| table.values().find(|entry| entry.method == *method))
+            .map(|entry| fn_return_type(ctx, entry.function))
             .unwrap_or(HirType::Unit),
-        HirCallTarget::Method { method: _, class: _ } => HirType::Unit,
         HirCallTarget::Builtin(_) => HirType::Unit,
         HirCallTarget::Constructor(ty_id) => HirType::User(*ty_id),
         HirCallTarget::Lambda(_) => HirType::Unit,
@@ -206,8 +189,28 @@ fn resolve_return_type(ctx: &SemaCtx, target: &HirCallTarget) -> HirType {
     }
 }
 
+/// Look up a function's declared return type by [`FunctionId`]. Checks
+/// the pre-registered signature table first (populated by
+/// `preregister_signatures`), then falls back to the live
+/// `program.functions` entry. Falls back to `Unit` when both miss —
+/// the caller is expected to have already diagnosed the situation.
+fn fn_return_type(ctx: &LowerCtx, id: FunctionId) -> HirType {
+    ctx.naming
+        .sigs
+        .fn_return_types
+        .get(&id)
+        .cloned()
+        .or_else(|| {
+            ctx.program
+                .functions
+                .get(id.0 as usize)
+                .map(|f| f.return_type.clone())
+        })
+        .unwrap_or(HirType::Unit)
+}
+
 pub fn method_call(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     object: &AstExpression,
     method: &str,
     args: &[AstExpression],
@@ -222,14 +225,13 @@ pub fn method_call(
     // Look up the method on the receiver's concrete class, then
     // walk the `extends` chain if the class didn't declare it
     // locally — so `derived.handle()` calls `Base::handle` when
-    // the derived class inherits without overriding (audit §5.1 +
-    // inherited_method sample).
-    let resolution =
-        super::access::receiver_type_id(&receiver.ty).and_then(|id| resolve_method(ctx, id, method));
+    // the derived class inherits without overriding.
+    let resolution = super::access::receiver_type_id(&receiver.ty)
+        .and_then(|id| resolve_method(ctx, id, method));
     let (class, method_id, fn_id) = match resolution {
         Some(r) => r,
         None => {
-            let recv_ty = format!("{:?}", receiver.ty);
+            let recv_ty = ctx.pretty_type(&receiver.ty);
             ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
             ctx.walk_args_for_errors(args);
             return ctx.make_error(span, HirType::Unit);
@@ -249,10 +251,17 @@ pub fn method_call(
     // Arity + arg-type checks against the method's full signature
     // (params[0] is the implicit `self`, mirrored by `hir_args[0]`).
     check_call_signature(ctx, fn_id, &hir_args, span);
-    ctx.make_expr(span, ty, HirExprKind::Call(HirCallExpr {
-        target: HirCallTarget::Method { class, method: method_id },
-        args: hir_args,
-    }))
+    ctx.make_expr(
+        span,
+        ty,
+        HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Method {
+                class,
+                method: method_id,
+            },
+            args: hir_args,
+        }),
+    )
 }
 
 /// Look up a method on `class`, falling through to its base
@@ -263,11 +272,13 @@ pub fn method_call(
 /// a derived class can be declared before its base and still
 /// resolve its inherited methods.
 fn resolve_method(
-    ctx: &SemaCtx,
+    ctx: &LowerCtx,
     class: TypeId,
     method: &str,
 ) -> Option<(TypeId, MethodId, FunctionId)> {
     if let Some(entry) = ctx
+        .naming
+        .sigs
         .method_tables
         .get(&class)
         .and_then(|m| m.get(method))
@@ -301,14 +312,13 @@ mod tests {
 
     #[test]
     fn function_call_with_two_args_resolves_known_function() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // Pre-register "f" so the callee resolves.
-        ctx.functions_by_name.insert("f".into(), axle_hir::FunctionId::new(0));
-        let callee = Expression::new(
-            ExpressionKind::Identifier("f".into()),
-            sp(),
-            NodeId::new(0),
-        );
+        ctx.naming
+            .ids
+            .functions_by_name
+            .insert("f".into(), axle_hir::FunctionId::new(0));
+        let callee = Expression::new(ExpressionKind::Identifier("f".into()), sp(), NodeId::new(0));
         let e = function_call(&mut ctx, &callee, &[int(1), int(2)], sp());
         let HirExprKind::Call(c) = e.kind else {
             panic!("expected Call node");
@@ -320,20 +330,23 @@ mod tests {
 
     #[test]
     fn function_call_emits_error_for_unknown_function() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let callee = Expression::new(
             ExpressionKind::Identifier("ghost".into()),
             sp(),
             NodeId::new(0),
         );
         let e = function_call(&mut ctx, &callee, &[int(1)], sp());
-        assert!(matches!(e.kind, HirExprKind::Error), "must return error node");
+        assert!(
+            matches!(e.kind, HirExprKind::Error),
+            "must return error node"
+        );
         assert_eq!(ctx.errors.len(), 1, "one error emitted");
     }
 
     #[test]
     fn function_call_emits_error_for_non_identifier_callee() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // An integer literal is not a callable expression.
         let e = function_call(&mut ctx, &int(1), &[], sp());
         assert!(matches!(e.kind, HirExprKind::Error));
@@ -342,7 +355,7 @@ mod tests {
 
     #[test]
     fn method_call_emits_error_when_receiver_has_no_method() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // Receiver is i32 — no method table → error.
         let e = method_call(&mut ctx, &int(1), "inc", &[int(2)], sp());
         assert!(matches!(e.kind, HirExprKind::Error));
@@ -354,7 +367,7 @@ mod tests {
         use super::super::super::ctx::MethodEntry;
         use super::super::super::scope::{Symbol, SymbolKind};
         use axle_hir::{HirType, LocalId};
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let counter_id = TypeId::new(5);
         let mut table = std::collections::HashMap::new();
         table.insert(
@@ -364,7 +377,7 @@ mod tests {
                 function: FunctionId::new(9),
             },
         );
-        ctx.method_tables.insert(counter_id, table);
+        ctx.naming.sigs.method_tables.insert(counter_id, table);
         // Receiver `c: Counter`.
         ctx.scope.declare(
             "c".into(),
@@ -374,11 +387,7 @@ mod tests {
                 mutability: axle_ast::Mutability::Mutable,
             },
         );
-        let recv = Expression::new(
-            ExpressionKind::Identifier("c".into()),
-            sp(),
-            NodeId::new(0),
-        );
+        let recv = Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0));
         let e = method_call(&mut ctx, &recv, "inc", &[], sp());
         let HirExprKind::Call(c) = e.kind else {
             panic!();

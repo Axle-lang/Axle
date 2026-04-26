@@ -6,8 +6,8 @@
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Token;
 use axle_ast::{Mutability, Span, VariableDecl};
+use axle_lexer::Token;
 
 /// Variable declaration modifiers parsed from keyword tokens.
 /// Self-documenting alternative to (bool, bool, bool, bool) tuples.
@@ -35,8 +35,10 @@ impl Parser {
     /// Parse `let name [: type] [= value]` mutable variable declaration.
     /// `let x = value` declares a mutable variable. Use `const x = value` for immutable.
     pub(crate) fn parse_let_decl(&mut self, start: Span) -> Result<VariableDecl, ParseError> {
-        // `let x` = mutable; `const x` = immutable
-        let is_mut = self.match_token(&Token::Mut);
+        // `let x` and `let mut x` both declare a mutable variable;
+        // the `mut` keyword is accepted as a redundant but legal form.
+        // `const x` (handled elsewhere) is the immutable variant.
+        let _is_mut = self.match_token(&Token::Mut);
         let name = self.expect_identifier()?;
 
         // Type annotation is optional; can be inferred from initializer

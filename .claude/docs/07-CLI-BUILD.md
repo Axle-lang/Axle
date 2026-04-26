@@ -1,10 +1,10 @@
-# 07 — CLI & SYSTÈME DE BUILD (axle_cli + axle_emit)
+# 07 — CLI & build system (`axle_cli`)
 
 > **Destinataire** : Agent Claude Code
 > **Objectif** : Binaire principal `axle` avec toutes les sous-commandes, pipeline de build end-to-end.
-> **Prérequis** : Tous les modules compilateur (01-06) + axle_emit
-> **Crates** : `crates/axle_cli/` (L4), `crates/axle_emit/` (L3)
-> **Estimation** : 1-2 semaines
+> **Prérequis** : Tous les modules compilateur (01-06).
+> **Crates** : `crates/axle_cli/` (L4). L'émission binaire (IR → .o → exécutable
+> via lld) est dans `axle_codegen::binary` — plus de crate `axle_emit` séparée.
 
 ---
 
@@ -12,7 +12,7 @@
 
 1. [Commandes CLI](#1-commandes-cli)
 2. [Pipeline de build end-to-end](#2-pipeline-de-build)
-3. [axle_emit (L3)](#3-axle_emit)
+3. [Émission binaire (`axle_codegen::binary`)](#3-axle_codegenbinary)
 4. [Messages d'erreur (ariadne)](#4-messages-derreur)
 5. [Configuration](#5-configuration)
 6. [Gestion des imports](#6-gestion-des-imports)
@@ -132,28 +132,25 @@ pub fn build(input: &str, output: &str, options: &BuildOptions)
     // 7. Merge tous les ASTs
     let program = merge_programs(all_asts)?;
 
-    // 8. Analyse sémantique
+    // 8. Analyse sémantique — AST → HIR avec toutes les passes
+    //    de vérification (ownership, exception, type, escape) intégrées.
+    //    Retourne `HirProgram` direct — pas de wrapper TypedProgram,
+    //    pas de phase `axle_safety` séparée (voir 04-SEMA et 05-SAFETY).
     let t0 = std::time::Instant::now();
-    let typed = axle_sema::analyze(&program, &stdlib_decls)
+    let hir = axle_sema::analyze_with_stdlib(&program, stdlib_metadata())
         .map_err(|errs| errs.into_iter().map(CompileError::sema).collect::<Vec<_>>())?;
     if options.verbose { eprintln!("[sema] {:?}", t0.elapsed()); }
 
-    // 9. Safety analysis
+    // 9. Codegen + émission binaire
+    //    HIR → LLVM IR → .o → binaire (lld) en un seul appel.
+    //    `axle_codegen::Compiler::compile_hir_to_binary` orchestre
+    //    tout ; pas de crate `axle_emit` séparée.
     let t0 = std::time::Instant::now();
-    let safe = axle_safety::analyze(&typed)
-        .map_err(|errs| errs.into_iter().map(CompileError::safety).collect::<Vec<_>>())?;
-    if options.verbose { eprintln!("[safety] {:?}", t0.elapsed()); }
-
-    // 10. Codegen LLVM IR
-    let t0 = std::time::Instant::now();
-    let module = axle_codegen::generate(&safe, input)
-        .map_err(|e| vec![CompileError::codegen(&e.to_string())])?;
+    axle_codegen::Compiler::new(input)
+        .with_target(target_spec_from(options))
+        .compile_hir_to_binary(&hir, std::path::Path::new(output))
+        .map_err(|errs| errs.into_iter().map(CompileError::codegen).collect::<Vec<_>>())?;
     if options.verbose { eprintln!("[codegen] {:?}", t0.elapsed()); }
-
-    // 11. Emit binaire (via axle_emit — jamais de subprocess ici)
-    let emit_opts = axle_emit::EmitOptions { optimize: options.optimize, debug: options.debug, target: options.target.clone() };
-    axle_emit::ir_to_binary(&module, std::path::Path::new(output), &emit_opts)
-        .map_err(|e| vec![CompileError::emit(&e.to_string())])?;
 
     let elapsed = timer.elapsed();
     println!("{}  Compiled {} → {} in {:.1}ms", "✓".green().bold(), input, output, elapsed.as_secs_f64() * 1000.0);
@@ -208,27 +205,32 @@ fn get_stdlib_dir() -> String {
 
 ---
 
-## 3. axle_emit (L3)
+## 3. `axle_codegen::binary`
 
-**Règle R-05 stricte** : toute la logique IR → binaire est dans `axle_emit`. Aucun `Command::new("llc")` dans `axle_cli`.
+**Règle R-05 stricte** : toute la logique IR → binaire vit dans
+`axle_codegen::binary` (module interne à `axle_codegen`). Aucun
+`Command::new("llc")` dans `axle_cli`. La crate `axle_emit` qui
+portait ça initialement a été fusionnée — la séparation n'avait
+pas de raison d'être, les deux crates ont exactement les mêmes
+dépendances (inkwell + subprocess lld).
+
+L'entrée publique côté CLI est
+`axle_codegen::Compiler::compile_hir_to_binary(&hir, output)`.
+Exemple simplifié :
 
 ```rust
-//! Layer: L3 — Generation
-//! Crate axle_emit — LLVM IR → objet → binaire natif.
-//! Depends on: inkwell, axle_common
+// crates/axle_codegen/src/binary/mod.rs (interne)
 
-pub struct EmitOptions {
-    pub optimize: bool,
-    pub debug:    bool,
-    pub target:   Option<String>,
-}
-
-pub fn ir_to_binary(module: &Module, output: &Path, options: &EmitOptions) -> Result<(), EmitError> {
+pub fn module_to_binary<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    output: &Path,
+) -> Result<(), CodegenError> {
     // 1. Vérifier le module LLVM
-    module.verify().map_err(|e| EmitError::InvalidModule(e.to_string()))?;
+    module.verify().map_err(|e| CodegenError::LlvmError { message: e.to_string() })?;
 
     // 2. Optimisations (LLVM PassManager)
-    if options.optimize {
+    if /* opt enabled */ {
         let pm = PassManager::create(());
         pm.add_instruction_combining_pass();
         pm.add_reassociate_pass();
@@ -464,23 +466,17 @@ pub fn resolve_imports(entry: &str, source: &str) -> Result<IndexMap<String, Str
 
 ### Merge des ASTs
 
+> **Note**: cross-file visibility is currently file-private — every
+> declaration is reachable within its own file only. A future
+> `pub` / module-visibility design will reintroduce export
+> tracking; the legacy `is_export` flag was removed alongside the
+> `import { X } from "…"` syntax.
+
 ```rust
 pub fn merge_programs(asts: Vec<(String, Program)>) -> Result<Program, Vec<CompileError>> {
     let mut all_decls = Vec::new();
-    let mut exported: HashMap<String, String> = HashMap::new();
-
-    for (file, program) in asts {
-        for decl in program.declarations {
-            if decl.is_export {
-                if let Some(name) = exported_name(&decl) {
-                    if let Some(existing) = exported.get(&name) {
-                        return Err(vec![CompileError::duplicate_export(&name, existing, &file)]);
-                    }
-                    exported.insert(name, file.clone());
-                }
-            }
-            all_decls.push(decl);
-        }
+    for (_file, program) in asts {
+        all_decls.extend(program.declarations);
     }
     Ok(Program { declarations: all_decls, span: Span::dummy() })
 }
@@ -500,7 +496,7 @@ pub fn merge_programs(asts: Vec<(String, Program)>) -> Result<Program, Vec<Compi
 - [ ] Imports `"std/..."` → résolus vers `stdlib/std/*.axle`
 - [ ] Imports relatifs `"./module"` → résolus correctement
 - [ ] Détection de cycles dans les imports → erreur claire
-- [ ] `axle_emit` est un crate L3 séparé — aucun `Command::new("llc")` dans `axle_cli`
+- [ ] L'émission binaire vit dans `axle_codegen::binary` — aucun `Command::new("llc")` dans `axle_cli`
 - [ ] `axle build --optimize` produit un binaire avec LLVM O2
 - [ ] Temps de compilation : hello world < 500ms, 1000 lignes < 2s
 

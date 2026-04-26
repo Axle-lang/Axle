@@ -6,11 +6,10 @@
 //! incoming bools in `merge`.
 
 use super::HirCodegen;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use crate::error::CodegenError;
 use axle_hir::{HirExpr, LogicOp};
 use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
-
 
 pub(super) fn logic<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
@@ -24,12 +23,14 @@ pub(super) fn logic<'ctx, 'hir>(
         .builder
         .get_insert_block()
         .and_then(|b| b.get_parent())
-        .ok_or_else(|| CodegenError::Internal {
-            message: "no enclosing function at logic op".into(),
-        })?;
+        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
 
-    let rhs_block = cg.context.append_basic_block(function, labels::LL_LOGIC_RHS);
-    let merge_block = cg.context.append_basic_block(function, labels::LL_LOGIC_MERGE);
+    let rhs_block = cg
+        .context
+        .append_basic_block(function, labels::LL_LOGIC_RHS);
+    let merge_block = cg
+        .context
+        .append_basic_block(function, labels::LL_LOGIC_MERGE);
 
     // Short-circuit rules:
     //   `&&` — if lhs is true, need to evaluate rhs; else skip to
@@ -37,38 +38,39 @@ pub(super) fn logic<'ctx, 'hir>(
     //   `||` — if lhs is true, skip to merge with `true`; else
     //          evaluate rhs.
     let lhs_shortcircuit_value = match op {
-        LogicOp::And => cg.context.bool_type().const_int(0, false),
-        LogicOp::Or => cg.context.bool_type().const_int(1, false),
+        LogicOp::And => cg.const_bool(false),
+        LogicOp::Or => cg.const_bool(true),
     };
 
-    let lhs_block = cg.builder.get_insert_block().unwrap();
+    let lhs_block = cg
+        .builder
+        .get_insert_block()
+        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     match op {
         LogicOp::And => {
             cg.builder
-                .build_conditional_branch(l, rhs_block, merge_block)
-                ?;
+                .build_conditional_branch(l, rhs_block, merge_block)?;
         }
         LogicOp::Or => {
             cg.builder
-                .build_conditional_branch(l, merge_block, rhs_block)
-                ?;
+                .build_conditional_branch(l, merge_block, rhs_block)?;
         }
     }
 
     // Emit rhs evaluation.
     cg.builder.position_at_end(rhs_block);
     let r = cg.lower_expr(rhs)?.into_int_value();
-    let rhs_exit = cg.builder.get_insert_block().unwrap();
-    cg.builder
-        .build_unconditional_branch(merge_block)
-        ?;
+    let rhs_exit = cg
+        .builder
+        .get_insert_block()
+        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
+    cg.builder.build_unconditional_branch(merge_block)?;
 
     // Merge with phi.
     cg.builder.position_at_end(merge_block);
     let phi: PhiValue<'ctx> = cg
         .builder
-        .build_phi(cg.context.bool_type(), labels::LL_LOGIC_PHI)
-        ?;
+        .build_phi(cg.context.bool_type(), labels::LL_LOGIC_PHI)?;
     phi.add_incoming(&[
         (&lhs_shortcircuit_value as &dyn BasicValue<'ctx>, lhs_block),
         (&r as &dyn BasicValue<'ctx>, rhs_exit),
@@ -79,10 +81,10 @@ pub(super) fn logic<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use super::super::compile_hir_to_module;
-    use axle_common::Span;
+    use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType, LogicOp,
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+        HirType, LogicOp,
     };
     use inkwell::context::Context;
 
@@ -110,6 +112,7 @@ mod tests {
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(and)), Span::dummy());
         let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: axle_hir::FunctionId::new(0),
             name: "f".into(),
             params: vec![],
@@ -142,6 +145,7 @@ mod tests {
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(or)), Span::dummy());
         let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
             id: axle_hir::FunctionId::new(0),
             name: "f".into(),
             params: vec![],

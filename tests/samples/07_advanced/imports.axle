@@ -1,8 +1,0 @@
-import { sqrt, pow } from "std/math";
-import { println } from "std/io";
-
-fn main() : void {
-    let x : i32 = 16;
-    let y : f64 = sqrt(16.0);
-    let z : f64 = pow(2.0, 3.0);
-}

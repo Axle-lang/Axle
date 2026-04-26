@@ -11,20 +11,20 @@
 //! `HirProgram`; for now any name that isn't a local or param is an
 //! "undefined variable".
 
-use super::super::ctx::SemaCtx;
+use super::super::ctx::LowerCtx;
 use super::super::scope::SymbolKind;
 use super::access::self_field_ref;
 use crate::error::SemanticError;
-use axle_common::Span;
+use axle_diagnostics::Span;
+use axle_hir::naming::INTERNAL_PREFIX;
 use axle_hir::{HirExpr, HirExprKind, HirFieldExpr, HirType};
 
-pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
-    // Audit AXLE_STDLIB_REFONTE.md §12.5. `__`-prefixed identifiers
-    // are reserved for the compiler / stdlib; user code must not
-    // reference them. The stdlib itself does (e.g. `__string_concat`
-    // used by factory functions), so the rule is gated on
+pub fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
+    // `__`-prefixed identifiers are reserved for the compiler and
+    // stdlib; user code must not reference them. The stdlib itself
+    // does (e.g. `__string_concat`), so the rule is gated on
     // `is_stdlib_module`.
-    if !ctx.is_stdlib_module && name.starts_with("__") {
+    if !ctx.is_stdlib_module && name.starts_with(INTERNAL_PREFIX) {
         ctx.err(SemanticError::new(
             crate::error::ErrorCode::E0002,
             format!(
@@ -48,26 +48,20 @@ pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
             ctx.make_expr(span, sym.ty, kind)
         }
         None => {
-            // Audit §5.1 — inside a class method, bare names that
-            // aren't locals / params resolve to implicit
-            // `self.field`. Class-method convert pins
-            // `ctx.current_class` to the enclosing TypeId; we look
-            // up `name` in that class's field layout and, on hit,
-            // rewrite the expression to a `Field { receiver: self,
-            // index, origin }` read.
+            // Inside a class method, bare names that aren't locals /
+            // params resolve to implicit `self.field`. Class-method
+            // convert pins `ctx.current_class` to the enclosing
+            // TypeId; we look up `name` in that class's field layout
+            // and, on hit, rewrite the expression to a `Field
+            // { receiver: self, index, origin }` read.
             if let Some(hir) = try_resolve_as_self_field(ctx, name, span) {
                 return hir;
             }
-            // Top-level `let` globals — seeded in `preregister_ids`.
-            // Treat as an opaque read producing a placeholder Local
-            // with the declared type. Codegen reads the global via
-            // the same name; sema only needs the type to flow.
-            if let Some(ty) = ctx.globals_by_name.get(name).cloned() {
-                return ctx.make_expr(
-                    span,
-                    ty,
-                    HirExprKind::Local(axle_hir::LocalId::new(u32::MAX)),
-                );
+            // Top-level `let` / `const` globals — emit the dedicated
+            // `HirExprKind::Global` variant so codegen looks them up
+            // through `HirProgram.globals`.
+            if let Some((gid, ty)) = ctx.naming.ids.globals_by_name.get(name).cloned() {
+                return ctx.make_expr(span, ty, HirExprKind::Global(gid));
             }
             ctx.err(SemanticError::undefined_variable(name, span));
             ctx.make_error(span, HirType::Unit)
@@ -75,23 +69,23 @@ pub fn check(ctx: &mut SemaCtx, name: &str, span: Span) -> HirExpr {
     }
 }
 
-fn try_resolve_as_self_field(
-    ctx: &mut SemaCtx,
-    name: &str,
-    span: Span,
-) -> Option<HirExpr> {
+fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr> {
     let r = self_field_ref(ctx, name, span)?;
-    Some(ctx.make_expr(span, r.field_ty, HirExprKind::Field(HirFieldExpr {
-        receiver: Box::new(r.receiver),
-        index: r.index,
-        origin: r.class_id,
-    })))
+    Some(ctx.make_expr(
+        span,
+        r.field_ty,
+        HirExprKind::Field(HirFieldExpr {
+            receiver: Box::new(r.receiver),
+            index: r.index,
+            origin: r.class_id,
+        }),
+    ))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::super::scope::Symbol;
+    use super::*;
     use axle_hir::{LocalId, ParamId};
 
     fn sp() -> Span {
@@ -100,7 +94,7 @@ mod tests {
 
     #[test]
     fn resolves_local_to_local_variant() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.scope.declare(
             "x".into(),
             Symbol {
@@ -119,7 +113,7 @@ mod tests {
 
     #[test]
     fn resolves_param_to_param_variant() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.scope.declare(
             "p".into(),
             Symbol {
@@ -138,7 +132,7 @@ mod tests {
 
     #[test]
     fn unresolved_name_emits_error_and_placeholder() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let e = check(&mut ctx, "ghost", sp());
         assert!(matches!(e.kind, HirExprKind::Error));
         assert_eq!(e.ty, HirType::Unit);
@@ -147,11 +141,9 @@ mod tests {
         assert!(errs[0].message.contains("ghost"));
     }
 
-    // S.12 — keyword reservation (audit §12.5).
-
     #[test]
     fn double_underscore_identifier_rejected_in_user_code() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         // Default ctx has is_stdlib_module = false.
         let e = check(&mut ctx, "__string_concat", sp());
         assert!(matches!(e.kind, HirExprKind::Error));
@@ -162,7 +154,7 @@ mod tests {
 
     #[test]
     fn double_underscore_identifier_allowed_in_stdlib_module() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         ctx.is_stdlib_module = true;
         // Should NOT emit a reserved-identifier error. An
         // undefined-variable diagnostic is still expected because

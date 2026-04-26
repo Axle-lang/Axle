@@ -8,8 +8,8 @@
 use crate::error::ParseError;
 use crate::messages::{ERR_EXPECTED_MATCH_ARM_SEPARATOR, ERR_EXPECTED_PATTERN};
 use crate::parser::Parser;
-use axle_ast::Token;
 use axle_ast::{ExpressionKind, MatchArm, Pattern};
+use axle_lexer::Token;
 
 impl Parser {
     /// Parse a single base pattern (without Or).
@@ -46,7 +46,6 @@ impl Parser {
                 }
             }
             Token::IntLiteral(v) => {
-                let v = v;
                 self.advance();
                 let start_expr = self.make_expr(ExpressionKind::IntLiteral(v), start);
                 // Check for range pattern: 1..10 or 1..=10
@@ -59,7 +58,11 @@ impl Parser {
                     if let Token::IntLiteral(end_v) = self.peek().clone() {
                         self.advance();
                         let end_expr = self.make_expr(ExpressionKind::IntLiteral(end_v), end_start);
-                        return Ok(Pattern::Range { start: start_expr, end: end_expr, inclusive });
+                        return Ok(Pattern::Range {
+                            start: start_expr,
+                            end: end_expr,
+                            inclusive,
+                        });
                     }
                 }
                 Ok(Pattern::Literal(start_expr))

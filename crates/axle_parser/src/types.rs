@@ -1,7 +1,7 @@
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::Token;
 use axle_ast::{AxleType, GenericParam};
+use axle_lexer::Token;
 
 impl Parser {
     /// Parse type annotation (with suffixes like [] and | null)
@@ -189,7 +189,7 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axle_ast::tokenize;
+    use axle_lexer::tokenize;
 
     fn parse_type_ok(source: &str) -> AxleType {
         let tokens = tokenize(source).expect("Lexer failed");

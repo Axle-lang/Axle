@@ -1,0 +1,35 @@
+// Project Euler Problem 52
+// Smallest x such that x, 2x, 3x, 4x, 5x, 6x are all digit permutations.
+
+fn digit_signature(n : i32) : i32 {
+    // Encode the multiset of digits as sum of 11^digit. Two numbers
+    // share a signature iff they share digit multisets (within int range
+    // for our search bounds).
+    let sig : i32 = 0;
+    while (n > 0) {
+        let d : i32 = n % 10;
+        let pow : i32 = 1;
+        for (i of 0..d) {
+            pow = pow * 11;
+        }
+        sig = sig + pow;
+        n = n / 10;
+    }
+    return sig;
+}
+
+fn main() : void {
+    let x : i32 = 1;
+    while (true) {
+        let s : i32 = digit_signature(x);
+        if (digit_signature(2 * x) == s
+            && digit_signature(3 * x) == s
+            && digit_signature(4 * x) == s
+            && digit_signature(5 * x) == s
+            && digit_signature(6 * x) == s) {
+            println(x);
+            return;
+        }
+        x = x + 1;
+    }
+}
