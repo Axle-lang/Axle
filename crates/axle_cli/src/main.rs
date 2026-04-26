@@ -72,7 +72,12 @@ fn main() {
             );
 
             if let Err(e) = build_command(&input, &output_name) {
-                eprintln!("{}", format!("error: {}", e).red());
+                // Empty string = pipeline already printed its own
+                // diagnostic to stderr; suppress the redundant
+                // "error: " wrapper instead of trailing a blank line.
+                if !e.is_empty() {
+                    eprintln!("{}", format!("error: {}", e).red());
+                }
                 std::process::exit(1);
             }
         }

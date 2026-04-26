@@ -108,9 +108,18 @@ impl Compiler {
         hir: &axle_hir::HirProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
+        let target = self.effective_target();
+        // Fail-fast: if `axle_stdlib.lib` / `axle_runtime.lib` are
+        // missing, surface the typed `RuntimeLibNotFound` error before
+        // burning a full LLVM codegen pass that would only blow up at
+        // the linker step at the very end. Prevents the misleading
+        // `LLVM error: Failed to emit binary: …` prefix that wrapped
+        // file-not-found diagnostics in earlier versions.
+        crate::binary::verify_runtime_libs_available(&target)
+            .map_err(|e| vec![e])?;
+
         let context = Context::create();
         let module = self.compile_module(hir, &context)?;
-        let target = self.effective_target();
         module_to_binary(&context, &module, &target, output)
             .map_err(|e| codegen_err_vec(format!("Failed to emit binary: {}", e)))
     }

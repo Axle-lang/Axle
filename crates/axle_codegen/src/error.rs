@@ -56,6 +56,21 @@ pub enum CodegenError {
     /// Internal codegen error.
     #[error("Internal codegen error: {message}")]
     Internal { message: String },
+
+    /// A required Axle runtime/stdlib staticlib (`axle_stdlib.lib`,
+    /// `axle_runtime.lib`, or their `lib*.a` Unix counterparts) was
+    /// not found in any of the searched locations. Surfaced as a
+    /// dedicated variant — and detected before the LLVM module is
+    /// produced — so the user never sees a misleading
+    /// `LLVM error: …` prefix for a missing-file problem.
+    #[error("{lib_name} not found.\n\
+             Searched (in order):\n\
+             {searched}\n\
+             Drop {lib_name} next to axle.exe, or set AXLE_LIB_DIR to its folder.")]
+    RuntimeLibNotFound {
+        lib_name: String,
+        searched: String,
+    },
 }
 
 impl CodegenError {
@@ -73,7 +88,8 @@ impl CodegenError {
             CodegenError::LlvmError { .. }
             | CodegenError::EmitError { .. }
             | CodegenError::Unsupported { .. }
-            | CodegenError::Internal { .. } => None,
+            | CodegenError::Internal { .. }
+            | CodegenError::RuntimeLibNotFound { .. } => None,
         }
     }
 

@@ -303,22 +303,29 @@ fn get_llvm_linker(target: &TargetSpec) -> Result<String, CodegenError> {
 /// Search for a compiled Axle library by stem name.
 ///
 /// # Arguments
-/// * `target` - Target triple (NOT the host) — picks `.lib` on
-///   Windows and `lib{stem}.a` everywhere else so cross-compiling
-///   from Linux to Windows picks the right suffix.
-/// * `stem` - Library stem (e.g., "axle_stdlib")
-/// * `build_time_path` - Path embedded at build time via build.rs env!()
-/// * `env_var_full` - Full path environment variable name (e.g., "AXLE_STDLIB")
+/// * `target` — picks `.lib` on Windows and `lib{stem}.a` everywhere
+///   else so cross-compiling from Linux to Windows picks the right
+///   suffix.
+/// * `stem` — library stem (e.g., `"axle_stdlib"`).
+/// * `env_var_full` — full path env var override (e.g., `"AXLE_STDLIB"`).
 ///
-/// # Search order
-/// 1. Build-time path (if it exists)
-/// 2. Environment variable override (full path)
-/// 3. AXLE_LIB_DIR with standard library name
-/// 4. Error with guidance
+/// # Search order (distribution-friendly: relocatable layouts first,
+/// nothing baked into the binary at build time)
+/// 1. `<exe_dir>/{lib_name}` — standard `rustc` / `clang` layout: when
+///    the user unzips a release archive, the `.exe` and `.lib` land
+///    in the same folder.
+/// 2. `<exe_dir>/lib/{lib_name}` — alternative `bin/` + `lib/` split.
+/// 3. `<exe_dir>/../{lib_name}` — covers `cargo test` (test bin lives
+///    in `target/{profile}/deps/`, the staticlib in `target/{profile}/`).
+/// 4. `AXLE_STDLIB` / `AXLE_RUNTIME` env vars (explicit full-path override).
+/// 5. `AXLE_LIB_DIR` env var (directory override).
+/// 6. Typed `RuntimeLibNotFound` error.
+///
+/// No build-time absolute path is embedded — that would leak the
+/// developer's workspace path into every published `axle.exe`.
 fn find_axle_lib(
     target: &TargetSpec,
     stem: &str,
-    build_time_path: &str,
     env_var_full: &str,
 ) -> Result<String, CodegenError> {
     let lib_name = if target.is_windows() {
@@ -327,18 +334,40 @@ fn find_axle_lib(
         format!("lib{}.a", stem)
     };
 
-    if std::path::Path::new(build_time_path).exists() {
-        return Ok(build_time_path.to_string());
+    let mut tried: Vec<String> = Vec::with_capacity(5);
+
+    // (1)–(3): relocatable lookup around the running exe.
+    // `current_exe()` can fail on exotic platforms (chroot, /proc
+    // unreadable) — treat that as "no relocatable lookup possible".
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            let candidates = [
+                exe_dir.join(&lib_name),
+                exe_dir.join("lib").join(&lib_name),
+                exe_dir
+                    .parent()
+                    .map(|p| p.join(&lib_name))
+                    .unwrap_or_default(),
+            ];
+            for c in candidates {
+                if c.as_os_str().is_empty() {
+                    continue;
+                }
+                if c.exists() {
+                    return Ok(c.display().to_string());
+                }
+                tried.push(c.display().to_string());
+            }
+        }
     }
 
     if let Ok(path) = std::env::var(env_var_full) {
         if std::path::Path::new(&path).exists() {
             return Ok(path);
         }
-        return Err(emit_err(format!(
-            "{} points to non-existent file: {}",
-            env_var_full, path
-        )));
+        tried.push(format!("{} env: {}", env_var_full, path));
+    } else {
+        tried.push(format!("{} env (unset)", env_var_full));
     }
 
     if let Ok(lib_dir) = std::env::var("AXLE_LIB_DIR") {
@@ -346,30 +375,40 @@ fn find_axle_lib(
         if lib_path.exists() {
             return Ok(lib_path.display().to_string());
         }
-        return Err(emit_err(format!(
-            "AXLE_LIB_DIR set to '{}' but '{}' not found there",
-            lib_dir, lib_name
-        )));
+        tried.push(format!("AXLE_LIB_DIR: {}", lib_path.display()));
+    } else {
+        tried.push("AXLE_LIB_DIR env (unset)".to_string());
     }
 
-    Err(emit_err(format!(
-        "Could not find {} library.\n\n\
-         Searched in: {}\n\n\
-         Override with:\n  \
-         - {}: full path (e.g., /path/to/{})\n  \
-         - AXLE_LIB_DIR: directory (e.g., /path/to/lib/)",
-        stem, build_time_path, env_var_full, lib_name
-    )))
+    let searched = tried
+        .iter()
+        .map(|p| format!("  - {}", p))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Err(CodegenError::RuntimeLibNotFound { lib_name, searched })
 }
 
 /// Find the axle_stdlib compiled library (staticlib: .lib on Windows, .a on Unix).
 fn find_axle_stdlib(target: &TargetSpec) -> Result<String, CodegenError> {
-    find_axle_lib(target, "axle_stdlib", env!("AXLE_STDLIB_PATH"), "AXLE_STDLIB")
+    find_axle_lib(target, "axle_stdlib", "AXLE_STDLIB")
 }
 
 /// Find the axle_runtime compiled library (staticlib: .lib on Windows, .a on Unix).
 fn find_axle_runtime(target: &TargetSpec) -> Result<String, CodegenError> {
-    find_axle_lib(target, "axle_runtime", env!("AXLE_RUNTIME_PATH"), "AXLE_RUNTIME")
+    find_axle_lib(target, "axle_runtime", "AXLE_RUNTIME")
+}
+
+/// Pre-flight check: verify both runtime libraries are reachable
+/// before any LLVM work runs. Called from
+/// [`crate::compiler::Compiler::compile_hir_to_binary`] so a missing
+/// `axle_stdlib.lib` surfaces as a typed `RuntimeLibNotFound` error
+/// instead of being misclassified as `LLVM error: Failed to emit
+/// binary: …` when the linker step blows up at the end of a long
+/// codegen run.
+pub(crate) fn verify_runtime_libs_available(target: &TargetSpec) -> Result<(), CodegenError> {
+    find_axle_stdlib(target)?;
+    find_axle_runtime(target)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -390,33 +429,20 @@ mod tests {
     /// `find_axle_lib` must pick the library suffix from the
     /// **target**, not the host, so cross-compile finds the right
     /// library. Exercise both Windows (`.lib`) and Unix
-    /// (`libaxle_stdlib.a`) suffix selection through a stubbed
-    /// `AXLE_STDLIB` path.
+    /// (`libaxle_stdlib.a`) suffix selection.
     #[test]
     fn find_axle_lib_suffix_follows_target_not_host() {
-        // Test via the AXLE_STDLIB env override path — we don't
-        // care whether the stubbed path exists, only that the
-        // error produced by each target mentions the target-shaped
-        // library name (so we know the suffix came from `target`).
-        let temp = std::env::temp_dir();
-        let fake_path = temp.join("axle_cross_lib_fake_stub");
-
         // SAFETY: `std::env::set_var` is `unsafe` in Rust 2024; we
         // isolate the mutation to this test and restore afterwards.
-        // The `tests` harness is single-threaded by default for
-        // this test (cargo --test-threads=1 not required — env vars
-        // touched here are unique to this test).
         #[allow(unused_unsafe)]
         let _ = unsafe {
             std::env::remove_var("AXLE_STDLIB");
         };
 
-        // No AXLE_STDLIB override ⇒ falls through the AXLE_LIB_DIR
-        // branch, which reports the target-shaped lib_name on
-        // failure. Force AXLE_LIB_DIR to something that exists but
-        // doesn't contain our stub so we hit the "{lib_name} not
-        // found there" error and can assert the suffix.
-        let lib_dir = temp.display().to_string();
+        // Force AXLE_LIB_DIR to a directory that doesn't contain
+        // our stub so the lookup fails and the error message names
+        // the target-shaped lib_name.
+        let lib_dir = std::env::temp_dir().display().to_string();
         let _ = unsafe {
             std::env::set_var("AXLE_LIB_DIR", &lib_dir);
         };
@@ -424,30 +450,26 @@ mod tests {
         let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
         let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
 
-        let win_err = find_axle_lib(
-            &windows,
-            "axle_stdlib",
-            &fake_path.display().to_string(),
-            "AXLE_STDLIB",
-        )
-        .expect_err("should fail without AXLE_STDLIB");
-        let linux_err = find_axle_lib(
-            &linux,
-            "axle_stdlib",
-            &fake_path.display().to_string(),
-            "AXLE_STDLIB",
-        )
-        .expect_err("should fail without AXLE_STDLIB");
+        // Use a stem no real Axle staticlib uses, otherwise the
+        // `<exe_dir>/..` lookup would find the genuine
+        // `axle_stdlib.lib` in `target/{profile}/` and the test
+        // would no longer reach the failure branch.
+        let stem = "nonexistent_axle_stub_lib";
 
-        let win_msg = format!("{:?}", win_err);
-        let linux_msg = format!("{:?}", linux_err);
+        let win_err = find_axle_lib(&windows, stem, "AXLE_STDLIB")
+            .expect_err("should fail for nonexistent stub");
+        let linux_err = find_axle_lib(&linux, stem, "AXLE_STDLIB")
+            .expect_err("should fail for nonexistent stub");
+
+        let win_msg = format!("{}", win_err);
+        let linux_msg = format!("{}", linux_err);
         assert!(
-            win_msg.contains("axle_stdlib.lib"),
+            win_msg.contains("nonexistent_axle_stub_lib.lib"),
             "windows target should look for `.lib`, got {}",
             win_msg
         );
         assert!(
-            linux_msg.contains("libaxle_stdlib.a"),
+            linux_msg.contains("libnonexistent_axle_stub_lib.a"),
             "unix target should look for `lib{{stem}}.a`, got {}",
             linux_msg
         );

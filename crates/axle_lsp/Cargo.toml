@@ -14,7 +14,6 @@ name = "axle-lsp"
 path = "src/bin/axle-lsp.rs"
 
 [dependencies]
-axle_common      = { path = "../axle_common" }
 axle_diagnostics = { path = "../axle_diagnostics" }
 axle_hir         = { path = "../axle_hir" }
 axle_lexer       = { path = "../axle_lexer" }

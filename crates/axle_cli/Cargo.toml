@@ -12,7 +12,6 @@ name = "axle"
 path = "src/main.rs"
 
 [dependencies]
-axle_common = { path = "../axle_common" }
 axle_diagnostics = { path = "../axle_diagnostics" }
 axle_lexer = { path = "../axle_lexer" }
 axle_parser = { path = "../axle_parser" }

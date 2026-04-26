@@ -5,5 +5,4 @@ edition = "2021"
 
 [dependencies]
 logos.workspace = true
-axle_common = { path = "../axle_common" }
 axle_diagnostics = { path = "../axle_diagnostics" }
