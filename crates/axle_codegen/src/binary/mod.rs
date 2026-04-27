@@ -38,7 +38,7 @@ const GENERIC_CPU: &str = "generic";
 
 // Linker tools (executables)
 const LINKER_WINDOWS_CMD: &str = "lld-link.exe";
-const LINKER_UNIX_CMD: &str = "lld";
+const LINKER_UNIX_CMD: &str = "ld.lld";
 const LINKER_VERSION_FLAG: &str = "--version";
 
 // Windows-specific flags and defaults
@@ -295,7 +295,7 @@ fn get_llvm_linker(target: &TargetSpec) -> Result<String, CodegenError> {
             return Ok(LINKER_UNIX_CMD.to_string());
         }
         Err(emit_err(
-            "Could not find lld. Install LLVM 18 or ensure lld is in PATH.",
+            "Could not find ld.lld. Install LLVM 18 or ensure ld.lld is in PATH.",
         ))
     }
 }
