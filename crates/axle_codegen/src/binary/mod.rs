@@ -38,7 +38,14 @@ const GENERIC_CPU: &str = "generic";
 
 // Linker tools (executables)
 const LINKER_WINDOWS_CMD: &str = "lld-link.exe";
-const LINKER_UNIX_CMD: &str = "ld.lld";
+// On Unix we drive lld through the C compiler (cc / gcc / clang).
+// The driver knows where libc, libpthread, libgcc_s, the dynamic
+// linker and the CRT objects (crt1.o, crti.o, crtn.o) live on this
+// distro — recreating those paths by hand would mean a per-distro
+// matrix that breaks on every libc relocation. `-fuse-ld=lld` keeps
+// LLVM's lld as the actual linker.
+const LINKER_UNIX_DRIVERS: &[&str] = &["cc", "gcc", "clang"];
+const LINKER_UNIX_USE_LLD: &str = "-fuse-ld=lld";
 const LINKER_VERSION_FLAG: &str = "--version";
 
 // Windows-specific flags and defaults
@@ -74,8 +81,13 @@ use inkwell::OptimizationLevel;
 /// 1. Tag the module with `target.triple()` so inkwell's
 ///    `TargetMachine` generates code for the right architecture.
 /// 2. Compile Module to object file using inkwell.
-/// 3. Link using LLVM linker (`lld-link` for a Windows target,
-///    `lld` otherwise).
+/// 3. Link using LLVM lld:
+///    * Windows target → `lld-link.exe` directly (MSVC link.exe
+///      shape, no driver needed).
+///    * Unix target → `cc -fuse-ld=lld` so the C compiler driver
+///      provides crt1.o / crti.o / crtn.o, the dynamic linker, and
+///      the system libraries (`-lc -lpthread -ldl -lgcc_s …`)
+///      already known to the host distro.
 ///
 /// `target` drives triple selection, the `.obj` vs `.o` extension,
 /// and the `lld-link` vs `lld` linker choice — anything that reads
@@ -254,7 +266,16 @@ fn configure_windows_linker(
     cmd.arg(LINKER_LIB_VCRUNTIME); // C++ runtime
 }
 
-/// Configure lld arguments for Unix.
+/// Configure cc-driver arguments for Unix.
+///
+/// We invoke `cc -fuse-ld=lld` rather than `ld.lld` directly. The C
+/// compiler driver auto-injects crt1.o / crti.o / crtn.o, the right
+/// `-dynamic-linker`, and the system library search paths (`-lc
+/// -lpthread -ldl -lgcc_s -lm` etc.) for the host distro. lld
+/// remains the actual linker thanks to `-fuse-ld=lld`.
+///
+/// `-Wl,-e,main` forwards the custom entry-point flag to lld; the
+/// driver itself doesn't accept `-e` directly.
 fn configure_unix_linker(
     cmd: &mut Command,
     obj_file: &Path,
@@ -262,13 +283,24 @@ fn configure_unix_linker(
     axle_stdlib_path: &str,
     axle_runtime_path: &str,
 ) {
+    cmd.arg(LINKER_UNIX_USE_LLD);
     cmd.arg(obj_file);
     cmd.arg(axle_stdlib_path);
     cmd.arg(axle_runtime_path);
     cmd.arg(LINKER_OUTPUT_UNIX);
     cmd.arg(output);
-    cmd.arg(LINKER_ENTRY_POINT_UNIX);
-    cmd.arg(LINKER_MAIN_SYMBOL);
+    cmd.arg(format!(
+        "-Wl,{},{}",
+        LINKER_ENTRY_POINT_UNIX, LINKER_MAIN_SYMBOL
+    ));
+    // pthread / dl / m are usually pulled in transitively by libc on
+    // glibc, but Rust std references them directly — keep them
+    // explicit so musl / static glibc setups work too.
+    cmd.arg("-lpthread");
+    cmd.arg("-ldl");
+    cmd.arg("-lm");
+    cmd.arg("-lrt");
+    cmd.arg("-lutil");
 }
 
 /// Find LLVM linker (`lld-link` for a Windows target, `lld`
@@ -287,15 +319,31 @@ fn get_llvm_linker(target: &TargetSpec) -> Result<String, CodegenError> {
             "Could not find lld-link.exe. Install LLVM 18 or ensure lld-link is in PATH.",
         ))
     } else {
-        if Command::new(LINKER_UNIX_CMD)
-            .arg(LINKER_VERSION_FLAG)
-            .output()
-            .is_ok()
-        {
-            return Ok(LINKER_UNIX_CMD.to_string());
+        // Try cc, gcc, clang in order. We also need lld available
+        // since `-fuse-ld=lld` will fail at link time if it's not.
+        for driver in LINKER_UNIX_DRIVERS {
+            if Command::new(driver)
+                .arg(LINKER_VERSION_FLAG)
+                .output()
+                .is_ok()
+            {
+                if Command::new("ld.lld")
+                    .arg(LINKER_VERSION_FLAG)
+                    .output()
+                    .is_err()
+                {
+                    return Err(emit_err(
+                        "Found C compiler but not ld.lld. Install LLVM 18 \
+                         (e.g. `sudo apt install lld`) so -fuse-ld=lld works.",
+                    ));
+                }
+                return Ok((*driver).to_string());
+            }
         }
         Err(emit_err(
-            "Could not find ld.lld. Install LLVM 18 or ensure ld.lld is in PATH.",
+            "Could not find a C compiler driver (cc / gcc / clang). \
+             Install one (`sudo apt install gcc`) — Axle uses it to invoke \
+             lld with the right system libs and CRT objects.",
         ))
     }
 }
