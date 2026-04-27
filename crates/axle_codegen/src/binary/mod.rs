@@ -65,8 +65,6 @@ const LINKER_LIB_MSVCRT: &str = "/DEFAULTLIB:msvcrt.lib";
 const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
 
 // Unix-specific flags
-const LINKER_ENTRY_POINT_UNIX: &str = "-e";
-const LINKER_MAIN_SYMBOL: &str = "main";
 const LINKER_OUTPUT_UNIX: &str = "-o";
 
 use inkwell::context::Context;
@@ -274,8 +272,10 @@ fn configure_windows_linker(
 /// -lpthread -ldl -lgcc_s -lm` etc.) for the host distro. lld
 /// remains the actual linker thanks to `-fuse-ld=lld`.
 ///
-/// `-Wl,-e,main` forwards the custom entry-point flag to lld; the
-/// driver itself doesn't accept `-e` directly.
+/// Entry point is the standard `_start` from crt1.o, which sets up
+/// the CRT and calls `main`. Forcing `-e main` would skip CRT
+/// initialisation and segfault on `main`'s return — `_start` is the
+/// one that calls `exit()` cleanly.
 fn configure_unix_linker(
     cmd: &mut Command,
     obj_file: &Path,
@@ -289,10 +289,6 @@ fn configure_unix_linker(
     cmd.arg(axle_runtime_path);
     cmd.arg(LINKER_OUTPUT_UNIX);
     cmd.arg(output);
-    cmd.arg(format!(
-        "-Wl,{},{}",
-        LINKER_ENTRY_POINT_UNIX, LINKER_MAIN_SYMBOL
-    ));
     // pthread / dl / m are usually pulled in transitively by libc on
     // glibc, but Rust std references them directly — keep them
     // explicit so musl / static glibc setups work too.
