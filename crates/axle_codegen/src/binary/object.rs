@@ -16,12 +16,14 @@ use inkwell::OptimizationLevel;
 use crate::binary::linker::link_to_executable;
 use crate::error::{emit_err, CodegenError};
 use crate::target::TargetSpec;
+use axle_common::abi::libraries;
 
 const OBJ_FILE_WINDOWS: &str = "module.obj";
 const OBJ_FILE_UNIX: &str = "module.o";
 
 const BUILD_DIR_PREFIX: &str = "build_";
-const BUILD_BASE_DIR: &str = "axle_build";
+// Audit W4.3: scratch dir name lives in `axle_common::abi::libraries`
+// so build scripts and codegen share one source of truth.
 
 const GENERIC_CPU: &str = "generic";
 
@@ -107,7 +109,7 @@ fn compile_module_to_object(module: &Module, obj_file: &Path) -> Result<(), Code
 /// artefacts. PID-based so concurrent `axle` invocations don't fight
 /// over the same path.
 fn create_temp_dir() -> Result<PathBuf, CodegenError> {
-    let temp_base = std::env::temp_dir().join(BUILD_BASE_DIR);
+    let temp_base = std::env::temp_dir().join(libraries::BUILD_SCRATCH_BASE);
     fs::create_dir_all(&temp_base)
         .map_err(|e| emit_err(format!("Failed to create temp directory: {}", e)))?;
 

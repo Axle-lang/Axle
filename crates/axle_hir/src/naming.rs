@@ -43,13 +43,6 @@ pub fn qualify(class: &str, member: &str) -> String {
     format!("{}{}{}", class, QUALIFIED_SEP, member)
 }
 
-/// Split a qualified name into `(class, member)` at the first `::`.
-///
-/// Returns `None` if the string contains no `::`.
-pub fn strip_qualifier(qualified: &str) -> Option<(&str, &str)> {
-    qualified.split_once(QUALIFIED_SEP)
-}
-
 /// Separator used in LLVM symbol names for class methods (`"Class.method"`).
 pub const LLVM_SEP: &str = ".";
 
@@ -105,13 +98,6 @@ mod tests {
     #[test]
     fn qualify_joins_with_sep() {
         assert_eq!(qualify("Counter", "inc"), "Counter::inc");
-    }
-
-    #[test]
-    fn strip_qualifier_splits_correctly() {
-        assert_eq!(strip_qualifier("Counter::inc"), Some(("Counter", "inc")));
-        assert_eq!(strip_qualifier("Box::__ctor"), Some(("Box", "__ctor")));
-        assert_eq!(strip_qualifier("noqual"), None);
     }
 
     #[test]

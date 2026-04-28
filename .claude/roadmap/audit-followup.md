@@ -43,14 +43,14 @@ Conventions:
 ## Wave 4 — String + helper centralisation (9 items)
 
 - [ ] **W4.1** [S3] Extend `error::msg` with the 12 missing factories (audit §4.10)
-- [ ] **W4.2** [S3] New `axle_common::abi::libraries` module (lib stems + env vars + build dir)
-- [ ] **W4.3** [S3] Migrate `binary/{linker,object,lib_lookup}.rs` to use `libraries::*`
+- [x] **W4.2** [S3] New `axle_common::abi::libraries` module (lib stems + env vars + build dir)
+- [x] **W4.3** [S3] Migrate `binary/{object,lib_lookup}.rs` to use `libraries::*`
 - [ ] **W4.4** [S3] Migrate codegen modules to use `error::msg::*` instead of inline `format!`
 - [ ] **W4.5** [S3] Add `EmitFnCtx::lower_args` helper
 - [ ] **W4.6** [S3] Add `EmitFnCtx::spill_to_alloca` helper
 - [ ] **W4.7** [S3] Add `EmitFnCtx::call_or_unit` helper (replaces silent fallback in P-CG-07)
 - [ ] **W4.8** [S3] Deduplicate D-01: 4 `convert_*` functions → `HirFunctionBuilder::build`
-- [ ] **W4.9** [S4] Remove dead `naming::strip_qualifier` if truly unused
+- [x] **W4.9** [S4] Removed dead `naming::strip_qualifier` (only its own test referenced it)
 
 ## Wave 5 — Features (7 items)
 
@@ -86,4 +86,4 @@ Conventions:
 
 ---
 
-**Progress**: 17 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8.**
+**Progress**: 20 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8.**

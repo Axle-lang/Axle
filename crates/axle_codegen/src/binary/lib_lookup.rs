@@ -9,6 +9,7 @@ use std::path::Path;
 
 use crate::error::CodegenError;
 use crate::target::TargetSpec;
+use axle_common::abi::libraries;
 
 /// Search for a compiled Axle library by stem name.
 ///
@@ -77,14 +78,14 @@ fn find_axle_lib(
         tried.push(format!("{} env (unset)", env_var_full));
     }
 
-    if let Ok(lib_dir) = std::env::var("AXLE_LIB_DIR") {
+    if let Ok(lib_dir) = std::env::var(libraries::LIB_DIR_ENV) {
         let lib_path = Path::new(&lib_dir).join(&lib_name);
         if lib_path.exists() {
             return Ok(lib_path.display().to_string());
         }
-        tried.push(format!("AXLE_LIB_DIR: {}", lib_path.display()));
+        tried.push(format!("{}: {}", libraries::LIB_DIR_ENV, lib_path.display()));
     } else {
-        tried.push("AXLE_LIB_DIR env (unset)".to_string());
+        tried.push(format!("{} env (unset)", libraries::LIB_DIR_ENV));
     }
 
     let searched = tried
@@ -96,11 +97,11 @@ fn find_axle_lib(
 }
 
 pub(super) fn find_axle_stdlib(target: &TargetSpec) -> Result<String, CodegenError> {
-    find_axle_lib(target, "axle_stdlib", "AXLE_STDLIB")
+    find_axle_lib(target, libraries::STDLIB_STEM, libraries::STDLIB_PATH_ENV)
 }
 
 pub(super) fn find_axle_runtime(target: &TargetSpec) -> Result<String, CodegenError> {
-    find_axle_lib(target, "axle_runtime", "AXLE_RUNTIME")
+    find_axle_lib(target, libraries::RUNTIME_STEM, libraries::RUNTIME_PATH_ENV)
 }
 
 /// Pre-flight check: verify both runtime libraries are reachable
@@ -129,7 +130,7 @@ mod tests {
         // isolate the mutation to this test and restore afterwards.
         #[allow(unused_unsafe)]
         unsafe {
-            std::env::remove_var("AXLE_STDLIB");
+            std::env::remove_var(libraries::STDLIB_PATH_ENV);
         }
 
         // Force AXLE_LIB_DIR to a directory that doesn't contain
@@ -137,7 +138,7 @@ mod tests {
         // the target-shaped lib_name.
         let lib_dir = std::env::temp_dir().display().to_string();
         unsafe {
-            std::env::set_var("AXLE_LIB_DIR", &lib_dir);
+            std::env::set_var(libraries::LIB_DIR_ENV, &lib_dir);
         }
 
         let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
@@ -149,9 +150,9 @@ mod tests {
         // would no longer reach the failure branch.
         let stem = "nonexistent_axle_stub_lib";
 
-        let win_err = find_axle_lib(&windows, stem, "AXLE_STDLIB")
+        let win_err = find_axle_lib(&windows, stem, libraries::STDLIB_PATH_ENV)
             .expect_err("should fail for nonexistent stub");
-        let linux_err = find_axle_lib(&linux, stem, "AXLE_STDLIB")
+        let linux_err = find_axle_lib(&linux, stem, libraries::STDLIB_PATH_ENV)
             .expect_err("should fail for nonexistent stub");
 
         let win_msg = format!("{}", win_err);
@@ -168,7 +169,7 @@ mod tests {
         );
 
         unsafe {
-            std::env::remove_var("AXLE_LIB_DIR");
+            std::env::remove_var(libraries::LIB_DIR_ENV);
         }
     }
 }
