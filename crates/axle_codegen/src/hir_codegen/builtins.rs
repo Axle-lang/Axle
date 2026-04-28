@@ -234,10 +234,21 @@ fn emit_stdlib_system_call<'ctx, 'hir>(
     let site = cg
         .builder
         .build_call(fn_val, &lowered, &labels::ll_system_call(short_name))?;
-    Ok(site
-        .try_as_basic_value()
-        .left()
-        .unwrap_or_else(|| cg.unit_placeholder()))
+    // Audit L.4 (P-CG-07): `exit` / `sleep` legitimately return
+    // void; `now` returns `i64`. Decide based on the system fn's
+    // declared return type rather than silently falling back to
+    // `unit_placeholder()` — that fallback hid a real bug-class
+    // where `now` would lower to `i8 0` if LLVM ever failed to
+    // surface the return value.
+    if matches!(short_name, fn_name::EXIT | fn_name::SLEEP) {
+        // Void return — call is purely for side effect.
+        Ok(cg.unit_placeholder())
+    } else {
+        cg.call_basic_value(
+            site,
+            format!("stdlib system fn `{}` returned void unexpectedly", short_name),
+        )
+    }
 }
 
 fn system_signature<'ctx, 'hir>(

@@ -74,7 +74,7 @@ Conventions:
 - [x] **L.1** [S3] P-SEMA-15 — `ScopeEnv::assert_invariant` debug-assert
 - [x] **L.2** [S4] P-OWN-04 — `BindingKey { Local(u32), Param(u32) }` enum replaces bias arithmetic
 - [x] **L.3** [S3] P-CG-06 — always route param binding through `build_entry_alloca`
-- [ ] **L.4** [S2] P-CG-07 — reclassify silent fallback to typed error (covered by W4.7)
+- [x] **L.4** [S2] P-CG-07 — `emit_stdlib_system_call` now returns `Err` for non-void fns instead of silently falling back to `unit_placeholder()`
 - [x] **L.5** [S3] P-CG-16 — Lambda/Import call → `Unsupported`, not `Internal`
 
 ## Optional polish (defer)
@@ -86,4 +86,4 @@ Conventions:
 
 ---
 
-**Progress**: 28 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8. Wave 4 partial: 5/9. Wave 6 layer-closure complete (3/4); only LSP Phase 5 deferred.**
+**Progress**: 29 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8. Wave 4 partial: 5/9. Wave 6 layer-closure complete (3/4); only LSP Phase 5 deferred.**
