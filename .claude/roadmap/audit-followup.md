@@ -13,7 +13,7 @@ Conventions:
 
 - [x] **W1.1** [S1] Replace `lower_degenerate_loop` for non-`Range` `for-of` with `CodegenError::Unsupported` — `crates/axle_codegen/src/hir_codegen/stmt.rs`
 - [x] **W1.2** [S2] Gate `flow::check_function` behind `--check-flow-ownership` flag (default off) — `crates/axle_sema/src/hir_builder/ownership/mod.rs`, `crates/axle_cli/src/main.rs`
-- [ ] **W1.3** [S2] Sema-time rejection of `for-of` over non-Range expr — `crates/axle_sema/src/hir_builder/stmt/range_check.rs` + `compile_fail/loops/for_of_non_iterable.axle`
+- [x] **W1.3** [S2] Sema-time rejection of `for-of` over non-Range expr — `crates/axle_sema/src/hir_builder/range_check.rs` + `compile_fail/loops/for_of_non_iterable.axle`
 - [ ] **W1.4** [S1] Wire `check_layers.sh`, `check_no_dummy_span.sh`, `check_no_debug_format_in_diag.sh` into CI — `.gitlab/ci/test.yml`
 - [ ] **W1.5** [S1] Three-tier `tests/integration_samples.rs` harness + `EXPECT_ERROR:` headers on `compile_fail/*.axle` — `tests/integration_samples.rs`
 - [ ] **W1.6** [S3] Add `cargo-deny` job + `deny.toml` — `.gitlab/ci/test.yml`, `deny.toml`
@@ -86,4 +86,4 @@ Conventions:
 
 ---
 
-**Progress**: 2 / 52 items.
+**Progress**: 3 / 52 items.

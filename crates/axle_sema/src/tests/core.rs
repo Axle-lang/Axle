@@ -727,12 +727,21 @@ fn test_array_mixed_types_fails() {
     assert!(result.is_err());
 }
 
+/// Audit Wave 1.3: iterator-protocol lowering over arrays /
+/// collections is pending; sema rejects `for x in arr` so users
+/// see a real diagnostic instead of a silently-degenerate codegen
+/// pass. Once Wave 5 ships an `Iterable<T>` protocol, this test
+/// flips back to `is_ok()` and gains a runtime smoke check.
 #[test]
-fn test_array_for_loop() {
-    assert!(analyze_code(
-        "fn main() : void { let arr : auto = [1, 2, 3]; for x in arr { println(x); } }"
-    )
-    .is_ok());
+fn test_array_for_loop_rejected_until_iterator_protocol() {
+    let result = analyze_code(
+        "fn main() : void { let arr : auto = [1, 2, 3]; for x in arr { println(x); } }",
+    );
+    assert!(
+        result.is_err(),
+        "for-of over an array must currently be rejected by sema; got {:?}",
+        result
+    );
 }
 
 // ============ FUNCTION DECLARATION TESTS ============

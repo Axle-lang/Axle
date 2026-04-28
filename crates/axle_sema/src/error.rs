@@ -667,6 +667,26 @@ impl SemanticError {
         )
     }
 
+    /// `for x of <expr>` where `<expr>` is not a `Range<T>` —
+    /// iterator-protocol lowering over arbitrary iterables hasn't
+    /// shipped yet (Wave 5 of the audit). Until then, only
+    /// `for x of (lo..hi)` is supported. Surfaced at sema time so
+    /// the error carries the iterable's span instead of being
+    /// classified by codegen as a spanless `Unsupported`.
+    pub fn for_of_non_range_iterable(found: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            format!(
+                "`for … of <expr>` requires a `Range<T>` iterable, got `{}`",
+                found
+            ),
+            span,
+            "Iterator-protocol lowering over arbitrary iterables \
+             (collections, strings, …) is pending. For now, use a \
+             range: `for (x of 0..items.len()) { … }`.",
+        )
+    }
+
     /// `a..b` / `a..=b` only has a runtime lowering as the iterable
     /// of a `for … of` / `for … in` loop. Standalone uses
     /// (`let r = 0..10;`) are rejected here so the user sees a
