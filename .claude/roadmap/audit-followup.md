@@ -60,7 +60,7 @@ Conventions:
 - [ ] **W5.4** [S2] Implement `Iterable<T>` protocol in stdlib
 - [ ] **W5.5** [S2] Lower `for-of Iterable` via iterator protocol
 - [ ] **W5.6** [S2] Support `spawn obj.method(...)` (capture receiver in thunk)
-- [ ] **W5.7** [S4] Document `spawn builtin()` as intentionally unsupported
+- [x] **W5.7** [S4] Documented `spawn builtin()` as intentionally unsupported in `roadmap/remaining.md`
 
 ## Wave 6 — Layer closure + LSP Phase 5 (4 items)
 
@@ -79,11 +79,11 @@ Conventions:
 
 ## Optional polish (defer)
 
-- [ ] **P.1** [S4] Document `consume.rs` counter limitations
+- [x] **P.1** [S4] Document `consume.rs` counter limitations (false positive on disjoint conditional consume)
 - [ ] **P.2** [S4] P-SEMA-16 — verify `var_decl` initializer guarantee
 - [ ] **P.3** [S4] P-CG-08 — document Constructor lowering / escape analysis interaction
-- [ ] **P.4** [S4] P-CG-12 — document int literal range validation in sema + add `compile_fail/literals/int_out_of_range.axle`
+- [x] **P.4** [S2] P-CG-12 — int literal range validation at sema time + `compile_fail/literals/int_out_of_range.axle` (now actually enforced, not just documented)
 
 ---
 
-**Progress**: 20 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8.**
+**Progress**: 23 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8.**

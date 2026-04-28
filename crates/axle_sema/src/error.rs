@@ -667,6 +667,38 @@ impl SemanticError {
         )
     }
 
+    /// Integer literal value doesn't fit the declared sized
+    /// integer type (e.g. `let x : i8 = 1000;`). Sema rejects so
+    /// the user sees a span'd diagnostic instead of a silent
+    /// codegen-time truncation. Audit P.4 / P-CG-12.
+    pub fn int_literal_out_of_range(
+        value: i64,
+        ty: &axle_hir::HirType,
+        range: (i64, i64),
+        span: Span,
+    ) -> Self {
+        // Render the primitive int type by name; sized ints have
+        // no field that would need recursion, so a small match
+        // suffices and keeps the message free of `{:?}` debug
+        // output (audit guard-script).
+        let ty_name = match ty {
+            axle_hir::HirType::I8 => "i8",
+            axle_hir::HirType::I16 => "i16",
+            axle_hir::HirType::I32 => "i32",
+            axle_hir::HirType::I64 => "i64",
+            _ => "<sized int>",
+        };
+        Self::with_hint(
+            ErrorCode::E0001,
+            format!(
+                "Integer literal `{}` is out of range for `{}` (valid: {}..={})",
+                value, ty_name, range.0, range.1
+            ),
+            span,
+            "Use a wider integer type or pick a value within range.",
+        )
+    }
+
     /// `for x of <expr>` where `<expr>` is not a `Range<T>` —
     /// iterator-protocol lowering over arbitrary iterables hasn't
     /// shipped yet (Wave 5 of the audit). Until then, only

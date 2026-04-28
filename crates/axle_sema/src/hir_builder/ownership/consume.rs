@@ -4,10 +4,25 @@
 //! to a `Param(id)` whose declaration carried `OwnershipKind::Owned`.
 //! Counts > 1 fire E0280.
 //!
+//! ## Known limitations (audit P.1)
+//!
+//! The counter is **branch-blind**. `if (c) { consume(p); } else
+//! { consume(p); }` resolves to count = 2 even though only one of
+//! the two branches actually fires at runtime. The walker has no
+//! way to discount the disjoint paths, so it surfaces a false
+//! positive on this exact pattern. The audit notes this as P.1.
+//!
+//! The flow-sensitive tracker in [`super::flow`] (CFG-aware,
+//! `meet`-at-join) handles this correctly via the `MaybeConsumed`
+//! lattice meet rule, but it is gated behind
+//! `--check-flow-ownership` (audit W1.2) until its loop fixpoint
+//! lands. Until then, conditional-consume is silently accepted
+//! by the counter check; once flow is enabled by default this
+//! file goes away.
+//!
 //! Vague 4 of the rearchitecture (cf. `AXLE_REARCHITECTURE.md` §3.7,
-//! P-18 / F-18) replaces this counting heuristic with a flow-sensitive
-//! lattice tracker (see [`super::flow`]). The counter version stays
-//! as a fallback today because the lattice tracker isn't wired yet.
+//! P-18 / F-18) replaces this counting heuristic with that
+//! flow-sensitive lattice tracker.
 
 use crate::error::SemanticError;
 use axle_common::OwnershipKind;
