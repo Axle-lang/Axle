@@ -88,4 +88,19 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
         }
     }
+
+    /// Audit D-05: combined "alloca a slot in entry + store
+    /// `value` into it" — covers param binding, loop counters,
+    /// spill tmps, and other "give me a stack slot pre-loaded
+    /// with this value" sites.
+    pub(crate) fn entry_alloca_init(
+        &self,
+        ty: BasicTypeEnum<'ctx>,
+        value: BasicValueEnum<'ctx>,
+        name: &str,
+    ) -> Result<PointerValue<'ctx>, CodegenError> {
+        let alloca = self.build_entry_alloca(ty, name)?;
+        self.builder.build_store(alloca, value)?;
+        Ok(alloca)
+    }
 }

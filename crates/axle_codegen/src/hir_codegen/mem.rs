@@ -137,10 +137,7 @@ fn receiver_base_ptr<'ctx, 'hir>(
             match recv_val {
                 BasicValueEnum::PointerValue(p) => Ok(p),
                 BasicValueEnum::ArrayValue(_) => {
-                    let ty = recv_val.get_type();
-                    let tmp = cg.build_entry_alloca(ty, tmp_label)?;
-                    cg.builder.build_store(tmp, recv_val)?;
-                    Ok(tmp)
+                    cg.entry_alloca_init(recv_val.get_type(), recv_val, tmp_label)
                 }
                 _ => Err(internal_err(msg::index_receiver_not_indexable(
                     &receiver.ty,

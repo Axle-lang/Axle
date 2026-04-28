@@ -28,12 +28,7 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
     ) -> Result<PointerValue<'ctx>, CodegenError> {
         match val {
             BasicValueEnum::PointerValue(p) => Ok(p),
-            other => {
-                let ty = other.get_type();
-                let tmp = self.build_entry_alloca(ty, label)?;
-                self.builder.build_store(tmp, other)?;
-                Ok(tmp)
-            }
+            other => self.entry_alloca_init(other.get_type(), other, label),
         }
     }
 }

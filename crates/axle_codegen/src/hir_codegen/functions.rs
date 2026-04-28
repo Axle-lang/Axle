@@ -132,17 +132,15 @@ fn bind_parameters<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     for (i, p) in params.iter().enumerate() {
         let llvm_ty = cg.type_mapper.map(&p.ty)?;
-        // Audit L.3 (P-CG-06): route param-slot allocas through
-        // `build_entry_alloca` so every alloca lives in the entry
-        // block — matches what local-binding lowering already
-        // does. Mid-block allocas survive most passes but can be
-        // sunk by `mem2reg` only when they all start from `entry`,
-        // and a mismatch creates a hard-to-find perf cliff.
-        let alloca = cg.build_entry_alloca(llvm_ty, &p.name)?;
         let incoming = llvm_fn
             .get_nth_param(i as u32)
             .ok_or_else(|| internal_err(crate::error::msg::param_index_missing(i)))?;
-        cg.builder.build_store(alloca, incoming)?;
+        // Audit L.3 (P-CG-06) + D-05: param slot lives in the
+        // function's entry BB and is initialised with the
+        // incoming SSA value in one helper call. Mid-block
+        // allocas would survive most passes but can be sunk by
+        // `mem2reg` only when every alloca starts from `entry`.
+        let alloca = cg.entry_alloca_init(llvm_ty, incoming, &p.name)?;
         cg.state.params.insert(p.id.0, alloca);
     }
     Ok(())

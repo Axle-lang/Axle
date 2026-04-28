@@ -47,7 +47,7 @@ Conventions:
 - [x] **W4.3** [S3] Migrate `binary/{object,lib_lookup}.rs` to use `libraries::*`
 - [x] **W4.4** [S3] Migrated codegen modules to `error::msg::*` (covered by W4.1's call-site migration)
 - [x] **W4.5** [S3] `HirCodegen::lower_args` + `lower_args_prepended` helpers in `lowering.rs`; 5 inline-loop sites migrated
-- [ ] **W4.6** [S3] Add `EmitFnCtx::spill_to_alloca` helper
+- [x] **W4.6** [S3] `HirCodegen::entry_alloca_init` (D-05) factors the alloca-then-store pattern; `as_ptr_or_spill` reuses it. 5 sites migrated.
 - [ ] **W4.7** [S3] Add `EmitFnCtx::call_or_unit` helper (replaces silent fallback in P-CG-07)
 - [x] **W4.8** [S3] **Already done in prior work**: `function.rs::convert_*` are thin wrappers around `HirFunctionBuilder` (each shim sets the kind-specific config — self param for method/ctor, mangled name, etc. — then calls `.build()`). No further dedup yields a meaningful win.
 - [x] **W4.9** [S4] Removed dead `naming::strip_qualifier` (only its own test referenced it)
@@ -86,7 +86,7 @@ Conventions:
 
 ---
 
-**Progress**: 36 / 52 items.
+**Progress**: 37 / 52 items.
 
 ## State after the audit follow-through marathon
 
