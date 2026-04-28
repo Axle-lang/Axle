@@ -25,7 +25,6 @@
 //! flow-sensitive lattice tracker.
 
 use crate::error::SemanticError;
-use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue};
 use std::collections::HashMap;
@@ -33,11 +32,7 @@ use std::collections::HashMap;
 /// Walk one function body and emit E0280 for every `own<T>` parameter
 /// referenced more than once.
 pub fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
-    let owned: Vec<_> = f
-        .params
-        .iter()
-        .filter(|p| p.ownership == OwnershipKind::Owned)
-        .collect();
+    let owned: Vec<_> = f.owned_params().collect();
     if owned.is_empty() {
         return;
     }

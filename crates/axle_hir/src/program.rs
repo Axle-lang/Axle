@@ -101,6 +101,27 @@ pub struct HirFunction {
     pub span: Span,
 }
 
+impl HirFunction {
+    /// Iterator over parameters declared `own<T>` — the
+    /// linear-consume / flow-tracker passes filter on this exact
+    /// shape. Audit D-07 retired the inline
+    /// `params.iter().filter(|p| p.ownership == Owned)` repetition.
+    pub fn owned_params(&self) -> impl Iterator<Item = &HirParameter> {
+        self.params
+            .iter()
+            .filter(|p| p.ownership == axle_common::OwnershipKind::Owned)
+    }
+
+    /// Iterator over parameters declared `mut<T>`. Used by the
+    /// E0281-emitting walker that flags `mut<T>` params declared
+    /// but never assigned in the body.
+    pub fn mut_params(&self) -> impl Iterator<Item = &HirParameter> {
+        self.params
+            .iter()
+            .filter(|p| p.ownership == axle_common::OwnershipKind::Mutable)
+    }
+}
+
 /// A lambda body, stored separately from the `HirExpr::Lambda(LambdaId)`
 /// reference that introduces it.
 #[derive(Debug, Clone)]
