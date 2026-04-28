@@ -17,6 +17,7 @@ pub mod function;
 pub mod function_builder;
 pub mod ownership;
 mod passes;
+pub mod program;
 pub mod range_check;
 pub mod return_type;
 pub mod scope;
@@ -197,7 +198,7 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
 /// Each `use` directive's leaf names route through
 /// [`stdlib_class::synthesize`]; the module path is not consulted
 /// — the stdlib metadata lookup accepts plain leaf names.
-fn synthesize_imports(ctx: &mut SemaCtx, ast: &Program) {
+pub(super) fn synthesize_imports(ctx: &mut SemaCtx, ast: &Program) {
     for decl in &ast.declarations {
         if let DeclarationKind::Use(u) = &decl.kind {
             walk_use_tree(&u.tree, decl.span, &mut |name, span| {

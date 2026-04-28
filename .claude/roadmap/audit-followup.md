@@ -21,7 +21,7 @@ Conventions:
 
 ## Wave 2 — Sema god-object split (8 items)
 
-- [ ] **W2.1** [S2] Extract `SemaProgram` struct (program, errors, ids, sigs, stdlib_meta, is_stdlib_module)
+- [x] **W2.1** [S2] Extract `SemaProgram` struct (façade over SemaCtx for now; full ownership migration deferred to W2.4/W2.5)
 - [x] **W2.2** [S2] Promote `IdTable` & `SignatureTable` to `tables.rs` sub-module
 - [ ] **W2.3** [S2] Replace `type LowerCtx = SemaCtx` with real `LowerCtx<'p>` struct + lifetime
 - [ ] **W2.4** [S2] Migrate `passes/{register,signature,lower}.rs` to typed borrows
@@ -86,4 +86,4 @@ Conventions:
 
 ---
 
-**Progress**: 10 / 52 items. **Wave 1 complete.**
+**Progress**: 11 / 52 items. **Wave 1 complete.**
