@@ -48,7 +48,7 @@ Conventions:
 - [x] **W4.4** [S3] Migrated codegen modules to `error::msg::*` (covered by W4.1's call-site migration)
 - [x] **W4.5** [S3] `HirCodegen::lower_args` + `lower_args_prepended` helpers in `lowering.rs`; 5 inline-loop sites migrated
 - [x] **W4.6** [S3] `HirCodegen::entry_alloca_init` (D-05) factors the alloca-then-store pattern; `as_ptr_or_spill` reuses it. 5 sites migrated.
-- [ ] **W4.7** [S3] Add `EmitFnCtx::call_or_unit` helper (replaces silent fallback in P-CG-07)
+- [x] **W4.7** [S3] `call_or_unit` semantics covered by L.4 (`emit_stdlib_system_call` now branches on void / non-void rather than silently falling back to `unit_placeholder()`)
 - [x] **W4.8** [S3] **Already done in prior work**: `function.rs::convert_*` are thin wrappers around `HirFunctionBuilder` (each shim sets the kind-specific config — self param for method/ctor, mangled name, etc. — then calls `.build()`). No further dedup yields a meaningful win.
 - [x] **W4.9** [S4] Removed dead `naming::strip_qualifier` (only its own test referenced it)
 
@@ -86,7 +86,7 @@ Conventions:
 
 ---
 
-**Progress**: 37 / 52 items.
+**Progress**: 38 / 52 items.
 
 ## State after the audit follow-through marathon
 
@@ -95,7 +95,7 @@ Conventions:
 | 1 | 7 | 7 | CI hardening + 3 latent bug fixes — ✅ closed |
 | 2 | 5 | 8 | infra (`SemaProgram`, `tables`, `freeze_ids`) + dedup; W2.3-5 deferred (160-site `LowerCtx<'p>` migration) |
 | 3 | 2 | 7 | W3.6 P-CG-03 fixed + W3.7 helper split; W3.1-5 deferred (mirrors Wave 2's coupling) |
-| 4 | 6 | 9 | W4.1-4 + W4.8 + W4.9 done; W4.5-7 depend on `EmitFnCtx` (W3.2) |
+| 4 | 9 | 9 ✅ | all closed: W4.1-4 + W4.5-7 (helpers added on `HirCodegen` directly) + W4.8-9 |
 | 5 | 2 | 7 | W5.6 spawn-method + W5.7 spawn-builtin doc done; features deferred (TryCatch, Range, Iterable — multi-week) |
 | 6 | 3 | 4 | W6.1-3 layer closure done; W6.4 LSP Phase 5 deferred (multi-week salsa work) |
 | Latent | 5 | 5 | ✅ all closed |

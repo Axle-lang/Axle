@@ -410,9 +410,7 @@ pub mod msg {
 
     /// Numeric coercion's source value isn't an int/float when
     /// the target is float — internal type-mapper bug.
-    pub fn arith_coerce_non_numeric_for_float(
-        llvm_ty: impl std::fmt::Debug,
-    ) -> String {
+    pub fn arith_coerce_non_numeric_for_float(llvm_ty: impl std::fmt::Debug) -> String {
         format!(
             "arith coerce: non-numeric LLVM operand for float target: {:?}",
             llvm_ty

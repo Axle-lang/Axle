@@ -206,9 +206,9 @@ pub(super) fn safe_field<'ctx, 'hir>(
     };
     let inner_llvm = cg.type_mapper.map(inner_hir)?;
     if !inner_llvm.is_pointer_type() {
-        return Err(crate::error::unsupported(
-            msg::safe_field_non_pointer(inner_llvm),
-        ));
+        return Err(crate::error::unsupported(msg::safe_field_non_pointer(
+            inner_llvm,
+        )));
     }
 
     let st = cg
