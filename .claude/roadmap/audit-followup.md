@@ -59,7 +59,7 @@ Conventions:
 - [ ] **W5.3** [S2] Lower `HirExprKind::RangeBinary` to `Range<T>` `StructInit`
 - [ ] **W5.4** [S2] Implement `Iterable<T>` protocol in stdlib
 - [ ] **W5.5** [S2] Lower `for-of Iterable` via iterator protocol
-- [ ] **W5.6** [S2] Support `spawn obj.method(...)` (capture receiver in thunk)
+- [x] **W5.6** [S2] `spawn obj.method(args)` — receiver is captured as `args[0]` per the method-call HIR contract; sample `compile_pass/concurrency/spawn_method.axle` runs end-to-end (exit 42)
 - [x] **W5.7** [S4] Documented `spawn builtin()` as intentionally unsupported in `roadmap/remaining.md`
 
 ## Wave 6 — Layer closure + LSP Phase 5 (4 items)
@@ -86,7 +86,7 @@ Conventions:
 
 ---
 
-**Progress**: 33 / 52 items.
+**Progress**: 34 / 52 items.
 
 ## State after the audit follow-through marathon
 
@@ -96,7 +96,7 @@ Conventions:
 | 2 | 5 | 8 | infra (`SemaProgram`, `tables`, `freeze_ids`) + dedup; W2.3-5 deferred (160-site `LowerCtx<'p>` migration) |
 | 3 | 2 | 7 | W3.6 P-CG-03 fixed + W3.7 helper split; W3.1-5 deferred (mirrors Wave 2's coupling) |
 | 4 | 6 | 9 | W4.1-4 + W4.8 + W4.9 done; W4.5-7 depend on `EmitFnCtx` (W3.2) |
-| 5 | 1 | 7 | W5.7 spawn-builtin doc done; features deferred (TryCatch, Range, Iterable — multi-week) |
+| 5 | 2 | 7 | W5.6 spawn-method + W5.7 spawn-builtin doc done; features deferred (TryCatch, Range, Iterable — multi-week) |
 | 6 | 3 | 4 | W6.1-3 layer closure done; W6.4 LSP Phase 5 deferred (multi-week salsa work) |
 | Latent | 5 | 5 | ✅ all closed |
 | Polish | 4 | 4 | ✅ all closed |
