@@ -9,6 +9,7 @@
 //!     body leaves the entry block unterminated.
 
 use super::stmt;
+use super::EmitFnCtx;
 use super::ProgramCodegen;
 use crate::error::{internal_err, CodegenError};
 use crate::labels::LL_ENTRY_BB;
@@ -45,55 +46,49 @@ pub(super) fn emit_body<'ctx, 'hir>(
     let entry = cg.context.append_basic_block(llvm_fn, LL_ENTRY_BB);
     cg.builder.position_at_end(entry);
 
-    // Reset per-function state via the centralised helper. Vague 5
-    // moves these fields onto a dedicated `EmitState` whose lifetime
-    // forbids leakage across functions; the helper makes the reset
-    // explicit + asserts-checkable for now.
-    cg.reset_per_function_state();
-    // Track the `self` param id for methods so `this_expr` doesn't
-    // need to hardcode ParamId(0).
-    //
-    // ★ Audit W3.6 (P-CG-03): the receiver-detection used to
-    // string-compare `p.name == "self"`, which silently mis-fires
-    // if a stdlib synthesis path ever names the receiver
-    // differently (e.g. `this`). `f.kind.class()` is the
-    // authoritative marker — only `Method` / `Constructor` /
-    // `Destructor` carry a class. When the function has a class,
-    // the first parameter IS the receiver by HIR construction
-    // contract; we trust that and skip the name compare.
-    cg.state.current_this = if f.kind.class().is_some() {
+    // Audit W3.2 / W3.4 / W3.5: the per-function lifetime is now
+    // a `EmitFnCtx<'cg, 'ctx, 'hir>` guard. `EmitFnCtx::new` resets
+    // the per-function state at construction; the `Drop` impl
+    // resets it again on scope exit. No more explicit
+    // `cg.reset_per_function_state()` book-keeping at body
+    // boundaries.
+    let mut emit = EmitFnCtx::new(cg);
+
+    // ★ Audit W3.6 (P-CG-03): the receiver-detection uses
+    // `f.kind.class().is_some()` rather than a name compare, so a
+    // stdlib synthesis path that names the receiver differently
+    // (e.g. `this`) still resolves correctly.
+    emit.state.current_this = if f.kind.class().is_some() {
         f.params.first().map(|p| p.id.0)
     } else {
         None
     };
-    cg.state.current_class = f.kind.class().map(|tid| tid.0);
+    emit.state.current_class = f.kind.class().map(|tid| tid.0);
 
-    bind_parameters(cg, llvm_fn, &f.params)?;
+    bind_parameters(&mut emit, llvm_fn, &f.params)?;
 
     // Push a fresh defer frame for this function. `HirStmtKind::Defer`
     // appends onto `.last_mut()` and both `lower_return` and the
     // fallback below flush the frame in LIFO before the terminator.
-    cg.state.defer_stack.push(Vec::new());
+    emit.state.defer_stack.push(Vec::new());
 
     // Lower the body. When the source used an implicit tail
     // expression for a non-Unit return (`fn f() : i32 { 1 + 1 }` —
     // D4 lifted the tail into `block.result`), route the tail into
     // a real `ret`. Everything else — explicit `return`, void fns,
     // early terminators — stays on the standard `lower_block` path.
-    let body_result = lower_body(cg, f);
+    let body_result = lower_body(&mut emit, f);
 
     // Insert a fallback terminator if the body didn't branch/return.
-    if body_result.is_ok() && !cg.current_block_is_terminated() {
-        cg.flush_pending_defers()?;
+    if body_result.is_ok() && !emit.current_block_is_terminated() {
+        emit.flush_pending_defers()?;
         let effective_return = effective_return_type(f);
-        emit_default_return(cg, f, &effective_return)?;
+        emit_default_return(&mut emit, f, &effective_return)?;
     }
 
-    cg.state.defer_stack.pop();
+    emit.state.defer_stack.pop();
+    // `emit` drops here → Drop impl runs reset_per_function_state.
     body_result
-    // NOTE: early-return paths inside the body already flushed their
-    // own defers via `lower_return`; the fallback branch above covers
-    // the "body falls off the end" case.
 }
 
 /// Lower a function body, turning an implicit tail expression into

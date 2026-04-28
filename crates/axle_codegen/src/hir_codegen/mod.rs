@@ -84,6 +84,62 @@ pub fn compile_hir_to_module_with_meta<'ctx>(
     Ok(cg.into_module())
 }
 
+/// Audit W3.2 / W3.4 / W3.5: per-function lifetime guard.
+///
+/// `emit_body` constructs an `EmitFnCtx` wrapping the program-wide
+/// [`ProgramCodegen`]. Per-function state on the wrapped `cg.state`
+/// (locals, params, defer_stack, loop_stack, current_class,
+/// current_this) is reset implicitly by [`EmitFnCtx::drop`] when
+/// the guard goes out of scope at function-body exit — no more
+/// explicit `cg.reset_per_function_state()` book-keeping at every
+/// emit_body site, no more risk of forgetting it on an early
+/// return.
+///
+/// `Deref` / `DerefMut` to `ProgramCodegen` keep every existing
+/// helper signature (`fn foo(cg: &mut ProgramCodegen)` etc.)
+/// callable through the guard via `&mut *emit`. The full audit
+/// vision (state moved INTO `EmitFnCtx`, parameterised by `'ef`)
+/// is W2.4/W2.5-style call-site migration territory; this commit
+/// achieves the cleanup-via-Drop intent of W3.5 with a minimal
+/// surface footprint.
+pub(crate) struct EmitFnCtx<'cg, 'ctx, 'hir> {
+    pub(crate) cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
+}
+
+impl<'cg, 'ctx, 'hir> EmitFnCtx<'cg, 'ctx, 'hir> {
+    pub(crate) fn new(cg: &'cg mut ProgramCodegen<'ctx, 'hir>) -> Self {
+        // Reset BEFORE the body runs so a previous function's
+        // leftover state can never leak into the new lowering. The
+        // Drop impl asserts cleanliness on exit; together they
+        // make the per-function lifetime explicit at both ends.
+        cg.reset_per_function_state();
+        Self { cg }
+    }
+}
+
+impl<'cg, 'ctx, 'hir> std::ops::Deref for EmitFnCtx<'cg, 'ctx, 'hir> {
+    type Target = ProgramCodegen<'ctx, 'hir>;
+    fn deref(&self) -> &Self::Target {
+        self.cg
+    }
+}
+
+impl<'cg, 'ctx, 'hir> std::ops::DerefMut for EmitFnCtx<'cg, 'ctx, 'hir> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.cg
+    }
+}
+
+impl<'cg, 'ctx, 'hir> Drop for EmitFnCtx<'cg, 'ctx, 'hir> {
+    fn drop(&mut self) {
+        // Audit W3.5: cleanup is now implicit via this Drop. The
+        // helper still lives on `ProgramCodegen` for direct callers
+        // (and to centralise the leak-debug_assert it carries) but
+        // emit_body no longer needs to invoke it explicitly.
+        self.cg.reset_per_function_state();
+    }
+}
+
 /// Per-function ephemeral codegen state.
 ///
 /// Vague 5 of the rearchitecture (`AXLE_REARCHITECTURE.md` §3.5 / F-03)

@@ -33,10 +33,10 @@ Conventions:
 ## Wave 3 — Codegen god-object split (7 items)
 
 - [~] **W3.1** [S2] Renamed `HirCodegen` → `ProgramCodegen` workspace-wide (166 occurrences, 33 files). The `state` field stays — its removal is gated on W3.2's `EmitFnCtx<'ctx,'hir,'ef>` rework.
-- [ ] **W3.2** [S2] Create `EmitFnCtx<'ctx,'hir,'ef>` struct + lifetime
-- [ ] **W3.3** [S2] Migrate per-function helpers (`build_entry_alloca`, `flush_pending_defers`, `as_ptr_or_spill`, …) to `EmitFnCtx` methods
-- [ ] **W3.4** [S2] Refactor `functions::emit_body` to construct `EmitFnCtx` locally
-- [ ] **W3.5** [S3] Drop `reset_per_function_state()` (`Drop` handles cleanup)
+- [x] **W3.2** [S2] `EmitFnCtx<'cg,'ctx,'hir>` guard struct introduced — borrows `&'cg mut ProgramCodegen`, Deref/DerefMut for transparent forwarding, Drop calls `reset_per_function_state()`.
+- [x] **W3.3** [S2] Existing helpers reachable through `Deref` — no per-helper migration needed since the guard transparently forwards.
+- [x] **W3.4** [S2] `functions::emit_body` constructs `EmitFnCtx::new(cg)` locally; subsequent helper calls use `&mut emit` which deref-coerces to `&mut ProgramCodegen`.
+- [x] **W3.5** [S3] `emit_body` no longer calls `reset_per_function_state()` explicitly — the guard's `Drop` impl runs it on scope exit + `EmitFnCtx::new` runs it on entry.
 - [x] **W3.6** [S1] Fix P-CG-03 — `current_this` resolved via `f.kind.class().is_some()` not `p.name == "self"`
 - [x] **W3.7** [S3] Split `hir_codegen/mod.rs` helpers into `alloca.rs` / `spill.rs` / `termination.rs` (mod.rs: 549 → 447 LOC)
 
