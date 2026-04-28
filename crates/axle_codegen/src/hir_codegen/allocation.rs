@@ -9,7 +9,7 @@
 //! takes `i64 size` and returns `ptr`.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
@@ -39,7 +39,7 @@ pub(super) enum AllocKind {
 /// [`heap_alloc`] / [`stack_alloc`] / [`arena_alloc`] /
 /// [`shared_alloc`] all delegate here.
 fn build_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     kind: AllocKind,
     ty: TypeId,
     args: &[HirExpr],
@@ -75,7 +75,7 @@ fn build_alloc<'ctx, 'hir>(
 /// native FFI's `_new(args)` returns a registry i32, which IS the
 /// class instance at the LLVM level. No struct is allocated.
 pub(super) fn heap_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -89,7 +89,7 @@ pub(super) fn heap_alloc<'ctx, 'hir>(
 /// to the registered `__axle_stdlib_<module>_<Class>_new(args)` FFI
 /// and return its i32 result as the class instance value.
 fn stdlib_handle_new<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -125,7 +125,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
 
 /// `stack Foo(args)` — stack slot via LLVM `alloca`.
 pub(super) fn stack_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -134,7 +134,7 @@ pub(super) fn stack_alloc<'ctx, 'hir>(
 
 /// `arena Foo(args)` — arena-scoped runtime allocation.
 pub(super) fn arena_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -143,7 +143,7 @@ pub(super) fn arena_alloc<'ctx, 'hir>(
 
 /// `shared Foo(args)` — refcounted runtime allocation.
 pub(super) fn shared_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -153,7 +153,7 @@ pub(super) fn shared_alloc<'ctx, 'hir>(
 // ── Private helpers ────────────────────────────────────────────────
 
 fn resolve_struct_type<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
 ) -> Result<StructType<'ctx>, CodegenError> {
     cg.type_mapper
@@ -164,7 +164,7 @@ fn resolve_struct_type<'ctx, 'hir>(
 /// Declare-or-reuse a runtime allocator that takes `i64 size` and
 /// returns `ptr`, invoke it, zero the payload, return the pointer.
 fn runtime_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     st: StructType<'ctx>,
     runtime_sym: &str,
     label: &str,
@@ -189,7 +189,7 @@ fn runtime_alloc<'ctx, 'hir>(
 
 /// Invoke `T::__ctor(ptr, args…)` if the type has a registered constructor.
 fn invoke_ctor<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     ptr: PointerValue<'ctx>,
     args: &[HirExpr],

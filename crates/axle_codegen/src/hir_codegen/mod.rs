@@ -78,7 +78,8 @@ pub fn compile_hir_to_module_with_meta<'ctx>(
     module_name: &str,
     meta: &StdlibMetadata,
 ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-    let mut cg = HirCodegen::new(context, module_name, meta.clone(), hir).map_err(|e| vec![e])?;
+    let mut cg =
+        ProgramCodegen::new(context, module_name, meta.clone(), hir).map_err(|e| vec![e])?;
     cg.compile(hir)?;
     Ok(cg.into_module())
 }
@@ -86,7 +87,7 @@ pub fn compile_hir_to_module_with_meta<'ctx>(
 /// Per-function ephemeral codegen state.
 ///
 /// Vague 5 of the rearchitecture (`AXLE_REARCHITECTURE.md` §3.5 / F-03)
-/// extracts these fields out of [`HirCodegen`] (the god-object) so
+/// extracts these fields out of [`ProgramCodegen`] (the god-object) so
 /// that:
 ///
 /// 1. `emit_function` resets them through a single `Default::default()`
@@ -96,7 +97,7 @@ pub fn compile_hir_to_module_with_meta<'ctx>(
 /// 3. P-35 ("`current_class` / `current_this` duplicated") is closed
 ///    by lifecycle: nothing per-function exists outside this struct.
 ///
-/// `EmitState` is held as a sub-field of `HirCodegen` (`cg.state`) so
+/// `EmitState` is held as a sub-field of `ProgramCodegen` (`cg.state`) so
 /// downstream call sites read `cg.state.locals` etc. The eventual
 /// stricter form keeps `EmitState<'ctx, 'ef>` parameterised by a
 /// shorter `'ef` ("emit-fn") lifetime that the borrow checker would
@@ -128,7 +129,7 @@ pub(crate) struct EmitState<'ctx> {
 /// Program-wide fields (context, module, hir, indices, type_mapper,
 /// stdlib_meta, string_globals, functions table, thunk counter) live
 /// here. Per-function ephemeral fields live in [`EmitState`].
-pub(crate) struct HirCodegen<'ctx, 'hir> {
+pub(crate) struct ProgramCodegen<'ctx, 'hir> {
     pub(crate) context: &'ctx Context,
     pub(crate) module: Module<'ctx>,
     pub(crate) builder: inkwell::builder::Builder<'ctx>,
@@ -156,22 +157,22 @@ pub(crate) struct HirCodegen<'ctx, 'hir> {
     /// every time it emits a thunk.
     pub(crate) thunk_counter: u32,
     /// Per-function ephemeral state. Reset by
-    /// [`HirCodegen::reset_per_function_state`] at the start of every
+    /// [`ProgramCodegen::reset_per_function_state`] at the start of every
     /// `emit_body`.
     pub(crate) state: EmitState<'ctx>,
 }
 
 /// Phase-3 codegen carrier alias.
 ///
-/// Resolves to [`HirCodegen`] today — vague 5 will substitute a real
+/// Resolves to [`ProgramCodegen`] today — vague 5 will substitute a real
 /// struct that distinguishes immutable program-wide state (the current
 /// `context`/`module`/`hir`/`indices` fields) from per-function
 /// ephemeral state. The alias gives downstream call sites a stable
 /// name to migrate towards without churning during the transition.
 #[allow(dead_code)]
-pub(crate) type LlvmCtx<'ctx, 'hir> = HirCodegen<'ctx, 'hir>;
+pub(crate) type LlvmCtx<'ctx, 'hir> = ProgramCodegen<'ctx, 'hir>;
 
-impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
+impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(crate) fn new(
         context: &'ctx Context,
         module_name: &str,

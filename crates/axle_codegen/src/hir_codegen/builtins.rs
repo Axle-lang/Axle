@@ -17,7 +17,7 @@
 //! up in the current module and reuse it, creating it once per
 //! compilation unit.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::abi_resolver::AbiResolver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -58,7 +58,7 @@ fn classify(id: BuiltinId) -> Option<Builtin> {
 }
 
 pub(super) fn lower_builtin_call<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: BuiltinId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -81,7 +81,7 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
 /// zero-arg `print()` is a no-op and zero-arg `println()` just
 /// emits the newline.
 fn emit_print<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
     append_newline: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -105,7 +105,7 @@ fn emit_print<'ctx, 'hir>(
 /// Shared between `print` and `println` so variadic calls produce
 /// one call per arg.
 fn emit_print_arg<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     arg: &HirExpr,
 ) -> Result<(), CodegenError> {
     let value = cg.lower_expr(arg)?;
@@ -183,7 +183,7 @@ fn emit_print_arg<'ctx, 'hir>(
 /// `axle_runtime.lib`. `params` must match the runtime signature:
 /// `(i8* fmt, T arg) -> i32` (or just `(i8* fmt) -> i32` for `_0`).
 fn declare_axle_printf<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     name: &str,
     params: &[BasicMetadataTypeEnum<'ctx>],
 ) -> FunctionValue<'ctx> {
@@ -194,7 +194,7 @@ fn declare_axle_printf<'ctx, 'hir>(
 /// Intern a `\0`-terminated C string literal as a private
 /// `GlobalValue` and return a pointer to its first byte.
 fn intern_cstring<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     text: &str,
 ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
     let global = cg.builder.build_global_string_ptr(text, labels::LL_CSTR)?;
@@ -207,7 +207,7 @@ fn intern_cstring<'ctx, 'hir>(
 /// or types don't match, so a sema regression surfaces
 /// immediately at codegen.
 fn emit_stdlib_system_call<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     short_name: &str,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -242,7 +242,7 @@ fn emit_stdlib_system_call<'ctx, 'hir>(
 }
 
 fn system_signature<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     short_name: &str,
 ) -> Result<inkwell::types::FunctionType<'ctx>, CodegenError> {
     let i32_ty = cg.context.i32_type();

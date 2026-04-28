@@ -32,7 +32,7 @@ Conventions:
 
 ## Wave 3 — Codegen god-object split (7 items)
 
-- [ ] **W3.1** [S2] Rename `HirCodegen` → `ProgramCodegen`, drop `state` field
+- [~] **W3.1** [S2] Renamed `HirCodegen` → `ProgramCodegen` workspace-wide (166 occurrences, 33 files). The `state` field stays — its removal is gated on W3.2's `EmitFnCtx<'ctx,'hir,'ef>` rework.
 - [ ] **W3.2** [S2] Create `EmitFnCtx<'ctx,'hir,'ef>` struct + lifetime
 - [ ] **W3.3** [S2] Migrate per-function helpers (`build_entry_alloca`, `flush_pending_defers`, `as_ptr_or_spill`, …) to `EmitFnCtx` methods
 - [ ] **W3.4** [S2] Refactor `functions::emit_body` to construct `EmitFnCtx` locally

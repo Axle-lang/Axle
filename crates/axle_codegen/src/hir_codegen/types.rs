@@ -35,13 +35,13 @@ impl<'ctx> HirTypeMapper<'ctx> {
     }
 
     /// Seed the stdlib-handle marker set from the HIR. Called from
-    /// `HirCodegen::new` before any type lowering runs.
+    /// `ProgramCodegen::new` before any type lowering runs.
     pub(crate) fn set_stdlib_handle_classes(&mut self, ids: &HashSet<axle_hir::TypeId>) {
         self.stdlib_handle_classes = ids.iter().map(|t| t.0).collect();
     }
 
     /// Opaque LLVM pointer in the default address space — mirrors
-    /// `HirCodegen::opaque_ptr_type` so both sides of the codegen
+    /// `ProgramCodegen::opaque_ptr_type` so both sides of the codegen
     /// spell it the same way.
     fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
         self.context.ptr_type(inkwell::AddressSpace::default())

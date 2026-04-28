@@ -7,7 +7,7 @@
 //! Every other `HirExprKind` variant returns a TODO error so the
 //! builder never silently produces bad IR.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirExprKind, HirType};
@@ -15,7 +15,7 @@ use inkwell::values::BasicValueEnum;
 
 /// Lower a `HirExpr` into an LLVM value.
 pub(super) fn lower<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match &expr.kind {
@@ -119,7 +119,7 @@ pub(super) fn lower<'ctx, 'hir>(
 }
 
 fn lower_int_literal<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     value: i64,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -134,7 +134,7 @@ fn lower_int_literal<'ctx, 'hir>(
 }
 
 fn lower_float_literal<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     value: f64,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -147,7 +147,7 @@ fn lower_float_literal<'ctx, 'hir>(
 }
 
 fn lower_string_literal<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: u32,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if let Some(g) = cg.string_globals.get(&id) {
@@ -170,7 +170,7 @@ fn lower_string_literal<'ctx, 'hir>(
 }
 
 fn load_local<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -187,7 +187,7 @@ fn load_local<'ctx, 'hir>(
 }
 
 fn load_param<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

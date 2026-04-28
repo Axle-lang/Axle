@@ -13,15 +13,15 @@
 //!
 //! Centralise the loop here. Once W3.2's `EmitFnCtx<'ctx,'hir,'ef>`
 //! lands, these helpers move there; until then they live as
-//! methods on `HirCodegen` so every existing site can switch by
+//! methods on `ProgramCodegen` so every existing site can switch by
 //! deleting the inline loop and calling `cg.lower_args(args)?`.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::CodegenError;
 use axle_hir::HirExpr;
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
 
-impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
+impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Lower a slice of HIR expression args into the
     /// `BasicMetadataValueEnum` shape `Builder::build_call`
     /// expects. Single allocation with `Vec::with_capacity` so

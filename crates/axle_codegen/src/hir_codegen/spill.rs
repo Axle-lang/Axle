@@ -9,17 +9,17 @@
 //! truth so every consumer routes through `build_entry_alloca`
 //! rather than ad-hoc mid-block allocas.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::CodegenError;
 use inkwell::values::{BasicValueEnum, PointerValue};
 
-impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
+impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Return `val` as a pointer, spilling into a fresh alloca if
     /// it is a non-pointer value (e.g. a struct value from
     /// `StructInit`).
     ///
     /// The spill alloca is placed in the function's entry BB via
-    /// [`HirCodegen::build_entry_alloca`] so repeat calls in a
+    /// [`ProgramCodegen::build_entry_alloca`] so repeat calls in a
     /// loop don't leak one stack slot per iteration.
     pub(crate) fn as_ptr_or_spill(
         &mut self,

@@ -3,9 +3,9 @@
 //! Centralises the `constructors`, `class_bases`, `class_by_name`,
 //! and `class_defs` maps so the invariant "rebuilt once, then
 //! read-only" lives with the type. Rebuilding them inline inside
-//! [`HirCodegen`] would cost an O(T + F) scan per compile.
+//! [`ProgramCodegen`] would cost an O(T + F) scan per compile.
 //!
-//! [`HirCodegen`]: ../../../axle_codegen/src/hir_codegen/mod.rs
+//! [`ProgramCodegen`]: ../../../axle_codegen/src/hir_codegen/mod.rs
 
 use std::collections::HashMap;
 

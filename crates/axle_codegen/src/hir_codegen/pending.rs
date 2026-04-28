@@ -4,7 +4,7 @@
 //! the feature boundary explicit — each function listed here is a
 //! known TODO, not a silent placeholder.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{unsupported, CodegenError};
 use axle_hir::HirExpr;
 use inkwell::values::BasicValueEnum;
@@ -23,7 +23,7 @@ const FEATURE_LAMBDA: &str = "lambda — closure lowering not yet implemented";
 /// is backed by a stdlib struct and the `InternalRole::RangeExclusive`
 /// / `RangeInclusive` paths are wired up.
 pub(super) fn range_binary<'ctx, 'hir>(
-    _cg: &mut HirCodegen<'ctx, 'hir>,
+    _cg: &mut ProgramCodegen<'ctx, 'hir>,
     _lo: &HirExpr,
     _hi: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -36,7 +36,7 @@ pub(super) fn range_binary<'ctx, 'hir>(
 /// conversion to lift the block body into its own function. Kept
 /// `Unsupported` until that work lands.
 pub(super) fn async_block<'ctx, 'hir>(
-    _cg: &mut HirCodegen<'ctx, 'hir>,
+    _cg: &mut ProgramCodegen<'ctx, 'hir>,
     _block: &axle_hir::HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Err(unsupported(FEATURE_ASYNC_BLOCK))
@@ -45,7 +45,7 @@ pub(super) fn async_block<'ctx, 'hir>(
 /// `x is T` — RTTI not yet implemented. Returns `Unsupported` so
 /// callers cannot silently depend on a wrong `false` result.
 pub(super) fn type_check<'ctx, 'hir>(
-    _cg: &HirCodegen<'ctx, 'hir>,
+    _cg: &ProgramCodegen<'ctx, 'hir>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Err(unsupported(FEATURE_IS_CHECK))
 }
@@ -53,7 +53,7 @@ pub(super) fn type_check<'ctx, 'hir>(
 /// `LambdaId` — real lambda lowering walks `HirProgram.lambdas[id]`
 /// and emits an LLVM function plus a closure struct.
 pub(super) fn lambda<'ctx, 'hir>(
-    _cg: &HirCodegen<'ctx, 'hir>,
+    _cg: &ProgramCodegen<'ctx, 'hir>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Err(unsupported(FEATURE_LAMBDA))
 }

@@ -13,14 +13,14 @@
 //!   when nothing throws.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::HirExpr;
 
 pub(super) fn throw_stmt<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: &HirExpr,
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(value)?;
@@ -45,7 +45,7 @@ pub(super) fn throw_stmt<'ctx, 'hir>(
 /// `tests/samples/compile_pass/control_flow/try_catch_basic.axle`);
 /// any throw bypasses the stub and aborts via `__axle_throw`.
 pub(super) fn try_catch_stmt<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     try_block: &axle_hir::HirBlock,
     _catches: &[axle_hir::HirCatchClause],
 ) -> Result<(), CodegenError> {

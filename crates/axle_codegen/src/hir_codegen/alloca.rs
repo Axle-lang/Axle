@@ -8,24 +8,24 @@
 //!
 //! These three helpers are the load-bearing API:
 //!
-//! - [`HirCodegen::build_entry_alloca`] — the canonical spot for
+//! - [`ProgramCodegen::build_entry_alloca`] — the canonical spot for
 //!   any alloca emission.
-//! - [`HirCodegen::emit_memset_zero`] — paired with the alloc
+//! - [`ProgramCodegen::emit_memset_zero`] — paired with the alloc
 //!   helpers in `allocation.rs` to zero a fresh struct slot.
-//! - [`HirCodegen::zero_of`] — typed zero / null constant for
+//! - [`ProgramCodegen::zero_of`] — typed zero / null constant for
 //!   default-initialisation paths.
 //!
 //! Once the W3.2 `EmitFnCtx` rework lands, these methods migrate
 //! to that per-function context. Until then they live here on
-//! `HirCodegen` so all other modules can keep calling
+//! `ProgramCodegen` so all other modules can keep calling
 //! `cg.build_entry_alloca(…)` unchanged.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use inkwell::types::{BasicTypeEnum, StructType};
 use inkwell::values::{BasicValueEnum, PointerValue};
 
-impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
+impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Allocate a slot in the **entry** basic block of the
     /// current function and restore the builder to its previous
     /// insertion point.

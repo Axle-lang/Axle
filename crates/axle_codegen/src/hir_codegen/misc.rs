@@ -3,7 +3,7 @@
 //! `super(...)` dispatch inside a derived-class constructor.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::abi_resolver::AbiResolver;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
@@ -15,7 +15,7 @@ use inkwell::values::BasicValueEnum;
 /// `RefcountInc(e)` — emit `axle_refcount_increment(ptr)` then
 /// return the pointer unchanged.
 pub(super) fn refcount_inc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
@@ -32,7 +32,7 @@ pub(super) fn refcount_inc<'ctx, 'hir>(
 /// count; drop insertion (destructor run on reaching zero) is a
 /// follow-up.
 pub(super) fn refcount_dec<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
@@ -48,7 +48,7 @@ pub(super) fn refcount_dec<'ctx, 'hir>(
 /// `free(expr)` — emit the libc `free(ptr)` FFI call. Sema is
 /// responsible for rejecting non-pointer operands.
 pub(super) fn free_stmt<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(operand)?;
@@ -70,7 +70,7 @@ pub(super) fn free_stmt<'ctx, 'hir>(
 /// base class via `cg.indices.class_bases[cg.state.current_class]`, then
 /// calls `Base::__ctor(self, args…)`.
 pub(super) fn super_call<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<(), CodegenError> {
     let Some(class_id_raw) = cg.state.current_class else {

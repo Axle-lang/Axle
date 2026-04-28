@@ -9,11 +9,11 @@
 //! point of truth for every "we may have just terminated"
 //! decision.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use inkwell::values::FunctionValue;
 
-impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
+impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `true` iff the builder's current insertion block already
     /// carries a terminator (`ret`, `br`, `unreachable`, …).
     /// Callers consult this before emitting a fall-through branch

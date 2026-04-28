@@ -5,7 +5,7 @@
 //! `type_mapper.user_type`; `Index` emits an array-or-pointer GEP
 //! matching the rvalue path in `mem::index`.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{ArithOp, HirExpr, HirLValue, HirType, IncDecOp};
@@ -13,7 +13,7 @@ use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 /// Resolve a `HirLValue` to its backing LLVM pointer.
 pub(super) fn lvalue_ptr<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     lv: &HirLValue,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     match lv {
@@ -59,7 +59,7 @@ pub(super) fn lvalue_ptr<'ctx, 'hir>(
 /// but has no observable effect. That's consistent with how the
 /// legacy codegen treats the same pattern.
 fn field_lvalue_ptr<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     index: u32,
     origin: u32,
@@ -79,7 +79,7 @@ fn field_lvalue_ptr<'ctx, 'hir>(
 /// [`super::mem::compute_index_gep`] so read and write paths stay
 /// in lockstep.
 fn index_lvalue_ptr<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     idx: &HirExpr,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
@@ -87,7 +87,7 @@ fn index_lvalue_ptr<'ctx, 'hir>(
 }
 
 pub(super) fn assign<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
     value: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -98,7 +98,7 @@ pub(super) fn assign<'ctx, 'hir>(
 }
 
 pub(super) fn compound<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     target: &HirLValue,
     value: &HirExpr,
@@ -138,7 +138,7 @@ pub(super) fn compound<'ctx, 'hir>(
 }
 
 pub(super) fn inc_dec<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
     op: IncDecOp,
     result_ty: &HirType,
@@ -181,7 +181,7 @@ pub(super) fn inc_dec<'ctx, 'hir>(
 }
 
 pub(super) fn addr_of<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // Only locals / params have a stable address today.
@@ -215,7 +215,7 @@ pub(super) fn addr_of<'ctx, 'hir>(
 }
 
 pub(super) fn deref<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

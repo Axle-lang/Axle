@@ -3,7 +3,7 @@
 //! a mixed pair like `i32 == f64` doesn't crash inkwell inside
 //! `into_int_value`.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, CodegenError};
 use crate::labels;
 use axle_hir::HirType;
@@ -18,7 +18,7 @@ use inkwell::values::BasicValueEnum;
 /// Non-numeric operands are passed through unchanged — sema should
 /// have rejected the op before we got here.
 pub(crate) fn coerce_numeric<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
     target: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

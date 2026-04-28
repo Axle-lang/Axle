@@ -6,14 +6,14 @@
 //! still return an Internal error — they need runtime-function
 //! tables that are not yet plugged into the HIR codegen.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels::LL_CALL;
 use axle_hir::{HirCallTarget, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
 pub(super) fn lower_call<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirCallTarget,
     args: &[HirExpr],
     result_ty: &HirType,
@@ -59,7 +59,7 @@ pub(super) fn lower_call<'ctx, 'hir>(
 }
 
 fn lower_llvm_call<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     fn_val: inkwell::values::FunctionValue<'ctx>,
     args: &[HirExpr],
     result_ty: &HirType,

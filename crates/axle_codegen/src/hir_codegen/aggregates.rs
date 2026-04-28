@@ -7,7 +7,7 @@
 //! `build_array_malloc` and keep the buffer pointer as the SSA result,
 //! so multi-megabyte arrays never round-trip through a register.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirType, HirTypeDef, TypeId};
@@ -16,7 +16,7 @@ use inkwell::values::BasicValueEnum;
 use inkwell::IntPredicate;
 
 pub(super) fn tuple_init<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     elements: &[HirExpr],
     tuple_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -36,7 +36,7 @@ pub(super) fn tuple_init<'ctx, 'hir>(
 }
 
 pub(super) fn array_init<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     elements: &[HirExpr],
     array_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -76,7 +76,7 @@ pub(super) fn array_init<'ctx, 'hir>(
 /// non-negative integer literal, so the runtime just has to malloc,
 /// fill, and hand back the heap pointer.
 pub(super) fn array_repeat<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: &HirExpr,
     count: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -95,7 +95,7 @@ pub(super) fn array_repeat<'ctx, 'hir>(
 /// 64-bit induction variable and we don't truncate above 2^31 — the
 /// only bound on the array size becomes the system allocator.
 pub(super) fn fill_heap_buffer<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     buffer: inkwell::values::PointerValue<'ctx>,
     elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
     count: inkwell::values::IntValue<'ctx>,
@@ -159,7 +159,7 @@ pub(super) fn fill_heap_buffer<'ctx, 'hir>(
 /// `this`). `emit_body` records its `ParamId` in `cg.state.current_this`
 /// so this function never needs to assume a fixed index.
 pub(super) fn this_expr<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let self_id = cg.state.current_this.ok_or_else(|| {
@@ -187,7 +187,7 @@ pub(super) fn this_expr<'ctx, 'hir>(
 /// are still future work; that path surfaces as an internal error
 /// rather than silently returning zero.
 pub(super) fn scoped_path<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     namespace: TypeId,
     name: &str,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

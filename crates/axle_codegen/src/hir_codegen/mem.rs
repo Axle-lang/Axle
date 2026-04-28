@@ -4,7 +4,7 @@
 //! [`super::allocation`] — this file only handles direct struct
 //! accesses and the `malloc<T>(count)` array helper.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirFieldInit, HirType, TypeId};
@@ -15,7 +15,7 @@ use inkwell::values::{BasicValueEnum, PointerValue};
 /// user type. We GEP at the given field index on the struct layout
 /// registered for `origin`, then load.
 pub(super) fn field<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     index: u32,
     origin: TypeId,
@@ -41,7 +41,7 @@ pub(super) fn field<'ctx, 'hir>(
 /// Thin wrapper over [`compute_index_gep`] that loads the element.
 /// Read and write paths share the same dispatcher.
 pub(super) fn index<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     idx: &HirExpr,
     result_ty: &HirType,
@@ -69,7 +69,7 @@ pub(super) fn index<'ctx, 'hir>(
 /// diverge and emit a mismatched `[0, i]` GEP on a pointer-to-
 /// scalar.
 pub(super) fn compute_index_gep<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     idx: &HirExpr,
     tmp_label: &str,
@@ -104,7 +104,7 @@ pub(super) fn compute_index_gep<'ctx, 'hir>(
 /// pointer-or-spill, which is correct for reads and best-effort
 /// for writes.
 fn receiver_base_ptr<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     tmp_label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
@@ -154,7 +154,7 @@ fn receiver_base_ptr<'ctx, 'hir>(
 /// (inline `Array`, scalars used as element-indexable) keep the
 /// alloca pointer unchanged.
 fn heap_pointer_payload<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     receiver_ty: &HirType,
     slot: PointerValue<'ctx>,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
@@ -191,7 +191,7 @@ fn heap_pointer_payload<'ctx, 'hir>(
 /// Returns `Unsupported` for a safe-read of a scalar field so the
 /// user sees a clean diagnostic instead of a wrong-width load.
 pub(super) fn safe_field<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     index: u32,
     origin: TypeId,
@@ -304,7 +304,7 @@ fn peel_pointer_element(ty: &HirType) -> Option<&HirType> {
 /// `StructName { field: value, ... }` — allocate, populate in
 /// declared order, load the resulting struct value.
 pub(super) fn struct_init<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     fields: &[HirFieldInit],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -337,7 +337,7 @@ pub(super) fn struct_init<'ctx, 'hir>(
 /// uses, so the
 /// buffer survives the function that asked for it.
 pub(super) fn malloc_array<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
     count: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

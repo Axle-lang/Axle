@@ -3,14 +3,14 @@
 //! All three produce a value and are lowered as basic-block
 //! diamonds with a phi at the merge.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirType};
 use inkwell::values::{BasicValue, BasicValueEnum};
 
 pub(super) fn ternary<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     cond: &HirExpr,
     then_expr: &HirExpr,
     else_expr: &HirExpr,
@@ -20,7 +20,7 @@ pub(super) fn ternary<'ctx, 'hir>(
 }
 
 pub(super) fn if_expr<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     cond: &HirExpr,
     then_expr: &HirExpr,
     else_expr: &HirExpr,
@@ -30,7 +30,7 @@ pub(super) fn if_expr<'ctx, 'hir>(
 }
 
 fn diamond<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     cond: &HirExpr,
     then_expr: &HirExpr,
     else_expr: &HirExpr,
@@ -122,7 +122,7 @@ fn diamond<'ctx, 'hir>(
 /// pairs where both fields are `None` for a branch that terminated
 /// before producing a value.
 fn lower_branch<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     entry_bb: inkwell::basic_block::BasicBlock<'ctx>,
     expr: &HirExpr,
     merge_bb: inkwell::basic_block::BasicBlock<'ctx>,
@@ -153,7 +153,7 @@ fn lower_branch<'ctx, 'hir>(
 /// position we own the result, so we lower the stmts on our own and
 /// evaluate `result` once.
 pub(super) fn block_expr<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     block: &HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     for stmt in &block.stmts {

@@ -193,7 +193,7 @@ pub mod msg {
     }
 
     /// `{ctx}: Local(N) not bound` — the LocalId lookup in
-    /// `HirCodegen::locals` missed. `ctx` names the path that tried
+    /// `ProgramCodegen::locals` missed. `ctx` names the path that tried
     /// the lookup (`"lvalue"`, `"addr_of"`, `"load"`) so diagnostics
     /// stay distinguishable in the IR dump.
     pub fn local_not_bound(ctx: &str, id: u32) -> String {
@@ -201,12 +201,12 @@ pub mod msg {
     }
 
     /// `{ctx}: Param(N) not bound` — same shape as
-    /// [`local_not_bound`] but for `HirCodegen::params`.
+    /// [`local_not_bound`] but for `ProgramCodegen::params`.
     pub fn param_not_bound(ctx: &str, id: u32) -> String {
         format!("{}: Param({}) not bound", ctx, id)
     }
 
-    /// `FunctionId(N) not registered` — `HirCodegen::functions`
+    /// `FunctionId(N) not registered` — `ProgramCodegen::functions`
     /// lookup missed. Emitted by `resolve_function`.
     pub fn function_not_registered(id: FunctionId) -> String {
         format!("FunctionId({}) not registered", id.0)
@@ -242,7 +242,7 @@ pub mod msg {
     pub fn no_abi_binding(role: impl std::fmt::Debug) -> String {
         format!(
             "no binding for {:?} in StdlibMetadata::internal_functions \
-             — initialise HirCodegen with StdlibMetadata::with_defaults()",
+             — initialise ProgramCodegen with StdlibMetadata::with_defaults()",
             role
         )
     }

@@ -9,17 +9,17 @@
 //!     body leaves the entry block unterminated.
 
 use super::stmt;
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, CodegenError};
 use crate::labels::LL_ENTRY_BB;
 use axle_common::abi::fn_name;
 use axle_hir::{HirFunction, HirParameter, HirType};
 
 /// Register the LLVM function for a `HirFunction`. Stores the
-/// resulting `FunctionValue` in `HirCodegen.functions`, indexed by
+/// resulting `FunctionValue` in `ProgramCodegen.functions`, indexed by
 /// the same position `HirProgram.functions` uses.
 pub(super) fn declare<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
     let effective_return = effective_return_type(f);
@@ -37,7 +37,7 @@ pub(super) fn declare<'ctx, 'hir>(
 /// inserts a fallback terminator when the body doesn't explicitly
 /// return.
 pub(super) fn emit_body<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     index: usize,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
@@ -103,7 +103,7 @@ pub(super) fn emit_body<'ctx, 'hir>(
 /// the tail and the E16 default-return policy would then emit
 /// `unreachable`.
 fn lower_body<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
     let tail = f.body.result.as_ref();
@@ -126,7 +126,7 @@ fn lower_body<'ctx, 'hir>(
 }
 
 fn bind_parameters<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     llvm_fn: inkwell::values::FunctionValue<'ctx>,
     params: &[HirParameter],
 ) -> Result<(), CodegenError> {
@@ -170,7 +170,7 @@ pub(super) fn effective_return_type(f: &HirFunction) -> HirType {
 ///   sema-clean program; emitting `unreachable` makes LLVM verify
 ///   loud if one slips through.
 fn emit_default_return<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     f: &HirFunction,
     effective_ret: &HirType,
 ) -> Result<(), CodegenError> {

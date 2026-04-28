@@ -55,7 +55,7 @@
 //! - Composite return types (structs / tuples) — need boxing,
 //!   currently register-only.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
@@ -86,7 +86,7 @@ enum SpawnKind<'ctx> {
 }
 
 pub(super) fn spawn_expr<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let (kind, fut_ty, args_plan) = resolve_target(cg, inner)?;
@@ -115,7 +115,7 @@ pub(super) fn spawn_expr<'ctx, 'hir>(
 }
 
 pub(super) fn await_expr<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
     _timeout: Option<&HirExpr>,
     result_ty: &HirType,
@@ -161,7 +161,7 @@ struct SpawnArgsPlan<'a, 'ctx> {
 ///      methods take that as first arg in a different ABI shape.
 ///   3. `HirExprKind::HeapAlloc` for `spawn new Class(args)`.
 fn resolve_target<'a, 'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     inner: &'a HirExpr,
 ) -> Result<(SpawnKind<'ctx>, HirType, SpawnArgsPlan<'a, 'ctx>), CodegenError> {
     match &inner.kind {
@@ -239,7 +239,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
 }
 
 fn lower_arg_types<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Vec<inkwell::types::BasicTypeEnum<'ctx>>, CodegenError> {
     let mut out = Vec::with_capacity(args.len());
@@ -253,7 +253,7 @@ fn lower_arg_types<'ctx, 'hir>(
 /// in the caller's context and packed into the heap struct before
 /// the thread is spawned.
 fn lower_spawn_args<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Vec<BasicValueEnum<'ctx>>, CodegenError> {
     let mut out = Vec::with_capacity(args.len());
@@ -267,7 +267,7 @@ fn lower_spawn_args<'ctx, 'hir>(
 /// arg into it, and return the pointer plus the struct size. Zero
 /// args → `(null, 0)`.
 fn pack_args<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     arg_llvm_tys: &[inkwell::types::BasicTypeEnum<'ctx>],
     evaluated: &[BasicValueEnum<'ctx>],
 ) -> Result<(PointerValue<'ctx>, u64), CodegenError> {
@@ -317,7 +317,7 @@ fn pack_args<'ctx, 'hir>(
 /// sequence), frees the struct, coerces the result to `i64`, and
 /// returns.
 fn build_thunk<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     kind: SpawnKind<'ctx>,
     fut_ty: HirType,
     args_plan: &SpawnArgsPlan<'_, 'ctx>,
@@ -387,7 +387,7 @@ fn build_thunk<'ctx, 'hir>(
 /// Load every arg from the packed heap struct. Empty arg lists skip
 /// the struct dance entirely and return an empty vec.
 fn unpack_args<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     args_ptr: PointerValue<'ctx>,
     arg_llvm_tys: &[inkwell::types::BasicTypeEnum<'ctx>],
 ) -> Result<Vec<BasicValueEnum<'ctx>>, CodegenError> {
@@ -415,7 +415,7 @@ fn unpack_args<'ctx, 'hir>(
 /// spawn thunk and return the `self` pointer so the caller can widen
 /// it to i64 for the task handle.
 fn emit_ctor_alloc_call<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ctor: FunctionValue<'ctx>,
     struct_ty: StructType<'ctx>,
     unpacked_args: &[BasicValueEnum<'ctx>],
@@ -440,7 +440,7 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
 /// thread-handle ABI. `value == None` represents a `void`-returning
 /// target.
 fn widen_value_to_i64<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Option<BasicValueEnum<'ctx>>,
     fut_ty: &HirType,
 ) -> Result<IntValue<'ctx>, CodegenError> {
@@ -496,7 +496,7 @@ fn widen_value_to_i64<'ctx, 'hir>(
 /// Inverse of [`widen_value_to_i64`]: convert the `i64` returned
 /// by `axle_await_i64` into a value of `target_ty`.
 fn narrow_i64_to_hir_type<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     raw: IntValue<'ctx>,
     target_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

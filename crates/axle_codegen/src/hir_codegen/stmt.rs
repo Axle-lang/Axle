@@ -5,13 +5,13 @@
 //! commits.
 
 use super::expr;
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
 
 pub(super) fn lower_block<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     block: &HirBlock,
 ) -> Result<(), CodegenError> {
     for stmt in &block.stmts {
@@ -34,7 +34,7 @@ pub(super) fn lower_block<'ctx, 'hir>(
 }
 
 pub(super) fn lower<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     stmt: &HirStmt,
 ) -> Result<(), CodegenError> {
     match &stmt.kind {
@@ -144,7 +144,7 @@ pub(super) fn lower<'ctx, 'hir>(
 }
 
 fn lower_switch<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: &axle_hir::HirExpr,
     cases: &[axle_hir::HirSwitchCase],
     default: Option<&HirBlock>,
@@ -195,7 +195,7 @@ fn lower_switch<'ctx, 'hir>(
 }
 
 fn lower_return<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Option<&axle_hir::HirExpr>,
 ) -> Result<(), CodegenError> {
     // Evaluate the return value (if any) BEFORE flushing defers so
@@ -214,7 +214,7 @@ fn lower_return<'ctx, 'hir>(
 }
 
 fn lower_variable_decl<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     local_id: u32,
     name: &str,
     ty: &axle_hir::HirType,
@@ -231,7 +231,7 @@ fn lower_variable_decl<'ctx, 'hir>(
 }
 
 fn lower_if<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     condition: &HirExpr,
     then_block: &HirBlock,
     else_block: Option<&HirBlock>,
@@ -279,7 +279,7 @@ fn lower_if<'ctx, 'hir>(
     Ok(())
 }
 
-fn lower_break(cg: &mut HirCodegen) -> Result<(), CodegenError> {
+fn lower_break(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
     let target = cg
         .state
         .loop_stack
@@ -290,7 +290,7 @@ fn lower_break(cg: &mut HirCodegen) -> Result<(), CodegenError> {
     Ok(())
 }
 
-fn lower_continue<'ctx, 'hir>(cg: &mut HirCodegen<'ctx, 'hir>) -> Result<(), CodegenError> {
+fn lower_continue<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> Result<(), CodegenError> {
     let target = cg
         .state
         .loop_stack
