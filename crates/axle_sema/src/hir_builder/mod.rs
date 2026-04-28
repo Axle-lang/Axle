@@ -22,6 +22,7 @@ pub mod return_type;
 pub mod scope;
 pub mod stdlib_class;
 pub mod stmt;
+pub mod tables;
 pub mod type_def;
 pub mod types;
 

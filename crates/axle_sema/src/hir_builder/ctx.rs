@@ -10,101 +10,13 @@
 //!   [`ScopeEnv`] (per-function scope stack).
 
 use super::scope::ScopeEnv;
+pub use super::tables::{FieldLayoutEntry, IdTable, MethodEntry, NamingCache, SignatureTable};
 use crate::SemanticError;
 use axle_hir::stdlib_metadata::{HirFunctionExport, InternalRole, StdlibMetadata};
 use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-    HirType, LocalId, MethodId, ParamId, StringId, TypeId,
+    HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+    ParamId, StringId, TypeId,
 };
-use std::collections::{HashMap, HashSet};
-
-/// One record in a type's field layout.
-#[derive(Debug, Clone)]
-pub struct FieldLayoutEntry {
-    pub name: String,
-    pub ty: HirType,
-    /// Captured from the AST `StructField.visibility` at registration
-    /// time so `access::field_access` can enforce the `Private` /
-    /// `Protected` rules.
-    pub visibility: axle_ast::Visibility,
-}
-
-/// One record in a class's method table.
-#[derive(Debug, Clone, Copy)]
-pub struct MethodEntry {
-    pub method: MethodId,
-    pub function: FunctionId,
-}
-
-/// Phase-1 output: maps every top-level *name* to its identifier.
-///
-/// Filled exactly once by `passes::preregister_ids` and treated as
-/// read-only afterwards. Vague 2.1 of the rearchitecture splits
-/// what was a flat `NamingCache` into [`IdTable`] (this struct) and
-/// [`SignatureTable`] so phase-2 / phase-3 passes can express
-/// "I read names" vs "I read signatures" in their type signatures.
-///
-/// The four maps answer: "does this name exist, and what id does it
-/// resolve to?". They never grow once the pre-pass returns.
-#[derive(Default)]
-pub struct IdTable {
-    /// Top-level type name → `TypeId`. Populated by the pre-pass in
-    /// `build_hir` so declaration order no longer matters.
-    pub types_by_name: HashMap<String, TypeId>,
-    /// Top-level function name → `FunctionId`. Same pre-pass as
-    /// `types_by_name`.
-    pub functions_by_name: HashMap<String, FunctionId>,
-    /// Top-level `use`-bound name (either leaf or `as`-aliased) →
-    /// original symbol name. `use std::io::println as log;`
-    /// registers `"log" → "println"`; subsequent `log(…)` calls in
-    /// `function_call` look up their target through this map before
-    /// surfacing an undefined-variable diagnostic. Non-stdlib `use`
-    /// targets stay opaque — they resolve to a placeholder
-    /// `HirCallTarget::Import` at link time.
-    pub imports_by_name: HashMap<String, String>,
-    /// Top-level `let x : T = …;` declarations — seeded as the
-    /// `HirGlobal` entries get pushed to `HirProgram::globals`.
-    /// Identifier resolution in nested scopes reads this map to emit
-    /// `HirExprKind::Global(id)`. Value: `(GlobalId, declared_ty)`.
-    pub globals_by_name: HashMap<String, (axle_hir::GlobalId, HirType)>,
-}
-
-/// Phase-2 output: shape information for every type and function
-/// reachable in the program.
-///
-/// Filled incrementally as `passes::lower_declarations` walks each
-/// declaration, and consumed by the expression-level type checks in
-/// `hir_builder/expr/`. Vague 2 of the rearchitecture aims to flip
-/// this to a "filled before any body lower" model so forward
-/// references resolve through the table even when the declaration
-/// order is reversed (cf. `AXLE_REARCHITECTURE.md` §2.3 / P-08).
-#[derive(Default)]
-pub struct SignatureTable {
-    /// Field layout for every struct / class TypeId. The entry's
-    /// position in the Vec is its HIR `Field.index`.
-    pub field_layouts: HashMap<TypeId, Vec<FieldLayoutEntry>>,
-    /// Method table for every class TypeId. Maps method name to
-    /// the pair `(MethodId, FunctionId)` — the `MethodId` is the
-    /// position in the class's method list; the `FunctionId` is
-    /// where the body lives on `HirProgram.functions`.
-    pub method_tables: HashMap<TypeId, HashMap<String, MethodEntry>>,
-    /// TypeIds that correspond to `class` declarations (as opposed
-    /// to `struct`). Used by `resolve_type` to emit
-    /// `HeapOwned(User(id))` instead of bare `User(id)` for named
-    /// class types — classes are always reference types in Axle.
-    pub class_type_ids: HashSet<TypeId>,
-}
-
-/// Façade combining [`IdTable`] (phase 1) and [`SignatureTable`]
-/// (phase 2) — kept temporarily so the existing 78 call sites that
-/// reach `ctx.naming.<field>` continue to compile while vague 2
-/// finishes splitting the contexts. New code should consume
-/// `&IdTable` or `&SignatureTable` directly.
-#[derive(Default)]
-pub struct NamingCache {
-    pub ids: IdTable,
-    pub sigs: SignatureTable,
-}
 
 /// Phase-3 context for the AST → HIR lowering walk.
 ///
