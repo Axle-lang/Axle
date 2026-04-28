@@ -14,8 +14,8 @@ pub use super::tables::{FieldLayoutEntry, IdTable, MethodEntry, NamingCache, Sig
 use crate::SemanticError;
 use axle_hir::stdlib_metadata::{HirFunctionExport, InternalRole, StdlibMetadata};
 use axle_hir::{
-    HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
-    ParamId, StringId, TypeId,
+    BuiltinId, FunctionId, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirStmt,
+    HirStmtKind, HirType, LocalId, ParamId, StringId, TypeId,
 };
 
 /// Phase-3 context for the AST → HIR lowering walk.
@@ -30,6 +30,24 @@ use axle_hir::{
 /// today; switching to a concrete struct only changes the
 /// definition here, not 159 call-site signatures.
 pub type LowerCtx = SemaCtx;
+
+/// Audit D-06: result of [`SemaCtx::resolve_callable`]. Spelt as
+/// a typed enum so the call-site `match` exhaustiveness check
+/// catches a regression that forgets a path (e.g. silently routing
+/// an `OpaqueImport` to the same arm as `Unknown`).
+#[derive(Debug, Clone, Copy)]
+pub enum CallableResolution {
+    /// Compiler builtin (`println`, `exit`, …).
+    Builtin(BuiltinId),
+    /// Top-level user function or `Class::method` mangled name.
+    Function(FunctionId),
+    /// `use` brought a non-stdlib symbol into scope; codegen will
+    /// surface this as `HirCallTarget::Import` and the linker
+    /// stitches in the real binding.
+    OpaqueImport,
+    /// Name doesn't resolve anywhere — caller emits E0002.
+    Unknown,
+}
 
 /// Opaque snapshot of the per-function fields of [`SemaCtx`]. Captured
 /// by [`SemaCtx::save_function_state`] before lowering a nested
@@ -308,6 +326,38 @@ impl SemaCtx {
                 None
             }
         }
+    }
+
+    /// Audit D-06: resolve a bare callable name to one of four
+    /// outcomes — builtin / user fn / opaque (non-stdlib) import /
+    /// unknown. Centralises the lookup-cascade that
+    /// `expr/calls.rs::function_call` previously open-coded as a
+    /// 4-arm nested `match`.
+    ///
+    /// Order:
+    ///   1. Compiler builtin (`println`, `exit`, …) — they bypass
+    ///      user shadowing intentionally.
+    ///   2. Top-level user function (free or `Class::method`
+    ///      mangled name).
+    ///   3. `use` alias — recurse on the original name.
+    ///   4. Otherwise: `Unknown`.
+    pub fn resolve_callable(&self, name: &str) -> CallableResolution {
+        if let Some(bid) = super::builtins::lookup(name) {
+            return CallableResolution::Builtin(bid);
+        }
+        if let Some(fid) = self.naming.ids.functions_by_name.get(name).copied() {
+            return CallableResolution::Function(fid);
+        }
+        if let Some(orig) = self.naming.ids.imports_by_name.get(name).cloned() {
+            if let Some(bid) = super::builtins::lookup(&orig) {
+                return CallableResolution::Builtin(bid);
+            }
+            if let Some(fid) = self.naming.ids.functions_by_name.get(&orig).copied() {
+                return CallableResolution::Function(fid);
+            }
+            return CallableResolution::OpaqueImport;
+        }
+        CallableResolution::Unknown
     }
 
     /// Reverse-lookup: read the declared name of a user type out of

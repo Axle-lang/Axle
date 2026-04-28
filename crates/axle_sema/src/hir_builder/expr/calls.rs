@@ -8,8 +8,7 @@
 //! follow-up session will replace the placeholders with true lookups
 //! once the tables exist on `HirProgram`.
 
-use super::super::builtins;
-use super::super::ctx::LowerCtx;
+use super::super::ctx::{CallableResolution, LowerCtx};
 use super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -34,26 +33,22 @@ pub fn function_call(
     //      without generating corrupted call targets.
     let target = match &callee.kind {
         ExpressionKind::Identifier(name) => {
-            if let Some(id) = builtins::lookup(name) {
-                HirCallTarget::Builtin(id)
-            } else if let Some(id) = ctx.naming.ids.functions_by_name.get(name).copied() {
-                HirCallTarget::Function(id)
-            } else if let Some(orig) = ctx.naming.ids.imports_by_name.get(name).cloned() {
-                // `import { println as log }` → calling `log` resolves
-                // to the original `println` builtin. A non-stdlib
-                // import stays opaque — surfaces as
-                // `HirCallTarget::Import` with a placeholder id.
-                if let Some(id) = builtins::lookup(&orig) {
-                    HirCallTarget::Builtin(id)
-                } else if let Some(id) = ctx.naming.ids.functions_by_name.get(&orig).copied() {
-                    HirCallTarget::Function(id)
-                } else {
+            // Audit D-06: 4-arm cascade (builtin → user fn →
+            // import alias → unknown) consolidated into
+            // `SemaCtx::resolve_callable`. Single source of truth
+            // — adding a fifth resolution path (e.g. lambdas)
+            // touches one site instead of every caller.
+            match ctx.resolve_callable(name) {
+                CallableResolution::Builtin(id) => HirCallTarget::Builtin(id),
+                CallableResolution::Function(id) => HirCallTarget::Function(id),
+                CallableResolution::OpaqueImport => {
                     HirCallTarget::Import(axle_hir::ImportId::new(0))
                 }
-            } else {
-                ctx.err(SemanticError::undefined_variable(name, callee.span));
-                ctx.walk_args_for_errors(args);
-                return ctx.make_error(span, HirType::Unit);
+                CallableResolution::Unknown => {
+                    ctx.err(SemanticError::undefined_variable(name, callee.span));
+                    ctx.walk_args_for_errors(args);
+                    return ctx.make_error(span, HirType::Unit);
+                }
             }
         }
         _ => {
