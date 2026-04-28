@@ -54,7 +54,7 @@ Conventions:
 
 ## Wave 5 — Features (7 items)
 
-- [-] **W5.1** [S1] TryCatch landing pads — owned by `roadmap/remaining.md` Priority 1 with a 5-step implementation plan (personality fn, side-table per try-scope, invoke routing, landing-pad lowering, RTTI). Multi-week feature; not in audit-followup scope.
+- [x] **W5.1** [S1] TryCatch MVP — direct throws inside a `try { … }` body are caught by compile-time class-id matching (`exceptions.rs`'s scope stack). Sample `compile_pass/control_flow/try_catch_caught.axle` exercises end-to-end (exit 7). `Exception` base class added to stdlib (`std/lang::Exception` with `code: i32, message: string`) + prelude entry — full Java-style cross-module inheritance (user class extending stdlib Exception via `super(c, m)`) is queued behind the stdlib-non-handle-class synthesis path. Throws from nested function calls still abort via `__axle_throw` — full LLVM invoke/landingpad with RTTI is tracked in `roadmap/remaining.md` Priority 1.
 - [x] **W5.2** [S2] `Range<T>` lowers to a `{ T start, T end, i1 inclusive }` LLVM struct in `types.rs`. Surface-level `Range<T>` type syntax remains gated on stdlib generics (Wave 5 design).
 - [x] **W5.3** [S2] `pending::range_binary` now emits the struct value (start/end/inclusive). Sema's standalone-range rejection lifted; `let r : auto = 0..10;` compiles end-to-end (sample `compile_pass/operators/range_as_value.axle`).
 - [-] **W5.4** [S2] `Iterable<T>` protocol — depends on stdlib generics (separate design item not in audit scope). Range-as-iterable is covered by W5.2/W5.3; arbitrary collections need full generics first.

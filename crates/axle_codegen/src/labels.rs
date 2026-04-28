@@ -111,6 +111,25 @@ pub const LL_ADDROF_TMP: &str = "addrof.tmp";
 // ── Memory ───────────────────────────────────────────────────────────────────
 pub const LL_FREE_CALL: &str = "free.call";
 pub const LL_THROW_CALL: &str = "throw.call";
+
+// ── try / catch (audit W5.1 — compile-time class match MVP) ─────────────────
+pub const LL_TRY_VALUE: &str = "try.value";
+pub const LL_TRY_CLASS: &str = "try.class";
+pub const LL_TRY_DISPATCH: &str = "try.dispatch";
+pub const LL_TRY_RETHROW: &str = "try.rethrow";
+pub const LL_TRY_EXIT: &str = "try.exit";
+pub const LL_TRY_VALUE_LOAD: &str = "try.value.load";
+pub const LL_TRY_CLASS_LOAD: &str = "try.class.load";
+
+pub fn ll_try_handler(i: usize) -> String {
+    format!("try.handler.{}", i)
+}
+pub fn ll_try_dispatch_next(i: usize) -> String {
+    format!("try.dispatch.next.{}", i)
+}
+pub fn ll_try_dispatch_cmp(i: usize) -> String {
+    format!("try.dispatch.cmp.{}", i)
+}
 pub const LL_REFCOUNT_INC: &str = "rc.inc";
 pub const LL_REFCOUNT_DEC: &str = "rc.dec";
 

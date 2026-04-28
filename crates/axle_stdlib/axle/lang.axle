@@ -1,0 +1,31 @@
+// std/lang — language-level base types.
+//
+// Audit follow-up: every thrown value must extend `Exception` so
+// catch handlers see a uniform `(code, message)` interface (Java-
+// style). User exceptions add their own fields on top:
+//
+//     class IoError extends Exception {
+//         path: string,
+//         constructor(c: i32, m: string, p: string) {
+//             super(c, m)
+//             this.path = p
+//         }
+//     }
+//
+// Sema enforces that `throw expr;` carries a type whose class
+// transitively `extends Exception`; codegen's compile-time
+// dispatch (audit W5.1 MVP) compares class ids exactly, so a
+// `catch (Exception e)` only catches values whose static type IS
+// `Exception` — subclass dispatch is queued behind RTTI.
+
+class Exception {
+    code: i32,
+    message: string,
+}
+
+impl Exception {
+    fn new(code: i32, message: string) {
+        this.code = code;
+        this.message = message;
+    }
+}

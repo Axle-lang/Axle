@@ -178,6 +178,41 @@ pub(crate) struct EmitState<'ctx> {
     /// `emit_body` pushes a fresh frame; `flush_pending_defers` pops
     /// the top before each terminator.
     pub(crate) defer_stack: Vec<Vec<axle_hir::HirStmt>>,
+    /// Audit W5.1: stack of `try { ... } catch { ... }` scopes the
+    /// builder is currently lowering inside. A `throw` statement
+    /// emitted while this stack is non-empty branches to the
+    /// innermost scope's dispatch BB instead of the unconditional
+    /// `__axle_throw` + `unreachable` (which still applies outside
+    /// any try-scope). See `exceptions::TryScope` for the scope
+    /// payload — slot allocas + dispatch BB.
+    pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
+}
+
+/// Audit W5.1: per-`try {…}` scope state kept on `EmitState` while
+/// the try body is being lowered. The `throw` lowerer reads the
+/// stack to decide whether to short-circuit into a dispatch BB or
+/// fall back to the abort-via-runtime path. Cleared when the
+/// `try_catch_stmt` lowering pops its scope.
+///
+/// Implementation note: this is a compile-time matching scheme —
+/// each catch's expected class id is known statically, and each
+/// throw site knows the value's static class. Dispatch is a
+/// chained `i32` compare with no RTTI / runtime type-info globals.
+/// True LLVM `invoke` / `landingpad` dispatch would also catch
+/// throws from nested function calls; this MVP only catches
+/// **direct** throws inside the try body. Dynamic dispatch / class
+/// hierarchy matching is queued.
+#[derive(Clone, Copy)]
+pub(crate) struct TryScope<'ctx> {
+    /// `i8*` slot holding the thrown exception's pointer payload —
+    /// loaded by the catch handler to bind the catch variable.
+    pub(crate) value_slot: PointerValue<'ctx>,
+    /// `i32` slot holding the thrown exception's static
+    /// `TypeId.0` — read by the dispatch chain to pick a handler.
+    pub(crate) class_slot: PointerValue<'ctx>,
+    /// First BB of the dispatch chain. `throw` statements inside
+    /// the try body branch here after writing to the slots.
+    pub(crate) dispatch_bb: BasicBlock<'ctx>,
 }
 
 /// Carrier for the HIR-driven compilation state.
@@ -287,6 +322,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             self.state.defer_stack.is_empty(),
             "defer_stack leaked across functions: {} frame(s) still pending",
             self.state.defer_stack.len(),
+        );
+        debug_assert!(
+            self.state.try_catch_stack.is_empty(),
+            "try_catch_stack leaked across functions: {} scope(s) still pending",
+            self.state.try_catch_stack.len(),
         );
         self.state = EmitState::default();
     }

@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 7
+// Audit W5.1 MVP: a `throw` inside a `try { … }` body is caught
+// by class-id comparison (compile-time matching, no LLVM
+// invoke/landingpad — that is the audit's full Wave 5 follow-up).
+// Direct throws only — throws from a function called inside the
+// try body still abort. This sample exercises the direct-throw
+// path so the catch handler runs.
+//
+// Java-style `class XYZ extends Exception { ... }` inheritance
+// from a stdlib base class is queued as a follow-up feature
+// (cross-module class inheritance + non-handle stdlib classes).
+// For now each user exception declares `code` / `message` itself.
+class MyError {
+    code: i32,
+    message: string,
+
+    constructor(c: i32, m: string) {
+        this.code = c;
+        this.message = m;
+    }
+}
+
+fn main() : i32 {
+    let result : i32 = 0;
+    try {
+        throw new MyError(7, "boom")
+    } catch (MyError e) {
+        result = 7
+    }
+    return result;
+}
