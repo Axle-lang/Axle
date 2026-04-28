@@ -23,9 +23,9 @@ Conventions:
 
 - [x] **W2.1** [S2] Extract `SemaProgram` struct (façade over SemaCtx for now; full ownership migration deferred to W2.4/W2.5)
 - [x] **W2.2** [S2] Promote `IdTable` & `SignatureTable` to `tables.rs` sub-module
-- [ ] **W2.3** [S2] Replace `type LowerCtx = SemaCtx` with real `LowerCtx<'p>` struct + lifetime
-- [ ] **W2.4** [S2] Migrate `passes/{register,signature,lower}.rs` to typed borrows
-- [ ] **W2.5** [S2] Migrate all `expr/*.rs` & `stmt/*.rs` to `&mut LowerCtx<'p>`
+- [ ] **W2.3** [S2] Replace `type LowerCtx = SemaCtx` with real `LowerCtx<'p>` struct + lifetime — **deferred**: tightly coupled with W2.4/W2.5 (changing the alias forces every `&mut LowerCtx` signature to grow a `<'p>` parameter, ~160 call sites). Needs a dedicated session for the borrow-check work; infrastructure for the migration is in place (W2.1 SemaProgram façade, W2.2 tables.rs, W2.6 IdTable freeze + typed inserters).
+- [ ] **W2.4** [S2] Migrate `passes/{register,signature,lower}.rs` to typed borrows — **deferred**, coupled with W2.3
+- [ ] **W2.5** [S2] Migrate all `expr/*.rs` & `stmt/*.rs` to `&mut LowerCtx<'p>` — **deferred**, coupled with W2.3
 - [x] **W2.6** [S2] `freeze_ids()` with debug-assert on post-freeze mutation
 - [x] **W2.7** [S3] Remove `NamingCache::fn_return_types` duplication
 - [x] **W2.8** [S3] Remove `NamingCache::stdlib_handle_classes` duplication
@@ -86,4 +86,4 @@ Conventions:
 
 ---
 
-**Progress**: 14 / 52 items. **Wave 1 complete.**
+**Progress**: 14 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8 (infra + dedup + latent bugs); W2.3-W2.5 are a triple-coupled migration deferred to a dedicated session.**
