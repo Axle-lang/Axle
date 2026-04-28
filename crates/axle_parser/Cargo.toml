@@ -2,7 +2,9 @@
 name = "axle_parser"
 version.workspace = true
 edition = "2021"
+license.workspace = true
+authors.workspace = true
 
 [dependencies]
-axle_lexer = { path = "../axle_lexer" }
-axle_ast = { path = "../axle_ast" }
+axle_lexer.workspace = true
+axle_ast.workspace = true

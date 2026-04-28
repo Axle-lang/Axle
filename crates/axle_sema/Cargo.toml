@@ -6,13 +6,13 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
-axle_ast = { path = "../axle_ast" }
-axle_common = { path = "../axle_common" }
-axle_diagnostics = { path = "../axle_diagnostics" }
-axle_hir = { path = "../axle_hir" }
+axle_ast.workspace = true
+axle_common.workspace = true
+axle_diagnostics.workspace = true
+axle_hir.workspace = true
 
 [dev-dependencies]
-axle_lexer = { path = "../axle_lexer" }
-axle_parser = { path = "../axle_parser" }
-axle_stdlib = { path = "../axle_stdlib" }
+axle_lexer.workspace = true
+axle_parser.workspace = true
+axle_stdlib.workspace = true
 bincode.workspace = true

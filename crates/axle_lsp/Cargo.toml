@@ -14,12 +14,12 @@ name = "axle-lsp"
 path = "src/bin/axle-lsp.rs"
 
 [dependencies]
-axle_diagnostics = { path = "../axle_diagnostics" }
-axle_hir         = { path = "../axle_hir" }
-axle_lexer       = { path = "../axle_lexer" }
-axle_parser      = { path = "../axle_parser" }
-axle_sema        = { path = "../axle_sema" }
-axle_stdlib      = { path = "../axle_stdlib" }
+axle_diagnostics.workspace = true
+axle_hir.workspace         = true
+axle_lexer.workspace       = true
+axle_parser.workspace      = true
+axle_sema.workspace        = true
+axle_stdlib.workspace      = true
 
 bincode.workspace = true
 dashmap.workspace = true

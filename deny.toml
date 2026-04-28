@@ -40,32 +40,22 @@ allow = [
     "MIT",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
-    "BSD-2-Clause",
     "BSD-3-Clause",
-    "ISC",
-    "Unicode-DFS-2016",
     "Unicode-3.0",
     "MPL-2.0",
-    "Zlib",
-    "CC0-1.0",
-    "0BSD",
-    "Unlicense",
-    "BSL-1.0",
-    "CDLA-Permissive-2.0",
-    "OpenSSL",
-    "WTFPL",
 ]
 confidence-threshold = 0.8
 
 [bans]
 # Transitive crate dups (windows-sys 0.48/0.52/0.59, etc.) can't be
 # fixed without upstream coordination across reqwest / hyper /
-# colored. cargo-deny 0.19 fails the bans check on `warn` duplicates
-# in some configurations, so we explicitly `allow` here. The
-# ecosystem-wide audit lives in `cargo tree -d` and is reviewed at
-# release time, not gated in CI.
+# colored. Explicit `allow` keeps the bans gate green; the broader
+# ecosystem audit lives in `cargo tree -d`, reviewed at release time.
 multiple-versions = "allow"
-wildcards = "warn"
+# Now that every internal axle_* crate is declared in
+# `[workspace.dependencies]` with both `path` and `version`, no path
+# dependency is wildcard-only — `deny` is enforceable.
+wildcards = "deny"
 
 [sources]
 unknown-registry = "deny"

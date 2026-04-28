@@ -62,16 +62,16 @@ assets = [
 ]
 
 [dependencies]
-axle_diagnostics = { path = "../axle_diagnostics" }
-axle_lexer = { path = "../axle_lexer" }
-axle_parser = { path = "../axle_parser" }
-axle_ast = { path = "../axle_ast" }
-axle_sema = { path = "../axle_sema" }
-axle_codegen = { path = "../axle_codegen" }
-axle_hir = { path = "../axle_hir" }
+axle_diagnostics.workspace = true
+axle_lexer.workspace = true
+axle_parser.workspace = true
+axle_ast.workspace = true
+axle_sema.workspace = true
+axle_codegen.workspace = true
+axle_hir.workspace = true
 # Pulls in the `pub const STDLIB_BITCODE` / `STDLIB_METADATA`
 # statics that axle.exe embeds via `include_bytes!`.
-axle_stdlib = { path = "../axle_stdlib" }
+axle_stdlib.workspace = true
 bincode.workspace = true
 clap.workspace = true
 colored.workspace = true
@@ -79,4 +79,4 @@ colored.workspace = true
 [dev-dependencies]
 # `hir_ab.rs` test reconstructs the pipeline to compare AST vs HIR
 # codegens — needs access to the individual stages.
-axle_stdlib = { path = "../axle_stdlib" }
+axle_stdlib.workspace = true

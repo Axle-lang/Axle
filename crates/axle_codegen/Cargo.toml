@@ -2,11 +2,13 @@
 name = "axle_codegen"
 version.workspace = true
 edition = "2021"
+license.workspace = true
+authors.workspace = true
 
 [dependencies]
-axle_common = { path = "../axle_common" }
-axle_diagnostics = { path = "../axle_diagnostics" }
-axle_hir = { path = "../axle_hir" }
+axle_common.workspace = true
+axle_diagnostics.workspace = true
+axle_hir.workspace = true
 inkwell.workspace = true
 thiserror.workspace = true
 
@@ -21,6 +23,6 @@ thiserror.workspace = true
 # through the full pipeline; that runner needs the upstream
 # layers. The `[dev-dependencies]` block is excluded from
 # `tools/check_layers.sh` so this stays L3-clean for production.
-axle_lexer = { path = "../axle_lexer" }
-axle_parser = { path = "../axle_parser" }
-axle_sema = { path = "../axle_sema" }
+axle_lexer.workspace = true
+axle_parser.workspace = true
+axle_sema.workspace = true

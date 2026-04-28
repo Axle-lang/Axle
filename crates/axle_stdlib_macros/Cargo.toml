@@ -2,6 +2,8 @@
 name = "axle_stdlib_macros"
 version.workspace = true
 edition = "2021"
+license.workspace = true
+authors.workspace = true
 
 [lib]
 proc-macro = true
