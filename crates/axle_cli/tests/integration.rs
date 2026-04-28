@@ -41,6 +41,11 @@ fn collect_axle_files(dir: &PathBuf) -> Vec<PathBuf> {
 /// source. Samples that set this opt into the build+run pass —
 /// the test harness compiles them to an executable, runs it, and
 /// asserts the exit code matches.
+///
+/// The only caller (`compile_pass_samples_with_expected_exit_run_correctly`)
+/// is gated on Windows via `#[cfg(target_os = "windows")]`, so on
+/// Linux CI this helper would be dead code without the same gate.
+#[cfg(target_os = "windows")]
 fn expected_exit_code(source: &str) -> Option<i32> {
     for line in source.lines() {
         let trimmed = line.trim_start();
