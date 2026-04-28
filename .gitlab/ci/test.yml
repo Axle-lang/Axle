@@ -78,3 +78,26 @@ test:unit:
     LLVM_SYS_180_PREFIX: /usr/lib/llvm-18
   script:
     - cargo test --workspace --no-fail-fast
+
+# Dependency hygiene — RustSec advisories, yanked crates, license
+# drift. Configured in `deny.toml`; runs `advisories`, `licenses`,
+# `bans`, and `sources` checks. Pinned to a specific cargo-deny
+# version so a fresh upstream release can't break the pipeline
+# without a deliberate bump. `--locked` prevents an opportunistic
+# Cargo.lock rewrite during install.
+test:deny:
+  stage: test
+  rules:
+    - !reference [.rules-mr-or-default-branch, rules]
+  cache:
+    key: deny-v0.16
+    paths:
+      - .cargo/bin/
+      - .cargo/registry/index
+      - .cargo/registry/cache
+    policy: pull-push
+  script:
+    - export CARGO_HOME=$(pwd)/.cargo
+    - export PATH=$CARGO_HOME/bin:$PATH
+    - command -v cargo-deny || cargo install --locked --version 0.16.4 cargo-deny
+    - cargo deny --all-features check advisories licenses bans sources

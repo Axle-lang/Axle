@@ -1,0 +1,74 @@
+# cargo-deny configuration.
+#
+# Goal: catch yanked crates, security advisories from RustSec, and
+# license drift before they reach a tagged release. Run from CI in
+# `.gitlab/ci/test.yml::test:deny`.
+#
+# This config errs on the side of "warn loudly, don't break the
+# build for cosmetics" — banning a crate or rejecting a license
+# requires an explicit decision, not a side effect of pulling in a
+# new transitive dep.
+
+[graph]
+all-features = false
+no-default-features = false
+
+[advisories]
+version = 2
+# Fail the build on any unaddressed RustSec advisory. Yanked
+# upstream crates are treated as advisories as well so a yank
+# doesn't silently degrade the dep tree.
+yanked = "deny"
+ignore = [
+    # RUSTSEC-2025-0141 — bincode 1.3.3 is "unmaintained" because the
+    # upstream team ceased development after a doxxing incident. The
+    # advisory itself states v1.3.3 is "a complete version of bincode
+    # that is not in need of any updates" with "no safe upgrade
+    # available". It reaches us only as a transitive dep through
+    # tower-lsp (axle_lsp); replacing it requires upstream tower-lsp
+    # to migrate, which is out of our control. Tracked separately.
+    { id = "RUSTSEC-2025-0141", reason = "transitive via tower-lsp; upstream EOL'd, no migration path" },
+]
+
+[licenses]
+version = 2
+# Allow-list: the license set the workspace's direct + transitive
+# deps currently depend on. A new dep with a license outside this
+# list breaks `cargo deny check licenses` and forces a deliberate
+# decision.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-DFS-2016",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "Zlib",
+    "CC0-1.0",
+    "0BSD",
+    "Unlicense",
+    "BSL-1.0",
+    "CDLA-Permissive-2.0",
+    "OpenSSL",
+    "WTFPL",
+]
+confidence-threshold = 0.8
+
+[bans]
+# Transitive crate dups (windows-sys 0.48/0.52/0.59, etc.) can't be
+# fixed without upstream coordination across reqwest / hyper /
+# colored. cargo-deny 0.19 fails the bans check on `warn` duplicates
+# in some configurations, so we explicitly `allow` here. The
+# ecosystem-wide audit lives in `cargo tree -d` and is reviewed at
+# release time, not gated in CI.
+multiple-versions = "allow"
+wildcards = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
