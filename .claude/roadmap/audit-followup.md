@@ -86,4 +86,38 @@ Conventions:
 
 ---
 
-**Progress**: 32 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8. Wave 4 partial: 6/9. Wave 6 layer-closure complete (3/4); only LSP Phase 5 deferred. All 5 latent-bug items + all 4 polish items closed.**
+**Progress**: 32 / 52 items.
+
+## State after the audit follow-through marathon
+
+| Wave | Done | Total | Notes |
+|---|---|---|---|
+| 1 | 7 | 7 | CI hardening + 3 latent bug fixes — ✅ closed |
+| 2 | 5 | 8 | infra (`SemaProgram`, `tables`, `freeze_ids`) + dedup; W2.3-5 deferred (160-site `LowerCtx<'p>` migration) |
+| 3 | 1 | 7 | W3.6 P-CG-03 fixed; W3.1-5 + W3.7 deferred (mirrors Wave 2's coupling) |
+| 4 | 6 | 9 | W4.1-4 + W4.8 + W4.9 done; W4.5-7 depend on `EmitFnCtx` (W3.2) |
+| 5 | 1 | 7 | W5.7 spawn-builtin doc done; features deferred (TryCatch, Range, Iterable — multi-week) |
+| 6 | 3 | 4 | W6.1-3 layer closure done; W6.4 LSP Phase 5 deferred (multi-week salsa work) |
+| Latent | 5 | 5 | ✅ all closed |
+| Polish | 4 | 4 | ✅ all closed |
+
+## What's left and why
+
+The 20 deferred items fall into three buckets:
+
+**Coupled multi-session refactors** (W2.3-5, W3.1-5, W3.7, W4.5-7).
+Each is a 100+ call-site migration with intertwined borrow-check
+analysis. The audit's design (LowerCtx<'p>, EmitFnCtx<'ctx,'hir,'ef>)
+needs a dedicated session per wave; doing them piecemeal would leave
+the tree in a half-migrated state for hours.
+
+**Multi-week feature work** (W5.1 TryCatch, W5.2-5 Range/Iterable,
+W5.6 spawn-method, W6.4 LSP salsa). Each is real engineering, not
+refactoring — covered by `roadmap/remaining.md` priority list as
+the persistent feature ledger.
+
+The infrastructure for the deferred refactors is **already in
+place**: `SemaProgram`, `tables.rs`, `IdTable::freeze`,
+`BindingKey` enum, layer-closure, error::msg centralisation. The
+next session can dive straight into the migration without spending
+time on prerequisites.
