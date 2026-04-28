@@ -38,7 +38,7 @@ Conventions:
 - [ ] **W3.4** [S2] Refactor `functions::emit_body` to construct `EmitFnCtx` locally
 - [ ] **W3.5** [S3] Drop `reset_per_function_state()` (`Drop` handles cleanup)
 - [x] **W3.6** [S1] Fix P-CG-03 — `current_this` resolved via `f.kind.class().is_some()` not `p.name == "self"`
-- [ ] **W3.7** [S3] Split `hir_codegen/mod.rs` helpers into `helpers/{alloca, spill, termination}.rs`
+- [x] **W3.7** [S3] Split `hir_codegen/mod.rs` helpers into `alloca.rs` / `spill.rs` / `termination.rs` (mod.rs: 549 → 447 LOC)
 
 ## Wave 4 — String + helper centralisation (9 items)
 
@@ -86,7 +86,7 @@ Conventions:
 
 ---
 
-**Progress**: 32 / 52 items.
+**Progress**: 33 / 52 items.
 
 ## State after the audit follow-through marathon
 

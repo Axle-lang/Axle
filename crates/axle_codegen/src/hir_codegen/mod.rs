@@ -12,6 +12,7 @@
 //! the lowerers — see [`misc`] and [`builtins`].
 
 pub mod aggregates;
+mod alloca;
 pub mod allocation;
 pub mod assignment;
 pub mod builtins;
@@ -32,9 +33,11 @@ pub mod numeric;
 pub mod ops;
 pub mod pending;
 pub mod runtime_call;
+mod spill;
 pub mod stmt;
 pub mod strings;
 pub mod synchronized;
+mod termination;
 pub mod types;
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -240,43 +243,6 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         self.state = EmitState::default();
     }
 
-    /// Return the zero / null constant for `ty`.
-    pub(crate) fn zero_of(
-        &self,
-        ty: inkwell::types::BasicTypeEnum<'ctx>,
-    ) -> inkwell::values::BasicValueEnum<'ctx> {
-        match ty {
-            inkwell::types::BasicTypeEnum::IntType(it) => it.const_zero().into(),
-            inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_zero().into(),
-            inkwell::types::BasicTypeEnum::PointerType(pt) => pt.const_null().into(),
-            inkwell::types::BasicTypeEnum::ArrayType(at) => at.const_zero().into(),
-            inkwell::types::BasicTypeEnum::StructType(st) => st.const_zero().into(),
-            inkwell::types::BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
-        }
-    }
-
-    /// Return `val` as a pointer, spilling into a fresh alloca if it is a
-    /// non-pointer value (e.g. a struct value from `StructInit`).
-    ///
-    /// The spill alloca is placed in the function's entry BB so
-    /// repeat calls in a loop don't leak one stack slot per
-    /// iteration.
-    pub(crate) fn as_ptr_or_spill(
-        &mut self,
-        val: inkwell::values::BasicValueEnum<'ctx>,
-        label: &str,
-    ) -> Result<inkwell::values::PointerValue<'ctx>, crate::error::CodegenError> {
-        match val {
-            inkwell::values::BasicValueEnum::PointerValue(p) => Ok(p),
-            other => {
-                let ty = other.get_type();
-                let tmp = self.build_entry_alloca(ty, label)?;
-                self.builder.build_store(tmp, other)?;
-                Ok(tmp)
-            }
-        }
-    }
-
     /// Lower a [`HirExpr`] to its LLVM [`BasicValueEnum`].
     ///
     /// Thin method wrapper over [`expr::lower`] so call sites read
@@ -322,17 +288,6 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
                 return Err(e);
             }
         }
-    }
-
-    /// `true` iff the builder's current insertion block already carries
-    /// a terminator (`ret`, `br`, `unreachable`, …). Callers consult this
-    /// before emitting a fall-through branch that LLVM would reject on a
-    /// block that is already sealed.
-    pub(crate) fn current_block_is_terminated(&self) -> bool {
-        self.builder
-            .get_insert_block()
-            .and_then(|b| b.get_terminator())
-            .is_some()
     }
 
     /// The default opaque LLVM pointer type (`ptr` in textual IR).
@@ -412,51 +367,6 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         self.resolve_function(fn_id)
     }
 
-    /// The LLVM `FunctionValue` of the block currently being lowered.
-    /// Fails with `CodegenError::Internal` if no block is positioned —
-    /// a programming error, not a user-facing one.
-    pub(crate) fn current_function(
-        &self,
-    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
-        self.builder
-            .get_insert_block()
-            .and_then(|b| b.get_parent())
-            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))
-    }
-
-    /// Emit an `alloca` in the **entry block** of the current function
-    /// and restore the builder to its previous insertion point.
-    ///
-    /// LLVM's canonical idiom: every `alloca` lives in the function's
-    /// entry BB so `mem2reg` can promote it to SSA. Dropping an alloca
-    /// inside a loop body would re-allocate a new stack slot per
-    /// iteration — after ~60k iterations the process overflows its
-    /// stack. Every site must use this helper rather than
-    /// `self.builder.build_alloca` directly.
-    pub(crate) fn build_entry_alloca(
-        &self,
-        ty: inkwell::types::BasicTypeEnum<'ctx>,
-        name: &str,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
-        let saved = self
-            .builder
-            .get_insert_block()
-            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        let function = saved
-            .get_parent()
-            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        let entry = function
-            .get_first_basic_block()
-            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        match entry.get_first_instruction() {
-            Some(first) => self.builder.position_before(&first),
-            None => self.builder.position_at_end(entry),
-        }
-        let alloca = self.builder.build_alloca(ty, name)?;
-        self.builder.position_at_end(saved);
-        Ok(alloca)
-    }
-
     /// Idempotently declare a runtime function on the current module.
     /// Returns the existing `FunctionValue` if one is already bound
     /// to `symbol`, otherwise adds it with the provided type.
@@ -469,18 +379,6 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             return f;
         }
         self.module.add_function(symbol, fn_ty, None)
-    }
-
-    /// Zero-initialise a pointer target via a single `store`.
-    /// Equivalent to `memset(ptr, 0, sizeof(*ptr))` for LLVM structs.
-    /// Used by all four alloc paths before invoking the constructor.
-    pub(crate) fn emit_memset_zero(
-        &mut self,
-        ptr: PointerValue<'ctx>,
-        st: inkwell::types::StructType<'ctx>,
-    ) -> Result<(), CodegenError> {
-        self.builder.build_store(ptr, st.const_zero())?;
-        Ok(())
     }
 
     /// Three-pass compilation:
