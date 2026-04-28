@@ -430,8 +430,8 @@ mod tests {
         let ctx = Context::create();
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let errs = compile_hir_to_module(&hir, &ctx, "t")
-            .expect_err("non-range for-of must be rejected");
+        let errs =
+            compile_hir_to_module(&hir, &ctx, "t").expect_err("non-range for-of must be rejected");
         assert!(
             errs.iter()
                 .any(|e| matches!(e, CodegenError::Unsupported { .. })),

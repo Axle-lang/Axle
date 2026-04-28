@@ -186,8 +186,7 @@ fn run_command(input: &PathBuf, opts: PipelineOptions) -> Result<(), String> {
 
     // Run compilation pipeline to get LLVM IR
     // Pipeline prints errors directly to stderr; we just propagate the failure
-    let ir =
-        pipeline::run_pipeline_with_opts(&source, &path, opts).map_err(|_| String::new())?;
+    let ir = pipeline::run_pipeline_with_opts(&source, &path, opts).map_err(|_| String::new())?;
 
     // Execute IR directly using lli (LLVM JIT)
     execute_ir_with_lli(&ir)

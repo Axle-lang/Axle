@@ -82,7 +82,6 @@ impl SemaProgram {
         self.ctx.naming.ids.freeze();
     }
 
-
     /// Phase 3: walk the AST again and lower each declaration to
     /// HIR. Reads frozen `ids` / `sigs` and mutates `program`.
     pub fn run_lower_pass(&mut self, ast: &axle_ast::Program) {

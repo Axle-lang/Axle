@@ -175,7 +175,7 @@ fn runtime_alloc<'ctx, 'hir>(
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let size = st
         .size_of()
-        .ok_or_else(|| internal_err(crate::error::msg::runtime_alloc_size_unknown(st)))?;
+        .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
     let i64_ty = cg.context.i64_type();
     let size_i64 =
         cg.builder
@@ -185,7 +185,7 @@ fn runtime_alloc<'ctx, 'hir>(
         .arg_int(size_i64)
         .build(label)?;
     let ptr = ret
-        .ok_or_else(|| internal_err(crate::error::msg::runtime_alloc_void(runtime_sym)))?
+        .ok_or_else(|| internal_err(msg::runtime_alloc_void(runtime_sym)))?
         .into_pointer_value();
     cg.emit_memset_zero(ptr, st)?;
     Ok(ptr)

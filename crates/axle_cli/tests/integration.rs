@@ -260,9 +260,7 @@ fn outcome_matches_expected(outcome: &AnalysisOutcome, expected: &str) -> bool {
     match (outcome, expected) {
         (AnalysisOutcome::Lexer(_), "LEX") => true,
         (AnalysisOutcome::Parser(_), "PARSE") => true,
-        (AnalysisOutcome::Sema(errs), code) => {
-            errs.iter().any(|e| format!("{}", e.code) == code)
-        }
+        (AnalysisOutcome::Sema(errs), code) => errs.iter().any(|e| format!("{}", e.code) == code),
         _ => false,
     }
 }
@@ -332,17 +330,10 @@ fn compile_fail_samples_fail_as_expected() {
                 Some(code) => format!("expected {}", code),
                 None => "any error (no EXPECT_ERROR header)".into(),
             };
-            live_log(&format!(
-                "  ✓ {:>5} ms  {} ({})",
-                elapsed_ms, name, label
-            ));
+            live_log(&format!("  ✓ {:>5} ms  {} ({})", elapsed_ms, name, label));
         } else {
             let detail = match expected.as_deref() {
-                Some(code) => format!(
-                    "expected {}, got {}",
-                    code,
-                    outcome_summary(&outcome)
-                ),
+                Some(code) => format!("expected {}, got {}", code, outcome_summary(&outcome)),
                 None => "should have failed but passed".into(),
             };
             failures.push(format!("{}: {}", name, detail));

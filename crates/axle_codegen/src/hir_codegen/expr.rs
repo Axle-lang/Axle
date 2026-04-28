@@ -157,10 +157,10 @@ fn lower_string_literal<'ctx, 'hir>(
         .hir
         .strings
         .get(id as usize)
-        .ok_or_else(|| internal_err(crate::error::msg::string_id_out_of_range(id)))?
+        .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?
         .clone();
     let bytes = std::ffi::CString::new(s.as_bytes())
-        .map_err(|e| internal_err(crate::error::msg::interior_nul_in_string(e)))?;
+        .map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
     let name = labels::ll_string_global(id);
     let global = cg
         .builder

@@ -83,7 +83,11 @@ fn find_axle_lib(
         if lib_path.exists() {
             return Ok(lib_path.display().to_string());
         }
-        tried.push(format!("{}: {}", libraries::LIB_DIR_ENV, lib_path.display()));
+        tried.push(format!(
+            "{}: {}",
+            libraries::LIB_DIR_ENV,
+            lib_path.display()
+        ));
     } else {
         tried.push(format!("{} env (unset)", libraries::LIB_DIR_ENV));
     }

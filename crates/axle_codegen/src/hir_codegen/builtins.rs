@@ -246,7 +246,10 @@ fn emit_stdlib_system_call<'ctx, 'hir>(
     } else {
         cg.call_basic_value(
             site,
-            format!("stdlib system fn `{}` returned void unexpectedly", short_name),
+            format!(
+                "stdlib system fn `{}` returned void unexpectedly",
+                short_name
+            ),
         )
     }
 }

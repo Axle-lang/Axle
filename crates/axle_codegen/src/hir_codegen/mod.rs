@@ -180,7 +180,7 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         // LLVM built without the host backend (CI, minimal Docker
         // images) would otherwise crash the whole process.
         Target::initialize_native(&InitializationConfig::default())
-            .map_err(|e| internal_err(crate::error::msg::llvm_native_target_init(e)))?;
+            .map_err(|e| internal_err(msg::llvm_native_target_init(e)))?;
         let module = context.create_module(module_name);
         module.set_triple(&TargetMachine::get_default_triple());
         let builder = context.create_builder();

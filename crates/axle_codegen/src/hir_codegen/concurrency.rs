@@ -453,9 +453,7 @@ fn widen_value_to_i64<'ctx, 'hir>(
         | (Some(BasicValueEnum::PointerValue(v)), HirType::String) => Ok(cg
             .builder
             .build_ptr_to_int(v, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?),
-        _ => Err(unsupported(msg::spawn_return_type_unsupported(
-            fut_ty,
-        ))),
+        _ => Err(unsupported(msg::spawn_return_type_unsupported(fut_ty))),
     }
 }
 
@@ -516,6 +514,6 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
                 labels::LL_AWAIT_I64_TO_PTR,
             )?
             .into()),
-        other => Err(unsupported(crate::error::msg::await_cannot_produce(other))),
+        other => Err(unsupported(msg::await_cannot_produce(other))),
     }
 }

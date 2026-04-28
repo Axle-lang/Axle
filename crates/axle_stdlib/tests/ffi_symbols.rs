@@ -108,9 +108,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     const RUNTIME_EXTERNS: &[&str] = &["printf", "free", "malloc", "__axle_throw"];
     let bad: Vec<&String> = fns
         .iter()
-        .filter(|n| {
-            !n.starts_with("__axle_stdlib_") && !RUNTIME_EXTERNS.contains(&n.as_str())
-        })
+        .filter(|n| !n.starts_with("__axle_stdlib_") && !RUNTIME_EXTERNS.contains(&n.as_str()))
         .collect();
     assert!(
         bad.is_empty(),

@@ -68,7 +68,7 @@ pub fn field_access(
         .and_then(|layout| layout.iter().find(|e| e.name == field))
     {
         if !is_field_visible_here(ctx, class_id, entry.visibility) {
-            ctx.err(crate::error::SemanticError::new(
+            ctx.err(SemanticError::new(
                 crate::error::ErrorCode::E0004,
                 format!(
                     "Cannot access field `{}` — it is `{:?}` and \

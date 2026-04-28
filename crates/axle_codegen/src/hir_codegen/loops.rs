@@ -230,7 +230,7 @@ pub(super) fn for_of_range<'ctx, 'hir>(
     let local_id = match pattern {
         HirForPattern::Identifier(id) => *id,
         HirForPattern::Destructure(_) => {
-            return Err(crate::error::internal_err(
+            return Err(internal_err(
                 "destructuring for-of over Range is not supported",
             ));
         }
@@ -238,9 +238,7 @@ pub(super) fn for_of_range<'ctx, 'hir>(
     let range = match &iterable.kind {
         HirExprKind::RangeBinary(r) => r,
         _ => {
-            return Err(crate::error::internal_err(
-                "for_of_range iterable is not a RangeBinary",
-            ));
+            return Err(internal_err("for_of_range iterable is not a RangeBinary"));
         }
     };
 
