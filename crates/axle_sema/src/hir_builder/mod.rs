@@ -67,6 +67,15 @@ pub struct AnalyzeOptions<'a> {
     /// that are referenced in `throws` clauses but not declared as
     /// classes in the same file.
     pub is_stdlib_module: bool,
+    /// `true` to enable the flow-sensitive ownership tracker
+    /// ([`ownership::flow::check_function`]). The tracker is a
+    /// vague-4 skeleton: a linear walk with a `meet` at if/else
+    /// joins but no fixpoint over loops, so it currently produces
+    /// false positives on samples that conditionally consume an
+    /// `own<T>`. Off by default until the fixpoint lands; opt in
+    /// via the `--check-flow-ownership` CLI flag when prototyping
+    /// the diagnostic.
+    pub check_flow_ownership: bool,
 }
 
 impl<'a> AnalyzeOptions<'a> {
@@ -74,6 +83,7 @@ impl<'a> AnalyzeOptions<'a> {
         Self {
             stdlib_meta: Some(meta),
             is_stdlib_module: false,
+            check_flow_ownership: false,
         }
     }
 
@@ -81,7 +91,14 @@ impl<'a> AnalyzeOptions<'a> {
         Self {
             stdlib_meta: None,
             is_stdlib_module: true,
+            check_flow_ownership: false,
         }
+    }
+
+    /// Builder-style toggle for the flow-sensitive ownership tracker.
+    pub fn with_flow_ownership(mut self, enabled: bool) -> Self {
+        self.check_flow_ownership = enabled;
+        self
     }
 }
 
@@ -115,6 +132,7 @@ pub fn build_hir_with_opts(
         None => SemaCtx::new(),
     };
     ctx.is_stdlib_module = opts.is_stdlib_module;
+    ctx.check_flow_ownership = opts.check_flow_ownership;
     build_with_ctx(ast, ctx)
 }
 
@@ -138,7 +156,7 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
         // HIR, not a separate AST walker.
         escape::promote_stack_allocations(&mut ctx.program);
         // Ownership diagnostics (E0280 / E0281).
-        ownership::check(&ctx.program, &mut errors);
+        ownership::check(&ctx.program, &mut errors, ctx.check_flow_ownership);
         // Checked-exception propagation (E0005).
         exception_check::check(&ctx.program, &mut errors);
         // Control-flow validity + reachability (E0008 / E0013

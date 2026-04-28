@@ -166,6 +166,16 @@ pub struct SemaCtx {
     /// user code may not. Defaulted to `false` in `SemaCtx::new()`;
     /// the stdlib loader flips it to `true`.
     pub is_stdlib_module: bool,
+    /// When `true`, run the flow-sensitive ownership tracker
+    /// (`ownership::flow::check_function`) in addition to the
+    /// counter-based [`ownership::consume`] / [`ownership::mutate`]
+    /// checks. The flow tracker is a vague-4 skeleton that doesn't
+    /// run a fixpoint over loops yet — it currently produces false
+    /// positives on samples that conditionally consume an `own<T>`
+    /// across both arms, so it ships behind a CLI flag
+    /// (`--check-flow-ownership`) until the fixpoint lands. Default
+    /// `false`.
+    pub check_flow_ownership: bool,
     /// Grouped naming / layout tables — see [`NamingCache`].
     pub naming: NamingCache,
     /// Serialized stdlib shape used for (1) prelude injection
@@ -207,6 +217,7 @@ impl SemaCtx {
             scope: ScopeEnv::new(),
             current_locals: Vec::new(),
             is_stdlib_module: false,
+            check_flow_ownership: false,
             naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
             current_class: None,

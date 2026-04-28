@@ -16,8 +16,21 @@ use axle_hir::HirProgram;
 use axle_lexer::tokenize_with_source;
 use axle_parser;
 use axle_sema;
+use axle_sema::AnalyzeOptions;
 use std::path::PathBuf;
 use std::sync::OnceLock;
+
+/// Per-invocation pipeline knobs. Defaults match production
+/// behaviour; opt-in flags surface from the CLI.
+#[derive(Clone, Copy, Default)]
+pub struct PipelineOptions {
+    /// Run the flow-sensitive ownership tracker
+    /// (`ownership::flow::check_function`). Off by default — the
+    /// tracker is a vague-4 skeleton with known false positives on
+    /// loops; enable via `--check-flow-ownership` when prototyping
+    /// the diagnostic.
+    pub check_flow_ownership: bool,
+}
 
 /// Deserialize the embedded `stdlib_meta.bin` once per process.
 /// The bytes live in `axle_stdlib::STDLIB_METADATA` — produced by
@@ -44,7 +57,11 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
 /// `Ok((program, hir))` if all passes succeed
 /// `Err(())` if any pass fails (errors already printed to stderr)
 #[allow(clippy::result_unit_err)]
-fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, HirProgram), ()> {
+fn run_analysis_pipeline(
+    source: &str,
+    path: &str,
+    opts: PipelineOptions,
+) -> Result<(Program, HirProgram), ()> {
     // Register the main source file so every emitted span carries a
     // real SourceId. The map is currently discarded after parse —
     // diagnostic rendering still reads the raw `source` string.
@@ -75,7 +92,9 @@ fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, HirProgra
     // stdlib metadata so user code sees real stdlib signatures;
     // `stdlib_metadata()` panics if the embedded blob is
     // unreadable rather than silently degrading to an inline shim.
-    let sema_result = axle_sema::analyze_with_stdlib(&program, stdlib_metadata().clone());
+    let analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
+        .with_flow_ownership(opts.check_flow_ownership);
+    let sema_result = axle_sema::analyze_with_opts(&program, analyze_opts);
     let hir = match sema_result {
         Ok(hir) => hir,
         Err(sema_errors) => {
@@ -101,7 +120,17 @@ fn run_analysis_pipeline(source: &str, path: &str) -> Result<(Program, HirProgra
 /// `Err(())` if any pass fails (errors already printed to stderr)
 #[allow(clippy::result_unit_err)]
 pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path)?;
+    run_pipeline_with_opts(source, path, PipelineOptions::default())
+}
+
+/// Variant of [`run_pipeline`] that accepts pipeline knobs.
+#[allow(clippy::result_unit_err)]
+pub fn run_pipeline_with_opts(
+    source: &str,
+    path: &str,
+    opts: PipelineOptions,
+) -> Result<String, ()> {
+    let (_program, hir) = run_analysis_pipeline(source, path, opts)?;
 
     // Pass 5: Code generation — HIR in, LLVM IR out.
     let ir = match axle_codegen::Compiler::new(path).compile_hir_to_ir_str(&hir) {
@@ -124,7 +153,17 @@ pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
 /// `Err(())` if any pass fails (errors already printed to stderr)
 #[allow(clippy::result_unit_err)]
 pub fn run_check_pipeline(source: &str, path: &str) -> Result<(), ()> {
-    run_analysis_pipeline(source, path)?;
+    run_check_pipeline_with_opts(source, path, PipelineOptions::default())
+}
+
+/// Variant of [`run_check_pipeline`] that accepts pipeline knobs.
+#[allow(clippy::result_unit_err)]
+pub fn run_check_pipeline_with_opts(
+    source: &str,
+    path: &str,
+    opts: PipelineOptions,
+) -> Result<(), ()> {
+    run_analysis_pipeline(source, path, opts)?;
     Ok(())
 }
 
@@ -143,7 +182,18 @@ pub fn run_check_pipeline(source: &str, path: &str) -> Result<(), ()> {
 /// `Err(())` if any pass fails (errors already printed to stderr)
 #[allow(clippy::result_unit_err)]
 pub fn compile_to_binary(source: &str, path: &str, output: &str) -> Result<(), ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path)?;
+    compile_to_binary_with_opts(source, path, output, PipelineOptions::default())
+}
+
+/// Variant of [`compile_to_binary`] that accepts pipeline knobs.
+#[allow(clippy::result_unit_err)]
+pub fn compile_to_binary_with_opts(
+    source: &str,
+    path: &str,
+    output: &str,
+    opts: PipelineOptions,
+) -> Result<(), ()> {
+    let (_program, hir) = run_analysis_pipeline(source, path, opts)?;
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = std::path::PathBuf::from(output);
