@@ -183,15 +183,12 @@ fn emit_print_arg<'ctx, 'hir>(
 /// `axle_runtime.lib`. `params` must match the runtime signature:
 /// `(i8* fmt, T arg) -> i32` (or just `(i8* fmt) -> i32` for `_0`).
 fn declare_axle_printf<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &mut HirCodegen<'ctx, 'hir>,
     name: &str,
     params: &[BasicMetadataTypeEnum<'ctx>],
 ) -> FunctionValue<'ctx> {
-    if let Some(f) = cg.module.get_function(name) {
-        return f;
-    }
     let fn_ty = cg.context.i32_type().fn_type(params, false);
-    cg.module.add_function(name, fn_ty, None)
+    cg.declare_runtime_fn(name, fn_ty)
 }
 
 /// Intern a `\0`-terminated C string literal as a private
@@ -215,13 +212,11 @@ fn emit_stdlib_system_call<'ctx, 'hir>(
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let mangled = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(short_name);
-    let fn_val = match cg.module.get_function(&mangled) {
-        Some(f) => f,
-        None => {
-            let fn_ty = system_signature(cg, short_name)?;
-            cg.module.add_function(&mangled, fn_ty, None)
-        }
-    };
+    // `declare_runtime_fn` is the canonical idempotent extern
+    // declaration; same get-or-add behaviour as the inline match
+    // it replaces.
+    let fn_ty = system_signature(cg, short_name)?;
+    let fn_val = cg.declare_runtime_fn(&mangled, fn_ty);
     let lowered = cg.lower_args(args)?;
     let site = cg
         .builder
