@@ -64,9 +64,9 @@ Conventions:
 
 ## Wave 6 — Layer closure + LSP Phase 5 (4 items)
 
-- [ ] **W6.1** [S2] Audit `axle_codegen` use of `axle_ast`
-- [ ] **W6.2** [S2] If used: migrate codegen tests to synthesize HIR directly
-- [ ] **W6.3** [S2] Drop `axle_ast` from `axle_codegen` dependencies + drop `KNOWN_VIOLATIONS`
+- [x] **W6.1** [S2] Audited — axle_ast was only used by one in-crate test (`compile_hir_to_ir_roundtrips_for_minimal_program`)
+- [x] **W6.2** [S2] Migrated the test to synthesize HIR directly (mirrors `compile_hir_to_bitcode_emits_bitcode_magic`)
+- [x] **W6.3** [S2] Dropped `axle_ast` from axle_codegen dev-deps + cleared `KNOWN_VIOLATIONS` in `check_layers.sh`
 - [ ] **W6.4** [S2] LSP Phase 5 — salsa incremental architecture
 
 ## Latent bugs (folded into the wave that hits the same module)
@@ -86,4 +86,4 @@ Conventions:
 
 ---
 
-**Progress**: 23 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8.**
+**Progress**: 26 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8. Wave 6 layer-closure complete (3/4); only LSP Phase 5 deferred.**

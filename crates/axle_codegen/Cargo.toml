@@ -11,11 +11,16 @@ inkwell.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-# axle_ast pulled in for tests only — production codegen reads HIR
-# (see AXLE_REARCHITECTURE.md §3.2). Pre-vague-6 builds had this in
-# `[dependencies]` because Mutability / OwnershipKind lived in
-# axle_ast; vague 6 moved them to axle_common::lang.
-axle_ast = { path = "../axle_ast" }
+# Audit W6.3: axle_ast retired from dev-deps — every in-crate
+# `cargo test` now synthesises HIR directly via `axle_hir::*`. The
+# end-to-end coverage (AST → sema → codegen) lives in
+# `crates/axle_cli/tests/integration.rs`.
+#
+# axle_lexer / axle_parser / axle_sema remain because the
+# crate-level `tests/samples.rs` runs every `compile_pass/*.axle`
+# through the full pipeline; that runner needs the upstream
+# layers. The `[dev-dependencies]` block is excluded from
+# `tools/check_layers.sh` so this stays L3-clean for production.
 axle_lexer = { path = "../axle_lexer" }
 axle_parser = { path = "../axle_parser" }
 axle_sema = { path = "../axle_sema" }

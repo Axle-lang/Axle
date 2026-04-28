@@ -21,45 +21,49 @@ pub use target::{Arch, Platform, TargetSpec};
 mod tests {
     use super::*;
 
-    /// `compile_hir_to_ir` consumes an analyzed TypedProgram through
-    /// the HIR codegen path and produces valid IR.
+    /// `compile_hir_to_ir` consumes an `HirProgram` through the
+    /// codegen path and produces valid IR.
+    ///
+    /// Audit W6.2: synthesises HIR directly so axle_codegen does not
+    /// need to dev-depend on axle_ast / axle_parser / axle_sema.
+    /// End-to-end coverage (AST → sema → codegen) lives in
+    /// `crates/axle_cli/tests/integration.rs::compile_pass_*`.
     #[test]
     fn compile_hir_to_ir_roundtrips_for_minimal_program() {
-        use axle_ast::declaration::{Declaration, DeclarationKind, FunctionDecl};
-        use axle_ast::expression::{Expression, ExpressionKind};
-        use axle_ast::statement::{Block, Statement, StatementKind};
-        use axle_ast::types::AxleType;
-        use axle_common::NodeId;
         use axle_diagnostics::Span;
+        use axle_hir::{
+            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
+            HirStmt, HirStmtKind, HirType,
+        };
 
-        let sp = || Span::new(0, 1);
-        let body = Block::new(
-            vec![Statement::new(
-                StatementKind::Return(Some(Expression::new(
-                    ExpressionKind::IntLiteral(0),
-                    sp(),
-                    NodeId::new(0),
-                ))),
-                sp(),
-                NodeId::new(0),
-            )],
-            sp(),
-        );
-        let func = FunctionDecl {
+        let sp = Span::dummy();
+        let main = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
             name: "main".into(),
             params: vec![],
-            return_type: AxleType::I32,
-            body,
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(HirExpr::new(
+                        HirNodeId::new(0),
+                        sp,
+                        HirType::I32,
+                        HirExprKind::IntLiteral(0),
+                    ))),
+                    sp,
+                )],
+                sp,
+            ),
             throws: vec![],
-            is_synchronized: false,
             is_async: false,
             is_native: false,
-            generic_params: vec![],
+            locals: vec![],
+            span: sp,
         };
-        let decl = Declaration::new(DeclarationKind::Function(func), sp(), NodeId::new(0));
-        let program = axle_ast::Program::new(vec![decl], sp());
+        let mut hir = HirProgram::new();
+        hir.push_function(main);
 
-        let hir = axle_sema::analyze(&program).expect("sema must succeed");
         let ir = Compiler::new("hir_smoke")
             .compile_hir_to_ir_str(&hir)
             .expect("hir_codegen must produce IR");
