@@ -86,7 +86,7 @@ Conventions:
 
 ---
 
-**Progress**: 38 / 52 items.
+**Progress**: 39 / 52 items + 4 §7 dedup items (D-02, D-05, D-06, D-07) + H-06 helper consolidation + P-SEMA-11 cont. perf fix.
 
 ## State after the audit follow-through marathon
 
