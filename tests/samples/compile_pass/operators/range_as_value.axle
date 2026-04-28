@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 7
+// Audit W5.2 / W5.3: bare `0..10` range expressions now lower to a
+// `{ T start, T end, i1 inclusive }` struct value. Sema's
+// range_check pass dropped its standalone-range rejection now that
+// codegen can materialise the value.
+//
+// Inferred type: sema sets the local's HIR type to
+// `HirType::Range(I32)`; surface-level `Range<T>` syntax isn't
+// parsed yet (Wave 5 stdlib generics).
+fn main() : i32 {
+    let r : auto = 0..10;
+    // The struct must be storable in a local without sema or codegen
+    // surfacing Unsupported. We don't read its fields yet (no struct
+    // accessors at the HIR level for this primitive yet); the smoke
+    // test is "the binding compiled, the program reaches `return`".
+    return 7;
+}

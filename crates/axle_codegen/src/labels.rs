@@ -118,6 +118,13 @@ pub const LL_REFCOUNT_DEC: &str = "rc.dec";
 pub const LL_TUPLE_LOAD: &str = "tuple.load";
 pub const LL_ARR_LOAD: &str = "arr.load";
 
+// ── Range<T> struct lowering (audit W5.2 / W5.3) ─────────────────────────────
+pub const LL_RANGE_ALLOCA: &str = "range.tmp";
+pub const LL_RANGE_START: &str = "range.start";
+pub const LL_RANGE_END: &str = "range.end";
+pub const LL_RANGE_INCL: &str = "range.incl";
+pub const LL_RANGE_LOAD: &str = "range.load";
+
 // ── `T[count]` / `T[count](value)` heap fill loop ────────────────────────────
 pub const LL_ARR_FILL_COND: &str = "arr.fill.cond";
 pub const LL_ARR_FILL_BODY: &str = "arr.fill.body";

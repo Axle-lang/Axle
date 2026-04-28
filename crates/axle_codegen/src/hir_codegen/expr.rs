@@ -99,7 +99,20 @@ pub(super) fn lower<'ctx, 'hir>(
         HirExprKind::RefcountInc(inner) => super::misc::refcount_inc(cg, inner),
         HirExprKind::RefcountDec(inner) => super::misc::refcount_dec(cg, inner),
 
-        HirExprKind::RangeBinary(r) => super::pending::range_binary(cg, &r.lo, &r.hi),
+        HirExprKind::RangeBinary(r) => {
+            // Audit W5.2 / W5.3: lower as a `{ T, T, i1 }` struct
+            // value. The element type comes from `expr.ty`'s
+            // `Range(elem)` payload set by sema.
+            let elem_ty = match &expr.ty {
+                HirType::Range(e) => e.as_ref(),
+                _ => {
+                    return Err(internal_err(
+                        "RangeBinary expression typed as non-Range — sema/codegen invariant broken",
+                    ));
+                }
+            };
+            super::pending::range_binary(cg, &r.lo, &r.hi, r.inclusive, elem_ty)
+        }
         HirExprKind::StringConcat { parts } => super::strings::string_concat(cg, parts),
 
         HirExprKind::Spawn(inner) => super::concurrency::spawn_expr(cg, inner),

@@ -55,8 +55,8 @@ Conventions:
 ## Wave 5 — Features (7 items)
 
 - [ ] **W5.1** [S1] Implement TryCatch with LLVM landing pads + `__axle_personality`
-- [ ] **W5.2** [S2] Implement `Range<T>` stdlib struct
-- [ ] **W5.3** [S2] Lower `HirExprKind::RangeBinary` to `Range<T>` `StructInit`
+- [x] **W5.2** [S2] `Range<T>` lowers to a `{ T start, T end, i1 inclusive }` LLVM struct in `types.rs`. Surface-level `Range<T>` type syntax remains gated on stdlib generics (Wave 5 design).
+- [x] **W5.3** [S2] `pending::range_binary` now emits the struct value (start/end/inclusive). Sema's standalone-range rejection lifted; `let r : auto = 0..10;` compiles end-to-end (sample `compile_pass/operators/range_as_value.axle`).
 - [ ] **W5.4** [S2] Implement `Iterable<T>` protocol in stdlib
 - [ ] **W5.5** [S2] Lower `for-of Iterable` via iterator protocol
 - [x] **W5.6** [S2] `spawn obj.method(args)` — receiver is captured as `args[0]` per the method-call HIR contract; sample `compile_pass/concurrency/spawn_method.axle` runs end-to-end (exit 42)

@@ -103,10 +103,17 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // `Future<T>` / `AsyncFuture<T>` are represented at the
             // LLVM level as a 64-bit task handle produced by
             // `axle_spawn_i64` and consumed by `axle_await_i64`.
-            // `Range<T>` still lowers to an opaque pointer (no real
-            // range support yet — see `pending.rs`).
             Future(_) | AsyncFuture(_) => self.context.i64_type().as_basic_type_enum(),
-            Range(_) => self.opaque_ptr_type().as_basic_type_enum(),
+            // Audit W5.2: `Range<T>` is a value-carrying struct
+            // `{ T start, T end, i1 inclusive }`. Lets bare
+            // `let r = 0..10;` materialise — see `pending::range_binary`.
+            Range(elem) => {
+                let elem_ll = self.map(elem)?;
+                let bool_ll = self.context.bool_type().as_basic_type_enum();
+                self.context
+                    .struct_type(&[elem_ll, elem_ll, bool_ll], false)
+                    .as_basic_type_enum()
+            }
             Function(_) => self.opaque_ptr_type().as_basic_type_enum(),
             // Sema should have bailed out before reaching codegen with
             // an `Error` placeholder. Surface as an internal error so
