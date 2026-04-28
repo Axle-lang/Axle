@@ -5,7 +5,7 @@
 // in the loop BB instead of the function's entry block, leaking one
 // stack slot per iteration. After ~60k iterations the process
 // overflowed its stack and the sample segfaulted (or the OS killed
-// it). With `HirCodegen::build_entry_alloca` the alloca is hoisted
+// it). With `ProgramCodegen::build_entry_alloca` the alloca is hoisted
 // to entry so mem2reg can promote it, and the loop runs cleanly
 // regardless of iteration count.
 //

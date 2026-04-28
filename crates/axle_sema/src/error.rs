@@ -719,22 +719,10 @@ impl SemanticError {
         )
     }
 
-    /// `a..b` / `a..=b` only has a runtime lowering as the iterable
-    /// of a `for … of` / `for … in` loop. Standalone uses
-    /// (`let r = 0..10;`) are rejected here so the user sees a
-    /// proper sema diagnostic with a span instead of a spanless
-    /// `CodegenError::Unsupported` further down.
-    pub fn range_outside_for_of(span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0001,
-            "Range expression (`a..b` / `a..=b`) is only valid as the iterable \
-             of a `for … of` / `for … in` loop",
-            span,
-            "Use the range directly: `for (x of 1..10) { … }`. Standalone \
-             range values (`let r = 0..10;`) require a `Range<T>` stdlib \
-             type that hasn't shipped yet.",
-        )
-    }
+    // `range_outside_for_of` factory was retired by audit W5.2/W5.3 —
+    // bare ranges now lower to a struct value via
+    // `axle_codegen::hir_codegen::pending::range_binary`, so the
+    // standalone-range rejection no longer fires.
 
     /// `is / !is can only test against a class or struct type, got …`
     pub fn is_op_non_user_type(found: &str, span: Span) -> Self {

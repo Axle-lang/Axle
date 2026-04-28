@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 7
+// Audit W5.1 follow-up: exercise the dispatch-chain rethrow path.
+//
+// Inner `try` declares a `catch (ErrorA e)` that does NOT match the
+// thrown `ErrorB`. The dispatch chain falls through every catch
+// without finding a match and reaches the rethrow tail
+// (`exceptions::rethrow_exception`). With an outer try-scope still
+// on `try_catch_stack`, rethrow propagates the value+class-id into
+// the outer slots and branches to the outer dispatch BB instead of
+// aborting via `__axle_throw`. Outer catches `ErrorB` and sets
+// `result = 7`.
+//
+// This is the only sample today that hits the rethrow path; the
+// direct-catch sample (`try_catch_caught.axle`) takes the
+// first-handler-matches branch and never reaches rethrow.
+
+class ErrorA {
+    code: i32,
+    constructor(c: i32) {
+        this.code = c;
+    }
+}
+
+class ErrorB {
+    code: i32,
+    constructor(c: i32) {
+        this.code = c;
+    }
+}
+
+fn main() : i32 {
+    let result : i32 = 0;
+    try {
+        try {
+            throw new ErrorB(99)
+        } catch (ErrorA e) {
+            result = 1
+        }
+    } catch (ErrorB e) {
+        result = 7
+    }
+    return result;
+}
