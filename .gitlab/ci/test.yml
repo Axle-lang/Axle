@@ -11,6 +11,31 @@ test:fmt:
   script:
     - cargo fmt --all -- --check
 
+# Architectural guard scripts. They live in `tools/` and run pure
+# bash + grep — no LLVM, no cargo, so they fit cleanly alongside
+# `test:fmt`. Wired in audit Wave 1.4 because every one of them was
+# previously committed to the repo but never invoked by CI; a layer
+# violation, a `Span::dummy()` slipping into prod, or a
+# `format!("{:?}", ty)` in a user-facing diagnostic would have
+# survived to a release. Each script returns non-zero on first
+# offending line, so a single failing job pinpoints the regression.
+test:guards:
+  stage: test
+  rules:
+    - !reference [.rules-mr-or-default-branch, rules]
+  script:
+    # `axle_codegen` depends on `axle_common` + `axle_hir` only; no
+    # crate may import a higher-numbered layer than its own.
+    - bash tools/check_layers.sh
+    # `Span::dummy()` is fine in tests but never in production
+    # diagnostics — a dummy span hides every column-and-line error
+    # rendering downstream.
+    - bash tools/check_no_dummy_span.sh
+    # User-facing diagnostics must render types via
+    # `axle_sema::pretty::pretty_type`, never via `{:?}`. The Debug
+    # representation leaks internal HIR enum variants.
+    - bash tools/check_no_debug_format_in_diag.sh
+
 test:clippy:
   stage: test
   rules:

@@ -13,16 +13,21 @@
 //! instead of a spanless `CodegenError::Unsupported`.
 
 use crate::error::SemanticError;
+use crate::pretty::pretty_type;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType};
 
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    let mut v = RangeChecker { errors };
+    let mut v = RangeChecker {
+        errors,
+        types: &program.types,
+    };
     v.visit_program(program);
 }
 
 struct RangeChecker<'a> {
     errors: &'a mut Vec<SemanticError>,
+    types: &'a [(axle_hir::TypeId, axle_hir::HirTypeDef)],
 }
 
 impl<'a> HirVisit for RangeChecker<'a> {
@@ -79,7 +84,7 @@ impl<'a> RangeChecker<'a> {
     fn check_for_of_iterable(&mut self, iter: &HirExpr) {
         if !matches!(&iter.ty, HirType::Range(_)) {
             self.errors.push(SemanticError::for_of_non_range_iterable(
-                &format!("{:?}", iter.ty),
+                &pretty_type(self.types, &iter.ty),
                 iter.span,
             ));
         }
