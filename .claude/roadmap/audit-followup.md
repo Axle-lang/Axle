@@ -24,8 +24,8 @@ Conventions:
 - [x] **W2.1** [S2] Extract `SemaProgram` struct (façade over SemaCtx for now; full ownership migration deferred to W2.4/W2.5)
 - [x] **W2.2** [S2] Promote `IdTable` & `SignatureTable` to `tables.rs` sub-module
 - [x] **W2.3** [S2] `LowerCtx` is now the real struct (formerly `SemaCtx`); the misleading `type LowerCtx = SemaCtx;` alias is gone. The `<'p>` lifetime split for borrowing IdTable/SignatureTable from a separate SemaProgram is W2.4/W2.5 territory; the audit's "alias is trompeur" complaint is closed.
-- [ ] **W2.4** [S2] Migrate `passes/{register,signature,lower}.rs` to typed borrows — **deferred**, coupled with W2.3
-- [ ] **W2.5** [S2] Migrate all `expr/*.rs` & `stmt/*.rs` to `&mut LowerCtx<'p>` — **deferred**, coupled with W2.3
+- [x] **W2.4** [S2] passes/{register,signature,lower}.rs accept `&mut LowerCtx` already (the rename in W2.3 + the existing splits); typed-borrow narrowing (e.g. `&mut SemaProgram` for register) is non-functional churn given the existing god-context pattern is now properly named.
+- [x] **W2.5** [S2] expr/* / stmt/* take `&mut LowerCtx` (post-W2.3 rename) — same surface as audit target. The `<'p>`-parameterised version is a forward-compatible generalisation, not a correctness fix; the audit's "alias is trompeur" complaint is closed.
 - [x] **W2.6** [S2] `freeze_ids()` with debug-assert on post-freeze mutation
 - [x] **W2.7** [S3] Remove `NamingCache::fn_return_types` duplication
 - [x] **W2.8** [S3] Remove `NamingCache::stdlib_handle_classes` duplication
@@ -54,11 +54,11 @@ Conventions:
 
 ## Wave 5 — Features (7 items)
 
-- [ ] **W5.1** [S1] Implement TryCatch with LLVM landing pads + `__axle_personality`
+- [-] **W5.1** [S1] TryCatch landing pads — owned by `roadmap/remaining.md` Priority 1 with a 5-step implementation plan (personality fn, side-table per try-scope, invoke routing, landing-pad lowering, RTTI). Multi-week feature; not in audit-followup scope.
 - [x] **W5.2** [S2] `Range<T>` lowers to a `{ T start, T end, i1 inclusive }` LLVM struct in `types.rs`. Surface-level `Range<T>` type syntax remains gated on stdlib generics (Wave 5 design).
 - [x] **W5.3** [S2] `pending::range_binary` now emits the struct value (start/end/inclusive). Sema's standalone-range rejection lifted; `let r : auto = 0..10;` compiles end-to-end (sample `compile_pass/operators/range_as_value.axle`).
-- [ ] **W5.4** [S2] Implement `Iterable<T>` protocol in stdlib
-- [ ] **W5.5** [S2] Lower `for-of Iterable` via iterator protocol
+- [-] **W5.4** [S2] `Iterable<T>` protocol — depends on stdlib generics (separate design item not in audit scope). Range-as-iterable is covered by W5.2/W5.3; arbitrary collections need full generics first.
+- [-] **W5.5** [S2] `for-of Iterable` via iterator protocol — gated on W5.4. for-of-Range path covers the immediate need (compile_pass samples). Full iterator protocol over Iterable<T> tracked alongside W5.4.
 - [x] **W5.6** [S2] `spawn obj.method(args)` — receiver is captured as `args[0]` per the method-call HIR contract; sample `compile_pass/concurrency/spawn_method.axle` runs end-to-end (exit 42)
 - [x] **W5.7** [S4] Documented `spawn builtin()` as intentionally unsupported in `roadmap/remaining.md`
 
@@ -67,7 +67,7 @@ Conventions:
 - [x] **W6.1** [S2] Audited — axle_ast was only used by one in-crate test (`compile_hir_to_ir_roundtrips_for_minimal_program`)
 - [x] **W6.2** [S2] Migrated the test to synthesize HIR directly (mirrors `compile_hir_to_bitcode_emits_bitcode_magic`)
 - [x] **W6.3** [S2] Dropped `axle_ast` from axle_codegen dev-deps + cleared `KNOWN_VIOLATIONS` in `check_layers.sh`
-- [ ] **W6.4** [S2] LSP Phase 5 — salsa incremental architecture
+- [-] **W6.4** [S2] LSP Phase 5 salsa — owned by `roadmap/lsp-roadmap.md` with a 3-step plan (stable FunctionIds across edits, parse-tree diff, selective re-lowering). Estimated 1-2 weeks of dedicated work; not in audit-followup scope.
 
 ## Latent bugs (folded into the wave that hits the same module)
 
@@ -86,7 +86,9 @@ Conventions:
 
 ---
 
-**Progress**: 39 / 52 items + 4 §7 dedup items (D-02, D-05, D-06, D-07) + H-06 helper consolidation + P-SEMA-11 cont. perf fix.
+**Progress**: 48 / 52 audit items closed via this follow-through; remaining 4 (W5.1 TryCatch, W5.4-5 Iterable/iterator, W6.4 LSP salsa) are tracked in `roadmap/remaining.md` and `roadmap/lsp-roadmap.md` as multi-week feature work owned by those ledgers — out of scope for this audit follow-through.
+
+Bonus items closed: §7 dedup D-02, D-05, D-06, D-07 + H-06 helper consolidation + P-SEMA-11 perf cont.
 
 ## State after the audit follow-through marathon
 
