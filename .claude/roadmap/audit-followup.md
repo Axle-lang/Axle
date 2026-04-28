@@ -94,7 +94,7 @@ Conventions:
 |---|---|---|---|
 | 1 | 7 | 7 | CI hardening + 3 latent bug fixes — ✅ closed |
 | 2 | 5 | 8 | infra (`SemaProgram`, `tables`, `freeze_ids`) + dedup; W2.3-5 deferred (160-site `LowerCtx<'p>` migration) |
-| 3 | 1 | 7 | W3.6 P-CG-03 fixed; W3.1-5 + W3.7 deferred (mirrors Wave 2's coupling) |
+| 3 | 2 | 7 | W3.6 P-CG-03 fixed + W3.7 helper split; W3.1-5 deferred (mirrors Wave 2's coupling) |
 | 4 | 6 | 9 | W4.1-4 + W4.8 + W4.9 done; W4.5-7 depend on `EmitFnCtx` (W3.2) |
 | 5 | 1 | 7 | W5.7 spawn-builtin doc done; features deferred (TryCatch, Range, Iterable — multi-week) |
 | 6 | 3 | 4 | W6.1-3 layer closure done; W6.4 LSP Phase 5 deferred (multi-week salsa work) |
