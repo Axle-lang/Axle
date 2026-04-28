@@ -42,11 +42,26 @@ const LINKER_WINDOWS_CMD: &str = "lld-link.exe";
 // The driver knows where libc, libpthread, libgcc_s, the dynamic
 // linker and the CRT objects (crt1.o, crti.o, crtn.o) live on this
 // distro — recreating those paths by hand would mean a per-distro
-// matrix that breaks on every libc relocation. `-fuse-ld=lld` keeps
-// LLVM's lld as the actual linker.
+// matrix that breaks on every libc relocation. `-fuse-ld=<path>`
+// keeps LLVM's lld as the actual linker.
 const LINKER_UNIX_DRIVERS: &[&str] = &["cc", "gcc", "clang"];
-const LINKER_UNIX_USE_LLD: &str = "-fuse-ld=lld";
 const LINKER_VERSION_FLAG: &str = "--version";
+
+// `ld.lld` candidates, preference order. Distros split the LLD
+// binary across versioned names: `lld-18` ships `ld.lld-18` only,
+// the meta `lld` package symlinks the unversioned `ld.lld`. LLD is
+// version-independent at the ELF link level (a v14 lld links v18
+// LLVM object files fine), so we accept any version found on PATH.
+const LD_LLD_CANDIDATES: &[&str] = &[
+    "ld.lld",
+    "ld.lld-20",
+    "ld.lld-19",
+    "ld.lld-18",
+    "ld.lld-17",
+    "ld.lld-16",
+    "ld.lld-15",
+    "ld.lld-14",
+];
 
 // Windows-specific flags and defaults
 const LINKER_ENTRY_POINT_WINDOWS: &str = "/ENTRY:main";
@@ -82,10 +97,12 @@ use inkwell::OptimizationLevel;
 /// 3. Link using LLVM lld:
 ///    * Windows target → `lld-link.exe` directly (MSVC link.exe
 ///      shape, no driver needed).
-///    * Unix target → `cc -fuse-ld=lld` so the C compiler driver
-///      provides crt1.o / crti.o / crtn.o, the dynamic linker, and
-///      the system libraries (`-lc -lpthread -ldl -lgcc_s …`)
-///      already known to the host distro.
+///    * Unix target → `cc -fuse-ld=<resolved ld.lld>` so the C
+///      compiler driver provides crt1.o / crti.o / crtn.o, the
+///      dynamic linker, and the system libraries (`-lc -lpthread
+///      -ldl -lgcc_s …`) already known to the host distro. The
+///      `ld.lld` path is resolved at runtime so `lld-18` (versioned
+///      binary only) and stock `lld` (unversioned alias) both work.
 ///
 /// `target` drives triple selection, the `.obj` vs `.o` extension,
 /// and the `lld-link` vs `lld` linker choice — anything that reads
@@ -184,29 +201,33 @@ fn link_to_executable(
     obj_file: &Path,
     output: &Path,
 ) -> Result<(), CodegenError> {
-    let linker = get_llvm_linker(target)?;
     let axle_stdlib_path = find_axle_stdlib(target)?;
     let axle_runtime_path = find_axle_runtime(target)?;
 
-    let mut cmd = Command::new(&linker);
-
-    if target.is_windows() {
+    let mut cmd = if target.is_windows() {
+        let linker = get_windows_linker()?;
+        let mut c = Command::new(linker);
         configure_windows_linker(
-            &mut cmd,
+            &mut c,
             obj_file,
             output,
             &axle_stdlib_path,
             &axle_runtime_path,
         );
+        c
     } else {
+        let unix = resolve_unix_linker()?;
+        let mut c = Command::new(&unix.driver);
         configure_unix_linker(
-            &mut cmd,
+            &mut c,
             obj_file,
             output,
             &axle_stdlib_path,
             &axle_runtime_path,
+            &unix.lld,
         );
-    }
+        c
+    };
 
     let output_cmd = cmd
         .output()
@@ -266,11 +287,17 @@ fn configure_windows_linker(
 
 /// Configure cc-driver arguments for Unix.
 ///
-/// We invoke `cc -fuse-ld=lld` rather than `ld.lld` directly. The C
-/// compiler driver auto-injects crt1.o / crti.o / crtn.o, the right
-/// `-dynamic-linker`, and the system library search paths (`-lc
-/// -lpthread -ldl -lgcc_s -lm` etc.) for the host distro. lld
-/// remains the actual linker thanks to `-fuse-ld=lld`.
+/// We invoke `cc -fuse-ld=<abs path to ld.lld>` rather than `ld.lld`
+/// directly. The C compiler driver auto-injects crt1.o / crti.o /
+/// crtn.o, the right `-dynamic-linker`, and the system library
+/// search paths (`-lc -lpthread -ldl -lgcc_s -lm` etc.) for the host
+/// distro. lld remains the actual linker thanks to `-fuse-ld=`.
+///
+/// Why an absolute path: `-fuse-ld=lld` makes gcc/clang look for the
+/// exact name `ld.lld` on PATH. Debian's `lld-18` package only ships
+/// `ld.lld-18` — the unversioned name only exists when the meta
+/// `lld` package is installed. Resolving the path ourselves removes
+/// that coupling and keeps the deb dep flexible.
 ///
 /// Entry point is the standard `_start` from crt1.o, which sets up
 /// the CRT and calls `main`. Forcing `-e main` would skip CRT
@@ -282,8 +309,9 @@ fn configure_unix_linker(
     output: &Path,
     axle_stdlib_path: &str,
     axle_runtime_path: &str,
+    lld_path: &Path,
 ) {
-    cmd.arg(LINKER_UNIX_USE_LLD);
+    cmd.arg(format!("-fuse-ld={}", lld_path.display()));
     cmd.arg(obj_file);
     cmd.arg(axle_stdlib_path);
     cmd.arg(axle_runtime_path);
@@ -299,49 +327,75 @@ fn configure_unix_linker(
     cmd.arg("-lutil");
 }
 
-/// Find LLVM linker (`lld-link` for a Windows target, `lld`
-/// otherwise). Driven by `target`, not the host — so cross-compile
-/// to Windows from a Linux host still tries `lld-link`.
-fn get_llvm_linker(target: &TargetSpec) -> Result<String, CodegenError> {
-    if target.is_windows() {
-        if Command::new(LINKER_WINDOWS_CMD)
+/// Resolved Unix linker triple: which C compiler driver to invoke
+/// (for CRT / system-libs glue) and which `ld.lld` binary to feed
+/// into `-fuse-ld=` as an absolute path.
+struct UnixLinker {
+    driver: String,
+    lld: PathBuf,
+}
+
+fn get_windows_linker() -> Result<&'static str, CodegenError> {
+    if Command::new(LINKER_WINDOWS_CMD)
+        .arg(LINKER_VERSION_FLAG)
+        .output()
+        .is_ok()
+    {
+        return Ok(LINKER_WINDOWS_CMD);
+    }
+    Err(emit_err(
+        "Could not find lld-link.exe. Install LLVM 18 or ensure lld-link is in PATH.",
+    ))
+}
+
+/// Pick a working `cc / gcc / clang` driver, plus the absolute path
+/// to whichever `ld.lld[-N]` binary is present. We resolve the lld
+/// path ourselves rather than relying on `-fuse-ld=lld` because the
+/// driver searches PATH for the literal name `ld.lld`, and Debian's
+/// `lld-18` package only installs `ld.lld-18` (the unversioned alias
+/// is owned by the meta `lld` package).
+fn resolve_unix_linker() -> Result<UnixLinker, CodegenError> {
+    let lld = find_on_path(LD_LLD_CANDIDATES).ok_or_else(|| {
+        emit_err(
+            "Could not find ld.lld on PATH (looked for ld.lld, ld.lld-18, \
+             ld.lld-17, … down to ld.lld-14). Install LLD: \
+             `sudo apt install lld` (any version ≥ 14 works).",
+        )
+    })?;
+
+    for driver in LINKER_UNIX_DRIVERS {
+        if Command::new(driver)
             .arg(LINKER_VERSION_FLAG)
             .output()
             .is_ok()
         {
-            return Ok(LINKER_WINDOWS_CMD.to_string());
+            return Ok(UnixLinker {
+                driver: (*driver).to_string(),
+                lld,
+            });
         }
-        Err(emit_err(
-            "Could not find lld-link.exe. Install LLVM 18 or ensure lld-link is in PATH.",
-        ))
-    } else {
-        // Try cc, gcc, clang in order. We also need lld available
-        // since `-fuse-ld=lld` will fail at link time if it's not.
-        for driver in LINKER_UNIX_DRIVERS {
-            if Command::new(driver)
-                .arg(LINKER_VERSION_FLAG)
-                .output()
-                .is_ok()
-            {
-                if Command::new("ld.lld")
-                    .arg(LINKER_VERSION_FLAG)
-                    .output()
-                    .is_err()
-                {
-                    return Err(emit_err(
-                        "Found C compiler but not ld.lld. Install LLVM 18 \
-                         (e.g. `sudo apt install lld`) so -fuse-ld=lld works.",
-                    ));
-                }
-                return Ok((*driver).to_string());
+    }
+    Err(emit_err(
+        "Could not find a C compiler driver (cc / gcc / clang). \
+         Install one (`sudo apt install gcc`) — Axle uses it to invoke \
+         lld with the right system libs and CRT objects.",
+    ))
+}
+
+/// Lightweight `which`: walk `$PATH` for the first candidate name
+/// that resolves to an existing file. We avoid pulling the `which`
+/// crate for one call site.
+fn find_on_path(candidates: &[&str]) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    for name in candidates {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
             }
         }
-        Err(emit_err(
-            "Could not find a C compiler driver (cc / gcc / clang). \
-             Install one (`sudo apt install gcc`) — Axle uses it to invoke \
-             lld with the right system libs and CRT objects.",
-        ))
     }
+    None
 }
 
 /// Search for a compiled Axle library by stem name.
