@@ -27,7 +27,7 @@ pub mod tables;
 pub mod type_def;
 pub mod types;
 
-pub use ctx::SemaCtx;
+pub use ctx::LowerCtx;
 pub use scope::{ScopeEnv, Symbol, SymbolKind};
 pub use types::resolve_type;
 
@@ -109,7 +109,7 @@ pub fn build_hir(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
 }
 
 /// Variant of [`build_hir`] that feeds a real
-/// `axle_hir::stdlib_metadata::StdlibMetadata` into `SemaCtx`. Used
+/// `axle_hir::stdlib_metadata::StdlibMetadata` into `LowerCtx`. Used
 /// by the CLI once it loads the real `stdlib_meta.bin`.
 pub fn build_hir_with_stdlib(
     ast: &Program,
@@ -119,7 +119,7 @@ pub fn build_hir_with_stdlib(
 }
 
 /// Variant of [`build_hir`] used when compiling a stdlib `.axle`
-/// source. Sets `is_stdlib_module = true` in the `SemaCtx`.
+/// source. Sets `is_stdlib_module = true` in the `LowerCtx`.
 pub fn build_hir_for_stdlib(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
     build_hir_with_opts(ast, AnalyzeOptions::for_stdlib_module())
 }
@@ -130,15 +130,15 @@ pub fn build_hir_with_opts(
     opts: AnalyzeOptions<'_>,
 ) -> Result<HirProgram, Vec<SemanticError>> {
     let mut ctx = match opts.stdlib_meta {
-        Some(m) => SemaCtx::with_stdlib_metadata(m.clone()),
-        None => SemaCtx::new(),
+        Some(m) => LowerCtx::with_stdlib_metadata(m.clone()),
+        None => LowerCtx::new(),
     };
     ctx.is_stdlib_module = opts.is_stdlib_module;
     ctx.check_flow_ownership = opts.check_flow_ownership;
     build_with_ctx(ast, ctx)
 }
 
-fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<SemanticError>> {
+fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<SemanticError>> {
     // Stdlib synthesis runs **first** so the ids it allocates on
     // `program.functions` / `program.types` take slots 0..N.
     // `passes::preregister_ids` then starts its reservation
@@ -198,7 +198,7 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
 /// Each `use` directive's leaf names route through
 /// [`stdlib_class::synthesize`]; the module path is not consulted
 /// — the stdlib metadata lookup accepts plain leaf names.
-pub(super) fn synthesize_imports(ctx: &mut SemaCtx, ast: &Program) {
+pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
     for decl in &ast.declarations {
         if let DeclarationKind::Use(u) = &decl.kind {
             walk_use_tree(&u.tree, decl.span, &mut |name, span| {

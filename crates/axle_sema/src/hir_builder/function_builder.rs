@@ -17,7 +17,7 @@
 //! Each `convert_*` now boils down to constructing the builder with
 //! the appropriate shape and calling `.build(body)`.
 
-use super::ctx::{LowerCtx, SemaCtx};
+use super::ctx::LowerCtx;
 use super::function::lower_param;
 use super::scope::{Symbol, SymbolKind};
 use super::stmt::block;
@@ -48,7 +48,7 @@ pub(super) enum KindTemplate {
 /// bits that apply (self param, params, return type, class pinning),
 /// then call [`HirFunctionBuilder::build`] with the body.
 pub(super) struct HirFunctionBuilder<'a> {
-    ctx: &'a mut SemaCtx,
+    ctx: &'a mut LowerCtx,
     name: String,
     span: Span,
     /// If set, a leading `self : HeapOwned<User(class)>` is injected
@@ -76,7 +76,7 @@ struct SelfBinding {
 }
 
 impl<'a> HirFunctionBuilder<'a> {
-    pub(super) fn new(ctx: &'a mut SemaCtx, name: impl Into<String>, span: Span) -> Self {
+    pub(super) fn new(ctx: &'a mut LowerCtx, name: impl Into<String>, span: Span) -> Self {
         Self {
             ctx,
             name: name.into(),

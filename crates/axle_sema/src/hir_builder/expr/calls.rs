@@ -35,7 +35,7 @@ pub fn function_call(
         ExpressionKind::Identifier(name) => {
             // Audit D-06: 4-arm cascade (builtin → user fn →
             // import alias → unknown) consolidated into
-            // `SemaCtx::resolve_callable`. Single source of truth
+            // `LowerCtx::resolve_callable`. Single source of truth
             // — adding a fifth resolution path (e.g. lambdas)
             // touches one site instead of every caller.
             match ctx.resolve_callable(name) {

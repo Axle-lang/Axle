@@ -39,9 +39,7 @@ pub(super) fn range_binary<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let elem_ll = cg.type_mapper.map(elem_ty)?;
     let bool_ll = cg.context.bool_type().as_basic_type_enum();
-    let struct_ty = cg
-        .context
-        .struct_type(&[elem_ll, elem_ll, bool_ll], false);
+    let struct_ty = cg.context.struct_type(&[elem_ll, elem_ll, bool_ll], false);
 
     let lo_v = cg.lower_expr(lo)?;
     let lo_v = super::numeric::coerce_numeric(cg, lo_v, elem_ty)?;
@@ -67,7 +65,11 @@ pub(super) fn range_binary<'ctx, 'hir>(
     cg.builder.build_store(f2, inc_v)?;
 
     cg.builder
-        .build_load(struct_ty.as_basic_type_enum(), alloca, labels::LL_RANGE_LOAD)
+        .build_load(
+            struct_ty.as_basic_type_enum(),
+            alloca,
+            labels::LL_RANGE_LOAD,
+        )
         .map_err(|_| internal_err("Range struct load failed"))
 }
 

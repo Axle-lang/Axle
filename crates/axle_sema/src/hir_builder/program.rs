@@ -2,7 +2,7 @@
 //! pipeline.
 //!
 //! Audit Wave 2.1 introduces this struct as the future home of the
-//! "phase-spanning" parts of [`super::SemaCtx`]: the in-construction
+//! "phase-spanning" parts of [`super::LowerCtx`]: the in-construction
 //! [`HirProgram`], the accumulated diagnostics, the
 //! [`super::tables::IdTable`] / [`super::tables::SignatureTable`] sub-tables, and the
 //! [`StdlibMetadata`] blob. Per-function lowering state (scope,
@@ -10,13 +10,13 @@
 //! — that is what `LowerCtx<'p>` (W2.3) will own.
 //!
 //! For now `SemaProgram` is a stage-keeping façade: it constructs a
-//! `SemaCtx` internally and exposes the same `build_hir_with_opts`
+//! `LowerCtx` internally and exposes the same `build_hir_with_opts`
 //! pipeline through typed phase methods (`run_pre_passes`,
 //! `run_lower_pass`, `run_hir_checks`). Once `LowerCtx<'p>` lands
 //! (W2.3) and the call-site migration (W2.4/W2.5) is done,
-//! `SemaCtx` retires and `SemaProgram` will own its fields directly.
+//! `LowerCtx` retires and `SemaProgram` will own its fields directly.
 
-use super::ctx::SemaCtx;
+use super::ctx::LowerCtx;
 use super::tables::{IdTable, NamingCache, SignatureTable};
 use crate::SemanticError;
 use axle_hir::stdlib_metadata::StdlibMetadata;
@@ -26,17 +26,17 @@ use axle_hir::HirProgram;
 ///
 /// Conceptually carries: `program`, `errors`, `ids`, `sigs`,
 /// `stdlib_meta`, `is_stdlib_module`. Today it wraps the legacy
-/// [`SemaCtx`] internally so we can introduce the type without
+/// [`LowerCtx`] internally so we can introduce the type without
 /// migrating ~200 call sites in a single commit.
 pub struct SemaProgram {
-    ctx: SemaCtx,
+    ctx: LowerCtx,
 }
 
 impl SemaProgram {
     /// Empty program with no stdlib metadata.
     pub fn new() -> Self {
         Self {
-            ctx: SemaCtx::new(),
+            ctx: LowerCtx::new(),
         }
     }
 
@@ -44,7 +44,7 @@ impl SemaProgram {
     /// (production path: deserialised `stdlib_meta.bin`).
     pub fn with_stdlib(meta: StdlibMetadata) -> Self {
         Self {
-            ctx: SemaCtx::with_stdlib_metadata(meta),
+            ctx: LowerCtx::with_stdlib_metadata(meta),
         }
     }
 
@@ -120,16 +120,16 @@ impl SemaProgram {
 
     // ── Bridge to existing pipeline ─────────────────────────────
 
-    /// Consume the program-state and surface the inner [`SemaCtx`]
+    /// Consume the program-state and surface the inner [`LowerCtx`]
     /// to feed legacy phases (HIR checks, escape analysis, etc.)
     /// that have not yet been migrated to `SemaProgram` accessors.
-    pub fn into_ctx(self) -> SemaCtx {
+    pub fn into_ctx(self) -> LowerCtx {
         self.ctx
     }
 
-    /// Inspect the inner [`SemaCtx`] without consuming. Used to
-    /// drive existing pipeline functions that take `&mut SemaCtx`.
-    pub fn ctx_mut(&mut self) -> &mut SemaCtx {
+    /// Inspect the inner [`LowerCtx`] without consuming. Used to
+    /// drive existing pipeline functions that take `&mut LowerCtx`.
+    pub fn ctx_mut(&mut self) -> &mut LowerCtx {
         &mut self.ctx
     }
 }
@@ -147,7 +147,7 @@ mod tests {
     use axle_diagnostics::Span;
 
     /// W2.1 sanity: a fresh `SemaProgram` exposes empty sub-tables
-    /// and an empty `HirProgram`, matching `SemaCtx::new()`.
+    /// and an empty `HirProgram`, matching `LowerCtx::new()`.
     #[test]
     fn fresh_program_state_is_empty() {
         let sp = SemaProgram::new();

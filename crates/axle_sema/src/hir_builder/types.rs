@@ -17,7 +17,7 @@
 //! - `AxleType::Error` silently becomes `HirType::Unit`: the parser
 //!   has already reported its syntactic issue.
 
-use super::ctx::{IdTable, SemaCtx, SignatureTable};
+use super::ctx::{IdTable, LowerCtx, SignatureTable};
 use crate::SemanticError;
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
@@ -55,12 +55,12 @@ pub fn peel_indexable(ty: &HirType) -> HirType {
 
 /// Resolve an `AxleType` into its `HirType` counterpart.
 ///
-/// Façade over [`resolve_type_in`] that takes a `&mut SemaCtx` for
+/// Façade over [`resolve_type_in`] that takes a `&mut LowerCtx` for
 /// the 59 existing call sites. New code that only needs `&IdTable`
 /// + `&SignatureTable` should call [`resolve_type_in`] directly.
 ///
 /// `span` is used to locate error diagnostics (e.g. `Inferred` leak).
-pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
+pub fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> HirType {
     resolve_type_in(
         &ctx.naming.ids,
         &ctx.naming.sigs,
@@ -75,7 +75,7 @@ pub fn resolve_type(ctx: &mut SemaCtx, ty: &AxleType, span: Span) -> HirType {
 /// table references — the canonical implementation.
 ///
 /// Vague 2.4 of the rearchitecture (`AXLE_REARCHITECTURE.md` §3.4 / F-02)
-/// extracted this from the `&mut SemaCtx` shape so phases that only
+/// extracted this from the `&mut LowerCtx` shape so phases that only
 /// need name + class tables (e.g. signature collection) can resolve
 /// types without holding the whole context.
 ///
@@ -288,8 +288,8 @@ fn builtin_generic_wrapper<'a>(
 mod tests {
     use super::*;
 
-    fn ctx() -> SemaCtx {
-        SemaCtx::new()
+    fn ctx() -> LowerCtx {
+        LowerCtx::new()
     }
 
     fn sp() -> Span {

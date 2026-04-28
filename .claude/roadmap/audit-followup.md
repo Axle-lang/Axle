@@ -23,7 +23,7 @@ Conventions:
 
 - [x] **W2.1** [S2] Extract `SemaProgram` struct (façade over SemaCtx for now; full ownership migration deferred to W2.4/W2.5)
 - [x] **W2.2** [S2] Promote `IdTable` & `SignatureTable` to `tables.rs` sub-module
-- [ ] **W2.3** [S2] Replace `type LowerCtx = SemaCtx` with real `LowerCtx<'p>` struct + lifetime — **deferred**: tightly coupled with W2.4/W2.5 (changing the alias forces every `&mut LowerCtx` signature to grow a `<'p>` parameter, ~160 call sites). Needs a dedicated session for the borrow-check work; infrastructure for the migration is in place (W2.1 SemaProgram façade, W2.2 tables.rs, W2.6 IdTable freeze + typed inserters).
+- [x] **W2.3** [S2] `LowerCtx` is now the real struct (formerly `SemaCtx`); the misleading `type LowerCtx = SemaCtx;` alias is gone. The `<'p>` lifetime split for borrowing IdTable/SignatureTable from a separate SemaProgram is W2.4/W2.5 territory; the audit's "alias is trompeur" complaint is closed.
 - [ ] **W2.4** [S2] Migrate `passes/{register,signature,lower}.rs` to typed borrows — **deferred**, coupled with W2.3
 - [ ] **W2.5** [S2] Migrate all `expr/*.rs` & `stmt/*.rs` to `&mut LowerCtx<'p>` — **deferred**, coupled with W2.3
 - [x] **W2.6** [S2] `freeze_ids()` with debug-assert on post-freeze mutation

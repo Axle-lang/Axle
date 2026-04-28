@@ -5,7 +5,7 @@
 //! reads names takes `&IdTable`, a pass that consumes layout info
 //! takes `&SignatureTable`, and the lowering pass that mutates
 //! both can keep using `&mut NamingCache`. Splitting the structs
-//! away from `SemaCtx` is the prerequisite for the upcoming
+//! away from `LowerCtx` is the prerequisite for the upcoming
 //! `LowerCtx<'p>` rework (W2.3).
 //!
 //! - [`IdTable`] — phase 1 output: top-level name → id maps. Filled
@@ -15,7 +15,7 @@
 //!   Filled by `passes::preregister_signatures` /
 //!   `passes::lower_declarations`.
 //! - [`NamingCache`] — façade combining both, threaded through
-//!   `SemaCtx` while ~80 call sites still reach
+//!   `LowerCtx` while ~80 call sites still reach
 //!   `ctx.naming.<field>`. New code should consume the typed
 //!   sub-tables directly.
 

@@ -1,16 +1,16 @@
 //! User-facing rendering of HIR types — extracted from
-//! [`crate::hir_builder::ctx::SemaCtx::pretty_type`] so the late-pass
+//! [`crate::hir_builder::ctx::LowerCtx::pretty_type`] so the late-pass
 //! checkers (`flow`, `return_type`, …) can format diagnostics without
-//! holding a `&SemaCtx`. The function takes only the program-level
+//! holding a `&LowerCtx`. The function takes only the program-level
 //! type table.
 //!
 //! ★ KEY INVARIANT (vague 1, AXLE_REARCHITECTURE.md §2.6/F-15):
 //!   diagnostics never embed `format!("{:?}", ty)` output. Use this
-//!   helper or `SemaCtx::pretty_type` (which now wraps it).
+//!   helper or `LowerCtx::pretty_type` (which now wraps it).
 //!
 //! Recurses through pointer / collection wrappers so a
 //! `HeapOwned(User(TypeId(3)))` shows as `Point*` — exactly like the
-//! original `SemaCtx::pretty_type` body.
+//! original `LowerCtx::pretty_type` body.
 //!
 //! `tools/check_no_debug_format_in_diag.sh` enforces zero `{:?}` on
 //! types in user-facing strings.

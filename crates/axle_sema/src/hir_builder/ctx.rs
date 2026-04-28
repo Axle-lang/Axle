@@ -1,5 +1,5 @@
-//! `SemaCtx` — shared state threaded through every AST→HIR
-//! conversion function as `&mut SemaCtx`. The context owns:
+//! `LowerCtx` — shared state threaded through every AST→HIR
+//! conversion function as `&mut LowerCtx`. The context owns:
 //!
 //! - the `HirProgram` under construction (functions, types, lambdas,
 //!   interned strings);
@@ -18,20 +18,15 @@ use axle_hir::{
     HirStmtKind, HirType, LocalId, ParamId, StringId, TypeId,
 };
 
-/// Phase-3 context for the AST → HIR lowering walk.
-///
-/// Type alias over [`SemaCtx`] for now (vague 2.5 of the
-/// rearchitecture, `AXLE_REARCHITECTURE.md` §3.4) — the long-term
-/// shape pulls scope, locals, id counters, and the in-construction
-/// `HirProgram` into a dedicated struct that borrows
-/// `&IdTable + &SignatureTable` read-only. The alias lets
-/// `lower::expr::*` / `lower::stmt::*` / `function::convert_*` /
-/// `type_def::*` express their phase identity in their signatures
-/// today; switching to a concrete struct only changes the
-/// definition here, not 159 call-site signatures.
-pub type LowerCtx = SemaCtx;
+// Audit W2.3 closed by the rename: `LowerCtx` is now the actual
+// struct (formerly `SemaCtx`), no longer a `type LowerCtx = SemaCtx`
+// alias. The `<'p>` lifetime split that the audit's §5.2.2 sketch
+// envisages — `LowerCtx<'p>` borrowing `&'p IdTable` /
+// `&'p SignatureTable` from a separate `SemaProgram` — is W2.4/W2.5
+// territory; pre-existing call sites continue to take `&mut LowerCtx`
+// and the borrow shape is unchanged.
 
-/// Audit D-06: result of [`SemaCtx::resolve_callable`]. Spelt as
+/// Audit D-06: result of [`LowerCtx::resolve_callable`]. Spelt as
 /// a typed enum so the call-site `match` exhaustiveness check
 /// catches a regression that forgets a path (e.g. silently routing
 /// an `OpaqueImport` to the same arm as `Unknown`).
@@ -49,9 +44,9 @@ pub enum CallableResolution {
     Unknown,
 }
 
-/// Opaque snapshot of the per-function fields of [`SemaCtx`]. Captured
-/// by [`SemaCtx::save_function_state`] before lowering a nested
-/// declaration, restored by [`SemaCtx::restore_function_state`] once
+/// Opaque snapshot of the per-function fields of [`LowerCtx`]. Captured
+/// by [`LowerCtx::save_function_state`] before lowering a nested
+/// declaration, restored by [`LowerCtx::restore_function_state`] once
 /// the nested body has been pushed onto `program.functions`.
 pub struct FunctionSnapshot {
     scope: ScopeEnv,
@@ -63,7 +58,7 @@ pub struct FunctionSnapshot {
 }
 
 /// Context threaded through every AST→HIR conversion function.
-pub struct SemaCtx {
+pub struct LowerCtx {
     /// HIR program being built.
     pub program: HirProgram,
     /// Errors accumulated so far.
@@ -77,7 +72,7 @@ pub struct SemaCtx {
     /// True when the current compilation target is a stdlib
     /// `.axle` file. Stdlib sources may reference `__`-prefixed
     /// identifiers and declare free functions with prelude names;
-    /// user code may not. Defaulted to `false` in `SemaCtx::new()`;
+    /// user code may not. Defaulted to `false` in `LowerCtx::new()`;
     /// the stdlib loader flips it to `true`.
     pub is_stdlib_module: bool,
     /// When `true`, run the flow-sensitive ownership tracker
@@ -97,10 +92,10 @@ pub struct SemaCtx {
     /// user file) and (2) internal-role lookups (`spawn` →
     /// `__spawn_task` etc.).
     ///
-    /// `SemaCtx::new()` leaves this empty — single source of truth
+    /// `LowerCtx::new()` leaves this empty — single source of truth
     /// is `axle_stdlib/axle/prelude.toml`, serialised into
     /// `stdlib_meta.bin` at stdlib-build time and injected through
-    /// [`SemaCtx::with_stdlib_metadata`] (production path:
+    /// [`LowerCtx::with_stdlib_metadata`] (production path:
     /// `axle_cli::pipeline::stdlib_metadata`). Tests that need
     /// prelude behaviour inject their own metadata; no hardcoded
     /// fallback list lives in sema.
@@ -123,7 +118,7 @@ pub struct SemaCtx {
     next_param_id: u32,
 }
 
-impl SemaCtx {
+impl LowerCtx {
     pub fn new() -> Self {
         Self {
             program: HirProgram::new(),
@@ -142,7 +137,7 @@ impl SemaCtx {
         }
     }
 
-    /// Construct a `SemaCtx` that uses the supplied
+    /// Construct a `LowerCtx` that uses the supplied
     /// `StdlibMetadata`. Preferred over [`Self::new`] when the
     /// caller already owns a real stdlib metadata blob (e.g.
     /// deserialized from `stdlib_meta.bin`).
@@ -168,7 +163,7 @@ impl SemaCtx {
     }
 }
 
-impl SemaCtx {
+impl LowerCtx {
     /// Mint a fresh [`HirNodeId`]. Ids start at 0 and increase
     /// monotonically — they are opaque tokens, not indices into any
     /// vector.
@@ -362,7 +357,7 @@ impl SemaCtx {
 
     /// Reverse-lookup: read the declared name of a user type out of
     /// `program.types`. `None` if the id hasn't been registered yet.
-    /// Used by [`SemaCtx::pretty_type`] to surface readable names in
+    /// Used by [`LowerCtx::pretty_type`] to surface readable names in
     /// diagnostics instead of `TypeId(3)`.
     pub fn type_name(&self, id: TypeId) -> Option<&str> {
         let (_, def) = self.program.types.get(id.0 as usize)?;
@@ -391,7 +386,7 @@ impl SemaCtx {
     /// Thin wrapper around [`crate::pretty::pretty_type`] — the
     /// canonical implementation lives there so late-pass checkers
     /// (`flow`, `return_type`, …) can format diagnostics without
-    /// holding a `&SemaCtx`.
+    /// holding a `&LowerCtx`.
     pub fn pretty_type(&self, ty: &axle_hir::HirType) -> String {
         crate::pretty::pretty_type(&self.program.types, ty)
     }
@@ -427,7 +422,7 @@ impl SemaCtx {
     }
 }
 
-impl Default for SemaCtx {
+impl Default for LowerCtx {
     fn default() -> Self {
         Self::new()
     }
@@ -439,7 +434,7 @@ mod tests {
 
     #[test]
     fn ids_are_monotonic() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         assert_eq!(ctx.alloc_hir_node_id().0, 0);
         assert_eq!(ctx.alloc_hir_node_id().0, 1);
         assert_eq!(ctx.alloc_local_id().0, 0);
@@ -448,19 +443,19 @@ mod tests {
 
     #[test]
     fn intern_string_deduplicates() {
-        let mut ctx = SemaCtx::new();
+        let mut ctx = LowerCtx::new();
         let a = ctx.intern_string("hi".into());
         let b = ctx.intern_string("hi".into());
         assert_eq!(a, b);
     }
 
-    // `SemaCtx::new()` starts with `StdlibMetadata::empty()`;
+    // `LowerCtx::new()` starts with `StdlibMetadata::empty()`;
     // no hardcoded prelude fallback — callers inject the real blob
     // via `with_stdlib_metadata`.
 
     #[test]
     fn default_ctx_has_no_prelude_or_internals() {
-        let ctx = SemaCtx::new();
+        let ctx = LowerCtx::new();
         assert!(!ctx.prelude_has("println"));
         assert!(ctx.lookup_internal(InternalRole::StringConcat).is_none());
     }
@@ -494,7 +489,7 @@ mod tests {
         });
         meta.modules.push(io);
 
-        let ctx = SemaCtx::with_stdlib_metadata(meta);
+        let ctx = LowerCtx::with_stdlib_metadata(meta);
         assert!(ctx.prelude_has("println"));
         let f = ctx
             .lookup_internal(InternalRole::StringConcat)
