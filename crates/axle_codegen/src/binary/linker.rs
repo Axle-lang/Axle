@@ -1,0 +1,290 @@
+//! Stage 2 of binary emission: native object file → executable.
+//!
+//! Selects the linker by **target** (not host), so cross-compile to a
+//! Windows target uses `lld-link.exe` even from a Linux runner.
+//!
+//! On Unix we drive lld through the C compiler (`cc / gcc / clang`),
+//! so the driver injects `crt1.o / crti.o / crtn.o`, the dynamic
+//! linker, and the system library search paths. lld stays the actual
+//! linker via `-fuse-ld=lld` (short name — gcc rejects absolute paths
+//! there). When PATH only has a versioned `ld.lld-NN`, we drop an
+//! unversioned `ld.lld` symlink in the scratch tempdir and pass
+//! `-B<scratch>` so the driver finds it.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::binary::lib_lookup::{find_axle_runtime, find_axle_stdlib};
+use crate::error::{emit_err, CodegenError};
+use crate::target::TargetSpec;
+
+// ── Windows linker (lld-link, MSVC link.exe shape) ───────────────────
+
+const LINKER_WINDOWS_CMD: &str = "lld-link.exe";
+
+const LINKER_ENTRY_POINT_WINDOWS: &str = "/ENTRY:main";
+const LINKER_SUBSYSTEM_CONSOLE: &str = "/SUBSYSTEM:console";
+const LINKER_LIB_KERNEL32: &str = "/DEFAULTLIB:kernel32.lib";
+const LINKER_LIB_NTDLL: &str = "/DEFAULTLIB:ntdll.lib";
+const LINKER_LIB_USER32: &str = "/DEFAULTLIB:user32.lib";
+const LINKER_LIB_WS2_32: &str = "/DEFAULTLIB:ws2_32.lib";
+const LINKER_LIB_ADVAPI32: &str = "/DEFAULTLIB:advapi32.lib";
+const LINKER_LIB_USERENV: &str = "/DEFAULTLIB:userenv.lib";
+const LINKER_LIB_UCRT: &str = "/DEFAULTLIB:ucrt.lib";
+// `/DEFAULTLIB:libcmt.lib` (static CRT) is mutually exclusive with
+// `msvcrt.lib` (dynamic CRT) which we already select — libcmt stays out.
+const LINKER_LIB_MSVCRT: &str = "/DEFAULTLIB:msvcrt.lib";
+const LINKER_LIB_VCRUNTIME: &str = "/DEFAULTLIB:vcruntime.lib";
+
+// ── Unix linker (cc -fuse-ld=lld) ────────────────────────────────────
+
+const UNIX_DRIVERS: &[&str] = &["cc", "gcc", "clang"];
+
+/// `ld.lld` candidates, preference order. Distros split the LLD
+/// binary across versioned names: `lld-NN` ships only `ld.lld-NN`,
+/// the meta `lld` package owns the unversioned alias. LLD is
+/// version-independent at the ELF link level (a v14 lld links v18
+/// LLVM object files fine), so we accept any version on PATH.
+const LD_LLD_CANDIDATES: &[&str] = &[
+    "ld.lld",
+    "ld.lld-20",
+    "ld.lld-19",
+    "ld.lld-18",
+    "ld.lld-17",
+    "ld.lld-16",
+    "ld.lld-15",
+    "ld.lld-14",
+];
+const LD_LLD_UNVERSIONED: &str = "ld.lld";
+
+/// Link an object file into an executable. Caller owns `scratch_dir`
+/// (typically the same dir holding `obj_file`); the linker stage may
+/// drop helper symlinks there.
+pub(super) fn link_to_executable(
+    target: &TargetSpec,
+    scratch_dir: &Path,
+    obj_file: &Path,
+    output: &Path,
+) -> Result<(), CodegenError> {
+    let axle_stdlib = find_axle_stdlib(target)?;
+    let axle_runtime = find_axle_runtime(target)?;
+
+    let mut cmd = if target.is_windows() {
+        let bin = locate_windows_linker()?;
+        let mut c = Command::new(bin);
+        configure_windows_linker(&mut c, obj_file, output, &axle_stdlib, &axle_runtime);
+        c
+    } else {
+        let driver = pick_cc_driver()?;
+        let alias_dir = ensure_unversioned_lld_alias(scratch_dir)?;
+        let mut c = Command::new(driver);
+        configure_unix_linker(
+            &mut c,
+            obj_file,
+            output,
+            &axle_stdlib,
+            &axle_runtime,
+            alias_dir.as_deref(),
+        );
+        c
+    };
+
+    let result = cmd
+        .output()
+        .map_err(|e| emit_err(format!("Failed to run LLVM linker: {}", e)))?;
+
+    if !result.status.success() {
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        return Err(emit_err(format!("Linker failed: {}", stderr)));
+    }
+
+    Ok(())
+}
+
+// ── Windows ──────────────────────────────────────────────────────────
+
+fn locate_windows_linker() -> Result<&'static str, CodegenError> {
+    if find_on_path(&[LINKER_WINDOWS_CMD]).is_some() {
+        return Ok(LINKER_WINDOWS_CMD);
+    }
+    Err(emit_err(
+        "Could not find lld-link.exe. Install LLVM 18 or ensure lld-link is in PATH.",
+    ))
+}
+
+fn configure_windows_linker(
+    cmd: &mut Command,
+    obj_file: &Path,
+    output: &Path,
+    axle_stdlib: &str,
+    axle_runtime: &str,
+) {
+    cmd.arg(obj_file);
+    cmd.arg(axle_stdlib);
+    cmd.arg(axle_runtime);
+    cmd.arg(format!("/out:{}", output.display()));
+    cmd.arg(LINKER_ENTRY_POINT_WINDOWS);
+    cmd.arg(LINKER_SUBSYSTEM_CONSOLE);
+
+    // Pulled in by Rust std + transitive deps (reqwest, tokio, …).
+    cmd.arg(LINKER_LIB_KERNEL32);
+    cmd.arg(LINKER_LIB_NTDLL);
+    cmd.arg(LINKER_LIB_USER32);
+    cmd.arg(LINKER_LIB_WS2_32);
+    cmd.arg(LINKER_LIB_ADVAPI32);
+    cmd.arg(LINKER_LIB_USERENV);
+    cmd.arg(LINKER_LIB_UCRT);
+    cmd.arg(LINKER_LIB_MSVCRT);
+    cmd.arg(LINKER_LIB_VCRUNTIME);
+}
+
+// ── Unix ─────────────────────────────────────────────────────────────
+
+/// Pick a working C compiler driver. cc → gcc → clang in order; the
+/// driver supplies CRT objects, dynamic linker, and system libs that
+/// would otherwise need a per-distro lookup table.
+///
+/// Entry point on Unix is `_start` from crt1.o (calls `main`, then
+/// `exit()`). Forcing `-e main` would skip CRT init and segfault.
+fn pick_cc_driver() -> Result<&'static str, CodegenError> {
+    for driver in UNIX_DRIVERS {
+        if find_on_path(&[*driver]).is_some() {
+            return Ok(*driver);
+        }
+    }
+    Err(emit_err(
+        "Could not find a C compiler driver (cc / gcc / clang). \
+         Install one (`sudo apt install gcc`) — Axle uses it to invoke \
+         lld with the right system libs and CRT objects.",
+    ))
+}
+
+/// Make sure an unversioned `ld.lld` is reachable to the C driver.
+///
+/// gcc's `-fuse-ld=` only accepts the short names `bfd / gold / lld
+/// / mold` — absolute paths are rejected as unrecognized options
+/// (clang accepts paths, gcc doesn't). We always pass the short
+/// `-fuse-ld=lld` and rely on the driver to find a binary literally
+/// named `ld.lld`. When PATH only has a versioned `ld.lld-NN` (e.g.
+/// from Debian's `lld-18` package, which doesn't own the unversioned
+/// alias), we drop a symlink named `ld.lld` into `scratch_dir` and
+/// surface the dir so the caller can pass `-B<scratch_dir>` — gcc /
+/// clang look in `-B` dirs first when resolving `ld.<flavour>`.
+///
+/// Returns `Some(scratch_dir)` only when the alias was needed.
+fn ensure_unversioned_lld_alias(scratch_dir: &Path) -> Result<Option<PathBuf>, CodegenError> {
+    let lld = locate_ld_lld()?;
+    if lld.file_name().and_then(|n| n.to_str()) == Some(LD_LLD_UNVERSIONED) {
+        return Ok(None);
+    }
+    let alias = scratch_dir.join(LD_LLD_UNVERSIONED);
+    // PID-based scratch dir is per-process so collisions are rare,
+    // but a prior crashed run with the same PID could leave a stale
+    // symlink — clear it before recreating.
+    let _ = fs::remove_file(&alias);
+    create_lld_alias(&lld, &alias).map_err(|e| {
+        emit_err(format!(
+            "Failed to alias {} → {}: {}",
+            alias.display(),
+            lld.display(),
+            e
+        ))
+    })?;
+    Ok(Some(scratch_dir.to_path_buf()))
+}
+
+fn locate_ld_lld() -> Result<PathBuf, CodegenError> {
+    find_on_path(LD_LLD_CANDIDATES).ok_or_else(|| {
+        emit_err(
+            "Could not find ld.lld on PATH (looked for ld.lld, ld.lld-20, \
+             ld.lld-19, … down to ld.lld-14). Install LLD: \
+             `sudo apt install lld` (any version ≥ 14 works).",
+        )
+    })
+}
+
+fn configure_unix_linker(
+    cmd: &mut Command,
+    obj_file: &Path,
+    output: &Path,
+    axle_stdlib: &str,
+    axle_runtime: &str,
+    extra_search_dir: Option<&Path>,
+) {
+    if let Some(dir) = extra_search_dir {
+        cmd.arg(format!("-B{}", dir.display()));
+    }
+    cmd.arg("-fuse-ld=lld");
+    cmd.arg(obj_file);
+    cmd.arg(axle_stdlib);
+    cmd.arg(axle_runtime);
+    cmd.arg("-o");
+    cmd.arg(output);
+    // pthread / dl / m / rt / util are usually pulled in transitively
+    // by libc on glibc, but Rust std references them directly — keep
+    // them explicit so musl / static glibc setups also work.
+    cmd.arg("-lpthread");
+    cmd.arg("-ldl");
+    cmd.arg("-lm");
+    cmd.arg("-lrt");
+    cmd.arg("-lutil");
+}
+
+#[cfg(unix)]
+fn create_lld_alias(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(not(unix))]
+fn create_lld_alias(_target: &Path, _link: &Path) -> std::io::Result<()> {
+    // Unreachable at runtime: this code path is gated on
+    // `target.is_windows() == false`, which never holds on a
+    // non-Unix host targeting Unix. Kept for cross-compilation of
+    // the compiler itself.
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "ld.lld aliasing is only meaningful on Unix",
+    ))
+}
+
+// ── Common utility ───────────────────────────────────────────────────
+
+/// Lightweight `which`: walk `$PATH` for the first candidate that
+/// resolves to a file. Avoids spawning a process per probe (which
+/// `Command::new(...).arg("--version").output()` would do) and keeps
+/// linker / driver detection on one consistent code path.
+fn find_on_path(candidates: &[&str]) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    for name in candidates {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unversioned_ld_lld_is_recognised_by_filename() {
+        // The branch that decides whether to alias is `file_name()
+        // == "ld.lld"`. Guard against typos / casing drift.
+        let p = PathBuf::from("/usr/local/bin/ld.lld");
+        assert_eq!(
+            p.file_name().and_then(|n| n.to_str()),
+            Some(LD_LLD_UNVERSIONED)
+        );
+
+        let p = PathBuf::from("/usr/bin/ld.lld-18");
+        assert_ne!(
+            p.file_name().and_then(|n| n.to_str()),
+            Some(LD_LLD_UNVERSIONED)
+        );
+    }
+}
