@@ -133,7 +133,7 @@ mod tests {
         assert_eq!(idx.class_bases.get(&parent_id), Some(&None));
         assert_eq!(idx.class_bases.get(&child_id), Some(&Some(parent_id)));
         assert_eq!(idx.constructors.get(&child_id), Some(&cat_ctor));
-        assert!(idx.constructors.get(&parent_id).is_none());
+        assert!(!idx.constructors.contains_key(&parent_id));
         assert!(idx.class_defs.contains_key(&parent_id));
         assert!(idx.class_defs.contains_key(&child_id));
     }

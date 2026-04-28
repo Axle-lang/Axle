@@ -53,12 +53,12 @@ test:clippy:
   variables:
     LLVM_SYS_180_PREFIX: /usr/lib/llvm-18
   script:
-    # `--all-targets` flags pre-existing issues in some integration
-    # test files (unused imports, approx_constant) that aren't
-    # touched by the production code. Keep clippy on the library
-    # surface for now; clean those up in a dedicated MR before
-    # tightening this.
-    - cargo clippy --workspace -- -D warnings
+    # `--all-targets` covers integration tests, examples, and
+    # benchmarks in addition to the library surface. The pre-
+    # existing test-side warnings (unused imports, approx_constant,
+    # length-comparison-to-zero, module-inception) were cleaned up
+    # in audit Wave 1.7 before this flag was tightened.
+    - cargo clippy --workspace --all-targets -- -D warnings
 
 test:unit:
   stage: test

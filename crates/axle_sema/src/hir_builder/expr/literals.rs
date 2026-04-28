@@ -68,6 +68,7 @@ pub fn null_literal(ctx: &mut LowerCtx, span: Span) -> HirExpr {
 }
 
 #[cfg(test)]
+#[allow(clippy::approx_constant)]
 mod tests {
     use super::*;
     use axle_hir::StringId;

@@ -981,7 +981,7 @@ fn test_error_undefined_function() {
     let result = analyze_code("fn main() : void { nonexistent(); }");
     assert!(result.is_err());
     let errors = result.unwrap_err();
-    assert!(errors.len() > 0);
+    assert!(!errors.is_empty());
 }
 
 #[test]

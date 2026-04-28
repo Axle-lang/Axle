@@ -128,17 +128,17 @@ mod tests {
         // SAFETY: `std::env::set_var` is `unsafe` in Rust 2024; we
         // isolate the mutation to this test and restore afterwards.
         #[allow(unused_unsafe)]
-        let _ = unsafe {
+        unsafe {
             std::env::remove_var("AXLE_STDLIB");
-        };
+        }
 
         // Force AXLE_LIB_DIR to a directory that doesn't contain
         // our stub so the lookup fails and the error message names
         // the target-shaped lib_name.
         let lib_dir = std::env::temp_dir().display().to_string();
-        let _ = unsafe {
+        unsafe {
             std::env::set_var("AXLE_LIB_DIR", &lib_dir);
-        };
+        }
 
         let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
         let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
@@ -167,8 +167,8 @@ mod tests {
             linux_msg
         );
 
-        let _ = unsafe {
+        unsafe {
             std::env::remove_var("AXLE_LIB_DIR");
-        };
+        }
     }
 }

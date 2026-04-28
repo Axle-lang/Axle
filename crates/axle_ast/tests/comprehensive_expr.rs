@@ -1,4 +1,4 @@
-use axle_ast::visitor::walk_pattern;
+#![allow(clippy::approx_constant)]
 use axle_ast::*;
 
 // ============================================================================

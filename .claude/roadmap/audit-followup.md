@@ -17,7 +17,7 @@ Conventions:
 - [x] **W1.4** [S1] Wire `check_layers.sh`, `check_no_dummy_span.sh`, `check_no_debug_format_in_diag.sh` into CI — `.gitlab/ci/test.yml`
 - [x] **W1.5** [S1] Three-tier harness + `EXPECT_ERROR:` headers on `compile_fail/*.axle` — `crates/axle_cli/tests/integration.rs` (orphan `tests/integration_samples.rs` removed)
 - [x] **W1.6** [S3] Add `cargo-deny` job + `deny.toml` — `.gitlab/ci/test.yml`, `deny.toml`
-- [ ] **W1.7** [S3] Enable `clippy --all-targets` after fixing pre-existing test warnings — `.gitlab/ci/test.yml`
+- [x] **W1.7** [S3] Enable `clippy --all-targets` after fixing pre-existing test warnings — `.gitlab/ci/test.yml`
 
 ## Wave 2 — Sema god-object split (8 items)
 
@@ -86,4 +86,4 @@ Conventions:
 
 ---
 
-**Progress**: 6 / 52 items.
+**Progress**: 7 / 52 items. **Wave 1 complete.**
