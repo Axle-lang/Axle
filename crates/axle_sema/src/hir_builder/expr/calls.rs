@@ -285,14 +285,15 @@ fn resolve_method(
         return Some((class, entry.method, entry.function));
     }
     // No local entry — recurse into the base class if any.
-    let base = ctx.program.types.iter().find_map(|(id, def)| {
-        if *id == class {
-            if let axle_hir::HirTypeDef::Class { base, .. } = def {
-                return *base;
-            }
-        }
-        None
-    })?;
+    //
+    // Audit P-SEMA-11: previously used `ctx.program.types.iter().find_map`
+    // which is O(N) per hop; on a chain of depth D and N total
+    // types, repeated lookups cost O(N × D). `HirProgram::type_def`
+    // does a direct `types[id.0 as usize].1` so each hop is O(1).
+    let base = match ctx.program.type_def(class) {
+        axle_hir::HirTypeDef::Class { base, .. } => *base,
+        _ => None,
+    }?;
     resolve_method(ctx, base, method)
 }
 
