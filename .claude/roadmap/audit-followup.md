@@ -27,8 +27,8 @@ Conventions:
 - [ ] **W2.4** [S2] Migrate `passes/{register,signature,lower}.rs` to typed borrows
 - [ ] **W2.5** [S2] Migrate all `expr/*.rs` & `stmt/*.rs` to `&mut LowerCtx<'p>`
 - [ ] **W2.6** [S2] `freeze_ids()` with debug-assert on post-freeze mutation
-- [ ] **W2.7** [S3] Remove `NamingCache::fn_return_types` duplication
-- [ ] **W2.8** [S3] Remove `NamingCache::stdlib_handle_classes` duplication
+- [x] **W2.7** [S3] Remove `NamingCache::fn_return_types` duplication
+- [x] **W2.8** [S3] Remove `NamingCache::stdlib_handle_classes` duplication
 
 ## Wave 3 — Codegen god-object split (7 items)
 
@@ -86,4 +86,4 @@ Conventions:
 
 ---
 
-**Progress**: 7 / 52 items. **Wave 1 complete.**
+**Progress**: 9 / 52 items. **Wave 1 complete.**

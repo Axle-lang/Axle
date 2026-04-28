@@ -187,10 +187,6 @@ impl SignatureVisitor {
         let Some(fid) = ctx.naming.ids.functions_by_name.get(fn_name).copied() else {
             return;
         };
-        ctx.naming
-            .sigs
-            .fn_return_types
-            .insert(fid, return_ty.clone());
 
         // Lower the AST params to HIR so the placeholder carries the
         // right arity for `check_call_signature`.

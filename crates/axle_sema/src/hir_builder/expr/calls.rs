@@ -189,23 +189,22 @@ fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> HirType {
     }
 }
 
-/// Look up a function's declared return type by [`FunctionId`]. Checks
-/// the pre-registered signature table first (populated by
-/// `preregister_signatures`), then falls back to the live
-/// `program.functions` entry. Falls back to `Unit` when both miss —
-/// the caller is expected to have already diagnosed the situation.
+/// Look up a function's declared return type by [`FunctionId`].
+///
+/// `program.functions[fid].return_type` is the single source of
+/// truth: pre-pass 1 (`preregister_ids`) pushes a placeholder
+/// `HirFunction`; pre-pass 2 (`preregister_signatures`) overwrites
+/// the slot's `return_type` with the resolved type. Audit Wave 2.7
+/// retired the duplicate `SignatureTable::fn_return_types` cache
+/// that mirrored the slot's value.
+///
+/// Falls back to `Unit` when the slot is missing — the caller is
+/// expected to have already diagnosed the situation.
 fn fn_return_type(ctx: &LowerCtx, id: FunctionId) -> HirType {
-    ctx.naming
-        .sigs
-        .fn_return_types
-        .get(&id)
-        .cloned()
-        .or_else(|| {
-            ctx.program
-                .functions
-                .get(id.0 as usize)
-                .map(|f| f.return_type.clone())
-        })
+    ctx.program
+        .functions
+        .get(id.0 as usize)
+        .map(|f| f.return_type.clone())
         .unwrap_or(HirType::Unit)
 }
 

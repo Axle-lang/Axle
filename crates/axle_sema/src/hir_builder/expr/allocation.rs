@@ -63,7 +63,7 @@ fn lower_named_alloc(
             // handle verbatim. The resulting expression's type is
             // `User(id)` (no `HeapOwned` wrap) so the declared type
             // of a `let ai : AtomicInteger` matches without a cast.
-            if ctx.naming.sigs.stdlib_handle_classes.contains(&ty_id) {
+            if ctx.program.stdlib_handle_classes.contains(&ty_id) {
                 return ctx.make_expr(
                     span,
                     HirType::User(ty_id),
