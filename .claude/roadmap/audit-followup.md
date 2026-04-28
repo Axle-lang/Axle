@@ -1,0 +1,89 @@
+# Audit follow-through tracker
+
+Source: [`.claude/audit/AXLE_AUDIT_REPORT.md`](../audit/AXLE_AUDIT_REPORT.md).
+52 items across 6 waves, each landed as its own commit.
+
+Conventions:
+- `[ ]` not started · `[~]` in progress · `[x]` done · `[-]` deliberately skipped (with reason inline)
+- Severity: **S1** runtime bug, **S2** architecture/logic, **S3** cleanup, **S4** polish
+
+---
+
+## Wave 1 — CI hardening + latent bug fixes (7 items)
+
+- [ ] **W1.1** [S1] Replace `lower_degenerate_loop` for non-`Range` `for-of` with `CodegenError::Unsupported` — `crates/axle_codegen/src/hir_codegen/stmt.rs`
+- [ ] **W1.2** [S2] Gate `flow::check_function` behind `--check-flow-ownership` flag (default off) — `crates/axle_sema/src/hir_builder/ownership/mod.rs`, `crates/axle_cli/src/main.rs`
+- [ ] **W1.3** [S2] Sema-time rejection of `for-of` over non-Range expr — `crates/axle_sema/src/hir_builder/stmt/range_check.rs` + `compile_fail/loops/for_of_non_iterable.axle`
+- [ ] **W1.4** [S1] Wire `check_layers.sh`, `check_no_dummy_span.sh`, `check_no_debug_format_in_diag.sh` into CI — `.gitlab/ci/test.yml`
+- [ ] **W1.5** [S1] Three-tier `tests/integration_samples.rs` harness + `EXPECT_ERROR:` headers on `compile_fail/*.axle` — `tests/integration_samples.rs`
+- [ ] **W1.6** [S3] Add `cargo-deny` job + `deny.toml` — `.gitlab/ci/test.yml`, `deny.toml`
+- [ ] **W1.7** [S3] Enable `clippy --all-targets` after fixing pre-existing test warnings — `.gitlab/ci/test.yml`
+
+## Wave 2 — Sema god-object split (8 items)
+
+- [ ] **W2.1** [S2] Extract `SemaProgram` struct (program, errors, ids, sigs, stdlib_meta, is_stdlib_module)
+- [ ] **W2.2** [S2] Promote `IdTable` & `SignatureTable` to `tables/` sub-modules
+- [ ] **W2.3** [S2] Replace `type LowerCtx = SemaCtx` with real `LowerCtx<'p>` struct + lifetime
+- [ ] **W2.4** [S2] Migrate `passes/{register,signature,lower}.rs` to typed borrows
+- [ ] **W2.5** [S2] Migrate all `expr/*.rs` & `stmt/*.rs` to `&mut LowerCtx<'p>`
+- [ ] **W2.6** [S2] `freeze_ids()` with debug-assert on post-freeze mutation
+- [ ] **W2.7** [S3] Remove `NamingCache::fn_return_types` duplication
+- [ ] **W2.8** [S3] Remove `NamingCache::stdlib_handle_classes` duplication
+
+## Wave 3 — Codegen god-object split (7 items)
+
+- [ ] **W3.1** [S2] Rename `HirCodegen` → `ProgramCodegen`, drop `state` field
+- [ ] **W3.2** [S2] Create `EmitFnCtx<'ctx,'hir,'ef>` struct + lifetime
+- [ ] **W3.3** [S2] Migrate per-function helpers (`build_entry_alloca`, `flush_pending_defers`, `as_ptr_or_spill`, …) to `EmitFnCtx` methods
+- [ ] **W3.4** [S2] Refactor `functions::emit_body` to construct `EmitFnCtx` locally
+- [ ] **W3.5** [S3] Drop `reset_per_function_state()` (`Drop` handles cleanup)
+- [ ] **W3.6** [S1] Fix P-CG-03 — `current_this` resolved via `f.kind.class().is_some()` not `p.name == "self"`
+- [ ] **W3.7** [S3] Split `hir_codegen/mod.rs` helpers into `helpers/{alloca, spill, termination}.rs`
+
+## Wave 4 — String + helper centralisation (9 items)
+
+- [ ] **W4.1** [S3] Extend `error::msg` with the 12 missing factories (audit §4.10)
+- [ ] **W4.2** [S3] New `axle_common::abi::libraries` module (lib stems + env vars + build dir)
+- [ ] **W4.3** [S3] Migrate `binary/{linker,object,lib_lookup}.rs` to use `libraries::*`
+- [ ] **W4.4** [S3] Migrate codegen modules to use `error::msg::*` instead of inline `format!`
+- [ ] **W4.5** [S3] Add `EmitFnCtx::lower_args` helper
+- [ ] **W4.6** [S3] Add `EmitFnCtx::spill_to_alloca` helper
+- [ ] **W4.7** [S3] Add `EmitFnCtx::call_or_unit` helper (replaces silent fallback in P-CG-07)
+- [ ] **W4.8** [S3] Deduplicate D-01: 4 `convert_*` functions → `HirFunctionBuilder::build`
+- [ ] **W4.9** [S4] Remove dead `naming::strip_qualifier` if truly unused
+
+## Wave 5 — Features (7 items)
+
+- [ ] **W5.1** [S1] Implement TryCatch with LLVM landing pads + `__axle_personality`
+- [ ] **W5.2** [S2] Implement `Range<T>` stdlib struct
+- [ ] **W5.3** [S2] Lower `HirExprKind::RangeBinary` to `Range<T>` `StructInit`
+- [ ] **W5.4** [S2] Implement `Iterable<T>` protocol in stdlib
+- [ ] **W5.5** [S2] Lower `for-of Iterable` via iterator protocol
+- [ ] **W5.6** [S2] Support `spawn obj.method(...)` (capture receiver in thunk)
+- [ ] **W5.7** [S4] Document `spawn builtin()` as intentionally unsupported
+
+## Wave 6 — Layer closure + LSP Phase 5 (4 items)
+
+- [ ] **W6.1** [S2] Audit `axle_codegen` use of `axle_ast`
+- [ ] **W6.2** [S2] If used: migrate codegen tests to synthesize HIR directly
+- [ ] **W6.3** [S2] Drop `axle_ast` from `axle_codegen` dependencies + drop `KNOWN_VIOLATIONS`
+- [ ] **W6.4** [S2] LSP Phase 5 — salsa incremental architecture
+
+## Latent bugs (folded into the wave that hits the same module)
+
+- [ ] **L.1** [S3] P-SEMA-15 — `ScopeEnv::expect` debug-assert (with W2)
+- [ ] **L.2** [S4] P-OWN-04 — replace `PARAM_BIAS`/`LOCAL_BIAS` with enum (with W2)
+- [ ] **L.3** [S3] P-CG-06 — always route param binding through `build_entry_alloca` (with W3)
+- [ ] **L.4** [S2] P-CG-07 — reclassify silent fallback to typed error (covered by W4.7)
+- [ ] **L.5** [S3] P-CG-16 — Lambda/Import call → `Unsupported`, not `Internal`
+
+## Optional polish (defer)
+
+- [ ] **P.1** [S4] Document `consume.rs` counter limitations
+- [ ] **P.2** [S4] P-SEMA-16 — verify `var_decl` initializer guarantee
+- [ ] **P.3** [S4] P-CG-08 — document Constructor lowering / escape analysis interaction
+- [ ] **P.4** [S4] P-CG-12 — document int literal range validation in sema + add `compile_fail/literals/int_out_of_range.axle`
+
+---
+
+**Progress**: 0 / 52 items.
