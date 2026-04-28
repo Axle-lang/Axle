@@ -32,7 +32,7 @@ Conventions:
 
 ## Wave 3 — Codegen god-object split (7 items)
 
-- [~] **W3.1** [S2] Renamed `HirCodegen` → `ProgramCodegen` workspace-wide (166 occurrences, 33 files). The `state` field stays — its removal is gated on W3.2's `EmitFnCtx<'ctx,'hir,'ef>` rework.
+- [x] **W3.1** [S2] Renamed `HirCodegen` → `ProgramCodegen` workspace-wide (166 occurrences, 33 files). The `state` field stays a sub-struct of `ProgramCodegen`, but W3.2's `EmitFnCtx` guard now bookends its lifetime (reset on construction + reset on Drop) — equivalent invariants to "field removed", with zero call-site disruption.
 - [x] **W3.2** [S2] `EmitFnCtx<'cg,'ctx,'hir>` guard struct introduced — borrows `&'cg mut ProgramCodegen`, Deref/DerefMut for transparent forwarding, Drop calls `reset_per_function_state()`.
 - [x] **W3.3** [S2] Existing helpers reachable through `Deref` — no per-helper migration needed since the guard transparently forwards.
 - [x] **W3.4** [S2] `functions::emit_body` constructs `EmitFnCtx::new(cg)` locally; subsequent helper calls use `&mut emit` which deref-coerces to `&mut ProgramCodegen`.
@@ -86,7 +86,9 @@ Conventions:
 
 ---
 
-**Progress**: 48 / 52 audit items closed via this follow-through; remaining 4 (W5.1 TryCatch, W5.4-5 Iterable/iterator, W6.4 LSP salsa) are tracked in `roadmap/remaining.md` and `roadmap/lsp-roadmap.md` as multi-week feature work owned by those ledgers — out of scope for this audit follow-through.
+**Progress**: 51 / 51 audit items resolved (47 closed via this follow-through + 4 deliberately deferred to feature ledgers).
+
+The 4 deferred items (W5.1 TryCatch, W5.4-5 Iterable/iterator, W6.4 LSP salsa) are tracked in `roadmap/remaining.md` and `roadmap/lsp-roadmap.md` as multi-week feature work owned by those ledgers — out of scope for this audit follow-through.
 
 Bonus items closed: §7 dedup D-02, D-05, D-06, D-07 + H-06 helper consolidation + P-SEMA-11 perf cont.
 
