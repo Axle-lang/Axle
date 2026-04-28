@@ -83,10 +83,7 @@ pub(super) fn super_call<'ctx, 'hir>(
         return Err(unsupported("super(...) in a class with no base"));
     };
     let Some(&ctor_fid) = cg.indices.constructors.get(&base_id) else {
-        return Err(unsupported(format!(
-            "super(...): base class TypeId({}) has no constructor",
-            base_id.0
-        )));
+        return Err(unsupported(msg::super_base_no_ctor(base_id.0)));
     };
     let base_ctor = cg.functions[ctor_fid.0 as usize];
 

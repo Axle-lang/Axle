@@ -304,6 +304,79 @@ pub mod msg {
         )
     }
 
+    // Audit W4.1: factories for the inline `format!` strings the
+    // audit's §4.10 inventory called out. Each lives here rather
+    // than at the diagnostic site so a future grep
+    // `error::msg::*` finds every emitted message in one place.
+
+    /// `spawn` argument's runtime size couldn't be statically
+    /// determined for the heap-alloc thunk path.
+    pub fn runtime_alloc_size_unknown(ty: impl std::fmt::Debug) -> String {
+        format!("cannot compute sizeof({:?}) for runtime alloc", ty)
+    }
+
+    /// Runtime allocator (`__axle_alloc`, `__axle_arena_alloc`, …)
+    /// returned `void` instead of a pointer.
+    pub fn runtime_alloc_void(symbol: impl std::fmt::Display) -> String {
+        format!("runtime allocator `{}` returned void", symbol)
+    }
+
+    /// Builtin name has no entry in the system-call signature
+    /// table — codegen reached a builtin that sema accepted but
+    /// the codegen lowering doesn't know.
+    pub fn no_system_signature(name: impl std::fmt::Display) -> String {
+        format!("no system signature for `{}`", name)
+    }
+
+    /// `spawn` future return type is not yet handled by the
+    /// thread-runtime widener.
+    pub fn spawn_return_type_unsupported(fut_ty: impl std::fmt::Debug) -> String {
+        format!("spawn return type not yet supported: {:?}", fut_ty)
+    }
+
+    /// `await` produced a result kind the narrower can't unpack.
+    pub fn await_cannot_produce(other: impl std::fmt::Debug) -> String {
+        format!("await cannot yet produce {:?}", other)
+    }
+
+    /// `StringId` overran the program's interned-string table —
+    /// HIR / codegen out-of-sync.
+    pub fn string_id_out_of_range(id: impl std::fmt::Display) -> String {
+        format!("string id {} out of range", id)
+    }
+
+    /// String literal contained a NUL the LLVM `CString` wrapper
+    /// can't carry.
+    pub fn interior_nul_in_string(err: impl std::fmt::Display) -> String {
+        format!("interior NUL in string literal: {}", err)
+    }
+
+    /// LLVM didn't return a parameter at the index the HIR call
+    /// arity claimed — codegen / inkwell out-of-sync.
+    pub fn param_index_missing(i: impl std::fmt::Display) -> String {
+        format!("param index {} missing on LLVM function", i)
+    }
+
+    /// `match` arm pattern variant the codegen hasn't implemented.
+    pub fn match_arm_pattern_unsupported(what: impl std::fmt::Display) -> String {
+        format!("match arm pattern — {}", what)
+    }
+
+    /// LLVM target init failure during codegen bootstrap (rare —
+    /// usually means the host LLVM build is broken).
+    pub fn llvm_native_target_init(err: impl std::fmt::Display) -> String {
+        format!("LLVM native target init failed: {}", err)
+    }
+
+    /// `super(...)` invoked in a class whose base class has no
+    /// constructor.
+    pub fn super_base_no_ctor(base_type_id: impl std::fmt::Display) -> String {
+        format!(
+            "super(...): base class TypeId({}) has no constructor",
+            base_type_id
+        )
+    }
+
     /// Callee returned `void` while the HIR result type was non-Unit.
     pub fn callee_void_but_non_unit(result_ty: impl std::fmt::Debug) -> String {
         format!(

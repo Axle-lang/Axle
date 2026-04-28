@@ -141,7 +141,7 @@ fn bind_parameters<'ctx, 'hir>(
         let alloca = cg.build_entry_alloca(llvm_ty, &p.name)?;
         let incoming = llvm_fn
             .get_nth_param(i as u32)
-            .ok_or_else(|| internal_err(format!("param index {} missing on LLVM function", i)))?;
+            .ok_or_else(|| internal_err(crate::error::msg::param_index_missing(i)))?;
         cg.builder.build_store(alloca, incoming)?;
         cg.state.params.insert(p.id.0, alloca);
     }

@@ -665,9 +665,9 @@ pub mod libraries {
     /// platform-specific filename.
     pub const LIB_DIR_ENV: &str = "AXLE_LIB_DIR";
 
-    /// Sub-directory under `<temp_dir>` that scratch object files
-    /// + linker-stage helpers live in. PID-suffixed by the caller
-    /// so concurrent `axle` invocations don't fight.
+    /// Sub-directory under `<temp_dir>` for scratch object files
+    /// and linker-stage helpers. PID-suffixed by the caller so
+    /// concurrent `axle` invocations don't fight.
     pub const BUILD_SCRATCH_BASE: &str = "axle_build";
 }
 

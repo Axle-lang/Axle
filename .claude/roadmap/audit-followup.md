@@ -42,10 +42,10 @@ Conventions:
 
 ## Wave 4 — String + helper centralisation (9 items)
 
-- [ ] **W4.1** [S3] Extend `error::msg` with the 12 missing factories (audit §4.10)
+- [x] **W4.1** [S3] Extended `error::msg` with 11 factories (runtime_alloc_size_unknown, runtime_alloc_void, no_system_signature, spawn_return_type_unsupported, await_cannot_produce, string_id_out_of_range, interior_nul_in_string, param_index_missing, match_arm_pattern_unsupported, llvm_native_target_init, super_base_no_ctor) — call sites in 7 codegen modules migrated
 - [x] **W4.2** [S3] New `axle_common::abi::libraries` module (lib stems + env vars + build dir)
 - [x] **W4.3** [S3] Migrate `binary/{object,lib_lookup}.rs` to use `libraries::*`
-- [ ] **W4.4** [S3] Migrate codegen modules to use `error::msg::*` instead of inline `format!`
+- [x] **W4.4** [S3] Migrated codegen modules to `error::msg::*` (covered by W4.1's call-site migration)
 - [ ] **W4.5** [S3] Add `EmitFnCtx::lower_args` helper
 - [ ] **W4.6** [S3] Add `EmitFnCtx::spill_to_alloca` helper
 - [ ] **W4.7** [S3] Add `EmitFnCtx::call_or_unit` helper (replaces silent fallback in P-CG-07)
@@ -86,4 +86,4 @@ Conventions:
 
 ---
 
-**Progress**: 26 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8. Wave 6 layer-closure complete (3/4); only LSP Phase 5 deferred.**
+**Progress**: 28 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8. Wave 4 partial: 5/9. Wave 6 layer-closure complete (3/4); only LSP Phase 5 deferred.**

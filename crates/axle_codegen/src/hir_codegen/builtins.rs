@@ -255,7 +255,7 @@ fn system_signature<'ctx, 'hir>(
             void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i64_ty)], false)
         }
         s if s == fn_name::NOW => i64_ty.fn_type(&[], false),
-        other => return Err(internal_err(format!("no system signature for `{}`", other))),
+        other => return Err(internal_err(msg::no_system_signature(other))),
     })
 }
 

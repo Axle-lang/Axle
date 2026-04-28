@@ -99,6 +99,8 @@ fn pattern_matches<'ctx, 'hir>(
                 .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
                 .map_err(Into::into)
         }
-        HirPattern::Unsupported(what) => Err(unsupported(format!("match arm pattern — {}", what))),
+        HirPattern::Unsupported(what) => Err(unsupported(
+            crate::error::msg::match_arm_pattern_unsupported(what),
+        )),
     }
 }
