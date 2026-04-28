@@ -162,16 +162,6 @@ pub(crate) struct ProgramCodegen<'ctx, 'hir> {
     pub(crate) state: EmitState<'ctx>,
 }
 
-/// Phase-3 codegen carrier alias.
-///
-/// Resolves to [`ProgramCodegen`] today — vague 5 will substitute a real
-/// struct that distinguishes immutable program-wide state (the current
-/// `context`/`module`/`hir`/`indices` fields) from per-function
-/// ephemeral state. The alias gives downstream call sites a stable
-/// name to migrate towards without churning during the transition.
-#[allow(dead_code)]
-pub(crate) type LlvmCtx<'ctx, 'hir> = ProgramCodegen<'ctx, 'hir>;
-
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(crate) fn new(
         context: &'ctx Context,
