@@ -71,8 +71,8 @@ Conventions:
 
 ## Latent bugs (folded into the wave that hits the same module)
 
-- [ ] **L.1** [S3] P-SEMA-15 — `ScopeEnv::expect` debug-assert (with W2)
-- [ ] **L.2** [S4] P-OWN-04 — replace `PARAM_BIAS`/`LOCAL_BIAS` with enum (with W2)
+- [x] **L.1** [S3] P-SEMA-15 — `ScopeEnv::assert_invariant` debug-assert
+- [x] **L.2** [S4] P-OWN-04 — `BindingKey { Local(u32), Param(u32) }` enum replaces bias arithmetic
 - [ ] **L.3** [S3] P-CG-06 — always route param binding through `build_entry_alloca` (with W3)
 - [ ] **L.4** [S2] P-CG-07 — reclassify silent fallback to typed error (covered by W4.7)
 - [ ] **L.5** [S3] P-CG-16 — Lambda/Import call → `Unsupported`, not `Internal`
@@ -86,4 +86,4 @@ Conventions:
 
 ---
 
-**Progress**: 12 / 52 items. **Wave 1 complete.**
+**Progress**: 14 / 52 items. **Wave 1 complete.**

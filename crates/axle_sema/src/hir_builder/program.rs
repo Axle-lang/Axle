@@ -19,7 +19,6 @@
 use super::ctx::SemaCtx;
 use super::tables::{IdTable, NamingCache, SignatureTable};
 use crate::SemanticError;
-use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
 
@@ -146,6 +145,7 @@ impl Default for SemaProgram {
 mod tests {
     use super::*;
     use axle_ast::Program;
+    use axle_diagnostics::Span;
 
     /// W2.1 sanity: a fresh `SemaProgram` exposes empty sub-tables
     /// and an empty `HirProgram`, matching `SemaCtx::new()`.

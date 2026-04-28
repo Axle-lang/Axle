@@ -93,9 +93,18 @@ pub fn check_function(program: &HirProgram, f: &HirFunction, errors: &mut Vec<Se
 
 // ── State ─────────────────────────────────────────────────────────────
 
-/// Distinguish locals and params in the same map without colliding.
-const PARAM_BIAS: u64 = 1;
-const LOCAL_BIAS: u64 = 1 << 32;
+/// Audit L.2 (P-OWN-04): typed key for the binding state map.
+/// Replaces the prior `u64 = PARAM_BIAS + id` / `LOCAL_BIAS + id`
+/// trick — the bias arithmetic crashed silently if the id space
+/// ever exceeded the magic-number window, and the key's meaning
+/// was invisible at every call site (`state.get(0x1_0000_0007)`
+/// is unreadable). `BindingKey::{Local, Param}` carries the same
+/// information at a fraction of the cognitive cost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum BindingKey {
+    Local(u32),
+    Param(u32),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BindingState {
@@ -126,15 +135,15 @@ impl BindingState {
 
 #[derive(Default, Clone)]
 struct State {
-    binds: HashMap<u64, BindingState>,
+    binds: HashMap<BindingKey, BindingState>,
 }
 
 impl State {
-    fn get(&self, key: u64) -> Option<BindingState> {
+    fn get(&self, key: BindingKey) -> Option<BindingState> {
         self.binds.get(&key).copied()
     }
 
-    fn set(&mut self, key: u64, s: BindingState) {
+    fn set(&mut self, key: BindingKey, s: BindingState) {
         self.binds.insert(key, s);
     }
 
@@ -191,7 +200,7 @@ fn seed_params(params: &[axle_hir::HirParameter], state: &mut State) {
             OwnershipKind::Mutable | OwnershipKind::Borrowed => BindingState::LiveBorrow,
             OwnershipKind::Shared => BindingState::LiveShared,
         };
-        state.set(PARAM_BIAS + p.id.0 as u64, s);
+        state.set(BindingKey::Param(p.id.0), s);
     }
 }
 
@@ -201,25 +210,24 @@ struct Tracker<'a> {
     program: &'a HirProgram,
     local_names: &'a HashMap<u32, String>,
     param_names: &'a HashMap<u32, String>,
-    retain_counts: HashMap<u64, usize>,
-    release_counts: HashMap<u64, usize>,
+    retain_counts: HashMap<BindingKey, usize>,
+    release_counts: HashMap<BindingKey, usize>,
     errors: &'a mut Vec<SemanticError>,
 }
 
 impl<'a> Tracker<'a> {
-    fn name_of(&self, key: u64) -> String {
-        if key >= LOCAL_BIAS {
-            let id = (key - LOCAL_BIAS) as u32;
-            self.local_names
+    fn name_of(&self, key: BindingKey) -> String {
+        match key {
+            BindingKey::Local(id) => self
+                .local_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| format!("local#{}", id))
-        } else {
-            let id = (key - PARAM_BIAS) as u32;
-            self.param_names
+                .unwrap_or_else(|| format!("local#{}", id)),
+            BindingKey::Param(id) => self
+                .param_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| format!("param#{}", id))
+                .unwrap_or_else(|| format!("param#{}", id)),
         }
     }
 
@@ -259,7 +267,7 @@ fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
             if let Some(init) = &v.init {
                 walk_expr(t, init, state);
             }
-            state.set(LOCAL_BIAS + v.local.0 as u64, BindingState::LiveOwned);
+            state.set(BindingKey::Local(v.local.0), BindingState::LiveOwned);
         }
         HirStmtKind::Expression(e) => walk_expr(t, e, state),
         HirStmtKind::Return(Some(e)) => walk_expr(t, e, state),
@@ -345,12 +353,10 @@ fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
 fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
     match &expr.kind {
         HirExprKind::Local(id) => {
-            let key = LOCAL_BIAS + id.0 as u64;
-            check_readable(t, key, expr.span, state);
+            check_readable(t, BindingKey::Local(id.0), expr.span, state);
         }
         HirExprKind::Param(id) => {
-            let key = PARAM_BIAS + id.0 as u64;
-            check_readable(t, key, expr.span, state);
+            check_readable(t, BindingKey::Param(id.0), expr.span, state);
         }
         HirExprKind::Call(c) => {
             // Walk args first so reads on the args (themselves Local/
@@ -430,7 +436,7 @@ fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
     }
 }
 
-fn check_readable(t: &mut Tracker<'_>, key: u64, span: Span, state: &State) {
+fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &State) {
     let Some(s) = state.get(key) else {
         return;
     };
@@ -488,11 +494,11 @@ fn apply_call_consume(t: &mut Tracker<'_>, c: &HirCallExpr, span: Span, state: &
 fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
     match lv {
         HirLValue::Local(id) => {
-            state.set(LOCAL_BIAS + id.0 as u64, BindingState::LiveOwned);
+            state.set(BindingKey::Local(id.0), BindingState::LiveOwned);
         }
         HirLValue::Param(id) => {
             // Writing to a param re-binds the local copy — restore Live.
-            state.set(PARAM_BIAS + id.0 as u64, BindingState::LiveOwned);
+            state.set(BindingKey::Param(id.0), BindingState::LiveOwned);
         }
         // Field / Index / Deref writes are mutations of an already-live
         // binding; they don't change the binding's lattice state.
@@ -500,10 +506,10 @@ fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
     }
 }
 
-fn key_of(expr: &HirExpr) -> Option<u64> {
+fn key_of(expr: &HirExpr) -> Option<BindingKey> {
     match &expr.kind {
-        HirExprKind::Local(id) => Some(LOCAL_BIAS + id.0 as u64),
-        HirExprKind::Param(id) => Some(PARAM_BIAS + id.0 as u64),
+        HirExprKind::Local(id) => Some(BindingKey::Local(id.0)),
+        HirExprKind::Param(id) => Some(BindingKey::Param(id.0)),
         _ => None,
     }
 }
