@@ -379,6 +379,18 @@ pub mod msg {
         "try-with-resources — RAII-style resource cleanup not yet lowered";
     pub const UNSUPPORTED_UNSET: &str = "unset statement (no defined runtime semantics)";
     pub const UNSUPPORTED_NESTED_TYPE: &str = "nested type declarations (class/struct in fn)";
+
+    /// `for (x of expr)` / `for (x in expr)` where `expr` is not a
+    /// `Range<T>` requires the iterator protocol (`expr.iter()`,
+    /// `Iterator::next`, `Iterator::done`), which has not yet been
+    /// lowered. The previous behaviour silently ran the body
+    /// **exactly once** with the loop variable zero-initialised,
+    /// producing binaries that "compiled" but didn't honour the
+    /// source semantics. Wave 5 of the audit replaces this stub with
+    /// real iterator-protocol lowering.
+    pub const UNSUPPORTED_FOR_OVER_NON_RANGE: &str =
+        "for-of/for-in over a non-Range iterable — iterator protocol \
+         lowering is pending; only `for (x of lo..hi)` is currently supported";
     /// `parent as Child` needs a runtime type check — reading child
     /// fields through a parent pointer would land at offsets that
     /// don't exist in the parent layout. Refused until RTTI
