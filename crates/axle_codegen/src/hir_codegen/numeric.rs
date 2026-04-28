@@ -43,10 +43,9 @@ pub(crate) fn coerce_numeric<'ctx, 'hir>(
                         Ok(b.build_float_trunc(f, f_target, labels::LL_FPTRUNC)?.into())
                     }
                 }
-                other => Err(internal_err(format!(
-                    "arith coerce: non-numeric LLVM operand for float target: {:?}",
-                    other.get_type()
-                ))),
+                other => Err(internal_err(
+                    crate::error::msg::arith_coerce_non_numeric_for_float(other.get_type()),
+                )),
             }
         }
         HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 => {

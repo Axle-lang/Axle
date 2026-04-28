@@ -377,6 +377,48 @@ pub mod msg {
         )
     }
 
+    /// `print` / `println` argument has a HIR type the printf
+    /// dispatcher doesn't recognise.
+    pub fn print_unsupported_hir_type(ty: impl std::fmt::Debug) -> String {
+        format!("print: unsupported HIR type {:?}", ty)
+    }
+
+    /// `this` `ParamId` resolved at sema time but the codegen's
+    /// per-function `params` map doesn't carry it. Indicates the
+    /// HIR / codegen `current_this` invariants are out of sync.
+    pub fn this_param_not_in_map(param_id: impl std::fmt::Display) -> String {
+        format!("`this` param id {} not found in params map", param_id)
+    }
+
+    /// `?.` safe-field operator applied to a non-pointer field
+    /// type. The runtime null guard requires a nullable pointer
+    /// receiver; primitive fields go through the normal `.` op.
+    pub fn safe_field_non_pointer(inner_llvm: impl std::fmt::Display) -> String {
+        format!(
+            "`?.` safe field access on non-pointer field type {} — wrap the \
+             field in a reference (class / struct pointer) or use the \
+             normal `.` operator with an explicit null check",
+            inner_llvm
+        )
+    }
+
+    /// `?.` safe-field receiver lowered to a non-pointer LLVM
+    /// value — sema should have caught this before codegen.
+    pub fn safe_field_receiver_not_pointer(llvm_ty: impl std::fmt::Debug) -> String {
+        format!("safe_field expects a pointer receiver, got {:?}", llvm_ty)
+    }
+
+    /// Numeric coercion's source value isn't an int/float when
+    /// the target is float — internal type-mapper bug.
+    pub fn arith_coerce_non_numeric_for_float(
+        llvm_ty: impl std::fmt::Debug,
+    ) -> String {
+        format!(
+            "arith coerce: non-numeric LLVM operand for float target: {:?}",
+            llvm_ty
+        )
+    }
+
     /// Callee returned `void` while the HIR result type was non-Unit.
     pub fn callee_void_but_non_unit(result_ty: impl std::fmt::Debug) -> String {
         format!(

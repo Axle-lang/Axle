@@ -209,12 +209,9 @@ pub(super) fn safe_field<'ctx, 'hir>(
     };
     let inner_llvm = cg.type_mapper.map(inner_hir)?;
     if !inner_llvm.is_pointer_type() {
-        return Err(crate::error::unsupported(format!(
-            "`?.` safe field access on non-pointer field type {} — wrap the \
-             field in a reference (class / struct pointer) or use the \
-             normal `.` operator with an explicit null check",
-            inner_llvm
-        )));
+        return Err(crate::error::unsupported(
+            msg::safe_field_non_pointer(inner_llvm),
+        ));
     }
 
     let st = cg
@@ -225,10 +222,9 @@ pub(super) fn safe_field<'ctx, 'hir>(
     let recv_ptr = match recv_val {
         BasicValueEnum::PointerValue(p) => p,
         _ => {
-            return Err(internal_err(format!(
-                "safe_field expects a pointer receiver, got {:?}",
-                recv_val.get_type()
-            )));
+            return Err(internal_err(
+                crate::error::msg::safe_field_receiver_not_pointer(recv_val.get_type()),
+            ));
         }
     };
 

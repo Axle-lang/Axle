@@ -163,12 +163,7 @@ fn emit_print_arg<'ctx, 'hir>(
             )?;
             (&PRINTF_LD_SPEC, as_int.into())
         }
-        _ => {
-            return Err(internal_err(format!(
-                "print: unsupported HIR type {:?}",
-                ty
-            )))
-        }
+        _ => return Err(internal_err(msg::print_unsupported_hir_type(ty))),
     };
     let fmt_ptr = intern_cstring(cg, spec.fmt)?;
     let fn_val = declare_axle_printf(
