@@ -90,7 +90,7 @@ test:deny:
   rules:
     - !reference [.rules-mr-or-default-branch, rules]
   cache:
-    key: deny-v0.16
+    key: deny-v0.18
     paths:
       - .cargo/bin/
       - .cargo/registry/index
@@ -99,5 +99,8 @@ test:deny:
   script:
     - export CARGO_HOME=$(pwd)/.cargo
     - export PATH=$CARGO_HOME/bin:$PATH
-    - command -v cargo-deny || cargo install --locked --version 0.16.4 cargo-deny
+    # 0.18.x is the first cargo-deny line that parses CVSS 4.0 vector
+    # strings emitted by recent RustSec advisories (e.g. RUSTSEC-2026-0086).
+    # 0.16.4 chokes on `cvss = "CVSS:4.0/…"` with "unsupported CVSS version".
+    - command -v cargo-deny || cargo install --locked --version 0.18.4 cargo-deny
     - cargo deny --all-features check advisories licenses bans sources
