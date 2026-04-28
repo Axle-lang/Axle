@@ -1,3 +1,4 @@
+// EXPECT_ERROR: E0006
 // Constructor arity mismatch: `new Counter(1, 2, 3)` but ctor takes 1 arg.
 class Counter {
     value : i32,

@@ -1,3 +1,4 @@
+// EXPECT_ERROR: E0014
 // E0014: Undefined type
 fn foo(x : NonExistentType) : void {}
 

@@ -1,3 +1,4 @@
+// EXPECT_ERROR: E0001
 // E0001: for-of requires a Range<T> iterable; integer literals are not iterable.
 //
 // Audit Wave 1.3: until iterator-protocol lowering ships (Wave 5),

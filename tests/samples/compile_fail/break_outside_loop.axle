@@ -1,3 +1,4 @@
+// EXPECT_ERROR: E0008
 // E0008: Break outside loop
 fn main() : void {
     break;

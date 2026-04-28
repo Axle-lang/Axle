@@ -1,7 +1,9 @@
 //! Integration tests for axle CLI pipeline
 //! Tests all sample .axle files organized in tests/samples/ directory
 
-use axle_cli::pipeline::run_check_pipeline;
+use axle_cli::pipeline::{
+    analyze_capturing_with_opts, run_check_pipeline, AnalysisOutcome, PipelineOptions,
+};
 use std::fs;
 use std::path::PathBuf;
 
@@ -50,6 +52,42 @@ fn expected_exit_code(source: &str) -> Option<i32> {
         }
     }
     None
+}
+
+/// Extract the optional `// EXPECT_ERROR: <CODE>` header from an
+/// Axle source. The code is a simple identifier (e.g. `E0008`,
+/// `E0506`, `LEX`, `PARSE`) compared case-sensitively against the
+/// codes the analyser produces — sema codes are matched against
+/// `SemanticError::code` (formatted as `E0NNN` via
+/// `fmt::Display`); the synthetic codes `LEX` / `PARSE` match a
+/// lexer / parser failure regardless of message.
+///
+/// W1.5 of the audit: tightens the `compile_fail` harness so a
+/// regression that flips a sample from one error to another
+/// (e.g. a sema-rejection becoming a parse error) breaks the
+/// build instead of silently passing the `is_err()` check.
+fn expected_error_code(source: &str) -> Option<String> {
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("// EXPECT_ERROR:") {
+            return Some(rest.trim().to_string());
+        }
+        if !(trimmed.is_empty() || trimmed.starts_with("//")) {
+            break;
+        }
+    }
+    None
+}
+
+/// `// REQUIRES_FLOW_OWNERSHIP` opts a sample into the
+/// flow-sensitive ownership tracker (off by default per W1.2).
+/// Used by samples that exercise E0501/E0504/E0505/E0506/E0508
+/// — they only fail with the tracker enabled.
+fn requires_flow_ownership(source: &str) -> bool {
+    source
+        .lines()
+        .take(20)
+        .any(|line| line.trim_start().starts_with("// REQUIRES_FLOW_OWNERSHIP"))
 }
 
 /// Compile `source` to an executable in a per-sample temp dir and
@@ -215,6 +253,35 @@ fn compile_pass_samples_pass_full_pipeline() {
     );
 }
 
+/// Match an [`AnalysisOutcome`] against an `EXPECT_ERROR:` code.
+/// `LEX` / `PARSE` accept any lex / parse failure; an `E0NNN` code
+/// requires a sema failure carrying that exact code.
+fn outcome_matches_expected(outcome: &AnalysisOutcome, expected: &str) -> bool {
+    match (outcome, expected) {
+        (AnalysisOutcome::Lexer(_), "LEX") => true,
+        (AnalysisOutcome::Parser(_), "PARSE") => true,
+        (AnalysisOutcome::Sema(errs), code) => {
+            errs.iter().any(|e| format!("{}", e.code) == code)
+        }
+        _ => false,
+    }
+}
+
+/// Render an [`AnalysisOutcome`] for diagnostic logging on
+/// mismatch — short summary, no full error bodies, so the test
+/// log stays scannable.
+fn outcome_summary(outcome: &AnalysisOutcome) -> String {
+    match outcome {
+        AnalysisOutcome::Passed => "PASSED".into(),
+        AnalysisOutcome::Lexer(es) => format!("LEX ({} error[s])", es.len()),
+        AnalysisOutcome::Parser(es) => format!("PARSE ({} error[s])", es.len()),
+        AnalysisOutcome::Sema(es) => {
+            let codes: Vec<String> = es.iter().map(|e| format!("{}", e.code)).collect();
+            format!("SEMA codes={:?}", codes)
+        }
+    }
+}
+
 #[test]
 fn compile_fail_samples_fail_as_expected() {
     let samples_dir = workspace_root().join("tests/samples/compile_fail");
@@ -237,21 +304,49 @@ fn compile_fail_samples_fail_as_expected() {
             .unwrap_or_else(|e| panic!("IO error reading {}: {}", name, e));
 
         let started = std::time::Instant::now();
-        // For compile_fail samples, we expect them to FAIL
-        let outcome = run_check_pipeline(&source, &name);
+        let opts = PipelineOptions {
+            check_flow_ownership: requires_flow_ownership(&source),
+        };
+        let outcome = analyze_capturing_with_opts(&source, &name, opts);
         let elapsed_ms = started.elapsed().as_millis();
-        if outcome.is_err() {
+
+        // Two-tier check:
+        //  1. Sample MUST fail somewhere in lex / parse / sema —
+        //     otherwise the file no longer demonstrates what it
+        //     claims to.
+        //  2. If the sample carries a `// EXPECT_ERROR: <code>`
+        //     header, the failure MUST match that code. Without
+        //     the header we fall back to the legacy "any error"
+        //     check so already-existing samples keep passing
+        //     until annotated.
+        let expected = expected_error_code(&source);
+        let passed_check = match (&outcome, &expected) {
+            (AnalysisOutcome::Passed, _) => false,
+            (_, Some(code)) => outcome_matches_expected(&outcome, code),
+            (_, None) => true,
+        };
+
+        if passed_check {
             success_count += 1;
+            let label = match expected.as_deref() {
+                Some(code) => format!("expected {}", code),
+                None => "any error (no EXPECT_ERROR header)".into(),
+            };
             live_log(&format!(
-                "  ✓ {:>5} ms  {} (correctly failed)",
-                elapsed_ms, name
+                "  ✓ {:>5} ms  {} ({})",
+                elapsed_ms, name, label
             ));
         } else {
-            failures.push(name.clone());
-            live_log(&format!(
-                "  ✗ {:>5} ms  {} (should have failed)",
-                elapsed_ms, name
-            ));
+            let detail = match expected.as_deref() {
+                Some(code) => format!(
+                    "expected {}, got {}",
+                    code,
+                    outcome_summary(&outcome)
+                ),
+                None => "should have failed but passed".into(),
+            };
+            failures.push(format!("{}: {}", name, detail));
+            live_log(&format!("  ✗ {:>5} ms  {} ({})", elapsed_ms, name, detail));
         }
     }
 
@@ -261,15 +356,12 @@ fn compile_fail_samples_fail_as_expected() {
         total_start.elapsed().as_millis()
     ));
     if !failures.is_empty() {
-        live_log(&format!(
-            "[compile_fail] incorrectly passed: {:?}",
-            failures
-        ));
+        live_log(&format!("[compile_fail] failures: {:#?}", failures));
     }
 
     assert!(
         failures.is_empty(),
-        "compile_fail samples should have failed but passed: {:?}",
+        "compile_fail samples failed expectations: {:#?}",
         failures
     );
 }

@@ -1,3 +1,4 @@
+// EXPECT_ERROR: E0003
 // E0003: Duplicate declaration
 fn foo() : void {}
 fn foo() : void {}

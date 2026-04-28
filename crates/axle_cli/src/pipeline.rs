@@ -167,6 +167,49 @@ pub fn run_check_pipeline_with_opts(
     Ok(())
 }
 
+/// Test-facing analysis driver: runs lex → parse → sema and returns
+/// **typed** errors instead of printing them, so a harness can assert
+/// on error codes (e.g. `EXPECT_ERROR: E0008`). The production path
+/// goes through [`run_check_pipeline`], which prints to stderr and
+/// returns `Result<(), ()>`.
+pub enum AnalysisOutcome {
+    Passed,
+    Lexer(Vec<axle_lexer::LexError>),
+    Parser(Vec<axle_parser::ParseError>),
+    Sema(Vec<axle_sema::SemanticError>),
+}
+
+pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
+    analyze_capturing_with_opts(source, path, PipelineOptions::default())
+}
+
+pub fn analyze_capturing_with_opts(
+    source: &str,
+    path: &str,
+    opts: PipelineOptions,
+) -> AnalysisOutcome {
+    use axle_diagnostics::SourceMap;
+    use axle_lexer::tokenize_with_source;
+
+    let mut source_map = SourceMap::new();
+    let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
+
+    let tokens = match tokenize_with_source(source, source_id) {
+        Ok(t) => t,
+        Err(es) => return AnalysisOutcome::Lexer(es),
+    };
+    let program = match axle_parser::parse(tokens) {
+        Ok(p) => p,
+        Err(es) => return AnalysisOutcome::Parser(es),
+    };
+    let analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
+        .with_flow_ownership(opts.check_flow_ownership);
+    match axle_sema::analyze_with_opts(&program, analyze_opts) {
+        Ok(_) => AnalysisOutcome::Passed,
+        Err(es) => AnalysisOutcome::Sema(es),
+    }
+}
+
 /// Compile directly to a binary without IR string round-trip.
 ///
 /// Executes passes 1-5 (lex, parse, sema, safety, codegen) and emits to binary directly.
