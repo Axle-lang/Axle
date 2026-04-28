@@ -46,6 +46,14 @@ pub struct MethodEntry {
 /// read-only afterwards. The four maps answer: "does this name
 /// exist, and what id does it resolve to?". They never grow once
 /// the pre-pass returns.
+///
+/// Audit Wave 2.6 introduces a `frozen` flag flipped by
+/// [`IdTable::freeze`] at the end of the pre-pass. Insertion
+/// helpers (`insert_function`, `insert_type`, …) `debug_assert!`
+/// the table is unfrozen so a regression that mutates name → id
+/// after the lower pass starts panics in dev / test builds. The
+/// raw fields stay `pub` for now — full migration to the helpers
+/// is W2.4/W2.5 territory.
 #[derive(Default)]
 pub struct IdTable {
     /// Top-level type name → `TypeId`. Populated by the pre-pass in
@@ -68,6 +76,66 @@ pub struct IdTable {
     /// emit `HirExprKind::Global(id)`. Value: `(GlobalId,
     /// declared_ty)`.
     pub globals_by_name: HashMap<String, (GlobalId, HirType)>,
+    /// Audit W2.6: flipped by [`Self::freeze`] once the pre-pass
+    /// has populated all four maps. The lower pass must not insert
+    /// new name → id mappings; the [`Self::insert_function`] /
+    /// [`Self::insert_type`] / … helpers `debug_assert!` this
+    /// flag stays `false`.
+    frozen: bool,
+}
+
+impl IdTable {
+    /// Freeze the table at the end of the pre-pass. Subsequent
+    /// `insert_*` calls trip a `debug_assert!`, surfacing any
+    /// post-freeze drift in test / dev builds.
+    pub fn freeze(&mut self) {
+        self.frozen = true;
+    }
+
+    /// `true` once [`Self::freeze`] has been called.
+    pub fn is_frozen(&self) -> bool {
+        self.frozen
+    }
+
+    /// Internal helper used by every typed inserter. Bare
+    /// `pub` fields can still be mutated directly — the migration
+    /// to typed helpers is tracked as W2.4/W2.5.
+    fn assert_unfrozen(&self, what: &str) {
+        debug_assert!(
+            !self.frozen,
+            "IdTable mutated after freeze: {} (audit W2.6 — \
+             pre-pass must register every name before lowering)",
+            what
+        );
+    }
+
+    /// Insert `name → id` into `functions_by_name`, asserting the
+    /// table is still unfrozen.
+    pub fn insert_function(&mut self, name: String, id: FunctionId) {
+        self.assert_unfrozen(&format!("insert_function({:?})", name));
+        self.functions_by_name.insert(name, id);
+    }
+
+    /// Insert `name → id` into `types_by_name`, asserting the
+    /// table is still unfrozen.
+    pub fn insert_type(&mut self, name: String, id: TypeId) {
+        self.assert_unfrozen(&format!("insert_type({:?})", name));
+        self.types_by_name.insert(name, id);
+    }
+
+    /// Insert `alias → original` into `imports_by_name`, asserting
+    /// the table is still unfrozen.
+    pub fn insert_import(&mut self, alias: String, original: String) {
+        self.assert_unfrozen(&format!("insert_import({:?})", alias));
+        self.imports_by_name.insert(alias, original);
+    }
+
+    /// Insert `name → (id, ty)` into `globals_by_name`, asserting
+    /// the table is still unfrozen.
+    pub fn insert_global(&mut self, name: String, id: GlobalId, ty: HirType) {
+        self.assert_unfrozen(&format!("insert_global({:?})", name));
+        self.globals_by_name.insert(name, (id, ty));
+    }
 }
 
 /// Phase-2 output: shape information for every type and function

@@ -71,11 +71,18 @@ impl SemaProgram {
     /// [`IdTable`] / [`SignatureTable`] (placeholder pushes for
     /// every top-level decl) and synthesise stdlib imports. Mutates
     /// `ids` and `sigs`; downstream phases treat them as frozen.
+    ///
+    /// Audit W2.6: `IdTable` is `freeze()`-d at the end so any
+    /// later attempt to insert a new name → id binding via the
+    /// typed helpers (`insert_function` / `insert_type` / …)
+    /// trips a `debug_assert!`.
     pub fn run_pre_passes(&mut self, ast: &axle_ast::Program) {
         super::synthesize_imports(&mut self.ctx, ast);
         super::passes::preregister_ids(&mut self.ctx, ast);
         super::passes::preregister_signatures(&mut self.ctx, ast);
+        self.ctx.naming.ids.freeze();
     }
+
 
     /// Phase 3: walk the AST again and lower each declaration to
     /// HIR. Reads frozen `ids` / `sigs` and mutates `program`.
@@ -178,5 +185,39 @@ mod tests {
     fn for_stdlib_module_sets_is_stdlib_module() {
         let sp = SemaProgram::for_stdlib_module();
         assert!(sp.is_stdlib_module());
+    }
+
+    /// W2.6: after `run_pre_passes`, the `IdTable` reports as
+    /// frozen. The legacy `build_hir` path that bypasses
+    /// `SemaProgram` keeps its old behaviour (no freeze) so
+    /// stdlib synthesis remains untouched.
+    #[test]
+    fn pre_passes_freeze_id_table() {
+        let mut sp = SemaProgram::new();
+        let empty: Program = Program::new(Vec::new(), Span::dummy());
+        assert!(!sp.ids().is_frozen());
+        sp.run_pre_passes(&empty);
+        assert!(
+            sp.ids().is_frozen(),
+            "IdTable must be frozen at the end of run_pre_passes"
+        );
+    }
+
+    /// W2.6: post-freeze insertion through the typed helper trips
+    /// the `debug_assert!`. Use the standalone `IdTable` API since
+    /// `SemaProgram` doesn't expose mut access to the table.
+    ///
+    /// Only meaningful in dev / test builds — release strips the
+    /// assertion. Gated on `debug_assertions` so release CI runs
+    /// don't silently skip.
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn typed_insert_after_freeze_panics() {
+        use super::super::tables::IdTable;
+        use axle_hir::FunctionId;
+        let mut t = IdTable::default();
+        t.freeze();
+        t.insert_function("late".into(), FunctionId::new(0));
     }
 }
