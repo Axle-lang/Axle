@@ -104,12 +104,7 @@ pub(super) fn super_call<'ctx, 'hir>(
         .build_load(ptr_ty, self_ptr, labels::LL_SUPER_SELF)?;
 
     // Lower the caller-supplied args and prepend `self`.
-    let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
-        Vec::with_capacity(args.len() + 1);
-    lowered.push(self_val.into());
-    for a in args {
-        lowered.push(cg.lower_expr(a)?.into());
-    }
+    let lowered = cg.lower_args_prepended(self_val, args)?;
     cg.builder
         .build_call(base_ctor, &lowered, labels::LL_SUPER_CTOR)?;
     Ok(())

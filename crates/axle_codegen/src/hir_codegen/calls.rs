@@ -10,7 +10,7 @@ use super::HirCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels::LL_CALL;
 use axle_hir::{HirCallTarget, HirExpr, HirType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
+use inkwell::values::BasicValueEnum;
 
 pub(super) fn lower_call<'ctx, 'hir>(
     cg: &mut HirCodegen<'ctx, 'hir>,
@@ -64,10 +64,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     args: &[HirExpr],
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let mut lowered: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(args.len());
-    for a in args {
-        lowered.push(cg.lower_expr(a)?.into());
-    }
+    let lowered = cg.lower_args(args)?;
     let site = cg.builder.build_call(fn_val, &lowered, LL_CALL)?;
     match (site.try_as_basic_value().left(), result_ty) {
         (Some(v), _) => Ok(v),

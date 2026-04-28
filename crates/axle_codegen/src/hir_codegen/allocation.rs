@@ -116,11 +116,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::stdlib_class_no_new_ctor(&class_name)))?;
     let fn_val = cg.resolve_function(new_fid)?;
 
-    let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
-        Vec::with_capacity(args.len());
-    for a in args {
-        lowered.push(cg.lower_expr(a)?.into());
-    }
+    let lowered = cg.lower_args(args)?;
     let site = cg
         .builder
         .build_call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
@@ -200,12 +196,7 @@ fn invoke_ctor<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     if let Some(&ctor_fid) = cg.indices.constructors.get(&ty) {
         let ctor = cg.functions[ctor_fid.0 as usize];
-        let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
-            Vec::with_capacity(args.len() + 1);
-        lowered.push(ptr.into());
-        for a in args {
-            lowered.push(cg.lower_expr(a)?.into());
-        }
+        let lowered = cg.lower_args_prepended(ptr.into(), args)?;
         cg.builder
             .build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
     }

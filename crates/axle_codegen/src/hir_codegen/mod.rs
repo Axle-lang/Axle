@@ -26,6 +26,7 @@ pub mod expr;
 pub mod functions;
 pub mod logic;
 pub mod loops;
+mod lowering;
 pub mod match_expr;
 pub mod mem;
 pub mod misc;

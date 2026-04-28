@@ -24,7 +24,7 @@ use crate::labels;
 use axle_common::abi::fn_name;
 use axle_hir::{BuiltinId, HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
+use inkwell::values::{BasicValueEnum, FunctionValue};
 use inkwell::AddressSpace;
 
 /// Which builtin a `BuiltinId` refers to. Resolved by name via
@@ -222,10 +222,7 @@ fn emit_stdlib_system_call<'ctx, 'hir>(
             cg.module.add_function(&mangled, fn_ty, None)
         }
     };
-    let mut lowered: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(args.len());
-    for a in args {
-        lowered.push(cg.lower_expr(a)?.into());
-    }
+    let lowered = cg.lower_args(args)?;
     let site = cg
         .builder
         .build_call(fn_val, &lowered, &labels::ll_system_call(short_name))?;
