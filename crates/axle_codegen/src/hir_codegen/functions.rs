@@ -13,7 +13,7 @@ use super::HirCodegen;
 use crate::error::{internal_err, CodegenError};
 use crate::labels::LL_ENTRY_BB;
 use axle_common::abi::fn_name;
-use axle_hir::{naming, HirFunction, HirParameter, HirType};
+use axle_hir::{HirFunction, HirParameter, HirType};
 
 /// Register the LLVM function for a `HirFunction`. Stores the
 /// resulting `FunctionValue` in `HirCodegen.functions`, indexed by
@@ -52,20 +52,20 @@ pub(super) fn emit_body<'ctx, 'hir>(
     cg.reset_per_function_state();
     // Track the `self` param id for methods so `this_expr` doesn't
     // need to hardcode ParamId(0).
-    cg.state.current_this = f
-        .params
-        .first()
-        .filter(|p| p.name == naming::SELF_PARAM_NAME)
-        .map(|p| p.id.0);
-    // Track the enclosing class id so `misc::super_call` can find
-    // the base constructor.
     //
-    // ★ KEY FIX (P-37, AXLE_REARCHITECTURE.md §6.2 / F-37): the
-    // class id is now read directly from `f.kind` rather than
-    // re-parsed from `f.name` ("Class::method" / "Class::__ctor").
-    // The HIR builder records the class on `HirFunctionKind::Method
-    // / Constructor / Destructor`, so a mangling-scheme change can
-    // never silently mis-resolve `current_class`.
+    // ★ Audit W3.6 (P-CG-03): the receiver-detection used to
+    // string-compare `p.name == "self"`, which silently mis-fires
+    // if a stdlib synthesis path ever names the receiver
+    // differently (e.g. `this`). `f.kind.class()` is the
+    // authoritative marker — only `Method` / `Constructor` /
+    // `Destructor` carry a class. When the function has a class,
+    // the first parameter IS the receiver by HIR construction
+    // contract; we trust that and skip the name compare.
+    cg.state.current_this = if f.kind.class().is_some() {
+        f.params.first().map(|p| p.id.0)
+    } else {
+        None
+    };
     cg.state.current_class = f.kind.class().map(|tid| tid.0);
 
     bind_parameters(cg, llvm_fn, &f.params)?;
@@ -132,7 +132,13 @@ fn bind_parameters<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     for (i, p) in params.iter().enumerate() {
         let llvm_ty = cg.type_mapper.map(&p.ty)?;
-        let alloca = cg.builder.build_alloca(llvm_ty, &p.name)?;
+        // Audit L.3 (P-CG-06): route param-slot allocas through
+        // `build_entry_alloca` so every alloca lives in the entry
+        // block — matches what local-binding lowering already
+        // does. Mid-block allocas survive most passes but can be
+        // sunk by `mem2reg` only when they all start from `entry`,
+        // and a mismatch creates a hard-to-find perf cliff.
+        let alloca = cg.build_entry_alloca(llvm_ty, &p.name)?;
         let incoming = llvm_fn
             .get_nth_param(i as u32)
             .ok_or_else(|| internal_err(format!("param index {} missing on LLVM function", i)))?;

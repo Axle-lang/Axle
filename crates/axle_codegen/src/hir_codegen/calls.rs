@@ -7,7 +7,7 @@
 //! tables that are not yet plugged into the HIR codegen.
 
 use super::HirCodegen;
-use crate::error::{internal_err, msg, CodegenError};
+use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels::LL_CALL;
 use axle_hir::{HirCallTarget, HirExpr, HirType};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
@@ -34,7 +34,14 @@ pub(super) fn lower_call<'ctx, 'hir>(
             // `alloc_and_construct` invoke the ctor.
             super::allocation::heap_alloc(cg, *ty, args)
         }
-        HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => Err(internal_err(
+        // Audit L.5 (P-CG-16): Lambda / Import call targets are
+        // *deliberately* not lowered yet — they're a missing
+        // feature, not a compiler bug. `Unsupported` carries that
+        // intent through to the user-facing diagnostic; `Internal`
+        // would have surfaced as "compiler bug, please report",
+        // misleading anyone who calls a closure or an unresolved
+        // imported symbol.
+        HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => Err(unsupported(
             msg::call_target_not_implemented(std::mem::discriminant(target)),
         )),
     }

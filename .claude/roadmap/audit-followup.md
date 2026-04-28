@@ -37,7 +37,7 @@ Conventions:
 - [ ] **W3.3** [S2] Migrate per-function helpers (`build_entry_alloca`, `flush_pending_defers`, `as_ptr_or_spill`, …) to `EmitFnCtx` methods
 - [ ] **W3.4** [S2] Refactor `functions::emit_body` to construct `EmitFnCtx` locally
 - [ ] **W3.5** [S3] Drop `reset_per_function_state()` (`Drop` handles cleanup)
-- [ ] **W3.6** [S1] Fix P-CG-03 — `current_this` resolved via `f.kind.class().is_some()` not `p.name == "self"`
+- [x] **W3.6** [S1] Fix P-CG-03 — `current_this` resolved via `f.kind.class().is_some()` not `p.name == "self"`
 - [ ] **W3.7** [S3] Split `hir_codegen/mod.rs` helpers into `helpers/{alloca, spill, termination}.rs`
 
 ## Wave 4 — String + helper centralisation (9 items)
@@ -73,9 +73,9 @@ Conventions:
 
 - [x] **L.1** [S3] P-SEMA-15 — `ScopeEnv::assert_invariant` debug-assert
 - [x] **L.2** [S4] P-OWN-04 — `BindingKey { Local(u32), Param(u32) }` enum replaces bias arithmetic
-- [ ] **L.3** [S3] P-CG-06 — always route param binding through `build_entry_alloca` (with W3)
+- [x] **L.3** [S3] P-CG-06 — always route param binding through `build_entry_alloca`
 - [ ] **L.4** [S2] P-CG-07 — reclassify silent fallback to typed error (covered by W4.7)
-- [ ] **L.5** [S3] P-CG-16 — Lambda/Import call → `Unsupported`, not `Internal`
+- [x] **L.5** [S3] P-CG-16 — Lambda/Import call → `Unsupported`, not `Internal`
 
 ## Optional polish (defer)
 
@@ -86,4 +86,4 @@ Conventions:
 
 ---
 
-**Progress**: 14 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8 (infra + dedup + latent bugs); W2.3-W2.5 are a triple-coupled migration deferred to a dedicated session.**
+**Progress**: 17 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8.**
