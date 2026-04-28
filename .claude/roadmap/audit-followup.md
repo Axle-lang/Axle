@@ -80,10 +80,10 @@ Conventions:
 ## Optional polish (defer)
 
 - [x] **P.1** [S4] Document `consume.rs` counter limitations (false positive on disjoint conditional consume)
-- [ ] **P.2** [S4] P-SEMA-16 — verify `var_decl` initializer guarantee
-- [ ] **P.3** [S4] P-CG-08 — document Constructor lowering / escape analysis interaction
+- [x] **P.2** [S4] P-SEMA-16 — verified: the `expect` is a legitimate test assertion (decl built with `Some(init)`), not a sema invariant
+- [x] **P.3** [S4] P-CG-08 — documented Constructor lowering / escape analysis contract in `calls.rs`
 - [x] **P.4** [S2] P-CG-12 — int literal range validation at sema time + `compile_fail/literals/int_out_of_range.axle` (now actually enforced, not just documented)
 
 ---
 
-**Progress**: 29 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8. Wave 4 partial: 5/9. Wave 6 layer-closure complete (3/4); only LSP Phase 5 deferred.**
+**Progress**: 31 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8. Wave 4 partial: 5/9. Wave 6 layer-closure complete (3/4); only LSP Phase 5 deferred. All 5 latent-bug items + all 4 polish items closed.**

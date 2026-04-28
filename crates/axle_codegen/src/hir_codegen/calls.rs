@@ -32,6 +32,17 @@ pub(super) fn lower_call<'ctx, 'hir>(
             // `Foo(args)` as a call expression — treat as
             // `new Foo(args)`: allocate, then let
             // `alloc_and_construct` invoke the ctor.
+            //
+            // Audit P.3 (P-CG-08): this path always heap-allocates.
+            // If sema's escape-analysis pass had promoted the
+            // construction to stack, the HIR carries
+            // `HirExprKind::StackAlloc`, NOT this `Call(Constructor)`
+            // variant — so reaching here means the receiver
+            // genuinely escapes (assigned to a `let`, returned,
+            // passed to an `own<T>` parameter) and heap is correct.
+            // Sema/codegen contract: `HirCallTarget::Constructor`
+            // implies "user wrote bare `Foo(args)` as an expression
+            // and escape analysis found no stack candidate".
             super::allocation::heap_alloc(cg, *ty, args)
         }
         // Audit L.5 (P-CG-16): Lambda / Import call targets are
