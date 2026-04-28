@@ -122,8 +122,11 @@ fn type_name(program: &HirProgram, ty: &HirType) -> Option<String> {
 }
 
 fn class_name(program: &HirProgram, id: TypeId) -> Option<String> {
-    let (_, def) = program.types.iter().find(|(tid, _)| *tid == id)?;
-    match def {
+    // Audit perf-pass: O(1) `type_def` instead of linear `find`.
+    if (id.0 as usize) >= program.types.len() {
+        return None;
+    }
+    match program.type_def(id) {
         HirTypeDef::Class { name, .. }
         | HirTypeDef::Struct { name, .. }
         | HirTypeDef::Interface { name, .. }

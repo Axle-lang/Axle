@@ -35,7 +35,10 @@ pub fn walk_class_base(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId)
     }
     let mut cur = sub;
     for _ in 0..MAX_INHERITANCE_DEPTH {
-        let Some((_, def)) = types.iter().find(|(id, _)| *id == cur) else {
+        // Audit perf-pass: TypeId is the index into `types`, so a
+        // direct `[i].1` is O(1) — no need for the linear `find`
+        // that would cost O(N × D) on a chain of depth D.
+        let Some(def) = types.get(cur.0 as usize).map(|(_, d)| d) else {
             return false;
         };
         match def {
