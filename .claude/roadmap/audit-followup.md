@@ -49,7 +49,7 @@ Conventions:
 - [ ] **W4.5** [S3] Add `EmitFnCtx::lower_args` helper
 - [ ] **W4.6** [S3] Add `EmitFnCtx::spill_to_alloca` helper
 - [ ] **W4.7** [S3] Add `EmitFnCtx::call_or_unit` helper (replaces silent fallback in P-CG-07)
-- [ ] **W4.8** [S3] Deduplicate D-01: 4 `convert_*` functions → `HirFunctionBuilder::build`
+- [x] **W4.8** [S3] **Already done in prior work**: `function.rs::convert_*` are thin wrappers around `HirFunctionBuilder` (each shim sets the kind-specific config — self param for method/ctor, mangled name, etc. — then calls `.build()`). No further dedup yields a meaningful win.
 - [x] **W4.9** [S4] Removed dead `naming::strip_qualifier` (only its own test referenced it)
 
 ## Wave 5 — Features (7 items)
@@ -86,4 +86,4 @@ Conventions:
 
 ---
 
-**Progress**: 31 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8. Wave 4 partial: 5/9. Wave 6 layer-closure complete (3/4); only LSP Phase 5 deferred. All 5 latent-bug items + all 4 polish items closed.**
+**Progress**: 32 / 52 items. **Wave 1 complete. Wave 2 partial: 5/8. Wave 4 partial: 6/9. Wave 6 layer-closure complete (3/4); only LSP Phase 5 deferred. All 5 latent-bug items + all 4 polish items closed.**
