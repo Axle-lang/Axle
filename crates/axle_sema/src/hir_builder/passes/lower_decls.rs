@@ -1,0 +1,225 @@
+//! Pass 3 — `LowerVisitor`.
+//!
+//! Walks each top-level declaration, lowers its body to HIR, and
+//! overwrites the placeholder pushed by Pass 1
+//! (`RegisterVisitor::take_fn`). Type definitions push their
+//! `HirTypeDef` directly into `program.types` via [`super::push_type`].
+//!
+//! Class bodies dispatch each member to the correct convertor:
+//! `convert` for free fns, `convert_method` / `convert_constructor` /
+//! `convert_destructor` for the class-bound forms. `impl` blocks
+//! mix the two — bound methods route through `convert_method` when
+//! the target type is known, fall back to free conversion
+//! otherwise.
+
+use super::super::ctx::LowerCtx;
+use super::super::declaration_visitor;
+use super::super::{function, type_def};
+use super::push_type;
+use crate::error::SemanticError;
+use axle_ast::declaration::ClassMember;
+use axle_diagnostics::Span;
+use axle_hir::naming;
+
+pub(super) struct LowerVisitor;
+
+impl declaration_visitor::DeclarationVisitor for LowerVisitor {
+    fn on_function(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        f: &axle_ast::declaration::FunctionDecl,
+        span: Span,
+    ) {
+        // Overwrite the placeholder slot reserved by `RegisterVisitor`.
+        // `push_function` here would append a fresh slot past any
+        // nested fns that were pushed during the body walk. A missing
+        // registration is a compiler-bug, not a user-facing one, but
+        // we emit it as a diagnostic and skip the body instead of
+        // panicking.
+        let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&f.name) else {
+            ctx.err(SemanticError::pre_pass_missing(
+                &format!("top-level fn `{}`", f.name),
+                span,
+            ));
+            return;
+        };
+        let hf = function::convert(ctx, f, span);
+        ctx.program.set_function(reserved, hf);
+    }
+
+    fn on_struct(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        s: &axle_ast::declaration::StructDecl,
+        span: Span,
+    ) {
+        let Some(&id) = ctx.naming.ids.types_by_name.get(&s.name) else {
+            ctx.err(SemanticError::pre_pass_missing(
+                &format!("struct `{}`", s.name),
+                span,
+            ));
+            return;
+        };
+        let def = type_def::struct_def(ctx, id, s, span);
+        push_type(&mut ctx.program, def);
+    }
+
+    fn on_class(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        c: &axle_ast::declaration::ClassDecl,
+        span: Span,
+    ) {
+        let Some(&id) = ctx.naming.ids.types_by_name.get(&c.name) else {
+            ctx.err(SemanticError::pre_pass_missing(
+                &format!("class `{}`", c.name),
+                span,
+            ));
+            return;
+        };
+        let def = type_def::class_def(ctx, id, c, span);
+        push_type(&mut ctx.program, def);
+        for m in &c.members {
+            match m {
+                ClassMember::Method(fd) => {
+                    let key = naming::qualify(&c.name, &fd.name);
+                    let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
+                        ctx.err(SemanticError::pre_pass_missing(
+                            &format!("class method `{}`", key),
+                            span,
+                        ));
+                        continue;
+                    };
+                    let hf = function::convert_method(
+                        ctx,
+                        &function::MethodCtx {
+                            class_name: &c.name,
+                            class_type_id: id,
+                        },
+                        fd,
+                        span,
+                    );
+                    ctx.program.set_function(reserved, hf);
+                }
+                ClassMember::Constructor(ctor) => {
+                    let key = naming::ctor_of(&c.name);
+                    let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
+                        ctx.err(SemanticError::pre_pass_missing(
+                            &format!("constructor `{}`", key),
+                            span,
+                        ));
+                        continue;
+                    };
+                    let hf = function::convert_constructor(ctx, &c.name, ctor, span);
+                    ctx.program.set_function(reserved, hf);
+                }
+                ClassMember::Destructor(body) => {
+                    let key = naming::dtor_of(&c.name);
+                    let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
+                        ctx.err(SemanticError::pre_pass_missing(
+                            &format!("destructor `{}`", key),
+                            span,
+                        ));
+                        continue;
+                    };
+                    let hf = function::convert_destructor(ctx, &c.name, body, span);
+                    ctx.program.set_function(reserved, hf);
+                }
+                ClassMember::Field(_) => {}
+            }
+        }
+    }
+
+    fn on_impl_block(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        b: &axle_ast::declaration::ImplBlockDecl,
+        span: Span,
+    ) {
+        let class_type_id = ctx.naming.ids.types_by_name.get(&b.type_name).copied();
+        for m in &b.methods {
+            let key = naming::qualify(&b.type_name, &m.name);
+            let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
+                ctx.err(SemanticError::pre_pass_missing(
+                    &format!("impl-block method `{}`", key),
+                    span,
+                ));
+                continue;
+            };
+            let hf = if let Some(id) = class_type_id {
+                function::convert_method(
+                    ctx,
+                    &function::MethodCtx {
+                        class_name: &b.type_name,
+                        class_type_id: id,
+                    },
+                    m,
+                    span,
+                )
+            } else {
+                function::convert(ctx, m, span)
+            };
+            ctx.program.set_function(reserved, hf);
+        }
+        // Also extend the method_table of the target type so method
+        // calls on that class resolve correctly.
+        if let Some(type_id) = ctx.naming.ids.types_by_name.get(&b.type_name).copied() {
+            let table = ctx.naming.sigs.method_tables.entry(type_id).or_default();
+            for m in &b.methods {
+                let key = naming::qualify(&b.type_name, &m.name);
+                let Some(fn_id) = ctx.naming.ids.functions_by_name.get(&key).copied() else {
+                    // Skip silently here — the diagnostic already
+                    // fired in the loop above when we tried to
+                    // convert the body. Adding a second error would
+                    // only duplicate noise.
+                    continue;
+                };
+                let meth_id = axle_hir::MethodId::new(table.len() as u32);
+                table.insert(
+                    m.name.clone(),
+                    super::super::ctx::MethodEntry {
+                        method: meth_id,
+                        function: fn_id,
+                    },
+                );
+            }
+        }
+    }
+
+    fn on_interface(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        i: &axle_ast::declaration::InterfaceDecl,
+        span: Span,
+    ) {
+        let def = type_def::interface_def(ctx, i, span);
+        push_type(&mut ctx.program, def);
+    }
+
+    fn on_enum(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        e: &axle_ast::declaration::EnumDecl,
+        span: Span,
+    ) {
+        let def = type_def::enum_def(ctx, e, span);
+        push_type(&mut ctx.program, def);
+    }
+
+    fn on_type_alias(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        a: &axle_ast::declaration::TypeAliasDecl,
+        span: Span,
+    ) {
+        let def = type_def::alias_def(ctx, a, span);
+        push_type(&mut ctx.program, def);
+    }
+}
