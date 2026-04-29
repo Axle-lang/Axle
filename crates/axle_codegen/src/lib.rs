@@ -178,6 +178,83 @@ mod tests {
         assert_eq!(&empty[..4], &[0x42, 0x43, 0xC0, 0xDE]);
     }
 
+    /// `Compiler::with_opt_level(O2)` runs the LLVM mid-end pass
+    /// pipeline. Smoke test: a function that loads its parameter
+    /// through the per-arg alloca that codegen emits at O0 should
+    /// have that alloca promoted to a register at O2 (mem2reg /
+    /// instcombine).
+    ///
+    /// Audit P5 Tâche B — guards the New Pass Manager invocation
+    /// path (`Module::run_passes("default<O2>", …)`).
+    #[test]
+    fn with_opt_level_o2_strips_redundant_alloca() {
+        use axle_common::OwnershipKind;
+        use axle_diagnostics::Span;
+        use axle_hir::{
+            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter,
+            HirProgram, HirStmt, HirStmtKind, HirType, ParamId,
+        };
+
+        let sp = Span::dummy();
+        let echo = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "echo".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "x".into(),
+                ty: HirType::I32,
+                ownership: OwnershipKind::Borrowed,
+                span: sp,
+            }],
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(HirExpr::new(
+                        HirNodeId::new(0),
+                        sp,
+                        HirType::I32,
+                        HirExprKind::Param(ParamId::new(0)),
+                    ))),
+                    sp,
+                )],
+                sp,
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: sp,
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(echo);
+
+        let unopt = Compiler::new("opt_smoke")
+            .with_opt_level(OptLevel::O0)
+            .compile_hir_to_ir_str(&hir)
+            .expect("O0 IR must emit");
+        let opt = Compiler::new("opt_smoke")
+            .with_opt_level(OptLevel::O2)
+            .compile_hir_to_ir_str(&hir)
+            .expect("O2 IR must emit");
+
+        // Sanity: the unoptimised path still contains the alloca/
+        // store/load triple (regression guard against accidental
+        // O2 leak into the O0 baseline).
+        assert!(
+            unopt.contains("alloca") && unopt.contains("store"),
+            "O0 IR should still carry the per-arg alloca; got:\n{}",
+            unopt
+        );
+        // The mem2reg pass — first transform of `default<O2>` —
+        // must promote the alloca away.
+        assert!(
+            !opt.contains("alloca"),
+            "O2 IR must not contain alloca for echo(x); got:\n{}",
+            opt
+        );
+    }
+
     /// `Compiler::with_target(…)` must stamp the chosen triple onto
     /// the emitted IR (regression: previously defaulted to host).
     #[test]

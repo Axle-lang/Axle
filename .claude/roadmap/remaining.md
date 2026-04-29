@@ -16,7 +16,7 @@ Items derived from `.claude/audit/axle_audit (1).md` + `axle_audit_optim.md`. Ea
 | # | Tâche | Statut |
 |---|---|---|
 | A | CLI `--emit={binary,llvm,bitcode,hir}` + `-O <0..3>` plumbed through `PipelineOptions` → `Compiler::with_opt_level` | ✅ landed |
-| B | LLVM `PassManager` (mem2reg / instcombine / inline / licm / dse / cfgsimplify) gated by `OptLevel` | ⏳ |
+| B | LLVM New Pass Manager (`Module::run_passes("default<O…>")`) gated by `OptLevel` | ✅ landed |
 | C | Native CPU + features when `opt >= O1`, `Generic` at `O0` for reproducibility | ⏳ |
 | D | Skip `emit_memset_zero` when ctor full-initialises every field | ⏳ |
 | E | `EscapeCollector` callee-aware: ignore `Borrowed` / `Mutable` params when marking escape | ⏳ |

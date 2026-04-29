@@ -96,9 +96,57 @@ impl Compiler {
     }
 
     /// Read back the configured opt level — used by the codegen
-    /// pass pipeline (see Tâche B).
+    /// pass pipeline.
     pub fn opt_level(&self) -> OptLevel {
         self.opt_level
+    }
+
+    /// Run the LLVM optimisation pipeline on `module` according to
+    /// `self.opt_level`. `O0` short-circuits — no passes run, no IR
+    /// is touched.
+    ///
+    /// LLVM 18 has retired the legacy `PassManager` accessors
+    /// (`add_promote_memory_to_register_pass`, …); only the New
+    /// Pass Manager remains. We invoke it via
+    /// `Module::run_passes("default<O…>", …)` which matches `opt
+    /// -passes=default<O…>` exactly. The pipeline already covers
+    /// every transform the audit calls out (mem2reg, instcombine,
+    /// inlining, LICM, DSE, simplifycfg, GVN, loop-unroll, …) plus
+    /// vectorisation we'd otherwise miss.
+    fn run_ir_passes(&self, module: &inkwell::module::Module<'_>) -> Result<(), Vec<CodegenError>> {
+        if !self.opt_level.enables_passes() {
+            return Ok(());
+        }
+        use inkwell::passes::PassBuilderOptions;
+        use inkwell::targets::{CodeModel, InitializationConfig, RelocMode, Target, TargetTriple};
+
+        Target::initialize_all(&InitializationConfig::default());
+
+        let triple = TargetTriple::create(self.effective_target().triple());
+        let target = Target::from_triple(&triple).map_err(|e| {
+            codegen_err_vec(format!("PassManager: failed to resolve target: {:?}", e))
+        })?;
+        let machine = target
+            .create_target_machine(
+                &triple,
+                "generic",
+                "",
+                inkwell::OptimizationLevel::Default,
+                RelocMode::PIC,
+                CodeModel::Small,
+            )
+            .ok_or_else(|| codegen_err_vec("PassManager: failed to create TargetMachine"))?;
+
+        let passes = match self.opt_level {
+            OptLevel::O0 => return Ok(()),
+            OptLevel::O1 => "default<O1>",
+            OptLevel::O2 => "default<O2>",
+            OptLevel::O3 => "default<O3>",
+        };
+
+        module
+            .run_passes(passes, &machine, PassBuilderOptions::create())
+            .map_err(|e| codegen_err_vec(format!("LLVM pass pipeline failed: {}", e)))
     }
 
     /// Build the module through the explicit-metadata codegen entry
@@ -141,6 +189,7 @@ impl Compiler {
         module.set_triple(&inkwell::targets::TargetTriple::create(
             self.effective_target().triple(),
         ));
+        self.run_ir_passes(&module)?;
         Ok(module.print_to_string().to_string())
     }
 
@@ -161,6 +210,7 @@ impl Compiler {
 
         let context = Context::create();
         let module = self.compile_module(hir, &context)?;
+        self.run_ir_passes(&module)?;
         module_to_binary(&context, &module, &target, output)
             .map_err(|e| codegen_err_vec(format!("Failed to emit binary: {}", e)))
     }
@@ -173,6 +223,7 @@ impl Compiler {
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
         let context = Context::create();
         let module = self.compile_module(hir, &context)?;
+        self.run_ir_passes(&module)?;
         Ok(module.write_bitcode_to_memory().as_slice().to_vec())
     }
 
