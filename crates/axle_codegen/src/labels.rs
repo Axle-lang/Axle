@@ -12,6 +12,7 @@ pub const LL_HEAP_ALLOC: &str = "heap.alloc";
 pub const LL_STACK_ALLOC: &str = "stack.alloc";
 pub const LL_ARENA_ALLOC: &str = "arena.alloc";
 pub const LL_SHARED_ALLOC: &str = "shared.alloc";
+pub const LL_ARENA_RESET_CALL: &str = "arena.reset";
 pub const LL_MALLOC_ARR: &str = "malloc.arr";
 pub const LL_STRUCT_INIT: &str = "struct.init";
 pub const LL_STRUCT_LOAD: &str = "struct.load";

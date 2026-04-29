@@ -186,6 +186,13 @@ pub(crate) struct EmitState<'ctx> {
     /// any try-scope). See `exceptions::TryScope` for the scope
     /// payload — slot allocas + dispatch BB.
     pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
+    /// Audit P5 Tâche F: set when the function being lowered
+    /// contains any `HirExprKind::ArenaAlloc`. `lower_return` and
+    /// `emit_default_return` honour this by emitting a single
+    /// `axle_arena_reset()` runtime call right before the
+    /// terminator, so the bump-pointer arena's chunks return to the
+    /// freelist instead of leaking across calls.
+    pub(crate) function_uses_arena: bool,
 }
 
 /// Audit W5.1: per-`try {…}` scope state kept on `EmitState` while

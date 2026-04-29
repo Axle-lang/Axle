@@ -64,6 +64,11 @@ pub(super) fn emit_body<'ctx, 'hir>(
         None
     };
     emit.state.current_class = f.kind.class().map(|tid| tid.0);
+    // Audit P5 Tâche F: pre-scan the body so every return point can
+    // emit `axle_arena_reset` without re-walking the HIR. A simple
+    // recursive HirVisit picks up `ArenaAlloc` anywhere in the body
+    // (statements, nested expressions, branches).
+    emit.state.function_uses_arena = function_body_uses_arena(&f.body);
 
     bind_parameters(&mut emit, llvm_fn, &f.params)?;
 
@@ -116,6 +121,7 @@ fn lower_body<'ctx, 'hir>(
         tail.ok_or_else(|| internal_err("tail_returns set but body has no result expression"))?,
     )?;
     cg.flush_pending_defers()?;
+    emit_arena_reset_if_used(cg)?;
     cg.builder.build_return(Some(&v))?;
     Ok(())
 }
@@ -170,6 +176,7 @@ fn emit_default_return<'ctx, 'hir>(
     effective_ret: &HirType,
 ) -> Result<(), CodegenError> {
     if matches!(effective_ret, HirType::Unit) {
+        emit_arena_reset_if_used(cg)?;
         cg.builder.build_return(None)?;
         return Ok(());
     }
@@ -177,11 +184,66 @@ fn emit_default_return<'ctx, 'hir>(
     if main_promoted {
         let ty = cg.type_mapper.map(effective_ret)?;
         let zero = cg.zero_of(ty);
+        emit_arena_reset_if_used(cg)?;
         cg.builder.build_return(Some(&zero))?;
         return Ok(());
     }
+    // `unreachable` terminator means the function exits via panic /
+    // abort — no clean return path; arena reset would also be
+    // unreachable.
     cg.builder.build_unreachable()?;
     Ok(())
+}
+
+/// Audit P5 Tâche F: emit a single `call void
+/// @axle_arena_reset()` if the function being lowered touches the
+/// arena at all. No-op when `state.function_uses_arena` is false,
+/// so functions without arena allocations pay nothing.
+///
+/// Called immediately before each `build_return` (explicit return,
+/// implicit tail return, default return). Must run AFTER any
+/// pending defer block — defers may still need the arena values.
+pub(super) fn emit_arena_reset_if_used<'ctx, 'hir>(
+    cg: &mut super::ProgramCodegen<'ctx, 'hir>,
+) -> Result<(), CodegenError> {
+    if !cg.state.function_uses_arena {
+        return Ok(());
+    }
+    use super::runtime_call::{RuntimeCall, RuntimeReturn};
+    use crate::labels::LL_ARENA_RESET_CALL;
+    RuntimeCall::new(
+        cg,
+        axle_common::abi::symbol::ARENA_RESET,
+        RuntimeReturn::Void,
+    )
+    .build(LL_ARENA_RESET_CALL)?;
+    Ok(())
+}
+
+/// Detect any `HirExprKind::ArenaAlloc` reachable from `body`. Used
+/// by `emit_body` (Tâche F) to decide whether to emit
+/// `axle_arena_reset()` at every return.
+fn function_body_uses_arena(body: &axle_hir::HirBlock) -> bool {
+    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+    use axle_hir::{HirExpr, HirExprKind};
+
+    #[derive(Default)]
+    struct Detector {
+        found: bool,
+    }
+
+    impl HirVisit for Detector {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if matches!(expr.kind, HirExprKind::ArenaAlloc(_)) {
+                self.found = true;
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+
+    let mut d = Detector::default();
+    walk_hir_block(&mut d, body);
+    d.found
 }
 
 #[cfg(test)]
@@ -227,6 +289,71 @@ mod tests {
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
         module.verify().expect("valid IR");
         assert!(module.get_function("answer").is_some());
+    }
+
+    /// Audit P5 Tâche F: a function that uses `ArenaAlloc` must
+    /// emit `call void @axle_arena_reset()` immediately before
+    /// `ret`. Without it the bump-pointer chunks leak across
+    /// function calls.
+    #[test]
+    fn arena_using_function_emits_axle_arena_reset_before_return() {
+        use axle_hir::HirArenaAllocation;
+        let ctx = Context::create();
+        // Use a Struct so codegen has fields to work with for the alloc.
+        let mut hir = HirProgram::new();
+        let ty = hir.push_type(axle_hir::HirTypeDef::Struct {
+            name: "Point".into(),
+            fields: vec![axle_hir::HirField {
+                name: "x".into(),
+                ty: HirType::I32,
+                span: Span::dummy(),
+            }],
+            implements: vec![],
+        });
+        let arena_id = axle_hir::ArenaId::new(0);
+        let arena_alloc = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::ArenaRef(Box::new(HirType::User(ty)), arena_id),
+            HirExprKind::ArenaAlloc(HirArenaAllocation {
+                ty,
+                arena: arena_id,
+                args: vec![],
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(arena_alloc),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        hir.push_function(fn_with_body("uses_arena", HirType::Unit, body));
+
+        let module = compile_hir_to_module(&hir, &ctx, "arena_test").expect("must compile");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("@axle_arena_reset"),
+            "function with ArenaAlloc must emit axle_arena_reset; IR was:\n{}",
+            ir
+        );
+    }
+
+    /// Regression guard: a function with NO arena allocations must
+    /// not emit the runtime call (otherwise every leaf function
+    /// would pay an unnecessary call on return).
+    #[test]
+    fn arena_free_function_does_not_emit_arena_reset() {
+        let ctx = Context::create();
+        let mut hir = HirProgram::new();
+        hir.push_function(bare_fn("plain", HirType::Unit));
+        let module = compile_hir_to_module(&hir, &ctx, "no_arena").expect("must compile");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            !ir.contains("@axle_arena_reset"),
+            "arena-free function must not emit reset; IR was:\n{}",
+            ir
+        );
     }
 
     #[test]
