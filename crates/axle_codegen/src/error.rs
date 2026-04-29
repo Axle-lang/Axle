@@ -657,4 +657,14 @@ pub mod msg {
     pub fn unique_temp_dir_create_failed(err: impl std::fmt::Display) -> String {
         format!("Failed to create unique temp directory: {}", err)
     }
+
+    /// `if-expression <name>-branch produced a value but no exit block`
+    /// — sema/codegen bug surfaced as Internal, used by both branches
+    /// of an if/ternary diamond.
+    pub fn diamond_branch_without_exit(branch_name: &str) -> String {
+        format!(
+            "if-expression {}-branch produced a value but no exit block",
+            branch_name
+        )
+    }
 }
