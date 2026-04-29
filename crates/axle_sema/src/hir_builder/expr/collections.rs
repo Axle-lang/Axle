@@ -80,6 +80,11 @@ pub fn array_repeat(
 
     if let Some(c) = int_count {
         if let Some(elem_bytes) = primitive_byte_size(&elem_ty) {
+            // Saturating mul: if the multiplication overflows u64
+            // (only possible for absurd `count` values that the
+            // `STACK_ARRAY_MAX_COUNT` check rejects anyway), the
+            // saturated `u64::MAX` exceeds the threshold and falls
+            // through to the heap path. Never UB.
             let total = elem_bytes.saturating_mul(c);
             if c <= STACK_ARRAY_MAX_COUNT
                 && total <= STACK_ARRAY_BYTES_THRESHOLD

@@ -37,7 +37,10 @@ pub enum OptLevel {
 }
 
 impl OptLevel {
-    /// Parse a numeric `-O` argument coming from the CLI.
+    /// Parse a numeric `-O` argument coming from the CLI. Values
+    /// at or above 3 saturate to [`OptLevel::O3`] — clap doesn't
+    /// constrain the input range, so a CLI typo (`-O 7`) is
+    /// treated as "max optimisation" rather than a hard error.
     pub fn from_u8(level: u8) -> Self {
         match level {
             0 => Self::O0,
@@ -50,6 +53,37 @@ impl OptLevel {
     /// True when at least one IR optimization pass should run.
     pub fn enables_passes(self) -> bool {
         !matches!(self, Self::O0)
+    }
+}
+
+#[cfg(test)]
+mod opt_level_tests {
+    use super::*;
+
+    /// `from_u8` covers the 0..=3 range exactly; values above 3
+    /// saturate to `O3`. Documented as part of the public CLI
+    /// contract — `-O 9` shouldn't reject the build, it should
+    /// just be `-O 3`.
+    #[test]
+    fn from_u8_maps_canonical_levels() {
+        assert_eq!(OptLevel::from_u8(0), OptLevel::O0);
+        assert_eq!(OptLevel::from_u8(1), OptLevel::O1);
+        assert_eq!(OptLevel::from_u8(2), OptLevel::O2);
+        assert_eq!(OptLevel::from_u8(3), OptLevel::O3);
+    }
+
+    #[test]
+    fn from_u8_saturates_above_three() {
+        assert_eq!(OptLevel::from_u8(4), OptLevel::O3);
+        assert_eq!(OptLevel::from_u8(255), OptLevel::O3);
+    }
+
+    #[test]
+    fn enables_passes_is_off_only_at_o0() {
+        assert!(!OptLevel::O0.enables_passes());
+        assert!(OptLevel::O1.enables_passes());
+        assert!(OptLevel::O2.enables_passes());
+        assert!(OptLevel::O3.enables_passes());
     }
 }
 
@@ -124,7 +158,7 @@ impl Compiler {
 
         let triple = TargetTriple::create(self.effective_target().triple());
         let target = Target::from_triple(&triple).map_err(|e| {
-            codegen_err_vec(format!("PassManager: failed to resolve target: {:?}", e))
+            codegen_err_vec(crate::error::msg::pass_manager_target_resolution_failed(e))
         })?;
         let machine = target
             .create_target_machine(
@@ -135,7 +169,9 @@ impl Compiler {
                 RelocMode::PIC,
                 CodeModel::Small,
             )
-            .ok_or_else(|| codegen_err_vec("PassManager: failed to create TargetMachine"))?;
+            .ok_or_else(|| {
+                codegen_err_vec(crate::error::msg::pass_manager_target_machine_failed())
+            })?;
 
         let passes = match self.opt_level {
             OptLevel::O0 => return Ok(()),
@@ -146,7 +182,7 @@ impl Compiler {
 
         module
             .run_passes(passes, &machine, PassBuilderOptions::create())
-            .map_err(|e| codegen_err_vec(format!("LLVM pass pipeline failed: {}", e)))
+            .map_err(|e| codegen_err_vec(crate::error::msg::pass_manager_pipeline_failed(e)))
     }
 
     /// Build the module through the explicit-metadata codegen entry

@@ -531,4 +531,19 @@ pub mod msg {
              cross-category conversions."
         )
     }
+
+    /// Audit P5 maintenance M4: PassManager error messages live
+    /// here so the diagnostic-site grep stays clean and the user
+    /// sees a stable phrasing across LLVM versions.
+    pub fn pass_manager_target_resolution_failed(detail: impl std::fmt::Display) -> String {
+        format!("PassManager: failed to resolve target: {}", detail)
+    }
+
+    pub fn pass_manager_target_machine_failed() -> &'static str {
+        "PassManager: failed to create TargetMachine"
+    }
+
+    pub fn pass_manager_pipeline_failed(detail: impl std::fmt::Display) -> String {
+        format!("LLVM pass pipeline failed: {}", detail)
+    }
 }
