@@ -192,6 +192,21 @@ impl SemanticError {
         )
     }
 
+    /// E0004 — visibility violation on a field access. The owning
+    /// class declares the field as `private` / `protected` and the
+    /// access site lies outside the class's compilation unit.
+    pub fn field_not_visible(field: &str, visibility: axle_ast::Visibility, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0004,
+            format!(
+                "Cannot access field `{}` — it is `{:?}` and \
+                 its owning class was not declared in this module.",
+                field, visibility
+            ),
+            span,
+        )
+    }
+
     /// Create an undefined-namespace error (E0017).
     pub fn undefined_namespace(ns: &str, span: Span) -> Self {
         Self::new(
