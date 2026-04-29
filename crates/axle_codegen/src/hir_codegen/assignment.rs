@@ -108,31 +108,7 @@ pub(super) fn compound<'ctx, 'hir>(
     let llvm_ty = cg.type_mapper.map(result_ty)?;
     let current = cg.builder.build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)?;
     let rhs = cg.lower_expr(value)?;
-    let combined = if matches!(result_ty, HirType::F32 | HirType::F64) {
-        let b = &cg.builder;
-        let l = current.into_float_value();
-        let r = rhs.into_float_value();
-        let out = match op {
-            ArithOp::Add => b.build_float_add(l, r, labels::LL_CPD)?,
-            ArithOp::Sub => b.build_float_sub(l, r, labels::LL_CPD)?,
-            ArithOp::Mul => b.build_float_mul(l, r, labels::LL_CPD)?,
-            ArithOp::Div => b.build_float_div(l, r, labels::LL_CPD)?,
-            ArithOp::Mod => b.build_float_rem(l, r, labels::LL_CPD)?,
-        };
-        out.into()
-    } else {
-        let b = &cg.builder;
-        let l = current.into_int_value();
-        let r = rhs.into_int_value();
-        let out: IntValue<'ctx> = match op {
-            ArithOp::Add => b.build_int_add(l, r, labels::LL_CPD)?,
-            ArithOp::Sub => b.build_int_sub(l, r, labels::LL_CPD)?,
-            ArithOp::Mul => b.build_int_mul(l, r, labels::LL_CPD)?,
-            ArithOp::Div => b.build_int_signed_div(l, r, labels::LL_CPD)?,
-            ArithOp::Mod => b.build_int_signed_rem(l, r, labels::LL_CPD)?,
-        };
-        out.into()
-    };
+    let combined = apply_arith_op(cg, op, current, rhs, result_ty, labels::LL_CPD)?;
     cg.builder.build_store(ptr, combined)?;
     Ok(combined)
 }
@@ -146,38 +122,62 @@ pub(super) fn inc_dec<'ctx, 'hir>(
     let ptr = lvalue_ptr(cg, target)?;
     let llvm_ty = cg.type_mapper.map(result_ty)?;
     let current = cg.builder.build_load(llvm_ty, ptr, labels::LL_ID_LOAD)?;
-    let one = match llvm_ty {
+    let one: BasicValueEnum<'ctx> = match llvm_ty {
         inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
         inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),
         _ => return Err(internal_err("inc/dec on non-numeric lvalue")),
     };
-    let new_val: BasicValueEnum<'ctx> = if matches!(result_ty, HirType::F32 | HirType::F64) {
-        let b = &cg.builder;
-        let l = current.into_float_value();
-        let r: inkwell::values::FloatValue<'ctx> =
-            <BasicValueEnum<'ctx> as Into<BasicValueEnum>>::into(one).into_float_value();
-        let out = match op {
-            IncDecOp::PreInc | IncDecOp::PostInc => b.build_float_add(l, r, labels::LL_ID)?,
-            IncDecOp::PreDec | IncDecOp::PostDec => b.build_float_sub(l, r, labels::LL_ID)?,
-        };
-        out.into()
-    } else {
-        let b = &cg.builder;
-        let l = current.into_int_value();
-        let r: IntValue<'ctx> =
-            <BasicValueEnum<'ctx> as Into<BasicValueEnum>>::into(one).into_int_value();
-        let out = match op {
-            IncDecOp::PreInc | IncDecOp::PostInc => b.build_int_add(l, r, labels::LL_ID)?,
-            IncDecOp::PreDec | IncDecOp::PostDec => b.build_int_sub(l, r, labels::LL_ID)?,
-        };
-        out.into()
+    let arith_op = match op {
+        IncDecOp::PreInc | IncDecOp::PostInc => ArithOp::Add,
+        IncDecOp::PreDec | IncDecOp::PostDec => ArithOp::Sub,
     };
+    let new_val = apply_arith_op(cg, arith_op, current, one, result_ty, labels::LL_ID)?;
     cg.builder.build_store(ptr, new_val)?;
     // Post-fix returns the old value, pre-fix the new one.
     Ok(match op {
         IncDecOp::PostInc | IncDecOp::PostDec => current,
         IncDecOp::PreInc | IncDecOp::PreDec => new_val,
     })
+}
+
+/// Apply an `ArithOp` to two same-typed scalar values, dispatching
+/// on `result_ty` to pick float vs signed-int LLVM ops. Shared by
+/// `compound` and `inc_dec` so the float/int dispatch table only
+/// lives in one place — adding a new ArithOp variant fails to
+/// compile in both call sites at once.
+fn apply_arith_op<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: ArithOp,
+    lhs: BasicValueEnum<'ctx>,
+    rhs: BasicValueEnum<'ctx>,
+    result_ty: &HirType,
+    label: &str,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if matches!(result_ty, HirType::F32 | HirType::F64) {
+        let b = &cg.builder;
+        let l = lhs.into_float_value();
+        let r = rhs.into_float_value();
+        let out = match op {
+            ArithOp::Add => b.build_float_add(l, r, label)?,
+            ArithOp::Sub => b.build_float_sub(l, r, label)?,
+            ArithOp::Mul => b.build_float_mul(l, r, label)?,
+            ArithOp::Div => b.build_float_div(l, r, label)?,
+            ArithOp::Mod => b.build_float_rem(l, r, label)?,
+        };
+        Ok(out.into())
+    } else {
+        let b = &cg.builder;
+        let l = lhs.into_int_value();
+        let r = rhs.into_int_value();
+        let out: IntValue<'ctx> = match op {
+            ArithOp::Add => b.build_int_add(l, r, label)?,
+            ArithOp::Sub => b.build_int_sub(l, r, label)?,
+            ArithOp::Mul => b.build_int_mul(l, r, label)?,
+            ArithOp::Div => b.build_int_signed_div(l, r, label)?,
+            ArithOp::Mod => b.build_int_signed_rem(l, r, label)?,
+        };
+        Ok(out.into())
+    }
 }
 
 pub(super) fn addr_of<'ctx, 'hir>(
