@@ -470,6 +470,55 @@ fn emit_bitcode_writes_bitcode_magic() {
     let _ = fs::remove_file(&out);
 }
 
+/// Audit P5 Tâche D: a class whose constructor assigns every
+/// field at the top level should not emit a `memset 0` before
+/// the ctor invocation. The redundant zero-init was costing
+/// `sizeof(T)` writes per `new T(...)` and polluting L1.
+///
+/// Verified at the IR layer because the optimisation runs in
+/// codegen — running the binary wouldn't observe the difference.
+#[test]
+fn full_init_ctor_skips_memset() {
+    let source = r#"
+class Point {
+    x: i32,
+    y: i32,
+
+    constructor(a: i32, b: i32) {
+        this.x = a
+        this.y = b
+    }
+}
+
+fn main() {
+    let p : Point = new Point(1, 2)
+    println(p.x)
+}
+"#;
+    let dir = std::env::temp_dir().join("axle_full_init_ctor");
+    let _ = fs::create_dir_all(&dir);
+    let out = dir.join("point.ll");
+    let out_str = out.to_string_lossy().to_string();
+    compile_emit_with_opts(
+        source,
+        "point.axle",
+        &out_str,
+        EmitKind::Llvm,
+        PipelineOptions::default(),
+    )
+    .expect("--emit=llvm must succeed");
+    let body = fs::read_to_string(&out).expect("emitted .ll must be readable");
+    // The Point ctor writes every field — no memset should land
+    // before the call. Any `llvm.memset` in the body would be a
+    // regression.
+    assert!(
+        !body.contains("llvm.memset"),
+        "full-init ctor should not emit memset; IR was:\n{}",
+        body
+    );
+    let _ = fs::remove_file(&out);
+}
+
 #[test]
 fn emit_hir_writes_debug_dump() {
     let dir = std::env::temp_dir().join("axle_emit_hir");
