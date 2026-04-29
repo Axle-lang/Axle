@@ -218,6 +218,18 @@ pub(super) fn for_loop<'ctx, 'hir>(
 ///
 /// Falls back to `Err(internal_err(...))` when the iterable isn't the
 /// expected RangeBinary shape — sema must only route here if it is.
+///
+/// Pipeline (each step is a small helper below):
+///
+/// 1. [`unpack_range_pattern`] — destructure `pattern` + `iterable`
+///    into the induction `LocalId` and the `HirRangeBinary`.
+/// 2. [`emit_range_init`]      — alloca induction slot + store `lo`.
+/// 3. Append the four BBs (`header`, `body`, `update`, `exit`).
+/// 4. [`emit_range_header`]    — load `i`, compare against `hi`,
+///    branch to body or exit.
+/// 5. [`emit_range_body`]      — push loop ctx, lower body, branch
+///    to update.
+/// 6. [`emit_range_update`]    — `i = i + 1`, branch to header.
 pub(super) fn for_of_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     pattern: &axle_hir::HirForPattern,
@@ -225,8 +237,47 @@ pub(super) fn for_of_range<'ctx, 'hir>(
     elem_ty: &axle_hir::HirType,
     body: &HirBlock,
 ) -> Result<(), CodegenError> {
-    use axle_hir::{HirExprKind, HirForPattern};
+    let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
+    let ll_elem = cg.type_mapper.map(elem_ty)?;
+    let induction = emit_range_init(cg, local_id, ll_elem, elem_ty, &range.lo)?;
 
+    let function = cg.current_function()?;
+    let header_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_FOR_HEADER);
+    let body_bb = cg.context.append_basic_block(function, labels::LL_FOR_BODY);
+    let update_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_FOR_UPDATE);
+    let exit_bb = cg.context.append_basic_block(function, labels::LL_FOR_EXIT);
+
+    cg.builder.build_unconditional_branch(header_bb)?;
+    emit_range_header(
+        cg,
+        header_bb,
+        induction,
+        ll_elem,
+        elem_ty,
+        &range.hi,
+        range.inclusive,
+        body_bb,
+        exit_bb,
+    )?;
+    emit_range_body(cg, body_bb, body, update_bb, exit_bb)?;
+    emit_range_update(cg, update_bb, induction, ll_elem, header_bb)?;
+
+    cg.builder.position_at_end(exit_bb);
+    Ok(())
+}
+
+/// Step 1 — destructure for-of pattern + RangeBinary iterable.
+/// Sema must only route a RangeBinary to this lowering, so a
+/// non-Range iterable is a sema bug surfaced as Internal.
+fn unpack_range_pattern<'a>(
+    pattern: &axle_hir::HirForPattern,
+    iterable: &'a HirExpr,
+) -> Result<(axle_hir::LocalId, &'a axle_hir::HirRangeBinary), CodegenError> {
+    use axle_hir::{HirExprKind, HirForPattern};
     let local_id = match pattern {
         HirForPattern::Identifier(id) => *id,
         HirForPattern::Destructure(_) => {
@@ -241,40 +292,54 @@ pub(super) fn for_of_range<'ctx, 'hir>(
             return Err(internal_err("for_of_range iterable is not a RangeBinary"));
         }
     };
+    Ok((local_id, range))
+}
 
-    // Induction slot in entry BB so mem2reg can promote it.
-    let ll_elem = cg.type_mapper.map(elem_ty)?;
+/// Step 2 — alloca the induction slot in the entry BB, store
+/// `lo` into it, and bind it as the for-of local. Returning the
+/// pointer keeps it in scope across the header/body/update BBs.
+fn emit_range_init<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    local_id: axle_hir::LocalId,
+    ll_elem: inkwell::types::BasicTypeEnum<'ctx>,
+    elem_ty: &axle_hir::HirType,
+    lo_expr: &HirExpr,
+) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
     let induction = cg.build_entry_alloca(ll_elem, labels::LL_FOR_BIND)?;
     cg.state.locals.insert(local_id.0, induction);
-
-    let lo_val = cg.lower_expr(&range.lo)?;
+    let lo_val = cg.lower_expr(lo_expr)?;
     // Coerce lo to the slot's int type so `store` doesn't widen
     // silently when literals hit the i32 default but the element
-    // type is i64 (the same coercion applies to hi below).
+    // type is i64.
     let lo_val = super::numeric::coerce_numeric(cg, lo_val, elem_ty)?;
     cg.builder.build_store(induction, lo_val)?;
+    Ok(induction)
+}
 
-    let function = cg.current_function()?;
-    let header_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_FOR_HEADER);
-    let body_bb = cg.context.append_basic_block(function, labels::LL_FOR_BODY);
-    let update_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_FOR_UPDATE);
-    let exit_bb = cg.context.append_basic_block(function, labels::LL_FOR_EXIT);
-
-    cg.builder.build_unconditional_branch(header_bb)?;
+/// Step 4 — header BB: load `i`, compare with `hi`, conditional
+/// branch to `body_bb` (continue) or `exit_bb` (loop done). The
+/// `inclusive` flag picks `<=` vs `<`.
+#[allow(clippy::too_many_arguments)]
+fn emit_range_header<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    header_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    induction: inkwell::values::PointerValue<'ctx>,
+    ll_elem: inkwell::types::BasicTypeEnum<'ctx>,
+    elem_ty: &axle_hir::HirType,
+    hi_expr: &HirExpr,
+    inclusive: bool,
+    body_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
+) -> Result<(), CodegenError> {
     cg.builder.position_at_end(header_bb);
-
     let i_now = cg
         .builder
         .build_load(ll_elem, induction, labels::LL_LOOP_IND_LOAD)?
         .into_int_value();
-    let hi_val = cg.lower_expr(&range.hi)?;
+    let hi_val = cg.lower_expr(hi_expr)?;
     let hi_val = super::numeric::coerce_numeric(cg, hi_val, elem_ty)?;
     let hi_int = hi_val.into_int_value();
-    let pred = if range.inclusive {
+    let pred = if inclusive {
         inkwell::IntPredicate::SLE
     } else {
         inkwell::IntPredicate::SLT
@@ -284,8 +349,19 @@ pub(super) fn for_of_range<'ctx, 'hir>(
         .build_int_compare(pred, i_now, hi_int, labels::LL_LOOP_IND_CMP)?;
     cg.builder
         .build_conditional_branch(cond, body_bb, exit_bb)?;
+    Ok(())
+}
 
-    // Body — push loop ctx so break/continue land correctly.
+/// Step 5 — body BB: push the loop context (so `break`/`continue`
+/// land on the right BBs), lower the body, branch to `update_bb`
+/// unless the body already terminated (inner return / throw).
+fn emit_range_body<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    body_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    body: &HirBlock,
+    update_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
+) -> Result<(), CodegenError> {
     cg.builder.position_at_end(body_bb);
     cg.state.loop_stack.push(LoopContext {
         continue_block: update_bb,
@@ -296,8 +372,19 @@ pub(super) fn for_of_range<'ctx, 'hir>(
     if !cg.current_block_is_terminated() {
         cg.builder.build_unconditional_branch(update_bb)?;
     }
+    Ok(())
+}
 
-    // Update: induction = induction + 1.
+/// Step 6 — update BB: `i = i + 1`, branch back to header. The
+/// step is hardcoded to 1; ranges with custom step would need a
+/// new HIR shape.
+fn emit_range_update<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    update_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    induction: inkwell::values::PointerValue<'ctx>,
+    ll_elem: inkwell::types::BasicTypeEnum<'ctx>,
+    header_bb: inkwell::basic_block::BasicBlock<'ctx>,
+) -> Result<(), CodegenError> {
     cg.builder.position_at_end(update_bb);
     let i_now = cg
         .builder
@@ -309,7 +396,5 @@ pub(super) fn for_of_range<'ctx, 'hir>(
         .build_int_add(i_now, one, labels::LL_LOOP_IND_INC)?;
     cg.builder.build_store(induction, next)?;
     cg.builder.build_unconditional_branch(header_bb)?;
-
-    cg.builder.position_at_end(exit_bb);
     Ok(())
 }
