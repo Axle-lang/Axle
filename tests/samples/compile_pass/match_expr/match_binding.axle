@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 21
-// Regression test for BUG-CG-27 (AXLE_AUDIT.md §3.1).
+// Regression test for BUG-CG-27.
 //
 // Before the fix, `HirPattern::Binding(_)` was fused with
 // `HirPattern::Wildcard` in codegen: the pattern matched (returned

@@ -239,10 +239,10 @@ Dev-only: `insta` (snapshot), `criterion` (bench).
 - [x] Refcount allocator (`axle_runtime::refcount`) — 16 B header, atomic strong/weak
 - [x] Mutex + `synchronized` block
 - [x] Exception runtime (MVP — landingpad/invoke wiring in progress)
-- [ ] Async/await event loop — see [`.claude/audit/AXLE_AUDIT.md`](.claude/audit/AXLE_AUDIT.md) §4
+- [ ] Async/await event loop — see [`.claude/roadmap/remaining.md`](.claude/roadmap/remaining.md) Priority 4
 
 ### Tooling
-- [x] LSP (`axle_lsp`) — hover / completion / goto / diagnostics. Bugs + polish tracked in [`.claude/audit/AXLE_AUDIT.md`](.claude/audit/AXLE_AUDIT.md) §3.
+- [x] LSP (`axle_lsp`) — hover / completion / goto / diagnostics. Bugs + polish tracked in [`.claude/roadmap/lsp-roadmap.md`](.claude/roadmap/lsp-roadmap.md).
 
 ## Contributing
 

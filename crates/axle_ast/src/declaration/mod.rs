@@ -88,8 +88,7 @@ pub enum DeclarationKind {
 
     /// use std::io::{X, Y as Z};
     ///
-    /// Rust-style path-based import. Grammar reference:
-    /// `.claude/audit/AXLE_AUDIT.md` §5.
+    /// Rust-style path-based import.
     Use(UseDecl),
 
     /// impl TypeName { methods }

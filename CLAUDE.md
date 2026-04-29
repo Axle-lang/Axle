@@ -39,7 +39,8 @@ This is a specification-first repository. All implementation decisions are docum
     └── 14-GPU.md              GPU compute design (forward-looking)
 
 .claude/audit/         Audit ledgers
-├── AXLE_AUDIT.md             Consolidated audit (sema/codegen/ABI, sema coherence, LSP, async, imports)
+├── sema_codegen_map.md       Architecture map for sema + codegen (post-refactor)
+├── stdlib_redesign.md        Multi-phase stdlib redesign (Java-style classes + System/Process split)
 └── AXLE_PERF_DEBUG_GUIDE.md  Performance + LLVM inspection + debugging guide
 
 .claude/roadmap/       Open-work ledger

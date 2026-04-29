@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 99
-// Regression test for BUG-CG-26 (AXLE_AUDIT.md §2.4).
+// Regression test for BUG-CG-26.
 //
 // `arr[i] = value` used to crash `axle build` with SIGSEGV because
 // `assignment::index_lvalue_ptr` tried a `[0, i]` GEP and fell back

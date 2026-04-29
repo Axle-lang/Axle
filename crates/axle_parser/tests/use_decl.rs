@@ -1,6 +1,4 @@
 //! Integration tests for the Rust-style `use` directive parsing.
-//!
-//! Grammar reference: `.claude/audit/AXLE_AUDIT.md` §5.
 
 use axle_ast::declaration::{DeclarationKind, UseItem, UseTree};
 use axle_lexer::tokenize;

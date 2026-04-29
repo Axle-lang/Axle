@@ -1,6 +1,5 @@
 //! Thread-based concurrency runtime.
 //!
-//! Status overview lives in `.claude/audit/AXLE_AUDIT.md` §4.
 //! State-machine / event-loop async is the long-horizon goal —
 //! the thread-based MVP here is the foundation it builds on.
 //!

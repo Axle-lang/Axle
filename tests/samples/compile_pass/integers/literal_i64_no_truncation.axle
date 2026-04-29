@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// Regression test for BUG-SEMA-24 (AXLE_AUDIT.md §2.1).
+// Regression test for BUG-SEMA-24.
 //
 // Before the fix, any integer literal was typed I32 regardless of
 // the declaration's target type. `let n : i64 = 600_851_475_143;`

@@ -529,8 +529,7 @@ use std::collections::{ArrayList, HashMap};
 use std::thread::Thread as T;
 ```
 
-Concrete shapes live in `axle_ast::declaration::use_decl`. See
-`.claude/audit/AXLE_AUDIT.md` §5 for the grammar reference.
+Concrete shapes live in `axle_ast::declaration::use_decl`.
 
 ### TypeAliasDecl
 
