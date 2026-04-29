@@ -6,7 +6,7 @@ use std::fmt;
 /// Retired codes (E0007, E0010-E0012) were only produced by
 /// constructor helpers that no pass actually called; they are
 /// reservable for future re-use.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorCode {
     E0001, // Type mismatch
     E0002, // Undefined variable

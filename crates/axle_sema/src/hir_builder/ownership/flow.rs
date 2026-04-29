@@ -276,8 +276,16 @@ fn walk_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut State) {
 /// binding, so 8 iterations is enough for any realistic program;
 /// hitting the cap silently widens to the last computed state
 /// (still sound — never UB).
+///
+/// **Diagnostic dedup**: a use-after-free inside the body fires
+/// the same `(code, span)` once per iteration. We snapshot
+/// `errors.len()` before iterating and dedupe the new tail by
+/// `(code, span)` after convergence — keeps the user-facing
+/// output to one diagnostic per real source location regardless
+/// of how many iterations the lattice took to settle.
 fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut State) {
     const MAX_LOOP_ITERS: u32 = 8;
+    let errors_before = t.errors.len();
     for _ in 0..MAX_LOOP_ITERS {
         let prev = state.clone();
         walk_block(t, body, state);
@@ -286,9 +294,29 @@ fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut Sta
         // `MaybeConsumed` (or `Dropped` / etc., per `meet`).
         *state = state.meet(&prev);
         if *state == prev {
-            return;
+            break;
         }
     }
+    dedupe_errors_from(t.errors, errors_before);
+}
+
+/// Dedupe `errors[from..]` by `(code, span)`, preserving the
+/// first occurrence. Used after the loop fixpoint so a diagnostic
+/// emitted on every iteration only reaches the user once.
+fn dedupe_errors_from(errors: &mut Vec<SemanticError>, from: usize) {
+    if from >= errors.len() {
+        return;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut write = from;
+    for read in from..errors.len() {
+        let key = (errors[read].code, errors[read].span);
+        if seen.insert(key) {
+            errors.swap(write, read);
+            write += 1;
+        }
+    }
+    errors.truncate(write);
 }
 
 fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
@@ -602,6 +630,51 @@ mod tests {
         check_function(&HirProgram::new(), &f, &mut errors);
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].code, crate::error::ErrorCode::E0506);
+    }
+
+    /// Audit P5 maintenance M1: `walk_loop_body_fixpoint` runs the
+    /// body up to 8 times. Without dedup, every iteration re-emits
+    /// the same `(code, span)` diagnostic — the user sees 8 copies
+    /// of one E0506. After `dedupe_errors_from`, exactly one
+    /// diagnostic must reach the caller.
+    #[test]
+    fn loop_fixpoint_emits_each_diagnostic_once() {
+        use axle_hir::HirWhileStmt;
+        // while (cond) { free(x); read(x); }
+        // The lattice converges in 2 iterations: iter 1 sets x=Dropped,
+        // iter 2 reads x → E0506. Without dedup, iter 3..8 keep firing.
+        let cond = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let body = HirBlock::new(
+            vec![
+                HirStmt::new(HirStmtKind::Free(local_expr(0)), sp()),
+                HirStmt::new(HirStmtKind::Expression(local_expr(0)), sp()),
+            ],
+            sp(),
+        );
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: cond,
+                body,
+            }),
+            sp(),
+        )];
+        let f = fn_with(stmts, one_local(0));
+        let mut errors = Vec::new();
+        check_function(&HirProgram::new(), &f, &mut errors);
+        let e0506_count = errors
+            .iter()
+            .filter(|e| e.code == crate::error::ErrorCode::E0506)
+            .count();
+        assert_eq!(
+            e0506_count, 1,
+            "fixpoint must emit each (code, span) once; got {} copies of E0506: {:?}",
+            e0506_count, errors,
+        );
     }
 
     #[test]
