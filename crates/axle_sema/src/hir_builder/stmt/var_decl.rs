@@ -73,11 +73,7 @@ pub fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     // limited to the innermost frame. Ported from legacy
     // pass2_resolution (test_duplicate_variable_same_scope).
     if ctx.scope.has_in_top_frame(&decl.name) {
-        ctx.err(SemanticError::new(
-            crate::error::ErrorCode::E0003,
-            format!("Duplicate variable '{}' in the same scope", decl.name),
-            span,
-        ));
+        ctx.err(SemanticError::duplicate_variable_in_scope(&decl.name, span));
     }
     let local = ctx.alloc_local_id();
     ctx.scope.declare(

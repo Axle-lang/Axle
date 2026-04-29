@@ -207,6 +207,48 @@ impl SemanticError {
         )
     }
 
+    /// E0005 — a call site may propagate an exception that is
+    /// neither caught locally nor declared in the enclosing
+    /// function's `throws` clause.
+    pub fn unhandled_exception_from_call(callee: &str, exception: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0005,
+            format!(
+                "Call to `{}` may throw `{}`, which is neither \
+                 caught nor declared in this function's \
+                 `throws` clause.",
+                callee, exception
+            ),
+            span,
+        )
+    }
+
+    /// E0002 — a user identifier starts with the compiler-reserved
+    /// `__` prefix. Allowed inside stdlib sources only.
+    pub fn reserved_internal_identifier(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0002,
+            format!(
+                "Identifier `{}` is reserved for the compiler and \
+                 standard library — names starting with `__` cannot \
+                 be used in user code.",
+                name
+            ),
+            span,
+        )
+    }
+
+    /// E0003 — a `let` / `const` re-declares a name that already
+    /// exists in the same scope frame. Shadowing an outer frame is
+    /// allowed (handled separately).
+    pub fn duplicate_variable_in_scope(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0003,
+            format!("Duplicate variable '{}' in the same scope", name),
+            span,
+        )
+    }
+
     /// Create an undefined-namespace error (E0017).
     pub fn undefined_namespace(ns: &str, span: Span) -> Self {
         Self::new(

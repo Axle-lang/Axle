@@ -17,7 +17,7 @@
 //! need custom logic (`HirStmtKind::TryCatch` for stack push/pop and
 //! `HirExprKind::Call` for coverage checking) are overridden.
 
-use crate::error::{ErrorCode, SemanticError};
+use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
@@ -82,16 +82,12 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                     for thrown in &callee.throws {
                         if let Some(name) = type_name(self.program, thrown) {
                             if !is_covered(&name, self.own, &self.catch_stack) {
-                                self.errors.push(SemanticError::new(
-                                    ErrorCode::E0005,
-                                    format!(
-                                        "Call to `{}` may throw `{}`, which is neither \
-                                         caught nor declared in this function's \
-                                         `throws` clause.",
-                                        callee.name, name
-                                    ),
-                                    expr.span,
-                                ));
+                                self.errors
+                                    .push(SemanticError::unhandled_exception_from_call(
+                                        &callee.name,
+                                        &name,
+                                        expr.span,
+                                    ));
                             }
                         }
                     }
