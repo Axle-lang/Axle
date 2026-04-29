@@ -64,9 +64,7 @@ fn build_alloc<'ctx, 'hir>(
             p
         }
         AllocKind::Stack => {
-            let p = cg
-                .builder
-                .build_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?;
+            let p = cg.build_entry_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?;
             if needs_zero {
                 cg.emit_memset_zero(p, st)?;
             }
