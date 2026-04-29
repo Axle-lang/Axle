@@ -93,180 +93,155 @@ pub fn resolve_type_in(
     ty: &AxleType,
     span: Span,
 ) -> HirType {
-    match ty {
-        AxleType::I8 => HirType::I8,
-        AxleType::I16 => HirType::I16,
-        AxleType::I32 => HirType::I32,
-        AxleType::I64 => HirType::I64,
-        AxleType::F32 => HirType::F32,
-        AxleType::F64 => HirType::F64,
-        AxleType::Boolean => HirType::Bool,
-        AxleType::Char => HirType::Char,
-        AxleType::String => HirType::String,
-        AxleType::Void => HirType::Unit,
+    let mut ctx = ResolveCtx {
+        ids,
+        sigs,
+        errors,
+        is_stdlib_module,
+        span,
+    };
+    ctx.resolve(ty)
+}
 
-        // MVP: every AST pointer becomes an owning heap pointer.
-        // Pass 6 (memory) narrows this to Borrow / HeapShared /
-        // ArenaRef based on escape analysis.
-        AxleType::Pointer(inner) => HirType::HeapOwned(Box::new(resolve_type_in(
-            ids,
-            sigs,
-            errors,
-            is_stdlib_module,
-            inner,
-            span,
-        ))),
+/// Bundle of context flowed through every recursive `resolve_type_in`
+/// call. Avoids the 6-arg signature noise that the previous shape
+/// repeated at every recursion site (≈ 12 occurrences).
+struct ResolveCtx<'a> {
+    ids: &'a IdTable,
+    sigs: &'a SignatureTable,
+    errors: &'a mut Vec<SemanticError>,
+    is_stdlib_module: bool,
+    span: Span,
+}
 
-        AxleType::Array { element_type, size } => {
-            let elem = resolve_type_in(ids, sigs, errors, is_stdlib_module, element_type, span);
-            let size = match size {
-                Some(n) => ArraySize::Static(*n),
-                None => ArraySize::Dynamic,
-            };
-            HirType::Array {
-                elem: Box::new(elem),
-                size,
+impl<'a> ResolveCtx<'a> {
+    fn resolve(&mut self, ty: &AxleType) -> HirType {
+        match ty {
+            AxleType::I8 => HirType::I8,
+            AxleType::I16 => HirType::I16,
+            AxleType::I32 => HirType::I32,
+            AxleType::I64 => HirType::I64,
+            AxleType::F32 => HirType::F32,
+            AxleType::F64 => HirType::F64,
+            AxleType::Boolean => HirType::Bool,
+            AxleType::Char => HirType::Char,
+            AxleType::String => HirType::String,
+            AxleType::Void => HirType::Unit,
+
+            // MVP: every AST pointer becomes an owning heap pointer.
+            // Pass 6 (memory) narrows this to Borrow / HeapShared /
+            // ArenaRef based on escape analysis.
+            AxleType::Pointer(inner) => HirType::HeapOwned(Box::new(self.resolve(inner))),
+
+            AxleType::Array { element_type, size } => self.resolve_array(element_type, *size),
+
+            AxleType::Nullable(inner) => HirType::Nullable(Box::new(self.resolve(inner))),
+            AxleType::Range(inner) => HirType::Range(Box::new(self.resolve(inner))),
+            AxleType::Future(inner) => HirType::Future(Box::new(self.resolve(inner))),
+            AxleType::AsyncFuture(inner) => HirType::AsyncFuture(Box::new(self.resolve(inner))),
+
+            AxleType::Tuple(elems) => {
+                HirType::Tuple(elems.iter().map(|t| self.resolve(t)).collect())
             }
+
+            AxleType::Function {
+                params,
+                return_type,
+                is_async,
+                is_variadic,
+            } => self.resolve_function_type(params, return_type, *is_async, *is_variadic),
+
+            AxleType::Named { name, generic_args } => self.resolve_named(name, generic_args),
+
+            AxleType::Inferred => {
+                self.errors.push(SemanticError::type_mismatch(
+                    "`Inferred` type leaked into HIR construction",
+                    self.span,
+                ));
+                HirType::Error
+            }
+
+            // Parser already reported its issue; keep the tree walkable.
+            AxleType::Error => HirType::Error,
         }
+    }
 
-        AxleType::Nullable(inner) => HirType::Nullable(Box::new(resolve_type_in(
-            ids,
-            sigs,
-            errors,
-            is_stdlib_module,
-            inner,
-            span,
-        ))),
+    /// `T[N]` / `T[]` — element type plus optional static size.
+    fn resolve_array(&mut self, element_type: &AxleType, size: Option<u64>) -> HirType {
+        let elem = self.resolve(element_type);
+        let size = match size {
+            Some(n) => ArraySize::Static(n),
+            None => ArraySize::Dynamic,
+        };
+        HirType::Array {
+            elem: Box::new(elem),
+            size,
+        }
+    }
 
-        AxleType::Tuple(elems) => HirType::Tuple(
-            elems
-                .iter()
-                .map(|t| resolve_type_in(ids, sigs, errors, is_stdlib_module, t, span))
-                .collect(),
-        ),
-
-        AxleType::Range(inner) => HirType::Range(Box::new(resolve_type_in(
-            ids,
-            sigs,
-            errors,
-            is_stdlib_module,
-            inner,
-            span,
-        ))),
-
-        AxleType::Future(inner) => HirType::Future(Box::new(resolve_type_in(
-            ids,
-            sigs,
-            errors,
-            is_stdlib_module,
-            inner,
-            span,
-        ))),
-
-        AxleType::AsyncFuture(inner) => HirType::AsyncFuture(Box::new(resolve_type_in(
-            ids,
-            sigs,
-            errors,
-            is_stdlib_module,
-            inner,
-            span,
-        ))),
-
-        AxleType::Function {
-            params,
-            return_type,
+    /// `fn(T1, T2) -> R` / async / variadic — every component
+    /// recurses through `resolve` so the same span propagates.
+    fn resolve_function_type(
+        &mut self,
+        params: &[AxleType],
+        return_type: &AxleType,
+        is_async: bool,
+        is_variadic: bool,
+    ) -> HirType {
+        HirType::Function(FunctionSig {
+            params: params.iter().map(|t| self.resolve(t)).collect(),
+            return_type: Box::new(self.resolve(return_type)),
             is_async,
             is_variadic,
-        } => HirType::Function(FunctionSig {
-            params: params
-                .iter()
-                .map(|t| resolve_type_in(ids, sigs, errors, is_stdlib_module, t, span))
-                .collect(),
-            return_type: Box::new(resolve_type_in(
-                ids,
-                sigs,
-                errors,
-                is_stdlib_module,
-                return_type,
-                span,
-            )),
-            is_async: *is_async,
-            is_variadic: *is_variadic,
-        }),
+        })
+    }
 
-        // Look up the name in the top-level type table populated by
-        // `build_hir`'s pre-pass. An unknown name emits E0014 and
-        // returns `HirType::Unit` so the rest of the tree stays walkable.
-        //
-        // Classes are reference types in Axle: `let c : Counter`
-        // means "a pointer to a heap Counter", not an inline value.
-        // Emit `HeapOwned(User(id))` for class types so downstream
-        // alloca sizes and load types are pointer-sized throughout.
-        AxleType::Named { name, generic_args } => {
-            // Builtin generic wrappers. `Future<T>` / `AsyncFuture<T>`
-            // aren't user-declared types — surface them as the
-            // corresponding `HirType` variant so the codegen's
-            // thread-based spawn/await lowering (see
-            // `axle_codegen::hir_codegen::concurrency`) sees a real
-            // future type rather than an undefined user name.
-            if let Some(inner) = builtin_generic_wrapper(name, generic_args) {
-                return match name.as_str() {
-                    FUTURE_TYPE_NAME => HirType::Future(Box::new(resolve_type_in(
-                        ids,
-                        sigs,
-                        errors,
-                        is_stdlib_module,
-                        inner,
-                        span,
-                    ))),
-                    ASYNC_FUTURE_TYPE_NAME => HirType::AsyncFuture(Box::new(resolve_type_in(
-                        ids,
-                        sigs,
-                        errors,
-                        is_stdlib_module,
-                        inner,
-                        span,
-                    ))),
-                    _ => unreachable!("builtin_generic_wrapper returned Some for unknown name"),
-                };
-            }
-            match ids.types_by_name.get(name).copied() {
-                Some(id) if sigs.class_type_ids.contains(&id) => {
-                    HirType::HeapOwned(Box::new(HirType::User(id)))
-                }
-                Some(id) => HirType::User(id),
-                None => {
-                    // Stdlib files reference implicit exception types (IOException, …)
-                    // that are not declared as classes in the same file. Suppress E0014
-                    // there; user code always sees the diagnostic.
-                    if !is_stdlib_module {
-                        errors.push(SemanticError::undefined_type(name, span));
-                        // Fallback to `Error` so assignability does
-                        // not silently accept `let x : UnknownType
-                        // = 42;` via the Unit-absorbs-anything rule.
-                        HirType::Error
-                    } else {
-                        // Stdlib sources lean on `Unit` as a
-                        // placeholder for unresolved types
-                        // (IOException & co). Keep that behaviour
-                        // here; `Error` would break the bitcode-
-                        // producing `axle_stdlib` build.
-                        HirType::Unit
-                    }
-                }
-            }
+    /// `Name<G…>` — three sub-cases:
+    ///
+    /// 1. Builtin single-arg wrappers (`Future<T>`, `AsyncFuture<T>`)
+    ///    surfaced as `HirType` variants directly.
+    /// 2. Known user type id — looked up in `IdTable`. Class types
+    ///    auto-wrap in `HeapOwned` because Axle classes are reference
+    ///    types.
+    /// 3. Unknown name — `E0014` with `HirType::Error`, except
+    ///    inside stdlib sources where implicit exception types
+    ///    (IOException, …) fall back to `Unit`.
+    fn resolve_named(&mut self, name: &str, generic_args: &[AxleType]) -> HirType {
+        if let Some(inner) = builtin_generic_wrapper(name, generic_args) {
+            return self.resolve_builtin_generic(name, inner);
         }
+        match self.ids.types_by_name.get(name).copied() {
+            Some(id) if self.sigs.class_type_ids.contains(&id) => {
+                HirType::HeapOwned(Box::new(HirType::User(id)))
+            }
+            Some(id) => HirType::User(id),
+            None => self.resolve_unknown_named(name),
+        }
+    }
 
-        AxleType::Inferred => {
-            errors.push(SemanticError::type_mismatch(
-                "`Inferred` type leaked into HIR construction",
-                span,
-            ));
+    fn resolve_builtin_generic(&mut self, name: &str, inner: &AxleType) -> HirType {
+        let resolved_inner = Box::new(self.resolve(inner));
+        match name {
+            FUTURE_TYPE_NAME => HirType::Future(resolved_inner),
+            ASYNC_FUTURE_TYPE_NAME => HirType::AsyncFuture(resolved_inner),
+            _ => unreachable!("builtin_generic_wrapper returned Some for unknown name"),
+        }
+    }
+
+    /// Stdlib files reference implicit exception types (IOException,
+    /// …) that are not declared as classes in the same file — keep
+    /// the legacy `Unit` fallback so the bitcode-producing
+    /// `axle_stdlib` build doesn't break. User code always gets
+    /// E0014 + `HirType::Error` (so assignability doesn't silently
+    /// accept `let x : UnknownType = 42` via Unit-absorbs-anything).
+    fn resolve_unknown_named(&mut self, name: &str) -> HirType {
+        if !self.is_stdlib_module {
+            self.errors
+                .push(SemanticError::undefined_type(name, self.span));
             HirType::Error
+        } else {
+            HirType::Unit
         }
-
-        // Parser already reported its issue; keep the tree walkable.
-        AxleType::Error => HirType::Error,
     }
 }
 
