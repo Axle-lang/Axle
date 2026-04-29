@@ -590,14 +590,13 @@ impl Default for PrintWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
     #[test]
     fn test_file_write_read() {
         let test_file = File::new("axle_test.txt");
         let content = "Hello, Axle!";
 
-        if let Ok(_) = test_file.write_all(content) {
+        if test_file.write_all(content).is_ok() {
             if let Ok(read_content) = test_file.read_all() {
                 assert_eq!(read_content, content);
             }

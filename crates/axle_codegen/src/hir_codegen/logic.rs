@@ -5,14 +5,14 @@
 //! `rhs` only on the branch that needs it, then phi the two
 //! incoming bools in `merge`.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, LogicOp};
 use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
 
 pub(super) fn logic<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: LogicOp,
     lhs: &HirExpr,
     rhs: &HirExpr,

@@ -9,6 +9,57 @@ consult those when you need the rationale for a past change.
 
 ---
 
+## Audit P5 — performance & outillage
+
+Items derived from `.claude/audit/axle_audit (1).md` + `axle_audit_optim.md`. Each item is a self-contained fix landing in a single commit with tests.
+
+| # | Tâche | Statut |
+|---|---|---|
+| A | CLI `--emit={binary,llvm,bitcode,hir}` + `-O <0..3>` plumbed through `PipelineOptions` → `Compiler::with_opt_level` | ✅ landed |
+| B | LLVM New Pass Manager (`Module::run_passes("default<O…>")`) gated by `OptLevel` | ✅ landed |
+| C | Native CPU + features when `opt >= O1`, `Generic` at `O0` for reproducibility | ✅ landed |
+| D | Skip `emit_memset_zero` when ctor full-initialises every field | ✅ landed |
+| E | `EscapeCollector` callee-aware: ignore `Borrowed` / `Mutable` params when marking escape | ✅ landed |
+| F | Emit `axle_arena_reset()` at every `ret` of a function that uses `ArenaAlloc` | ✅ landed |
+| G | Stack-promote `T[N]` when `size_of(elem) * count <= 512` and `count` is a literal | ✅ landed |
+| H | Loop fixpoint in `ownership/flow.rs` (max 8 iterations safety bound) | ✅ landed |
+| I | `HashMap` index in `stdlib_metadata` → O(1) `find_class_any_module` | ✅ landed |
+| J | Reject unsupported `for-of` iterables in sema (clean diagnostic) instead of codegen `Unsupported` | ✅ already landed (W1.3 — `range_check::check`) |
+| K | Wire `tools/check_layers.sh`, `check_no_dummy_span.sh`, `check_no_debug_format_in_diag.sh` in CI | ✅ landed |
+
+### Excluded with reason
+
+- **§2.4 Constructor → HeapAlloc unification** — escape analysis already filters stack-promotable ctors to `HirExprKind::StackAlloc` *before* codegen sees them, so the `HirCallTarget::Constructor` arm is by-construction the always-escape path. Refactor would be cosmetic.
+- **§4.1 / §4.2 `LowerCtx` phase typing + double source of vérité** — already documented as "Coherence F-03 / P-04 Option B" non-goal below; reopen only with new evidence.
+- **§5.3 `as_ptr_or_spill` cumulative allocas** — audit itself flags impact as negligible.
+- **§3.2 `OwnershipKind` ABI plumbing** — gated on destructor design (multi-day feature work).
+
+---
+
+## Decision log — `spawn` argument shapes (audit W5.7)
+
+`spawn fn(args)` (free function) and `spawn obj.method(args)`
+(method receiver captured in the thunk, audit W5.6) are the
+supported call shapes. `spawn builtin(args)` against an Axle
+builtin like `println` is **intentionally** unsupported and not
+on the roadmap:
+
+- Builtins lower as inlined LLVM IR or direct printf calls — they
+  have no `HirCallTarget::Function` id to capture in the thunk
+  struct that the worker thread invokes.
+- Wrapping each builtin in a synthetic free function just to make
+  it spawnable would multiply the runtime surface for zero
+  ergonomic gain — every realistic concurrent use of `println`
+  goes through a logger or is wrapped by user code anyway.
+- Diagnostic: the codegen surfaces `spawn builtin(...)` as
+  `Unsupported(...)` with a hint pointing at the free-function
+  form.
+
+Re-open only if an external crate-design pressure surfaces a
+concrete sample that needs it.
+
+---
+
 ## Priority 1 — Real TryCatch with LLVM landing pads (H.6 full)
 
 The current MVP (`hir_codegen::exceptions::try_catch_stmt`) drops

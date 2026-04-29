@@ -60,6 +60,7 @@ impl ScopeEnv {
 
     /// Enter a new inner scope. Must be paired with a [`Self::pop`].
     pub fn push(&mut self) {
+        self.assert_invariant();
         self.frames.push(HashMap::new());
     }
 
@@ -73,6 +74,7 @@ impl ScopeEnv {
     /// changing observable behaviour. The real cleanup is done by
     /// [`reset`](Self::reset) between function bodies.
     pub fn pop(&mut self) {
+        self.assert_invariant();
         if self.frames.len() > 1 {
             self.frames.pop();
         }
@@ -81,6 +83,7 @@ impl ScopeEnv {
     /// Install `name -> sym` in the innermost frame. Shadows any
     /// outer binding with the same name.
     pub fn declare(&mut self, name: String, sym: Symbol) {
+        self.assert_invariant();
         match &sym.kind {
             SymbolKind::Local(id) => {
                 self.local_types.insert(id.0, sym.ty.clone());
@@ -94,6 +97,20 @@ impl ScopeEnv {
             .last_mut()
             .expect("ScopeEnv must always have at least one frame");
         top.insert(name, sym);
+    }
+
+    /// Audit L.1 (P-SEMA-15): the frame stack must always carry at
+    /// least one element (the root function frame). `pop` already
+    /// guards against draining below the root, but a future caller
+    /// that mem::swap-d or `take()`-d the inner Vec would silently
+    /// violate the invariant. The debug-assert surfaces such drift
+    /// at the next `push` / `pop` / `declare` in dev / test builds.
+    fn assert_invariant(&self) {
+        debug_assert!(
+            !self.frames.is_empty(),
+            "ScopeEnv invariant violated: frame stack is empty \
+             (audit L.1 / P-SEMA-15)"
+        );
     }
 
     /// `true` if the innermost frame already has `name`. Used by the
@@ -186,6 +203,24 @@ mod tests {
         env.pop();
         env.declare("x".into(), local(0, HirType::I32));
         assert!(env.lookup("x").is_some());
+    }
+
+    /// Audit L.1: a fresh `ScopeEnv` and one fully reset are both
+    /// invariant-clean, so `assert_invariant` does not trip on the
+    /// canonical lifecycle (new → declare → push → pop → reset).
+    #[test]
+    fn invariant_holds_through_normal_lifecycle() {
+        let mut env = ScopeEnv::new();
+        env.declare("x".into(), local(0, HirType::I32));
+        env.push();
+        env.declare("y".into(), local(1, HirType::Bool));
+        env.pop();
+        env.reset();
+        // The mere fact that none of the calls panicked under
+        // `cfg(debug_assertions)` proves the invariant held. Keep
+        // a final operation so the env value is visibly used.
+        env.declare("z".into(), local(2, HirType::I32));
+        assert!(env.lookup("z").is_some());
     }
 
     #[test]

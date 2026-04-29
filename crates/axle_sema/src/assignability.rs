@@ -26,7 +26,7 @@ pub const MAX_INHERITANCE_DEPTH: usize = 64;
 /// case. Bails after [`MAX_INHERITANCE_DEPTH`] on a cyclic chain.
 ///
 /// Free-function form so both
-/// [`SemaCtx::is_subclass_or_same`](crate::hir_builder::ctx::SemaCtx::is_subclass_or_same)
+/// [`LowerCtx::is_subclass_or_same`](crate::hir_builder::ctx::LowerCtx::is_subclass_or_same)
 /// and the late `ReturnTypeChecker` (which holds only a
 /// `&[(TypeId, HirTypeDef)]`) share one implementation.
 pub fn walk_class_base(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) -> bool {
@@ -35,7 +35,10 @@ pub fn walk_class_base(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId)
     }
     let mut cur = sub;
     for _ in 0..MAX_INHERITANCE_DEPTH {
-        let Some((_, def)) = types.iter().find(|(id, _)| *id == cur) else {
+        // Audit perf-pass: TypeId is the index into `types`, so a
+        // direct `[i].1` is O(1) — no need for the linear `find`
+        // that would cost O(N × D) on a chain of depth D.
+        let Some(def) = types.get(cur.0 as usize).map(|(_, d)| d) else {
             return false;
         };
         match def {
@@ -101,7 +104,7 @@ pub enum AssignContext {
 ///
 /// This variant accepts *any* `User(a) ↔ User(b)` pair because it
 /// has no access to the class hierarchy. Prefer
-/// [`SemaCtx::is_assignable_in`](crate::hir_builder::ctx::SemaCtx::is_assignable_in)
+/// [`LowerCtx::is_assignable_in`](crate::hir_builder::ctx::LowerCtx::is_assignable_in)
 /// when you have a sema context on hand — it walks the `base` chain
 /// via [`is_assignable_with_class_base`] and enforces real subclass
 /// assignability.

@@ -1,6 +1,7 @@
 //! Integration tests for statement parsing.
 
 #[cfg(test)]
+#[allow(clippy::module_inception)]
 mod tests {
     #[test]
     fn test_parse_if_statement() {

@@ -373,12 +373,12 @@ fn build_stdlib_metadata(
         internal_functions.insert(role, QualifiedName::new(module.clone(), name.clone()));
     }
 
-    StdlibMetadata {
-        schema_version: CURRENT_SCHEMA_VERSION,
-        modules,
-        prelude,
-        internal_functions,
-    }
+    let mut m = StdlibMetadata::empty();
+    m.schema_version = CURRENT_SCHEMA_VERSION;
+    m.modules = modules;
+    m.prelude = prelude;
+    m.internal_functions = internal_functions;
+    m
 }
 
 /// Lower a compile-time `HirType` into the shallow serializable

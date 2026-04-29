@@ -13,13 +13,13 @@
 //!      to an opaque LLVM pointer, so the fixup is trivially
 //!      sound.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use axle_hir::{HirProgram, HirTypeDef};
 use inkwell::types::BasicType;
 
 pub(super) fn declare_all<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     hir: &HirProgram,
 ) -> Result<(), CodegenError> {
     // Phase 1 — create opaque named structs for every type id.

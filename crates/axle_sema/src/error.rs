@@ -6,7 +6,7 @@ use std::fmt;
 /// Retired codes (E0007, E0010-E0012) were only produced by
 /// constructor helpers that no pass actually called; they are
 /// reservable for future re-use.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorCode {
     E0001, // Type mismatch
     E0002, // Undefined variable
@@ -667,22 +667,62 @@ impl SemanticError {
         )
     }
 
-    /// `a..b` / `a..=b` only has a runtime lowering as the iterable
-    /// of a `for … of` / `for … in` loop. Standalone uses
-    /// (`let r = 0..10;`) are rejected here so the user sees a
-    /// proper sema diagnostic with a span instead of a spanless
-    /// `CodegenError::Unsupported` further down.
-    pub fn range_outside_for_of(span: Span) -> Self {
+    /// Integer literal value doesn't fit the declared sized
+    /// integer type (e.g. `let x : i8 = 1000;`). Sema rejects so
+    /// the user sees a span'd diagnostic instead of a silent
+    /// codegen-time truncation. Audit P.4 / P-CG-12.
+    pub fn int_literal_out_of_range(
+        value: i64,
+        ty: &axle_hir::HirType,
+        range: (i64, i64),
+        span: Span,
+    ) -> Self {
+        // Render the primitive int type by name; sized ints have
+        // no field that would need recursion, so a small match
+        // suffices and keeps the message free of `{:?}` debug
+        // output (audit guard-script).
+        let ty_name = match ty {
+            axle_hir::HirType::I8 => "i8",
+            axle_hir::HirType::I16 => "i16",
+            axle_hir::HirType::I32 => "i32",
+            axle_hir::HirType::I64 => "i64",
+            _ => "<sized int>",
+        };
         Self::with_hint(
             ErrorCode::E0001,
-            "Range expression (`a..b` / `a..=b`) is only valid as the iterable \
-             of a `for … of` / `for … in` loop",
+            format!(
+                "Integer literal `{}` is out of range for `{}` (valid: {}..={})",
+                value, ty_name, range.0, range.1
+            ),
             span,
-            "Use the range directly: `for (x of 1..10) { … }`. Standalone \
-             range values (`let r = 0..10;`) require a `Range<T>` stdlib \
-             type that hasn't shipped yet.",
+            "Use a wider integer type or pick a value within range.",
         )
     }
+
+    /// `for x of <expr>` where `<expr>` is not a `Range<T>` —
+    /// iterator-protocol lowering over arbitrary iterables hasn't
+    /// shipped yet (Wave 5 of the audit). Until then, only
+    /// `for x of (lo..hi)` is supported. Surfaced at sema time so
+    /// the error carries the iterable's span instead of being
+    /// classified by codegen as a spanless `Unsupported`.
+    pub fn for_of_non_range_iterable(found: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            format!(
+                "`for … of <expr>` requires a `Range<T>` iterable, got `{}`",
+                found
+            ),
+            span,
+            "Iterator-protocol lowering over arbitrary iterables \
+             (collections, strings, …) is pending. For now, use a \
+             range: `for (x of 0..items.len()) { … }`.",
+        )
+    }
+
+    // `range_outside_for_of` factory was retired by audit W5.2/W5.3 —
+    // bare ranges now lower to a struct value via
+    // `axle_codegen::hir_codegen::pending::range_binary`, so the
+    // standalone-range rejection no longer fires.
 
     /// `is / !is can only test against a class or struct type, got …`
     pub fn is_op_non_user_type(found: &str, span: Span) -> Self {

@@ -25,7 +25,12 @@ package:deb:
     # so the `[package.metadata.deb] assets` paths resolve.
     - mkdir -p target/x86_64-unknown-linux-gnu/release
     - cp artifacts/linux-x64/*  target/x86_64-unknown-linux-gnu/release/
-    - cargo deb -p axle_cli --target x86_64-unknown-linux-gnu --no-build --no-strip
+    # Force the .deb version to track the git tag (Cargo.toml only
+    # bumps on actual release prep, not on every CI test). No
+    # `-1` suffix: we ship a native package, the upstream and the
+    # packaging are versioned together.
+    - VERSION_NO_V="${CI_COMMIT_TAG#v}"
+    - cargo deb -p axle_cli --target x86_64-unknown-linux-gnu --no-build --no-strip --deb-version "${VERSION_NO_V}"
     - mkdir -p artifacts/deb
     - mv target/x86_64-unknown-linux-gnu/debian/*.deb artifacts/deb/
     # Sign with the project GPG key (Settings → CI/CD → Variables,
@@ -34,7 +39,114 @@ package:deb:
     # `debsigs` replaces the legacy `dpkg-sig` (removed from Debian 12);
     # both embed a detached PGP signature inside the .deb's `ar` archive
     # under the `_gpgorigin` member.
-    - echo "$GPG_PRIVATE_KEY_B64" | base64 -d | gpg --import --batch --yes
+    #
+    # The GPG key variable is accepted in three shapes:
+    #   (a) File-type CI variable — $GPG_PRIVATE_KEY_B64 is a path on disk.
+    #   (b) Armored text — value starts with "-----BEGIN PGP …".
+    #   (c) base64-encoded armored key — typically `gpg --export-secret-keys
+    #       --armor $KEYID | base64 -w0`. Whitespace inside the value is
+    #       tolerated (GitLab UI sometimes injects newlines).
+    #
+    # GitLab masking is fundamentally incompatible with armored multi-line
+    # input, so the masked + Variable-type combo is rejected upstream. For
+    # repeated debugging we capture stderr from each step into a tempfile
+    # and print it on failure — silent `2>/dev/null` chains hide the real
+    # cause and force CI re-runs.
+    - |
+        set -eu
+        tmp=$(mktemp -d)
+        trap 'rm -rf "$tmp"' EXIT
+        key_size=$(printf '%s' "$GPG_PRIVATE_KEY_B64" | wc -c)
+        echo "GPG var size: $key_size chars"
+        echo "GPG_KEY_ID set: $([ -n "${GPG_KEY_ID:-}" ] && echo yes || echo no)"
+
+        # ---- (a) File-type variable: value is a readable filesystem path.
+        if [ -f "$GPG_PRIVATE_KEY_B64" ]; then
+            echo "GPG var detected as file-type variable; importing from disk."
+            cp "$GPG_PRIVATE_KEY_B64" "$tmp/key.in"
+        else
+            printf '%s' "$GPG_PRIVATE_KEY_B64" > "$tmp/key.raw"
+        fi
+
+        # ---- Decide armored vs base64 by sniffing the first non-space chars.
+        if [ ! -f "$tmp/key.in" ]; then
+            head_chars=$(tr -d ' \r\n\t' < "$tmp/key.raw" | head -c 5 || true)
+            if [ "$head_chars" = "-----" ]; then
+                echo "GPG var detected as armored text (no base64 layer)."
+                cp "$tmp/key.raw" "$tmp/key.in"
+            else
+                echo "GPG var detected as base64; decoding."
+                # Strip every kind of whitespace GitLab may have injected,
+                # including non-breaking spaces, then decode. `base64 -d`
+                # ignores trailing newlines but rejects mid-stream junk.
+                tr -d ' \r\n\t' < "$tmp/key.raw" > "$tmp/key.b64"
+                if ! base64 -d < "$tmp/key.b64" > "$tmp/key.in" 2> "$tmp/b64.err"; then
+                    echo "ERROR: base64 decode failed." >&2
+                    echo "--- base64 stderr ---" >&2
+                    cat "$tmp/b64.err" >&2
+                    echo "--- first 24 chars of stripped value (sha256 only) ---" >&2
+                    head -c 24 "$tmp/key.b64" | sha256sum >&2
+                    echo "--- last 24 chars of stripped value (sha256 only) ---" >&2
+                    tail -c 24 "$tmp/key.b64" | sha256sum >&2
+                    echo "--- stripped length ---" >&2
+                    wc -c < "$tmp/key.b64" >&2
+                    cat <<'HINT' >&2
+
+        Hint: the variable is supposed to be the output of:
+            gpg --export-secret-keys --armor "$KEYID" | base64 -w0
+        Re-paste it (Settings → CI/CD → Variables) with Mask = OFF and
+        Protected = ON. If GitLab's UI keeps mangling it, switch the
+        variable Type to "File" and paste the *armored* key (multi-line,
+        starting with -----BEGIN PGP PRIVATE KEY BLOCK-----).
+        HINT
+                    exit 1
+                fi
+            fi
+        fi
+
+        # ---- gpg --import (capture stderr so failures are not silent).
+        if ! gpg --import --batch --yes "$tmp/key.in" 2> "$tmp/gpg.err"; then
+            # Double-wrap recovery: a real armored body starts with binary
+            # PGP packets that base64 to chars like `lQ`, `mQ`, `mD`, etc.
+            # If we instead see `LS0t…` (= base64 of `----`), the user has
+            # wrapped a base64-encoded armored key inside another armor
+            # block. Strip the outer wrapper and decode the inside.
+            if grep -q 'invalid armor header' "$tmp/gpg.err" \
+               && sed -n '2p' "$tmp/key.in" | grep -qE '^LS0t'; then
+                echo "Double-wrapped key detected (armor around base64). Recovering." >&2
+                # Take everything strictly between BEGIN/END lines and treat
+                # it as base64. Whitespace inside the body is stripped.
+                sed -n '/-----BEGIN PGP PRIVATE KEY BLOCK-----/,/-----END PGP PRIVATE KEY BLOCK-----/p' \
+                    "$tmp/key.in" \
+                  | sed '1d;$d' \
+                  | tr -d ' \r\n\t' \
+                  | base64 -d > "$tmp/key.unwrapped" 2> "$tmp/b64.err" || {
+                    echo "ERROR: inner base64 decode failed." >&2
+                    cat "$tmp/b64.err" >&2
+                    exit 1
+                }
+                if ! gpg --import --batch --yes "$tmp/key.unwrapped" 2> "$tmp/gpg.err"; then
+                    echo "ERROR: gpg --import failed on unwrapped payload." >&2
+                    cat "$tmp/gpg.err" >&2
+                    exit 1
+                fi
+                echo "Recovered. Re-paste the variable as either:" >&2
+                echo "  • the armored key directly (multi-line, File-type variable), OR" >&2
+                echo "  • single-line base64: gpg --export-secret-keys --armor \"\$KEYID\" | base64 -w0" >&2
+            else
+                echo "ERROR: gpg --import failed." >&2
+                echo "--- gpg stderr ---" >&2
+                cat "$tmp/gpg.err" >&2
+                echo "--- decoded key size ---" >&2
+                wc -c < "$tmp/key.in" >&2
+                echo "--- decoded key first line ---" >&2
+                head -n 1 "$tmp/key.in" >&2
+                exit 1
+            fi
+        fi
+        echo "--- gpg stderr (informational) ---"
+        cat "$tmp/gpg.err"
+        gpg --list-secret-keys
     - debsigs --sign=origin -k "$GPG_KEY_ID" artifacts/deb/*.deb
     # Smoke-check: the signature member must exist in the .ar archive.
     - for d in artifacts/deb/*.deb; do ar t "$d" | grep -q '^_gpgorigin$' || { echo "missing _gpgorigin in $d"; exit 1; }; done

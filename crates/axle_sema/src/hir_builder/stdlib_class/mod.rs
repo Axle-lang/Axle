@@ -89,9 +89,10 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, class_name: &str, span: Span) -> Op
     // make `resolve_type` wrap the type in `HeapOwned(User(id))`
     // and emit a pointer ABI that collides with the `_new(args) ->
     // i32` / `_method(handle, args)` native surface. The
-    // `stdlib_handle_classes` set is the LLVM-level marker that
-    // drives `hir_codegen::types` to lower `User(id)` as `i32`.
-    ctx.naming.sigs.stdlib_handle_classes.insert(type_id);
+    // `stdlib_handle_classes` set on `HirProgram` is the LLVM-level
+    // marker that drives `hir_codegen::types` to lower `User(id)`
+    // as `i32`. Single source of truth — audit Wave 2.8 retired
+    // the duplicate copy that lived on `SignatureTable`.
     ctx.program.stdlib_handle_classes.insert(type_id);
     ctx.naming.sigs.field_layouts.insert(type_id, layout);
 
@@ -214,7 +215,6 @@ fn register_synthetic_ctor(
     };
     let fid = ctx.program.push_function(hf);
     ctx.naming.ids.functions_by_name.insert(ffi_symbol, fid);
-    ctx.naming.sigs.fn_return_types.insert(fid, return_type);
     ctx.reset_function_ids();
 
     // Wire into the class's method table under the "new" key.
@@ -384,7 +384,6 @@ fn synthesise_native_fn(
         .ids
         .functions_by_name
         .insert(ffi_symbol.clone(), fid);
-    ctx.naming.sigs.fn_return_types.insert(fid, return_type);
     // Reset the param id counter so subsequent real function
     // conversions start at ParamId(0). `alloc_param_id` was only
     // called for the synthesised method above.

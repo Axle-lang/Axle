@@ -13,7 +13,7 @@ pub(crate) mod runtime;
 pub mod target;
 
 pub use binary::{ir_to_binary, module_to_binary};
-pub use compiler::Compiler;
+pub use compiler::{Compiler, OptLevel};
 pub use error::CodegenError;
 pub use target::{Arch, Platform, TargetSpec};
 
@@ -21,45 +21,49 @@ pub use target::{Arch, Platform, TargetSpec};
 mod tests {
     use super::*;
 
-    /// `compile_hir_to_ir` consumes an analyzed TypedProgram through
-    /// the HIR codegen path and produces valid IR.
+    /// `compile_hir_to_ir` consumes an `HirProgram` through the
+    /// codegen path and produces valid IR.
+    ///
+    /// Audit W6.2: synthesises HIR directly so axle_codegen does not
+    /// need to dev-depend on axle_ast / axle_parser / axle_sema.
+    /// End-to-end coverage (AST → sema → codegen) lives in
+    /// `crates/axle_cli/tests/integration.rs::compile_pass_*`.
     #[test]
     fn compile_hir_to_ir_roundtrips_for_minimal_program() {
-        use axle_ast::declaration::{Declaration, DeclarationKind, FunctionDecl};
-        use axle_ast::expression::{Expression, ExpressionKind};
-        use axle_ast::statement::{Block, Statement, StatementKind};
-        use axle_ast::types::AxleType;
-        use axle_common::NodeId;
         use axle_diagnostics::Span;
+        use axle_hir::{
+            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
+            HirStmt, HirStmtKind, HirType,
+        };
 
-        let sp = || Span::new(0, 1);
-        let body = Block::new(
-            vec![Statement::new(
-                StatementKind::Return(Some(Expression::new(
-                    ExpressionKind::IntLiteral(0),
-                    sp(),
-                    NodeId::new(0),
-                ))),
-                sp(),
-                NodeId::new(0),
-            )],
-            sp(),
-        );
-        let func = FunctionDecl {
+        let sp = Span::dummy();
+        let main = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
             name: "main".into(),
             params: vec![],
-            return_type: AxleType::I32,
-            body,
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(HirExpr::new(
+                        HirNodeId::new(0),
+                        sp,
+                        HirType::I32,
+                        HirExprKind::IntLiteral(0),
+                    ))),
+                    sp,
+                )],
+                sp,
+            ),
             throws: vec![],
-            is_synchronized: false,
             is_async: false,
             is_native: false,
-            generic_params: vec![],
+            locals: vec![],
+            span: sp,
         };
-        let decl = Declaration::new(DeclarationKind::Function(func), sp(), NodeId::new(0));
-        let program = axle_ast::Program::new(vec![decl], sp());
+        let mut hir = HirProgram::new();
+        hir.push_function(main);
 
-        let hir = axle_sema::analyze(&program).expect("sema must succeed");
         let ir = Compiler::new("hir_smoke")
             .compile_hir_to_ir_str(&hir)
             .expect("hir_codegen must produce IR");
@@ -172,6 +176,83 @@ mod tests {
             .merge_bitcodes(&[])
             .expect("empty merge must succeed");
         assert_eq!(&empty[..4], &[0x42, 0x43, 0xC0, 0xDE]);
+    }
+
+    /// `Compiler::with_opt_level(O2)` runs the LLVM mid-end pass
+    /// pipeline. Smoke test: a function that loads its parameter
+    /// through the per-arg alloca that codegen emits at O0 should
+    /// have that alloca promoted to a register at O2 (mem2reg /
+    /// instcombine).
+    ///
+    /// Audit P5 Tâche B — guards the New Pass Manager invocation
+    /// path (`Module::run_passes("default<O2>", …)`).
+    #[test]
+    fn with_opt_level_o2_strips_redundant_alloca() {
+        use axle_common::OwnershipKind;
+        use axle_diagnostics::Span;
+        use axle_hir::{
+            FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter,
+            HirProgram, HirStmt, HirStmtKind, HirType, ParamId,
+        };
+
+        let sp = Span::dummy();
+        let echo = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "echo".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "x".into(),
+                ty: HirType::I32,
+                ownership: OwnershipKind::Borrowed,
+                span: sp,
+            }],
+            return_type: HirType::I32,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(HirExpr::new(
+                        HirNodeId::new(0),
+                        sp,
+                        HirType::I32,
+                        HirExprKind::Param(ParamId::new(0)),
+                    ))),
+                    sp,
+                )],
+                sp,
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: sp,
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(echo);
+
+        let unopt = Compiler::new("opt_smoke")
+            .with_opt_level(OptLevel::O0)
+            .compile_hir_to_ir_str(&hir)
+            .expect("O0 IR must emit");
+        let opt = Compiler::new("opt_smoke")
+            .with_opt_level(OptLevel::O2)
+            .compile_hir_to_ir_str(&hir)
+            .expect("O2 IR must emit");
+
+        // Sanity: the unoptimised path still contains the alloca/
+        // store/load triple (regression guard against accidental
+        // O2 leak into the O0 baseline).
+        assert!(
+            unopt.contains("alloca") && unopt.contains("store"),
+            "O0 IR should still carry the per-arg alloca; got:\n{}",
+            unopt
+        );
+        // The mem2reg pass — first transform of `default<O2>` —
+        // must promote the alloca away.
+        assert!(
+            !opt.contains("alloca"),
+            "O2 IR must not contain alloca for echo(x); got:\n{}",
+            opt
+        );
     }
 
     /// `Compiler::with_target(…)` must stamp the chosen triple onto

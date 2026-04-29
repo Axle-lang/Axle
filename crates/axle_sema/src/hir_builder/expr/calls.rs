@@ -8,8 +8,7 @@
 //! follow-up session will replace the placeholders with true lookups
 //! once the tables exist on `HirProgram`.
 
-use super::super::builtins;
-use super::super::ctx::LowerCtx;
+use super::super::ctx::{CallableResolution, LowerCtx};
 use super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -34,26 +33,22 @@ pub fn function_call(
     //      without generating corrupted call targets.
     let target = match &callee.kind {
         ExpressionKind::Identifier(name) => {
-            if let Some(id) = builtins::lookup(name) {
-                HirCallTarget::Builtin(id)
-            } else if let Some(id) = ctx.naming.ids.functions_by_name.get(name).copied() {
-                HirCallTarget::Function(id)
-            } else if let Some(orig) = ctx.naming.ids.imports_by_name.get(name).cloned() {
-                // `import { println as log }` → calling `log` resolves
-                // to the original `println` builtin. A non-stdlib
-                // import stays opaque — surfaces as
-                // `HirCallTarget::Import` with a placeholder id.
-                if let Some(id) = builtins::lookup(&orig) {
-                    HirCallTarget::Builtin(id)
-                } else if let Some(id) = ctx.naming.ids.functions_by_name.get(&orig).copied() {
-                    HirCallTarget::Function(id)
-                } else {
+            // Audit D-06: 4-arm cascade (builtin → user fn →
+            // import alias → unknown) consolidated into
+            // `LowerCtx::resolve_callable`. Single source of truth
+            // — adding a fifth resolution path (e.g. lambdas)
+            // touches one site instead of every caller.
+            match ctx.resolve_callable(name) {
+                CallableResolution::Builtin(id) => HirCallTarget::Builtin(id),
+                CallableResolution::Function(id) => HirCallTarget::Function(id),
+                CallableResolution::OpaqueImport => {
                     HirCallTarget::Import(axle_hir::ImportId::new(0))
                 }
-            } else {
-                ctx.err(SemanticError::undefined_variable(name, callee.span));
-                ctx.walk_args_for_errors(args);
-                return ctx.make_error(span, HirType::Unit);
+                CallableResolution::Unknown => {
+                    ctx.err(SemanticError::undefined_variable(name, callee.span));
+                    ctx.walk_args_for_errors(args);
+                    return ctx.make_error(span, HirType::Unit);
+                }
             }
         }
         _ => {
@@ -189,23 +184,22 @@ fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> HirType {
     }
 }
 
-/// Look up a function's declared return type by [`FunctionId`]. Checks
-/// the pre-registered signature table first (populated by
-/// `preregister_signatures`), then falls back to the live
-/// `program.functions` entry. Falls back to `Unit` when both miss —
-/// the caller is expected to have already diagnosed the situation.
+/// Look up a function's declared return type by [`FunctionId`].
+///
+/// `program.functions[fid].return_type` is the single source of
+/// truth: pre-pass 1 (`preregister_ids`) pushes a placeholder
+/// `HirFunction`; pre-pass 2 (`preregister_signatures`) overwrites
+/// the slot's `return_type` with the resolved type. Audit Wave 2.7
+/// retired the duplicate `SignatureTable::fn_return_types` cache
+/// that mirrored the slot's value.
+///
+/// Falls back to `Unit` when the slot is missing — the caller is
+/// expected to have already diagnosed the situation.
 fn fn_return_type(ctx: &LowerCtx, id: FunctionId) -> HirType {
-    ctx.naming
-        .sigs
-        .fn_return_types
-        .get(&id)
-        .cloned()
-        .or_else(|| {
-            ctx.program
-                .functions
-                .get(id.0 as usize)
-                .map(|f| f.return_type.clone())
-        })
+    ctx.program
+        .functions
+        .get(id.0 as usize)
+        .map(|f| f.return_type.clone())
         .unwrap_or(HirType::Unit)
 }
 
@@ -286,14 +280,15 @@ fn resolve_method(
         return Some((class, entry.method, entry.function));
     }
     // No local entry — recurse into the base class if any.
-    let base = ctx.program.types.iter().find_map(|(id, def)| {
-        if *id == class {
-            if let axle_hir::HirTypeDef::Class { base, .. } = def {
-                return *base;
-            }
-        }
-        None
-    })?;
+    //
+    // Audit P-SEMA-11: previously used `ctx.program.types.iter().find_map`
+    // which is O(N) per hop; on a chain of depth D and N total
+    // types, repeated lookups cost O(N × D). `HirProgram::type_def`
+    // does a direct `types[id.0 as usize].1` so each hop is O(1).
+    let base = match ctx.program.type_def(class) {
+        axle_hir::HirTypeDef::Class { base, .. } => *base,
+        _ => None,
+    }?;
     resolve_method(ctx, base, method)
 }
 

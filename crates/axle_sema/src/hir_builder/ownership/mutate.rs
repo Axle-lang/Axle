@@ -5,7 +5,6 @@
 //! parameter whose id never appears as such surfaces as E0281.
 
 use crate::error::SemanticError;
-use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue};
 use std::collections::HashSet;
@@ -13,11 +12,7 @@ use std::collections::HashSet;
 /// Walk one function body and emit E0281 for every `mut<T>`
 /// parameter whose binding is never on the LHS of a write.
 pub fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
-    let muts: Vec<_> = f
-        .params
-        .iter()
-        .filter(|p| p.ownership == OwnershipKind::Mutable)
-        .collect();
+    let muts: Vec<_> = f.mut_params().collect();
     if muts.is_empty() {
         return;
     }

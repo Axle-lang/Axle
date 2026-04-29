@@ -629,6 +629,48 @@ pub fn resolve_symbol(axle_name: &str) -> Option<&'static str> {
         .map(|def| def.llvm_symbol)
 }
 
+/// Library naming — stem names + env-var overrides for the
+/// precompiled Axle staticlibs (`libaxle_stdlib.a` /
+/// `libaxle_runtime.a` on Unix, `axle_stdlib.lib` /
+/// `axle_runtime.lib` on Windows). Centralised here so codegen,
+/// build scripts, and tests share one source of truth instead of
+/// each carrying their own `"axle_stdlib"` literal.
+///
+/// Audit Wave 4.2 / 4.3 introduced this module to retire the
+/// inline string duplication called out as P-CG-STR-LIB.
+pub mod libraries {
+    /// Stem name (no `lib` prefix, no extension) for the Axle
+    /// stdlib staticlib. Combined with target-specific suffixes
+    /// (`libaxle_stdlib.a` on Unix, `axle_stdlib.lib` on Windows)
+    /// at link time.
+    pub const STDLIB_STEM: &str = "axle_stdlib";
+
+    /// Stem name for the Axle runtime staticlib (arena, refcount,
+    /// mutex, exception, FFI surface — see `crates/axle_runtime`).
+    pub const RUNTIME_STEM: &str = "axle_runtime";
+
+    /// Env-var override pointing at a full path to a custom
+    /// `libaxle_stdlib.a` / `axle_stdlib.lib`. Read by
+    /// `axle_codegen::binary::lib_lookup` ahead of the relocatable
+    /// search so a developer can swap in a locally-built copy.
+    pub const STDLIB_PATH_ENV: &str = "AXLE_STDLIB";
+
+    /// Env-var override for the runtime staticlib. Same role as
+    /// [`STDLIB_PATH_ENV`].
+    pub const RUNTIME_PATH_ENV: &str = "AXLE_RUNTIME";
+
+    /// Env-var override for the directory holding both staticlibs.
+    /// Used as a fallback when [`STDLIB_PATH_ENV`] /
+    /// [`RUNTIME_PATH_ENV`] aren't set; the resolver appends the
+    /// platform-specific filename.
+    pub const LIB_DIR_ENV: &str = "AXLE_LIB_DIR";
+
+    /// Sub-directory under `<temp_dir>` for scratch object files
+    /// and linker-stage helpers. PID-suffixed by the caller so
+    /// concurrent `axle` invocations don't fight.
+    pub const BUILD_SCRATCH_BASE: &str = "axle_build";
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

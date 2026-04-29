@@ -101,7 +101,7 @@ pub fn class_def(ctx: &mut LowerCtx, id: TypeId, decl: &ClassDecl, span: Span) -
             ClassMember::Constructor(_) => {
                 let key = axle_hir::naming::ctor_of(&decl.name);
                 let Some(fn_id) = ctx.naming.ids.functions_by_name.get(&key).copied() else {
-                    ctx.err(crate::error::SemanticError::pre_pass_missing(
+                    ctx.err(SemanticError::pre_pass_missing(
                         &format!("constructor `{}`", key),
                         span,
                     ));
@@ -118,9 +118,9 @@ pub fn class_def(ctx: &mut LowerCtx, id: TypeId, decl: &ClassDecl, span: Span) -
                 );
             }
             ClassMember::Destructor(_) => {
-                let key = axle_hir::naming::dtor_of(&decl.name);
+                let key = naming::dtor_of(&decl.name);
                 let Some(fn_id) = ctx.naming.ids.functions_by_name.get(&key).copied() else {
-                    ctx.err(crate::error::SemanticError::pre_pass_missing(
+                    ctx.err(SemanticError::pre_pass_missing(
                         &format!("destructor `{}`", key),
                         span,
                     ));
@@ -129,7 +129,7 @@ pub fn class_def(ctx: &mut LowerCtx, id: TypeId, decl: &ClassDecl, span: Span) -
                 let meth_id = MethodId::new(method_ids.len() as u32);
                 method_ids.push(fn_id);
                 method_table.insert(
-                    axle_hir::naming::DTOR_NAME.to_string(),
+                    naming::DTOR_NAME.to_string(),
                     MethodEntry {
                         method: meth_id,
                         function: fn_id,
@@ -182,7 +182,7 @@ pub fn interface_def(ctx: &mut LowerCtx, decl: &InterfaceDecl, _span: Span) -> H
                     id: ctx.alloc_param_id(),
                     name: p.name.clone(),
                     ty: resolve_type(ctx, &p.param_type, p.span),
-                    ownership: p.ownership.clone(),
+                    ownership: p.ownership,
                     span: p.span,
                 })
                 .collect();

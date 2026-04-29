@@ -47,7 +47,7 @@ pub const STDLIB_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stdl
 
 /// `bincode`-serialized [`axle_hir::stdlib_metadata::StdlibMetadata`]
 /// describing every stdlib module. Sema consumes this via
-/// `SemaCtx::with_stdlib_metadata` to populate the prelude, resolve
+/// `LowerCtx::with_stdlib_metadata` to populate the prelude, resolve
 /// compiler-lowered intrinsics, and enforce visibility rules.
 pub const STDLIB_METADATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stdlib_meta.bin"));
 

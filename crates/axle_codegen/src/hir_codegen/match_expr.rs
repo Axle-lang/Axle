@@ -4,14 +4,14 @@
 //! `CodegenError::Unsupported` so uncovered patterns never silently
 //! compile as "never match".
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirPattern, HirType};
 use inkwell::values::{BasicValueEnum, IntValue};
 
 pub(super) fn match_expr<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     scrutinee: &HirExpr,
     arms: &[axle_hir::HirMatchArm],
     result_ty: &HirType,
@@ -47,8 +47,8 @@ pub(super) fn match_expr<'ctx, 'hir>(
         // scrutinee in that local's slot before the arm body runs,
         // or `y => y * 2` reads from an unbound id.
         if let HirPattern::Binding(local_id) = &arm.pattern {
-            let slot = cg.build_entry_alloca(scrutinee_ll_ty, labels::LL_MATCH_BIND)?;
-            cg.builder.build_store(slot, scrutinee_val)?;
+            let slot =
+                cg.entry_alloca_init(scrutinee_ll_ty, scrutinee_val, labels::LL_MATCH_BIND)?;
             cg.state.locals.insert(local_id.0, slot);
         }
         let body_val = cg.lower_expr(&arm.body)?;
@@ -71,7 +71,7 @@ pub(super) fn match_expr<'ctx, 'hir>(
 /// to `CodegenError::Unsupported` so the match never silently
 /// treats an uncovered pattern as "always false".
 fn pattern_matches<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     pat: &HirPattern,
     scrutinee: BasicValueEnum<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
@@ -99,6 +99,8 @@ fn pattern_matches<'ctx, 'hir>(
                 .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
                 .map_err(Into::into)
         }
-        HirPattern::Unsupported(what) => Err(unsupported(format!("match arm pattern — {}", what))),
+        HirPattern::Unsupported(what) => Err(unsupported(
+            crate::error::msg::match_arm_pattern_unsupported(what),
+        )),
     }
 }

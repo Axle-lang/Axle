@@ -108,9 +108,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     const RUNTIME_EXTERNS: &[&str] = &["printf", "free", "malloc", "__axle_throw"];
     let bad: Vec<&String> = fns
         .iter()
-        .filter(|n| {
-            !n.starts_with("__axle_stdlib_") && !RUNTIME_EXTERNS.iter().any(|r| *r == n.as_str())
-        })
+        .filter(|n| !n.starts_with("__axle_stdlib_") && !RUNTIME_EXTERNS.contains(&n.as_str()))
         .collect();
     assert!(
         bad.is_empty(),
@@ -134,7 +132,7 @@ fn stdlib_meta_deserializes_with_current_schema() {
     let paths: Vec<&str> = meta.modules.iter().map(|m| m.path.as_str()).collect();
     for required in ["std/system", "std/io", "std/net", "std/concurrent"] {
         assert!(
-            paths.iter().any(|p| *p == required),
+            paths.contains(&required),
             "embedded metadata missing expected module `{}` — found {:?}",
             required,
             paths,

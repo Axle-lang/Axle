@@ -1,3 +1,4 @@
+#![allow(clippy::approx_constant)]
 use axle_lexer::{tokenize, Token};
 
 #[test]

@@ -17,14 +17,14 @@
 //! up in the current module and reuse it, creating it once per
 //! compilation unit.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::abi_resolver::AbiResolver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_common::abi::fn_name;
 use axle_hir::{BuiltinId, HirExpr, HirType};
 use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
+use inkwell::values::{BasicValueEnum, FunctionValue};
 use inkwell::AddressSpace;
 
 /// Which builtin a `BuiltinId` refers to. Resolved by name via
@@ -58,7 +58,7 @@ fn classify(id: BuiltinId) -> Option<Builtin> {
 }
 
 pub(super) fn lower_builtin_call<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: BuiltinId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -81,7 +81,7 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
 /// zero-arg `print()` is a no-op and zero-arg `println()` just
 /// emits the newline.
 fn emit_print<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
     append_newline: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -105,7 +105,7 @@ fn emit_print<'ctx, 'hir>(
 /// Shared between `print` and `println` so variadic calls produce
 /// one call per arg.
 fn emit_print_arg<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     arg: &HirExpr,
 ) -> Result<(), CodegenError> {
     let value = cg.lower_expr(arg)?;
@@ -163,12 +163,7 @@ fn emit_print_arg<'ctx, 'hir>(
             )?;
             (&PRINTF_LD_SPEC, as_int.into())
         }
-        _ => {
-            return Err(internal_err(format!(
-                "print: unsupported HIR type {:?}",
-                ty
-            )))
-        }
+        _ => return Err(internal_err(msg::print_unsupported_hir_type(ty))),
     };
     let fmt_ptr = intern_cstring(cg, spec.fmt)?;
     let fn_val = declare_axle_printf(
@@ -188,21 +183,18 @@ fn emit_print_arg<'ctx, 'hir>(
 /// `axle_runtime.lib`. `params` must match the runtime signature:
 /// `(i8* fmt, T arg) -> i32` (or just `(i8* fmt) -> i32` for `_0`).
 fn declare_axle_printf<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     name: &str,
     params: &[BasicMetadataTypeEnum<'ctx>],
 ) -> FunctionValue<'ctx> {
-    if let Some(f) = cg.module.get_function(name) {
-        return f;
-    }
     let fn_ty = cg.context.i32_type().fn_type(params, false);
-    cg.module.add_function(name, fn_ty, None)
+    cg.declare_runtime_fn(name, fn_ty)
 }
 
 /// Intern a `\0`-terminated C string literal as a private
 /// `GlobalValue` and return a pointer to its first byte.
 fn intern_cstring<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     text: &str,
 ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
     let global = cg.builder.build_global_string_ptr(text, labels::LL_CSTR)?;
@@ -215,33 +207,42 @@ fn intern_cstring<'ctx, 'hir>(
 /// or types don't match, so a sema regression surfaces
 /// immediately at codegen.
 fn emit_stdlib_system_call<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     short_name: &str,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let mangled = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(short_name);
-    let fn_val = match cg.module.get_function(&mangled) {
-        Some(f) => f,
-        None => {
-            let fn_ty = system_signature(cg, short_name)?;
-            cg.module.add_function(&mangled, fn_ty, None)
-        }
-    };
-    let mut lowered: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(args.len());
-    for a in args {
-        lowered.push(cg.lower_expr(a)?.into());
-    }
+    // `declare_runtime_fn` is the canonical idempotent extern
+    // declaration; same get-or-add behaviour as the inline match
+    // it replaces.
+    let fn_ty = system_signature(cg, short_name)?;
+    let fn_val = cg.declare_runtime_fn(&mangled, fn_ty);
+    let lowered = cg.lower_args(args)?;
     let site = cg
         .builder
         .build_call(fn_val, &lowered, &labels::ll_system_call(short_name))?;
-    Ok(site
-        .try_as_basic_value()
-        .left()
-        .unwrap_or_else(|| cg.unit_placeholder()))
+    // Audit L.4 (P-CG-07): `exit` / `sleep` legitimately return
+    // void; `now` returns `i64`. Decide based on the system fn's
+    // declared return type rather than silently falling back to
+    // `unit_placeholder()` — that fallback hid a real bug-class
+    // where `now` would lower to `i8 0` if LLVM ever failed to
+    // surface the return value.
+    if matches!(short_name, fn_name::EXIT | fn_name::SLEEP) {
+        // Void return — call is purely for side effect.
+        Ok(cg.unit_placeholder())
+    } else {
+        cg.call_basic_value(
+            site,
+            format!(
+                "stdlib system fn `{}` returned void unexpectedly",
+                short_name
+            ),
+        )
+    }
 }
 
 fn system_signature<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     short_name: &str,
 ) -> Result<inkwell::types::FunctionType<'ctx>, CodegenError> {
     let i32_ty = cg.context.i32_type();
@@ -255,7 +256,7 @@ fn system_signature<'ctx, 'hir>(
             void_ty.fn_type(&[BasicMetadataTypeEnum::IntType(i64_ty)], false)
         }
         s if s == fn_name::NOW => i64_ty.fn_type(&[], false),
-        other => return Err(internal_err(format!("no system signature for `{}`", other))),
+        other => return Err(internal_err(msg::no_system_signature(other))),
     })
 }
 

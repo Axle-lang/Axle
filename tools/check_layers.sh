@@ -55,13 +55,13 @@ RULES=(
 )
 
 # Legacy violations carried over from before the rearchitecture.
-# Each entry is "<crate>:<forbidden>". To be cleared by vague 6.
+# Each entry is "<crate>:<forbidden>".
 #
-# `axle_ast:axle_lexer` was cleared by removing the lexer-token
-# re-export from `axle_ast`'s `lib.rs` (vague 6).
-KNOWN_VIOLATIONS=(
-    "axle_codegen:axle_ast"
-)
+# Cleared:
+# - `axle_ast:axle_lexer` — vague 6 removed the lexer-token re-export.
+# - `axle_codegen:axle_ast` — audit W6.2/W6.3 retired the dev-dep
+#   on axle_ast (in-crate test now synthesises HIR directly).
+KNOWN_VIOLATIONS=()
 
 # Extract the [dependencies] block of a Cargo.toml — strips
 # [dev-dependencies], [build-dependencies], etc.

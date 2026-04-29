@@ -193,7 +193,7 @@ pub mod msg {
     }
 
     /// `{ctx}: Local(N) not bound` — the LocalId lookup in
-    /// `HirCodegen::locals` missed. `ctx` names the path that tried
+    /// `ProgramCodegen::locals` missed. `ctx` names the path that tried
     /// the lookup (`"lvalue"`, `"addr_of"`, `"load"`) so diagnostics
     /// stay distinguishable in the IR dump.
     pub fn local_not_bound(ctx: &str, id: u32) -> String {
@@ -201,12 +201,12 @@ pub mod msg {
     }
 
     /// `{ctx}: Param(N) not bound` — same shape as
-    /// [`local_not_bound`] but for `HirCodegen::params`.
+    /// [`local_not_bound`] but for `ProgramCodegen::params`.
     pub fn param_not_bound(ctx: &str, id: u32) -> String {
         format!("{}: Param({}) not bound", ctx, id)
     }
 
-    /// `FunctionId(N) not registered` — `HirCodegen::functions`
+    /// `FunctionId(N) not registered` — `ProgramCodegen::functions`
     /// lookup missed. Emitted by `resolve_function`.
     pub fn function_not_registered(id: FunctionId) -> String {
         format!("FunctionId({}) not registered", id.0)
@@ -242,7 +242,7 @@ pub mod msg {
     pub fn no_abi_binding(role: impl std::fmt::Debug) -> String {
         format!(
             "no binding for {:?} in StdlibMetadata::internal_functions \
-             — initialise HirCodegen with StdlibMetadata::with_defaults()",
+             — initialise ProgramCodegen with StdlibMetadata::with_defaults()",
             role
         )
     }
@@ -301,6 +301,119 @@ pub mod msg {
         format!(
             "hir_codegen: call target not yet implemented: {:?}",
             discrim
+        )
+    }
+
+    // Audit W4.1: factories for the inline `format!` strings the
+    // audit's §4.10 inventory called out. Each lives here rather
+    // than at the diagnostic site so a future grep
+    // `error::msg::*` finds every emitted message in one place.
+
+    /// `spawn` argument's runtime size couldn't be statically
+    /// determined for the heap-alloc thunk path.
+    pub fn runtime_alloc_size_unknown(ty: impl std::fmt::Debug) -> String {
+        format!("cannot compute sizeof({:?}) for runtime alloc", ty)
+    }
+
+    /// Runtime allocator (`__axle_alloc`, `__axle_arena_alloc`, …)
+    /// returned `void` instead of a pointer.
+    pub fn runtime_alloc_void(symbol: impl std::fmt::Display) -> String {
+        format!("runtime allocator `{}` returned void", symbol)
+    }
+
+    /// Builtin name has no entry in the system-call signature
+    /// table — codegen reached a builtin that sema accepted but
+    /// the codegen lowering doesn't know.
+    pub fn no_system_signature(name: impl std::fmt::Display) -> String {
+        format!("no system signature for `{}`", name)
+    }
+
+    /// `spawn` future return type is not yet handled by the
+    /// thread-runtime widener.
+    pub fn spawn_return_type_unsupported(fut_ty: impl std::fmt::Debug) -> String {
+        format!("spawn return type not yet supported: {:?}", fut_ty)
+    }
+
+    /// `await` produced a result kind the narrower can't unpack.
+    pub fn await_cannot_produce(other: impl std::fmt::Debug) -> String {
+        format!("await cannot yet produce {:?}", other)
+    }
+
+    /// `StringId` overran the program's interned-string table —
+    /// HIR / codegen out-of-sync.
+    pub fn string_id_out_of_range(id: impl std::fmt::Display) -> String {
+        format!("string id {} out of range", id)
+    }
+
+    /// String literal contained a NUL the LLVM `CString` wrapper
+    /// can't carry.
+    pub fn interior_nul_in_string(err: impl std::fmt::Display) -> String {
+        format!("interior NUL in string literal: {}", err)
+    }
+
+    /// LLVM didn't return a parameter at the index the HIR call
+    /// arity claimed — codegen / inkwell out-of-sync.
+    pub fn param_index_missing(i: impl std::fmt::Display) -> String {
+        format!("param index {} missing on LLVM function", i)
+    }
+
+    /// `match` arm pattern variant the codegen hasn't implemented.
+    pub fn match_arm_pattern_unsupported(what: impl std::fmt::Display) -> String {
+        format!("match arm pattern — {}", what)
+    }
+
+    /// LLVM target init failure during codegen bootstrap (rare —
+    /// usually means the host LLVM build is broken).
+    pub fn llvm_native_target_init(err: impl std::fmt::Display) -> String {
+        format!("LLVM native target init failed: {}", err)
+    }
+
+    /// `super(...)` invoked in a class whose base class has no
+    /// constructor.
+    pub fn super_base_no_ctor(base_type_id: impl std::fmt::Display) -> String {
+        format!(
+            "super(...): base class TypeId({}) has no constructor",
+            base_type_id
+        )
+    }
+
+    /// `print` / `println` argument has a HIR type the printf
+    /// dispatcher doesn't recognise.
+    pub fn print_unsupported_hir_type(ty: impl std::fmt::Debug) -> String {
+        format!("print: unsupported HIR type {:?}", ty)
+    }
+
+    /// `this` `ParamId` resolved at sema time but the codegen's
+    /// per-function `params` map doesn't carry it. Indicates the
+    /// HIR / codegen `current_this` invariants are out of sync.
+    pub fn this_param_not_in_map(param_id: impl std::fmt::Display) -> String {
+        format!("`this` param id {} not found in params map", param_id)
+    }
+
+    /// `?.` safe-field operator applied to a non-pointer field
+    /// type. The runtime null guard requires a nullable pointer
+    /// receiver; primitive fields go through the normal `.` op.
+    pub fn safe_field_non_pointer(inner_llvm: impl std::fmt::Display) -> String {
+        format!(
+            "`?.` safe field access on non-pointer field type {} — wrap the \
+             field in a reference (class / struct pointer) or use the \
+             normal `.` operator with an explicit null check",
+            inner_llvm
+        )
+    }
+
+    /// `?.` safe-field receiver lowered to a non-pointer LLVM
+    /// value — sema should have caught this before codegen.
+    pub fn safe_field_receiver_not_pointer(llvm_ty: impl std::fmt::Debug) -> String {
+        format!("safe_field expects a pointer receiver, got {:?}", llvm_ty)
+    }
+
+    /// Numeric coercion's source value isn't an int/float when
+    /// the target is float — internal type-mapper bug.
+    pub fn arith_coerce_non_numeric_for_float(llvm_ty: impl std::fmt::Debug) -> String {
+        format!(
+            "arith coerce: non-numeric LLVM operand for float target: {:?}",
+            llvm_ty
         )
     }
 
@@ -379,6 +492,18 @@ pub mod msg {
         "try-with-resources — RAII-style resource cleanup not yet lowered";
     pub const UNSUPPORTED_UNSET: &str = "unset statement (no defined runtime semantics)";
     pub const UNSUPPORTED_NESTED_TYPE: &str = "nested type declarations (class/struct in fn)";
+
+    /// `for (x of expr)` / `for (x in expr)` where `expr` is not a
+    /// `Range<T>` requires the iterator protocol (`expr.iter()`,
+    /// `Iterator::next`, `Iterator::done`), which has not yet been
+    /// lowered. The previous behaviour silently ran the body
+    /// **exactly once** with the loop variable zero-initialised,
+    /// producing binaries that "compiled" but didn't honour the
+    /// source semantics. Wave 5 of the audit replaces this stub with
+    /// real iterator-protocol lowering.
+    pub const UNSUPPORTED_FOR_OVER_NON_RANGE: &str =
+        "for-of/for-in over a non-Range iterable — iterator protocol \
+         lowering is pending; only `for (x of lo..hi)` is currently supported";
     /// `parent as Child` needs a runtime type check — reading child
     /// fields through a parent pointer would land at offsets that
     /// don't exist in the parent layout. Refused until RTTI
@@ -405,5 +530,20 @@ pub mod msg {
              Use IntToFloat / FloatToInt / Upcast / Downcast for \
              cross-category conversions."
         )
+    }
+
+    /// Audit P5 maintenance M4: PassManager error messages live
+    /// here so the diagnostic-site grep stays clean and the user
+    /// sees a stable phrasing across LLVM versions.
+    pub fn pass_manager_target_resolution_failed(detail: impl std::fmt::Display) -> String {
+        format!("PassManager: failed to resolve target: {}", detail)
+    }
+
+    pub fn pass_manager_target_machine_failed() -> &'static str {
+        "PassManager: failed to create TargetMachine"
+    }
+
+    pub fn pass_manager_pipeline_failed(detail: impl std::fmt::Display) -> String {
+        format!("LLVM pass pipeline failed: {}", detail)
     }
 }

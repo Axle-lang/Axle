@@ -129,7 +129,7 @@ pub fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirStmt {
 /// Lower a nested `fn` declaration. The parent's scope + locals +
 /// per-function id counters are snapshotted, the nested function is
 /// built in a fresh context (via [`super::function::convert`] which
-/// calls [`SemaCtx::begin_function`] internally), pushed onto
+/// calls [`LowerCtx::begin_function`] internally), pushed onto
 /// `program.functions`, then the parent's state is restored so the
 /// enclosing body continues with the bindings it had before.
 ///

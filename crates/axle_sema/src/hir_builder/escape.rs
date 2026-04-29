@@ -25,14 +25,21 @@
 //!    The `ty` annotation is kept as-is: codegen dispatches on kind,
 //!    not on type.
 
+use axle_common::OwnershipKind;
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_expr_mut, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-    HirVisitMut,
+    expr::HirCallTarget, HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirProgram, HirStmt,
+    HirStmtKind, HirVisitMut,
 };
 use std::collections::HashSet;
+
+/// Per-callee ownership map indexed by `FunctionId.0`. Built once
+/// per pass so the per-function inner loop can answer "is param i
+/// of callee f Borrowed?" in O(1) without re-borrowing the
+/// `functions` vec (which we already split mutably).
+type CalleeOwnershipMap = Vec<Vec<OwnershipKind>>;
 
 /// Rewrite all non-escaped `HeapAlloc` nodes in `program` to `StackAlloc`.
 ///
@@ -40,6 +47,15 @@ use std::collections::HashSet;
 /// Splits `program` so `stdlib_handle_classes` can be borrowed
 /// while function / lambda bodies are iterated mutably.
 pub fn promote_stack_allocations(program: &mut HirProgram) {
+    // Snapshot the callee param ownership once. This unblocks the
+    // per-function loop from re-borrowing `program.functions`
+    // immutably while it already holds a mutable borrow.
+    let callee_ownership: CalleeOwnershipMap = program
+        .functions
+        .iter()
+        .map(|f| f.params.iter().map(|p| p.ownership).collect())
+        .collect();
+
     let HirProgram {
         functions,
         lambdas,
@@ -47,7 +63,7 @@ pub fn promote_stack_allocations(program: &mut HirProgram) {
         ..
     } = program;
     for function in functions.iter_mut() {
-        let escaped = collect_escaped_block(&function.body);
+        let escaped = collect_escaped_block(&function.body, &callee_ownership);
         StackPromoter {
             escaped,
             stdlib_handle_classes,
@@ -55,7 +71,7 @@ pub fn promote_stack_allocations(program: &mut HirProgram) {
         .visit_block(&mut function.body);
     }
     for lambda in lambdas.iter_mut() {
-        let escaped = collect_escaped_block(&lambda.body);
+        let escaped = collect_escaped_block(&lambda.body, &callee_ownership);
         StackPromoter {
             escaped,
             stdlib_handle_classes,
@@ -66,18 +82,24 @@ pub fn promote_stack_allocations(program: &mut HirProgram) {
 
 // ── Phase 1: Escape collection (read-only, HirVisit-based) ───────────────────
 
-fn collect_escaped_block(block: &HirBlock) -> HashSet<HirNodeId> {
-    let mut collector = EscapeCollector::default();
+fn collect_escaped_block(
+    block: &HirBlock,
+    callee_ownership: &CalleeOwnershipMap,
+) -> HashSet<HirNodeId> {
+    let mut collector = EscapeCollector {
+        escaped: HashSet::new(),
+        callee_ownership,
+    };
     collector.visit_block(block);
     collector.escaped
 }
 
-#[derive(Default)]
-struct EscapeCollector {
+struct EscapeCollector<'a> {
     escaped: HashSet<HirNodeId>,
+    callee_ownership: &'a CalleeOwnershipMap,
 }
 
-impl EscapeCollector {
+impl<'a> EscapeCollector<'a> {
     /// Peel through `Cast` wrappers and mark the underlying node if it
     /// is a `HeapAlloc`.
     fn mark_if_heap(&mut self, expr: &HirExpr) {
@@ -89,9 +111,28 @@ impl EscapeCollector {
             _ => {}
         }
     }
+
+    /// Audit P5 Tâche E: a borrowed/mutable parameter cannot
+    /// outlive the call (the callee never gets to store it past
+    /// return), so a `HeapAlloc` passed in that slot doesn't
+    /// escape the caller's frame. Owned/Shared/unspecified stay
+    /// conservative — the callee may park them in a long-lived
+    /// container.
+    ///
+    /// `None` (unknown callee, out-of-bounds param index) falls
+    /// back to the conservative "must escape" path.
+    fn callee_keeps_arg(&self, callee_fid: u32, arg_index: usize) -> bool {
+        let Some(params) = self.callee_ownership.get(callee_fid as usize) else {
+            return false;
+        };
+        match params.get(arg_index) {
+            Some(OwnershipKind::Borrowed) | Some(OwnershipKind::Mutable) => false,
+            Some(OwnershipKind::Owned) | Some(OwnershipKind::Shared) | None => true,
+        }
+    }
 }
 
-impl HirVisit for EscapeCollector {
+impl<'a> HirVisit for EscapeCollector<'a> {
     fn visit_block(&mut self, block: &HirBlock) {
         // The block's tail expression acts like a return value — an
         // escape point for whatever `HeapAlloc` materialises there.
@@ -123,9 +164,23 @@ impl HirVisit for EscapeCollector {
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Call(c) => {
-                // Conservative: any arg to a call may be stored by the callee.
-                for a in &c.args {
-                    self.mark_if_heap(a);
+                // Audit P5 Tâche E: only mark args that the callee
+                // could plausibly store. Borrowed / Mutable params
+                // can't outlive the call, so a `HeapAlloc` passed
+                // in those slots is free to live on the caller's
+                // stack. Other targets (Constructor, Method,
+                // Builtin, …) keep the legacy conservative path
+                // because they have no `HirParameter` list.
+                if let HirCallTarget::Function(fid) = c.target {
+                    for (i, arg) in c.args.iter().enumerate() {
+                        if self.callee_keeps_arg(fid.0, i) {
+                            self.mark_if_heap(arg);
+                        }
+                    }
+                } else {
+                    for a in &c.args {
+                        self.mark_if_heap(a);
+                    }
                 }
             }
             HirExprKind::HeapAlloc(a)
@@ -323,5 +378,127 @@ mod tests {
                 panic!("expected Call");
             }
         }
+    }
+
+    /// Audit P5 Tâche E: passing a `HeapAlloc` to a callee whose
+    /// param is `Borrowed` / `Mutable` must NOT mark it as
+    /// escaped — the callee can't outlive the call. Without this
+    /// fix, `manhattan(p: Point)` would force every `new Point(…)`
+    /// argument onto the heap.
+    #[test]
+    fn call_arg_to_borrowed_param_promotes_to_stack() {
+        use axle_common::OwnershipKind;
+        use axle_hir::expr::HirCallTarget;
+        use axle_hir::{HirParameter, ParamId};
+        let ty = TypeId::new(0);
+        let alloc = heap_node(7, ty);
+        let call = HirExpr::new(
+            HirNodeId::new(101),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                // Caller is fid=0, callee is a separate fid=1 with a Borrowed param.
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: vec![alloc],
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(call), sp())],
+            sp(),
+        );
+        let mut prog = make_program_with_body(body);
+        // Push a callee `manhattan(p: Point)` with a Borrowed param.
+        prog.push_function(HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(1),
+            name: "manhattan".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "p".into(),
+                ty: HirType::User(ty),
+                ownership: OwnershipKind::Borrowed,
+                span: sp(),
+            }],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![], sp()),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: sp(),
+        });
+
+        promote_stack_allocations(&mut prog);
+        let stmt = &prog.functions[0].body.stmts[0];
+        let HirStmtKind::Expression(e) = &stmt.kind else {
+            panic!("expected Expression stmt");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            panic!("expected Call");
+        };
+        assert!(
+            matches!(c.args[0].kind, HirExprKind::StackAlloc(_)),
+            "Borrowed-param arg must be promoted to StackAlloc; got {:?}",
+            c.args[0].kind
+        );
+    }
+
+    /// Regression guard: an `own` param keeps the conservative
+    /// behaviour — the callee can transfer ownership into a
+    /// long-lived container, so the caller can't reuse the slot.
+    #[test]
+    fn call_arg_to_owned_param_stays_heap_alloc() {
+        use axle_common::OwnershipKind;
+        use axle_hir::expr::HirCallTarget;
+        use axle_hir::{HirParameter, ParamId};
+        let ty = TypeId::new(0);
+        let alloc = heap_node(11, ty);
+        let call = HirExpr::new(
+            HirNodeId::new(202),
+            sp(),
+            HirType::Unit,
+            HirExprKind::Call(axle_hir::HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(1)),
+                args: vec![alloc],
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(call), sp())],
+            sp(),
+        );
+        let mut prog = make_program_with_body(body);
+        prog.push_function(HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(1),
+            name: "consume".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "p".into(),
+                ty: HirType::User(ty),
+                ownership: OwnershipKind::Owned,
+                span: sp(),
+            }],
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![], sp()),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: sp(),
+        });
+
+        promote_stack_allocations(&mut prog);
+        let stmt = &prog.functions[0].body.stmts[0];
+        let HirStmtKind::Expression(e) = &stmt.kind else {
+            panic!("expected Expression stmt");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            panic!("expected Call");
+        };
+        assert!(
+            matches!(c.args[0].kind, HirExprKind::HeapAlloc(_)),
+            "Owned-param arg must remain HeapAlloc; got {:?}",
+            c.args[0].kind
+        );
     }
 }

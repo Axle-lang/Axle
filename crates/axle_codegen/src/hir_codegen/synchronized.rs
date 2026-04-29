@@ -6,14 +6,14 @@
 //! semantics where `defer` is the idiomatic way to guarantee release.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::HirExpr;
 
 pub(super) fn synchronized_stmt<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     lock: Option<&HirExpr>,
     body: &axle_hir::HirBlock,
 ) -> Result<(), CodegenError> {
@@ -31,7 +31,7 @@ pub(super) fn synchronized_stmt<'ctx, 'hir>(
 }
 
 fn mutex_call<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     sym: &str,
     lock_ptr: inkwell::values::PointerValue<'ctx>,
 ) -> Result<(), CodegenError> {

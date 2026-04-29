@@ -35,7 +35,7 @@ impl<'a> AbiResolver<'a> {
     /// - empty module     → `name` used verbatim (direct runtime symbol)
     ///
     /// Returns `Err` if the role has no entry — callers must initialise
-    /// `HirCodegen` with `StdlibMetadata::with_defaults()` or a fully
+    /// `ProgramCodegen` with `StdlibMetadata::with_defaults()` or a fully
     /// populated custom metadata.
     pub fn resolve_internal(&self, role: InternalRole) -> Result<String, CodegenError> {
         let qn =

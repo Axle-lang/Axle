@@ -12,6 +12,7 @@ pub const LL_HEAP_ALLOC: &str = "heap.alloc";
 pub const LL_STACK_ALLOC: &str = "stack.alloc";
 pub const LL_ARENA_ALLOC: &str = "arena.alloc";
 pub const LL_SHARED_ALLOC: &str = "shared.alloc";
+pub const LL_ARENA_RESET_CALL: &str = "arena.reset";
 pub const LL_MALLOC_ARR: &str = "malloc.arr";
 pub const LL_STRUCT_INIT: &str = "struct.init";
 pub const LL_STRUCT_LOAD: &str = "struct.load";
@@ -111,12 +112,38 @@ pub const LL_ADDROF_TMP: &str = "addrof.tmp";
 // ── Memory ───────────────────────────────────────────────────────────────────
 pub const LL_FREE_CALL: &str = "free.call";
 pub const LL_THROW_CALL: &str = "throw.call";
+
+// ── try / catch (audit W5.1 — compile-time class match MVP) ─────────────────
+pub const LL_TRY_VALUE: &str = "try.value";
+pub const LL_TRY_CLASS: &str = "try.class";
+pub const LL_TRY_DISPATCH: &str = "try.dispatch";
+pub const LL_TRY_RETHROW: &str = "try.rethrow";
+pub const LL_TRY_EXIT: &str = "try.exit";
+pub const LL_TRY_VALUE_LOAD: &str = "try.value.load";
+pub const LL_TRY_CLASS_LOAD: &str = "try.class.load";
+
+pub fn ll_try_handler(i: usize) -> String {
+    format!("try.handler.{}", i)
+}
+pub fn ll_try_dispatch_next(i: usize) -> String {
+    format!("try.dispatch.next.{}", i)
+}
+pub fn ll_try_dispatch_cmp(i: usize) -> String {
+    format!("try.dispatch.cmp.{}", i)
+}
 pub const LL_REFCOUNT_INC: &str = "rc.inc";
 pub const LL_REFCOUNT_DEC: &str = "rc.dec";
 
 // ── Aggregates ───────────────────────────────────────────────────────────────
 pub const LL_TUPLE_LOAD: &str = "tuple.load";
 pub const LL_ARR_LOAD: &str = "arr.load";
+
+// ── Range<T> struct lowering (audit W5.2 / W5.3) ─────────────────────────────
+pub const LL_RANGE_ALLOCA: &str = "range.tmp";
+pub const LL_RANGE_START: &str = "range.start";
+pub const LL_RANGE_END: &str = "range.end";
+pub const LL_RANGE_INCL: &str = "range.incl";
+pub const LL_RANGE_LOAD: &str = "range.load";
 
 // ── `T[count]` / `T[count](value)` heap fill loop ────────────────────────────
 pub const LL_ARR_FILL_COND: &str = "arr.fill.cond";

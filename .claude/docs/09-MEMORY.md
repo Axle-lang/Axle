@@ -189,6 +189,26 @@ The common path is reset: an HTTP worker serves 100 000 requests
 by bumping + resetting inside the same 64 KiB chunk, never hitting
 `malloc` after warm-up.
 
+### 3.4 When the compiler emits `axle_arena_reset` (audit P5 Tâche F)
+
+Codegen emits exactly one `call void @axle_arena_reset()` per
+return point of every function that contains at least one
+`HirExprKind::ArenaAlloc` reachable from the body — detected
+once at `emit_body` via a `HirVisit` walker, cached on
+`EmitState::function_uses_arena`. Arena-free functions pay
+nothing.
+
+Ordering invariant: the reset call lands **after** the deferred
+statement flush and **before** the `ret` terminator, so any
+`defer` that still references arena values runs while the bump
+pointer is live. The `unreachable` terminator (panic / abort
+fall-through) does NOT emit a reset — there is no clean exit
+to land on.
+
+Granularity: per-function reset, not per-scope. Nested arena
+scopes (`arena { … }`) would require a finer hook. They are
+on the queued audit work, not in this revision.
+
 ---
 
 ## 4. Shared allocations (`axle_runtime::refcount`)
@@ -257,8 +277,11 @@ Two sub-passes per function body:
    of every `HeapAlloc` that appears in an escape position. The
    escape positions are:
    - Returned from the function (return / throw).
-   - Passed as an argument to a call (conservative: callee may
-     store it).
+   - Passed as an argument to a call **whose callee parameter
+     could plausibly retain it** — i.e. `Owned`, `Shared`, or an
+     unknown target (audit P5 Tâche E). `Borrowed` / `Mutable`
+     params don't escape, so a `new T(...)` flowing into a
+     read-only borrow stays on the stack.
    - Stored in a struct field (via field assignment or `StructInit`).
    - Placed in a collection (`ArrayInit`, `TupleInit`).
    - Bound to a `try-resources` declaration.

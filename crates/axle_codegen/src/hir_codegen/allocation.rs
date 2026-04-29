@@ -9,7 +9,7 @@
 //! takes `i64 size` and returns `ptr`.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
@@ -38,26 +38,36 @@ pub(super) enum AllocKind {
 /// registered constructor (if any). The four public entry points
 /// [`heap_alloc`] / [`stack_alloc`] / [`arena_alloc`] /
 /// [`shared_alloc`] all delegate here.
+///
+/// Audit-optim §3: we skip the `memset 0` zero-init when the
+/// constructor is statically known to assign every field at the
+/// top level of its body (no branches, no early return). That
+/// elides up to `sizeof(T)` redundant writes per allocation in
+/// the hot path — `new Point(x, y)` no longer pays for a 16-byte
+/// memset before the ctor overwrites the same bytes.
 fn build_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     kind: AllocKind,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let st = resolve_struct_type(cg, ty)?;
+    let needs_zero = !ctor_initializes_all_fields(cg, ty);
     let ptr = match kind {
         AllocKind::Heap => {
             let p = cg
                 .builder
                 .build_malloc(st.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
-            cg.emit_memset_zero(p, st)?;
+            if needs_zero {
+                cg.emit_memset_zero(p, st)?;
+            }
             p
         }
         AllocKind::Stack => {
-            let p = cg
-                .builder
-                .build_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?;
-            cg.emit_memset_zero(p, st)?;
+            let p = cg.build_entry_alloca(st.as_basic_type_enum(), labels::LL_STACK_ALLOC)?;
+            if needs_zero {
+                cg.emit_memset_zero(p, st)?;
+            }
             p
         }
         AllocKind::Arena => runtime_alloc(cg, st, symbol::ARENA_ALLOCATE, labels::LL_ARENA_ALLOC)?,
@@ -65,6 +75,72 @@ fn build_alloc<'ctx, 'hir>(
     };
     invoke_ctor(cg, ty, ptr, args)?;
     Ok(ptr.into())
+}
+
+/// Conservative analysis: does the registered ctor for `ty`
+/// definitely store into every declared field of `ty` along the
+/// straight-line ctor body?
+///
+/// Returns `false` when:
+/// - `ty` has no registered ctor (the user gets no init at all,
+///   so memset is required to satisfy any later field read).
+/// - `ty` has no fields recorded — defensive default, no point
+///   skipping the memset of a 0-byte struct anyway.
+/// - `ty` inherits — base-class fields aren't visible in the
+///   subclass ctor body, but they still need init. Skip the opt.
+/// - Any field is not unconditionally assigned at the top level
+///   (branches, loops, nested calls — any of these could leave a
+///   field uninitialised).
+///
+/// Only top-level `this.<field> = value;` statements count. This
+/// rules out pathologically permissive cases (`if cond { this.x =
+/// 1 }`) at the cost of missing some legitimate
+/// always-initialised ctors. Acceptable: the worst case is a
+/// retained memset, never UB.
+fn ctor_initializes_all_fields<'ctx, 'hir>(cg: &ProgramCodegen<'ctx, 'hir>, ty: TypeId) -> bool {
+    use axle_hir::{HirExprKind, HirLValue, HirStmtKind, HirTypeDef};
+    let Some(&ctor_fid) = cg.indices.constructors.get(&ty) else {
+        return false;
+    };
+    let ctor = match cg.hir.functions.get(ctor_fid.0 as usize) {
+        Some(f) => f,
+        None => return false,
+    };
+    let (field_count, has_base) = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
+        Some(HirTypeDef::Class { fields, base, .. }) => (fields.len(), base.is_some()),
+        Some(HirTypeDef::Struct { fields, .. }) => (fields.len(), false),
+        _ => return false,
+    };
+    if field_count == 0 || has_base {
+        return false;
+    }
+    let mut written = vec![false; field_count];
+    for stmt in &ctor.body.stmts {
+        let HirStmtKind::Expression(expr) = &stmt.kind else {
+            continue;
+        };
+        let HirExprKind::Assign(a) = &expr.kind else {
+            continue;
+        };
+        let HirLValue::Field {
+            receiver,
+            index,
+            origin,
+        } = &a.target
+        else {
+            continue;
+        };
+        if *origin != ty {
+            continue;
+        }
+        if !matches!(receiver.kind, HirExprKind::This) {
+            continue;
+        }
+        if let Some(slot) = written.get_mut(*index as usize) {
+            *slot = true;
+        }
+    }
+    written.iter().all(|w| *w)
 }
 
 // ── Public entry points — each variant is a single `.build(…)` delegation.
@@ -75,7 +151,7 @@ fn build_alloc<'ctx, 'hir>(
 /// native FFI's `_new(args)` returns a registry i32, which IS the
 /// class instance at the LLVM level. No struct is allocated.
 pub(super) fn heap_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -89,7 +165,7 @@ pub(super) fn heap_alloc<'ctx, 'hir>(
 /// to the registered `__axle_stdlib_<module>_<Class>_new(args)` FFI
 /// and return its i32 result as the class instance value.
 fn stdlib_handle_new<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -116,11 +192,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::stdlib_class_no_new_ctor(&class_name)))?;
     let fn_val = cg.resolve_function(new_fid)?;
 
-    let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
-        Vec::with_capacity(args.len());
-    for a in args {
-        lowered.push(cg.lower_expr(a)?.into());
-    }
+    let lowered = cg.lower_args(args)?;
     let site = cg
         .builder
         .build_call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
@@ -129,7 +201,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
 
 /// `stack Foo(args)` — stack slot via LLVM `alloca`.
 pub(super) fn stack_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -138,7 +210,7 @@ pub(super) fn stack_alloc<'ctx, 'hir>(
 
 /// `arena Foo(args)` — arena-scoped runtime allocation.
 pub(super) fn arena_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -147,7 +219,7 @@ pub(super) fn arena_alloc<'ctx, 'hir>(
 
 /// `shared Foo(args)` — refcounted runtime allocation.
 pub(super) fn shared_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -157,7 +229,7 @@ pub(super) fn shared_alloc<'ctx, 'hir>(
 // ── Private helpers ────────────────────────────────────────────────
 
 fn resolve_struct_type<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
 ) -> Result<StructType<'ctx>, CodegenError> {
     cg.type_mapper
@@ -168,14 +240,14 @@ fn resolve_struct_type<'ctx, 'hir>(
 /// Declare-or-reuse a runtime allocator that takes `i64 size` and
 /// returns `ptr`, invoke it, zero the payload, return the pointer.
 fn runtime_alloc<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     st: StructType<'ctx>,
     runtime_sym: &str,
     label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let size = st.size_of().ok_or_else(|| {
-        internal_err(format!("cannot compute sizeof({:?}) for runtime alloc", st))
-    })?;
+    let size = st
+        .size_of()
+        .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
     let i64_ty = cg.context.i64_type();
     let size_i64 =
         cg.builder
@@ -185,7 +257,7 @@ fn runtime_alloc<'ctx, 'hir>(
         .arg_int(size_i64)
         .build(label)?;
     let ptr = ret
-        .ok_or_else(|| internal_err(format!("runtime allocator `{}` returned void", runtime_sym)))?
+        .ok_or_else(|| internal_err(msg::runtime_alloc_void(runtime_sym)))?
         .into_pointer_value();
     cg.emit_memset_zero(ptr, st)?;
     Ok(ptr)
@@ -193,19 +265,14 @@ fn runtime_alloc<'ctx, 'hir>(
 
 /// Invoke `T::__ctor(ptr, args…)` if the type has a registered constructor.
 fn invoke_ctor<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     ptr: PointerValue<'ctx>,
     args: &[HirExpr],
 ) -> Result<(), CodegenError> {
     if let Some(&ctor_fid) = cg.indices.constructors.get(&ty) {
         let ctor = cg.functions[ctor_fid.0 as usize];
-        let mut lowered: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
-            Vec::with_capacity(args.len() + 1);
-        lowered.push(ptr.into());
-        for a in args {
-            lowered.push(cg.lower_expr(a)?.into());
-        }
+        let lowered = cg.lower_args_prepended(ptr.into(), args)?;
         cg.builder
             .build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
     }

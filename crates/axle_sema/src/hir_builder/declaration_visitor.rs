@@ -7,7 +7,7 @@
 //! `DeclarationKind` variant to the matching method. Adding a new
 //! variant fails to compile until every visitor picks it up.
 
-use super::ctx::SemaCtx;
+use super::ctx::LowerCtx;
 use axle_ast::declaration::{
     ClassDecl, EnumDecl, FunctionDecl, ImplBlockDecl, InterfaceDecl, StructDecl, TypeAliasDecl,
     UseDecl, VariableDecl,
@@ -21,27 +21,33 @@ use axle_diagnostics::Span;
 pub(super) trait DeclarationVisitor {
     fn on_function(
         &mut self,
-        _ctx: &mut SemaCtx,
+        _ctx: &mut LowerCtx,
         _decl: &Declaration,
         _f: &FunctionDecl,
         _span: Span,
     ) {
     }
-    fn on_struct(&mut self, _ctx: &mut SemaCtx, _decl: &Declaration, _s: &StructDecl, _span: Span) {
+    fn on_struct(
+        &mut self,
+        _ctx: &mut LowerCtx,
+        _decl: &Declaration,
+        _s: &StructDecl,
+        _span: Span,
+    ) {
     }
-    fn on_class(&mut self, _ctx: &mut SemaCtx, _decl: &Declaration, _c: &ClassDecl, _span: Span) {}
+    fn on_class(&mut self, _ctx: &mut LowerCtx, _decl: &Declaration, _c: &ClassDecl, _span: Span) {}
     fn on_interface(
         &mut self,
-        _ctx: &mut SemaCtx,
+        _ctx: &mut LowerCtx,
         _decl: &Declaration,
         _i: &InterfaceDecl,
         _span: Span,
     ) {
     }
-    fn on_enum(&mut self, _ctx: &mut SemaCtx, _decl: &Declaration, _e: &EnumDecl, _span: Span) {}
+    fn on_enum(&mut self, _ctx: &mut LowerCtx, _decl: &Declaration, _e: &EnumDecl, _span: Span) {}
     fn on_type_alias(
         &mut self,
-        _ctx: &mut SemaCtx,
+        _ctx: &mut LowerCtx,
         _decl: &Declaration,
         _a: &TypeAliasDecl,
         _span: Span,
@@ -49,16 +55,16 @@ pub(super) trait DeclarationVisitor {
     }
     fn on_impl_block(
         &mut self,
-        _ctx: &mut SemaCtx,
+        _ctx: &mut LowerCtx,
         _decl: &Declaration,
         _b: &ImplBlockDecl,
         _span: Span,
     ) {
     }
-    fn on_use(&mut self, _ctx: &mut SemaCtx, _decl: &Declaration, _u: &UseDecl, _span: Span) {}
+    fn on_use(&mut self, _ctx: &mut LowerCtx, _decl: &Declaration, _u: &UseDecl, _span: Span) {}
     fn on_variable(
         &mut self,
-        _ctx: &mut SemaCtx,
+        _ctx: &mut LowerCtx,
         _decl: &Declaration,
         _v: &VariableDecl,
         _span: Span,
@@ -70,7 +76,7 @@ pub(super) trait DeclarationVisitor {
 /// (legacy `synthesize_class_members` re-injection), and dispatch
 /// each to the appropriate `DeclarationVisitor` method.
 pub(super) fn walk_declarations<V: DeclarationVisitor>(
-    ctx: &mut SemaCtx,
+    ctx: &mut LowerCtx,
     ast: &Program,
     visitor: &mut V,
 ) {

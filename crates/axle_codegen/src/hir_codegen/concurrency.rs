@@ -35,15 +35,27 @@
 //! target. Once the target returns, the thunk calls `axle_raw_free`
 //! so no leak.
 //!
+//! ## Supported `spawn` shapes
+//!
+//! - `spawn fn(args)` — top-level free function (audit MVP).
+//! - `spawn obj.method(args)` — class method (audit W5.6). The
+//!   receiver is captured as `args[0]` per the method-call HIR
+//!   contract and unpacked alongside the user args inside the
+//!   thunk; no special receiver-capture path needed.
+//! - `spawn new Class(args)` — allocates + ctor inside the thunk.
+//!
 //! ## Limitations surfaced as `CodegenError::Unsupported`
 //!
-//! - `spawn expr` where `expr` is not a direct function call.
-//! - `spawn` on a method / builtin / constructor / lambda / import
-//!   target.
+//! - `spawn expr` where `expr` is not a call / `new` expression.
+//! - `spawn builtin(args)` — see roadmap/remaining.md decision log.
+//! - `spawn obj.method(args)` where `obj`'s class is a stdlib
+//!   handle class (`AtomicInteger`, `UnboundedChannel`, …) —
+//!   their methods use a distinct i32-handle ABI.
+//! - `spawn` on a constructor / lambda / import call target.
 //! - Composite return types (structs / tuples) — need boxing,
 //!   currently register-only.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
@@ -53,12 +65,16 @@ use inkwell::types::{BasicType, StructType};
 use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
 use inkwell::AddressSpace;
 
-/// What the thunk actually invokes. Plain function calls route
-/// through `SpawnKind::Function`; `spawn new Class(args)` needs an
+/// What the thunk actually invokes. Plain function calls and
+/// methods both route through `SpawnKind::Function` because the
+/// receiver — when present — is already encoded as `args[0]` per
+/// the method-call HIR contract; `spawn new Class(args)` needs an
 /// allocate-then-ctor sequence that only `SpawnKind::Constructor`
 /// carries enough information to emit.
 enum SpawnKind<'ctx> {
-    /// Direct call to a top-level user function.
+    /// Direct call to a top-level user function or class method.
+    /// Methods carry the receiver as `args[0]` so the thunk's
+    /// pack/unpack walk handles them with no extra plumbing.
     Function(FunctionValue<'ctx>),
     /// `spawn new Class(args)` — allocate the class struct inside
     /// the thunk via `@malloc`, zero it, call `Class::__ctor(self, args…)`,
@@ -70,7 +86,7 @@ enum SpawnKind<'ctx> {
 }
 
 pub(super) fn spawn_expr<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let (kind, fut_ty, args_plan) = resolve_target(cg, inner)?;
@@ -99,7 +115,7 @@ pub(super) fn spawn_expr<'ctx, 'hir>(
 }
 
 pub(super) fn await_expr<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
     _timeout: Option<&HirExpr>,
     result_ty: &HirType,
@@ -133,30 +149,50 @@ struct SpawnArgsPlan<'a, 'ctx> {
 /// Validate `inner` as a spawnable call and collect the target,
 /// the outer (future-wrapped) HIR type, and the args plan.
 ///
-/// Accepts two shapes: a `HirExprKind::Call` targeting a top-level
-/// function, and `HirExprKind::HeapAlloc` for `spawn new Class(args)`.
-/// Stdlib handle classes (`AtomicInteger`, `UnboundedChannel`, …)
-/// fall back to `Unsupported` — their constructors use a different
-/// FFI shape that would need its own thunk.
+/// Accepts three shapes:
+///
+///   1. `HirExprKind::Call` targeting a top-level function.
+///   2. `HirExprKind::Call` targeting a method (audit W5.6) — the
+///      receiver is `args[0]` per the method-call HIR contract,
+///      so it's packed into the thunk's args struct alongside
+///      the user-supplied parameters with no special handling.
+///      Stdlib handle classes' methods fall back to `Unsupported`
+///      because the receiver is an i32 registry handle and its
+///      methods take that as first arg in a different ABI shape.
+///   3. `HirExprKind::HeapAlloc` for `spawn new Class(args)`.
 fn resolve_target<'a, 'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     inner: &'a HirExpr,
 ) -> Result<(SpawnKind<'ctx>, HirType, SpawnArgsPlan<'a, 'ctx>), CodegenError> {
     match &inner.kind {
         HirExprKind::Call(call) => {
-            let fid = match call.target {
-                HirCallTarget::Function(fid) => fid,
+            let target_fn = match call.target {
+                HirCallTarget::Function(fid) => cg.resolve_function(fid)?,
+                HirCallTarget::Method { class, method } => {
+                    // Audit W5.6: stdlib handle classes use a
+                    // distinct i32-handle ABI; their methods take
+                    // the handle as `i32` first arg, not a pointer.
+                    // The thunk's GEP unpack assumes pointer-typed
+                    // receivers, so reject the handle classes
+                    // explicitly with a pointed diagnostic.
+                    if cg.hir.stdlib_handle_classes.contains(&class) {
+                        return Err(unsupported(
+                            "spawn on a stdlib handle-class method is not supported — \
+                             call the method outside the spawn and pass the result",
+                        ));
+                    }
+                    cg.resolve_method(class, method)?
+                }
                 HirCallTarget::Constructor(_)
-                | HirCallTarget::Method { .. }
                 | HirCallTarget::Builtin(_)
                 | HirCallTarget::Lambda(_)
                 | HirCallTarget::Import(_) => {
                     return Err(unsupported(
-                        "spawn only supports top-level functions in this MVP",
+                        "spawn supports top-level functions, methods, and \
+                         `spawn new Class(args)` — this call shape is not handled",
                     ));
                 }
             };
-            let target_fn = cg.resolve_function(fid)?;
             let arg_llvm_tys = lower_arg_types(cg, &call.args)?;
             Ok((
                 SpawnKind::Function(target_fn),
@@ -203,7 +239,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
 }
 
 fn lower_arg_types<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Vec<inkwell::types::BasicTypeEnum<'ctx>>, CodegenError> {
     let mut out = Vec::with_capacity(args.len());
@@ -217,7 +253,7 @@ fn lower_arg_types<'ctx, 'hir>(
 /// in the caller's context and packed into the heap struct before
 /// the thread is spawned.
 fn lower_spawn_args<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Vec<BasicValueEnum<'ctx>>, CodegenError> {
     let mut out = Vec::with_capacity(args.len());
@@ -231,7 +267,7 @@ fn lower_spawn_args<'ctx, 'hir>(
 /// arg into it, and return the pointer plus the struct size. Zero
 /// args → `(null, 0)`.
 fn pack_args<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     arg_llvm_tys: &[inkwell::types::BasicTypeEnum<'ctx>],
     evaluated: &[BasicValueEnum<'ctx>],
 ) -> Result<(PointerValue<'ctx>, u64), CodegenError> {
@@ -281,7 +317,7 @@ fn pack_args<'ctx, 'hir>(
 /// sequence), frees the struct, coerces the result to `i64`, and
 /// returns.
 fn build_thunk<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     kind: SpawnKind<'ctx>,
     fut_ty: HirType,
     args_plan: &SpawnArgsPlan<'_, 'ctx>,
@@ -351,7 +387,7 @@ fn build_thunk<'ctx, 'hir>(
 /// Load every arg from the packed heap struct. Empty arg lists skip
 /// the struct dance entirely and return an empty vec.
 fn unpack_args<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     args_ptr: PointerValue<'ctx>,
     arg_llvm_tys: &[inkwell::types::BasicTypeEnum<'ctx>],
 ) -> Result<Vec<BasicValueEnum<'ctx>>, CodegenError> {
@@ -379,7 +415,7 @@ fn unpack_args<'ctx, 'hir>(
 /// spawn thunk and return the `self` pointer so the caller can widen
 /// it to i64 for the task handle.
 fn emit_ctor_alloc_call<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     ctor: FunctionValue<'ctx>,
     struct_ty: StructType<'ctx>,
     unpacked_args: &[BasicValueEnum<'ctx>],
@@ -404,7 +440,7 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
 /// thread-handle ABI. `value == None` represents a `void`-returning
 /// target.
 fn widen_value_to_i64<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Option<BasicValueEnum<'ctx>>,
     fut_ty: &HirType,
 ) -> Result<IntValue<'ctx>, CodegenError> {
@@ -453,17 +489,14 @@ fn widen_value_to_i64<'ctx, 'hir>(
         | (Some(BasicValueEnum::PointerValue(v)), HirType::String) => Ok(cg
             .builder
             .build_ptr_to_int(v, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?),
-        _ => Err(unsupported(format!(
-            "spawn return type not yet supported: {:?}",
-            fut_ty
-        ))),
+        _ => Err(unsupported(msg::spawn_return_type_unsupported(fut_ty))),
     }
 }
 
 /// Inverse of [`widen_value_to_i64`]: convert the `i64` returned
 /// by `axle_await_i64` into a value of `target_ty`.
 fn narrow_i64_to_hir_type<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     raw: IntValue<'ctx>,
     target_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -517,6 +550,6 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
                 labels::LL_AWAIT_I64_TO_PTR,
             )?
             .into()),
-        other => Err(unsupported(format!("await cannot yet produce {:?}", other))),
+        other => Err(unsupported(msg::await_cannot_produce(other))),
     }
 }

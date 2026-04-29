@@ -35,13 +35,13 @@ impl<'ctx> HirTypeMapper<'ctx> {
     }
 
     /// Seed the stdlib-handle marker set from the HIR. Called from
-    /// `HirCodegen::new` before any type lowering runs.
+    /// `ProgramCodegen::new` before any type lowering runs.
     pub(crate) fn set_stdlib_handle_classes(&mut self, ids: &HashSet<axle_hir::TypeId>) {
         self.stdlib_handle_classes = ids.iter().map(|t| t.0).collect();
     }
 
     /// Opaque LLVM pointer in the default address space — mirrors
-    /// `HirCodegen::opaque_ptr_type` so both sides of the codegen
+    /// `ProgramCodegen::opaque_ptr_type` so both sides of the codegen
     /// spell it the same way.
     fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
         self.context.ptr_type(inkwell::AddressSpace::default())
@@ -103,10 +103,17 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // `Future<T>` / `AsyncFuture<T>` are represented at the
             // LLVM level as a 64-bit task handle produced by
             // `axle_spawn_i64` and consumed by `axle_await_i64`.
-            // `Range<T>` still lowers to an opaque pointer (no real
-            // range support yet — see `pending.rs`).
             Future(_) | AsyncFuture(_) => self.context.i64_type().as_basic_type_enum(),
-            Range(_) => self.opaque_ptr_type().as_basic_type_enum(),
+            // Audit W5.2: `Range<T>` is a value-carrying struct
+            // `{ T start, T end, i1 inclusive }`. Lets bare
+            // `let r = 0..10;` materialise — see `pending::range_binary`.
+            Range(elem) => {
+                let elem_ll = self.map(elem)?;
+                let bool_ll = self.context.bool_type().as_basic_type_enum();
+                self.context
+                    .struct_type(&[elem_ll, elem_ll, bool_ll], false)
+                    .as_basic_type_enum()
+            }
             Function(_) => self.opaque_ptr_type().as_basic_type_enum(),
             // Sema should have bailed out before reaching codegen with
             // an `Error` placeholder. Surface as an internal error so

@@ -69,7 +69,7 @@ pub(super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
         id,
         name: p.name.clone(),
         ty,
-        ownership: p.ownership.clone(),
+        ownership: p.ownership,
         span: p.span,
     }
 }

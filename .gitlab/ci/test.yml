@@ -11,6 +11,31 @@ test:fmt:
   script:
     - cargo fmt --all -- --check
 
+# Architectural guard scripts. They live in `tools/` and run pure
+# bash + grep — no LLVM, no cargo, so they fit cleanly alongside
+# `test:fmt`. Wired in audit Wave 1.4 because every one of them was
+# previously committed to the repo but never invoked by CI; a layer
+# violation, a `Span::dummy()` slipping into prod, or a
+# `format!("{:?}", ty)` in a user-facing diagnostic would have
+# survived to a release. Each script returns non-zero on first
+# offending line, so a single failing job pinpoints the regression.
+test:guards:
+  stage: test
+  rules:
+    - !reference [.rules-mr-or-default-branch, rules]
+  script:
+    # `axle_codegen` depends on `axle_common` + `axle_hir` only; no
+    # crate may import a higher-numbered layer than its own.
+    - bash tools/check_layers.sh
+    # `Span::dummy()` is fine in tests but never in production
+    # diagnostics — a dummy span hides every column-and-line error
+    # rendering downstream.
+    - bash tools/check_no_dummy_span.sh
+    # User-facing diagnostics must render types via
+    # `axle_sema::pretty::pretty_type`, never via `{:?}`. The Debug
+    # representation leaks internal HIR enum variants.
+    - bash tools/check_no_debug_format_in_diag.sh
+
 test:clippy:
   stage: test
   rules:
@@ -28,12 +53,12 @@ test:clippy:
   variables:
     LLVM_SYS_180_PREFIX: /usr/lib/llvm-18
   script:
-    # `--all-targets` flags pre-existing issues in some integration
-    # test files (unused imports, approx_constant) that aren't
-    # touched by the production code. Keep clippy on the library
-    # surface for now; clean those up in a dedicated MR before
-    # tightening this.
-    - cargo clippy --workspace -- -D warnings
+    # `--all-targets` covers integration tests, examples, and
+    # benchmarks in addition to the library surface. The pre-
+    # existing test-side warnings (unused imports, approx_constant,
+    # length-comparison-to-zero, module-inception) were cleaned up
+    # in audit Wave 1.7 before this flag was tightened.
+    - cargo clippy --workspace --all-targets -- -D warnings
 
 test:unit:
   stage: test
@@ -53,3 +78,32 @@ test:unit:
     LLVM_SYS_180_PREFIX: /usr/lib/llvm-18
   script:
     - cargo test --workspace --no-fail-fast
+
+# Dependency hygiene — RustSec advisories, yanked crates, license
+# drift. Configured in `deny.toml`; runs `advisories`, `licenses`,
+# `bans`, and `sources` checks. Pinned to a specific cargo-deny
+# version so a fresh upstream release can't break the pipeline
+# without a deliberate bump. `--locked` prevents an opportunistic
+# Cargo.lock rewrite during install.
+test:deny:
+  stage: test
+  rules:
+    - !reference [.rules-mr-or-default-branch, rules]
+  cache:
+    key: deny-v0.19
+    paths:
+      - .cargo/bin/
+      - .cargo/registry/index
+      - .cargo/registry/cache
+    policy: pull-push
+  script:
+    - export CARGO_HOME=$(pwd)/.cargo
+    - export PATH=$CARGO_HOME/bin:$PATH
+    # 0.19.x bundles a `rustsec` crate new enough to parse CVSS 4.0
+    # vector strings (`cvss = "CVSS:4.0/…"`). Earlier lines (incl.
+    # 0.18.4) still ship the v3-only parser and abort the advisory-DB
+    # load on RUSTSEC-2026-0086 (wasmtime) with "unsupported CVSS
+    # version: 4.0", failing the whole job even though we don't
+    # depend on wasmtime.
+    - command -v cargo-deny || cargo install --locked --version 0.19.4 cargo-deny
+    - cargo deny --all-features check advisories licenses bans sources

@@ -50,28 +50,33 @@ build:windows-x64-cross:
   stage: build
   rules:
     - !reference [.rules-tag, rules]
-  cache:
-    key:
-      prefix: windows-x64
-      files:
-        - Cargo.lock
-    paths:
-      - .cargo/registry/index
-      - .cargo/registry/cache
-      - .cargo/git/db
-      - target/
-    policy: pull-push
+  # No cache on this job. cargo:rerun-if-changed=/opt/llvm-windows
+  # watches the directory mtime, not recursive contents, so a shim
+  # rebuild inside the image isn't seen by a restored cache and
+  # llvm-sys's build script gets reused with stale output. Building
+  # from scratch every time is ~5-10 min slower but reliable.
   variables:
-    # Point llvm-sys at the prebuilt Windows LLVM 18 archive we baked
-    # into the CI image (see Dockerfile §Layer 4). Its `bin/llvm-config`
-    # is a shell shim that emits the right paths/libs for cross.
     LLVM_SYS_180_PREFIX: /opt/llvm-windows
     XWIN_CACHE_DIR: /opt/xwin-cache
-    # cargo-xwin handles the linker by default, but be explicit so a
-    # future toolchain change doesn't silently regress.
     CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: lld-link
-  script:
+  before_script:
+    # Sanity-check the shim is the version we expect, so a stale
+    # image (forgot to docker push) fails fast instead of producing
+    # an exe with the wrong link list. Capture into a file then cat
+    # so a closed-stdin pipe (head, less, …) can never SIGPIPE the
+    # shim and trigger pipefail in the GitLab job runner.
+    - /opt/llvm-windows/bin/llvm-config --version
+    - TARGET=x86_64-pc-windows-msvc /opt/llvm-windows/bin/llvm-config --libnames --link-static > /tmp/shim-libnames.out
+    - 'echo "--libnames --link-static (first 400 chars):"'
+    - cut -c1-400 /tmp/shim-libnames.out
+    - 'echo "--libnames total tokens:"'
+    - wc -w /tmp/shim-libnames.out
+    - 'echo "--system-libs:"'
+    - TARGET=x86_64-pc-windows-msvc /opt/llvm-windows/bin/llvm-config --system-libs
+    # Bump dir mtime so cargo's rerun-if-changed picks up shim updates.
+    - touch /opt/llvm-windows
     - rustup target add x86_64-pc-windows-msvc
+  script:
     - cargo xwin build --release --target x86_64-pc-windows-msvc --workspace
     - mkdir -p artifacts/windows-x64
     - cp target/x86_64-pc-windows-msvc/release/axle.exe          artifacts/windows-x64/

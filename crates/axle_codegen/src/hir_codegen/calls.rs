@@ -6,14 +6,14 @@
 //! still return an Internal error — they need runtime-function
 //! tables that are not yet plugged into the HIR codegen.
 
-use super::HirCodegen;
-use crate::error::{internal_err, msg, CodegenError};
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels::LL_CALL;
 use axle_hir::{HirCallTarget, HirExpr, HirType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
+use inkwell::values::BasicValueEnum;
 
 pub(super) fn lower_call<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirCallTarget,
     args: &[HirExpr],
     result_ty: &HirType,
@@ -32,24 +32,39 @@ pub(super) fn lower_call<'ctx, 'hir>(
             // `Foo(args)` as a call expression — treat as
             // `new Foo(args)`: allocate, then let
             // `alloc_and_construct` invoke the ctor.
+            //
+            // Audit P.3 (P-CG-08): this path always heap-allocates.
+            // If sema's escape-analysis pass had promoted the
+            // construction to stack, the HIR carries
+            // `HirExprKind::StackAlloc`, NOT this `Call(Constructor)`
+            // variant — so reaching here means the receiver
+            // genuinely escapes (assigned to a `let`, returned,
+            // passed to an `own<T>` parameter) and heap is correct.
+            // Sema/codegen contract: `HirCallTarget::Constructor`
+            // implies "user wrote bare `Foo(args)` as an expression
+            // and escape analysis found no stack candidate".
             super::allocation::heap_alloc(cg, *ty, args)
         }
-        HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => Err(internal_err(
+        // Audit L.5 (P-CG-16): Lambda / Import call targets are
+        // *deliberately* not lowered yet — they're a missing
+        // feature, not a compiler bug. `Unsupported` carries that
+        // intent through to the user-facing diagnostic; `Internal`
+        // would have surfaced as "compiler bug, please report",
+        // misleading anyone who calls a closure or an unresolved
+        // imported symbol.
+        HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => Err(unsupported(
             msg::call_target_not_implemented(std::mem::discriminant(target)),
         )),
     }
 }
 
 fn lower_llvm_call<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     fn_val: inkwell::values::FunctionValue<'ctx>,
     args: &[HirExpr],
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let mut lowered: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(args.len());
-    for a in args {
-        lowered.push(cg.lower_expr(a)?.into());
-    }
+    let lowered = cg.lower_args(args)?;
     let site = cg.builder.build_call(fn_val, &lowered, LL_CALL)?;
     match (site.try_as_basic_value().left(), result_ty) {
         (Some(v), _) => Ok(v),

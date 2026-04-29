@@ -9,7 +9,7 @@
 //! - [`Compiler::link_with_stdlib`] — user HIR + stdlib bitcode → merged
 //! - [`Compiler::merge_bitcodes`] — N bitcode blobs → 1
 
-use crate::binary::module_to_binary;
+use crate::binary::{module_to_binary_with_cpu, TargetCpu};
 use crate::error::CodegenError;
 use crate::target::TargetSpec;
 use axle_hir::stdlib_metadata::StdlibMetadata;
@@ -23,6 +23,70 @@ fn codegen_err_vec(message: impl Into<String>) -> Vec<CodegenError> {
     }]
 }
 
+/// IR optimization level requested by the caller. `O0` skips every
+/// IR pass and matches the legacy behaviour; the higher levels are
+/// wired by the LLVM `PassManager` plumbing (see `compiler.rs`
+/// pass pipeline) once that lands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OptLevel {
+    #[default]
+    O0,
+    O1,
+    O2,
+    O3,
+}
+
+impl OptLevel {
+    /// Parse a numeric `-O` argument coming from the CLI. Values
+    /// at or above 3 saturate to [`OptLevel::O3`] — clap doesn't
+    /// constrain the input range, so a CLI typo (`-O 7`) is
+    /// treated as "max optimisation" rather than a hard error.
+    pub fn from_u8(level: u8) -> Self {
+        match level {
+            0 => Self::O0,
+            1 => Self::O1,
+            2 => Self::O2,
+            _ => Self::O3,
+        }
+    }
+
+    /// True when at least one IR optimization pass should run.
+    pub fn enables_passes(self) -> bool {
+        !matches!(self, Self::O0)
+    }
+}
+
+#[cfg(test)]
+mod opt_level_tests {
+    use super::*;
+
+    /// `from_u8` covers the 0..=3 range exactly; values above 3
+    /// saturate to `O3`. Documented as part of the public CLI
+    /// contract — `-O 9` shouldn't reject the build, it should
+    /// just be `-O 3`.
+    #[test]
+    fn from_u8_maps_canonical_levels() {
+        assert_eq!(OptLevel::from_u8(0), OptLevel::O0);
+        assert_eq!(OptLevel::from_u8(1), OptLevel::O1);
+        assert_eq!(OptLevel::from_u8(2), OptLevel::O2);
+        assert_eq!(OptLevel::from_u8(3), OptLevel::O3);
+    }
+
+    #[test]
+    fn from_u8_saturates_above_three() {
+        assert_eq!(OptLevel::from_u8(4), OptLevel::O3);
+        assert_eq!(OptLevel::from_u8(255), OptLevel::O3);
+    }
+
+    #[test]
+    fn enables_passes_is_off_only_at_o0() {
+        assert!(!OptLevel::O0.enables_passes());
+        assert!(OptLevel::O1.enables_passes());
+        assert!(OptLevel::O2.enables_passes());
+        assert!(OptLevel::O3.enables_passes());
+    }
+}
+
 /// Configuration for a single codegen run.
 #[derive(Debug, Clone)]
 pub struct Compiler {
@@ -33,6 +97,7 @@ pub struct Compiler {
     /// `InternalRole::StringConcat` or ship custom stdlib modules
     /// feed their own metadata in without skipping `Compiler`.
     stdlib_meta: Option<StdlibMetadata>,
+    opt_level: OptLevel,
 }
 
 impl Compiler {
@@ -41,6 +106,7 @@ impl Compiler {
             module_name: module_name.into(),
             target: None,
             stdlib_meta: None,
+            opt_level: OptLevel::O0,
         }
     }
 
@@ -54,6 +120,69 @@ impl Compiler {
     pub fn with_stdlib(mut self, meta: StdlibMetadata) -> Self {
         self.stdlib_meta = Some(meta);
         self
+    }
+
+    /// Set the IR optimization level. Default `O0` keeps the
+    /// pre-pass-pipeline behaviour byte-for-byte.
+    pub fn with_opt_level(mut self, level: OptLevel) -> Self {
+        self.opt_level = level;
+        self
+    }
+
+    /// Read back the configured opt level — used by the codegen
+    /// pass pipeline.
+    pub fn opt_level(&self) -> OptLevel {
+        self.opt_level
+    }
+
+    /// Run the LLVM optimisation pipeline on `module` according to
+    /// `self.opt_level`. `O0` short-circuits — no passes run, no IR
+    /// is touched.
+    ///
+    /// LLVM 18 has retired the legacy `PassManager` accessors
+    /// (`add_promote_memory_to_register_pass`, …); only the New
+    /// Pass Manager remains. We invoke it via
+    /// `Module::run_passes("default<O…>", …)` which matches `opt
+    /// -passes=default<O…>` exactly. The pipeline already covers
+    /// every transform the audit calls out (mem2reg, instcombine,
+    /// inlining, LICM, DSE, simplifycfg, GVN, loop-unroll, …) plus
+    /// vectorisation we'd otherwise miss.
+    fn run_ir_passes(&self, module: &inkwell::module::Module<'_>) -> Result<(), Vec<CodegenError>> {
+        if !self.opt_level.enables_passes() {
+            return Ok(());
+        }
+        use inkwell::passes::PassBuilderOptions;
+        use inkwell::targets::{CodeModel, InitializationConfig, RelocMode, Target, TargetTriple};
+
+        Target::initialize_all(&InitializationConfig::default());
+
+        let triple = TargetTriple::create(self.effective_target().triple());
+        let target = Target::from_triple(&triple).map_err(|e| {
+            codegen_err_vec(crate::error::msg::pass_manager_target_resolution_failed(e))
+        })?;
+        let machine = target
+            .create_target_machine(
+                &triple,
+                "generic",
+                "",
+                inkwell::OptimizationLevel::Default,
+                RelocMode::PIC,
+                CodeModel::Small,
+            )
+            .ok_or_else(|| {
+                codegen_err_vec(crate::error::msg::pass_manager_target_machine_failed())
+            })?;
+
+        let passes = match self.opt_level {
+            OptLevel::O0 => return Ok(()),
+            OptLevel::O1 => "default<O1>",
+            OptLevel::O2 => "default<O2>",
+            OptLevel::O3 => "default<O3>",
+        };
+
+        module
+            .run_passes(passes, &machine, PassBuilderOptions::create())
+            .map_err(|e| codegen_err_vec(crate::error::msg::pass_manager_pipeline_failed(e)))
     }
 
     /// Build the module through the explicit-metadata codegen entry
@@ -96,6 +225,7 @@ impl Compiler {
         module.set_triple(&inkwell::targets::TargetTriple::create(
             self.effective_target().triple(),
         ));
+        self.run_ir_passes(&module)?;
         Ok(module.print_to_string().to_string())
     }
 
@@ -116,7 +246,17 @@ impl Compiler {
 
         let context = Context::create();
         let module = self.compile_module(hir, &context)?;
-        module_to_binary(&context, &module, &target, output)
+        self.run_ir_passes(&module)?;
+        // Audit-optim §4: ask LLVM for the host CPU + features
+        // when the user opted into optimisation. At O0 keep the
+        // generic CPU so unoptimised builds remain reproducible
+        // across machines.
+        let cpu = if self.opt_level.enables_passes() {
+            TargetCpu::Native
+        } else {
+            TargetCpu::Generic
+        };
+        module_to_binary_with_cpu(&context, &module, &target, cpu, output)
             .map_err(|e| codegen_err_vec(format!("Failed to emit binary: {}", e)))
     }
 
@@ -128,6 +268,7 @@ impl Compiler {
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
         let context = Context::create();
         let module = self.compile_module(hir, &context)?;
+        self.run_ir_passes(&module)?;
         Ok(module.write_bitcode_to_memory().as_slice().to_vec())
     }
 

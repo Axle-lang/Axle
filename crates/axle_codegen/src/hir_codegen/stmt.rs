@@ -5,14 +5,13 @@
 //! commits.
 
 use super::expr;
-use super::HirCodegen;
-use super::LoopContext;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
 
 pub(super) fn lower_block<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     block: &HirBlock,
 ) -> Result<(), CodegenError> {
     for stmt in &block.stmts {
@@ -35,7 +34,7 @@ pub(super) fn lower_block<'ctx, 'hir>(
 }
 
 pub(super) fn lower<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     stmt: &HirStmt,
 ) -> Result<(), CodegenError> {
     match &stmt.kind {
@@ -71,28 +70,30 @@ pub(super) fn lower<'ctx, 'hir>(
             iterable,
             body,
         }) => {
-            // Intercept `for x of (lo..hi)` so the body iterates
-            // over the range instead of running once with a zeroed
-            // induction slot.
-            if let axle_hir::HirType::Range(elem_ty) = &iterable.ty {
-                return super::loops::for_of_range(cg, pattern, iterable, elem_ty, body);
+            // `for x of (lo..hi)` is the only currently-lowered shape.
+            // Anything else fails loudly: the previous fallback
+            // silently ran the body **exactly once** with zero-
+            // initialised bindings (audit P-CG bind_for_pattern stub),
+            // producing binaries that "compiled" but didn't honour
+            // the source semantics. Iterator-protocol lowering is
+            // tracked as Wave 5 of the audit.
+            match &iterable.ty {
+                axle_hir::HirType::Range(elem_ty) => {
+                    super::loops::for_of_range(cg, pattern, iterable, elem_ty, body)
+                }
+                _ => Err(unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
             }
-            // Fallback: degenerate walk for non-range iterables
-            // (iterator protocol lowering lives in a follow-up).
-            bind_for_pattern(cg, pattern)?;
-            lower_degenerate_loop(cg, body)
         }
         HirStmtKind::ForIn(axle_hir::HirForInStmt {
             pattern,
             iterable,
             body,
-        }) => {
-            if let axle_hir::HirType::Range(elem_ty) = &iterable.ty {
-                return super::loops::for_of_range(cg, pattern, iterable, elem_ty, body);
+        }) => match &iterable.ty {
+            axle_hir::HirType::Range(elem_ty) => {
+                super::loops::for_of_range(cg, pattern, iterable, elem_ty, body)
             }
-            bind_for_pattern(cg, pattern)?;
-            lower_degenerate_loop(cg, body)
-        }
+            _ => Err(unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
+        },
 
         HirStmtKind::Switch(axle_hir::HirSwitchStmt {
             value,
@@ -142,60 +143,8 @@ pub(super) fn lower<'ctx, 'hir>(
     }
 }
 
-/// Allocate a zeroed i64 slot for each binding in an
-/// iteration pattern. Keeps identifier resolution happy inside
-/// the degenerate-loop body; the real iteration rewrite will
-/// replace this stub with the iterator protocol's
-/// element-store.
-fn bind_for_pattern<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    pattern: &axle_hir::HirForPattern,
-) -> Result<(), CodegenError> {
-    use axle_hir::HirForPattern;
-    let ids: Vec<u32> = match pattern {
-        HirForPattern::Identifier(id) => vec![id.0],
-        HirForPattern::Destructure(ids) => ids.iter().map(|l| l.0).collect(),
-    };
-    let elem_ty = cg.context.i64_type();
-    for id in ids {
-        if cg.state.locals.contains_key(&id) {
-            continue;
-        }
-        let alloca = cg.build_entry_alloca(elem_ty.into(), labels::LL_FOR_BIND)?;
-        cg.builder.build_store(alloca, elem_ty.const_zero())?;
-        cg.state.locals.insert(id, alloca);
-    }
-    Ok(())
-}
-
-fn lower_degenerate_loop<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
-    body: &HirBlock,
-) -> Result<(), CodegenError> {
-    let function = cg.current_function()?;
-    let body_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_LOOP_BODY);
-    let exit_bb = cg
-        .context
-        .append_basic_block(function, labels::LL_LOOP_EXIT);
-    cg.builder.build_unconditional_branch(body_bb)?;
-    cg.builder.position_at_end(body_bb);
-    cg.state.loop_stack.push(LoopContext {
-        continue_block: exit_bb,
-        break_block: exit_bb,
-    });
-    lower_block(cg, body)?;
-    cg.state.loop_stack.pop();
-    if !cg.current_block_is_terminated() {
-        cg.builder.build_unconditional_branch(exit_bb)?;
-    }
-    cg.builder.position_at_end(exit_bb);
-    Ok(())
-}
-
 fn lower_switch<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: &axle_hir::HirExpr,
     cases: &[axle_hir::HirSwitchCase],
     default: Option<&HirBlock>,
@@ -246,7 +195,7 @@ fn lower_switch<'ctx, 'hir>(
 }
 
 fn lower_return<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Option<&axle_hir::HirExpr>,
 ) -> Result<(), CodegenError> {
     // Evaluate the return value (if any) BEFORE flushing defers so
@@ -257,6 +206,7 @@ fn lower_return<'ctx, 'hir>(
         None => None,
     };
     cg.flush_pending_defers()?;
+    super::functions::emit_arena_reset_if_used(cg)?;
     match return_value {
         Some(v) => cg.builder.build_return(Some(&v))?,
         None => cg.builder.build_return(None)?,
@@ -265,7 +215,7 @@ fn lower_return<'ctx, 'hir>(
 }
 
 fn lower_variable_decl<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     local_id: u32,
     name: &str,
     ty: &axle_hir::HirType,
@@ -282,7 +232,7 @@ fn lower_variable_decl<'ctx, 'hir>(
 }
 
 fn lower_if<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     condition: &HirExpr,
     then_block: &HirBlock,
     else_block: Option<&HirBlock>,
@@ -330,7 +280,7 @@ fn lower_if<'ctx, 'hir>(
     Ok(())
 }
 
-fn lower_break(cg: &mut HirCodegen) -> Result<(), CodegenError> {
+fn lower_break(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
     let target = cg
         .state
         .loop_stack
@@ -341,7 +291,7 @@ fn lower_break(cg: &mut HirCodegen) -> Result<(), CodegenError> {
     Ok(())
 }
 
-fn lower_continue<'ctx, 'hir>(cg: &mut HirCodegen<'ctx, 'hir>) -> Result<(), CodegenError> {
+fn lower_continue<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> Result<(), CodegenError> {
     let target = cg
         .state
         .loop_stack
@@ -447,6 +397,48 @@ mod tests {
             HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), Span::dummy()),
         ];
         run(mk("f", HirType::I32, stmts));
+    }
+
+    /// Audit Wave 1.1: `for-of` over a non-Range iterable used to
+    /// silently lower as a single-pass body with zero-initialised
+    /// bindings (`bind_for_pattern` + `lower_degenerate_loop`). The
+    /// fix rejects it with `CodegenError::Unsupported`. Iterator
+    /// protocol lowering is Wave 5.
+    #[test]
+    fn for_of_non_range_is_rejected_with_unsupported() {
+        use crate::error::CodegenError;
+        use axle_hir::{HirForOfStmt, HirForPattern, LocalId};
+
+        let iterable = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            // Anything that is NOT `HirType::Range(_)` triggers the
+            // rejection path. An I32 expression stands in for any
+            // user-supplied non-range value.
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        );
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(LocalId::new(0)),
+                iterable,
+                body: HirBlock::new(vec![], Span::dummy()),
+            }),
+            Span::dummy(),
+        )];
+        let f = mk("f", HirType::Unit, stmts);
+
+        let ctx = Context::create();
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let errs =
+            compile_hir_to_module(&hir, &ctx, "t").expect_err("non-range for-of must be rejected");
+        assert!(
+            errs.iter()
+                .any(|e| matches!(e, CodegenError::Unsupported { .. })),
+            "expected at least one CodegenError::Unsupported, got {:?}",
+            errs
+        );
     }
 
     #[test]

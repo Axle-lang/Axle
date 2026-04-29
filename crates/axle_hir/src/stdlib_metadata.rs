@@ -27,6 +27,7 @@
 use axle_common::abi::{fn_name, mod_path, symbol};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// Current on-disk schema version. Increment on any breaking
 /// change to the shapes below.
@@ -58,6 +59,18 @@ pub struct StdlibMetadata {
     /// Compiler-lowered intrinsics by role (e.g.
     /// `InternalRole::SpawnTask` → `"std/concurrent::__spawn_task"`).
     pub internal_functions: HashMap<InternalRole, QualifiedName>,
+    /// Lazy O(1) class lookup index, built on first call to
+    /// [`Self::find_class_any_module`]. Audit P5 Tâche I:
+    /// `find_class_any_module` was O(M × C) and called per `use`
+    /// declaration during sema. Cached as `(module_idx, class_idx)`
+    /// because returning `&HirClassExport` directly would borrow
+    /// from `self.modules` and conflict with the cell's interior
+    /// borrow on first init.
+    ///
+    /// `serde(skip)` keeps the serialized blob unchanged — the
+    /// index is derived state, not authoritative.
+    #[serde(skip)]
+    class_index: OnceLock<HashMap<String, (usize, usize)>>,
 }
 
 impl StdlibMetadata {
@@ -71,6 +84,7 @@ impl StdlibMetadata {
             modules: Vec::new(),
             prelude: PreludeSpec::default(),
             internal_functions: HashMap::new(),
+            class_index: OnceLock::new(),
         }
     }
 
@@ -185,12 +199,23 @@ impl StdlibMetadata {
     /// rather not reject the import vs a user type with the same
     /// name at parse time.
     pub fn find_class_any_module(&self, name: &str) -> Option<(&str, &HirClassExport)> {
-        for m in &self.modules {
-            if let Some(c) = m.hir.classes.iter().find(|c| c.name == name) {
-                return Some((m.path.as_str(), c));
+        let idx = self.class_index.get_or_init(|| {
+            let mut map =
+                HashMap::with_capacity(self.modules.iter().map(|m| m.hir.classes.len()).sum());
+            // Walk in module order so the *first* class with a
+            // given name wins — same shadowing behaviour the
+            // legacy linear scan had.
+            for (mi, m) in self.modules.iter().enumerate() {
+                for (ci, c) in m.hir.classes.iter().enumerate() {
+                    map.entry(c.name.clone()).or_insert((mi, ci));
+                }
             }
-        }
-        None
+            map
+        });
+        let (mi, ci) = *idx.get(name)?;
+        let m = self.modules.get(mi)?;
+        let c = m.hir.classes.get(ci)?;
+        Some((m.path.as_str(), c))
     }
 }
 
@@ -465,6 +490,57 @@ mod tests {
         let m = fixture();
         let t = m.lookup_type("std/io", "File").expect("File");
         assert!(matches!(t.kind, HirTypeExportKind::Opaque));
+    }
+
+    /// Audit P5 Tâche I: `find_class_any_module` must agree with
+    /// the linear scan (which it now caches). Two modules, each
+    /// declaring a class — the lookup picks the first one
+    /// (shadowing semantics preserved) and returns `None` for
+    /// missing names.
+    #[test]
+    fn find_class_any_module_uses_cached_index() {
+        let mut m = StdlibMetadata::empty();
+        m.modules.push(StdlibModule {
+            path: "std/io".into(),
+            hir: HirModuleExport {
+                types: vec![],
+                functions: vec![],
+                classes: vec![HirClassExport {
+                    name: "File".into(),
+                    fields: vec![],
+                    methods: vec![],
+                    extends: vec![],
+                    implements: vec![],
+                }],
+            },
+        });
+        m.modules.push(StdlibModule {
+            path: "std/net".into(),
+            hir: HirModuleExport {
+                types: vec![],
+                functions: vec![],
+                classes: vec![HirClassExport {
+                    name: "Socket".into(),
+                    fields: vec![],
+                    methods: vec![],
+                    extends: vec![],
+                    implements: vec![],
+                }],
+            },
+        });
+
+        // Hits the cold path (cache miss → build the index).
+        let (path, class) = m.find_class_any_module("Socket").expect("Socket present");
+        assert_eq!(path, "std/net");
+        assert_eq!(class.name, "Socket");
+
+        // Hits the warm path (cache populated).
+        let (path2, class2) = m.find_class_any_module("File").expect("File present");
+        assert_eq!(path2, "std/io");
+        assert_eq!(class2.name, "File");
+
+        // Miss returns None and doesn't panic.
+        assert!(m.find_class_any_module("Ghost").is_none());
     }
 
     #[test]

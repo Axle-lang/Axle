@@ -12,6 +12,7 @@
 //! the lowerers — see [`misc`] and [`builtins`].
 
 pub mod aggregates;
+mod alloca;
 pub mod allocation;
 pub mod assignment;
 pub mod builtins;
@@ -25,6 +26,7 @@ pub mod expr;
 pub mod functions;
 pub mod logic;
 pub mod loops;
+mod lowering;
 pub mod match_expr;
 pub mod mem;
 pub mod misc;
@@ -32,9 +34,11 @@ pub mod numeric;
 pub mod ops;
 pub mod pending;
 pub mod runtime_call;
+mod spill;
 pub mod stmt;
 pub mod strings;
 pub mod synchronized;
+mod termination;
 pub mod types;
 
 use crate::error::{internal_err, msg, CodegenError};
@@ -74,15 +78,72 @@ pub fn compile_hir_to_module_with_meta<'ctx>(
     module_name: &str,
     meta: &StdlibMetadata,
 ) -> Result<Module<'ctx>, Vec<CodegenError>> {
-    let mut cg = HirCodegen::new(context, module_name, meta.clone(), hir).map_err(|e| vec![e])?;
+    let mut cg =
+        ProgramCodegen::new(context, module_name, meta.clone(), hir).map_err(|e| vec![e])?;
     cg.compile(hir)?;
     Ok(cg.into_module())
+}
+
+/// Audit W3.2 / W3.4 / W3.5: per-function lifetime guard.
+///
+/// `emit_body` constructs an `EmitFnCtx` wrapping the program-wide
+/// [`ProgramCodegen`]. Per-function state on the wrapped `cg.state`
+/// (locals, params, defer_stack, loop_stack, current_class,
+/// current_this) is reset implicitly by [`EmitFnCtx::drop`] when
+/// the guard goes out of scope at function-body exit — no more
+/// explicit `cg.reset_per_function_state()` book-keeping at every
+/// emit_body site, no more risk of forgetting it on an early
+/// return.
+///
+/// `Deref` / `DerefMut` to `ProgramCodegen` keep every existing
+/// helper signature (`fn foo(cg: &mut ProgramCodegen)` etc.)
+/// callable through the guard via `&mut *emit`. The full audit
+/// vision (state moved INTO `EmitFnCtx`, parameterised by `'ef`)
+/// is W2.4/W2.5-style call-site migration territory; this commit
+/// achieves the cleanup-via-Drop intent of W3.5 with a minimal
+/// surface footprint.
+pub(crate) struct EmitFnCtx<'cg, 'ctx, 'hir> {
+    pub(crate) cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
+}
+
+impl<'cg, 'ctx, 'hir> EmitFnCtx<'cg, 'ctx, 'hir> {
+    pub(crate) fn new(cg: &'cg mut ProgramCodegen<'ctx, 'hir>) -> Self {
+        // Reset BEFORE the body runs so a previous function's
+        // leftover state can never leak into the new lowering. The
+        // Drop impl asserts cleanliness on exit; together they
+        // make the per-function lifetime explicit at both ends.
+        cg.reset_per_function_state();
+        Self { cg }
+    }
+}
+
+impl<'cg, 'ctx, 'hir> std::ops::Deref for EmitFnCtx<'cg, 'ctx, 'hir> {
+    type Target = ProgramCodegen<'ctx, 'hir>;
+    fn deref(&self) -> &Self::Target {
+        self.cg
+    }
+}
+
+impl<'cg, 'ctx, 'hir> std::ops::DerefMut for EmitFnCtx<'cg, 'ctx, 'hir> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.cg
+    }
+}
+
+impl<'cg, 'ctx, 'hir> Drop for EmitFnCtx<'cg, 'ctx, 'hir> {
+    fn drop(&mut self) {
+        // Audit W3.5: cleanup is now implicit via this Drop. The
+        // helper still lives on `ProgramCodegen` for direct callers
+        // (and to centralise the leak-debug_assert it carries) but
+        // emit_body no longer needs to invoke it explicitly.
+        self.cg.reset_per_function_state();
+    }
 }
 
 /// Per-function ephemeral codegen state.
 ///
 /// Vague 5 of the rearchitecture (`AXLE_REARCHITECTURE.md` §3.5 / F-03)
-/// extracts these fields out of [`HirCodegen`] (the god-object) so
+/// extracts these fields out of [`ProgramCodegen`] (the god-object) so
 /// that:
 ///
 /// 1. `emit_function` resets them through a single `Default::default()`
@@ -92,7 +153,7 @@ pub fn compile_hir_to_module_with_meta<'ctx>(
 /// 3. P-35 ("`current_class` / `current_this` duplicated") is closed
 ///    by lifecycle: nothing per-function exists outside this struct.
 ///
-/// `EmitState` is held as a sub-field of `HirCodegen` (`cg.state`) so
+/// `EmitState` is held as a sub-field of `ProgramCodegen` (`cg.state`) so
 /// downstream call sites read `cg.state.locals` etc. The eventual
 /// stricter form keeps `EmitState<'ctx, 'ef>` parameterised by a
 /// shorter `'ef` ("emit-fn") lifetime that the borrow checker would
@@ -117,6 +178,48 @@ pub(crate) struct EmitState<'ctx> {
     /// `emit_body` pushes a fresh frame; `flush_pending_defers` pops
     /// the top before each terminator.
     pub(crate) defer_stack: Vec<Vec<axle_hir::HirStmt>>,
+    /// Audit W5.1: stack of `try { ... } catch { ... }` scopes the
+    /// builder is currently lowering inside. A `throw` statement
+    /// emitted while this stack is non-empty branches to the
+    /// innermost scope's dispatch BB instead of the unconditional
+    /// `__axle_throw` + `unreachable` (which still applies outside
+    /// any try-scope). See `exceptions::TryScope` for the scope
+    /// payload — slot allocas + dispatch BB.
+    pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
+    /// Audit P5 Tâche F: set when the function being lowered
+    /// contains any `HirExprKind::ArenaAlloc`. `lower_return` and
+    /// `emit_default_return` honour this by emitting a single
+    /// `axle_arena_reset()` runtime call right before the
+    /// terminator, so the bump-pointer arena's chunks return to the
+    /// freelist instead of leaking across calls.
+    pub(crate) function_uses_arena: bool,
+}
+
+/// Audit W5.1: per-`try {…}` scope state kept on `EmitState` while
+/// the try body is being lowered. The `throw` lowerer reads the
+/// stack to decide whether to short-circuit into a dispatch BB or
+/// fall back to the abort-via-runtime path. Cleared when the
+/// `try_catch_stmt` lowering pops its scope.
+///
+/// Implementation note: this is a compile-time matching scheme —
+/// each catch's expected class id is known statically, and each
+/// throw site knows the value's static class. Dispatch is a
+/// chained `i32` compare with no RTTI / runtime type-info globals.
+/// True LLVM `invoke` / `landingpad` dispatch would also catch
+/// throws from nested function calls; this MVP only catches
+/// **direct** throws inside the try body. Dynamic dispatch / class
+/// hierarchy matching is queued.
+#[derive(Clone, Copy)]
+pub(crate) struct TryScope<'ctx> {
+    /// `i8*` slot holding the thrown exception's pointer payload —
+    /// loaded by the catch handler to bind the catch variable.
+    pub(crate) value_slot: PointerValue<'ctx>,
+    /// `i32` slot holding the thrown exception's static
+    /// `TypeId.0` — read by the dispatch chain to pick a handler.
+    pub(crate) class_slot: PointerValue<'ctx>,
+    /// First BB of the dispatch chain. `throw` statements inside
+    /// the try body branch here after writing to the slots.
+    pub(crate) dispatch_bb: BasicBlock<'ctx>,
 }
 
 /// Carrier for the HIR-driven compilation state.
@@ -124,7 +227,7 @@ pub(crate) struct EmitState<'ctx> {
 /// Program-wide fields (context, module, hir, indices, type_mapper,
 /// stdlib_meta, string_globals, functions table, thunk counter) live
 /// here. Per-function ephemeral fields live in [`EmitState`].
-pub(crate) struct HirCodegen<'ctx, 'hir> {
+pub(crate) struct ProgramCodegen<'ctx, 'hir> {
     pub(crate) context: &'ctx Context,
     pub(crate) module: Module<'ctx>,
     pub(crate) builder: inkwell::builder::Builder<'ctx>,
@@ -152,22 +255,12 @@ pub(crate) struct HirCodegen<'ctx, 'hir> {
     /// every time it emits a thunk.
     pub(crate) thunk_counter: u32,
     /// Per-function ephemeral state. Reset by
-    /// [`HirCodegen::reset_per_function_state`] at the start of every
+    /// [`ProgramCodegen::reset_per_function_state`] at the start of every
     /// `emit_body`.
     pub(crate) state: EmitState<'ctx>,
 }
 
-/// Phase-3 codegen carrier alias.
-///
-/// Resolves to [`HirCodegen`] today — vague 5 will substitute a real
-/// struct that distinguishes immutable program-wide state (the current
-/// `context`/`module`/`hir`/`indices` fields) from per-function
-/// ephemeral state. The alias gives downstream call sites a stable
-/// name to migrate towards without churning during the transition.
-#[allow(dead_code)]
-pub(crate) type LlvmCtx<'ctx, 'hir> = HirCodegen<'ctx, 'hir>;
-
-impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
+impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(crate) fn new(
         context: &'ctx Context,
         module_name: &str,
@@ -180,7 +273,7 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         // LLVM built without the host backend (CI, minimal Docker
         // images) would otherwise crash the whole process.
         Target::initialize_native(&InitializationConfig::default())
-            .map_err(|e| internal_err(format!("LLVM native target init failed: {}", e)))?;
+            .map_err(|e| internal_err(msg::llvm_native_target_init(e)))?;
         let module = context.create_module(module_name);
         module.set_triple(&TargetMachine::get_default_triple());
         let builder = context.create_builder();
@@ -237,44 +330,12 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             "defer_stack leaked across functions: {} frame(s) still pending",
             self.state.defer_stack.len(),
         );
+        debug_assert!(
+            self.state.try_catch_stack.is_empty(),
+            "try_catch_stack leaked across functions: {} scope(s) still pending",
+            self.state.try_catch_stack.len(),
+        );
         self.state = EmitState::default();
-    }
-
-    /// Return the zero / null constant for `ty`.
-    pub(crate) fn zero_of(
-        &self,
-        ty: inkwell::types::BasicTypeEnum<'ctx>,
-    ) -> inkwell::values::BasicValueEnum<'ctx> {
-        match ty {
-            inkwell::types::BasicTypeEnum::IntType(it) => it.const_zero().into(),
-            inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_zero().into(),
-            inkwell::types::BasicTypeEnum::PointerType(pt) => pt.const_null().into(),
-            inkwell::types::BasicTypeEnum::ArrayType(at) => at.const_zero().into(),
-            inkwell::types::BasicTypeEnum::StructType(st) => st.const_zero().into(),
-            inkwell::types::BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
-        }
-    }
-
-    /// Return `val` as a pointer, spilling into a fresh alloca if it is a
-    /// non-pointer value (e.g. a struct value from `StructInit`).
-    ///
-    /// The spill alloca is placed in the function's entry BB so
-    /// repeat calls in a loop don't leak one stack slot per
-    /// iteration.
-    pub(crate) fn as_ptr_or_spill(
-        &mut self,
-        val: inkwell::values::BasicValueEnum<'ctx>,
-        label: &str,
-    ) -> Result<inkwell::values::PointerValue<'ctx>, crate::error::CodegenError> {
-        match val {
-            inkwell::values::BasicValueEnum::PointerValue(p) => Ok(p),
-            other => {
-                let ty = other.get_type();
-                let tmp = self.build_entry_alloca(ty, label)?;
-                self.builder.build_store(tmp, other)?;
-                Ok(tmp)
-            }
-        }
     }
 
     /// Lower a [`HirExpr`] to its LLVM [`BasicValueEnum`].
@@ -322,17 +383,6 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
                 return Err(e);
             }
         }
-    }
-
-    /// `true` iff the builder's current insertion block already carries
-    /// a terminator (`ret`, `br`, `unreachable`, …). Callers consult this
-    /// before emitting a fall-through branch that LLVM would reject on a
-    /// block that is already sealed.
-    pub(crate) fn current_block_is_terminated(&self) -> bool {
-        self.builder
-            .get_insert_block()
-            .and_then(|b| b.get_terminator())
-            .is_some()
     }
 
     /// The default opaque LLVM pointer type (`ptr` in textual IR).
@@ -412,51 +462,6 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
         self.resolve_function(fn_id)
     }
 
-    /// The LLVM `FunctionValue` of the block currently being lowered.
-    /// Fails with `CodegenError::Internal` if no block is positioned —
-    /// a programming error, not a user-facing one.
-    pub(crate) fn current_function(
-        &self,
-    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
-        self.builder
-            .get_insert_block()
-            .and_then(|b| b.get_parent())
-            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))
-    }
-
-    /// Emit an `alloca` in the **entry block** of the current function
-    /// and restore the builder to its previous insertion point.
-    ///
-    /// LLVM's canonical idiom: every `alloca` lives in the function's
-    /// entry BB so `mem2reg` can promote it to SSA. Dropping an alloca
-    /// inside a loop body would re-allocate a new stack slot per
-    /// iteration — after ~60k iterations the process overflows its
-    /// stack. Every site must use this helper rather than
-    /// `self.builder.build_alloca` directly.
-    pub(crate) fn build_entry_alloca(
-        &self,
-        ty: inkwell::types::BasicTypeEnum<'ctx>,
-        name: &str,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
-        let saved = self
-            .builder
-            .get_insert_block()
-            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        let function = saved
-            .get_parent()
-            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        let entry = function
-            .get_first_basic_block()
-            .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-        match entry.get_first_instruction() {
-            Some(first) => self.builder.position_before(&first),
-            None => self.builder.position_at_end(entry),
-        }
-        let alloca = self.builder.build_alloca(ty, name)?;
-        self.builder.position_at_end(saved);
-        Ok(alloca)
-    }
-
     /// Idempotently declare a runtime function on the current module.
     /// Returns the existing `FunctionValue` if one is already bound
     /// to `symbol`, otherwise adds it with the provided type.
@@ -469,18 +474,6 @@ impl<'ctx, 'hir> HirCodegen<'ctx, 'hir> {
             return f;
         }
         self.module.add_function(symbol, fn_ty, None)
-    }
-
-    /// Zero-initialise a pointer target via a single `store`.
-    /// Equivalent to `memset(ptr, 0, sizeof(*ptr))` for LLVM structs.
-    /// Used by all four alloc paths before invoking the constructor.
-    pub(crate) fn emit_memset_zero(
-        &mut self,
-        ptr: PointerValue<'ctx>,
-        st: inkwell::types::StructType<'ctx>,
-    ) -> Result<(), CodegenError> {
-        self.builder.build_store(ptr, st.const_zero())?;
-        Ok(())
     }
 
     /// Three-pass compilation:

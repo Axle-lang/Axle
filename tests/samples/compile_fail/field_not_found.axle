@@ -1,3 +1,4 @@
+// EXPECT_ERROR: E0016
 // E0016: Field not found on type
 // Exercises hir_builder/expr/access.rs + lvalue.rs sentinel guards.
 class Counter {

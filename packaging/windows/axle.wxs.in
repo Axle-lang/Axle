@@ -43,8 +43,11 @@
 
     <MediaTemplate EmbedCab="yes"/>
 
+    <!-- `AllowDowngrades` is a WiX 4 attribute that wixl rejects.
+         Default behaviour (DowngradeErrorMessage set, no allowance)
+         already blocks installing an older version on top of a newer
+         one, which is what we want. -->
     <MajorUpgrade
-        AllowDowngrades="no"
         DowngradeErrorMessage="A newer version of Axle is already installed. Uninstall it first."/>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
@@ -93,16 +96,13 @@
                   KeyPath="yes"/>
           </Component>
 
-          <!-- System PATH entry. Component lives in INSTALLDIR so it's
-               removed on uninstall along with the binaries. -->
-          <Component Id="PathEnv" Guid="5E8A4D2C-9F1B-4A3E-8C6D-2A1B9C4E5D6F">
-            <Environment Id="PATH"
-                         Name="PATH"
-                         Value="[INSTALLDIR]"
-                         Permanent="no"
-                         Part="last"
-                         Action="set"
-                         System="yes"/>
+          <!-- Registry breadcrumb so `axle.exe` (and external tooling)
+               can locate the install dir even when it is not on PATH.
+               wixl 0.103 does not support `<Environment>` as a child of
+               `<Component>`, so PATH modification is done at install
+               time via a separate CustomAction below rather than the
+               WiX 3 `<Environment>` element. -->
+          <Component Id="InstallDirRegistry" Guid="5E8A4D2C-9F1B-4A3E-8C6D-2A1B9C4E5D6F">
             <RegistryKey Root="HKLM" Key="Software\Axle">
               <RegistryValue Name="InstallDir"
                              Type="string"
@@ -126,7 +126,7 @@
       <ComponentRef Id="AxleRuntimeLib"/>
       <ComponentRef Id="AxleLicense"/>
       <ComponentRef Id="AxleReadme"/>
-      <ComponentRef Id="PathEnv"/>
+      <ComponentRef Id="InstallDirRegistry"/>
     </Feature>
 
   </Product>

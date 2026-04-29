@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 42
+// Audit W5.6: `spawn obj.method(args)` packs the receiver as
+// `args[0]` per the method-call HIR contract — the thunk's
+// existing GEP/load walk handles it alongside user args, no
+// special receiver-capture code path needed.
+class Counter {
+    value : i32,
+
+    constructor(initial : i32) {
+        this.value = initial
+    }
+
+    fn add(delta : i32) : i32 {
+        return this.value + delta;
+    }
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter(40);
+    let f : Future<i32> = spawn c.add(2);
+    return await f;
+}

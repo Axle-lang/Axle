@@ -1,8 +1,10 @@
 use axle_cli::pipeline;
-use clap::{Parser, Subcommand};
+use axle_cli::pipeline::{EmitKind, PipelineOptions};
+use axle_codegen::OptLevel;
+use clap::{Parser, Subcommand, ValueEnum};
 use colored::*;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[derive(Parser)]
@@ -14,6 +16,29 @@ struct Cli {
     command: Option<Commands>,
 }
 
+#[derive(Copy, Clone, Debug, ValueEnum)]
+enum CliEmitKind {
+    /// Native executable (default).
+    Binary,
+    /// Textual LLVM IR (`.ll`).
+    Llvm,
+    /// LLVM bitcode (`.bc`).
+    Bitcode,
+    /// HIR debug dump (provisional `{:#?}` until a real pretty-printer lands).
+    Hir,
+}
+
+impl From<CliEmitKind> for EmitKind {
+    fn from(value: CliEmitKind) -> Self {
+        match value {
+            CliEmitKind::Binary => EmitKind::Binary,
+            CliEmitKind::Llvm => EmitKind::Llvm,
+            CliEmitKind::Bitcode => EmitKind::Bitcode,
+            CliEmitKind::Hir => EmitKind::Hir,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Commands {
     /// Compile an Axle source file
@@ -21,26 +46,69 @@ enum Commands {
         /// Input source file (.axle)
         input: PathBuf,
 
-        /// Output binary name
+        /// Output artefact path
         #[arg(short, long)]
         output: Option<String>,
 
-        /// Enable optimizations
+        /// Legacy boolean shortcut for `-O 2`. Kept for backwards
+        /// compatibility; prefer `-O <0..3>`.
         #[arg(long)]
         optimize: bool,
+
+        /// IR optimization level (0 = off, 3 = aggressive).
+        #[arg(short = 'O', value_name = "LEVEL", default_value_t = 0)]
+        opt_level: u8,
+
+        /// What artefact to produce.
+        #[arg(long, value_enum, default_value_t = CliEmitKind::Binary)]
+        emit: CliEmitKind,
+
+        /// Run the flow-sensitive ownership tracker (skeleton, off by
+        /// default — known false positives on loops until the CFG
+        /// fixpoint lands).
+        #[arg(long)]
+        check_flow_ownership: bool,
     },
 
     /// Compile and run an Axle source file
     Run {
         /// Input source file (.axle)
         input: PathBuf,
+
+        /// IR optimization level (0 = off, 3 = aggressive).
+        #[arg(short = 'O', value_name = "LEVEL", default_value_t = 0)]
+        opt_level: u8,
+
+        /// See `build --check-flow-ownership`.
+        #[arg(long)]
+        check_flow_ownership: bool,
     },
 
     /// Check syntax and semantics without generating code
     Check {
         /// Input source file (.axle)
         input: PathBuf,
+
+        /// See `build --check-flow-ownership`.
+        #[arg(long)]
+        check_flow_ownership: bool,
     },
+}
+
+fn default_output_for(input: &Path, emit: EmitKind) -> String {
+    let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("a");
+    match emit {
+        EmitKind::Binary => {
+            if cfg!(windows) {
+                format!("{}.exe", stem)
+            } else {
+                stem.to_string()
+            }
+        }
+        EmitKind::Llvm => format!("{}.ll", stem),
+        EmitKind::Bitcode => format!("{}.bc", stem),
+        EmitKind::Hir => format!("{}.hir", stem),
+    }
 }
 
 fn main() {
@@ -51,48 +119,74 @@ fn main() {
             input,
             output,
             optimize,
+            opt_level,
+            emit,
+            check_flow_ownership,
         }) => {
-            let output_name = output.unwrap_or_else(|| {
-                // Default: use input basename without extension (hello.axle → hello.exe)
-                let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("a");
-                if cfg!(windows) {
-                    format!("{}.exe", stem)
-                } else {
-                    stem.to_string()
-                }
-            });
-            let status = if optimize {
-                " (optimized)".bright_green()
+            let emit: EmitKind = emit.into();
+            let output_name = output.unwrap_or_else(|| default_output_for(&input, emit));
+            let effective_level = if opt_level > 0 {
+                opt_level
+            } else if optimize {
+                2
+            } else {
+                0
+            };
+            let opt = OptLevel::from_u8(effective_level);
+            let level_tag = if effective_level > 0 {
+                format!(" -O{}", effective_level).bright_green()
             } else {
                 "".normal()
             };
             println!(
                 "{}",
-                format!("Building {} → {}{}", input.display(), output_name, status).cyan()
+                format!(
+                    "Building {} → {}{}",
+                    input.display(),
+                    output_name,
+                    level_tag
+                )
+                .cyan()
             );
 
-            if let Err(e) = build_command(&input, &output_name) {
-                // Empty string = pipeline already printed its own
-                // diagnostic to stderr; suppress the redundant
-                // "error: " wrapper instead of trailing a blank line.
+            let opts = PipelineOptions {
+                check_flow_ownership,
+                opt_level: opt,
+            };
+            if let Err(e) = build_command(&input, &output_name, emit, opts) {
                 if !e.is_empty() {
                     eprintln!("{}", format!("error: {}", e).red());
                 }
                 std::process::exit(1);
             }
         }
-        Some(Commands::Run { input }) => {
+        Some(Commands::Run {
+            input,
+            opt_level,
+            check_flow_ownership,
+        }) => {
             println!("{}", format!("Running {}", input.display()).cyan());
 
-            if let Err(e) = run_command(&input) {
+            let opts = PipelineOptions {
+                check_flow_ownership,
+                opt_level: OptLevel::from_u8(opt_level),
+            };
+            if let Err(e) = run_command(&input, opts) {
                 eprintln!("{}", format!("error: {}", e).red());
                 std::process::exit(1);
             }
         }
-        Some(Commands::Check { input }) => {
+        Some(Commands::Check {
+            input,
+            check_flow_ownership,
+        }) => {
             println!("{}", format!("Checking {}", input.display()).cyan());
 
-            if let Err(e) = check_command(&input) {
+            let opts = PipelineOptions {
+                check_flow_ownership,
+                ..PipelineOptions::default()
+            };
+            if let Err(e) = check_command(&input, opts) {
                 eprintln!("{}", format!("error: {}", e).red());
                 std::process::exit(1);
             }
@@ -104,8 +198,13 @@ fn main() {
     }
 }
 
-/// Build an Axle source file to a binary.
-fn build_command(input: &PathBuf, output: &str) -> Result<(), String> {
+/// Build an Axle source file to the requested artefact.
+fn build_command(
+    input: &PathBuf,
+    output: &str,
+    emit: EmitKind,
+    opts: PipelineOptions,
+) -> Result<(), String> {
     // Read source file
     let source = fs::read_to_string(input)
         .map_err(|e| format!("Failed to read {}: {}", input.display(), e))?;
@@ -115,15 +214,15 @@ fn build_command(input: &PathBuf, output: &str) -> Result<(), String> {
         .ok_or_else(|| format!("Input path is not valid UTF-8: {}", input.display()))?
         .to_string();
 
-    // Compile directly to binary (no IR string round-trip)
-    pipeline::compile_to_binary(&source, &path, output).map_err(|_| String::new())?;
+    pipeline::compile_emit_with_opts(&source, &path, output, emit, opts)
+        .map_err(|_| String::new())?;
 
     println!("{}", "✓ Build successful".green());
     Ok(())
 }
 
 /// Check syntax and semantics without generating code.
-fn check_command(input: &PathBuf) -> Result<(), String> {
+fn check_command(input: &PathBuf, opts: PipelineOptions) -> Result<(), String> {
     // Read source file
     let source = fs::read_to_string(input)
         .map_err(|e| format!("Failed to read {}: {}", input.display(), e))?;
@@ -135,14 +234,14 @@ fn check_command(input: &PathBuf) -> Result<(), String> {
 
     // Run check pipeline (lexer → parser → sema → safety, no codegen)
     // Pipeline prints errors directly to stderr; we just propagate the failure
-    pipeline::run_check_pipeline(&source, &path).map_err(|_| String::new())?;
+    pipeline::run_check_pipeline_with_opts(&source, &path, opts).map_err(|_| String::new())?;
 
     println!("{}", "✓ Check successful".green());
     Ok(())
 }
 
 /// Build and run an Axle source file.
-fn run_command(input: &PathBuf) -> Result<(), String> {
+fn run_command(input: &PathBuf, opts: PipelineOptions) -> Result<(), String> {
     // Read source file
     let source = fs::read_to_string(input)
         .map_err(|e| format!("Failed to read {}: {}", input.display(), e))?;
@@ -154,7 +253,7 @@ fn run_command(input: &PathBuf) -> Result<(), String> {
 
     // Run compilation pipeline to get LLVM IR
     // Pipeline prints errors directly to stderr; we just propagate the failure
-    let ir = pipeline::run_pipeline(&source, &path).map_err(|_| String::new())?;
+    let ir = pipeline::run_pipeline_with_opts(&source, &path, opts).map_err(|_| String::new())?;
 
     // Execute IR directly using lli (LLVM JIT)
     execute_ir_with_lli(&ir)

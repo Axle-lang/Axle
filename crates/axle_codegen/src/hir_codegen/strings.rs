@@ -5,7 +5,7 @@
 //! chains of `+` left-to-right — one runtime call per `+`.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::abi_resolver::AbiResolver;
 use crate::error::{internal_err, CodegenError};
 use crate::labels;
@@ -15,7 +15,7 @@ use inkwell::types::BasicType;
 use inkwell::values::BasicValueEnum;
 
 pub(super) fn string_concat<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     parts: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if parts.is_empty() {
@@ -36,7 +36,7 @@ pub(super) fn string_concat<'ctx, 'hir>(
 /// Declare (idempotent) + call the runtime's
 /// `__axle_stdlib_io___string_concat(i8*, i8*) -> i8*`.
 fn emit_pair<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     a: BasicValueEnum<'ctx>,
     b: BasicValueEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

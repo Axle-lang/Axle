@@ -178,6 +178,13 @@ mod tests {
         };
         assert_eq!(v.name, "x");
         assert_eq!(v.ty, HirType::I32);
+        // Audit P.2 / P-SEMA-16: this test built the decl with
+        // `Some(init)` on line 174, so the `expect` is a test
+        // assertion, not a sema invariant. Confirmed by reading
+        // `decl_with_init`: `init: Option<Expression>` round-trips
+        // through to the HIR's `v.init: Option<HirExpr>` 1:1, so
+        // there is no place the parser-side `Some(...)` would
+        // become `None` between the call site and this point.
         let init = v.init.expect("initializer present");
         assert!(matches!(init.kind, HirExprKind::IntLiteral(42)));
         // scope must see the new binding under its LocalId.

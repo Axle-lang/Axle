@@ -37,6 +37,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && update-alternatives --install /usr/bin/lld-link lld-link /usr/bin/lld-link-18 100 \
     && update-alternatives --install /usr/bin/lld lld /usr/bin/lld-18 100 \
     && update-alternatives --install /usr/bin/clang clang /usr/bin/clang-18 100 \
+    # `clang-cl` is the MSVC-compatible front-end. apt.llvm.org packages
+    # don't ship `clang-cl-18` as a separate binary; it's the same
+    # multicall as clang-18, with argv[0]'s basename selecting the
+    # cl.exe-flag-syntax driver. Pointing the alternative at clang-18
+    # works because the resulting symlink is invoked as `clang-cl`.
+    && update-alternatives --install /usr/bin/clang-cl clang-cl /usr/bin/clang-18 100 \
+    # `llvm-lib` and `llvm-ar` ship under `/usr/lib/llvm-18/bin/` only;
+    # cargo-xwin calls them by their unversioned name, so expose them on
+    # PATH. They're the same multicall binary as `llvm-ar-18`; argv[0]
+    # selects the MSVC-lib vs GNU-ar mode at runtime.
+    && update-alternatives --install /usr/bin/llvm-lib llvm-lib /usr/lib/llvm-18/bin/llvm-lib 100 \
+    && update-alternatives --install /usr/bin/llvm-ar  llvm-ar  /usr/lib/llvm-18/bin/llvm-ar  100 \
     && rm -rf /var/lib/apt/lists/*
 
 ENV LLVM_SYS_180_PREFIX=/usr/lib/llvm-18
@@ -72,10 +84,24 @@ RUN mkdir -p /opt/llvm-windows && cd /tmp \
        "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_WIN_VERSION}/clang+llvm-${LLVM_WIN_VERSION}-x86_64-pc-windows-msvc.tar.xz" \
     && tar -xJf llvm-win.tar.xz \
     && mv "clang+llvm-${LLVM_WIN_VERSION}-x86_64-pc-windows-msvc"/* /opt/llvm-windows/ \
-    && rm -rf llvm-win.tar.xz "clang+llvm-${LLVM_WIN_VERSION}-x86_64-pc-windows-msvc"
+    && rm -rf llvm-win.tar.xz "clang+llvm-${LLVM_WIN_VERSION}-x86_64-pc-windows-msvc" \
+    # llvm-sys forwards `cargo:rustc-link-lib=ffi` for the LLVM JIT /
+    # Interpreter components. Our codegen never executes anything in
+    # process, so /OPT:REF,ICF in the lld-link chain dead-strips those
+    # bodies — but the linker still requires `ffi.lib` to *exist* on
+    # the search path before it can prove nothing's reachable. Drop in
+    # a zero-member ar archive: 8 magic bytes, no symbols, lld accepts
+    # it and emits no warning.
+    && printf '!<arch>\n' > /opt/llvm-windows/lib/ffi.lib
 
 COPY llvm-config-windows-shim.sh /opt/llvm-windows/bin/llvm-config
-RUN chmod +x /opt/llvm-windows/bin/llvm-config
+# llvm-sys probes `$LLVM_SYS_180_PREFIX/bin/llvm-config<EXE_SUFFIX>`,
+# and when the *target* is x86_64-pc-windows-msvc EXE_SUFFIX resolves
+# to `.exe` — so it tries to run the bundled Windows `llvm-config.exe`,
+# which a Linux runner can't execute. Overwrite that with a symlink to
+# our shell shim so both names dispatch to the same script.
+RUN chmod +x /opt/llvm-windows/bin/llvm-config \
+    && ln -sf llvm-config /opt/llvm-windows/bin/llvm-config.exe
 
 # ── Layer 5: xwin cache (MSVC CRT + Windows SDK) ────────────────────
 # Pre-fetch so the cross-compile job doesn't spend ~2 minutes

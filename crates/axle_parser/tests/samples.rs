@@ -113,5 +113,5 @@ fn test_parser_all_samples() {
 fn test_parser_sample_count() {
     let samples = collect_samples();
     println!("\nTotal samples found: {}", samples.len());
-    assert!(samples.len() > 0, "No samples found!");
+    assert!(!samples.is_empty(), "No samples found!");
 }

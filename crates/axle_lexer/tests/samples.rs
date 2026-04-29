@@ -65,7 +65,7 @@ fn test_lexer_all_samples() {
 
         match fs::read_to_string(&path) {
             Ok(source) => match tokenize(&source) {
-                Ok(tokens) => {
+                Ok(_tokens) => {
                     println!("✓ {}", name);
                     passed += 1;
                 }
@@ -102,5 +102,5 @@ fn test_lexer_all_samples() {
 fn test_lexer_sample_count() {
     let samples = collect_samples();
     println!("\nTotal samples found: {}", samples.len());
-    assert!(samples.len() > 0, "No samples found!");
+    assert!(!samples.is_empty(), "No samples found!");
 }

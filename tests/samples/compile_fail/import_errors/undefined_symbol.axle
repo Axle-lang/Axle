@@ -1,3 +1,4 @@
+// EXPECT_ERROR: E0002
 // This should fail: calling an undefined/undeclared function
 fn main() : void {
     undefined_function();

@@ -58,9 +58,12 @@ pub enum Commands {
     Build {
         input:  String,
         #[arg(short, long, default_value = "a.out")] output:   String,
-        #[arg(long)] optimize: bool,
+        #[arg(long)] optimize: bool,                    // legacy shortcut for -O 2
+        #[arg(short = 'O', default_value_t = 0)] opt_level: u8,
+        #[arg(long, value_enum, default_value_t = EmitKind::Binary)] emit: EmitKind,
         #[arg(long)] debug:    bool,
         #[arg(long)] target:   Option<String>,
+        #[arg(long)] check_flow_ownership: bool,
     },
     Run {
         input: String,
@@ -72,6 +75,29 @@ pub enum Commands {
     Init  { name: String },
 }
 ```
+
+### Flags d'émission et d'optimisation (audit P5 Tâche A/B/C)
+
+`axle build` produit un binaire natif par défaut. Les valeurs alternatives
+de `--emit` court-circuitent la phase de link et écrivent l'artefact
+intermédiaire :
+
+| Flag | Sortie | Méthode `Compiler` |
+|---|---|---|
+| `--emit=binary` *(défaut)* | `.exe` / ELF | `compile_hir_to_binary` |
+| `--emit=llvm`              | LLVM IR textuel `.ll` | `compile_hir_to_ir_str` |
+| `--emit=bitcode`           | LLVM bitcode `.bc`    | `compile_hir_to_bitcode` |
+| `--emit=hir`               | Dump `{:#?}` du `HirProgram` | provisoire ; un pretty-printer dédié est queued |
+
+`-O <0..3>` choisit le niveau d'optimisation IR. `-O 0` saute toute
+passe (la sortie est bit-équivalente au pipeline pré-passes). `-O 1..3`
+exécutent le New Pass Manager LLVM via `Module::run_passes("default<O…>")`
+— mêmes phases que `clang -Ox`. `--optimize` reste accepté comme
+raccourci pour `-O 2` (compatibilité).
+
+Le CPU cible bascule automatiquement de `generic` à `host` quand
+`-O >= 1` (cf. `binary::TargetCpu`). `-O 0` conserve `generic` pour
+préserver la reproductibilité des builds (CI, stdlib bitcode).
 
 ---
 

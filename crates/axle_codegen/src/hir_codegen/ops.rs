@@ -6,7 +6,7 @@
 //! wrappers land.
 
 use super::numeric::{coerce_numeric, is_float, promote_pair};
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
 use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, UnaryOp};
@@ -21,7 +21,7 @@ use inkwell::{FloatPredicate, IntPredicate};
 /// to `I64` but the LHS lowers as `i32`) don't feed mismatched
 /// widths to `build_int_add`.
 pub(super) fn arith<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
@@ -43,7 +43,7 @@ pub(super) fn arith<'ctx, 'hir>(
 }
 
 fn arith_int<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: IntValue<'ctx>,
     r: IntValue<'ctx>,
@@ -59,7 +59,7 @@ fn arith_int<'ctx, 'hir>(
 }
 
 fn arith_float<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
     l: FloatValue<'ctx>,
     r: FloatValue<'ctx>,
@@ -81,7 +81,7 @@ fn arith_float<'ctx, 'hir>(
 /// mixed pairs like `x == 1.5` (where `x: i32`) would otherwise
 /// feed mismatched value kinds to inkwell.
 pub(super) fn cmp<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
@@ -132,7 +132,7 @@ pub(super) fn cmp<'ctx, 'hir>(
 
 /// Lower a bitwise op. Shifts use arithmetic (signed) right.
 pub(super) fn bit<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: BitOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
@@ -150,7 +150,7 @@ pub(super) fn bit<'ctx, 'hir>(
 }
 
 pub(super) fn unary<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: UnaryOp,
     operand: &HirExpr,
     result_ty: &HirType,

@@ -39,9 +39,17 @@ Rust-like ownership, and LLVM-backed performance. This package ships:
 """
 section = "devel"
 priority = "optional"
-# `lld-18` provides `lld-link` / `lld`, which `axle build` shells out
-# to for the final native link of user binaries.
-depends = "libc6 (>= 2.34), lld-18"
+# axle drives the link step via `cc -fuse-ld=<abs path to ld.lld>`,
+# so we need:
+#   * a C compiler driver (`gcc` is in the base-essentials of every
+#     Debian/Ubuntu install — clang is an acceptable substitute).
+#   * any LLD ≥ 14 providing `ld.lld[-N]`. LLD is forward-compatible
+#     at the ELF link level, so Debian 12's stock `lld` (v14) links
+#     LLVM 18 object files fine — no need to force users onto the
+#     apt.llvm.org / Trixie repos to get `lld-18` specifically.
+# The driver injects the right CRT objects + system library paths,
+# avoiding a per-distro lookup table inside the compiler.
+depends = "libc6 (>= 2.34), lld | lld-18 | lld-17 | lld-16 | lld-15 | lld-14, gcc | clang"
 suggests = "build-essential"
 assets = [
     ["../../target/x86_64-unknown-linux-gnu/release/axle",                "usr/bin/",         "755"],
@@ -54,16 +62,16 @@ assets = [
 ]
 
 [dependencies]
-axle_diagnostics = { path = "../axle_diagnostics" }
-axle_lexer = { path = "../axle_lexer" }
-axle_parser = { path = "../axle_parser" }
-axle_ast = { path = "../axle_ast" }
-axle_sema = { path = "../axle_sema" }
-axle_codegen = { path = "../axle_codegen" }
-axle_hir = { path = "../axle_hir" }
+axle_diagnostics.workspace = true
+axle_lexer.workspace = true
+axle_parser.workspace = true
+axle_ast.workspace = true
+axle_sema.workspace = true
+axle_codegen.workspace = true
+axle_hir.workspace = true
 # Pulls in the `pub const STDLIB_BITCODE` / `STDLIB_METADATA`
 # statics that axle.exe embeds via `include_bytes!`.
-axle_stdlib = { path = "../axle_stdlib" }
+axle_stdlib.workspace = true
 bincode.workspace = true
 clap.workspace = true
 colored.workspace = true
@@ -71,4 +79,4 @@ colored.workspace = true
 [dev-dependencies]
 # `hir_ab.rs` test reconstructs the pipeline to compare AST vs HIR
 # codegens — needs access to the individual stages.
-axle_stdlib = { path = "../axle_stdlib" }
+axle_stdlib.workspace = true

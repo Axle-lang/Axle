@@ -7,8 +7,8 @@
 //! back, land on the exit block.
 
 use super::stmt::lower_block;
-use super::HirCodegen;
 use super::LoopContext;
+use super::ProgramCodegen;
 use crate::error::{internal_err, CodegenError};
 use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirStmt};
@@ -31,7 +31,7 @@ pub(super) enum LoopShape {
 }
 
 pub(super) struct HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
-    cg: &'cg mut HirCodegen<'ctx, 'hir>,
+    cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
     shape: LoopShape,
     init: Option<&'r HirStmt>,
     condition: Option<&'r HirExpr>,
@@ -39,7 +39,7 @@ pub(super) struct HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
 }
 
 impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
-    pub(super) fn new(cg: &'cg mut HirCodegen<'ctx, 'hir>, shape: LoopShape) -> Self {
+    pub(super) fn new(cg: &'cg mut ProgramCodegen<'ctx, 'hir>, shape: LoopShape) -> Self {
         Self {
             cg,
             shape,
@@ -175,7 +175,7 @@ fn labels_for(shape: LoopShape) -> (&'static str, &'static str, &'static str) {
 // ── Public entry points ────────────────────────────────────────────
 
 pub(super) fn while_stmt<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     w: &axle_hir::HirWhileStmt,
 ) -> Result<(), CodegenError> {
     HirLoopBuilder::new(cg, LoopShape::While)
@@ -184,7 +184,7 @@ pub(super) fn while_stmt<'ctx, 'hir>(
 }
 
 pub(super) fn do_while<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     dw: &axle_hir::HirDoWhileStmt,
 ) -> Result<(), CodegenError> {
     HirLoopBuilder::new(cg, LoopShape::DoWhile)
@@ -193,7 +193,7 @@ pub(super) fn do_while<'ctx, 'hir>(
 }
 
 pub(super) fn for_loop<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     fl: &axle_hir::HirForLoopStmt,
 ) -> Result<(), CodegenError> {
     let mut b = HirLoopBuilder::new(cg, LoopShape::For);
@@ -219,7 +219,7 @@ pub(super) fn for_loop<'ctx, 'hir>(
 /// Falls back to `Err(internal_err(...))` when the iterable isn't the
 /// expected RangeBinary shape — sema must only route here if it is.
 pub(super) fn for_of_range<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     pattern: &axle_hir::HirForPattern,
     iterable: &HirExpr,
     elem_ty: &axle_hir::HirType,
@@ -230,7 +230,7 @@ pub(super) fn for_of_range<'ctx, 'hir>(
     let local_id = match pattern {
         HirForPattern::Identifier(id) => *id,
         HirForPattern::Destructure(_) => {
-            return Err(crate::error::internal_err(
+            return Err(internal_err(
                 "destructuring for-of over Range is not supported",
             ));
         }
@@ -238,9 +238,7 @@ pub(super) fn for_of_range<'ctx, 'hir>(
     let range = match &iterable.kind {
         HirExprKind::RangeBinary(r) => r,
         _ => {
-            return Err(crate::error::internal_err(
-                "for_of_range iterable is not a RangeBinary",
-            ));
+            return Err(internal_err("for_of_range iterable is not a RangeBinary"));
         }
     };
 

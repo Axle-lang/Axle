@@ -93,9 +93,18 @@ pub fn check_function(program: &HirProgram, f: &HirFunction, errors: &mut Vec<Se
 
 // ── State ─────────────────────────────────────────────────────────────
 
-/// Distinguish locals and params in the same map without colliding.
-const PARAM_BIAS: u64 = 1;
-const LOCAL_BIAS: u64 = 1 << 32;
+/// Audit L.2 (P-OWN-04): typed key for the binding state map.
+/// Replaces the prior `u64 = PARAM_BIAS + id` / `LOCAL_BIAS + id`
+/// trick — the bias arithmetic crashed silently if the id space
+/// ever exceeded the magic-number window, and the key's meaning
+/// was invisible at every call site (`state.get(0x1_0000_0007)`
+/// is unreadable). `BindingKey::{Local, Param}` carries the same
+/// information at a fraction of the cognitive cost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum BindingKey {
+    Local(u32),
+    Param(u32),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BindingState {
@@ -124,17 +133,17 @@ impl BindingState {
     }
 }
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq, Eq)]
 struct State {
-    binds: HashMap<u64, BindingState>,
+    binds: HashMap<BindingKey, BindingState>,
 }
 
 impl State {
-    fn get(&self, key: u64) -> Option<BindingState> {
+    fn get(&self, key: BindingKey) -> Option<BindingState> {
         self.binds.get(&key).copied()
     }
 
-    fn set(&mut self, key: u64, s: BindingState) {
+    fn set(&mut self, key: BindingKey, s: BindingState) {
         self.binds.insert(key, s);
     }
 
@@ -191,7 +200,7 @@ fn seed_params(params: &[axle_hir::HirParameter], state: &mut State) {
             OwnershipKind::Mutable | OwnershipKind::Borrowed => BindingState::LiveBorrow,
             OwnershipKind::Shared => BindingState::LiveShared,
         };
-        state.set(PARAM_BIAS + p.id.0 as u64, s);
+        state.set(BindingKey::Param(p.id.0), s);
     }
 }
 
@@ -201,25 +210,24 @@ struct Tracker<'a> {
     program: &'a HirProgram,
     local_names: &'a HashMap<u32, String>,
     param_names: &'a HashMap<u32, String>,
-    retain_counts: HashMap<u64, usize>,
-    release_counts: HashMap<u64, usize>,
+    retain_counts: HashMap<BindingKey, usize>,
+    release_counts: HashMap<BindingKey, usize>,
     errors: &'a mut Vec<SemanticError>,
 }
 
 impl<'a> Tracker<'a> {
-    fn name_of(&self, key: u64) -> String {
-        if key >= LOCAL_BIAS {
-            let id = (key - LOCAL_BIAS) as u32;
-            self.local_names
+    fn name_of(&self, key: BindingKey) -> String {
+        match key {
+            BindingKey::Local(id) => self
+                .local_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| format!("local#{}", id))
-        } else {
-            let id = (key - PARAM_BIAS) as u32;
-            self.param_names
+                .unwrap_or_else(|| format!("local#{}", id)),
+            BindingKey::Param(id) => self
+                .param_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| format!("param#{}", id))
+                .unwrap_or_else(|| format!("param#{}", id)),
         }
     }
 
@@ -253,13 +261,71 @@ fn walk_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut State) {
     }
 }
 
+/// Audit P5 Tâche H: walk a loop body to fixpoint.
+///
+/// Walking once with the entry state misses any binding that gets
+/// consumed during iteration N and read on iteration N+1
+/// (`while (cond) { consume(p); }` would let the second iteration's
+/// read of `p` slip through silently). The fix iterates until the
+/// state ceases to change — bindings that diverge across iterations
+/// settle into `MaybeConsumed` via `meet`, which the existing
+/// diagnostic path already flags.
+///
+/// Hard cap of `MAX_LOOP_ITERS = 8` so a malformed lattice can
+/// never spin the analyser. The lattice has 6 reachable states per
+/// binding, so 8 iterations is enough for any realistic program;
+/// hitting the cap silently widens to the last computed state
+/// (still sound — never UB).
+///
+/// **Diagnostic dedup**: a use-after-free inside the body fires
+/// the same `(code, span)` once per iteration. We snapshot
+/// `errors.len()` before iterating and dedupe the new tail by
+/// `(code, span)` after convergence — keeps the user-facing
+/// output to one diagnostic per real source location regardless
+/// of how many iterations the lattice took to settle.
+fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut State) {
+    const MAX_LOOP_ITERS: u32 = 8;
+    let errors_before = t.errors.len();
+    for _ in 0..MAX_LOOP_ITERS {
+        let prev = state.clone();
+        walk_block(t, body, state);
+        // Branch-join the post-body state with the entry state, so
+        // bindings that disagree across iterations widen to
+        // `MaybeConsumed` (or `Dropped` / etc., per `meet`).
+        *state = state.meet(&prev);
+        if *state == prev {
+            break;
+        }
+    }
+    dedupe_errors_from(t.errors, errors_before);
+}
+
+/// Dedupe `errors[from..]` by `(code, span)`, preserving the
+/// first occurrence. Used after the loop fixpoint so a diagnostic
+/// emitted on every iteration only reaches the user once.
+fn dedupe_errors_from(errors: &mut Vec<SemanticError>, from: usize) {
+    if from >= errors.len() {
+        return;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut write = from;
+    for read in from..errors.len() {
+        let key = (errors[read].code, errors[read].span);
+        if seen.insert(key) {
+            errors.swap(write, read);
+            write += 1;
+        }
+    }
+    errors.truncate(write);
+}
+
 fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
     match &stmt.kind {
         HirStmtKind::VariableDecl(v) => {
             if let Some(init) = &v.init {
                 walk_expr(t, init, state);
             }
-            state.set(LOCAL_BIAS + v.local.0 as u64, BindingState::LiveOwned);
+            state.set(BindingKey::Local(v.local.0), BindingState::LiveOwned);
         }
         HirStmtKind::Expression(e) => walk_expr(t, e, state),
         HirStmtKind::Return(Some(e)) => walk_expr(t, e, state),
@@ -284,10 +350,10 @@ fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
         }
         HirStmtKind::While(w) => {
             walk_expr(t, &w.condition, state);
-            walk_block(t, &w.body, state);
+            walk_loop_body_fixpoint(t, &w.body, state);
         }
         HirStmtKind::DoWhile(dw) => {
-            walk_block(t, &dw.body, state);
+            walk_loop_body_fixpoint(t, &dw.body, state);
             walk_expr(t, &dw.condition, state);
         }
         HirStmtKind::ForLoop(fl) => {
@@ -300,15 +366,15 @@ fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
             if let Some(u) = &fl.update {
                 walk_expr(t, u, state);
             }
-            walk_block(t, &fl.body, state);
+            walk_loop_body_fixpoint(t, &fl.body, state);
         }
         HirStmtKind::ForOf(fo) => {
             walk_expr(t, &fo.iterable, state);
-            walk_block(t, &fo.body, state);
+            walk_loop_body_fixpoint(t, &fo.body, state);
         }
         HirStmtKind::ForIn(fi) => {
             walk_expr(t, &fi.iterable, state);
-            walk_block(t, &fi.body, state);
+            walk_loop_body_fixpoint(t, &fi.body, state);
         }
         HirStmtKind::Switch(sw) => {
             walk_expr(t, &sw.value, state);
@@ -345,12 +411,10 @@ fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
 fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
     match &expr.kind {
         HirExprKind::Local(id) => {
-            let key = LOCAL_BIAS + id.0 as u64;
-            check_readable(t, key, expr.span, state);
+            check_readable(t, BindingKey::Local(id.0), expr.span, state);
         }
         HirExprKind::Param(id) => {
-            let key = PARAM_BIAS + id.0 as u64;
-            check_readable(t, key, expr.span, state);
+            check_readable(t, BindingKey::Param(id.0), expr.span, state);
         }
         HirExprKind::Call(c) => {
             // Walk args first so reads on the args (themselves Local/
@@ -430,7 +494,7 @@ fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
     }
 }
 
-fn check_readable(t: &mut Tracker<'_>, key: u64, span: Span, state: &State) {
+fn check_readable(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &State) {
     let Some(s) = state.get(key) else {
         return;
     };
@@ -488,11 +552,11 @@ fn apply_call_consume(t: &mut Tracker<'_>, c: &HirCallExpr, span: Span, state: &
 fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
     match lv {
         HirLValue::Local(id) => {
-            state.set(LOCAL_BIAS + id.0 as u64, BindingState::LiveOwned);
+            state.set(BindingKey::Local(id.0), BindingState::LiveOwned);
         }
         HirLValue::Param(id) => {
             // Writing to a param re-binds the local copy — restore Live.
-            state.set(PARAM_BIAS + id.0 as u64, BindingState::LiveOwned);
+            state.set(BindingKey::Param(id.0), BindingState::LiveOwned);
         }
         // Field / Index / Deref writes are mutations of an already-live
         // binding; they don't change the binding's lattice state.
@@ -500,10 +564,10 @@ fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
     }
 }
 
-fn key_of(expr: &HirExpr) -> Option<u64> {
+fn key_of(expr: &HirExpr) -> Option<BindingKey> {
     match &expr.kind {
-        HirExprKind::Local(id) => Some(LOCAL_BIAS + id.0 as u64),
-        HirExprKind::Param(id) => Some(PARAM_BIAS + id.0 as u64),
+        HirExprKind::Local(id) => Some(BindingKey::Local(id.0)),
+        HirExprKind::Param(id) => Some(BindingKey::Param(id.0)),
         _ => None,
     }
 }
@@ -566,6 +630,51 @@ mod tests {
         check_function(&HirProgram::new(), &f, &mut errors);
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].code, crate::error::ErrorCode::E0506);
+    }
+
+    /// Audit P5 maintenance M1: `walk_loop_body_fixpoint` runs the
+    /// body up to 8 times. Without dedup, every iteration re-emits
+    /// the same `(code, span)` diagnostic — the user sees 8 copies
+    /// of one E0506. After `dedupe_errors_from`, exactly one
+    /// diagnostic must reach the caller.
+    #[test]
+    fn loop_fixpoint_emits_each_diagnostic_once() {
+        use axle_hir::HirWhileStmt;
+        // while (cond) { free(x); read(x); }
+        // The lattice converges in 2 iterations: iter 1 sets x=Dropped,
+        // iter 2 reads x → E0506. Without dedup, iter 3..8 keep firing.
+        let cond = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(true),
+        );
+        let body = HirBlock::new(
+            vec![
+                HirStmt::new(HirStmtKind::Free(local_expr(0)), sp()),
+                HirStmt::new(HirStmtKind::Expression(local_expr(0)), sp()),
+            ],
+            sp(),
+        );
+        let stmts = vec![HirStmt::new(
+            HirStmtKind::While(HirWhileStmt {
+                condition: cond,
+                body,
+            }),
+            sp(),
+        )];
+        let f = fn_with(stmts, one_local(0));
+        let mut errors = Vec::new();
+        check_function(&HirProgram::new(), &f, &mut errors);
+        let e0506_count = errors
+            .iter()
+            .filter(|e| e.code == crate::error::ErrorCode::E0506)
+            .count();
+        assert_eq!(
+            e0506_count, 1,
+            "fixpoint must emit each (code, span) once; got {} copies of E0506: {:?}",
+            e0506_count, errors,
+        );
     }
 
     #[test]

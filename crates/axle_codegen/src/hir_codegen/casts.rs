@@ -4,14 +4,14 @@
 //! instruction to emit — sema already classified the (source,
 //! target) pair.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{CastKind, HirExpr, HirType};
 use inkwell::values::BasicValueEnum;
 
 pub(super) fn lower<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
     to: &HirType,
     kind: CastKind,

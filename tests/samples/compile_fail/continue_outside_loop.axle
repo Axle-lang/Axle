@@ -1,3 +1,4 @@
+// EXPECT_ERROR: E0013
 // E0013: Continue outside loop
 fn main() : void {
     continue;

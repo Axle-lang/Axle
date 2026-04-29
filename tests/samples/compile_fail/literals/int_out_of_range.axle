@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// Audit P.4: a literal that exceeds the declared sized integer's
+// range is rejected at sema time so users see a span'd diagnostic
+// instead of a silent codegen-time truncation. `1000` does not fit
+// in `i8` (range -128..=127).
+fn main() : i32 {
+    let x : i8 = 1000;
+    return x;
+}

@@ -2,7 +2,9 @@
 name = "axle_lexer"
 version.workspace = true
 edition = "2021"
+license.workspace = true
+authors.workspace = true
 
 [dependencies]
 logos.workspace = true
-axle_diagnostics = { path = "../axle_diagnostics" }
+axle_diagnostics.workspace = true

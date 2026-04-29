@@ -1,3 +1,4 @@
+// EXPECT_ERROR: E0001
 // Method argument type mismatch: passing a string where i32 is expected.
 class Accumulator {
     total : i32,

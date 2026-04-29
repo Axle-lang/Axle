@@ -2,6 +2,8 @@
 name = "axle_runtime"
 version.workspace = true
 edition = "2021"
+license.workspace = true
+authors.workspace = true
 
 [lib]
 crate-type = ["staticlib", "rlib"]

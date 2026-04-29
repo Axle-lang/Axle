@@ -1,3 +1,4 @@
+// EXPECT_ERROR: E0017
 // E0017: Undefined namespace
 // Exercises hir_builder/expr/scoped_path.rs sentinel guard.
 fn main() : void {

@@ -13,7 +13,7 @@
 //!    `HirFunction` / `HirTypeDef` body, overwriting the placeholders
 //!    at the ids reserved in pass 1.
 
-use super::ctx::{IdTable, SemaCtx};
+use super::ctx::{IdTable, LowerCtx};
 use super::{declaration_visitor, function, type_def, types};
 use crate::error::SemanticError;
 use axle_ast::{declaration::ClassMember, Program};
@@ -26,7 +26,7 @@ use axle_hir::{naming, FunctionId, HirProgram, HirTypeDef, TypeId};
 /// Pass 1 — assign a `FunctionId` / `TypeId` to every declaration,
 /// pushing a placeholder `HirFunction` for each so nested-fn walks
 /// during pass 3 don't collide with an outer's reserved slot.
-pub(super) fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
+pub(super) fn preregister_ids(ctx: &mut LowerCtx, ast: &Program) {
     // Seed the counters from the current program size so that
     // user-declared functions / types take ids **after** any
     // synthesised by `synthesize_imports`. Without this, every
@@ -44,7 +44,7 @@ pub(super) fn preregister_ids(ctx: &mut SemaCtx, ast: &Program) {
 /// and param-type information. Lets forward references and recursive
 /// calls resolve against the real signature before pass 3 lowers
 /// bodies.
-pub(super) fn preregister_signatures(ctx: &mut SemaCtx, ast: &Program) {
+pub(super) fn preregister_signatures(ctx: &mut LowerCtx, ast: &Program) {
     let mut v = SignatureVisitor;
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
 }
@@ -52,7 +52,7 @@ pub(super) fn preregister_signatures(ctx: &mut SemaCtx, ast: &Program) {
 /// Pass 3 — walk each declaration and lower its body, overwriting
 /// the placeholder pushed in pass 1 via
 /// [`axle_hir::HirProgram::set_function`].
-pub(super) fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
+pub(super) fn lower_declarations(ctx: &mut LowerCtx, ast: &Program) {
     let mut v = LowerVisitor;
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
 }
@@ -63,10 +63,10 @@ pub(super) fn lower_declarations(ctx: &mut SemaCtx, ast: &Program) {
 // narrowed these helpers to take only the slices of state they actually
 // touch — `&mut IdTable` for the name maps, `&mut Vec<SemanticError>`
 // for the diagnostic sink, `&mut HirProgram` for the type table — instead
-// of the whole `&mut SemaCtx`. Moving them off the god object surfaces
+// of the whole `&mut LowerCtx`. Moving them off the god object surfaces
 // the real dependencies in their signatures and lets future phases
 // (vague 5 codegen, vague 6 layer enforcement) compose against
-// `IdTable` / `SignatureTable` without dragging the rest of `SemaCtx`.
+// `IdTable` / `SignatureTable` without dragging the rest of `LowerCtx`.
 
 /// Insert a fresh `(name → FunctionId)` mapping. Records `E0003` if
 /// the name was already registered.
@@ -178,7 +178,7 @@ impl SignatureVisitor {
     /// empty `params` vec — leaving it empty would surface every
     /// recursive call as `E0006 Wrong number of arguments`.
     fn record(
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         fn_name: &str,
         return_ty: axle_hir::HirType,
         ast_params: &[axle_ast::declaration::Parameter],
@@ -187,10 +187,6 @@ impl SignatureVisitor {
         let Some(fid) = ctx.naming.ids.functions_by_name.get(fn_name).copied() else {
             return;
         };
-        ctx.naming
-            .sigs
-            .fn_return_types
-            .insert(fid, return_ty.clone());
 
         // Lower the AST params to HIR so the placeholder carries the
         // right arity for `check_call_signature`.
@@ -201,7 +197,7 @@ impl SignatureVisitor {
                 id: axle_hir::ParamId::new(hir_params.len() as u32),
                 name: p.name.clone(),
                 ty,
-                ownership: p.ownership.clone(),
+                ownership: p.ownership,
                 span: p.span,
             });
         }
@@ -216,7 +212,7 @@ impl SignatureVisitor {
 impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
     fn on_function(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         f: &axle_ast::declaration::FunctionDecl,
         span: Span,
@@ -227,7 +223,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
 
     fn on_class(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         c: &axle_ast::declaration::ClassDecl,
         span: Span,
@@ -264,7 +260,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
 
     fn on_impl_block(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         b: &axle_ast::declaration::ImplBlockDecl,
         span: Span,
@@ -305,7 +301,7 @@ impl RegisterVisitor {
     /// `outer() + another()` returning 199 instead of 102 because
     /// `functions_by_name[another]` pointed at the outer's body
     /// rather than the real `another()`.
-    fn take_fn(&mut self, ctx: &mut SemaCtx, name: &str, span: Span) -> FunctionId {
+    fn take_fn(&mut self, ctx: &mut LowerCtx, name: &str, span: Span) -> FunctionId {
         let placeholder = axle_hir::HirFunction {
             kind: axle_hir::HirFunctionKind::Free,
             id: FunctionId::new(0),
@@ -329,7 +325,7 @@ impl RegisterVisitor {
 impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
     fn on_function(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         f: &axle_ast::declaration::FunctionDecl,
         span: Span,
@@ -351,7 +347,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
 
     fn on_struct(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         s: &axle_ast::declaration::StructDecl,
         span: Span,
@@ -368,7 +364,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
 
     fn on_class(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         c: &axle_ast::declaration::ClassDecl,
         span: Span,
@@ -405,7 +401,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
 
     fn on_interface(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         i: &axle_ast::declaration::InterfaceDecl,
         span: Span,
@@ -422,7 +418,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
 
     fn on_enum(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         e: &axle_ast::declaration::EnumDecl,
         span: Span,
@@ -439,7 +435,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
 
     fn on_type_alias(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         a: &axle_ast::declaration::TypeAliasDecl,
         span: Span,
@@ -456,7 +452,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
 
     fn on_impl_block(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         b: &axle_ast::declaration::ImplBlockDecl,
         span: Span,
@@ -470,7 +466,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
 
     fn on_use(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         u: &axle_ast::declaration::UseDecl,
         span: Span,
@@ -491,7 +487,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
 
     fn on_variable(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         v: &axle_ast::declaration::VariableDecl,
         span: Span,
@@ -521,7 +517,7 @@ struct LowerVisitor;
 impl declaration_visitor::DeclarationVisitor for LowerVisitor {
     fn on_function(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         f: &axle_ast::declaration::FunctionDecl,
         span: Span,
@@ -545,7 +541,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
 
     fn on_struct(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         s: &axle_ast::declaration::StructDecl,
         span: Span,
@@ -563,7 +559,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
 
     fn on_class(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         c: &axle_ast::declaration::ClassDecl,
         span: Span,
@@ -630,7 +626,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
 
     fn on_impl_block(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         b: &axle_ast::declaration::ImplBlockDecl,
         span: Span,
@@ -687,7 +683,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
 
     fn on_interface(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         i: &axle_ast::declaration::InterfaceDecl,
         span: Span,
@@ -698,7 +694,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
 
     fn on_enum(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         e: &axle_ast::declaration::EnumDecl,
         span: Span,
@@ -709,7 +705,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
 
     fn on_type_alias(
         &mut self,
-        ctx: &mut SemaCtx,
+        ctx: &mut LowerCtx,
         _decl: &axle_ast::Declaration,
         a: &axle_ast::declaration::TypeAliasDecl,
         span: Span,

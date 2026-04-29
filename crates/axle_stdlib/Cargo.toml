@@ -2,6 +2,8 @@
 name = "axle_stdlib"
 version.workspace = true
 edition = "2021"
+license.workspace = true
+authors.workspace = true
 
 # Fully-qualified usages cargo-machete can't follow:
 #   axle_stdlib_macros::axle_native  (proc-macro attribute)
@@ -16,11 +18,11 @@ ignored = ["axle_stdlib_macros", "crossbeam-channel", "parking_lot", "reqwest", 
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-axle_stdlib_macros = { path = "../axle_stdlib_macros" }
+axle_stdlib_macros.workspace = true
 # Runtime-exposed exception class-name constants live in
 # axle_hir::stdlib_metadata::exception_class_name; native/marshal.rs
 # uses them so the Rust side and compiler-side spellings never drift.
-axle_hir = { path = "../axle_hir" }
+axle_hir.workspace = true
 crossbeam-channel.workspace = true
 reqwest.workspace = true
 parking_lot.workspace = true
@@ -32,13 +34,13 @@ thiserror.workspace = true
 # stdlib bug is caught at `cargo build -p axle_stdlib`, not at the
 # next user compilation.
 [build-dependencies]
-axle_common = { path = "../axle_common" }
-axle_lexer = { path = "../axle_lexer" }
-axle_parser = { path = "../axle_parser" }
-axle_sema = { path = "../axle_sema" }
-axle_hir = { path = "../axle_hir" }
-axle_codegen = { path = "../axle_codegen" }
-axle_ast = { path = "../axle_ast" }
+axle_common.workspace = true
+axle_lexer.workspace = true
+axle_parser.workspace = true
+axle_sema.workspace = true
+axle_hir.workspace = true
+axle_codegen.workspace = true
+axle_ast.workspace = true
 bincode.workspace = true
 syn.workspace = true
 
@@ -46,10 +48,10 @@ syn.workspace = true
 # exports (must be ≥ 50).
 [dev-dependencies]
 syn.workspace = true
-axle_lexer = { path = "../axle_lexer" }
-axle_parser = { path = "../axle_parser" }
-axle_sema = { path = "../axle_sema" }
-axle_codegen = { path = "../axle_codegen" }
-axle_hir = { path = "../axle_hir" }
+axle_lexer.workspace = true
+axle_parser.workspace = true
+axle_sema.workspace = true
+axle_codegen.workspace = true
+axle_hir.workspace = true
 bincode.workspace = true
 inkwell.workspace = true

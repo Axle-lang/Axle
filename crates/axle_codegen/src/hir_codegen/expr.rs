@@ -7,7 +7,7 @@
 //! Every other `HirExprKind` variant returns a TODO error so the
 //! builder never silently produces bad IR.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirExprKind, HirType};
@@ -15,7 +15,7 @@ use inkwell::values::BasicValueEnum;
 
 /// Lower a `HirExpr` into an LLVM value.
 pub(super) fn lower<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match &expr.kind {
@@ -99,7 +99,20 @@ pub(super) fn lower<'ctx, 'hir>(
         HirExprKind::RefcountInc(inner) => super::misc::refcount_inc(cg, inner),
         HirExprKind::RefcountDec(inner) => super::misc::refcount_dec(cg, inner),
 
-        HirExprKind::RangeBinary(r) => super::pending::range_binary(cg, &r.lo, &r.hi),
+        HirExprKind::RangeBinary(r) => {
+            // Audit W5.2 / W5.3: lower as a `{ T, T, i1 }` struct
+            // value. The element type comes from `expr.ty`'s
+            // `Range(elem)` payload set by sema.
+            let elem_ty = match &expr.ty {
+                HirType::Range(e) => e.as_ref(),
+                _ => {
+                    return Err(internal_err(
+                        "RangeBinary expression typed as non-Range — sema/codegen invariant broken",
+                    ));
+                }
+            };
+            super::pending::range_binary(cg, &r.lo, &r.hi, r.inclusive, elem_ty)
+        }
         HirExprKind::StringConcat { parts } => super::strings::string_concat(cg, parts),
 
         HirExprKind::Spawn(inner) => super::concurrency::spawn_expr(cg, inner),
@@ -119,7 +132,7 @@ pub(super) fn lower<'ctx, 'hir>(
 }
 
 fn lower_int_literal<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     value: i64,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -134,7 +147,7 @@ fn lower_int_literal<'ctx, 'hir>(
 }
 
 fn lower_float_literal<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     value: f64,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -147,7 +160,7 @@ fn lower_float_literal<'ctx, 'hir>(
 }
 
 fn lower_string_literal<'ctx, 'hir>(
-    cg: &mut HirCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: u32,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     if let Some(g) = cg.string_globals.get(&id) {
@@ -157,10 +170,10 @@ fn lower_string_literal<'ctx, 'hir>(
         .hir
         .strings
         .get(id as usize)
-        .ok_or_else(|| internal_err(format!("string id {} out of range", id)))?
+        .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?
         .clone();
     let bytes = std::ffi::CString::new(s.as_bytes())
-        .map_err(|e| internal_err(format!("interior NUL in string literal: {}", e)))?;
+        .map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
     let name = labels::ll_string_global(id);
     let global = cg
         .builder
@@ -170,7 +183,7 @@ fn lower_string_literal<'ctx, 'hir>(
 }
 
 fn load_local<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
@@ -187,7 +200,7 @@ fn load_local<'ctx, 'hir>(
 }
 
 fn load_param<'ctx, 'hir>(
-    cg: &HirCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {

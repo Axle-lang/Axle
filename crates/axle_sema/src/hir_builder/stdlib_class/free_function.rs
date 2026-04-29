@@ -78,7 +78,6 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
         .functions_by_name
         .insert(name.to_string(), fid);
     ctx.naming.ids.functions_by_name.insert(ffi_symbol, fid);
-    ctx.naming.sigs.fn_return_types.insert(fid, return_type);
     ctx.reset_function_ids();
     true
 }

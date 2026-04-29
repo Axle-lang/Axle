@@ -1,6 +1,7 @@
 //! Integration tests for expression parsing.
 
 #[cfg(test)]
+#[allow(clippy::module_inception)]
 mod tests {
     use crate::parser::Parser;
     use axle_ast::{Expression, ExpressionKind};

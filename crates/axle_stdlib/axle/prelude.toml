@@ -22,6 +22,7 @@ HashMap     = "std/collections"
 HashSet     = "std/collections"
 Future      = "std/concurrent"
 AsyncFuture = "std/concurrent"
+Exception   = "std/lang"
 
 [internal]
 "__spawn_task"        = "std/concurrent"

@@ -1,14 +1,25 @@
-//! Thin builder around `HirCodegen::declare_runtime_fn` +
+//! Thin builder around `ProgramCodegen::declare_runtime_fn` +
 //! `build_call` that factors out the "lookup-or-declare runtime fn,
 //! then invoke it" pattern shared by `misc::{refcount_inc,
 //! refcount_dec, free_stmt, throw_stmt, synchronized_stmt}`.
 //!
-//! Intentionally narrow: every runtime primitive modelled here
-//! takes one pointer argument and returns either nothing (`void`)
-//! or an `i32` / `ptr`. More exotic signatures should call
-//! `HirCodegen::declare_runtime_fn` directly.
+//! ## Argument shapes
+//!
+//! Audit P-CG-09: the typed shortcuts cover only the runtime ABI
+//! shapes that exist today —
+//!
+//! - [`Self::arg_ptr`] — pointer arg (the common case: refcount,
+//!   free, throw, etc.).
+//! - [`Self::arg_int`] — integer arg (size_t for runtime allocators).
+//!
+//! No `arg_float` or `arg_struct` (by-value) helper because no
+//! runtime primitive currently takes those — adding them would
+//! invite call sites to invent shapes that the runtime doesn't
+//! implement. If a future runtime symbol does, extend this builder
+//! rather than working around it via `declare_runtime_fn` ad-hoc.
+//! [`Self::arg`] is the escape hatch for unusual signatures.
 
-use super::HirCodegen;
+use super::ProgramCodegen;
 use crate::error::CodegenError;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
@@ -28,7 +39,7 @@ pub(crate) enum RuntimeReturn<'ctx> {
 /// [`RuntimeCall::new`], then call `.arg(...)` for each argument and
 /// finally `.build(label)` to emit the call.
 pub(crate) struct RuntimeCall<'cg, 'ctx, 'hir> {
-    cg: &'cg mut HirCodegen<'ctx, 'hir>,
+    cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
     symbol: &'cg str,
     ret: RuntimeReturn<'ctx>,
     arg_vals: Vec<BasicMetadataValueEnum<'ctx>>,
@@ -37,7 +48,7 @@ pub(crate) struct RuntimeCall<'cg, 'ctx, 'hir> {
 
 impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     pub(crate) fn new(
-        cg: &'cg mut HirCodegen<'ctx, 'hir>,
+        cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
         symbol: &'cg str,
         ret: RuntimeReturn<'ctx>,
     ) -> Self {

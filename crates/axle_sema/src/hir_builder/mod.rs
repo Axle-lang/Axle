@@ -17,15 +17,17 @@ pub mod function;
 pub mod function_builder;
 pub mod ownership;
 mod passes;
+pub mod program;
 pub mod range_check;
 pub mod return_type;
 pub mod scope;
 pub mod stdlib_class;
 pub mod stmt;
+pub mod tables;
 pub mod type_def;
 pub mod types;
 
-pub use ctx::SemaCtx;
+pub use ctx::LowerCtx;
 pub use scope::{ScopeEnv, Symbol, SymbolKind};
 pub use types::resolve_type;
 
@@ -67,6 +69,15 @@ pub struct AnalyzeOptions<'a> {
     /// that are referenced in `throws` clauses but not declared as
     /// classes in the same file.
     pub is_stdlib_module: bool,
+    /// `true` to enable the flow-sensitive ownership tracker
+    /// ([`ownership::flow::check_function`]). The tracker is a
+    /// vague-4 skeleton: a linear walk with a `meet` at if/else
+    /// joins but no fixpoint over loops, so it currently produces
+    /// false positives on samples that conditionally consume an
+    /// `own<T>`. Off by default until the fixpoint lands; opt in
+    /// via the `--check-flow-ownership` CLI flag when prototyping
+    /// the diagnostic.
+    pub check_flow_ownership: bool,
 }
 
 impl<'a> AnalyzeOptions<'a> {
@@ -74,6 +85,7 @@ impl<'a> AnalyzeOptions<'a> {
         Self {
             stdlib_meta: Some(meta),
             is_stdlib_module: false,
+            check_flow_ownership: false,
         }
     }
 
@@ -81,7 +93,14 @@ impl<'a> AnalyzeOptions<'a> {
         Self {
             stdlib_meta: None,
             is_stdlib_module: true,
+            check_flow_ownership: false,
         }
+    }
+
+    /// Builder-style toggle for the flow-sensitive ownership tracker.
+    pub fn with_flow_ownership(mut self, enabled: bool) -> Self {
+        self.check_flow_ownership = enabled;
+        self
     }
 }
 
@@ -90,7 +109,7 @@ pub fn build_hir(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
 }
 
 /// Variant of [`build_hir`] that feeds a real
-/// `axle_hir::stdlib_metadata::StdlibMetadata` into `SemaCtx`. Used
+/// `axle_hir::stdlib_metadata::StdlibMetadata` into `LowerCtx`. Used
 /// by the CLI once it loads the real `stdlib_meta.bin`.
 pub fn build_hir_with_stdlib(
     ast: &Program,
@@ -100,7 +119,7 @@ pub fn build_hir_with_stdlib(
 }
 
 /// Variant of [`build_hir`] used when compiling a stdlib `.axle`
-/// source. Sets `is_stdlib_module = true` in the `SemaCtx`.
+/// source. Sets `is_stdlib_module = true` in the `LowerCtx`.
 pub fn build_hir_for_stdlib(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
     build_hir_with_opts(ast, AnalyzeOptions::for_stdlib_module())
 }
@@ -111,14 +130,15 @@ pub fn build_hir_with_opts(
     opts: AnalyzeOptions<'_>,
 ) -> Result<HirProgram, Vec<SemanticError>> {
     let mut ctx = match opts.stdlib_meta {
-        Some(m) => SemaCtx::with_stdlib_metadata(m.clone()),
-        None => SemaCtx::new(),
+        Some(m) => LowerCtx::with_stdlib_metadata(m.clone()),
+        None => LowerCtx::new(),
     };
     ctx.is_stdlib_module = opts.is_stdlib_module;
+    ctx.check_flow_ownership = opts.check_flow_ownership;
     build_with_ctx(ast, ctx)
 }
 
-fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<SemanticError>> {
+fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<SemanticError>> {
     // Stdlib synthesis runs **first** so the ids it allocates on
     // `program.functions` / `program.types` take slots 0..N.
     // `passes::preregister_ids` then starts its reservation
@@ -138,7 +158,7 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
         // HIR, not a separate AST walker.
         escape::promote_stack_allocations(&mut ctx.program);
         // Ownership diagnostics (E0280 / E0281).
-        ownership::check(&ctx.program, &mut errors);
+        ownership::check(&ctx.program, &mut errors, ctx.check_flow_ownership);
         // Checked-exception propagation (E0005).
         exception_check::check(&ctx.program, &mut errors);
         // Control-flow validity + reachability (E0008 / E0013
@@ -178,7 +198,7 @@ fn build_with_ctx(ast: &Program, mut ctx: SemaCtx) -> Result<HirProgram, Vec<Sem
 /// Each `use` directive's leaf names route through
 /// [`stdlib_class::synthesize`]; the module path is not consulted
 /// — the stdlib metadata lookup accepts plain leaf names.
-fn synthesize_imports(ctx: &mut SemaCtx, ast: &Program) {
+pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
     for decl in &ast.declarations {
         if let DeclarationKind::Use(u) = &decl.kind {
             walk_use_tree(&u.tree, decl.span, &mut |name, span| {
