@@ -52,11 +52,14 @@ pub fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) ->
 /// the static-size field of the resulting type so codegen can both
 /// size the malloc and emit a fill loop without re-deriving the bound.
 ///
-/// The expression evaluates to a heap pointer (`HeapOwned<elem>`),
-/// which is what `malloc_array` already returns and what every
-/// downstream pointer-indexed path expects. Stack alloca was rejected
-/// because `boolean[2_000_000]` would blow Windows' 1 MiB default
-/// stack on entry.
+/// Audit P5 Tâche G: when `count` is a small literal AND the
+/// element is a primitive AND `value` is side-effect-free, we
+/// emit `HirExprKind::ArrayInit(vec![value; count])` instead.
+/// That routes through the existing literal-array path, which
+/// codegen lowers as an entry-block `alloca` — no `malloc`, no
+/// memset. The heap path stays the default for big / dynamic /
+/// non-primitive arrays so `boolean[2_000_000]` still survives
+/// the 1 MiB Windows stack.
 pub fn array_repeat(
     ctx: &mut LowerCtx,
     value: &AstExpression,
@@ -67,17 +70,39 @@ pub fn array_repeat(
     let hir_count = convert_expression(ctx, count);
     let elem_ty = hir_value.ty.clone();
 
-    if !matches!(
-        &count.kind,
-        axle_ast::ExpressionKind::IntLiteral(n) if *n >= 0
-    ) {
+    let int_count = match &count.kind {
+        axle_ast::ExpressionKind::IntLiteral(n) if *n >= 0 => Some(*n as u64),
+        _ => None,
+    };
+    if int_count.is_none() {
         ctx.err(SemanticError::array_repeat_non_const(span));
     }
 
-    // Heap-backed: returning `HeapOwned<elem>` lets indexing flow
-    // through the existing `peel_pointer_element` path. The static
-    // count is preserved on the let binding via `promote_array_size`
-    // when the user spells out the array shape on the LHS.
+    if let Some(c) = int_count {
+        if let Some(elem_bytes) = primitive_byte_size(&elem_ty) {
+            let total = elem_bytes.saturating_mul(c);
+            if c <= STACK_ARRAY_MAX_COUNT
+                && total <= STACK_ARRAY_BYTES_THRESHOLD
+                && is_side_effect_free(&hir_value)
+            {
+                let elements = (0..c).map(|_| hir_value.clone()).collect::<Vec<_>>();
+                return ctx.make_expr(
+                    span,
+                    HirType::Array {
+                        elem: Box::new(elem_ty),
+                        size: ArraySize::Static(c),
+                    },
+                    HirExprKind::ArrayInit(elements),
+                );
+            }
+        }
+    }
+
+    // Heap-backed fallback: returning `HeapOwned<elem>` lets
+    // indexing flow through the existing `peel_pointer_element`
+    // path. The static count is preserved on the let binding via
+    // `promote_array_size` when the user spells out the array
+    // shape on the LHS.
     ctx.make_expr(
         span,
         HirType::HeapOwned(Box::new(elem_ty)),
@@ -85,6 +110,43 @@ pub fn array_repeat(
             value: Box::new(hir_value),
             count: Box::new(hir_count),
         },
+    )
+}
+
+/// Stack promotion thresholds for `T[N]`. `count <= 64` keeps the
+/// at-sema-time clone overhead bounded; `bytes <= 512` keeps the
+/// stack frame growth predictable across nested calls.
+const STACK_ARRAY_MAX_COUNT: u64 = 64;
+const STACK_ARRAY_BYTES_THRESHOLD: u64 = 512;
+
+/// Byte size of a primitive HIR type, or `None` for anything we
+/// can't size without running codegen's `HirTypeMapper`. Returning
+/// `None` falls back to the legacy heap path — never UB.
+fn primitive_byte_size(ty: &HirType) -> Option<u64> {
+    match ty {
+        HirType::Bool => Some(1),
+        HirType::Char => Some(4),
+        HirType::I8 => Some(1),
+        HirType::I16 => Some(2),
+        HirType::I32 | HirType::F32 => Some(4),
+        HirType::I64 | HirType::F64 => Some(8),
+        _ => None,
+    }
+}
+
+/// Conservative purity check for the fill value. We only clone an
+/// expression at sema time when re-evaluating it `N` times would
+/// observe the same side effects (= none). Anything that calls a
+/// function or reads a mutable binding falls through to the heap
+/// path so semantics stay byte-for-byte equivalent.
+fn is_side_effect_free(expr: &HirExpr) -> bool {
+    matches!(
+        expr.kind,
+        HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::NullLiteral
     )
 }
 
@@ -193,6 +255,73 @@ mod tests {
             }),
         );
         assert_eq!(e.ty, HirType::I32);
+    }
+
+    /// Audit P5 Tâche G: `i32[3]` with a literal value should
+    /// lower to `ArrayInit` (stack) rather than `ArrayRepeat`
+    /// (heap), so tight loops don't pay a malloc per iteration.
+    #[test]
+    fn array_repeat_with_small_count_promotes_to_stack_array_init() {
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        let mut ctx = LowerCtx::new();
+        let value = int_ast(0);
+        let count = Expression::new(ExpressionKind::IntLiteral(3), sp(), NodeId::new(0));
+        let e = array_repeat(&mut ctx, &value, &count, sp());
+        match &e.kind {
+            HirExprKind::ArrayInit(elems) => {
+                assert_eq!(elems.len(), 3, "should have cloned the value 3 times");
+            }
+            other => panic!("expected ArrayInit (stack), got {:?}", other),
+        }
+        assert!(
+            matches!(e.ty, HirType::Array { .. }),
+            "stack-promoted T[N] must carry HirType::Array, got {:?}",
+            e.ty
+        );
+    }
+
+    /// Regression guard: `boolean[2_000_000]` would blow the
+    /// Windows 1 MiB stack on entry. Must stay heap-backed.
+    #[test]
+    fn array_repeat_with_huge_count_stays_heap_owned() {
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        let mut ctx = LowerCtx::new();
+        let value = Expression::new(ExpressionKind::BoolLiteral(false), sp(), NodeId::new(0));
+        let count = Expression::new(ExpressionKind::IntLiteral(2_000_000), sp(), NodeId::new(0));
+        let e = array_repeat(&mut ctx, &value, &count, sp());
+        match &e.ty {
+            HirType::HeapOwned(_) => {}
+            other => panic!("expected HeapOwned for huge array, got {:?}", other),
+        }
+        assert!(
+            matches!(e.kind, HirExprKind::ArrayRepeat { .. }),
+            "huge array must remain ArrayRepeat (heap), got {:?}",
+            e.kind
+        );
+    }
+
+    /// Regression guard: a non-primitive element type (e.g. a
+    /// user class) doesn't have a known size at sema time; the
+    /// stack-promotion heuristic must skip it and fall back to
+    /// the heap path.
+    #[test]
+    fn array_repeat_with_non_primitive_element_stays_heap_owned() {
+        // `String[2]` — String is not in the primitive_byte_size
+        // table, so it must stay heap-backed.
+        use axle_ast::{Expression, ExpressionKind, NodeId};
+        let mut ctx = LowerCtx::new();
+        let value = Expression::new(
+            ExpressionKind::StringLiteral("x".into()),
+            sp(),
+            NodeId::new(0),
+        );
+        let count = Expression::new(ExpressionKind::IntLiteral(2), sp(), NodeId::new(0));
+        let e = array_repeat(&mut ctx, &value, &count, sp());
+        assert!(
+            matches!(e.kind, HirExprKind::ArrayRepeat { .. }),
+            "non-primitive element should stay heap; got {:?}",
+            e.kind
+        );
     }
 
     #[test]

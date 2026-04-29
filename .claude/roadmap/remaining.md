@@ -21,7 +21,7 @@ Items derived from `.claude/audit/axle_audit (1).md` + `axle_audit_optim.md`. Ea
 | D | Skip `emit_memset_zero` when ctor full-initialises every field | ✅ landed |
 | E | `EscapeCollector` callee-aware: ignore `Borrowed` / `Mutable` params when marking escape | ✅ landed |
 | F | Emit `axle_arena_reset()` at every `ret` of a function that uses `ArenaAlloc` | ✅ landed |
-| G | Stack-promote `T[N]` when `size_of(elem) * count <= 512` and `count` is a literal | ⏳ |
+| G | Stack-promote `T[N]` when `size_of(elem) * count <= 512` and `count` is a literal | ✅ landed |
 | H | Loop fixpoint in `ownership/flow.rs` (max 8 iterations safety bound) | ⏳ |
 | I | `HashMap` index in `stdlib_metadata` → O(1) `find_class_any_module` | ⏳ |
 | J | Reject unsupported `for-of` iterables in sema (clean diagnostic) instead of codegen `Unsupported` | ⏳ |
