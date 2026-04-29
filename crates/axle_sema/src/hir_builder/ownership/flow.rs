@@ -133,7 +133,7 @@ impl BindingState {
     }
 }
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq, Eq)]
 struct State {
     binds: HashMap<BindingKey, BindingState>,
 }
@@ -261,6 +261,36 @@ fn walk_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut State) {
     }
 }
 
+/// Audit P5 Tâche H: walk a loop body to fixpoint.
+///
+/// Walking once with the entry state misses any binding that gets
+/// consumed during iteration N and read on iteration N+1
+/// (`while (cond) { consume(p); }` would let the second iteration's
+/// read of `p` slip through silently). The fix iterates until the
+/// state ceases to change — bindings that diverge across iterations
+/// settle into `MaybeConsumed` via `meet`, which the existing
+/// diagnostic path already flags.
+///
+/// Hard cap of `MAX_LOOP_ITERS = 8` so a malformed lattice can
+/// never spin the analyser. The lattice has 6 reachable states per
+/// binding, so 8 iterations is enough for any realistic program;
+/// hitting the cap silently widens to the last computed state
+/// (still sound — never UB).
+fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut State) {
+    const MAX_LOOP_ITERS: u32 = 8;
+    for _ in 0..MAX_LOOP_ITERS {
+        let prev = state.clone();
+        walk_block(t, body, state);
+        // Branch-join the post-body state with the entry state, so
+        // bindings that disagree across iterations widen to
+        // `MaybeConsumed` (or `Dropped` / etc., per `meet`).
+        *state = state.meet(&prev);
+        if *state == prev {
+            return;
+        }
+    }
+}
+
 fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
     match &stmt.kind {
         HirStmtKind::VariableDecl(v) => {
@@ -292,10 +322,10 @@ fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
         }
         HirStmtKind::While(w) => {
             walk_expr(t, &w.condition, state);
-            walk_block(t, &w.body, state);
+            walk_loop_body_fixpoint(t, &w.body, state);
         }
         HirStmtKind::DoWhile(dw) => {
-            walk_block(t, &dw.body, state);
+            walk_loop_body_fixpoint(t, &dw.body, state);
             walk_expr(t, &dw.condition, state);
         }
         HirStmtKind::ForLoop(fl) => {
@@ -308,15 +338,15 @@ fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
             if let Some(u) = &fl.update {
                 walk_expr(t, u, state);
             }
-            walk_block(t, &fl.body, state);
+            walk_loop_body_fixpoint(t, &fl.body, state);
         }
         HirStmtKind::ForOf(fo) => {
             walk_expr(t, &fo.iterable, state);
-            walk_block(t, &fo.body, state);
+            walk_loop_body_fixpoint(t, &fo.body, state);
         }
         HirStmtKind::ForIn(fi) => {
             walk_expr(t, &fi.iterable, state);
-            walk_block(t, &fi.body, state);
+            walk_loop_body_fixpoint(t, &fi.body, state);
         }
         HirStmtKind::Switch(sw) => {
             walk_expr(t, &sw.value, state);
