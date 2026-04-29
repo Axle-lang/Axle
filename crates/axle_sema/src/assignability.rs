@@ -173,36 +173,65 @@ where
         return false;
     }
 
-    // Pointer-wrapper flexibility — owning / shared / borrow.
-    match (from, to) {
-        (HirType::HeapOwned(a), b) if a.as_ref() == b => return true,
-        (a, HirType::HeapOwned(b)) if a == b.as_ref() => return true,
-        (HirType::HeapShared(a), b) if a.as_ref() == b => return true,
-        (a, HirType::HeapShared(b)) if a == b.as_ref() => return true,
-        (HirType::HeapOwned(a), HirType::HeapOwned(b)) => return is_assignable(a, b, ctx),
-        (HirType::HeapShared(a), HirType::HeapShared(b)) => return is_assignable(a, b, ctx),
-        (HirType::Borrow(a), HirType::Borrow(b)) => return is_assignable(a, b, ctx),
-        _ => {}
+    if let Some(verdict) = pointer_wrapper_compatible(from, to, ctx) {
+        return verdict;
     }
-
-    // Array element flexibility — Static flows into Dynamic when
-    // elements line up. `VariableInit` only; call args don't do this.
-    if matches!(ctx, AssignContext::VariableInit) {
-        if let (HirType::Array { elem: a, .. }, HirType::Array { elem: b, .. }) = (from, to) {
-            return is_assignable(a, b, ctx);
-        }
-        // `T[count]` / `T[count](value)` constructors return
-        // `HeapOwned<T>` (the array lives on the heap to keep large
-        // sieves off the stack). When the user spelled out
-        // `let arr : T[N] = …`, the LHS is an `Array` shape; treat the
-        // heap-pointer init as compatible so the let-decl pass can
-        // promote the local to the heap form.
-        if let (HirType::HeapOwned(elem_from), HirType::Array { elem: elem_to, .. }) = (from, to) {
-            return is_assignable(elem_from, elem_to, ctx);
-        }
+    if let Some(verdict) = array_compatible_for_init(from, to, ctx) {
+        return verdict;
     }
 
     false
+}
+
+/// Pointer-wrapper flexibility for contexts that peel pointers
+/// (variable init, return type, call argument). Accepts:
+///
+/// - `HeapOwned<T>` ↔ `T` either direction (the pointer carries
+///   the same logical value).
+/// - `HeapShared<T>` ↔ `T` either direction (refcount transparent
+///   to assignability).
+/// - Pairs of same-wrapper types (`HeapOwned`/`HeapOwned`,
+///   `HeapShared`/`HeapShared`, `Borrow`/`Borrow`) when the
+///   inner types are assignable.
+///
+/// Returns `Some(true/false)` when the rule fires, `None` to fall
+/// through to subsequent checks.
+fn pointer_wrapper_compatible(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool> {
+    match (from, to) {
+        (HirType::HeapOwned(a), b) if a.as_ref() == b => Some(true),
+        (a, HirType::HeapOwned(b)) if a == b.as_ref() => Some(true),
+        (HirType::HeapShared(a), b) if a.as_ref() == b => Some(true),
+        (a, HirType::HeapShared(b)) if a == b.as_ref() => Some(true),
+        (HirType::HeapOwned(a), HirType::HeapOwned(b)) => Some(is_assignable(a, b, ctx)),
+        (HirType::HeapShared(a), HirType::HeapShared(b)) => Some(is_assignable(a, b, ctx)),
+        (HirType::Borrow(a), HirType::Borrow(b)) => Some(is_assignable(a, b, ctx)),
+        _ => None,
+    }
+}
+
+/// Array compatibility, only in `VariableInit` context. Two
+/// shapes:
+///
+/// - `Array{a, _}` → `Array{b, _}` flows when `a` is assignable
+///   to `b` (Static and Dynamic sizes interchange freely on
+///   init).
+/// - `HeapOwned<T>` → `Array{elem, _}` for the heap-backed array
+///   constructor `T[count]` / `T[count](value)` whose result type
+///   is `HeapOwned<T>`. Lets `let arr : T[N] = T[N]` promote the
+///   local to the heap form.
+fn array_compatible_for_init(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool> {
+    if !matches!(ctx, AssignContext::VariableInit) {
+        return None;
+    }
+    match (from, to) {
+        (HirType::Array { elem: a, .. }, HirType::Array { elem: b, .. }) => {
+            Some(is_assignable(a, b, ctx))
+        }
+        (HirType::HeapOwned(elem_from), HirType::Array { elem: elem_to, .. }) => {
+            Some(is_assignable(elem_from, elem_to, ctx))
+        }
+        _ => None,
+    }
 }
 
 fn nullable_absorbs(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
