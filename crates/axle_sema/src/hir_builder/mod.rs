@@ -146,6 +146,11 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
     // keeping `functions_by_name` and `types_by_name` lookups
     // consistent with the positions `passes::lower_declarations`
     // ultimately pushes to.
+    //
+    // Prelude injection runs **before** explicit `use` synthesis so
+    // a user `use` referring to a prelude name is harmlessly a
+    // no-op (the function is already registered).
+    synthesize_prelude(&mut ctx);
     synthesize_imports(&mut ctx, ast);
     passes::preregister_ids(&mut ctx, ast);
     passes::preregister_signatures(&mut ctx, ast);
@@ -205,6 +210,46 @@ pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
                 stdlib_class::synthesize(ctx, name, span);
             });
         }
+    }
+}
+
+/// Auto-import every name in `stdlib_meta.prelude.free_functions`
+/// + `stdlib_meta.prelude.types` so user code can call them
+///   without an explicit `use std::module::name;` directive.
+///
+/// Without this, prelude entries declared in
+/// `axle_stdlib/axle/prelude.toml` would be visible only as
+/// metadata — sema's identifier resolver wouldn't find them and
+/// every `cwd()` / `pid()` call site would surface as
+/// `undefined variable`. The 5 hardcoded builtins (print /
+/// println / exit / sleep / now) bypass this path because they
+/// live in `axle_hir::builtins::BUILTIN_NAMES`; everything else
+/// — including the new `std/process` exports — has to flow
+/// through here.
+pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
+    let span = axle_diagnostics::Span::dummy();
+    // Snapshot the names so we can iterate without holding a
+    // borrow on `ctx.stdlib_meta`.
+    //
+    // Only free functions are auto-synthesised here. Type entries
+    // in `prelude.types` are tracked by `stdlib_meta` but
+    // synthesising them eagerly would force `stdlib_class::synthesize`
+    // to register them as **handle classes** (i32 backed, native
+    // FFI methods). That works for `AtomicInteger` / `Thread` /
+    // etc. but breaks for the exception hierarchy (plain user
+    // classes in `lang.axle` with no `__axle_stdlib_<module>_<Class>_*`
+    // FFI surface). Type prelude resolution stays on the
+    // `use`-driven path until that distinction is encoded in
+    // `HirClassExport`.
+    let free_fns: Vec<String> = ctx
+        .stdlib_meta
+        .prelude
+        .free_functions
+        .keys()
+        .cloned()
+        .collect();
+    for name in free_fns {
+        stdlib_class::synthesize(ctx, &name, span);
     }
 }
 

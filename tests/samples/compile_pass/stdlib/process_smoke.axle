@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// Smoke-test for the new std/process module landed in the
+// stdlib refonte (option C — System for runtime, Process for
+// lifecycle).
+//
+// This sample only exercises natives whose entire ABI surface
+// is integers and booleans — that part of the FFI works
+// cleanly today. String-argument and string-return natives
+// (cwd / getEnv / setEnv / hasEnv / programName / argAt / …)
+// are declared in `std/process.axle` and reachable via
+// `use std::process::xxx`, but the calls cross an
+// `AxleString { ptr, len }` 16-byte ABI that doesn't yet match
+// Axle's `string == i8*` codegen. That alignment is queued as
+// the next refonte phase (string FFI unification).
+
+fn main() : i32 {
+    // ─── argc ≥ 1 (the test harness always runs with argv[0]).
+    let n : i32 = argc();
+    if (n < 1) {
+        return 2;
+    }
+
+    // ─── pid is positive.
+    if (pid() <= 0) {
+        return 6;
+    }
+
+    // ─── nanoTime is monotonic across two calls.
+    let t0 : i64 = nanoTime();
+    let t1 : i64 = nanoTime();
+    if (t1 < t0) {
+        return 7;
+    }
+
+    return 0;
+}

@@ -65,6 +65,12 @@ impl Parser {
 
         let kind = match self.peek() {
             Token::Fn => self.parse_fn_function_decl(is_async)?,
+            // `native fn name(...) : T;` at top level — used by stdlib
+            // modules (`std/system`, `std/process`, …) to declare
+            // FFI-backed free functions before the prelude lands.
+            // `parse_fn_function_decl` already consumes the `native`
+            // keyword and stamps `is_native = true` on the AST.
+            Token::Native => self.parse_fn_function_decl(is_async)?,
             // C++ style: type name(params) { body } or variable declaration.
             token if Self::is_type_token(&token) || is_async => {
                 if !Self::is_type_token(&token) {

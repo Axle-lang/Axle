@@ -1,25 +1,39 @@
-// std/system — process lifecycle helpers.
+// std/system — runtime constants and primitives.
 //
-// Parser note: the current Axle parser accepts `native fn` only
-// inside class bodies. Until top-level native declarations land,
-// the system module exposes its primitives as static-style methods
-// on a single `System` class. The prelude metadata surfaces the
-// names `exit` / `sleep` / `now` as free functions to user code;
-// internally they resolve to these class methods via the FFI
-// mangling `__axle_stdlib_system_{name}`. The Rust impls in
-// `native/system.rs` deliberately don't include the class prefix
-// in their symbol names — they match the prelude-free-function
-// pattern so codegen emits the right extern name.
+// Hosts everything inherent to the runtime as opposed to the
+// running process (which lives in `std/process`):
+//
+//   - clocks (now / nanoTime)
+//   - OS / arch / line-separator info
+//   - process exit / sleep
+//
+// API shape today: free functions exposed via the prelude. Once
+// the parser supports `static fn` on class methods, the canonical
+// form will become `System.now()` / `System.exit()`, with the
+// free functions kept as back-compat aliases.
+//
+// Java vs Node split: `System.exit(0)` is the canonical form
+// here; `Process.processExit(0)` (in `std/process`) is the
+// Node-style alias and resolves to the same FFI symbol.
 
-class System {
-    placeholder : i32,
+// ─── Clocks ─────────────────────────────────────────────────
+//
+// `now` is wall-clock millis since the Unix epoch; `nanoTime`
+// is a monotonic counter for benchmarks (its absolute value is
+// meaningless across processes — only deltas matter).
 
-    // Terminate the process with the given exit code.
-    native fn exit(code : i32) : void;
+native fn now() : i64;
+native fn nanoTime() : i64;
 
-    // Sleep for `ms` milliseconds. Coarse-grained; not a real-time guarantee.
-    native fn sleep(ms : i64) : void;
+// ─── OS / runtime introspection ─────────────────────────────
 
-    // Current wall-clock time as a 64-bit millisecond timestamp (Unix epoch).
-    native fn now() : i64;
-}
+native fn osName() : string;          // "Windows" / "Linux" / "macOS"
+native fn osArch() : string;          // "x86_64" / "aarch64"
+native fn lineSeparator() : string;   // "\n" or "\r\n"
+native fn fileSeparator() : string;   // "/" or "\\"
+native fn pathSeparator() : string;   // ":" or ";"
+
+// ─── Process lifecycle ──────────────────────────────────────
+
+native fn exit(code : i32) : void;
+native fn sleep(ms : i64) : void;
