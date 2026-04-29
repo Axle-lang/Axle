@@ -9,7 +9,7 @@
 //! - [`Compiler::link_with_stdlib`] — user HIR + stdlib bitcode → merged
 //! - [`Compiler::merge_bitcodes`] — N bitcode blobs → 1
 
-use crate::binary::module_to_binary;
+use crate::binary::{module_to_binary_with_cpu, TargetCpu};
 use crate::error::CodegenError;
 use crate::target::TargetSpec;
 use axle_hir::stdlib_metadata::StdlibMetadata;
@@ -211,7 +211,16 @@ impl Compiler {
         let context = Context::create();
         let module = self.compile_module(hir, &context)?;
         self.run_ir_passes(&module)?;
-        module_to_binary(&context, &module, &target, output)
+        // Audit-optim §4: ask LLVM for the host CPU + features
+        // when the user opted into optimisation. At O0 keep the
+        // generic CPU so unoptimised builds remain reproducible
+        // across machines.
+        let cpu = if self.opt_level.enables_passes() {
+            TargetCpu::Native
+        } else {
+            TargetCpu::Generic
+        };
+        module_to_binary_with_cpu(&context, &module, &target, cpu, output)
             .map_err(|e| codegen_err_vec(format!("Failed to emit binary: {}", e)))
     }
 

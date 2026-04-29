@@ -20,4 +20,4 @@ mod linker;
 mod object;
 
 pub(crate) use lib_lookup::verify_runtime_libs_available;
-pub use object::{ir_to_binary, module_to_binary};
+pub use object::{ir_to_binary, module_to_binary, module_to_binary_with_cpu, TargetCpu};

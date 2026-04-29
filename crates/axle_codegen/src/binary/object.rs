@@ -27,6 +27,17 @@ const BUILD_DIR_PREFIX: &str = "build_";
 
 const GENERIC_CPU: &str = "generic";
 
+/// Which CPU to target when emitting object code. `Generic` keeps
+/// the legacy reproducibility-first behaviour; `Native` switches to
+/// the host CPU + features (audit-optim §4) — which costs portability
+/// but unlocks AVX/SSE in tight loops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TargetCpu {
+    #[default]
+    Generic,
+    Native,
+}
+
 /// Emit a Module to a native executable via the LLVM toolchain.
 ///
 /// Pipeline:
@@ -41,9 +52,23 @@ const GENERIC_CPU: &str = "generic";
 /// and the linker choice — anything that reads `cfg!(windows)` here
 /// would silently ignore cross-compile requests.
 pub fn module_to_binary(
+    context: &Context,
+    module: &Module,
+    target: &TargetSpec,
+    output: &Path,
+) -> Result<(), CodegenError> {
+    module_to_binary_with_cpu(context, module, target, TargetCpu::Generic, output)
+}
+
+/// CPU-aware variant of [`module_to_binary`]. `Compiler` calls this
+/// directly so `-O >= 1` can opt into the host CPU + features
+/// without changing the reproducibility-first default for ad-hoc
+/// callers of the legacy entry point.
+pub fn module_to_binary_with_cpu(
     _context: &Context,
     module: &Module,
     target: &TargetSpec,
+    cpu: TargetCpu,
     output: &Path,
 ) -> Result<(), CodegenError> {
     module.set_triple(&inkwell::targets::TargetTriple::create(target.triple()));
@@ -55,7 +80,7 @@ pub fn module_to_binary(
         OBJ_FILE_UNIX
     });
 
-    compile_module_to_object(module, &obj_file)?;
+    compile_module_to_object(module, &obj_file, cpu)?;
     link_to_executable(target, &temp_dir, &obj_file, output)?;
 
     if let Err(e) = fs::remove_dir_all(&temp_dir) {
@@ -80,18 +105,34 @@ pub fn ir_to_binary(ir: &str, target: &TargetSpec, output: &Path) -> Result<(), 
     module_to_binary(&context, &module, target, output)
 }
 
-fn compile_module_to_object(module: &Module, obj_file: &Path) -> Result<(), CodegenError> {
+fn compile_module_to_object(
+    module: &Module,
+    obj_file: &Path,
+    cpu: TargetCpu,
+) -> Result<(), CodegenError> {
     Target::initialize_all(&InitializationConfig::default());
 
     let target_triple = module.get_triple();
     let target = Target::from_triple(&target_triple)
         .map_err(|e| emit_err(format!("Failed to get target: {:?}", e)))?;
 
+    // Audit-optim §4: when the caller asks for the host CPU, surface
+    // its name + feature string to LLVM so tight loops light up
+    // AVX2 / SSE4 / etc. `Generic` keeps the safe default for
+    // reproducible outputs (CI, stdlib bitcode, …).
+    let (cpu_name, cpu_features): (String, String) = match cpu {
+        TargetCpu::Generic => (GENERIC_CPU.to_string(), String::new()),
+        TargetCpu::Native => (
+            inkwell::targets::TargetMachine::get_host_cpu_name().to_string(),
+            inkwell::targets::TargetMachine::get_host_cpu_features().to_string(),
+        ),
+    };
+
     let target_machine = target
         .create_target_machine(
             &target_triple,
-            GENERIC_CPU,
-            "",
+            &cpu_name,
+            &cpu_features,
             OptimizationLevel::Default,
             RelocMode::PIC,
             CodeModel::Small,
@@ -123,6 +164,26 @@ fn create_temp_dir() -> Result<PathBuf, CodegenError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit P5 Tâche C: `TargetCpu::Native` must hand LLVM a real
+    /// host CPU name, not the empty string. Some hosts return
+    /// "generic" if features aren't initialised — but the name is
+    /// still set, so this guards against the *empty* failure mode
+    /// where `create_target_machine` silently falls back.
+    #[test]
+    fn host_cpu_resolves_to_a_non_empty_name() {
+        Target::initialize_all(&InitializationConfig::default());
+        let name = inkwell::targets::TargetMachine::get_host_cpu_name().to_string();
+        assert!(!name.is_empty(), "host CPU name must be non-empty");
+    }
+
+    /// `TargetCpu::default()` keeps the generic CPU — an accidental
+    /// flip to `Native` would change reproducibility for every
+    /// caller of the legacy `module_to_binary` entry point.
+    #[test]
+    fn default_target_cpu_is_generic() {
+        assert_eq!(TargetCpu::default(), TargetCpu::Generic);
+    }
 
     #[test]
     fn test_create_temp_dir() {
