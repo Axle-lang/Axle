@@ -197,7 +197,7 @@ impl SignatureVisitor {
                 id: axle_hir::ParamId::new(hir_params.len() as u32),
                 name: p.name.clone(),
                 ty,
-                ownership: p.ownership.clone(),
+                ownership: p.ownership,
                 span: p.span,
             });
         }

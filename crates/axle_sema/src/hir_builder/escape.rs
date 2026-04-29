@@ -53,7 +53,7 @@ pub fn promote_stack_allocations(program: &mut HirProgram) {
     let callee_ownership: CalleeOwnershipMap = program
         .functions
         .iter()
-        .map(|f| f.params.iter().map(|p| p.ownership.clone()).collect())
+        .map(|f| f.params.iter().map(|p| p.ownership).collect())
         .collect();
 
     let HirProgram {

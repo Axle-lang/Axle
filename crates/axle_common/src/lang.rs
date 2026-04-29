@@ -25,7 +25,7 @@ pub enum Mutability {
 ///
 /// Inferred from qualifier syntax: `mut<T>`, `own<T>`, `shared<T>`,
 /// or default (Borrowed).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OwnershipKind {
     /// Default — read-only borrow, caller retains ownership.
     #[default]

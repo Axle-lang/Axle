@@ -182,7 +182,7 @@ pub fn interface_def(ctx: &mut LowerCtx, decl: &InterfaceDecl, _span: Span) -> H
                     id: ctx.alloc_param_id(),
                     name: p.name.clone(),
                     ty: resolve_type(ctx, &p.param_type, p.span),
-                    ownership: p.ownership.clone(),
+                    ownership: p.ownership,
                     span: p.span,
                 })
                 .collect();
