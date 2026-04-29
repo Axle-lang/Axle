@@ -2,7 +2,8 @@
 //! Tests all sample .axle files organized in tests/samples/ directory
 
 use axle_cli::pipeline::{
-    analyze_capturing_with_opts, run_check_pipeline, AnalysisOutcome, PipelineOptions,
+    analyze_capturing_with_opts, compile_emit_with_opts, run_check_pipeline, AnalysisOutcome,
+    EmitKind, PipelineOptions,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -309,6 +310,7 @@ fn compile_fail_samples_fail_as_expected() {
         let started = std::time::Instant::now();
         let opts = PipelineOptions {
             check_flow_ownership: requires_flow_ownership(&source),
+            ..PipelineOptions::default()
         };
         let outcome = analyze_capturing_with_opts(&source, &name, opts);
         let elapsed_ms = started.elapsed().as_millis();
@@ -409,5 +411,83 @@ void main() {
     assert!(
         run_check_pipeline(source, "stdlib_multiple_uses.axle").is_ok(),
         "multiple stdlib `use` directives should pass semantic analysis"
+    );
+}
+
+// =================== Audit P5 — `--emit` flag tests (Tâche A) ===================
+
+const TRIVIAL_SOURCE: &str = r#"
+fn main() : i32 {
+    return 0;
+}
+"#;
+
+#[test]
+fn emit_llvm_writes_textual_ir() {
+    let dir = std::env::temp_dir().join("axle_emit_llvm");
+    let _ = fs::create_dir_all(&dir);
+    let out = dir.join("trivial.ll");
+    let out_str = out.to_string_lossy().to_string();
+    compile_emit_with_opts(
+        TRIVIAL_SOURCE,
+        "trivial.axle",
+        &out_str,
+        EmitKind::Llvm,
+        PipelineOptions::default(),
+    )
+    .expect("--emit=llvm must succeed for a trivial program");
+    let body = fs::read_to_string(&out).expect("emitted .ll must be readable");
+    assert!(
+        body.contains("define"),
+        "textual IR must contain `define`; got:\n{}",
+        body
+    );
+    assert!(body.contains("@main"), "textual IR must reference @main");
+    let _ = fs::remove_file(&out);
+}
+
+#[test]
+fn emit_bitcode_writes_bitcode_magic() {
+    let dir = std::env::temp_dir().join("axle_emit_bc");
+    let _ = fs::create_dir_all(&dir);
+    let out = dir.join("trivial.bc");
+    let out_str = out.to_string_lossy().to_string();
+    compile_emit_with_opts(
+        TRIVIAL_SOURCE,
+        "trivial.axle",
+        &out_str,
+        EmitKind::Bitcode,
+        PipelineOptions::default(),
+    )
+    .expect("--emit=bitcode must succeed for a trivial program");
+    let bytes = fs::read(&out).expect("emitted .bc must be readable");
+    assert!(bytes.len() > 4, "bitcode must be more than 4 bytes");
+    assert_eq!(
+        &bytes[..4],
+        &[0x42, 0x43, 0xC0, 0xDE],
+        "bitcode must start with LLVM bitcode magic"
+    );
+    let _ = fs::remove_file(&out);
+}
+
+#[test]
+fn emit_hir_writes_debug_dump() {
+    let dir = std::env::temp_dir().join("axle_emit_hir");
+    let _ = fs::create_dir_all(&dir);
+    let out = dir.join("trivial.hir");
+    let out_str = out.to_string_lossy().to_string();
+    compile_emit_with_opts(
+        TRIVIAL_SOURCE,
+        "trivial.axle",
+        &out_str,
+        EmitKind::Hir,
+        PipelineOptions::default(),
+    )
+    .expect("--emit=hir must succeed for a trivial program");
+    let body = fs::read_to_string(&out).expect("emitted .hir must be readable");
+    assert!(
+        body.contains("HirProgram"),
+        "HIR dump must include `HirProgram`; got:\n{}",
+        body
     );
 }

@@ -10,6 +10,7 @@
 use crate::errors;
 use axle_ast::Program;
 use axle_codegen;
+use axle_codegen::OptLevel;
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
@@ -30,6 +31,9 @@ pub struct PipelineOptions {
     /// loops; enable via `--check-flow-ownership` when prototyping
     /// the diagnostic.
     pub check_flow_ownership: bool,
+    /// IR optimization level (`-O 0..3` from the CLI). Default
+    /// `O0` keeps the legacy unoptimised pipeline.
+    pub opt_level: OptLevel,
 }
 
 /// Deserialize the embedded `stdlib_meta.bin` once per process.
@@ -133,7 +137,10 @@ pub fn run_pipeline_with_opts(
     let (_program, hir) = run_analysis_pipeline(source, path, opts)?;
 
     // Pass 5: Code generation — HIR in, LLVM IR out.
-    let ir = match axle_codegen::Compiler::new(path).compile_hir_to_ir_str(&hir) {
+    let ir = match axle_codegen::Compiler::new(path)
+        .with_opt_level(opts.opt_level)
+        .compile_hir_to_ir_str(&hir)
+    {
         Ok(llvm_ir) => llvm_ir,
         Err(codegen_errors) => {
             errors::print_codegen_errors(path, source, &codegen_errors);
@@ -240,11 +247,94 @@ pub fn compile_to_binary_with_opts(
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = std::path::PathBuf::from(output);
-    match axle_codegen::Compiler::new(path).compile_hir_to_binary(&hir, &output_path) {
+    match axle_codegen::Compiler::new(path)
+        .with_opt_level(opts.opt_level)
+        .compile_hir_to_binary(&hir, &output_path)
+    {
         Ok(()) => Ok(()),
         Err(codegen_errors) => {
             errors::print_codegen_errors(path, source, &codegen_errors);
             Err(())
+        }
+    }
+}
+
+/// What artefact `axle build --emit=…` should produce. The default
+/// (`Binary`) preserves the legacy pipeline.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EmitKind {
+    #[default]
+    Binary,
+    Llvm,
+    Bitcode,
+    Hir,
+}
+
+/// Run the pipeline up to codegen and write the chosen artefact to
+/// `output`. Replaces the binary-only path when the user passes
+/// `--emit={llvm,bitcode,hir}`.
+#[allow(clippy::result_unit_err)]
+pub fn compile_emit_with_opts(
+    source: &str,
+    path: &str,
+    output: &str,
+    emit: EmitKind,
+    opts: PipelineOptions,
+) -> Result<(), ()> {
+    let (_program, hir) = run_analysis_pipeline(source, path, opts)?;
+
+    match emit {
+        EmitKind::Binary => {
+            let output_path = std::path::PathBuf::from(output);
+            match axle_codegen::Compiler::new(path)
+                .with_opt_level(opts.opt_level)
+                .compile_hir_to_binary(&hir, &output_path)
+            {
+                Ok(()) => Ok(()),
+                Err(codegen_errors) => {
+                    errors::print_codegen_errors(path, source, &codegen_errors);
+                    Err(())
+                }
+            }
+        }
+        EmitKind::Llvm => {
+            let ir = match axle_codegen::Compiler::new(path)
+                .with_opt_level(opts.opt_level)
+                .compile_hir_to_ir_str(&hir)
+            {
+                Ok(ir) => ir,
+                Err(codegen_errors) => {
+                    errors::print_codegen_errors(path, source, &codegen_errors);
+                    return Err(());
+                }
+            };
+            std::fs::write(output, ir).map_err(|e| {
+                eprintln!("error: failed to write {}: {}", output, e);
+            })
+        }
+        EmitKind::Bitcode => {
+            let bytes = match axle_codegen::Compiler::new(path)
+                .with_opt_level(opts.opt_level)
+                .compile_hir_to_bitcode(&hir)
+            {
+                Ok(bytes) => bytes,
+                Err(codegen_errors) => {
+                    errors::print_codegen_errors(path, source, &codegen_errors);
+                    return Err(());
+                }
+            };
+            std::fs::write(output, bytes).map_err(|e| {
+                eprintln!("error: failed to write {}: {}", output, e);
+            })
+        }
+        EmitKind::Hir => {
+            // Provisional: a dedicated pretty-printer is queued
+            // (audit P11). `{:#?}` is verbose but readable enough
+            // to debug HIR shape end-to-end.
+            let dump = format!("{:#?}\n", hir);
+            std::fs::write(output, dump).map_err(|e| {
+                eprintln!("error: failed to write {}: {}", output, e);
+            })
         }
     }
 }

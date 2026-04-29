@@ -9,6 +9,33 @@ consult those when you need the rationale for a past change.
 
 ---
 
+## Audit P5 — performance & outillage
+
+Items derived from `.claude/audit/axle_audit (1).md` + `axle_audit_optim.md`. Each item is a self-contained fix landing in a single commit with tests.
+
+| # | Tâche | Statut |
+|---|---|---|
+| A | CLI `--emit={binary,llvm,bitcode,hir}` + `-O <0..3>` plumbed through `PipelineOptions` → `Compiler::with_opt_level` | ✅ landed |
+| B | LLVM `PassManager` (mem2reg / instcombine / inline / licm / dse / cfgsimplify) gated by `OptLevel` | ⏳ |
+| C | Native CPU + features when `opt >= O1`, `Generic` at `O0` for reproducibility | ⏳ |
+| D | Skip `emit_memset_zero` when ctor full-initialises every field | ⏳ |
+| E | `EscapeCollector` callee-aware: ignore `Borrowed` / `Mutable` params when marking escape | ⏳ |
+| F | Emit `axle_arena_reset()` at every `ret` of a function that uses `ArenaAlloc` | ⏳ |
+| G | Stack-promote `T[N]` when `size_of(elem) * count <= 512` and `count` is a literal | ⏳ |
+| H | Loop fixpoint in `ownership/flow.rs` (max 8 iterations safety bound) | ⏳ |
+| I | `HashMap` index in `stdlib_metadata` → O(1) `find_class_any_module` | ⏳ |
+| J | Reject unsupported `for-of` iterables in sema (clean diagnostic) instead of codegen `Unsupported` | ⏳ |
+| K | Wire `tools/check_layers.sh`, `check_no_dummy_span.sh`, `check_no_debug_format_in_diag.sh` in CI | ⏳ |
+
+### Excluded with reason
+
+- **§2.4 Constructor → HeapAlloc unification** — escape analysis already filters stack-promotable ctors to `HirExprKind::StackAlloc` *before* codegen sees them, so the `HirCallTarget::Constructor` arm is by-construction the always-escape path. Refactor would be cosmetic.
+- **§4.1 / §4.2 `LowerCtx` phase typing + double source of vérité** — already documented as "Coherence F-03 / P-04 Option B" non-goal below; reopen only with new evidence.
+- **§5.3 `as_ptr_or_spill` cumulative allocas** — audit itself flags impact as negligible.
+- **§3.2 `OwnershipKind` ABI plumbing** — gated on destructor design (multi-day feature work).
+
+---
+
 ## Decision log — `spawn` argument shapes (audit W5.7)
 
 `spawn fn(args)` (free function) and `spawn obj.method(args)`

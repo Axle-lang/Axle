@@ -23,6 +23,36 @@ fn codegen_err_vec(message: impl Into<String>) -> Vec<CodegenError> {
     }]
 }
 
+/// IR optimization level requested by the caller. `O0` skips every
+/// IR pass and matches the legacy behaviour; the higher levels are
+/// wired by the LLVM `PassManager` plumbing (see `compiler.rs`
+/// pass pipeline) once that lands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OptLevel {
+    #[default]
+    O0,
+    O1,
+    O2,
+    O3,
+}
+
+impl OptLevel {
+    /// Parse a numeric `-O` argument coming from the CLI.
+    pub fn from_u8(level: u8) -> Self {
+        match level {
+            0 => Self::O0,
+            1 => Self::O1,
+            2 => Self::O2,
+            _ => Self::O3,
+        }
+    }
+
+    /// True when at least one IR optimization pass should run.
+    pub fn enables_passes(self) -> bool {
+        !matches!(self, Self::O0)
+    }
+}
+
 /// Configuration for a single codegen run.
 #[derive(Debug, Clone)]
 pub struct Compiler {
@@ -33,6 +63,7 @@ pub struct Compiler {
     /// `InternalRole::StringConcat` or ship custom stdlib modules
     /// feed their own metadata in without skipping `Compiler`.
     stdlib_meta: Option<StdlibMetadata>,
+    opt_level: OptLevel,
 }
 
 impl Compiler {
@@ -41,6 +72,7 @@ impl Compiler {
             module_name: module_name.into(),
             target: None,
             stdlib_meta: None,
+            opt_level: OptLevel::O0,
         }
     }
 
@@ -54,6 +86,19 @@ impl Compiler {
     pub fn with_stdlib(mut self, meta: StdlibMetadata) -> Self {
         self.stdlib_meta = Some(meta);
         self
+    }
+
+    /// Set the IR optimization level. Default `O0` keeps the
+    /// pre-pass-pipeline behaviour byte-for-byte.
+    pub fn with_opt_level(mut self, level: OptLevel) -> Self {
+        self.opt_level = level;
+        self
+    }
+
+    /// Read back the configured opt level — used by the codegen
+    /// pass pipeline (see Tâche B).
+    pub fn opt_level(&self) -> OptLevel {
+        self.opt_level
     }
 
     /// Build the module through the explicit-metadata codegen entry

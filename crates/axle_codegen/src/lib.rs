@@ -13,7 +13,7 @@ pub(crate) mod runtime;
 pub mod target;
 
 pub use binary::{ir_to_binary, module_to_binary};
-pub use compiler::Compiler;
+pub use compiler::{Compiler, OptLevel};
 pub use error::CodegenError;
 pub use target::{Arch, Platform, TargetSpec};
 
