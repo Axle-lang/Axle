@@ -24,8 +24,8 @@ Items derived from `.claude/audit/axle_audit (1).md` + `axle_audit_optim.md`. Ea
 | G | Stack-promote `T[N]` when `size_of(elem) * count <= 512` and `count` is a literal | ✅ landed |
 | H | Loop fixpoint in `ownership/flow.rs` (max 8 iterations safety bound) | ✅ landed |
 | I | `HashMap` index in `stdlib_metadata` → O(1) `find_class_any_module` | ✅ landed |
-| J | Reject unsupported `for-of` iterables in sema (clean diagnostic) instead of codegen `Unsupported` | ⏳ |
-| K | Wire `tools/check_layers.sh`, `check_no_dummy_span.sh`, `check_no_debug_format_in_diag.sh` in CI | ⏳ |
+| J | Reject unsupported `for-of` iterables in sema (clean diagnostic) instead of codegen `Unsupported` | ✅ already landed (W1.3 — `range_check::check`) |
+| K | Wire `tools/check_layers.sh`, `check_no_dummy_span.sh`, `check_no_debug_format_in_diag.sh` in CI | ✅ landed |
 
 ### Excluded with reason
 

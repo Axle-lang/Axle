@@ -75,3 +75,21 @@ jobs:
           echo "LLVM_SYS_180_PREFIX=/usr/lib/llvm-18" >> $GITHUB_ENV
 
       - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  guards:
+    # Audit P5 Tâche K: enforce the three repo-level invariants
+    # that previously lived in tools/ but ran only on demand:
+    # - Layer hierarchy (axle_codegen must not touch axle_ast, …).
+    # - No `Span::dummy()` outside test modules.
+    # - No `{:?}` debug-formatting in diagnostic message strings.
+    # Each script exits non-zero on a violation, failing the job.
+    name: Guard scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools/check_layers.sh
+        run: bash tools/check_layers.sh
+      - name: tools/check_no_dummy_span.sh
+        run: bash tools/check_no_dummy_span.sh
+      - name: tools/check_no_debug_format_in_diag.sh
+        run: bash tools/check_no_debug_format_in_diag.sh
