@@ -1,11 +1,47 @@
-// Basic struct declaration and initialization
+// EXPECTED_EXIT: 23
+// Struct literals are *value* types — field writes through a local
+// don't persist (codegen spills the receiver into a temp alloca),
+// matching the documented semantics. We exercise reads, derived
+// literals, and struct-as-argument paths instead.
+
 struct Point {
-    x: i32
-    y: i32
+    x: i32,
+    y: i32,
 }
 
-fn main() {
-    let p : Point = Point { x: 10, y: 20 }
-    println(p.x)
-    println(p.y)
+fn dot(a: Point, b: Point) : i32 {
+    return a.x * b.x + a.y * b.y;
+}
+
+fn taxi(p: Point) : i32 {
+    let ax : i32 = p.x;
+    let ay : i32 = p.y;
+    if (ax < 0) { ax = 0 - ax; }
+    if (ay < 0) { ay = 0 - ay; }
+    return ax + ay;
+}
+
+fn main() : i32 {
+    let p : Point = Point { x: 3, y: 4 };
+    let q : Point = Point { x: 1, y: 2 };
+
+    let s : i32 = 0;
+
+    let plain_sum : i32 = p.x + p.y;             // 7
+    if (plain_sum == 7)  { s = s + 5; }
+
+    let dot_pq : i32 = dot(p, q);                 // 3*1 + 4*2 = 11
+    if (dot_pq == 11)   { s = s + 10; }
+
+    let pos : i32 = taxi(Point { x: 0 - 6, y: 8 });  // 6 + 8 = 14
+    if (pos == 14)      { s = s + 5; }
+
+    let r : Point = Point { x: p.x + 1, y: p.y - 1 };  // {4, 3}
+    if (r.x + r.y == 7) { s = s + 3; }
+
+    println(plain_sum);
+    println(dot_pq);
+    println(pos);
+    println(r.x + r.y);
+    return s;                                     // 5+10+5+3 = 23
 }

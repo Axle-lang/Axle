@@ -1,22 +1,44 @@
-// Test: Object creation with new
+// EXPECTED_EXIT: 17
+// `new ClassName(args)` allocates and runs the constructor. The
+// caller reads back fields, calls a free function with the
+// instance, and confirms a second instance from the same class
+// keeps independent state.
 
 class Point {
     x: i32,
     y: i32,
-}
 
-impl Point {
-    fn new(x: i32, y: i32) {
+    constructor(x: i32, y: i32) {
         this.x = x;
         this.y = y;
     }
 }
 
-fn test_new_object() {
-    let p: Point = new Point(1, 2);
-    println("Point created with new");
+fn manhattan(p: Point) : i32 {
+    let ax : i32 = p.x;
+    let ay : i32 = p.y;
+    if (ax < 0) { ax = 0 - ax; }
+    if (ay < 0) { ay = 0 - ay; }
+    return ax + ay;
 }
 
-fn main() {
-    test_new_object();
+fn main() : i32 {
+    let p : Point = new Point(5, -12);
+    let q : Point = new Point(1, 2);
+
+    let dp : i32 = manhattan(p);     // 5 + 12 = 17
+    let dq : i32 = manhattan(q);     // 1 + 2  = 3
+
+    let independent : i32 = 0;
+    if (p.x == 5 && q.x == 1) { independent = 1; }
+
+    println(dp);
+    println(dq);
+
+    let ok : i32 = 0;
+    if (dp == 17) { ok = ok + dp; }     // 17
+    if (dq != 3 || independent == 0) {  // would corrupt the result
+        ok = -1;
+    }
+    return ok;
 }

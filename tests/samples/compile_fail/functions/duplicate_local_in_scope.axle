@@ -1,0 +1,6 @@
+// EXPECT_ERROR: E0003
+// Two `let` declarations of the same name in the same scope frame.
+fn main() : void {
+    let x : i32 = 1;
+    let x : i32 = 2;
+}

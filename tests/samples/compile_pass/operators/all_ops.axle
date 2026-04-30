@@ -1,29 +1,36 @@
-// Test all arithmetic and comparison operators
+// EXPECTED_EXIT: 9
+// Every arithmetic op on i32 runs every time; the exit code is the
+// number of operations that produced the expected result. A
+// regression in any single op drops the count below 9.
 
-fn add(a : i32, b : i32) : i32 {
-    return a + b;
-}
+fn add(a : i32, b : i32) : i32 { return a + b; }
+fn sub(a : i32, b : i32) : i32 { return a - b; }
+fn mul(a : i32, b : i32) : i32 { return a * b; }
+fn div(a : i32, b : i32) : i32 { return a / b; }
+fn rem(a : i32, b : i32) : i32 { return a % b; }
 
-fn subtract(a : i32, b : i32) : i32 {
-    return a - b;
-}
+fn main() : i32 {
+    let r1 : i32 = add(10, 20);
+    let r2 : i32 = sub(50, 30);
+    let r3 : i32 = mul(7, 6);
+    let r4 : i32 = div(100, 5);
+    let r5 : i32 = rem(17, 5);
+    let r6 : i32 = add(-5, 10);
+    let r7 : i32 = mul(-3, -4);
+    let r8 : i32 = div(7, 2);        // truncates toward zero
+    let r9 : i32 = rem(-7, 3);       // signed remainder
 
-fn multiply(a : i32, b : i32) : i32 {
-    return a * b;
-}
+    let ok : i32 = 0;
+    if (r1 == 30) { ok = ok + 1; }
+    if (r2 == 20) { ok = ok + 1; }
+    if (r3 == 42) { ok = ok + 1; }
+    if (r4 == 20) { ok = ok + 1; }
+    if (r5 == 2)  { ok = ok + 1; }
+    if (r6 == 5)  { ok = ok + 1; }
+    if (r7 == 12) { ok = ok + 1; }
+    if (r8 == 3)  { ok = ok + 1; }
+    if (r9 == -1) { ok = ok + 1; }
 
-fn divide(a : i32, b : i32) : i32 {
-    return a / b;
-}
-
-fn modulo(a : i32, b : i32) : i32 {
-    return a % b;
-}
-
-fn main() : void {
-    let a : i32 = add(10, 20);
-    let b : i32 = subtract(50, 30);
-    let c : i32 = multiply(7, 6);
-    let d : i32 = divide(100, 5);
-    let e : i32 = modulo(17, 5);
+    println(ok);
+    return ok;
 }

@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// Passing a string where the parameter expects an integer is rejected.
+fn sq(n : i32) : i32 {
+    return n * n;
+}
+
+fn main() : void {
+    let _ : i32 = sq("oops");
+}

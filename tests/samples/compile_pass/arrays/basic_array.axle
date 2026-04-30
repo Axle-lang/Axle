@@ -1,7 +1,32 @@
-// Basic array initialization and indexing
-fn main() {
-    let arr = [1, 2, 3]
-    println(arr[0])
-    println(arr[1])
-    println(arr[2])
+// EXPECTED_EXIT: 30
+// Walks every element via for-of, also reads each by literal index,
+// then mutates a slot. Every check executes — the final score is
+// the sum of three flags reflecting the three independent paths.
+//
+// flag 1 (10) : sum of all elements via for-of
+// flag 2 (10) : sum of three head elements via literal indices
+// flag 3 (10) : write-then-read at index 2
+
+fn main() : i32 {
+    let arr : i32[5] = [10, 20, 30, 40, 50];
+
+    let sum_loop : i32 = 0;
+    for (i of 0..5) {
+        sum_loop = sum_loop + arr[i];
+    }
+
+    let sum_lit : i32 = arr[0] + arr[1] + arr[2];
+
+    arr[2] = arr[2] - 30;        // {10, 20, 0, 40, 50}
+    let mutated : i32 = arr[2];
+
+    let s : i32 = 0;
+    if (sum_loop == 150) { s = s + 10; }
+    if (sum_lit  == 60)  { s = s + 10; }
+    if (mutated  == 0)   { s = s + 10; }
+
+    println(sum_loop);
+    println(sum_lit);
+    println(mutated);
+    return s;                    // 30 iff every path succeeded
 }

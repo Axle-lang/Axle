@@ -1,0 +1,5 @@
+// EXPECT_ERROR: E0013
+// `continue` outside a loop is rejected.
+fn main() : void {
+    continue;
+}

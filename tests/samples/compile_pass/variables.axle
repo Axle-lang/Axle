@@ -1,5 +1,44 @@
-fn main() : void {
-    let x : i32 = 42;
-    const PI : f64 = 3.14159;
-    let name : string = "Alice";
+// EXPECTED_EXIT: 31
+// Every line runs every time. The exit code is the sum of bit
+// flags raised by each successful check; 31 = 11111₂ means all five
+// landed.
+//
+// bit 1 (1)  : const + integer arithmetic
+// bit 2 (2)  : i64 ↔ i32 widening on assign
+// bit 3 (4)  : f64 inequality
+// bit 4 (8)  : while-loop counter
+// bit 5 (16) : logical-and of two earlier flags
+
+fn main() : i32 {
+    const N : i32 = 21;
+    let x : i32 = N + 14;          // 35
+    let y : i64 = 7;
+    let pi : f64 = 3.14159;
+
+    let widened : i32 = (y as i32) * 5;   // 35
+    let f_ok : i32 = 0;
+    if (pi > 3.0 && pi < 4.0) { f_ok = 1; }
+
+    let ctr : i32 = 10;
+    let i : i32 = 0;
+    while (i < 5) {
+        ctr = ctr + 1;             // 15 after the loop
+        i = i + 1;
+    }
+
+    let logic : i32 = 0;
+    if (f_ok == 1 && ctr == 15) { logic = 1; }
+
+    let score : i32 = 0;
+    if (x == 35)        { score = score + 1; }
+    if (widened == 35)  { score = score + 2; }
+    if (f_ok == 1)      { score = score + 4; }
+    if (ctr == 15)      { score = score + 8; }
+    if (logic == 1)     { score = score + 16; }
+
+    println(x);
+    println(widened);
+    println(ctr);
+    println(score);
+    return score;                  // 31 only if every bit landed
 }

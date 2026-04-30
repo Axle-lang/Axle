@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0004
+// Compound-mutating the for-of induction variable is rejected for
+// the same reason a plain assignment is — the value lives in an
+// LLVM phi, so the user-visible write would be silently lost.
+fn main() : void {
+    for (i of 0..5) {
+        i = i + 1;
+    }
+}

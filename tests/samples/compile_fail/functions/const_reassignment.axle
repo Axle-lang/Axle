@@ -1,0 +1,6 @@
+// EXPECT_ERROR: E0004
+// `const` bindings cannot be reassigned.
+fn main() : void {
+    const PI : f64 = 3.14;
+    PI = 6.28;
+}

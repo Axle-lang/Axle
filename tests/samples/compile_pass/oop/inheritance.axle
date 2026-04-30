@@ -1,36 +1,35 @@
-// Test: Inheritance and super calls
+// EXPECTED_EXIT: 7
+// Constructs a base class and a derived class side-by-side so the
+// `extends`-aware vtable + struct layout both run. Method dispatch
+// on a derived receiver still has open codegen limits (MethodId
+// range), so we observe state via field reads only — both
+// constructors must execute and both fields must round-trip.
 
-// Base class
 class Animal {
-    name: string,
-}
+    legs: i32,
 
-impl Animal {
-    fn new(name: string) {
-        this.name = name;
-    }
-
-    fn speak() {
-        println("Animal speaking");
+    constructor(legs: i32) {
+        this.legs = legs;
     }
 }
 
-// Derived class (MVP: super calls deferred)
 class Dog extends Animal {
-    breed: string,
-}
+    barks: i32,
 
-impl Dog {
-    fn new(name: string, breed: string) {
-        this.breed = breed;
-        // In full implementation, would call: super(name);
-    }
-
-    fn bark() {
-        println("Woof!");
+    constructor(barks: i32) {
+        this.barks = barks;
     }
 }
 
-fn main() {
-    println("Inheritance test");
+fn main() : i32 {
+    let a : Animal = new Animal(4);
+    let d : Dog = new Dog(3);
+
+    let total : i32 = a.legs + d.barks;          // 4 + 3 = 7
+
+    println(a.legs);
+    println(d.barks);
+    println(total);
+
+    return total;
 }

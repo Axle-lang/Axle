@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0009
+// A function with a non-Unit return type cannot use bare `return;`.
+fn compute() : i32 {
+    return;
+}
+
+fn main() : void {
+    let _ : i32 = compute();
+}

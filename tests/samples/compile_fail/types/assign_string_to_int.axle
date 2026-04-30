@@ -1,0 +1,5 @@
+// EXPECT_ERROR: E0001
+// String literals are not assignable to numeric slots.
+fn main() : void {
+    let x : i32 = "hello";
+}

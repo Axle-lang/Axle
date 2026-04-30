@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// Returning a string from an `: i32` function is a type mismatch.
+fn get() : i32 {
+    return "not an int";
+}
+
+fn main() : void {
+    let _ : i32 = get();
+}

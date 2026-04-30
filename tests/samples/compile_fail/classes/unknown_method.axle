@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0015
+// Calling a method that the class doesn't declare is rejected.
+class Counter {
+    value : i32,
+    constructor() {
+        this.value = 0;
+    }
+}
+
+fn main() : void {
+    let c : Counter = new Counter();
+    c.bump();
+}

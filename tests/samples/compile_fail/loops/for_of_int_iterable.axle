@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0001
+// for-of requires a Range / Array / collection iterable.
+fn main() : void {
+    for (i of 42) {
+        println(i);
+    }
+}
