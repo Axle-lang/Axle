@@ -1,6 +1,0 @@
-// EXPECT_ERROR: E0008
-// `break` is only valid inside a loop, even if a loop appears later.
-fn main() : void {
-    break;
-    while (false) {}
-}

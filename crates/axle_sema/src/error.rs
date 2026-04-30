@@ -23,6 +23,7 @@ pub enum ErrorCode {
     E0017, // Undefined namespace
     E0018, // Callee expression is not callable
     E0019, // Division by zero (literal RHS)
+    E0021, // Unreachable code after a terminator
     E0280, // own<T> parameter used more than once
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
@@ -281,6 +282,19 @@ impl SemanticError {
     /// lvalue shapes.
     pub fn invalid_assignment_target(span: Span) -> Self {
         Self::new(ErrorCode::E0001, "invalid assignment target", span)
+    }
+
+    /// Statement appears after an unconditional terminator
+    /// (`return`, `throw`, `break`, `continue`) on the same path —
+    /// it can never execute. Audit `axle_sema_i64_audit.md` §2.3.
+    pub fn unreachable_code(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0021,
+            "Unreachable code: this statement comes after a `return`, \
+             `throw`, `break`, or `continue` on the same path",
+            span,
+            "Remove the dead statements, or move the terminator below them.",
+        )
     }
 
     /// Constant-folded integer expression overflows the declared

@@ -12,8 +12,9 @@
 use super::super::ctx::LowerCtx;
 use super::super::expr::convert_expression;
 use super::convert_statement;
-use axle_ast::statement::{Block as AstBlock, StatementKind};
-use axle_hir::HirBlock;
+use crate::error::SemanticError;
+use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, StatementKind};
+use axle_hir::{HirBlock, HirStmt};
 
 pub fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
     ctx.scope.push();
@@ -27,11 +28,7 @@ pub fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
     // last one is just relocated to `result`).
     let (stmts_in, tail_in) = split_trailing_expr(block);
 
-    let stmts = stmts_in
-        .iter()
-        .map(|s| convert_statement(ctx, s))
-        .collect::<Vec<_>>();
-
+    let stmts = lower_stmts_with_dead_code_check(ctx, stmts_in);
     let result = tail_in.map(|e| convert_expression(ctx, e));
 
     ctx.scope.pop();
@@ -40,6 +37,45 @@ pub fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
         Some(r) => HirBlock::with_result(stmts, r, block.span),
         None => HirBlock::new(stmts, block.span),
     }
+}
+
+/// Lower each AST statement in order. Once an unconditional
+/// terminator (`return`, `throw`, `break`, `continue`) has fired,
+/// every remaining statement gets an `E0021 unreachable_code`
+/// diagnostic but is still lowered — keeping the lowering live on
+/// the dead tail lets *other* errors (undefined variables, type
+/// mismatches) surface in one compile rather than only after the
+/// user fixes the unreachable warning first.
+fn lower_stmts_with_dead_code_check(
+    ctx: &mut LowerCtx,
+    ast_stmts: &[AstStatement],
+) -> Vec<HirStmt> {
+    let mut out = Vec::with_capacity(ast_stmts.len());
+    let mut terminated = false;
+    for ast_stmt in ast_stmts {
+        if terminated {
+            ctx.err(SemanticError::unreachable_code(ast_stmt.span));
+        }
+        out.push(convert_statement(ctx, ast_stmt));
+        if is_ast_terminator(ast_stmt) {
+            terminated = true;
+        }
+    }
+    out
+}
+
+/// `true` iff `stmt` unconditionally exits its enclosing block —
+/// the same set of shapes the codegen treats as terminators.
+/// Lifted into its own function so a future "and-also-an-`if`-with-
+/// both-branches-terminating" extension can land in one place.
+fn is_ast_terminator(stmt: &AstStatement) -> bool {
+    matches!(
+        stmt.kind,
+        StatementKind::Return(_)
+            | StatementKind::Throw(_)
+            | StatementKind::Break
+            | StatementKind::Continue,
+    )
 }
 
 /// Split a block's statement list into `(leading, trailing_expr)`.
