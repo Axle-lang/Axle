@@ -126,7 +126,22 @@ fn test_resolved_type_populated_on_literals() {
 
 #[test]
 fn test_resolved_type_populated_on_binary() {
+    // The const-folder collapses `1 + 2` to `IntLiteral(3)` before
+    // codegen — assert the literal carries the expected I32 type so
+    // the underlying invariant (every HirExpr has a resolved type)
+    // still holds end-to-end. A non-foldable shape covers the
+    // ArithBinary path: see `test_resolved_type_on_unfoldable_binary`.
     let tp = analyze_code("fn main() : void { let x : i32 = 1 + 2; }").unwrap();
+    let lit = find_hir_expr(&tp, &|e| matches!(e.kind, HirExprKind::IntLiteral(3)))
+        .expect("folded literal not found in HIR");
+    assert_eq!(lit.ty, HirType::I32);
+}
+
+#[test]
+fn test_resolved_type_on_unfoldable_binary() {
+    // A binary involving a parameter survives const-folding because
+    // `try_eval` refuses anything that depends on a binding.
+    let tp = analyze_code("fn add(n : i32) : i32 { return n + 1; }").unwrap();
     let bin = find_hir_expr(&tp, &|e| matches!(e.kind, HirExprKind::ArithBinary(_)))
         .expect("arith binary not found in HIR");
     assert_eq!(bin.ty, HirType::I32);
@@ -135,11 +150,17 @@ fn test_resolved_type_populated_on_binary() {
 /// BUG-S1 regression, HIR-era variant: a Binary and its left operand
 /// share `span.start`, yet each `HirExpr` carries its own `ty`, so no
 /// collision is possible.
+///
+/// The const-folder collapses pure literal arithmetic before this
+/// invariant runs — using a parameter on the i32 side keeps the
+/// ArithBinary alive so the per-operand typing assertion still has
+/// a structural target.
 #[test]
 fn test_no_type_collision_on_same_span_start() {
-    let tp =
-        analyze_code("fn main() : void { let x : i32 = 1 + 2; let y : string = \"a\" + \"b\"; }")
-            .unwrap();
+    let tp = analyze_code(
+        "fn run(n : i32) : void { let x : i32 = n + 2; let y : string = \"a\" + \"b\"; }",
+    )
+    .unwrap();
 
     let inits = collect_let_inits(&tp);
     assert_eq!(inits.len(), 2, "expected two variable initializers");

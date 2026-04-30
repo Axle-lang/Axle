@@ -8,6 +8,7 @@
 
 pub mod bounds;
 pub mod builtins;
+pub mod const_fold;
 pub mod ctx;
 pub mod declaration_visitor;
 pub mod escape;
@@ -160,6 +161,12 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
 
     let mut errors = ctx.take_errors();
     if errors.is_empty() {
+        // Pure literal folding (`2 + 3` → `5`) before the
+        // structural / flow walkers run. Keeps the `--emit=hir`
+        // output readable at -O0 and gives the HirVisit walkers
+        // tighter trees to reason about. Audit
+        // `axle_unfinished_audit.md` §13.1.
+        const_fold::fold_program(&mut ctx.program);
         // HIR-based escape analysis: rewrite non-escaping
         // HeapAlloc → StackAlloc so storage decisions live with the
         // HIR, not a separate AST walker.
