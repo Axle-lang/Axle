@@ -89,7 +89,7 @@ TypeScript's `readonly`. It does not change ownership or generated
 code:
 
 - Sema emits **E0281** when a `mut<T>` parameter is never mutated
-  in the body (implementation: `ownership_check::check`).
+  in the body (implementation: `ownership::mutate::check`).
 - Sema emits an error when a non-`mut` borrowed parameter is
   written to (implementation: `lvalue` lowerer with
   `SymbolKind::Param` + `Mutability::Const`).
@@ -110,9 +110,8 @@ The callee consumes the object; subsequent uses in the caller are
 rejected.
 
 - Sema emits **E0280** when an `own<T>` parameter is used more than
-  once inside the body (`ownership_check::check` +
-  `ParamCounter` HirVisit — one count per `HirExprKind::Param(id)`
-  and `HirLValue::Param(id)`).
+  once inside the body (`ownership::consume::check` — one count
+  per `HirExprKind::Param(id)` and `HirLValue::Param(id)`).
 - Return values that close over an `own<T>` escape the callee
   frame; escape analysis sees the flow and leaves the allocation
   on the heap / arena accordingly.
@@ -435,9 +434,10 @@ preregister_ids         // names + FunctionId / TypeId
 preregister_signatures  // return types → fn_return_types
 lower_declarations      // AST → HIR
 escape::promote_stack_allocations   // HirVisit / HirVisitMut
-ownership_check::check  // E0280 / E0281
-exception_check::check  // E0005
-type_check::check       // E0001 / E0008 / E0009 / E0013
+ownership::{consume,mutate,flow}::check  // E0280 / E0281 / E0501-E0508
+exception_check::check                   // E0005
+return_type::check + flow::check + range_check::check
+                                         // E0001 / E0008 / E0009 / E0013 / E0517
 ```
 
 ### 9.3 Runtime symbols (in `axle_common::abi::symbol`)
@@ -462,7 +462,7 @@ type_check::check       // E0001 / E0008 / E0009 / E0013
 - [x] HIR variants for the four alloc kinds + refcount ops.
 - [x] `HirAllocBuilder` in codegen — single entry point for Heap / Stack / Arena / Shared.
 - [x] Escape analysis (`escape::promote_stack_allocations`) — HIR-based, HirVisit.
-- [x] Ownership diagnostics (E0280 / E0281) — `ownership_check::ParamCounter` + `MutationTracker` via HirVisit.
+- [x] Ownership diagnostics (E0280 / E0281 / E0501-E0508) — `ownership::{consume,mutate,flow}` via HirVisit.
 - [x] Shared-concat / string concat via `RuntimeCall` builder.
 - [x] `defer` stack + LIFO flush at `return`.
 - [ ] **Arena scope pinning at function entry / exit** — today arenas are per-thread; per-request reset is wired in the HTTP runtime, but the compiler doesn't emit `axle_arena_reset` at request boundaries automatically. Roadmap item.

@@ -90,14 +90,14 @@ Three things to note:
 │     → HirVisit + HirVisitMut: non-escaped        │
 │       HeapAlloc → StackAlloc.                    │
 │                                                  │
-│  5. ownership_check::check        (E0280/E0281)  │
-│     → ParamCounter + MutationTracker HirVisits.  │
+│  5. ownership::{consume,mutate,flow}::check      │
+│     → E0280/E0281 + E0501-E0508 dataflow.        │
 │                                                  │
-│  6. exception_check::check                  (E0005)  │
-│     → ExceptionVisitor HirVisit with catch-stack. │
+│  6. exception_check::check                (E0005)│
+│     → ExceptionVisitor HirVisit with catch-stack.│
 │                                                  │
-│  7. type_check::check  (E0001/E0008/E0009/E0013) │
-│     → 4 focused HirVisits + block_terminates.    │
+│  7. range_check + return_type + flow checks      │
+│     → E0001/E0008/E0009/E0013/E0517.             │
 │                                                  │
 │  8. (debug) assert_well_formed + validate_refs.  │
 │                                                  │
@@ -227,14 +227,17 @@ Two sub-passes per function body:
 - `StackPromoter` (`HirVisitMut`) — every `HeapAlloc` whose id is
   *not* in the escaped set is rewritten in place to `StackAlloc`.
 
-### 5.2 `ownership_check.rs` — E0280 / E0281
+### 5.2 `ownership/` — E0280 / E0281 / E0501-E0508
 
-- `ParamCounter` — counts `HirExprKind::Param(id)` +
+- `ownership::consume::check` — counts `HirExprKind::Param(id)` +
   `HirLValue::Param(id)` per `Owned` parameter. `count > 1` →
   E0280.
-- `MutationTracker` — records params that are the target of an
-  `Assign` / `Compound` / `IncDec`. A `Mutable` param with no
-  mutation → E0281.
+- `ownership::mutate::check` — records params that are the target
+  of an `Assign` / `Compound` / `IncDec`. A `Mutable` param with
+  no mutation → E0281.
+- `ownership::flow::check_function` — fixpoint dataflow over
+  `BindingKey` states (max 8 iters) emitting E0501-E0508 for
+  borrow / move / refcount violations.
 
 ### 5.3 `exception_check.rs` — E0005
 
@@ -245,22 +248,21 @@ with `HirCallTarget::Function(fid)`, read the callee's `throws`
 list and diagnose anything that's neither in `catch_stack` nor in
 the current function's own `throws`.
 
-### 5.4 `type_check.rs` — return-flow, break / continue, bool conditions
+### 5.4 `flow/` + `return_type.rs` + `range_check.rs` — control-flow
 
-Four independent `HirVisit` impls, each a ~30-line override:
+Independent `HirVisit` impls, each a focused diagnostic:
 
-- `BareReturnChecker` — `Return(None)` in a non-Unit function → E0009.
-- `ReturnTypeChecker` — `return expr` whose type doesn't match the
-  declared return type (permissive `return_compatible` rule) →
-  E0001.
-- `BreakContinueChecker` — carries `loop_depth`; `Break` /
+- `return_type::check` — `return expr` whose type doesn't match
+  the declared return type → E0001/E0009.
+- `flow/bare_return.rs` — `Return(None)` in a non-Unit function
+  → E0009.
+- `flow/break_continue.rs` — carries `loop_depth`; `Break` /
   `Continue` at depth 0 → E0008 / E0013. Bumps depth inside
   `While` / `DoWhile` / `For*` / `Switch`.
-- `BoolConditionChecker` — if / while / do-while / for condition
-  not of type `Bool` → E0001.
-
-Plus a free `block_terminates` function for the
-"missing return statement" diagnostic.
+- `flow/bool_condition.rs` — if / while / do-while / for
+  condition not of type `Bool` → E0001.
+- `flow/reachable_return.rs` — "missing return statement" diag.
+- `range_check::check` — for-of iterable not a Range → E0517.
 
 ---
 
@@ -324,9 +326,12 @@ crates/axle_sema/src/
     ├── function_builder.rs   // HirFunctionBuilder (shared body-lowering pipeline)
     ├── declaration_visitor.rs// DeclarationVisitor trait + walk_declarations
     ├── escape.rs             // EscapeCollector + StackPromoter
-    ├── ownership_check.rs    // ParamCounter + MutationTracker
-    ├── exception_check.rs    // ExceptionVisitor
-    ├── type_check.rs         // 4 focused visitors
+    ├── ownership/            // consume + mutate + flow/ (dataflow)
+    ├── exception_check.rs    // ExceptionVisitor (E0005)
+    ├── return_type.rs        // E0009
+    ├── range_check.rs        // E0517 (for-of non-Range)
+    ├── flow/                 // break_continue, bool_condition,
+    │                         // bare_return, reachable_return
     ├── expr/                 // one file per theme: arith/cmp/logic/bit/range,
     │                         // allocation, calls, access, identifier, lvalue,
     │                         // scoped_path, type_ops, match_expr, lambda,
@@ -388,5 +393,5 @@ responsibility; the dispatcher in `expr/mod.rs` /
 5. Add a regression test under `tests/error_cases.rs` (negative
    path) and `tests/core.rs` (positive path).
 
-The `ownership_check.rs` file is ~140 lines total and is a good
-model.
+The `ownership/consume.rs` + `ownership/mutate.rs` files (~110 L
+combined) are good minimal models for a new walker.

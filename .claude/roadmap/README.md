@@ -57,16 +57,10 @@ open items in priority order:
 
 | File | Role |
 |---|---|
-| `.claude/audit/sema_codegen_map.md` | Architecture map for sema + codegen (post-refactor — module tree + invariants) |
-| `.claude/audit/stdlib_redesign.md` | Multi-phase stdlib redesign (Java-style classes, System/Process split) — Phase 1+2 landed |
-| `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, performance profiling, debugging |
-
-Historical audits (`AXLE_AUDIT_REPORT.md`, `axle_audit (1).md`,
-`axle_audit_optim.md`, plus all earlier per-topic ledgers
-folded into them) have been retired now that every item they
-catalogued is closed. Their content is recoverable via
-`git log --oneline` on the dev branch — each audit item maps to
-an atomic commit there.
+| `.claude/audit/sema_codegen_map.md` | Architecture map for sema + codegen (module tree + invariants) |
+| `.claude/audit/refonte/stdlib_redesign.md` | Multi-phase stdlib redesign (Java-style classes, System/Process split) — Phase 1+2 landed |
+| `.claude/audit/maintenance/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, performance profiling, debugging |
+| `.claude/audit/failures/` | Open failure audits (bounds-check, sema-i64, SIMD spec, unfinished features) |
 
 ---
 

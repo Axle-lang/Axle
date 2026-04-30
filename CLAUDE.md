@@ -39,9 +39,10 @@ This is a specification-first repository. All implementation decisions are docum
     └── 14-GPU.md              GPU compute design (forward-looking)
 
 .claude/audit/         Audit ledgers
-├── sema_codegen_map.md       Architecture map for sema + codegen (post-refactor)
-├── stdlib_redesign.md        Multi-phase stdlib redesign (Java-style classes + System/Process split)
-└── AXLE_PERF_DEBUG_GUIDE.md  Performance + LLVM inspection + debugging guide
+├── sema_codegen_map.md            Architecture map for sema + codegen
+├── refonte/stdlib_redesign.md     Multi-phase stdlib redesign (Java-style classes + System/Process split)
+├── maintenance/AXLE_PERF_DEBUG_GUIDE.md   Performance + LLVM inspection + debugging guide
+└── failures/                      Open failure audits (bounds-check, sema-i64, SIMD, unfinished features)
 
 .claude/roadmap/       Open-work ledger
 ├── README.md          Current audit state + how-to-resume
@@ -91,7 +92,8 @@ Each compiler phase becomes a separate Rust crate in `crates/`:
 
 ```
 crates/
-├── axle_common/         L1 — Span, NodeId, AxleType, ABI constants, CompileError
+├── axle_common/         L1 — NodeId, AxleType, ABI constants, CompileError (re-exports diagnostics)
+├── axle_diagnostics/    L1 — Span / SourceMap / Diagnostic / Severity / ErrorCode
 ├── axle_ast/            L1 — AST nodes + Visitor trait (pure, zero external deps)
 ├── axle_hir/            L1 — HIR nodes, HirVisit/HirVisitMut, naming, stdlib_metadata
 ├── axle_lexer/          L2 — Tokenizer (logos)
@@ -99,7 +101,7 @@ crates/
 ├── axle_sema/           L2 — AST → HIR + ownership / exception / type / escape walkers
 ├── axle_codegen/        L3 — HIR → LLVM IR (inkwell) + binary emission (lld subprocess)
 ├── axle_runtime/        L3 — libaxle_runtime.a : arena, refcount, mutex, exception, FFI
-├── axle_stdlib/         L3 — Stdlib compiled to bitcode (embedded) + FFI native
+├── axle_stdlib/         L3 — Stdlib (bitcode embedded + FFI native, .axle modules under axle/)
 ├── axle_stdlib_macros/  L3 — `#[axle_native]` proc-macro
 ├── axle_cli/            L4 — CLI (clap), pipeline orchestration, error display
 └── axle_lsp/            L4 — Language Server Protocol implementation
@@ -238,6 +240,7 @@ Add to `Cargo.toml` workspace:
 [workspace]
 members = [
     "crates/axle_common",
+    "crates/axle_diagnostics",
     "crates/axle_ast",
     "crates/axle_hir",
     "crates/axle_lexer",
@@ -446,7 +449,7 @@ When starting:
    - The memory model (ownership keywords, arena / shared / stack / heap) and escape analysis.
 
 3. **`.claude/roadmap/README.md` + `remaining.md`** — current open-work ledger
-   - What's been landed in the sema/codegen rearchitecture and what's still outstanding (BUG-SEMA-*, BUG-CG-*).
+   - What's still outstanding (Priority 1-4 items, BUG-SEMA-*, BUG-CG-*).
 
 4. **`.claude/rules/core.md`** — 30 min skim
    - Golden rules for Rust code quality

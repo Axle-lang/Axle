@@ -9,27 +9,7 @@ consult those when you need the rationale for a past change.
 
 ---
 
-## Audit P5 — performance & outillage
-
-Items derived from `.claude/audit/axle_audit (1).md` + `axle_audit_optim.md`. Each item is a self-contained fix landing in a single commit with tests.
-
-| # | Tâche | Statut |
-|---|---|---|
-| A | CLI `--emit={binary,llvm,bitcode,hir}` + `-O <0..3>` plumbed through `PipelineOptions` → `Compiler::with_opt_level` | ✅ landed |
-| B | LLVM New Pass Manager (`Module::run_passes("default<O…>")`) gated by `OptLevel` | ✅ landed |
-| C | Native CPU + features when `opt >= O1`, `Generic` at `O0` for reproducibility | ✅ landed |
-| D | Skip `emit_memset_zero` when ctor full-initialises every field | ✅ landed |
-| E | `EscapeCollector` callee-aware: ignore `Borrowed` / `Mutable` params when marking escape | ✅ landed |
-| F | Emit `axle_arena_reset()` at every `ret` of a function that uses `ArenaAlloc` | ✅ landed |
-| G | Stack-promote `T[N]` when `size_of(elem) * count <= 512` and `count` is a literal | ✅ landed |
-| H | Loop fixpoint in `ownership/flow.rs` (max 8 iterations safety bound) | ✅ landed |
-| I | `HashMap` index in `stdlib_metadata` → O(1) `find_class_any_module` | ✅ landed |
-| J | Reject unsupported `for-of` iterables in sema (clean diagnostic) instead of codegen `Unsupported` | ✅ already landed (W1.3) |
-| K | Wire `tools/check_*.sh` in CI | ✅ landed |
-
----
-
-## Decision log — `spawn` argument shapes (audit W5.7)
+## Decision log — `spawn` argument shapes
 
 `spawn fn(args)` (free function) and `spawn obj.method(args)`
 (method receiver captured in the thunk, audit W5.6) are the

@@ -6,7 +6,7 @@ A modern, statically-typed programming language compiler written in Rust with an
 
 **Pipeline** : lexer → parser → sema (AST → HIR) → codegen (HIR → LLVM IR → binary) — end-to-end working.
 **Architecture** : HIR-first since audit v4 / v5 (the legacy AST codegen and the `axle_safety` crate were retired).
-**Open work** : sema + codegen rearchitecture is **81 % applied** — remaining items tracked in [`.claude/roadmap/remaining.md`](.claude/roadmap/remaining.md).
+**Open work** : sema + codegen rearchitecture is fully landed — remaining feature work (real TryCatch, LSP Phase 5 salsa, stdlib `Range<T>`, async refactor) is tracked in [`.claude/roadmap/remaining.md`](.claude/roadmap/remaining.md).
 **File extension** : `.axle`
 
 See [`.claude/docs/00-SETUP.md`](.claude/docs/00-SETUP.md) for the architectural rules and [`.claude/roadmap/README.md`](.claude/roadmap/README.md) for the current state of the migration.
@@ -64,8 +64,9 @@ axle/
 │   ├── roadmap/           Open-work ledger (remaining.md, lsp-roadmap.md)
 │   ├── agents/            @reviewer, @coherence
 │   └── rules/             core.md — Rust quality & clean-code rules
-├── crates/                Compiler implementation (12 crates)
-│   ├── axle_common/        L1 — Span, NodeId, AxleType, ABI constants, CompileError
+├── crates/                Compiler implementation (13 crates)
+│   ├── axle_common/        L1 — NodeId, AxleType, ABI constants, CompileError
+│   ├── axle_diagnostics/   L1 — Span / SourceMap / Diagnostic / ErrorCode (re-exported by axle_common)
 │   ├── axle_ast/           L1 — AST nodes + Visitor trait
 │   ├── axle_hir/           L1 — HIR nodes, HirVisit/HirVisitMut, naming, stdlib_metadata
 │   ├── axle_lexer/         L2 — Tokenizer (logos)
@@ -111,7 +112,7 @@ Source Code (.axle)
 
 ### Module Organization (L1–L4)
 
-- **L1 Domain** : `axle_common`, `axle_ast`, `axle_hir` — pure types, zero external deps
+- **L1 Domain** : `axle_common`, `axle_diagnostics`, `axle_ast`, `axle_hir` — pure types, zero external deps
 - **L2 Analysis** : `axle_lexer`, `axle_parser`, `axle_sema` — compiler passes (AST → HIR)
 - **L3 Generation** : `axle_codegen`, `axle_runtime`, `axle_stdlib`, `axle_stdlib_macros`
 - **L4 Interface** : `axle_cli`, `axle_lsp`
