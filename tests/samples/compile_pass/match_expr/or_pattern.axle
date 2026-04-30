@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 16
+// Or-patterns let one arm cover several literal alternatives. Each
+// classification runs unconditionally; on failure a unique exit
+// code points at the broken branch.
+//
+// exit codes:
+//  101 — `1 | 3 | 5` failed for an odd
+//  102 — `2 | 4 | 6` failed for an even
+//  103 — `0 | 7..=9 | 100` mixed-shape branch failed
+//  104 — wildcard fall-through misclassified
+
+fn classify(n : i32) : i32 {
+    return match n {
+        1 | 3 | 5      => 1,        // odd small
+        2 | 4 | 6      => 2,        // even small
+        0 | 7..=9 | 100 => 3,        // mix of literal + range + literal
+        _              => 4,
+    };
+}
+
+fn main() : i32 {
+    let a : i32 = classify(3);    // 1
+    let b : i32 = classify(4);    // 2
+    let c : i32 = classify(8);    // 3 (via the range branch)
+    let d : i32 = classify(100);  // 3 (via the literal in the same or)
+    let e : i32 = classify(42);   // 4 (wildcard)
+
+    println(a); println(b); println(c); println(d); println(e);
+
+    if (a != 1) { exit(101); }
+    if (b != 2) { exit(102); }
+    if (c != 3) { exit(103); }
+    if (d != 3) { exit(103); }
+    if (e != 4) { exit(104); }
+
+    return a + b + c + d + e + 3;     // 1 + 2 + 3 + 3 + 4 + 3 = 16
+}

@@ -84,10 +84,33 @@ fn pattern_matches<'ctx, 'hir>(
         HirPattern::IntRange { lo, hi, inclusive } => {
             match_int_range(cg, scrutinee, *lo, *hi, *inclusive)
         }
+        HirPattern::Or(branches) => match_or(cg, branches, scrutinee),
         HirPattern::Unsupported(what) => Err(unsupported(
             crate::error::msg::match_arm_pattern_unsupported(what),
         )),
     }
+}
+
+/// Lower an or-pattern: `(scrut matches a) | (scrut matches b) | …`.
+/// Folds each branch's `i1` result with `build_or` so the dispatcher
+/// gets a single boolean back. An empty branch list is a sema bug
+/// (it would always match nothing) — we fall back to `false` rather
+/// than panic so the test surface stays honest.
+fn match_or<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    branches: &[HirPattern],
+    scrutinee: BasicValueEnum<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let mut iter = branches.iter();
+    let Some(first) = iter.next() else {
+        return Ok(cg.const_bool(false));
+    };
+    let mut acc = pattern_matches(cg, first, scrutinee)?;
+    for branch in iter {
+        let next = pattern_matches(cg, branch, scrutinee)?;
+        acc = cg.builder.build_or(acc, next, labels::LL_MATCH_EQ)?;
+    }
+    Ok(acc)
 }
 
 /// Emit `icmp eq scrutinee, <const>` for a single literal arm

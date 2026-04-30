@@ -34,10 +34,17 @@ pub enum HirPattern {
         hi: i64,
         inclusive: bool,
     },
+    /// `pat1 | pat2 | …` — matches when any sub-pattern matches.
+    /// Each sub-pattern is lowered independently; codegen folds them
+    /// with `or`. Bindings inside an or-pattern aren't supported yet
+    /// (each branch would need to bind the same names) — they
+    /// surface as `Unsupported` from the sub-pattern.
+    Or(Vec<HirPattern>),
     /// Any pattern shape that sema recognised structurally but codegen
-    /// cannot yet match — variant destructuring, or-patterns,
-    /// float / string literals, ranges with non-literal bounds. The
-    /// embedded string describes the specific feature for diagnostics.
+    /// cannot yet match — variant destructuring, float / string
+    /// literals, ranges with non-literal bounds, or bindings inside
+    /// an or-pattern. The embedded string describes the specific
+    /// feature for diagnostics.
     Unsupported(&'static str),
 }
 
