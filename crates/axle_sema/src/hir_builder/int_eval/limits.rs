@@ -20,11 +20,9 @@ pub fn signed_range_of(ty: &HirType) -> Option<(i64, i64)> {
 }
 
 /// `true` iff `value` fits in the inclusive range of `ty`.
-/// Convenience for callers that only care about the boolean
-/// outcome — equivalent to
-/// `signed_range_of(ty).map_or(true, |(lo, hi)| value >= lo && value <= hi)`.
+/// Non-integer / unsupported types pass through (no constraint).
 pub fn fits(value: i64, ty: &HirType) -> bool {
-    signed_range_of(ty).map_or(true, |(lo, hi)| value >= lo && value <= hi)
+    signed_range_of(ty).is_none_or(|(lo, hi)| value >= lo && value <= hi)
 }
 
 #[cfg(test)]
