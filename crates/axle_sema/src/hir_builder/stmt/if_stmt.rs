@@ -21,7 +21,14 @@ pub fn check(
     span: Span,
 ) -> HirStmt {
     let cond = expr::convert_expression(ctx, condition);
+    // Propagate the condition into a fresh bounds frame so the
+    // then-block can prove `arr[i]` accesses against the tightened
+    // range (audit `axle_bounds_check_audit.md` cas 4). Negation /
+    // else-branch propagation is intentionally out of scope.
+    ctx.bounds_scope.push();
+    super::super::bounds::propagate::propagate_from_condition(&cond, &mut ctx.bounds_scope);
     let then_hir = block::convert(ctx, then_block);
+    ctx.bounds_scope.pop();
     let else_hir = else_block.map(|b| block::convert(ctx, b));
     let else_if_hir = else_if.map(|s| Box::new(convert_statement(ctx, s)));
     HirStmt::new(

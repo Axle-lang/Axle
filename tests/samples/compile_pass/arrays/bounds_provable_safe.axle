@@ -1,0 +1,21 @@
+// Audit `axle_bounds_check_audit.md` happy paths: literal-in-range,
+// for-of within array length, const local index, and arithmetic on a
+// for-of index that stays in range. None of these should trip the
+// new compile-time bounds checker.
+
+fn main() : i32 {
+    let arr : i32[10] = i32[10];
+
+    // Cas 1 — literal index in range.
+    arr[0] = 1;
+    arr[9] = 1;
+
+    // Cas 2 — for-of with iteration range matching the array length.
+    for (i of 0..10) { arr[i] = i; }
+
+    // Cas 5 — arithmetic on a known induction variable. i in [0, 5[
+    // gives i*2 in [0, 10[, which is provably in range.
+    for (i of 0..5) { arr[i * 2] = i; }
+
+    return 0;
+}

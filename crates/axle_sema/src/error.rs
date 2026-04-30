@@ -26,6 +26,13 @@ pub enum ErrorCode {
     E0280, // own<T> parameter used more than once
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
+    // ── Bounds checking (audit `axle_bounds_check_audit.md`).
+    /// Index proven out of bounds (literal or static range overflows).
+    E0293,
+    /// Index proven negative.
+    E0294,
+    /// Index not statically provable; user must add an `if` guard.
+    E0295,
     // ── Vague-4 flow-sensitive ownership diagnostics (AXLE_REARCHITECTURE.md §3.7).
     /// `own<T>` consumed multiple times along a control-flow path.
     /// Refines E0280 with branch-awareness.
@@ -285,6 +292,42 @@ impl SemanticError {
             "Division or modulo by zero",
             span,
             "Replace the literal `0` divisor, or guard the operation with an `if`.",
+        )
+    }
+
+    /// Create an index-out-of-bounds error (E0293) — the index range
+    /// `[lo, hi[` provably exceeds the array length.
+    pub fn index_out_of_bounds(lo: i64, hi: i64, len: u64, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0293,
+            format!(
+                "Index out of bounds: range [{}..{}[ exceeds array length {}",
+                lo, hi, len,
+            ),
+            span,
+        )
+    }
+
+    /// Create a negative-index error (E0294).
+    pub fn index_negative(span: Span) -> Self {
+        Self::new(ErrorCode::E0294, "Array index is negative", span)
+    }
+
+    /// Create an unprovable-index error (E0295) — sema couldn't
+    /// determine whether the index is in bounds; the user must
+    /// add a guard.
+    pub fn index_unprovable(len: u64, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0295,
+            format!(
+                "Cannot prove index is in bounds for array of length {}",
+                len,
+            ),
+            span,
+            format!(
+                "Wrap the access in `if (i >= 0 && i < {}) {{ … }}` so sema can prove the bound.",
+                len,
+            ),
         )
     }
 

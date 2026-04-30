@@ -113,6 +113,12 @@ pub struct LowerCtx {
     /// so the `this` receiver is never hardcoded as `ParamId(0)`.
     pub current_self_param: Option<axle_hir::ParamId>,
 
+    /// Compile-time integer-range table for the current function
+    /// (audit `axle_bounds_check_audit.md`). Pushed on `if` /
+    /// `for-of` entry, popped on exit; index-access checks consult
+    /// it via `bounds::infer::infer_range`.
+    pub bounds_scope: super::bounds::BoundsScope,
+
     next_hir_node_id: u32,
     next_local_id: u32,
     next_param_id: u32,
@@ -131,6 +137,7 @@ impl LowerCtx {
             stdlib_meta: StdlibMetadata::empty(),
             current_class: None,
             current_self_param: None,
+            bounds_scope: super::bounds::BoundsScope::new(),
             next_hir_node_id: 0,
             next_local_id: 0,
             next_param_id: 0,

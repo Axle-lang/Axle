@@ -6,6 +6,7 @@
 //! submodules (literals, arith, assignment, …) under [`expr`] /
 //! [`stmt`]; orchestration lives here and in [`passes`].
 
+pub mod bounds;
 pub mod builtins;
 pub mod ctx;
 pub mod declaration_visitor;

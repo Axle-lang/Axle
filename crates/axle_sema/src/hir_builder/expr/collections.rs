@@ -180,6 +180,16 @@ pub fn index_access(
         let idx_p = ctx.pretty_type(&idx.ty);
         ctx.err(SemanticError::array_index_not_integer(&idx_p, span));
     }
+    // Compile-time bounds check (audit `axle_bounds_check_audit.md`).
+    // The actual rule lives in `bounds::check_index_access` so the
+    // lvalue path (`arr[i] = …`) uses the same logic.
+    super::super::bounds::check_index_access(
+        &receiver.ty,
+        &idx,
+        &ctx.bounds_scope,
+        &mut ctx.errors,
+        span,
+    );
     let ty = peel_indexable(&receiver.ty);
     ctx.make_expr(
         span,

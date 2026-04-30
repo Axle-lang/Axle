@@ -91,6 +91,22 @@ pub fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
         span,
     });
 
+    // Bind the local's static range when the initialiser has one. A
+    // `const x : i32 = 7;` becomes an exact range; a non-const local
+    // with a known initialiser also benefits — sema rejects later
+    // writes through `Mutability::Const` already, so the range stays
+    // accurate at every read site for `const`. For `let mut`, the
+    // bound is conservatively dropped on first write (audit phase 2
+    // covers this; for now, only-`const` bindings retain their range).
+    if matches!(decl.mutability, axle_ast::Mutability::Const) {
+        if let Some(init_expr) = &init {
+            let r = super::super::bounds::infer::infer_range(init_expr, &ctx.bounds_scope);
+            if r != super::super::bounds::IntRange::unknown() {
+                ctx.bounds_scope.bind_local(local, r);
+            }
+        }
+    }
+
     HirStmt::new(
         HirStmtKind::VariableDecl(HirVariableDecl {
             local,

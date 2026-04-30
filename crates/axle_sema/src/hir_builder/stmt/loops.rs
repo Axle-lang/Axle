@@ -91,8 +91,15 @@ pub fn for_of(
     let iter_hir = expr::convert_expression(ctx, iterable);
     let elem_ty = element_type_of(&iter_hir.ty);
     ctx.scope.push();
+    ctx.bounds_scope.push();
     let hir_pat = bind_pattern(ctx, pattern, &elem_ty);
+    // Pin the induction variable's range when the iterable is a
+    // literal `lo..hi` / `lo..=hi` — gives the body's index-access
+    // checks a tight bound to verify against (audit
+    // `axle_bounds_check_audit.md` cas 2).
+    bind_induction_range(ctx, &hir_pat, &iter_hir);
     let body_hir = lower_body_same_scope(ctx, body);
+    ctx.bounds_scope.pop();
     ctx.scope.pop();
     HirStmt::new(
         HirStmtKind::ForOf(axle_hir::HirForOfStmt {
@@ -102,6 +109,34 @@ pub fn for_of(
         }),
         span,
     )
+}
+
+/// Record the integer range of a `for-of` induction variable when the
+/// iterable is a `RangeBinary` over two integer literals. Anything
+/// more complex (range over computed expressions, non-Range iterables)
+/// is left as `unknown` and the body's index checks fall back to
+/// `index_unprovable`.
+fn bind_induction_range(
+    ctx: &mut LowerCtx,
+    pat: &axle_hir::HirForPattern,
+    iter: &axle_hir::HirExpr,
+) {
+    let axle_hir::HirForPattern::Identifier(id) = pat else {
+        return;
+    };
+    let axle_hir::HirExprKind::RangeBinary(rb) = &iter.kind else {
+        return;
+    };
+    let (axle_hir::HirExprKind::IntLiteral(lo), axle_hir::HirExprKind::IntLiteral(hi)) =
+        (&rb.lo.kind, &rb.hi.kind)
+    else {
+        return;
+    };
+    let hi_excl = if rb.inclusive { hi + 1 } else { *hi };
+    ctx.bounds_scope.bind_local(
+        *id,
+        super::super::bounds::IntRange::from_range(*lo, hi_excl),
+    );
 }
 
 pub fn for_in(
@@ -186,10 +221,10 @@ fn bind_pattern(ctx: &mut LowerCtx, pattern: &ForPattern, elem_ty: &HirType) -> 
                             kind: SymbolKind::Local(id),
                             ty: elem_ty.clone(),
                             // For-of / for-in iteration variables are read-only:
-                    // assigning back into them would be silently lost
-                    // (the induction variable lives in an LLVM phi, not
-                    // in the user-visible binding).
-                    mutability: axle_ast::Mutability::Const,
+                            // assigning back into them would be silently lost
+                            // (the induction variable lives in an LLVM phi, not
+                            // in the user-visible binding).
+                            mutability: axle_ast::Mutability::Const,
                         },
                     );
                     id
