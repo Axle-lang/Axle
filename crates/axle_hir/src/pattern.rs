@@ -25,10 +25,19 @@ pub enum HirPattern {
     IntLiteral(i64),
     BoolLiteral(bool),
     CharLiteral(char),
+    /// `lo..hi` (exclusive) or `lo..=hi` (inclusive) over integers.
+    /// Lowered to a `(scrut >= lo) && (scrut <[=] hi)` chain. Both
+    /// bounds must be const-foldable integers — patterns over
+    /// arbitrary expressions still surface as `Unsupported`.
+    IntRange {
+        lo: i64,
+        hi: i64,
+        inclusive: bool,
+    },
     /// Any pattern shape that sema recognised structurally but codegen
-    /// cannot yet match — variant destructuring, range, or-patterns,
-    /// float / string literals. The embedded string describes the
-    /// specific feature for diagnostics.
+    /// cannot yet match — variant destructuring, or-patterns,
+    /// float / string literals, ranges with non-literal bounds. The
+    /// embedded string describes the specific feature for diagnostics.
     Unsupported(&'static str),
 }
 

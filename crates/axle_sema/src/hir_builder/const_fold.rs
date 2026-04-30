@@ -66,10 +66,7 @@ fn try_fold_in_place(expr: &mut HirExpr) {
 /// signed integer we can store as `IntLiteral` without losing
 /// information. Booleans, floats, and user types stay untouched.
 fn is_foldable_target(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64,
-    )
+    matches!(ty, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64,)
 }
 
 #[cfg(test)]

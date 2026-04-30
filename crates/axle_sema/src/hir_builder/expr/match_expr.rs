@@ -66,7 +66,47 @@ fn convert_pattern(
         },
         AstPattern::Variant { .. } => HirPattern::Unsupported("variant destructuring pattern"),
         AstPattern::Or(_) => HirPattern::Unsupported("or-pattern (`|`)"),
-        AstPattern::Range { .. } => HirPattern::Unsupported("range pattern"),
+        AstPattern::Range {
+            start,
+            end,
+            inclusive,
+        } => convert_range_pattern(start, end, *inclusive),
+    }
+}
+
+/// Lower an AST range pattern (`lo..hi` / `lo..=hi`) to its HIR form.
+/// Both bounds must be const-foldable integers; anything dynamic
+/// stays `Unsupported` so codegen surfaces a clear error rather than
+/// silently emitting a wrong comparison chain.
+fn convert_range_pattern(
+    start: &AstExpression,
+    end: &AstExpression,
+    inclusive: bool,
+) -> HirPattern {
+    let Some(lo) = const_int_from_ast(start) else {
+        return HirPattern::Unsupported("range pattern with non-literal lower bound");
+    };
+    let Some(hi) = const_int_from_ast(end) else {
+        return HirPattern::Unsupported("range pattern with non-literal upper bound");
+    };
+    HirPattern::IntRange { lo, hi, inclusive }
+}
+
+/// Read an `i64` value out of an AST bound expression — an integer
+/// literal directly, or `-N` (unary negation over a literal).
+/// Anything else returns `None` so the caller falls back to
+/// `Unsupported`.
+fn const_int_from_ast(expr: &AstExpression) -> Option<i64> {
+    match &expr.kind {
+        AstKind::IntLiteral(v) => Some(*v),
+        AstKind::Unary {
+            op: axle_ast::UnaryOp::Negate,
+            operand,
+        } => match &operand.kind {
+            AstKind::IntLiteral(v) => v.checked_neg(),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
