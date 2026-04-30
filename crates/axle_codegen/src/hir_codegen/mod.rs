@@ -33,6 +33,7 @@ pub mod mem;
 pub mod misc;
 pub mod numeric;
 pub mod ops;
+mod param_attrs;
 pub mod pending;
 pub mod runtime_call;
 mod spill;

@@ -71,6 +71,7 @@ pub(super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
         ty,
         ownership: p.ownership,
         span: p.span,
+        noalias: p.noalias,
     }
 }
 
@@ -227,12 +228,14 @@ mod tests {
                 param_type: AxleType::I32,
                 ownership: OwnershipKind::default(),
                 span: sp(),
+                noalias: false,
             },
             Parameter {
                 name: "flag".into(),
                 param_type: AxleType::Boolean,
                 ownership: OwnershipKind::default(),
                 span: sp(),
+                noalias: false,
             },
         ];
         let f = decl("f", params, AxleType::Void, Block::empty(sp()));
@@ -288,6 +291,7 @@ mod tests {
                 param_type: AxleType::I32,
                 ownership: OwnershipKind::default(),
                 span: sp(),
+                noalias: false,
             }],
             AxleType::Void,
             Block::empty(sp()),

@@ -9,6 +9,7 @@
 //!     body leaves the entry block unterminated.
 
 use super::inline_hint;
+use super::param_attrs;
 use super::stmt;
 use super::EmitFnCtx;
 use super::ProgramCodegen;
@@ -31,6 +32,7 @@ pub(super) fn declare<'ctx, 'hir>(
         .function_type(&effective_return, &param_types)?;
     let llvm_fn = cg.module.add_function(&f.name, fn_ty, None);
     inline_hint::apply_if_trivial(cg.context, llvm_fn, f);
+    param_attrs::apply(cg.context, llvm_fn, &f.params);
     cg.functions.push(llvm_fn);
     Ok(())
 }
@@ -459,6 +461,7 @@ mod tests {
             ty: HirType::I32,
             ownership: axle_common::OwnershipKind::default(),
             span: Span::dummy(),
+            noalias: false,
         };
         let body = HirBlock::new(
             vec![HirStmt::new(

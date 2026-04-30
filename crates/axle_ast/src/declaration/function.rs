@@ -25,6 +25,7 @@ pub struct Parameter {
     pub param_type: AxleType,
     pub ownership: OwnershipKind,
     pub span: Span,
+    pub noalias: bool,
 }
 
 #[derive(Debug, Clone)]

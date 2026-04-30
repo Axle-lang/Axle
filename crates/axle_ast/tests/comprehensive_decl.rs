@@ -33,12 +33,14 @@ fn test_decl_function_with_params() {
             param_type: AxleType::I32,
             ownership: OwnershipKind::Borrowed,
             span: Span::new(0, 0),
+            noalias: false,
         },
         Parameter {
             name: "y".to_string(),
             param_type: AxleType::I32,
             ownership: OwnershipKind::Borrowed,
             span: Span::new(0, 0),
+            noalias: false,
         },
     ];
     let func = FunctionDecl {

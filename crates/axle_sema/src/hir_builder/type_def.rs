@@ -262,6 +262,7 @@ pub fn interface_def(ctx: &mut LowerCtx, decl: &InterfaceDecl, _span: Span) -> H
                     ty: resolve_type(ctx, &p.param_type, p.span),
                     ownership: p.ownership,
                     span: p.span,
+                    noalias: false,
                 })
                 .collect();
             let return_type = resolve_type(ctx, &m.return_type, m.span);

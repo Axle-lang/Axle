@@ -304,6 +304,7 @@ mod tests {
             ty: HirType::I32,
             ownership: axle_common::OwnershipKind::Borrowed,
             span: Span::dummy(),
+            noalias: false,
         });
         let mut hir = HirProgram::new();
         hir.push_function(f);
@@ -355,6 +356,7 @@ mod tests {
             ty: HirType::I32,
             ownership: axle_common::OwnershipKind::Borrowed,
             span: Span::dummy(),
+            noalias: false,
         });
         let mut hir = HirProgram::new();
         hir.push_function(f);

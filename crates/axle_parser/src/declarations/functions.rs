@@ -126,6 +126,26 @@ impl Parser {
         )
     }
 
+    /// Consume a leading `@noalias` annotation on a parameter, if
+    /// present, and return whether it was found. Pulled out so the
+    /// outer parameter loop stays a sequence of named steps —
+    /// further per-param annotations can land here without growing
+    /// the loop body.
+    fn match_param_noalias_annotation(&mut self) -> bool {
+        if !self.check(&Token::At) {
+            return false;
+        }
+        let Token::Identifier(name) = self.peek_ahead(1) else {
+            return false;
+        };
+        if name != "noalias" {
+            return false;
+        }
+        self.advance(); // `@`
+        self.advance(); // `noalias`
+        true
+    }
+
     /// Parse parameter list
     pub(crate) fn parse_parameter_list(&mut self) -> Result<Vec<Parameter>, ParseError> {
         let mut params = vec![];
@@ -133,6 +153,12 @@ impl Parser {
         if !self.check(&Token::RParen) {
             loop {
                 let param_start = self.current_span();
+
+                // Optional `@noalias` annotation precedes the param
+                // name. Audit `axle_simd_spec.md` Phase 1: promises
+                // LLVM the pointer doesn't alias other params, the
+                // same invariant C's `restrict` enables.
+                let noalias = self.match_param_noalias_annotation();
 
                 // Official syntax: "name : type" or "name : ownership<type>"
                 let name = self.expect_identifier()?;
@@ -144,6 +170,7 @@ impl Parser {
                     param_type,
                     ownership,
                     span: param_start,
+                    noalias,
                 });
 
                 if !self.match_token(&Token::Comma) {

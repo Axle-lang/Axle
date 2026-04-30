@@ -491,6 +491,7 @@ mod tests {
                     ty: HirType::HeapOwned(Box::new(HirType::User(box_id))),
                     ownership: axle_common::OwnershipKind::Borrowed,
                     span: Span::dummy(),
+                    noalias: false,
                 },
                 HirParameter {
                     id: axle_hir::ParamId::new(1),
@@ -498,6 +499,7 @@ mod tests {
                     ty: HirType::I32,
                     ownership: axle_common::OwnershipKind::Borrowed,
                     span: Span::dummy(),
+                    noalias: false,
                 },
             ],
             return_type: HirType::Unit,

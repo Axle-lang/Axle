@@ -206,6 +206,7 @@ mod tests {
                 ty: HirType::I32,
                 ownership: OwnershipKind::Borrowed,
                 span: sp,
+                noalias: false,
             }],
             return_type: HirType::I32,
             body: HirBlock::new(

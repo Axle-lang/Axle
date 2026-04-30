@@ -45,6 +45,7 @@ impl SignatureVisitor {
                 ty,
                 ownership: p.ownership,
                 span: p.span,
+                noalias: p.noalias,
             });
         }
         if let Some(slot) = ctx.program.functions.get_mut(fid.0 as usize) {

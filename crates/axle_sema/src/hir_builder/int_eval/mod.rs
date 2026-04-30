@@ -92,7 +92,10 @@ mod tests {
 
     #[test]
     fn add_of_literals_folds() {
-        assert_eq!(try_eval(&arith(ArithOp::Add, lit(100), lit(100))), Some(200));
+        assert_eq!(
+            try_eval(&arith(ArithOp::Add, lit(100), lit(100))),
+            Some(200)
+        );
     }
 
     #[test]
@@ -112,10 +115,7 @@ mod tests {
     #[test]
     fn overflow_during_fold_returns_none() {
         // i64::MAX + 1 overflows checked_add → None.
-        assert_eq!(
-            try_eval(&arith(ArithOp::Add, lit(i64::MAX), lit(1))),
-            None,
-        );
+        assert_eq!(try_eval(&arith(ArithOp::Add, lit(i64::MAX), lit(1))), None,);
     }
 
     #[test]

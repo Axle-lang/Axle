@@ -412,6 +412,7 @@ mod tests {
                 ty: HirType::HeapOwned(Box::new(HirType::User(point_id))),
                 ownership: OwnershipKind::Borrowed,
                 span: Span::dummy(),
+                noalias: false,
             }],
             return_type: HirType::Unit,
             body: HirBlock::new(body, Span::dummy()),

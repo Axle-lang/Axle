@@ -173,8 +173,8 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
                 .output()
                 .map(|o| (o.status.code(), o.stdout, o.stderr))
         };
-        let (actual, stdout, stderr) = output
-            .unwrap_or_else(|e| panic!("failed to run {}: {}", exe.display(), e));
+        let (actual, stdout, stderr) =
+            output.unwrap_or_else(|e| panic!("failed to run {}: {}", exe.display(), e));
         let run_ms = run_started.elapsed().as_millis();
         if actual == Some(expected) {
             checked += 1;
