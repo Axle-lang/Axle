@@ -21,6 +21,12 @@ pub fn check(ctx: &mut LowerCtx, op: ArithOp, lhs: HirExpr, rhs: HirExpr, span: 
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
     }
+    // Reject `_ / 0` and `_ % 0` when the divisor is a literal zero —
+    // the alternative is a SIGFPE at runtime. Non-literal zero divisors
+    // are not analysed (would need flow-sensitive value tracking).
+    if matches!(op, ArithOp::Div | ArithOp::Mod) && is_literal_zero(&rhs) {
+        ctx.err(SemanticError::division_by_zero(span));
+    }
     // Promote to the wider of the two operand types. Falls back to
     // the LHS type when either side is non-numeric (already
     // diagnosed) so an `Error`-tainted subtree doesn't spawn follow-on
@@ -42,6 +48,16 @@ pub fn check(ctx: &mut LowerCtx, op: ArithOp, lhs: HirExpr, rhs: HirExpr, span: 
 /// expression already produced a diagnostic" — skip.
 fn is_numeric_or_deferred(ty: &HirType) -> bool {
     ty.is_numeric() || matches!(ty, HirType::Unit | HirType::Error)
+}
+
+/// `true` iff `e` is a literal `0` (int) or `0.0` (float). Used by
+/// the div / mod check to flag obvious zero divisors.
+fn is_literal_zero(e: &HirExpr) -> bool {
+    match &e.kind {
+        HirExprKind::IntLiteral(0) => true,
+        HirExprKind::FloatLiteral(v) => *v == 0.0,
+        _ => false,
+    }
 }
 
 #[cfg(test)]

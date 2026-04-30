@@ -22,6 +22,7 @@ pub enum ErrorCode {
     E0016, // Field not found on type
     E0017, // Undefined namespace
     E0018, // Callee expression is not callable
+    E0019, // Division by zero (literal RHS)
     E0280, // own<T> parameter used more than once
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
@@ -273,6 +274,18 @@ impl SemanticError {
     /// lvalue shapes.
     pub fn invalid_assignment_target(span: Span) -> Self {
         Self::new(ErrorCode::E0001, "invalid assignment target", span)
+    }
+
+    /// Create a division-by-zero error (E0019). Emitted when the
+    /// right-hand side of `/` or `%` is a literal `0` / `0.0`,
+    /// catching the SIGFPE before it reaches LLVM.
+    pub fn division_by_zero(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0019,
+            "Division or modulo by zero",
+            span,
+            "Replace the literal `0` divisor, or guard the operation with an `if`.",
+        )
     }
 
     /// Create a `this`-outside-class error (E0001). Emitted by

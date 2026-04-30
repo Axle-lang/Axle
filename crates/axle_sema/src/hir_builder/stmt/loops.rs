@@ -166,7 +166,11 @@ fn bind_pattern(ctx: &mut LowerCtx, pattern: &ForPattern, elem_ty: &HirType) -> 
                 Symbol {
                     kind: SymbolKind::Local(id),
                     ty: elem_ty.clone(),
-                    mutability: axle_ast::Mutability::Mutable,
+                    // For-of / for-in iteration variables are read-only:
+                    // assigning back into them would be silently lost
+                    // (the induction variable lives in an LLVM phi, not
+                    // in the user-visible binding).
+                    mutability: axle_ast::Mutability::Const,
                 },
             );
             HirForPattern::Identifier(id)
@@ -181,7 +185,11 @@ fn bind_pattern(ctx: &mut LowerCtx, pattern: &ForPattern, elem_ty: &HirType) -> 
                         Symbol {
                             kind: SymbolKind::Local(id),
                             ty: elem_ty.clone(),
-                            mutability: axle_ast::Mutability::Mutable,
+                            // For-of / for-in iteration variables are read-only:
+                    // assigning back into them would be silently lost
+                    // (the induction variable lives in an LLVM phi, not
+                    // in the user-visible binding).
+                    mutability: axle_ast::Mutability::Const,
                         },
                     );
                     id
