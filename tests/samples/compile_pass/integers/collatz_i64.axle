@@ -1,0 +1,41 @@
+// Regression: i64 width alignment in compound ops (`%`, `/`, `=`)
+// and assign coercion when the initialiser is narrower than the slot.
+//
+// Before the fix, `let n : i64 = start` (where `start: i32`) stored an
+// i32 into an i64 slot — silent UB. Once `n != one` and `n % two`
+// involved the corrupted value, Collatz returned wrong step counts.
+//
+// Expected exit codes:
+//   collatz(27)   -> 111
+//   collatz(871)  -> 178
+//   collatz(6171) -> 261
+
+fn collatz(start : i32) : i32 {
+    let n : i64 = start;
+    let steps : i32 = 0;
+    let one : i64 = 1;
+    let two : i64 = 2;
+    let three : i64 = 3;
+    while (n != one) {
+        if (n % two == 0) {
+            n = n / two;
+        } else {
+            n = n * three + one;
+        }
+        steps = steps + 1;
+    }
+    return steps;
+}
+
+fn main() : i32 {
+    let a : i32 = collatz(27);
+    let b : i32 = collatz(871);
+    let c : i32 = collatz(6171);
+    println(a)
+    println(b)
+    println(c)
+    if (a != 111) { return 1; }
+    if (b != 178) { return 2; }
+    if (c != 261) { return 3; }
+    return 0;
+}

@@ -5,6 +5,7 @@
 //! `type_mapper.user_type`; `Index` emits an array-or-pointer GEP
 //! matching the rvalue path in `mem::index`.
 
+use super::numeric::coerce_numeric;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -90,9 +91,14 @@ pub(super) fn assign<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
     value: &HirExpr,
+    target_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = lvalue_ptr(cg, target)?;
     let v = cg.lower_expr(value)?;
+    // Coerce to the slot width before store — sema accepts narrower
+    // initialisers for wider slots (e.g. `let n : i64 = i32_param`),
+    // but LLVM `store` needs an exact-width match.
+    let v = coerce_numeric(cg, v, target_ty)?;
     cg.builder.build_store(ptr, v)?;
     Ok(v)
 }
@@ -145,6 +151,10 @@ pub(super) fn inc_dec<'ctx, 'hir>(
 /// `compound` and `inc_dec` so the float/int dispatch table only
 /// lives in one place — adding a new ArithOp variant fails to
 /// compile in both call sites at once.
+///
+/// Both operands are coerced to `result_ty` before dispatch so a
+/// compound like `n_i64 += i32_literal` doesn't feed mismatched
+/// widths to `build_int_signed_div` (which is invalid LLVM IR).
 fn apply_arith_op<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
@@ -153,6 +163,8 @@ fn apply_arith_op<'ctx, 'hir>(
     result_ty: &HirType,
     label: &str,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let lhs = coerce_numeric(cg, lhs, result_ty)?;
+    let rhs = coerce_numeric(cg, rhs, result_ty)?;
     if matches!(result_ty, HirType::F32 | HirType::F64) {
         let b = &cg.builder;
         let l = lhs.into_float_value();

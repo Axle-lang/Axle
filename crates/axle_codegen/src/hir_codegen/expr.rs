@@ -55,7 +55,7 @@ pub(super) fn lower<'ctx, 'hir>(
 
         HirExprKind::Call(c) => super::calls::lower_call(cg, &c.target, &c.args, &expr.ty),
 
-        HirExprKind::Assign(a) => super::assignment::assign(cg, &a.target, &a.value),
+        HirExprKind::Assign(a) => super::assignment::assign(cg, &a.target, &a.value, &expr.ty),
         HirExprKind::Compound(c) => {
             super::assignment::compound(cg, c.op, &c.target, &c.value, &expr.ty)
         }
