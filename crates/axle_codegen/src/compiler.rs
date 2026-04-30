@@ -152,7 +152,9 @@ impl Compiler {
             return Ok(());
         }
         use inkwell::passes::PassBuilderOptions;
-        use inkwell::targets::{CodeModel, InitializationConfig, RelocMode, Target, TargetTriple};
+        use inkwell::targets::{
+            CodeModel, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,
+        };
 
         Target::initialize_all(&InitializationConfig::default());
 
@@ -160,11 +162,21 @@ impl Compiler {
         let target = Target::from_triple(&triple).map_err(|e| {
             codegen_err_vec(crate::error::msg::pass_manager_target_resolution_failed(e))
         })?;
+        // Audit `axle_simd_spec.md` Phase 0: use the host CPU + features
+        // when running the optimisation pipeline. Without this, LLVM's
+        // Loop / SLP vectorisers see vectorisation opportunities but
+        // can't pick AVX2 / AVX-512 instructions because the target
+        // machine declares "generic" capabilities. Reproducibility is
+        // already covered by the binary-emit path: `module_to_binary`
+        // honours `OptLevel` and falls back to `Generic` at -O0 (so
+        // -O0 stays cross-host bit-identical).
+        let cpu = TargetMachine::get_host_cpu_name().to_string();
+        let features = TargetMachine::get_host_cpu_features().to_string();
         let machine = target
             .create_target_machine(
                 &triple,
-                "generic",
-                "",
+                &cpu,
+                &features,
                 inkwell::OptimizationLevel::Default,
                 RelocMode::PIC,
                 CodeModel::Small,
