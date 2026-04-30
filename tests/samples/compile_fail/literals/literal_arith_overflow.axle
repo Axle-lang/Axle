@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0001
+// Const-folded `100 + 100` evaluates to 200, which overflows `i8`'s
+// inclusive range `[-128, 127]`. Sema rejects the assignment before
+// codegen silently truncates.
+fn main() : void {
+    let x : i8 = 100 + 100;
+    println(x);
+}

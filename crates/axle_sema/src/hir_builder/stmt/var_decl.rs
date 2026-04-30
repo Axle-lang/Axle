@@ -56,15 +56,8 @@ pub fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     // explicit `let x : T = init` must have `init.ty` assignable to T.
     if declared.is_some() {
         if let Some(init_expr) = &init {
-            if !ctx.is_assignable_in(&init_expr.ty, &ty, AssignContext::VariableInit) {
-                let declared_pretty = ctx.pretty_type(&ty);
-                let init_pretty = ctx.pretty_type(&init_expr.ty);
-                ctx.err(SemanticError::var_decl_type_mismatch(
-                    &declared_pretty,
-                    &init_pretty,
-                    init_expr.span,
-                ));
-            }
+            check_assignability(ctx, init_expr, &ty);
+            check_const_overflow(ctx, init_expr, &ty);
         }
     }
 
@@ -117,6 +110,38 @@ pub fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
         }),
         span,
     )
+}
+
+/// E0001 if `init.ty` is not assignable to the declared `slot_ty`.
+/// Pulled out so `check::variable_decl` stays a high-level driver
+/// and the type-mismatch path doesn't sit beside an unrelated check.
+fn check_assignability(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &HirType) {
+    if ctx.is_assignable_in(&init.ty, slot_ty, AssignContext::VariableInit) {
+        return;
+    }
+    let declared_pretty = ctx.pretty_type(slot_ty);
+    let init_pretty = ctx.pretty_type(&init.ty);
+    ctx.err(SemanticError::var_decl_type_mismatch(
+        &declared_pretty,
+        &init_pretty,
+        init.span,
+    ));
+}
+
+/// Detect `let x : iN = constant_expression` where the folded value
+/// overflows `iN`'s range. Single integer literals are already
+/// caught by `int_literal_with_target` at literal-lowering time;
+/// this check fires for arithmetic over literals — `100 + 100` on
+/// an `i8` slot, etc. — which the literal path never sees.
+fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &HirType) {
+    let Some(value) = super::super::int_eval::try_eval(init) else {
+        return;
+    };
+    if super::super::int_eval::limits::fits(value, slot_ty) {
+        return;
+    }
+    let pretty = ctx.pretty_type(slot_ty);
+    ctx.err(SemanticError::const_int_overflow(value, &pretty, init.span));
 }
 
 /// Reconcile a declared array type with its initializer's actual type.

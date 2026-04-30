@@ -283,6 +283,22 @@ impl SemanticError {
         Self::new(ErrorCode::E0001, "invalid assignment target", span)
     }
 
+    /// Constant-folded integer expression overflows the declared
+    /// slot type. Re-uses E0001 (type mismatch) since the user-
+    /// facing error is "this value doesn't fit there".
+    pub fn const_int_overflow(value: i64, ty_pretty: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            format!(
+                "Constant expression evaluates to {} which overflows type {}",
+                value, ty_pretty
+            ),
+            span,
+            "Widen the declared type, or split the expression so each \
+             intermediate value fits.",
+        )
+    }
+
     /// Create a division-by-zero error (E0019). Emitted when the
     /// right-hand side of `/` or `%` is a literal `0` / `0.0`,
     /// catching the SIGFPE before it reaches LLVM.

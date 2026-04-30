@@ -16,6 +16,7 @@ pub mod expr;
 pub mod flow;
 pub mod function;
 pub mod function_builder;
+pub mod int_eval;
 pub mod ownership;
 mod passes;
 pub mod program;
