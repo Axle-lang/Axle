@@ -1,8 +1,13 @@
 // EXPECTED_EXIT: 17
 // `new ClassName(args)` allocates and runs the constructor. The
 // caller reads back fields, calls a free function with the
-// instance, and confirms a second instance from the same class
-// keeps independent state.
+// instance, and confirms a second instance keeps independent state.
+// Each invariant is enforced with an explicit exit-on-failure.
+//
+// exit codes:
+//  101 — first instance: manhattan distance wrong
+//  102 — second instance: manhattan distance wrong
+//  103 — instances aliased / clobbered each other
 
 class Point {
     x: i32,
@@ -29,16 +34,14 @@ fn main() : i32 {
     let dp : i32 = manhattan(p);     // 5 + 12 = 17
     let dq : i32 = manhattan(q);     // 1 + 2  = 3
 
-    let independent : i32 = 0;
-    if (p.x == 5 && q.x == 1) { independent = 1; }
-
     println(dp);
     println(dq);
+    println(p.x);
+    println(q.x);
 
-    let ok : i32 = 0;
-    if (dp == 17) { ok = ok + dp; }     // 17
-    if (dq != 3 || independent == 0) {  // would corrupt the result
-        ok = -1;
-    }
-    return ok;
+    if (dp != 17)                    { exit(101); }
+    if (dq != 3)                     { exit(102); }
+    if (p.x != 5 || q.x != 1)        { exit(103); }
+
+    return 17;
 }

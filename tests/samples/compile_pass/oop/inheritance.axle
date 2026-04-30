@@ -2,8 +2,12 @@
 // Constructs a base class and a derived class side-by-side so the
 // `extends`-aware vtable + struct layout both run. Method dispatch
 // on a derived receiver still has open codegen limits (MethodId
-// range), so we observe state via field reads only — both
-// constructors must execute and both fields must round-trip.
+// range), so we observe state via field reads only.
+//
+// exit codes:
+//  101 — base constructor didn't write `legs`
+//  102 — derived constructor didn't write `barks`
+//  103 — sum doesn't add up (could indicate field aliasing)
 
 class Animal {
     legs: i32,
@@ -31,5 +35,9 @@ fn main() : i32 {
     println(d.barks);
     println(total);
 
-    return total;
+    if (a.legs != 4)   { exit(101); }
+    if (d.barks != 3)  { exit(102); }
+    if (total != 7)    { exit(103); }
+
+    return 7;
 }

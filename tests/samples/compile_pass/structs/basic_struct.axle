@@ -1,8 +1,15 @@
-// EXPECTED_EXIT: 23
+// EXPECTED_EXIT: 30
 // Struct literals are *value* types — field writes through a local
 // don't persist (codegen spills the receiver into a temp alloca),
-// matching the documented semantics. We exercise reads, derived
-// literals, and struct-as-argument paths instead.
+// matching the documented semantics. We exercise reads, struct-as-
+// argument, and derived literals; each independent check explodes
+// with a unique exit code on failure.
+//
+// exit codes:
+//  101 — direct field read
+//  102 — struct as function argument (dot product)
+//  103 — struct literal expression as argument
+//  104 — derived literal carries copied fields
 
 struct Point {
     x: i32,
@@ -25,23 +32,20 @@ fn main() : i32 {
     let p : Point = Point { x: 3, y: 4 };
     let q : Point = Point { x: 1, y: 2 };
 
-    let s : i32 = 0;
-
-    let plain_sum : i32 = p.x + p.y;             // 7
-    if (plain_sum == 7)  { s = s + 5; }
-
-    let dot_pq : i32 = dot(p, q);                 // 3*1 + 4*2 = 11
-    if (dot_pq == 11)   { s = s + 10; }
-
-    let pos : i32 = taxi(Point { x: 0 - 6, y: 8 });  // 6 + 8 = 14
-    if (pos == 14)      { s = s + 5; }
-
-    let r : Point = Point { x: p.x + 1, y: p.y - 1 };  // {4, 3}
-    if (r.x + r.y == 7) { s = s + 3; }
+    let plain_sum : i32 = p.x + p.y;                      // 7
+    let dot_pq    : i32 = dot(p, q);                       // 11
+    let pos       : i32 = taxi(Point { x: 0 - 6, y: 8 });  // 14
+    let r : Point = Point { x: p.x + 1, y: p.y - 1 };      // {4, 3}
 
     println(plain_sum);
     println(dot_pq);
     println(pos);
     println(r.x + r.y);
-    return s;                                     // 5+10+5+3 = 23
+
+    if (plain_sum != 7)        { exit(101); }
+    if (dot_pq != 11)          { exit(102); }
+    if (pos != 14)             { exit(103); }
+    if (r.x + r.y != 7)        { exit(104); }
+
+    return 30;
 }
