@@ -206,6 +206,7 @@ fn lower_return<'ctx, 'hir>(
         None => None,
     };
     cg.flush_pending_defers()?;
+    cg.emit_pending_cleanups()?;
     super::functions::emit_arena_reset_if_used(cg)?;
     match return_value {
         Some(v) => cg.builder.build_return(Some(&v))?,

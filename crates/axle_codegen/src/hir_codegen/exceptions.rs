@@ -56,6 +56,11 @@ pub(super) fn throw_stmt<'ctx, 'hir>(
             )));
         }
     };
+    // Release any held mutexes (and future cleanups) before either
+    // branching into a try-scope dispatch BB or aborting through
+    // the runtime — otherwise a `throw` inside `synchronized` would
+    // leak the lock.
+    cg.emit_pending_cleanups()?;
     let class_id = static_class_id(&value.ty);
     emit_throw(cg, ptr, class_id)
 }

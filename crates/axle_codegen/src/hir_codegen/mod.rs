@@ -193,6 +193,21 @@ pub(crate) struct EmitState<'ctx> {
     /// terminator, so the bump-pointer arena's chunks return to the
     /// freelist instead of leaking across calls.
     pub(crate) function_uses_arena: bool,
+    /// LLVM-side cleanup stack ran on `return` / `throw`. Each
+    /// `synchronized` block pushes a `MutexUnlock` cleanup; the
+    /// terminator paths walk the stack top-to-bottom and emit a
+    /// runtime call before the actual `ret` / `unreachable`.
+    /// Without this, an early-return inside a `synchronized` block
+    /// would leak the mutex (audit `axle_unfinished_audit.md` §1).
+    pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
+}
+
+/// LLVM-side cleanup action emitted before any function-exit
+/// terminator. Currently only mutex release; future variants might
+/// cover refcount drops or arena pin/unpin.
+#[derive(Clone, Copy)]
+pub(crate) enum Cleanup<'ctx> {
+    MutexUnlock(PointerValue<'ctx>),
 }
 
 /// Audit W5.1: per-`try {…}` scope state kept on `EmitState` while
@@ -335,6 +350,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             "try_catch_stack leaked across functions: {} scope(s) still pending",
             self.state.try_catch_stack.len(),
         );
+        debug_assert!(
+            self.state.cleanup_stack.is_empty(),
+            "cleanup_stack leaked across functions: {} frame(s) still pending",
+            self.state.cleanup_stack.len(),
+        );
         self.state = EmitState::default();
     }
 
@@ -349,18 +369,26 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         expr::lower(self, expr)
     }
 
+    /// Emit every pending [`Cleanup`] before a function-exit
+    /// terminator (`lower_return` / `throw_stmt`). Walks the stack
+    /// top-to-bottom; frames stay in place so the owning
+    /// `synchronized_stmt` can still pop on normal block exit (the
+    /// `current_block_is_terminated` guard there avoids double-emission).
+    pub(crate) fn emit_pending_cleanups(&mut self) -> Result<(), CodegenError> {
+        let frames: Vec<Vec<Cleanup<'ctx>>> =
+            self.state.cleanup_stack.iter().rev().cloned().collect();
+        for frame in frames {
+            for cleanup in frame.iter().rev() {
+                synchronized::emit_cleanup(self, *cleanup)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Emit any deferred statements registered in the current function
     /// frame in LIFO order, without popping the frame itself (`return`
     /// may be the first of several terminators in a body). Returns
     /// early on the first error so partial emission stays consistent.
-    ///
-    /// Drains from the back — each `pop()` yields the most-recently-
-    /// deferred statement, and anything the lowering adds during its
-    /// own emission lands in the same frame and is picked up on the
-    /// next iteration. Callers:
-    ///   - `return_stmt::lower` — before `build_return`.
-    ///   - `functions::emit_body` fallback — before the default
-    ///     terminator.
     pub(crate) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
         // ★ KEY FIX (P-32, AXLE_REARCHITECTURE.md §2.9 / F-32): if
         // `stmt::lower` returns Err, the popped stmt would be lost.
