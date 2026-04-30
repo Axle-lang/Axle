@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// Constructor arguments are type-checked the same way free function
+// calls are: passing a string where the ctor expects an i32 fails.
+class Box {
+    n : i32,
+    constructor(n : i32) {
+        this.n = n;
+    }
+}
+
+fn main() : void {
+    let b : Box = new Box("not an int");
+}

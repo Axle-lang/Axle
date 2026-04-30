@@ -67,7 +67,7 @@ pub fn class_def(ctx: &mut LowerCtx, id: TypeId, decl: &ClassDecl, span: Span) -
     ctx.naming.sigs.method_tables.insert(id, method_table);
     ctx.naming.sigs.class_type_ids.insert(id);
 
-    let (base, interfaces) = lower_class_inheritance(ctx, decl);
+    let (base, interfaces) = lower_class_inheritance(ctx, decl, span);
     HirTypeDef::Class {
         name: decl.name.clone(),
         is_abstract: decl.is_abstract,
@@ -154,17 +154,38 @@ fn lower_class_members(
 /// `TypeId`s via the `IdTable`. Unknown names silently drop —
 /// the duplicate diagnostic would have already fired during
 /// preregister; emitting again here would double-report.
-fn lower_class_inheritance(ctx: &LowerCtx, decl: &ClassDecl) -> (Option<TypeId>, Vec<TypeId>) {
+fn lower_class_inheritance(
+    ctx: &mut LowerCtx,
+    decl: &ClassDecl,
+    span: Span,
+) -> (Option<TypeId>, Vec<TypeId>) {
     let base = decl
         .base_class
         .as_ref()
-        .and_then(|t| as_named(t).and_then(|n| ctx.naming.ids.types_by_name.get(n).copied()));
+        .and_then(|t| resolve_inherited_type(ctx, t, span));
     let interfaces = decl
         .interfaces
         .iter()
-        .filter_map(|t| as_named(t).and_then(|n| ctx.naming.ids.types_by_name.get(n).copied()))
+        .filter_map(|t| resolve_inherited_type(ctx, t, span))
         .collect();
     (base, interfaces)
+}
+
+/// Resolve a base-class / interface reference to a registered
+/// `TypeId`. An unnamed (e.g. structural) type or an unknown name
+/// pushes E0014 and returns `None` so the caller can keep walking
+/// the rest of the inheritance list without poisoning the HIR.
+fn resolve_inherited_type(
+    ctx: &mut LowerCtx,
+    ty: &axle_ast::AxleType,
+    span: Span,
+) -> Option<TypeId> {
+    let name = as_named(ty)?;
+    if let Some(id) = ctx.naming.ids.types_by_name.get(name).copied() {
+        return Some(id);
+    }
+    ctx.err(SemanticError::undefined_type(name, span));
+    None
 }
 
 /// Body shared by Method / Constructor / Destructor registration
