@@ -236,7 +236,11 @@ pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
 /// — including the new `std/process` exports — has to flow
 /// through here.
 pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
-    let span = axle_diagnostics::Span::dummy();
+    let span = axle_diagnostics::Span::Source(axle_diagnostics::SourceSpan::new(
+        axle_diagnostics::SourceId::ANONYMOUS,
+        0,
+        0,
+    ));
     // Snapshot the names so we can iterate without holding a
     // borrow on `ctx.stdlib_meta`.
     //
