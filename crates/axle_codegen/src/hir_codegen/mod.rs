@@ -24,6 +24,7 @@ pub mod decl_types;
 pub mod exceptions;
 pub mod expr;
 pub mod functions;
+mod inline_hint;
 pub mod logic;
 pub mod loops;
 mod lowering;

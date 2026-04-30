@@ -8,6 +8,7 @@
 //!     dispatcher. Falls back to `emit_default_return` when the
 //!     body leaves the entry block unterminated.
 
+use super::inline_hint;
 use super::stmt;
 use super::EmitFnCtx;
 use super::ProgramCodegen;
@@ -29,6 +30,7 @@ pub(super) fn declare<'ctx, 'hir>(
         .type_mapper
         .function_type(&effective_return, &param_types)?;
     let llvm_fn = cg.module.add_function(&f.name, fn_ty, None);
+    inline_hint::apply_if_trivial(cg.context, llvm_fn, f);
     cg.functions.push(llvm_fn);
     Ok(())
 }
