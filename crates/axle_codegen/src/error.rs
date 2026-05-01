@@ -532,6 +532,18 @@ pub mod msg {
         )
     }
 
+    // ── `fill_heap_buffer` invariants — `aggregates::fill_heap_buffer`
+    //    uses these for the three internal-bug paths (no enclosing
+    //    function, detached BB, and the unsized-element case the
+    //    `memset` fast path can hit if a future type lands without a
+    //    statically-known size). Centralised here so a future rename
+    //    of either helper only edits one site.
+
+    pub const FILL_HEAP_BUFFER_NO_INSERT_BLOCK: &str = "fill_heap_buffer: no insert block";
+    pub const FILL_HEAP_BUFFER_DETACHED_BLOCK: &str = "fill_heap_buffer: detached block";
+    pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
+        "fill_heap_buffer: unsized element type for memset";
+
     /// Audit P5 maintenance M4: PassManager error messages live
     /// here so the diagnostic-site grep stays clean and the user
     /// sees a stable phrasing across LLVM versions.

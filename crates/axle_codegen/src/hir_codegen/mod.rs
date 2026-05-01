@@ -222,14 +222,35 @@ pub(crate) struct EmitState<'ctx> {
     /// when the same id is read more than once with no intervening
     /// store / call / branch. Source patterns like `si * si` or
     /// `arr[i] + arr[i + 1]` collapse to one load instead of two.
-    /// Invalidation is conservative (entry-on-store, full-clear on
-    /// call, full-clear on block change). At -O1+ mem2reg + GVN
-    /// produce the same shape; the cache makes -O0 IR mirror it.
+    /// Stores are folded back into the cache as a forward — a
+    /// `local = local + 1` collapses to `add + store` instead of
+    /// `add + store + load`. Invalidation is conservative (full
+    /// clear on call, on `&local`, on block change). At -O1+ mem2reg
+    /// + GVN produce the same shape; the cache makes -O0 IR mirror it.
     pub(crate) local_load_cache: HashMap<u32, inkwell::values::BasicValueEnum<'ctx>>,
-    /// `BasicBlock` the cache is valid for. When the builder moves
-    /// to a different block, the next load clears the cache before
-    /// reading.
+    /// Per-basic-block heap-pointer cache: when a `Local` / `Param`
+    /// of a heap-pointer type (`HeapOwned<T>`, `HeapShared<T>`,
+    /// `Borrow<T>`, `ArenaRef<T>`) is indexed multiple times in the
+    /// same block — e.g. `arr[i] = arr[j] + 1` or a tight `arr[idx]`
+    /// loop body — `heap_pointer_payload` would otherwise re-emit
+    /// `load ptr, ptr %slot` for every access. The cache collapses
+    /// those reloads to a single SSA pointer for the duration of
+    /// the block. Same lifecycle / invalidation rules as
+    /// `local_load_cache`; piggybacks on `load_cache_block`.
+    pub(crate) heap_ptr_cache: HashMap<HeapPtrSlot, PointerValue<'ctx>>,
+    /// `BasicBlock` the load + heap-ptr caches are valid for. When
+    /// the builder moves to a different block, the next access
+    /// clears both caches before reading.
     pub(crate) load_cache_block: Option<BasicBlock<'ctx>>,
+}
+
+/// Identifies the alloca slot a heap-pointer load reads from. Mirrors
+/// the `Local` / `Param` dispatch in `mem::receiver_base_ptr` so the
+/// cache key tracks the slot kind alongside its id.
+#[derive(Hash, Eq, PartialEq, Clone, Copy, Debug)]
+pub(crate) enum HeapPtrSlot {
+    Local(u32),
+    Param(u32),
 }
 
 /// LLVM-side cleanup action emitted before any function-exit
@@ -433,19 +454,50 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state.local_load_cache.insert(id, value);
     }
 
-    /// Drop the cache entry for `id` after a write — subsequent
-    /// reads must observe the new value. Called from `assign` /
-    /// `compound` / `inc_dec` when the lvalue resolves to
-    /// `HirLValue::Local(id)`.
-    pub(crate) fn invalidate_local_load(&mut self, id: u32) {
-        self.state.local_load_cache.remove(&id);
-    }
-
     /// Drop every cached load — used after function calls
     /// (callee may write through aliased pointers) and on `&local`
-    /// (defensively pessimistic).
+    /// (defensively pessimistic). Heap-pointer entries follow the
+    /// same fate: a callee that observed `&arr` could `realloc`
+    /// behind our back, so any cached buffer pointer is suspect.
     pub(crate) fn clear_local_load_cache(&mut self) {
         self.state.local_load_cache.clear();
+        self.state.heap_ptr_cache.clear();
+    }
+
+    /// Per-block cache lookup for the heap-buffer pointer behind
+    /// `slot`. Returns `None` when the cache is stale (block change)
+    /// — clearing both caches as a side effect so the next caller
+    /// starts fresh, mirroring [`Self::cached_local_load`].
+    pub(crate) fn cached_heap_ptr(&mut self, slot: HeapPtrSlot) -> Option<PointerValue<'ctx>> {
+        let current = self.builder.get_insert_block();
+        if self.state.load_cache_block != current {
+            self.state.local_load_cache.clear();
+            self.state.heap_ptr_cache.clear();
+            self.state.load_cache_block = current;
+            return None;
+        }
+        self.state.heap_ptr_cache.get(&slot).copied()
+    }
+
+    /// Record a freshly-emitted heap-pointer load so the next index
+    /// into the same `slot` in the same block reuses the SSA pointer
+    /// instead of re-loading from the alloca.
+    pub(crate) fn record_heap_ptr(&mut self, slot: HeapPtrSlot, value: PointerValue<'ctx>) {
+        let current = self.builder.get_insert_block();
+        if self.state.load_cache_block != current {
+            self.state.local_load_cache.clear();
+            self.state.heap_ptr_cache.clear();
+            self.state.load_cache_block = current;
+        }
+        self.state.heap_ptr_cache.insert(slot, value);
+    }
+
+    /// Drop the cached heap-buffer pointer for `slot` after a write
+    /// through the same alloca. A `local = otherArr` style assignment
+    /// invalidates any prior buffer pointer for that local; the next
+    /// `arr[i]` access must reload to observe the new buffer.
+    pub(crate) fn invalidate_heap_ptr(&mut self, slot: HeapPtrSlot) {
+        self.state.heap_ptr_cache.remove(&slot);
     }
 
     /// Emit every pending [`Cleanup`] before a function-exit

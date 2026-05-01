@@ -102,10 +102,19 @@ pub(super) fn array_repeat<'ctx, 'hir>(
 }
 
 /// Walk a freshly-malloc'd `count`-element heap buffer and store
-/// `value` into every slot via a tight LLVM-level fill loop. The loop
-/// counter takes its width from `count` so a 64-bit count drives a
-/// 64-bit induction variable and we don't truncate above 2^31 — the
-/// only bound on the array size becomes the system allocator.
+/// `value` into every slot. The fast path emits a single
+/// `llvm.memset.p0.i*` intrinsic when `value` is a byte-replicable
+/// constant — covers `i32[N] = i32[N]` (zeros), `boolean[N] = boolean[N]`
+/// (false bytes), `boolean[N](true)` (0x01 bytes), pointer arrays
+/// initialised to `null`, etc. LLVM's backend lowers `memset` to
+/// `rep stosb` / SIMD stores, which is orders of magnitude faster
+/// than an open-coded element loop at -O0 and what the
+/// `loop-idiom-recognize` pass would do at -O3 anyway.
+///
+/// The fallback path (non-replicable fill values, e.g.
+/// `i32[N](read_random())`) keeps the original loop emission. The
+/// loop counter takes its width from `count` so a 64-bit count
+/// drives a 64-bit induction variable.
 pub(super) fn fill_heap_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     buffer: inkwell::values::PointerValue<'ctx>,
@@ -113,18 +122,71 @@ pub(super) fn fill_heap_buffer<'ctx, 'hir>(
     count: inkwell::values::IntValue<'ctx>,
     value: &HirExpr,
 ) -> Result<(), CodegenError> {
+    let v_raw = cg.lower_expr(value)?;
+    let v = super::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
+
+    if let Some(byte) = byte_replicable_fill_byte(cg, v) {
+        return emit_memset_fill(cg, buffer, elem_ty, count, byte);
+    }
+    emit_loop_fill(cg, buffer, elem_ty, count, v)
+}
+
+/// Lower the fast path — a single `llvm.memset` intrinsic call that
+/// stamps `byte` across `count * sizeof(elem_ty)` bytes starting at
+/// `buffer`. Returns the same shape as the loop fallback: the
+/// builder is positioned at a fresh continuation block once the
+/// fill is done, so the caller can keep emitting downstream IR
+/// against `buffer`.
+fn emit_memset_fill<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    buffer: inkwell::values::PointerValue<'ctx>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    count: inkwell::values::IntValue<'ctx>,
+    byte: inkwell::values::IntValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let elem_size = elem_ty
+        .size_of()
+        .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_UNSIZED_ELEMENT))?;
+    // `elem_ty.size_of()` returns an `i64` constant. Bring `count`
+    // up to that width so `build_int_mul` doesn't trip on
+    // mismatched widths. `build_int_z_extend_or_bit_cast` is the
+    // no-op when the widths already match.
+    let count_i64 = cg.builder.build_int_z_extend_or_bit_cast(
+        count,
+        elem_size.get_type(),
+        labels::LL_ARR_FILL_COUNT_I64,
+    )?;
+    let total_bytes = cg
+        .builder
+        .build_int_mul(count_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
+    // `build_memset(dest, align, val, size)` lowers to
+    // `@llvm.memset.p0.iN(ptr, i8 val, iN size, i1 isvolatile)`.
+    // Alignment 1 is conservative; LLVM widens the access to the
+    // natural alignment when it can prove `buffer` was malloc'd.
+    cg.builder.build_memset(buffer, 1, byte, total_bytes)?;
+    Ok(())
+}
+
+/// Fallback: open-coded fill loop for values that aren't a single
+/// byte pattern (e.g. an `i32` literal whose top bytes differ from
+/// its low byte). Same shape as the original implementation.
+fn emit_loop_fill<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    buffer: inkwell::values::PointerValue<'ctx>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    count: inkwell::values::IntValue<'ctx>,
+    v: BasicValueEnum<'ctx>,
+) -> Result<(), CodegenError> {
     let counter_ty = count.get_type();
     let zero = counter_ty.const_int(0, false);
     let one = counter_ty.const_int(1, false);
-    let v_raw = cg.lower_expr(value)?;
-    let v = super::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
 
     let function = cg
         .builder
         .get_insert_block()
-        .ok_or_else(|| internal_err("fill_heap_buffer: no insert block"))?
+        .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_NO_INSERT_BLOCK))?
         .get_parent()
-        .ok_or_else(|| internal_err("fill_heap_buffer: detached block"))?;
+        .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_DETACHED_BLOCK))?;
     let cond_bb = cg
         .context
         .append_basic_block(function, labels::LL_ARR_FILL_COND);
@@ -163,6 +225,56 @@ pub(super) fn fill_heap_buffer<'ctx, 'hir>(
 
     cg.builder.position_at_end(exit_bb);
     Ok(())
+}
+
+/// If `value` is a constant integer / pointer whose bit pattern is
+/// the same byte repeated across its full width, return that byte
+/// as an `i8` constant ready for `build_memset`. Returns `None` for
+/// non-constants, floats, or constants whose bytes differ.
+///
+/// Exhaustive test cases: all-zeros (any width), all-ones (i8 0xFF,
+/// i32 0xFFFFFFFF, …), `i8 0x42`. Excluded: `i32 0x12345678`
+/// (bytes differ), float zero (we don't bit-cast through float
+/// representation here — `build_memset` requires an i8 argument
+/// and the fast path falls back to the loop, which is harmless).
+fn byte_replicable_fill_byte<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    value: BasicValueEnum<'ctx>,
+) -> Option<inkwell::values::IntValue<'ctx>> {
+    let int_val = match value {
+        BasicValueEnum::IntValue(iv) => iv,
+        BasicValueEnum::PointerValue(pv) if pv.is_null() => {
+            return Some(cg.context.i8_type().const_zero());
+        }
+        _ => return None,
+    };
+    if !int_val.is_const() {
+        return None;
+    }
+    let raw = int_val.get_zero_extended_constant()?;
+    let width = int_val.get_type().get_bit_width();
+    if width == 0 || width > 64 {
+        return None;
+    }
+    let lowest_byte = raw & 0xFF;
+    let bytes = (width / 8).max(1);
+    // Reconstruct the value from the lowest byte tiled `bytes`
+    // times — if that matches `raw` (masked to `width` bits), the
+    // bit pattern is byte-replicable.
+    let mut tiled: u64 = 0;
+    for i in 0..bytes {
+        tiled |= lowest_byte << (i * 8);
+    }
+    let mask: u64 = if width >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << width) - 1
+    };
+    if (raw & mask) == (tiled & mask) {
+        Some(cg.context.i8_type().const_int(lowest_byte, false))
+    } else {
+        None
+    }
 }
 
 /// `this` — loads the implicit receiver pointer.
@@ -380,5 +492,70 @@ mod tests {
         let ir = module.print_to_string().to_string();
         assert!(ir.contains("ret i32 0"), "Ok → index 0\n{}", ir);
         assert!(ir.contains("ret i32 1"), "Fail → index 1\n{}", ir);
+    }
+
+    /// `T[count]` with a byte-replicable fill (zero) lowers to a
+    /// single `llvm.memset`, not an open-coded element loop. Big
+    /// `boolean[N] = boolean[N]` style inits at -O0 used to pay
+    /// `N` element stores; the intrinsic stays one instruction
+    /// regardless of N.
+    #[test]
+    fn array_repeat_zero_init_uses_memset() {
+        let count = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(500),
+        );
+        let value = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Bool,
+            HirExprKind::BoolLiteral(false),
+        );
+        let repeat = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::HeapOwned(Box::new(HirType::Bool)),
+            HirExprKind::ArrayRepeat {
+                value: Box::new(value),
+                count: Box::new(count),
+            },
+        );
+        let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "mk".into(),
+            params: vec![],
+            return_type: HirType::HeapOwned(Box::new(HirType::Bool)),
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(repeat)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("llvm.memset"),
+            "byte-replicable fill must lower to llvm.memset — IR was:\n{}",
+            ir,
+        );
+        assert!(
+            !ir.contains("arr.fill.body"),
+            "memset path must skip the open-coded fill loop — IR was:\n{}",
+            ir,
+        );
     }
 }

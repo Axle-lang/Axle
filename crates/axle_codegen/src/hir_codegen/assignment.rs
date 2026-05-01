@@ -6,7 +6,7 @@
 //! matching the rvalue path in `mem::index`.
 
 use super::numeric::coerce_numeric;
-use super::ProgramCodegen;
+use super::{HeapPtrSlot, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{ArithOp, HirExpr, HirLValue, HirType, IncDecOp};
@@ -108,20 +108,58 @@ pub(super) fn assign<'ctx, 'hir>(
         v
     };
     cg.builder.build_store(ptr, stored)?;
-    invalidate_local_cache_for_target(cg, target);
+    refresh_local_cache_after_store(cg, target, v);
     Ok(v)
 }
 
-/// Drop any cached `Local(id)` SSA value when its alloca was just
-/// written to. Field / index / deref writes go through pointers
-/// the cache doesn't index, so they fall under the call /
-/// addr-of full-clear path elsewhere.
-fn invalidate_local_cache_for_target<'ctx, 'hir>(
+/// Refresh the per-block load cache after writing to `target`.
+///
+/// For `HirLValue::Local`, the value we just stored is exactly what
+/// a subsequent read of the same local in the same block must
+/// observe — record it directly so the next `load_local(id)` is a
+/// cache hit instead of an `alloca` reload. This is store-forwarding
+/// at the codegen level: at -O1+ mem2reg + GVN produce the same
+/// shape, but at -O0 the unoptimised IR pays a load+store+load on
+/// every `x = x + 1` style update. Dropping the second load matters
+/// most in tight inner loops (rolling hash, accumulators, induction
+/// counters that don't fit the for-of phi shape).
+///
+/// The heap-pointer cache for the same slot is **invalidated** in
+/// the same call: `arr = otherArr` rebinds the buffer pointer, so
+/// any cached `arr[i]` base pointer is stale. Caching the new
+/// pointer would also be sound — the stored value *is* the new
+/// buffer for pointer-typed locals — but it would mean threading
+/// the pointer-typed `BasicValueEnum` through a narrow channel for
+/// little gain in practice. Pessimistic invalidation keeps the
+/// rule simple.
+///
+/// Field / index / deref writes go through pointers the cache
+/// doesn't index, so they're a no-op here. Aliasing concerns
+/// (call clobbers, `&local`) keep the same conservative full-clear
+/// rules they had before — only the *single-local* invalidation is
+/// upgraded to a store-forward.
+fn refresh_local_cache_after_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
+    new_value: BasicValueEnum<'ctx>,
 ) {
-    if let HirLValue::Local(id) = target {
-        cg.invalidate_local_load(id.0);
+    match target {
+        HirLValue::Local(id) => {
+            // Local stores never go through the array-element widening
+            // (`is_array_element_target` returns false for `Local`), so
+            // `new_value` matches the alloca's HIR-typed shape and is
+            // safe to feed back into `load_local`.
+            cg.record_local_load(id.0, new_value);
+            cg.invalidate_heap_ptr(HeapPtrSlot::Local(id.0));
+        }
+        HirLValue::Param(id) => {
+            // `load_param` doesn't currently consult the load cache,
+            // but a heap-pointer-typed param assigned through a
+            // mutable param slot still must drop the cached buffer
+            // pointer.
+            cg.invalidate_heap_ptr(HeapPtrSlot::Param(id.0));
+        }
+        _ => {}
     }
 }
 
@@ -146,7 +184,7 @@ pub(super) fn compound<'ctx, 'hir>(
     let rhs = cg.lower_expr(value)?;
     let combined = apply_arith_op(cg, op, current, rhs, result_ty, labels::LL_CPD)?;
     cg.builder.build_store(ptr, combined)?;
-    invalidate_local_cache_for_target(cg, target);
+    refresh_local_cache_after_store(cg, target, combined);
     Ok(combined)
 }
 
@@ -170,7 +208,7 @@ pub(super) fn inc_dec<'ctx, 'hir>(
     };
     let new_val = apply_arith_op(cg, arith_op, current, one, result_ty, labels::LL_ID)?;
     cg.builder.build_store(ptr, new_val)?;
-    invalidate_local_cache_for_target(cg, target);
+    refresh_local_cache_after_store(cg, target, new_val);
     // Post-fix returns the old value, pre-fix the new one.
     Ok(match op {
         IncDecOp::PostInc | IncDecOp::PostDec => current,
@@ -530,5 +568,77 @@ mod tests {
         let ctx = Context::create();
         let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         m.verify().unwrap();
+    }
+
+    /// `x = 7; let y = x;` in straight-line code must reuse the
+    /// stored SSA value for `y` instead of emitting `store … x` +
+    /// `load x`. Regression guard for the store-forwarding cache —
+    /// at -O1+ mem2reg + GVN already produce this shape, but at -O0
+    /// the unoptimised IR was paying the round-trip on every
+    /// assignment-then-read pair.
+    #[test]
+    fn store_forward_skips_reload_in_same_block() {
+        // fn f() : i32 { let x : i32 = 0; x = 7; return x; }
+        let local = LocalId::new(0);
+        let stmts = vec![
+            HirStmt::new(
+                HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                    local,
+                    name: "x".into(),
+                    ty: HirType::I32,
+                    init: Some(int(0)),
+                    mutability: axle_common::Mutability::Mutable,
+                }),
+                Span::dummy(),
+            ),
+            HirStmt::new(
+                HirStmtKind::Expression(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::I32,
+                    HirExprKind::Assign(axle_hir::HirAssignExpr {
+                        target: HirLValue::Local(local),
+                        value: Box::new(int(7)),
+                    }),
+                )),
+                Span::dummy(),
+            ),
+            HirStmt::new(
+                HirStmtKind::Return(Some(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::I32,
+                    HirExprKind::Local(local),
+                ))),
+                Span::dummy(),
+            ),
+        ];
+        let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "f".into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body: HirBlock::new(stmts, Span::dummy()),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        m.verify().unwrap();
+        let ir = m.print_to_string().to_string();
+        // The init store still happens. After `x = 7`, the return
+        // path should reuse the stored 7 directly — `ret i32 7` —
+        // instead of going through a `load i32, ptr %x`.
+        assert!(
+            ir.contains("ret i32 7"),
+            "store-forwarding should let the return reuse the stored SSA — IR was:\n{}",
+            ir,
+        );
     }
 }

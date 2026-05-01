@@ -154,6 +154,12 @@ pub const LL_ARR_FILL_CUR: &str = "arr.fill.cur";
 pub const LL_ARR_FILL_CMP: &str = "arr.fill.cmp";
 pub const LL_ARR_FILL_GEP: &str = "arr.fill.gep";
 pub const LL_ARR_FILL_NEXT: &str = "arr.fill.next";
+// Memset fast path (`fill_heap_buffer` → `emit_memset_fill`): the
+// element count widened to `i64` and the resulting byte count fed
+// to `llvm.memset`. Distinct from `LL_ARR_FILL_*` so the two
+// emission paths produce non-clashing IR names.
+pub const LL_ARR_FILL_COUNT_I64: &str = "arr.fill.count.i64";
+pub const LL_ARR_FILL_BYTES: &str = "arr.fill.bytes";
 
 // ── Heap-pointer dereference (loaded payload of a `HeapOwned<T>` local) ──────
 pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";

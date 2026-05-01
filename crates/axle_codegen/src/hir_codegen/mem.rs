@@ -4,7 +4,7 @@
 //! [`super::allocation`] — this file only handles direct struct
 //! accesses and the `malloc<T>(count)` array helper.
 
-use super::ProgramCodegen;
+use super::{HeapPtrSlot, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirFieldInit, HirType, TypeId};
@@ -122,7 +122,7 @@ fn receiver_base_ptr<'ctx, 'hir>(
                 .get(&id.0)
                 .copied()
                 .ok_or_else(|| internal_err(msg::local_not_bound("index receiver", id.0)))?;
-            heap_pointer_payload(cg, &receiver.ty, slot)
+            cached_heap_pointer_payload(cg, &receiver.ty, slot, HeapPtrSlot::Local(id.0))
         }
         HirExprKind::Param(id) => {
             let slot = cg
@@ -131,7 +131,7 @@ fn receiver_base_ptr<'ctx, 'hir>(
                 .get(&id.0)
                 .copied()
                 .ok_or_else(|| internal_err(msg::param_not_bound("index receiver", id.0)))?;
-            heap_pointer_payload(cg, &receiver.ty, slot)
+            cached_heap_pointer_payload(cg, &receiver.ty, slot, HeapPtrSlot::Param(id.0))
         }
         _ => {
             let recv_val = cg.lower_expr(receiver)?;
@@ -148,33 +148,59 @@ fn receiver_base_ptr<'ctx, 'hir>(
     }
 }
 
-/// If `receiver_ty` is a heap-pointer wrapper (`HeapOwned<T>`,
-/// `HeapShared<T>`, `Borrow<T>`, `ArenaRef<T>`), the alloca at `slot`
-/// holds the pointer to the heap buffer; load it so callers GEP into
-/// the buffer rather than into the alloca itself. Other shapes
-/// (inline `Array`, scalars used as element-indexable) keep the
-/// alloca pointer unchanged.
-fn heap_pointer_payload<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+/// Resolve the heap-buffer pointer that the index path will GEP
+/// into, with a per-block cache for `Local` / `Param` receivers.
+///
+/// For heap-pointer wrappers (`HeapOwned<T>`, `HeapShared<T>`,
+/// `Borrow<T>`, `ArenaRef<T>`) the alloca at `slot` holds the
+/// pointer to the heap buffer, not the buffer itself — GEPing into
+/// the alloca directly would index into the stack-resident pointer
+/// slot. This function emits the `load ptr, ptr %slot` once per
+/// basic block (no aliased stores can reach the alloca without
+/// going through `addr_of` or a call, both of which trip
+/// [`ProgramCodegen::clear_local_load_cache`]), so subsequent reads
+/// of `arr[i]`, `arr[j]`, … reuse a single SSA pointer.
+///
+/// Inline arrays and scalar receivers short-circuit at the type
+/// check below: there's no load to elide, so they keep the alloca
+/// pointer unchanged and skip the cache machinery entirely.
+fn cached_heap_pointer_payload<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver_ty: &HirType,
     slot: PointerValue<'ctx>,
+    cache_key: HeapPtrSlot,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    if matches!(
-        receiver_ty,
+    if !is_heap_pointer_type(receiver_ty) {
+        // Inline arrays / scalars: no load to elide, no cache entry
+        // to maintain. Skip the cache machinery.
+        return Ok(slot);
+    }
+    if let Some(cached) = cg.cached_heap_ptr(cache_key) {
+        return Ok(cached);
+    }
+    let ptr_ty = cg.opaque_ptr_type();
+    let loaded = cg
+        .builder
+        .build_load(ptr_ty, slot, labels::LL_HEAP_PTR_LOAD)?
+        .into_pointer_value();
+    cg.record_heap_ptr(cache_key, loaded);
+    Ok(loaded)
+}
+
+/// `true` if reading the heap-buffer pointer behind a value of this
+/// type requires a `load ptr, ptr %slot` (the alloca holds the
+/// pointer, not the buffer). Lifted out of
+/// [`cached_heap_pointer_payload`] so the type test stays in one
+/// place — adding a future heap-pointer wrapper only edits this
+/// match arm.
+fn is_heap_pointer_type(ty: &HirType) -> bool {
+    matches!(
+        ty,
         HirType::HeapOwned(_)
             | HirType::HeapShared(_)
             | HirType::Borrow(_)
             | HirType::ArenaRef(_, _)
-    ) {
-        let ptr_ty = cg.opaque_ptr_type();
-        let loaded = cg
-            .builder
-            .build_load(ptr_ty, slot, labels::LL_HEAP_PTR_LOAD)?
-            .into_pointer_value();
-        Ok(loaded)
-    } else {
-        Ok(slot)
-    }
+    )
 }
 
 /// `obj?.field` — null-guarded field access. Lowering shape:
@@ -655,6 +681,104 @@ mod tests {
         assert!(
             ir.contains("getelementptr inbounds [4 x i32]"),
             "Array index must GEP through the [N x T] source type — IR was:\n{}",
+            ir,
+        );
+    }
+
+    /// Two indexes into the same heap-pointer-typed local in the
+    /// same block must share a single `heap.ptr.load` — the per-block
+    /// cache collapses the second reload. Regression guard: a naive
+    /// implementation re-emits `load ptr, ptr %slot` per access,
+    /// which is what we measure here.
+    #[test]
+    fn heap_ptr_load_is_cached_within_block() {
+        use axle_hir::{HirIndexExpr, LocalId};
+
+        // fn sum2() : i32 {
+        //     let arr : owned<i32> = malloc<i32>(2);
+        //     return arr[0] + arr[1];
+        // }
+        // `malloc<T>` returns `HeapOwned<T>` — heap-pointer wrapper,
+        // so each access goes through `heap_pointer_payload`.
+        let arr_ty = HirType::HeapOwned(Box::new(HirType::I32));
+        let arr_local = LocalId::new(0);
+        let alloc = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            arr_ty.clone(),
+            HirExprKind::MallocArray(axle_hir::HirMallocArray {
+                elem: HirType::I32,
+                count: Box::new(int(2)),
+            }),
+        );
+        let read = |i: i64| -> HirExpr {
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Index(HirIndexExpr {
+                    receiver: Box::new(HirExpr::new(
+                        HirNodeId::new(0),
+                        Span::dummy(),
+                        arr_ty.clone(),
+                        HirExprKind::Local(arr_local),
+                    )),
+                    idx: Box::new(int(i)),
+                }),
+            )
+        };
+        let sum = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::ArithBinary(axle_hir::HirArithBinary {
+                op: axle_hir::ArithOp::Add,
+                lhs: Box::new(read(0)),
+                rhs: Box::new(read(1)),
+            }),
+        );
+        let stmts = vec![
+            HirStmt::new(
+                HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                    local: arr_local,
+                    name: "arr".into(),
+                    ty: arr_ty.clone(),
+                    init: Some(alloc),
+                    mutability: axle_common::Mutability::Mutable,
+                }),
+                Span::dummy(),
+            ),
+            HirStmt::new(HirStmtKind::Return(Some(sum)), Span::dummy()),
+        ];
+        let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "sum2".into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body: HirBlock::new(stmts, Span::dummy()),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let ctx = Context::create();
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        module.verify().unwrap();
+        let ir = module.print_to_string().to_string();
+        // Count actual load *instructions*, not SSA-name references —
+        // `%heap.ptr.load = load …` (definition) vs `…, ptr %heap.ptr.load`
+        // (use site). The cache wins when there's at most one definition.
+        let load_defs = ir
+            .lines()
+            .filter(|l| l.contains("%heap.ptr.load") && l.contains("= load"))
+            .count();
+        assert!(
+            load_defs <= 1,
+            "two indexes into the same local in one block should collapse to a single heap.ptr.load definition (got {load_defs}) — IR was:\n{}",
             ir,
         );
     }
