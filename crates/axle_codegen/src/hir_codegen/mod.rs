@@ -420,19 +420,41 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         expr::lower(self, expr)
     }
 
+    /// Both per-block caches (`local_load_cache` + `heap_ptr_cache`)
+    /// share a single `load_cache_block` sentinel. Whenever any
+    /// cache lookup or insertion observes that the builder has moved
+    /// to a new basic block, **both** caches must be flushed in
+    /// lockstep — clearing only one and updating the sentinel would
+    /// leave stale entries in the other accessible from the next
+    /// query against the new block (correctness bug: an earlier
+    /// implementation cleared only `local_load_cache`, which let a
+    /// `heap.ptr.load` defined in `for.body` survive into a
+    /// dominator-disjoint `while.body`).
+    ///
+    /// Returns `true` if the block changed and a flush actually
+    /// happened — useful as a one-shot gate for "miss ⇒ return
+    /// `None`" lookup helpers below.
+    fn rotate_caches_for_current_block(&mut self) -> bool {
+        let current = self.builder.get_insert_block();
+        if self.state.load_cache_block != current {
+            self.state.local_load_cache.clear();
+            self.state.heap_ptr_cache.clear();
+            self.state.load_cache_block = current;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Look up a previously-cached `Local(id)` load for the current
     /// basic block. Returns `None` if no cache entry exists or the
     /// builder has moved to a different block since the cache was
-    /// populated. Block-change detection clears the whole cache as
-    /// a side effect so the next caller starts from a clean slate.
+    /// populated.
     pub(crate) fn cached_local_load(
         &mut self,
         id: u32,
     ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
-        let current = self.builder.get_insert_block();
-        if self.state.load_cache_block != current {
-            self.state.local_load_cache.clear();
-            self.state.load_cache_block = current;
+        if self.rotate_caches_for_current_block() {
             return None;
         }
         self.state.local_load_cache.get(&id).copied()
@@ -446,11 +468,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         id: u32,
         value: inkwell::values::BasicValueEnum<'ctx>,
     ) {
-        let current = self.builder.get_insert_block();
-        if self.state.load_cache_block != current {
-            self.state.local_load_cache.clear();
-            self.state.load_cache_block = current;
-        }
+        self.rotate_caches_for_current_block();
         self.state.local_load_cache.insert(id, value);
     }
 
@@ -466,14 +484,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Per-block cache lookup for the heap-buffer pointer behind
     /// `slot`. Returns `None` when the cache is stale (block change)
-    /// — clearing both caches as a side effect so the next caller
-    /// starts fresh, mirroring [`Self::cached_local_load`].
+    /// or the slot wasn't previously recorded.
     pub(crate) fn cached_heap_ptr(&mut self, slot: HeapPtrSlot) -> Option<PointerValue<'ctx>> {
-        let current = self.builder.get_insert_block();
-        if self.state.load_cache_block != current {
-            self.state.local_load_cache.clear();
-            self.state.heap_ptr_cache.clear();
-            self.state.load_cache_block = current;
+        if self.rotate_caches_for_current_block() {
             return None;
         }
         self.state.heap_ptr_cache.get(&slot).copied()
@@ -483,12 +496,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// into the same `slot` in the same block reuses the SSA pointer
     /// instead of re-loading from the alloca.
     pub(crate) fn record_heap_ptr(&mut self, slot: HeapPtrSlot, value: PointerValue<'ctx>) {
-        let current = self.builder.get_insert_block();
-        if self.state.load_cache_block != current {
-            self.state.local_load_cache.clear();
-            self.state.heap_ptr_cache.clear();
-            self.state.load_cache_block = current;
-        }
+        self.rotate_caches_for_current_block();
         self.state.heap_ptr_cache.insert(slot, value);
     }
 
