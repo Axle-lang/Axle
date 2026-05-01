@@ -1,0 +1,218 @@
+//! Unit tests for `AxleType` → `HirType` resolution.
+
+use super::*;
+
+fn ctx() -> LowerCtx {
+    LowerCtx::new()
+}
+
+fn sp() -> Span {
+    Span::dummy()
+}
+
+#[test]
+fn primitives_map_one_to_one() {
+    let mut c = ctx();
+    assert_eq!(resolve_type(&mut c, &AxleType::I8, sp()), HirType::I8);
+    assert_eq!(resolve_type(&mut c, &AxleType::I16, sp()), HirType::I16);
+    assert_eq!(resolve_type(&mut c, &AxleType::I32, sp()), HirType::I32);
+    assert_eq!(resolve_type(&mut c, &AxleType::I64, sp()), HirType::I64);
+    assert_eq!(resolve_type(&mut c, &AxleType::F32, sp()), HirType::F32);
+    assert_eq!(resolve_type(&mut c, &AxleType::F64, sp()), HirType::F64);
+    assert_eq!(
+        resolve_type(&mut c, &AxleType::Boolean, sp()),
+        HirType::Bool
+    );
+    assert_eq!(resolve_type(&mut c, &AxleType::Char, sp()), HirType::Char);
+    assert_eq!(
+        resolve_type(&mut c, &AxleType::String, sp()),
+        HirType::String
+    );
+    assert_eq!(resolve_type(&mut c, &AxleType::Void, sp()), HirType::Unit);
+    assert!(c.errors.is_empty());
+}
+
+#[test]
+fn pointer_becomes_heap_owned() {
+    let mut c = ctx();
+    let resolved = resolve_type(&mut c, &AxleType::Pointer(Box::new(AxleType::I32)), sp());
+    assert_eq!(resolved, HirType::HeapOwned(Box::new(HirType::I32)));
+}
+
+#[test]
+fn array_static_and_dynamic() {
+    let mut c = ctx();
+    let r = resolve_type(
+        &mut c,
+        &AxleType::Array {
+            element_type: Box::new(AxleType::I64),
+            size: Some(10),
+        },
+        sp(),
+    );
+    assert_eq!(
+        r,
+        HirType::Array {
+            elem: Box::new(HirType::I64),
+            size: ArraySize::Static(10),
+        }
+    );
+
+    let r = resolve_type(
+        &mut c,
+        &AxleType::Array {
+            element_type: Box::new(AxleType::Boolean),
+            size: None,
+        },
+        sp(),
+    );
+    assert_eq!(
+        r,
+        HirType::Array {
+            elem: Box::new(HirType::Bool),
+            size: ArraySize::Dynamic,
+        }
+    );
+}
+
+#[test]
+fn nullable_range_future_recurse() {
+    let mut c = ctx();
+    let n = resolve_type(&mut c, &AxleType::Nullable(Box::new(AxleType::Char)), sp());
+    assert_eq!(n, HirType::Nullable(Box::new(HirType::Char)));
+
+    let r = resolve_type(&mut c, &AxleType::Range(Box::new(AxleType::I32)), sp());
+    assert_eq!(r, HirType::Range(Box::new(HirType::I32)));
+
+    let f = resolve_type(&mut c, &AxleType::Future(Box::new(AxleType::Boolean)), sp());
+    assert_eq!(f, HirType::Future(Box::new(HirType::Bool)));
+}
+
+#[test]
+fn tuple_recurses_elementwise() {
+    let mut c = ctx();
+    let t = resolve_type(
+        &mut c,
+        &AxleType::Tuple(vec![AxleType::I32, AxleType::String, AxleType::Boolean]),
+        sp(),
+    );
+    assert_eq!(
+        t,
+        HirType::Tuple(vec![HirType::I32, HirType::String, HirType::Bool])
+    );
+}
+
+#[test]
+fn function_signature_preserves_flags() {
+    let mut c = ctx();
+    let f = resolve_type(
+        &mut c,
+        &AxleType::Function {
+            params: vec![AxleType::I32, AxleType::String],
+            return_type: Box::new(AxleType::Boolean),
+            is_async: true,
+            is_variadic: false,
+        },
+        sp(),
+    );
+    match f {
+        HirType::Function(sig) => {
+            assert_eq!(sig.params, vec![HirType::I32, HirType::String]);
+            assert_eq!(*sig.return_type, HirType::Bool);
+            assert!(sig.is_async);
+            assert!(!sig.is_variadic);
+        }
+        other => panic!("expected Function, got {:?}", other),
+    }
+}
+
+#[test]
+fn named_unknown_emits_e0014_and_returns_error() {
+    // Unknown named types in user code must resolve to
+    // `HirType::Error` so assignability's Unit-absorbs-anything
+    // rule cannot mask secondary diagnostics.
+    let mut c = ctx();
+    let r = resolve_type(
+        &mut c,
+        &AxleType::Named {
+            name: "Point".into(),
+            generic_args: vec![],
+        },
+        sp(),
+    );
+    assert_eq!(r, HirType::Error, "unknown type must resolve to Error");
+    assert!(
+        !c.errors.is_empty(),
+        "E0014 must have been emitted for unknown type"
+    );
+}
+
+#[test]
+fn named_known_resolves_from_table() {
+    let mut c = ctx();
+    c.naming
+        .ids
+        .types_by_name
+        .insert("Point".into(), TypeId::new(7));
+    let r = resolve_type(
+        &mut c,
+        &AxleType::Named {
+            name: "Point".into(),
+            generic_args: vec![],
+        },
+        sp(),
+    );
+    assert_eq!(r, HirType::User(TypeId::new(7)));
+}
+
+#[test]
+fn named_class_resolves_to_heap_owned() {
+    // Classes are reference types — `Counter` → `HeapOwned(User(id))`.
+    let mut c = ctx();
+    let id = TypeId::new(3);
+    c.naming.ids.insert_type("Counter".into(), id);
+    c.naming.sigs.class_type_ids.insert(id);
+    let r = resolve_type(
+        &mut c,
+        &AxleType::Named {
+            name: "Counter".into(),
+            generic_args: vec![],
+        },
+        sp(),
+    );
+    assert_eq!(r, HirType::HeapOwned(Box::new(HirType::User(id))));
+}
+
+#[test]
+fn named_struct_stays_user_type() {
+    // Structs are value types — `Point` → `User(id)` (no HeapOwned wrapper).
+    let mut c = ctx();
+    let id = TypeId::new(4);
+    c.naming.ids.insert_type("Point".into(), id);
+    // NOT inserted into class_type_ids → treated as a value type.
+    let r = resolve_type(
+        &mut c,
+        &AxleType::Named {
+            name: "Point".into(),
+            generic_args: vec![],
+        },
+        sp(),
+    );
+    assert_eq!(r, HirType::User(id));
+}
+
+#[test]
+fn inferred_raises_error_and_returns_error_ty() {
+    let mut c = ctx();
+    let r = resolve_type(&mut c, &AxleType::Inferred, sp());
+    assert_eq!(r, HirType::Error);
+    assert_eq!(c.errors.len(), 1);
+}
+
+#[test]
+fn error_type_passes_through_silently() {
+    let mut c = ctx();
+    let r = resolve_type(&mut c, &AxleType::Error, sp());
+    assert_eq!(r, HirType::Error);
+    assert!(c.errors.is_empty());
+}

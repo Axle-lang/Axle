@@ -1,0 +1,285 @@
+//! Unit tests for the expression dispatcher.
+//!
+//! Each test exercises one `HirExprKind` outcome of
+//! `convert_expression` — matching, peeling, error recovery.
+
+use super::*;
+use axle_ast::{Expression, NodeId};
+use axle_hir::{
+    HirArithBinary, HirBitBinary, HirCmpBinary, HirExprKind, HirLogicBinary, HirRangeBinary,
+};
+
+fn sp() -> Span {
+    Span::new(0, 1)
+}
+
+fn int_ast(v: i64) -> Expression {
+    Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
+}
+
+fn bool_ast(b: bool) -> Expression {
+    Expression::new(ExpressionKind::BoolLiteral(b), sp(), NodeId::new(0))
+}
+
+#[test]
+fn add_two_ints_produces_arith_binary() {
+    let mut ctx = LowerCtx::new();
+    let e = Expression::new(
+        ExpressionKind::Binary {
+            left: Box::new(int_ast(1)),
+            op: AstBinaryOp::Add,
+            right: Box::new(int_ast(2)),
+        },
+        sp(),
+        NodeId::new(0),
+    );
+    let hir = convert_expression(&mut ctx, &e);
+    assert_eq!(hir.ty, HirType::I32);
+    assert!(matches!(
+        hir.kind,
+        HirExprKind::ArithBinary(HirArithBinary {
+            op: ArithOp::Add,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn less_than_produces_cmp_binary_of_bool() {
+    let mut ctx = LowerCtx::new();
+    let e = Expression::new(
+        ExpressionKind::Binary {
+            left: Box::new(int_ast(1)),
+            op: AstBinaryOp::Less,
+            right: Box::new(int_ast(2)),
+        },
+        sp(),
+        NodeId::new(0),
+    );
+    let hir = convert_expression(&mut ctx, &e);
+    assert_eq!(hir.ty, HirType::Bool);
+    assert!(matches!(
+        hir.kind,
+        HirExprKind::CmpBinary(HirCmpBinary {
+            op: CmpOp::Less,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn and_produces_logic_binary() {
+    let mut ctx = LowerCtx::new();
+    let e = Expression::new(
+        ExpressionKind::Binary {
+            left: Box::new(bool_ast(true)),
+            op: AstBinaryOp::And,
+            right: Box::new(bool_ast(false)),
+        },
+        sp(),
+        NodeId::new(0),
+    );
+    let hir = convert_expression(&mut ctx, &e);
+    assert_eq!(hir.ty, HirType::Bool);
+    assert!(matches!(
+        hir.kind,
+        HirExprKind::LogicBinary(HirLogicBinary {
+            op: LogicOp::And,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn bit_or_produces_bit_binary() {
+    let mut ctx = LowerCtx::new();
+    let e = Expression::new(
+        ExpressionKind::Binary {
+            left: Box::new(int_ast(0xff)),
+            op: AstBinaryOp::BitOr,
+            right: Box::new(int_ast(0x0f)),
+        },
+        sp(),
+        NodeId::new(0),
+    );
+    let hir = convert_expression(&mut ctx, &e);
+    assert_eq!(hir.ty, HirType::I32);
+    assert!(matches!(
+        hir.kind,
+        HirExprKind::BitBinary(HirBitBinary { op: BitOp::Or, .. })
+    ));
+}
+
+#[test]
+fn exclusive_range_produces_range_binary() {
+    let mut ctx = LowerCtx::new();
+    let e = Expression::new(
+        ExpressionKind::Binary {
+            left: Box::new(int_ast(0)),
+            op: AstBinaryOp::Range,
+            right: Box::new(int_ast(10)),
+        },
+        sp(),
+        NodeId::new(0),
+    );
+    let hir = convert_expression(&mut ctx, &e);
+    assert_eq!(hir.ty, HirType::Range(Box::new(HirType::I32)));
+    assert!(matches!(
+        hir.kind,
+        HirExprKind::RangeBinary(HirRangeBinary {
+            inclusive: false,
+            ..
+        })
+    ));
+}
+
+fn str_ast(s: &str) -> Expression {
+    Expression::new(
+        ExpressionKind::StringLiteral(s.to_string()),
+        sp(),
+        NodeId::new(0),
+    )
+}
+
+#[test]
+fn add_two_strings_produces_string_concat() {
+    let mut ctx = LowerCtx::new();
+    let e = Expression::new(
+        ExpressionKind::Binary {
+            left: Box::new(str_ast("a")),
+            op: AstBinaryOp::Add,
+            right: Box::new(str_ast("b")),
+        },
+        sp(),
+        NodeId::new(0),
+    );
+    let hir = convert_expression(&mut ctx, &e);
+    assert_eq!(hir.ty, HirType::String);
+    let HirExprKind::StringConcat { parts } = hir.kind else {
+        panic!("expected StringConcat");
+    };
+    assert_eq!(parts.len(), 2);
+}
+
+#[test]
+fn add_string_and_int_still_string_concat() {
+    let mut ctx = LowerCtx::new();
+    let e = Expression::new(
+        ExpressionKind::Binary {
+            left: Box::new(str_ast("x")),
+            op: AstBinaryOp::Add,
+            right: Box::new(int_ast(1)),
+        },
+        sp(),
+        NodeId::new(0),
+    );
+    let hir = convert_expression(&mut ctx, &e);
+    assert_eq!(hir.ty, HirType::String);
+    assert!(matches!(hir.kind, HirExprKind::StringConcat { .. }));
+}
+
+#[test]
+fn add_two_ints_is_not_string_concat() {
+    let mut ctx = LowerCtx::new();
+    let e = Expression::new(
+        ExpressionKind::Binary {
+            left: Box::new(int_ast(1)),
+            op: AstBinaryOp::Add,
+            right: Box::new(int_ast(2)),
+        },
+        sp(),
+        NodeId::new(0),
+    );
+    let hir = convert_expression(&mut ctx, &e);
+    assert!(matches!(hir.kind, HirExprKind::ArithBinary { .. }));
+}
+
+#[test]
+fn identifier_hits_scope_as_local() {
+    use super::super::scope::{Symbol, SymbolKind};
+    use axle_hir::LocalId;
+    let mut ctx = LowerCtx::new();
+    ctx.scope.declare(
+        "x".into(),
+        Symbol {
+            kind: SymbolKind::Local(LocalId::new(2)),
+            ty: HirType::I32,
+            mutability: axle_ast::Mutability::Mutable,
+        },
+    );
+    let e = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
+    let hir = convert_expression(&mut ctx, &e);
+    assert_eq!(hir.ty, HirType::I32);
+    assert!(matches!(hir.kind, HirExprKind::Local(id) if id.0 == 2));
+}
+
+#[test]
+fn identifier_miss_emits_error_and_placeholder() {
+    let mut ctx = LowerCtx::new();
+    let e = Expression::new(
+        ExpressionKind::Identifier("ghost".into()),
+        sp(),
+        NodeId::new(0),
+    );
+    let hir = convert_expression(&mut ctx, &e);
+    assert!(matches!(hir.kind, HirExprKind::Error));
+    assert_eq!(ctx.take_errors().len(), 1);
+}
+
+#[test]
+fn this_routes_to_this_variant() {
+    let mut ctx = LowerCtx::new();
+    let e = Expression::new(ExpressionKind::This, sp(), NodeId::new(0));
+    let hir = convert_expression(&mut ctx, &e);
+    assert!(matches!(hir.kind, HirExprKind::This));
+}
+
+#[test]
+fn scoped_path_routes_to_scoped_path_variant() {
+    let mut ctx = LowerCtx::new();
+    // The namespace must be registered, else `scoped_path::check`
+    // returns `HirExpr::Error` rather than a sentinel id.
+    ctx.naming
+        .ids
+        .types_by_name
+        .insert("Color".into(), axle_hir::TypeId::new(0));
+    let ns = Expression::new(
+        ExpressionKind::Identifier("Color".into()),
+        sp(),
+        NodeId::new(0),
+    );
+    let e = Expression::new(
+        ExpressionKind::ScopedPath {
+            namespace: Box::new(ns),
+            name: "Red".into(),
+        },
+        sp(),
+        NodeId::new(0),
+    );
+    let hir = convert_expression(&mut ctx, &e);
+    let HirExprKind::ScopedPath { name, .. } = hir.kind else {
+        panic!("expected ScopedPath");
+    };
+    assert_eq!(name, "Red");
+}
+
+#[test]
+fn interpolation_lowers_to_string_concat() {
+    use axle_ast::expression::StringPart;
+    let mut ctx = LowerCtx::new();
+    let parts = vec![
+        StringPart::Literal("hello ".to_string()),
+        StringPart::Expression(Box::new(int_ast(42))),
+    ];
+    let e = Expression::new(
+        ExpressionKind::StringInterpolation(parts),
+        sp(),
+        NodeId::new(0),
+    );
+    let hir = convert_expression(&mut ctx, &e);
+    assert_eq!(hir.ty, HirType::String);
+    let HirExprKind::StringConcat { parts } = hir.kind else {
+        panic!("expected StringConcat");
+    };
+    assert_eq!(parts.len(), 2);
+}
