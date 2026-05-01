@@ -134,17 +134,31 @@ pub(super) fn register_import_binding(
             .modules
             .iter()
             .any(|m| m.hir.functions.iter().any(|f| f.name == orig));
-    if !is_stdlib_synth
-        && (ids.functions_by_name.contains_key(alias) || ids.types_by_name.contains_key(alias))
-    {
-        errors.push(SemanticError::duplicate_declaration(alias, span));
-        return;
-    }
-    if let Some(existing) = ids.imports_by_name.get(alias) {
-        if existing != orig {
-            errors.push(SemanticError::duplicate_declaration(alias, span));
+    // Imports compete in the same namespace as functions, types,
+    // globals, and existing imports. Pre-fix this check only looked
+    // at functions + types — `let foo = 0; use std::io::foo;` would
+    // silently shadow the global. `is_name_taken` consolidates the
+    // collision rule across all four maps (audit S-10 / D-02).
+    if !is_stdlib_synth {
+        match ids.is_name_taken(alias) {
+            // An existing import to the same original is the
+            // idempotent path (e.g. `use std::io::println` listed
+            // twice in two different `use` lists). Anything else is
+            // a real conflict.
+            Some(super::tables::ConflictKind::Import) => {
+                if let Some(existing) = ids.imports_by_name.get(alias) {
+                    if existing != orig {
+                        errors.push(SemanticError::duplicate_declaration(alias, span));
+                    }
+                    return;
+                }
+            }
+            Some(_) => {
+                errors.push(SemanticError::duplicate_declaration(alias, span));
+                return;
+            }
+            None => {}
         }
-        return;
     }
     ids.imports_by_name
         .insert(alias.to_string(), orig.to_string());

@@ -136,6 +136,47 @@ impl IdTable {
         self.assert_unfrozen(&format!("insert_global({:?})", name));
         self.globals_by_name.insert(name, (id, ty));
     }
+
+    /// Look up `name` across **every** top-level identifier map and
+    /// return the kind of pre-existing binding, if any.
+    ///
+    /// Audit S-10 / D-02: the four maps —
+    /// `functions_by_name`, `types_by_name`, `globals_by_name`,
+    /// `imports_by_name` — share a single namespace at the source
+    /// level (`fn foo` and `let foo = …` and `use std::io::foo`
+    /// can't all coexist). `register_import_binding` used to check
+    /// only two of them, letting `let foo = 0; use std::io::foo;`
+    /// silently shadow the global. Funnel every collision check
+    /// through this helper so the rule is one call site, not four
+    /// repeated `contains_key` chains scattered across the
+    /// pre-pass.
+    pub fn is_name_taken(&self, name: &str) -> Option<ConflictKind> {
+        if self.functions_by_name.contains_key(name) {
+            Some(ConflictKind::Function)
+        } else if self.types_by_name.contains_key(name) {
+            Some(ConflictKind::Type)
+        } else if self.globals_by_name.contains_key(name) {
+            Some(ConflictKind::Global)
+        } else if self.imports_by_name.contains_key(name) {
+            Some(ConflictKind::Import)
+        } else {
+            None
+        }
+    }
+}
+
+/// Categorises an existing binding that conflicts with a new top-level
+/// declaration. Returned by [`IdTable::is_name_taken`] so the caller
+/// can decide whether to emit `E0003` (duplicate declaration) or
+/// `E0004` (use-alias clash) — today both surface as a single
+/// `SemanticError::duplicate_declaration`, but the categorisation
+/// gives the future diagnostic split a typed handle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictKind {
+    Function,
+    Type,
+    Global,
+    Import,
 }
 
 /// Phase-2 output: shape information for every type and function
