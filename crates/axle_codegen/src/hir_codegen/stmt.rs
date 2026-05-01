@@ -244,13 +244,24 @@ fn lower_if<'ctx, 'hir>(
     let function = cg.current_function()?;
     let cond = expr::lower(cg, condition)?.into_int_value();
 
+    // If the source has no `else` and no `else if` arm, the cond's
+    // false-edge can branch directly to the merge BB — there's no
+    // body to lower. Skip emitting an empty `if.else` BB whose only
+    // instruction would be an unconditional branch to merge. Saves
+    // ~3 lines of IR per such site (one per BB header + branch + at
+    // -O0 LLVM doesn't drop them).
+    let has_else_arm = else_block.is_some() || else_if.is_some();
     let then_bb = cg.context.append_basic_block(function, labels::LL_IF_THEN);
-    let else_bb = cg.context.append_basic_block(function, labels::LL_IF_ELSE);
+    let else_bb = if has_else_arm {
+        Some(cg.context.append_basic_block(function, labels::LL_IF_ELSE))
+    } else {
+        None
+    };
     let merge_bb = cg.context.append_basic_block(function, labels::LL_IF_MERGE);
 
     cg.mcg
         .builder
-        .build_conditional_branch(cond, then_bb, else_bb)?;
+        .build_conditional_branch(cond, then_bb, else_bb.unwrap_or(merge_bb))?;
 
     // then
     cg.mcg.builder.position_at_end(then_bb);
@@ -259,15 +270,17 @@ fn lower_if<'ctx, 'hir>(
         cg.mcg.builder.build_unconditional_branch(merge_bb)?;
     }
 
-    // else / else-if
-    cg.mcg.builder.position_at_end(else_bb);
-    if let Some(eb) = else_block {
-        lower_block(cg, eb)?;
-    } else if let Some(ei) = else_if {
-        lower(cg, ei)?;
-    }
-    if !cg.current_block_is_terminated() {
-        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+    // else / else-if (only when the source has one)
+    if let Some(else_bb) = else_bb {
+        cg.mcg.builder.position_at_end(else_bb);
+        if let Some(eb) = else_block {
+            lower_block(cg, eb)?;
+        } else if let Some(ei) = else_if {
+            lower(cg, ei)?;
+        }
+        if !cg.current_block_is_terminated() {
+            cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+        }
     }
 
     // merge — leave the builder positioned at it even if both
