@@ -39,18 +39,41 @@ pub(crate) struct ModuleCg<'ctx> {
     pub(crate) module: Module<'ctx>,
     pub(crate) builder: inkwell::builder::Builder<'ctx>,
     pub(crate) type_mapper: types::HirTypeMapper<'ctx>,
-    /// LLVM-side function table indexed by `FunctionId.0`. Written
-    /// once during pass 2 (`functions::declare`) and read during
-    /// pass 3 (`functions::emit_body`) — body emission must not
-    /// mutate it. Mutation is gated through [`Self::declare_function`]
-    /// which asserts [`Self::functions_frozen`] is false.
+    /// LLVM-side **user-function** table indexed by `FunctionId.0`.
+    /// Written once during pass 2 (`functions::declare`) and read
+    /// during pass 3 (`functions::emit_body`) — body emission must
+    /// not mutate it. Mutation is gated through
+    /// [`Self::declare_function`] which asserts
+    /// [`Self::functions_frozen`] is `false`.
+    ///
+    /// **Scope of the freeze invariant** — this Vec only tracks
+    /// HIR-level user functions reached through `FunctionId`.
+    /// Two categories of LLVM functions deliberately do **not**
+    /// participate:
+    ///
+    /// * Runtime externs declared lazily via
+    ///   [`Self::declare_runtime_fn`] (e.g. `axle_arena_alloc`,
+    ///   `axle_mutex_unlock`). They are looked up by symbol name
+    ///   inside the module, never by index, so adding them in
+    ///   pass 3 cannot shift any `FunctionId.0`.
+    /// * Spawn thunks created by
+    ///   [`super::super::concurrency::thunk::build_thunk`] —
+    ///   internal trampolines named `__axle_spawn_thunk_<n>` and
+    ///   captured directly as `FunctionValue`, never stored in
+    ///   this index.
+    ///
+    /// Both go through `module.add_function` directly without
+    /// touching this Vec. The freeze flag therefore protects the
+    /// *index stability* of `FunctionId`, not the absence of LLVM
+    /// `add_function` calls during pass 3 (which is by design).
     pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
-    /// Set to `true` between pass 2 and pass 3 by [`Self::freeze_functions`].
-    /// Mirrors the `IdTable::frozen` invariant in sema (audit DEEP §5.1):
-    /// a body-emit path that pushes a new function would otherwise
-    /// shift indices observed by callers already lowered, producing
-    /// silent IR corruption. Enforced at runtime in release builds —
-    /// the cost is one bool check per declared function.
+    /// Set to `true` between pass 2 and pass 3 by
+    /// [`Self::freeze_functions`]. Mirrors the `IdTable::frozen`
+    /// invariant in sema (audit DEEP §5.1): a pass-3 push to
+    /// [`Self::functions`] would shift `FunctionId.0` indices
+    /// observed by callers already lowered, producing silent IR
+    /// corruption. Enforced at runtime in release builds — cost
+    /// is one bool check per declared function.
     functions_frozen: bool,
     /// Lazily-allocated LLVM globals backing string literals,
     /// keyed by `StringId.0`. The literal bodies themselves live on
@@ -418,6 +441,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Idempotently declare a runtime function on the current module.
     /// Returns the existing `FunctionValue` if one is already bound
     /// to `symbol`, otherwise adds it with the provided type.
+    ///
+    /// **Bypasses [`ModuleCg::declare_function`] by design** —
+    /// runtime externs are addressed by symbol name (deduplicated
+    /// via `module.get_function(symbol)`), never by `FunctionId.0`,
+    /// so they don't go through and don't perturb the
+    /// `mcg.functions` index protected by `functions_frozen`. See
+    /// [`ModuleCg::functions`] for the freeze-scope contract.
     pub(crate) fn declare_runtime_fn(
         &mut self,
         symbol: &str,

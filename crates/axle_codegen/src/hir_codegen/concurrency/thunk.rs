@@ -3,6 +3,29 @@
 //! target (free function or `new Class(...)` ctor sequence), frees
 //! the struct, and widens the result to `i64` for the uniform
 //! handle ABI.
+//!
+//! **Why this bypasses `ModuleCg::declare_function`** — spawn thunks
+//! are addressed only by `FunctionValue`, never by a HIR
+//! `FunctionId`. They live in the LLVM module under a synthesised
+//! `__axle_spawn_thunk_<n>` symbol and are captured into the spawn
+//! call site at the moment they're built. Going through
+//! [`ModuleCg::declare_function`] would push them into
+//! `mcg.functions` and shift the `FunctionId.0` index that pass 3
+//! relies on. The freeze invariant on `mcg.functions` protects the
+//! HIR-level user index; thunks deliberately stay outside it.
+//!
+//! **Why `build_return` here is not routed through
+//! `emit_function_exit`** — `EmitState` (defer / cleanup / arena
+//! stacks) belongs to the *outer* function that contains the
+//! `spawn` expression, not to the thunk body. Routing the thunk's
+//! terminator through the canonical exit chain would emit the
+//! outer function's defers and synchronized cleanups inside the
+//! thunk, which runs on a separate thread with no relationship to
+//! that state. The thunk owns no defers, no try-scope, no arena —
+//! a bare `build_return` is the right shape, and the thunk's own
+//! cleanup (the `axle_raw_free` of the args struct emitted just
+//! before the return below) is hand-written here precisely because
+//! it can't piggy-back on the outer EmitState.
 
 use super::super::ProgramCodegen;
 use super::spawn::{SpawnArgsPlan, SpawnKind};
