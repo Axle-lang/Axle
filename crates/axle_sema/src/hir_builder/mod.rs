@@ -195,18 +195,10 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // Pure literal folding (`2 + 3` → `5`) before the
         // structural / flow walkers run. Keeps the `--emit=hir`
         // output readable at -O0 and gives the HirVisit walkers
-        // tighter trees to reason about. Audit
-        // `axle_unfinished_audit.md` §13.1.
+        // tighter trees to reason about. Folding never invents
+        // ownership edges (literal arithmetic only), so it's safe
+        // before sécurité. Audit `axle_unfinished_audit.md` §13.1.
         const_fold::fold_program(&mut ctx.program);
-        // Inline trivial helpers (`fn lcg(s) { s * c1 + c2 }` etc.)
-        // before downstream walkers run. `alwaysinline` only fires
-        // at -O1+ in LLVM, so without this pass every -O0 call site
-        // pays the function-call overhead. LSP / hover paths opt
-        // out via `AnalyzeOptions::with_inline_trivial(false)` so
-        // `Call` shapes survive for signature-help queries.
-        if ctx.inline_trivial {
-            inline_trivial::run(&mut ctx.program);
-        }
         // HIR-based escape analysis: rewrite non-escaping
         // HeapAlloc → StackAlloc so storage decisions live with the
         // HIR, not a separate AST walker.
@@ -226,6 +218,21 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // Reject standalone `a..b` — range only has a codegen
         // lowering as the iterable of a for-of / for-in.
         range_check::check(&ctx.program, &mut errors);
+        // Inline trivial helpers (`fn lcg(s) { s * c1 + c2 }` etc.)
+        // **after** every safety check has run. `alwaysinline` only
+        // fires at -O1+ in LLVM, so without this pass every -O0 call
+        // site pays the function-call overhead. Running BEFORE
+        // ownership / exception / flow checks risked false
+        // positives or negatives: an inlined body may surface
+        // consume / borrow patterns the original `Call` shape never
+        // exposed (S-08 / I-02 from
+        // `.claude/audit/failures/CONSOLIDATION_SEMA_CODEGEN.md`).
+        // LSP / hover paths opt out via
+        // `AnalyzeOptions::with_inline_trivial(false)` so `Call`
+        // shapes survive for signature-help queries.
+        if ctx.inline_trivial {
+            inline_trivial::run(&mut ctx.program);
+        }
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();
