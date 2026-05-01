@@ -4,7 +4,7 @@
 use super::promote_stack_allocations;
 use axle_diagnostics::Span;
 use axle_hir::{
-    FunctionId, HirAllocation, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
+    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
     HirStmt, HirStmtKind, HirType, TypeId,
 };
 

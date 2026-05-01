@@ -38,12 +38,13 @@ pub(super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
     let ty = resolve_type(ctx, &p.param_type, p.span);
     let id = ctx.alloc_param_id();
     // Duplicate parameter names in the same signature are rejected.
-    // Emits one diagnostic per collision; later references to the
-    // name resolve to the latest declaration so the rest of the
-    // body still type-checks. Uses E0003 (duplicate declaration)
-    // so param collisions share a code with other "same name twice"
-    // errors.
-    if ctx.scope.has_in_top_frame(&p.name) {
+    // Emits one diagnostic per collision; the first occurrence keeps
+    // the binding so references in the body resolve to a stable
+    // ParamId (see the `is_duplicate` skip on `scope.declare` below).
+    // Uses E0003 (duplicate declaration) so param collisions share a
+    // code with other "same name twice" errors.
+    let is_duplicate = ctx.scope.has_in_top_frame(&p.name);
+    if is_duplicate {
         ctx.err(crate::error::SemanticError::duplicate_parameter(
             &p.name, p.span,
         ));
@@ -57,14 +58,21 @@ pub(super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
     // still carries the calling convention; only the writeability of
     // the local copy is relaxed here.
     let mutability = axle_ast::Mutability::Mutable;
-    ctx.scope.declare(
-        p.name.clone(),
-        Symbol {
-            kind: SymbolKind::Param(id),
-            ty: ty.clone(),
-            mutability,
-        },
-    );
+    // Skip the declaration on duplicate so the first occurrence
+    // remains the canonical binding for the rest of the body —
+    // otherwise the second param would silently overwrite it and
+    // every reference to the name would resolve to a `ParamId` that
+    // disagrees with the codegen ABI slot of the first occurrence.
+    if !is_duplicate {
+        ctx.scope.declare(
+            p.name.clone(),
+            Symbol {
+                kind: SymbolKind::Param(id),
+                ty: ty.clone(),
+                mutability,
+            },
+        );
+    }
     HirParameter {
         id,
         name: p.name.clone(),
