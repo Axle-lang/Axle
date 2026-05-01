@@ -1,0 +1,149 @@
+//! Per-function ephemeral codegen state and the side-table types
+//! it carries.
+//!
+//! Vague 5 of the rearchitecture (`AXLE_REARCHITECTURE.md` §3.5 / F-03)
+//! extracted these fields out of [`super::program_codegen::ProgramCodegen`]
+//! (the god-object) so:
+//!
+//! 1. `emit_function` resets them through a single `Default::default()`
+//!    swap rather than reaching into half a dozen scattered fields.
+//! 2. The state shape is named, documented, and constructible in
+//!    isolation — useful for unit-testing helpers that depend on it.
+//! 3. P-35 ("`current_class` / `current_this` duplicated") is closed
+//!    by lifecycle: nothing per-function exists outside this struct.
+//!
+//! `EmitState` is held as a sub-field of `ProgramCodegen` (`cg.state`)
+//! so downstream call sites read `cg.state.locals` etc.
+
+use super::super::slot;
+use inkwell::basic_block::BasicBlock;
+use inkwell::values::PointerValue;
+use std::collections::HashMap;
+
+/// Break/continue targets for the currently-enclosing loop.
+#[derive(Clone, Copy)]
+pub(crate) struct LoopContext<'ctx> {
+    pub(crate) continue_block: BasicBlock<'ctx>,
+    pub(crate) break_block: BasicBlock<'ctx>,
+}
+
+/// LLVM-side cleanup action emitted before any function-exit
+/// terminator. Currently only mutex release; future variants might
+/// cover refcount drops or arena pin/unpin.
+#[derive(Clone, Copy)]
+pub(crate) enum Cleanup<'ctx> {
+    MutexUnlock(PointerValue<'ctx>),
+}
+
+/// Identifies the alloca slot a heap-pointer load reads from. Mirrors
+/// the `Local` / `Param` dispatch in `mem::receiver_base_ptr` so the
+/// cache key tracks the slot kind alongside its id.
+#[derive(Hash, Eq, PartialEq, Clone, Copy, Debug)]
+pub(crate) enum HeapPtrSlot {
+    Local(u32),
+    Param(u32),
+}
+
+/// Audit W5.1: per-`try {…}` scope state kept on `EmitState` while
+/// the try body is being lowered. The `throw` lowerer reads the
+/// stack to decide whether to short-circuit into a dispatch BB or
+/// fall back to the abort-via-runtime path. Cleared when the
+/// `try_catch_stmt` lowering pops its scope.
+///
+/// Implementation note: this is a compile-time matching scheme —
+/// each catch's expected class id is known statically, and each
+/// throw site knows the value's static class. Dispatch is a
+/// chained `i32` compare with no RTTI / runtime type-info globals.
+/// True LLVM `invoke` / `landingpad` dispatch would also catch
+/// throws from nested function calls; this MVP only catches
+/// **direct** throws inside the try body. Dynamic dispatch / class
+/// hierarchy matching is queued.
+#[derive(Clone, Copy)]
+pub(crate) struct TryScope<'ctx> {
+    /// `i8*` slot holding the thrown exception's pointer payload —
+    /// loaded by the catch handler to bind the catch variable.
+    pub(crate) value_slot: PointerValue<'ctx>,
+    /// `i32` slot holding the thrown exception's static
+    /// `TypeId.0` — read by the dispatch chain to pick a handler.
+    pub(crate) class_slot: PointerValue<'ctx>,
+    /// First BB of the dispatch chain. `throw` statements inside
+    /// the try body branch here after writing to the slots.
+    pub(crate) dispatch_bb: BasicBlock<'ctx>,
+}
+
+/// Per-function ephemeral codegen state.
+#[derive(Default)]
+pub(crate) struct EmitState<'ctx> {
+    /// `TypeId.0` of the class whose method/ctor/dtor body is being
+    /// lowered, or `None` for a free function. Set from
+    /// `f.kind.class()` at the start of `emit_body` (vague 5 / F-37).
+    pub(crate) current_class: Option<u32>,
+    /// `ParamId.0` of the implicit `self`, `None` outside methods.
+    /// Consumed by `aggregates::this_expr` — keeps lowering free of
+    /// the hardcoded `ParamId(0)` assumption.
+    pub(crate) current_this: Option<u32>,
+    /// `LocalId.0` → its storage slot.
+    ///
+    /// A single map per category (idem `params`) so the
+    /// `Direct` (immutable SSA) vs `Alloca` (mutable / address-taken)
+    /// distinction lives in the type system rather than across two
+    /// parallel HashMaps that readers had to cascade through.
+    /// Audit C-02 / I-03 / B-06.
+    pub(crate) locals: HashMap<u32, slot::LocalSlot<'ctx>>,
+    /// `ParamId.0` → its storage slot. See [`slot::ParamSlot`] for
+    /// the `Direct` vs `Alloca` rules; `param_analysis::mutated_param_ids`
+    /// is the source of truth for which kind a given param gets.
+    pub(crate) params: HashMap<u32, slot::ParamSlot<'ctx>>,
+    /// Stack of loop contexts for `break` / `continue` resolution.
+    pub(crate) loop_stack: Vec<LoopContext<'ctx>>,
+    /// LIFO stack of statements registered by `defer stmt;`. Each
+    /// `emit_body` pushes a fresh frame; `flush_pending_defers` pops
+    /// the top before each terminator.
+    pub(crate) defer_stack: Vec<Vec<axle_hir::HirStmt>>,
+    /// Audit W5.1: stack of `try { ... } catch { ... }` scopes the
+    /// builder is currently lowering inside. A `throw` statement
+    /// emitted while this stack is non-empty branches to the
+    /// innermost scope's dispatch BB instead of the unconditional
+    /// `__axle_throw` + `unreachable` (which still applies outside
+    /// any try-scope). See [`TryScope`] for the scope payload —
+    /// slot allocas + dispatch BB.
+    pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
+    /// Audit P5 Tâche F: set when the function being lowered
+    /// contains any `HirExprKind::ArenaAlloc`. `lower_return` and
+    /// `emit_default_return` honour this by emitting a single
+    /// `axle_arena_reset()` runtime call right before the
+    /// terminator, so the bump-pointer arena's chunks return to the
+    /// freelist instead of leaking across calls.
+    pub(crate) function_uses_arena: bool,
+    /// LLVM-side cleanup stack ran on `return` / `throw`. Each
+    /// `synchronized` block pushes a `MutexUnlock` cleanup; the
+    /// terminator paths walk the stack top-to-bottom and emit a
+    /// runtime call before the actual `ret` / `unreachable`.
+    /// Without this, an early-return inside a `synchronized` block
+    /// would leak the mutex (audit `axle_unfinished_audit.md` §1).
+    pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
+    /// Per-basic-block load cache: avoids re-emitting `load Local`
+    /// when the same id is read more than once with no intervening
+    /// store / call / branch. Source patterns like `si * si` or
+    /// `arr[i] + arr[i + 1]` collapse to one load instead of two.
+    /// Stores are folded back into the cache as a forward — a
+    /// `local = local + 1` collapses to `add + store` instead of
+    /// `add + store + load`. Invalidation is conservative (full
+    /// clear on call, on `&local`, on block change). At -O1+ mem2reg
+    /// + GVN produce the same shape; the cache makes -O0 IR mirror it.
+    pub(crate) local_load_cache: HashMap<u32, inkwell::values::BasicValueEnum<'ctx>>,
+    /// Per-basic-block heap-pointer cache: when a `Local` / `Param`
+    /// of a heap-pointer type (`HeapOwned<T>`, `HeapShared<T>`,
+    /// `Borrow<T>`, `ArenaRef<T>`) is indexed multiple times in the
+    /// same block — e.g. `arr[i] = arr[j] + 1` or a tight `arr[idx]`
+    /// loop body — `heap_pointer_payload` would otherwise re-emit
+    /// `load ptr, ptr %slot` for every access. The cache collapses
+    /// those reloads to a single SSA pointer for the duration of
+    /// the block. Same lifecycle / invalidation rules as
+    /// `local_load_cache`; piggybacks on `load_cache_block`.
+    pub(crate) heap_ptr_cache: HashMap<HeapPtrSlot, PointerValue<'ctx>>,
+    /// `BasicBlock` the load + heap-ptr caches are valid for. When
+    /// the builder moves to a different block, the next access
+    /// clears both caches before reading.
+    pub(crate) load_cache_block: Option<BasicBlock<'ctx>>,
+}

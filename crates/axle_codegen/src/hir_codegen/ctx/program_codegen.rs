@@ -1,0 +1,423 @@
+//! `ProgramCodegen` — the program-wide carrier struct.
+//!
+//! Program-wide fields (context, module, hir, indices, type_mapper,
+//! stdlib_meta, string_globals, functions table, thunk counter)
+//! live here. Per-function ephemeral fields live in
+//! [`super::emit_state::EmitState`].
+//!
+//! The full audit-target shape would split this into three
+//! sub-types (`ProgramCtx` for read-only program-wide data,
+//! `ModuleCtx` for the LLVM resources, `EmitState` for per-fn) so
+//! the borrow checker could enforce the lifetime separation. That
+//! finalisation is queued; this struct is the single carrier
+//! everything else routes through today.
+
+use super::super::{decl_types, functions, stmt, synchronized, types};
+use super::emit_state::{Cleanup, EmitState, HeapPtrSlot};
+use crate::error::{internal_err, msg, CodegenError};
+use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::HirProgram;
+use inkwell::context::Context;
+use inkwell::module::Module;
+use inkwell::targets::{InitializationConfig, Target, TargetMachine};
+use inkwell::values::{GlobalValue, PointerValue};
+use std::collections::HashMap;
+
+pub(crate) struct ProgramCodegen<'ctx, 'hir> {
+    pub(crate) context: &'ctx Context,
+    pub(crate) module: Module<'ctx>,
+    pub(crate) builder: inkwell::builder::Builder<'ctx>,
+    pub(crate) type_mapper: types::HirTypeMapper<'ctx>,
+    /// The `HirProgram` currently being lowered. Borrowed from the
+    /// caller so sub-emitters can query type / method / base-class
+    /// relationships directly instead of maintaining redundant
+    /// mirror maps.
+    pub(crate) hir: &'hir HirProgram,
+    pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
+    /// Pre-computed indices over `hir` — ctor map, base-class
+    /// chain, name ↔ TypeId reverse index, plus the full
+    /// `TypeId → &HirTypeDef` map for O(1) method resolution.
+    /// Populated in `compile`; immutable afterwards.
+    pub(crate) indices: axle_hir::TypeIndices<'hir>,
+    /// Lazily-allocated LLVM globals backing string literals,
+    /// keyed by `StringId.0`. The literal bodies themselves live on
+    /// `HirProgram::strings` and are read via `cg.hir.strings[id]`.
+    pub(crate) string_globals: HashMap<u32, GlobalValue<'ctx>>,
+    /// Stdlib metadata used by [`crate::abi_resolver::AbiResolver`] to
+    /// resolve internal roles to LLVM symbol names.
+    pub(crate) stdlib_meta: StdlibMetadata,
+    /// Monotonic counter for synthesising unique LLVM thunk names
+    /// (`__axle_spawn_thunk_<n>`). Bumped by `concurrency::spawn_expr`
+    /// every time it emits a thunk.
+    pub(crate) thunk_counter: u32,
+    /// Per-function ephemeral state. Reset by
+    /// [`Self::reset_per_function_state`] at the start of every
+    /// `emit_body`.
+    pub(crate) state: EmitState<'ctx>,
+}
+
+impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
+    pub(crate) fn new(
+        context: &'ctx Context,
+        module_name: &str,
+        stdlib_meta: StdlibMetadata,
+        hir: &'hir HirProgram,
+    ) -> Result<Self, CodegenError> {
+        // Initialize the native target so the module carries a valid
+        // triple for `binary::compile_module_to_object`. Propagate
+        // failures as internal codegen errors rather than panicking —
+        // LLVM built without the host backend (CI, minimal Docker
+        // images) would otherwise crash the whole process.
+        Target::initialize_native(&InitializationConfig::default())
+            .map_err(|e| internal_err(msg::llvm_native_target_init(e)))?;
+        let module = context.create_module(module_name);
+        module.set_triple(&TargetMachine::get_default_triple());
+        let builder = context.create_builder();
+        let mut type_mapper = types::HirTypeMapper::new(context);
+        type_mapper.set_stdlib_handle_classes(&hir.stdlib_handle_classes);
+        Ok(Self {
+            context,
+            module,
+            builder,
+            type_mapper,
+            hir,
+            functions: Vec::new(),
+            indices: axle_hir::TypeIndices::default(),
+            string_globals: HashMap::new(),
+            stdlib_meta,
+            thunk_counter: 0,
+            state: EmitState::default(),
+        })
+    }
+
+    pub(crate) fn into_module(self) -> Module<'ctx> {
+        self.module
+    }
+
+    /// Reset all per-function ("EmitState"-shape) fields to their
+    /// fresh-function defaults.
+    ///
+    /// Pure reset, no asserts. Called by `EmitFnCtx::new` (after
+    /// the asserts in `assert_per_function_state_clean` have
+    /// already run) and by `EmitFnCtx::drop` (where panicking
+    /// would abort during unwind). The leak detection lives in
+    /// `assert_per_function_state_clean`; this routine just
+    /// restores the default per-function shape.
+    pub(crate) fn reset_per_function_state(&mut self) {
+        self.state = EmitState::default();
+    }
+
+    /// Trip a `debug_assert!` if any per-function state leaked
+    /// across function boundaries — `loop_stack`, `defer_stack`,
+    /// `try_catch_stack`, `cleanup_stack` should all be empty
+    /// between bodies.
+    ///
+    /// **Never call this from a Drop impl.** A leaked stack panics
+    /// here, and panicking inside `Drop` aborts the process when
+    /// the caller is already unwinding — masking the original
+    /// error. Use it instead from non-unwinding sites:
+    /// `EmitFnCtx::new` (pre-check before reset) and the success
+    /// tail of `functions::emit_body`.
+    pub(crate) fn assert_per_function_state_clean(&self) {
+        debug_assert!(
+            self.state.loop_stack.is_empty(),
+            "loop_stack leaked across functions: {} frame(s) still pending",
+            self.state.loop_stack.len(),
+        );
+        debug_assert!(
+            self.state.defer_stack.is_empty(),
+            "defer_stack leaked across functions: {} frame(s) still pending",
+            self.state.defer_stack.len(),
+        );
+        debug_assert!(
+            self.state.try_catch_stack.is_empty(),
+            "try_catch_stack leaked across functions: {} scope(s) still pending",
+            self.state.try_catch_stack.len(),
+        );
+        debug_assert!(
+            self.state.cleanup_stack.is_empty(),
+            "cleanup_stack leaked across functions: {} frame(s) still pending",
+            self.state.cleanup_stack.len(),
+        );
+    }
+
+    /// Lower a [`HirExpr`] to its LLVM [`BasicValueEnum`].
+    ///
+    /// Thin method wrapper over [`crate::hir_codegen::expr::lower`]
+    /// so call sites read `cg.lower_expr(e)` instead of
+    /// `expr::lower(cg, e)`.
+    pub(crate) fn lower_expr(
+        &mut self,
+        expr: &axle_hir::HirExpr,
+    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+        super::super::expr::lower(self, expr)
+    }
+
+    /// Both per-block caches (`local_load_cache` + `heap_ptr_cache`)
+    /// share a single `load_cache_block` sentinel. Whenever any
+    /// cache lookup or insertion observes that the builder has moved
+    /// to a new basic block, **both** caches must be flushed in
+    /// lockstep — clearing only one and updating the sentinel would
+    /// leave stale entries in the other accessible from the next
+    /// query against the new block (correctness bug: an earlier
+    /// implementation cleared only `local_load_cache`, which let a
+    /// `heap.ptr.load` defined in `for.body` survive into a
+    /// dominator-disjoint `while.body`).
+    ///
+    /// Returns `true` if the block changed and a flush actually
+    /// happened — useful as a one-shot gate for "miss ⇒ return
+    /// `None`" lookup helpers below.
+    fn rotate_caches_for_current_block(&mut self) -> bool {
+        let current = self.builder.get_insert_block();
+        if self.state.load_cache_block != current {
+            self.state.local_load_cache.clear();
+            self.state.heap_ptr_cache.clear();
+            self.state.load_cache_block = current;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Look up a previously-cached `Local(id)` load for the current
+    /// basic block. Returns `None` if no cache entry exists or the
+    /// builder has moved to a different block since the cache was
+    /// populated.
+    pub(crate) fn cached_local_load(
+        &mut self,
+        id: u32,
+    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+        if self.rotate_caches_for_current_block() {
+            return None;
+        }
+        self.state.local_load_cache.get(&id).copied()
+    }
+
+    /// Record a freshly-emitted `Local(id)` load so the next read
+    /// in the same block can short-circuit. Mirrors
+    /// [`Self::cached_local_load`]'s block-change reset.
+    pub(crate) fn record_local_load(
+        &mut self,
+        id: u32,
+        value: inkwell::values::BasicValueEnum<'ctx>,
+    ) {
+        self.rotate_caches_for_current_block();
+        self.state.local_load_cache.insert(id, value);
+    }
+
+    /// Drop every cached load — used after function calls
+    /// (callee may write through aliased pointers) and on `&local`
+    /// (defensively pessimistic). Heap-pointer entries follow the
+    /// same fate: a callee that observed `&arr` could `realloc`
+    /// behind our back, so any cached buffer pointer is suspect.
+    pub(crate) fn clear_local_load_cache(&mut self) {
+        self.state.local_load_cache.clear();
+        self.state.heap_ptr_cache.clear();
+    }
+
+    /// Per-block cache lookup for the heap-buffer pointer behind
+    /// `slot`. Returns `None` when the cache is stale (block change)
+    /// or the slot wasn't previously recorded.
+    pub(crate) fn cached_heap_ptr(&mut self, slot: HeapPtrSlot) -> Option<PointerValue<'ctx>> {
+        if self.rotate_caches_for_current_block() {
+            return None;
+        }
+        self.state.heap_ptr_cache.get(&slot).copied()
+    }
+
+    /// Record a freshly-emitted heap-pointer load so the next index
+    /// into the same `slot` in the same block reuses the SSA pointer
+    /// instead of re-loading from the alloca.
+    pub(crate) fn record_heap_ptr(&mut self, slot: HeapPtrSlot, value: PointerValue<'ctx>) {
+        self.rotate_caches_for_current_block();
+        self.state.heap_ptr_cache.insert(slot, value);
+    }
+
+    /// Drop the cached heap-buffer pointer for `slot` after a write
+    /// through the same alloca. A `local = otherArr` style assignment
+    /// invalidates any prior buffer pointer for that local; the next
+    /// `arr[i]` access must reload to observe the new buffer.
+    pub(crate) fn invalidate_heap_ptr(&mut self, slot: HeapPtrSlot) {
+        self.state.heap_ptr_cache.remove(&slot);
+    }
+
+    /// Emit every pending [`Cleanup`] before a function-exit
+    /// terminator (`lower_return` / `throw_stmt`). Walks the stack
+    /// top-to-bottom; frames stay in place so the owning
+    /// `synchronized_stmt` can still pop on normal block exit (the
+    /// `current_block_is_terminated` guard there avoids double-emission).
+    pub(crate) fn emit_pending_cleanups(&mut self) -> Result<(), CodegenError> {
+        let frames: Vec<Vec<Cleanup<'ctx>>> =
+            self.state.cleanup_stack.iter().rev().cloned().collect();
+        for frame in frames {
+            for cleanup in frame.iter().rev() {
+                synchronized::emit_cleanup(self, *cleanup)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Emit any deferred statements registered in the current function
+    /// frame in LIFO order, without popping the frame itself (`return`
+    /// may be the first of several terminators in a body). Returns
+    /// early on the first error so partial emission stays consistent.
+    pub(crate) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
+        // ★ KEY FIX (P-32, AXLE_REARCHITECTURE.md §2.9 / F-32): if
+        // `stmt::lower` returns Err, the popped stmt would be lost.
+        // We restore it on the failure path so the defer stack stays
+        // coherent — a later retry can resume from the same point
+        // instead of silently dropping the deferred statement.
+        loop {
+            let Some(stmt) = self
+                .state
+                .defer_stack
+                .last_mut()
+                .and_then(|frame| frame.pop())
+            else {
+                return Ok(());
+            };
+            if let Err(e) = stmt::lower(self, &stmt) {
+                if let Some(frame) = self.state.defer_stack.last_mut() {
+                    frame.push(stmt);
+                }
+                return Err(e);
+            }
+        }
+    }
+
+    /// The default opaque LLVM pointer type (`ptr` in textual IR).
+    /// Centralises the `self.context.ptr_type(AddressSpace::default())`
+    /// chain so every site that just wants "a pointer" reads the same.
+    pub(crate) fn opaque_ptr_type(&self) -> inkwell::types::PointerType<'ctx> {
+        self.context.ptr_type(inkwell::AddressSpace::default())
+    }
+
+    /// The canonical placeholder value for `HirType::Unit`. Unit is
+    /// size-1 at the HIR level (to keep expression slots populated),
+    /// so any site that needs "a zero of Unit" uses an `i8 0`.
+    pub(crate) fn unit_placeholder(&self) -> inkwell::values::BasicValueEnum<'ctx> {
+        self.context.i8_type().const_zero().into()
+    }
+
+    /// LLVM `i1` constant for a bool literal.
+    pub(crate) fn const_bool(&self, b: bool) -> inkwell::values::IntValue<'ctx> {
+        self.context.bool_type().const_int(b as u64, false)
+    }
+
+    /// LLVM `i32 0` — the first GEP index on array / struct address
+    /// computations.
+    pub(crate) fn const_i32_zero(&self) -> inkwell::values::IntValue<'ctx> {
+        self.context.i32_type().const_zero()
+    }
+
+    /// Extract the basic value returned by a runtime / user call,
+    /// escalating to `CodegenError::Internal(msg)` when the callee
+    /// actually returned `void`.
+    pub(crate) fn call_basic_value(
+        &self,
+        site: inkwell::values::CallSiteValue<'ctx>,
+        msg: impl Into<String>,
+    ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
+        site.try_as_basic_value()
+            .left()
+            .ok_or_else(|| internal_err(msg))
+    }
+
+    /// Resolve a top-level `FunctionId` to its LLVM `FunctionValue`.
+    /// Single source of truth so call-sites can stop duplicating the
+    /// bounds-checked `self.functions.get(id.0 as usize).copied()`
+    /// pattern.
+    pub(crate) fn resolve_function(
+        &self,
+        id: axle_hir::FunctionId,
+    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+        self.functions
+            .get(id.0 as usize)
+            .copied()
+            .ok_or_else(|| internal_err(msg::function_not_registered(id)))
+    }
+
+    /// Resolve `(class TypeId, MethodId)` to its LLVM `FunctionValue`
+    /// by reading the class's method list via `TypeIndices.class_defs`
+    /// — O(1).
+    pub(crate) fn resolve_method(
+        &self,
+        class: axle_hir::TypeId,
+        method: axle_hir::MethodId,
+    ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
+        let def = self
+            .indices
+            .class_defs
+            .get(&class)
+            .copied()
+            .ok_or_else(|| internal_err(msg::class_type_not_found(class)))?;
+        let methods = match def {
+            axle_hir::HirTypeDef::Class { methods, .. } => methods,
+            _ => return Err(internal_err(msg::type_id_not_class(class))),
+        };
+        let fn_id = methods
+            .get(method.0 as usize)
+            .copied()
+            .ok_or_else(|| internal_err(msg::method_out_of_range(method, class)))?;
+        self.resolve_function(fn_id)
+    }
+
+    /// Idempotently declare a runtime function on the current module.
+    /// Returns the existing `FunctionValue` if one is already bound
+    /// to `symbol`, otherwise adds it with the provided type.
+    pub(crate) fn declare_runtime_fn(
+        &mut self,
+        symbol: &str,
+        fn_ty: inkwell::types::FunctionType<'ctx>,
+    ) -> inkwell::values::FunctionValue<'ctx> {
+        if let Some(f) = self.module.get_function(symbol) {
+            return f;
+        }
+        self.module.add_function(symbol, fn_ty, None)
+    }
+
+    /// Three-pass compilation:
+    /// 1. declare user types.
+    /// 2. declare every function signature.
+    /// 3. emit bodies.
+    pub(crate) fn compile(&mut self, hir: &'hir HirProgram) -> Result<(), Vec<CodegenError>> {
+        let mut errors = Vec::new();
+
+        // Pass 0 — declare LLVM struct types for every user type.
+        if let Err(e) = decl_types::declare_all(self, hir) {
+            errors.push(e);
+            return Err(errors);
+        }
+
+        for f in &hir.functions {
+            if let Err(e) = functions::declare(self, f) {
+                errors.push(e);
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+
+        // Populate the derived TypeIndices in one shot.
+        self.indices = axle_hir::TypeIndices::compute(hir);
+
+        for (i, f) in hir.functions.iter().enumerate() {
+            // `native fn` bodies are extern declarations — the
+            // real implementation ships as a Rust `#[axle_native]`
+            // symbol, matched at link time through the mangled
+            // name. Emitting a placeholder body here would either
+            // duplicate the symbol or shadow the FFI impl.
+            if f.is_native {
+                continue;
+            }
+            if let Err(e) = functions::emit_body(self, i, f) {
+                errors.push(e);
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+
+        Ok(())
+    }
+}
