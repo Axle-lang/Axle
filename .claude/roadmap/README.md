@@ -39,17 +39,30 @@ ledger.
 
 ### What is NOT yet done
 
-See [`remaining.md`](remaining.md) for the full breakdown. Top
-open items in priority order:
+See [`remaining.md`](remaining.md) for the full breakdown.
 
-1. **Real TryCatch** with LLVM landing pads — Priority 1, 1-2
-   weeks. `try_catch_basic.axle` compiles but `catch` clauses
-   are dropped at codegen time.
-2. **LSP Phase 5 salsa** — Priority 2, 1-2 weeks. Debounced
+**Recently shipped (Priority 1 polling MVP)**: function-call
+throws inside `try { … }` are now caught via post-call
+`axle_has_exception` polling (commits `ebe662e` + `2305c8b`).
+Verified end-to-end on Windows MSVC. LLVM-EH stricte (invoke /
+landingpad / resume + MSVC SEH funclets) remains a follow-up
+blocked on inkwell exposing the funclet primitives — see
+`remaining.md` "Priority 1".
+
+Top open items in priority order:
+
+1. **LSP Phase 5 salsa** — Priority 2, 1-2 weeks. Debounced
    full re-analysis is the current fallback.
-3. **stdlib `Range<T>`** — Priority 3, blocked on design
+2. **stdlib `Range<T>`** — Priority 3, blocked on design
    decision (inclusive flag? iterator trait?).
-4. **Async refactor** — Priority 4, blocked on TryCatch.
+3. **Async refactor** — Priority 4. TryCatch polling unblocks
+   panic propagation; remaining spawn / async-block items are
+   independent.
+4. **Polling follow-ups** — `readonly` attr on
+   `axle_has_exception`, per-fn may_throw analysis, spawn-thunk
+   coverage.
+5. **Real LLVM-EH** — re-open when inkwell exposes MSVC SEH
+   funclets.
 
 ---
 
@@ -104,9 +117,11 @@ open items in priority order:
   TypedProgram-style wrapper.
 - **Commit cadence.** One logical phase = one commit. Keep each
   testable on its own.
-- **`try_catch_basic.axle` compiles + runs end-to-end.** Any
-  rewrite of Priority 1 must preserve at least the happy-path
-  sample.
+- **`try_catch_basic.axle` + `try_catch_caught.axle` +
+  `try_catch_function_throw.axle` compile + run end-to-end.**
+  Any rewrite of the exception lowering must preserve all three:
+  no-throw, direct in-scope throw, and cross-call throw via
+  polling.
 - **Stdlib metadata is load-bearing.** `stdlib_metadata()` panics
   on bad deserialisation. The `prelude.toml` → `stdlib_meta.bin`
   path is authoritative for `analyze_with_stdlib`.

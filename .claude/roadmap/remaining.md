@@ -33,38 +33,78 @@ concrete sample that needs it.
 
 ---
 
-## Priority 1 — Real TryCatch with LLVM landing pads (H.6 full)
+## Priority 1 — TryCatch polling MVP **landed** ; LLVM-EH stricte = follow-up
 
-The current MVP (`hir_codegen::exceptions::try_catch_stmt`) drops
-catch clauses — a throw unconditionally aborts via
-`__axle_throw` + `unreachable`.
+### Polling MVP — landed (commits `ebe662e` + `2305c8b`)
 
-Why not `setjmp`/`longjmp`: see commits `eb2416d / ca2fa71 /
-4deeeeb`. Two walls:
+User-visible status: `throw` inside a function called from a
+`try { … }` body is now caught by the enclosing `catch`. Verified
+end-to-end on Windows MSVC via
+`tests/samples/compile_pass/control_flow/try_catch_function_throw.axle`
+(EXPECTED_EXIT: 7). Direct in-scope throws (`try_catch_caught.axle`)
+keep their compile-time dispatch fast-path.
+
+Mechanism:
+
+- `__axle_throw(ptr, class_id)` is non-terminal — stashes both
+  into thread-local slots and returns. Polling primitives
+  (`axle_has_exception`, `axle_take_exception`,
+  `axle_current_exception_class_id`, `axle_unhandled_exception`)
+  live in `axle_runtime::exception`.
+- `lower_llvm_call` wraps every user-function / method call with
+  `emit_post_call_unwind_check`: on `axle_has_exception() == true`,
+  routes into the current try-scope's dispatch BB or runs the
+  propagation chain (cleanups + return undef ; for `main`,
+  `axle_unhandled_exception()` + `unreachable`).
+- Direct `throw` outside a try-scope stashes via `__axle_throw`
+  then emits `emit_unwind_terminator` so the caller's polling
+  picks the exception up frame by frame.
+
+Trade-off: one `axle_has_exception` load + zero-branch after every
+user-fn call. LLVM-O2 should fold across consecutive sites; the
+upcoming `readonly` attribute on `axle_has_exception` will let the
+mid-end hoist out of loops.
+
+### LLVM-EH stricte (`invoke` / `landingpad` / `resume` + MSVC SEH funclets) — future
+
+Why not setjmp/longjmp: commits `eb2416d / ca2fa71 / 4deeeeb`.
+Two walls:
 1. Wrapping `setjmp` in a Rust/C function is UB — longjmp restores
    SP to a frame that has already returned.
 2. Emitting `_setjmp` directly on Windows MSVC needs SEH unwind
    metadata (`.xdata` / `.pdata`) that inkwell doesn't synthesise.
 
-Correct path: LLVM's native exception handling via
-`invoke` / `landingpad` / `resume`. inkwell 0.5 exposes all three:
-`Builder::build_invoke(fn, args, normal_bb, catch_bb)`,
-`Builder::build_landing_pad(...)`, `Builder::build_resume(val)`,
-`FunctionValue::set_personality_function(...)`.
+Why not real LLVM-EH today: inkwell 0.5 / 0.6 / 0.7 / 0.8 / 0.9 do
+**not** expose the MSVC SEH funclet primitives
+(`build_catch_pad` / `build_catch_switch` / `build_cleanup_pad`).
+Itanium-style `landingpad` works on Linux but a Windows MSVC
+linker has no personality-function support without funclets, so a
+naive `set_personality_function` + `build_invoke` produces a
+binary that traps at runtime.
 
-Subtasks:
-1. Write `__axle_personality` in `axle_runtime::exception`.
-2. `HirCodegen` side-table mapping "current try-scope" → landing-pad BB.
-3. Replace every `build_call` inside a try scope with `build_invoke`
-   routing to that landing pad.
-4. Lower `HirTryCatchStmt` to landing-pad + typeinfo comparison chain
-   + unreachable rethrow tail.
-5. Minimal RTTI: a `<ClassName>_typeinfo` global per class + runtime
-   `strcmp` dispatch.
+Re-open this priority when:
+- inkwell exposes the funclet primitives, **or**
+- the codegen is willing to call `LLVMBuildCatchPad` /
+  `LLVMBuildCatchSwitch` directly via `llvm-sys` (bypassing inkwell
+  for the EH instructions only).
 
-Scope: 1-2 weeks. Ship behind a feature flag until
-`tests/samples/compile_pass/control_flow/try_catch_basic.axle` runs
-AND catches correctly.
+Then the migration is the original plan: `__axle_personality`,
+side-table mapping try-scope → landing-pad BB, convert
+`build_call` inside try-scope → `build_invoke`, lower
+`HirTryCatchStmt` to landing-pad + typeinfo chain, and minimal
+RTTI (`<ClassName>_typeinfo` globals + runtime `strcmp` dispatch).
+Net win over polling: zero per-call overhead in the no-throw path.
+
+### Polling follow-ups (small)
+
+- `readonly` attribute on `axle_has_exception` so LLVM hoists the
+  load out of loops.
+- Per-function "may_throw" analysis in sema so call sites against
+  proven non-throwing callees skip the post-call check.
+- Method calls + `Constructor` calls currently route through
+  `lower_llvm_call` (covered) but `spawn`-thunk targets and
+  builtins with side-effecting arity (e.g. async `await`) need
+  individual review before claiming full coverage.
 
 ---
 
@@ -319,10 +359,16 @@ invariant green as new code lands.
       tests/samples/compile_pass/control_flow/try_catch_basic.axle`
       + run → prints `in try` then `after`, exit 0.
 - [ ] Next in priority order:
-      1. **Real TryCatch** with LLVM landing pads (Priority 1).
-      2. **LSP Phase 5 salsa** (Priority 2).
-      3. **stdlib `Range<T>`** (Priority 3).
-      4. **Async refactor** (Priority 4, blocked on TryCatch).
+      1. **LSP Phase 5 salsa** (Priority 2) — unblocked.
+      2. **stdlib `Range<T>`** (Priority 3).
+      3. **Async refactor** (Priority 4) — TryCatch polling
+         unblocks panic propagation; the spawn item set is
+         otherwise independent.
+      4. **Polling follow-ups** (`readonly` attr, may_throw
+         analysis, spawn-thunk coverage) — small wins to land
+         before LLVM-EH stricte.
+      5. **Real LLVM-EH** (former Priority 1 strict path) —
+         re-open when inkwell exposes MSVC SEH funclets.
 
 ---
 
