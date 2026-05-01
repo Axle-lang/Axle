@@ -56,35 +56,63 @@ pub(super) fn throw_stmt<'ctx, 'hir>(
             )));
         }
     };
-    // Release any held mutexes (and future cleanups) before either
-    // branching into a try-scope dispatch BB or aborting through
-    // the runtime — otherwise a `throw` inside `synchronized` would
-    // leak the lock.
-    cg.emit_pending_cleanups()?;
     let class_id = static_class_id(&value.ty);
-    emit_throw(cg, ptr, class_id)
+    // Mutex unlocks (and future synchronized cleanups) MUST run on
+    // both throw paths: the throw leaves any enclosing
+    // `synchronized` scope, even when caught by an in-function
+    // `try`. Without this a `throw` inside `synchronized` would
+    // leak the lock (audit `axle_unfinished_audit.md` §1).
+    cg.emit_pending_cleanups()?;
+
+    if let Some(scope) = cg.state.try_catch_stack.last().copied() {
+        // ── Try-scope dispatch path ──────────────────────────────
+        // Control stays in the same function; the dispatch BB
+        // takes over. Defers and the arena reset must NOT fire
+        // here — the enclosing `try` englobes them, and the
+        // arena is only torn down at function exit. This mirrors
+        // how `lower_block` handles a `break` (control flows out
+        // of a child scope without quitting the function).
+        return route_throw_to_try_scope(cg, scope, ptr, class_id);
+    }
+
+    // ── Abort path ───────────────────────────────────────────────
+    // The runtime never returns. Flush defers and reset the arena
+    // before the call, mirroring `lower_return` so a `defer
+    // free(p);` reliably fires before the program aborts. Without
+    // this, an uncaught throw silently skips `free(p)` even
+    // though the source-level expectation matches a `return`.
+    cg.flush_pending_defers()?;
+    super::functions::emit_arena_reset_if_used(cg)?;
+    emit_runtime_throw(cg, ptr)
 }
 
-/// Emit a throw given the pointer payload + statically-known class
-/// id. Routes through the innermost `TryScope` if one is active,
-/// else falls through to the runtime abort.
-fn emit_throw<'ctx, 'hir>(
+/// Try-scope path: persist the value + class id into the scope's
+/// allocas, then branch to the dispatch chain. Compile-time
+/// matching only — the dispatch chain compares `class_id` against
+/// each catch's expected `TypeId.0`.
+fn route_throw_to_try_scope<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
+    scope: TryScope<'ctx>,
     ptr: PointerValue<'ctx>,
     class_id: Option<u32>,
 ) -> Result<(), CodegenError> {
-    if let Some(scope) = cg.state.try_catch_stack.last().copied() {
-        // Persist the value + class id, then branch into the
-        // dispatch chain. The chain handles the matching.
-        cg.builder.build_store(scope.value_slot, ptr)?;
-        let class_const = cg
-            .context
-            .i32_type()
-            .const_int(class_id.unwrap_or(u32::MAX) as u64, false);
-        cg.builder.build_store(scope.class_slot, class_const)?;
-        cg.builder.build_unconditional_branch(scope.dispatch_bb)?;
-        return Ok(());
-    }
+    cg.builder.build_store(scope.value_slot, ptr)?;
+    let class_const = cg
+        .context
+        .i32_type()
+        .const_int(class_id.unwrap_or(u32::MAX) as u64, false);
+    cg.builder.build_store(scope.class_slot, class_const)?;
+    cg.builder.build_unconditional_branch(scope.dispatch_bb)?;
+    Ok(())
+}
+
+/// Abort path: call `__axle_throw(ptr)` and terminate the block
+/// with `unreachable`. The runtime never returns, so any cleanup
+/// the caller wanted to run must have been emitted before this.
+fn emit_runtime_throw<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: PointerValue<'ctx>,
+) -> Result<(), CodegenError> {
     RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
         .arg_ptr(ptr)
         .build(labels::LL_THROW_CALL)?;
@@ -299,6 +327,16 @@ fn emit_catch_handlers<'ctx, 'hir>(
 /// an enclosing try-scope is still on the stack, propagate the
 /// exception (write the value + id into the outer slots, branch to
 /// the outer dispatch). Otherwise emit the runtime abort.
+///
+/// Cleanups (mutex unlocks etc.) were already emitted by the
+/// originating `throw_stmt` and must not fire again here — the
+/// `cleanup_stack` is walked, not popped, so a second
+/// `emit_pending_cleanups` would double-unlock. Defers and the
+/// arena reset, on the other hand, are still pending: the
+/// originating throw was on the try-scope path (no flush there),
+/// and the runtime abort below never returns, so this is the last
+/// chance to honour `defer free(p);` style cleanup before the
+/// process dies.
 fn rethrow_exception<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: PointerValue<'ctx>,
@@ -310,6 +348,9 @@ fn rethrow_exception<'ctx, 'hir>(
         cg.builder.build_unconditional_branch(outer.dispatch_bb)?;
         return Ok(());
     }
+    // Runtime abort path — flush before the runtime never returns.
+    cg.flush_pending_defers()?;
+    super::functions::emit_arena_reset_if_used(cg)?;
     RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
         .arg_ptr(value)
         .build(labels::LL_THROW_CALL)?;
