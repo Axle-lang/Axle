@@ -27,7 +27,7 @@ mod emit_state;
 mod program_codegen;
 
 pub(crate) use emit_fn_ctx::EmitFnCtx;
-pub(crate) use emit_state::{Cleanup, HeapPtrSlot, LoopContext, TryScope};
+pub(crate) use emit_state::{Cleanup, GepCacheKey, HeapPtrSlot, LoopContext, TryScope};
 // `EmitState` itself isn't named outside this crate — `ProgramCodegen.state`
 // is the only access path. We intentionally don't re-export it here so a
 // future change to its public-vs-internal split fails fast at the

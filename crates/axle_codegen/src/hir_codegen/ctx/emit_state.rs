@@ -167,4 +167,36 @@ pub(crate) struct EmitState<'ctx> {
     /// wide. Set by `enter_function` at the start of each body
     /// emission and cleared on exit.
     pub(crate) entry_block: Option<BasicBlock<'ctx>>,
+    /// Per-basic-block GEP CSE cache: `(base ptr identity, index
+    /// SSA identity, source element-type identity, two-index flag)`
+    /// → freshly computed `PointerValue`. GEPs are pure pointer
+    /// arithmetic — two of them with the same SSA operands and the
+    /// same source type produce equivalent results, so collapsing
+    /// repeats inside one block (e.g. `arr[i] = arr[i] + arr[i-1]`)
+    /// drops needless `getelementptr` instructions at -O0. Cleared
+    /// in lockstep with `local_load_cache` / `heap_ptr_cache` on
+    /// block change.
+    ///
+    /// The keys are raw `usize` value-ref pointers; identity
+    /// equality is enough since reused SSA values keep the same
+    /// underlying `LLVMValueRef`. Cache miss on different SSA
+    /// operands is the right behaviour even when the operands hold
+    /// the same numeric value (LLVM-O2's GVN handles structural
+    /// equivalence — at -O0 we only chase identity hits).
+    pub(crate) gep_cache: HashMap<GepCacheKey, PointerValue<'ctx>>,
+}
+
+/// Key for the per-block GEP CSE cache. Identity-based — two GEPs
+/// with the same `(base, index, elem_ty, shape)` produce the same
+/// SSA pointer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct GepCacheKey {
+    pub base: usize,
+    pub index: usize,
+    pub elem_ty: usize,
+    /// `true` for the two-index `[0, i]` shape used by
+    /// fixed-length arrays; `false` for the flat `[i]` shape used
+    /// by every other pointer wrapper. Distinct shapes don't share
+    /// cache entries even if `base`/`index`/`elem_ty` line up.
+    pub two_index: bool,
 }

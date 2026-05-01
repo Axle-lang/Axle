@@ -247,6 +247,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if self.state.load_cache_block != current {
             self.state.local_load_cache.clear();
             self.state.heap_ptr_cache.clear();
+            self.state.gep_cache.clear();
             self.state.load_cache_block = current;
             true
         } else {
@@ -291,6 +292,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state.local_load_cache.clear();
         self.state.heap_ptr_cache.clear();
         self.state.heap_ptr_cache_fn.clear();
+        self.state.gep_cache.clear();
     }
 
     /// Cache lookup for the heap-buffer pointer behind `slot`.
@@ -362,6 +364,31 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(crate) fn invalidate_heap_ptr(&mut self, slot: HeapPtrSlot) {
         self.state.heap_ptr_cache.remove(&slot);
         self.state.heap_ptr_cache_fn.remove(&slot);
+    }
+
+    /// Look up a previously-emitted GEP whose `(base, index,
+    /// elem_ty, shape)` operands match. Returns the cached pointer
+    /// when the cache is fresh for the current block; `None` after
+    /// a block change.
+    pub(crate) fn cached_gep(
+        &mut self,
+        key: super::emit_state::GepCacheKey,
+    ) -> Option<PointerValue<'ctx>> {
+        if self.rotate_caches_for_current_block() {
+            return None;
+        }
+        self.state.gep_cache.get(&key).copied()
+    }
+
+    /// Record a freshly-emitted GEP so the next access with the
+    /// same operands in the same block reuses the SSA pointer.
+    pub(crate) fn record_gep(
+        &mut self,
+        key: super::emit_state::GepCacheKey,
+        value: PointerValue<'ctx>,
+    ) {
+        self.rotate_caches_for_current_block();
+        self.state.gep_cache.insert(key, value);
     }
 
     /// Emit every pending [`Cleanup`] before a function-exit

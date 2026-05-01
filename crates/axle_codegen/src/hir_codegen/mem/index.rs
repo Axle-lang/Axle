@@ -64,26 +64,54 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     tmp_label: &str,
     gep_label: &str,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
+    use inkwell::types::AsTypeRef;
+    use inkwell::values::AsValueRef;
     let idx_val = cg.lower_expr(idx)?.into_int_value();
     let ptr = receiver_base_ptr(cg, receiver, tmp_label)?;
+    // Per-block GEP CSE — `arr[col] = arr[col] + arr[col-1]; if
+    // arr[col] > …` would otherwise emit three identical
+    // `getelementptr inbounds i32, ptr %buf, i32 %col`. Reuse the
+    // first one across the same block when the operands match by
+    // SSA identity. The cache key uses raw value-ref / type-ref
+    // pointers; keeping any of those alive is the IR builder's
+    // responsibility.
+    let two_index = receiver.ty.peel_array().is_some();
+    let elem_llvm_for_key: inkwell::types::BasicTypeEnum<'ctx> = if let Some(arr_hir) =
+        receiver.ty.peel_array()
+    {
+        cg.mcg.type_mapper.map(arr_hir)?
+    } else {
+        let elem_hir = receiver
+            .ty
+            .peel_indexable()
+            .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
+        cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?
+    };
+    let key = super::super::ctx::GepCacheKey {
+        base: ptr.as_value_ref() as usize,
+        index: idx_val.as_value_ref() as usize,
+        elem_ty: elem_llvm_for_key.as_type_ref() as usize,
+        two_index,
+    };
+    if let Some(cached) = cg.cached_gep(key) {
+        return Ok(cached);
+    }
     let gep = unsafe {
-        if let Some(arr_hir) = receiver.ty.peel_array() {
-            let arr_llvm = cg.mcg.type_mapper.map(arr_hir)?;
+        if two_index {
             let zero = cg.const_i32_zero();
-            cg.mcg
-                .builder
-                .build_in_bounds_gep(arr_llvm, ptr, &[zero, idx_val], gep_label)?
+            cg.mcg.builder.build_in_bounds_gep(
+                elem_llvm_for_key,
+                ptr,
+                &[zero, idx_val],
+                gep_label,
+            )?
         } else {
-            let elem_hir = receiver
-                .ty
-                .peel_indexable()
-                .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
-            let elem_llvm = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
             cg.mcg
                 .builder
-                .build_in_bounds_gep(elem_llvm, ptr, &[idx_val], gep_label)?
+                .build_in_bounds_gep(elem_llvm_for_key, ptr, &[idx_val], gep_label)?
         }
     };
+    cg.record_gep(key, gep);
     Ok(gep)
 }
 
