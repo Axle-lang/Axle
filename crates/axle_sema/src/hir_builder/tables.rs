@@ -115,11 +115,27 @@ impl IdTable {
         self.functions_by_name.insert(name, id);
     }
 
+    /// Insert `name → id` and return `true` when the name was
+    /// already taken (so the caller can emit `E0003` without
+    /// peeking at the underlying HashMap). Like
+    /// [`Self::insert_function`], asserts the table is unfrozen.
+    pub fn try_insert_function(&mut self, name: String, id: FunctionId) -> bool {
+        self.assert_unfrozen(&format!("try_insert_function({:?})", name));
+        self.functions_by_name.insert(name, id).is_some()
+    }
+
     /// Insert `name → id` into `types_by_name`, asserting the
     /// table is still unfrozen.
     pub fn insert_type(&mut self, name: String, id: TypeId) {
         self.assert_unfrozen(&format!("insert_type({:?})", name));
         self.types_by_name.insert(name, id);
+    }
+
+    /// Insert `name → id` and return `true` when the name was
+    /// already taken. Symmetric with [`Self::try_insert_function`].
+    pub fn try_insert_type(&mut self, name: String, id: TypeId) -> bool {
+        self.assert_unfrozen(&format!("try_insert_type({:?})", name));
+        self.types_by_name.insert(name, id).is_some()
     }
 
     /// Insert `alias → original` into `imports_by_name`, asserting

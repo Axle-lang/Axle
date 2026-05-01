@@ -261,7 +261,61 @@ impl LowerCtx {
         self.current_class = snap.current_class;
         self.current_self_param = snap.current_self_param;
     }
+}
 
+/// RAII guard for nested-function lowering. Snapshots the parent
+/// frame's per-function state at construction (resetting the live
+/// fields to a blank slate), and restores the snapshot on Drop —
+/// even if the body lowering panics or returns early.
+///
+/// Replaces the manual `save_function_state` /
+/// `restore_function_state` pair in
+/// [`crate::hir_builder::stmt::lower_nested_function`]; the parent
+/// frame survives the nested walk by construction.
+///
+/// `Deref` / `DerefMut` to `LowerCtx` so existing call sites that
+/// take `&mut LowerCtx` don't need a signature change — pass
+/// `&mut *guard` (or rely on auto-deref).
+pub struct LowerFnCtx<'a> {
+    ctx: &'a mut LowerCtx,
+    snapshot: Option<FunctionSnapshot>,
+}
+
+impl<'a> LowerFnCtx<'a> {
+    /// Snapshot the parent's per-function state and reset to a
+    /// blank slate ready for lowering a nested fn.
+    pub fn new(ctx: &'a mut LowerCtx) -> Self {
+        let snapshot = Some(ctx.save_function_state());
+        Self { ctx, snapshot }
+    }
+}
+
+impl<'a> std::ops::Deref for LowerFnCtx<'a> {
+    type Target = LowerCtx;
+    fn deref(&self) -> &LowerCtx {
+        self.ctx
+    }
+}
+
+impl<'a> std::ops::DerefMut for LowerFnCtx<'a> {
+    fn deref_mut(&mut self) -> &mut LowerCtx {
+        self.ctx
+    }
+}
+
+impl<'a> Drop for LowerFnCtx<'a> {
+    fn drop(&mut self) {
+        if let Some(snap) = self.snapshot.take() {
+            self.ctx.restore_function_state(snap);
+        }
+    }
+}
+
+// `LowerCtx::new` impl block continued below — split here so the
+// LowerFnCtx guard can sit between the `save_function_state` /
+// `restore_function_state` definitions and the rest of LowerCtx's
+// methods. Re-open the impl with a fresh block.
+impl LowerCtx {
     /// Push an error onto the sink without aborting.
     pub fn err(&mut self, e: SemanticError) {
         self.errors.push(e);

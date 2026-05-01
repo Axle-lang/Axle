@@ -86,7 +86,7 @@ pub(super) fn reg_fn(
     id: FunctionId,
     span: Span,
 ) {
-    if ids.functions_by_name.insert(key.clone(), id).is_some() {
+    if ids.try_insert_function(key.clone(), id) {
         errors.push(SemanticError::duplicate_declaration(&key, span));
     }
 }
@@ -100,7 +100,7 @@ pub(super) fn reg_type(
     id: TypeId,
     span: Span,
 ) {
-    if ids.types_by_name.insert(name.clone(), id).is_some() {
+    if ids.try_insert_type(name.clone(), id) {
         errors.push(SemanticError::duplicate_declaration(&name, span));
     }
 }
