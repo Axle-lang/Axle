@@ -39,7 +39,7 @@ fn probe_sema_on_every_stdlib_axle_file() {
                 continue;
             }
         };
-        match axle_sema::analyze(&program) {
+        match axle_sema::analyze_with_opts(&program, axle_sema::AnalyzeOptions::for_user()) {
             Ok(_) => println!("SEMA OK"),
             Err(errs) => {
                 println!("SEMA: {} error(s)", errs.len());

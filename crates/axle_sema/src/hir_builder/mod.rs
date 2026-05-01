@@ -58,10 +58,10 @@ use axle_hir::HirProgram;
 ///    into the IDs allocated in pre-pass.
 ///
 /// Errors accumulated in `ctx` become the `Err` variant; otherwise
-/// Options controlling the HIR builder run. Collapses the four
-/// previous `build_hir*` entry points (whose signatures only
-/// differed by two orthogonal flags) into [`build_hir`] +
-/// `AnalyzeOptions`.
+/// Options controlling the HIR builder run. Single source of truth
+/// for sema configuration; every entry point routes through
+/// [`build_hir_with_opts`] (re-exported as
+/// [`crate::analyze_with_opts`]).
 #[derive(Clone)]
 pub struct AnalyzeOptions<'a> {
     /// Real stdlib metadata emitted by `axle_stdlib`'s build
@@ -104,19 +104,32 @@ impl<'a> Default for AnalyzeOptions<'a> {
 }
 
 impl<'a> AnalyzeOptions<'a> {
-    pub fn with_stdlib(meta: &'a axle_hir::stdlib_metadata::StdlibMetadata) -> Self {
+    /// Standard CLI / codegen path: no stdlib metadata, all checks
+    /// at their default permissivity, inliner on. Equivalent to
+    /// [`AnalyzeOptions::default`] but easier to read at call sites.
+    pub fn for_user() -> Self {
+        Self::default()
+    }
+
+    /// Compile a stdlib `.axle` source file. Suppresses `E0014` for
+    /// implicit exception types (`IOException`, …) referenced in
+    /// `throws` clauses but not declared in the same file.
+    pub fn for_stdlib() -> Self {
         Self {
-            stdlib_meta: Some(meta),
-            is_stdlib_module: false,
+            stdlib_meta: None,
+            is_stdlib_module: true,
             check_flow_ownership: false,
             inline_trivial: true,
         }
     }
 
-    pub fn for_stdlib_module() -> Self {
+    /// User program compiled against the deserialised
+    /// `stdlib_meta.bin`. Production entry point for `axle_cli`
+    /// once the real metadata is loaded.
+    pub fn with_stdlib(meta: &'a axle_hir::stdlib_metadata::StdlibMetadata) -> Self {
         Self {
-            stdlib_meta: None,
-            is_stdlib_module: true,
+            stdlib_meta: Some(meta),
+            is_stdlib_module: false,
             check_flow_ownership: false,
             inline_trivial: true,
         }
@@ -137,28 +150,8 @@ impl<'a> AnalyzeOptions<'a> {
     }
 }
 
-pub fn build_hir(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
-    build_hir_with_opts(ast, AnalyzeOptions::default())
-}
-
-/// Variant of [`build_hir`] that feeds a real
-/// `axle_hir::stdlib_metadata::StdlibMetadata` into `LowerCtx`. Used
-/// by the CLI once it loads the real `stdlib_meta.bin`.
-pub fn build_hir_with_stdlib(
-    ast: &Program,
-    metadata: &axle_hir::stdlib_metadata::StdlibMetadata,
-) -> Result<HirProgram, Vec<SemanticError>> {
-    build_hir_with_opts(ast, AnalyzeOptions::with_stdlib(metadata))
-}
-
-/// Variant of [`build_hir`] used when compiling a stdlib `.axle`
-/// source. Sets `is_stdlib_module = true` in the `LowerCtx`.
-pub fn build_hir_for_stdlib(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
-    build_hir_with_opts(ast, AnalyzeOptions::for_stdlib_module())
-}
-
-/// Unified entry point — every prior `build_hir*` funnels here.
-pub fn build_hir_with_opts(
+/// Unified entry point — wired through `crate::analyze_with_opts`.
+pub(crate) fn build_hir_with_opts(
     ast: &Program,
     opts: AnalyzeOptions<'_>,
 ) -> Result<HirProgram, Vec<SemanticError>> {
@@ -346,7 +339,8 @@ mod tests {
     #[test]
     fn build_hir_returns_empty_program_for_empty_ast() {
         let ast = Program::empty(Span::dummy());
-        let hir = build_hir(&ast).expect("empty program should not error");
+        let hir = build_hir_with_opts(&ast, AnalyzeOptions::default())
+            .expect("empty program should not error");
         assert!(hir.functions.is_empty());
         assert!(hir.types.is_empty());
         assert!(hir.lambdas.is_empty());

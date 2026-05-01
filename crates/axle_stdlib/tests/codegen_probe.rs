@@ -37,13 +37,14 @@ fn probe_hir_codegen_on_every_stdlib_axle_file() {
                 continue;
             }
         };
-        let hir = match axle_sema::analyze(&program) {
-            Ok(hir) => hir,
-            Err(errs) => {
-                println!("SEMA: {} error(s)", errs.len());
-                continue;
-            }
-        };
+        let hir =
+            match axle_sema::analyze_with_opts(&program, axle_sema::AnalyzeOptions::for_user()) {
+                Ok(hir) => hir,
+                Err(errs) => {
+                    println!("SEMA: {} error(s)", errs.len());
+                    continue;
+                }
+            };
         println!(
             "  fns: {:?}",
             hir.functions

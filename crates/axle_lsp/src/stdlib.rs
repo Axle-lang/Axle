@@ -1,8 +1,8 @@
 //! Access to the embedded `stdlib_meta.bin`.
 //!
-//! Deserialised once per process. Callers that feed sema will pass a
-//! clone to [`axle_sema::analyze_with_stdlib`] (it owns the metadata
-//! for a single pass).
+//! Deserialised once per process. Callers feeding sema borrow the
+//! metadata via [`axle_sema::AnalyzeOptions::with_stdlib`] and pass
+//! the resulting options to [`axle_sema::analyze_with_opts`].
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use std::sync::OnceLock;

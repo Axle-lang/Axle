@@ -20,7 +20,6 @@ pub use error::{ErrorCode, SemanticError};
 pub use hir_builder::AnalyzeOptions;
 
 use axle_ast::Program;
-use axle_hir::stdlib_metadata::StdlibMetadata;
 
 /// Result type for semantic analysis.
 ///
@@ -29,33 +28,11 @@ use axle_hir::stdlib_metadata::StdlibMetadata;
 /// on the first failure.
 pub type SemanticResult<T> = Result<T, Vec<SemanticError>>;
 
-/// Analyze a user program with no stdlib metadata. Prefer
-/// [`analyze_with_stdlib`] when the caller owns the real
+/// Unified entry point. Configure the run via [`AnalyzeOptions`] —
+/// [`AnalyzeOptions::for_user`] for the standard CLI/codegen path,
+/// [`AnalyzeOptions::for_stdlib`] when compiling a stdlib `.axle`
+/// source, [`AnalyzeOptions::with_stdlib`] to feed the deserialised
 /// `stdlib_meta.bin` blob.
-pub fn analyze(program: &Program) -> SemanticResult<HirProgram> {
-    hir_builder::build_hir(program)
-}
-
-/// Analyze a program against the caller-supplied stdlib metadata.
-/// Production entry point for `axle_cli` once it `include_bytes!`s
-/// the real `stdlib_meta.bin`.
-pub fn analyze_with_stdlib(
-    program: &Program,
-    metadata: StdlibMetadata,
-) -> SemanticResult<HirProgram> {
-    hir_builder::build_hir_with_stdlib(program, &metadata)
-}
-
-/// Analyze a stdlib `.axle` source file. Behaves like [`analyze`]
-/// except the HIR builder suppresses `E0014` for implicit exception
-/// types (`IOException`, …) that are referenced in `throws` clauses
-/// but not declared in the same file. Call this from the
-/// `axle_stdlib` build script instead of [`analyze`].
-pub fn analyze_stdlib_module(program: &Program) -> SemanticResult<HirProgram> {
-    hir_builder::build_hir_for_stdlib(program)
-}
-
-/// Unified entry point — every other `analyze*` wrapper funnels here.
 pub fn analyze_with_opts(
     program: &Program,
     opts: AnalyzeOptions<'_>,
