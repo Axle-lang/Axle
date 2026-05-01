@@ -148,13 +148,34 @@ impl HirType {
     /// / `Borrow` / `ArenaRef`). Returns `None` for non-pointer
     /// types — including `Nullable`, which is a value-level option
     /// rather than a memory wrapper.
+    ///
+    /// Match arms are exhaustive (no `_`) so adding a new
+    /// `HirType` variant forces a compile-time decision.
     pub fn peel_pointer(&self) -> Option<&HirType> {
         match self {
             HirType::HeapOwned(inner)
             | HirType::HeapShared(inner)
             | HirType::Borrow(inner)
             | HirType::ArenaRef(inner, _) => Some(inner),
-            _ => None,
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::Array { .. }
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Nullable(_)
+            | HirType::Range(_)
+            | HirType::User(_)
+            | HirType::Error => None,
         }
     }
 
@@ -172,7 +193,23 @@ impl HirType {
             | HirType::Borrow(inner)
             | HirType::Nullable(inner) => inner.peel_array(),
             HirType::ArenaRef(inner, _) => inner.peel_array(),
-            _ => None,
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Range(_)
+            | HirType::User(_)
+            | HirType::Error => None,
         }
     }
 
@@ -189,10 +226,47 @@ impl HirType {
             | HirType::Borrow(inner)
             | HirType::ArenaRef(inner, _) => Some(match inner.as_ref() {
                 HirType::Array { elem, .. } => elem,
-                other => other,
+                inner_ty @ (HirType::I8
+                | HirType::I16
+                | HirType::I32
+                | HirType::I64
+                | HirType::F32
+                | HirType::F64
+                | HirType::Bool
+                | HirType::Char
+                | HirType::Unit
+                | HirType::String
+                | HirType::ArenaRef(..)
+                | HirType::HeapOwned(_)
+                | HirType::HeapShared(_)
+                | HirType::Borrow(_)
+                | HirType::Tuple(_)
+                | HirType::Function(_)
+                | HirType::Future(_)
+                | HirType::AsyncFuture(_)
+                | HirType::Nullable(_)
+                | HirType::Range(_)
+                | HirType::User(_)
+                | HirType::Error) => inner_ty,
             }),
             HirType::Nullable(inner) => inner.peel_indexable(),
-            _ => None,
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::Tuple(_)
+            | HirType::Function(_)
+            | HirType::Future(_)
+            | HirType::AsyncFuture(_)
+            | HirType::Range(_)
+            | HirType::User(_)
+            | HirType::Error => None,
         }
     }
 }
