@@ -21,7 +21,10 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = lvalue_ptr(cg, target)?;
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
-    let current = cg.mcg.builder.build_load(llvm_ty, ptr, labels::LL_ID_LOAD)?;
+    let current = cg
+        .mcg
+        .builder
+        .build_load(llvm_ty, ptr, labels::LL_ID_LOAD)?;
     let one: BasicValueEnum<'ctx> = match llvm_ty {
         inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
         inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),

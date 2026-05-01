@@ -70,7 +70,8 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         if let Some(arr_hir) = receiver.ty.peel_array() {
             let arr_llvm = cg.mcg.type_mapper.map(arr_hir)?;
             let zero = cg.const_i32_zero();
-            cg.mcg.builder
+            cg.mcg
+                .builder
                 .build_in_bounds_gep(arr_llvm, ptr, &[zero, idx_val], gep_label)?
         } else {
             let elem_hir = receiver
@@ -78,7 +79,8 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
                 .peel_indexable()
                 .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
             let elem_llvm = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
-            cg.mcg.builder
+            cg.mcg
+                .builder
                 .build_in_bounds_gep(elem_llvm, ptr, &[idx_val], gep_label)?
         }
     };

@@ -130,14 +130,17 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
         .mcg
         .builder
         .build_malloc(struct_ty.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
-    cg.mcg.builder.build_store(self_ptr, struct_ty.const_zero())?;
+    cg.mcg
+        .builder
+        .build_store(self_ptr, struct_ty.const_zero())?;
     let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
         Vec::with_capacity(unpacked_args.len() + 1);
     call_args.push(self_ptr.into());
     for v in unpacked_args {
         call_args.push((*v).into());
     }
-    cg.mcg.builder
+    cg.mcg
+        .builder
         .build_call(ctor, &call_args, labels::LL_CTOR_CALL)?;
     Ok(self_ptr)
 }

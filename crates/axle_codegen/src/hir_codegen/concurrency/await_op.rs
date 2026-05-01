@@ -83,12 +83,11 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
             )?;
             Ok(f32v.into())
         }
-        HirType::F64 => {
-            Ok(cg
-                .mcg
-                .builder
-                .build_bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?)
-        }
+        HirType::F64 => Ok(cg.mcg.builder.build_bit_cast(
+            raw,
+            cg.context.f64_type(),
+            labels::LL_AWAIT_F64_BITS,
+        )?),
         HirType::HeapOwned(_)
         | HirType::HeapShared(_)
         | HirType::ArenaRef(..)

@@ -71,14 +71,14 @@ fn field_lvalue_ptr<'ctx, 'hir>(
     index: u32,
     origin: u32,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    let st = cg
-        .mcg
-        .type_mapper
-        .user_type(origin)
-        .ok_or_else(|| internal_err(msg::struct_layout_missing(axle_hir::TypeId::new(origin))))?;
+    let st =
+        cg.mcg.type_mapper.user_type(origin).ok_or_else(|| {
+            internal_err(msg::struct_layout_missing(axle_hir::TypeId::new(origin)))
+        })?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_LV_RECV_TMP)?;
-    cg.mcg.builder
+    cg.mcg
+        .builder
         .build_struct_gep(st, recv_ptr, index, &labels::ll_field_lvalue_gep(index))
         .map_err(Into::into)
 }

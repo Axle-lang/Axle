@@ -102,7 +102,8 @@ pub(super) fn super_call<'ctx, 'hir>(
 
     // Lower the caller-supplied args and prepend `self`.
     let lowered = cg.lower_args_prepended(self_val, args)?;
-    cg.mcg.builder
+    cg.mcg
+        .builder
         .build_call(base_ctor, &lowered, labels::LL_SUPER_CTOR)?;
     Ok(())
 }

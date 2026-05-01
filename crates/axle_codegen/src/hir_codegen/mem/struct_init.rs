@@ -30,7 +30,8 @@ pub(in crate::hir_codegen) fn struct_init<'ctx, 'hir>(
         )?;
         cg.mcg.builder.build_store(gep, v)?;
     }
-    cg.mcg.builder
+    cg.mcg
+        .builder
         .build_load(st.as_basic_type_enum(), alloca, labels::LL_STRUCT_LOAD)
         .map_err(Into::into)
 }

@@ -42,8 +42,16 @@ pub(crate) struct ModuleCg<'ctx> {
     /// LLVM-side function table indexed by `FunctionId.0`. Written
     /// once during pass 2 (`functions::declare`) and read during
     /// pass 3 (`functions::emit_body`) — body emission must not
-    /// mutate it.
+    /// mutate it. Mutation is gated through [`Self::declare_function`]
+    /// which asserts [`Self::functions_frozen`] is false.
     pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
+    /// Set to `true` between pass 2 and pass 3 by [`Self::freeze_functions`].
+    /// Mirrors the `IdTable::frozen` invariant in sema (audit DEEP §5.1):
+    /// a body-emit path that pushes a new function would otherwise
+    /// shift indices observed by callers already lowered, producing
+    /// silent IR corruption. Enforced at runtime in release builds —
+    /// the cost is one bool check per declared function.
+    functions_frozen: bool,
     /// Lazily-allocated LLVM globals backing string literals,
     /// keyed by `StringId.0`. The literal bodies themselves live on
     /// `HirProgram::strings` and are read via `cg.hir.strings[id]`.
@@ -52,6 +60,26 @@ pub(crate) struct ModuleCg<'ctx> {
     /// (`__axle_spawn_thunk_<n>`). Bumped by `concurrency::spawn_expr`
     /// every time it emits a thunk.
     pub(crate) thunk_counter: u32,
+}
+
+impl<'ctx> ModuleCg<'ctx> {
+    /// Append a freshly-declared LLVM function. Asserts the function
+    /// table has not been frozen yet — pass 3 must not call this.
+    pub(crate) fn declare_function(&mut self, f: inkwell::values::FunctionValue<'ctx>) {
+        assert!(
+            !self.functions_frozen,
+            "ModuleCg::declare_function called after freeze_functions \
+             (function table is write-once between pass 2 and pass 3)"
+        );
+        self.functions.push(f);
+    }
+
+    /// Lock the function table at the pass 2 / pass 3 boundary. Any
+    /// subsequent [`Self::declare_function`] call panics — the audit
+    /// invariant says body emission cannot register new functions.
+    pub(crate) fn freeze_functions(&mut self) {
+        self.functions_frozen = true;
+    }
 }
 
 pub(crate) struct ProgramCodegen<'ctx, 'hir> {
@@ -103,6 +131,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 builder,
                 type_mapper,
                 functions: Vec::new(),
+                functions_frozen: false,
                 string_globals: HashMap::new(),
                 thunk_counter: 0,
             },
@@ -354,7 +383,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &self,
         id: axle_hir::FunctionId,
     ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
-        self.mcg.functions
+        self.mcg
+            .functions
             .get(id.0 as usize)
             .copied()
             .ok_or_else(|| internal_err(msg::function_not_registered(id)))
@@ -447,6 +477,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // Populate the derived TypeIndices in one shot. Only valid
         // once `decl_types` and `functions::declare` have succeeded.
         self.indices = axle_hir::TypeIndices::compute(hir);
+
+        // Lock the LLVM function table — pass 3 must read indices
+        // observed by callers, not push new ones. `declare_function`
+        // panics on any subsequent push (audit DEEP §5.1 mirror).
+        self.mcg.freeze_functions();
 
         // Pass 3 — emit bodies.
         for (i, f) in hir.functions.iter().enumerate() {

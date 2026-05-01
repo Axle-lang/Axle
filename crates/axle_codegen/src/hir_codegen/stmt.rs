@@ -248,7 +248,8 @@ fn lower_if<'ctx, 'hir>(
     let else_bb = cg.context.append_basic_block(function, labels::LL_IF_ELSE);
     let merge_bb = cg.context.append_basic_block(function, labels::LL_IF_MERGE);
 
-    cg.mcg.builder
+    cg.mcg
+        .builder
         .build_conditional_branch(cond, then_bb, else_bb)?;
 
     // then
@@ -290,7 +291,9 @@ fn lower_break(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
         .last()
         .copied()
         .ok_or_else(|| internal_err("break outside loop"))?;
-    cg.mcg.builder.build_unconditional_branch(target.break_block)?;
+    cg.mcg
+        .builder
+        .build_unconditional_branch(target.break_block)?;
     Ok(())
 }
 
@@ -301,7 +304,8 @@ fn lower_continue<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> Result<(),
         .last()
         .copied()
         .ok_or_else(|| internal_err("continue outside loop"))?;
-    cg.mcg.builder
+    cg.mcg
+        .builder
         .build_unconditional_branch(target.continue_block)?;
     Ok(())
 }

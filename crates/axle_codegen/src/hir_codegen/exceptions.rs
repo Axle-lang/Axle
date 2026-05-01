@@ -102,7 +102,9 @@ fn route_throw_to_try_scope<'ctx, 'hir>(
         .i32_type()
         .const_int(class_id.unwrap_or(u32::MAX) as u64, false);
     cg.mcg.builder.build_store(scope.class_slot, class_const)?;
-    cg.mcg.builder.build_unconditional_branch(scope.dispatch_bb)?;
+    cg.mcg
+        .builder
+        .build_unconditional_branch(scope.dispatch_bb)?;
     Ok(())
 }
 
@@ -269,7 +271,8 @@ fn emit_dispatch_chain<'ctx, 'hir>(
             expected_const,
             &labels::ll_try_dispatch_cmp(i),
         )?;
-        cg.mcg.builder
+        cg.mcg
+            .builder
             .build_conditional_branch(cond, layout.handler_bbs[i], next_bb)?;
         cg.mcg.builder.position_at_end(next_bb);
     }
@@ -312,10 +315,10 @@ fn emit_catch_handlers<'ctx, 'hir>(
         cg.mcg.builder.position_at_end(layout.handler_bbs[i]);
         let catch_ty = cg.mcg.type_mapper.map(&catch.exception_type)?;
         let var_alloca = cg.build_entry_alloca(catch_ty, &catch.variable_name)?;
-        let bound = cg
-            .mcg
-            .builder
-            .build_load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
+        let bound =
+            cg.mcg
+                .builder
+                .build_load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
         cg.mcg.builder.build_store(var_alloca, bound)?;
         cg.state
             .locals
@@ -351,7 +354,9 @@ fn rethrow_exception<'ctx, 'hir>(
     if let Some(outer) = cg.state.try_catch_stack.last().copied() {
         cg.mcg.builder.build_store(outer.value_slot, value)?;
         cg.mcg.builder.build_store(outer.class_slot, class_id)?;
-        cg.mcg.builder.build_unconditional_branch(outer.dispatch_bb)?;
+        cg.mcg
+            .builder
+            .build_unconditional_branch(outer.dispatch_bb)?;
         return Ok(());
     }
     // Runtime abort path — flush before the runtime never returns.

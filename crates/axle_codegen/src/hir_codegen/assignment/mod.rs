@@ -75,7 +75,8 @@ pub(super) fn deref<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = cg.lower_expr(operand)?.into_pointer_value();
     let ty = cg.mcg.type_mapper.map(result_ty)?;
-    cg.mcg.builder
+    cg.mcg
+        .builder
         .build_load(ty, ptr, labels::LL_DEREF)
         .map_err(Into::into)
 }

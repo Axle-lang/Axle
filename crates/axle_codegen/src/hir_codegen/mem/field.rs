@@ -33,7 +33,8 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
         .builder
         .build_struct_gep(st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
-    cg.mcg.builder
+    cg.mcg
+        .builder
         .build_load(llvm_ty, gep, labels::LL_FIELD_LOAD)
         .map_err(Into::into)
 }
@@ -104,8 +105,12 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         .context
         .append_basic_block(function, labels::LL_SAFE_MERGE);
 
-    let is_null = cg.mcg.builder.build_is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
-    cg.mcg.builder
+    let is_null = cg
+        .mcg
+        .builder
+        .build_is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
+    cg.mcg
+        .builder
         .build_conditional_branch(is_null, null_bb, load_bb)?;
 
     // Null branch — slot stays at its zero/null init; fall through.
@@ -130,7 +135,8 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
 
     // Merge — reload the slot as the Nullable result.
     cg.mcg.builder.position_at_end(merge_bb);
-    cg.mcg.builder
+    cg.mcg
+        .builder
         .build_load(result_llvm, slot, labels::LL_SAFE_VAL)
         .map_err(Into::into)
 }

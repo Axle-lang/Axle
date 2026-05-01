@@ -67,7 +67,8 @@ pub(super) fn range_binary<'ctx, 'hir>(
         .build_struct_gep(struct_ty, alloca, 2, labels::LL_RANGE_INCL)?;
     cg.mcg.builder.build_store(f2, inc_v)?;
 
-    cg.mcg.builder
+    cg.mcg
+        .builder
         .build_load(
             struct_ty.as_basic_type_enum(),
             alloca,

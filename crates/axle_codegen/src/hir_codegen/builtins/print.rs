@@ -33,7 +33,8 @@ pub(super) fn emit_print<'ctx, 'hir>(
         let ptr_ty = cg.context.ptr_type(AddressSpace::default());
         let nl = intern_cstring(cg, "\n")?;
         let printf_0 = declare_axle_printf(cg, fn_name::PRINTF_0, &[ptr_ty.into()]);
-        cg.mcg.builder
+        cg.mcg
+            .builder
             .build_call(printf_0, &[nl.into()], labels::LL_PRINTLN_NL)?;
     }
     // print/println return void at the source level; HIR models the
@@ -160,7 +161,8 @@ fn ptr_to_i64<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let i64_ty = cg.context.i64_type();
     let as_int =
-        cg.mcg.builder
+        cg.mcg
+            .builder
             .build_ptr_to_int(value.into_pointer_value(), i64_ty, labels::LL_PTR_INT)?;
     Ok(as_int.into())
 }
@@ -183,6 +185,9 @@ fn intern_cstring<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     text: &str,
 ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
-    let global = cg.mcg.builder.build_global_string_ptr(text, labels::LL_CSTR)?;
+    let global = cg
+        .mcg
+        .builder
+        .build_global_string_ptr(text, labels::LL_CSTR)?;
     Ok(global.as_pointer_value())
 }

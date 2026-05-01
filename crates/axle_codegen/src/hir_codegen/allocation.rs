@@ -234,7 +234,8 @@ fn resolve_struct_type<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
 ) -> Result<StructType<'ctx>, CodegenError> {
-    cg.mcg.type_mapper
+    cg.mcg
+        .type_mapper
         .user_type(ty.0)
         .ok_or_else(|| internal_err(msg::struct_layout_missing(ty)))
 }
@@ -252,7 +253,8 @@ fn runtime_alloc<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
     let i64_ty = cg.context.i64_type();
     let size_i64 =
-        cg.mcg.builder
+        cg.mcg
+            .builder
             .build_int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?;
     let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
     let ret = RuntimeCall::new(cg, runtime_sym, RuntimeReturn::Basic(ptr_ret))
@@ -275,7 +277,8 @@ fn invoke_ctor<'ctx, 'hir>(
     if let Some(&ctor_fid) = cg.indices.constructors.get(&ty) {
         let ctor = cg.mcg.functions[ctor_fid.0 as usize];
         let lowered = cg.lower_args_prepended(ptr.into(), args)?;
-        cg.mcg.builder
+        cg.mcg
+            .builder
             .build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
     }
     Ok(())

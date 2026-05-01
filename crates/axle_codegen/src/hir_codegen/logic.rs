@@ -50,11 +50,13 @@ pub(super) fn logic<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     match op {
         LogicOp::And => {
-            cg.mcg.builder
+            cg.mcg
+                .builder
                 .build_conditional_branch(l, rhs_block, merge_block)?;
         }
         LogicOp::Or => {
-            cg.mcg.builder
+            cg.mcg
+                .builder
                 .build_conditional_branch(l, merge_block, rhs_block)?;
         }
     }

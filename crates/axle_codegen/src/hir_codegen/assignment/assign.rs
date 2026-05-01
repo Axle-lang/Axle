@@ -47,7 +47,10 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = lvalue_ptr(cg, target)?;
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
-    let current = cg.mcg.builder.build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)?;
+    let current = cg
+        .mcg
+        .builder
+        .build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)?;
     let rhs = cg.lower_expr(value)?;
     let combined = apply_arith_op(cg, op, current, rhs, result_ty, labels::LL_CPD)?;
     cg.mcg.builder.build_store(ptr, combined)?;

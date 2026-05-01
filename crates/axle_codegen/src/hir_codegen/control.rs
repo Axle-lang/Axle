@@ -49,7 +49,9 @@ fn diamond<'ctx, 'hir>(
         .context
         .append_basic_block(function, labels::LL_IFX_MERGE);
 
-    cg.mcg.builder.build_conditional_branch(c, then_bb, else_bb)?;
+    cg.mcg
+        .builder
+        .build_conditional_branch(c, then_bb, else_bb)?;
 
     // Guard the fall-through branch into merge against a body that
     // already terminated (inner `return`, `throw`, `break`). LLVM

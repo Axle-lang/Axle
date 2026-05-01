@@ -225,16 +225,20 @@ fn pack_args<'ctx, 'hir>(
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
     let alloc_fn = cg.declare_runtime_fn(symbol::RAW_ALLOC, alloc_fn_ty);
     let alloc_site =
-        cg.mcg.builder
+        cg.mcg
+            .builder
             .build_call(alloc_fn, &[size_const.into()], labels::LL_SPAWN_ARGS_ALLOC)?;
     let ptr = cg
         .call_basic_value(alloc_site, "axle_raw_alloc must return a pointer")?
         .into_pointer_value();
 
     for (i, value) in evaluated.iter().enumerate() {
-        let field_ptr =
-            cg.mcg.builder
-                .build_struct_gep(struct_ty, ptr, i as u32, &labels::ll_spawn_arg_ptr(i))?;
+        let field_ptr = cg.mcg.builder.build_struct_gep(
+            struct_ty,
+            ptr,
+            i as u32,
+            &labels::ll_spawn_arg_ptr(i),
+        )?;
         cg.mcg.builder.build_store(field_ptr, *value)?;
     }
 

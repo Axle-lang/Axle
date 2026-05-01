@@ -47,7 +47,8 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
         };
         cg.mcg.builder.build_store(gep, v)?;
     }
-    cg.mcg.builder
+    cg.mcg
+        .builder
         .build_load(llvm_ty, alloca, labels::LL_ARR_LOAD)
         .map_err(Into::into)
 }
@@ -77,10 +78,10 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&value.ty)?;
     let count_v = cg.lower_expr(count)?.into_int_value();
-    let buffer = cg
-        .mcg
-        .builder
-        .build_array_malloc(elem_storage_ty, count_v, labels::LL_MALLOC_ARR)?;
+    let buffer =
+        cg.mcg
+            .builder
+            .build_array_malloc(elem_storage_ty, count_v, labels::LL_MALLOC_ARR)?;
     fill_heap_buffer(cg, buffer, elem_storage_ty, count_v, value)?;
     Ok(buffer.into())
 }
@@ -140,10 +141,10 @@ fn emit_memset_fill<'ctx, 'hir>(
         elem_size.get_type(),
         labels::LL_ARR_FILL_COUNT_I64,
     )?;
-    let total_bytes = cg
-        .mcg
-        .builder
-        .build_int_mul(count_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
+    let total_bytes =
+        cg.mcg
+            .builder
+            .build_int_mul(count_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
     // `build_memset(dest, align, val, size)` lowers to
     // `@llvm.memset.p0.iN(ptr, i8 val, iN size, i1 isvolatile)`.
     // Alignment 1 is conservative; LLVM widens the access to the
@@ -194,13 +195,17 @@ fn emit_loop_fill<'ctx, 'hir>(
         .build_load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?
         .into_int_value();
     let cmp =
-        cg.mcg.builder
+        cg.mcg
+            .builder
             .build_int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
-    cg.mcg.builder.build_conditional_branch(cmp, body_bb, exit_bb)?;
+    cg.mcg
+        .builder
+        .build_conditional_branch(cmp, body_bb, exit_bb)?;
 
     cg.mcg.builder.position_at_end(body_bb);
     let gep = unsafe {
-        cg.mcg.builder
+        cg.mcg
+            .builder
             .build_in_bounds_gep(elem_ty, buffer, &[cur], labels::LL_ARR_FILL_GEP)?
     };
     cg.mcg.builder.build_store(gep, v)?;

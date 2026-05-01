@@ -23,6 +23,6 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     let llvm_fn = cg.mcg.module.add_function(&f.name, fn_ty, None);
     inline_hint::apply_if_trivial(cg.context, llvm_fn, f);
     param_attrs::apply(cg.context, llvm_fn, &f.params);
-    cg.mcg.functions.push(llvm_fn);
+    cg.mcg.declare_function(llvm_fn);
     Ok(())
 }
