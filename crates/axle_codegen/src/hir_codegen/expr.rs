@@ -187,6 +187,11 @@ fn load_local<'ctx, 'hir>(
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // Locals bound once via SSA (today: for-of induction variables)
+    // never spill to an alloca — return the direct value.
+    if let Some(value) = cg.state.direct_locals.get(&id).copied() {
+        return Ok(value);
+    }
     if let Some(cached) = cg.cached_local_load(id) {
         return Ok(cached);
     }

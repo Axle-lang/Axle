@@ -174,6 +174,12 @@ pub(crate) struct EmitState<'ctx> {
     pub(crate) current_this: Option<u32>,
     /// `LocalId.0` → alloca pointer.
     pub(crate) locals: HashMap<u32, PointerValue<'ctx>>,
+    /// `LocalId.0` → direct SSA value, for locals that are bound
+    /// once and never written through (today: for-of induction
+    /// variables, which sema's Phase 2.4 fix marks `Const`). Skipping
+    /// the alloca + per-block load triple is what mem2reg does at
+    /// -O1+; the map gives -O0 the same shape.
+    pub(crate) direct_locals: HashMap<u32, inkwell::values::BasicValueEnum<'ctx>>,
     /// `ParamId.0` → alloca pointer. Populated only for params
     /// that are mutated or have their address taken; read-only
     /// params live in `direct_params` instead.
