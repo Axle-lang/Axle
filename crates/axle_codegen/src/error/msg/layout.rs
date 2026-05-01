@@ -1,0 +1,75 @@
+//! Layout / id-table lookup misses — emitted when codegen asks
+//! `type_mapper.user_type(id)` / `cg.functions[id]` / `cg.indices.class_defs[id]`
+//! / `cg.state.locals[id]` / `cg.state.params[id]` for an entry sema
+//! should have populated.
+//!
+//! Each factory carries an `id`-shaped argument so a missing-binding
+//! diagnostic always points at a stable HIR identifier the
+//! reader can `grep` for.
+
+use axle_hir::{FunctionId, MethodId, TypeId};
+
+/// `struct layout for TypeId(N) missing` — emitted wherever the
+/// codegen needs a user type's struct layout but
+/// `type_mapper.user_type(id)` returned `None` (sema should have
+/// populated it earlier). Appears in allocation / mem /
+/// assignment / decl_types.
+pub fn struct_layout_missing(id: TypeId) -> String {
+    format!("struct layout for TypeId({}) missing", id.0)
+}
+
+/// `unresolved user type TypeId(N)` — similar to [`struct_layout_missing`]
+/// but with the "unresolved" wording the type mapper uses when it
+/// is asked to map a reference to an unknown user type.
+pub fn unresolved_user_type(id: TypeId) -> String {
+    format!("unresolved user type TypeId({})", id.0)
+}
+
+/// `opaque struct for TypeId(N) not registered` — emitted by
+/// `decl_types` when the set-body pass can't find the
+/// pre-declared opaque struct for a class/struct.
+pub fn opaque_struct_missing(kind: &str, id: TypeId) -> String {
+    format!("opaque struct for {} TypeId({}) missing", kind, id.0)
+}
+
+/// `{ctx}: Local(N) not bound` — the LocalId lookup in
+/// `ProgramCodegen::locals` missed. `ctx` names the path that tried
+/// the lookup (`"lvalue"`, `"addr_of"`, `"load"`) so diagnostics
+/// stay distinguishable in the IR dump.
+pub fn local_not_bound(ctx: &str, id: u32) -> String {
+    format!("{}: Local({}) not bound", ctx, id)
+}
+
+/// `{ctx}: Param(N) not bound` — same shape as
+/// [`local_not_bound`] but for `ProgramCodegen::params`.
+pub fn param_not_bound(ctx: &str, id: u32) -> String {
+    format!("{}: Param({}) not bound", ctx, id)
+}
+
+/// `FunctionId(N) not registered` — `ProgramCodegen::functions`
+/// lookup missed. Emitted by `resolve_function`.
+pub fn function_not_registered(id: FunctionId) -> String {
+    format!("FunctionId({}) not registered", id.0)
+}
+
+/// `class TypeId(N) not found` — the class referenced by a
+/// method dispatch isn't present in `HirProgram::types`.
+pub fn class_type_not_found(id: TypeId) -> String {
+    format!("class TypeId({}) not found", id.0)
+}
+
+/// `TypeId(N) is not a class` — the resolved user type entry
+/// isn't a `HirTypeDef::Class` even though a method call
+/// required one.
+pub fn type_id_not_class(id: TypeId) -> String {
+    format!("TypeId({}) is not a class", id.0)
+}
+
+/// `MethodId(M) out of range on class TypeId(C)` — the method
+/// index the caller asked for is past the class's methods vec.
+pub fn method_out_of_range(method: MethodId, class: TypeId) -> String {
+    format!(
+        "MethodId({}) out of range on class TypeId({})",
+        method.0, class.0
+    )
+}
