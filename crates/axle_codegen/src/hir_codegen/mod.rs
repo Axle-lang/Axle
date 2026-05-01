@@ -112,10 +112,14 @@ pub(crate) struct EmitFnCtx<'cg, 'ctx, 'hir> {
 
 impl<'cg, 'ctx, 'hir> EmitFnCtx<'cg, 'ctx, 'hir> {
     pub(crate) fn new(cg: &'cg mut ProgramCodegen<'ctx, 'hir>) -> Self {
+        // Pre-check: the previous body must have left every per-fn
+        // stack drained. We're not unwinding here, so a panic from
+        // a leaked stack is the right failure mode — surfaces the
+        // bug at the function boundary instead of producing IR
+        // against the wrong scope.
+        cg.assert_per_function_state_clean();
         // Reset BEFORE the body runs so a previous function's
-        // leftover state can never leak into the new lowering. The
-        // Drop impl asserts cleanliness on exit; together they
-        // make the per-function lifetime explicit at both ends.
+        // leftover state can never leak into the new lowering.
         cg.reset_per_function_state();
         Self { cg }
     }
@@ -136,10 +140,19 @@ impl<'cg, 'ctx, 'hir> std::ops::DerefMut for EmitFnCtx<'cg, 'ctx, 'hir> {
 
 impl<'cg, 'ctx, 'hir> Drop for EmitFnCtx<'cg, 'ctx, 'hir> {
     fn drop(&mut self) {
-        // Audit W3.5: cleanup is now implicit via this Drop. The
-        // helper still lives on `ProgramCodegen` for direct callers
-        // (and to centralise the leak-debug_assert it carries) but
-        // emit_body no longer needs to invoke it explicitly.
+        // **Drop must never panic.** If `emit_body` was unwinding
+        // because of a panic deeper in the lowering, panicking here
+        // (panic-in-panic) aborts the whole process and masks the
+        // original error. The leak asserts that used to live in
+        // `reset_per_function_state` were moved to the dedicated
+        // `assert_per_function_state_clean` helper, called by the
+        // success path (`emit_body`) and by the next `EmitFnCtx::new`
+        // — both of which run with no unwind in flight.
+        //
+        // The reset itself is just an assignment to `EmitState::default()`,
+        // which can't panic (no allocator failure paths reachable from
+        // primitive defaults), so it stays in Drop and guarantees that
+        // a leaked state in fn N can never observably leak into fn N+1.
         self.cg.reset_per_function_state();
     }
 }
@@ -380,12 +393,27 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// the bug at the boundary instead of letting it produce IR
     /// against the wrong scope.
     pub(crate) fn reset_per_function_state(&mut self) {
-        // The previous per-function state must have left both stacks
-        // drained — `loop_stack` by exiting every loop scope it
-        // pushed, `defer_stack` by `flush_pending_defers` before the
-        // terminator. Trip a debug-assert if either leaked so the bug
-        // surfaces at the function boundary instead of producing IR
-        // against the wrong scope.
+        // Pure reset, no asserts. Called by `EmitFnCtx::new` (after
+        // the asserts in `assert_per_function_state_clean` have
+        // already run) and by `EmitFnCtx::drop` (where panicking
+        // would abort during unwind). The leak detection lives in
+        // `assert_per_function_state_clean`; this routine just
+        // restores the default per-function shape.
+        self.state = EmitState::default();
+    }
+
+    /// Trip a `debug_assert!` if any per-function state leaked
+    /// across function boundaries — `loop_stack`, `defer_stack`,
+    /// `try_catch_stack`, `cleanup_stack` should all be empty
+    /// between bodies.
+    ///
+    /// **Never call this from a Drop impl.** A leaked stack panics
+    /// here, and panicking inside `Drop` aborts the process when
+    /// the caller is already unwinding — masking the original
+    /// error. Use it instead from non-unwinding sites:
+    /// `EmitFnCtx::new` (pre-check before reset) and the success
+    /// tail of `functions::emit_body`.
+    pub(crate) fn assert_per_function_state_clean(&self) {
         debug_assert!(
             self.state.loop_stack.is_empty(),
             "loop_stack leaked across functions: {} frame(s) still pending",
@@ -406,7 +434,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             "cleanup_stack leaked across functions: {} frame(s) still pending",
             self.state.cleanup_stack.len(),
         );
-        self.state = EmitState::default();
     }
 
     /// Lower a [`HirExpr`] to its LLVM [`BasicValueEnum`].

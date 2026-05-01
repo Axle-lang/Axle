@@ -97,7 +97,16 @@ pub(super) fn emit_body<'ctx, 'hir>(
     }
 
     emit.state.defer_stack.pop();
-    // `emit` drops here → Drop impl runs reset_per_function_state.
+    // Catch leaks at the leak site (this function's success tail),
+    // not at the next `EmitFnCtx::new`'s pre-check. Only fires on
+    // the success path — a panic in Drop would abort the process
+    // during unwind. Skipped on Err so a sema-bug-triggered
+    // codegen error surfaces with its own diagnostic intact.
+    if body_result.is_ok() {
+        emit.assert_per_function_state_clean();
+    }
+    // `emit` drops here → Drop impl runs reset_per_function_state
+    // (no asserts; safe to drop while unwinding).
     body_result
 }
 
