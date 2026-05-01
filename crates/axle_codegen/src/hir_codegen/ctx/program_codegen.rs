@@ -380,27 +380,52 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// 1. declare user types.
     /// 2. declare every function signature.
     /// 3. emit bodies.
+    ///
+    /// **Error policy** — every pass accumulates. The previous
+    /// implementation short-circuited on the first `decl_types`
+    /// error, so a single bad type declaration hid every other
+    /// type / function-signature error from the same compilation
+    /// unit. Symmetric accumulation across all three passes lets
+    /// the user see the full picture in one run (audit §4.3).
+    ///
+    /// On failure the partial LLVM module stays inside `self.module`
+    /// — callers that observe `Err` should not feed `into_module()`
+    /// downstream. A future PR (the full `ProgramCg`/`ModuleCg`
+    /// split, audit §8.2 / §11.10) will make that contract type-
+    /// system enforced.
     pub(crate) fn compile(&mut self, hir: &'hir HirProgram) -> Result<(), Vec<CodegenError>> {
         let mut errors = Vec::new();
 
-        // Pass 0 — declare LLVM struct types for every user type.
+        // Pass 1 — declare LLVM struct types for every user type.
         if let Err(e) = decl_types::declare_all(self, hir) {
             errors.push(e);
-            return Err(errors);
         }
 
+        // Pass 2 — declare every function signature. Skip the type
+        // pass's failures from blocking signature reporting: a bad
+        // struct shape will surface its layout error here too, but
+        // surfacing the rest of the function signatures is still
+        // useful for the user.
         for f in &hir.functions {
             if let Err(e) = functions::declare(self, f) {
                 errors.push(e);
             }
         }
+
+        // Bail before body emission if either declaration pass
+        // reported any error — emitting bodies against partial
+        // declarations would only generate spurious follow-on
+        // errors. Type indices are likewise computed only when
+        // both declaration passes succeeded.
         if !errors.is_empty() {
             return Err(errors);
         }
 
-        // Populate the derived TypeIndices in one shot.
+        // Populate the derived TypeIndices in one shot. Only valid
+        // once `decl_types` and `functions::declare` have succeeded.
         self.indices = axle_hir::TypeIndices::compute(hir);
 
+        // Pass 3 — emit bodies.
         for (i, f) in hir.functions.iter().enumerate() {
             // `native fn` bodies are extern declarations — the
             // real implementation ships as a Rust `#[axle_native]`
