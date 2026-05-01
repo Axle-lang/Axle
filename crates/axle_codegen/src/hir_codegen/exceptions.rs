@@ -119,16 +119,10 @@ fn route_throw_to_try_scope<'ctx, 'hir>(
     Ok(())
 }
 
-/// Abort path: stash the exception via `__axle_throw(ptr, class_id)`
-/// (non-terminal — returns normally), then call
-/// `axle_unhandled_exception()` which is `-> !`. Final
-/// `unreachable` terminates the basic block. Any cleanup the caller
-/// wanted to run must have been emitted before this.
-///
-/// `class_id` is `None` for non-class throws (sentinel `u32::MAX`)
-/// and `Some(id)` for `throw new MyClass(...)` so a future polling
-/// dispatcher can match without re-deriving the type.
-fn emit_runtime_throw<'ctx, 'hir>(
+/// Stash `(ptr, class_id)` into the runtime thread-local slots via
+/// `__axle_throw`. Non-terminal — returns normally so the caller
+/// chains its own propagation/abort terminator (`emit_unwind_terminator`).
+fn emit_runtime_stash<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: PointerValue<'ctx>,
     class_id: Option<u32>,
@@ -142,9 +136,153 @@ fn emit_runtime_throw<'ctx, 'hir>(
             inkwell::types::BasicMetadataTypeEnum::IntType(i32_ty),
         )
         .build(labels::LL_THROW_CALL)?;
-    RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION, RuntimeReturn::Void)
-        .build(labels::LL_THROW_CALL)?;
-    cg.mcg.builder.build_unreachable()?;
+    Ok(())
+}
+
+/// Stash via `__axle_throw` and emit the matching abort terminator
+/// (`axle_unhandled_exception` + `unreachable`). The legacy "throw
+/// outside any try-scope" path; cleanups must be flushed by the
+/// caller.
+fn emit_runtime_throw<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: PointerValue<'ctx>,
+    class_id: Option<u32>,
+) -> Result<(), CodegenError> {
+    emit_runtime_stash(cg, ptr, class_id)?;
+    emit_unwind_terminator(cg)
+}
+
+/// Terminate the current basic block on the unwind path. For
+/// `main`, calls `axle_unhandled_exception()` (`-> !`) followed by
+/// `unreachable` so the user-visible behaviour (uncaught throw →
+/// process exit 1) is preserved. For any other function, returns
+/// `undef` of the function's return type — the caller's polling
+/// check picks the exception up via `axle_has_exception` and the
+/// chain unwinds frame by frame.
+///
+/// Cleanups (emit_pending_cleanups / flush_pending_defers /
+/// emit_arena_reset_if_used) are the caller's responsibility — this
+/// function only emits the terminator instruction so it can be
+/// shared between the direct-throw and post-call propagation
+/// paths.
+pub(super) fn emit_unwind_terminator<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+) -> Result<(), CodegenError> {
+    let function = cg.current_function()?;
+    let name = function.get_name().to_str().unwrap_or("");
+    if name == axle_common::abi::fn_name::MAIN {
+        RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION, RuntimeReturn::Void)
+            .build(labels::LL_THROW_CALL)?;
+        cg.mcg.builder.build_unreachable()?;
+        return Ok(());
+    }
+    match function.get_type().get_return_type() {
+        None => {
+            cg.mcg.builder.build_return(None)?;
+        }
+        Some(ret_ty) => {
+            let undef: BasicValueEnum<'ctx> = match ret_ty {
+                inkwell::types::BasicTypeEnum::IntType(t) => t.get_undef().into(),
+                inkwell::types::BasicTypeEnum::FloatType(t) => t.get_undef().into(),
+                inkwell::types::BasicTypeEnum::PointerType(t) => t.const_null().into(),
+                inkwell::types::BasicTypeEnum::ArrayType(t) => t.get_undef().into(),
+                inkwell::types::BasicTypeEnum::StructType(t) => t.get_undef().into(),
+                inkwell::types::BasicTypeEnum::VectorType(t) => t.get_undef().into(),
+                inkwell::types::BasicTypeEnum::ScalableVectorType(t) => t.get_undef().into(),
+            };
+            cg.mcg.builder.build_return(Some(&undef))?;
+        }
+    }
+    Ok(())
+}
+
+/// Emit the standard cleanup chain (synchronized unlocks + defers
+/// + arena reset) followed by `emit_unwind_terminator`. Used by
+/// the post-call polling check when no try-scope is active.
+fn emit_unwind_propagation<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+) -> Result<(), CodegenError> {
+    cg.emit_pending_cleanups()?;
+    cg.flush_pending_defers()?;
+    super::functions::emit_arena_reset_if_used(cg)?;
+    emit_unwind_terminator(cg)
+}
+
+/// Emit the post-call exception-polling check. Inserted by
+/// `lower_llvm_call` after every user-function call — checks
+/// `axle_has_exception()`; on hit, either routes into the current
+/// try-scope's dispatch BB (loading ptr + class_id from the runtime
+/// thread-locals) or runs the propagation chain (cleanups + return
+/// undef OR `axle_unhandled_exception` for `main`).
+///
+/// The hot path (no exception) becomes a single load + zero-branch
+/// LLVM should fold across consecutive call sites once
+/// `axle_has_exception` is annotated as `readonly` (TODO).
+pub(super) fn emit_post_call_unwind_check<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+) -> Result<(), CodegenError> {
+    let function = cg.current_function()?;
+    let bool_ty = cg.context.bool_type();
+    let i32_ty = cg.context.i32_type();
+    let ptr_ty = cg.opaque_ptr_type();
+
+    // Skip the check when the current block is already terminated —
+    // the call we just emitted may have been a tail-call wrapped in
+    // its own terminator, in which case appending more IR here
+    // would emit dead code.
+    if cg.current_block_is_terminated() {
+        return Ok(());
+    }
+
+    let has_exc = RuntimeCall::new(cg, symbol::HAS_EXCEPTION, RuntimeReturn::Basic(bool_ty.into()))
+        .build(labels::LL_THROW_CALL)?
+        .ok_or_else(|| internal_err("axle_has_exception returned no value"))?
+        .into_int_value();
+
+    let unwind_bb = cg
+        .context
+        .append_basic_block(function, "post_call.unwind");
+    let normal_bb = cg
+        .context
+        .append_basic_block(function, "post_call.cont");
+    cg.mcg
+        .builder
+        .build_conditional_branch(has_exc, unwind_bb, normal_bb)?;
+
+    // Unwind path.
+    cg.mcg.builder.position_at_end(unwind_bb);
+    if let Some(scope) = cg.state.try_catch_stack.last().copied() {
+        // Read class_id (non-clearing) BEFORE take_exception (which
+        // clears both slots). Then store both into the try-scope's
+        // dispatch allocas and branch — same shape as a direct
+        // in-scope throw via `route_throw_to_try_scope`.
+        let class_val = RuntimeCall::new(
+            cg,
+            symbol::CURRENT_EXCEPTION_CLASS_ID,
+            RuntimeReturn::Basic(i32_ty.into()),
+        )
+        .build(labels::LL_THROW_CALL)?
+        .ok_or_else(|| internal_err("axle_current_exception_class_id returned no value"))?
+        .into_int_value();
+        let ptr_val = RuntimeCall::new(
+            cg,
+            symbol::TAKE_EXCEPTION,
+            RuntimeReturn::Basic(ptr_ty.into()),
+        )
+        .build(labels::LL_THROW_CALL)?
+        .ok_or_else(|| internal_err("axle_take_exception returned no value"))?
+        .into_pointer_value();
+        cg.mcg.builder.build_store(scope.value_slot, ptr_val)?;
+        cg.mcg.builder.build_store(scope.class_slot, class_val)?;
+        cg.mcg
+            .builder
+            .build_unconditional_branch(scope.dispatch_bb)?;
+    } else {
+        emit_unwind_propagation(cg)?;
+    }
+
+    // Continue normal control flow.
+    cg.mcg.builder.position_at_end(normal_bb);
     Ok(())
 }
 
@@ -385,12 +523,11 @@ fn rethrow_exception<'ctx, 'hir>(
             .build_unconditional_branch(outer.dispatch_bb)?;
         return Ok(());
     }
-    // Runtime abort path — flush before terminating. `__axle_throw`
-    // is non-terminal in the polling model: it stashes the
-    // exception and returns. Chain into `axle_unhandled_exception`
-    // (which is `-> !`) to keep the user-visible behaviour
-    // (uncaught throw → exit 1) until the polling propagation
-    // lands.
+    // Propagation path. Stash via `__axle_throw` then run the
+    // standard cleanup chain + unwind terminator. For `main` this
+    // is `axle_unhandled_exception + unreachable`; for any other
+    // function it is `return undef` so the caller's polling check
+    // picks the exception up frame by frame.
     cg.flush_pending_defers()?;
     super::functions::emit_arena_reset_if_used(cg)?;
     let i32_ty = cg.context.i32_type();
@@ -401,8 +538,5 @@ fn rethrow_exception<'ctx, 'hir>(
             inkwell::types::BasicMetadataTypeEnum::IntType(i32_ty),
         )
         .build(labels::LL_THROW_CALL)?;
-    RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION, RuntimeReturn::Void)
-        .build(labels::LL_THROW_CALL)?;
-    cg.mcg.builder.build_unreachable()?;
-    Ok(())
+    emit_unwind_terminator(cg)
 }

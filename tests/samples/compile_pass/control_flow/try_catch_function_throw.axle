@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 7
+// Polling-model TryCatch (PR2): a `throw` inside a function called
+// from within a `try { … }` body is caught by the enclosing catch.
+// __axle_throw stashes (ptr, class_id) into thread-locals and
+// returns normally; lower_llvm_call emits a post-call
+// axle_has_exception check that routes into the try-scope's
+// dispatch BB, where the existing compile-time class-id matching
+// runs unchanged.
+class MyError {
+    code: i32,
+    message: string,
+
+    constructor(c: i32, m: string) {
+        this.code = c;
+        this.message = m;
+    }
+}
+
+fn throwIt() : void {
+    throw new MyError(7, "from helper")
+}
+
+fn main() : i32 {
+    let result : i32 = 0;
+    try {
+        throwIt()
+    } catch (MyError e) {
+        result = 7
+    }
+    return result;
+}

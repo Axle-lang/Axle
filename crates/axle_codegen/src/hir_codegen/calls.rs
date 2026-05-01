@@ -70,17 +70,26 @@ fn lower_llvm_call<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lowered = cg.lower_args(args)?;
     let site = cg.mcg.builder.build_call(fn_val, &lowered, LL_CALL)?;
-    match (site.try_as_basic_value().left(), result_ty) {
-        (Some(v), _) => Ok(v),
+    let result = match (site.try_as_basic_value().left(), result_ty) {
+        (Some(v), _) => v,
         // Callee returned void and HIR agrees: produce the canonical
         // Unit placeholder (`i8 0`) so the surrounding expression
         // still has a value.
-        (None, HirType::Unit) => Ok(cg.unit_placeholder()),
+        (None, HirType::Unit) => cg.unit_placeholder(),
         // Callee is void but HIR expected a non-Unit return. That's
         // a sema bug — fail loudly instead of silently synthesising
         // a zero that LLVM's verifier may or may not catch downstream.
-        (None, _) => Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
-    }
+        (None, _) => return Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
+    };
+    // Polling-model exception propagation: the callee may have
+    // stashed an exception via `__axle_throw` and returned
+    // `undef`. Insert the post-call check so a try-scope can
+    // dispatch immediately and an outer-frame catch eventually
+    // picks it up frame by frame. Builtins and runtime calls go
+    // through other lowering paths and don't throw — only
+    // user-function and method calls land here.
+    super::exceptions::emit_post_call_unwind_check(cg)?;
+    Ok(result)
 }
 
 #[cfg(test)]
