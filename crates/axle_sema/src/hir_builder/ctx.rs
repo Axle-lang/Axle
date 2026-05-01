@@ -180,10 +180,22 @@ impl LowerCtx {
     /// Mint a fresh [`HirNodeId`]. Ids start at 0 and increase
     /// monotonically — they are opaque tokens, not indices into any
     /// vector.
+    ///
+    /// The counter lives on `LowerCtx` during lowering (this method)
+    /// and is transferred to `HirProgram::next_node_id` at the end
+    /// of `build_with_ctx` so Phase 2 passes (`inline_trivial`) can
+    /// mint additional ids on top of the same high-water mark.
     pub fn alloc_hir_node_id(&mut self) -> HirNodeId {
         let id = HirNodeId::new(self.next_hir_node_id);
         self.next_hir_node_id += 1;
         id
+    }
+
+    /// Read-only view on the next-id counter, used by
+    /// `build_with_ctx` to seed `HirProgram::next_node_id` once
+    /// lowering is done.
+    pub fn next_hir_node_id(&self) -> u32 {
+        self.next_hir_node_id
     }
 
     /// Mint a fresh [`LocalId`]. Per-function numbering is the

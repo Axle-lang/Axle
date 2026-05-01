@@ -122,8 +122,14 @@ impl<'a> EscapeCollector<'a> {
     /// `None` (unknown callee, out-of-bounds param index) falls
     /// back to the conservative "must escape" path.
     fn callee_keeps_arg(&self, callee_fid: u32, arg_index: usize) -> bool {
+        // Unknown callee → must-escape (conservative). The earlier
+        // `return false` here was the inverse: it claimed "ne garde
+        // pas" on missing metadata and let `StackPromoter` promote a
+        // `HeapAlloc` whose argument might genuinely outlive the
+        // caller's frame. Aligning the unknown-callee path with the
+        // documented "must escape" fallback fixes that.
         let Some(params) = self.callee_ownership.get(callee_fid as usize) else {
-            return false;
+            return true;
         };
         match params.get(arg_index) {
             Some(OwnershipKind::Borrowed) | Some(OwnershipKind::Mutable) => false,

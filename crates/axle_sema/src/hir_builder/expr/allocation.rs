@@ -206,29 +206,28 @@ pub fn struct_init(ctx: &mut LowerCtx, name: &str, fields: &[FieldInit], span: S
     };
     // Look each written name up in the recorded field layout so the
     // emitted HIR index always matches the struct's declaration
-    // order (not the write order). Unknown field names emit E0016
-    // and keep lowering so later diagnostics still surface.
+    // order (not the write order). Unknown field names emit E0016;
+    // the field is then dropped from the HIR so codegen never sees
+    // an out-of-bounds index — the diagnostic is sufficient.
     let layout = ctx.naming.sigs.field_layouts.get(&ty_id).cloned();
     let hir_fields = fields
         .iter()
-        .map(|f| {
+        .filter_map(|f| {
             let value = convert_expression(ctx, &f.value);
             let index = layout
                 .as_ref()
                 .and_then(|l| l.iter().position(|entry| entry.name == f.name))
-                .map(|i| i as u32)
-                .unwrap_or_else(|| {
+                .map(|i| i as u32);
+            match index {
+                Some(idx) => Some(HirFieldInit {
+                    index: idx,
+                    value,
+                    span: f.span,
+                }),
+                None => {
                     ctx.err(SemanticError::field_not_found(name, &f.name, f.span));
-                    // Keep a stable but out-of-bounds sentinel so
-                    // downstream codegen trips loudly if the
-                    // diagnostic is somehow suppressed. u32::MAX is
-                    // enough: field_layouts entries are Vec-sized.
-                    u32::MAX
-                });
-            HirFieldInit {
-                index,
-                value,
-                span: f.span,
+                    None
+                }
             }
         })
         .collect();

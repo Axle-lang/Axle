@@ -24,11 +24,19 @@
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind, ParamId,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
+    HirStmtKind, ParamId,
 };
 
 /// Public entry point: walk every function body and inline trivial
 /// callee-bodies in place.
+///
+/// Each substituted subtree gets fresh `HirNodeId`s drawn from
+/// `program.next_node_id` so the program-wide "every node id is
+/// unique" invariant holds across inlining. Without re-allocation,
+/// `f(x) + f(y)` would produce two subtrees sharing every id from
+/// `f`'s body and `validate_references` (debug) / `SpanIndex` (LSP)
+/// would observe inconsistent or colliding entries.
 pub fn run(program: &mut HirProgram) {
     let candidates: Vec<(FunctionId, HirExpr)> = program
         .functions
@@ -40,8 +48,13 @@ pub fn run(program: &mut HirProgram) {
     }
     let trivial_bodies: std::collections::HashMap<u32, HirExpr> =
         candidates.into_iter().map(|(id, e)| (id.0, e)).collect();
+    // Snapshot the program's id counter into a local, walk, then
+    // write back. The walk borrows `&mut program.functions` which
+    // would prevent simultaneous `&mut program.next_node_id`.
+    let mut next_id = program.next_node_id;
     let mut inliner = TrivialInliner {
         bodies: &trivial_bodies,
+        next_node_id: &mut next_id,
     };
     for f in &mut program.functions {
         inliner.visit_block(&mut f.body);
@@ -49,6 +62,7 @@ pub fn run(program: &mut HirProgram) {
     for l in &mut program.lambdas {
         inliner.visit_block(&mut l.body);
     }
+    program.next_node_id = next_id;
 }
 
 /// Return the lone `return <leaf>` payload when the function body
@@ -94,6 +108,7 @@ fn is_trivial_leaf(e: &HirExpr) -> bool {
 
 struct TrivialInliner<'a> {
     bodies: &'a std::collections::HashMap<u32, HirExpr>,
+    next_node_id: &'a mut u32,
 }
 
 impl<'a> HirVisitMut for TrivialInliner<'a> {
@@ -114,14 +129,19 @@ impl<'a> HirVisitMut for TrivialInliner<'a> {
         // Walk children first so nested calls are inlined bottom-up
         // and the substituted shape is what the outer pass sees.
         walk_hir_expr_mut(self, expr);
-        try_inline_call(expr, self.bodies);
+        try_inline_call(expr, self.bodies, self.next_node_id);
     }
 }
 
 /// If `expr` is a `Call(Function(fid), args)` whose callee is in
 /// `bodies` AND every arg is pure, replace `expr.kind` with the
-/// substituted body.
-fn try_inline_call(expr: &mut HirExpr, bodies: &std::collections::HashMap<u32, HirExpr>) {
+/// substituted body. The substituted subtree carries fresh
+/// `HirNodeId`s drawn from `next_node_id`.
+fn try_inline_call(
+    expr: &mut HirExpr,
+    bodies: &std::collections::HashMap<u32, HirExpr>,
+    next_node_id: &mut u32,
+) {
     let HirExprKind::Call(call) = &expr.kind else {
         return;
     };
@@ -134,8 +154,10 @@ fn try_inline_call(expr: &mut HirExpr, bodies: &std::collections::HashMap<u32, H
     if !call.args.iter().all(is_pure_arg) {
         return;
     }
-    let inlined = substitute_params(body, &call.args);
+    let inlined = substitute_params(body, &call.args, next_node_id);
     expr.kind = inlined.kind;
+    expr.id = HirNodeId::new(*next_node_id);
+    *next_node_id += 1;
 }
 
 /// `true` for arguments cheap to duplicate: no allocation, no
@@ -148,11 +170,23 @@ fn is_pure_arg(e: &HirExpr) -> bool {
 }
 
 /// Clone `body` while replacing every `Param(idx)` with a clone of
-/// `args[idx]`. The body's HIR shape is small (single arith tree)
-/// so the recursive walk has bounded depth.
-fn substitute_params(body: &HirExpr, args: &[HirExpr]) -> HirExpr {
+/// `args[idx]`, then re-allocate every `HirNodeId` in the resulting
+/// subtree from `next_node_id`. Two passes:
+///
+/// 1. [`rewrite_params_in_place`] swaps `Param(idx)` nodes for
+///    cloned arg subtrees. Arg subtrees keep their original ids
+///    here — they get fresh ones in the second pass.
+/// 2. [`renumber_in_place`] walks the substituted tree and replaces
+///    every node id, drawing from `next_node_id`. Both
+///    body-original nodes and arg-substituted nodes get unique ids
+///    so the program-wide uniqueness invariant holds.
+///
+/// The body's HIR shape is small (single arith tree) so the
+/// recursive walk has bounded depth.
+fn substitute_params(body: &HirExpr, args: &[HirExpr], next_node_id: &mut u32) -> HirExpr {
     let mut out = body.clone();
     rewrite_params_in_place(&mut out, args);
+    renumber_in_place(&mut out, next_node_id);
     out
 }
 
@@ -179,6 +213,33 @@ fn rewrite_params_in_place(expr: &mut HirExpr, args: &[HirExpr]) {
             rewrite_params_in_place(&mut bb.lhs, args);
             rewrite_params_in_place(&mut bb.rhs, args);
         }
+        _ => {}
+    }
+}
+
+/// Replace every `HirNodeId` in `expr` (and recursively, every
+/// trivial-leaf descendant) with a fresh id drawn from
+/// `next_node_id`. Match arms mirror `is_trivial_leaf` /
+/// `rewrite_params_in_place` — adding a new variant to the
+/// trivial-leaf whitelist requires updating all three sites.
+fn renumber_in_place(expr: &mut HirExpr, next_node_id: &mut u32) {
+    expr.id = HirNodeId::new(*next_node_id);
+    *next_node_id += 1;
+    match &mut expr.kind {
+        HirExprKind::Unary(u) => renumber_in_place(&mut u.operand, next_node_id),
+        HirExprKind::ArithBinary(ab) => {
+            renumber_in_place(&mut ab.lhs, next_node_id);
+            renumber_in_place(&mut ab.rhs, next_node_id);
+        }
+        HirExprKind::CmpBinary(cb) => {
+            renumber_in_place(&mut cb.lhs, next_node_id);
+            renumber_in_place(&mut cb.rhs, next_node_id);
+        }
+        HirExprKind::BitBinary(bb) => {
+            renumber_in_place(&mut bb.lhs, next_node_id);
+            renumber_in_place(&mut bb.rhs, next_node_id);
+        }
+        // Leaves (literals, locals, params, this) — no children.
         _ => {}
     }
 }
@@ -279,12 +340,15 @@ mod tests {
     #[test]
     fn substitutes_param_with_arg() {
         let body = add(param(0), lit(7));
-        let result = substitute_params(&body, &[lit(99)]);
+        let mut next_id = 100;
+        let result = substitute_params(&body, &[lit(99)], &mut next_id);
         let HirExprKind::ArithBinary(ab) = &result.kind else {
             panic!("expected arith");
         };
         assert!(matches!(ab.lhs.kind, HirExprKind::IntLiteral(99)));
         assert!(matches!(ab.rhs.kind, HirExprKind::IntLiteral(7)));
+        // Renumbering allocated 3 fresh ids: outer ArithBinary, lhs, rhs.
+        assert_eq!(next_id, 103);
     }
 
     #[test]

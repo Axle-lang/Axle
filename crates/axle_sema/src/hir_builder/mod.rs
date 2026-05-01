@@ -183,6 +183,12 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
     passes::preregister_signatures(&mut ctx, ast);
     passes::lower_declarations(&mut ctx, ast);
 
+    // Hand the next-id high-water mark to the program so Phase 2
+    // passes (e.g. `inline_trivial`) can mint additional ids on top
+    // of the same counter. Without this, an inliner that clones a
+    // body would duplicate every `HirNodeId` in the cloned subtree.
+    ctx.program.next_node_id = ctx.next_hir_node_id();
+
     let mut errors = ctx.take_errors();
     if errors.is_empty() {
         // Pure literal folding (`2 + 3` → `5`) before the

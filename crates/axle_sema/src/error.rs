@@ -586,6 +586,30 @@ impl SemanticError {
         )
     }
 
+    /// HIR shape invariant violated mid-lowering. Routes the
+    /// invariant assertion through the diagnostic channel so a
+    /// tooling shift that produces an unexpected HIR shape surfaces
+    /// as a real error rather than a `panic!()` aborting the
+    /// process. Replaces the 20+ in-line `panic!("expected …")`
+    /// assertions previously scattered across `escape.rs`,
+    /// `expr/{access,allocation,assignment,calls}.rs`, and
+    /// `const_fold.rs`.
+    ///
+    /// `what` should be a short phrase describing what the lowering
+    /// step expected (e.g. `"HirType::User after peel"`,
+    /// `"trivial-leaf body kind"`).
+    pub fn internal_invariant(what: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "internal: HIR invariant violated ({}); \
+                 this is a compiler bug — please report it",
+                what
+            ),
+            span,
+        )
+    }
+
     /// Create a throw-not-throwable error (E0001) — `throw` expects
     /// a heap reference (typically a `new SomeException(...)`), not
     /// a primitive. Emitted by

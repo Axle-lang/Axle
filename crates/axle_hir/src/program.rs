@@ -230,6 +230,12 @@ pub struct HirProgram {
     /// (`__axle_stdlib_xxx_Foo_new` returns one, `_get/_set/...`
     /// consume one), so the Axle side follows suit.
     pub stdlib_handle_classes: std::collections::HashSet<TypeId>,
+    /// Next available `HirNodeId` value. Sema's `LowerCtx` mints ids
+    /// during AST→HIR conversion; this field is the high-water mark
+    /// after lowering finishes, available to Phase 2 passes that
+    /// need to mint additional nodes (e.g. `inline_trivial` cloning
+    /// trivial-fn bodies into call sites — see `alloc_node_id`).
+    pub next_node_id: u32,
 }
 
 impl HirProgram {
@@ -303,6 +309,17 @@ impl HirProgram {
     /// Look up an interned string by id.
     pub fn string(&self, id: StringId) -> &str {
         &self.strings[id.0 as usize]
+    }
+
+    /// Mint a fresh [`HirNodeId`] using the program's high-water
+    /// mark. Used by Phase 2 passes that introduce new nodes after
+    /// AST→HIR lowering — most notably `inline_trivial`, which
+    /// re-allocates ids for cloned trivial-fn subtrees so the
+    /// "globally unique node id" invariant holds across inlining.
+    pub fn alloc_node_id(&mut self) -> crate::HirNodeId {
+        let id = crate::HirNodeId::new(self.next_node_id);
+        self.next_node_id += 1;
+        id
     }
 
     /// Verify structural invariants in debug builds.
