@@ -1,0 +1,121 @@
+//! Pass 2 — `SignatureVisitor`.
+//!
+//! Fills the placeholder `HirFunction`s pushed by Pass 1 with their
+//! resolved return types and parameter types so forward references
+//! and recursive calls (`fn a() { return b(); }` with `b` declared
+//! later) see the right arity / shape before pass 3 lowers any
+//! body. Without this, every recursive call would surface as
+//! `E0006 Wrong number of arguments`.
+
+use super::super::ctx::LowerCtx;
+use super::super::declaration_visitor;
+use super::super::types;
+use axle_ast::declaration::ClassMember;
+use axle_diagnostics::Span;
+use axle_hir::naming;
+
+pub(super) struct SignatureVisitor;
+
+impl SignatureVisitor {
+    /// Fill in the placeholder's return type + param types so that
+    /// forward references and recursive calls resolve against a
+    /// signature that already carries the right arity. The
+    /// placeholder itself was pushed by `RegisterVisitor` with an
+    /// empty `params` vec — leaving it empty would surface every
+    /// recursive call as `E0006 Wrong number of arguments`.
+    fn record(
+        ctx: &mut LowerCtx,
+        fn_name: &str,
+        return_ty: axle_hir::HirType,
+        ast_params: &[axle_ast::declaration::Parameter],
+        span: Span,
+    ) {
+        let Some(fid) = ctx.naming.ids.functions_by_name.get(fn_name).copied() else {
+            return;
+        };
+
+        // Lower the AST params to HIR so the placeholder carries the
+        // right arity for `check_call_signature`.
+        let mut hir_params: Vec<axle_hir::HirParameter> = Vec::with_capacity(ast_params.len());
+        for p in ast_params {
+            let ty = types::resolve_type(ctx, &p.param_type, p.span);
+            hir_params.push(axle_hir::HirParameter {
+                id: axle_hir::ParamId::new(hir_params.len() as u32),
+                name: p.name.clone(),
+                ty,
+                ownership: p.ownership,
+                span: p.span,
+                noalias: p.noalias,
+            });
+        }
+        if let Some(slot) = ctx.program.functions.get_mut(fid.0 as usize) {
+            slot.return_type = return_ty;
+            slot.params = hir_params;
+            slot.span = span;
+        }
+    }
+}
+
+impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
+    fn on_function(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        f: &axle_ast::declaration::FunctionDecl,
+        span: Span,
+    ) {
+        let ty = types::resolve_type(ctx, &f.return_type, span);
+        Self::record(ctx, &f.name, ty, &f.params, span);
+    }
+
+    fn on_class(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        c: &axle_ast::declaration::ClassDecl,
+        span: Span,
+    ) {
+        for m in &c.members {
+            match m {
+                ClassMember::Method(meth) => {
+                    let ty = types::resolve_type(ctx, &meth.return_type, span);
+                    let key = naming::qualify(&c.name, &meth.name);
+                    Self::record(ctx, &key, ty, &meth.params, span);
+                }
+                ClassMember::Constructor(ctor) => {
+                    Self::record(
+                        ctx,
+                        &naming::ctor_of(&c.name),
+                        axle_hir::HirType::Unit,
+                        &ctor.params,
+                        span,
+                    );
+                }
+                ClassMember::Destructor(_) => {
+                    Self::record(
+                        ctx,
+                        &naming::dtor_of(&c.name),
+                        axle_hir::HirType::Unit,
+                        &[],
+                        span,
+                    );
+                }
+                ClassMember::Field(_) => {}
+            }
+        }
+    }
+
+    fn on_impl_block(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        b: &axle_ast::declaration::ImplBlockDecl,
+        span: Span,
+    ) {
+        for m in &b.methods {
+            let ty = types::resolve_type(ctx, &m.return_type, span);
+            let key = naming::qualify(&b.type_name, &m.name);
+            Self::record(ctx, &key, ty, &m.params, span);
+        }
+    }
+}

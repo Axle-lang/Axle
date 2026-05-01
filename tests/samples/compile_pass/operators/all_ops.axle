@@ -1,29 +1,45 @@
-// Test all arithmetic and comparison operators
+// EXPECTED_EXIT: 9
+// Every arithmetic op on i32 runs unconditionally; each result is
+// verified with its own `if () { exit(N) }`. Negative-operand and
+// signed-modulo arms cover the codegen sext / signed-div paths.
+//
+// exit codes:
+//  101 add(10, 20)        102 sub(50, 30)
+//  103 mul(7, 6)          104 div(100, 5)
+//  105 rem(17, 5)         106 add(-5, 10)
+//  107 mul(-3, -4)        108 div(7, 2)  (trunc toward zero)
+//  109 rem(-7, 3)         (signed remainder)
 
-fn add(a : i32, b : i32) : i32 {
-    return a + b;
-}
+fn add(a : i32, b : i32) : i32 { return a + b; }
+fn sub(a : i32, b : i32) : i32 { return a - b; }
+fn mul(a : i32, b : i32) : i32 { return a * b; }
+fn div(a : i32, b : i32) : i32 { return a / b; }
+fn rem(a : i32, b : i32) : i32 { return a % b; }
 
-fn subtract(a : i32, b : i32) : i32 {
-    return a - b;
-}
+fn main() : i32 {
+    let r1 : i32 = add(10, 20);
+    let r2 : i32 = sub(50, 30);
+    let r3 : i32 = mul(7, 6);
+    let r4 : i32 = div(100, 5);
+    let r5 : i32 = rem(17, 5);
+    let r6 : i32 = add(-5, 10);
+    let r7 : i32 = mul(-3, -4);
+    let r8 : i32 = div(7, 2);
+    let r9 : i32 = rem(-7, 3);
 
-fn multiply(a : i32, b : i32) : i32 {
-    return a * b;
-}
+    println(r1); println(r2); println(r3);
+    println(r4); println(r5); println(r6);
+    println(r7); println(r8); println(r9);
 
-fn divide(a : i32, b : i32) : i32 {
-    return a / b;
-}
+    if (r1 != 30) { exit(101); }
+    if (r2 != 20) { exit(102); }
+    if (r3 != 42) { exit(103); }
+    if (r4 != 20) { exit(104); }
+    if (r5 != 2)  { exit(105); }
+    if (r6 != 5)  { exit(106); }
+    if (r7 != 12) { exit(107); }
+    if (r8 != 3)  { exit(108); }
+    if (r9 != -1) { exit(109); }
 
-fn modulo(a : i32, b : i32) : i32 {
-    return a % b;
-}
-
-fn main() : void {
-    let a : i32 = add(10, 20);
-    let b : i32 = subtract(50, 30);
-    let c : i32 = multiply(7, 6);
-    let d : i32 = divide(100, 5);
-    let e : i32 = modulo(17, 5);
+    return 9;
 }

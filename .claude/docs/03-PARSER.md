@@ -770,8 +770,7 @@ use std::collections::{ArrayList, HashMap};
 use std::thread::{Thread as T, Channel};
 ```
 
-Grammar + parser implementation: see `.claude/audit/AXLE_AUDIT.md`
-§5 and `axle_parser::declarations::use_decl::parse_use`.
+Parser implementation: see `axle_parser::declarations::use_decl::parse_use`.
 
 ### Helpers
 

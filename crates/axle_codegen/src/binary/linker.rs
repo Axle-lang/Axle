@@ -92,11 +92,11 @@ pub(super) fn link_to_executable(
 
     let result = cmd
         .output()
-        .map_err(|e| emit_err(format!("Failed to run LLVM linker: {}", e)))?;
+        .map_err(|e| emit_err(crate::error::msg::linker_spawn_failed(e)))?;
 
     if !result.status.success() {
         let stderr = String::from_utf8_lossy(&result.stderr);
-        return Err(emit_err(format!("Linker failed: {}", stderr)));
+        return Err(emit_err(crate::error::msg::linker_exit_failed(stderr)));
     }
 
     Ok(())
@@ -184,11 +184,10 @@ fn ensure_unversioned_lld_alias(scratch_dir: &Path) -> Result<Option<PathBuf>, C
     // symlink — clear it before recreating.
     let _ = fs::remove_file(&alias);
     create_lld_alias(&lld, &alias).map_err(|e| {
-        emit_err(format!(
-            "Failed to alias {} → {}: {}",
+        emit_err(crate::error::msg::linker_alias_failed(
             alias.display(),
             lld.display(),
-            e
+            e,
         ))
     })?;
     Ok(Some(scratch_dir.to_path_buf()))

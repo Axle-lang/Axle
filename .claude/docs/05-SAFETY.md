@@ -39,10 +39,12 @@ HIR after `lower_declarations` finishes:
 
 | Check | Module | Codes | How |
 |---|---|---|---|
-| Ownership — `own<T>` consumed ≤ 1× | `ownership_check::ParamCounter` | **E0280** | `HirVisit`: count `HirExprKind::Param(id)` + `HirLValue::Param(id)` per `OwnershipKind::Owned` param |
-| Ownership — `mut<T>` must mutate | `ownership_check::MutationTracker` | **E0281** | `HirVisit`: mark params that appear as `Assign` / `Compound` / `IncDec` target |
+| Ownership — `own<T>` consumed ≤ 1× | `ownership::consume` | **E0280** | `HirVisit`: count `HirExprKind::Param(id)` + `HirLValue::Param(id)` per `OwnershipKind::Owned` param |
+| Ownership — `mut<T>` must mutate | `ownership::mutate` | **E0281** | `HirVisit`: mark params that appear as `Assign` / `Compound` / `IncDec` target |
+| Ownership flow — borrow / move / refcount | `ownership::flow` | **E0501-E0508** | Fixpoint dataflow over `BindingKey` states |
 | Checked exceptions | `exception_check::ExceptionVisitor` | **E0005** | `HirVisit`: maintain catch-stack, verify every `HirCallTarget::Function` callee's throws list is covered |
-| Return-flow | `type_check::BareReturnChecker` / `ReturnTypeChecker` / `BoolConditionChecker` / `BreakContinueChecker` | **E0001 / E0008 / E0009 / E0013** | 4 focused `HirVisit` impls, each targeting one diagnostic |
+| Return-flow / control-flow | `return_type` + `flow/{reachable_return, break_continue, bool_condition, bare_return}` | **E0001 / E0008 / E0009 / E0013** | Focused `HirVisit` impls, each targeting one diagnostic |
+| For-of iterable check | `range_check` | **E0517** | Reject non-Range iterables before codegen |
 | Escape → stack promotion | `escape::EscapeCollector` + `StackPromoter` | — (rewrite, not error) | `HirVisit` finds non-escaping `HeapAlloc`; `HirVisitMut` rewrites them to `StackAlloc` |
 
 All five walkers are exhaustive over `HirExprKind` / `HirStmtKind`
@@ -79,8 +81,8 @@ on non-constant indices and some fine-grained data-race patterns
 around non-shared aliased data — are tracked in
 [`roadmap/remaining.md`](../roadmap/remaining.md). They'll land as
 `HirVisit` walkers emitting `SemanticError`, in the same
-architectural slot as `ownership_check` / `exception_check` /
-`type_check`.
+architectural slot as `ownership/` / `exception_check` /
+`return_type` / `flow/` / `range_check`.
 
 ---
 
@@ -88,13 +90,16 @@ architectural slot as `ownership_check` / `exception_check` /
 
 ```
 crates/axle_sema/src/hir_builder/
-├── escape.rs           // HirVisit (read) + HirVisitMut (rewrite)
-├── ownership_check.rs  // ParamCounter + MutationTracker
-├── exception_check.rs  // ExceptionVisitor
-└── type_check.rs       // 4 focused visitors
+├── escape.rs            // HirVisit (read) + HirVisitMut (rewrite)
+├── ownership/
+│   ├── consume.rs       // E0280 — own<T> consumed ≤ 1×
+│   ├── mutate.rs        // E0281 — mut<T> must mutate
+│   └── flow/            // E0501-E0508 dataflow (fixpoint)
+├── exception_check.rs   // E0005 — ExceptionVisitor
+├── return_type.rs       // E0009
+├── range_check.rs       // E0517 — for-of non-Range
+└── flow/                // break/continue, must-return, bool conds
 ```
 
-Each file is ~100–300 lines and is the model to follow when a
-new analysis lands. The audit's "Phase J" commits (`9f18bee`) are
-worth reading for the refactor that collapsed ~720 lines of
-hand-rolled match cascades into these focused `HirVisit` impls.
+Each file is ~50–500 lines and is the model to follow when a new
+analysis lands.

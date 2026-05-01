@@ -265,9 +265,9 @@ axle/
 │       ├── 05-SAFETY.md
 │       ├── 06-CODEGEN.md
 │       ├── 07-CLI-BUILD.md
+│       ├── 08-STDLIB.md
+│       ├── 09-MEMORY.md
 │       └── specs/
-│           ├── 08-STDLIB.md
-│           ├── 09-CONCURRENCY.md
 │           ├── 10-ASYNC-AWAIT.md
 │           ├── 11-LANGUAGE-DESIGN.md
 │           ├── 12-TOOLING-LSP.md
@@ -275,40 +275,26 @@ axle/
 │           └── 14-GPU.md
 │
 ├── crates/
-│   ├── axle_common/       # L1 — Types partagés (Span, NodeId, AxleType, ABI, contrats de phase)
+│   ├── axle_common/       # L1 — NodeId, AxleType, ABI, re-exports diagnostics
+│   ├── axle_diagnostics/  # L1 — Span, SourceMap, Diagnostic, Severity, ErrorCode
 │   ├── axle_ast/          # L1 — AST nodes (pur, zéro dépendance externe)
-│   ├── axle_hir/          # L1 — HIR (intermediate representation, successeur du TypedProgram)
+│   ├── axle_hir/          # L1 — HIR (intermediate representation)
 │   ├── axle_lexer/        # L2 — Tokenizer (logos)
 │   ├── axle_parser/       # L2 — Parser (recursive descent + Pratt)
-│   ├── axle_sema/         # L2 — AST → HIR + passes de vérification (ownership, exceptions, types)
+│   ├── axle_sema/         # L2 — AST → HIR + ownership / exception / type / escape walkers
 │   ├── axle_codegen/      # L3 — HIR → LLVM IR (inkwell) + émission binaire (lld)
 │   ├── axle_runtime/      # L3 — Runtime C FFI (arena, refcount, mutex, exception, ffi)
-│   ├── axle_stdlib/       # L3 — Stdlib compilée (bitcode embedded) + FFI native
+│   ├── axle_stdlib/       # L3 — Stdlib (bitcode embedded + FFI native, .axle dans axle/)
 │   ├── axle_stdlib_macros/# L3 — #[axle_native] proc-macro
-│   └── axle_cli/          # L4 — CLI interface (clap, pipeline orchestration)
-│
-├── stdlib/
-│   └── std/
-│       ├── collections.axle
-│       ├── io.axle
-│       ├── thread.axle
-│       ├── http.axle
-│       ├── json.axle
-│       ├── crypto.axle
-│       ├── datetime.axle
-│       ├── database.axle
-│       ├── ffi.axle
-│       └── testing.axle
+│   ├── axle_cli/          # L4 — CLI (clap, pipeline orchestration)
+│   └── axle_lsp/          # L4 — Language Server Protocol
 │
 ├── tests/
-│   ├── compile_pass/   # .axle qui DOIVENT compiler
-│   ├── compile_fail/   # .axle qui DOIVENT échouer (avec message attendu)
-│   └── run_pass/       # .axle qui doivent compiler ET produire une sortie correcte
-│
-├── samples/
-│   ├── hello.axle
-│   ├── task_manager.axle   # Référence canonique de syntaxe
-│   └── http_server.axle
+│   └── samples/
+│       ├── compile_pass/      # .axle qui DOIVENT compiler
+│       ├── compile_fail/      # .axle qui DOIVENT échouer (avec message attendu)
+│       ├── pending_features/  # samples bloqués sur une feature non landed
+│       └── problems/          # repro minimaux pour bug-tracking
 │
 ├── Cargo.toml
 ├── Cargo.lock
@@ -360,9 +346,10 @@ axle/
     COUCHES
 
 L1 (Domaine — Types Purs, aucune dépendance externe)
-├── axle_common   [Span, NodeId, AxleType, ABI, contrats de phase]
-├── axle_ast      [AST nodes, Visitor trait, BinaryOp, UnaryOp, etc.]
-└── axle_hir      [HIR nodes, HirVisit/HirVisitMut, naming, stdlib_metadata]
+├── axle_common      [NodeId, AxleType, ABI, contrats de phase ; re-exports diagnostics]
+├── axle_diagnostics [Span, SourceMap, Diagnostic, Severity, ErrorCode]
+├── axle_ast         [AST nodes, Visitor trait, BinaryOp, UnaryOp, etc.]
+└── axle_hir         [HIR nodes, HirVisit/HirVisitMut, naming, stdlib_metadata]
 
 L2 (Analyse — Passes compilateur, dépend de L1 uniquement)
 ├── axle_lexer    [Tokenization]
@@ -376,7 +363,8 @@ L3 (Génération — Code & Infrastructure, dépend de L1+L2)
 └── axle_stdlib_macros  [#[axle_native] proc-macro]
 
 L4 (Interface — CLI & Entrypoints, dépend de L1+L2+L3)
-└── axle_cli      [CLI clap, pipeline orchestration, affichage erreurs]
+├── axle_cli      [CLI clap, pipeline orchestration, affichage erreurs]
+└── axle_lsp      [Language Server Protocol — tower-lsp]
 ```
 
 > **Retirés** : `axle_safety` / `axle_memory` — leurs 7 analyses étaient

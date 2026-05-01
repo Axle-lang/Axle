@@ -104,67 +104,20 @@ fn emit_print<'ctx, 'hir>(
 /// Emit a single typed `axle_printf_*` call for one argument.
 /// Shared between `print` and `println` so variadic calls produce
 /// one call per arg.
+///
+/// Pipeline:
+/// 1. Lower the argument to its LLVM value.
+/// 2. [`coerce_print_arg`] picks the printf spec and coerces the
+///    value to the wrapper's expected ABI shape (sub-i32 → sext i32,
+///    f32 → fpext f64, pointer → ptrtoint i64).
+/// 3. Declare the typed `axle_printf_*` wrapper and emit the call.
 fn emit_print_arg<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arg: &HirExpr,
 ) -> Result<(), CodegenError> {
     let value = cg.lower_expr(arg)?;
-    let ty = &arg.ty;
+    let (spec, call_val) = coerce_print_arg(cg, value, &arg.ty)?;
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
-    let i32_ty = cg.context.i32_type();
-    let i64_ty = cg.context.i64_type();
-    let f64_ty = cg.context.f64_type();
-
-    // Each arm produces (printf-spec, coerced-value). Coercions:
-    // sub-i32 ints → sext i32; f32 → fpext f64; pointers →
-    // ptrtoint i64. The (fmt-string, wrapper-symbol) pair comes
-    // from `axle_common::abi::printf_spec` — single source of
-    // truth for the printf family ABI.
-    use axle_common::abi::printf_spec::{
-        PrintfSpec, PRINTF_CHAR_SPEC, PRINTF_D_SPEC, PRINTF_F_SPEC, PRINTF_LD_SPEC, PRINTF_S_SPEC,
-    };
-    let (spec, call_val): (&PrintfSpec, BasicValueEnum) = match ty {
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::Bool => {
-            let v = match value {
-                BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
-                    .builder
-                    .build_int_s_extend(iv, i32_ty, labels::LL_PRINT_SEXT)?
-                    .into(),
-                other => other,
-            };
-            (&PRINTF_D_SPEC, v)
-        }
-        HirType::I64 => (&PRINTF_LD_SPEC, value),
-        HirType::F32 => {
-            let v = match value {
-                BasicValueEnum::FloatValue(fv) => cg
-                    .builder
-                    .build_float_ext(fv, f64_ty, labels::LL_PRINT_FPEXT)?
-                    .into(),
-                other => other,
-            };
-            (&PRINTF_F_SPEC, v)
-        }
-        HirType::F64 => (&PRINTF_F_SPEC, value),
-        // Char is i32 in HIR (types.rs maps Char → i32).
-        HirType::Char => (&PRINTF_CHAR_SPEC, value),
-        // String is an opaque pointer to a C string in HIR.
-        HirType::String => (&PRINTF_S_SPEC, value),
-        // Class instances / borrows / nullable: ptrtoint so the typed
-        // wrapper receives an i64, avoiding variadic-boundary UB.
-        HirType::HeapOwned(_)
-        | HirType::HeapShared(_)
-        | HirType::Borrow(_)
-        | HirType::Nullable(_) => {
-            let as_int = cg.builder.build_ptr_to_int(
-                value.into_pointer_value(),
-                i64_ty,
-                labels::LL_PTR_INT,
-            )?;
-            (&PRINTF_LD_SPEC, as_int.into())
-        }
-        _ => return Err(internal_err(msg::print_unsupported_hir_type(ty))),
-    };
     let fmt_ptr = intern_cstring(cg, spec.fmt)?;
     let fn_val = declare_axle_printf(
         cg,
@@ -177,6 +130,96 @@ fn emit_print_arg<'ctx, 'hir>(
         labels::LL_PRINT_CALL,
     )?;
     Ok(())
+}
+
+/// Pick the `PrintfSpec` for `ty` and coerce `value` to the
+/// matching ABI shape. Sub-i32 ints sign-extend to i32; `f32`
+/// promotes to `f64`; pointer kinds go through `ptrtoint i64` so
+/// the variadic boundary stays well-defined.
+///
+/// The (fmt-string, wrapper-symbol) pair comes from
+/// `axle_common::abi::printf_spec` — single source of truth for
+/// the printf family ABI.
+fn coerce_print_arg<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    value: BasicValueEnum<'ctx>,
+    ty: &HirType,
+) -> Result<
+    (
+        &'static axle_common::abi::printf_spec::PrintfSpec,
+        BasicValueEnum<'ctx>,
+    ),
+    CodegenError,
+> {
+    use axle_common::abi::printf_spec::{
+        PRINTF_CHAR_SPEC, PRINTF_D_SPEC, PRINTF_F_SPEC, PRINTF_LD_SPEC, PRINTF_S_SPEC,
+    };
+    match ty {
+        HirType::I8 | HirType::I16 | HirType::I32 | HirType::Bool => {
+            Ok((&PRINTF_D_SPEC, sext_to_i32(cg, value)?))
+        }
+        HirType::I64 => Ok((&PRINTF_LD_SPEC, value)),
+        HirType::F32 => Ok((&PRINTF_F_SPEC, fpext_to_f64(cg, value)?)),
+        HirType::F64 => Ok((&PRINTF_F_SPEC, value)),
+        // Char is i32 in HIR (types.rs maps Char → i32).
+        HirType::Char => Ok((&PRINTF_CHAR_SPEC, value)),
+        // String is an opaque pointer to a C string in HIR.
+        HirType::String => Ok((&PRINTF_S_SPEC, value)),
+        // Class instances / borrows / nullable: ptrtoint so the typed
+        // wrapper receives an i64, avoiding variadic-boundary UB.
+        HirType::HeapOwned(_)
+        | HirType::HeapShared(_)
+        | HirType::Borrow(_)
+        | HirType::Nullable(_) => Ok((&PRINTF_LD_SPEC, ptr_to_i64(cg, value)?)),
+        _ => Err(internal_err(msg::print_unsupported_hir_type(ty))),
+    }
+}
+
+/// Sign-extend a sub-i32 integer to i32. Pass-through for i32 and
+/// non-int operands (the latter only happens via type-check
+/// upstream — kept defensive).
+fn sext_to_i32<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    value: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let i32_ty = cg.context.i32_type();
+    Ok(match value {
+        BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() < 32 => cg
+            .builder
+            .build_int_s_extend(iv, i32_ty, labels::LL_PRINT_SEXT)?
+            .into(),
+        other => other,
+    })
+}
+
+/// Float-extend an `f32` to `f64`. Pass-through for `f64` /
+/// non-float operands.
+fn fpext_to_f64<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    value: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let f64_ty = cg.context.f64_type();
+    Ok(match value {
+        BasicValueEnum::FloatValue(fv) => cg
+            .builder
+            .build_float_ext(fv, f64_ty, labels::LL_PRINT_FPEXT)?
+            .into(),
+        other => other,
+    })
+}
+
+/// `ptrtoint` a pointer value to `i64` so the variadic printf
+/// wrapper receives a well-defined width regardless of pointer
+/// width on the target.
+fn ptr_to_i64<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    value: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let i64_ty = cg.context.i64_type();
+    let as_int =
+        cg.builder
+            .build_ptr_to_int(value.into_pointer_value(), i64_ty, labels::LL_PTR_INT)?;
+    Ok(as_int.into())
 }
 
 /// Declare (idempotently) a typed `axle_printf_*` function from

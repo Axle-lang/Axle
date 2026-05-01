@@ -26,10 +26,12 @@ ledger.
 - **Import migration** — `use path::X;` is the only supported
   module-import shape. The legacy `import { X } from "path";`
   syntax has been fully removed (token, AST, parser, sema, tests).
-- **28-item post-v5 audit (`AXLE_AUDIT.md` §1)** — 26 / 28 closed.
-  The lone partial (#19 StdlibMetadata O(M×F)) is documented in
-  the audit; the design-kept item (#6 downcast refused via
-  `DOWNCAST_NEEDS_RTTI`) is also captured there.
+- **Multi-wave audit work** — every wave-style audit landed
+  before this revision (28-item post-v5, audit P5 A-K, refonte
+  optim B-F, maintenance ultime A-E, BUG-CG-29 fix) is fully
+  closed. Source of truth = git history; the per-audit
+  follow-through ledgers were retired once their checklists hit
+  100%.
 - **User-discovered critical bugs** — BUG-SEMA-24 /
   BUG-CG-24/25/26/27/28 / cross-lib-suffix all closed with
   `EXPECTED_EXIT` regression samples under
@@ -55,16 +57,10 @@ open items in priority order:
 
 | File | Role |
 |---|---|
-| `.claude/audit/AXLE_AUDIT.md` | Consolidated audit ledger — sema/codegen/ABI, sema coherence, LSP, async, imports |
-| `.claude/audit/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, performance profiling, debugging |
-
-Earlier per-topic audits (`AXLE_ASYNC_AUDIT.md`, `AXLE_LSP_AUDIT.md`,
-`AXLE_IMPORTS_MIGRATION_ROADMAP.md`, `AXLE_SEMA_COHERENCE_PLAN.md`,
-plus the retired `AXLE_SEMA_CODEGEN_REARCHITECTURE.md`,
-`AXLE_AUDIT_REFONTE_v5.md`, `AXLE_AUDIT_V3_CONSOLIDATED.md`,
-`AXLE_STDLIB_REFONTE.md`, `AXLE_AUDIT_V4.md`,
-`AXLE_SUIT_AUDIT_REPORT.md`) are folded into the consolidated
-`AXLE_AUDIT.md` or recoverable via git history.
+| `.claude/audit/sema_codegen_map.md` | Architecture map for sema + codegen (module tree + invariants) |
+| `.claude/audit/refonte/stdlib_redesign.md` | Multi-phase stdlib redesign (Java-style classes, System/Process split) — Phase 1+2 landed |
+| `.claude/audit/maintenance/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, performance profiling, debugging |
+| `.claude/audit/failures/` | Open failure audits (bounds-check, sema-i64, SIMD spec, unfinished features) |
 
 ---
 
@@ -81,10 +77,11 @@ plus the retired `AXLE_SEMA_CODEGEN_REARCHITECTURE.md`,
 
 ## How to resume
 
-1. `git log --oneline -40` — the last ~40 commits on `dev` are the
-   post-v5 polish sweep against `AXLE_AUDIT.md`, the import → use
-   migration, and residual fixes (SafeField lowering, range
-   rejection, ScopeEnv rev-indices, …).
+1. `git log --oneline -40` — the last ~40 commits on `dev` carry
+   the post-v5 polish sweep, the import → use migration, the
+   audit P5 / maintenance ultime work, and residual fixes
+   (SafeField lowering, range rejection, ScopeEnv rev-indices,
+   BUG-CG-29 stack alloca, …).
 2. `cargo test --workspace` — must return green. Baseline:
    sema 388, codegen 66, hir 45, common 27, parser 73+, lexer 14,
    LSP 7+, CLI integration 6/6.

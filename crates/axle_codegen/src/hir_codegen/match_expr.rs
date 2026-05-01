@@ -67,40 +67,99 @@ pub(super) fn match_expr<'ctx, 'hir>(
 }
 
 /// Lower a `HirPattern` into the `i1` comparison value that drives
-/// `build_conditional_branch`. `HirPattern::Unsupported` escalates
-/// to `CodegenError::Unsupported` so the match never silently
-/// treats an uncovered pattern as "always false".
+/// `build_conditional_branch`. The dispatcher stays a one-arm-per-
+/// variant match; each non-trivial branch delegates to a named
+/// helper so a future variant lands by adding one arm + one helper,
+/// not by growing this function.
 fn pattern_matches<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     pat: &HirPattern,
     scrutinee: BasicValueEnum<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let true_v = cg.const_bool(true);
     match pat {
-        HirPattern::Wildcard | HirPattern::Binding(_) => Ok(true_v),
-        HirPattern::IntLiteral(n) => {
-            let sv = scrutinee.into_int_value();
-            let lit = sv.get_type().const_int(*n as u64, true);
-            cg.builder
-                .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
-                .map_err(Into::into)
+        HirPattern::Wildcard | HirPattern::Binding(_) => Ok(cg.const_bool(true)),
+        HirPattern::IntLiteral(n) => match_int_eq(cg, scrutinee, *n as u64, true),
+        HirPattern::BoolLiteral(b) => match_int_eq(cg, scrutinee, *b as u64, false),
+        HirPattern::CharLiteral(c) => match_int_eq(cg, scrutinee, *c as u64, false),
+        HirPattern::IntRange { lo, hi, inclusive } => {
+            match_int_range(cg, scrutinee, *lo, *hi, *inclusive)
         }
-        HirPattern::BoolLiteral(b) => {
-            let sv = scrutinee.into_int_value();
-            let lit = sv.get_type().const_int(*b as u64, false);
-            cg.builder
-                .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
-                .map_err(Into::into)
-        }
-        HirPattern::CharLiteral(c) => {
-            let sv = scrutinee.into_int_value();
-            let lit = sv.get_type().const_int(*c as u64, false);
-            cg.builder
-                .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
-                .map_err(Into::into)
-        }
+        HirPattern::Or(branches) => match_or(cg, branches, scrutinee),
         HirPattern::Unsupported(what) => Err(unsupported(
             crate::error::msg::match_arm_pattern_unsupported(what),
         )),
     }
+}
+
+/// Lower an or-pattern: `(scrut matches a) | (scrut matches b) | …`.
+/// Folds each branch's `i1` result with `build_or` so the dispatcher
+/// gets a single boolean back. An empty branch list is a sema bug
+/// (it would always match nothing) — we fall back to `false` rather
+/// than panic so the test surface stays honest.
+fn match_or<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    branches: &[HirPattern],
+    scrutinee: BasicValueEnum<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let mut iter = branches.iter();
+    let Some(first) = iter.next() else {
+        return Ok(cg.const_bool(false));
+    };
+    let mut acc = pattern_matches(cg, first, scrutinee)?;
+    for branch in iter {
+        let next = pattern_matches(cg, branch, scrutinee)?;
+        acc = cg.builder.build_or(acc, next, labels::LL_MATCH_EQ)?;
+    }
+    Ok(acc)
+}
+
+/// Emit `icmp eq scrutinee, <const>` for a single literal arm
+/// (int, bool, char). `signed` mirrors how the constant is encoded
+/// against `IntType::const_int` so negative i32 / i64 patterns
+/// compare correctly.
+fn match_int_eq<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    scrutinee: BasicValueEnum<'ctx>,
+    value: u64,
+    signed: bool,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let sv = scrutinee.into_int_value();
+    let lit = sv.get_type().const_int(value, signed);
+    cg.builder
+        .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
+        .map_err(Into::into)
+}
+
+/// Lower a range pattern (`lo..hi` / `lo..=hi`) to
+/// `(scrut >= lo) & (scrut < hi)` (or `<= hi` when inclusive). Both
+/// halves use signed comparisons so negative bounds work; the trailing
+/// `build_and` produces the single `i1` the dispatcher returns.
+fn match_int_range<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    scrutinee: BasicValueEnum<'ctx>,
+    lo: i64,
+    hi: i64,
+    inclusive: bool,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let sv = scrutinee.into_int_value();
+    let int_ty = sv.get_type();
+    let lo_const = int_ty.const_int(lo as u64, true);
+    let hi_const = int_ty.const_int(hi as u64, true);
+    let upper_pred = if inclusive {
+        inkwell::IntPredicate::SLE
+    } else {
+        inkwell::IntPredicate::SLT
+    };
+    let ge_lo = cg.builder.build_int_compare(
+        inkwell::IntPredicate::SGE,
+        sv,
+        lo_const,
+        labels::LL_MATCH_EQ,
+    )?;
+    let lt_hi = cg
+        .builder
+        .build_int_compare(upper_pred, sv, hi_const, labels::LL_MATCH_EQ)?;
+    cg.builder
+        .build_and(ge_lo, lt_hi, labels::LL_MATCH_EQ)
+        .map_err(Into::into)
 }

@@ -43,12 +43,15 @@ pub(super) fn array_init<'ctx, 'hir>(
     let llvm_ty = cg.type_mapper.map(array_ty)?;
     let alloca = cg.build_entry_alloca(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
 
-    // Determine the element type and index it with GEP.
     let arr_ty = llvm_ty.into_array_type();
-    let elem_ty = arr_ty.get_element_type();
+    let elem_hir = array_element_hir(array_ty);
     let i32_ty = cg.context.i32_type();
     for (i, e) in elements.iter().enumerate() {
-        let v = cg.lower_expr(e)?;
+        let v_raw = cg.lower_expr(e)?;
+        let v = match elem_hir {
+            Some(et) => super::array_storage::widen_to_storage(cg, v_raw, et)?,
+            None => v_raw,
+        };
         let idx0 = i32_ty.const_int(0, false);
         let idx_i = i32_ty.const_int(i as u64, false);
         let gep = unsafe {
@@ -59,13 +62,22 @@ pub(super) fn array_init<'ctx, 'hir>(
                 &labels::ll_array_elem(i),
             )?
         };
-        // Store element; suppress the unused-elem warning by using it.
-        let _ = elem_ty;
         cg.builder.build_store(gep, v)?;
     }
     cg.builder
         .build_load(llvm_ty, alloca, labels::LL_ARR_LOAD)
         .map_err(Into::into)
+}
+
+/// Pull the HIR element type out of an `Array` so callers can ask
+/// the storage helpers whether it needs widening. Non-array types
+/// (the caller hit `array_init` through an unusual path) return
+/// `None` and the caller stores the value as-is.
+fn array_element_hir(ty: &HirType) -> Option<&HirType> {
+    match ty {
+        HirType::Array { elem, .. } => Some(elem),
+        _ => None,
+    }
 }
 
 /// `T[count]` / `T[count](value)` lowering. The parser normalised the
@@ -80,12 +92,12 @@ pub(super) fn array_repeat<'ctx, 'hir>(
     value: &HirExpr,
     count: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let elem_ty = cg.type_mapper.map(&value.ty)?;
+    let elem_storage_ty = cg.type_mapper.array_elem_storage_type(&value.ty)?;
     let count_v = cg.lower_expr(count)?.into_int_value();
     let buffer = cg
         .builder
-        .build_array_malloc(elem_ty, count_v, labels::LL_MALLOC_ARR)?;
-    fill_heap_buffer(cg, buffer, elem_ty, count_v, value)?;
+        .build_array_malloc(elem_storage_ty, count_v, labels::LL_MALLOC_ARR)?;
+    fill_heap_buffer(cg, buffer, elem_storage_ty, count_v, value)?;
     Ok(buffer.into())
 }
 
@@ -104,7 +116,8 @@ pub(super) fn fill_heap_buffer<'ctx, 'hir>(
     let counter_ty = count.get_type();
     let zero = counter_ty.const_int(0, false);
     let one = counter_ty.const_int(1, false);
-    let v = cg.lower_expr(value)?;
+    let v_raw = cg.lower_expr(value)?;
+    let v = super::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
 
     let function = cg
         .builder
@@ -165,6 +178,13 @@ pub(super) fn this_expr<'ctx, 'hir>(
     let self_id = cg.state.current_this.ok_or_else(|| {
         internal_err("`this` used outside a method (no self parameter in current function)")
     })?;
+    // `self` is read-only in const methods (lives in
+    // `direct_params`) but mutated in ctors (lives in `params`).
+    // Both shapes resolve to the same `BasicValueEnum`: a direct
+    // load when alloca'd, or the incoming SSA value verbatim.
+    if let Some(value) = cg.state.direct_params.get(&self_id).copied() {
+        return Ok(value);
+    }
     let ptr = cg
         .state
         .params

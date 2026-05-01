@@ -1,0 +1,6 @@
+// EXPECT_ERROR: E0019
+// Modulo by literal zero is rejected before runtime SIGFPE.
+fn main() : void {
+    let n : i32 = 7;
+    let r : i32 = n % 0;
+}

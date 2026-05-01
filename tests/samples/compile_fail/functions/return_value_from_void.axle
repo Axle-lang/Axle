@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// A void-returning function may not return a value.
+fn doNothing() : void {
+    return 42;
+}
+
+fn main() : void {
+    doNothing();
+}

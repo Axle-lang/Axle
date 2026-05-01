@@ -160,11 +160,22 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
         let exe = compile_sample_to_exe(&name, &source, &path.to_string_lossy());
         let compile_ms = started.elapsed().as_millis();
         let run_started = std::time::Instant::now();
-        let status = Command::new(&exe)
-            .status()
-            .unwrap_or_else(|e| panic!("failed to run {}: {}", exe.display(), e));
+        // Capture stdout/stderr instead of inheriting them so the
+        // sample's `println(...)` output doesn't pollute `cargo test`
+        // output. Set `AXLE_TEST_SHOW_STDOUT=1` to forward it again
+        // for debugging a specific runtime failure.
+        let output = if std::env::var_os("AXLE_TEST_SHOW_STDOUT").is_some() {
+            Command::new(&exe)
+                .status()
+                .map(|s| (s.code(), Vec::new(), Vec::new()))
+        } else {
+            Command::new(&exe)
+                .output()
+                .map(|o| (o.status.code(), o.stdout, o.stderr))
+        };
+        let (actual, stdout, stderr) =
+            output.unwrap_or_else(|e| panic!("failed to run {}: {}", exe.display(), e));
         let run_ms = run_started.elapsed().as_millis();
-        let actual = status.code();
         if actual == Some(expected) {
             checked += 1;
             live_log(&format!(
@@ -176,6 +187,21 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
                 "  ✗ build {:>5} ms · run {:>4} ms · {} (expected {}, got {:?})",
                 compile_ms, run_ms, name, expected, actual
             ));
+            // Surface the captured output on failure so the user can
+            // tell *why* the exit code was wrong without re-running
+            // with AXLE_TEST_SHOW_STDOUT.
+            if !stdout.is_empty() {
+                live_log(&format!(
+                    "      stdout: {}",
+                    String::from_utf8_lossy(&stdout).trim_end(),
+                ));
+            }
+            if !stderr.is_empty() {
+                live_log(&format!(
+                    "      stderr: {}",
+                    String::from_utf8_lossy(&stderr).trim_end(),
+                ));
+            }
             failures.push(format!(
                 "{}: expected exit {}, got {:?}",
                 name, expected, actual

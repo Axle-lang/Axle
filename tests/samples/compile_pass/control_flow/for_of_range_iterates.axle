@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 10
-// Regression test for BUG-CG-24 (AXLE_AUDIT.md §2.2).
+// Regression test for BUG-CG-24.
 //
 // Before the fix, `for (i of 1..5)` lowered to `bind_for_pattern +
 // lower_degenerate_loop`: the body executed exactly once with i = 0

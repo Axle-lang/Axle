@@ -193,6 +193,7 @@ fn register_synthetic_ctor(
                 ty: lower_type_ref(ctx, p_ty),
                 ownership: axle_ast::OwnershipKind::default(),
                 span,
+                noalias: false,
             });
         }
     }
@@ -332,6 +333,7 @@ fn make_native_params(
             ownership,
             ty,
             span,
+            noalias: false,
         });
     }
     params

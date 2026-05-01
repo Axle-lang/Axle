@@ -152,7 +152,9 @@ impl Compiler {
             return Ok(());
         }
         use inkwell::passes::PassBuilderOptions;
-        use inkwell::targets::{CodeModel, InitializationConfig, RelocMode, Target, TargetTriple};
+        use inkwell::targets::{
+            CodeModel, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,
+        };
 
         Target::initialize_all(&InitializationConfig::default());
 
@@ -160,11 +162,21 @@ impl Compiler {
         let target = Target::from_triple(&triple).map_err(|e| {
             codegen_err_vec(crate::error::msg::pass_manager_target_resolution_failed(e))
         })?;
+        // Audit `axle_simd_spec.md` Phase 0: use the host CPU + features
+        // when running the optimisation pipeline. Without this, LLVM's
+        // Loop / SLP vectorisers see vectorisation opportunities but
+        // can't pick AVX2 / AVX-512 instructions because the target
+        // machine declares "generic" capabilities. Reproducibility is
+        // already covered by the binary-emit path: `module_to_binary`
+        // honours `OptLevel` and falls back to `Generic` at -O0 (so
+        // -O0 stays cross-host bit-identical).
+        let cpu = TargetMachine::get_host_cpu_name().to_string();
+        let features = TargetMachine::get_host_cpu_features().to_string();
         let machine = target
             .create_target_machine(
                 &triple,
-                "generic",
-                "",
+                &cpu,
+                &features,
                 inkwell::OptimizationLevel::Default,
                 RelocMode::PIC,
                 CodeModel::Small,
@@ -257,7 +269,7 @@ impl Compiler {
             TargetCpu::Generic
         };
         module_to_binary_with_cpu(&context, &module, &target, cpu, output)
-            .map_err(|e| codegen_err_vec(format!("Failed to emit binary: {}", e)))
+            .map_err(|e| codegen_err_vec(crate::error::msg::failed_to_emit_binary(e)))
     }
 
     /// Compile an [`axle_hir::HirProgram`] straight to LLVM bitcode.
@@ -282,12 +294,13 @@ impl Compiler {
         if let Some(parent) = output.parent() {
             if !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent).map_err(|e| {
-                    codegen_err_vec(format!("failed to create {}: {}", parent.display(), e))
+                    codegen_err_vec(crate::error::msg::failed_to_create_dir(parent.display(), e))
                 })?;
             }
         }
-        std::fs::write(output, &bytes)
-            .map_err(|e| codegen_err_vec(format!("failed to write {}: {}", output.display(), e)))
+        std::fs::write(output, &bytes).map_err(|e| {
+            codegen_err_vec(crate::error::msg::failed_to_write_file(output.display(), e))
+        })
     }
 
     /// Compile user HIR and link against the supplied stdlib bitcode.
@@ -304,12 +317,13 @@ impl Compiler {
             "stdlib.bc",
         );
         let stdlib_module =
-            inkwell::module::Module::parse_bitcode_from_buffer(&stdlib_mem, &context)
-                .map_err(|e| codegen_err_vec(format!("failed to parse stdlib bitcode: {}", e)))?;
+            inkwell::module::Module::parse_bitcode_from_buffer(&stdlib_mem, &context).map_err(
+                |e| codegen_err_vec(crate::error::msg::failed_to_parse_stdlib_bitcode(e)),
+            )?;
 
         user_module
             .link_in_module(stdlib_module)
-            .map_err(|e| codegen_err_vec(format!("llvm-link failed: {}", e)))?;
+            .map_err(|e| codegen_err_vec(crate::error::msg::llvm_link_failed(e)))?;
 
         Ok(user_module.write_bitcode_to_memory().as_slice().to_vec())
     }
@@ -323,10 +337,12 @@ impl Compiler {
             let name = format!("merge-input-{}", idx);
             let buf = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range(bc, &name);
             let module = inkwell::module::Module::parse_bitcode_from_buffer(&buf, &context)
-                .map_err(|e| codegen_err_vec(format!("failed to parse {}: {}", name, e)))?;
+                .map_err(|e| {
+                    codegen_err_vec(crate::error::msg::failed_to_parse_bitcode(&name, e))
+                })?;
             accumulator
                 .link_in_module(module)
-                .map_err(|e| codegen_err_vec(format!("llvm-link of {} failed: {}", name, e)))?;
+                .map_err(|e| codegen_err_vec(crate::error::msg::llvm_link_of_failed(&name, e)))?;
         }
         Ok(accumulator.write_bitcode_to_memory().as_slice().to_vec())
     }

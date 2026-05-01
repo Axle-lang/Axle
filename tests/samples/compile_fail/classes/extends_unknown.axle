@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0014
+// `extends` must reference a class declared in scope.
+class Cat extends NonExistent {
+    name: string,
+}
+
+fn main() : void {
+    println("never");
+}

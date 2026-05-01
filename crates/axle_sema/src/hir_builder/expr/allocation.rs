@@ -15,6 +15,7 @@
 use super::super::ctx::LowerCtx;
 use super::super::types::resolve_type;
 use super::convert_expression;
+use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use axle_ast::expression::FieldInit;
 use axle_ast::types::AxleType;
@@ -110,22 +111,53 @@ pub fn new_expr(
 /// The constructor lives as a top-level `HirFunction` named
 /// `Class::__ctor` after synthesis (`naming::ctor_of`). Its first
 /// parameter is the receiver `this`, which `new Class(…)` supplies
-/// implicitly — the user's arg count compares against
-/// `params.len() - 1`. No-op if the ctor hasn't been registered yet
-/// (forward reference / parameterless default).
+/// implicitly — user args compare against `params.len() - 1`. No-op
+/// when the ctor hasn't been registered yet (forward reference /
+/// parameterless default).
 fn check_ctor_signature(ctx: &mut LowerCtx, class_name: &str, args: &[HirExpr], span: Span) {
+    let Some(param_types) = ctor_user_param_types(ctx, class_name) else {
+        return;
+    };
+    if !check_arity(ctx, param_types.len(), args.len(), span) {
+        return;
+    }
+    check_arg_types(ctx, args, &param_types);
+}
+
+/// Look up the constructor's user-visible parameter types (i.e.
+/// every parameter except the implicit `this` receiver). Returns
+/// `None` when the ctor symbol or its lowered slot isn't reachable
+/// yet — both cases are silent on purpose.
+fn ctor_user_param_types(ctx: &LowerCtx, class_name: &str) -> Option<Vec<HirType>> {
     let ctor_name = naming::ctor_of(class_name);
-    let Some(fid) = ctx.naming.ids.functions_by_name.get(&ctor_name).copied() else {
-        return;
-    };
-    let Some(func) = ctx.program.functions.get(fid.0 as usize) else {
-        return;
-    };
-    // `params[0]` is the implicit receiver; user supplies the rest.
-    let expected = func.params.len().saturating_sub(1);
-    let found = args.len();
-    if expected != found {
-        ctx.err(SemanticError::wrong_argument_count(expected, found, span));
+    let fid = ctx.naming.ids.functions_by_name.get(&ctor_name).copied()?;
+    let func = ctx.program.functions.get(fid.0 as usize)?;
+    Some(func.params.iter().skip(1).map(|p| p.ty.clone()).collect())
+}
+
+/// Compare expected vs found arity at a call site. Emits E0006 and
+/// returns `false` on mismatch so the caller can skip per-arg type
+/// validation (which would only produce noise).
+fn check_arity(ctx: &mut LowerCtx, expected: usize, found: usize, span: Span) -> bool {
+    if expected == found {
+        return true;
+    }
+    ctx.err(SemanticError::wrong_argument_count(expected, found, span));
+    false
+}
+
+/// Per-argument assignability check, mirroring
+/// `expr::calls::check_call_signature` but specialised for the
+/// `new` site so the ctor's user-visible param list (no implicit
+/// receiver) feeds the loop directly.
+fn check_arg_types(ctx: &mut LowerCtx, args: &[HirExpr], param_types: &[HirType]) {
+    for (arg, pty) in args.iter().zip(param_types.iter()) {
+        if ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
+            continue;
+        }
+        let exp = ctx.pretty_type(pty);
+        let got = ctx.pretty_type(&arg.ty);
+        ctx.err(SemanticError::argument_type_mismatch(&exp, &got, arg.span));
     }
 }
 

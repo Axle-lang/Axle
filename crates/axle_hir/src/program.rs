@@ -19,6 +19,7 @@ pub struct HirParameter {
     pub ty: HirType,
     pub ownership: OwnershipKind,
     pub span: Span,
+    pub noalias: bool,
 }
 
 /// One local binding introduced inside a function body.

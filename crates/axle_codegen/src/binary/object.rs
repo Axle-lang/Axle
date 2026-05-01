@@ -101,7 +101,7 @@ pub fn ir_to_binary(ir: &str, target: &TargetSpec, output: &Path) -> Result<(), 
     let memory_buffer = MemoryBuffer::create_from_memory_range(ir.as_bytes(), "module");
     let module = context
         .create_module_from_ir(memory_buffer)
-        .map_err(|e| emit_err(format!("Failed to parse LLVM IR: {:?}", e)))?;
+        .map_err(|e| emit_err(crate::error::msg::parse_llvm_ir_failed(e)))?;
     module_to_binary(&context, &module, target, output)
 }
 
@@ -114,7 +114,7 @@ fn compile_module_to_object(
 
     let target_triple = module.get_triple();
     let target = Target::from_triple(&target_triple)
-        .map_err(|e| emit_err(format!("Failed to get target: {:?}", e)))?;
+        .map_err(|e| emit_err(crate::error::msg::target_lookup_failed(e)))?;
 
     // Audit-optim §4: when the caller asks for the host CPU, surface
     // its name + feature string to LLVM so tight loops light up
@@ -141,7 +141,7 @@ fn compile_module_to_object(
 
     target_machine
         .write_to_file(module, FileType::Object, obj_file)
-        .map_err(|e| emit_err(format!("Failed to emit object file: {:?}", e)))?;
+        .map_err(|e| emit_err(crate::error::msg::emit_object_failed(e)))?;
 
     Ok(())
 }
@@ -152,11 +152,11 @@ fn compile_module_to_object(
 fn create_temp_dir() -> Result<PathBuf, CodegenError> {
     let temp_base = std::env::temp_dir().join(libraries::BUILD_SCRATCH_BASE);
     fs::create_dir_all(&temp_base)
-        .map_err(|e| emit_err(format!("Failed to create temp directory: {}", e)))?;
+        .map_err(|e| emit_err(crate::error::msg::temp_dir_create_failed(e)))?;
 
     let unique_dir = temp_base.join(format!("{}{}", BUILD_DIR_PREFIX, std::process::id()));
     fs::create_dir_all(&unique_dir)
-        .map_err(|e| emit_err(format!("Failed to create unique temp directory: {}", e)))?;
+        .map_err(|e| emit_err(crate::error::msg::unique_temp_dir_create_failed(e)))?;
 
     Ok(unique_dir)
 }

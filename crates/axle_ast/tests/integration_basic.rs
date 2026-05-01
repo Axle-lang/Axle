@@ -63,6 +63,7 @@ fn test_create_function_with_parameters() {
         param_type: AxleType::I32,
         ownership: OwnershipKind::Borrowed,
         span: Span::new(9, 10),
+        noalias: false,
     };
 
     let param2 = Parameter {
@@ -70,6 +71,7 @@ fn test_create_function_with_parameters() {
         param_type: AxleType::I32,
         ownership: OwnershipKind::Borrowed,
         span: Span::new(12, 13),
+        noalias: false,
     };
 
     let func = FunctionDecl {

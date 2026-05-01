@@ -25,61 +25,10 @@ pub fn field_access(
     span: Span,
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
-    let origin = receiver_type_id(&receiver.ty);
-    // If the field isn't found on the receiver type, emit a diagnostic
-    // and return an error node immediately — no Field node with a
-    // sentinel TypeId(0) that would silently reach codegen.
-    //
-    // F-29: destructure `origin` into the success arm so we no longer
-    // need an `.unwrap()` whose invariant is "origin must be Some when
-    // lookup_field returned Some" — the type system enforces it now.
-    let (index, ty, class_id) = match origin {
-        Some(id) => match lookup_field(ctx, id, field) {
-            Some((idx, ty)) => (idx, ty, id),
-            None => {
-                ctx.err(SemanticError::field_not_found(
-                    &ctx.pretty_type_id(id),
-                    field,
-                    span,
-                ));
-                return ctx.make_error(span, HirType::Unit);
-            }
-        },
-        None => {
-            ctx.err(SemanticError::field_not_found(
-                "(non-object type)",
-                field,
-                span,
-            ));
-            return ctx.make_error(span, HirType::Unit);
-        }
+    let Some((index, ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span) else {
+        return ctx.make_error(span, HirType::Unit);
     };
-
-    // Visibility enforcement. The field is reachable if either:
-    // public, we're inside the stdlib, or the owning type was
-    // declared in the current compile unit (single-file sema keeps
-    // this via `ctx.naming.ids.types_by_name`). The last clause becomes
-    // a real cross-module check once sema tracks multi-module state.
-    if let Some(entry) = ctx
-        .naming
-        .sigs
-        .field_layouts
-        .get(&class_id)
-        .and_then(|layout| layout.iter().find(|e| e.name == field))
-    {
-        if !is_field_visible_here(ctx, class_id, entry.visibility) {
-            ctx.err(SemanticError::new(
-                crate::error::ErrorCode::E0004,
-                format!(
-                    "Cannot access field `{}` — it is `{:?}` and \
-                     its owning class was not declared in this module.",
-                    field, entry.visibility
-                ),
-                span,
-            ));
-        }
-    }
-
+    enforce_field_visibility(ctx, class_id, field, span);
     ctx.make_expr(
         span,
         ty,
@@ -104,27 +53,9 @@ pub fn safe_field_access(
     span: Span,
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
-    let origin = receiver_type_id(&receiver.ty);
-    let (index, base_ty, class_id) = match origin {
-        Some(id) => match lookup_field(ctx, id, field) {
-            Some((idx, ty)) => (idx, ty, id),
-            None => {
-                ctx.err(SemanticError::field_not_found(
-                    &ctx.pretty_type_id(id),
-                    field,
-                    span,
-                ));
-                return ctx.make_error(span, HirType::Unit);
-            }
-        },
-        None => {
-            ctx.err(SemanticError::field_not_found(
-                "(non-object type)",
-                field,
-                span,
-            ));
-            return ctx.make_error(span, HirType::Unit);
-        }
+    let Some((index, base_ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span)
+    else {
+        return ctx.make_error(span, HirType::Unit);
     };
     // `?.` returns `Nullable<T>` — the receiver may be null, in which
     // case the result is null; otherwise the field load runs normally.
@@ -141,6 +72,67 @@ pub fn safe_field_access(
             origin: class_id,
         }),
     )
+}
+
+/// Shared lookup for `field_access` and `safe_field_access`:
+///
+/// 1. Peel any pointer wrappers off the receiver to find the owning
+///    `TypeId` (returns `None` if the receiver isn't an object).
+/// 2. Look the field name up in the owning type's layout.
+///
+/// On failure, emits `field_not_found` (E0016) and returns `None`.
+/// Both call sites then propagate the error by returning
+/// `ctx.make_error(span, HirType::Unit)`.
+///
+/// F-29: the destructured success tuple removes the `.unwrap()` on
+/// `origin` that was previously guarded by an inline match.
+fn resolve_field_or_error(
+    ctx: &mut LowerCtx,
+    receiver: &HirExpr,
+    field: &str,
+    span: Span,
+) -> Option<(u32, HirType, TypeId)> {
+    let Some(class_id) = receiver_type_id(&receiver.ty) else {
+        ctx.err(SemanticError::field_not_found(
+            "(non-object type)",
+            field,
+            span,
+        ));
+        return None;
+    };
+    match lookup_field(ctx, class_id, field) {
+        Some((idx, ty)) => Some((idx, ty, class_id)),
+        None => {
+            ctx.err(SemanticError::field_not_found(
+                &ctx.pretty_type_id(class_id),
+                field,
+                span,
+            ));
+            None
+        }
+    }
+}
+
+/// Visibility enforcement. The field is reachable if either:
+/// public, we're inside the stdlib, or the owning type was
+/// declared in the current compile unit (single-file sema keeps
+/// this via `ctx.naming.ids.types_by_name`). The last clause
+/// becomes a real cross-module check once sema tracks multi-
+/// module state.
+fn enforce_field_visibility(ctx: &mut LowerCtx, class_id: TypeId, field: &str, span: Span) {
+    let Some(entry) = ctx
+        .naming
+        .sigs
+        .field_layouts
+        .get(&class_id)
+        .and_then(|layout| layout.iter().find(|e| e.name == field))
+    else {
+        return;
+    };
+    if !is_field_visible_here(ctx, class_id, entry.visibility) {
+        let visibility = entry.visibility;
+        ctx.err(SemanticError::field_not_visible(field, visibility, span));
+    }
 }
 
 /// Visibility check. Today "same module" collapses to "declared in

@@ -59,9 +59,36 @@ fn diamond<'ctx, 'hir>(
     cg.builder.position_at_end(merge_bb);
     let ty = cg.type_mapper.map(result_ty)?;
 
-    // Both arms must produce the same LLVM type or the phi is
-    // malformed. A sema bug upstream (permissive assignability)
-    // would otherwise crash LLVM verify far from the real source.
+    seal_branches_with_phi(cg, ty, t_val, t_exit, e_val, e_exit)
+}
+
+/// Land at `merge_bb` (the builder is already positioned there)
+/// and synthesise the φ-node that joins a 2-branch diamond.
+///
+/// Each branch is described by `(value, exit_bb)`:
+/// - `Some(_)` / `Some(_)` — branch produced a value at `exit_bb`.
+/// - `None`   / `None`     — branch terminated early (return, throw,
+///   break) and never reached `merge_bb`.
+///
+/// Three live shapes:
+/// - both branches live → 2-incoming φ.
+/// - exactly one branch live → 1-incoming φ (the value mirrors the
+///   live arm).
+/// - both branches dead → merge is unreachable; cap with
+///   `unreachable` and return a zero of `ty` so the caller's slot
+///   is still type-correct.
+///
+/// A live branch with no exit block is a sema/codegen bug (the
+/// branch yielded a value but the block holding it disappeared).
+/// We surface it as a typed `Internal` error rather than panic.
+fn seal_branches_with_phi<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ty: inkwell::types::BasicTypeEnum<'ctx>,
+    t_val: Option<BasicValueEnum<'ctx>>,
+    t_exit: Option<inkwell::basic_block::BasicBlock<'ctx>>,
+    e_val: Option<BasicValueEnum<'ctx>>,
+    e_exit: Option<inkwell::basic_block::BasicBlock<'ctx>>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match (t_val, e_val) {
         (Some(tv), Some(ev)) => {
             if tv.get_type() != ev.get_type() {
@@ -70,17 +97,8 @@ fn diamond<'ctx, 'hir>(
                     ev.get_type(),
                 )));
             }
-            // Invariant: a branch that returned `Some(value)` must have
-            // a live exit block to wire the phi against. Vague 5 (F-29)
-            // turned the former `expect()` panics into typed Internal
-            // errors so a sema bug surfaces as a Diagnostic instead of
-            // crashing the compiler.
-            let t_exit = t_exit.ok_or_else(|| {
-                internal_err("if-expression then-branch produced a value but no exit block")
-            })?;
-            let e_exit = e_exit.ok_or_else(|| {
-                internal_err("if-expression else-branch produced a value but no exit block")
-            })?;
+            let t_exit = require_branch_exit(t_exit, "then")?;
+            let e_exit = require_branch_exit(e_exit, "else")?;
             let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
             phi.add_incoming(&[
                 (&tv as &dyn BasicValue<'ctx>, t_exit),
@@ -88,32 +106,40 @@ fn diamond<'ctx, 'hir>(
             ]);
             Ok(phi.as_basic_value())
         }
-        // One branch terminated early — phi has a single incoming
-        // and the merge value mirrors the live branch.
-        (Some(v), None) => {
-            let t_exit = t_exit.ok_or_else(|| {
-                internal_err("if-expression then-branch produced a value but no exit block")
-            })?;
-            let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
-            phi.add_incoming(&[(&v as &dyn BasicValue<'ctx>, t_exit)]);
-            Ok(phi.as_basic_value())
-        }
-        (None, Some(v)) => {
-            let e_exit = e_exit.ok_or_else(|| {
-                internal_err("if-expression else-branch produced a value but no exit block")
-            })?;
-            let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
-            phi.add_incoming(&[(&v as &dyn BasicValue<'ctx>, e_exit)]);
-            Ok(phi.as_basic_value())
-        }
-        // Both branches terminated early (e.g. both `return`). The
-        // merge is dead; cap it with `unreachable` and hand back a
-        // zero of `ty` so callers don't trip on a None.
+        (Some(v), None) => single_incoming_phi(cg, ty, v, t_exit, "then"),
+        (None, Some(v)) => single_incoming_phi(cg, ty, v, e_exit, "else"),
         (None, None) => {
             cg.builder.build_unreachable()?;
             Ok(cg.zero_of(ty))
         }
     }
+}
+
+/// Build a φ-node with a single incoming. Shared by the two
+/// "exactly-one-live-branch" cases of [`seal_branches_with_phi`].
+fn single_incoming_phi<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ty: inkwell::types::BasicTypeEnum<'ctx>,
+    value: BasicValueEnum<'ctx>,
+    exit: Option<inkwell::basic_block::BasicBlock<'ctx>>,
+    branch_name: &'static str,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let exit = require_branch_exit(exit, branch_name)?;
+    let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
+    phi.add_incoming(&[(&value as &dyn BasicValue<'ctx>, exit)]);
+    Ok(phi.as_basic_value())
+}
+
+/// Convert `Option<BasicBlock>` to `BasicBlock`, surfacing a typed
+/// Internal error when a branch claims to have produced a value
+/// without a live exit block. Vague 5 / F-29 turned the former
+/// `expect()` panics into Diagnostics so a sema bug doesn't crash
+/// the compiler — this preserves that contract.
+fn require_branch_exit<'ctx>(
+    exit: Option<inkwell::basic_block::BasicBlock<'ctx>>,
+    branch_name: &'static str,
+) -> Result<inkwell::basic_block::BasicBlock<'ctx>, CodegenError> {
+    exit.ok_or_else(|| internal_err(msg::diamond_branch_without_exit(branch_name)))
 }
 
 /// Position at `entry_bb`, lower the branch expression, and bridge

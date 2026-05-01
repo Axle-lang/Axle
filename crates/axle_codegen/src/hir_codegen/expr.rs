@@ -55,7 +55,7 @@ pub(super) fn lower<'ctx, 'hir>(
 
         HirExprKind::Call(c) => super::calls::lower_call(cg, &c.target, &c.args, &expr.ty),
 
-        HirExprKind::Assign(a) => super::assignment::assign(cg, &a.target, &a.value),
+        HirExprKind::Assign(a) => super::assignment::assign(cg, &a.target, &a.value, &expr.ty),
         HirExprKind::Compound(c) => {
             super::assignment::compound(cg, c.op, &c.target, &c.value, &expr.ty)
         }
@@ -183,10 +183,18 @@ fn lower_string_literal<'ctx, 'hir>(
 }
 
 fn load_local<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // Locals bound once via SSA (today: for-of induction variables)
+    // never spill to an alloca — return the direct value.
+    if let Some(value) = cg.state.direct_locals.get(&id).copied() {
+        return Ok(value);
+    }
+    if let Some(cached) = cg.cached_local_load(id) {
+        return Ok(cached);
+    }
     let ptr = cg
         .state
         .locals
@@ -194,9 +202,11 @@ fn load_local<'ctx, 'hir>(
         .copied()
         .ok_or_else(|| internal_err(msg::local_not_bound("load", id)))?;
     let llvm_ty = cg.type_mapper.map(ty)?;
-    Ok(cg
+    let value = cg
         .builder
-        .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?)
+        .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?;
+    cg.record_local_load(id, value);
+    Ok(value)
 }
 
 fn load_param<'ctx, 'hir>(
@@ -204,6 +214,13 @@ fn load_param<'ctx, 'hir>(
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // Read-only params are kept as direct SSA values by
+    // `bind_parameters` (no alloca / store / load) — return them
+    // verbatim. Mutated / address-taken params still live behind
+    // the entry-block alloca and need a `load`.
+    if let Some(value) = cg.state.direct_params.get(&id).copied() {
+        return Ok(value);
+    }
     let ptr = cg
         .state
         .params

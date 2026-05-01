@@ -18,76 +18,123 @@ pub(super) fn lower<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let v = cg.lower_expr(expr)?;
     let target_ty = cg.type_mapper.map(to)?;
-    let b = &cg.builder;
-    let out: BasicValueEnum<'ctx> = match kind {
-        CastKind::IntWidening => b
-            .build_int_s_extend(
-                v.into_int_value(),
-                target_ty.into_int_type(),
-                labels::LL_SEXT,
-            )?
-            .into(),
-        CastKind::IntTruncation => b
-            .build_int_truncate(
-                v.into_int_value(),
-                target_ty.into_int_type(),
-                labels::LL_TRUNC,
-            )?
-            .into(),
-        CastKind::IntToFloat => b
-            .build_signed_int_to_float(
-                v.into_int_value(),
-                target_ty.into_float_type(),
-                labels::LL_SITOFP,
-            )?
-            .into(),
-        CastKind::FloatToInt => b
-            .build_float_to_signed_int(
-                v.into_float_value(),
-                target_ty.into_int_type(),
-                labels::LL_FPTOSI,
-            )?
-            .into(),
-        CastKind::FloatWidening => b
-            .build_float_ext(
-                v.into_float_value(),
-                target_ty.into_float_type(),
-                labels::LL_FPEXT,
-            )?
-            .into(),
-        // Reinterpret and up/downcast boil down to a bitcast for
-        // same-width values or a pass-through for pointers — LLVM
-        // pointers are typeless since opaque pointers, so a
-        // pointer-to-pointer cast is a no-op. For numeric
-        // reinterpret we bitcast explicitly.
-        //
-        // ★ KEY FIX (P-38, AXLE_REARCHITECTURE.md §6.3 / F-38):
-        // any other shape is a sema bug. Surface it loudly via an
-        // internal error rather than returning the operand verbatim,
-        // which would either fail LLVM verification or — worse —
-        // produce silently-undefined IR.
-        CastKind::Reinterpret => match (v, target_ty) {
-            (BasicValueEnum::IntValue(_), inkwell::types::BasicTypeEnum::IntType(_))
-            | (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => {
-                b.build_bit_cast(v, target_ty, labels::LL_BITCAST)?
-            }
-            (BasicValueEnum::PointerValue(_), inkwell::types::BasicTypeEnum::PointerType(_)) => v,
-            (got, expected) => {
-                return Err(internal_err(msg::reinterpret_type_mismatch(got, expected)));
-            }
-        },
-        // Upcast (child → parent) is a no-op since by construction the
-        // child's LLVM struct layout is a prefix of the parent's, so
-        // the pointer is already a valid parent pointer.
-        CastKind::Upcast => v,
+    match kind {
+        CastKind::IntWidening => sext(cg, v, target_ty),
+        CastKind::IntTruncation => trunc(cg, v, target_ty),
+        CastKind::IntToFloat => sitofp(cg, v, target_ty),
+        CastKind::FloatToInt => fptosi(cg, v, target_ty),
+        CastKind::FloatWidening => fpext(cg, v, target_ty),
+        CastKind::Reinterpret => reinterpret(cg, v, target_ty),
+        // Upcast (child → parent) is a no-op since the child's LLVM
+        // struct layout is a prefix of the parent's by construction.
+        CastKind::Upcast => Ok(v),
         // Downcast (parent → child) needs a runtime type check.
         // Until RTTI lowering lands (TypeId tag slot per object +
         // tag-equality check + ClassCastException throw), refuse
         // the cast at codegen time so user programs don't silently
         // return garbage through a mismatched layout.
-        CastKind::Downcast => return Err(unsupported(msg::DOWNCAST_NEEDS_RTTI)),
-    };
-    Ok(out)
+        CastKind::Downcast => Err(unsupported(msg::DOWNCAST_NEEDS_RTTI)),
+    }
+}
+
+/// `i<small> → i<big>` — sign-extend.
+fn sext<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    Ok(cg
+        .builder
+        .build_int_s_extend(
+            v.into_int_value(),
+            target_ty.into_int_type(),
+            labels::LL_SEXT,
+        )?
+        .into())
+}
+
+/// `i<big> → i<small>` — truncate.
+fn trunc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    Ok(cg
+        .builder
+        .build_int_truncate(
+            v.into_int_value(),
+            target_ty.into_int_type(),
+            labels::LL_TRUNC,
+        )?
+        .into())
+}
+
+/// Signed int → float.
+fn sitofp<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    Ok(cg
+        .builder
+        .build_signed_int_to_float(
+            v.into_int_value(),
+            target_ty.into_float_type(),
+            labels::LL_SITOFP,
+        )?
+        .into())
+}
+
+/// Float → signed int. LLVM saturates on overflow per the
+/// inkwell wrapper.
+fn fptosi<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    Ok(cg
+        .builder
+        .build_float_to_signed_int(
+            v.into_float_value(),
+            target_ty.into_int_type(),
+            labels::LL_FPTOSI,
+        )?
+        .into())
+}
+
+/// `f32 → f64` — float widening.
+fn fpext<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    Ok(cg
+        .builder
+        .build_float_ext(
+            v.into_float_value(),
+            target_ty.into_float_type(),
+            labels::LL_FPEXT,
+        )?
+        .into())
+}
+
+/// Same-category reinterpret — same-width int→int / float→float
+/// becomes a `bitcast`; pointer→pointer is a no-op since opaque
+/// pointers are typeless. Cross-category is a sema bug surfaced
+/// via [`msg::reinterpret_type_mismatch`] — see P-38 / F-38.
+fn reinterpret<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    v: BasicValueEnum<'ctx>,
+    target_ty: inkwell::types::BasicTypeEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    match (v, target_ty) {
+        (BasicValueEnum::IntValue(_), inkwell::types::BasicTypeEnum::IntType(_))
+        | (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => Ok(cg
+            .builder
+            .build_bit_cast(v, target_ty, labels::LL_BITCAST)?),
+        (BasicValueEnum::PointerValue(_), inkwell::types::BasicTypeEnum::PointerType(_)) => Ok(v),
+        (got, expected) => Err(internal_err(msg::reinterpret_type_mismatch(got, expected))),
+    }
 }
 
 #[cfg(test)]

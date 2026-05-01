@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 24
+// Range patterns in `match`: exclusive `0..10` and inclusive
+// `10..=99` arms each cover a span of integer values, with
+// `_` catching the rest. Every classification runs once on the
+// happy path; failure of any classification trips a unique exit
+// code so a regression points straight at the broken branch.
+//
+// exit codes:
+//  101 — small (3) misclassified
+//  102 — medium-low (10) misclassified
+//  103 — medium-high (99) misclassified (inclusive bound)
+//  104 — large (200) misclassified
+
+fn classify(n : i32) : i32 {
+    return match n {
+        0..10   => 1,        // exclusive: matches 0..=9
+        10..=99 => 2,        // inclusive: matches 10..=99
+        _       => 3,
+    };
+}
+
+fn main() : i32 {
+    let small  : i32 = classify(3);
+    let med_lo : i32 = classify(10);
+    let med_hi : i32 = classify(99);
+    let large  : i32 = classify(200);
+
+    println(small);
+    println(med_lo);
+    println(med_hi);
+    println(large);
+
+    if (small  != 1) { exit(101); }
+    if (med_lo != 2) { exit(102); }
+    if (med_hi != 2) { exit(103); }
+    if (large  != 3) { exit(104); }
+
+    return small + med_lo + med_hi + large + 16;   // 1 + 2 + 2 + 3 + 16 = 24
+}

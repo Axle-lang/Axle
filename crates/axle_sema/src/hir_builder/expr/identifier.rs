@@ -25,16 +25,7 @@ pub fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
     // does (e.g. `__string_concat`), so the rule is gated on
     // `is_stdlib_module`.
     if !ctx.is_stdlib_module && name.starts_with(INTERNAL_PREFIX) {
-        ctx.err(SemanticError::new(
-            crate::error::ErrorCode::E0002,
-            format!(
-                "Identifier `{}` is reserved for the compiler and \
-                 standard library — names starting with `__` cannot \
-                 be used in user code.",
-                name
-            ),
-            span,
-        ));
+        ctx.err(SemanticError::reserved_internal_identifier(name, span));
         return ctx.make_error(span, HirType::Unit);
     }
 

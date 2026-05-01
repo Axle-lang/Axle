@@ -1,0 +1,6 @@
+// EXPECT_ERROR: E0294
+// A literal negative index is rejected before the runtime path.
+fn main() : void {
+    let arr : i32[3] = [1, 2, 3];
+    let _ : i32 = arr[-1];
+}

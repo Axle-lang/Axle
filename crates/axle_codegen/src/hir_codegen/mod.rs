@@ -14,6 +14,7 @@
 pub mod aggregates;
 mod alloca;
 pub mod allocation;
+mod array_storage;
 pub mod assignment;
 pub mod builtins;
 pub mod calls;
@@ -24,6 +25,7 @@ pub mod decl_types;
 pub mod exceptions;
 pub mod expr;
 pub mod functions;
+mod inline_hint;
 pub mod logic;
 pub mod loops;
 mod lowering;
@@ -32,6 +34,8 @@ pub mod mem;
 pub mod misc;
 pub mod numeric;
 pub mod ops;
+mod param_analysis;
+mod param_attrs;
 pub mod pending;
 pub mod runtime_call;
 mod spill;
@@ -170,8 +174,22 @@ pub(crate) struct EmitState<'ctx> {
     pub(crate) current_this: Option<u32>,
     /// `LocalId.0` → alloca pointer.
     pub(crate) locals: HashMap<u32, PointerValue<'ctx>>,
-    /// `ParamId.0` → alloca pointer.
+    /// `LocalId.0` → direct SSA value, for locals that are bound
+    /// once and never written through (today: for-of induction
+    /// variables, which sema's Phase 2.4 fix marks `Const`). Skipping
+    /// the alloca + per-block load triple is what mem2reg does at
+    /// -O1+; the map gives -O0 the same shape.
+    pub(crate) direct_locals: HashMap<u32, inkwell::values::BasicValueEnum<'ctx>>,
+    /// `ParamId.0` → alloca pointer. Populated only for params
+    /// that are mutated or have their address taken; read-only
+    /// params live in `direct_params` instead.
     pub(crate) params: HashMap<u32, PointerValue<'ctx>>,
+    /// `ParamId.0` → incoming SSA value, for parameters that
+    /// `param_analysis::mutated_param_ids` proved are read-only.
+    /// Skipping the entry-block alloca + load round-trip removes
+    /// 4 IR instructions per use at -O0; mem2reg produces the same
+    /// shape at -O1+ but doesn't run at -O0.
+    pub(crate) direct_params: HashMap<u32, inkwell::values::BasicValueEnum<'ctx>>,
     /// Stack of loop contexts for `break` / `continue` resolution.
     pub(crate) loop_stack: Vec<LoopContext<'ctx>>,
     /// LIFO stack of statements registered by `defer stmt;`. Each
@@ -193,6 +211,33 @@ pub(crate) struct EmitState<'ctx> {
     /// terminator, so the bump-pointer arena's chunks return to the
     /// freelist instead of leaking across calls.
     pub(crate) function_uses_arena: bool,
+    /// LLVM-side cleanup stack ran on `return` / `throw`. Each
+    /// `synchronized` block pushes a `MutexUnlock` cleanup; the
+    /// terminator paths walk the stack top-to-bottom and emit a
+    /// runtime call before the actual `ret` / `unreachable`.
+    /// Without this, an early-return inside a `synchronized` block
+    /// would leak the mutex (audit `axle_unfinished_audit.md` §1).
+    pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
+    /// Per-basic-block load cache: avoids re-emitting `load Local`
+    /// when the same id is read more than once with no intervening
+    /// store / call / branch. Source patterns like `si * si` or
+    /// `arr[i] + arr[i + 1]` collapse to one load instead of two.
+    /// Invalidation is conservative (entry-on-store, full-clear on
+    /// call, full-clear on block change). At -O1+ mem2reg + GVN
+    /// produce the same shape; the cache makes -O0 IR mirror it.
+    pub(crate) local_load_cache: HashMap<u32, inkwell::values::BasicValueEnum<'ctx>>,
+    /// `BasicBlock` the cache is valid for. When the builder moves
+    /// to a different block, the next load clears the cache before
+    /// reading.
+    pub(crate) load_cache_block: Option<BasicBlock<'ctx>>,
+}
+
+/// LLVM-side cleanup action emitted before any function-exit
+/// terminator. Currently only mutex release; future variants might
+/// cover refcount drops or arena pin/unpin.
+#[derive(Clone, Copy)]
+pub(crate) enum Cleanup<'ctx> {
+    MutexUnlock(PointerValue<'ctx>),
 }
 
 /// Audit W5.1: per-`try {…}` scope state kept on `EmitState` while
@@ -335,6 +380,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             "try_catch_stack leaked across functions: {} scope(s) still pending",
             self.state.try_catch_stack.len(),
         );
+        debug_assert!(
+            self.state.cleanup_stack.is_empty(),
+            "cleanup_stack leaked across functions: {} frame(s) still pending",
+            self.state.cleanup_stack.len(),
+        );
         self.state = EmitState::default();
     }
 
@@ -349,18 +399,75 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         expr::lower(self, expr)
     }
 
+    /// Look up a previously-cached `Local(id)` load for the current
+    /// basic block. Returns `None` if no cache entry exists or the
+    /// builder has moved to a different block since the cache was
+    /// populated. Block-change detection clears the whole cache as
+    /// a side effect so the next caller starts from a clean slate.
+    pub(crate) fn cached_local_load(
+        &mut self,
+        id: u32,
+    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+        let current = self.builder.get_insert_block();
+        if self.state.load_cache_block != current {
+            self.state.local_load_cache.clear();
+            self.state.load_cache_block = current;
+            return None;
+        }
+        self.state.local_load_cache.get(&id).copied()
+    }
+
+    /// Record a freshly-emitted `Local(id)` load so the next read
+    /// in the same block can short-circuit. Mirrors
+    /// [`Self::cached_local_load`]'s block-change reset.
+    pub(crate) fn record_local_load(
+        &mut self,
+        id: u32,
+        value: inkwell::values::BasicValueEnum<'ctx>,
+    ) {
+        let current = self.builder.get_insert_block();
+        if self.state.load_cache_block != current {
+            self.state.local_load_cache.clear();
+            self.state.load_cache_block = current;
+        }
+        self.state.local_load_cache.insert(id, value);
+    }
+
+    /// Drop the cache entry for `id` after a write — subsequent
+    /// reads must observe the new value. Called from `assign` /
+    /// `compound` / `inc_dec` when the lvalue resolves to
+    /// `HirLValue::Local(id)`.
+    pub(crate) fn invalidate_local_load(&mut self, id: u32) {
+        self.state.local_load_cache.remove(&id);
+    }
+
+    /// Drop every cached load — used after function calls
+    /// (callee may write through aliased pointers) and on `&local`
+    /// (defensively pessimistic).
+    pub(crate) fn clear_local_load_cache(&mut self) {
+        self.state.local_load_cache.clear();
+    }
+
+    /// Emit every pending [`Cleanup`] before a function-exit
+    /// terminator (`lower_return` / `throw_stmt`). Walks the stack
+    /// top-to-bottom; frames stay in place so the owning
+    /// `synchronized_stmt` can still pop on normal block exit (the
+    /// `current_block_is_terminated` guard there avoids double-emission).
+    pub(crate) fn emit_pending_cleanups(&mut self) -> Result<(), CodegenError> {
+        let frames: Vec<Vec<Cleanup<'ctx>>> =
+            self.state.cleanup_stack.iter().rev().cloned().collect();
+        for frame in frames {
+            for cleanup in frame.iter().rev() {
+                synchronized::emit_cleanup(self, *cleanup)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Emit any deferred statements registered in the current function
     /// frame in LIFO order, without popping the frame itself (`return`
     /// may be the first of several terminators in a body). Returns
     /// early on the first error so partial emission stays consistent.
-    ///
-    /// Drains from the back — each `pop()` yields the most-recently-
-    /// deferred statement, and anything the lowering adds during its
-    /// own emission lands in the same frame and is picked up on the
-    /// next iteration. Callers:
-    ///   - `return_stmt::lower` — before `build_return`.
-    ///   - `functions::emit_body` fallback — before the default
-    ///     terminator.
     pub(crate) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
         // ★ KEY FIX (P-32, AXLE_REARCHITECTURE.md §2.9 / F-32): if
         // `stmt::lower` returns Err, the popped stmt would be lost.

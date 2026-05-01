@@ -5,6 +5,7 @@
 //! `type_mapper.user_type`; `Index` emits an array-or-pointer GEP
 //! matching the rvalue path in `mem::index`.
 
+use super::numeric::coerce_numeric;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -90,11 +91,46 @@ pub(super) fn assign<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
     value: &HirExpr,
+    target_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = lvalue_ptr(cg, target)?;
     let v = cg.lower_expr(value)?;
-    cg.builder.build_store(ptr, v)?;
+    // Coerce to the slot width before store — sema accepts narrower
+    // initialisers for wider slots (e.g. `let n : i64 = i32_param`),
+    // but LLVM `store` needs an exact-width match.
+    let v = coerce_numeric(cg, v, target_ty)?;
+    // Widen `Bool` to its array storage shape (i8) when writing to an
+    // array element so LLVM sees consecutive byte-wide stores and can
+    // vectorise / memset / memcpy them.
+    let stored = if is_array_element_target(target) {
+        super::array_storage::widen_to_storage(cg, v, target_ty)?
+    } else {
+        v
+    };
+    cg.builder.build_store(ptr, stored)?;
+    invalidate_local_cache_for_target(cg, target);
     Ok(v)
+}
+
+/// Drop any cached `Local(id)` SSA value when its alloca was just
+/// written to. Field / index / deref writes go through pointers
+/// the cache doesn't index, so they fall under the call /
+/// addr-of full-clear path elsewhere.
+fn invalidate_local_cache_for_target<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    target: &HirLValue,
+) {
+    if let HirLValue::Local(id) = target {
+        cg.invalidate_local_load(id.0);
+    }
+}
+
+/// `true` when the lvalue points at an array slot — the only case
+/// where storage may be wider than the HIR element type. Other lvalue
+/// shapes (locals, fields, derefs) follow the natural HIR mapping
+/// because the alloca / GEP was emitted with that exact type.
+fn is_array_element_target(lv: &HirLValue) -> bool {
+    matches!(lv, HirLValue::Index { .. })
 }
 
 pub(super) fn compound<'ctx, 'hir>(
@@ -108,32 +144,9 @@ pub(super) fn compound<'ctx, 'hir>(
     let llvm_ty = cg.type_mapper.map(result_ty)?;
     let current = cg.builder.build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)?;
     let rhs = cg.lower_expr(value)?;
-    let combined = if matches!(result_ty, HirType::F32 | HirType::F64) {
-        let b = &cg.builder;
-        let l = current.into_float_value();
-        let r = rhs.into_float_value();
-        let out = match op {
-            ArithOp::Add => b.build_float_add(l, r, labels::LL_CPD)?,
-            ArithOp::Sub => b.build_float_sub(l, r, labels::LL_CPD)?,
-            ArithOp::Mul => b.build_float_mul(l, r, labels::LL_CPD)?,
-            ArithOp::Div => b.build_float_div(l, r, labels::LL_CPD)?,
-            ArithOp::Mod => b.build_float_rem(l, r, labels::LL_CPD)?,
-        };
-        out.into()
-    } else {
-        let b = &cg.builder;
-        let l = current.into_int_value();
-        let r = rhs.into_int_value();
-        let out: IntValue<'ctx> = match op {
-            ArithOp::Add => b.build_int_add(l, r, labels::LL_CPD)?,
-            ArithOp::Sub => b.build_int_sub(l, r, labels::LL_CPD)?,
-            ArithOp::Mul => b.build_int_mul(l, r, labels::LL_CPD)?,
-            ArithOp::Div => b.build_int_signed_div(l, r, labels::LL_CPD)?,
-            ArithOp::Mod => b.build_int_signed_rem(l, r, labels::LL_CPD)?,
-        };
-        out.into()
-    };
+    let combined = apply_arith_op(cg, op, current, rhs, result_ty, labels::LL_CPD)?;
     cg.builder.build_store(ptr, combined)?;
+    invalidate_local_cache_for_target(cg, target);
     Ok(combined)
 }
 
@@ -146,33 +159,18 @@ pub(super) fn inc_dec<'ctx, 'hir>(
     let ptr = lvalue_ptr(cg, target)?;
     let llvm_ty = cg.type_mapper.map(result_ty)?;
     let current = cg.builder.build_load(llvm_ty, ptr, labels::LL_ID_LOAD)?;
-    let one = match llvm_ty {
+    let one: BasicValueEnum<'ctx> = match llvm_ty {
         inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
         inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),
         _ => return Err(internal_err("inc/dec on non-numeric lvalue")),
     };
-    let new_val: BasicValueEnum<'ctx> = if matches!(result_ty, HirType::F32 | HirType::F64) {
-        let b = &cg.builder;
-        let l = current.into_float_value();
-        let r: inkwell::values::FloatValue<'ctx> =
-            <BasicValueEnum<'ctx> as Into<BasicValueEnum>>::into(one).into_float_value();
-        let out = match op {
-            IncDecOp::PreInc | IncDecOp::PostInc => b.build_float_add(l, r, labels::LL_ID)?,
-            IncDecOp::PreDec | IncDecOp::PostDec => b.build_float_sub(l, r, labels::LL_ID)?,
-        };
-        out.into()
-    } else {
-        let b = &cg.builder;
-        let l = current.into_int_value();
-        let r: IntValue<'ctx> =
-            <BasicValueEnum<'ctx> as Into<BasicValueEnum>>::into(one).into_int_value();
-        let out = match op {
-            IncDecOp::PreInc | IncDecOp::PostInc => b.build_int_add(l, r, labels::LL_ID)?,
-            IncDecOp::PreDec | IncDecOp::PostDec => b.build_int_sub(l, r, labels::LL_ID)?,
-        };
-        out.into()
+    let arith_op = match op {
+        IncDecOp::PreInc | IncDecOp::PostInc => ArithOp::Add,
+        IncDecOp::PreDec | IncDecOp::PostDec => ArithOp::Sub,
     };
+    let new_val = apply_arith_op(cg, arith_op, current, one, result_ty, labels::LL_ID)?;
     cg.builder.build_store(ptr, new_val)?;
+    invalidate_local_cache_for_target(cg, target);
     // Post-fix returns the old value, pre-fix the new one.
     Ok(match op {
         IncDecOp::PostInc | IncDecOp::PostDec => current,
@@ -180,10 +178,61 @@ pub(super) fn inc_dec<'ctx, 'hir>(
     })
 }
 
+/// Apply an `ArithOp` to two same-typed scalar values, dispatching
+/// on `result_ty` to pick float vs signed-int LLVM ops. Shared by
+/// `compound` and `inc_dec` so the float/int dispatch table only
+/// lives in one place — adding a new ArithOp variant fails to
+/// compile in both call sites at once.
+///
+/// Both operands are coerced to `result_ty` before dispatch so a
+/// compound like `n_i64 += i32_literal` doesn't feed mismatched
+/// widths to `build_int_signed_div` (which is invalid LLVM IR).
+fn apply_arith_op<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: ArithOp,
+    lhs: BasicValueEnum<'ctx>,
+    rhs: BasicValueEnum<'ctx>,
+    result_ty: &HirType,
+    label: &str,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let lhs = coerce_numeric(cg, lhs, result_ty)?;
+    let rhs = coerce_numeric(cg, rhs, result_ty)?;
+    if matches!(result_ty, HirType::F32 | HirType::F64) {
+        let b = &cg.builder;
+        let l = lhs.into_float_value();
+        let r = rhs.into_float_value();
+        let out = match op {
+            ArithOp::Add => b.build_float_add(l, r, label)?,
+            ArithOp::Sub => b.build_float_sub(l, r, label)?,
+            ArithOp::Mul => b.build_float_mul(l, r, label)?,
+            ArithOp::Div => b.build_float_div(l, r, label)?,
+            ArithOp::Mod => b.build_float_rem(l, r, label)?,
+        };
+        Ok(out.into())
+    } else {
+        let b = &cg.builder;
+        let l = lhs.into_int_value();
+        let r = rhs.into_int_value();
+        let out: IntValue<'ctx> = match op {
+            ArithOp::Add => b.build_int_add(l, r, label)?,
+            ArithOp::Sub => b.build_int_sub(l, r, label)?,
+            ArithOp::Mul => b.build_int_mul(l, r, label)?,
+            ArithOp::Div => b.build_int_signed_div(l, r, label)?,
+            ArithOp::Mod => b.build_int_signed_rem(l, r, label)?,
+        };
+        Ok(out.into())
+    }
+}
+
 pub(super) fn addr_of<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // Anyone holding the resulting pointer can subsequently write
+    // through it, invalidating any value the load cache had recorded
+    // for the same local. Drop the whole cache rather than guess
+    // who took which address.
+    cg.clear_local_load_cache();
     // Only locals / params have a stable address today.
     use axle_hir::HirExprKind;
     match &operand.kind {
@@ -400,6 +449,7 @@ mod tests {
                 ty: HirType::HeapOwned(Box::new(HirType::User(point_id))),
                 ownership: OwnershipKind::Borrowed,
                 span: Span::dummy(),
+                noalias: false,
             }],
             return_type: HirType::Unit,
             body: HirBlock::new(body, Span::dummy()),

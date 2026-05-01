@@ -1,0 +1,5 @@
+// EXPECT_ERROR: E0014
+// `new Ghost(...)` references a type that was never declared.
+fn main() : void {
+    let _ = new Ghost(1);
+}

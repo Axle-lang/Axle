@@ -1,8 +1,5 @@
 //! Rust-style `use` declarations.
 //!
-//! `.claude/audit/AXLE_AUDIT.md` §5 carries the grammar reference
-//! and design constraints.
-//!
 //! # Shapes covered by the grammar
 //!
 //! ```text

@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 6
+// `@noalias` on pointer-shaped parameters lowers to LLVM's
+// `noalias` attribute. The runtime behaviour is unchanged for a
+// single-threaded smoke test (the attribute only matters to LLVM's
+// optimiser), so we just confirm the program compiles + runs and
+// returns the expected sum. IR-level verification (the attribute
+// landed on the right param slot) is asserted in the codegen unit
+// tests.
+
+class Pair {
+    a: i32,
+    b: i32,
+
+    constructor(a: i32, b: i32) {
+        this.a = a;
+        this.b = b;
+    }
+}
+
+fn sum(@noalias x: Pair, @noalias y: Pair) : i32 {
+    return x.a + x.b + y.a + y.b;
+}
+
+fn main() : i32 {
+    let p : Pair = new Pair(1, 2);
+    let q : Pair = new Pair(0, 3);
+    let total : i32 = sum(p, q);          // 1+2+0+3
+    println(total);
+    if (total != 6) { exit(101); }
+    return total;
+}

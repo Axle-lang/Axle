@@ -47,6 +47,25 @@ impl<'ctx> HirTypeMapper<'ctx> {
         self.context.ptr_type(inkwell::AddressSpace::default())
     }
 
+    /// LLVM element type for an array slot whose HIR element is `elem`.
+    ///
+    /// `Bool` elements widen to `i8` so the resulting `[N x i8]`
+    /// memory layout lets LLVM's loop vectoriser emit a single
+    /// `<N x i8>` store / `memcpy` / `memset` instead of scalarising
+    /// the bool fill loop into one byte-wide store per lane (the
+    /// `<N x i1>` shape is technically valid but the vectorizer
+    /// bails on it). Read / write sites convert i1 ↔ i8 at the
+    /// boundary.
+    pub(crate) fn array_elem_storage_type(
+        &self,
+        elem: &HirType,
+    ) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+        if matches!(elem, HirType::Bool) {
+            return Ok(self.context.i8_type().as_basic_type_enum());
+        }
+        self.map(elem)
+    }
+
     /// Map a HIR type to its LLVM representation. `Unit` is
     /// represented by `i8` so it has a unique size-1 footprint that
     /// won't clash with LLVM's `void` sentinel.
@@ -84,7 +103,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
                 }
             }
             Array { elem, size } => {
-                let elem_ty = self.map(elem)?;
+                let elem_ty = self.array_elem_storage_type(elem)?;
                 let len = match size {
                     ArraySize::Static(n) => *n as u32,
                     ArraySize::Dynamic => 0,

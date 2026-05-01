@@ -235,6 +235,7 @@ pub const LL_BNOT: &str = "bnot";
 
 // ── Casts ────────────────────────────────────────────────────────────────────
 pub const LL_SEXT: &str = "sext";
+pub const LL_ZEXT: &str = "zext";
 pub const LL_TRUNC: &str = "trunc";
 pub const LL_SITOFP: &str = "sitofp";
 pub const LL_FPTOSI: &str = "fptosi";

@@ -1,0 +1,6 @@
+// EXPECT_ERROR: E0019
+// Float division by literal `0.0` is rejected.
+fn main() : void {
+    let pi : f64 = 3.14;
+    let r : f64 = pi / 0.0;
+}

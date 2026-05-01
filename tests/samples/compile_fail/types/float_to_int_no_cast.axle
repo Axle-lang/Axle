@@ -1,0 +1,5 @@
+// EXPECT_ERROR: E0001
+// Implicit float→int narrowing is rejected — user must write `as i32`.
+fn main() : void {
+    let n : i32 = 3.14;
+}

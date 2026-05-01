@@ -1,0 +1,64 @@
+//! `Tracker` — bundle of read-only context + accumulators threaded
+//! through every `walk_*` recursion.
+//!
+//! Holds:
+//! - `program` — read-only access to callee parameter ownership
+//!   (consumed by `apply_call_consume` to decide if an argument
+//!   transfers ownership).
+//! - `local_names` / `param_names` — id → name maps so diagnostics
+//!   carry user-visible identifier names rather than raw `u32`s.
+//! - `retain_counts` / `release_counts` — per-binding counters
+//!   used for the E0508 imbalance check at function exit.
+//! - `errors` — append-only diagnostic sink.
+
+use super::state::BindingKey;
+use crate::error::SemanticError;
+use axle_hir::{HirFunction, HirProgram};
+use std::collections::{HashMap, HashSet};
+
+pub(super) struct Tracker<'a> {
+    pub(super) program: &'a HirProgram,
+    pub(super) local_names: &'a HashMap<u32, String>,
+    pub(super) param_names: &'a HashMap<u32, String>,
+    pub(super) retain_counts: HashMap<BindingKey, usize>,
+    pub(super) release_counts: HashMap<BindingKey, usize>,
+    pub(super) errors: &'a mut Vec<SemanticError>,
+}
+
+impl<'a> Tracker<'a> {
+    pub(super) fn name_of(&self, key: BindingKey) -> String {
+        match key {
+            BindingKey::Local(id) => self
+                .local_names
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| format!("local#{}", id)),
+            BindingKey::Param(id) => self
+                .param_names
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| format!("param#{}", id)),
+        }
+    }
+
+    /// E0508 — emit one diagnostic per binding whose retain/release
+    /// counts diverge over the function. Called once at function
+    /// exit so the count totals are final.
+    pub(super) fn emit_refcount_imbalance(&mut self, f: &HirFunction) {
+        let keys = self
+            .retain_counts
+            .keys()
+            .chain(self.release_counts.keys())
+            .copied()
+            .collect::<HashSet<_>>();
+        for k in keys {
+            let r = self.retain_counts.get(&k).copied().unwrap_or(0);
+            let d = self.release_counts.get(&k).copied().unwrap_or(0);
+            if r != d {
+                let name = self.name_of(k);
+                self.errors
+                    .push(SemanticError::refcount_imbalance(&name, r, d, f.span));
+            }
+        }
+    }
+}

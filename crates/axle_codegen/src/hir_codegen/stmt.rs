@@ -206,6 +206,7 @@ fn lower_return<'ctx, 'hir>(
         None => None,
     };
     cg.flush_pending_defers()?;
+    cg.emit_pending_cleanups()?;
     super::functions::emit_arena_reset_if_used(cg)?;
     match return_value {
         Some(v) => cg.builder.build_return(Some(&v))?,
@@ -225,6 +226,10 @@ fn lower_variable_decl<'ctx, 'hir>(
     let alloca = cg.build_entry_alloca(llvm_ty, name)?;
     if let Some(init_expr) = init {
         let v = expr::lower(cg, init_expr)?;
+        // Coerce the initialiser to the slot width — `let n : i64 = i32_expr`
+        // is accepted by sema (assignability widens), but LLVM `store` needs
+        // an exact-width match.
+        let v = super::numeric::coerce_numeric(cg, v, ty)?;
         cg.builder.build_store(alloca, v)?;
     }
     cg.state.locals.insert(local_id, alloca);

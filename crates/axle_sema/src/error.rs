@@ -22,9 +22,18 @@ pub enum ErrorCode {
     E0016, // Field not found on type
     E0017, // Undefined namespace
     E0018, // Callee expression is not callable
+    E0019, // Division by zero (literal RHS)
+    E0021, // Unreachable code after a terminator
     E0280, // own<T> parameter used more than once
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
+    // ── Bounds checking (audit `axle_bounds_check_audit.md`).
+    /// Index proven out of bounds (literal or static range overflows).
+    E0293,
+    /// Index proven negative.
+    E0294,
+    /// Index not statically provable; user must add an `if` guard.
+    E0295,
     // ── Vague-4 flow-sensitive ownership diagnostics (AXLE_REARCHITECTURE.md §3.7).
     /// `own<T>` consumed multiple times along a control-flow path.
     /// Refines E0280 with branch-awareness.
@@ -192,6 +201,63 @@ impl SemanticError {
         )
     }
 
+    /// E0004 — visibility violation on a field access. The owning
+    /// class declares the field as `private` / `protected` and the
+    /// access site lies outside the class's compilation unit.
+    pub fn field_not_visible(field: &str, visibility: axle_ast::Visibility, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0004,
+            format!(
+                "Cannot access field `{}` — it is `{:?}` and \
+                 its owning class was not declared in this module.",
+                field, visibility
+            ),
+            span,
+        )
+    }
+
+    /// E0005 — a call site may propagate an exception that is
+    /// neither caught locally nor declared in the enclosing
+    /// function's `throws` clause.
+    pub fn unhandled_exception_from_call(callee: &str, exception: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0005,
+            format!(
+                "Call to `{}` may throw `{}`, which is neither \
+                 caught nor declared in this function's \
+                 `throws` clause.",
+                callee, exception
+            ),
+            span,
+        )
+    }
+
+    /// E0002 — a user identifier starts with the compiler-reserved
+    /// `__` prefix. Allowed inside stdlib sources only.
+    pub fn reserved_internal_identifier(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0002,
+            format!(
+                "Identifier `{}` is reserved for the compiler and \
+                 standard library — names starting with `__` cannot \
+                 be used in user code.",
+                name
+            ),
+            span,
+        )
+    }
+
+    /// E0003 — a `let` / `const` re-declares a name that already
+    /// exists in the same scope frame. Shadowing an outer frame is
+    /// allowed (handled separately).
+    pub fn duplicate_variable_in_scope(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0003,
+            format!("Duplicate variable '{}' in the same scope", name),
+            span,
+        )
+    }
+
     /// Create an undefined-namespace error (E0017).
     pub fn undefined_namespace(ns: &str, span: Span) -> Self {
         Self::new(
@@ -216,6 +282,83 @@ impl SemanticError {
     /// lvalue shapes.
     pub fn invalid_assignment_target(span: Span) -> Self {
         Self::new(ErrorCode::E0001, "invalid assignment target", span)
+    }
+
+    /// Statement appears after an unconditional terminator
+    /// (`return`, `throw`, `break`, `continue`) on the same path —
+    /// it can never execute. Audit `axle_sema_i64_audit.md` §2.3.
+    pub fn unreachable_code(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0021,
+            "Unreachable code: this statement comes after a `return`, \
+             `throw`, `break`, or `continue` on the same path",
+            span,
+            "Remove the dead statements, or move the terminator below them.",
+        )
+    }
+
+    /// Constant-folded integer expression overflows the declared
+    /// slot type. Re-uses E0001 (type mismatch) since the user-
+    /// facing error is "this value doesn't fit there".
+    pub fn const_int_overflow(value: i64, ty_pretty: &str, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            format!(
+                "Constant expression evaluates to {} which overflows type {}",
+                value, ty_pretty
+            ),
+            span,
+            "Widen the declared type, or split the expression so each \
+             intermediate value fits.",
+        )
+    }
+
+    /// Create a division-by-zero error (E0019). Emitted when the
+    /// right-hand side of `/` or `%` is a literal `0` / `0.0`,
+    /// catching the SIGFPE before it reaches LLVM.
+    pub fn division_by_zero(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0019,
+            "Division or modulo by zero",
+            span,
+            "Replace the literal `0` divisor, or guard the operation with an `if`.",
+        )
+    }
+
+    /// Create an index-out-of-bounds error (E0293) — the index range
+    /// `[lo, hi[` provably exceeds the array length.
+    pub fn index_out_of_bounds(lo: i64, hi: i64, len: u64, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0293,
+            format!(
+                "Index out of bounds: range [{}..{}[ exceeds array length {}",
+                lo, hi, len,
+            ),
+            span,
+        )
+    }
+
+    /// Create a negative-index error (E0294).
+    pub fn index_negative(span: Span) -> Self {
+        Self::new(ErrorCode::E0294, "Array index is negative", span)
+    }
+
+    /// Create an unprovable-index error (E0295) — sema couldn't
+    /// determine whether the index is in bounds; the user must
+    /// add a guard.
+    pub fn index_unprovable(len: u64, span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0295,
+            format!(
+                "Cannot prove index is in bounds for array of length {}",
+                len,
+            ),
+            span,
+            format!(
+                "Wrap the access in `if (i >= 0 && i < {}) {{ … }}` so sema can prove the bound.",
+                len,
+            ),
+        )
     }
 
     /// Create a `this`-outside-class error (E0001). Emitted by

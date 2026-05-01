@@ -65,8 +65,69 @@ fn convert_pattern(
             _ => HirPattern::Unsupported("non-literal expression in pattern position"),
         },
         AstPattern::Variant { .. } => HirPattern::Unsupported("variant destructuring pattern"),
-        AstPattern::Or(_) => HirPattern::Unsupported("or-pattern (`|`)"),
-        AstPattern::Range { .. } => HirPattern::Unsupported("range pattern"),
+        AstPattern::Or(alternatives) => convert_or_pattern(ctx, alternatives, scrutinee_ty, span),
+        AstPattern::Range {
+            start,
+            end,
+            inclusive,
+        } => convert_range_pattern(start, end, *inclusive),
+    }
+}
+
+/// Lower an or-pattern (`a | b | c`) to its HIR form. Each branch
+/// is lowered independently; a branch that introduces a `Binding`
+/// is rejected (would need every branch to bind the same names,
+/// not in scope for the MVP).
+fn convert_or_pattern(
+    ctx: &mut LowerCtx,
+    alternatives: &[AstPattern],
+    scrutinee_ty: &HirType,
+    span: Span,
+) -> HirPattern {
+    let mut hir_branches = Vec::with_capacity(alternatives.len());
+    for alt in alternatives {
+        let sub = convert_pattern(ctx, alt, scrutinee_ty, span);
+        if matches!(sub, HirPattern::Binding(_)) {
+            return HirPattern::Unsupported("binding inside or-pattern");
+        }
+        hir_branches.push(sub);
+    }
+    HirPattern::Or(hir_branches)
+}
+
+/// Lower an AST range pattern (`lo..hi` / `lo..=hi`) to its HIR form.
+/// Both bounds must be const-foldable integers; anything dynamic
+/// stays `Unsupported` so codegen surfaces a clear error rather than
+/// silently emitting a wrong comparison chain.
+fn convert_range_pattern(
+    start: &AstExpression,
+    end: &AstExpression,
+    inclusive: bool,
+) -> HirPattern {
+    let Some(lo) = const_int_from_ast(start) else {
+        return HirPattern::Unsupported("range pattern with non-literal lower bound");
+    };
+    let Some(hi) = const_int_from_ast(end) else {
+        return HirPattern::Unsupported("range pattern with non-literal upper bound");
+    };
+    HirPattern::IntRange { lo, hi, inclusive }
+}
+
+/// Read an `i64` value out of an AST bound expression — an integer
+/// literal directly, or `-N` (unary negation over a literal).
+/// Anything else returns `None` so the caller falls back to
+/// `Unsupported`.
+fn const_int_from_ast(expr: &AstExpression) -> Option<i64> {
+    match &expr.kind {
+        AstKind::IntLiteral(v) => Some(*v),
+        AstKind::Unary {
+            op: axle_ast::UnaryOp::Negate,
+            operand,
+        } => match &operand.kind {
+            AstKind::IntLiteral(v) => v.checked_neg(),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -212,9 +273,45 @@ mod tests {
     #[test]
     fn unsupported_patterns_surface_clearly() {
         let mut ctx = LowerCtx::new();
-        let or_pat = AstPattern::Or(vec![AstPattern::Wildcard]);
-        match convert_pattern(&mut ctx, &or_pat, &HirType::I32, sp()) {
-            HirPattern::Unsupported(msg) => assert!(msg.contains("or-pattern")),
+        // Variant patterns still aren't supported — the original
+        // shape used to assert here. Keeps the structural invariant
+        // (every unimplemented shape lands as `Unsupported`) live.
+        let variant = AstPattern::Variant {
+            name: "Some".into(),
+            bindings: vec!["v".into()],
+        };
+        match convert_pattern(&mut ctx, &variant, &HirType::I32, sp()) {
+            HirPattern::Unsupported(msg) => assert!(msg.contains("variant")),
+            other => panic!("expected Unsupported, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn or_pattern_lowers_to_or_branches() {
+        let mut ctx = LowerCtx::new();
+        let pat = AstPattern::Or(vec![
+            AstPattern::Literal(int(1)),
+            AstPattern::Literal(int(2)),
+        ]);
+        match convert_pattern(&mut ctx, &pat, &HirType::I32, sp()) {
+            HirPattern::Or(branches) => {
+                assert_eq!(branches.len(), 2);
+                assert!(matches!(branches[0], HirPattern::IntLiteral(1)));
+                assert!(matches!(branches[1], HirPattern::IntLiteral(2)));
+            }
+            other => panic!("expected Or, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn or_pattern_with_binding_is_unsupported() {
+        let mut ctx = LowerCtx::new();
+        let pat = AstPattern::Or(vec![
+            AstPattern::Literal(int(0)),
+            AstPattern::Binding("x".into()),
+        ]);
+        match convert_pattern(&mut ctx, &pat, &HirType::I32, sp()) {
+            HirPattern::Unsupported(msg) => assert!(msg.contains("binding inside or-pattern")),
             other => panic!("expected Unsupported, got {:?}", other),
         }
     }

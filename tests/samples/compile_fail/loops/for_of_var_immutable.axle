@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0004
+// The for-of iteration variable binds to the LLVM induction phi —
+// reassigning it inside the body has no observable effect, so sema
+// flags the write as if it were a `const` binding.
+fn main() : void {
+    for (i of 0..10) {
+        i = 999;
+    }
+}

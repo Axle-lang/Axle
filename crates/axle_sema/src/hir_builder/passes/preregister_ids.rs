@@ -1,0 +1,261 @@
+//! Pass 1 — `RegisterVisitor`.
+//!
+//! Reserves `FunctionId` / `TypeId` slots for every top-level
+//! declaration so subsequent passes can reference forward-declared
+//! and mutually-recursive items by id rather than declaration
+//! order. Each function gets a placeholder `HirFunction` pushed
+//! onto `program.functions`; pass 3 (`LowerVisitor`) overwrites
+//! the slot via `set_function`.
+
+use super::super::ctx::LowerCtx;
+use super::super::declaration_visitor;
+use super::super::types;
+use super::{collect_use_bindings, reg_fn, reg_type, register_import_binding};
+use crate::error::SemanticError;
+use axle_ast::declaration::ClassMember;
+use axle_diagnostics::Span;
+use axle_hir::{naming, FunctionId, TypeId};
+
+/// Bumps `next_type` / `next_fn` as it walks the AST and pushes a
+/// placeholder `HirFunction` for every reserved fn slot. Has to
+/// allocate the slot up-front (not just bump the counter) so a
+/// nested fn pushed during the same walk doesn't land at the
+/// outer's reserved index — see `take_fn` for the bug history.
+#[derive(Default)]
+pub(super) struct RegisterVisitor {
+    next_type: u32,
+    next_fn: u32,
+}
+
+impl RegisterVisitor {
+    pub(super) fn new(next_fn: u32, next_type: u32) -> Self {
+        Self { next_type, next_fn }
+    }
+
+    fn take_type(&mut self) -> TypeId {
+        let id = TypeId::new(self.next_type);
+        self.next_type += 1;
+        id
+    }
+
+    /// Reserve a `FunctionId` by pushing a placeholder `HirFunction`
+    /// onto `program.functions`. The slot is overwritten by
+    /// `LowerVisitor::on_function` (via `set_function`) once the
+    /// real body is ready.
+    ///
+    /// This has to allocate a real slot up-front — if `take_fn`
+    /// only bumped the counter and deferred the push to
+    /// `LowerVisitor`, a nested-fn push inside the outer body walk
+    /// would land at the outer's reserved slot and swap the two.
+    /// A sample that actually reached codegen surfaced the bug as
+    /// `outer() + another()` returning 199 instead of 102 because
+    /// `functions_by_name[another]` pointed at the outer's body
+    /// rather than the real `another()`.
+    fn take_fn(&mut self, ctx: &mut LowerCtx, name: &str, span: Span) -> FunctionId {
+        let placeholder = axle_hir::HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: name.to_string(),
+            params: Vec::new(),
+            return_type: axle_hir::HirType::Unit,
+            body: axle_hir::HirBlock::empty(span),
+            throws: Vec::new(),
+            is_async: false,
+            is_native: false,
+            locals: Vec::new(),
+            span,
+        };
+        let id = ctx.program.push_function(placeholder);
+        debug_assert_eq!(id.0, self.next_fn, "placeholder drift");
+        self.next_fn += 1;
+        id
+    }
+}
+
+impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
+    fn on_function(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        f: &axle_ast::declaration::FunctionDecl,
+        span: Span,
+    ) {
+        // A top-level user `fn` cannot shadow a prelude name. The
+        // stdlib itself is allowed (the prelude lives inside it).
+        if !ctx.is_stdlib_module && ctx.prelude_has(&f.name) {
+            ctx.err(SemanticError::prelude_name_reserved(&f.name, span));
+        }
+        let id = self.take_fn(ctx, &f.name, span);
+        reg_fn(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            f.name.clone(),
+            id,
+            span,
+        );
+    }
+
+    fn on_struct(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        s: &axle_ast::declaration::StructDecl,
+        span: Span,
+    ) {
+        let id = self.take_type();
+        reg_type(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            s.name.clone(),
+            id,
+            span,
+        );
+    }
+
+    fn on_class(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        c: &axle_ast::declaration::ClassDecl,
+        span: Span,
+    ) {
+        let id = self.take_type();
+        reg_type(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            c.name.clone(),
+            id,
+            span,
+        );
+        for m in &c.members {
+            match m {
+                ClassMember::Method(meth) => {
+                    let qualified = naming::qualify(&c.name, &meth.name);
+                    let fid = self.take_fn(ctx, &qualified, span);
+                    reg_fn(&mut ctx.naming.ids, &mut ctx.errors, qualified, fid, span);
+                }
+                ClassMember::Constructor(_) => {
+                    let ctor = naming::ctor_of(&c.name);
+                    let fid = self.take_fn(ctx, &ctor, span);
+                    reg_fn(&mut ctx.naming.ids, &mut ctx.errors, ctor, fid, span);
+                }
+                ClassMember::Destructor(_) => {
+                    let dtor = naming::dtor_of(&c.name);
+                    let fid = self.take_fn(ctx, &dtor, span);
+                    reg_fn(&mut ctx.naming.ids, &mut ctx.errors, dtor, fid, span);
+                }
+                ClassMember::Field(_) => {}
+            }
+        }
+    }
+
+    fn on_interface(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        i: &axle_ast::declaration::InterfaceDecl,
+        span: Span,
+    ) {
+        let id = self.take_type();
+        reg_type(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            i.name.clone(),
+            id,
+            span,
+        );
+    }
+
+    fn on_enum(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        e: &axle_ast::declaration::EnumDecl,
+        span: Span,
+    ) {
+        let id = self.take_type();
+        reg_type(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            e.name.clone(),
+            id,
+            span,
+        );
+    }
+
+    fn on_type_alias(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        a: &axle_ast::declaration::TypeAliasDecl,
+        span: Span,
+    ) {
+        let id = self.take_type();
+        reg_type(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            a.name.clone(),
+            id,
+            span,
+        );
+    }
+
+    fn on_impl_block(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        b: &axle_ast::declaration::ImplBlockDecl,
+        span: Span,
+    ) {
+        for m in &b.methods {
+            let qualified = naming::qualify(&b.type_name, &m.name);
+            let fid = self.take_fn(ctx, &qualified, span);
+            reg_fn(&mut ctx.naming.ids, &mut ctx.errors, qualified, fid, span);
+        }
+    }
+
+    fn on_use(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        u: &axle_ast::declaration::UseDecl,
+        span: Span,
+    ) {
+        let mut bindings: Vec<(String, String)> = Vec::new();
+        collect_use_bindings(&u.tree, &mut bindings);
+        for (alias, orig) in bindings {
+            register_import_binding(
+                &mut ctx.naming.ids,
+                &ctx.stdlib_meta,
+                &mut ctx.errors,
+                &alias,
+                &orig,
+                span,
+            );
+        }
+    }
+
+    fn on_variable(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        v: &axle_ast::declaration::VariableDecl,
+        span: Span,
+    ) {
+        let ty = match &v.var_type {
+            Some(axle_ast::AxleType::Inferred) | None => axle_hir::HirType::Unit,
+            Some(t) => types::resolve_type(ctx, t, span),
+        };
+        let id = axle_hir::GlobalId::new(ctx.program.globals.len() as u32);
+        ctx.program.globals.push(axle_hir::HirGlobal {
+            id,
+            name: v.name.clone(),
+            ty: ty.clone(),
+            span,
+        });
+        ctx.naming
+            .ids
+            .globals_by_name
+            .insert(v.name.clone(), (id, ty));
+    }
+}

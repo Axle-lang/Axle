@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0019
+// Catches the SIGFPE before LLVM by rejecting literal-zero divisors
+// at sema time. Non-literal zero divisors are out of scope (would
+// need flow-sensitive value tracking).
+fn main() : void {
+    let x : i32 = 5 / 0;
+    println(x)
+}

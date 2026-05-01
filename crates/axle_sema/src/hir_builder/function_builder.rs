@@ -184,6 +184,7 @@ impl<'a> HirFunctionBuilder<'a> {
                     ty,
                     ownership: OwnershipKind::Borrowed,
                     span,
+                    noalias: false,
                 };
                 (Some(p), pinned)
             }

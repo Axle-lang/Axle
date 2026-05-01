@@ -61,8 +61,43 @@ pub fn struct_def(ctx: &mut LowerCtx, id: TypeId, decl: &StructDecl, span: Span)
 }
 
 pub fn class_def(ctx: &mut LowerCtx, id: TypeId, decl: &ClassDecl, span: Span) -> HirTypeDef {
+    let (fields, layout, methods, method_table) = lower_class_members(ctx, decl, span);
+
+    record_field_layout_with_vis(ctx, id, layout);
+    ctx.naming.sigs.method_tables.insert(id, method_table);
+    ctx.naming.sigs.class_type_ids.insert(id);
+
+    let (base, interfaces) = lower_class_inheritance(ctx, decl, span);
+    HirTypeDef::Class {
+        name: decl.name.clone(),
+        is_abstract: decl.is_abstract,
+        base,
+        interfaces,
+        fields,
+        methods,
+    }
+}
+
+/// Walk every member of a class declaration and split into:
+/// - the field layout (HirField + visibility for access checks),
+/// - the method id list (in declaration order),
+/// - the per-class method table mapping method name → (id, fn).
+///
+/// Each method/ctor/dtor reference looks up the placeholder id
+/// reserved by pass 1; a missed lookup emits `E0014` (pre-pass
+/// missing) and skips the member rather than poisoning later
+/// dispatch.
+fn lower_class_members(
+    ctx: &mut LowerCtx,
+    decl: &ClassDecl,
+    span: Span,
+) -> (
+    Vec<HirField>,
+    Vec<FieldLayoutEntry>,
+    Vec<FunctionId>,
+    std::collections::HashMap<String, MethodEntry>,
+) {
     let mut fields: Vec<HirField> = Vec::new();
-    // S.12b — capture visibility alongside the HIR layout.
     let mut layout: Vec<FieldLayoutEntry> = Vec::new();
     let mut method_ids: Vec<FunctionId> = Vec::new();
     let mut method_table: std::collections::HashMap<String, MethodEntry> =
@@ -81,85 +116,128 @@ pub fn class_def(ctx: &mut LowerCtx, id: TypeId, decl: &ClassDecl, span: Span) -
             }
             ClassMember::Method(m) => {
                 let key = naming::qualify(&decl.name, &m.name);
-                let Some(fn_id) = ctx.naming.ids.functions_by_name.get(&key).copied() else {
-                    ctx.err(SemanticError::pre_pass_missing(
-                        &format!("class method `{}`", key),
-                        span,
-                    ));
-                    continue;
-                };
-                let meth_id = MethodId::new(method_ids.len() as u32);
-                method_ids.push(fn_id);
-                method_table.insert(
-                    m.name.clone(),
-                    MethodEntry {
-                        method: meth_id,
-                        function: fn_id,
-                    },
-                );
+                register_class_method(ctx, &key, &m.name, span, &mut method_ids, &mut method_table);
             }
             ClassMember::Constructor(_) => {
                 let key = axle_hir::naming::ctor_of(&decl.name);
-                let Some(fn_id) = ctx.naming.ids.functions_by_name.get(&key).copied() else {
-                    ctx.err(SemanticError::pre_pass_missing(
-                        &format!("constructor `{}`", key),
-                        span,
-                    ));
-                    continue;
-                };
-                let meth_id = MethodId::new(method_ids.len() as u32);
-                method_ids.push(fn_id);
-                method_table.insert(
-                    axle_hir::naming::CTOR_NAME.to_string(),
-                    MethodEntry {
-                        method: meth_id,
-                        function: fn_id,
-                    },
+                let display_key = format!("constructor `{}`", key);
+                register_class_member_fn(
+                    ctx,
+                    &key,
+                    &display_key,
+                    axle_hir::naming::CTOR_NAME,
+                    span,
+                    &mut method_ids,
+                    &mut method_table,
                 );
             }
             ClassMember::Destructor(_) => {
                 let key = naming::dtor_of(&decl.name);
-                let Some(fn_id) = ctx.naming.ids.functions_by_name.get(&key).copied() else {
-                    ctx.err(SemanticError::pre_pass_missing(
-                        &format!("destructor `{}`", key),
-                        span,
-                    ));
-                    continue;
-                };
-                let meth_id = MethodId::new(method_ids.len() as u32);
-                method_ids.push(fn_id);
-                method_table.insert(
-                    naming::DTOR_NAME.to_string(),
-                    MethodEntry {
-                        method: meth_id,
-                        function: fn_id,
-                    },
+                let display_key = format!("destructor `{}`", key);
+                register_class_member_fn(
+                    ctx,
+                    &key,
+                    &display_key,
+                    naming::DTOR_NAME,
+                    span,
+                    &mut method_ids,
+                    &mut method_table,
                 );
             }
         }
     }
 
-    record_field_layout_with_vis(ctx, id, layout);
-    ctx.naming.sigs.method_tables.insert(id, method_table);
-    ctx.naming.sigs.class_type_ids.insert(id);
+    (fields, layout, method_ids, method_table)
+}
 
+/// Resolve `decl.base_class` and `decl.interfaces` to concrete
+/// `TypeId`s via the `IdTable`. Unknown names silently drop —
+/// the duplicate diagnostic would have already fired during
+/// preregister; emitting again here would double-report.
+fn lower_class_inheritance(
+    ctx: &mut LowerCtx,
+    decl: &ClassDecl,
+    span: Span,
+) -> (Option<TypeId>, Vec<TypeId>) {
     let base = decl
         .base_class
         .as_ref()
-        .and_then(|t| as_named(t).and_then(|n| ctx.naming.ids.types_by_name.get(n).copied()));
+        .and_then(|t| resolve_inherited_type(ctx, t, span));
     let interfaces = decl
         .interfaces
         .iter()
-        .filter_map(|t| as_named(t).and_then(|n| ctx.naming.ids.types_by_name.get(n).copied()))
+        .filter_map(|t| resolve_inherited_type(ctx, t, span))
         .collect();
-    HirTypeDef::Class {
-        name: decl.name.clone(),
-        is_abstract: decl.is_abstract,
-        base,
-        interfaces,
-        fields,
-        methods: method_ids,
+    (base, interfaces)
+}
+
+/// Resolve a base-class / interface reference to a registered
+/// `TypeId`. An unnamed (e.g. structural) type or an unknown name
+/// pushes E0014 and returns `None` so the caller can keep walking
+/// the rest of the inheritance list without poisoning the HIR.
+fn resolve_inherited_type(
+    ctx: &mut LowerCtx,
+    ty: &axle_ast::AxleType,
+    span: Span,
+) -> Option<TypeId> {
+    let name = as_named(ty)?;
+    if let Some(id) = ctx.naming.ids.types_by_name.get(name).copied() {
+        return Some(id);
     }
+    ctx.err(SemanticError::undefined_type(name, span));
+    None
+}
+
+/// Body shared by Method / Constructor / Destructor registration
+/// — look up the pre-reserved `FunctionId`, append it to the
+/// method id list, and bind it in the method table under
+/// `table_key`. On a miss, emit `pre_pass_missing(display_key)`
+/// and skip the member.
+fn register_class_member_fn(
+    ctx: &mut LowerCtx,
+    lookup_key: &str,
+    display_key: &str,
+    table_key: &str,
+    span: Span,
+    method_ids: &mut Vec<FunctionId>,
+    method_table: &mut std::collections::HashMap<String, MethodEntry>,
+) {
+    let Some(fn_id) = ctx.naming.ids.functions_by_name.get(lookup_key).copied() else {
+        ctx.err(SemanticError::pre_pass_missing(display_key, span));
+        return;
+    };
+    let meth_id = MethodId::new(method_ids.len() as u32);
+    method_ids.push(fn_id);
+    method_table.insert(
+        table_key.to_string(),
+        MethodEntry {
+            method: meth_id,
+            function: fn_id,
+        },
+    );
+}
+
+/// Method-specific wrapper around [`register_class_member_fn`] —
+/// the display message format and table key both derive from the
+/// method's own name.
+fn register_class_method(
+    ctx: &mut LowerCtx,
+    lookup_key: &str,
+    method_name: &str,
+    span: Span,
+    method_ids: &mut Vec<FunctionId>,
+    method_table: &mut std::collections::HashMap<String, MethodEntry>,
+) {
+    let display_key = format!("class method `{}`", lookup_key);
+    register_class_member_fn(
+        ctx,
+        lookup_key,
+        &display_key,
+        method_name,
+        span,
+        method_ids,
+        method_table,
+    );
 }
 
 /// Record the per-type field layout (name, HIR type, visibility)
@@ -184,6 +262,7 @@ pub fn interface_def(ctx: &mut LowerCtx, decl: &InterfaceDecl, _span: Span) -> H
                     ty: resolve_type(ctx, &p.param_type, p.span),
                     ownership: p.ownership,
                     span: p.span,
+                    noalias: false,
                 })
                 .collect();
             let return_type = resolve_type(ctx, &m.return_type, m.span);

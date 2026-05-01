@@ -18,6 +18,10 @@ pub(super) fn lower_call<'ctx, 'hir>(
     args: &[HirExpr],
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // The callee is opaque to the cache — it might write through any
+    // alias we previously gave out via `addr_of`, or read a global
+    // whose value depends on a write we cached. Drop everything.
+    cg.clear_local_load_cache();
     match target {
         HirCallTarget::Function(id) => {
             let fn_val = cg.resolve_function(*id)?;

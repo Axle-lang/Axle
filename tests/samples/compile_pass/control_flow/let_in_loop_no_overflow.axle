@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// Regression test for BUG-CG-25 (AXLE_AUDIT.md §2.3).
+// Regression test for BUG-CG-25.
 //
 // Before the fix, every `let` inside a loop body emitted its alloca
 // in the loop BB instead of the function's entry block, leaking one

@@ -8,11 +8,31 @@
 #   [internal]           — compiler-lowered stdlib fns (prefix __)
 
 [free_functions]
+# I/O
 print    = "std/io"
 println  = "std/io"
-exit     = "std/system"
-sleep    = "std/system"
-now      = "std/system"
+
+# System — runtime constants & primitives. Only the
+# primitive-typed natives are auto-imported. The string-returning
+# helpers (osName / osArch / *Separator) stay reachable via
+# `use std::system::osName` until the AxleString return ABI is
+# aligned with Axle's `string == i8*` representation.
+exit             = "std/system"
+sleep            = "std/system"
+now              = "std/system"
+nanoTime         = "std/system"
+
+# Process — argv / cwd / env / pid (refonte stdlib §3 option C).
+# Same caveat: the string-arg / string-return entries (cwd,
+# getEnv, setEnv, etc.) stay reachable via `use std::process`
+# until the FFI marshalling for strings is unified. The
+# integer-only members ship in the prelude today.
+argc             = "std/process"
+hasEnv           = "std/process"
+pid              = "std/process"
+parentPid        = "std/process"
+processExit      = "std/process"
+processAbort     = "std/process"
 
 [types]
 String      = "std/io"
@@ -22,7 +42,31 @@ HashMap     = "std/collections"
 HashSet     = "std/collections"
 Future      = "std/concurrent"
 AsyncFuture = "std/concurrent"
-Exception   = "std/lang"
+
+# Exception hierarchy — std/lang §refonte. Each marker class
+# extends `Exception` (today without inheriting fields, see
+# `lang.axle` for the limitation). They're kept in the prelude
+# so `throws IOException` resolves without an explicit `use`.
+Exception                     = "std/lang"
+RuntimeException              = "std/lang"
+IllegalArgumentException      = "std/lang"
+IllegalStateException         = "std/lang"
+NullPointerException          = "std/lang"
+IndexOutOfBoundsException     = "std/lang"
+ArithmeticException           = "std/lang"
+ClassCastException            = "std/lang"
+UnsupportedOperationException = "std/lang"
+NoSuchElementException        = "std/lang"
+ConcurrentModificationException = "std/lang"
+IOException                   = "std/lang"
+FileNotFoundException         = "std/lang"
+EOFException                  = "std/lang"
+SocketException               = "std/lang"
+ConnectException              = "std/lang"
+HttpException                 = "std/lang"
+InterruptedException          = "std/lang"
+TimeoutException              = "std/lang"
+ParseException                = "std/lang"
 
 [internal]
 "__spawn_task"        = "std/concurrent"

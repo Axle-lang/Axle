@@ -8,13 +8,16 @@
 //!     dispatcher. Falls back to `emit_default_return` when the
 //!     body leaves the entry block unterminated.
 
+use super::inline_hint;
+use super::param_analysis;
+use super::param_attrs;
 use super::stmt;
 use super::EmitFnCtx;
 use super::ProgramCodegen;
 use crate::error::{internal_err, CodegenError};
 use crate::labels::LL_ENTRY_BB;
 use axle_common::abi::fn_name;
-use axle_hir::{HirFunction, HirParameter, HirType};
+use axle_hir::{HirFunction, HirType};
 
 /// Register the LLVM function for a `HirFunction`. Stores the
 /// resulting `FunctionValue` in `ProgramCodegen.functions`, indexed by
@@ -29,6 +32,8 @@ pub(super) fn declare<'ctx, 'hir>(
         .type_mapper
         .function_type(&effective_return, &param_types)?;
     let llvm_fn = cg.module.add_function(&f.name, fn_ty, None);
+    inline_hint::apply_if_trivial(cg.context, llvm_fn, f);
+    param_attrs::apply(cg.context, llvm_fn, &f.params);
     cg.functions.push(llvm_fn);
     Ok(())
 }
@@ -70,7 +75,7 @@ pub(super) fn emit_body<'ctx, 'hir>(
     // (statements, nested expressions, branches).
     emit.state.function_uses_arena = function_body_uses_arena(&f.body);
 
-    bind_parameters(&mut emit, llvm_fn, &f.params)?;
+    bind_parameters(&mut emit, llvm_fn, f)?;
 
     // Push a fresh defer frame for this function. `HirStmtKind::Defer`
     // appends onto `.last_mut()` and both `lower_return` and the
@@ -129,20 +134,27 @@ fn lower_body<'ctx, 'hir>(
 fn bind_parameters<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     llvm_fn: inkwell::values::FunctionValue<'ctx>,
-    params: &[HirParameter],
+    f: &HirFunction,
 ) -> Result<(), CodegenError> {
-    for (i, p) in params.iter().enumerate() {
-        let llvm_ty = cg.type_mapper.map(&p.ty)?;
+    // Pre-scan the body once: any `Param(id)` that's the target of
+    // an assignment-shape or operand of `&` needs a real alloca so
+    // its mutated value / address survives. Everything else can
+    // skip the alloca + store + load round-trip and live as a
+    // direct SSA value, matching what mem2reg would do at -O1+.
+    let mutated = param_analysis::mutated_param_ids(f);
+    for (i, p) in f.params.iter().enumerate() {
         let incoming = llvm_fn
             .get_nth_param(i as u32)
             .ok_or_else(|| internal_err(crate::error::msg::param_index_missing(i)))?;
-        // Audit L.3 (P-CG-06) + D-05: param slot lives in the
-        // function's entry BB and is initialised with the
-        // incoming SSA value in one helper call. Mid-block
-        // allocas would survive most passes but can be sunk by
-        // `mem2reg` only when every alloca starts from `entry`.
-        let alloca = cg.entry_alloca_init(llvm_ty, incoming, &p.name)?;
-        cg.state.params.insert(p.id.0, alloca);
+        if mutated.contains(&p.id.0) {
+            // Audit L.3 (P-CG-06) + D-05: alloca lives in the entry
+            // BB so mem2reg can sink it at -O1+.
+            let llvm_ty = cg.type_mapper.map(&p.ty)?;
+            let alloca = cg.entry_alloca_init(llvm_ty, incoming, &p.name)?;
+            cg.state.params.insert(p.id.0, alloca);
+        } else {
+            cg.state.direct_params.insert(p.id.0, incoming);
+        }
     }
     Ok(())
 }
@@ -457,6 +469,7 @@ mod tests {
             ty: HirType::I32,
             ownership: axle_common::OwnershipKind::default(),
             span: Span::dummy(),
+            noalias: false,
         };
         let body = HirBlock::new(
             vec![HirStmt::new(

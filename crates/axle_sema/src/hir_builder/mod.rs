@@ -6,7 +6,9 @@
 //! submodules (literals, arith, assignment, …) under [`expr`] /
 //! [`stmt`]; orchestration lives here and in [`passes`].
 
+pub mod bounds;
 pub mod builtins;
+pub mod const_fold;
 pub mod ctx;
 pub mod declaration_visitor;
 pub mod escape;
@@ -15,6 +17,8 @@ pub mod expr;
 pub mod flow;
 pub mod function;
 pub mod function_builder;
+pub mod inline_trivial;
+pub mod int_eval;
 pub mod ownership;
 mod passes;
 pub mod program;
@@ -58,7 +62,7 @@ use axle_hir::HirProgram;
 /// previous `build_hir*` entry points (whose signatures only
 /// differed by two orthogonal flags) into [`build_hir`] +
 /// `AnalyzeOptions`.
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub struct AnalyzeOptions<'a> {
     /// Real stdlib metadata emitted by `axle_stdlib`'s build
     /// pipeline, or `None` to use the empty fallback (tests /
@@ -78,6 +82,25 @@ pub struct AnalyzeOptions<'a> {
     /// via the `--check-flow-ownership` CLI flag when prototyping
     /// the diagnostic.
     pub check_flow_ownership: bool,
+    /// `true` to run the trivial-function inliner. Default `true`
+    /// for compilation paths (matches the "compile fast at -O0"
+    /// goal). Disabled by LSP / hover / signature-help paths where
+    /// preserving the user's `Call` shape matters more than raw
+    /// performance — the inliner replaces Calls with substituted
+    /// bodies, which would otherwise hide the callee from those
+    /// queries.
+    pub inline_trivial: bool,
+}
+
+impl<'a> Default for AnalyzeOptions<'a> {
+    fn default() -> Self {
+        Self {
+            stdlib_meta: None,
+            is_stdlib_module: false,
+            check_flow_ownership: false,
+            inline_trivial: true,
+        }
+    }
 }
 
 impl<'a> AnalyzeOptions<'a> {
@@ -86,6 +109,7 @@ impl<'a> AnalyzeOptions<'a> {
             stdlib_meta: Some(meta),
             is_stdlib_module: false,
             check_flow_ownership: false,
+            inline_trivial: true,
         }
     }
 
@@ -94,12 +118,21 @@ impl<'a> AnalyzeOptions<'a> {
             stdlib_meta: None,
             is_stdlib_module: true,
             check_flow_ownership: false,
+            inline_trivial: true,
         }
     }
 
     /// Builder-style toggle for the flow-sensitive ownership tracker.
     pub fn with_flow_ownership(mut self, enabled: bool) -> Self {
         self.check_flow_ownership = enabled;
+        self
+    }
+
+    /// Builder-style toggle for the trivial-function inliner. LSP
+    /// callers set this to `false` so `Call` shapes survive into
+    /// the analysis result for hover / signature-help queries.
+    pub fn with_inline_trivial(mut self, enabled: bool) -> Self {
+        self.inline_trivial = enabled;
         self
     }
 }
@@ -135,6 +168,7 @@ pub fn build_hir_with_opts(
     };
     ctx.is_stdlib_module = opts.is_stdlib_module;
     ctx.check_flow_ownership = opts.check_flow_ownership;
+    ctx.inline_trivial = opts.inline_trivial;
     build_with_ctx(ast, ctx)
 }
 
@@ -146,6 +180,11 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
     // keeping `functions_by_name` and `types_by_name` lookups
     // consistent with the positions `passes::lower_declarations`
     // ultimately pushes to.
+    //
+    // Prelude injection runs **before** explicit `use` synthesis so
+    // a user `use` referring to a prelude name is harmlessly a
+    // no-op (the function is already registered).
+    synthesize_prelude(&mut ctx);
     synthesize_imports(&mut ctx, ast);
     passes::preregister_ids(&mut ctx, ast);
     passes::preregister_signatures(&mut ctx, ast);
@@ -153,6 +192,21 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
 
     let mut errors = ctx.take_errors();
     if errors.is_empty() {
+        // Pure literal folding (`2 + 3` → `5`) before the
+        // structural / flow walkers run. Keeps the `--emit=hir`
+        // output readable at -O0 and gives the HirVisit walkers
+        // tighter trees to reason about. Audit
+        // `axle_unfinished_audit.md` §13.1.
+        const_fold::fold_program(&mut ctx.program);
+        // Inline trivial helpers (`fn lcg(s) { s * c1 + c2 }` etc.)
+        // before downstream walkers run. `alwaysinline` only fires
+        // at -O1+ in LLVM, so without this pass every -O0 call site
+        // pays the function-call overhead. LSP / hover paths opt
+        // out via `AnalyzeOptions::with_inline_trivial(false)` so
+        // `Call` shapes survive for signature-help queries.
+        if ctx.inline_trivial {
+            inline_trivial::run(&mut ctx.program);
+        }
         // HIR-based escape analysis: rewrite non-escaping
         // HeapAlloc → StackAlloc so storage decisions live with the
         // HIR, not a separate AST walker.
@@ -205,6 +259,50 @@ pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
                 stdlib_class::synthesize(ctx, name, span);
             });
         }
+    }
+}
+
+/// Auto-import every name in `stdlib_meta.prelude.free_functions`
+/// + `stdlib_meta.prelude.types` so user code can call them
+///   without an explicit `use std::module::name;` directive.
+///
+/// Without this, prelude entries declared in
+/// `axle_stdlib/axle/prelude.toml` would be visible only as
+/// metadata — sema's identifier resolver wouldn't find them and
+/// every `cwd()` / `pid()` call site would surface as
+/// `undefined variable`. The 5 hardcoded builtins (print /
+/// println / exit / sleep / now) bypass this path because they
+/// live in `axle_hir::builtins::BUILTIN_NAMES`; everything else
+/// — including the new `std/process` exports — has to flow
+/// through here.
+pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
+    let span = axle_diagnostics::Span::Source(axle_diagnostics::SourceSpan::new(
+        axle_diagnostics::SourceId::ANONYMOUS,
+        0,
+        0,
+    ));
+    // Snapshot the names so we can iterate without holding a
+    // borrow on `ctx.stdlib_meta`.
+    //
+    // Only free functions are auto-synthesised here. Type entries
+    // in `prelude.types` are tracked by `stdlib_meta` but
+    // synthesising them eagerly would force `stdlib_class::synthesize`
+    // to register them as **handle classes** (i32 backed, native
+    // FFI methods). That works for `AtomicInteger` / `Thread` /
+    // etc. but breaks for the exception hierarchy (plain user
+    // classes in `lang.axle` with no `__axle_stdlib_<module>_<Class>_*`
+    // FFI surface). Type prelude resolution stays on the
+    // `use`-driven path until that distinction is encoded in
+    // `HirClassExport`.
+    let free_fns: Vec<String> = ctx
+        .stdlib_meta
+        .prelude
+        .free_functions
+        .keys()
+        .cloned()
+        .collect();
+    for name in free_fns {
+        stdlib_class::synthesize(ctx, &name, span);
     }
 }
 

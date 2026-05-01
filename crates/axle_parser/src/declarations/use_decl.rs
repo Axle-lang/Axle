@@ -1,6 +1,4 @@
 //! Rust-style `use` declaration parsing.
-//!
-//! Grammar reference: `.claude/audit/AXLE_AUDIT.md` §5.
 
 use crate::error::ParseError;
 use crate::parser::Parser;

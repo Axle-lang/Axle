@@ -81,6 +81,15 @@ pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
         ExpressionKind::IndexAccess { object, index } => {
             let receiver = convert_expression(ctx, object);
             let idx = convert_expression(ctx, index);
+            // Mirror the rvalue bounds check on the write path so
+            // `arr[i] = …` is rejected for the same provable cases.
+            super::super::bounds::check_index_access(
+                &receiver.ty,
+                &idx,
+                &ctx.bounds_scope,
+                &mut ctx.errors,
+                expr.span,
+            );
             HirLValue::Index {
                 receiver: Box::new(receiver),
                 idx: Box::new(idx),

@@ -4,7 +4,7 @@
 //! `into_int_value`.
 
 use super::ProgramCodegen;
-use crate::error::{internal_err, CodegenError};
+use crate::error::CodegenError;
 use crate::labels;
 use axle_hir::HirType;
 use inkwell::values::BasicValueEnum;
@@ -43,17 +43,27 @@ pub(crate) fn coerce_numeric<'ctx, 'hir>(
                         Ok(b.build_float_trunc(f, f_target, labels::LL_FPTRUNC)?.into())
                     }
                 }
-                other => Err(internal_err(
-                    crate::error::msg::arith_coerce_non_numeric_for_float(other.get_type()),
-                )),
+                // Non-numeric source (pointer / vector / …) — pass through
+                // and let the caller's `into_*_value` surface the mismatch
+                // if the value is genuinely the wrong shape.
+                _ => Ok(v),
             }
         }
         HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64 => {
+            // `v` may be a pointer (e.g. `null` literal stored into a numeric
+            // slot — sema lets that through for some legacy paths). Only
+            // sext / trunc when the source is genuinely integer-shaped;
+            // otherwise pass through and let the later `into_*_value`
+            // dispatch surface the mismatch.
+            let BasicValueEnum::IntValue(i) = v else {
+                return Ok(v);
+            };
             let i_target = target_ll.into_int_type();
-            let i = v.into_int_value();
             let src_w = i.get_type().get_bit_width();
             let dst_w = i_target.get_bit_width();
-            if src_w < dst_w {
+            if src_w == dst_w {
+                Ok(i.into())
+            } else if src_w < dst_w {
                 Ok(b.build_int_s_extend(i, i_target, labels::LL_SEXT)?.into())
             } else {
                 Ok(b.build_int_truncate(i, i_target, labels::LL_TRUNC)?.into())
