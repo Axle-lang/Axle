@@ -56,6 +56,17 @@ fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut Sta
     dedupe_errors_from(t.errors, errors_before);
 }
 
+/// Statement-level walker.
+///
+/// Match is **exhaustive by construction** — adding a new
+/// `HirStmtKind` variant must trigger a compile error here so the
+/// invariant doc'd in `04-SEMA.md` §8.1 ("every HIR walker rides
+/// `HirVisit`; no hand-rolled match cascades") stays load-bearing.
+/// The minimal-tracker policy is **read-only on bindings**: any
+/// statement variant that doesn't write a `BindingState` keeps the
+/// shape `=> {}` with a justification grouped at the bottom. If a
+/// new variant introduces ownership-relevant edges (e.g. a hypothetical
+/// `Bind(name = expr)`), it must be wired here, not silently fall through.
 fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
     match &stmt.kind {
         HirStmtKind::VariableDecl(v) => {
@@ -118,10 +129,24 @@ fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
             *state = walk_switch_branches(t, sw, state.clone());
         }
         HirStmtKind::Block(b) => walk_block(t, b, state),
-        // try/catch and other constructs — walk children without
-        // tracking exception flow; out of scope for the minimal
-        // tracker.
-        _ => {}
+
+        // ── Out-of-scope statement variants ───────────────────────
+        // Each arm below is intentionally a no-op for the minimal
+        // tracker. They either don't reference bindings, are exception
+        // flow that the tracker doesn't model, or are concurrency /
+        // synchronisation primitives whose interaction with ownership
+        // is handled by separate passes. Keeping them as explicit arms
+        // (rather than `_ => {}`) ensures that any **new** stmt variant
+        // breaks the build until a maintainer makes a deliberate
+        // decision about its ownership semantics.
+        HirStmtKind::Break | HirStmtKind::Continue => {} // no binding observed
+        HirStmtKind::Throw(_) | HirStmtKind::TryCatch(_) | HirStmtKind::TryResources(_) => {} // exception flow — out of scope
+        HirStmtKind::Synchronized(_) => {} // lock-guarded body — out of scope
+        HirStmtKind::Defer(_) => {}        // deferred LIFO — out of scope
+        HirStmtKind::SuperCall(_) => {}    // ctor delegation — out of scope
+        HirStmtKind::Unset(_) => {}        // local scope removal — out of scope
+        HirStmtKind::NestedItem(_) => {}   // hoisted to top-level by sema
+        HirStmtKind::Error => {}           // sema diagnostic already emitted
     }
 }
 
@@ -229,8 +254,47 @@ fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
             walk_expr(t, &c.else_expr, &mut else_s);
             *state = then_s.meet(&else_s);
         }
-        // Other variants either don't reference bindings or wrap the
-        // recursion through the visitor we don't run here.
-        _ => {}
+
+        // ── Out-of-scope expression variants ──────────────────────
+        // Same exhaustivity rule as `walk_stmt`: every remaining
+        // `HirExprKind` variant is listed explicitly so a new one
+        // can't slip past the tracker silently. Each arm below is a
+        // **no-op on `state`** by design — either the variant is a
+        // pure leaf (literal, This, ScopedPath, Global, Error,
+        // Lambda) with no binding read, or it wraps a recursion the
+        // minimal tracker intentionally skips (allocation args,
+        // struct/array/tuple element exprs, deref/addr-of, async /
+        // spawn / await, match arms). The escape collector,
+        // `consume::check`, and `mutate::check` re-walk these
+        // shapes for the dimensions they care about; the flow
+        // tracker's job is the LiveOwned/Consumed/Dropped lattice
+        // only. Adding a new variant here is a deliberate choice:
+        // either it really is a binding-irrelevant leaf (`=> {}`)
+        // or it carries an `HirExpr` whose ownership reads the
+        // tracker must observe — in which case wire `walk_expr`
+        // recursion explicitly above.
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral => {} // pure leaves
+        HirExprKind::Global(_) | HirExprKind::This | HirExprKind::ScopedPath { .. } => {} // non-binding refs
+        HirExprKind::StringConcat { .. } => {} // out of scope — string lowering
+        HirExprKind::StackAlloc(_)
+        | HirExprKind::HeapAlloc(_)
+        | HirExprKind::ArenaAlloc(_)
+        | HirExprKind::SharedAlloc(_)
+        | HirExprKind::MallocArray(_) => {} // alloc args walked by escape, not flow
+        HirExprKind::StructInit(_)
+        | HirExprKind::ArrayInit(_)
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::TupleInit(_) => {} // aggregate elements walked by escape, not flow
+        HirExprKind::Block(_) => {}            // expr-block — out of scope (sema rarely emits this)
+        HirExprKind::Match(_) => {}            // out of scope — pattern flow not modelled
+        HirExprKind::Deref(_) | HirExprKind::AddrOf(_) => {} // pointer ops — out of scope
+        HirExprKind::Spawn(_) | HirExprKind::AsyncBlock(_) | HirExprKind::Await(_) => {} // concurrency
+        HirExprKind::Lambda(_) => {} // captures live on HirProgram.lambdas, walked separately
+        HirExprKind::Error => {}     // sema diagnostic already emitted
     }
 }
