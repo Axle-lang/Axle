@@ -175,6 +175,93 @@ Still open (priority order):
 
 ---
 
+## Quick wins (sema correctness)
+
+Items à risque faible, ~3h cumulés. Détails dans
+`.claude/audit/failures/axle_sema_i64_audit.md`.
+
+1. **Param dupliqué** — `function.rs:46-67` doit skipper
+   `scope.declare` après `duplicate_parameter` ; sinon le second
+   param écrase le premier dans le scope.
+2. **Division par zéro littérale** — `expr/arith_binary.rs` doit
+   matcher `IntLiteral(0)` / `FloatLiteral(0.0)` sur RHS de
+   `Div`/`Mod` et émettre une diag.
+3. **`bool_condition` ForOf + Switch** —
+   `flow/bool_condition.rs:30-44` ne couvre que If/While/DoWhile/
+   ForLoop. Ajouter `HirStmtKind::ForOf` (walker body) et
+   `HirStmtKind::Switch` (walker chaque case body).
+4. **Literal arithmetic overflow** — quand les deux opérandes
+   sont `IntLiteral`, évaluer le résultat (checked_*) et le
+   valider contre la `result_ty` cible.
+
+---
+
+## Bug-prevention & dette structurelle
+
+Synthèse de `.claude/audit/failures/AUDIT_SEMA_CODEGEN.md`.
+
+- **`panic!()` en chemin de prod sema** — 79 occurrences, 29
+  fichiers. Auditer + remplacer par `internal_err` typé quand
+  c'est un invariant HIR ; garder en `panic!()` documenté quand
+  c'est un vrai bug structurel.
+- **`LowerCtx` god-object** (578 L, `hir_builder/ctx.rs`) —
+  finir les Waves W2.3-2.6 : sortir `naming` en `&'p` borrowed,
+  pousser un `FnCtx` per-fonction comme `EmitFnCtx` côté codegen.
+- **`SemaProgram` câblage** — `hir_builder/program.rs` (222 L)
+  défini comme orchestrateur typé par phase mais jamais utilisé
+  par `build_with_ctx`. Migrer le pipeline.
+- **`NamingCache` helpers typés** — ~60 call-sites lisent
+  `ctx.naming.ids.<map>.get(name).copied()`. Ajouter
+  `IdTable::lookup_function/_type/_global/_import` et migrer.
+- **Peelers consolidés** — `peel_indexable` (sema) ≈
+  `peel_to_array` + `peel_pointer_element` (codegen). Un seul
+  helper partagé via `axle_hir`.
+- **`IdTable::freeze` always-on** — sortir le
+  `cfg(debug_assertions)` ; le coût d'un check booléen est
+  négligeable en release.
+- **4 entrées publiques `analyze*`** → 1 + `AnalyzeOptions`.
+
+---
+
+## Features bloquantes courantes
+
+Synthèse de `.claude/audit/failures/axle_unfinished_audit.md`.
+
+| Feature | Effort | Note |
+|---|---|---|
+| Collections sans mutex (`List<T>` rapide) | 1j | Perf collections ×10-20 |
+| Spawn avec return type composite | 2j | Box dans struct résultat |
+| Thread pool pour spawn | 1s | Concurrence scalable |
+| Generics monomorphisation | 2s | Débloque `List<T>`, `fn max<T>`, etc. |
+| Lambdas + closure conversion | 2s | Débloque callbacks, async blocks, collections fn |
+| Enums avec données + match exhaustif | 2s | Algebraic data types |
+| Nullable codegen + `?.` / `??` | 1s | Null-safety |
+| RTTI + downcast | 1s | `x is T`, `x as T` |
+| Match étendu (range/struct/enum) | 1s | Pattern matching complet |
+| ImplBlock lowering | 1s | Extension de types existants |
+
+Séquence optimale : Collections → Generics → Lambdas → Enums →
+Nullable.
+
+---
+
+## SIMD / perf
+
+Spec : `.claude/audit/failures/axle_simd_spec.md`.
+
+- Phase 0 (CPU native via `TargetMachine::get_host_cpu_*`) →
+  **DONE** dans `compiler.rs::run_ir_passes`.
+- Phase 1 — `@noalias` propagation côté codegen (attribut LLVM
+  sur les params).
+- Phase 2 — `@vectorize` metadata sur les boucles
+  (`llvm.loop.vectorize.*`).
+- Phase 3 — Types vectoriels `f32x8` / `i32x4` / etc. + builtins
+  `splat`, `load`, `store`, `fma`, `sum`.
+- Phase 4 — `SimdCapabilities::from_host()` pour rejeter
+  `@vectorize(width: 16)` sur CPU sans AVX-512.
+
+---
+
 ## Audit follow-ups explicitly deferred
 
 Items left open because they require product decisions or

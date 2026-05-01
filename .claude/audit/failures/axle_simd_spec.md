@@ -57,7 +57,9 @@ fn dotProduct(a : f32[], b : f32[], n : i32) : f32 {
 
 ---
 
-## 2. Niveau 0 — Auto-vectorisation gratuite
+## 2. Niveau 0 — Auto-vectorisation gratuite — **DONE**
+
+> Phase 0 landed : `compiler.rs::run_ir_passes` utilise `TargetMachine::get_host_cpu_name()` + `get_host_cpu_features()` quand `opt_level.enables_passes()`. Les Phases 1-3 ci-dessous restent à faire.
 
 ### Ce que c'est
 
@@ -543,10 +545,10 @@ impl SimdCapabilities {
 
 ## 7. Checklist d'implémentation
 
-### Phase 0 — Gratuit (1 fichier, ~30 min)
+### Phase 0 — Gratuit — **DONE**
 
-- [ ] `compiler.rs` — CPU native dans `run_ir_passes` quand `opt_level.enables_passes()`
-- [ ] **Valider** : compiler un dot product scalaire avec `-O2 --emit=llvm` et vérifier la présence de `vmulps` dans l'IR
+- [x] `compiler.rs` — CPU native dans `run_ir_passes` quand `opt_level.enables_passes()` (compiler.rs:173-174)
+- [ ] **Valider** : compiler un dot product scalaire avec `-O2 --emit=llvm` et vérifier la présence de `vmulps` dans l'IR (à faire au prochain bench)
 
 ### Phase 1 — `@noalias` (~2h)
 
