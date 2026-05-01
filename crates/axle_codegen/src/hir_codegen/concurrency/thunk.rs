@@ -1,0 +1,197 @@
+//! The internal `i64 (*mut u8)` thunk that runs on the spawned
+//! thread — unpacks args from the heap struct, dispatches to the
+//! target (free function or `new Class(...)` ctor sequence), frees
+//! the struct, and widens the result to `i64` for the uniform
+//! handle ABI.
+
+use super::super::ProgramCodegen;
+use super::spawn::{SpawnArgsPlan, SpawnKind};
+use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::labels;
+use axle_common::abi::symbol;
+use axle_hir::HirType;
+use inkwell::module::Linkage;
+use inkwell::types::{BasicType, StructType};
+use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
+use inkwell::AddressSpace;
+
+/// Emit a fresh `internal i64 (*mut u8)` function that unpacks the
+/// args struct, executes the target (plain call or constructor
+/// sequence), frees the struct, coerces the result to `i64`, and
+/// returns.
+pub(super) fn build_thunk<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    kind: SpawnKind<'ctx>,
+    fut_ty: HirType,
+    args_plan: &SpawnArgsPlan<'_, 'ctx>,
+    args_struct_size: u64,
+) -> Result<FunctionValue<'ctx>, CodegenError> {
+    cg.thunk_counter += 1;
+    let name = symbol::spawn_thunk_name(cg.thunk_counter);
+
+    let i64_ty = cg.context.i64_type();
+    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let thunk_ty = i64_ty.fn_type(&[ptr_ty.into()], false);
+    let thunk = cg
+        .module
+        .add_function(&name, thunk_ty, Some(Linkage::Internal));
+    let entry = cg.context.append_basic_block(thunk, labels::LL_ENTRY_BB);
+
+    let saved = cg.builder.get_insert_block();
+    cg.builder.position_at_end(entry);
+
+    let args_ptr = thunk
+        .get_nth_param(0)
+        .ok_or_else(|| internal_err(msg::ARGV_PARAM_MISSING))?
+        .into_pointer_value();
+
+    // Unpack each argument from the heap struct.
+    let unpacked = unpack_args(cg, args_ptr, &args_plan.arg_llvm_tys)?;
+
+    let result: Option<BasicValueEnum<'ctx>> = match kind {
+        SpawnKind::Function(target) => {
+            let call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+                unpacked.iter().copied().map(|v| v.into()).collect();
+            let site = cg
+                .builder
+                .build_call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
+            site.try_as_basic_value().left()
+        }
+        SpawnKind::Constructor { ctor, struct_ty } => {
+            Some(emit_ctor_alloc_call(cg, ctor, struct_ty, &unpacked)?.into())
+        }
+    };
+
+    let widened = widen_value_to_i64(cg, result, &fut_ty)?;
+
+    // Free the args struct before returning so spawn-with-args
+    // doesn't leak. Zero-arg case was passed null — match that with
+    // `size == 0`, which `axle_raw_free` treats as a no-op.
+    let free_fn_ty = cg
+        .context
+        .void_type()
+        .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
+    let free_fn = cg.declare_runtime_fn(symbol::RAW_FREE, free_fn_ty);
+    let size_val = i64_ty.const_int(args_struct_size, false);
+    cg.builder.build_call(
+        free_fn,
+        &[args_ptr.into(), size_val.into()],
+        labels::LL_SPAWN_ARGS_FREE,
+    )?;
+
+    cg.builder.build_return(Some(&widened))?;
+
+    if let Some(block) = saved {
+        cg.builder.position_at_end(block);
+    }
+    Ok(thunk)
+}
+
+/// Load every arg from the packed heap struct. Empty arg lists skip
+/// the struct dance entirely and return an empty vec.
+fn unpack_args<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    args_ptr: PointerValue<'ctx>,
+    arg_llvm_tys: &[inkwell::types::BasicTypeEnum<'ctx>],
+) -> Result<Vec<BasicValueEnum<'ctx>>, CodegenError> {
+    if arg_llvm_tys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let struct_ty = cg.context.struct_type(arg_llvm_tys, false);
+    let mut out = Vec::with_capacity(arg_llvm_tys.len());
+    for (i, field_ty) in arg_llvm_tys.iter().enumerate() {
+        let field_ptr = cg.builder.build_struct_gep(
+            struct_ty,
+            args_ptr,
+            i as u32,
+            &labels::ll_thunk_arg_ptr(i),
+        )?;
+        let loaded = cg
+            .builder
+            .build_load(*field_ty, field_ptr, &labels::ll_thunk_arg(i))?;
+        out.push(loaded);
+    }
+    Ok(out)
+}
+
+/// Emit the `malloc + memset + ctor(self, args…)` sequence inside a
+/// spawn thunk and return the `self` pointer so the caller can widen
+/// it to i64 for the task handle.
+fn emit_ctor_alloc_call<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ctor: FunctionValue<'ctx>,
+    struct_ty: StructType<'ctx>,
+    unpacked_args: &[BasicValueEnum<'ctx>],
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let self_ptr = cg
+        .builder
+        .build_malloc(struct_ty.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
+    cg.builder.build_store(self_ptr, struct_ty.const_zero())?;
+    let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+        Vec::with_capacity(unpacked_args.len() + 1);
+    call_args.push(self_ptr.into());
+    for v in unpacked_args {
+        call_args.push((*v).into());
+    }
+    cg.builder
+        .build_call(ctor, &call_args, labels::LL_CTOR_CALL)?;
+    Ok(self_ptr)
+}
+
+/// Convert whatever the thunk produced (via a call or a ctor
+/// sequence) into an `i64` suitable for the runtime's uniform
+/// thread-handle ABI. `value == None` represents a `void`-returning
+/// target.
+fn widen_value_to_i64<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    value: Option<BasicValueEnum<'ctx>>,
+    fut_ty: &HirType,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let i64_ty = cg.context.i64_type();
+
+    let t = match fut_ty {
+        HirType::Future(t) | HirType::AsyncFuture(t) => t.as_ref(),
+        other => other,
+    };
+
+    match (value, t) {
+        (None, _) | (_, HirType::Unit) => Ok(i64_ty.const_zero()),
+        (Some(BasicValueEnum::IntValue(v)), HirType::Bool) => {
+            let bit_width = v.get_type().get_bit_width();
+            if bit_width == 64 {
+                Ok(v)
+            } else {
+                Ok(cg
+                    .builder
+                    .build_int_z_extend(v, i64_ty, labels::LL_SPAWN_RET_ZEXT_I64)?)
+            }
+        }
+        (Some(BasicValueEnum::IntValue(v)), HirType::I8 | HirType::I16 | HirType::I32) => Ok(cg
+            .builder
+            .build_int_s_extend(v, i64_ty, labels::LL_SPAWN_RET_SEXT_I64)?),
+        (Some(BasicValueEnum::IntValue(v)), HirType::I64) => Ok(v),
+        (Some(BasicValueEnum::FloatValue(v)), HirType::F32) => {
+            let as_f64 = cg.builder.build_float_ext(
+                v,
+                cg.context.f64_type(),
+                labels::LL_SPAWN_RET_F32_TO_F64,
+            )?;
+            Ok(cg
+                .builder
+                .build_bit_cast(as_f64, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?
+                .into_int_value())
+        }
+        (Some(BasicValueEnum::FloatValue(v)), HirType::F64) => Ok(cg
+            .builder
+            .build_bit_cast(v, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?
+            .into_int_value()),
+        (Some(BasicValueEnum::PointerValue(v)), HirType::HeapOwned(_))
+        | (Some(BasicValueEnum::PointerValue(v)), HirType::HeapShared(_))
+        | (Some(BasicValueEnum::PointerValue(v)), HirType::ArenaRef(..))
+        | (Some(BasicValueEnum::PointerValue(v)), HirType::Borrow(_))
+        | (Some(BasicValueEnum::PointerValue(v)), HirType::String) => Ok(cg
+            .builder
+            .build_ptr_to_int(v, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?),
+        _ => Err(unsupported(msg::spawn_return_type_unsupported(fut_ty))),
+    }
+}
