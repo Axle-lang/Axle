@@ -15,19 +15,42 @@
 //! output readable.
 
 use super::int_eval;
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType};
+use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};
+use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType};
+use std::collections::HashMap;
 
 /// Public entry point: fold every literal arithmetic tree in
 /// `program` to a single `IntLiteral`.
 pub fn fold_program(program: &mut HirProgram) {
-    let mut folder = ConstFolder;
+    let mut folder = ConstFolder::default();
     folder.visit_program(program);
 }
 
-struct ConstFolder;
+#[derive(Default)]
+struct ConstFolder {
+    /// Local bindings declared `const x : iN = <const-foldable>`
+    /// inside the current function. `Local(id)` references are
+    /// substituted with the recorded literal so consumers see the
+    /// constant directly. The map is reset per function so an id
+    /// from a previous body can't bleed across.
+    constants: HashMap<u32, i64>,
+}
 
 impl HirVisitMut for ConstFolder {
+    fn visit_function(&mut self, function: &mut HirFunction) {
+        self.constants.clear();
+        walk_hir_function_mut(self, function);
+    }
+
+    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
+        // Walk children first so the init expression of a
+        // `const x = …` is folded before we record it. Without the
+        // ordering, `const a = 2 + 3; const b = a;` couldn't fold
+        // `b` to `5` on the same pass.
+        axle_hir::visitor::walk_hir_stmt_mut(self, stmt);
+        record_const_local_binding(stmt, &mut self.constants);
+    }
+
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         // Walk children first — `try_eval` is recursive itself, but
         // folding bottom-up means inner sub-trees are simplified
@@ -35,8 +58,45 @@ impl HirVisitMut for ConstFolder {
         // `(2 + 3) + dynamic` still benefits from the inner fold
         // even when the outer add can't collapse.
         walk_hir_expr_mut(self, expr);
+        substitute_const_local(expr, &self.constants);
         try_fold_in_place(expr);
     }
+}
+
+/// If `stmt` is `const x : iN = <int_literal>`, remember the value
+/// so subsequent `Local(x)` references can fold to the literal.
+fn record_const_local_binding(stmt: &HirStmt, out: &mut HashMap<u32, i64>) {
+    let HirStmtKind::VariableDecl(d) = &stmt.kind else {
+        return;
+    };
+    if !matches!(d.mutability, axle_common::Mutability::Const) {
+        return;
+    }
+    let Some(init) = &d.init else {
+        return;
+    };
+    let HirExprKind::IntLiteral(v) = init.kind else {
+        return;
+    };
+    out.insert(d.local.0, v);
+}
+
+/// Replace a `Local(id)` reference with its recorded literal when
+/// the binding was a `const`-folded constant. No-op otherwise.
+fn substitute_const_local(expr: &mut HirExpr, constants: &HashMap<u32, i64>) {
+    let HirExprKind::Local(id) = expr.kind else {
+        return;
+    };
+    let Some(&value) = constants.get(&id.0) else {
+        return;
+    };
+    if !is_foldable_target(&expr.ty) {
+        return;
+    }
+    if !int_eval::limits::fits(value, &expr.ty) {
+        return;
+    }
+    expr.kind = HirExprKind::IntLiteral(value);
 }
 
 /// Replace `expr` with a single `IntLiteral` when [`int_eval::try_eval`]
@@ -108,7 +168,7 @@ mod tests {
     fn nested_literal_arith_collapses() {
         // (2 + 3) + 4 → walk_mut folds (2+3) → 5, then 5+4 → 9.
         let mut e = add(add(lit(2), lit(3)), lit(4));
-        ConstFolder.visit_expr(&mut e);
+        ConstFolder::default().visit_expr(&mut e);
         assert!(matches!(e.kind, HirExprKind::IntLiteral(9)));
     }
 
@@ -144,5 +204,66 @@ mod tests {
         let mut e = lit(42);
         try_fold_in_place(&mut e);
         assert!(matches!(e.kind, HirExprKind::IntLiteral(42)));
+    }
+
+    #[test]
+    fn const_local_reference_substitutes_to_literal() {
+        // const N = 21; let x = N + 14;
+        // After fold, the body's `Local(N) + 14` should collapse to
+        // `IntLiteral(35)`.
+        use axle_hir::{HirLocal, HirVariableDecl, LocalId};
+        let n_id = LocalId::new(0);
+        let stmts = vec![
+            HirStmt::new(
+                HirStmtKind::VariableDecl(HirVariableDecl {
+                    local: n_id,
+                    name: "N".into(),
+                    ty: HirType::I32,
+                    init: Some(lit(21)),
+                    mutability: axle_common::Mutability::Const,
+                }),
+                Span::dummy(),
+            ),
+            HirStmt::new(
+                HirStmtKind::Return(Some(add(
+                    HirExpr::new(
+                        HirNodeId::new(0),
+                        Span::dummy(),
+                        HirType::I32,
+                        HirExprKind::Local(n_id),
+                    ),
+                    lit(14),
+                ))),
+                Span::dummy(),
+            ),
+        ];
+        let body = axle_hir::HirBlock::new(stmts, Span::dummy());
+        let mut f = axle_hir::HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: axle_hir::FunctionId::new(0),
+            name: "f".into(),
+            params: vec![],
+            return_type: HirType::I32,
+            body,
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![HirLocal {
+                id: n_id,
+                name: "N".into(),
+                ty: HirType::I32,
+                span: Span::dummy(),
+            }],
+            span: Span::dummy(),
+        };
+        ConstFolder::default().visit_function(&mut f);
+        let HirStmtKind::Return(Some(ret_expr)) = &f.body.stmts[1].kind else {
+            panic!("expected return");
+        };
+        assert!(
+            matches!(ret_expr.kind, HirExprKind::IntLiteral(35)),
+            "expected IntLiteral(35), got {:?}",
+            ret_expr.kind
+        );
     }
 }
