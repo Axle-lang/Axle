@@ -20,7 +20,7 @@ use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter};
 /// stdlib module (already-registered names also count as a hit, so
 /// callers can early-exit).
 pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
-    if ctx.naming.ids.functions_by_name.contains_key(name) {
+    if ctx.naming.ids.lookup_function(name).is_some() {
         return true;
     }
     // Walk every module looking for a top-level function with this
@@ -74,11 +74,8 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
     let fid = ctx.program.push_function(hf);
     // Register under the unmangled name so `foo(...)` in user code
     // resolves. The `ffi_symbol` is what the LLVM decl carries.
-    ctx.naming
-        .ids
-        .functions_by_name
-        .insert(name.to_string(), fid);
-    ctx.naming.ids.functions_by_name.insert(ffi_symbol, fid);
+    ctx.naming.ids.insert_function(name.to_string(), fid);
+    ctx.naming.ids.insert_function(ffi_symbol, fid);
     ctx.reset_function_ids();
     true
 }

@@ -215,7 +215,7 @@ fn register_synthetic_ctor(
         span,
     };
     let fid = ctx.program.push_function(hf);
-    ctx.naming.ids.functions_by_name.insert(ffi_symbol, fid);
+    ctx.naming.ids.insert_function(ffi_symbol, fid);
     ctx.reset_function_ids();
 
     // Wire into the class's method table under the "new" key.

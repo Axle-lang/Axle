@@ -181,6 +181,12 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
     synthesize_imports(&mut ctx, ast);
     passes::preregister_ids(&mut ctx, ast);
     passes::preregister_signatures(&mut ctx, ast);
+    // End of Phase 0 — every name → id mapping is registered. Freeze
+    // the IdTable so any post-freeze insertion (e.g. a future pass
+    // that synthesises a stdlib free fn during lowering) trips the
+    // assert in `assert_unfrozen` instead of silently corrupting the
+    // name → id contract.
+    ctx.naming.ids.freeze();
     passes::lower_declarations(&mut ctx, ast);
 
     // Hand the next-id high-water mark to the program so Phase 2

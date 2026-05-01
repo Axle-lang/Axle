@@ -145,10 +145,10 @@ fn is_field_visible_here(ctx: &LowerCtx, owner: TypeId, visibility: axle_ast::Vi
             if ctx.is_stdlib_module {
                 return true;
             }
-            // Locally-declared classes keep their field ids
-            // registered in `types_by_name`. A hit there means the
+            // Locally-declared classes keep their type ids
+            // registered in the IdTable. A hit there means the
             // user's own class — private access allowed.
-            ctx.naming.ids.types_by_name.values().any(|id| *id == owner)
+            ctx.naming.ids.contains_type_id(owner)
         }
     }
 }

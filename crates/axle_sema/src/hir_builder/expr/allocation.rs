@@ -292,7 +292,7 @@ mod tests {
 
     fn seed_point_layout(ctx: &mut LowerCtx) -> TypeId {
         let id = TypeId::new(0);
-        ctx.naming.ids.types_by_name.insert("Point".into(), id);
+        ctx.naming.ids.insert_type("Point".into(), id);
         ctx.naming.sigs.field_layouts.insert(
             id,
             vec![

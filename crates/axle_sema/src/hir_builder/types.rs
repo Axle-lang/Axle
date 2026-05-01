@@ -430,7 +430,7 @@ mod tests {
         // Classes are reference types — `Counter` → `HeapOwned(User(id))`.
         let mut c = ctx();
         let id = TypeId::new(3);
-        c.naming.ids.types_by_name.insert("Counter".into(), id);
+        c.naming.ids.insert_type("Counter".into(), id);
         c.naming.sigs.class_type_ids.insert(id);
         let r = resolve_type(
             &mut c,
@@ -448,7 +448,7 @@ mod tests {
         // Structs are value types — `Point` → `User(id)` (no HeapOwned wrapper).
         let mut c = ctx();
         let id = TypeId::new(4);
-        c.naming.ids.types_by_name.insert("Point".into(), id);
+        c.naming.ids.insert_type("Point".into(), id);
         // NOT inserted into class_type_ids → treated as a value type.
         let r = resolve_type(
             &mut c,

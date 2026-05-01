@@ -47,21 +47,20 @@ pub struct MethodEntry {
 /// exist, and what id does it resolve to?". They never grow once
 /// the pre-pass returns.
 ///
-/// Audit Wave 2.6 introduces a `frozen` flag flipped by
-/// [`IdTable::freeze`] at the end of the pre-pass. Insertion
-/// helpers (`insert_function`, `insert_type`, …) `debug_assert!`
-/// the table is unfrozen so a regression that mutates name → id
-/// after the lower pass starts panics in dev / test builds. The
-/// raw fields stay `pub` for now — full migration to the helpers
-/// is W2.4/W2.5 territory.
+/// Audit Wave 2.6 wires a `frozen` flag flipped by
+/// [`IdTable::freeze`] at the end of Phase 0 (pre-passes). Every
+/// post-freeze insertion trips an `assert!` (release **and** debug)
+/// so a regression that mutates name → id after lowering starts
+/// fails loudly. Fields are `pub(super)`-restricted to force
+/// callers through the typed setters / lookups.
 #[derive(Default)]
 pub struct IdTable {
     /// Top-level type name → `TypeId`. Populated by the pre-pass in
     /// `build_hir` so declaration order no longer matters.
-    pub types_by_name: HashMap<String, TypeId>,
+    pub(super) types_by_name: HashMap<String, TypeId>,
     /// Top-level function name → `FunctionId`. Same pre-pass as
     /// `types_by_name`.
-    pub functions_by_name: HashMap<String, FunctionId>,
+    pub(super) functions_by_name: HashMap<String, FunctionId>,
     /// Top-level `use`-bound name (either leaf or `as`-aliased) →
     /// original symbol name. `use std::io::println as log;`
     /// registers `"log" → "println"`; subsequent `log(…)` calls in
@@ -69,25 +68,24 @@ pub struct IdTable {
     /// surfacing an undefined-variable diagnostic. Non-stdlib `use`
     /// targets stay opaque — they resolve to a placeholder
     /// `HirCallTarget::Import` at link time.
-    pub imports_by_name: HashMap<String, String>,
+    pub(super) imports_by_name: HashMap<String, String>,
     /// Top-level `let x : T = …;` declarations — seeded as the
     /// `HirGlobal` entries get pushed to `HirProgram::globals`.
     /// Identifier resolution in nested scopes reads this map to
     /// emit `HirExprKind::Global(id)`. Value: `(GlobalId,
     /// declared_ty)`.
-    pub globals_by_name: HashMap<String, (GlobalId, HirType)>,
-    /// Audit W2.6: flipped by [`Self::freeze`] once the pre-pass
-    /// has populated all four maps. The lower pass must not insert
-    /// new name → id mappings; the [`Self::insert_function`] /
-    /// [`Self::insert_type`] / … helpers `debug_assert!` this
-    /// flag stays `false`.
+    pub(super) globals_by_name: HashMap<String, (GlobalId, HirType)>,
+    /// Flipped by [`Self::freeze`] once Phase 0 has populated all
+    /// four maps. The lower pass must not insert new name → id
+    /// mappings; the [`Self::insert_function`] / [`Self::insert_type`]
+    /// / … helpers `assert!` this flag stays `false`.
     frozen: bool,
 }
 
 impl IdTable {
     /// Freeze the table at the end of the pre-pass. Subsequent
-    /// `insert_*` calls trip a `debug_assert!`, surfacing any
-    /// post-freeze drift in test / dev builds.
+    /// `insert_*` calls trip an `assert!` (release + debug),
+    /// surfacing any post-freeze drift loudly.
     pub fn freeze(&mut self) {
         self.frozen = true;
     }
@@ -97,13 +95,14 @@ impl IdTable {
         self.frozen
     }
 
-    /// Internal helper used by every typed inserter. Bare
-    /// `pub` fields can still be mutated directly — the migration
-    /// to typed helpers is tracked as W2.4/W2.5.
+    /// Guard fired by every typed inserter. `assert!` (not
+    /// `debug_assert!`) so the freeze contract is enforced in
+    /// release builds — a tooling regression that bypasses Phase 0
+    /// gets caught instead of silently producing a corrupt HIR.
     fn assert_unfrozen(&self, what: &str) {
-        debug_assert!(
+        assert!(
             !self.frozen,
-            "IdTable mutated after freeze: {} (audit W2.6 — \
+            "IdTable mutated after freeze: {} (W2.6 — \
              pre-pass must register every name before lowering)",
             what
         );
@@ -161,6 +160,15 @@ impl IdTable {
     /// declared type without cloning.
     pub fn lookup_global(&self, name: &str) -> Option<(GlobalId, &HirType)> {
         self.globals_by_name.get(name).map(|(id, ty)| (*id, ty))
+    }
+
+    /// `true` if `id` is the type-id of any registered named type
+    /// (struct / class / interface / enum / alias). Used by the
+    /// field-visibility check (`access::is_field_visible_here`) to
+    /// decide whether the owning class was declared in the same
+    /// compilation unit.
+    pub fn contains_type_id(&self, id: TypeId) -> bool {
+        self.types_by_name.values().any(|tid| *tid == id)
     }
 
     /// Look up `name` across **every** top-level identifier map and
@@ -279,5 +287,25 @@ mod tests {
     fn id_table_and_signature_table_are_default_constructible() {
         let _ = IdTable::default();
         let _ = SignatureTable::default();
+    }
+
+    /// Post-freeze mutation must trip `assert!` in **release** too —
+    /// the contract is that no name → id mapping is added after
+    /// Phase 0. Regressions that bypass `insert_*` would break this,
+    /// but the helpers themselves must catch the case.
+    #[test]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn insert_function_after_freeze_panics() {
+        let mut t = IdTable::default();
+        t.freeze();
+        t.insert_function("late".into(), FunctionId::new(0));
+    }
+
+    #[test]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn insert_type_after_freeze_panics() {
+        let mut t = IdTable::default();
+        t.freeze();
+        t.insert_type("Late".into(), TypeId::new(0));
     }
 }
