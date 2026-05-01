@@ -78,12 +78,105 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&value.ty)?;
     let count_v = cg.lower_expr(count)?.into_int_value();
-    let buffer =
-        cg.mcg
-            .builder
-            .build_array_malloc(elem_storage_ty, count_v, labels::LL_MALLOC_ARR)?;
+    let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v)?;
     fill_heap_buffer(cg, buffer, elem_storage_ty, count_v, value)?;
     Ok(buffer.into())
+}
+
+/// Allocate a heap buffer big enough for `count * sizeof(elem_ty)`.
+///
+/// Inkwell's `build_array_malloc` always emits the
+/// `getelementptr null` size-of trick:
+///
+/// ```text
+/// malloc(i32 mul (i32 ptrtoint (ptr getelementptr (T, ptr null, i32 1) to i32),
+///                  i32 <count>))
+/// ```
+///
+/// LLVM-O2 const-folds it but at -O0 the constant-expression survives
+/// in the binary. When both `count_v` and `sizeof(elem_ty)` are
+/// already constants (the common case — `i32[1024]`,
+/// `boolean[2500]`, …), compute the byte count on the Rust side and
+/// call `malloc(i32 N)` directly. Falls back to inkwell's helper for
+/// dynamic counts.
+fn malloc_array_buffer<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    count_v: inkwell::values::IntValue<'ctx>,
+) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
+    if let (Some(count_const), Some(elem_size_const)) =
+        (count_v.get_zero_extended_constant(), static_size_bytes(elem_ty))
+    {
+        // `u64::checked_mul` guards against `count * sizeof` exceeding
+        // `u64::MAX`. Sema rejects negative / non-literal counts; on
+        // overflow fall through to the dynamic emission path and let
+        // LLVM materialise the size expression.
+        if let Some(total) = elem_size_const.checked_mul(count_const) {
+            if total <= u32::MAX as u64 {
+                // The runtime `malloc` extern takes an `i32` size
+                // argument (see `axle_codegen::runtime`).
+                let i32_ty = cg.context.i32_type();
+                let size_const = i32_ty.const_int(total, false);
+                let malloc_ty = cg
+                    .opaque_ptr_type()
+                    .fn_type(&[i32_ty.into()], false);
+                let malloc =
+                    cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty);
+                let site = cg.mcg.builder.build_call(
+                    malloc,
+                    &[size_const.into()],
+                    labels::LL_MALLOC_ARR,
+                )?;
+                let ptr = site
+                    .try_as_basic_value()
+                    .left()
+                    .ok_or_else(|| internal_err("malloc returned no value"))?
+                    .into_pointer_value();
+                return Ok(ptr);
+            }
+        }
+    }
+    // Dynamic-count fallback: keep the original inkwell shape (the
+    // GEP-null sizeof trick) — LLVM-O2 const-folds it.
+    Ok(cg
+        .mcg
+        .builder
+        .build_array_malloc(elem_ty, count_v, labels::LL_MALLOC_ARR)?)
+}
+
+/// Static `sizeof(elem_ty)` in bytes for primitive element types.
+/// Structs / arrays / vectors aren't covered (their layout depends
+/// on the data layout's alignment rules) — the dynamic fallback
+/// path handles them.
+///
+/// Target is `x86_64-pc-windows-msvc` (64-bit), so pointer → 8 bytes.
+/// Adding new targets later means refining this table.
+fn static_size_bytes(elem_ty: inkwell::types::BasicTypeEnum<'_>) -> Option<u64> {
+    use inkwell::types::BasicTypeEnum::*;
+    match elem_ty {
+        IntType(t) => {
+            // Round up to whole bytes — `i1` storage is 1 byte, not
+            // a fraction. Mirrors LLVM's storage-size convention.
+            let bits = t.get_bit_width();
+            Some(((bits + 7) / 8) as u64)
+        }
+        FloatType(t) => {
+            // FloatType has no `get_bit_width`; classify by the type
+            // kind. inkwell exposes `print_to_string` only via
+            // Display, but the four backing widths cover every
+            // float Axle uses today.
+            let s = t.print_to_string().to_string();
+            match s.as_str() {
+                "half" => Some(2),
+                "float" => Some(4),
+                "double" => Some(8),
+                "fp128" | "x86_fp80" | "ppc_fp128" => None,
+                _ => None,
+            }
+        }
+        PointerType(_) => Some(8), // 64-bit target
+        ArrayType(_) | StructType(_) | VectorType(_) | ScalableVectorType(_) => None,
+    }
 }
 
 /// Walk a freshly-malloc'd `count`-element heap buffer and store
