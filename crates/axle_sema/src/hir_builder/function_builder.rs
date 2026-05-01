@@ -185,6 +185,7 @@ impl<'a> HirFunctionBuilder<'a> {
                     ownership: OwnershipKind::Borrowed,
                     span,
                     noalias: false,
+                    slot_class: axle_hir::SlotClass::default(),
                 };
                 (Some(p), pinned)
             }

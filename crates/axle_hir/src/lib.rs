@@ -62,7 +62,7 @@ pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
     HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal, HirInterfaceMethod,
-    HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef,
+    HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, SlotClass,
 };
 pub use stmt::{
     HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt,

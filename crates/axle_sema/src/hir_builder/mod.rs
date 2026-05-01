@@ -25,6 +25,7 @@ pub mod program;
 pub mod range_check;
 pub mod return_type;
 pub mod scope;
+pub mod slot_class;
 pub mod stdlib_class;
 pub mod stmt;
 pub mod tables;
@@ -238,6 +239,11 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         if ctx.inline_trivial {
             inline_trivial::run(&mut ctx.program);
         }
+        // Storage-class annotation runs LAST: it scans every body
+        // for param mutation / `&param`, so it must observe the
+        // final HIR shape (post-inline). Codegen's `bind_parameters`
+        // reads the annotation directly instead of re-walking.
+        slot_class::run(&mut ctx.program);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();

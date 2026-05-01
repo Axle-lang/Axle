@@ -194,6 +194,7 @@ fn register_synthetic_ctor(
                 ownership: axle_ast::OwnershipKind::default(),
                 span,
                 noalias: false,
+                slot_class: axle_hir::SlotClass::default(),
             });
         }
     }
@@ -334,6 +335,7 @@ fn make_native_params(
             ty,
             span,
             noalias: false,
+            slot_class: axle_hir::SlotClass::default(),
         });
     }
     params

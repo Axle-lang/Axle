@@ -173,6 +173,7 @@ mod tests {
                     ownership: axle_common::OwnershipKind::Borrowed,
                     span: Span::dummy(),
                     noalias: false,
+                    slot_class: axle_hir::SlotClass::default(),
                 },
                 HirParameter {
                     id: axle_hir::ParamId::new(1),
@@ -181,6 +182,7 @@ mod tests {
                     ownership: axle_common::OwnershipKind::Borrowed,
                     span: Span::dummy(),
                     noalias: false,
+                    slot_class: axle_hir::SlotClass::default(),
                 },
             ],
             return_type: HirType::Unit,

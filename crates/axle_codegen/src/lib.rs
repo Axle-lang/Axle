@@ -207,6 +207,11 @@ mod tests {
                 ownership: OwnershipKind::Borrowed,
                 span: sp,
                 noalias: false,
+                // `echo(x)` is read-only — sema's
+                // `slot_class_annotate` would set Direct here, and
+                // codegen must honor it. Hand-rolled fixture sets
+                // it explicitly because we bypass sema.
+                slot_class: axle_hir::SlotClass::Direct,
             }],
             return_type: HirType::I32,
             body: HirBlock::new(

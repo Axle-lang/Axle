@@ -255,6 +255,7 @@ mod tests {
                 ownership: OwnershipKind::Borrowed,
                 span: Span::dummy(),
                 noalias: false,
+                slot_class: axle_hir::SlotClass::default(),
             }],
             return_type: HirType::Unit,
             body: HirBlock::new(body, Span::dummy()),

@@ -251,6 +251,7 @@ mod tests {
             ownership: axle_common::OwnershipKind::default(),
             span: Span::dummy(),
             noalias: false,
+            slot_class: axle_hir::SlotClass::default(),
         };
         let body = HirBlock::new(
             vec![HirStmt::new(

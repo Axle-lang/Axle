@@ -72,6 +72,7 @@ pub(super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
         ownership: p.ownership,
         span: p.span,
         noalias: p.noalias,
+        slot_class: axle_hir::SlotClass::default(),
     }
 }
 

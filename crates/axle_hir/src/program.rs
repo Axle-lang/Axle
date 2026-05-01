@@ -11,6 +11,26 @@ use crate::ty::HirType;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
+/// Storage class for a parameter — picked by sema's
+/// `slot_class_annotate` pass and consumed by codegen's
+/// `bind_parameters`. `Direct` keeps the LLVM SSA value on the
+/// register/argument; `Alloca` materialises an entry-block alloca
+/// so the binding survives mutation or has its address taken.
+///
+/// Default is `Alloca` (conservative): a HIR built without the
+/// annotate pass — ad-hoc test code, hand-rolled fixtures —
+/// produces correct (if unoptimised) LLVM. Sema downgrades to
+/// `Direct` only after proving the param is read-only and not
+/// `&param`-taken.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum SlotClass {
+    /// Read-only, non-address-taken — keep on the register.
+    Direct,
+    /// Mutated or `&`-taken — needs a real entry-block alloca.
+    #[default]
+    Alloca,
+}
+
 /// One parameter of a function — resolved name, type, ownership, id.
 #[derive(Debug, Clone)]
 pub struct HirParameter {
@@ -20,6 +40,9 @@ pub struct HirParameter {
     pub ownership: OwnershipKind,
     pub span: Span,
     pub noalias: bool,
+    /// Storage class decided by sema's `slot_class_annotate` pass.
+    /// See [`SlotClass`].
+    pub slot_class: SlotClass,
 }
 
 /// One local binding introduced inside a function body.

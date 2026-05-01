@@ -261,6 +261,7 @@ pub fn interface_def(ctx: &mut LowerCtx, decl: &InterfaceDecl, _span: Span) -> H
                     ownership: p.ownership,
                     span: p.span,
                     noalias: false,
+                    slot_class: axle_hir::SlotClass::default(),
                 })
                 .collect();
             let return_type = resolve_type(ctx, &m.return_type, m.span);

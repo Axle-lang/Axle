@@ -1,37 +1,76 @@
-//! Per-function analysis: which parameters are mutated or have
-//! their address taken.
+//! Phase 2 pass — annotate `HirParameter.slot_class` on every
+//! function and lambda body.
 //!
-//! `bind_parameters` consults this set to decide whether each
-//! parameter needs a real entry-block alloca (mutable / address-
-//! taken) or can be kept as a direct SSA value (read-only,
-//! never spilled). The latter shape is what mem2reg eventually
-//! produces at -O1+ — pre-emitting it keeps the -O0 IR small and
-//! cuts down on per-call alloca + store + load triples for trivial
-//! helpers (`fn lcg(state) { state * 1664525 + 1013904223 }` is
-//! the canonical example).
+//! Codegen's `bind_parameters` consults the annotation to pick
+//! between `Direct` (LLVM SSA value, no alloca) and `Alloca` (entry
+//! block alloca, mem2reg-friendly). The decision depends purely on
+//! whether the parameter is mutated or has its address taken — both
+//! facts that sema's HIR walkers already know how to extract.
+//!
+//! Co-locating the analysis with sema (rather than re-walking the
+//! HIR from codegen, as the now-deleted
+//! `axle_codegen::hir_codegen::param_analysis` did) keeps the
+//! "sema decides shapes, codegen consumes them" responsibility line
+//! intact.
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt};
+use axle_hir::{
+    HirExpr, HirExprKind, HirFunction, HirLValue, HirLambda, HirProgram, HirStmt, SlotClass,
+};
 use std::collections::HashSet;
+
+/// Walk every function and lambda body, downgrade params that are
+/// **not** mutated and **not** address-taken from the default
+/// `SlotClass::Alloca` to `SlotClass::Direct`.
+///
+/// The default-`Alloca` choice from `HirParameter::slot_class`'s
+/// `Default` impl makes ad-hoc HIR fixtures (test code) compile
+/// correctly without going through this pass; the pass only
+/// downgrades, never upgrades.
+pub fn run(program: &mut HirProgram) {
+    for f in &mut program.functions {
+        if f.is_native {
+            continue;
+        }
+        annotate_function(f);
+    }
+    for l in &mut program.lambdas {
+        annotate_lambda(l);
+    }
+}
+
+fn annotate_function(f: &mut HirFunction) {
+    let mut v = ParamMutationVisitor::default();
+    v.visit_block(&f.body);
+    apply(&mut f.params, &v.mutated);
+}
+
+fn annotate_lambda(l: &mut HirLambda) {
+    let mut v = ParamMutationVisitor::default();
+    v.visit_block(&l.body);
+    apply(&mut l.params, &v.mutated);
+}
+
+fn apply(params: &mut [axle_hir::HirParameter], mutated: &HashSet<u32>) {
+    for p in params {
+        p.slot_class = if mutated.contains(&p.id.0) {
+            SlotClass::Alloca
+        } else {
+            SlotClass::Direct
+        };
+    }
+}
 
 /// Collect every `ParamId.0` that is the target of an assignment,
 /// compound assignment, increment / decrement, or `&param` operator
-/// inside `f`'s body. Read-only params (the complement) can be
-/// stored as direct SSA values without spilling to the entry block.
-pub(super) fn mutated_param_ids(f: &HirFunction) -> HashSet<u32> {
-    let mut visitor = ParamMutationVisitor::default();
-    visitor.visit_block(&f.body);
-    visitor.mutated
-}
-
+/// in a body. Mirrors the logic the now-deleted
+/// `axle_codegen::param_analysis` module used to do.
 #[derive(Default)]
 struct ParamMutationVisitor {
     mutated: HashSet<u32>,
 }
 
 impl ParamMutationVisitor {
-    /// `lv` is the destination of an assignment-like operation.
-    /// Mark its terminal `Param` (if any) as mutated.
     fn record_lvalue_mutation(&mut self, lv: &HirLValue) {
         if let HirLValue::Param(id) = lv {
             self.mutated.insert(id.0);
@@ -45,11 +84,6 @@ impl HirVisit for ParamMutationVisitor {
     }
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        // The walker only descends through composite lvalues —
-        // direct `Param(_)` writes show up here at the lvalue
-        // level. Recording them on every `visit_lvalue` is safe:
-        // sub-trees walked from index / field receivers reach this
-        // function as `HirExpr::Param(_)`, not `HirLValue::Param`.
         walk_hir_lvalue(self, lvalue);
     }
 
@@ -75,7 +109,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirNodeId,
-        HirParameter, HirStmtKind, HirType, ParamId,
+        HirParameter, HirStmt, HirStmtKind, HirType, ParamId,
     };
 
     fn dummy_fn(body: HirBlock) -> HirFunction {
@@ -90,6 +124,7 @@ mod tests {
                 ownership: axle_common::OwnershipKind::Borrowed,
                 span: Span::dummy(),
                 noalias: false,
+                slot_class: SlotClass::default(),
             }],
             return_type: HirType::I32,
             body,
@@ -102,10 +137,10 @@ mod tests {
     }
 
     #[test]
-    fn read_only_param_is_not_in_set() {
+    fn read_only_param_is_downgraded_to_direct() {
         // fn f(x : i32) : i32 { return x; }
         let body = HirBlock::new(
-            vec![axle_hir::HirStmt::new(
+            vec![HirStmt::new(
                 HirStmtKind::Return(Some(HirExpr::new(
                     HirNodeId::new(0),
                     Span::dummy(),
@@ -116,19 +151,19 @@ mod tests {
             )],
             Span::dummy(),
         );
-        let f = dummy_fn(body);
-        assert!(mutated_param_ids(&f).is_empty());
+        let mut f = dummy_fn(body);
+        annotate_function(&mut f);
+        assert_eq!(f.params[0].slot_class, SlotClass::Direct);
     }
 
     #[test]
-    fn assigned_param_is_flagged() {
-        // fn f(x : i32) : i32 { x = 7; return x; }
+    fn assigned_param_stays_alloca() {
         let assign = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
             HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Param(ParamId::new(0)),
+                target: axle_hir::HirLValue::Param(ParamId::new(0)),
                 value: Box::new(HirExpr::new(
                     HirNodeId::new(0),
                     Span::dummy(),
@@ -138,18 +173,16 @@ mod tests {
             }),
         );
         let body = HirBlock::new(
-            vec![axle_hir::HirStmt::new(
-                HirStmtKind::Expression(assign),
-                Span::dummy(),
-            )],
+            vec![HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())],
             Span::dummy(),
         );
-        let f = dummy_fn(body);
-        assert!(mutated_param_ids(&f).contains(&0));
+        let mut f = dummy_fn(body);
+        annotate_function(&mut f);
+        assert_eq!(f.params[0].slot_class, SlotClass::Alloca);
     }
 
     #[test]
-    fn addr_of_param_is_flagged() {
+    fn addr_of_param_stays_alloca() {
         let addr = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -162,13 +195,11 @@ mod tests {
             ))),
         );
         let body = HirBlock::new(
-            vec![axle_hir::HirStmt::new(
-                HirStmtKind::Expression(addr),
-                Span::dummy(),
-            )],
+            vec![HirStmt::new(HirStmtKind::Expression(addr), Span::dummy())],
             Span::dummy(),
         );
-        let f = dummy_fn(body);
-        assert!(mutated_param_ids(&f).contains(&0));
+        let mut f = dummy_fn(body);
+        annotate_function(&mut f);
+        assert_eq!(f.params[0].slot_class, SlotClass::Alloca);
     }
 }

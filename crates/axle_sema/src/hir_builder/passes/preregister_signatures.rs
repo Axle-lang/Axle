@@ -53,6 +53,7 @@ impl SignatureVisitor {
                 ownership: p.ownership,
                 span: p.span,
                 noalias: p.noalias,
+                slot_class: axle_hir::SlotClass::default(),
             });
         }
         if let Some(slot) = ctx.program.functions.get_mut(fid.0 as usize) {

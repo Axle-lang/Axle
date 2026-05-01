@@ -55,6 +55,7 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
             ownership: axle_ast::OwnershipKind::default(),
             span,
             noalias: false,
+            slot_class: axle_hir::SlotClass::default(),
         });
     }
     let return_type = lower_type_ref(ctx, &export.return_type);
