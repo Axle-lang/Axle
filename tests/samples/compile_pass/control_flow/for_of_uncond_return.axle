@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 7
+// Worst-case phi-soundness check: the body unconditionally
+// returns on the first iteration, so the `update_bb` block has
+// no predecessor. The header phi keeps an incoming edge for the
+// (unreachable) update path; LLVM must verify the module despite
+// the dead edge.
+
+fn first_only() : i32 {
+    for (i of 0..10) {
+        return i + 7;
+    }
+    return -1;
+}
+
+fn main() : i32 {
+    let r : i32 = first_only();
+    return r;
+}

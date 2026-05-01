@@ -42,6 +42,16 @@ impl HirVisitMut for ConstFolder {
         walk_hir_function_mut(self, function);
     }
 
+    fn visit_lambda(&mut self, lambda: &mut axle_hir::HirLambda) {
+        // Lambdas live in `program.lambdas` and are walked
+        // separately from their enclosing function. Reset the
+        // constants map on entry so the outer function's
+        // const-bound LocalIds can't leak into a lambda body
+        // whose own scope didn't declare them.
+        self.constants.clear();
+        axle_hir::visitor::walk_hir_lambda_mut(self, lambda);
+    }
+
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
         // Walk children first so the init expression of a
         // `const x = …` is folded before we record it. Without the

@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 5
+// Verifies the for-of phi induction lowering survives an
+// unconditional `return` inside the body. The post-Phase 4
+// refactor wires the header phi with both a preheader incoming
+// and an update incoming edge — if the body terminates without
+// reaching `update_bb`, the update edge points at a block with
+// no predecessors. LLVM accepts that shape, but the test pins
+// down end-to-end correctness on a real run.
+
+fn first_match(needle : i32) : i32 {
+    for (i of 0..100) {
+        if (i == needle) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+fn main() : i32 {
+    let r : i32 = first_match(5);
+    if (r != 5) { exit(101); }
+    return r;
+}
