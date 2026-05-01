@@ -17,6 +17,7 @@ pub mod expr;
 pub mod flow;
 pub mod function;
 pub mod function_builder;
+pub mod inline_trivial;
 pub mod int_eval;
 pub mod ownership;
 mod passes;
@@ -61,7 +62,7 @@ use axle_hir::HirProgram;
 /// previous `build_hir*` entry points (whose signatures only
 /// differed by two orthogonal flags) into [`build_hir`] +
 /// `AnalyzeOptions`.
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub struct AnalyzeOptions<'a> {
     /// Real stdlib metadata emitted by `axle_stdlib`'s build
     /// pipeline, or `None` to use the empty fallback (tests /
@@ -81,6 +82,25 @@ pub struct AnalyzeOptions<'a> {
     /// via the `--check-flow-ownership` CLI flag when prototyping
     /// the diagnostic.
     pub check_flow_ownership: bool,
+    /// `true` to run the trivial-function inliner. Default `true`
+    /// for compilation paths (matches the "compile fast at -O0"
+    /// goal). Disabled by LSP / hover / signature-help paths where
+    /// preserving the user's `Call` shape matters more than raw
+    /// performance — the inliner replaces Calls with substituted
+    /// bodies, which would otherwise hide the callee from those
+    /// queries.
+    pub inline_trivial: bool,
+}
+
+impl<'a> Default for AnalyzeOptions<'a> {
+    fn default() -> Self {
+        Self {
+            stdlib_meta: None,
+            is_stdlib_module: false,
+            check_flow_ownership: false,
+            inline_trivial: true,
+        }
+    }
 }
 
 impl<'a> AnalyzeOptions<'a> {
@@ -89,6 +109,7 @@ impl<'a> AnalyzeOptions<'a> {
             stdlib_meta: Some(meta),
             is_stdlib_module: false,
             check_flow_ownership: false,
+            inline_trivial: true,
         }
     }
 
@@ -97,12 +118,21 @@ impl<'a> AnalyzeOptions<'a> {
             stdlib_meta: None,
             is_stdlib_module: true,
             check_flow_ownership: false,
+            inline_trivial: true,
         }
     }
 
     /// Builder-style toggle for the flow-sensitive ownership tracker.
     pub fn with_flow_ownership(mut self, enabled: bool) -> Self {
         self.check_flow_ownership = enabled;
+        self
+    }
+
+    /// Builder-style toggle for the trivial-function inliner. LSP
+    /// callers set this to `false` so `Call` shapes survive into
+    /// the analysis result for hover / signature-help queries.
+    pub fn with_inline_trivial(mut self, enabled: bool) -> Self {
+        self.inline_trivial = enabled;
         self
     }
 }
@@ -138,6 +168,7 @@ pub fn build_hir_with_opts(
     };
     ctx.is_stdlib_module = opts.is_stdlib_module;
     ctx.check_flow_ownership = opts.check_flow_ownership;
+    ctx.inline_trivial = opts.inline_trivial;
     build_with_ctx(ast, ctx)
 }
 
@@ -167,6 +198,15 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // tighter trees to reason about. Audit
         // `axle_unfinished_audit.md` §13.1.
         const_fold::fold_program(&mut ctx.program);
+        // Inline trivial helpers (`fn lcg(s) { s * c1 + c2 }` etc.)
+        // before downstream walkers run. `alwaysinline` only fires
+        // at -O1+ in LLVM, so without this pass every -O0 call site
+        // pays the function-call overhead. LSP / hover paths opt
+        // out via `AnalyzeOptions::with_inline_trivial(false)` so
+        // `Call` shapes survive for signature-help queries.
+        if ctx.inline_trivial {
+            inline_trivial::run(&mut ctx.program);
+        }
         // HIR-based escape analysis: rewrite non-escaping
         // HeapAlloc → StackAlloc so storage decisions live with the
         // HIR, not a separate AST walker.

@@ -85,6 +85,11 @@ pub struct LowerCtx {
     /// (`--check-flow-ownership`) until the fixpoint lands. Default
     /// `false`.
     pub check_flow_ownership: bool,
+    /// `true` when the trivial-function HIR-level inliner should
+    /// run after lowering. LSP / IDE callers set this to `false`
+    /// so `Call` shapes survive for hover / signature-help. Default
+    /// `true` (compilation paths get the perf win).
+    pub inline_trivial: bool,
     /// Grouped naming / layout tables — see [`NamingCache`].
     pub naming: NamingCache,
     /// Serialized stdlib shape used for (1) prelude injection
@@ -133,6 +138,7 @@ impl LowerCtx {
             current_locals: Vec::new(),
             is_stdlib_module: false,
             check_flow_ownership: false,
+            inline_trivial: true,
             naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
             current_class: None,
