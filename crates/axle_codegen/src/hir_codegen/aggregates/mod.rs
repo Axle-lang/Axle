@@ -179,13 +179,17 @@ mod tests {
         assert!(ir.contains("ret i32 1"), "Fail → index 1\n{}", ir);
     }
 
-    /// `T[count]` with a byte-replicable fill (zero) lowers to a
-    /// single `llvm.memset`, not an open-coded element loop. Big
+    /// `T[count]` with a zero fill and a const count lowers to a
+    /// single `calloc(count, sizeof(elem))` libc call — no malloc +
+    /// memset and no open-coded fill loop. Big
     /// `boolean[N] = boolean[N]` style inits at -O0 used to pay
-    /// `N` element stores; the intrinsic stays one instruction
-    /// regardless of N.
+    /// `N` element stores; calloc stays one instruction regardless
+    /// of `N` (and skips zero-fill entirely on calloc-from-mmap
+    /// pages). Non-zero byte-replicable fills (e.g. `boolean[N](true)`)
+    /// still take the memset fast path — see
+    /// `array_repeat_byte_replicable_uses_memset`.
     #[test]
-    fn array_repeat_zero_init_uses_memset() {
+    fn array_repeat_zero_init_uses_calloc() {
         let count = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -233,13 +237,18 @@ mod tests {
         module.verify().unwrap();
         let ir = module.print_to_string().to_string();
         assert!(
-            ir.contains("llvm.memset"),
-            "byte-replicable fill must lower to llvm.memset — IR was:\n{}",
+            ir.contains("call ptr @calloc"),
+            "zero-fill const-count repeat must lower to calloc — IR was:\n{}",
+            ir,
+        );
+        assert!(
+            !ir.contains("llvm.memset"),
+            "calloc path must skip the explicit memset — IR was:\n{}",
             ir,
         );
         assert!(
             !ir.contains("arr.fill.body"),
-            "memset path must skip the open-coded fill loop — IR was:\n{}",
+            "calloc path must skip the open-coded fill loop — IR was:\n{}",
             ir,
         );
     }

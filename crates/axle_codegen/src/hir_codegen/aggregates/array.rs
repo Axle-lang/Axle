@@ -78,9 +78,73 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&value.ty)?;
     let count_v = cg.lower_expr(count)?.into_int_value();
+    // Lower the fill value once and decide between three emission
+    // paths depending on its bit pattern:
+    //
+    //   - all-zero bytes  → `calloc(count, sizeof(elem))` when
+    //     `count` and `sizeof(elem)` are statically known. One
+    //     libc call replaces malloc + memset and skips zero-fill
+    //     entirely on calloc-from-mmap pages.
+    //   - byte-replicable → `malloc(N) + memset(buf, byte, N)`,
+    //     same as the previous fast path.
+    //   - non-replicable  → `malloc(N) + open-coded loop store`.
+    let v_raw = cg.lower_expr(value)?;
+    let v = super::super::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
+    let fill_byte = byte_replicable_fill_byte(cg, v);
+    if let Some(byte) = fill_byte {
+        if byte
+            .get_zero_extended_constant()
+            .map(|b| b == 0)
+            .unwrap_or(false)
+        {
+            if let Some(buffer) = try_calloc_buffer(cg, elem_storage_ty, count_v)? {
+                return Ok(buffer.into());
+            }
+        }
+    }
     let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v)?;
-    fill_heap_buffer(cg, buffer, elem_storage_ty, count_v, value)?;
+    fill_heap_buffer_with(cg, buffer, elem_storage_ty, count_v, v, fill_byte)?;
     Ok(buffer.into())
+}
+
+/// Try the `calloc` fast path: when both `count_v` and
+/// `sizeof(elem_ty)` are constants, allocate via
+/// `calloc(count, size)` instead of `malloc(N) + memset(0)`.
+/// Returns `None` if either is dynamic (caller falls back to the
+/// generic malloc path).
+fn try_calloc_buffer<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    count_v: inkwell::values::IntValue<'ctx>,
+) -> Result<Option<inkwell::values::PointerValue<'ctx>>, CodegenError> {
+    let count_const = match count_v.get_zero_extended_constant() {
+        Some(c) => c,
+        None => return Ok(None),
+    };
+    let elem_size = match static_size_bytes(elem_ty) {
+        Some(s) => s,
+        None => return Ok(None),
+    };
+    // `calloc` on x86_64-pc-windows-msvc takes two `size_t` (i64)
+    // arguments. Use i64 to match libc's signature exactly.
+    let i64_ty = cg.context.i64_type();
+    let nmemb = i64_ty.const_int(count_const, false);
+    let size = i64_ty.const_int(elem_size, false);
+    let calloc_ty = cg
+        .opaque_ptr_type()
+        .fn_type(&[i64_ty.into(), i64_ty.into()], false);
+    let calloc_fn = cg.declare_runtime_fn(axle_common::abi::symbol::CALLOC, calloc_ty);
+    let site = cg.mcg.builder.build_call(
+        calloc_fn,
+        &[nmemb.into(), size.into()],
+        labels::LL_MALLOC_ARR,
+    )?;
+    let ptr = site
+        .try_as_basic_value()
+        .left()
+        .ok_or_else(|| internal_err("calloc returned no value"))?
+        .into_pointer_value();
+    Ok(Some(ptr))
 }
 
 /// Allocate a heap buffer big enough for `count * sizeof(elem_ty)`.
@@ -193,17 +257,18 @@ fn static_size_bytes(elem_ty: inkwell::types::BasicTypeEnum<'_>) -> Option<u64> 
 /// `i32[N](read_random())`) keeps the original loop emission. The
 /// loop counter takes its width from `count` so a 64-bit count
 /// drives a 64-bit induction variable.
-fn fill_heap_buffer<'ctx, 'hir>(
+/// Fill `buffer` with the already-lowered (and storage-widened)
+/// `value`. The caller has computed the byte-replicable byte (if
+/// any) so we don't classify twice.
+fn fill_heap_buffer_with<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     buffer: inkwell::values::PointerValue<'ctx>,
     elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
     count: inkwell::values::IntValue<'ctx>,
-    value: &HirExpr,
+    v: BasicValueEnum<'ctx>,
+    fill_byte: Option<inkwell::values::IntValue<'ctx>>,
 ) -> Result<(), CodegenError> {
-    let v_raw = cg.lower_expr(value)?;
-    let v = super::super::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
-
-    if let Some(byte) = byte_replicable_fill_byte(cg, v) {
+    if let Some(byte) = fill_byte {
         return emit_memset_fill(cg, buffer, elem_ty, count, byte);
     }
     emit_loop_fill(cg, buffer, elem_ty, count, v)

@@ -323,6 +323,7 @@ pub mod fn_name {
 pub mod symbol {
     // Standard C library symbols (use standard names)
     pub const MALLOC: &str = "malloc";
+    pub const CALLOC: &str = "calloc";
     pub const FREE: &str = "free";
     pub const MEMCPY: &str = "memcpy";
     pub const MEMSET: &str = "memset";
