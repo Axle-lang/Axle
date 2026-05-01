@@ -20,8 +20,22 @@ pub(super) fn lower_call<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // The callee is opaque to the cache — it might write through any
     // alias we previously gave out via `addr_of`, or read a global
-    // whose value depends on a write we cached. Drop everything.
-    cg.clear_local_load_cache();
+    // whose value depends on a write we cached. Conservatively drop
+    // everything, UNLESS the call is provably alias-free:
+    //
+    //   1. all args are by-value scalars (no pointer / borrow could
+    //      reach a caller local through an alias), AND
+    //   2. callee is in sema's non-`may_throw` set (i.e. the body
+    //      can be reasoned about — no throw means no path to
+    //      runtime helpers that allocate / free / mutate globals
+    //      we'd care about).
+    //
+    // `lcg(state) : i32 → i32`, `hashStep(h, v)`, etc. are typical
+    // hits; keeping the cache across them in tight loops avoids
+    // re-loading every spilled local immediately after each call.
+    if !call_is_pure(cg, target, args) {
+        cg.clear_local_load_cache();
+    }
     match target {
         HirCallTarget::Function(id) => {
             let fn_val = cg.resolve_function(*id)?;
@@ -67,6 +81,58 @@ pub(super) fn lower_call<'ctx, 'hir>(
             msg::call_target_not_implemented(std::mem::discriminant(target)),
         )),
     }
+}
+
+/// `true` when the call cannot mutate any caller-visible state we
+/// cache (locals tracked via `local_load_cache`, heap pointers via
+/// `heap_ptr_cache`). Keeping the caches across such calls is a
+/// pure compile-time win at -O0 — eliminates the immediate-reload
+/// pattern after `lcg(state)` style helper calls in tight loops.
+///
+/// Conservative rule:
+///
+///   - Only `HirCallTarget::Function(id)` participates. Methods,
+///     constructors and builtins use the alias-free path elsewhere
+///     or are too divergent to classify cheaply (we keep the
+///     pre-existing always-clear behaviour for them).
+///   - The callee must be absent from `may_throw` (sema's static
+///     non-throwing set — see `axle_sema::hir_builder::may_throw`).
+///   - Every argument's HIR type must be a by-value scalar. A
+///     pointer / heap-owned / shared / borrow / array / class
+///     argument could carry an alias to a caller local and the
+///     callee could write through it.
+fn call_is_pure<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    target: &HirCallTarget,
+    args: &[HirExpr],
+) -> bool {
+    let id = match target {
+        HirCallTarget::Function(id) => *id,
+        _ => return false,
+    };
+    if cg.hir.may_throw.contains(&id) {
+        return false;
+    }
+    args.iter().all(|a| is_by_value_scalar(&a.ty))
+}
+
+/// Scalar types that can't carry an alias: integers, floats,
+/// chars, booleans, and `Unit`. Everything else is pointer-shaped
+/// or heap-backed and might let the callee reach a caller local.
+fn is_by_value_scalar(ty: &HirType) -> bool {
+    use axle_hir::HirType::*;
+    matches!(
+        ty,
+        I8 | I16
+            | I32
+            | I64
+            | F32
+            | F64
+            | Bool
+            | Char
+            | Unit
+            | Error
+    )
 }
 
 fn lower_llvm_call<'ctx, 'hir>(
