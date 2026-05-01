@@ -183,10 +183,13 @@ fn lower_string_literal<'ctx, 'hir>(
 }
 
 fn load_local<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if let Some(cached) = cg.cached_local_load(id) {
+        return Ok(cached);
+    }
     let ptr = cg
         .state
         .locals
@@ -194,9 +197,11 @@ fn load_local<'ctx, 'hir>(
         .copied()
         .ok_or_else(|| internal_err(msg::local_not_bound("load", id)))?;
     let llvm_ty = cg.type_mapper.map(ty)?;
-    Ok(cg
+    let value = cg
         .builder
-        .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?)
+        .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?;
+    cg.record_local_load(id, value);
+    Ok(value)
 }
 
 fn load_param<'ctx, 'hir>(

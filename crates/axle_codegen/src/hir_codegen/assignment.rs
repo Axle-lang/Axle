@@ -108,7 +108,21 @@ pub(super) fn assign<'ctx, 'hir>(
         v
     };
     cg.builder.build_store(ptr, stored)?;
+    invalidate_local_cache_for_target(cg, target);
     Ok(v)
+}
+
+/// Drop any cached `Local(id)` SSA value when its alloca was just
+/// written to. Field / index / deref writes go through pointers
+/// the cache doesn't index, so they fall under the call /
+/// addr-of full-clear path elsewhere.
+fn invalidate_local_cache_for_target<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    target: &HirLValue,
+) {
+    if let HirLValue::Local(id) = target {
+        cg.invalidate_local_load(id.0);
+    }
 }
 
 /// `true` when the lvalue points at an array slot — the only case
@@ -132,6 +146,7 @@ pub(super) fn compound<'ctx, 'hir>(
     let rhs = cg.lower_expr(value)?;
     let combined = apply_arith_op(cg, op, current, rhs, result_ty, labels::LL_CPD)?;
     cg.builder.build_store(ptr, combined)?;
+    invalidate_local_cache_for_target(cg, target);
     Ok(combined)
 }
 
@@ -155,6 +170,7 @@ pub(super) fn inc_dec<'ctx, 'hir>(
     };
     let new_val = apply_arith_op(cg, arith_op, current, one, result_ty, labels::LL_ID)?;
     cg.builder.build_store(ptr, new_val)?;
+    invalidate_local_cache_for_target(cg, target);
     // Post-fix returns the old value, pre-fix the new one.
     Ok(match op {
         IncDecOp::PostInc | IncDecOp::PostDec => current,
@@ -212,6 +228,11 @@ pub(super) fn addr_of<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // Anyone holding the resulting pointer can subsequently write
+    // through it, invalidating any value the load cache had recorded
+    // for the same local. Drop the whole cache rather than guess
+    // who took which address.
+    cg.clear_local_load_cache();
     // Only locals / params have a stable address today.
     use axle_hir::HirExprKind;
     match &operand.kind {

@@ -212,6 +212,18 @@ pub(crate) struct EmitState<'ctx> {
     /// Without this, an early-return inside a `synchronized` block
     /// would leak the mutex (audit `axle_unfinished_audit.md` §1).
     pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
+    /// Per-basic-block load cache: avoids re-emitting `load Local`
+    /// when the same id is read more than once with no intervening
+    /// store / call / branch. Source patterns like `si * si` or
+    /// `arr[i] + arr[i + 1]` collapse to one load instead of two.
+    /// Invalidation is conservative (entry-on-store, full-clear on
+    /// call, full-clear on block change). At -O1+ mem2reg + GVN
+    /// produce the same shape; the cache makes -O0 IR mirror it.
+    pub(crate) local_load_cache: HashMap<u32, inkwell::values::BasicValueEnum<'ctx>>,
+    /// `BasicBlock` the cache is valid for. When the builder moves
+    /// to a different block, the next load clears the cache before
+    /// reading.
+    pub(crate) load_cache_block: Option<BasicBlock<'ctx>>,
 }
 
 /// LLVM-side cleanup action emitted before any function-exit
@@ -379,6 +391,55 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         expr: &axle_hir::HirExpr,
     ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
         expr::lower(self, expr)
+    }
+
+    /// Look up a previously-cached `Local(id)` load for the current
+    /// basic block. Returns `None` if no cache entry exists or the
+    /// builder has moved to a different block since the cache was
+    /// populated. Block-change detection clears the whole cache as
+    /// a side effect so the next caller starts from a clean slate.
+    pub(crate) fn cached_local_load(
+        &mut self,
+        id: u32,
+    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+        let current = self.builder.get_insert_block();
+        if self.state.load_cache_block != current {
+            self.state.local_load_cache.clear();
+            self.state.load_cache_block = current;
+            return None;
+        }
+        self.state.local_load_cache.get(&id).copied()
+    }
+
+    /// Record a freshly-emitted `Local(id)` load so the next read
+    /// in the same block can short-circuit. Mirrors
+    /// [`Self::cached_local_load`]'s block-change reset.
+    pub(crate) fn record_local_load(
+        &mut self,
+        id: u32,
+        value: inkwell::values::BasicValueEnum<'ctx>,
+    ) {
+        let current = self.builder.get_insert_block();
+        if self.state.load_cache_block != current {
+            self.state.local_load_cache.clear();
+            self.state.load_cache_block = current;
+        }
+        self.state.local_load_cache.insert(id, value);
+    }
+
+    /// Drop the cache entry for `id` after a write — subsequent
+    /// reads must observe the new value. Called from `assign` /
+    /// `compound` / `inc_dec` when the lvalue resolves to
+    /// `HirLValue::Local(id)`.
+    pub(crate) fn invalidate_local_load(&mut self, id: u32) {
+        self.state.local_load_cache.remove(&id);
+    }
+
+    /// Drop every cached load — used after function calls
+    /// (callee may write through aliased pointers) and on `&local`
+    /// (defensively pessimistic).
+    pub(crate) fn clear_local_load_cache(&mut self) {
+        self.state.local_load_cache.clear();
     }
 
     /// Emit every pending [`Cleanup`] before a function-exit
