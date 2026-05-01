@@ -36,15 +36,19 @@
 //! than silently substituting `Unit`.
 
 mod free_function;
+mod native_fn;
+mod type_ref;
 
 use super::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 use crate::error::SemanticError;
 use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::{HirClassExport, HirFunctionExport, HirTypeRef};
+use axle_hir::stdlib_metadata::HirClassExport;
 use axle_hir::{
     FunctionId, HirBlock, HirField, HirFunction, HirParameter, HirType, HirTypeDef, MethodId,
     TypeId,
 };
+use native_fn::synthesise_native_fn;
+use type_ref::{lower_type_ref, stdlib_visibility_to_ast};
 
 /// Synthesise the class named `class_name` if the stdlib metadata
 /// knows about it. Returns the newly-allocated [`TypeId`] on hit
@@ -295,164 +299,4 @@ fn register_methods(
     }
     ctx.naming.sigs.method_tables.insert(class_id, table);
     method_ids
-}
-
-/// Lower the parameters of a stdlib method export into `HirParameter`s.
-///
-/// The first slot is always the receiver — the stdlib's precompiled
-/// HIR already includes `self` there, so we don't prepend another
-/// one or arity checks on the user side would surface as
-/// "expected N+1, found N". We override the receiver's type to the
-/// plain `User(class_id)` form (bypassing whatever shape the
-/// metadata stored — `HeapOwned(User(_))` for regular classes) so
-/// the `type_mapper` lowers it to LLVM `i32` for handle-based
-/// classes, matching the native FFI's `_method(handle, …)` shape.
-fn make_native_params(
-    ctx: &mut LowerCtx,
-    class_id: TypeId,
-    export: &HirFunctionExport,
-    span: Span,
-) -> Vec<HirParameter> {
-    let mut params: Vec<HirParameter> = Vec::with_capacity(export.params.len());
-    for (i, p_ty) in export.params.iter().enumerate() {
-        let (name, ownership, ty) = if i == 0 {
-            (
-                axle_hir::naming::SELF_PARAM_NAME.to_string(),
-                axle_ast::OwnershipKind::Borrowed,
-                HirType::User(class_id),
-            )
-        } else {
-            (
-                format!("arg{}", i - 1),
-                axle_ast::OwnershipKind::default(),
-                lower_type_ref(ctx, p_ty),
-            )
-        };
-        params.push(HirParameter {
-            id: ctx.alloc_param_id(),
-            name,
-            ownership,
-            ty,
-            span,
-            noalias: false,
-            slot_class: axle_hir::SlotClass::default(),
-        });
-    }
-    params
-}
-
-/// Synthesise a native HIR function mirroring a stdlib method.
-/// The `name` field carries the FFI-mangled symbol so codegen's
-/// `functions::declare_llvm_signature` emits the extern decl the
-/// linker pairs with the Rust `#[axle_native]` impl.
-fn synthesise_native_fn(
-    ctx: &mut LowerCtx,
-    class_id: TypeId,
-    module_path: &str,
-    class_name: &str,
-    method_name: &str,
-    export: &HirFunctionExport,
-    span: Span,
-) -> FunctionId {
-    // The stdlib's `HirFunctionExport.name` / `ffi_symbol` still
-    // carry the unmangled `"Class.method"` form — the mangled LLVM
-    // symbol is computed by the stdlib's build script right before
-    // emitting bitcode (see `rewrite_stdlib_names` in
-    // `axle_stdlib/build.rs`). Recompute it here so the extern
-    // decl's name matches the compiled bitcode's symbol.
-    // `mangle_method` already consumes `class_name` above — we
-    // ignore `export.ffi_symbol` because the stdlib metadata carries
-    // the unmangled `"Class.method"` form and we need the mangled
-    // LLVM symbol the bitcode actually exports.
-    let ffi_symbol =
-        axle_common::abi::stdlib_symbol::mangle_method(module_path, class_name, method_name);
-    let params = make_native_params(ctx, class_id, export, span);
-    let return_type = lower_type_ref(ctx, &export.return_type);
-
-    let body = HirBlock::empty(span);
-    let hf = HirFunction {
-        kind: axle_hir::HirFunctionKind::Free,
-        id: FunctionId::new(0),
-        name: ffi_symbol.clone(),
-        params,
-        return_type: return_type.clone(),
-        body,
-        throws: Vec::new(),
-        is_async: false,
-        is_native: true,
-        locals: Vec::new(),
-        span,
-    };
-    let fid = ctx.program.push_function(hf);
-    ctx.naming
-        .ids
-        .functions_by_name
-        .insert(ffi_symbol.clone(), fid);
-    // Reset the param id counter so subsequent real function
-    // conversions start at ParamId(0). `alloc_param_id` was only
-    // called for the synthesised method above.
-    ctx.reset_function_ids();
-    fid
-}
-
-/// Convert the serialisable `HirTypeRef` shape to a `HirType`.
-/// User-named references emit a stderr warning and fall back to
-/// `HirType::Error` when the target type hasn't been registered —
-/// reviewer S2-001 flagged the old `Unit` fallback as silently
-/// producing void-typed params that reach codegen. `HirType::Error`
-/// is absorbed by the assignability / `assert_well_formed` gates
-/// before emission, so a missing stdlib type dependency surfaces as
-/// a compile-time signal instead of an ABI corruption.
-fn lower_type_ref(ctx: &LowerCtx, r: &HirTypeRef) -> HirType {
-    use HirTypeRef::*;
-    match r {
-        Void => HirType::Unit,
-        Bool => HirType::Bool,
-        I8 => HirType::I8,
-        I16 => HirType::I16,
-        I32 => HirType::I32,
-        I64 => HirType::I64,
-        F32 => HirType::F32,
-        F64 => HirType::F64,
-        Char => HirType::Char,
-        String => HirType::String,
-        User(name) => match ctx.naming.ids.lookup_type(name) {
-            Some(id) if ctx.naming.sigs.class_type_ids.contains(&id) => {
-                HirType::HeapOwned(Box::new(HirType::User(id)))
-            }
-            Some(id) => HirType::User(id),
-            // Unresolved stdlib user type — a metadata-build problem,
-            // not user code. Surfaces as `HirType::Error` in the
-            // consumed signatures; user-facing `resolve_type` has its
-            // own `undefined_type` diagnostic.
-            None => HirType::Error,
-        },
-        HeapOwned(inner) => HirType::HeapOwned(Box::new(lower_type_ref(ctx, inner))),
-        HeapShared(inner) => HirType::HeapShared(Box::new(lower_type_ref(ctx, inner))),
-        ArenaRef(inner) => HirType::ArenaRef(
-            Box::new(lower_type_ref(ctx, inner)),
-            axle_hir::ArenaId::new(0),
-        ),
-        Borrow(inner) => HirType::Borrow(Box::new(lower_type_ref(ctx, inner))),
-        Nullable(inner) => HirType::Nullable(Box::new(lower_type_ref(ctx, inner))),
-        Array { elem, size } => HirType::Array {
-            elem: Box::new(lower_type_ref(ctx, elem)),
-            size: match size {
-                Some(n) => axle_hir::ArraySize::Static(*n),
-                None => axle_hir::ArraySize::Dynamic,
-            },
-        },
-        Tuple(parts) => HirType::Tuple(parts.iter().map(|p| lower_type_ref(ctx, p)).collect()),
-        Range(inner) => HirType::Range(Box::new(lower_type_ref(ctx, inner))),
-        Future(inner) => HirType::Future(Box::new(lower_type_ref(ctx, inner))),
-        AsyncFuture(inner) => HirType::AsyncFuture(Box::new(lower_type_ref(ctx, inner))),
-    }
-}
-
-fn stdlib_visibility_to_ast(v: axle_hir::stdlib_metadata::Visibility) -> axle_ast::Visibility {
-    match v {
-        axle_hir::stdlib_metadata::Visibility::Public => axle_ast::Visibility::Public,
-        axle_hir::stdlib_metadata::Visibility::Protected => axle_ast::Visibility::Protected,
-        axle_hir::stdlib_metadata::Visibility::Private => axle_ast::Visibility::Private,
-    }
 }
