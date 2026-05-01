@@ -37,7 +37,7 @@ impl SignatureVisitor {
         ast_params: &[axle_ast::declaration::Parameter],
         span: Span,
     ) {
-        let Some(fid) = ctx.naming.ids.functions_by_name.get(fn_name).copied() else {
+        let Some(fid) = ctx.naming.ids.lookup_function(fn_name) else {
             return;
         };
 

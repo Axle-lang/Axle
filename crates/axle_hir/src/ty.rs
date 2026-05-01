@@ -143,6 +143,58 @@ impl HirType {
                 | HirType::Borrow(_)
         )
     }
+
+    /// Strip exactly one pointer wrapper (`HeapOwned` / `HeapShared`
+    /// / `Borrow` / `ArenaRef`). Returns `None` for non-pointer
+    /// types — including `Nullable`, which is a value-level option
+    /// rather than a memory wrapper.
+    pub fn peel_pointer(&self) -> Option<&HirType> {
+        match self {
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::Borrow(inner)
+            | HirType::ArenaRef(inner, _) => Some(inner),
+            _ => None,
+        }
+    }
+
+    /// Peel through pointer / `Nullable` wrappers and return the
+    /// innermost `Array { elem, size }` variant itself (not the
+    /// element type — call [`HirType::peel_indexable`] for that, or
+    /// pattern-match the returned `&HirType::Array { .. }` to read
+    /// `size`). Buffer pointer wrappers (`HeapOwned<Array<T>>`,
+    /// `Borrow<Array<T>>`, …) are transparent.
+    pub fn peel_array(&self) -> Option<&HirType> {
+        match self {
+            HirType::Array { .. } => Some(self),
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::Borrow(inner)
+            | HirType::Nullable(inner) => inner.peel_array(),
+            HirType::ArenaRef(inner, _) => inner.peel_array(),
+            _ => None,
+        }
+    }
+
+    /// Element type of an indexable value: array element, or the
+    /// element type behind a pointer wrapper. `Heap<Array<T>>` and
+    /// `Heap<T>` both peel to `T` — `malloc<T>(count)` produces the
+    /// latter, `T[count]` the former, and indexing wants `T` either
+    /// way. Peels through `Nullable` wrappers.
+    pub fn peel_indexable(&self) -> Option<&HirType> {
+        match self {
+            HirType::Array { elem, .. } => Some(elem),
+            HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::Borrow(inner)
+            | HirType::ArenaRef(inner, _) => Some(match inner.as_ref() {
+                HirType::Array { elem, .. } => elem,
+                other => other,
+            }),
+            HirType::Nullable(inner) => inner.peel_indexable(),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -173,6 +225,46 @@ mod tests {
         };
         let b = a.clone();
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn peel_pointer_strips_one_wrapper() {
+        let h = HirType::HeapOwned(Box::new(HirType::I32));
+        assert_eq!(h.peel_pointer(), Some(&HirType::I32));
+        assert_eq!(HirType::I32.peel_pointer(), None);
+        // `Nullable` is value-level, not a pointer wrapper.
+        let n = HirType::Nullable(Box::new(HirType::I32));
+        assert_eq!(n.peel_pointer(), None);
+    }
+
+    #[test]
+    fn peel_array_sees_through_pointer_wrappers() {
+        let arr = HirType::Array {
+            elem: Box::new(HirType::I64),
+            size: ArraySize::Static(4),
+        };
+        let h = HirType::HeapOwned(Box::new(arr));
+        match h.peel_array() {
+            Some(HirType::Array { elem, size }) => {
+                assert_eq!(elem.as_ref(), &HirType::I64);
+                assert_eq!(*size, ArraySize::Static(4));
+            }
+            other => panic!("expected Array, got {:?}", other),
+        }
+        assert_eq!(HirType::I32.peel_array(), None);
+    }
+
+    #[test]
+    fn peel_indexable_collapses_pointer_to_array_and_pointer_to_elem() {
+        let arr = HirType::Array {
+            elem: Box::new(HirType::I64),
+            size: ArraySize::Static(4),
+        };
+        let p_arr = HirType::HeapOwned(Box::new(arr));
+        let p_elem = HirType::HeapOwned(Box::new(HirType::I64));
+        assert_eq!(p_arr.peel_indexable(), Some(&HirType::I64));
+        assert_eq!(p_elem.peel_indexable(), Some(&HirType::I64));
+        assert_eq!(HirType::Bool.peel_indexable(), None);
     }
 
     #[test]

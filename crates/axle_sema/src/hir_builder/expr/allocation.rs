@@ -130,7 +130,7 @@ fn check_ctor_signature(ctx: &mut LowerCtx, class_name: &str, args: &[HirExpr], 
 /// yet — both cases are silent on purpose.
 fn ctor_user_param_types(ctx: &LowerCtx, class_name: &str) -> Option<Vec<HirType>> {
     let ctor_name = naming::ctor_of(class_name);
-    let fid = ctx.naming.ids.functions_by_name.get(&ctor_name).copied()?;
+    let fid = ctx.naming.ids.lookup_function(&ctor_name)?;
     let func = ctx.program.functions.get(fid.0 as usize)?;
     Some(func.params.iter().skip(1).map(|p| p.ty.clone()).collect())
 }

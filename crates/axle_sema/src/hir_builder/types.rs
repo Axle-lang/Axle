@@ -26,33 +26,6 @@ use axle_hir::naming::{ASYNC_FUTURE_TYPE_NAME, FUTURE_TYPE_NAME};
 use axle_hir::TypeId;
 use axle_hir::{ArraySize, FunctionSig, HirType};
 
-/// Peel pointer wrappers and `Nullable` / `Array` containers to
-/// find the element type for indexing. Returns the indexable
-/// element when one exists, otherwise `HirType::Unit` (callers
-/// emit a diagnostic if they need one).
-///
-/// Heap-pointer wrappers (`HeapOwned<T>`, `HeapShared<T>`,
-/// `Borrow<T>`, `ArenaRef<T>`) treat `T` as the element type — the
-/// pointer addresses a flat run of `T`s, exactly the shape
-/// `malloc<T>(count)` and `T[count]` produce. When the inner is
-/// itself an `Array` shape (a pointer to a fixed-size array) we peel
-/// the array as well so callers see the element type rather than the
-/// array wrapper.
-pub fn peel_indexable(ty: &HirType) -> HirType {
-    match ty {
-        HirType::Array { elem, .. } => (**elem).clone(),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner)
-        | HirType::ArenaRef(inner, _) => match inner.as_ref() {
-            HirType::Array { elem, .. } => (**elem).clone(),
-            other => other.clone(),
-        },
-        HirType::Nullable(inner) => peel_indexable(inner),
-        _ => HirType::Unit,
-    }
-}
-
 /// Resolve an `AxleType` into its `HirType` counterpart.
 ///
 /// Façade over [`resolve_type_in`] that takes a `&mut LowerCtx` for

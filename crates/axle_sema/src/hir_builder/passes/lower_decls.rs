@@ -37,7 +37,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         // registration is a compiler-bug, not a user-facing one, but
         // we emit it as a diagnostic and skip the body instead of
         // panicking.
-        let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&f.name) else {
+        let Some(reserved) = ctx.naming.ids.lookup_function(&f.name) else {
             ctx.err(SemanticError::pre_pass_missing(
                 &format!("top-level fn `{}`", f.name),
                 span,
@@ -55,7 +55,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         s: &axle_ast::declaration::StructDecl,
         span: Span,
     ) {
-        let Some(&id) = ctx.naming.ids.types_by_name.get(&s.name) else {
+        let Some(id) = ctx.naming.ids.lookup_type(&s.name) else {
             ctx.err(SemanticError::pre_pass_missing(
                 &format!("struct `{}`", s.name),
                 span,
@@ -73,7 +73,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         c: &axle_ast::declaration::ClassDecl,
         span: Span,
     ) {
-        let Some(&id) = ctx.naming.ids.types_by_name.get(&c.name) else {
+        let Some(id) = ctx.naming.ids.lookup_type(&c.name) else {
             ctx.err(SemanticError::pre_pass_missing(
                 &format!("class `{}`", c.name),
                 span,
@@ -86,7 +86,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
             match m {
                 ClassMember::Method(fd) => {
                     let key = naming::qualify(&c.name, &fd.name);
-                    let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
+                    let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
                         ctx.err(SemanticError::pre_pass_missing(
                             &format!("class method `{}`", key),
                             span,
@@ -106,7 +106,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
                 }
                 ClassMember::Constructor(ctor) => {
                     let key = naming::ctor_of(&c.name);
-                    let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
+                    let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
                         ctx.err(SemanticError::pre_pass_missing(
                             &format!("constructor `{}`", key),
                             span,
@@ -118,7 +118,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
                 }
                 ClassMember::Destructor(body) => {
                     let key = naming::dtor_of(&c.name);
-                    let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
+                    let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
                         ctx.err(SemanticError::pre_pass_missing(
                             &format!("destructor `{}`", key),
                             span,
@@ -140,7 +140,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         b: &axle_ast::declaration::ImplBlockDecl,
         span: Span,
     ) {
-        let class_type_id = ctx.naming.ids.types_by_name.get(&b.type_name).copied();
+        let class_type_id = ctx.naming.ids.lookup_type(&b.type_name);
         for m in &b.methods {
             let key = naming::qualify(&b.type_name, &m.name);
             let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
@@ -167,11 +167,11 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         }
         // Also extend the method_table of the target type so method
         // calls on that class resolve correctly.
-        if let Some(type_id) = ctx.naming.ids.types_by_name.get(&b.type_name).copied() {
+        if let Some(type_id) = ctx.naming.ids.lookup_type(&b.type_name) {
             let table = ctx.naming.sigs.method_tables.entry(type_id).or_default();
             for m in &b.methods {
                 let key = naming::qualify(&b.type_name, &m.name);
-                let Some(fn_id) = ctx.naming.ids.functions_by_name.get(&key).copied() else {
+                let Some(fn_id) = ctx.naming.ids.lookup_function(&key) else {
                     // Skip silently here — the diagnostic already
                     // fired in the loop above when we tried to
                     // convert the body. Adding a second error would

@@ -43,15 +43,13 @@ pub fn struct_def(ctx: &mut LowerCtx, id: TypeId, decl: &StructDecl, span: Span)
     let implements = decl
         .implements
         .iter()
-        .filter_map(
-            |name| match ctx.naming.ids.types_by_name.get(name).copied() {
-                Some(id) => Some(id),
-                None => {
-                    ctx.err(SemanticError::undefined_type(name, span));
-                    None
-                }
-            },
-        )
+        .filter_map(|name| match ctx.naming.ids.lookup_type(name) {
+            Some(id) => Some(id),
+            None => {
+                ctx.err(SemanticError::undefined_type(name, span));
+                None
+            }
+        })
         .collect();
     HirTypeDef::Struct {
         name: decl.name.clone(),
@@ -181,7 +179,7 @@ fn resolve_inherited_type(
     span: Span,
 ) -> Option<TypeId> {
     let name = as_named(ty)?;
-    if let Some(id) = ctx.naming.ids.types_by_name.get(name).copied() {
+    if let Some(id) = ctx.naming.ids.lookup_type(name) {
         return Some(id);
     }
     ctx.err(SemanticError::undefined_type(name, span));
@@ -202,7 +200,7 @@ fn register_class_member_fn(
     method_ids: &mut Vec<FunctionId>,
     method_table: &mut std::collections::HashMap<String, MethodEntry>,
 ) {
-    let Some(fn_id) = ctx.naming.ids.functions_by_name.get(lookup_key).copied() else {
+    let Some(fn_id) = ctx.naming.ids.lookup_function(lookup_key) else {
         ctx.err(SemanticError::pre_pass_missing(display_key, span));
         return;
     };

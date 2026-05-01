@@ -53,7 +53,7 @@ use axle_hir::{
 /// Safe to call redundantly — if `types_by_name` already has the
 /// name, the existing id is returned.
 pub(super) fn synthesize(ctx: &mut LowerCtx, class_name: &str, span: Span) -> Option<TypeId> {
-    if let Some(id) = ctx.naming.ids.types_by_name.get(class_name).copied() {
+    if let Some(id) = ctx.naming.ids.lookup_type(class_name) {
         return Some(id);
     }
     // Free-function imports (factories like `atomicIntegerNew`,
@@ -414,7 +414,7 @@ fn lower_type_ref(ctx: &LowerCtx, r: &HirTypeRef) -> HirType {
         F64 => HirType::F64,
         Char => HirType::Char,
         String => HirType::String,
-        User(name) => match ctx.naming.ids.types_by_name.get(name).copied() {
+        User(name) => match ctx.naming.ids.lookup_type(name) {
             Some(id) if ctx.naming.sigs.class_type_ids.contains(&id) => {
                 HirType::HeapOwned(Box::new(HirType::User(id)))
             }

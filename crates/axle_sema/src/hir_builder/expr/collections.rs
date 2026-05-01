@@ -7,7 +7,6 @@
 //! from each child's type. A later pass can sharpen this.
 
 use super::super::ctx::LowerCtx;
-use super::super::types::peel_indexable;
 use super::convert_expression;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
@@ -190,7 +189,11 @@ pub fn index_access(
         &mut ctx.errors,
         span,
     );
-    let ty = peel_indexable(&receiver.ty);
+    let ty = receiver
+        .ty
+        .peel_indexable()
+        .cloned()
+        .unwrap_or(HirType::Unit);
     ctx.make_expr(
         span,
         ty,

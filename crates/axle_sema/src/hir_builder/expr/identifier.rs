@@ -51,7 +51,8 @@ pub fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
             // Top-level `let` / `const` globals — emit the dedicated
             // `HirExprKind::Global` variant so codegen looks them up
             // through `HirProgram.globals`.
-            if let Some((gid, ty)) = ctx.naming.ids.globals_by_name.get(name).cloned() {
+            if let Some((gid, ty)) = ctx.naming.ids.lookup_global(name) {
+                let ty = ty.clone();
                 return ctx.make_expr(span, ty, HirExprKind::Global(gid));
             }
             ctx.err(SemanticError::undefined_variable(name, span));

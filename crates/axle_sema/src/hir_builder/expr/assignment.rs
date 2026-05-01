@@ -9,7 +9,6 @@
 //! expression is walked once on each path.
 
 use super::super::ctx::LowerCtx;
-use super::super::types::peel_indexable;
 use super::convert_expression;
 use super::lvalue;
 use crate::assignability::AssignContext;
@@ -163,19 +162,13 @@ pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
             .and_then(|layout| layout.get(*index as usize))
             .map(|entry| entry.ty.clone())
             .unwrap_or(HirType::Unit),
-        HirLValue::Index { receiver, .. } => peel_indexable(&receiver.ty),
-        HirLValue::Deref(inner) => peel_pointer(&inner.ty),
+        HirLValue::Index { receiver, .. } => receiver
+            .ty
+            .peel_indexable()
+            .cloned()
+            .unwrap_or(HirType::Unit),
+        HirLValue::Deref(inner) => inner.ty.peel_pointer().cloned().unwrap_or(HirType::Unit),
         HirLValue::Error => HirType::Unit,
-    }
-}
-
-fn peel_pointer(ty: &HirType) -> HirType {
-    match ty {
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner)
-        | HirType::ArenaRef(inner, _) => (**inner).clone(),
-        _ => HirType::Unit,
     }
 }
 

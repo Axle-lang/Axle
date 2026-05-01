@@ -137,6 +137,32 @@ impl IdTable {
         self.globals_by_name.insert(name, (id, ty));
     }
 
+    /// Look up a top-level function by name. Replaces the
+    /// `ctx.naming.ids.functions_by_name.get(name).copied()` pattern
+    /// scattered across the lowering passes.
+    pub fn lookup_function(&self, name: &str) -> Option<FunctionId> {
+        self.functions_by_name.get(name).copied()
+    }
+
+    /// Look up a top-level type (struct / class / interface / enum /
+    /// alias) by name.
+    pub fn lookup_type(&self, name: &str) -> Option<TypeId> {
+        self.types_by_name.get(name).copied()
+    }
+
+    /// Look up a `use`-bound name and return the original symbol it
+    /// aliases (e.g. `use std::io::println as log;` →
+    /// `lookup_import("log") == Some("println")`).
+    pub fn lookup_import(&self, alias: &str) -> Option<&str> {
+        self.imports_by_name.get(alias).map(String::as_str)
+    }
+
+    /// Look up a top-level global declaration. Returns its id and
+    /// declared type without cloning.
+    pub fn lookup_global(&self, name: &str) -> Option<(GlobalId, &HirType)> {
+        self.globals_by_name.get(name).map(|(id, ty)| (*id, ty))
+    }
+
     /// Look up `name` across **every** top-level identifier map and
     /// return the kind of pre-existing binding, if any.
     ///
@@ -200,6 +226,20 @@ pub struct SignatureTable {
     /// `HeapOwned(User(id))` instead of bare `User(id)` for named
     /// class types — classes are always reference types in Axle.
     pub class_type_ids: HashSet<TypeId>,
+}
+
+impl SignatureTable {
+    /// Read-only access to a type's field layout. Returns the slice
+    /// directly so callers don't need to clone the `Vec` for the
+    /// common "iterate fields" use case.
+    pub fn layout_of(&self, id: TypeId) -> Option<&[FieldLayoutEntry]> {
+        self.field_layouts.get(&id).map(Vec::as_slice)
+    }
+
+    /// `true` when `id` was registered as a `class` (vs `struct`).
+    pub fn is_class(&self, id: TypeId) -> bool {
+        self.class_type_ids.contains(&id)
+    }
 }
 
 /// Façade combining [`IdTable`] (phase 1) and [`SignatureTable`]

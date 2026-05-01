@@ -311,7 +311,7 @@ impl LowerCtx {
         name: &str,
         span: axle_diagnostics::Span,
     ) -> Option<TypeId> {
-        match self.naming.ids.types_by_name.get(name).copied() {
+        match self.naming.ids.lookup_type(name) {
             Some(id) => Some(id),
             None => {
                 self.err(SemanticError::undefined_type(name, span));
@@ -339,7 +339,7 @@ impl LowerCtx {
         name: &str,
         span: axle_diagnostics::Span,
     ) -> Option<axle_hir::FunctionId> {
-        match self.naming.ids.functions_by_name.get(name).copied() {
+        match self.naming.ids.lookup_function(name) {
             Some(id) => Some(id),
             None => {
                 self.err(SemanticError::undefined_variable(name, span));
@@ -365,14 +365,14 @@ impl LowerCtx {
         if let Some(bid) = super::builtins::lookup(name) {
             return CallableResolution::Builtin(bid);
         }
-        if let Some(fid) = self.naming.ids.functions_by_name.get(name).copied() {
+        if let Some(fid) = self.naming.ids.lookup_function(name) {
             return CallableResolution::Function(fid);
         }
-        if let Some(orig) = self.naming.ids.imports_by_name.get(name).cloned() {
-            if let Some(bid) = super::builtins::lookup(&orig) {
+        if let Some(orig) = self.naming.ids.lookup_import(name) {
+            if let Some(bid) = super::builtins::lookup(orig) {
                 return CallableResolution::Builtin(bid);
             }
-            if let Some(fid) = self.naming.ids.functions_by_name.get(&orig).copied() {
+            if let Some(fid) = self.naming.ids.lookup_function(orig) {
                 return CallableResolution::Function(fid);
             }
             return CallableResolution::OpaqueImport;

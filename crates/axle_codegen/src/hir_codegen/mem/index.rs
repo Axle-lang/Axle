@@ -11,8 +11,10 @@
 //!   through [`cached_heap_pointer_payload`] so the per-block
 //!   `heap_ptr_cache` collapses repeated indexes into the same
 //!   array within a block.
-//! * [`peel_to_array`] / [`peel_pointer_element`] are the type
-//!   peelers the dispatch uses to pick the right GEP shape.
+//! * [`HirType::peel_array`] / [`HirType::peel_indexable`] are the
+//!   canonical type peelers the dispatch uses to pick the right
+//!   GEP shape; [`HirType::is_pointer_like`] gates the cached-load
+//!   shortcut in [`cached_heap_pointer_payload`].
 
 use super::super::{slot, HeapPtrSlot, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -64,13 +66,15 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     let idx_val = cg.lower_expr(idx)?.into_int_value();
     let ptr = receiver_base_ptr(cg, receiver, tmp_label)?;
     let gep = unsafe {
-        if let Some(arr_hir) = peel_to_array(&receiver.ty) {
+        if let Some(arr_hir) = receiver.ty.peel_array() {
             let arr_llvm = cg.type_mapper.map(arr_hir)?;
             let zero = cg.const_i32_zero();
             cg.builder
                 .build_in_bounds_gep(arr_llvm, ptr, &[zero, idx_val], gep_label)?
         } else {
-            let elem_hir = peel_pointer_element(&receiver.ty)
+            let elem_hir = receiver
+                .ty
+                .peel_indexable()
                 .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
             let elem_llvm = cg.type_mapper.array_elem_storage_type(elem_hir)?;
             cg.builder
@@ -165,7 +169,7 @@ fn cached_heap_pointer_payload<'ctx, 'hir>(
     slot_ptr: PointerValue<'ctx>,
     cache_key: HeapPtrSlot,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
-    if !is_heap_pointer_type(receiver_ty) {
+    if !receiver_ty.is_pointer_like() {
         // Inline arrays / scalars: no load to elide, no cache entry
         // to maintain. Skip the cache machinery.
         return Ok(slot_ptr);
@@ -180,51 +184,4 @@ fn cached_heap_pointer_payload<'ctx, 'hir>(
         .into_pointer_value();
     cg.record_heap_ptr(cache_key, loaded);
     Ok(loaded)
-}
-
-/// `true` if reading the heap-buffer pointer behind a value of this
-/// type requires a `load ptr, ptr %slot` (the alloca holds the
-/// pointer, not the buffer). Lifted out of
-/// [`cached_heap_pointer_payload`] so the type test stays in one
-/// place — adding a future heap-pointer wrapper only edits this
-/// match arm.
-fn is_heap_pointer_type(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::HeapOwned(_)
-            | HirType::HeapShared(_)
-            | HirType::Borrow(_)
-            | HirType::ArenaRef(_, _)
-    )
-}
-
-/// Peel through pointer/borrow wrappers and return the innermost
-/// `HirType::Array {...}` when present. Indexing a pointer-to-array
-/// needs a `[0, i]` GEP on the array source; indexing a pointer-to-
-/// element-T (what `malloc<T>(count)` returns) needs `[i]` on T.
-fn peel_to_array(ty: &HirType) -> Option<&HirType> {
-    match ty {
-        HirType::Array { .. } => Some(ty),
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner)
-        | HirType::Nullable(inner) => peel_to_array(inner),
-        HirType::ArenaRef(inner, _) => peel_to_array(inner),
-        _ => None,
-    }
-}
-
-/// Strip one pointer wrapper and return the element type, for the
-/// non-array branch of [`compute_index_gep`]. `malloc<T>(count)`
-/// returns `HeapOwned<T>`, `shared<T>`-borrow combinations etc. —
-/// the element to GEP at `[i]` is the immediate inner type.
-fn peel_pointer_element(ty: &HirType) -> Option<&HirType> {
-    match ty {
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::Borrow(inner)
-        | HirType::Nullable(inner) => Some(inner.as_ref()),
-        HirType::ArenaRef(inner, _) => Some(inner.as_ref()),
-        _ => None,
-    }
 }
