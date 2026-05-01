@@ -38,6 +38,7 @@ mod param_analysis;
 mod param_attrs;
 pub mod pending;
 pub mod runtime_call;
+mod slot;
 mod spill;
 pub mod stmt;
 pub mod strings;
@@ -185,24 +186,18 @@ pub(crate) struct EmitState<'ctx> {
     /// Consumed by `aggregates::this_expr` — keeps lowering free of
     /// the hardcoded `ParamId(0)` assumption.
     pub(crate) current_this: Option<u32>,
-    /// `LocalId.0` → alloca pointer.
-    pub(crate) locals: HashMap<u32, PointerValue<'ctx>>,
-    /// `LocalId.0` → direct SSA value, for locals that are bound
-    /// once and never written through (today: for-of induction
-    /// variables, which sema's Phase 2.4 fix marks `Const`). Skipping
-    /// the alloca + per-block load triple is what mem2reg does at
-    /// -O1+; the map gives -O0 the same shape.
-    pub(crate) direct_locals: HashMap<u32, inkwell::values::BasicValueEnum<'ctx>>,
-    /// `ParamId.0` → alloca pointer. Populated only for params
-    /// that are mutated or have their address taken; read-only
-    /// params live in `direct_params` instead.
-    pub(crate) params: HashMap<u32, PointerValue<'ctx>>,
-    /// `ParamId.0` → incoming SSA value, for parameters that
-    /// `param_analysis::mutated_param_ids` proved are read-only.
-    /// Skipping the entry-block alloca + load round-trip removes
-    /// 4 IR instructions per use at -O0; mem2reg produces the same
-    /// shape at -O1+ but doesn't run at -O0.
-    pub(crate) direct_params: HashMap<u32, inkwell::values::BasicValueEnum<'ctx>>,
+    /// `LocalId.0` → its storage slot.
+    ///
+    /// A single map per category (idem `params`) so the
+    /// `Direct` (immutable SSA) vs `Alloca` (mutable / address-taken)
+    /// distinction lives in the type system rather than across two
+    /// parallel HashMaps that readers had to cascade through.
+    /// Audit C-02 / I-03 / B-06.
+    pub(crate) locals: HashMap<u32, slot::LocalSlot<'ctx>>,
+    /// `ParamId.0` → its storage slot. See [`slot::ParamSlot`] for
+    /// the `Direct` vs `Alloca` rules; `param_analysis::mutated_param_ids`
+    /// is the source of truth for which kind a given param gets.
+    pub(crate) params: HashMap<u32, slot::ParamSlot<'ctx>>,
     /// Stack of loop contexts for `break` / `continue` resolution.
     pub(crate) loop_stack: Vec<LoopContext<'ctx>>,
     /// LIFO stack of statements registered by `defer stmt;`. Each

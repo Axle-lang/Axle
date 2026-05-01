@@ -270,7 +270,9 @@ pub(super) fn for_of_range<'ctx, 'hir>(
     cg.builder.position_at_end(header_bb);
     let phi = cg.builder.build_phi(ll_elem, labels::LL_LOOP_IND_LOAD)?;
     let i_value: BasicValueEnum<'ctx> = phi.as_basic_value();
-    cg.state.direct_locals.insert(local_id.0, i_value);
+    cg.state
+        .locals
+        .insert(local_id.0, super::slot::LocalSlot::Direct(i_value));
     emit_range_compare(
         cg,
         i_value,
@@ -290,7 +292,7 @@ pub(super) fn for_of_range<'ctx, 'hir>(
     phi.add_incoming(&[(&lo_val, preheader_bb), (&next_value, update_bb)]);
 
     // The induction variable is out of scope past the loop exit.
-    cg.state.direct_locals.remove(&local_id.0);
+    cg.state.locals.remove(&local_id.0);
     cg.builder.position_at_end(exit_bb);
     Ok(())
 }

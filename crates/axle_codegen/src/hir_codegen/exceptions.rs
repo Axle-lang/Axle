@@ -313,7 +313,9 @@ fn emit_catch_handlers<'ctx, 'hir>(
             .builder
             .build_load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
         cg.builder.build_store(var_alloca, bound)?;
-        cg.state.locals.insert(catch.variable.0, var_alloca);
+        cg.state
+            .locals
+            .insert(catch.variable.0, super::slot::LocalSlot::Alloca(var_alloca));
         super::stmt::lower_block(cg, &catch.body)?;
         if !cg.current_block_is_terminated() {
             cg.builder.build_unconditional_branch(layout.exit_bb)?;

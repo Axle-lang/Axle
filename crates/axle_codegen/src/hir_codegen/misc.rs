@@ -92,16 +92,13 @@ pub(super) fn super_call<'ctx, 'hir>(
         .state
         .current_this
         .ok_or_else(|| internal_err(msg::SELF_PARAM_MISSING))?;
-    let self_ptr = cg
+    let self_slot = cg
         .state
         .params
         .get(&self_param_id)
-        .copied()
         .ok_or_else(|| internal_err(msg::super_self_not_bound(self_param_id)))?;
     let ptr_ty = cg.opaque_ptr_type();
-    let self_val = cg
-        .builder
-        .build_load(ptr_ty, self_ptr, labels::LL_SUPER_SELF)?;
+    let self_val = self_slot.read(&cg.builder, ptr_ty.into(), labels::LL_SUPER_SELF)?;
 
     // Lower the caller-supplied args and prepend `self`.
     let lowered = cg.lower_args_prepended(self_val, args)?;

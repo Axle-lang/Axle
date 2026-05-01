@@ -115,23 +115,33 @@ fn receiver_base_ptr<'ctx, 'hir>(
         // alloca, not the buffer. GEPing into the alloca directly would
         // index into the stack-resident pointer slot. Load the pointer
         // first so the subsequent GEP walks the heap buffer instead.
+        // A `LocalSlot::Direct` of pointer type already IS the buffer
+        // pointer — no load to elide.
         HirExprKind::Local(id) => {
-            let slot = cg
+            let slot = *cg
                 .state
                 .locals
                 .get(&id.0)
-                .copied()
                 .ok_or_else(|| internal_err(msg::local_not_bound("index receiver", id.0)))?;
-            cached_heap_pointer_payload(cg, &receiver.ty, slot, HeapPtrSlot::Local(id.0))
+            match slot {
+                super::slot::LocalSlot::Alloca(alloca) => {
+                    cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Local(id.0))
+                }
+                super::slot::LocalSlot::Direct(v) => Ok(v.into_pointer_value()),
+            }
         }
         HirExprKind::Param(id) => {
-            let slot = cg
+            let slot = *cg
                 .state
                 .params
                 .get(&id.0)
-                .copied()
                 .ok_or_else(|| internal_err(msg::param_not_bound("index receiver", id.0)))?;
-            cached_heap_pointer_payload(cg, &receiver.ty, slot, HeapPtrSlot::Param(id.0))
+            match slot {
+                super::slot::ParamSlot::Alloca(alloca) => {
+                    cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Param(id.0))
+                }
+                super::slot::ParamSlot::Direct(v) => Ok(v.into_pointer_value()),
+            }
         }
         _ => {
             let recv_val = cg.lower_expr(receiver)?;

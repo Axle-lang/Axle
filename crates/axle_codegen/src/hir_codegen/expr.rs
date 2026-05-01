@@ -187,26 +187,30 @@ fn load_local<'ctx, 'hir>(
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    // Locals bound once via SSA (today: for-of induction variables)
-    // never spill to an alloca — return the direct value.
-    if let Some(value) = cg.state.direct_locals.get(&id).copied() {
-        return Ok(value);
-    }
-    if let Some(cached) = cg.cached_local_load(id) {
-        return Ok(cached);
-    }
-    let ptr = cg
+    // Look up the slot first so the `Direct` short-circuit doesn't
+    // spend a hash lookup against the per-block load cache for a
+    // binding that was never alloca'd. The cache only caches
+    // alloca-backed loads — Direct slots return their SSA value
+    // verbatim with no IR emitted.
+    let slot = *cg
         .state
         .locals
         .get(&id)
-        .copied()
         .ok_or_else(|| internal_err(msg::local_not_bound("load", id)))?;
-    let llvm_ty = cg.type_mapper.map(ty)?;
-    let value = cg
-        .builder
-        .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?;
-    cg.record_local_load(id, value);
-    Ok(value)
+    match slot {
+        super::slot::LocalSlot::Direct(v) => Ok(v),
+        super::slot::LocalSlot::Alloca(ptr) => {
+            if let Some(cached) = cg.cached_local_load(id) {
+                return Ok(cached);
+            }
+            let llvm_ty = cg.type_mapper.map(ty)?;
+            let value = cg
+                .builder
+                .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?;
+            cg.record_local_load(id, value);
+            Ok(value)
+        }
+    }
 }
 
 fn load_param<'ctx, 'hir>(
@@ -214,21 +218,11 @@ fn load_param<'ctx, 'hir>(
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    // Read-only params are kept as direct SSA values by
-    // `bind_parameters` (no alloca / store / load) — return them
-    // verbatim. Mutated / address-taken params still live behind
-    // the entry-block alloca and need a `load`.
-    if let Some(value) = cg.state.direct_params.get(&id).copied() {
-        return Ok(value);
-    }
-    let ptr = cg
+    let slot = cg
         .state
         .params
         .get(&id)
-        .copied()
         .ok_or_else(|| internal_err(msg::param_not_bound("load", id)))?;
     let llvm_ty = cg.type_mapper.map(ty)?;
-    Ok(cg
-        .builder
-        .build_load(llvm_ty, ptr, &labels::ll_load_param(id))?)
+    slot.read(&cg.builder, llvm_ty, &labels::ll_load_param(id))
 }

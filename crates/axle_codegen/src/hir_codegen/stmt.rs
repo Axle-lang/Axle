@@ -232,7 +232,9 @@ fn lower_variable_decl<'ctx, 'hir>(
         let v = super::numeric::coerce_numeric(cg, v, ty)?;
         cg.builder.build_store(alloca, v)?;
     }
-    cg.state.locals.insert(local_id, alloca);
+    cg.state
+        .locals
+        .insert(local_id, super::slot::LocalSlot::Alloca(alloca));
     Ok(())
 }
 

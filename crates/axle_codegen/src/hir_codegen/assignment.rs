@@ -13,6 +13,12 @@ use axle_hir::{ArithOp, HirExpr, HirLValue, HirType, IncDecOp};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 /// Resolve a `HirLValue` to its backing LLVM pointer.
+///
+/// `Local` / `Param` go through `LocalSlot::as_alloca` /
+/// `ParamSlot::as_alloca`, which fail loudly if the slot is
+/// `Direct` — sema's `param_analysis` and `for_of_range` should
+/// route mutable / address-taken bindings through `Alloca` so a
+/// write site here is unreachable on `Direct`.
 pub(super) fn lvalue_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     lv: &HirLValue,
@@ -22,14 +28,14 @@ pub(super) fn lvalue_ptr<'ctx, 'hir>(
             .state
             .locals
             .get(&id.0)
-            .copied()
-            .ok_or_else(|| internal_err(msg::local_not_bound("lvalue", id.0))),
+            .ok_or_else(|| internal_err(msg::local_not_bound("lvalue", id.0)))?
+            .as_alloca(),
         HirLValue::Param(id) => cg
             .state
             .params
             .get(&id.0)
-            .copied()
-            .ok_or_else(|| internal_err(msg::param_not_bound("lvalue", id.0))),
+            .ok_or_else(|| internal_err(msg::param_not_bound("lvalue", id.0)))?
+            .as_alloca(),
         HirLValue::Deref(expr) => {
             let v = cg.lower_expr(expr)?;
             Ok(v.into_pointer_value())
@@ -271,23 +277,26 @@ pub(super) fn addr_of<'ctx, 'hir>(
     // for the same local. Drop the whole cache rather than guess
     // who took which address.
     cg.clear_local_load_cache();
-    // Only locals / params have a stable address today.
+    // Only locals / params have a stable address today. `as_alloca`
+    // fails loudly on `Direct` slots — taking the address of a
+    // binding sema marked immutable is a bug that should surface
+    // here rather than silently materialise an alloca.
     use axle_hir::HirExprKind;
     match &operand.kind {
         HirExprKind::Local(id) => cg
             .state
             .locals
             .get(&id.0)
-            .copied()
-            .map(|p| p.into())
-            .ok_or_else(|| internal_err(msg::local_not_bound("addr_of", id.0))),
+            .ok_or_else(|| internal_err(msg::local_not_bound("addr_of", id.0)))?
+            .as_alloca()
+            .map(|p| p.into()),
         HirExprKind::Param(id) => cg
             .state
             .params
             .get(&id.0)
-            .copied()
-            .map(|p| p.into())
-            .ok_or_else(|| internal_err(msg::param_not_bound("addr_of", id.0))),
+            .ok_or_else(|| internal_err(msg::param_not_bound("addr_of", id.0)))?
+            .as_alloca()
+            .map(|p| p.into()),
         _ => {
             // Fallback: evaluate the expression into a fresh alloca
             // and return its address. Not ideal semantically (no

@@ -290,23 +290,17 @@ pub(super) fn this_expr<'ctx, 'hir>(
     let self_id = cg.state.current_this.ok_or_else(|| {
         internal_err("`this` used outside a method (no self parameter in current function)")
     })?;
-    // `self` is read-only in const methods (lives in
-    // `direct_params`) but mutated in ctors (lives in `params`).
-    // Both shapes resolve to the same `BasicValueEnum`: a direct
-    // load when alloca'd, or the incoming SSA value verbatim.
-    if let Some(value) = cg.state.direct_params.get(&self_id).copied() {
-        return Ok(value);
-    }
-    let ptr = cg
+    // `self` is read-only in const methods (`ParamSlot::Direct`)
+    // and mutated in ctors (`ParamSlot::Alloca`). Both shapes
+    // resolve to the same `BasicValueEnum` — a direct value or a
+    // load from the alloca — through the slot's `read` helper.
+    let slot = cg
         .state
         .params
         .get(&self_id)
-        .copied()
         .ok_or_else(|| internal_err(msg::this_param_not_in_map(self_id)))?;
     let ty = cg.type_mapper.map(result_ty)?;
-    cg.builder
-        .build_load(ty, ptr, labels::LL_THIS_LOAD)
-        .map_err(Into::into)
+    slot.read(&cg.builder, ty, labels::LL_THIS_LOAD)
 }
 
 /// `ScopedPath { namespace, name }` — enum variant access.

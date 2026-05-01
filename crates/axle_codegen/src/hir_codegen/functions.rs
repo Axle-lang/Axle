@@ -155,15 +155,16 @@ fn bind_parameters<'ctx, 'hir>(
         let incoming = llvm_fn
             .get_nth_param(i as u32)
             .ok_or_else(|| internal_err(crate::error::msg::param_index_missing(i)))?;
-        if mutated.contains(&p.id.0) {
+        let slot = if mutated.contains(&p.id.0) {
             // Audit L.3 (P-CG-06) + D-05: alloca lives in the entry
             // BB so mem2reg can sink it at -O1+.
             let llvm_ty = cg.type_mapper.map(&p.ty)?;
             let alloca = cg.entry_alloca_init(llvm_ty, incoming, &p.name)?;
-            cg.state.params.insert(p.id.0, alloca);
+            super::slot::ParamSlot::Alloca(alloca)
         } else {
-            cg.state.direct_params.insert(p.id.0, incoming);
-        }
+            super::slot::ParamSlot::Direct(incoming)
+        };
+        cg.state.params.insert(p.id.0, slot);
     }
     Ok(())
 }

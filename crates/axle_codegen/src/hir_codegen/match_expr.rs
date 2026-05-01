@@ -47,9 +47,11 @@ pub(super) fn match_expr<'ctx, 'hir>(
         // scrutinee in that local's slot before the arm body runs,
         // or `y => y * 2` reads from an unbound id.
         if let HirPattern::Binding(local_id) = &arm.pattern {
-            let slot =
+            let alloca =
                 cg.entry_alloca_init(scrutinee_ll_ty, scrutinee_val, labels::LL_MATCH_BIND)?;
-            cg.state.locals.insert(local_id.0, slot);
+            cg.state
+                .locals
+                .insert(local_id.0, super::slot::LocalSlot::Alloca(alloca));
         }
         let body_val = cg.lower_expr(&arm.body)?;
         cg.builder.build_store(merge_alloca, body_val)?;
