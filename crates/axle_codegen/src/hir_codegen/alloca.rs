@@ -76,9 +76,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         Ok(())
     }
 
-    /// Return the zero / null constant for `ty`. Covers the six
-    /// `BasicTypeEnum` arms; useful for default-initialisation
-    /// paths that need a type-correct sentinel.
+    /// Return the zero / null constant for `ty`. Covers every
+    /// `BasicTypeEnum` arm; useful for default-initialisation paths
+    /// that need a type-correct sentinel.
     pub(crate) fn zero_of(&self, ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
         match ty {
             BasicTypeEnum::IntType(it) => it.const_zero().into(),
@@ -87,6 +87,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             BasicTypeEnum::ArrayType(at) => at.const_zero().into(),
             BasicTypeEnum::StructType(st) => st.const_zero().into(),
             BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
+            BasicTypeEnum::ScalableVectorType(vt) => vt.const_zero().into(),
         }
     }
 

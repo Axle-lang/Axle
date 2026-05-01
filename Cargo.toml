@@ -40,7 +40,7 @@ axle_stdlib        = { path = "crates/axle_stdlib",        version = "0.1.0" }
 axle_stdlib_macros = { path = "crates/axle_stdlib_macros", version = "0.1.0" }
 
 # ── Core compiler dependencies ──────────────────────────────────────
-inkwell = { version = "0.5", features = ["llvm18-0"] }
+inkwell = { version = "0.6", features = ["llvm18-1"] }
 logos = "0.14"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
