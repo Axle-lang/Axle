@@ -4,8 +4,8 @@
 use super::promote_stack_allocations;
 use axle_diagnostics::Span;
 use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
-    HirStmt, HirStmtKind, HirType, TypeId,
+    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
+    HirStmtKind, HirType, TypeId,
 };
 
 fn sp() -> Span {

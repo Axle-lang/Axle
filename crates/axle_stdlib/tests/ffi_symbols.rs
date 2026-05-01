@@ -105,7 +105,15 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
     // Runtime helpers declared as externs by the HIR codegen so stdlib
     // bodies can call them. `malloc` comes from build_malloc (heap alloc);
     // the others are libc + axle runtime.
-    const RUNTIME_EXTERNS: &[&str] = &["printf", "free", "malloc", "__axle_throw"];
+    const RUNTIME_EXTERNS: &[&str] = &[
+        "printf",
+        "free",
+        "malloc",
+        "__axle_throw",
+        // Polling-model exception primitives — declared as externs by
+        // the HIR codegen so the throw lowering can call them.
+        "axle_unhandled_exception",
+    ];
     let bad: Vec<&String> = fns
         .iter()
         .filter(|n| !n.starts_with("__axle_stdlib_") && !RUNTIME_EXTERNS.contains(&n.as_str()))

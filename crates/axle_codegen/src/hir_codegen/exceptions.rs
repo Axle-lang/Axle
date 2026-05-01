@@ -1,16 +1,27 @@
 //! Exception-related statement lowering — `throw` and `try/catch`.
 //!
-//! Audit W5.1 ships a compile-time matching MVP. **Direct** throws
-//! inside a `try { … }` body are caught by class-id comparison —
-//! no LLVM `invoke` / `landingpad`, no RTTI, no stack unwinding.
-//! Throws that escape via a function call still abort through
-//! `__axle_throw`. The full LLVM-EH path is the audit's Wave 5
-//! follow-up tracked in `roadmap/remaining.md`.
+//! **Direct** throws inside a `try { … }` body are caught by
+//! compile-time class-id comparison — no LLVM `invoke` /
+//! `landingpad`, no RTTI, no stack unwinding. Throws that escape
+//! via a function call are stashed in a thread-local by
+//! `__axle_throw(ptr, class_id)` (which now returns normally) and
+//! will be picked up by codegen-emitted `axle_has_exception()`
+//! polling once that lowering lands. Until then, the function-call
+//! escape path chains into `axle_unhandled_exception()` (`-> !`)
+//! so the user-visible behaviour (uncaught throw → exit 1) is
+//! preserved.
+//!
+//! LLVM-native EH (`invoke` / `landingpad`) is blocked by inkwell's
+//! lack of MSVC SEH funclet primitives (`build_catch_pad` /
+//! `build_catch_switch`) — the polling model is the cross-platform
+//! workaround tracked in `.claude/roadmap/remaining.md`
+//! "Priority 1 — Real TryCatch".
 //!
 //! Lowering shape:
 //!
-//! - **throw** outside a try-scope → `__axle_throw(ptr)` +
-//!   `unreachable` (legacy abort).
+//! - **throw** outside a try-scope → `__axle_throw(ptr, class_id)`
+//!   + `axle_unhandled_exception()` + `unreachable`. Same observable
+//!   behaviour as before.
 //! - **throw** inside a try-scope → store the exception pointer +
 //!   its static class id into the scope's allocas, branch to the
 //!   scope's dispatch BB. Compile-time only — the throw site
@@ -83,7 +94,7 @@ pub(super) fn throw_stmt<'ctx, 'hir>(
     // though the source-level expectation matches a `return`.
     cg.flush_pending_defers()?;
     super::functions::emit_arena_reset_if_used(cg)?;
-    emit_runtime_throw(cg, ptr)
+    emit_runtime_throw(cg, ptr, class_id)
 }
 
 /// Try-scope path: persist the value + class id into the scope's
@@ -108,15 +119,30 @@ fn route_throw_to_try_scope<'ctx, 'hir>(
     Ok(())
 }
 
-/// Abort path: call `__axle_throw(ptr)` and terminate the block
-/// with `unreachable`. The runtime never returns, so any cleanup
-/// the caller wanted to run must have been emitted before this.
+/// Abort path: stash the exception via `__axle_throw(ptr, class_id)`
+/// (non-terminal — returns normally), then call
+/// `axle_unhandled_exception()` which is `-> !`. Final
+/// `unreachable` terminates the basic block. Any cleanup the caller
+/// wanted to run must have been emitted before this.
+///
+/// `class_id` is `None` for non-class throws (sentinel `u32::MAX`)
+/// and `Some(id)` for `throw new MyClass(...)` so a future polling
+/// dispatcher can match without re-deriving the type.
 fn emit_runtime_throw<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: PointerValue<'ctx>,
+    class_id: Option<u32>,
 ) -> Result<(), CodegenError> {
+    let i32_ty = cg.context.i32_type();
+    let class_const = i32_ty.const_int(class_id.unwrap_or(u32::MAX) as u64, false);
     RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
         .arg_ptr(ptr)
+        .arg(
+            inkwell::values::BasicMetadataValueEnum::IntValue(class_const),
+            inkwell::types::BasicMetadataTypeEnum::IntType(i32_ty),
+        )
+        .build(labels::LL_THROW_CALL)?;
+    RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION, RuntimeReturn::Void)
         .build(labels::LL_THROW_CALL)?;
     cg.mcg.builder.build_unreachable()?;
     Ok(())
@@ -359,11 +385,23 @@ fn rethrow_exception<'ctx, 'hir>(
             .build_unconditional_branch(outer.dispatch_bb)?;
         return Ok(());
     }
-    // Runtime abort path — flush before the runtime never returns.
+    // Runtime abort path — flush before terminating. `__axle_throw`
+    // is non-terminal in the polling model: it stashes the
+    // exception and returns. Chain into `axle_unhandled_exception`
+    // (which is `-> !`) to keep the user-visible behaviour
+    // (uncaught throw → exit 1) until the polling propagation
+    // lands.
     cg.flush_pending_defers()?;
     super::functions::emit_arena_reset_if_used(cg)?;
+    let i32_ty = cg.context.i32_type();
     RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
         .arg_ptr(value)
+        .arg(
+            inkwell::values::BasicMetadataValueEnum::IntValue(class_id),
+            inkwell::types::BasicMetadataTypeEnum::IntType(i32_ty),
+        )
+        .build(labels::LL_THROW_CALL)?;
+    RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION, RuntimeReturn::Void)
         .build(labels::LL_THROW_CALL)?;
     cg.mcg.builder.build_unreachable()?;
     Ok(())

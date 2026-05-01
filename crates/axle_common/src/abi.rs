@@ -273,6 +273,12 @@ pub mod fn_name {
     /// Distinct from the user-level `THROW = "throw"` and from
     /// the Rust internal `__axle_throw` in axle_runtime.
     pub const AXLE_THROW: &str = "axle_throw";
+    /// Polling-model exception runtime — fast `has` check + `take`
+    /// + non-clearing class id read + terminal unhandled abort.
+    pub const HAS_EXCEPTION: &str = "has_exception";
+    pub const TAKE_EXCEPTION: &str = "take_exception";
+    pub const CURRENT_EXCEPTION_CLASS_ID: &str = "current_exception_class_id";
+    pub const UNHANDLED_EXCEPTION: &str = "unhandled_exception";
 
     // String functions
     pub const STRING_CONCAT: &str = "axle_string_concat";
@@ -359,10 +365,19 @@ pub mod symbol {
     pub const MUTEX_LOCK: &str = "axle_mutex_lock";
     pub const MUTEX_UNLOCK: &str = "axle_mutex_unlock";
 
-    // Exception runtime. Real unwinding pending LLVM
-    // invoke/landingpad wiring.
+    // Exception runtime. Post-call polling model — `__axle_throw`
+    // stashes (ptr, class_id) into thread-locals and returns
+    // normally; codegen emits a `axle_has_exception` check after
+    // every call inside a may-throw function. `axle_take_exception`
+    // /`axle_current_exception_class_id` feed the dispatch chain;
+    // `axle_unhandled_exception` is the terminal abort path called
+    // by the codegen epilogue when an exception escapes `main`.
     pub const CURRENT_EXCEPTION: &str = "axle_current_exception";
     pub const CLEAR_EXCEPTION: &str = "axle_clear_exception";
+    pub const HAS_EXCEPTION: &str = "axle_has_exception";
+    pub const TAKE_EXCEPTION: &str = "axle_take_exception";
+    pub const CURRENT_EXCEPTION_CLASS_ID: &str = "axle_current_exception_class_id";
+    pub const UNHANDLED_EXCEPTION: &str = "axle_unhandled_exception";
 
     // Thread-based spawn/await ABI. Uniform `i64` handle +
     // `i64`-widened return so every target fits the same
@@ -412,6 +427,7 @@ pub enum ReturnTy {
     Ptr,
     I32,
     I64,
+    Bool,         // i1 — used by polling primitives like axle_has_exception
     StringStruct, // { ptr<i8>, i64 } — used by string conversion functions
 }
 
@@ -525,11 +541,47 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Ptr,
     },
-    // --- Exception Handling (1) ---
+    // --- Exception Handling (5) ---
+    // `__axle_throw(ptr, class_id) -> void` — non-terminal: stashes
+    // (ptr, class_id) into thread-locals; the codegen epilogue
+    // routes propagation via the polling primitives below.
     RuntimeFnDef {
         axle_name: fn_name::THROW,
         llvm_symbol: symbol::THROW,
-        params: &[ParamTy::Ptr],
+        params: &[ParamTy::Ptr, ParamTy::I32],
+        ret: ReturnTy::Void,
+    },
+    // `axle_has_exception() -> bool` — fast post-call check.
+    RuntimeFnDef {
+        axle_name: fn_name::HAS_EXCEPTION,
+        llvm_symbol: symbol::HAS_EXCEPTION,
+        params: &[],
+        ret: ReturnTy::Bool,
+    },
+    // `axle_take_exception() -> ptr` — load + clear. Used by catch
+    // dispatchers committing to handle the exception.
+    RuntimeFnDef {
+        axle_name: fn_name::TAKE_EXCEPTION,
+        llvm_symbol: symbol::TAKE_EXCEPTION,
+        params: &[],
+        ret: ReturnTy::Ptr,
+    },
+    // `axle_current_exception_class_id() -> i32` — non-clearing
+    // read used by the dispatch chain before binding.
+    RuntimeFnDef {
+        axle_name: fn_name::CURRENT_EXCEPTION_CLASS_ID,
+        llvm_symbol: symbol::CURRENT_EXCEPTION_CLASS_ID,
+        params: &[],
+        ret: ReturnTy::I32,
+    },
+    // `axle_unhandled_exception() -> !` — terminal abort emitted
+    // by the codegen epilogue of `main` when the slot is set on
+    // exit. Replaces the old `process::exit` that lived inside
+    // `__axle_throw`.
+    RuntimeFnDef {
+        axle_name: fn_name::UNHANDLED_EXCEPTION,
+        llvm_symbol: symbol::UNHANDLED_EXCEPTION,
+        params: &[],
         ret: ReturnTy::Void,
     },
     // --- String Conversions (5) ---
@@ -677,8 +729,10 @@ mod tests {
 
     #[test]
     fn test_runtime_functions_count() {
-        // 24 original + 2 shared alloc/free = 26 total.
-        assert_eq!(RUNTIME_FUNCTIONS.len(), 26);
+        // 24 original + 2 shared alloc/free + 4 polling-model
+        // exception primitives (axle_has_exception, _take_exception,
+        // _current_exception_class_id, _unhandled_exception) = 30.
+        assert_eq!(RUNTIME_FUNCTIONS.len(), 30);
     }
 
     #[test]
