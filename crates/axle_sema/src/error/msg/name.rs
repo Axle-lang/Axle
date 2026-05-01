@@ -1,0 +1,52 @@
+//! Name-resolution & declaration diagnostics — undefined / duplicate
+//! / shadowing / reserved-prefix / immutability.
+
+use crate::error::diag::def_error;
+use crate::error::{ErrorCode, SemanticError};
+use axle_ast::Span;
+
+impl SemanticError {
+    def_error!(undefined_variable(name: &str) = E0002, "Undefined variable: {name}");
+    def_error!(duplicate_declaration(name: &str) = E0003, "Duplicate declaration: {name}");
+    def_error!(
+        duplicate_variable_in_scope(name: &str) = E0003,
+        "Duplicate variable '{name}' in the same scope"
+    );
+    def_error!(duplicate_parameter(name: &str) = E0003, "Duplicate parameter name '{name}'");
+    def_error!(
+        immutable_assignment(name: &str) = E0004,
+        "Cannot assign to immutable variable '{name}'"
+    );
+
+    /// E0003 — a top-level user `fn` tried to shadow a prelude name.
+    pub fn prelude_name_reserved(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0003,
+            format!(
+                "`{name}` is a reserved prelude function name and \
+                 cannot be redeclared at the top level. \
+                 Define a method on a class instead if you need a custom `{name}`."
+            ),
+            span,
+        )
+    }
+
+    /// E0002 — a user identifier starts with the compiler-reserved
+    /// `__` prefix. Allowed inside stdlib sources only.
+    pub fn reserved_internal_identifier(name: &str, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0002,
+            format!(
+                "Identifier `{name}` is reserved for the compiler and \
+                 standard library — names starting with `__` cannot \
+                 be used in user code."
+            ),
+            span,
+        )
+    }
+
+    /// LHS of `=` isn't one of the five allowed lvalue shapes.
+    pub fn invalid_assignment_target(span: Span) -> Self {
+        Self::new(ErrorCode::E0001, "invalid assignment target", span)
+    }
+}

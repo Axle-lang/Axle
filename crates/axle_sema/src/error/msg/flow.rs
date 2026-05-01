@@ -1,0 +1,78 @@
+//! Control-flow diagnostics — break/continue placement, return
+//! coverage, condition typing, reachability, throw site validation,
+//! `for…of` iterable shape.
+
+use crate::error::diag::def_error;
+use crate::error::{ErrorCode, SemanticError};
+use axle_ast::Span;
+use std::fmt;
+
+impl SemanticError {
+    /// `break` outside any loop frame.
+    pub fn break_outside_loop(span: Span) -> Self {
+        Self::new(ErrorCode::E0008, "break outside loop", span)
+    }
+
+    /// `continue` outside any loop frame.
+    pub fn continue_outside_loop(span: Span) -> Self {
+        Self::new(ErrorCode::E0013, "continue outside loop", span)
+    }
+
+    /// Bare `return;` in a function whose declared return type is
+    /// non-Unit.
+    pub fn missing_return_value(span: Span) -> Self {
+        Self::new(ErrorCode::E0009, "Missing return value", span)
+    }
+
+    /// Bare `return;` whose enclosing function declares a non-Unit
+    /// return type but the caller passed `expected/found` for a
+    /// richer message.
+    pub fn return_type_mismatch(
+        expected: impl fmt::Display,
+        found: impl fmt::Display,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0009,
+            format!("Return type mismatch: expected {expected}, found {found}"),
+            span,
+        )
+    }
+
+    def_error!(
+        missing_return(fn_name: &str, return_ty: &str) = E0001,
+        "Function '{fn_name}' with return type '{return_ty}' is missing a return statement"
+    );
+
+    def_error!(
+        non_bool_condition(context: &str, found: &str) = E0001,
+        "{context} condition must be boolean, got {found}"
+    );
+
+    /// Statement appears after an unconditional terminator on the
+    /// same path — it can never execute.
+    pub fn unreachable_code(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0021,
+            "Unreachable code: this statement comes after a `return`, \
+             `throw`, `break`, or `continue` on the same path",
+            span,
+            "Remove the dead statements, or move the terminator below them.",
+        )
+    }
+
+    def_error!(
+        throw_not_throwable(found: &str) = E0001,
+        "`throw` expects a throwable object (heap reference), got {found}",
+        hint = "Use `throw new SomeException(...)` — exceptions must be \
+                heap-allocated class instances."
+    );
+
+    def_error!(
+        for_of_non_range_iterable(found: &str) = E0001,
+        "`for … of <expr>` requires a `Range<T>` iterable, got `{found}`",
+        hint = "Iterator-protocol lowering over arbitrary iterables \
+                (collections, strings, …) is pending. For now, use a \
+                range: `for (x of 0..items.len()) {{ … }}`."
+    );
+}

@@ -1,0 +1,97 @@
+//! `SemanticError` — the diagnostic value passed up through
+//! `Result<_, Vec<SemanticError>>`.
+//!
+//! The `def_error!` macro declared here is the canonical way to add
+//! a new factory: it generates the constructor body and keeps the
+//! message format string colocated with the function signature.
+//! Bespoke factories (multi-line text, runtime-computed type names,
+//! etc.) stay hand-written in their themed `msg/*.rs` module.
+
+use super::code::ErrorCode;
+use axle_ast::Span;
+use std::fmt;
+
+/// Semantic error with optional hint.
+#[derive(Debug, Clone)]
+pub struct SemanticError {
+    pub code: ErrorCode,
+    pub message: String,
+    pub span: Span,
+    pub hint: Option<String>,
+}
+
+impl SemanticError {
+    /// Build an error with code, message, and source location.
+    pub fn new(code: ErrorCode, message: impl Into<String>, span: Span) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            span,
+            hint: None,
+        }
+    }
+
+    /// Build an error with an additional `help: …` hint shown after
+    /// the main message.
+    pub fn with_hint(
+        code: ErrorCode,
+        message: impl Into<String>,
+        span: Span,
+        hint: impl Into<String>,
+    ) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            span,
+            hint: Some(hint.into()),
+        }
+    }
+}
+
+impl fmt::Display for SemanticError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "error[{}]: {}", self.code, self.message)?;
+        if let Some(hint) = &self.hint {
+            write!(f, "\nhelp: {}", hint)?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for SemanticError {}
+
+/// Generate a `SemanticError::*` factory.
+///
+/// Two shapes:
+///
+/// ```ignore
+/// def_error!(name(arg: ty, …) = E0001, "format {arg}");
+/// def_error!(name(arg: ty, …) = E0001, "msg", hint = "hint");
+/// ```
+///
+/// In both shapes the format string captures the function arguments
+/// directly (Rust 2021 implicit format-arg capture); `span: Span`
+/// is appended automatically as the trailing positional parameter.
+macro_rules! def_error {
+    ($name:ident($($arg:ident : $ty:ty),* $(,)?) = $code:ident, $fmt:literal $(,)?) => {
+        pub fn $name($($arg: $ty,)* span: ::axle_ast::Span) -> Self {
+            Self::new($crate::error::ErrorCode::$code, format!($fmt), span)
+        }
+    };
+    (
+        $name:ident($($arg:ident : $ty:ty),* $(,)?) = $code:ident,
+        $fmt:literal,
+        hint = $hint:literal $(,)?
+    ) => {
+        pub fn $name($($arg: $ty,)* span: ::axle_ast::Span) -> Self {
+            Self::with_hint(
+                $crate::error::ErrorCode::$code,
+                format!($fmt),
+                span,
+                format!($hint),
+            )
+        }
+    };
+}
+
+pub(crate) use def_error;

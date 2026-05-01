@@ -1,0 +1,64 @@
+//! Member-access / call-site diagnostics — method / field lookup,
+//! visibility, namespace resolution, callability, `this` placement,
+//! `is` operator domain.
+
+use crate::error::diag::def_error;
+use crate::error::{ErrorCode, SemanticError};
+use axle_ast::{Span, Visibility};
+
+impl SemanticError {
+    def_error!(
+        method_not_found(type_name: &str, method: &str) = E0015,
+        "Method `{method}` not found on type `{type_name}`"
+    );
+
+    def_error!(
+        field_not_found(type_name: &str, field: &str) = E0016,
+        "Field `{field}` not found on type `{type_name}`"
+    );
+
+    def_error!(
+        undefined_namespace(ns: &str) = E0017,
+        "Undefined namespace or type: `{ns}`"
+    );
+
+    /// E0004 — visibility violation on a field access. The owning
+    /// class declares the field as `private` / `protected` and the
+    /// access site lies outside the class's compilation unit.
+    pub fn field_not_visible(field: &str, visibility: Visibility, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0004,
+            format!(
+                "Cannot access field `{}` — it is `{:?}` and \
+                 its owning class was not declared in this module.",
+                field, visibility
+            ),
+            span,
+        )
+    }
+
+    /// Callee expression is not callable (not a function, method,
+    /// or builtin).
+    pub fn callee_not_callable(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0018,
+            "expression is not callable — only functions, methods, and builtins can be called",
+            span,
+            "Did you mean to call a function? Make sure the callee is a function identifier.",
+        )
+    }
+
+    /// `this` outside a class method body.
+    pub fn this_outside_class(span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            "`this` used outside of a class method",
+            span,
+        )
+    }
+
+    def_error!(
+        is_op_non_user_type(found: &str) = E0001,
+        "`is` / `!is` can only test against a class or struct type, got {found}"
+    );
+}
