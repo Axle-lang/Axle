@@ -239,8 +239,62 @@ fn renumber_in_place(expr: &mut HirExpr, next_node_id: &mut u32) {
             renumber_in_place(&mut bb.lhs, next_node_id);
             renumber_in_place(&mut bb.rhs, next_node_id);
         }
-        // Leaves (literals, locals, params, this) — no children.
-        _ => {}
+        // Leaves in the trivial-leaf whitelist — no children to
+        // recurse into; the id reassignment above is enough.
+        HirExprKind::IntLiteral(_)
+        | HirExprKind::FloatLiteral(_)
+        | HirExprKind::BoolLiteral(_)
+        | HirExprKind::CharLiteral(_)
+        | HirExprKind::Local(_)
+        | HirExprKind::Param(_)
+        | HirExprKind::This => {}
+        // Variants outside the trivial-leaf whitelist — `is_trivial_leaf`
+        // rejects these upstream so `try_inline_call` never feeds them
+        // here. Listed explicitly (no `_ =>`) so adding a new
+        // `HirExprKind` variant forces a compile-time decision: if the
+        // new variant joins the trivial-leaf whitelist with children,
+        // it must move into one of the recursing arms above; otherwise
+        // it stays here. Without exhaustivity, a wildcard would
+        // silently skip recursion and reintroduce the duplicate-id bug
+        // PR2.2 fixed.
+        HirExprKind::StringLiteral(_)
+        | HirExprKind::NullLiteral
+        | HirExprKind::Global(_)
+        | HirExprKind::Field(_)
+        | HirExprKind::SafeField(_)
+        | HirExprKind::Index(_)
+        | HirExprKind::ScopedPath { .. }
+        | HirExprKind::LogicBinary(_)
+        | HirExprKind::RangeBinary(_)
+        | HirExprKind::StringConcat { .. }
+        | HirExprKind::Call(_)
+        | HirExprKind::StackAlloc(_)
+        | HirExprKind::ArenaAlloc(_)
+        | HirExprKind::HeapAlloc(_)
+        | HirExprKind::SharedAlloc(_)
+        | HirExprKind::MallocArray(_)
+        | HirExprKind::StructInit(_)
+        | HirExprKind::ArrayInit(_)
+        | HirExprKind::ArrayRepeat { .. }
+        | HirExprKind::TupleInit(_)
+        | HirExprKind::Block(_)
+        | HirExprKind::If(_)
+        | HirExprKind::Ternary(_)
+        | HirExprKind::Match(_)
+        | HirExprKind::Assign(_)
+        | HirExprKind::Compound(_)
+        | HirExprKind::IncDec(_)
+        | HirExprKind::Deref(_)
+        | HirExprKind::AddrOf(_)
+        | HirExprKind::RefcountInc(_)
+        | HirExprKind::RefcountDec(_)
+        | HirExprKind::Cast(_)
+        | HirExprKind::TypeCheck(_)
+        | HirExprKind::Spawn(_)
+        | HirExprKind::AsyncBlock(_)
+        | HirExprKind::Await(_)
+        | HirExprKind::Lambda(_)
+        | HirExprKind::Error => {}
     }
 }
 
