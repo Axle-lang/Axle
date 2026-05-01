@@ -34,6 +34,7 @@ pub mod mem;
 pub mod misc;
 pub mod numeric;
 pub mod ops;
+mod param_analysis;
 mod param_attrs;
 pub mod pending;
 pub mod runtime_call;
@@ -173,8 +174,16 @@ pub(crate) struct EmitState<'ctx> {
     pub(crate) current_this: Option<u32>,
     /// `LocalId.0` → alloca pointer.
     pub(crate) locals: HashMap<u32, PointerValue<'ctx>>,
-    /// `ParamId.0` → alloca pointer.
+    /// `ParamId.0` → alloca pointer. Populated only for params
+    /// that are mutated or have their address taken; read-only
+    /// params live in `direct_params` instead.
     pub(crate) params: HashMap<u32, PointerValue<'ctx>>,
+    /// `ParamId.0` → incoming SSA value, for parameters that
+    /// `param_analysis::mutated_param_ids` proved are read-only.
+    /// Skipping the entry-block alloca + load round-trip removes
+    /// 4 IR instructions per use at -O0; mem2reg produces the same
+    /// shape at -O1+ but doesn't run at -O0.
+    pub(crate) direct_params: HashMap<u32, inkwell::values::BasicValueEnum<'ctx>>,
     /// Stack of loop contexts for `break` / `continue` resolution.
     pub(crate) loop_stack: Vec<LoopContext<'ctx>>,
     /// LIFO stack of statements registered by `defer stmt;`. Each

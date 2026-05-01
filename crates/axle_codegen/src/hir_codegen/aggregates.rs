@@ -178,6 +178,13 @@ pub(super) fn this_expr<'ctx, 'hir>(
     let self_id = cg.state.current_this.ok_or_else(|| {
         internal_err("`this` used outside a method (no self parameter in current function)")
     })?;
+    // `self` is read-only in const methods (lives in
+    // `direct_params`) but mutated in ctors (lives in `params`).
+    // Both shapes resolve to the same `BasicValueEnum`: a direct
+    // load when alloca'd, or the incoming SSA value verbatim.
+    if let Some(value) = cg.state.direct_params.get(&self_id).copied() {
+        return Ok(value);
+    }
     let ptr = cg
         .state
         .params

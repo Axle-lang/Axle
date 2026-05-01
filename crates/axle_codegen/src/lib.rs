@@ -239,16 +239,15 @@ mod tests {
             .compile_hir_to_ir_str(&hir)
             .expect("O2 IR must emit");
 
-        // Sanity: the unoptimised path still contains the alloca/
-        // store/load triple (regression guard against accidental
-        // O2 leak into the O0 baseline).
+        // Read-only params skip the entry-block alloca at every
+        // opt level (codegen pre-mem2reg, see `param_analysis`).
+        // Both -O0 and -O2 produce the same alloca-free body for
+        // `echo(x)`. The test now locks that invariant.
         assert!(
-            unopt.contains("alloca") && unopt.contains("store"),
-            "O0 IR should still carry the per-arg alloca; got:\n{}",
+            !unopt.contains("alloca"),
+            "O0 IR should skip alloca for read-only params; got:\n{}",
             unopt
         );
-        // The mem2reg pass — first transform of `default<O2>` —
-        // must promote the alloca away.
         assert!(
             !opt.contains("alloca"),
             "O2 IR must not contain alloca for echo(x); got:\n{}",

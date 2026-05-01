@@ -204,6 +204,13 @@ fn load_param<'ctx, 'hir>(
     id: u32,
     ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // Read-only params are kept as direct SSA values by
+    // `bind_parameters` (no alloca / store / load) — return them
+    // verbatim. Mutated / address-taken params still live behind
+    // the entry-block alloca and need a `load`.
+    if let Some(value) = cg.state.direct_params.get(&id).copied() {
+        return Ok(value);
+    }
     let ptr = cg
         .state
         .params
