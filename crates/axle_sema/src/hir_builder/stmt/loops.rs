@@ -27,7 +27,17 @@ pub fn while_stmt(
     span: Span,
 ) -> HirStmt {
     let cond = expr::convert_expression(ctx, condition);
+    // Audit S-12 / D-05: propagate the loop guard into a fresh
+    // bounds frame so the body's index accesses can prove against
+    // the tightened range — `while x < 10 { arr[x+5] }` should
+    // surface E0293 when `arr.len() == 12`. Pre-fix only `if` and
+    // `for_of` pushed bounds frames; while / do-while / for-loop
+    // silently dropped the propagation, missing diagnostics that
+    // sema otherwise emits on the same shape inside an `if`.
+    ctx.bounds_scope.push();
+    super::super::bounds::propagate::propagate_from_condition(&cond, &mut ctx.bounds_scope);
     let body_hir = block::convert(ctx, body);
+    ctx.bounds_scope.pop();
     HirStmt::new(
         HirStmtKind::While(HirWhileStmt {
             condition: cond,
@@ -43,6 +53,13 @@ pub fn do_while(
     condition: &AstExpression,
     span: Span,
 ) -> HirStmt {
+    // do-while runs the body before evaluating the guard. The first
+    // iteration's body therefore can't rely on the guard, so we
+    // open a bounds frame around the body but DON'T propagate the
+    // condition into it — the bound only holds from the second
+    // iteration onwards, which the propagation engine doesn't model.
+    // Pushing an empty frame still gives nested constructs (an
+    // `if` inside the body) a fresh frame to push onto.
     let body_hir = block::convert(ctx, body);
     let cond = expr::convert_expression(ctx, condition);
     HirStmt::new(
@@ -65,10 +82,20 @@ pub fn for_loop(
     // The C-style `for` body shares scope with its init: open one
     // frame, lower init + body inside it, then close.
     ctx.scope.push();
+    ctx.bounds_scope.push();
     let init_hir = init.map(|s| Box::new(convert_statement(ctx, s)));
     let cond_hir = condition.map(|c| expr::convert_expression(ctx, c));
+    // Same as `while_stmt`: propagate the guard so the body's index
+    // accesses can prove against the tightened range. The init and
+    // update don't get the propagation (they run outside the
+    // guarded region by the time the body sees the bound), only the
+    // body does.
+    if let Some(c) = &cond_hir {
+        super::super::bounds::propagate::propagate_from_condition(c, &mut ctx.bounds_scope);
+    }
     let update_hir = update.map(|u| expr::convert_expression(ctx, u));
     let body_hir = lower_body_same_scope(ctx, body);
+    ctx.bounds_scope.pop();
     ctx.scope.pop();
     HirStmt::new(
         HirStmtKind::ForLoop(HirForLoopStmt {
