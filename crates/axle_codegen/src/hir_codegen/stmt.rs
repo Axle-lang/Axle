@@ -227,6 +227,29 @@ fn lower_variable_decl<'ctx, 'hir>(
         // an exact-width match.
         let v = super::numeric::coerce_numeric(cg, v, ty)?;
         cg.mcg.builder.build_store(alloca, v)?;
+        // Heap-typed locals (`HeapOwned<T>`, `HeapShared<T>`,
+        // `Borrow<T>`, `ArenaRef<T>`) cache the SSA pointer here so
+        // the first `arr[i]` access doesn't have to re-emit the
+        // `load ptr, ptr %arr` to recover the buffer. When the var
+        // decl is in the function entry block (the typical case for
+        // top-level `let`s), `record_heap_ptr` promotes the entry
+        // into the function-scoped cache so every subsequent
+        // access — across loop iterations and dominator-disjoint
+        // BBs — hits without reloading. The cache is dropped on
+        // re-assignment to the same local
+        // (`invalidate_heap_ptr`) and on alias-leaking calls
+        // (`clear_local_load_cache`).
+        if ty.is_pointer_like() {
+            if let inkwell::values::BasicValueEnum::PointerValue(p) = v {
+                // Decl dominates every later use (sema scoping); use
+                // the dominator-stable variant so the entry lands in
+                // the function-scoped cache and survives across BBs.
+                cg.record_heap_ptr_dominator_stable(
+                    super::ctx::HeapPtrSlot::Local(local_id),
+                    p,
+                );
+            }
+        }
     }
     cg.state
         .locals

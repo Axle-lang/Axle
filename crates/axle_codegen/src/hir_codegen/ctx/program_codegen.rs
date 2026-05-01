@@ -284,16 +284,25 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// (callee may write through aliased pointers) and on `&local`
     /// (defensively pessimistic). Heap-pointer entries follow the
     /// same fate: a callee that observed `&arr` could `realloc`
-    /// behind our back, so any cached buffer pointer is suspect.
+    /// behind our back, so any cached buffer pointer is suspect —
+    /// including the function-scoped cache, since the callee can
+    /// observe whichever alias was passed to it.
     pub(crate) fn clear_local_load_cache(&mut self) {
         self.state.local_load_cache.clear();
         self.state.heap_ptr_cache.clear();
+        self.state.heap_ptr_cache_fn.clear();
     }
 
-    /// Per-block cache lookup for the heap-buffer pointer behind
-    /// `slot`. Returns `None` when the cache is stale (block change)
-    /// or the slot wasn't previously recorded.
+    /// Cache lookup for the heap-buffer pointer behind `slot`.
+    ///
+    /// First consults the function-scoped cache: entries there were
+    /// established at entry-block defs and dominate every BB in the
+    /// function, so they're valid regardless of the current block.
+    /// Falls back to the per-block cache for non-entry defs.
     pub(crate) fn cached_heap_ptr(&mut self, slot: HeapPtrSlot) -> Option<PointerValue<'ctx>> {
+        if let Some(p) = self.state.heap_ptr_cache_fn.get(&slot).copied() {
+            return Some(p);
+        }
         if self.rotate_caches_for_current_block() {
             return None;
         }
@@ -301,11 +310,49 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// Record a freshly-emitted heap-pointer load so the next index
-    /// into the same `slot` in the same block reuses the SSA pointer
-    /// instead of re-loading from the alloca.
+    /// into the same `slot` reuses the SSA pointer instead of
+    /// re-loading from the alloca.
+    ///
+    /// When the builder's current insertion block is the function's
+    /// entry, the value is also promoted into the function-scoped
+    /// cache: entry dominates every other BB so the SSA value is
+    /// reusable everywhere downstream until the slot is written
+    /// (`invalidate_heap_ptr`) or a non-pure call clears all caches
+    /// (`clear_local_load_cache`). For non-entry defs the value
+    /// stays in the per-block cache only.
+    /// Per-block cache update only — used after a lazy
+    /// `load ptr, ptr %slot` that picked up the heap pointer at an
+    /// arbitrary access site. The def BB may be any control-flow
+    /// branch (if.then, loop body, etc.) that does not dominate
+    /// later uses, so the value is cached only for the current BB.
     pub(crate) fn record_heap_ptr(&mut self, slot: HeapPtrSlot, value: PointerValue<'ctx>) {
         self.rotate_caches_for_current_block();
         self.state.heap_ptr_cache.insert(slot, value);
+    }
+
+    /// Cache update for **dominator-stable** heap pointers — the
+    /// value's def site is guaranteed to dominate every subsequent
+    /// use of `slot` in the function. The caller must hold this
+    /// invariant; `lower_variable_decl` is the canonical site (a
+    /// `let arr = malloc()` at any lexical scope dominates every
+    /// later use of `arr` in well-formed Axle, since sema's scoping
+    /// rejects use-before-decl outside the introducing scope).
+    ///
+    /// The value lands in BOTH the per-block cache and the
+    /// function-scoped cache, so subsequent accesses across BBs hit
+    /// the fn-scope entry directly without re-loading the alloca.
+    /// Re-assignments through `Assign(Local(_), _)` invalidate via
+    /// `invalidate_heap_ptr`; alias-leaking calls clear via
+    /// `clear_local_load_cache`. Both correctly tear down the
+    /// fn-scope cache when the dominance assumption no longer holds.
+    pub(crate) fn record_heap_ptr_dominator_stable(
+        &mut self,
+        slot: HeapPtrSlot,
+        value: PointerValue<'ctx>,
+    ) {
+        self.rotate_caches_for_current_block();
+        self.state.heap_ptr_cache.insert(slot, value);
+        self.state.heap_ptr_cache_fn.insert(slot, value);
     }
 
     /// Drop the cached heap-buffer pointer for `slot` after a write
@@ -314,6 +361,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `arr[i]` access must reload to observe the new buffer.
     pub(crate) fn invalidate_heap_ptr(&mut self, slot: HeapPtrSlot) {
         self.state.heap_ptr_cache.remove(&slot);
+        self.state.heap_ptr_cache_fn.remove(&slot);
     }
 
     /// Emit every pending [`Cleanup`] before a function-exit

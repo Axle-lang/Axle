@@ -146,4 +146,25 @@ pub(crate) struct EmitState<'ctx> {
     /// the builder moves to a different block, the next access
     /// clears both caches before reading.
     pub(crate) load_cache_block: Option<BasicBlock<'ctx>>,
+    /// Function-scoped heap-pointer cache: holds entries whose
+    /// definition site is the function entry block (so it dominates
+    /// every other BB in the function). A `let arr : i32[N] = i32[N]`
+    /// at top-level lowers to `malloc + store` in entry; the SSA
+    /// pointer value is reusable everywhere downstream without
+    /// re-emitting `load ptr, ptr %arr`. Tight loops over the same
+    /// array (matmul, GoL, sieve) used to pay one such load per
+    /// iteration and per access at -O0.
+    ///
+    /// Invalidated only on writes through the same slot
+    /// (`Assign(Local(id), …)`) or on calls that are not provably
+    /// alias-free (any pointer-typed argument). Block changes do
+    /// **not** invalidate — the dominance contract is established
+    /// at insertion time.
+    pub(crate) heap_ptr_cache_fn: HashMap<HeapPtrSlot, PointerValue<'ctx>>,
+    /// The function's entry basic block. Used as the dominance
+    /// reference: any SSA value defined in this BB dominates every
+    /// other BB in the function, so it's safe to cache function-
+    /// wide. Set by `enter_function` at the start of each body
+    /// emission and cleared on exit.
+    pub(crate) entry_block: Option<BasicBlock<'ctx>>,
 }

@@ -34,6 +34,12 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // `cg.reset_per_function_state()` book-keeping at body
     // boundaries.
     let mut emit = EmitFnCtx::new(cg);
+    // Function-scoped heap-pointer cache uses entry-block defs as
+    // its dominance reference: SSA values produced in entry
+    // dominate every other BB in the function. Stash the entry BB
+    // here so `record_heap_ptr` can promote a per-block entry to
+    // the fn-scope cache when its def site is `entry`.
+    emit.state.entry_block = Some(entry);
 
     // ★ Audit W3.6 (P-CG-03): the receiver-detection uses
     // `f.kind.class().is_some()` rather than a name compare, so a
