@@ -5,8 +5,9 @@
 //! installs a fallback terminator when the body leaves its block
 //! unterminated.
 
+use super::super::exit::ExitReason;
 use super::super::{stmt, EmitFnCtx, ProgramCodegen};
-use super::arena_reset::{emit_arena_reset_if_used, function_body_uses_arena};
+use super::arena_reset::function_body_uses_arena;
 use super::bind_params::bind_parameters;
 use super::return_policy::{effective_return_type, emit_default_return};
 use crate::error::{internal_err, CodegenError};
@@ -65,8 +66,10 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     let body_result = lower_body(&mut emit, f);
 
     // Insert a fallback terminator if the body didn't branch/return.
+    // `emit_default_return` routes Unit / main-promoted exits through
+    // `emit_function_exit`, which now owns the canonical
+    // defer → cleanup → arena_reset → ret chain.
     if body_result.is_ok() && !emit.current_block_is_terminated() {
-        emit.flush_pending_defers()?;
         let effective_return = effective_return_type(f);
         emit_default_return(&mut emit, f, &effective_return)?;
     }
@@ -109,8 +112,11 @@ fn lower_body<'ctx, 'hir>(
     let v = cg.lower_expr(
         tail.ok_or_else(|| internal_err("tail_returns set but body has no result expression"))?,
     )?;
-    cg.flush_pending_defers()?;
-    emit_arena_reset_if_used(cg)?;
-    cg.builder.build_return(Some(&v))?;
-    Ok(())
+    // Route the tail-expression terminator through the canonical
+    // exit chain so synchronized cleanups fire before the mutex-
+    // holding return — covers the structural fragility documented
+    // in `AUDIT_SEMA_CODEGEN_DEEP.md` §2.1, which the previous
+    // hand-rolled flush_defers + arena_reset pair could only catch
+    // with vigilance. Symmetric with `lower_return` now.
+    cg.emit_function_exit(ExitReason::TailExpr { value: v })
 }

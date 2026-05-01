@@ -32,6 +32,7 @@ pub mod control;
 mod ctx;
 pub mod decl_types;
 pub mod exceptions;
+mod exit;
 pub mod expr;
 pub mod functions;
 mod inline_hint;

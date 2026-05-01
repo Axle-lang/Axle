@@ -4,6 +4,7 @@
 //! `VariableDecl`. Bigger control-flow shapes land in later
 //! commits.
 
+use super::exit::ExitReason;
 use super::expr;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
@@ -198,21 +199,16 @@ fn lower_return<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Option<&axle_hir::HirExpr>,
 ) -> Result<(), CodegenError> {
-    // Evaluate the return value (if any) BEFORE flushing defers so
-    // any locals referenced by the expression are still live. Defers
-    // then run in LIFO, after which the terminator closes the block.
+    // Evaluate the return value (if any) BEFORE the canonical exit
+    // chain runs so any locals it reads are still live when defers
+    // execute.
     let return_value = match value {
         Some(e) => Some(expr::lower(cg, e)?),
         None => None,
     };
-    cg.flush_pending_defers()?;
-    cg.emit_pending_cleanups()?;
-    super::functions::emit_arena_reset_if_used(cg)?;
-    match return_value {
-        Some(v) => cg.builder.build_return(Some(&v))?,
-        None => cg.builder.build_return(None)?,
-    };
-    Ok(())
+    cg.emit_function_exit(ExitReason::Return {
+        value: return_value,
+    })
 }
 
 fn lower_variable_decl<'ctx, 'hir>(
