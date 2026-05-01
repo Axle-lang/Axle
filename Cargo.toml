@@ -74,10 +74,15 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [profile.release]
-# `opt-level = "z"` shaves ~5-10% off `.text` vs `3` with no measurable
-# wallclock cost — the compiler hot path is dominated by LLVM, not the
-# Rust glue, so size-tuned codegen on our side is essentially free.
-opt-level = "z"
+# `opt-level = 3` across the board. The compiler binary itself is
+# LLVM-bound so `z` would have been size-neutral on wallclock, but the
+# workspace also produces `libaxle_runtime.a` + `libaxle_stdlib.a`,
+# which are linked into every user program. Their hot paths (arena
+# alloc, refcount, println, collections) need real codegen —
+# vectorisation + aggressive inlining — to keep user-facing benchmarks
+# competitive. A single profile for the whole workspace avoids the
+# trap of a future crate silently inheriting a size-tuned profile.
+opt-level = 3
 lto = true
 codegen-units = 1
 # `strip = "symbols"` removes the PE export symbol table on top of the
