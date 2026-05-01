@@ -1,0 +1,42 @@
+//! `x++`, `x--`, `++x`, `--x` lowering.
+//!
+//! Reuses `super::assign::apply_arith_op` and
+//! `super::assign::refresh_local_cache_after_store` so the +/- step
+//! and the post-store cache update share their implementations
+//! with the compound-assignment path.
+
+use super::super::ProgramCodegen;
+use super::assign::{apply_arith_op, refresh_local_cache_after_store};
+use super::lvalue::lvalue_ptr;
+use crate::error::{internal_err, CodegenError};
+use crate::labels;
+use axle_hir::{ArithOp, HirLValue, HirType, IncDecOp};
+use inkwell::values::BasicValueEnum;
+
+pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    target: &HirLValue,
+    op: IncDecOp,
+    result_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let ptr = lvalue_ptr(cg, target)?;
+    let llvm_ty = cg.type_mapper.map(result_ty)?;
+    let current = cg.builder.build_load(llvm_ty, ptr, labels::LL_ID_LOAD)?;
+    let one: BasicValueEnum<'ctx> = match llvm_ty {
+        inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
+        inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),
+        _ => return Err(internal_err("inc/dec on non-numeric lvalue")),
+    };
+    let arith_op = match op {
+        IncDecOp::PreInc | IncDecOp::PostInc => ArithOp::Add,
+        IncDecOp::PreDec | IncDecOp::PostDec => ArithOp::Sub,
+    };
+    let new_val = apply_arith_op(cg, arith_op, current, one, result_ty, labels::LL_ID)?;
+    cg.builder.build_store(ptr, new_val)?;
+    refresh_local_cache_after_store(cg, target, new_val);
+    // Post-fix returns the old value, pre-fix the new one.
+    Ok(match op {
+        IncDecOp::PostInc | IncDecOp::PostDec => current,
+        IncDecOp::PreInc | IncDecOp::PreDec => new_val,
+    })
+}
