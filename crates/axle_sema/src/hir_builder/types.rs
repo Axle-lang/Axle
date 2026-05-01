@@ -71,6 +71,32 @@ pub fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> HirType {
     )
 }
 
+/// Resolve like [`resolve_type`], but **swallow** any diagnostic
+/// produced (`E0014` undefined type, `Inferred` leak, …).
+///
+/// Used by pass 2 (`preregister_signatures`) so that an unknown
+/// type in a signature surfaces exactly **once** — when pass 3
+/// (`lower_declarations`) re-resolves the same `AxleType` through
+/// `resolve_type` and pushes the canonical diagnostic. Without
+/// this split, both passes pushed the same `E0014` for the same
+/// span, doubling user-facing diagnostics on `fn f(x: Inconnu) :
+/// Inconnu { ... }`.
+///
+/// Pass 2 is purely informational (it fills placeholder
+/// signatures so recursive calls see the right arity); the canonical
+/// source of type-resolution diagnostics is pass 3.
+pub fn resolve_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> HirType {
+    let mut sink: Vec<SemanticError> = Vec::new();
+    resolve_type_in(
+        &ctx.naming.ids,
+        &ctx.naming.sigs,
+        &mut sink,
+        ctx.is_stdlib_module,
+        ty,
+        span,
+    )
+}
+
 /// Resolve an `AxleType` into its `HirType` counterpart with explicit
 /// table references — the canonical implementation.
 ///

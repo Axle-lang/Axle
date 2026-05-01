@@ -287,3 +287,23 @@ fn test_error_cannot_call_non_function() {
     );
     assert!(result.is_err());
 }
+
+/// Audit S-02 / D-01: an unknown type in a function signature must
+/// surface **once per span**, not twice. Pre-fix, both pass 2
+/// (`preregister_signatures`) and pass 3 (`lower_declarations`)
+/// resolved the same `AxleType::Named { "Inconnu", ... }` and each
+/// pushed an `E0014` for it — the user saw four diagnostics for two
+/// occurrences. Post-fix, pass 2 swallows its diagnostics via
+/// `resolve_type_silent`; pass 3 stays the canonical source.
+#[test]
+fn test_unknown_type_in_signature_emits_once() {
+    use crate::error::ErrorCode;
+    let result = analyze_code("fn f(x : Inconnu) : Inconnu { return x; }");
+    let errs = result.expect_err("two unknown types in signature must produce errors");
+    let e0014_count = errs.iter().filter(|e| e.code == ErrorCode::E0014).count();
+    assert_eq!(
+        e0014_count, 2,
+        "expected exactly 2 E0014 (one per Inconnu span), got {} — diagnostics: {:#?}",
+        e0014_count, errs,
+    );
+}

@@ -23,6 +23,13 @@ impl SignatureVisitor {
     /// placeholder itself was pushed by `RegisterVisitor` with an
     /// empty `params` vec — leaving it empty would surface every
     /// recursive call as `E0006 Wrong number of arguments`.
+    ///
+    /// Type resolution here goes through [`types::resolve_type_silent`]
+    /// — pass 2 is purely informational and pass 3
+    /// (`lower_declarations`) is the canonical source of
+    /// type-resolution diagnostics. Without the silent flavour, an
+    /// unknown type in a signature would surface twice (once per
+    /// pass), doubling user-facing `E0014`s on the same span.
     fn record(
         ctx: &mut LowerCtx,
         fn_name: &str,
@@ -38,7 +45,7 @@ impl SignatureVisitor {
         // right arity for `check_call_signature`.
         let mut hir_params: Vec<axle_hir::HirParameter> = Vec::with_capacity(ast_params.len());
         for p in ast_params {
-            let ty = types::resolve_type(ctx, &p.param_type, p.span);
+            let ty = types::resolve_type_silent(ctx, &p.param_type, p.span);
             hir_params.push(axle_hir::HirParameter {
                 id: axle_hir::ParamId::new(hir_params.len() as u32),
                 name: p.name.clone(),
@@ -64,7 +71,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         f: &axle_ast::declaration::FunctionDecl,
         span: Span,
     ) {
-        let ty = types::resolve_type(ctx, &f.return_type, span);
+        let ty = types::resolve_type_silent(ctx, &f.return_type, span);
         Self::record(ctx, &f.name, ty, &f.params, span);
     }
 
@@ -78,7 +85,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         for m in &c.members {
             match m {
                 ClassMember::Method(meth) => {
-                    let ty = types::resolve_type(ctx, &meth.return_type, span);
+                    let ty = types::resolve_type_silent(ctx, &meth.return_type, span);
                     let key = naming::qualify(&c.name, &meth.name);
                     Self::record(ctx, &key, ty, &meth.params, span);
                 }
@@ -113,7 +120,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         span: Span,
     ) {
         for m in &b.methods {
-            let ty = types::resolve_type(ctx, &m.return_type, span);
+            let ty = types::resolve_type_silent(ctx, &m.return_type, span);
             let key = naming::qualify(&b.type_name, &m.name);
             Self::record(ctx, &key, ty, &m.params, span);
         }
