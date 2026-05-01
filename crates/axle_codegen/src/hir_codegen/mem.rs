@@ -47,10 +47,11 @@ pub(super) fn index<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let gep = compute_index_gep(cg, receiver, idx, labels::LL_ARR_TMP, labels::LL_INDEX_GEP)?;
-    let elem_ty = cg.type_mapper.map(result_ty)?;
-    cg.builder
-        .build_load(elem_ty, gep, labels::LL_IDX_LOAD)
-        .map_err(Into::into)
+    let storage_ty = cg.type_mapper.array_elem_storage_type(result_ty)?;
+    let raw = cg
+        .builder
+        .build_load(storage_ty, gep, labels::LL_IDX_LOAD)?;
+    super::array_storage::narrow_to_hir(cg, raw, result_ty)
 }
 
 /// Shared GEP computation for `arr[i]` — used by both the read
@@ -86,7 +87,7 @@ pub(super) fn compute_index_gep<'ctx, 'hir>(
         } else {
             let elem_hir = peel_pointer_element(&receiver.ty)
                 .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
-            let elem_llvm = cg.type_mapper.map(elem_hir)?;
+            let elem_llvm = cg.type_mapper.array_elem_storage_type(elem_hir)?;
             cg.builder
                 .build_in_bounds_gep(elem_llvm, ptr, &[idx_val], gep_label)?
         }
@@ -342,7 +343,7 @@ pub(super) fn malloc_array<'ctx, 'hir>(
     count: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let count_v = cg.lower_expr(count)?.into_int_value();
-    let elem_ty = cg.type_mapper.map(elem)?;
+    let elem_ty = cg.type_mapper.array_elem_storage_type(elem)?;
     cg.builder
         .build_array_malloc(elem_ty, count_v, labels::LL_MALLOC_ARR)
         .map(|p| p.into())

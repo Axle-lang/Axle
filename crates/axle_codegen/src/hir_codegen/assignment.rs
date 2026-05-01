@@ -99,8 +99,24 @@ pub(super) fn assign<'ctx, 'hir>(
     // initialisers for wider slots (e.g. `let n : i64 = i32_param`),
     // but LLVM `store` needs an exact-width match.
     let v = coerce_numeric(cg, v, target_ty)?;
-    cg.builder.build_store(ptr, v)?;
+    // Widen `Bool` to its array storage shape (i8) when writing to an
+    // array element so LLVM sees consecutive byte-wide stores and can
+    // vectorise / memset / memcpy them.
+    let stored = if is_array_element_target(target) {
+        super::array_storage::widen_to_storage(cg, v, target_ty)?
+    } else {
+        v
+    };
+    cg.builder.build_store(ptr, stored)?;
     Ok(v)
+}
+
+/// `true` when the lvalue points at an array slot — the only case
+/// where storage may be wider than the HIR element type. Other lvalue
+/// shapes (locals, fields, derefs) follow the natural HIR mapping
+/// because the alloca / GEP was emitted with that exact type.
+fn is_array_element_target(lv: &HirLValue) -> bool {
+    matches!(lv, HirLValue::Index { .. })
 }
 
 pub(super) fn compound<'ctx, 'hir>(

@@ -14,6 +14,7 @@
 pub mod aggregates;
 mod alloca;
 pub mod allocation;
+mod array_storage;
 pub mod assignment;
 pub mod builtins;
 pub mod calls;
