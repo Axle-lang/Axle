@@ -268,6 +268,12 @@ fn runtime_alloc<'ctx, 'hir>(
 }
 
 /// Invoke `T::__ctor(ptr, args…)` if the type has a registered constructor.
+///
+/// Constructors are user-written code and may throw — emit the
+/// polling-model post-call exception check so a `try { new Foo(...) }
+/// catch (X)` clause routes correctly when the ctor stashes an
+/// exception. Skipped automatically by `emit_post_call_unwind_check`
+/// for ctors whose `FunctionId` is absent from `program.may_throw`.
 fn invoke_ctor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
@@ -280,6 +286,13 @@ fn invoke_ctor<'ctx, 'hir>(
         cg.mcg
             .builder
             .build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
+        // Constructors live in `program.functions` like any other
+        // user fn — consult `may_throw` to decide whether the
+        // post-call check is needed. Pure ctors (e.g. `constructor(x:
+        // i32) { this.x = x }`) get no instrumentation.
+        if cg.hir.may_throw.contains(&ctor_fid) {
+            super::exceptions::emit_post_call_unwind_check(cg)?;
+        }
     }
     Ok(())
 }

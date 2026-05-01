@@ -19,6 +19,7 @@ pub mod function;
 pub mod function_builder;
 pub mod inline_trivial;
 pub mod int_eval;
+pub mod may_throw;
 pub mod ownership;
 mod passes;
 pub mod program;
@@ -246,6 +247,13 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // final HIR shape (post-inline). Codegen's `bind_parameters`
         // reads the annotation directly instead of re-walking.
         slot_class::run(&mut ctx.program);
+        // `may_throw` fixpoint: which user functions can propagate
+        // an exception. Drives codegen's polling-skip optimisation
+        // — calls to non-throwing callees skip the post-call
+        // `axle_has_exception` check entirely. Runs after
+        // inline_trivial / slot_class so the function bodies
+        // observed are final.
+        may_throw::compute(&mut ctx.program);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();

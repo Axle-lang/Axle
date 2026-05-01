@@ -25,12 +25,19 @@ pub(super) fn lower_call<'ctx, 'hir>(
     match target {
         HirCallTarget::Function(id) => {
             let fn_val = cg.resolve_function(*id)?;
-            lower_llvm_call(cg, fn_val, args, result_ty)
+            // Sema's `may_throw` analysis decides whether the
+            // post-call exception poll can be skipped — pass the
+            // callee id through so `lower_llvm_call` consults it.
+            lower_llvm_call(cg, fn_val, args, result_ty, Some(*id))
         }
         HirCallTarget::Builtin(id) => super::builtins::lower_builtin_call(cg, *id, args),
         HirCallTarget::Method { class, method } => {
             let fn_val = cg.resolve_method(*class, *method)?;
-            lower_llvm_call(cg, fn_val, args, result_ty)
+            // Method targets aren't keyed by a top-level
+            // FunctionId in `program.functions`, so the may_throw
+            // analysis can't statically rule them out — pass `None`
+            // and the unconditional check stays.
+            lower_llvm_call(cg, fn_val, args, result_ty, None)
         }
         HirCallTarget::Constructor(ty) => {
             // `Foo(args)` as a call expression — treat as
@@ -67,6 +74,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     fn_val: inkwell::values::FunctionValue<'ctx>,
     args: &[HirExpr],
     result_ty: &HirType,
+    callee_id: Option<axle_hir::FunctionId>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lowered = cg.lower_args(args)?;
     let site = cg.mcg.builder.build_call(fn_val, &lowered, LL_CALL)?;
@@ -88,7 +96,20 @@ fn lower_llvm_call<'ctx, 'hir>(
     // picks it up frame by frame. Builtins and runtime calls go
     // through other lowering paths and don't throw — only
     // user-function and method calls land here.
-    super::exceptions::emit_post_call_unwind_check(cg)?;
+    //
+    // Skip-the-check optimisation: when sema's `may_throw` analysis
+    // proved the callee never propagates an exception, the post-
+    // call check is dead code. Method targets pass `None` since
+    // they aren't keyed by a top-level FunctionId in
+    // `program.functions` — the analysis can't statically rule
+    // them out, so the check stays.
+    let skip_check = match callee_id {
+        Some(id) => !cg.hir.may_throw.contains(&id),
+        None => false,
+    };
+    if !skip_check {
+        super::exceptions::emit_post_call_unwind_check(cg)?;
+    }
     Ok(result)
 }
 

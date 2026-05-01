@@ -456,7 +456,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if let Some(f) = self.mcg.module.get_function(symbol) {
             return f;
         }
-        self.mcg.module.add_function(symbol, fn_ty, None)
+        let fn_val = self.mcg.module.add_function(symbol, fn_ty, None);
+        apply_runtime_purity_attrs(self.context, symbol, fn_val);
+        fn_val
     }
 
     /// Three-pass compilation:
@@ -532,5 +534,53 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
 
         Ok(())
+    }
+}
+
+/// Apply LLVM function attributes to runtime externs whose
+/// observable effects are narrower than "may read and write
+/// arbitrary memory and unwind". Today this covers the
+/// polling-model exception-state readers + a couple of helpers
+/// that the codegen calls in the hot post-call path.
+///
+/// The attribute is attached at first declaration only;
+/// `declare_runtime_fn` short-circuits on subsequent lookups and
+/// returns the already-attributed function. Symbols not in the
+/// purity set keep the LLVM default (pessimistic, conservative).
+///
+/// LLVM 18 dropped the legacy `readonly` function-attribute name
+/// in favour of `memory(read)`, which inkwell 0.6 doesn't expose
+/// via a typed builder. We therefore only apply `nounwind` here —
+/// it lets LLVM fold the calls across throwing user-fn calls in
+/// the same basic block and avoid emitting unwind-table entries
+/// for them. CSE / LICM gains from `memory(read)` will land when
+/// the bumped inkwell exposes the attribute (or via raw
+/// `LLVMAddAttributeAtIndex` / `llvm-sys` if we go direct).
+fn apply_runtime_purity_attrs<'ctx>(
+    ctx: &'ctx Context,
+    symbol: &str,
+    fn_val: inkwell::values::FunctionValue<'ctx>,
+) {
+    use axle_common::abi::symbol as sym;
+    // The polling readers + `axle_take_exception` are guaranteed
+    // never to unwind. `axle_unhandled_exception` aborts the
+    // process (`-> !`) — also nounwind in the LLVM sense (it
+    // never returns AT ALL, which is a strict subset of "doesn't
+    // unwind"; a future attempt could add `noreturn` too).
+    let is_nounwind = matches!(
+        symbol,
+        s if s == sym::HAS_EXCEPTION
+            || s == sym::CURRENT_EXCEPTION
+            || s == sym::CURRENT_EXCEPTION_CLASS_ID
+            || s == sym::TAKE_EXCEPTION
+            || s == sym::UNHANDLED_EXCEPTION
+    );
+    if !is_nounwind {
+        return;
+    }
+    let nounwind_kind = inkwell::attributes::Attribute::get_named_enum_kind_id("nounwind");
+    if nounwind_kind != 0 {
+        let attr = ctx.create_enum_attribute(nounwind_kind, 0);
+        fn_val.add_attribute(inkwell::attributes::AttributeLoc::Function, attr);
     }
 }

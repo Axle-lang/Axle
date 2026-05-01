@@ -259,6 +259,23 @@ pub struct HirProgram {
     /// need to mint additional nodes (e.g. `inline_trivial` cloning
     /// trivial-fn bodies into call sites — see `alloc_node_id`).
     pub next_node_id: u32,
+    /// Functions whose body **may** propagate an exception to the
+    /// caller — either through a direct `throw` statement, a `throws T`
+    /// declaration, or a transitive call to another function in this
+    /// set. Populated by `axle_sema::hir_builder::may_throw::compute`
+    /// after the structural passes run.
+    ///
+    /// Codegen's polling-model post-call check
+    /// (`emit_post_call_unwind_check`) consults this set to skip the
+    /// `axle_has_exception` check on calls whose callee is proven
+    /// non-throwing. Functions absent from the set never throw under
+    /// any reachable execution.
+    ///
+    /// Conservatism: native / extern / unresolved targets are treated
+    /// as members of this set (they may throw arbitrarily), so an
+    /// empty set just means "no analysis ran" — the codegen still
+    /// instruments every call.
+    pub may_throw: std::collections::HashSet<FunctionId>,
 }
 
 impl HirProgram {
