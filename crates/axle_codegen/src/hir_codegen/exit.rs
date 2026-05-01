@@ -28,7 +28,7 @@
 //!
 //! `unreachable` (used for sema-bug fall-through paths where no
 //! clean exit is possible) is also not in [`ExitReason`] — those
-//! call sites emit `cg.builder.build_unreachable()` directly. None
+//! call sites emit `cg.mcg.builder.build_unreachable()` directly. None
 //! of the clean-exit chain runs in that case (defers / cleanups /
 //! arena_reset would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
@@ -65,13 +65,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
         match reason {
             ExitReason::Return { value: Some(v) } => {
-                self.builder.build_return(Some(&v))?;
+                self.mcg.builder.build_return(Some(&v))?;
             }
             ExitReason::Return { value: None } => {
-                self.builder.build_return(None)?;
+                self.mcg.builder.build_return(None)?;
             }
             ExitReason::TailExpr { value } => {
-                self.builder.build_return(Some(&value))?;
+                self.mcg.builder.build_return(Some(&value))?;
             }
         }
         Ok(())

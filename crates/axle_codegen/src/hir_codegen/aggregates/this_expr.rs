@@ -28,6 +28,6 @@ pub(in crate::hir_codegen) fn this_expr<'ctx, 'hir>(
         .params
         .get(&self_id)
         .ok_or_else(|| internal_err(msg::this_param_not_in_map(self_id)))?;
-    let ty = cg.type_mapper.map(result_ty)?;
-    slot.read(&cg.builder, ty, labels::LL_THIS_LOAD)
+    let ty = cg.mcg.type_mapper.map(result_ty)?;
+    slot.read(&cg.mcg.builder, ty, labels::LL_THIS_LOAD)
 }

@@ -33,7 +33,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     } else {
         v
     };
-    cg.builder.build_store(ptr, stored)?;
+    cg.mcg.builder.build_store(ptr, stored)?;
     refresh_local_cache_after_store(cg, target, v);
     Ok(v)
 }
@@ -46,11 +46,11 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = lvalue_ptr(cg, target)?;
-    let llvm_ty = cg.type_mapper.map(result_ty)?;
-    let current = cg.builder.build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)?;
+    let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
+    let current = cg.mcg.builder.build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)?;
     let rhs = cg.lower_expr(value)?;
     let combined = apply_arith_op(cg, op, current, rhs, result_ty, labels::LL_CPD)?;
-    cg.builder.build_store(ptr, combined)?;
+    cg.mcg.builder.build_store(ptr, combined)?;
     refresh_local_cache_after_store(cg, target, combined);
     Ok(combined)
 }
@@ -134,7 +134,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
     if matches!(result_ty, HirType::F32 | HirType::F64) {
-        let b = &cg.builder;
+        let b = &cg.mcg.builder;
         let l = lhs.into_float_value();
         let r = rhs.into_float_value();
         let out = match op {
@@ -146,7 +146,7 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         };
         Ok(out.into())
     } else {
-        let b = &cg.builder;
+        let b = &cg.mcg.builder;
         let l = lhs.into_int_value();
         let r = rhs.into_int_value();
         let out: IntValue<'ctx> = match op {

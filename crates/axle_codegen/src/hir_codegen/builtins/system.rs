@@ -32,6 +32,7 @@ pub(super) fn emit_stdlib_system_call<'ctx, 'hir>(
     let fn_val = cg.declare_runtime_fn(&mangled, fn_ty);
     let lowered = cg.lower_args(args)?;
     let site = cg
+        .mcg
         .builder
         .build_call(fn_val, &lowered, &labels::ll_system_call(short_name))?;
     // Audit L.4 (P-CG-07): `exit` / `sleep` legitimately return

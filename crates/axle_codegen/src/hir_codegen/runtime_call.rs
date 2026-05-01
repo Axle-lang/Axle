@@ -108,7 +108,7 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
             RuntimeReturn::Basic(b) => b.fn_type(&arg_tys, false),
         };
         let fn_val: FunctionValue<'ctx> = cg.declare_runtime_fn(symbol, fn_ty);
-        let site = cg.builder.build_call(fn_val, &arg_vals, label)?;
+        let site = cg.mcg.builder.build_call(fn_val, &arg_vals, label)?;
         Ok(site.try_as_basic_value().left())
     }
 }

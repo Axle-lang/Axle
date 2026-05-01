@@ -69,7 +69,7 @@ fn lower_llvm_call<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lowered = cg.lower_args(args)?;
-    let site = cg.builder.build_call(fn_val, &lowered, LL_CALL)?;
+    let site = cg.mcg.builder.build_call(fn_val, &lowered, LL_CALL)?;
     match (site.try_as_basic_value().left(), result_ty) {
         (Some(v), _) => Ok(v),
         // Callee returned void and HIR agrees: produce the canonical

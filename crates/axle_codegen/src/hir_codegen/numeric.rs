@@ -22,11 +22,11 @@ pub(crate) fn coerce_numeric<'ctx, 'hir>(
     v: BasicValueEnum<'ctx>,
     target: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let target_ll = cg.type_mapper.map(target)?;
+    let target_ll = cg.mcg.type_mapper.map(target)?;
     if v.get_type() == target_ll {
         return Ok(v);
     }
-    let b = &cg.builder;
+    let b = &cg.mcg.builder;
     match target {
         HirType::F32 | HirType::F64 => {
             let f_target = target_ll.into_float_type();

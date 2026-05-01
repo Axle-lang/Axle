@@ -99,10 +99,10 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             LoopShape::While | LoopShape::For => header_bb,
             LoopShape::DoWhile => body_bb,
         };
-        cg.builder.build_unconditional_branch(first)?;
+        cg.mcg.builder.build_unconditional_branch(first)?;
 
         // Header / condition block.
-        cg.builder.position_at_end(header_bb);
+        cg.mcg.builder.position_at_end(header_bb);
         match shape {
             LoopShape::While | LoopShape::For => {
                 let cond = match condition {
@@ -110,7 +110,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                     // Infinite loop — fall through to the body.
                     None => cg.const_bool(true),
                 };
-                cg.builder
+                cg.mcg.builder
                     .build_conditional_branch(cond, body_bb, exit_bb)?;
             }
             LoopShape::DoWhile => {
@@ -120,13 +120,13 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
                 let cond_expr = condition
                     .ok_or_else(|| internal_err("do-while requires a condition expression"))?;
                 let cond = cg.lower_expr(cond_expr)?.into_int_value();
-                cg.builder
+                cg.mcg.builder
                     .build_conditional_branch(cond, body_bb, exit_bb)?;
             }
         }
 
         // Body — push the loop context so break / continue resolve.
-        cg.builder.position_at_end(body_bb);
+        cg.mcg.builder.position_at_end(body_bb);
         let continue_target = match shape {
             LoopShape::While => header_bb,
             LoopShape::DoWhile => header_bb, // header is the cond block here
@@ -139,19 +139,19 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         lower_block(cg, body)?;
         cg.state.loop_stack.pop();
         if !cg.current_block_is_terminated() {
-            cg.builder.build_unconditional_branch(continue_target)?;
+            cg.mcg.builder.build_unconditional_branch(continue_target)?;
         }
 
         // Update block (for-loop only).
         if let Some(ub) = update_bb {
-            cg.builder.position_at_end(ub);
+            cg.mcg.builder.position_at_end(ub);
             if let Some(u) = update {
                 let _ = cg.lower_expr(u)?;
             }
-            cg.builder.build_unconditional_branch(header_bb)?;
+            cg.mcg.builder.build_unconditional_branch(header_bb)?;
         }
 
-        cg.builder.position_at_end(exit_bb);
+        cg.mcg.builder.position_at_end(exit_bb);
         Ok(())
     }
 }

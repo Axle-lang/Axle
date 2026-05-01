@@ -17,8 +17,8 @@ pub(super) fn match_expr<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let scrutinee_val = cg.lower_expr(scrutinee)?;
-    let scrutinee_ll_ty = cg.type_mapper.map(&scrutinee.ty)?;
-    let llvm_result_ty = cg.type_mapper.map(result_ty)?;
+    let scrutinee_ll_ty = cg.mcg.type_mapper.map(&scrutinee.ty)?;
+    let llvm_result_ty = cg.mcg.type_mapper.map(result_ty)?;
 
     let current_fn = cg.current_function()?;
 
@@ -26,7 +26,7 @@ pub(super) fn match_expr<'ctx, 'hir>(
         .context
         .append_basic_block(current_fn, labels::LL_MATCH_MERGE);
     let merge_alloca = cg.build_entry_alloca(llvm_result_ty, labels::LL_MATCH_SLOT)?;
-    cg.builder
+    cg.mcg.builder
         .build_store(merge_alloca, cg.zero_of(llvm_result_ty))?;
 
     for (i, arm) in arms.iter().enumerate() {
@@ -39,10 +39,10 @@ pub(super) fn match_expr<'ctx, 'hir>(
 
         let matches = pattern_matches(cg, &arm.pattern, scrutinee_val)?;
 
-        cg.builder
+        cg.mcg.builder
             .build_conditional_branch(matches, arm_body_bb, next_bb)?;
 
-        cg.builder.position_at_end(arm_body_bb);
+        cg.mcg.builder.position_at_end(arm_body_bb);
         // A `Binding(local_id)` pattern must materialise the
         // scrutinee in that local's slot before the arm body runs,
         // or `y => y * 2` reads from an unbound id.
@@ -54,16 +54,16 @@ pub(super) fn match_expr<'ctx, 'hir>(
                 .insert(local_id.0, super::slot::LocalSlot::Alloca(alloca));
         }
         let body_val = cg.lower_expr(&arm.body)?;
-        cg.builder.build_store(merge_alloca, body_val)?;
-        cg.builder.build_unconditional_branch(merge_bb)?;
+        cg.mcg.builder.build_store(merge_alloca, body_val)?;
+        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
 
-        cg.builder.position_at_end(next_bb);
+        cg.mcg.builder.position_at_end(next_bb);
     }
 
-    cg.builder.build_unconditional_branch(merge_bb)?;
+    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
 
-    cg.builder.position_at_end(merge_bb);
-    cg.builder
+    cg.mcg.builder.position_at_end(merge_bb);
+    cg.mcg.builder
         .build_load(llvm_result_ty, merge_alloca, labels::LL_MATCH_VAL)
         .map_err(Into::into)
 }
@@ -110,7 +110,7 @@ fn match_or<'ctx, 'hir>(
     let mut acc = pattern_matches(cg, first, scrutinee)?;
     for branch in iter {
         let next = pattern_matches(cg, branch, scrutinee)?;
-        acc = cg.builder.build_or(acc, next, labels::LL_MATCH_EQ)?;
+        acc = cg.mcg.builder.build_or(acc, next, labels::LL_MATCH_EQ)?;
     }
     Ok(acc)
 }
@@ -127,7 +127,7 @@ fn match_int_eq<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let sv = scrutinee.into_int_value();
     let lit = sv.get_type().const_int(value, signed);
-    cg.builder
+    cg.mcg.builder
         .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
@@ -152,16 +152,17 @@ fn match_int_range<'ctx, 'hir>(
     } else {
         inkwell::IntPredicate::SLT
     };
-    let ge_lo = cg.builder.build_int_compare(
+    let ge_lo = cg.mcg.builder.build_int_compare(
         inkwell::IntPredicate::SGE,
         sv,
         lo_const,
         labels::LL_MATCH_EQ,
     )?;
     let lt_hi = cg
+        .mcg
         .builder
         .build_int_compare(upper_pred, sv, hi_const, labels::LL_MATCH_EQ)?;
-    cg.builder
+    cg.mcg.builder
         .build_and(ge_lo, lt_hi, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }

@@ -163,7 +163,7 @@ fn lower_string_literal<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: u32,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    if let Some(g) = cg.string_globals.get(&id) {
+    if let Some(g) = cg.mcg.string_globals.get(&id) {
         return Ok(g.as_pointer_value().into());
     }
     let s = cg
@@ -176,9 +176,10 @@ fn lower_string_literal<'ctx, 'hir>(
         .map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
     let name = labels::ll_string_global(id);
     let global = cg
+        .mcg
         .builder
         .build_global_string_ptr(bytes.to_str().unwrap_or(""), &name)?;
-    cg.string_globals.insert(id, global);
+    cg.mcg.string_globals.insert(id, global);
     Ok(global.as_pointer_value().into())
 }
 
@@ -203,8 +204,9 @@ fn load_local<'ctx, 'hir>(
             if let Some(cached) = cg.cached_local_load(id) {
                 return Ok(cached);
             }
-            let llvm_ty = cg.type_mapper.map(ty)?;
+            let llvm_ty = cg.mcg.type_mapper.map(ty)?;
             let value = cg
+                .mcg
                 .builder
                 .build_load(llvm_ty, ptr, &labels::ll_load_local(id))?;
             cg.record_local_load(id, value);
@@ -223,6 +225,6 @@ fn load_param<'ctx, 'hir>(
         .params
         .get(&id)
         .ok_or_else(|| internal_err(msg::param_not_bound("load", id)))?;
-    let llvm_ty = cg.type_mapper.map(ty)?;
-    slot.read(&cg.builder, llvm_ty, &labels::ll_load_param(id))
+    let llvm_ty = cg.mcg.type_mapper.map(ty)?;
+    slot.read(&cg.mcg.builder, llvm_ty, &labels::ll_load_param(id))
 }

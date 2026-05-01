@@ -26,19 +26,20 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     args_plan: &SpawnArgsPlan<'_, 'ctx>,
     args_struct_size: u64,
 ) -> Result<FunctionValue<'ctx>, CodegenError> {
-    cg.thunk_counter += 1;
-    let name = symbol::spawn_thunk_name(cg.thunk_counter);
+    cg.mcg.thunk_counter += 1;
+    let name = symbol::spawn_thunk_name(cg.mcg.thunk_counter);
 
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let thunk_ty = i64_ty.fn_type(&[ptr_ty.into()], false);
     let thunk = cg
+        .mcg
         .module
         .add_function(&name, thunk_ty, Some(Linkage::Internal));
     let entry = cg.context.append_basic_block(thunk, labels::LL_ENTRY_BB);
 
-    let saved = cg.builder.get_insert_block();
-    cg.builder.position_at_end(entry);
+    let saved = cg.mcg.builder.get_insert_block();
+    cg.mcg.builder.position_at_end(entry);
 
     let args_ptr = thunk
         .get_nth_param(0)
@@ -53,6 +54,7 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             let call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
                 unpacked.iter().copied().map(|v| v.into()).collect();
             let site = cg
+                .mcg
                 .builder
                 .build_call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
             site.try_as_basic_value().left()
@@ -73,16 +75,16 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
     let free_fn = cg.declare_runtime_fn(symbol::RAW_FREE, free_fn_ty);
     let size_val = i64_ty.const_int(args_struct_size, false);
-    cg.builder.build_call(
+    cg.mcg.builder.build_call(
         free_fn,
         &[args_ptr.into(), size_val.into()],
         labels::LL_SPAWN_ARGS_FREE,
     )?;
 
-    cg.builder.build_return(Some(&widened))?;
+    cg.mcg.builder.build_return(Some(&widened))?;
 
     if let Some(block) = saved {
-        cg.builder.position_at_end(block);
+        cg.mcg.builder.position_at_end(block);
     }
     Ok(thunk)
 }
@@ -100,13 +102,14 @@ fn unpack_args<'ctx, 'hir>(
     let struct_ty = cg.context.struct_type(arg_llvm_tys, false);
     let mut out = Vec::with_capacity(arg_llvm_tys.len());
     for (i, field_ty) in arg_llvm_tys.iter().enumerate() {
-        let field_ptr = cg.builder.build_struct_gep(
+        let field_ptr = cg.mcg.builder.build_struct_gep(
             struct_ty,
             args_ptr,
             i as u32,
             &labels::ll_thunk_arg_ptr(i),
         )?;
         let loaded = cg
+            .mcg
             .builder
             .build_load(*field_ty, field_ptr, &labels::ll_thunk_arg(i))?;
         out.push(loaded);
@@ -124,16 +127,17 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     unpacked_args: &[BasicValueEnum<'ctx>],
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let self_ptr = cg
+        .mcg
         .builder
         .build_malloc(struct_ty.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
-    cg.builder.build_store(self_ptr, struct_ty.const_zero())?;
+    cg.mcg.builder.build_store(self_ptr, struct_ty.const_zero())?;
     let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
         Vec::with_capacity(unpacked_args.len() + 1);
     call_args.push(self_ptr.into());
     for v in unpacked_args {
         call_args.push((*v).into());
     }
-    cg.builder
+    cg.mcg.builder
         .build_call(ctor, &call_args, labels::LL_CTOR_CALL)?;
     Ok(self_ptr)
 }
@@ -162,26 +166,30 @@ fn widen_value_to_i64<'ctx, 'hir>(
                 Ok(v)
             } else {
                 Ok(cg
+                    .mcg
                     .builder
                     .build_int_z_extend(v, i64_ty, labels::LL_SPAWN_RET_ZEXT_I64)?)
             }
         }
         (Some(BasicValueEnum::IntValue(v)), HirType::I8 | HirType::I16 | HirType::I32) => Ok(cg
+            .mcg
             .builder
             .build_int_s_extend(v, i64_ty, labels::LL_SPAWN_RET_SEXT_I64)?),
         (Some(BasicValueEnum::IntValue(v)), HirType::I64) => Ok(v),
         (Some(BasicValueEnum::FloatValue(v)), HirType::F32) => {
-            let as_f64 = cg.builder.build_float_ext(
+            let as_f64 = cg.mcg.builder.build_float_ext(
                 v,
                 cg.context.f64_type(),
                 labels::LL_SPAWN_RET_F32_TO_F64,
             )?;
             Ok(cg
+                .mcg
                 .builder
                 .build_bit_cast(as_f64, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?
                 .into_int_value())
         }
         (Some(BasicValueEnum::FloatValue(v)), HirType::F64) => Ok(cg
+            .mcg
             .builder
             .build_bit_cast(v, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?
             .into_int_value()),
@@ -190,6 +198,7 @@ fn widen_value_to_i64<'ctx, 'hir>(
         | (Some(BasicValueEnum::PointerValue(v)), HirType::ArenaRef(..))
         | (Some(BasicValueEnum::PointerValue(v)), HirType::Borrow(_))
         | (Some(BasicValueEnum::PointerValue(v)), HirType::String) => Ok(cg
+            .mcg
             .builder
             .build_ptr_to_int(v, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?),
         _ => Err(unsupported(msg::spawn_return_type_unsupported(fut_ty))),

@@ -23,7 +23,7 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
     elements: &[HirExpr],
     array_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let llvm_ty = cg.type_mapper.map(array_ty)?;
+    let llvm_ty = cg.mcg.type_mapper.map(array_ty)?;
     let alloca = cg.build_entry_alloca(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
 
     let arr_ty = llvm_ty.into_array_type();
@@ -38,16 +38,16 @@ pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
         let idx0 = i32_ty.const_int(0, false);
         let idx_i = i32_ty.const_int(i as u64, false);
         let gep = unsafe {
-            cg.builder.build_in_bounds_gep(
+            cg.mcg.builder.build_in_bounds_gep(
                 arr_ty.as_basic_type_enum(),
                 alloca,
                 &[idx0, idx_i],
                 &labels::ll_array_elem(i),
             )?
         };
-        cg.builder.build_store(gep, v)?;
+        cg.mcg.builder.build_store(gep, v)?;
     }
-    cg.builder
+    cg.mcg.builder
         .build_load(llvm_ty, alloca, labels::LL_ARR_LOAD)
         .map_err(Into::into)
 }
@@ -75,9 +75,10 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     value: &HirExpr,
     count: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let elem_storage_ty = cg.type_mapper.array_elem_storage_type(&value.ty)?;
+    let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&value.ty)?;
     let count_v = cg.lower_expr(count)?.into_int_value();
     let buffer = cg
+        .mcg
         .builder
         .build_array_malloc(elem_storage_ty, count_v, labels::LL_MALLOC_ARR)?;
     fill_heap_buffer(cg, buffer, elem_storage_ty, count_v, value)?;
@@ -134,19 +135,20 @@ fn emit_memset_fill<'ctx, 'hir>(
     // up to that width so `build_int_mul` doesn't trip on
     // mismatched widths. `build_int_z_extend_or_bit_cast` is the
     // no-op when the widths already match.
-    let count_i64 = cg.builder.build_int_z_extend_or_bit_cast(
+    let count_i64 = cg.mcg.builder.build_int_z_extend_or_bit_cast(
         count,
         elem_size.get_type(),
         labels::LL_ARR_FILL_COUNT_I64,
     )?;
     let total_bytes = cg
+        .mcg
         .builder
         .build_int_mul(count_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
     // `build_memset(dest, align, val, size)` lowers to
     // `@llvm.memset.p0.iN(ptr, i8 val, iN size, i1 isvolatile)`.
     // Alignment 1 is conservative; LLVM widens the access to the
     // natural alignment when it can prove `buffer` was malloc'd.
-    cg.builder.build_memset(buffer, 1, byte, total_bytes)?;
+    cg.mcg.builder.build_memset(buffer, 1, byte, total_bytes)?;
     Ok(())
 }
 
@@ -165,6 +167,7 @@ fn emit_loop_fill<'ctx, 'hir>(
     let one = counter_ty.const_int(1, false);
 
     let function = cg
+        .mcg
         .builder
         .get_insert_block()
         .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_NO_INSERT_BLOCK))?
@@ -181,32 +184,34 @@ fn emit_loop_fill<'ctx, 'hir>(
         .append_basic_block(function, labels::LL_ARR_FILL_EXIT);
 
     let counter = cg.build_entry_alloca(counter_ty.into(), labels::LL_ARR_FILL_I)?;
-    cg.builder.build_store(counter, zero)?;
-    cg.builder.build_unconditional_branch(cond_bb)?;
+    cg.mcg.builder.build_store(counter, zero)?;
+    cg.mcg.builder.build_unconditional_branch(cond_bb)?;
 
-    cg.builder.position_at_end(cond_bb);
+    cg.mcg.builder.position_at_end(cond_bb);
     let cur = cg
+        .mcg
         .builder
         .build_load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?
         .into_int_value();
     let cmp =
-        cg.builder
+        cg.mcg.builder
             .build_int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
-    cg.builder.build_conditional_branch(cmp, body_bb, exit_bb)?;
+    cg.mcg.builder.build_conditional_branch(cmp, body_bb, exit_bb)?;
 
-    cg.builder.position_at_end(body_bb);
+    cg.mcg.builder.position_at_end(body_bb);
     let gep = unsafe {
-        cg.builder
+        cg.mcg.builder
             .build_in_bounds_gep(elem_ty, buffer, &[cur], labels::LL_ARR_FILL_GEP)?
     };
-    cg.builder.build_store(gep, v)?;
+    cg.mcg.builder.build_store(gep, v)?;
     let next = cg
+        .mcg
         .builder
         .build_int_add(cur, one, labels::LL_ARR_FILL_NEXT)?;
-    cg.builder.build_store(counter, next)?;
-    cg.builder.build_unconditional_branch(cond_bb)?;
+    cg.mcg.builder.build_store(counter, next)?;
+    cg.mcg.builder.build_unconditional_branch(cond_bb)?;
 
-    cg.builder.position_at_end(exit_bb);
+    cg.mcg.builder.position_at_end(exit_bb);
     Ok(())
 }
 

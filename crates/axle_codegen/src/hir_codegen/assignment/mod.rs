@@ -61,7 +61,7 @@ pub(super) fn addr_of<'ctx, 'hir>(
             // stable identity across re-evaluations), but good enough
             // for `&literal` style constructs.
             let v = cg.lower_expr(operand)?;
-            let ty = cg.type_mapper.map(&operand.ty)?;
+            let ty = cg.mcg.type_mapper.map(&operand.ty)?;
             let tmp = cg.entry_alloca_init(ty, v, labels::LL_ADDROF_TMP)?;
             Ok(tmp.into())
         }
@@ -74,8 +74,8 @@ pub(super) fn deref<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = cg.lower_expr(operand)?.into_pointer_value();
-    let ty = cg.type_mapper.map(result_ty)?;
-    cg.builder
+    let ty = cg.mcg.type_mapper.map(result_ty)?;
+    cg.mcg.builder
         .build_load(ty, ptr, labels::LL_DEREF)
         .map_err(Into::into)
 }

@@ -33,8 +33,9 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let gep = compute_index_gep(cg, receiver, idx, labels::LL_ARR_TMP, labels::LL_INDEX_GEP)?;
-    let storage_ty = cg.type_mapper.array_elem_storage_type(result_ty)?;
+    let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(result_ty)?;
     let raw = cg
+        .mcg
         .builder
         .build_load(storage_ty, gep, labels::LL_IDX_LOAD)?;
     super::super::array_storage::narrow_to_hir(cg, raw, result_ty)
@@ -67,17 +68,17 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     let ptr = receiver_base_ptr(cg, receiver, tmp_label)?;
     let gep = unsafe {
         if let Some(arr_hir) = receiver.ty.peel_array() {
-            let arr_llvm = cg.type_mapper.map(arr_hir)?;
+            let arr_llvm = cg.mcg.type_mapper.map(arr_hir)?;
             let zero = cg.const_i32_zero();
-            cg.builder
+            cg.mcg.builder
                 .build_in_bounds_gep(arr_llvm, ptr, &[zero, idx_val], gep_label)?
         } else {
             let elem_hir = receiver
                 .ty
                 .peel_indexable()
                 .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
-            let elem_llvm = cg.type_mapper.array_elem_storage_type(elem_hir)?;
-            cg.builder
+            let elem_llvm = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
+            cg.mcg.builder
                 .build_in_bounds_gep(elem_llvm, ptr, &[idx_val], gep_label)?
         }
     };
@@ -179,6 +180,7 @@ fn cached_heap_pointer_payload<'ctx, 'hir>(
     }
     let ptr_ty = cg.opaque_ptr_type();
     let loaded = cg
+        .mcg
         .builder
         .build_load(ptr_ty, slot_ptr, labels::LL_HEAP_PTR_LOAD)?
         .into_pointer_value();

@@ -46,11 +46,11 @@ pub(super) fn emit_default_return<'ctx, 'hir>(
     }
     let main_promoted = f.name == fn_name::MAIN && matches!(f.return_type, HirType::Unit);
     if main_promoted {
-        let ty = cg.type_mapper.map(effective_ret)?;
+        let ty = cg.mcg.type_mapper.map(effective_ret)?;
         let zero = cg.zero_of(ty);
         return cg.emit_function_exit(ExitReason::Return { value: Some(zero) });
     }
     // `unreachable` terminator — abort path, no clean exit chain.
-    cg.builder.build_unreachable()?;
+    cg.mcg.builder.build_unreachable()?;
     Ok(())
 }

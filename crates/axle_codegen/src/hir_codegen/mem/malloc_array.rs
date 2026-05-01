@@ -19,8 +19,8 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     count: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let count_v = cg.lower_expr(count)?.into_int_value();
-    let elem_ty = cg.type_mapper.array_elem_storage_type(elem)?;
-    cg.builder
+    let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
+    cg.mcg.builder
         .build_array_malloc(elem_ty, count_v, labels::LL_MALLOC_ARR)
         .map(|p| p.into())
         .map_err(Into::into)

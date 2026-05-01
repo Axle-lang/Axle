@@ -17,11 +17,12 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     let effective_return = effective_return_type(f);
     let param_types: Vec<HirType> = f.params.iter().map(|p| p.ty.clone()).collect();
     let fn_ty = cg
+        .mcg
         .type_mapper
         .function_type(&effective_return, &param_types)?;
-    let llvm_fn = cg.module.add_function(&f.name, fn_ty, None);
+    let llvm_fn = cg.mcg.module.add_function(&f.name, fn_ty, None);
     inline_hint::apply_if_trivial(cg.context, llvm_fn, f);
     param_attrs::apply(cg.context, llvm_fn, &f.params);
-    cg.functions.push(llvm_fn);
+    cg.mcg.functions.push(llvm_fn);
     Ok(())
 }

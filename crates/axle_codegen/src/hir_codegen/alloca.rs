@@ -35,7 +35,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Dropping an alloca inside a loop body would re-allocate a
     /// new stack slot per iteration — after ~60k iterations the
     /// process overflows its stack. Every site must use this
-    /// helper rather than `self.builder.build_alloca` directly
+    /// helper rather than `self.mcg.builder.build_alloca` directly
     /// (audit L.3 / P-CG-06 closed the last bypass in
     /// `bind_parameters`).
     pub(crate) fn build_entry_alloca(
@@ -44,6 +44,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         name: &str,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
         let saved = self
+            .mcg
             .builder
             .get_insert_block()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
@@ -54,11 +55,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .get_first_basic_block()
             .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
         match entry.get_first_instruction() {
-            Some(first) => self.builder.position_before(&first),
-            None => self.builder.position_at_end(entry),
+            Some(first) => self.mcg.builder.position_before(&first),
+            None => self.mcg.builder.position_at_end(entry),
         }
-        let alloca = self.builder.build_alloca(ty, name)?;
-        self.builder.position_at_end(saved);
+        let alloca = self.mcg.builder.build_alloca(ty, name)?;
+        self.mcg.builder.position_at_end(saved);
         Ok(alloca)
     }
 
@@ -71,7 +72,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         ptr: PointerValue<'ctx>,
         st: StructType<'ctx>,
     ) -> Result<(), CodegenError> {
-        self.builder.build_store(ptr, st.const_zero())?;
+        self.mcg.builder.build_store(ptr, st.const_zero())?;
         Ok(())
     }
 
@@ -100,7 +101,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         name: &str,
     ) -> Result<PointerValue<'ctx>, CodegenError> {
         let alloca = self.build_entry_alloca(ty, name)?;
-        self.builder.build_store(alloca, value)?;
+        self.mcg.builder.build_store(alloca, value)?;
         Ok(alloca)
     }
 }

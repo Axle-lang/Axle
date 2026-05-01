@@ -1,16 +1,24 @@
 //! `ProgramCodegen` — the program-wide carrier struct.
 //!
-//! Program-wide fields (context, module, hir, indices, type_mapper,
-//! stdlib_meta, string_globals, functions table, thunk counter)
-//! live here. Per-function ephemeral fields live in
-//! [`super::emit_state::EmitState`].
+//! Audit-target shape (`AUDIT_SEMA_CODEGEN_DEEP.md` §8.2) splits
+//! the codegen state into three subtypes so the borrow checker can
+//! enforce phase separation:
 //!
-//! The full audit-target shape would split this into three
-//! sub-types (`ProgramCtx` for read-only program-wide data,
-//! `ModuleCtx` for the LLVM resources, `EmitState` for per-fn) so
-//! the borrow checker could enforce the lifetime separation. That
-//! finalisation is queued; this struct is the single carrier
-//! everything else routes through today.
+//! * [`ModuleCg`]   — the LLVM resources mutated during emission
+//!                    (module / builder / type_mapper / function
+//!                    table / string globals / thunk counter).
+//! * Program-wide read-mostly state — `context`, `hir`, `indices`,
+//!   `stdlib_meta` — kept as direct fields on `ProgramCodegen`.
+//! * [`EmitState`]   — per-function ephemeral state already lives
+//!                    in its own module ([`super::emit_state`]).
+//!
+//! The actual struct topology in this commit is `ProgramCodegen`
+//! holding a `mcg: ModuleCg` field plus the program-wide state.
+//! Existing call sites read `cg.mcg.builder` / `cg.mcg.module` /
+//! etc. — the move from flat fields to a sub-struct is mechanical
+//! but documents the intent (write-once `functions`, `indices`)
+//! at the type level. Future PRs can tighten visibility on
+//! `ModuleCg` so the write-once contract becomes Rust-enforced.
 
 use super::super::{decl_types, functions, stmt, synchronized, types};
 use super::emit_state::{Cleanup, EmitState, HeapPtrSlot};
@@ -23,33 +31,46 @@ use inkwell::targets::{InitializationConfig, Target, TargetMachine};
 use inkwell::values::{GlobalValue, PointerValue};
 use std::collections::HashMap;
 
-pub(crate) struct ProgramCodegen<'ctx, 'hir> {
-    pub(crate) context: &'ctx Context,
+/// LLVM resources mutated during emission. Bundled together so the
+/// "write-once" intent on [`Self::functions`] and the lazy nature
+/// of [`Self::string_globals`] live next to the unconditionally
+/// mutable [`Self::module`] / [`Self::builder`] pair.
+pub(crate) struct ModuleCg<'ctx> {
     pub(crate) module: Module<'ctx>,
     pub(crate) builder: inkwell::builder::Builder<'ctx>,
     pub(crate) type_mapper: types::HirTypeMapper<'ctx>,
+    /// LLVM-side function table indexed by `FunctionId.0`. Written
+    /// once during pass 2 (`functions::declare`) and read during
+    /// pass 3 (`functions::emit_body`) — body emission must not
+    /// mutate it.
+    pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
+    /// Lazily-allocated LLVM globals backing string literals,
+    /// keyed by `StringId.0`. The literal bodies themselves live on
+    /// `HirProgram::strings` and are read via `cg.hir.strings[id]`.
+    pub(crate) string_globals: HashMap<u32, GlobalValue<'ctx>>,
+    /// Monotonic counter for synthesising unique LLVM thunk names
+    /// (`__axle_spawn_thunk_<n>`). Bumped by `concurrency::spawn_expr`
+    /// every time it emits a thunk.
+    pub(crate) thunk_counter: u32,
+}
+
+pub(crate) struct ProgramCodegen<'ctx, 'hir> {
+    pub(crate) context: &'ctx Context,
+    /// LLVM-resource bundle — see [`ModuleCg`].
+    pub(crate) mcg: ModuleCg<'ctx>,
     /// The `HirProgram` currently being lowered. Borrowed from the
     /// caller so sub-emitters can query type / method / base-class
     /// relationships directly instead of maintaining redundant
     /// mirror maps.
     pub(crate) hir: &'hir HirProgram,
-    pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
     /// Pre-computed indices over `hir` — ctor map, base-class
     /// chain, name ↔ TypeId reverse index, plus the full
     /// `TypeId → &HirTypeDef` map for O(1) method resolution.
     /// Populated in `compile`; immutable afterwards.
     pub(crate) indices: axle_hir::TypeIndices<'hir>,
-    /// Lazily-allocated LLVM globals backing string literals,
-    /// keyed by `StringId.0`. The literal bodies themselves live on
-    /// `HirProgram::strings` and are read via `cg.hir.strings[id]`.
-    pub(crate) string_globals: HashMap<u32, GlobalValue<'ctx>>,
     /// Stdlib metadata used by [`crate::abi_resolver::AbiResolver`] to
     /// resolve internal roles to LLVM symbol names.
     pub(crate) stdlib_meta: StdlibMetadata,
-    /// Monotonic counter for synthesising unique LLVM thunk names
-    /// (`__axle_spawn_thunk_<n>`). Bumped by `concurrency::spawn_expr`
-    /// every time it emits a thunk.
-    pub(crate) thunk_counter: u32,
     /// Per-function ephemeral state. Reset by
     /// [`Self::reset_per_function_state`] at the start of every
     /// `emit_body`.
@@ -77,21 +98,23 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         type_mapper.set_stdlib_handle_classes(&hir.stdlib_handle_classes);
         Ok(Self {
             context,
-            module,
-            builder,
-            type_mapper,
+            mcg: ModuleCg {
+                module,
+                builder,
+                type_mapper,
+                functions: Vec::new(),
+                string_globals: HashMap::new(),
+                thunk_counter: 0,
+            },
             hir,
-            functions: Vec::new(),
             indices: axle_hir::TypeIndices::default(),
-            string_globals: HashMap::new(),
             stdlib_meta,
-            thunk_counter: 0,
             state: EmitState::default(),
         })
     }
 
     pub(crate) fn into_module(self) -> Module<'ctx> {
-        self.module
+        self.mcg.module
     }
 
     /// Reset all per-function ("EmitState"-shape) fields to their
@@ -168,7 +191,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// happened — useful as a one-shot gate for "miss ⇒ return
     /// `None`" lookup helpers below.
     fn rotate_caches_for_current_block(&mut self) -> bool {
-        let current = self.builder.get_insert_block();
+        let current = self.mcg.builder.get_insert_block();
         if self.state.load_cache_block != current {
             self.state.local_load_cache.clear();
             self.state.heap_ptr_cache.clear();
@@ -325,13 +348,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Resolve a top-level `FunctionId` to its LLVM `FunctionValue`.
     /// Single source of truth so call-sites can stop duplicating the
-    /// bounds-checked `self.functions.get(id.0 as usize).copied()`
+    /// bounds-checked `self.mcg.functions.get(id.0 as usize).copied()`
     /// pattern.
     pub(crate) fn resolve_function(
         &self,
         id: axle_hir::FunctionId,
     ) -> Result<inkwell::values::FunctionValue<'ctx>, CodegenError> {
-        self.functions
+        self.mcg.functions
             .get(id.0 as usize)
             .copied()
             .ok_or_else(|| internal_err(msg::function_not_registered(id)))
@@ -370,10 +393,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         symbol: &str,
         fn_ty: inkwell::types::FunctionType<'ctx>,
     ) -> inkwell::values::FunctionValue<'ctx> {
-        if let Some(f) = self.module.get_function(symbol) {
+        if let Some(f) = self.mcg.module.get_function(symbol) {
             return f;
         }
-        self.module.add_function(symbol, fn_ty, None)
+        self.mcg.module.add_function(symbol, fn_ty, None)
     }
 
     /// Three-pass compilation:
@@ -388,7 +411,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// unit. Symmetric accumulation across all three passes lets
     /// the user see the full picture in one run (audit §4.3).
     ///
-    /// On failure the partial LLVM module stays inside `self.module`
+    /// On failure the partial LLVM module stays inside `self.mcg.module`
     /// — callers that observe `Err` should not feed `into_module()`
     /// downstream. A future PR (the full `ProgramCg`/`ModuleCg`
     /// split, audit §8.2 / §11.10) will make that contract type-

@@ -96,13 +96,13 @@ fn route_throw_to_try_scope<'ctx, 'hir>(
     ptr: PointerValue<'ctx>,
     class_id: Option<u32>,
 ) -> Result<(), CodegenError> {
-    cg.builder.build_store(scope.value_slot, ptr)?;
+    cg.mcg.builder.build_store(scope.value_slot, ptr)?;
     let class_const = cg
         .context
         .i32_type()
         .const_int(class_id.unwrap_or(u32::MAX) as u64, false);
-    cg.builder.build_store(scope.class_slot, class_const)?;
-    cg.builder.build_unconditional_branch(scope.dispatch_bb)?;
+    cg.mcg.builder.build_store(scope.class_slot, class_const)?;
+    cg.mcg.builder.build_unconditional_branch(scope.dispatch_bb)?;
     Ok(())
 }
 
@@ -116,7 +116,7 @@ fn emit_runtime_throw<'ctx, 'hir>(
     RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
         .arg_ptr(ptr)
         .build(labels::LL_THROW_CALL)?;
-    cg.builder.build_unreachable()?;
+    cg.mcg.builder.build_unreachable()?;
     Ok(())
 }
 
@@ -149,7 +149,7 @@ pub(super) fn try_catch_stmt<'ctx, 'hir>(
     emit_rethrow_tail(cg, &layout)?;
     emit_catch_handlers(cg, &layout, catches)?;
 
-    cg.builder.position_at_end(layout.exit_bb);
+    cg.mcg.builder.position_at_end(layout.exit_bb);
     Ok(())
 }
 
@@ -228,7 +228,7 @@ fn emit_try_body_with_scope<'ctx, 'hir>(
     cg.state.try_catch_stack.pop();
     body_result?;
     if !cg.current_block_is_terminated() {
-        cg.builder.build_unconditional_branch(layout.exit_bb)?;
+        cg.mcg.builder.build_unconditional_branch(layout.exit_bb)?;
     }
     Ok(())
 }
@@ -245,8 +245,9 @@ fn emit_dispatch_chain<'ctx, 'hir>(
     catches: &[HirCatchClause],
 ) -> Result<(), CodegenError> {
     let i32_ty = cg.context.i32_type();
-    cg.builder.position_at_end(layout.dispatch_bb);
+    cg.mcg.builder.position_at_end(layout.dispatch_bb);
     let class_val = cg
+        .mcg
         .builder
         .build_load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?
         .into_int_value();
@@ -262,15 +263,15 @@ fn emit_dispatch_chain<'ctx, 'hir>(
                 .append_basic_block(function, labels::LL_TRY_RETHROW)
         };
         let expected_const = i32_ty.const_int(expected_id as u64, false);
-        let cond = cg.builder.build_int_compare(
+        let cond = cg.mcg.builder.build_int_compare(
             IntPredicate::EQ,
             class_val,
             expected_const,
             &labels::ll_try_dispatch_cmp(i),
         )?;
-        cg.builder
+        cg.mcg.builder
             .build_conditional_branch(cond, layout.handler_bbs[i], next_bb)?;
-        cg.builder.position_at_end(next_bb);
+        cg.mcg.builder.position_at_end(next_bb);
     }
     Ok(())
 }
@@ -286,10 +287,12 @@ fn emit_rethrow_tail<'ctx, 'hir>(
     let ptr_ty = cg.opaque_ptr_type();
     let i32_ty = cg.context.i32_type();
     let value = cg
+        .mcg
         .builder
         .build_load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?
         .into_pointer_value();
     let class_id = cg
+        .mcg
         .builder
         .build_load(i32_ty, layout.class_slot, labels::LL_TRY_CLASS_LOAD)?
         .into_int_value();
@@ -306,19 +309,20 @@ fn emit_catch_handlers<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let ptr_ty = cg.opaque_ptr_type();
     for (i, catch) in catches.iter().enumerate() {
-        cg.builder.position_at_end(layout.handler_bbs[i]);
-        let catch_ty = cg.type_mapper.map(&catch.exception_type)?;
+        cg.mcg.builder.position_at_end(layout.handler_bbs[i]);
+        let catch_ty = cg.mcg.type_mapper.map(&catch.exception_type)?;
         let var_alloca = cg.build_entry_alloca(catch_ty, &catch.variable_name)?;
         let bound = cg
+            .mcg
             .builder
             .build_load(ptr_ty, layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
-        cg.builder.build_store(var_alloca, bound)?;
+        cg.mcg.builder.build_store(var_alloca, bound)?;
         cg.state
             .locals
             .insert(catch.variable.0, super::slot::LocalSlot::Alloca(var_alloca));
         super::stmt::lower_block(cg, &catch.body)?;
         if !cg.current_block_is_terminated() {
-            cg.builder.build_unconditional_branch(layout.exit_bb)?;
+            cg.mcg.builder.build_unconditional_branch(layout.exit_bb)?;
         }
     }
     Ok(())
@@ -345,9 +349,9 @@ fn rethrow_exception<'ctx, 'hir>(
     class_id: inkwell::values::IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
     if let Some(outer) = cg.state.try_catch_stack.last().copied() {
-        cg.builder.build_store(outer.value_slot, value)?;
-        cg.builder.build_store(outer.class_slot, class_id)?;
-        cg.builder.build_unconditional_branch(outer.dispatch_bb)?;
+        cg.mcg.builder.build_store(outer.value_slot, value)?;
+        cg.mcg.builder.build_store(outer.class_slot, class_id)?;
+        cg.mcg.builder.build_unconditional_branch(outer.dispatch_bb)?;
         return Ok(());
     }
     // Runtime abort path — flush before the runtime never returns.
@@ -356,6 +360,6 @@ fn rethrow_exception<'ctx, 'hir>(
     RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
         .arg_ptr(value)
         .build(labels::LL_THROW_CALL)?;
-    cg.builder.build_unreachable()?;
+    cg.mcg.builder.build_unreachable()?;
     Ok(())
 }

@@ -26,19 +26,20 @@ pub(super) fn declare_all<'ctx, 'hir>(
     for (id, def) in &hir.types {
         let name = type_name(def);
         let st = cg.context.opaque_struct_type(&format!("T.{}", name));
-        cg.type_mapper.register_user_type(id.0, st);
+        cg.mcg.type_mapper.register_user_type(id.0, st);
     }
     // Phase 2 — fill bodies.
     for (id, def) in &hir.types {
         match def {
             HirTypeDef::Struct { fields, .. } | HirTypeDef::Class { fields, .. } => {
                 let st = cg
+                    .mcg
                     .type_mapper
                     .user_type(id.0)
                     .ok_or_else(|| internal_err(msg::opaque_struct_missing("record", *id)))?;
                 let mut field_tys = Vec::with_capacity(fields.len());
                 for f in fields {
-                    field_tys.push(cg.type_mapper.map(&f.ty)?);
+                    field_tys.push(cg.mcg.type_mapper.map(&f.ty)?);
                 }
                 st.set_body(&field_tys, false);
             }
@@ -51,6 +52,7 @@ pub(super) fn declare_all<'ctx, 'hir>(
                 // `aggregates::scoped_path`). The opaque struct is
                 // kept but unused.
                 let st = cg
+                    .mcg
                     .type_mapper
                     .user_type(id.0)
                     .ok_or_else(|| internal_err(msg::opaque_struct_missing("enum", *id)))?;
@@ -61,10 +63,11 @@ pub(super) fn declare_all<'ctx, 'hir>(
                 // stays unused but populated with a single-field
                 // wrapper so LLVM has something concrete.
                 let st = cg
+                    .mcg
                     .type_mapper
                     .user_type(id.0)
                     .ok_or_else(|| internal_err(msg::opaque_struct_missing("alias", *id)))?;
-                let inner = cg.type_mapper.map(target)?;
+                let inner = cg.mcg.type_mapper.map(target)?;
                 st.set_body(&[inner], false);
             }
         }

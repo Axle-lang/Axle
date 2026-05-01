@@ -33,6 +33,7 @@ pub(crate) fn narrow_to_hir<'ctx, 'hir>(
     }
     let i1_ty = cg.context.bool_type();
     Ok(cg
+        .mcg
         .builder
         .build_int_truncate(i, i1_ty, labels::LL_TRUNC)?
         .into())
@@ -55,6 +56,7 @@ pub(crate) fn widen_to_storage<'ctx, 'hir>(
         return Ok(v);
     }
     Ok(cg
+        .mcg
         .builder
         .build_int_z_extend(i, i8_ty, labels::LL_ZEXT)?
         .into())

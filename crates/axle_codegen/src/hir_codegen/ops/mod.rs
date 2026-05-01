@@ -48,7 +48,7 @@ fn arith_int<'ctx, 'hir>(
     l: IntValue<'ctx>,
     r: IntValue<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
-    let b = &cg.builder;
+    let b = &cg.mcg.builder;
     Ok(match op {
         ArithOp::Add => b.build_int_add(l, r, labels::LL_ADD)?,
         ArithOp::Sub => b.build_int_sub(l, r, labels::LL_SUB)?,
@@ -64,7 +64,7 @@ fn arith_float<'ctx, 'hir>(
     l: FloatValue<'ctx>,
     r: FloatValue<'ctx>,
 ) -> Result<FloatValue<'ctx>, CodegenError> {
-    let b = &cg.builder;
+    let b = &cg.mcg.builder;
     Ok(match op {
         ArithOp::Add => b.build_float_add(l, r, labels::LL_FADD)?,
         ArithOp::Sub => b.build_float_sub(l, r, labels::LL_FSUB)?,
@@ -101,6 +101,7 @@ pub(super) fn cmp<'ctx, 'hir>(
             CmpOp::GreaterEq => FloatPredicate::OGE,
         };
         Ok(cg
+            .mcg
             .builder
             .build_float_compare(
                 pred,
@@ -119,6 +120,7 @@ pub(super) fn cmp<'ctx, 'hir>(
             CmpOp::GreaterEq => IntPredicate::SGE,
         };
         Ok(cg
+            .mcg
             .builder
             .build_int_compare(
                 pred,
@@ -139,7 +141,7 @@ pub(super) fn bit<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let l = cg.lower_expr(lhs)?.into_int_value();
     let r = cg.lower_expr(rhs)?.into_int_value();
-    let b = &cg.builder;
+    let b = &cg.mcg.builder;
     Ok(match op {
         BitOp::And => b.build_and(l, r, labels::LL_AND)?.into(),
         BitOp::Or => b.build_or(l, r, labels::LL_OR)?.into(),
@@ -156,7 +158,7 @@ pub(super) fn unary<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let v = cg.lower_expr(operand)?;
-    let b = &cg.builder;
+    let b = &cg.mcg.builder;
     Ok(match op {
         UnaryOp::Neg => {
             if is_float(result_ty) {

@@ -42,7 +42,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     body: &HirBlock,
 ) -> Result<(), CodegenError> {
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
-    let ll_elem = cg.type_mapper.map(elem_ty)?;
+    let ll_elem = cg.mcg.type_mapper.map(elem_ty)?;
 
     // Sema marks the for-of induction variable `Const` (mutate
     // check, Phase 2.4) — it's bound once per iteration and never
@@ -52,6 +52,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     let lo_val = cg.lower_expr(&range.lo)?;
     let lo_val = super::super::numeric::coerce_numeric(cg, lo_val, elem_ty)?;
     let preheader_bb = cg
+        .mcg
         .builder
         .get_insert_block()
         .ok_or_else(|| internal_err("for_of_range: no insert block"))?;
@@ -66,12 +67,12 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         .append_basic_block(function, labels::LL_FOR_UPDATE);
     let exit_bb = cg.context.append_basic_block(function, labels::LL_FOR_EXIT);
 
-    cg.builder.build_unconditional_branch(header_bb)?;
+    cg.mcg.builder.build_unconditional_branch(header_bb)?;
 
     // Header: build the empty phi first so the body sees `i` as a
     // direct SSA value, then emit the bounds compare + branch.
-    cg.builder.position_at_end(header_bb);
-    let phi = cg.builder.build_phi(ll_elem, labels::LL_LOOP_IND_LOAD)?;
+    cg.mcg.builder.position_at_end(header_bb);
+    let phi = cg.mcg.builder.build_phi(ll_elem, labels::LL_LOOP_IND_LOAD)?;
     let i_value: BasicValueEnum<'ctx> = phi.as_basic_value();
     cg.state
         .locals
@@ -96,7 +97,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
 
     // The induction variable is out of scope past the loop exit.
     cg.state.locals.remove(&local_id.0);
-    cg.builder.position_at_end(exit_bb);
+    cg.mcg.builder.position_at_end(exit_bb);
     Ok(())
 }
 
@@ -145,13 +146,13 @@ fn emit_range_compare<'ctx, 'hir>(
     } else {
         inkwell::IntPredicate::SLT
     };
-    let cond = cg.builder.build_int_compare(
+    let cond = cg.mcg.builder.build_int_compare(
         pred,
         i_value.into_int_value(),
         hi_val.into_int_value(),
         labels::LL_LOOP_IND_CMP,
     )?;
-    cg.builder
+    cg.mcg.builder
         .build_conditional_branch(cond, body_bb, exit_bb)?;
     Ok(())
 }
@@ -166,7 +167,7 @@ fn emit_range_body<'ctx, 'hir>(
     update_bb: inkwell::basic_block::BasicBlock<'ctx>,
     exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
 ) -> Result<(), CodegenError> {
-    cg.builder.position_at_end(body_bb);
+    cg.mcg.builder.position_at_end(body_bb);
     cg.state.loop_stack.push(LoopContext {
         continue_block: update_bb,
         break_block: exit_bb,
@@ -174,7 +175,7 @@ fn emit_range_body<'ctx, 'hir>(
     lower_block(cg, body)?;
     cg.state.loop_stack.pop();
     if !cg.current_block_is_terminated() {
-        cg.builder.build_unconditional_branch(update_bb)?;
+        cg.mcg.builder.build_unconditional_branch(update_bb)?;
     }
     Ok(())
 }
@@ -190,12 +191,13 @@ fn emit_range_update<'ctx, 'hir>(
     i_value: BasicValueEnum<'ctx>,
     header_bb: inkwell::basic_block::BasicBlock<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    cg.builder.position_at_end(update_bb);
+    cg.mcg.builder.position_at_end(update_bb);
     let i_int = i_value.into_int_value();
     let one = i_int.get_type().const_int(1, false);
     let next = cg
+        .mcg
         .builder
         .build_int_add(i_int, one, labels::LL_LOOP_IND_INC)?;
-    cg.builder.build_unconditional_branch(header_bb)?;
+    cg.mcg.builder.build_unconditional_branch(header_bb)?;
     Ok(next.into())
 }

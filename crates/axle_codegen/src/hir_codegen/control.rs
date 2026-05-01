@@ -37,6 +37,7 @@ fn diamond<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let function = cg
+        .mcg
         .builder
         .get_insert_block()
         .and_then(|b| b.get_parent())
@@ -48,7 +49,7 @@ fn diamond<'ctx, 'hir>(
         .context
         .append_basic_block(function, labels::LL_IFX_MERGE);
 
-    cg.builder.build_conditional_branch(c, then_bb, else_bb)?;
+    cg.mcg.builder.build_conditional_branch(c, then_bb, else_bb)?;
 
     // Guard the fall-through branch into merge against a body that
     // already terminated (inner `return`, `throw`, `break`). LLVM
@@ -56,8 +57,8 @@ fn diamond<'ctx, 'hir>(
     let (t_val, t_exit) = lower_branch(cg, then_bb, then_expr, merge_bb)?;
     let (e_val, e_exit) = lower_branch(cg, else_bb, else_expr, merge_bb)?;
 
-    cg.builder.position_at_end(merge_bb);
-    let ty = cg.type_mapper.map(result_ty)?;
+    cg.mcg.builder.position_at_end(merge_bb);
+    let ty = cg.mcg.type_mapper.map(result_ty)?;
 
     seal_branches_with_phi(cg, ty, t_val, t_exit, e_val, e_exit)
 }
@@ -99,7 +100,7 @@ fn seal_branches_with_phi<'ctx, 'hir>(
             }
             let t_exit = require_branch_exit(t_exit, "then")?;
             let e_exit = require_branch_exit(e_exit, "else")?;
-            let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
+            let phi = cg.mcg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
             phi.add_incoming(&[
                 (&tv as &dyn BasicValue<'ctx>, t_exit),
                 (&ev as &dyn BasicValue<'ctx>, e_exit),
@@ -109,7 +110,7 @@ fn seal_branches_with_phi<'ctx, 'hir>(
         (Some(v), None) => single_incoming_phi(cg, ty, v, t_exit, "then"),
         (None, Some(v)) => single_incoming_phi(cg, ty, v, e_exit, "else"),
         (None, None) => {
-            cg.builder.build_unreachable()?;
+            cg.mcg.builder.build_unreachable()?;
             Ok(cg.zero_of(ty))
         }
     }
@@ -125,7 +126,7 @@ fn single_incoming_phi<'ctx, 'hir>(
     branch_name: &'static str,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let exit = require_branch_exit(exit, branch_name)?;
-    let phi = cg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
+    let phi = cg.mcg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
     phi.add_incoming(&[(&value as &dyn BasicValue<'ctx>, exit)]);
     Ok(phi.as_basic_value())
 }
@@ -159,13 +160,13 @@ fn lower_branch<'ctx, 'hir>(
     ),
     CodegenError,
 > {
-    cg.builder.position_at_end(entry_bb);
+    cg.mcg.builder.position_at_end(entry_bb);
     let val = cg.lower_expr(expr)?;
     if cg.current_block_is_terminated() {
         return Ok((None, None));
     }
-    let exit = cg.builder.get_insert_block();
-    cg.builder.build_unconditional_branch(merge_bb)?;
+    let exit = cg.mcg.builder.get_insert_block();
+    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
     Ok((Some(val), exit))
 }
 

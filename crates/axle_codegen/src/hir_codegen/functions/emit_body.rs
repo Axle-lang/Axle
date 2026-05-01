@@ -23,9 +23,9 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     index: usize,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
-    let llvm_fn = cg.functions[index];
+    let llvm_fn = cg.mcg.functions[index];
     let entry = cg.context.append_basic_block(llvm_fn, LL_ENTRY_BB);
-    cg.builder.position_at_end(entry);
+    cg.mcg.builder.position_at_end(entry);
 
     // Audit W3.2 / W3.4 / W3.5: the per-function lifetime is now
     // a `EmitFnCtx<'cg, 'ctx, 'hir>` guard. `EmitFnCtx::new` resets

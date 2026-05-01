@@ -66,7 +66,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     let spawn_fn = cg.declare_runtime_fn(symbol::SPAWN_I64, spawn_fn_ty);
 
     let thunk_ptr = thunk.as_global_value().as_pointer_value();
-    let site = cg.builder.build_call(
+    let site = cg.mcg.builder.build_call(
         spawn_fn,
         &[thunk_ptr.into(), args_ptr.into()],
         labels::LL_SPAWN_CALL,
@@ -139,6 +139,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                 ));
             }
             let struct_ty = cg
+                .mcg
                 .type_mapper
                 .user_type(alloc.ty.0)
                 .ok_or_else(|| internal_err(msg::struct_layout_missing(alloc.ty)))?;
@@ -172,7 +173,7 @@ fn lower_arg_types<'ctx, 'hir>(
 ) -> Result<Vec<inkwell::types::BasicTypeEnum<'ctx>>, CodegenError> {
     let mut out = Vec::with_capacity(args.len());
     for a in args {
-        out.push(cg.type_mapper.map(&a.ty)?);
+        out.push(cg.mcg.type_mapper.map(&a.ty)?);
     }
     Ok(out)
 }
@@ -224,7 +225,7 @@ fn pack_args<'ctx, 'hir>(
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
     let alloc_fn = cg.declare_runtime_fn(symbol::RAW_ALLOC, alloc_fn_ty);
     let alloc_site =
-        cg.builder
+        cg.mcg.builder
             .build_call(alloc_fn, &[size_const.into()], labels::LL_SPAWN_ARGS_ALLOC)?;
     let ptr = cg
         .call_basic_value(alloc_site, "axle_raw_alloc must return a pointer")?
@@ -232,9 +233,9 @@ fn pack_args<'ctx, 'hir>(
 
     for (i, value) in evaluated.iter().enumerate() {
         let field_ptr =
-            cg.builder
+            cg.mcg.builder
                 .build_struct_gep(struct_ty, ptr, i as u32, &labels::ll_spawn_arg_ptr(i))?;
-        cg.builder.build_store(field_ptr, *value)?;
+        cg.mcg.builder.build_store(field_ptr, *value)?;
     }
 
     Ok((ptr, size_guess.max(1)))

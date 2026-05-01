@@ -22,16 +22,18 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let st = cg
+        .mcg
         .type_mapper
         .user_type(origin.0)
         .ok_or_else(|| internal_err(msg::struct_layout_missing(origin)))?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
     let gep = cg
+        .mcg
         .builder
         .build_struct_gep(st, recv_ptr, index, &labels::ll_field_gep(index))?;
-    let llvm_ty = cg.type_mapper.map(result_ty)?;
-    cg.builder
+    let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
+    cg.mcg.builder
         .build_load(llvm_ty, gep, labels::LL_FIELD_LOAD)
         .map_err(Into::into)
 }
@@ -64,7 +66,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         HirType::Nullable(inner) => inner.as_ref(),
         other => other,
     };
-    let inner_llvm = cg.type_mapper.map(inner_hir)?;
+    let inner_llvm = cg.mcg.type_mapper.map(inner_hir)?;
     if !inner_llvm.is_pointer_type() {
         return Err(crate::error::unsupported(msg::safe_field_non_pointer(
             inner_llvm,
@@ -72,6 +74,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     }
 
     let st = cg
+        .mcg
         .type_mapper
         .user_type(origin.0)
         .ok_or_else(|| internal_err(msg::struct_layout_missing(origin)))?;
@@ -85,10 +88,10 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         }
     };
 
-    let result_llvm = cg.type_mapper.map(result_ty)?;
+    let result_llvm = cg.mcg.type_mapper.map(result_ty)?;
     let slot = cg.build_entry_alloca(result_llvm, labels::LL_SAFE_SLOT)?;
     // Null-initialise the slot so the null branch is a no-op.
-    cg.builder.build_store(slot, cg.zero_of(result_llvm))?;
+    cg.mcg.builder.build_store(slot, cg.zero_of(result_llvm))?;
 
     let function = cg.current_function()?;
     let null_bb = cg
@@ -101,31 +104,33 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         .context
         .append_basic_block(function, labels::LL_SAFE_MERGE);
 
-    let is_null = cg.builder.build_is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
-    cg.builder
+    let is_null = cg.mcg.builder.build_is_null(recv_ptr, labels::LL_SAFE_ISNULL)?;
+    cg.mcg.builder
         .build_conditional_branch(is_null, null_bb, load_bb)?;
 
     // Null branch — slot stays at its zero/null init; fall through.
-    cg.builder.position_at_end(null_bb);
-    cg.builder.build_unconditional_branch(merge_bb)?;
+    cg.mcg.builder.position_at_end(null_bb);
+    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
 
     // Load branch — GEP into the struct layout, load the field with
     // its *inner* LLVM type, and store it into the slot. The slot is
     // pointer-shaped (Nullable<T> == ptr); the field is also
     // pointer-shaped (checked above), so they share a layout.
-    cg.builder.position_at_end(load_bb);
+    cg.mcg.builder.position_at_end(load_bb);
     let gep = cg
+        .mcg
         .builder
         .build_struct_gep(st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let loaded = cg
+        .mcg
         .builder
         .build_load(inner_llvm, gep, labels::LL_FIELD_LOAD)?;
-    cg.builder.build_store(slot, loaded)?;
-    cg.builder.build_unconditional_branch(merge_bb)?;
+    cg.mcg.builder.build_store(slot, loaded)?;
+    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
 
     // Merge — reload the slot as the Nullable result.
-    cg.builder.position_at_end(merge_bb);
-    cg.builder
+    cg.mcg.builder.position_at_end(merge_bb);
+    cg.mcg.builder
         .build_load(result_llvm, slot, labels::LL_SAFE_VAL)
         .map_err(Into::into)
 }

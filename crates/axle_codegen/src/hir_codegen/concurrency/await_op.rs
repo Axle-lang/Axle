@@ -28,6 +28,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     let await_fn = cg.declare_runtime_fn(symbol::AWAIT_I64, await_fn_ty);
 
     let site = cg
+        .mcg
         .builder
         .build_call(await_fn, &[handle_i64.into()], labels::LL_AWAIT_CALL)?;
     let raw_i64 = cg
@@ -49,28 +50,33 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
     match target_ty {
         HirType::Unit => Ok(i64_ty.const_zero().into()),
         HirType::Bool => Ok(cg
+            .mcg
             .builder
             .build_int_truncate(raw, cg.context.bool_type(), labels::LL_AWAIT_TRUNC_BOOL)?
             .into()),
         HirType::I8 => Ok(cg
+            .mcg
             .builder
             .build_int_truncate(raw, cg.context.i8_type(), labels::LL_AWAIT_TRUNC_I8)?
             .into()),
         HirType::I16 => Ok(cg
+            .mcg
             .builder
             .build_int_truncate(raw, cg.context.i16_type(), labels::LL_AWAIT_TRUNC_I16)?
             .into()),
         HirType::I32 => Ok(cg
+            .mcg
             .builder
             .build_int_truncate(raw, cg.context.i32_type(), labels::LL_AWAIT_TRUNC_I32)?
             .into()),
         HirType::I64 => Ok(raw.into()),
         HirType::F32 => {
             let f64v = cg
+                .mcg
                 .builder
                 .build_bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?
                 .into_float_value();
-            let f32v = cg.builder.build_float_trunc(
+            let f32v = cg.mcg.builder.build_float_trunc(
                 f64v,
                 cg.context.f32_type(),
                 labels::LL_AWAIT_F64_TO_F32,
@@ -79,6 +85,7 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
         }
         HirType::F64 => {
             Ok(cg
+                .mcg
                 .builder
                 .build_bit_cast(raw, cg.context.f64_type(), labels::LL_AWAIT_F64_BITS)?)
         }
@@ -87,6 +94,7 @@ fn narrow_i64_to_hir_type<'ctx, 'hir>(
         | HirType::ArenaRef(..)
         | HirType::Borrow(_)
         | HirType::String => Ok(cg
+            .mcg
             .builder
             .build_int_to_ptr(
                 raw,

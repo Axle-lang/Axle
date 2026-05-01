@@ -37,7 +37,7 @@ pub(super) fn range_binary<'ctx, 'hir>(
     inclusive: bool,
     elem_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let elem_ll = cg.type_mapper.map(elem_ty)?;
+    let elem_ll = cg.mcg.type_mapper.map(elem_ty)?;
     let bool_ll = cg.context.bool_type().as_basic_type_enum();
     let struct_ty = cg.context.struct_type(&[elem_ll, elem_ll, bool_ll], false);
 
@@ -52,19 +52,22 @@ pub(super) fn range_binary<'ctx, 'hir>(
     // `aggregates::tuple_init`.
     let alloca = cg.build_entry_alloca(struct_ty.as_basic_type_enum(), labels::LL_RANGE_ALLOCA)?;
     let f0 = cg
+        .mcg
         .builder
         .build_struct_gep(struct_ty, alloca, 0, labels::LL_RANGE_START)?;
-    cg.builder.build_store(f0, lo_v)?;
+    cg.mcg.builder.build_store(f0, lo_v)?;
     let f1 = cg
+        .mcg
         .builder
         .build_struct_gep(struct_ty, alloca, 1, labels::LL_RANGE_END)?;
-    cg.builder.build_store(f1, hi_v)?;
+    cg.mcg.builder.build_store(f1, hi_v)?;
     let f2 = cg
+        .mcg
         .builder
         .build_struct_gep(struct_ty, alloca, 2, labels::LL_RANGE_INCL)?;
-    cg.builder.build_store(f2, inc_v)?;
+    cg.mcg.builder.build_store(f2, inc_v)?;
 
-    cg.builder
+    cg.mcg.builder
         .build_load(
             struct_ty.as_basic_type_enum(),
             alloca,

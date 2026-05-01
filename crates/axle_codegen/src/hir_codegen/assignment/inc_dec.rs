@@ -20,8 +20,8 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let ptr = lvalue_ptr(cg, target)?;
-    let llvm_ty = cg.type_mapper.map(result_ty)?;
-    let current = cg.builder.build_load(llvm_ty, ptr, labels::LL_ID_LOAD)?;
+    let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
+    let current = cg.mcg.builder.build_load(llvm_ty, ptr, labels::LL_ID_LOAD)?;
     let one: BasicValueEnum<'ctx> = match llvm_ty {
         inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
         inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),
@@ -32,7 +32,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
         IncDecOp::PreDec | IncDecOp::PostDec => ArithOp::Sub,
     };
     let new_val = apply_arith_op(cg, arith_op, current, one, result_ty, labels::LL_ID)?;
-    cg.builder.build_store(ptr, new_val)?;
+    cg.mcg.builder.build_store(ptr, new_val)?;
     refresh_local_cache_after_store(cg, target, new_val);
     // Post-fix returns the old value, pre-fix the new one.
     Ok(match op {

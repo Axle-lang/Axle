@@ -173,25 +173,25 @@ fn lower_switch<'ctx, 'hir>(
         }
     }
 
-    cg.builder.build_switch(v, default_bb, &case_values)?;
+    cg.mcg.builder.build_switch(v, default_bb, &case_values)?;
 
     for (bb, c) in case_blocks.iter().zip(cases.iter()) {
-        cg.builder.position_at_end(*bb);
+        cg.mcg.builder.position_at_end(*bb);
         lower_block(cg, &c.body)?;
         if !cg.current_block_is_terminated() {
-            cg.builder.build_unconditional_branch(exit_bb)?;
+            cg.mcg.builder.build_unconditional_branch(exit_bb)?;
         }
     }
 
-    cg.builder.position_at_end(default_bb);
+    cg.mcg.builder.position_at_end(default_bb);
     if let Some(d) = default {
         lower_block(cg, d)?;
     }
     if !cg.current_block_is_terminated() {
-        cg.builder.build_unconditional_branch(exit_bb)?;
+        cg.mcg.builder.build_unconditional_branch(exit_bb)?;
     }
 
-    cg.builder.position_at_end(exit_bb);
+    cg.mcg.builder.position_at_end(exit_bb);
     Ok(())
 }
 
@@ -218,7 +218,7 @@ fn lower_variable_decl<'ctx, 'hir>(
     ty: &axle_hir::HirType,
     init: Option<&axle_hir::HirExpr>,
 ) -> Result<(), CodegenError> {
-    let llvm_ty = cg.type_mapper.map(ty)?;
+    let llvm_ty = cg.mcg.type_mapper.map(ty)?;
     let alloca = cg.build_entry_alloca(llvm_ty, name)?;
     if let Some(init_expr) = init {
         let v = expr::lower(cg, init_expr)?;
@@ -226,7 +226,7 @@ fn lower_variable_decl<'ctx, 'hir>(
         // is accepted by sema (assignability widens), but LLVM `store` needs
         // an exact-width match.
         let v = super::numeric::coerce_numeric(cg, v, ty)?;
-        cg.builder.build_store(alloca, v)?;
+        cg.mcg.builder.build_store(alloca, v)?;
     }
     cg.state
         .locals
@@ -248,37 +248,37 @@ fn lower_if<'ctx, 'hir>(
     let else_bb = cg.context.append_basic_block(function, labels::LL_IF_ELSE);
     let merge_bb = cg.context.append_basic_block(function, labels::LL_IF_MERGE);
 
-    cg.builder
+    cg.mcg.builder
         .build_conditional_branch(cond, then_bb, else_bb)?;
 
     // then
-    cg.builder.position_at_end(then_bb);
+    cg.mcg.builder.position_at_end(then_bb);
     lower_block(cg, then_block)?;
     if !cg.current_block_is_terminated() {
-        cg.builder.build_unconditional_branch(merge_bb)?;
+        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
     }
 
     // else / else-if
-    cg.builder.position_at_end(else_bb);
+    cg.mcg.builder.position_at_end(else_bb);
     if let Some(eb) = else_block {
         lower_block(cg, eb)?;
     } else if let Some(ei) = else_if {
         lower(cg, ei)?;
     }
     if !cg.current_block_is_terminated() {
-        cg.builder.build_unconditional_branch(merge_bb)?;
+        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
     }
 
     // merge — leave the builder positioned at it even if both
     // branches returned; a later stmt will put instructions in
     // the merge, and if it stays empty LLVM verify will catch an
     // unterminated block. We insert an unreachable if needed.
-    cg.builder.position_at_end(merge_bb);
+    cg.mcg.builder.position_at_end(merge_bb);
     // Query the block directly: if `merge_bb` has no incoming uses
     // after the two branches were lowered, nothing jumps to it, so
     // terminate it with `unreachable` to keep verify happy.
     if merge_bb.get_first_use().is_none() {
-        cg.builder.build_unreachable()?;
+        cg.mcg.builder.build_unreachable()?;
     }
     Ok(())
 }
@@ -290,7 +290,7 @@ fn lower_break(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
         .last()
         .copied()
         .ok_or_else(|| internal_err("break outside loop"))?;
-    cg.builder.build_unconditional_branch(target.break_block)?;
+    cg.mcg.builder.build_unconditional_branch(target.break_block)?;
     Ok(())
 }
 
@@ -301,7 +301,7 @@ fn lower_continue<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> Result<(),
         .last()
         .copied()
         .ok_or_else(|| internal_err("continue outside loop"))?;
-    cg.builder
+    cg.mcg.builder
         .build_unconditional_branch(target.continue_block)?;
     Ok(())
 }
