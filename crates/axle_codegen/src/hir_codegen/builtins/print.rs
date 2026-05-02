@@ -26,10 +26,21 @@ pub(super) fn emit_print<'ctx, 'hir>(
     args: &[HirExpr],
     append_newline: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    for arg in args {
-        emit_print_arg(cg, arg)?;
+    // Fold the trailing newline into the LAST arg's format string
+    // when there is one. `println(x)` then lowers to a single
+    // `axle_printf_d("%d\n", x)` instead of
+    // `axle_printf_d("%d", x) + axle_printf_0("\n")`. Saves one
+    // libc call per `println`-with-args site — a real win in tight
+    // log loops (and clean IR otherwise).
+    //
+    // Zero-arg `println()` keeps the standalone `axle_printf_0`
+    // call: there's no other call to fold the newline into.
+    let last_idx = args.len().checked_sub(1);
+    for (i, arg) in args.iter().enumerate() {
+        let trailing_nl = append_newline && Some(i) == last_idx;
+        emit_print_arg(cg, arg, trailing_nl)?;
     }
-    if append_newline {
+    if append_newline && args.is_empty() {
         let ptr_ty = cg.context.ptr_type(AddressSpace::default());
         let nl = intern_cstring(cg, "\n")?;
         let printf_0 = declare_axle_printf(cg, fn_name::PRINTF_0, &[ptr_ty.into()]);
@@ -56,11 +67,23 @@ pub(super) fn emit_print<'ctx, 'hir>(
 fn emit_print_arg<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arg: &HirExpr,
+    trailing_newline: bool,
 ) -> Result<(), CodegenError> {
     let value = cg.lower_expr(arg)?;
     let (spec, call_val) = coerce_print_arg(cg, value, &arg.ty)?;
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
-    let fmt_ptr = intern_cstring(cg, spec.fmt)?;
+    // Embed `\n` in the fmt string when this is the last arg of a
+    // `println` call. `intern_cstring` builds a private global per
+    // unique string so both shapes (`"%d"` and `"%d\n"`) cohabit
+    // without colliding.
+    let fmt_ptr = if trailing_newline {
+        let mut owned = String::with_capacity(spec.fmt.len() + 1);
+        owned.push_str(spec.fmt);
+        owned.push('\n');
+        intern_cstring(cg, &owned)?
+    } else {
+        intern_cstring(cg, spec.fmt)?
+    };
     let fn_val = declare_axle_printf(
         cg,
         spec.symbol,

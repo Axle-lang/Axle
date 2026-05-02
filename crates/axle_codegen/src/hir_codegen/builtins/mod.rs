@@ -174,9 +174,18 @@ mod tests {
         assert!(module.get_function(fn_name::PRINTF_D).is_some());
         assert!(module.get_function(fn_name::PRINTF_S).is_some());
         assert!(module.get_function(fn_name::PRINTF_F).is_some());
+        // The trailing newline is folded into the LAST arg's fmt
+        // string ("%f\n"), so the standalone axle_printf_0("\n")
+        // call is gone — saves one libc call per println-with-args.
         assert!(
-            module.get_function(fn_name::PRINTF_0).is_some(),
-            "println must still emit the trailing axle_printf_0('\\n')",
+            module.get_function(fn_name::PRINTF_0).is_none(),
+            "trailing newline must be folded into the last arg's fmt",
+        );
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains(r"%f\0A"),
+            "last arg's fmt must embed `\\n` (0x0A) — IR was:\n{}",
+            ir,
         );
     }
 
