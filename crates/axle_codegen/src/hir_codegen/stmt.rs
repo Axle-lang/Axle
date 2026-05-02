@@ -276,6 +276,20 @@ fn lower_variable_decl<'ctx, 'hir>(
                 cg.record_heap_ptr_dominator_stable(super::ctx::HeapPtrSlot::Local(local_id), p);
             }
         }
+        // Prime the per-block load cache with the init value. The
+        // store we just emitted writes `v` into the alloca; a
+        // subsequent `load_local` in the same block would otherwise
+        // re-emit `load i32, ptr %x` even though `v` is in hand. The
+        // assignment path (`assign` / `compound`) already calls
+        // `record_local_load` after its store via
+        // `refresh_local_cache_after_store`; the variable-decl path
+        // had the same store but missed the cache prime, so the
+        // common idiom `let x = expr; if (x < 0) { … }` paid a
+        // redundant reload at -O0. Fix is symmetric with the
+        // assign-side cache prime — same ownership rules apply
+        // (cleared on block change by `rotate_caches_for_current_block`,
+        // on alias-leaking calls, on `&local`).
+        cg.record_local_load(local_id, v);
     }
     cg.state
         .locals

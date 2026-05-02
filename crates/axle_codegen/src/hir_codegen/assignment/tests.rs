@@ -330,3 +330,70 @@ fn store_forward_skips_reload_in_same_block() {
         ir,
     );
 }
+
+/// `let x = 42; return x;` in a single block must skip the alloca
+/// reload. Counterpart to `store_forward_skips_reload_in_same_block`
+/// for the **variable-decl** path: the assign-side cache prime was
+/// always wired, but the let-side store wasn't priming the cache —
+/// idioms like `let v = state % N; if (v < 0) { … }` paid a
+/// redundant `load i32, ptr %v` even though the init's SSA value
+/// was in hand. Mutability is `Mutable` so sema's `slot_class` keeps
+/// the local on the alloca path (the `Direct` short-circuit only
+/// fires for never-mutated locals).
+#[test]
+fn store_forward_primes_cache_after_variable_decl() {
+    let local = LocalId::new(0);
+    let stmts = vec![
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local,
+                name: "x".into(),
+                ty: HirType::I32,
+                init: Some(int(42)),
+                mutability: axle_common::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I32,
+                HirExprKind::Local(local),
+            ))),
+            Span::dummy(),
+        ),
+    ];
+    let f = HirFunction {
+        kind: axle_hir::HirFunctionKind::Free,
+        id: FunctionId::new(0),
+        name: "f".into(),
+        params: vec![],
+        return_type: HirType::I32,
+        body: HirBlock::new(stmts, Span::dummy()),
+        throws: vec![],
+        is_async: false,
+        is_native: false,
+        locals: vec![],
+        span: Span::dummy(),
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::create();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.print_to_string().to_string();
+    // The init still stores 42 to the alloca. The return must reuse
+    // the SSA constant directly — no `load i32, ptr %x` between
+    // `store i32 42` and `ret`.
+    assert!(
+        ir.contains("ret i32 42"),
+        "variable-decl store-forwarding should let the return reuse the init SSA — IR was:\n{}",
+        ir,
+    );
+    assert!(
+        !ir.contains("load i32, ptr %x"),
+        "no reload from the alloca should be emitted — IR was:\n{}",
+        ir,
+    );
+}
