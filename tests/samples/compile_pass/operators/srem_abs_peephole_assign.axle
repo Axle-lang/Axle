@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// Assignment form: `v = e % c; if (v < 0) v = 0 - v;` (already-
+// declared local). Same semantics as the decl form, exercises the
+// `is_decl: false` lowering branch.
+fn main() : i32 {
+    let v : i32 = 0;
+    let e : i32 = -7;
+    v = e % 3;
+    if (v < 0) { v = 0 - v; }
+    if (v != 1) { return 1; }       // -7 % 3 = -1, abs = 1
+
+    e = 8;
+    v = e % 5;
+    if (v < 0) { v = 0 - v; }
+    if (v != 3) { return 2; }       // 8 % 5 = 3, abs = 3
+
+    return 0;
+}

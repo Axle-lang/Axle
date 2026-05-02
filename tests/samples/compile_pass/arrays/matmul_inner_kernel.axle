@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// 4x4 matrix multiply: `matC[row*4+col] += matA[row*4+kk] * matB[kk*4+col]`.
+// Stresses arith CSE on `row*4` / `kk*4` within the inner-most block,
+// and the matSink accumulation loop's store-forwarding.
+fn main() : i32 {
+    let matA : i32[16] = i32[16];
+    let matB : i32[16] = i32[16];
+    let matC : i32[16] = i32[16];
+
+    // matA = identity, matB = filled with index → matC = matB.
+    for (i of 0..16) { matA[i] = 0; }
+    matA[0]  = 1;
+    matA[5]  = 1;
+    matA[10] = 1;
+    matA[15] = 1;
+    for (i of 0..16) { matB[i] = i + 1; }       // 1..=16
+
+    for (row of 0..4) {
+        for (col of 0..4) {
+            let sum : i32 = 0;
+            for (kk of 0..4) {
+                sum = sum + matA[row * 4 + kk] * matB[kk * 4 + col];
+            }
+            matC[row * 4 + col] = sum;
+        }
+    }
+
+    for (i of 0..16) {
+        if (matC[i] != i + 1) { return i + 1; }     // mismatched → return idx+1
+    }
+    return 0;
+}

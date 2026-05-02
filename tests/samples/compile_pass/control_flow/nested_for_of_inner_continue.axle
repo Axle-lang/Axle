@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// Nested for-of: `continue` in the inner loop targets the inner
+// scope. `body_contains_outer_continue` on the OUTER body must
+// return false (it doesn't recurse into nested loops) so the
+// outer's update_bb is still folded.
+fn main() : i32 {
+    let count : i32 = 0;
+    for (r of 0..5) {
+        for (c of 0..5) {
+            if (c == 2) { continue; }           // inner-only
+            count = count + 1;
+        }
+    }
+    // 5 outer × 4 inner (one skipped per outer) = 20
+    if (count != 20) { return 1; }
+    return 0;
+}

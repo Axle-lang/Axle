@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 0
+// `arr[i] = arr[i]` over the SAME buffer is a no-op. The idiom matcher
+// rejects same-SSA-buffer memcpy (UB on overlap) and emits no IR for
+// the loop body — values must remain unchanged.
+fn main() : i32 {
+    let arr : i32[16] = i32[16];
+    for (i of 0..16) { arr[i] = i + 1000; }
+    for (i of 0..16) { arr[i] = arr[i]; }       // no-op
+    for (i of 0..16) {
+        if (arr[i] != i + 1000) { return 1; }
+    }
+    return 0;
+}

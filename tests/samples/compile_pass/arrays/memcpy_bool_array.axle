@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// memcpy on boolean (i8 storage) arrays. Byte count is N (1 byte
+// per element). Cells transfer correctly through the i8/i1 narrow.
+fn main() : i32 {
+    let src : boolean[64] = boolean[64];
+    let dst : boolean[64] = boolean[64](true);
+    src[0]  = true;
+    src[31] = true;
+    src[63] = true;
+    for (i of 0..64) { dst[i] = src[i]; }       // memcpy
+
+    if (!dst[0])  { return 1; }
+    if (dst[1])   { return 2; }
+    if (!dst[31]) { return 3; }
+    if (!dst[63]) { return 4; }
+
+    let trues : i32 = 0;
+    for (i of 0..64) {
+        if (dst[i]) { trues = trues + 1; }
+    }
+    if (trues != 3) { return 5; }
+    return 0;
+}

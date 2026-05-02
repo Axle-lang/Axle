@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 0
+// `break` inside for-of (no `continue`) folds update_bb into body
+// tail. The dead-block / increment fold path must keep the loop
+// counting correctly up to the break.
+fn main() : i32 {
+    let count : i32 = 0;
+    for (i of 0..100) {
+        if (i == 5) { break; }
+        count = count + 1;
+    }
+    if (count != 5) { return 1; }
+    return 0;
+}

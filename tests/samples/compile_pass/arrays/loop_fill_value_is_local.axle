@@ -1,0 +1,12 @@
+// EXPECTED_EXIT: 0
+// Value is a non-induction local: not byte-replicable, not a
+// matching `src[i]` load → idiom must NOT fire.
+fn main() : i32 {
+    let arr : i32[8] = i32[8];
+    let v : i32 = 42;
+    for (i of 0..8) { arr[i] = v; }
+    for (i of 0..8) {
+        if (arr[i] != 42) { return 1; }
+    }
+    return 0;
+}

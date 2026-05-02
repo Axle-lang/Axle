@@ -1,0 +1,11 @@
+// EXPECTED_EXIT: 0
+// Inclusive range `0..=N-1`: byte count must be `(hi - lo + 1) * size`.
+// Verifies the last index is also written.
+fn main() : i32 {
+    let arr : i32[10] = i32[10](-1);
+    for (i of 0..=9) { arr[i] = 0; }
+    for (i of 0..10) {
+        if (arr[i] != 0) { return 1; }
+    }
+    return 0;
+}

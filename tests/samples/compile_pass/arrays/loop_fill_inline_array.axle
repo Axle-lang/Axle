@@ -1,0 +1,11 @@
+// EXPECTED_EXIT: 0
+// Inline array literal — receiver type is `Array<i32, N>`, not
+// pointer-like → idiom skips and scalar loop runs.
+fn main() : i32 {
+    let arr = [10, 20, 30, 40, 50];
+    for (i of 0..5) { arr[i] = 0; }
+    for (i of 0..5) {
+        if (arr[i] != 0) { return 1; }
+    }
+    return 0;
+}

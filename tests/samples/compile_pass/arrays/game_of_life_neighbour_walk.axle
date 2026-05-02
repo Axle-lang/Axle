@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// Game-of-Life-style nested if for neighbour counting: many
+// `(row±1)*N + (col±1)` index computations across distinct basic
+// blocks. Stresses both the per-block arith CSE (within a single
+// branch) and ensures cross-branch reads still produce correct
+// results without leaking stale forwarded values.
+fn main() : i32 {
+    let grid : boolean[9] = boolean[9];         // 3x3
+    grid[0] = true;
+    grid[1] = true;
+    grid[3] = true;
+    // grid =
+    //   T T F
+    //   T F F
+    //   F F F
+
+    // Count true neighbours of (1, 1).
+    let row : i32 = 1;
+    let col : i32 = 1;
+    let nb : i32 = 0;
+    if (row > 0) {
+        if (col > 0)       { if (grid[(row-1)*3+(col-1)]) { nb = nb + 1; } }   // (0,0)=T
+                             if (grid[(row-1)*3+col])      { nb = nb + 1; }     // (0,1)=T
+        if (col < 2)       { if (grid[(row-1)*3+(col+1)]) { nb = nb + 1; } }   // (0,2)=F
+    }
+    if (col > 0)           { if (grid[row*3+(col-1)])     { nb = nb + 1; } }   // (1,0)=T
+    if (col < 2)           { if (grid[row*3+(col+1)])     { nb = nb + 1; } }   // (1,2)=F
+    if (row < 2) {
+        if (col > 0)       { if (grid[(row+1)*3+(col-1)]) { nb = nb + 1; } }   // (2,0)=F
+                             if (grid[(row+1)*3+col])      { nb = nb + 1; }     // (2,1)=F
+        if (col < 2)       { if (grid[(row+1)*3+(col+1)]) { nb = nb + 1; } }   // (2,2)=F
+    }
+    // T's at (0,0), (0,1), (1,0) → 3 neighbours
+    if (nb != 3) { return 1; }
+    return 0;
+}

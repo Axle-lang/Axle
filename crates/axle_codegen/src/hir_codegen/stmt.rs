@@ -6,6 +6,7 @@
 
 use super::exit::ExitReason;
 use super::expr;
+use super::srem_abs_peephole;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
@@ -15,14 +16,30 @@ pub(super) fn lower_block<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     block: &HirBlock,
 ) -> Result<(), CodegenError> {
-    for stmt in &block.stmts {
-        lower(cg, stmt)?;
+    let mut i = 0;
+    while i < block.stmts.len() {
+        // Multi-statement peepholes run before the regular per-stmt
+        // lowering. Each peephole inspects `block.stmts[i..]` and
+        // returns the number of statements it consumed (0 for a
+        // miss). Currently registered:
+        //   * srem-then-abs (`let v = e % c; if (v < 0) v = -v;`)
+        //     → single `@llvm.abs.iN(%srem)` call.
+        let consumed = srem_abs_peephole::try_lower_pair(cg, &block.stmts[i..])?;
+        if consumed > 0 {
+            i += consumed;
+            if cg.current_block_is_terminated() {
+                return Ok(());
+            }
+            continue;
+        }
+        lower(cg, &block.stmts[i])?;
         if cg.current_block_is_terminated() {
             // Further statements are dead code — the HIR may still
             // carry them, but LLVM requires a fresh block before
             // more instructions can be emitted.
             return Ok(());
         }
+        i += 1;
     }
     // Trailing expression (invariant I11). We evaluate it for its
     // side effects and leave its value on the stack for the caller
