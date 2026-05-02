@@ -302,6 +302,123 @@ Spec : `.claude/audit/failures/axle_simd_spec.md`.
 
 ---
 
+## Codegen perf — remaining
+
+Suivi des sweeps perf sur l'IR -O0. Snapshot de référence : audit
+sample `tests/complexe_axle.axle`.
+
+### ✅ Landed (v0.1.34 + v0.1.35)
+
+- **Opt 1** — sizeof const-fold dans `array_repeat` (literal
+  byte count au lieu du `mul (ptrtoint gep)`).
+- **Opt 2** — `calloc` au lieu de `malloc + memset(0)` pour les
+  array repeats zero-init.
+- **Opt 3** — Skip de la BB `if.else` vide quand le source n'a
+  pas d'`else` (47 → 6 BBs `if.else` sur l'audit sample).
+- **Opt 4** — Élision du roundtrip `zext(trunc i8 → i1) → i8`
+  sur les copy d'arrays boolean.
+- **Opt 5** — `local_load_cache` survit aux appels
+  alias-free (`call_is_pure` : non-throwing + args scalaires).
+- **Opt 6** — `heap_ptr_cache_fn` function-scoped pour les
+  pointeurs heap loadés depuis l'alloca d'un `let` decl
+  (dominator-stable). 80 → 0 `heap.ptr.load` sur l'audit sample.
+- **Opt 7** — GEP CSE per-BB sur `compute_index_gep` (les 3 GEPs
+  identiques `pascal[col]` collapse en 1).
+- **Opt 8** — SSA-promote des locals scalaires/pointeur jamais
+  mutés ni `addr_of`'d (sema `slot_class::run` étendu aux
+  `HirLocal`).
+- **Opt A** — `noalias` + `nounwind` sur les retours libc
+  (`malloc` / `calloc` / `free`). Débloque la vectorisation
+  `arr_a[i] = arr_b[i] * arr_c[i]` à -O2 (la AA peut prouver la
+  disjointness des calloc results).
+- **Opt B** — Trailing `\n` de `println` folded dans le fmt du
+  dernier arg : `println(int)` = 1 printf au lieu de 2.
+- **Opt D** — Dédup module-scope des cstring globals (8
+  `"%d\n"` identiques → 1 partagé).
+- **Opt H** — `nounwind` sur les user fns prouvées non-throwing
+  via `may_throw` analysis.
+
+### 🟢 Restantes — simples + faibles gains (1h chacune)
+
+- **Opt E** — GEP CSE étendu aux `struct field` GEPs et aux
+  `tuple element` GEPs. La cache existe (`gep_cache` dans
+  `EmitState`) mais n'est consultée que par `compute_index_gep`.
+  Gain modeste : quelques GEPs dédupliqués par site.
+- **Opt F** — Barrett reduction pour `% const_int`. **Skip** —
+  LLVM le fait déjà à -O2 et ajouter un sema pass dupliquerait
+  le travail. Garder en mémoire pour le cas où on voudrait
+  améliorer -O0.
+- **`readonly` / `memory(read)` sur `axle_has_exception`** —
+  bloqué par inkwell 0.6 qui n'expose pas le typed builder pour
+  l'attribut `memory(read)` (LLVM 18 a déprécié `readonly` comme
+  function-attr). À reprendre quand inkwell expose le bon API ou
+  via `LLVMAddAttributeAtIndex` direct.
+
+### 🟠 Restantes — moyenne difficulté + gains réels
+
+- **`!alias.scope` / `!noalias` metadata sur les distinct
+  calloc results** — étend Opt A en attachant des scopes
+  d'aliasing distincts à chaque local heap-typed pour que les
+  `arr_a[i] / arr_b[i] / arr_c[i]` accesses dans la même
+  fonction soient prouvés disjoints, pas juste les retours
+  bruts de calloc. Gain attendu : matmul vectorisable même
+  quand LLVM-O2 hésite.
+- **Loop strength reduction au sema** — détecte
+  `(loop_var * const) + invariant` dans le corps de boucle et
+  émet une induction variable + `add` per iteration au lieu d'un
+  `mul`. Gain attendu **20-40%** sur matmul / Pascal / GoL à
+  -O0. ~1 jour côté sema.
+- **Stack-promote fixed-size arrays** (`Opt G`) — étendre
+  `escape::promote_stack_allocations` aux `HirArrayRepeat`
+  petits (≤ 4 KB) qui ne s'échappent pas. Le sema décide, le
+  codegen émet `alloca [N x T]` au lieu de `calloc`. Demande
+  une nouvelle variante HIR (`StackArrayRepeat` ou flag) +
+  un walker escape dédié. Gain : **20-30%** sur les samples
+  qui font beaucoup d'array temporaires.
+- **String literal dedup** — `intern_cstring` est cached pour
+  les print-paths mais les autres call-sites
+  (`axle_codegen::hir_codegen::expr.rs` et autres) émettent
+  toujours un global frais. Étendre la cache à tous les sites.
+
+### 🔴 Restantes — gros gain, multi-jours
+
+- **Vrai mem2reg sema-side** — phi node SSA construction au
+  header de chaque loop, pour les locals mutés (counters, sums,
+  accumulators). C'est **le** gros bottleneck à -O0 : on pré-
+  alloca + reload chaque iteration alors que LLVM-O1 mem2reg
+  collapse en SSA pure. Gain attendu **2-3×** sur le ratio
+  O0/O2 (qui est aujourd'hui 1.5-1.7×). Multi-jours
+  (analyse de dominance + dominance frontiers + insertion
+  de phi nodes).
+- **Const propagation HIR-side** — quand sema voit
+  `let N : i32 = 32; for kk of 0..N { … N … }`, propager `N`
+  en littéral plutôt qu'en local. LLVM le fait déjà à -O2 mais
+  côté HIR ça réduit l'IR émise et déclenche de meilleures
+  décisions downstream.
+- **Inline expansion non-trivial** — `inline_trivial::run` ne
+  inline aujourd'hui que les fns à 1 statement. Étendre aux fns
+  de 2-3 statements simples. Plus complexe : preserve-les-IDs,
+  ré-écrire les ParamId locaux du callee.
+
+### Comparaison vs C++/Rust (synthèse de l'audit IR)
+
+Diagnostiqué dans la session après v0.1.34. Détails dans le git
+log de la PR Opt 1-8 + les commits perf round 2.
+
+À -O0, Axle compile une IR proche de Rust/C++ -O0 sauf :
+- ❌ Pas de mem2reg sema-side → store/load par mutation locale.
+- ❌ Pas de loop strength reduction → `row*N+col` recalculé
+  chaque iter.
+- ❌ Heap-allocated fixed arrays vs stack-allocated en C++.
+- ✅ Inlining (alwaysinline pass LLVM toujours actif).
+- ✅ Heap-pointer hoisting (Opt 6).
+- ✅ GEP CSE per-BB (Opt 7).
+
+À -O2 le ratio Axle/Rust se resserre fortement : Axle 24 ms vs
+Rust release ~20 ms attendus sur le sample audit.
+
+---
+
 ## Audit follow-ups explicitly deferred
 
 Items left open because they require product decisions or
