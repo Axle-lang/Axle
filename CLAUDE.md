@@ -312,10 +312,10 @@ rustup default stable
 Set environment:
 ```bash
 # Linux
-export LLVM_SYS_180_PREFIX=/usr/lib/llvm-18
+export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
 
 # macOS
-export LLVM_SYS_180_PREFIX=$(brew --prefix llvm@18)
+export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
 ```
 
 ### Build Commands

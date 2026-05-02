@@ -51,7 +51,7 @@ test:clippy:
       - target/
     policy: pull-push
   variables:
-    LLVM_SYS_180_PREFIX: /usr/lib/llvm-18
+    LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
   script:
     # `--all-targets` covers integration tests, examples, and
     # benchmarks in addition to the library surface. The pre-
@@ -75,7 +75,7 @@ test:unit:
       - target/
     policy: pull-push
   variables:
-    LLVM_SYS_180_PREFIX: /usr/lib/llvm-18
+    LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
   script:
     - cargo test --workspace --no-fail-fast
 

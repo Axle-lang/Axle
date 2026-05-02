@@ -32,7 +32,7 @@ choco install llvm --version=18.1.8
 
 After installation, verify LLVM location:
 ```powershell
-$env:LLVM_SYS_180_PREFIX = "C:\Program Files\LLVM"
+$env:LLVM_SYS_181_PREFIX = "C:\Program Files\LLVM"
 llvm-config --version
 ```
 
@@ -52,8 +52,8 @@ After installing dependencies, configure environment variables:
 
 ```powershell
 # PowerShell (Permanent)
-$env:LLVM_SYS_180_PREFIX = "C:\Program Files\LLVM"
-[Environment]::SetEnvironmentVariable("LLVM_SYS_180_PREFIX", "C:\Program Files\LLVM", "User")
+$env:LLVM_SYS_181_PREFIX = "C:\Program Files\LLVM"
+[Environment]::SetEnvironmentVariable("LLVM_SYS_181_PREFIX", "C:\Program Files\LLVM", "User")
 
 # Or modify via GUI:
 # Settings → Environment Variables → New User Variable
@@ -84,7 +84,7 @@ cargo build --release --workspace
 - Run: `cargo clean && cargo build` to rebuild
 
 ### Error: LLVM not found
-- Check `LLVM_SYS_180_PREFIX` environment variable is set
+- Check `LLVM_SYS_181_PREFIX` environment variable is set
 - Ensure LLVM 18 (not 17, 19, etc.) is installed
 - Run: `llvm-config --version` to verify
 
@@ -100,7 +100,7 @@ If Windows setup is problematic, use WSL2 (Windows Subsystem for Linux):
 ```bash
 # In WSL2 bash
 sudo apt-get install -y llvm-18 llvm-18-dev clang-18 build-essential pkg-config
-export LLVM_SYS_180_PREFIX=/usr/lib/llvm-18
+export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
 cargo build --workspace
 ```
 

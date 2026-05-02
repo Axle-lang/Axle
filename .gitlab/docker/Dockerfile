@@ -51,7 +51,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && update-alternatives --install /usr/bin/llvm-ar  llvm-ar  /usr/lib/llvm-18/bin/llvm-ar  100 \
     && rm -rf /var/lib/apt/lists/*
 
-ENV LLVM_SYS_180_PREFIX=/usr/lib/llvm-18
+ENV LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
 
 # ── Layer 2: Rust stable + Windows MSVC target ──────────────────────
 # rustup binary distribution. Pinned to a recent stable release; bump
@@ -72,7 +72,7 @@ RUN cargo install --locked cargo-deb@2.7.0 \
     && cargo install --locked --version 0.6.5 xwin
 
 # ── Layer 4: Windows LLVM 18 static libs (cross-compile target) ─────
-# llvm-sys 180 needs the LLVM static archives built for the *target*
+# llvm-sys 181 needs the LLVM static archives built for the *target*
 # (x86_64-pc-windows-msvc). The official LLVM project releases ship a
 # Windows tarball with bin/include/lib; we extract its `lib/` and
 # `include/` for cross-compile use, plus a shim `llvm-config` that
@@ -95,7 +95,7 @@ RUN mkdir -p /opt/llvm-windows && cd /tmp \
     && printf '!<arch>\n' > /opt/llvm-windows/lib/ffi.lib
 
 COPY llvm-config-windows-shim.sh /opt/llvm-windows/bin/llvm-config
-# llvm-sys probes `$LLVM_SYS_180_PREFIX/bin/llvm-config<EXE_SUFFIX>`,
+# llvm-sys probes `$LLVM_SYS_181_PREFIX/bin/llvm-config<EXE_SUFFIX>`,
 # and when the *target* is x86_64-pc-windows-msvc EXE_SUFFIX resolves
 # to `.exe` — so it tries to run the bundled Windows `llvm-config.exe`,
 # which a Linux runner can't execute. Overwrite that with a symlink to
@@ -120,12 +120,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # ── Sanity: print the toolchain versions at image build time ────────
 # Debian's `llvm-18-dev` ships the versioned `llvm-config-18` on PATH;
-# the unversioned `llvm-config` lives under `$LLVM_SYS_180_PREFIX/bin/`
+# the unversioned `llvm-config` lives under `$LLVM_SYS_181_PREFIX/bin/`
 # (the path llvm-sys resolves at build time). Test both so a regression
 # in either symlink layout fails fast at image build time.
 RUN rustc --version && cargo --version \
     && llvm-config-18 --version \
-    && "$LLVM_SYS_180_PREFIX/bin/llvm-config" --version \
+    && "$LLVM_SYS_181_PREFIX/bin/llvm-config" --version \
     && /opt/llvm-windows/bin/llvm-config --version \
     && cargo deb --version \
     && cargo xwin --version \

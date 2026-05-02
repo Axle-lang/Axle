@@ -16,13 +16,13 @@ See [`.claude/docs/00-SETUP.md`](.claude/docs/00-SETUP.md) for the architectural
 ### Prerequisites
 
 - **Rust**: `rustup install stable` → https://rustup.rs/
-- **LLVM 18**: `LLVM_SYS_180_PREFIX` must point to the install
+- **LLVM 18**: `LLVM_SYS_181_PREFIX` must point to the install
 - **C++ build tools**: required for linking (lld)
 
 ### Platform Setup
 
 - **Linux/Ubuntu**: See `.claude/docs/00-SETUP.md` §3
-- **macOS**: `brew install llvm@18 && export LLVM_SYS_180_PREFIX=$(brew --prefix llvm@18)`
+- **macOS**: `brew install llvm@18 && export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)`
 - **Windows**: See [SETUP-WINDOWS.md](SETUP-WINDOWS.md)
 
 ### Build & Test
@@ -282,10 +282,10 @@ Automated checks on every push (see `.github/workflows/ci.yml`):
 Set the environment variable:
 ```bash
 # Linux
-export LLVM_SYS_180_PREFIX=/usr/lib/llvm-18
+export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
 
 # macOS
-export LLVM_SYS_180_PREFIX=$(brew --prefix llvm@18)
+export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
 
 # Windows — see SETUP-WINDOWS.md
 ```
