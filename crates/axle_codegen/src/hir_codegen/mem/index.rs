@@ -26,6 +26,14 @@ use inkwell::values::{BasicValueEnum, PointerValue};
 ///
 /// Thin wrapper over [`compute_index_gep`] that loads the element.
 /// Read and write paths share the same dispatcher.
+///
+/// Before falling through to a real `load`, consults the per-block
+/// GEP store-forwarding cache: when the same SSA GEP was just
+/// written in this block and no aliasing event has happened since,
+/// reuse the storage-typed value already in flight. The cached
+/// value is storage-shaped (it was post-`widen_to_storage` at the
+/// store site), so it's run through `narrow_to_hir` in lockstep
+/// with the real-load path.
 pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
@@ -33,11 +41,19 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let gep = compute_index_gep(cg, receiver, idx, labels::LL_ARR_TMP, labels::LL_INDEX_GEP)?;
+    if let Some(forwarded) = cg.cached_gep_value(gep) {
+        return super::super::array_storage::narrow_to_hir(cg, forwarded, result_ty);
+    }
     let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(result_ty)?;
     let raw = cg
         .mcg
         .builder
         .build_load(storage_ty, gep, labels::LL_IDX_LOAD)?;
+    // Seed the forwarding cache so a second read of the same SSA
+    // GEP in the same block hits without going through the load.
+    // Use the load-side seeder which doesn't invalidate the entries
+    // for unrelated GEPs — reads don't change memory.
+    cg.seed_gep_value_from_load(gep, raw);
     super::super::array_storage::narrow_to_hir(cg, raw, result_ty)
 }
 

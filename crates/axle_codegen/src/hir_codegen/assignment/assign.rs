@@ -11,7 +11,7 @@ use super::lvalue::lvalue_ptr;
 use crate::error::CodegenError;
 use crate::labels;
 use axle_hir::{ArithOp, HirExpr, HirLValue, HirType};
-use inkwell::values::{BasicValueEnum, IntValue};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -35,6 +35,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     };
     cg.mcg.builder.build_store(ptr, stored)?;
     refresh_local_cache_after_store(cg, target, v);
+    record_gep_store_forwarding(cg, target, ptr, stored);
     Ok(v)
 }
 
@@ -55,7 +56,45 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     let combined = apply_arith_op(cg, op, current, rhs, result_ty, labels::LL_CPD)?;
     cg.mcg.builder.build_store(ptr, combined)?;
     refresh_local_cache_after_store(cg, target, combined);
+    record_gep_store_forwarding(cg, target, ptr, combined);
     Ok(combined)
+}
+
+/// Feed the GEP store-forwarding cache after a write through
+/// `target`. Three cases:
+///
+/// * `Index { ... }` — the canonical case. Records `value` against
+///   `ptr` so a subsequent `arr[i]` read of the same SSA pointer in
+///   the same block forwards instead of reloading.
+/// * `Field { ... }` / `Deref(...)` — the write may alias an
+///   address we've cached through an `arr[i]` GEP (e.g. a struct
+///   field that overlaps a heap-array slot, or `*p = x` where `p`
+///   was synthesised from `&arr[i]`). Without alias analysis we
+///   can't prove non-aliasing, so the cache is conservatively
+///   cleared.
+/// * `Local` / `Param` — writes the alloca slot of a local /
+///   parameter, never an indexed-into heap address. The
+///   `local_load_cache` and `heap_ptr_cache` paths already track
+///   those slots; the GEP value cache is unaffected.
+///
+/// `value` is the storage-shaped value actually written to memory
+/// (post `widen_to_storage`). Read-side consumers run it back
+/// through `narrow_to_hir` to recover the HIR shape.
+///
+/// Shared with `super::inc_dec` (`arr[i]++` writes through the same
+/// GEP and must keep the cache coherent — otherwise a subsequent
+/// `arr[i]` read in the same block would forward a stale value).
+pub(super) fn record_gep_store_forwarding<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    target: &HirLValue,
+    ptr: PointerValue<'ctx>,
+    value: BasicValueEnum<'ctx>,
+) {
+    match target {
+        HirLValue::Index { .. } => cg.record_gep_value(ptr, value),
+        HirLValue::Field { .. } | HirLValue::Deref(_) => cg.invalidate_all_gep_values(),
+        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => {}
+    }
 }
 
 /// Refresh the per-block load cache after writing to `target`.

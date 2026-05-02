@@ -20,6 +20,14 @@ use inkwell::{FloatPredicate, IntPredicate};
 /// width pairs like `1_i32 + 2_i64` (where sema widens the HIR node
 /// to `I64` but the LHS lowers as `i32`) don't feed mismatched
 /// widths to `build_int_add`.
+///
+/// Integer ops consult a per-block CSE cache keyed on
+/// `(op, lhs_id, rhs_id)`: identical SSA operands and the same
+/// operator produce identical SSA results, so reuse the previously
+/// emitted instruction. Drops e.g. the three identical `(row-1)*50`
+/// re-computations the AST shape produces in one Game-of-Life
+/// neighbour walk. Float ops are intentionally skipped — see the
+/// note on `arith_cache` in `EmitState`.
 pub(super) fn arith<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
@@ -38,7 +46,66 @@ pub(super) fn arith<'ctx, 'hir>(
     } else {
         let li = l.into_int_value();
         let ri = r.into_int_value();
-        Ok(arith_int(cg, op, li, ri)?.into())
+        if let Some(hit) = lookup_int_arith_cache(cg, op, li, ri) {
+            return Ok(hit);
+        }
+        let out = arith_int(cg, op, li, ri)?;
+        record_int_arith_cache(cg, op, li, ri, out.into());
+        Ok(out.into())
+    }
+}
+
+/// Try the per-block integer-arith cache for a `(op, lhs, rhs)`
+/// triple. Returns `Some(V)` when the same triple was emitted
+/// earlier in this basic block; `None` otherwise.
+fn lookup_int_arith_cache<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: ArithOp,
+    lhs: IntValue<'ctx>,
+    rhs: IntValue<'ctx>,
+) -> Option<BasicValueEnum<'ctx>> {
+    cg.cached_arith(arith_cache_key(op, lhs, rhs))
+}
+
+/// Insert `result` into the per-block integer-arith cache under
+/// the `(op, lhs, rhs)` key, so a subsequent identical triple in
+/// the same block reuses the SSA value.
+fn record_int_arith_cache<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: ArithOp,
+    lhs: IntValue<'ctx>,
+    rhs: IntValue<'ctx>,
+    result: BasicValueEnum<'ctx>,
+) {
+    cg.record_arith(arith_cache_key(op, lhs, rhs), result);
+}
+
+/// Build the cache key from `(op, lhs, rhs)`. The op tag is the
+/// enum's discriminant byte; the operand keys are SSA pointer-
+/// identity (`LLVMValueRef as usize`).
+fn arith_cache_key<'ctx>(
+    op: ArithOp,
+    lhs: IntValue<'ctx>,
+    rhs: IntValue<'ctx>,
+) -> super::ArithCacheKey {
+    use inkwell::values::AsValueRef;
+    super::ArithCacheKey {
+        op_tag: arith_op_tag(op),
+        lhs_id: lhs.as_value_ref() as usize,
+        rhs_id: rhs.as_value_ref() as usize,
+    }
+}
+
+/// Stable u8 tag for an [`ArithOp`] — used in the per-block cache
+/// key. Centralised so adding a new variant fails to compile here
+/// rather than silently producing collisions.
+fn arith_op_tag(op: ArithOp) -> u8 {
+    match op {
+        ArithOp::Add => 0,
+        ArithOp::Sub => 1,
+        ArithOp::Mul => 2,
+        ArithOp::Div => 3,
+        ArithOp::Mod => 4,
     }
 }
 

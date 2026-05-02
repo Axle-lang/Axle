@@ -17,7 +17,7 @@
 
 use super::super::slot;
 use inkwell::basic_block::BasicBlock;
-use inkwell::values::PointerValue;
+use inkwell::values::{BasicValueEnum, PointerValue};
 use std::collections::HashMap;
 
 /// Break/continue targets for the currently-enclosing loop.
@@ -193,6 +193,69 @@ pub(crate) struct EmitState<'ctx> {
     /// the same numeric value (LLVM-O2's GVN handles structural
     /// equivalence — at -O0 we only chase identity hits).
     pub(crate) gep_cache: HashMap<GepCacheKey, PointerValue<'ctx>>,
+    /// Per-basic-block GEP store-forwarding cache: when a value `V`
+    /// is stored to a GEP pointer `G`, and a later load from the
+    /// **same SSA pointer** `G` occurs in the same block before any
+    /// aliasing event, return `V` directly instead of emitting a
+    /// real load.
+    ///
+    /// Source pattern: `arr[col] = arr[col] + arr[col-1]; if (arr[col] > N)`
+    /// — three GEPs, but the trailing `arr[col]` read is a load
+    /// from the SSA pointer we just stored to. At -O0 this collapses
+    /// the explicit `load i32, ptr %lv.idx` into a reuse of the
+    /// stored value; mem2reg + GVN do the same at -O1+.
+    ///
+    /// Keys are raw `LLVMValueRef` pointer-identity (`PointerValue`'s
+    /// `as_value_ref() as usize`). Identity is sufficient because two
+    /// GEPs that produce the same SSA pointer share their underlying
+    /// `LLVMValueRef`; numerically-equivalent-but-distinct GEPs
+    /// (different SSA index expressions) miss the cache, which is
+    /// the conservative answer: they could alias the same address
+    /// or not, and only LLVM's alias analysis can tell. Cache miss
+    /// in that scenario is a missed opportunity, never a wrong
+    /// value.
+    ///
+    /// Invalidation: any store to a *different* SSA GEP clears the
+    /// cache (a numerically-aliased index could overwrite); any
+    /// non-pure call clears it (alias-leaking through pointer
+    /// arguments); block change clears it (the cache is BB-scoped).
+    pub(crate) gep_value_cache: HashMap<usize, BasicValueEnum<'ctx>>,
+    /// Per-basic-block arithmetic CSE: `(op_tag, lhs_id, rhs_id)` →
+    /// previously emitted result. Key components:
+    ///   * `op_tag`  — discriminant of the [`ArithOp`] (one byte) so
+    ///     `Add`/`Sub`/`Mul`/`Div`/`Mod` keep distinct cache slots.
+    ///   * `lhs_id`, `rhs_id` — `LLVMValueRef` identity of the SSA
+    ///     operands. Two arith ops with the same operator and same
+    ///     SSA operands produce the same SSA result, so we can
+    ///     reuse it.
+    ///
+    /// Drops repeated `(row-1) * 50`, `row * 32`, `row * 50`, …
+    /// computations within a single basic block — the Game-of-Life
+    /// neighbour walk and the matmul inner kernel rebuild these
+    /// expressions from the AST shape every visit, and at -O0
+    /// no GVN runs to merge them.
+    ///
+    /// Pure arithmetic has no aliasing concerns — calls and `&local`
+    /// can't change the SSA value of a previously emitted `add`/`mul`.
+    /// `clear_local_load_cache` still wipes this cache alongside the
+    /// load caches; that's over-conservative but cheap, and the cache
+    /// is naturally cleared by the per-block rotation anyway.
+    ///
+    /// Float ops are intentionally **not** cached: their result
+    /// depends on FP rounding/exception flags that the surrounding
+    /// IR may rely on, and reusing a previously emitted FP add
+    /// across distant uses can mask UB the user wanted to keep.
+    pub(crate) arith_cache: HashMap<ArithCacheKey, BasicValueEnum<'ctx>>,
+}
+
+/// Key for the per-block arithmetic CSE cache. `op_tag` is the
+/// numeric discriminant of [`axle_hir::ArithOp`], `lhs_id` /
+/// `rhs_id` are SSA pointer-identity (`LLVMValueRef as usize`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ArithCacheKey {
+    pub op_tag: u8,
+    pub lhs_id: usize,
+    pub rhs_id: usize,
 }
 
 /// Key for the per-block GEP CSE cache. Identity-based — two GEPs

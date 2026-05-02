@@ -6,7 +6,7 @@
 //! with the compound-assignment path.
 
 use super::super::ProgramCodegen;
-use super::assign::{apply_arith_op, refresh_local_cache_after_store};
+use super::assign::{apply_arith_op, record_gep_store_forwarding, refresh_local_cache_after_store};
 use super::lvalue::lvalue_ptr;
 use crate::error::{internal_err, CodegenError};
 use crate::labels;
@@ -37,6 +37,11 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     let new_val = apply_arith_op(cg, arith_op, current, one, result_ty, labels::LL_ID)?;
     cg.mcg.builder.build_store(ptr, new_val)?;
     refresh_local_cache_after_store(cg, target, new_val);
+    // `arr[i]++` writes through `ptr` and must invalidate / refresh
+    // the GEP store-forwarding cache for the same SSA pointer, or a
+    // subsequent `arr[i]` read in the same block would observe the
+    // pre-increment value cached by an earlier load.
+    record_gep_store_forwarding(cg, target, ptr, new_val);
     // Post-fix returns the old value, pre-fix the new one.
     Ok(match op {
         IncDecOp::PostInc | IncDecOp::PostDec => current,

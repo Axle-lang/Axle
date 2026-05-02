@@ -59,7 +59,9 @@ pub mod types;
 // `super::ProgramCodegen` / `super::EmitFnCtx` / `super::HeapPtrSlot`
 // etc. paths used throughout the sub-modules keep resolving without
 // touching their `use` lists.
-pub(crate) use ctx::{Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen, TryScope};
+pub(crate) use ctx::{
+    ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen, TryScope,
+};
 
 use crate::error::CodegenError;
 use axle_hir::stdlib_metadata::StdlibMetadata;

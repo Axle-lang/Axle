@@ -211,5 +211,6 @@ pub(super) fn for_loop<'ctx, 'hir>(
     b.build(&fl.body)
 }
 
+mod idiom;
 mod range;
 pub(super) use range::for_of_range;

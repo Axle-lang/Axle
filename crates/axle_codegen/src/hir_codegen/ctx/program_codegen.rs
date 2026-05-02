@@ -257,6 +257,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             self.state.local_load_cache.clear();
             self.state.heap_ptr_cache.clear();
             self.state.gep_cache.clear();
+            self.state.gep_value_cache.clear();
+            self.state.arith_cache.clear();
             self.state.load_cache_block = current;
             true
         } else {
@@ -302,6 +304,105 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state.heap_ptr_cache.clear();
         self.state.heap_ptr_cache_fn.clear();
         self.state.gep_cache.clear();
+        self.state.gep_value_cache.clear();
+        self.state.arith_cache.clear();
+    }
+
+    /// Look up an integer-arith result previously emitted in the
+    /// current basic block with the same `(op, lhs, rhs)` SSA
+    /// operands. Returns `Some(V)` on hit, `None` after a block
+    /// change or on first sight.
+    pub(crate) fn cached_arith(
+        &mut self,
+        key: super::emit_state::ArithCacheKey,
+    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+        if self.rotate_caches_for_current_block() {
+            return None;
+        }
+        self.state.arith_cache.get(&key).copied()
+    }
+
+    /// Record a freshly emitted integer-arith result so the next
+    /// occurrence of the same `(op, lhs, rhs)` in the same block
+    /// reuses it.
+    pub(crate) fn record_arith(
+        &mut self,
+        key: super::emit_state::ArithCacheKey,
+        value: inkwell::values::BasicValueEnum<'ctx>,
+    ) {
+        self.rotate_caches_for_current_block();
+        self.state.arith_cache.insert(key, value);
+    }
+
+    /// Look up a previously-stored value at the same SSA GEP
+    /// pointer for the current basic block. Returns `Some(V)` when
+    /// the most recent store to `gep` carried `V` and no aliasing
+    /// event has happened since (block change, call, store to a
+    /// different SSA GEP). The returned value is the **storage-typed**
+    /// payload — callers that work in HIR-typed values must run it
+    /// through [`super::super::array_storage::narrow_to_hir`].
+    pub(crate) fn cached_gep_value(
+        &mut self,
+        gep: inkwell::values::PointerValue<'ctx>,
+    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+        use inkwell::values::AsValueRef;
+        if self.rotate_caches_for_current_block() {
+            return None;
+        }
+        let key = gep.as_value_ref() as usize;
+        self.state.gep_value_cache.get(&key).copied()
+    }
+
+    /// Record the storage-typed value `value` as the most recent
+    /// content of `gep` after a **store** in the current basic
+    /// block, and conservatively invalidate every other GEP-value
+    /// entry. Same-SSA-pointer reads after this call hit the cache;
+    /// reads through any other SSA GEP must reload — they could
+    /// numerically alias `gep` and pre-store stale values would now
+    /// be wrong.
+    pub(crate) fn record_gep_value(
+        &mut self,
+        gep: inkwell::values::PointerValue<'ctx>,
+        value: inkwell::values::BasicValueEnum<'ctx>,
+    ) {
+        use inkwell::values::AsValueRef;
+        self.rotate_caches_for_current_block();
+        let key = gep.as_value_ref() as usize;
+        // Invalidate every entry that isn't `gep` — see the field's
+        // doc on `gep_value_cache` for why a store to a different
+        // SSA GEP must clear unrelated entries.
+        self.state
+            .gep_value_cache
+            .retain(|&existing, _| existing == key);
+        self.state.gep_value_cache.insert(key, value);
+    }
+
+    /// Seed the GEP store-forwarding cache from a freshly emitted
+    /// **load**, without invalidating the entries for other SSA
+    /// GEPs. Two reads of distinct SSA pointers don't conflict —
+    /// the load doesn't change memory, so existing cached values
+    /// for other GEPs remain valid.
+    pub(crate) fn seed_gep_value_from_load(
+        &mut self,
+        gep: inkwell::values::PointerValue<'ctx>,
+        value: inkwell::values::BasicValueEnum<'ctx>,
+    ) {
+        use inkwell::values::AsValueRef;
+        self.rotate_caches_for_current_block();
+        let key = gep.as_value_ref() as usize;
+        self.state.gep_value_cache.insert(key, value);
+    }
+
+    /// Drop every entry in the GEP store-forwarding cache. Called
+    /// after a write whose target's address could alias a previously
+    /// cached `arr[i]` address — `Field` / `Deref` writes, where we
+    /// don't have the alias analysis to prove disjointness. Other
+    /// caches (local-load, heap-ptr, GEP CSE, arith) stay live —
+    /// only memory contents may have changed, not the SSA value-
+    /// identities those caches track.
+    pub(crate) fn invalidate_all_gep_values(&mut self) {
+        self.rotate_caches_for_current_block();
+        self.state.gep_value_cache.clear();
     }
 
     /// Cache lookup for the heap-buffer pointer behind `slot`.

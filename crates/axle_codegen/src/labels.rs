@@ -80,6 +80,12 @@ pub const LL_WHILE_EXIT: &str = "while.exit";
 pub const LL_FOR_HEADER: &str = "for.header";
 pub const LL_FOR_BODY: &str = "for.body";
 pub const LL_FOR_UPDATE: &str = "for.update";
+/// Synthetic block emitted when a `for-of` body self-terminates on
+/// every path (no fall-through to wire the increment to). Holds the
+/// induction `i + 1` and a back-edge to the header so the header phi
+/// stays well-formed; the block itself is unreachable from the
+/// function entry and gets DCE'd at -O1+.
+pub const LL_FOR_UPDATE_DEAD: &str = "for.update.dead";
 pub const LL_FOR_EXIT: &str = "for.exit";
 pub const LL_FOR_BIND: &str = "for.bind";
 pub const LL_LOOP_IND_LOAD: &str = "loop.i.load";
