@@ -220,7 +220,7 @@ fn static_size_bytes(elem_ty: inkwell::types::BasicTypeEnum<'_>) -> Option<u64> 
             // Round up to whole bytes — `i1` storage is 1 byte, not
             // a fraction. Mirrors LLVM's storage-size convention.
             let bits = t.get_bit_width();
-            Some(((bits + 7) / 8) as u64)
+            Some(bits.div_ceil(8) as u64)
         }
         FloatType(t) => {
             // FloatType has no `get_bit_width`; classify by the type

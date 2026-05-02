@@ -5,6 +5,12 @@
 //! one of the HIR-based checks (`ownership_check`, `exception_check`,
 //! `type_check`, `escape`).
 
+// Module docs use a hanging-indent style for list items where
+// continuation lines align past the bullet column. Suppress
+// clippy's `doc_overindented_list_items` lint at the crate level
+// rather than reflowing the existing tables.
+#![allow(clippy::doc_overindented_list_items)]
+
 pub mod assignability;
 pub mod error;
 pub mod hir_builder;

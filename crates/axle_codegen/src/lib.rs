@@ -3,6 +3,15 @@
 //! Converts HIR (produced by `axle_sema::analyze`) into LLVM IR, then to
 //! native machine code. The public entry point is the [`Compiler`] builder.
 
+// Module-level docstrings in this crate use a hanging-indent style
+// for list items where continuation lines align with the
+// description column past the bullet — visually clearer for
+// table-style modules listings (e.g. `functions/mod.rs`,
+// `concurrency/mod.rs`). clippy's `doc_overindented_list_items`
+// lint flags the alignment as excessive; suppress at crate level
+// rather than reflowing the docs.
+#![allow(clippy::doc_overindented_list_items)]
+
 pub mod abi_resolver;
 pub mod binary;
 mod compiler;

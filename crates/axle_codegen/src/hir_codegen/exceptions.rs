@@ -19,12 +19,12 @@
 //!
 //! Lowering shape:
 //!
-//! - **throw** outside a try-scope → `__axle_throw(ptr, class_id)`
-//!   + `axle_unhandled_exception()` + `unreachable`. Same observable
-//!   behaviour as before.
-//! - **throw** inside a try-scope → store the exception pointer +
-//!   its static class id into the scope's allocas, branch to the
-//!   scope's dispatch BB. Compile-time only — the throw site
+//! - **throw** outside a try-scope → `__axle_throw(ptr, class_id)`,
+//!   then `axle_unhandled_exception()` + `unreachable`. Same
+//!   observable behaviour as before.
+//! - **throw** inside a try-scope → store the exception pointer
+//!   and its static class id into the scope's allocas, branch to
+//!   the scope's dispatch BB. Compile-time only — the throw site
 //!   knows its operand's static type.
 //! - **try { B } catch (T1 e1) { H1 } catch (T2 e2) { H2 }** →
 //!   1. Allocate `value_slot` (i8*) + `class_slot` (i32) in entry
@@ -196,9 +196,9 @@ pub(super) fn emit_unwind_terminator<'ctx, 'hir>(
     Ok(())
 }
 
-/// Emit the standard cleanup chain (synchronized unlocks + defers
-/// + arena reset) followed by `emit_unwind_terminator`. Used by
-/// the post-call polling check when no try-scope is active.
+/// Emit the standard cleanup chain (synchronized unlocks, defers,
+/// arena reset) followed by `emit_unwind_terminator`. Used by the
+/// post-call polling check when no try-scope is active.
 fn emit_unwind_propagation<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<(), CodegenError> {

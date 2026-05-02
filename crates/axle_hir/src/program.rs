@@ -57,10 +57,10 @@ pub struct HirLocal {
     /// when their body has no `Assign` / `Compound` / `IncDec`
     /// targeting them and no `&local` operator anywhere in the
     /// function body. A `Direct` local holds the init's SSA value
-    /// straight in `EmitState::locals` — codegen skips the alloca
-    /// + store + load chain that mem2reg would have collapsed at
-    /// -O1+, mirroring the existing `HirParameter::slot_class`
-    /// behaviour for read-only params.
+    /// straight in `EmitState::locals` — codegen skips the
+    /// `alloca`/`store`/`load` chain that mem2reg would have
+    /// collapsed at `-O1+`, mirroring the existing
+    /// `HirParameter::slot_class` behaviour for read-only params.
     pub slot_class: SlotClass,
 }
 
