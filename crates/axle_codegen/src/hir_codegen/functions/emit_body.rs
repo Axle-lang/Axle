@@ -109,12 +109,29 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
 /// introduced at the HIR level — `lower_block` alone would discard
 /// the tail and the E16 default-return policy would then emit
 /// `unreachable`.
+///
+/// **`f.return_type == Unit` always wins over `effective_return_type`**.
+/// `fn main() : void { println(...) }` is promoted to `i32 main()` at
+/// the LLVM signature level so the C runtime sees a well-formed
+/// entry point, but the user-declared return type is still `Unit`.
+/// The body's last expression (here `println(...)` returning the
+/// `unit_placeholder` `i8 0`) is **not** a return value — it's a
+/// statement evaluated for its side effects. Routing it through
+/// `ExitReason::TailExpr` would emit `ret i8 0` from a function
+/// declared `i32`, which is malformed IR (LLVM accepts it on the
+/// linker side because the OS reads the exit code from a register
+/// that happens to hold zero, but it's a latent bug). Instead, fall
+/// through to `lower_block` so the trailing expression is lowered
+/// for its effect and `emit_default_return` fires the canonical
+/// `ret i32 0` for the main-promoted exit.
 fn lower_body<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
     let tail = f.body.result.as_ref();
-    let tail_returns = tail.is_some() && !matches!(effective_return_type(f), HirType::Unit);
+    let tail_returns = tail.is_some()
+        && !matches!(f.return_type, HirType::Unit)
+        && !matches!(effective_return_type(f), HirType::Unit);
     if !tail_returns {
         return stmt::lower_block(cg, &f.body);
     }
