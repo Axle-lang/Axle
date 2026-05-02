@@ -83,6 +83,14 @@ pub(crate) struct ModuleCg<'ctx> {
     /// (`__axle_spawn_thunk_<n>`). Bumped by `concurrency::spawn_expr`
     /// every time it emits a thunk.
     pub(crate) thunk_counter: u32,
+    /// Module-scoped C-string interning: every distinct text body
+    /// reuses the same `i8*` global. Without dedup, every
+    /// `println(int)` site emitted its own `private unnamed_addr
+    /// constant [4 x i8] c"%d\0A\00"` global — eight identical
+    /// `@cstr.N` symbols in the audit sample. The dedup runs at
+    /// codegen-time so even private globals collapse before the
+    /// LLVM `mergefunc` / global-merging pass would catch them.
+    pub(crate) cstring_cache: HashMap<String, inkwell::values::PointerValue<'ctx>>,
 }
 
 impl<'ctx> ModuleCg<'ctx> {
@@ -157,6 +165,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 functions_frozen: false,
                 string_globals: HashMap::new(),
                 thunk_counter: 0,
+                cstring_cache: HashMap::new(),
             },
             hir,
             indices: axle_hir::TypeIndices::default(),

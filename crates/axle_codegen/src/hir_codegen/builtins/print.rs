@@ -204,13 +204,24 @@ fn declare_axle_printf<'ctx, 'hir>(
 
 /// Intern a `\0`-terminated C string literal as a private
 /// `GlobalValue` and return a pointer to its first byte.
+///
+/// Module-scoped dedup: every distinct text body reuses the same
+/// `i8*` global. Without dedup, every `println(int)` emitted its
+/// own `c"%d\0A\00"` global (8 identical `@cstr.N` symbols in the
+/// audit sample); after dedup the second-and-onward calls hit the
+/// cache and return the previously-built pointer.
 fn intern_cstring<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     text: &str,
 ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
+    if let Some(cached) = cg.mcg.cstring_cache.get(text).copied() {
+        return Ok(cached);
+    }
     let global = cg
         .mcg
         .builder
         .build_global_string_ptr(text, labels::LL_CSTR)?;
-    Ok(global.as_pointer_value())
+    let ptr = global.as_pointer_value();
+    cg.mcg.cstring_cache.insert(text.to_string(), ptr);
+    Ok(ptr)
 }
