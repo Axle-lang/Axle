@@ -642,6 +642,10 @@ fn apply_runtime_purity_attrs<'ctx>(
     // process (`-> !`) — also nounwind in the LLVM sense (it
     // never returns AT ALL, which is a strict subset of "doesn't
     // unwind"; a future attempt could add `noreturn` too).
+    // `nounwind`: function never unwinds. Polling primitives never
+    // throw; libc allocators never throw either (they return null on
+    // failure). Marking them lets LLVM elide unwind-table entries
+    // and fold calls across throwing user-fn calls in the same BB.
     let is_nounwind = matches!(
         symbol,
         s if s == sym::HAS_EXCEPTION
@@ -649,13 +653,35 @@ fn apply_runtime_purity_attrs<'ctx>(
             || s == sym::CURRENT_EXCEPTION_CLASS_ID
             || s == sym::TAKE_EXCEPTION
             || s == sym::UNHANDLED_EXCEPTION
+            || s == sym::MALLOC
+            || s == sym::CALLOC
+            || s == sym::FREE
     );
-    if !is_nounwind {
-        return;
+    if is_nounwind {
+        let nounwind_kind = inkwell::attributes::Attribute::get_named_enum_kind_id("nounwind");
+        if nounwind_kind != 0 {
+            let attr = ctx.create_enum_attribute(nounwind_kind, 0);
+            fn_val.add_attribute(inkwell::attributes::AttributeLoc::Function, attr);
+        }
     }
-    let nounwind_kind = inkwell::attributes::Attribute::get_named_enum_kind_id("nounwind");
-    if nounwind_kind != 0 {
-        let attr = ctx.create_enum_attribute(nounwind_kind, 0);
-        fn_val.add_attribute(inkwell::attributes::AttributeLoc::Function, attr);
+    // `noalias` on the return value: each call returns a pointer
+    // that is provably distinct from every other live pointer
+    // (libc allocator semantics). Without this, LLVM's alias
+    // analysis must assume two `calloc` results in the same
+    // function may overlap, blocking vectorisation of
+    // `arr_a[i] = arr_b[i] * arr_c[i]` style loops at -O2.
+    //
+    // libc declares `malloc` / `calloc` as `__attribute__((malloc))`
+    // which implies returning a noalias pointer; LLVM's frontend
+    // for C code translates that to `noalias` on the return. Our
+    // codegen-emitted declarations don't go through clang, so we
+    // re-attach the attribute manually here.
+    let returns_noalias = matches!(symbol, s if s == sym::MALLOC || s == sym::CALLOC);
+    if returns_noalias {
+        let noalias_kind = inkwell::attributes::Attribute::get_named_enum_kind_id("noalias");
+        if noalias_kind != 0 {
+            let attr = ctx.create_enum_attribute(noalias_kind, 0);
+            fn_val.add_attribute(inkwell::attributes::AttributeLoc::Return, attr);
+        }
     }
 }
