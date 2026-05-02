@@ -76,17 +76,16 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     // pointers; keeping any of those alive is the IR builder's
     // responsibility.
     let two_index = receiver.ty.peel_array().is_some();
-    let elem_llvm_for_key: inkwell::types::BasicTypeEnum<'ctx> = if let Some(arr_hir) =
-        receiver.ty.peel_array()
-    {
-        cg.mcg.type_mapper.map(arr_hir)?
-    } else {
-        let elem_hir = receiver
-            .ty
-            .peel_indexable()
-            .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
-        cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?
-    };
+    let elem_llvm_for_key: inkwell::types::BasicTypeEnum<'ctx> =
+        if let Some(arr_hir) = receiver.ty.peel_array() {
+            cg.mcg.type_mapper.map(arr_hir)?
+        } else {
+            let elem_hir = receiver
+                .ty
+                .peel_indexable()
+                .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
+            cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?
+        };
     let key = super::super::ctx::GepCacheKey {
         base: ptr.as_value_ref() as usize,
         index: idx_val.as_value_ref() as usize,

@@ -168,9 +168,10 @@ fn malloc_array_buffer<'ctx, 'hir>(
     elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
     count_v: inkwell::values::IntValue<'ctx>,
 ) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
-    if let (Some(count_const), Some(elem_size_const)) =
-        (count_v.get_zero_extended_constant(), static_size_bytes(elem_ty))
-    {
+    if let (Some(count_const), Some(elem_size_const)) = (
+        count_v.get_zero_extended_constant(),
+        static_size_bytes(elem_ty),
+    ) {
         // `u64::checked_mul` guards against `count * sizeof` exceeding
         // `u64::MAX`. Sema rejects negative / non-literal counts; on
         // overflow fall through to the dynamic emission path and let
@@ -181,11 +182,8 @@ fn malloc_array_buffer<'ctx, 'hir>(
                 // argument (see `axle_codegen::runtime`).
                 let i32_ty = cg.context.i32_type();
                 let size_const = i32_ty.const_int(total, false);
-                let malloc_ty = cg
-                    .opaque_ptr_type()
-                    .fn_type(&[i32_ty.into()], false);
-                let malloc =
-                    cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty);
+                let malloc_ty = cg.opaque_ptr_type().fn_type(&[i32_ty.into()], false);
+                let malloc = cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty);
                 let site = cg.mcg.builder.build_call(
                     malloc,
                     &[size_const.into()],

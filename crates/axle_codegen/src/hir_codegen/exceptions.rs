@@ -234,17 +234,17 @@ pub(super) fn emit_post_call_unwind_check<'ctx, 'hir>(
         return Ok(());
     }
 
-    let has_exc = RuntimeCall::new(cg, symbol::HAS_EXCEPTION, RuntimeReturn::Basic(bool_ty.into()))
-        .build(labels::LL_THROW_CALL)?
-        .ok_or_else(|| internal_err("axle_has_exception returned no value"))?
-        .into_int_value();
+    let has_exc = RuntimeCall::new(
+        cg,
+        symbol::HAS_EXCEPTION,
+        RuntimeReturn::Basic(bool_ty.into()),
+    )
+    .build(labels::LL_THROW_CALL)?
+    .ok_or_else(|| internal_err("axle_has_exception returned no value"))?
+    .into_int_value();
 
-    let unwind_bb = cg
-        .context
-        .append_basic_block(function, "post_call.unwind");
-    let normal_bb = cg
-        .context
-        .append_basic_block(function, "post_call.cont");
+    let unwind_bb = cg.context.append_basic_block(function, "post_call.unwind");
+    let normal_bb = cg.context.append_basic_block(function, "post_call.cont");
     cg.mcg
         .builder
         .build_conditional_branch(has_exc, unwind_bb, normal_bb)?;

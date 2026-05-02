@@ -179,9 +179,7 @@ impl<'a> HirVisit for CallScanner<'a> {
                         }
                     }
                 }
-                HirCallTarget::Builtin(_)
-                | HirCallTarget::Lambda(_)
-                | HirCallTarget::Import(_) => {
+                HirCallTarget::Builtin(_) | HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => {
                     // Builtins are pure printf wrappers etc. — never
                     // throw. Lambdas / imports go through paths that
                     // aren't polling-instrumented today; treat them

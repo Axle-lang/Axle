@@ -343,8 +343,7 @@ mod tests {
                 )),
             }),
         );
-        let assign_stmt =
-            HirStmt::new(HirStmtKind::Expression(assign_expr), Span::dummy());
+        let assign_stmt = HirStmt::new(HirStmtKind::Expression(assign_expr), Span::dummy());
         let body = HirBlock::new(vec![decl, assign_stmt], Span::dummy());
         let mut f = dummy_fn(body);
         f.locals.push(HirLocal {

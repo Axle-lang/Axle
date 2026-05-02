@@ -123,15 +123,7 @@ fn is_by_value_scalar(ty: &HirType) -> bool {
     use axle_hir::HirType::*;
     matches!(
         ty,
-        I8 | I16
-            | I32
-            | I64
-            | F32
-            | F64
-            | Bool
-            | Char
-            | Unit
-            | Error
+        I8 | I16 | I32 | I64 | F32 | F64 | Bool | Char | Unit | Error
     )
 }
 

@@ -273,10 +273,7 @@ fn lower_variable_decl<'ctx, 'hir>(
                 // Decl dominates every later use (sema scoping); use
                 // the dominator-stable variant so the entry lands in
                 // the function-scoped cache and survives across BBs.
-                cg.record_heap_ptr_dominator_stable(
-                    super::ctx::HeapPtrSlot::Local(local_id),
-                    p,
-                );
+                cg.record_heap_ptr_dominator_stable(super::ctx::HeapPtrSlot::Local(local_id), p);
             }
         }
     }
