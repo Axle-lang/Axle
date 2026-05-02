@@ -51,6 +51,15 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
         None
     };
     emit.state.current_class = f.kind.class().map(|tid| tid.0);
+    // Snapshot each local's sema-decided storage class so
+    // `lower_variable_decl` can short-circuit alloca emission for
+    // `Direct` locals (write-once, never address-taken). The pass
+    // that fills `HirLocal.slot_class` is `axle_sema::hir_builder::
+    // slot_class::run`; locals absent from the map (match
+    // pattern binders, etc.) default to Alloca.
+    for l in &f.locals {
+        emit.state.local_slot_classes.insert(l.id.0, l.slot_class);
+    }
     // Audit P5 Tâche F: pre-scan the body so every return point can
     // emit `axle_arena_reset` without re-walking the HIR. A simple
     // recursive HirVisit picks up `ArenaAlloc` anywhere in the body

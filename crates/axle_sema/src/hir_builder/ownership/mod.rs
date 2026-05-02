@@ -89,6 +89,7 @@ mod tests {
                 name: "x".into(),
                 ty: HirType::I32,
                 span: sp,
+                slot_class: axle_hir::SlotClass::default(),
             }],
             span: sp,
         };

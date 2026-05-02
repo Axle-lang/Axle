@@ -167,6 +167,15 @@ pub(crate) struct EmitState<'ctx> {
     /// wide. Set by `enter_function` at the start of each body
     /// emission and cleared on exit.
     pub(crate) entry_block: Option<BasicBlock<'ctx>>,
+    /// `LocalId.0` → its sema-decided storage class. Populated at
+    /// function-body entry from `HirFunction.locals`. Read by
+    /// `lower_variable_decl` to pick between an alloca + store +
+    /// load chain and a direct SSA binding.
+    ///
+    /// Locals absent from the map default to `Alloca` — covers
+    /// match-pattern binders that haven't been routed through the
+    /// slot_class pass yet.
+    pub(crate) local_slot_classes: HashMap<u32, axle_hir::SlotClass>,
     /// Per-basic-block GEP CSE cache: `(base ptr identity, index
     /// SSA identity, source element-type identity, two-index flag)`
     /// → freshly computed `PointerValue`. GEPs are pure pointer

@@ -53,6 +53,7 @@ fn convert_pattern(
                 name: name.clone(),
                 ty: scrutinee_ty.clone(),
                 span,
+                slot_class: axle_hir::SlotClass::default(),
             });
             HirPattern::Binding(local)
         }

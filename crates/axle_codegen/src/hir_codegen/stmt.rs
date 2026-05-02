@@ -218,6 +218,35 @@ fn lower_variable_decl<'ctx, 'hir>(
     ty: &axle_hir::HirType,
     init: Option<&axle_hir::HirExpr>,
 ) -> Result<(), CodegenError> {
+    // Sema's `slot_class::run` downgrades locals that are never
+    // mutated and never address-taken to `SlotClass::Direct`. With
+    // no `Assign(Local(_), _)` and no `&local` anywhere in the
+    // body, the init's SSA value IS the value at every read site,
+    // regardless of intervening control flow — sema scoping
+    // rejects use-before-decl outside the introducing scope, so
+    // the decl's def site dominates every later read. Skip the
+    // alloca + store + load chain that mem2reg would have folded
+    // at -O1+; bind the SSA value directly via `LocalSlot::Direct`.
+    let slot_class = cg
+        .state
+        .local_slot_classes
+        .get(&local_id)
+        .copied()
+        .unwrap_or(axle_hir::SlotClass::Alloca);
+    if matches!(slot_class, axle_hir::SlotClass::Direct) {
+        let init_expr = init.ok_or_else(|| {
+            internal_err(format!(
+                "Direct local `{}` must have an initialiser — sema invariant violated",
+                name
+            ))
+        })?;
+        let v = expr::lower(cg, init_expr)?;
+        let v = super::numeric::coerce_numeric(cg, v, ty)?;
+        cg.state
+            .locals
+            .insert(local_id, super::slot::LocalSlot::Direct(v));
+        return Ok(());
+    }
     let llvm_ty = cg.mcg.type_mapper.map(ty)?;
     let alloca = cg.build_entry_alloca(llvm_ty, name)?;
     if let Some(init_expr) = init {

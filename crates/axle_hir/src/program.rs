@@ -52,6 +52,16 @@ pub struct HirLocal {
     pub name: String,
     pub ty: HirType,
     pub span: Span,
+    /// Storage class decided by sema's `slot_class::run` pass. The
+    /// pass downgrades locals from the default `Alloca` to `Direct`
+    /// when their body has no `Assign` / `Compound` / `IncDec`
+    /// targeting them and no `&local` operator anywhere in the
+    /// function body. A `Direct` local holds the init's SSA value
+    /// straight in `EmitState::locals` — codegen skips the alloca
+    /// + store + load chain that mem2reg would have collapsed at
+    /// -O1+, mirroring the existing `HirParameter::slot_class`
+    /// behaviour for read-only params.
+    pub slot_class: SlotClass,
 }
 
 /// What a `HirFunction` represents at the call/declaration site.

@@ -82,6 +82,7 @@ pub fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
         name: decl.name.clone(),
         ty: ty.clone(),
         span,
+        slot_class: axle_hir::SlotClass::default(),
     });
 
     // Bind the local's static range when the initialiser has one. A

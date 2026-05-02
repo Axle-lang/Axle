@@ -1,11 +1,22 @@
-//! Phase 2 pass — annotate `HirParameter.slot_class` on every
-//! function and lambda body.
+//! Phase 2 pass — annotate `HirParameter.slot_class` and
+//! `HirLocal.slot_class` on every function and lambda body.
 //!
-//! Codegen's `bind_parameters` consults the annotation to pick
-//! between `Direct` (LLVM SSA value, no alloca) and `Alloca` (entry
-//! block alloca, mem2reg-friendly). The decision depends purely on
-//! whether the parameter is mutated or has its address taken — both
-//! facts that sema's HIR walkers already know how to extract.
+//! Codegen consults the annotation to pick between `Direct` (LLVM
+//! SSA value, no alloca) and `Alloca` (entry-block alloca, mem2reg-
+//! friendly). The decision depends purely on whether the binding is
+//! mutated or has its address taken — both facts the HIR walkers
+//! already know how to extract.
+//!
+//! Locals follow the same rules as parameters: a `let x = expr;`
+//! whose body never reassigns `x` and never takes `&x` is a
+//! write-once binding, and the init's SSA value can replace every
+//! read of `x` directly. With no `Assign(Local(x), …)` anywhere in
+//! the function, dominance is automatic — sema's scoping rejects
+//! use-before-decl, so the decl's def site dominates every later
+//! read regardless of intervening control flow (loops, branches).
+//! Mutated locals stay on the alloca path; the existing
+//! `local_load_cache` already collapses straight-line reloads at
+//! -O0 and mem2reg cleans the rest at -O1+.
 //!
 //! Co-locating the analysis with sema (rather than re-walking the
 //! HIR from codegen, as the now-deleted
@@ -19,14 +30,15 @@ use axle_hir::{
 };
 use std::collections::HashSet;
 
-/// Walk every function and lambda body, downgrade params that are
-/// **not** mutated and **not** address-taken from the default
-/// `SlotClass::Alloca` to `SlotClass::Direct`.
+/// Walk every function and lambda body, downgrade params and
+/// locals that are **not** mutated and **not** address-taken from
+/// the default `SlotClass::Alloca` to `SlotClass::Direct`.
 ///
-/// The default-`Alloca` choice from `HirParameter::slot_class`'s
-/// `Default` impl makes ad-hoc HIR fixtures (test code) compile
-/// correctly without going through this pass; the pass only
-/// downgrades, never upgrades.
+/// The default-`Alloca` choice from
+/// `HirParameter::slot_class` / `HirLocal::slot_class` `Default`
+/// impls makes ad-hoc HIR fixtures (test code) compile correctly
+/// without going through this pass; the pass only downgrades, never
+/// upgrades.
 pub fn run(program: &mut HirProgram) {
     for f in &mut program.functions {
         if f.is_native {
@@ -40,18 +52,23 @@ pub fn run(program: &mut HirProgram) {
 }
 
 fn annotate_function(f: &mut HirFunction) {
-    let mut v = ParamMutationVisitor::default();
+    let mut v = MutationVisitor::default();
     v.visit_block(&f.body);
-    apply(&mut f.params, &v.mutated);
+    apply_params(&mut f.params, &v.params_mutated);
+    apply_locals(&mut f.locals, &v.locals_mutated);
 }
 
 fn annotate_lambda(l: &mut HirLambda) {
-    let mut v = ParamMutationVisitor::default();
+    let mut v = MutationVisitor::default();
     v.visit_block(&l.body);
-    apply(&mut l.params, &v.mutated);
+    apply_params(&mut l.params, &v.params_mutated);
+    // `HirLambda` has no `locals` Vec today (closure conversion is
+    // pending — see `axle_unfinished_audit.md` §3); only params
+    // need annotation. When lambdas gain locals, mirror the
+    // function path and call `apply_locals` here too.
 }
 
-fn apply(params: &mut [axle_hir::HirParameter], mutated: &HashSet<u32>) {
+fn apply_params(params: &mut [axle_hir::HirParameter], mutated: &HashSet<u32>) {
     for p in params {
         p.slot_class = if mutated.contains(&p.id.0) {
             SlotClass::Alloca
@@ -61,24 +78,75 @@ fn apply(params: &mut [axle_hir::HirParameter], mutated: &HashSet<u32>) {
     }
 }
 
-/// Collect every `ParamId.0` that is the target of an assignment,
-/// compound assignment, increment / decrement, or `&param` operator
-/// in a body. Mirrors the logic the now-deleted
-/// `axle_codegen::param_analysis` module used to do.
-#[derive(Default)]
-struct ParamMutationVisitor {
-    mutated: HashSet<u32>,
+fn apply_locals(locals: &mut [axle_hir::HirLocal], mutated: &HashSet<u32>) {
+    for l in locals {
+        // Only scalars and pointer-like wrappers get the `Direct`
+        // treatment — codegen reads them as a single SSA value
+        // with no addressable storage. Aggregates (`Array<T, N>`,
+        // structs, classes embedded by value) need an alloca because
+        // `arr[i]`, `obj.field` etc. lower to GEPs that require a
+        // base pointer; the SSA-only shape can't satisfy them.
+        l.slot_class = if mutated.contains(&l.id.0) || !is_directly_storable(&l.ty) {
+            SlotClass::Alloca
+        } else {
+            SlotClass::Direct
+        };
+    }
 }
 
-impl ParamMutationVisitor {
+/// `true` for HIR types that hold a single SSA value at the LLVM
+/// level — integers, floats, bool, char, and pointer-like wrappers
+/// (`HeapOwned<T>`, `Borrow<T>`, etc.) whose value is just an `i8*`.
+/// Aggregate types (`Array<T, N>`, user `struct` / `class` by
+/// value) and the `Range` shape need an alloca for addressable
+/// storage and stay on the `Alloca` slot class.
+fn is_directly_storable(ty: &axle_hir::HirType) -> bool {
+    use axle_hir::HirType::*;
+    matches!(
+        ty,
+        I8 | I16
+            | I32
+            | I64
+            | F32
+            | F64
+            | Bool
+            | Char
+            | Unit
+            | Error
+            | String
+            | HeapOwned(_)
+            | HeapShared(_)
+            | Borrow(_)
+            | ArenaRef(..)
+            | Nullable(_)
+    )
+}
+
+/// Collect every `ParamId.0` and `LocalId.0` that is the target of
+/// an assignment, compound assignment, increment / decrement, or
+/// has its address taken (`&param` / `&local`) in a body. The two
+/// sets are independent so a single walk finds both.
+#[derive(Default)]
+struct MutationVisitor {
+    params_mutated: HashSet<u32>,
+    locals_mutated: HashSet<u32>,
+}
+
+impl MutationVisitor {
     fn record_lvalue_mutation(&mut self, lv: &HirLValue) {
-        if let HirLValue::Param(id) = lv {
-            self.mutated.insert(id.0);
+        match lv {
+            HirLValue::Param(id) => {
+                self.params_mutated.insert(id.0);
+            }
+            HirLValue::Local(id) => {
+                self.locals_mutated.insert(id.0);
+            }
+            _ => {}
         }
     }
 }
 
-impl HirVisit for ParamMutationVisitor {
+impl HirVisit for MutationVisitor {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         walk_hir_stmt(self, stmt);
     }
@@ -92,11 +160,15 @@ impl HirVisit for ParamMutationVisitor {
             HirExprKind::Assign(a) => self.record_lvalue_mutation(&a.target),
             HirExprKind::Compound(c) => self.record_lvalue_mutation(&c.target),
             HirExprKind::IncDec(d) => self.record_lvalue_mutation(&d.target),
-            HirExprKind::AddrOf(inner) => {
-                if let HirExprKind::Param(id) = inner.kind {
-                    self.mutated.insert(id.0);
+            HirExprKind::AddrOf(inner) => match inner.kind {
+                HirExprKind::Param(id) => {
+                    self.params_mutated.insert(id.0);
                 }
-            }
+                HirExprKind::Local(id) => {
+                    self.locals_mutated.insert(id.0);
+                }
+                _ => {}
+            },
             _ => {}
         }
         walk_hir_expr(self, expr);
@@ -201,5 +273,88 @@ mod tests {
         let mut f = dummy_fn(body);
         annotate_function(&mut f);
         assert_eq!(f.params[0].slot_class, SlotClass::Alloca);
+    }
+
+    /// `let x = 5; let y = x;` — neither local mutated, both
+    /// downgrade to `Direct`. Mirrors the read-only-param case.
+    #[test]
+    fn read_only_local_is_downgraded_to_direct() {
+        use axle_hir::{HirLocal, HirVariableDecl, LocalId};
+        let int_lit = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(5),
+        );
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "x".into(),
+                ty: HirType::I32,
+                init: Some(int_lit),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        );
+        let body = HirBlock::new(vec![decl], Span::dummy());
+        let mut f = dummy_fn(body);
+        f.locals.push(HirLocal {
+            id: LocalId::new(0),
+            name: "x".into(),
+            ty: HirType::I32,
+            span: Span::dummy(),
+            slot_class: SlotClass::default(),
+        });
+        annotate_function(&mut f);
+        assert_eq!(f.locals[0].slot_class, SlotClass::Direct);
+    }
+
+    /// `let x = 5; x = 7;` — local mutated, stays `Alloca`.
+    #[test]
+    fn assigned_local_stays_alloca() {
+        use axle_hir::{HirLocal, HirVariableDecl, LocalId};
+        let int_lit = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(5),
+        );
+        let decl = HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: LocalId::new(0),
+                name: "x".into(),
+                ty: HirType::I32,
+                init: Some(int_lit),
+                mutability: axle_ast::Mutability::Mutable,
+            }),
+            Span::dummy(),
+        );
+        let assign_expr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Assign(HirAssignExpr {
+                target: axle_hir::HirLValue::Local(LocalId::new(0)),
+                value: Box::new(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::I32,
+                    HirExprKind::IntLiteral(7),
+                )),
+            }),
+        );
+        let assign_stmt =
+            HirStmt::new(HirStmtKind::Expression(assign_expr), Span::dummy());
+        let body = HirBlock::new(vec![decl, assign_stmt], Span::dummy());
+        let mut f = dummy_fn(body);
+        f.locals.push(HirLocal {
+            id: LocalId::new(0),
+            name: "x".into(),
+            ty: HirType::I32,
+            span: Span::dummy(),
+            slot_class: SlotClass::default(),
+        });
+        annotate_function(&mut f);
+        assert_eq!(f.locals[0].slot_class, SlotClass::Alloca);
     }
 }
