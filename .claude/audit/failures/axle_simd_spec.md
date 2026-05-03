@@ -11,13 +11,14 @@
 |---|---|
 | 0 — Auto-vectorisation gratuite (CPU native dans `run_ir_passes`) | ✅ DONE |
 | 1 — `@noalias` sur paramètres pointer | ✅ DONE |
-| 2 — `@vectorize` sur boucles | ⏳ À faire (~1j) |
+| 2 — `@vectorize` / `@vectorize(disable)` sur boucles | ✅ DONE (MVP) |
 | 3 — Types vectoriels explicites (`f32x8`, etc.) | ⏳ À faire (~1s) |
 | 4 — Détection target (`SimdCapabilities::from_host`) | ⏳ À faire (~3h) |
 
 Les niveaux DONE sont tracés dans le code :
 - Niveau 0 : `axle_codegen/src/compiler.rs::run_ir_passes` (CPU native via `TargetMachine::get_host_cpu_name/_features`).
 - Niveau 1 : `HirParameter.noalias: bool` (`axle_hir/src/program.rs`), propagé en sema (`function.rs`), émis en codegen (`param_attrs::apply_noalias_if_pointer`).
+- Niveau 2 (MVP) : `axle_common::VectorizeHint { Enable, Disable }`, parsé par `axle_parser::statements::parse_annotated_loop_statement`, porté sur `StatementKind::{ForLoop,ForOf,ForIn,While,DoWhile}` → `Hir{For*,While,DoWhile}Stmt.vectorize_hint`, émis par `axle_codegen::hir_codegen::loops::metadata::attach_loop_metadata` comme `!llvm.loop` sur le branch de latch (commit `51b4832`). `width:` / `@unroll(N)` restent à shipper.
 
 ---
 
