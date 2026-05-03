@@ -131,6 +131,43 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
     Ok(gep)
 }
 
+/// Build (or reuse) the struct-field GEP for `(recv_ptr, struct_ty, index)`.
+/// Routes through the per-block GEP CSE cache so repeated
+/// `obj.field` reads — and matched read+write pairs like
+/// `obj.x = obj.x + 1` — collapse to a single `getelementptr`.
+///
+/// The cache key is `(recv_ptr SSA identity, field index, struct
+/// LLVM type)`; the cosmetic IR label is contributed by the caller
+/// since read sites use `field.gep` and the lvalue write sites use
+/// `lv.field`. Cache hits ignore the label entirely (LLVM doesn't
+/// preserve it across SSA reuse anyway).
+pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    struct_ty: inkwell::types::StructType<'ctx>,
+    recv_ptr: PointerValue<'ctx>,
+    index: u32,
+    label: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    use inkwell::types::AsTypeRef;
+    use inkwell::values::AsValueRef;
+    let key = super::super::ctx::GepCacheKey {
+        base: recv_ptr.as_value_ref() as usize,
+        index: index as usize,
+        elem_ty: struct_ty.as_type_ref() as usize,
+        two_index: false,
+        struct_field: true,
+    };
+    if let Some(cached) = cg.cached_gep(key) {
+        return Ok(cached);
+    }
+    let gep = cg
+        .mcg
+        .builder
+        .build_struct_gep(struct_ty, recv_ptr, index, label)?;
+    cg.record_gep(key, gep);
+    Ok(gep)
+}
+
 /// Obtain the LLVM pointer that addresses `receiver`'s backing
 /// storage. For `HirExprKind::Local` / `Param` we read the alloca
 /// directly from `cg.state.locals` / `cg.state.params` so writes through an

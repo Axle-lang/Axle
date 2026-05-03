@@ -77,28 +77,17 @@ fn field_lvalue_ptr<'ctx, 'hir>(
         })?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_LV_RECV_TMP)?;
-    // Route through the per-block GEP CSE cache: a read of `obj.x`
-    // followed by `obj.x = …` (or vice versa) inside the same block
-    // can share the field GEP — the cache is keyed on `(recv_ptr,
+    // Route through the shared `cached_struct_field_gep` so a read
+    // of `obj.x` followed by `obj.x = …` (or vice versa) inside the
+    // same block shares the GEP — the cache is keyed on `(recv_ptr,
     // field_index, struct_ty)` only, ignoring the cosmetic label.
-    use inkwell::types::AsTypeRef;
-    use inkwell::values::AsValueRef;
-    let key = super::super::ctx::GepCacheKey {
-        base: recv_ptr.as_value_ref() as usize,
-        index: index as usize,
-        elem_ty: st.as_type_ref() as usize,
-        two_index: false,
-        struct_field: true,
-    };
-    if let Some(cached) = cg.cached_gep(key) {
-        return Ok(cached);
-    }
-    let gep =
-        cg.mcg
-            .builder
-            .build_struct_gep(st, recv_ptr, index, &labels::ll_field_lvalue_gep(index))?;
-    cg.record_gep(key, gep);
-    Ok(gep)
+    super::super::mem::cached_struct_field_gep(
+        cg,
+        st,
+        recv_ptr,
+        index,
+        &labels::ll_field_lvalue_gep(index),
+    )
 }
 
 /// GEP for `receiver[idx] = …`. Delegates to

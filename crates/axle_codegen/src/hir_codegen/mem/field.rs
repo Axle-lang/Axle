@@ -6,42 +6,11 @@
 //! `assignment::lvalue` instead.
 
 use super::super::ProgramCodegen;
+use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirType, TypeId};
-use inkwell::values::{BasicValueEnum, PointerValue};
-
-/// Build (or reuse) the struct-field GEP for `(recv_ptr, struct_ty, index)`.
-/// Routes through the per-block GEP CSE cache so repeated `obj.field`
-/// reads inside one block emit a single `getelementptr` instead of one
-/// per access. The receiver pointer's SSA identity is the only equality
-/// key we need — `lower_expr(receiver)` of a Local hits `local_load_cache`
-/// and returns the same SSA value across reads in the same block.
-fn cached_struct_gep<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    struct_ty: inkwell::types::StructType<'ctx>,
-    recv_ptr: PointerValue<'ctx>,
-    index: u32,
-) -> Result<PointerValue<'ctx>, CodegenError> {
-    use inkwell::types::AsTypeRef;
-    use inkwell::values::AsValueRef;
-    let key = super::super::ctx::GepCacheKey {
-        base: recv_ptr.as_value_ref() as usize,
-        index: index as usize,
-        elem_ty: struct_ty.as_type_ref() as usize,
-        two_index: false,
-        struct_field: true,
-    };
-    if let Some(cached) = cg.cached_gep(key) {
-        return Ok(cached);
-    }
-    let gep =
-        cg.mcg
-            .builder
-            .build_struct_gep(struct_ty, recv_ptr, index, &labels::ll_field_gep(index))?;
-    cg.record_gep(key, gep);
-    Ok(gep)
-}
+use inkwell::values::BasicValueEnum;
 
 /// `obj.field` — receiver must resolve to a value-or-pointer of a
 /// user type. We GEP at the given field index on the struct layout
@@ -60,7 +29,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::struct_layout_missing(origin)))?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
-    let gep = cached_struct_gep(cg, st, recv_ptr, index)?;
+    let gep = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
     cg.mcg
         .builder
@@ -151,7 +120,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     // pointer-shaped (Nullable<T> == ptr); the field is also
     // pointer-shaped (checked above), so they share a layout.
     cg.mcg.builder.position_at_end(load_bb);
-    let gep = cached_struct_gep(cg, st, recv_ptr, index)?;
+    let gep = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let loaded = cg
         .mcg
         .builder
