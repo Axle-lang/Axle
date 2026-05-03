@@ -15,10 +15,7 @@ fn int(v: i64) -> Expression {
 fn new_emits_heap_alloc() {
     let mut ctx = LowerCtx::new();
     let point_id = TypeId::new(0);
-    ctx.naming
-        .ids
-        .types_by_name
-        .insert("Point".into(), point_id);
+    ctx.naming.ids.insert_type("Point".into(), point_id);
     let e = new_expr(&mut ctx, "Point", &[int(1), int(2)], sp());
     let HirExprKind::HeapAlloc(alloc) = e.kind else {
         panic!("expected HeapAlloc node");
@@ -151,10 +148,7 @@ fn struct_init_emits_error_for_unknown_type() {
 #[test]
 fn arena_allocate_carries_arena_id() {
     let mut ctx = LowerCtx::new();
-    ctx.naming
-        .ids
-        .types_by_name
-        .insert("Point".into(), TypeId::new(0));
+    ctx.naming.ids.insert_type("Point".into(), TypeId::new(0));
     let e = arena_allocate(&mut ctx, "Point", &[int(1)], sp());
     assert!(matches!(e.kind, HirExprKind::ArenaAlloc { .. }));
     assert!(ctx.errors.is_empty());

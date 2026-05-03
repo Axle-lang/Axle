@@ -35,8 +35,8 @@ use super::ProgramCodegen;
 use crate::error::{internal_err, CodegenError};
 use crate::labels;
 use axle_hir::{
-    ArithOp, CmpOp, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue,
-    HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirVariableDecl, LocalId, UnaryOp,
+    ArithOp, CmpOp, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
+    HirStmtKind, HirType, HirUnaryExpr, HirVariableDecl, LocalId, UnaryOp,
 };
 use inkwell::values::{BasicValueEnum, IntValue};
 
@@ -240,10 +240,7 @@ fn is_int_literal_zero(expr: &HirExpr) -> bool {
 /// arithmetic is widened to i32 by sema, so they're listed for
 /// completeness — never observed in practice.
 fn is_supported_signed_int(ty: &HirType) -> bool {
-    matches!(
-        ty,
-        HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64
-    )
+    matches!(ty, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
 }
 
 /// Lower the matched pair: compute the modulo, call `@llvm.abs`,

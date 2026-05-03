@@ -167,16 +167,17 @@ fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> HirType {
         // the pre-pass didn't see. Lets forward references resolve to
         // their real return type instead of the `Unit` placeholder.
         HirCallTarget::Function(id) => fn_return_type(ctx, *id),
-        // Walk the class's method table to find the backing
-        // `FunctionId`, then reuse `fn_return_type`.
-        HirCallTarget::Method { class, method } => ctx
-            .naming
-            .sigs
-            .method_tables
-            .get(class)
-            .and_then(|table| table.values().find(|entry| entry.method == *method))
-            .map(|entry| fn_return_type(ctx, entry.function))
-            .unwrap_or(HirType::Unit),
+        // `HirTypeDef::Class.methods` is a `Vec<FunctionId>` indexed
+        // by `MethodId.0` — one O(1) lookup beats the previous
+        // `method_tables.get(class).values().find(...)` scan, which
+        // walked every method on the class for each call site.
+        HirCallTarget::Method { class, method } => match ctx.program.type_def(*class) {
+            axle_hir::HirTypeDef::Class { methods, .. } => methods
+                .get(method.0 as usize)
+                .map(|fid| fn_return_type(ctx, *fid))
+                .unwrap_or(HirType::Unit),
+            _ => HirType::Unit,
+        },
         HirCallTarget::Builtin(_) => HirType::Unit,
         HirCallTarget::Constructor(ty_id) => HirType::User(*ty_id),
         HirCallTarget::Lambda(_) => HirType::Unit,

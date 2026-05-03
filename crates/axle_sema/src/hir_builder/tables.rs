@@ -75,6 +75,12 @@ pub struct IdTable {
     /// emit `HirExprKind::Global(id)`. Value: `(GlobalId,
     /// declared_ty)`.
     pub(super) globals_by_name: HashMap<String, (GlobalId, HirType)>,
+    /// Mirror of `types_by_name`'s value set, indexed by `TypeId.0`,
+    /// so [`Self::contains_type_id`] runs in O(1) instead of scanning
+    /// every entry. Maintained in lockstep by [`Self::insert_type`] /
+    /// [`Self::try_insert_type`] — the freeze guard ensures no other
+    /// path adds entries after Phase 0.
+    pub(super) type_ids: HashSet<u32>,
     /// Flipped by [`Self::freeze`] once Phase 0 has populated all
     /// four maps. The lower pass must not insert new name → id
     /// mappings; the [`Self::insert_function`] / [`Self::insert_type`]
@@ -129,12 +135,14 @@ impl IdTable {
     pub fn insert_type(&mut self, name: String, id: TypeId) {
         self.assert_unfrozen(&format!("insert_type({:?})", name));
         self.types_by_name.insert(name, id);
+        self.type_ids.insert(id.0);
     }
 
     /// Insert `name → id` and return `true` when the name was
     /// already taken. Symmetric with [`Self::try_insert_function`].
     pub fn try_insert_type(&mut self, name: String, id: TypeId) -> bool {
         self.assert_unfrozen(&format!("try_insert_type({:?})", name));
+        self.type_ids.insert(id.0);
         self.types_by_name.insert(name, id).is_some()
     }
 
@@ -184,7 +192,7 @@ impl IdTable {
     /// decide whether the owning class was declared in the same
     /// compilation unit.
     pub fn contains_type_id(&self, id: TypeId) -> bool {
-        self.types_by_name.values().any(|tid| *tid == id)
+        self.type_ids.contains(&id.0)
     }
 
     /// Look up `name` across **every** top-level identifier map and

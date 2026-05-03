@@ -241,8 +241,7 @@ fn scoped_path_routes_to_scoped_path_variant() {
     // returns `HirExpr::Error` rather than a sentinel id.
     ctx.naming
         .ids
-        .types_by_name
-        .insert("Color".into(), axle_hir::TypeId::new(0));
+        .insert_type("Color".into(), axle_hir::TypeId::new(0));
     let ns = Expression::new(
         ExpressionKind::Identifier("Color".into()),
         sp(),

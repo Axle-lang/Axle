@@ -155,9 +155,14 @@ fn try_inline_call(
         return;
     }
     let inlined = substitute_params(body, &call.args, next_node_id);
+    // `substitute_params` → `renumber_in_place` already allocated a
+    // fresh `HirNodeId` for the substituted root. Reuse it instead of
+    // grabbing yet another id from `next_node_id` (the previous code
+    // allocated **two** ids per inlined call site for the same node;
+    // half of them ended up assigned to nothing because `inlined.id`
+    // was discarded).
+    expr.id = inlined.id;
     expr.kind = inlined.kind;
-    expr.id = HirNodeId::new(*next_node_id);
-    *next_node_id += 1;
 }
 
 /// `true` for arguments cheap to duplicate: no allocation, no

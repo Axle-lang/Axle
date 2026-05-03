@@ -175,10 +175,10 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
                 || i.else_if.as_deref().is_some_and(stmt_has_outer_continue)
         }
         HirStmtKind::Switch(s) => {
-            s.cases.iter().any(|c| body_contains_outer_continue(&c.body))
-                || s.default
-                    .as_ref()
-                    .is_some_and(body_contains_outer_continue)
+            s.cases
+                .iter()
+                .any(|c| body_contains_outer_continue(&c.body))
+                || s.default.as_ref().is_some_and(body_contains_outer_continue)
         }
         HirStmtKind::TryCatch(t) => {
             body_contains_outer_continue(&t.try_block)
@@ -371,11 +371,7 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     // (e.g. through an `if` merge). The increment must land on the
     // CURRENT insert block — that's the one whose terminator
     // becomes the loop back-edge.
-    let increment_bb = cg
-        .mcg
-        .builder
-        .get_insert_block()
-        .unwrap_or(body_bb);
+    let increment_bb = cg.mcg.builder.get_insert_block().unwrap_or(body_bb);
 
     // Self-terminated body (every path returns / throws / breaks)
     // — no fall-through, no increment to emit. Wire the phi's

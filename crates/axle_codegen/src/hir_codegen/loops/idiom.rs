@@ -383,18 +383,20 @@ fn compute_byte_extent<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let lo_v = cg.lower_expr(&range.lo)?.into_int_value();
     let hi_v = cg.lower_expr(&range.hi)?.into_int_value();
-    let lo_i64 =
-        cg.mcg
-            .builder
-            .build_int_s_extend_or_bit_cast(lo_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
-    let hi_i64 =
-        cg.mcg
-            .builder
-            .build_int_s_extend_or_bit_cast(hi_v, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
-    let count =
-        cg.mcg
-            .builder
-            .build_int_sub(hi_i64, lo_i64, labels::LL_ARR_FILL_COUNT_I64)?;
+    let lo_i64 = cg.mcg.builder.build_int_s_extend_or_bit_cast(
+        lo_v,
+        i64_ty,
+        labels::LL_ARR_FILL_COUNT_I64,
+    )?;
+    let hi_i64 = cg.mcg.builder.build_int_s_extend_or_bit_cast(
+        hi_v,
+        i64_ty,
+        labels::LL_ARR_FILL_COUNT_I64,
+    )?;
+    let count = cg
+        .mcg
+        .builder
+        .build_int_sub(hi_i64, lo_i64, labels::LL_ARR_FILL_COUNT_I64)?;
     let count = if range.inclusive {
         let one = i64_ty.const_int(1, false);
         cg.mcg
@@ -407,10 +409,10 @@ fn compute_byte_extent<'ctx, 'hir>(
         cg.mcg
             .builder
             .build_int_mul(lo_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
-    let total_bytes =
-        cg.mcg
-            .builder
-            .build_int_mul(count, elem_size, labels::LL_ARR_FILL_BYTES)?;
+    let total_bytes = cg
+        .mcg
+        .builder
+        .build_int_mul(count, elem_size, labels::LL_ARR_FILL_BYTES)?;
     Ok((start_offset_bytes, total_bytes))
 }
 

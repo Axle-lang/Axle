@@ -20,14 +20,10 @@ pub(in crate::hir_codegen) fn scoped_path<'ctx, 'hir>(
     namespace: TypeId,
     name: &str,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let def = cg
-        .hir
-        .types
-        .iter()
-        .find(|(id, _)| *id == namespace)
-        .map(|(_, d)| d);
-    let variants = match def {
-        Some(HirTypeDef::Enum { variants, .. }) => variants,
+    // `HirProgram::type_def` is O(1) (`types[id.0 as usize].1`); the
+    // previous `find()` scan was O(N) for the same lookup.
+    let variants = match cg.hir.type_def(namespace) {
+        HirTypeDef::Enum { variants, .. } => variants,
         _ => return Err(internal_err(msg::scoped_path_not_enum(namespace))),
     };
     let idx = variants
