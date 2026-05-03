@@ -387,4 +387,109 @@ mod tests {
             Err(e) => panic!("Parse error on second: {:?}", e),
         }
     }
+
+    // ── @vectorize / @unroll loop annotations ────────────────────────
+
+    #[test]
+    fn test_vectorize_for_of_parses_with_enable_hint() {
+        use crate::Parser;
+        use axle_ast::{StatementKind, VectorizeHint};
+        use axle_lexer::tokenize;
+        let source = "@vectorize for i of items { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+        let stmt = parser.parse_statement().expect("parse @vectorize");
+        let StatementKind::ForOf { vectorize_hint, .. } = stmt.kind else {
+            panic!("expected ForOf, got {:?}", stmt.kind);
+        };
+        assert_eq!(vectorize_hint, Some(VectorizeHint::Enable));
+    }
+
+    #[test]
+    fn test_vectorize_disable_for_loop_parses_with_disable_hint() {
+        use crate::Parser;
+        use axle_ast::{StatementKind, VectorizeHint};
+        use axle_lexer::tokenize;
+        let source = "@vectorize(disable) for (let i : i32 = 0; i < 4; i++) { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+        let stmt = parser.parse_statement().expect("parse @vectorize(disable)");
+        let StatementKind::ForLoop { vectorize_hint, .. } = stmt.kind else {
+            panic!("expected ForLoop, got {:?}", stmt.kind);
+        };
+        assert_eq!(vectorize_hint, Some(VectorizeHint::Disable));
+    }
+
+    #[test]
+    fn test_vectorize_width_parses_to_width_variant() {
+        use crate::Parser;
+        use axle_ast::{StatementKind, VectorizeHint};
+        use axle_lexer::tokenize;
+        let source = "@vectorize(width: 8) while (cond) { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+        let stmt = parser
+            .parse_statement()
+            .expect("parse @vectorize(width: 8)");
+        let StatementKind::While { vectorize_hint, .. } = stmt.kind else {
+            panic!("expected While, got {:?}", stmt.kind);
+        };
+        assert_eq!(vectorize_hint, Some(VectorizeHint::Width(8)));
+    }
+
+    #[test]
+    fn test_unroll_parses_to_unroll_variant() {
+        use crate::Parser;
+        use axle_ast::{StatementKind, VectorizeHint};
+        use axle_lexer::tokenize;
+        let source = "@unroll(4) for i of items { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+        let stmt = parser.parse_statement().expect("parse @unroll(4)");
+        let StatementKind::ForOf { vectorize_hint, .. } = stmt.kind else {
+            panic!("expected ForOf, got {:?}", stmt.kind);
+        };
+        assert_eq!(vectorize_hint, Some(VectorizeHint::Unroll(4)));
+    }
+
+    #[test]
+    fn test_unknown_loop_annotation_errors_cleanly() {
+        use crate::Parser;
+        use axle_lexer::tokenize;
+        let source = "@noinline for i of items { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+        assert!(
+            parser.parse_statement().is_err(),
+            "unknown annotation must be a parse error"
+        );
+    }
+
+    #[test]
+    fn test_unroll_zero_rejected() {
+        use crate::Parser;
+        use axle_lexer::tokenize;
+        let source = "@unroll(0) for i of items { }";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+        assert!(
+            parser.parse_statement().is_err(),
+            "@unroll(0) must be a parse error"
+        );
+    }
+
+    #[test]
+    fn test_vectorize_on_non_loop_errors() {
+        use crate::Parser;
+        use axle_lexer::tokenize;
+        // `@vectorize` must precede a loop — applied to a let
+        // declaration it has to error rather than swallow the hint.
+        let source = "@vectorize let x : i32 = 0;";
+        let tokens = tokenize(source).expect("Tokenize failed");
+        let mut parser = Parser::new(tokens);
+        assert!(
+            parser.parse_statement().is_err(),
+            "@vectorize on non-loop must be a parse error"
+        );
+    }
 }

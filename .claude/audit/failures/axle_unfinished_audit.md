@@ -55,17 +55,17 @@ Lambda lowering = closure conversion : générer fn anonyme + struct de capture 
 
 `x is Animal` et `x as Dog` (downcast) → `Unsupported`. Cible : tag `__type_id: i32` en premier champ de chaque struct LLVM, comparaison runtime, throw `ClassCastException` si miss.
 
-### 1.5 Match — patterns primitifs seulement
+### 1.5 Match — patterns primitifs + range + or seulement
 
 **Fichier** : `hir_codegen/match_expr.rs`
 
-Supportés : `Wildcard`, `Binding`, `IntLiteral`, `BoolLiteral`, `CharLiteral`. Tout le reste émet `HirPattern::Unsupported`.
+Supportés : `Wildcard`, `Binding`, `IntLiteral`, `BoolLiteral`, `CharLiteral`, `IntRange { lo, hi, inclusive }` (lo/hi const-foldables seulement), `Or`. Tout le reste émet `HirPattern::Unsupported`.
 
 À ajouter (ordre) :
-1. Range pattern `0..10` → `icmp sge + slt`.
-2. Struct pattern `Point { x: 0 }` → GEP + comparaisons par champ.
-3. Enum variant pattern (dépend de §1.2).
-4. Guard pattern `n if n > 0`.
+1. Struct pattern `Point { x: 0 }` → GEP + comparaisons par champ.
+2. Enum variant pattern (dépend de §1.2).
+3. Guard pattern `n if n > 0`.
+4. Range pattern avec bornes non-littérales.
 5. Sema : vérification d'exhaustivité.
 
 ### 1.6 Exceptions — vraie stack unwinding
