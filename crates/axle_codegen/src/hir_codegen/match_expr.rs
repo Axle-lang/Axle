@@ -25,10 +25,13 @@ pub(super) fn match_expr<'ctx, 'hir>(
     let merge_bb = cg
         .context
         .append_basic_block(current_fn, labels::LL_MATCH_MERGE);
+    // No initial `zero_of` store: a non-exhaustive fall-through is
+    // routed to `unreachable` below, so the alloca is only ever
+    // observed via an arm body's store. Audit
+    // `AUDIT_MAINTENANCE_AXLE_v2.md` §13.2.3 — the previous
+    // pre-store silently materialised `""` / `0` / `false` for
+    // unmatched scrutinees, looking like the match had succeeded.
     let merge_alloca = cg.build_entry_alloca(llvm_result_ty, labels::LL_MATCH_SLOT)?;
-    cg.mcg
-        .builder
-        .build_store(merge_alloca, cg.zero_of(llvm_result_ty))?;
 
     for (i, arm) in arms.iter().enumerate() {
         let arm_body_bb = cg
@@ -62,7 +65,16 @@ pub(super) fn match_expr<'ctx, 'hir>(
         cg.mcg.builder.position_at_end(next_bb);
     }
 
-    cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+    // After every arm has been tested, no pattern matched. The HIR
+    // doesn't enforce exhaustiveness today (sema check is queued —
+    // audit AUDIT_MAINTENANCE_AXLE_v2 §13.2.3), so falling through
+    // to `merge_bb` would silently load whatever the alloca's
+    // uninitialised slot held. Emit `unreachable` instead — LLVM's
+    // backend turns this into a trap at -O0 and an `undef` value at
+    // -O1+, which at least surfaces the bug instead of returning a
+    // bogus zero / null. A future sema exhaustiveness check would
+    // make this branch dead code.
+    cg.mcg.builder.build_unreachable()?;
 
     cg.mcg.builder.position_at_end(merge_bb);
     cg.mcg
