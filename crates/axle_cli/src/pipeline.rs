@@ -10,7 +10,7 @@
 use crate::errors;
 use axle_ast::Program;
 use axle_codegen;
-use axle_codegen::OptLevel;
+use axle_codegen::{OptLevel, TargetSpec};
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
@@ -23,7 +23,7 @@ use std::sync::OnceLock;
 
 /// Per-invocation pipeline knobs. Defaults match production
 /// behaviour; opt-in flags surface from the CLI.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct PipelineOptions {
     /// Run the flow-sensitive ownership tracker
     /// (`ownership::flow::check_function`). Off by default — the
@@ -41,6 +41,12 @@ pub struct PipelineOptions {
     /// of the `verbose` count. Mirrors `cargo --timings`-style
     /// instrumentation; the CLI sets this from a `--timings` flag.
     pub timings: bool,
+    /// Cross-compilation override. When `Some`, codegen targets the
+    /// supplied triple instead of the host. The CLI parses
+    /// `--target <triple>` through [`TargetSpec::from_triple_str`]
+    /// before populating this; an unknown triple is rejected at the
+    /// CLI layer rather than reaching codegen.
+    pub target: Option<TargetSpec>,
 }
 
 /// Deserialize the embedded `stdlib_meta.bin` once per process.
@@ -143,6 +149,18 @@ fn run_analysis_pipeline(
 /// # Returns
 /// `Ok(ir)` if compilation succeeds (LLVM IR as string)
 /// `Err(())` if any pass fails (errors already printed to stderr)
+/// Build a `Compiler` configured with the per-invocation pipeline
+/// options (opt level + optional cross-compilation target).
+/// Centralised so every emit path applies the same configuration —
+/// adding a new knob only requires editing this one helper.
+fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen::Compiler {
+    let mut compiler = axle_codegen::Compiler::new(path).with_opt_level(opts.opt_level);
+    if let Some(target) = opts.target.clone() {
+        compiler = compiler.with_target(target);
+    }
+    compiler
+}
+
 #[allow(clippy::result_unit_err)]
 pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
     run_pipeline_with_opts(source, path, PipelineOptions::default())
@@ -155,13 +173,10 @@ pub fn run_pipeline_with_opts(
     path: &str,
     opts: PipelineOptions,
 ) -> Result<String, ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, opts)?;
+    let (_program, hir) = run_analysis_pipeline(source, path, opts.clone())?;
 
     // Pass 5: Code generation — HIR in, LLVM IR out.
-    let ir = match axle_codegen::Compiler::new(path)
-        .with_opt_level(opts.opt_level)
-        .compile_hir_to_ir_str(&hir)
-    {
+    let ir = match make_compiler(path, &opts).compile_hir_to_ir_str(&hir) {
         Ok(llvm_ir) => llvm_ir,
         Err(codegen_errors) => {
             errors::print_codegen_errors(path, source, &codegen_errors);
@@ -264,14 +279,11 @@ pub fn compile_to_binary_with_opts(
     output: &str,
     opts: PipelineOptions,
 ) -> Result<(), ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, opts)?;
+    let (_program, hir) = run_analysis_pipeline(source, path, opts.clone())?;
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = std::path::PathBuf::from(output);
-    match axle_codegen::Compiler::new(path)
-        .with_opt_level(opts.opt_level)
-        .compile_hir_to_binary(&hir, &output_path)
-    {
+    match make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path) {
         Ok(()) => Ok(()),
         Err(codegen_errors) => {
             errors::print_codegen_errors(path, source, &codegen_errors);
@@ -308,15 +320,12 @@ pub fn compile_emit_with_opts(
     emit: EmitKind,
     opts: PipelineOptions,
 ) -> Result<(), ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, opts)?;
+    let (_program, hir) = run_analysis_pipeline(source, path, opts.clone())?;
 
     match emit {
         EmitKind::Binary => {
             let output_path = std::path::PathBuf::from(output);
-            match axle_codegen::Compiler::new(path)
-                .with_opt_level(opts.opt_level)
-                .compile_hir_to_binary(&hir, &output_path)
-            {
+            match make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path) {
                 Ok(()) => Ok(()),
                 Err(codegen_errors) => {
                     errors::print_codegen_errors(path, source, &codegen_errors);
@@ -325,10 +334,7 @@ pub fn compile_emit_with_opts(
             }
         }
         EmitKind::Llvm => {
-            let ir = match axle_codegen::Compiler::new(path)
-                .with_opt_level(opts.opt_level)
-                .compile_hir_to_ir_str(&hir)
-            {
+            let ir = match make_compiler(path, &opts).compile_hir_to_ir_str(&hir) {
                 Ok(ir) => ir,
                 Err(codegen_errors) => {
                     errors::print_codegen_errors(path, source, &codegen_errors);
@@ -340,10 +346,7 @@ pub fn compile_emit_with_opts(
             })
         }
         EmitKind::Bitcode => {
-            let bytes = match axle_codegen::Compiler::new(path)
-                .with_opt_level(opts.opt_level)
-                .compile_hir_to_bitcode(&hir)
-            {
+            let bytes = match make_compiler(path, &opts).compile_hir_to_bitcode(&hir) {
                 Ok(bytes) => bytes,
                 Err(codegen_errors) => {
                     errors::print_codegen_errors(path, source, &codegen_errors);
@@ -365,10 +368,7 @@ pub fn compile_emit_with_opts(
         }
         EmitKind::Asm => {
             let output_path = std::path::PathBuf::from(output);
-            match axle_codegen::Compiler::new(path)
-                .with_opt_level(opts.opt_level)
-                .compile_hir_to_asm(&hir, &output_path)
-            {
+            match make_compiler(path, &opts).compile_hir_to_asm(&hir, &output_path) {
                 Ok(()) => Ok(()),
                 Err(codegen_errors) => {
                     errors::print_codegen_errors(path, source, &codegen_errors);
@@ -378,10 +378,7 @@ pub fn compile_emit_with_opts(
         }
         EmitKind::Object => {
             let output_path = std::path::PathBuf::from(output);
-            match axle_codegen::Compiler::new(path)
-                .with_opt_level(opts.opt_level)
-                .compile_hir_to_object(&hir, &output_path)
-            {
+            match make_compiler(path, &opts).compile_hir_to_object(&hir, &output_path) {
                 Ok(()) => Ok(()),
                 Err(codegen_errors) => {
                     errors::print_codegen_errors(path, source, &codegen_errors);

@@ -25,8 +25,14 @@ pub enum Platform {
 
 pub const TARGET_TRIPLE_WINDOWS_X86_64: &str = "x86_64-pc-windows-msvc";
 pub const TARGET_TRIPLE_WINDOWS_AARCH64: &str = "aarch64-pc-windows-msvc";
-pub const TARGET_TRIPLE_MACOS_X86_64: &str = "x86_64-apple-macosx10.7.0";
-pub const TARGET_TRIPLE_MACOS_AARCH64: &str = "aarch64-apple-macosx11.0.0";
+// macOS triples: drop the explicit minimum-version suffix so the
+// linker picks the SDK default. The previous `macosx10.7.0` /
+// `macosx11.0.0` baselines were Lion (2011) / Big Sur (2020) — way
+// below the 13+ floor LLVM 18's libc++ ships against. Using
+// `apple-darwin` lets the toolchain choose a sane minimum (caller
+// can still override via `--target` for older deployment targets).
+pub const TARGET_TRIPLE_MACOS_X86_64: &str = "x86_64-apple-darwin";
+pub const TARGET_TRIPLE_MACOS_AARCH64: &str = "aarch64-apple-darwin";
 pub const TARGET_TRIPLE_LINUX_X86_64: &str = "x86_64-unknown-linux-gnu";
 pub const TARGET_TRIPLE_LINUX_AARCH64: &str = "aarch64-unknown-linux-gnu";
 
@@ -73,6 +79,24 @@ impl TargetSpec {
     /// Use this for cross-compilation targets or testing.
     pub fn new(platform: Platform, arch: Arch) -> Self {
         Self { platform, arch }
+    }
+
+    /// Parse one of the recognised triple strings (`x86_64-pc-windows-msvc`,
+    /// `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, …) into a
+    /// `TargetSpec`. Returns `None` for unknown triples — the CLI uses
+    /// this to gate `--target` arguments before threading them to
+    /// codegen so an unrecognised triple surfaces as a typed CLI
+    /// error rather than a deep LLVM panic. Accepts lowercase only.
+    pub fn from_triple_str(triple: &str) -> Option<Self> {
+        Some(match triple {
+            TARGET_TRIPLE_WINDOWS_X86_64 => Self::new(Platform::Windows, Arch::X86_64),
+            TARGET_TRIPLE_WINDOWS_AARCH64 => Self::new(Platform::Windows, Arch::Aarch64),
+            TARGET_TRIPLE_MACOS_X86_64 => Self::new(Platform::MacOs, Arch::X86_64),
+            TARGET_TRIPLE_MACOS_AARCH64 => Self::new(Platform::MacOs, Arch::Aarch64),
+            TARGET_TRIPLE_LINUX_X86_64 => Self::new(Platform::Linux, Arch::X86_64),
+            TARGET_TRIPLE_LINUX_AARCH64 => Self::new(Platform::Linux, Arch::Aarch64),
+            _ => return None,
+        })
     }
 
     /// Return the LLVM target triple string for this spec.
@@ -137,14 +161,14 @@ mod tests {
     #[test]
     fn test_macos_x86_64() {
         let spec = TargetSpec::new(Platform::MacOs, Arch::X86_64);
-        assert_eq!(spec.triple(), "x86_64-apple-macosx10.7.0");
+        assert_eq!(spec.triple(), "x86_64-apple-darwin");
         assert!(spec.is_macos());
     }
 
     #[test]
     fn test_macos_aarch64() {
         let spec = TargetSpec::new(Platform::MacOs, Arch::Aarch64);
-        assert_eq!(spec.triple(), "aarch64-apple-macosx11.0.0");
+        assert_eq!(spec.triple(), "aarch64-apple-darwin");
         assert!(spec.is_macos());
     }
 
@@ -160,5 +184,25 @@ mod tests {
         let spec = TargetSpec::new(Platform::Linux, Arch::Aarch64);
         assert_eq!(spec.triple(), "aarch64-unknown-linux-gnu");
         assert!(spec.is_linux());
+    }
+
+    #[test]
+    fn from_triple_str_roundtrips_known_triples() {
+        for spec in [
+            TargetSpec::new(Platform::Windows, Arch::X86_64),
+            TargetSpec::new(Platform::Windows, Arch::Aarch64),
+            TargetSpec::new(Platform::MacOs, Arch::X86_64),
+            TargetSpec::new(Platform::MacOs, Arch::Aarch64),
+            TargetSpec::new(Platform::Linux, Arch::X86_64),
+            TargetSpec::new(Platform::Linux, Arch::Aarch64),
+        ] {
+            assert_eq!(TargetSpec::from_triple_str(spec.triple()), Some(spec));
+        }
+    }
+
+    #[test]
+    fn from_triple_str_unknown_returns_none() {
+        assert_eq!(TargetSpec::from_triple_str("riscv64-unknown-linux-gnu"), None);
+        assert_eq!(TargetSpec::from_triple_str(""), None);
     }
 }
