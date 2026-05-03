@@ -140,7 +140,18 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         b: &axle_ast::declaration::ImplBlockDecl,
         span: Span,
     ) {
+        // Audit AUDIT_MAINTENANCE_AXLE_v2 §2.4: previously the class
+        // lookup miss fell through to `function::convert` which
+        // lowered the impl methods as free fns — producing a
+        // misleading E0002 at every call site instead of telling the
+        // user that the impl target type doesn't exist. Diagnose the
+        // unknown type once, lower the bodies as free fns to keep
+        // collecting downstream errors, and skip the method-table
+        // extension below (no class to attach to).
         let class_type_id = ctx.naming.ids.lookup_type(&b.type_name);
+        if class_type_id.is_none() {
+            ctx.err(SemanticError::undefined_type(&b.type_name, span));
+        }
         for m in &b.methods {
             let key = naming::qualify(&b.type_name, &m.name);
             let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
@@ -165,9 +176,10 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
             };
             ctx.program.set_function(reserved, hf);
         }
-        // Also extend the method_table of the target type so method
-        // calls on that class resolve correctly.
-        if let Some(type_id) = ctx.naming.ids.lookup_type(&b.type_name) {
+        // Reuse the lookup result captured above instead of querying
+        // the IdTable a second time. Extend the method_table only
+        // when the class actually resolved.
+        if let Some(type_id) = class_type_id {
             let table = ctx.naming.sigs.method_tables.entry(type_id).or_default();
             for m in &b.methods {
                 let key = naming::qualify(&b.type_name, &m.name);
