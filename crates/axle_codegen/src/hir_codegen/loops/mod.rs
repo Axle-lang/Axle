@@ -6,7 +6,7 @@
 //! push a [`LoopContext`], lower the body, conditionally branch
 //! back, land on the exit block.
 
-use super::stmt::lower_block;
+use super::dispatch_stmt::lower_block;
 use super::LoopContext;
 use super::ProgramCodegen;
 use crate::error::{internal_err, CodegenError};
@@ -85,7 +85,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         } = self;
 
         if let Some(i) = init {
-            super::stmt::lower(cg, i)?;
+            super::dispatch_stmt::lower(cg, i)?;
         }
 
         let function = cg.current_function()?;

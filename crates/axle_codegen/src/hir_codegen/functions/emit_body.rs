@@ -1,12 +1,13 @@
 //! Pass 2: lower a `HirFunction`'s body into LLVM IR.
 //!
 //! Builds the entry block, drives the `EmitFnCtx` lifetime guard,
-//! delegates statement lowering to [`super::super::stmt`], and
+//! delegates statement lowering to [`super::super::dispatch_stmt`], and
 //! installs a fallback terminator when the body leaves its block
 //! unterminated.
 
+use super::super::dispatch_stmt as stmt;
 use super::super::exit::ExitReason;
-use super::super::{stmt, EmitFnCtx, ProgramCodegen};
+use super::super::{EmitFnCtx, ProgramCodegen};
 use super::arena_reset::function_body_uses_arena;
 use super::bind_params::bind_parameters;
 use super::return_policy::{effective_return_type, emit_default_return};

@@ -4,8 +4,8 @@
 //! `VariableDecl`. Bigger control-flow shapes land in later
 //! commits.
 
+use super::dispatch_expr as expr;
 use super::exit::ExitReason;
-use super::expr;
 use super::ops::srem_abs_peephole;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};

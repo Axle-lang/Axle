@@ -28,7 +28,7 @@ pub(super) fn synchronized_stmt<'ctx, 'hir>(
     cg.state
         .cleanup_stack
         .push(vec![Cleanup::MutexUnlock(lock_ptr)]);
-    super::stmt::lower_block(cg, body)?;
+    super::dispatch_stmt::lower_block(cg, body)?;
     // Pop the frame we pushed. If the body terminated (return /
     // throw / unconditional break), `emit_pending_cleanups` already
     // released this lock as part of the walk; the popped frame is

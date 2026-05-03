@@ -234,7 +234,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         expr: &axle_hir::HirExpr,
     ) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
-        super::super::expr::lower(self, expr)
+        super::super::dispatch_expr::lower(self, expr)
     }
 
     /// The default opaque LLVM pointer type (`ptr` in textual IR).

@@ -25,7 +25,7 @@ pub(super) fn emit_try_body_with_scope<'ctx, 'hir>(
         dispatch_bb: layout.dispatch_bb,
         cleanup_depth,
     });
-    let body_result = super::super::stmt::lower_block(cg, try_block);
+    let body_result = super::super::dispatch_stmt::lower_block(cg, try_block);
     cg.state.try_catch_stack.pop();
     body_result?;
     if !cg.current_block_is_terminated() {
@@ -123,7 +123,7 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
             catch.variable.0,
             super::super::slot::LocalSlot::Alloca(var_alloca),
         );
-        super::super::stmt::lower_block(cg, &catch.body)?;
+        super::super::dispatch_stmt::lower_block(cg, &catch.body)?;
         if !cg.current_block_is_terminated() {
             cg.mcg.builder.build_unconditional_branch(layout.exit_bb)?;
         }

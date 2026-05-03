@@ -6,7 +6,7 @@
 //!   `induction = lo; while induction < hi { body; induction += 1; }`
 //! pipeline using the [`super::HirLoopBuilder`].
 
-use super::super::stmt::lower_block;
+use super::super::dispatch_stmt::lower_block;
 use super::super::{LoopContext, ProgramCodegen};
 use crate::error::{internal_err, CodegenError};
 use crate::labels;

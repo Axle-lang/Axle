@@ -74,7 +74,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             else {
                 return Ok(());
             };
-            if let Err(e) = super::super::stmt::lower(self, &stmt) {
+            if let Err(e) = super::super::dispatch_stmt::lower(self, &stmt) {
                 if let Some(frame) = self.state.defer_stack.last_mut() {
                     frame.push(stmt);
                 }

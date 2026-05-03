@@ -226,14 +226,6 @@ landed (1122 tests passing / 0 failed). Ne reste que ces points
 optionnels, au faible ROI — à reporter ou à shipper opportuniste-
 ment quand un fichier voisin est déjà touché.
 
-### RENAME-8 (cosmétique)
-
-`hir_codegen/expr.rs` (230L) et `hir_codegen/stmt.rs` (410L) sont
-clairement les dispatchers de `HirExprKind` / `HirStmtKind`.
-Renommer en `dispatch_expr.rs` / `dispatch_stmt.rs` clarifierait
-leur rôle vs les autres fichiers thématiques. Touche 7 sites
-d'import — optionnel, faible ROI.
-
 ### SPLIT-4 (cosmétique)
 
 `transforms/inline_trivial.rs` (366L après BUG-6) tient dans un
