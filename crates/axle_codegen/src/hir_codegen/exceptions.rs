@@ -68,12 +68,6 @@ pub(super) fn throw_stmt<'ctx, 'hir>(
         }
     };
     let class_id = static_class_id(&value.ty);
-    // Mutex unlocks (and future synchronized cleanups) MUST run on
-    // both throw paths: the throw leaves any enclosing
-    // `synchronized` scope, even when caught by an in-function
-    // `try`. Without this a `throw` inside `synchronized` would
-    // leak the lock (audit `axle_unfinished_audit.md` §1).
-    cg.emit_pending_cleanups()?;
 
     if let Some(scope) = cg.state.try_catch_stack.last().copied() {
         // ── Try-scope dispatch path ──────────────────────────────
@@ -83,15 +77,25 @@ pub(super) fn throw_stmt<'ctx, 'hir>(
         // arena is only torn down at function exit. This mirrors
         // how `lower_block` handles a `break` (control flows out
         // of a child scope without quitting the function).
+        //
+        // Emit only the cleanups pushed *inside* the try body
+        // (above the try's snapshot depth). Cleanups from
+        // `synchronized` blocks englobing the try fire on their
+        // own normal-fall-through or on a later function-leaving
+        // unwind — emitting them here would cause a double-unlock
+        // when control eventually exits the synchronized scope.
+        cg.emit_cleanups_above_depth(scope.cleanup_depth)?;
         return route_throw_to_try_scope(cg, scope, ptr, class_id);
     }
 
     // ── Abort path ───────────────────────────────────────────────
-    // The runtime never returns. Flush defers and reset the arena
-    // before the call, mirroring `lower_return` so a `defer
-    // free(p);` reliably fires before the program aborts. Without
-    // this, an uncaught throw silently skips `free(p)` even
-    // though the source-level expectation matches a `return`.
+    // The runtime never returns. Flush cleanups + defers and
+    // reset the arena before the call, mirroring `lower_return`
+    // so a `defer free(p);` reliably fires before the program
+    // aborts. Without this, an uncaught throw silently skips
+    // `free(p)` even though the source-level expectation matches
+    // a `return`.
+    cg.emit_pending_cleanups()?;
     cg.flush_pending_defers()?;
     super::functions::emit_arena_reset_if_used(cg)?;
     emit_runtime_throw(cg, ptr, class_id)
@@ -252,6 +256,16 @@ pub(super) fn emit_post_call_unwind_check<'ctx, 'hir>(
     // Unwind path.
     cg.mcg.builder.position_at_end(unwind_bb);
     if let Some(scope) = cg.state.try_catch_stack.last().copied() {
+        // Emit cleanups registered *inside* the try body (above
+        // the try's snapshot depth). Without this, a polled
+        // exception that bubbles up through the try-scope leaks
+        // any `synchronized` lock pushed inside the try. Cleanups
+        // englobing the try are left for the function-leaving
+        // unwind path so we don't double-unlock when the catch
+        // matches and control eventually exits the englobing
+        // scope normally. (Audit AUDIT_MAINTENANCE_AXLE_v2.md
+        // §13.2.1 / §2.2.)
+        cg.emit_cleanups_above_depth(scope.cleanup_depth)?;
         // Read class_id (non-clearing) BEFORE take_exception (which
         // clears both slots). Then store both into the try-scope's
         // dispatch allocas and branch — same shape as a direct
@@ -385,10 +399,12 @@ fn emit_try_body_with_scope<'ctx, 'hir>(
     layout: &TryCatchLayout<'ctx>,
     try_block: &HirBlock,
 ) -> Result<(), CodegenError> {
+    let cleanup_depth = cg.current_cleanup_depth();
     cg.state.try_catch_stack.push(TryScope {
         value_slot: layout.value_slot,
         class_slot: layout.class_slot,
         dispatch_bb: layout.dispatch_bb,
+        cleanup_depth,
     });
     let body_result = super::stmt::lower_block(cg, try_block);
     cg.state.try_catch_stack.pop();
@@ -501,21 +517,26 @@ fn emit_catch_handlers<'ctx, 'hir>(
 /// exception (write the value + id into the outer slots, branch to
 /// the outer dispatch). Otherwise emit the runtime abort.
 ///
-/// Cleanups (mutex unlocks etc.) were already emitted by the
-/// originating `throw_stmt` and must not fire again here — the
-/// `cleanup_stack` is walked, not popped, so a second
-/// `emit_pending_cleanups` would double-unlock. Defers and the
-/// arena reset, on the other hand, are still pending: the
-/// originating throw was on the try-scope path (no flush there),
-/// and the runtime abort below never returns, so this is the last
-/// chance to honour `defer free(p);` style cleanup before the
-/// process dies.
+/// On the propagation path (no outer try) the cleanup chain
+/// (`emit_pending_cleanups` + `flush_pending_defers` +
+/// `emit_arena_reset_if_used`) fires here: the originating throw
+/// only emitted the cleanups *above* its own try-scope depth, so
+/// any `synchronized` englobing the rethrown try is still pending
+/// and would otherwise leak. The runtime abort below never returns,
+/// so this is also the last chance to honour `defer free(p);`-style
+/// cleanups before the frame is unwound.
 fn rethrow_exception<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: PointerValue<'ctx>,
     class_id: inkwell::values::IntValue<'ctx>,
 ) -> Result<(), CodegenError> {
     if let Some(outer) = cg.state.try_catch_stack.last().copied() {
+        // Cleanups registered between the outer try and the
+        // current rethrow site are leaving their scope — emit
+        // them so the catch handler in the outer try sees a
+        // consistent state. (Cleanups englobing the outer try
+        // remain pending; same reasoning as the throw_stmt path.)
+        cg.emit_cleanups_above_depth(outer.cleanup_depth)?;
         cg.mcg.builder.build_store(outer.value_slot, value)?;
         cg.mcg.builder.build_store(outer.class_slot, class_id)?;
         cg.mcg
@@ -528,6 +549,7 @@ fn rethrow_exception<'ctx, 'hir>(
     // is `axle_unhandled_exception + unreachable`; for any other
     // function it is `return undef` so the caller's polling check
     // picks the exception up frame by frame.
+    cg.emit_pending_cleanups()?;
     cg.flush_pending_defers()?;
     super::functions::emit_arena_reset_if_used(cg)?;
     let i32_ty = cg.context.i32_type();

@@ -507,11 +507,43 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `synchronized_stmt` can still pop on normal block exit (the
     /// `current_block_is_terminated` guard there avoids double-emission).
     pub(crate) fn emit_pending_cleanups(&mut self) -> Result<(), CodegenError> {
+        self.emit_cleanups_above_depth(0)
+    }
+
+    /// Total number of [`Cleanup`] entries currently pending across
+    /// every frame on `cleanup_stack`. Snapshot at try-scope push
+    /// time so unwind paths can emit only the cleanups registered
+    /// *inside* the try body (`emit_cleanups_above_depth`).
+    pub(crate) fn current_cleanup_depth(&self) -> usize {
+        self.state.cleanup_stack.iter().map(|f| f.len()).sum()
+    }
+
+    /// Emit pending cleanups whose stack position is **strictly
+    /// above** `target_depth` — i.e. the ones registered after the
+    /// matching scope was pushed. Used on unwind paths that route
+    /// to a try-scope still englobed by an outer `synchronized`
+    /// (etc.): the englobing scope's cleanup will fire on its own
+    /// normal-fall-through or on a later, function-leaving unwind,
+    /// so emitting it here would cause a double-unlock.
+    pub(crate) fn emit_cleanups_above_depth(
+        &mut self,
+        target_depth: usize,
+    ) -> Result<(), CodegenError> {
+        let mut to_emit = self
+            .current_cleanup_depth()
+            .saturating_sub(target_depth);
+        if to_emit == 0 {
+            return Ok(());
+        }
         let frames: Vec<Vec<Cleanup<'ctx>>> =
             self.state.cleanup_stack.iter().rev().cloned().collect();
         for frame in frames {
             for cleanup in frame.iter().rev() {
+                if to_emit == 0 {
+                    return Ok(());
+                }
                 synchronized::emit_cleanup(self, *cleanup)?;
+                to_emit -= 1;
             }
         }
         Ok(())

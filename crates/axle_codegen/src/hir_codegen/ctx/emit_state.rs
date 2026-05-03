@@ -69,6 +69,15 @@ pub(crate) struct TryScope<'ctx> {
     /// First BB of the dispatch chain. `throw` statements inside
     /// the try body branch here after writing to the slots.
     pub(crate) dispatch_bb: BasicBlock<'ctx>,
+    /// Snapshot of `EmitState::cleanup_stack` total depth (sum of
+    /// all frame lengths) at the moment this try-scope was pushed.
+    /// Unwind paths targeting this scope must emit cleanups
+    /// strictly *above* this depth — i.e. the ones registered
+    /// inside the try body — so that `synchronized` blocks
+    /// englobing the try fire their unlock at function exit (or
+    /// at their own normal-fall-through), not at every routed
+    /// throw. See `emit_cleanups_above_depth`.
+    pub(crate) cleanup_depth: usize,
 }
 
 /// Per-function ephemeral codegen state.
