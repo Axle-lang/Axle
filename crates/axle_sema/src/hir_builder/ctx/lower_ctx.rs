@@ -8,9 +8,7 @@ use super::super::scope::ScopeEnv;
 use super::super::tables::NamingCache;
 use crate::SemanticError;
 use axle_hir::stdlib_metadata::{HirFunctionExport, InternalRole, StdlibMetadata};
-use axle_hir::{
-    HirExpr, HirExprKind, HirLocal, HirProgram, HirType, ParamId, StringId, TypeId,
-};
+use axle_hir::{HirExpr, HirExprKind, HirLocal, HirProgram, HirType, ParamId, StringId, TypeId};
 
 /// Context threaded through every AST→HIR conversion function.
 pub struct LowerCtx {

@@ -33,10 +33,7 @@ pub(super) fn lower_type_ref(ctx: &LowerCtx, r: &HirTypeRef) -> HirType {
         // signatures and is absorbed by assignability /
         // assert_well_formed. User-facing `resolve_type` has its
         // own `undefined_type` diagnostic for source-level types.
-        User(name) => ctx
-            .naming
-            .resolve_user_type(name)
-            .unwrap_or(HirType::Error),
+        User(name) => ctx.naming.resolve_user_type(name).unwrap_or(HirType::Error),
         HeapOwned(inner) => HirType::HeapOwned(Box::new(lower_type_ref(ctx, inner))),
         HeapShared(inner) => HirType::HeapShared(Box::new(lower_type_ref(ctx, inner))),
         ArenaRef(inner) => HirType::ArenaRef(

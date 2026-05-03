@@ -98,7 +98,9 @@ impl<'ctx> TryScope<'ctx> {
     ) -> Result<(), crate::error::CodegenError> {
         cg.mcg.builder.build_store(self.value_slot, value)?;
         cg.mcg.builder.build_store(self.class_slot, class_id)?;
-        cg.mcg.builder.build_unconditional_branch(self.dispatch_bb)?;
+        cg.mcg
+            .builder
+            .build_unconditional_branch(self.dispatch_bb)?;
         Ok(())
     }
 }

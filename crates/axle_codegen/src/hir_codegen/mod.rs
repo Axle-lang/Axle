@@ -21,6 +21,7 @@
 pub mod aggregates;
 mod alloca;
 pub mod allocation;
+mod args;
 mod array_storage;
 pub mod assignment;
 pub mod builtins;
@@ -38,7 +39,6 @@ pub mod functions;
 mod inline_hint;
 pub mod logic;
 pub mod loops;
-mod args;
 pub mod match_expr;
 pub mod mem;
 pub mod numeric;
@@ -60,9 +60,7 @@ pub mod types;
 // `super::ProgramCodegen` / `super::EmitFnCtx` / `super::HeapPtrSlot`
 // etc. paths used throughout the sub-modules keep resolving without
 // touching their `use` lists.
-pub(crate) use ctx::{
-    ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
-};
+pub(crate) use ctx::{ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen};
 
 use crate::error::CodegenError;
 use axle_hir::stdlib_metadata::StdlibMetadata;

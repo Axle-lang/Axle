@@ -150,9 +150,7 @@ fn named_unknown_emits_e0014_and_returns_error() {
 #[test]
 fn named_known_resolves_from_table() {
     let mut c = ctx();
-    c.naming
-        .ids
-        .insert_type("Point".into(), TypeId::new(7));
+    c.naming.ids.insert_type("Point".into(), TypeId::new(7));
     let r = resolve_type(
         &mut c,
         &AxleType::Named {

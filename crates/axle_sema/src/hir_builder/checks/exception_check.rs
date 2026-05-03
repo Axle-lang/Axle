@@ -129,15 +129,20 @@ fn is_covered(thrown: &str, own: &HashSet<String>, catch_stack: &[HashSet<String
 
 /// Map a `HirType` representing an exception type to the class name
 /// that appears in throws / catches. Peels through HeapOwned /
-/// HeapShared / Borrow wrappers that sema sometimes adds around the
-/// underlying `User(TypeId)` — matches the legacy `type_name` helper
-/// on `AxleType::Named`.
+/// HeapShared / Borrow / Nullable / ArenaRef wrappers that sema
+/// sometimes adds around the underlying `User(TypeId)` so a
+/// `throws SomeException?` clause matches a `catch (SomeException)`
+/// shape (L02 in `.claude/docs/limitations.md` — the previous
+/// implementation stopped at HeapOwned / HeapShared / Borrow only,
+/// missing Nullable wrappers around throwables).
 fn type_name(program: &HirProgram, ty: &HirType) -> Option<String> {
     match ty {
         HirType::User(id) => class_name(program, *id),
-        HirType::HeapOwned(inner) | HirType::HeapShared(inner) | HirType::Borrow(inner) => {
-            type_name(program, inner)
-        }
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::Nullable(inner)
+        | HirType::ArenaRef(inner, _) => type_name(program, inner),
         _ => None,
     }
 }
