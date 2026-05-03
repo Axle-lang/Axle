@@ -380,6 +380,11 @@ fn lower_break(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
         .last()
         .copied()
         .ok_or_else(|| internal_err("break outside loop"))?;
+    // Emit any cleanup pushed inside the loop body (e.g. a
+    // `synchronized` mutex unlock) before the unconditional branch.
+    // Without this, `synchronized { ... break; ... }` would leak the
+    // mutex on the break path.
+    cg.emit_cleanups_above_depth(target.cleanup_depth)?;
     cg.mcg
         .builder
         .build_unconditional_branch(target.break_block)?;
@@ -393,6 +398,7 @@ fn lower_continue<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> Result<(),
         .last()
         .copied()
         .ok_or_else(|| internal_err("continue outside loop"))?;
+    cg.emit_cleanups_above_depth(target.cleanup_depth)?;
     cg.mcg
         .builder
         .build_unconditional_branch(target.continue_block)?;

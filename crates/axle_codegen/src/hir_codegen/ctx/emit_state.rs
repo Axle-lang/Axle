@@ -18,10 +18,17 @@ use inkwell::values::{BasicValueEnum, PointerValue};
 use std::collections::HashMap;
 
 /// Break/continue targets for the currently-enclosing loop.
+///
+/// `cleanup_depth` snapshots `current_cleanup_depth()` at the moment
+/// the loop is pushed. `lower_break` / `lower_continue` use it as the
+/// floor for `emit_cleanups_above_depth`, so any cleanup pushed inside
+/// the loop body (e.g. a `synchronized` mutex unlock) is emitted
+/// before the unconditional branch out of the loop.
 #[derive(Clone, Copy)]
 pub(crate) struct LoopContext<'ctx> {
     pub(crate) continue_block: BasicBlock<'ctx>,
     pub(crate) break_block: BasicBlock<'ctx>,
+    pub(crate) cleanup_depth: usize,
 }
 
 /// LLVM-side cleanup action emitted before any function-exit

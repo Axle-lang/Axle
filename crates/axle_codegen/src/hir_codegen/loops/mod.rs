@@ -134,9 +134,11 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             LoopShape::DoWhile => header_bb, // header is the cond block here
             LoopShape::For => update_bb.unwrap_or(header_bb),
         };
+        let cleanup_depth = cg.current_cleanup_depth();
         cg.state.loop_stack.push(LoopContext {
             continue_block: continue_target,
             break_block: exit_bb,
+            cleanup_depth,
         });
         lower_block(cg, body)?;
         cg.state.loop_stack.pop();

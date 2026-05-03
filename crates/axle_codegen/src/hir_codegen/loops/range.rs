@@ -282,9 +282,11 @@ fn emit_range_body<'ctx, 'hir>(
     exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
 ) -> Result<(), CodegenError> {
     cg.mcg.builder.position_at_end(body_bb);
+    let cleanup_depth = cg.current_cleanup_depth();
     cg.state.loop_stack.push(LoopContext {
         continue_block: continue_target,
         break_block: exit_bb,
+        cleanup_depth,
     });
     lower_block(cg, body)?;
     cg.state.loop_stack.pop();
