@@ -8,17 +8,13 @@
 
 pub mod analysis;
 pub mod bounds;
+pub mod checks;
 pub mod ctx;
 pub mod declaration_visitor;
-pub mod exception_check;
 pub mod expr;
-pub mod flow;
 pub mod function;
 pub mod int_eval;
-pub mod ownership;
 mod passes;
-pub mod range_check;
-pub mod return_type;
 pub mod scope;
 pub mod stdlib_class;
 pub mod stmt;
@@ -208,20 +204,20 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // HIR, not a separate AST walker.
         transforms::escape::promote_stack_allocations(&mut ctx.program);
         // Ownership diagnostics (E0280 / E0281).
-        ownership::check(&ctx.program, &mut errors, ctx.check_flow_ownership);
+        checks::ownership::check(&ctx.program, &mut errors, ctx.check_flow_ownership);
         // Checked-exception propagation (E0005).
-        exception_check::check(&ctx.program, &mut errors);
+        checks::exception_check::check(&ctx.program, &mut errors);
         // Control-flow validity + reachability (E0008 / E0013
         // break/continue outside loop, E0001 non-bool condition,
         // E0009 missing return value, E0001 missing return).
-        flow::check(&ctx.program, &mut errors);
+        checks::flow::check(&ctx.program, &mut errors);
         // Return-expression type compatibility (E0001) — separate
         // from `flow::check` because it's a type rule, not a
         // control-flow one.
-        return_type::check(&ctx.program, &mut errors);
+        checks::return_type::check(&ctx.program, &mut errors);
         // Reject standalone `a..b` — range only has a codegen
         // lowering as the iterable of a for-of / for-in.
-        range_check::check(&ctx.program, &mut errors);
+        checks::range_check::check(&ctx.program, &mut errors);
         // Inline trivial helpers (`fn lcg(s) { s * c1 + c2 }` etc.)
         // **after** every safety check has run. `alwaysinline` only
         // fires at -O1+ in LLVM, so without this pass every -O0 call

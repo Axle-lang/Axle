@@ -32,7 +32,6 @@ use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunction, HirType, TypeId};
 use builder::{resolve_throws, HirFunctionBuilder, KindTemplate};
 
-pub(super) use lower_param::lower_param;
 
 /// Bundles the class-specific inputs to `convert_method` so the
 /// function stays under the 4-argument limit.
