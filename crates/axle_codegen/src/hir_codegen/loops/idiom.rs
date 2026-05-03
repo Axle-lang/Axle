@@ -85,7 +85,7 @@ pub(super) fn try_lower_array_fill_or_copy<'ctx, 'hir>(
     };
 
     // Try memset first — `arr[i] = byte_const` is the simpler shape.
-    if let Some(byte) = byte_replicable_value(cg, &assign.value, elem_hir)? {
+    if let Some(byte) = byte_replicable_value(cg, &assign.value, elem_hir) {
         return emit_memset_for_range(cg, receiver, range, elem_hir, byte).map(|_| true);
     }
 
@@ -160,80 +160,78 @@ fn matching_index_load(value: &HirExpr, induction: LocalId) -> Option<&HirExpr> 
     }
 }
 
-/// Lower `value` and inspect its bit pattern. Returns `Some(byte)`
-/// if the value is a constant whose bytes are all the same — that's
-/// the only shape `llvm.memset` can fill in one call.
+/// Returns `Some(byte)` if `value` is a constant literal whose
+/// storage bytes are all the same — that's the only shape
+/// `llvm.memset` can fill in one call.
 ///
-/// `elem_hir` is the array's element HIR type; used to widen
-/// booleans to their `i8` storage shape so `false` → `0x00` and
-/// `true` → `0x01` produce the right byte.
+/// All analysis happens at the HIR level: we never call `lower_expr`
+/// here. Earlier versions lowered first and inspected the LLVM
+/// `IntValue`, leaving orphan IR in the current basic block whenever
+/// the byte check then failed. The HIR-only path keeps the BB clean
+/// when the memset idiom doesn't apply.
+///
+/// `elem_hir` is the array's element HIR type — `Bool` storage is
+/// `i8`, so `false`/`true` always produce 1 replicable byte.
 fn byte_replicable_value<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    cg: &ProgramCodegen<'ctx, 'hir>,
     value: &HirExpr,
     elem_hir: &HirType,
-) -> Result<Option<IntValue<'ctx>>, CodegenError> {
-    // Reject anything that isn't a literal — we don't want to evaluate
-    // a side-effecting expression once just to inspect its bits, then
-    // possibly miss the idiom and have already emitted the call.
-    if !is_constant_literal(value) {
-        return Ok(None);
-    }
-    let v_raw = cg.lower_expr(value)?;
-    let v = super::super::array_storage::widen_to_storage(cg, v_raw, elem_hir)?;
-    Ok(extract_replicable_byte(cg, v))
-}
-
-/// `true` for the leaf literals we accept as memset fill values.
-/// Excludes locals, calls, arith expressions — even if they evaluate
-/// to a constant at LLVM level, lowering them now would emit IR
-/// that's hard to roll back if the rest of the match fails.
-fn is_constant_literal(e: &HirExpr) -> bool {
-    matches!(
-        &e.kind,
-        HirExprKind::IntLiteral(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::NullLiteral
-    )
-}
-
-/// Mirror of `aggregates::array::byte_replicable_fill_byte` — kept
-/// in sync because both gate `llvm.memset` emission. Returns the
-/// repeated byte as an `i8` constant, or `None` for non-constant /
-/// non-byte-replicable values.
-fn extract_replicable_byte<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
 ) -> Option<IntValue<'ctx>> {
-    let int_val = match value {
-        BasicValueEnum::IntValue(iv) => iv,
-        BasicValueEnum::PointerValue(pv) if pv.is_null() => {
-            return Some(cg.context.i8_type().const_zero());
+    let byte = try_extract_byte_from_hir(value, elem_hir)?;
+    Some(cg.context.i8_type().const_int(byte as u64, false))
+}
+
+/// Storage byte size of an array element type. Only the primitives
+/// the array-init lowerer actually accepts — composites (`User`,
+/// `Tuple`, …) and pointer-like types are too varied to byte-replicate
+/// reliably here.
+fn storage_byte_size(elem: &HirType) -> Option<u32> {
+    Some(match elem {
+        HirType::Bool | HirType::I8 => 1,
+        HirType::I16 => 2,
+        HirType::I32 | HirType::F32 | HirType::Char => 4,
+        HirType::I64 | HirType::F64 => 8,
+        _ => return None,
+    })
+}
+
+/// HIR-only mirror of the previous `extract_replicable_byte`. Computes
+/// the lowest byte then verifies that the value's `bytes`-byte storage
+/// is filled with the same byte. No IR is emitted in the process.
+fn try_extract_byte_from_hir(value: &HirExpr, elem_hir: &HirType) -> Option<u8> {
+    let bytes = storage_byte_size(elem_hir)?;
+    // `Char` literals are emitted as `IntLiteral(c as i64)` in HIR;
+    // boolean literals are 0/1, null is 0.
+    let raw: u64 = match &value.kind {
+        HirExprKind::IntLiteral(v) => *v as u64,
+        HirExprKind::BoolLiteral(b) => {
+            if *b {
+                1
+            } else {
+                0
+            }
         }
+        HirExprKind::CharLiteral(c) => *c as u32 as u64,
+        HirExprKind::NullLiteral => 0,
+        HirExprKind::FloatLiteral(f) => match elem_hir {
+            HirType::F32 => (*f as f32).to_bits() as u64,
+            HirType::F64 => f.to_bits(),
+            _ => return None,
+        },
         _ => return None,
     };
-    if !int_val.is_const() {
-        return None;
-    }
-    let raw = int_val.get_zero_extended_constant()?;
-    let width = int_val.get_type().get_bit_width();
-    if width == 0 || width > 64 {
-        return None;
-    }
-    let lowest_byte = raw & 0xFF;
-    let bytes = (width / 8).max(1);
+    let lowest = (raw & 0xFF) as u8;
     let mut tiled: u64 = 0;
     for i in 0..bytes {
-        tiled |= lowest_byte << (i * 8);
+        tiled |= (lowest as u64) << (i * 8);
     }
-    let mask: u64 = if width >= 64 {
+    let mask: u64 = if bytes >= 8 {
         u64::MAX
     } else {
-        (1u64 << width) - 1
+        (1u64 << (bytes * 8)) - 1
     };
     if (raw & mask) == (tiled & mask) {
-        Some(cg.context.i8_type().const_int(lowest_byte, false))
+        Some(lowest)
     } else {
         None
     }
@@ -425,4 +423,63 @@ fn is_zero_constant<'ctx>(v: IntValue<'ctx>) -> bool {
         return false;
     }
     matches!(v.get_zero_extended_constant(), Some(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType};
+
+    fn lit(kind: HirExprKind, ty: HirType) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
+    }
+
+    /// BUG-5: a non-byte-replicable `i32` constant must NOT match the
+    /// memset idiom — `try_extract_byte_from_hir` returns `None`
+    /// without emitting any IR (the caller no longer lowers `value`).
+    #[test]
+    fn non_replicable_i32_returns_none() {
+        // 0x12345678 has 4 distinct bytes → not byte-replicable.
+        let e = lit(HirExprKind::IntLiteral(0x12345678), HirType::I32);
+        assert_eq!(try_extract_byte_from_hir(&e, &HirType::I32), None);
+    }
+
+    /// Replicable cases the previous LLVM-side check accepted must
+    /// keep returning the right byte.
+    #[test]
+    fn replicable_i32_returns_byte() {
+        // 0x01010101 → all bytes 0x01.
+        let e = lit(HirExprKind::IntLiteral(0x01010101), HirType::I32);
+        assert_eq!(try_extract_byte_from_hir(&e, &HirType::I32), Some(0x01));
+        // Zero is trivially replicable for any width.
+        let z = lit(HirExprKind::IntLiteral(0), HirType::I64);
+        assert_eq!(try_extract_byte_from_hir(&z, &HirType::I64), Some(0));
+        // 0xFF on i8.
+        let neg1 = lit(HirExprKind::IntLiteral(-1), HirType::I8);
+        assert_eq!(try_extract_byte_from_hir(&neg1, &HirType::I8), Some(0xFF));
+    }
+
+    #[test]
+    fn bool_literal_is_replicable() {
+        let t = lit(HirExprKind::BoolLiteral(true), HirType::Bool);
+        assert_eq!(try_extract_byte_from_hir(&t, &HirType::Bool), Some(1));
+        let f = lit(HirExprKind::BoolLiteral(false), HirType::Bool);
+        assert_eq!(try_extract_byte_from_hir(&f, &HirType::Bool), Some(0));
+    }
+
+    #[test]
+    fn null_literal_is_replicable_zero() {
+        let n = lit(HirExprKind::NullLiteral, HirType::I64);
+        assert_eq!(try_extract_byte_from_hir(&n, &HirType::I64), Some(0));
+    }
+
+    /// Non-literal expressions (locals, calls, arith) must be rejected
+    /// at the HIR level — earlier versions lowered them anyway and
+    /// left orphan IR when the byte check then failed.
+    #[test]
+    fn non_literal_expression_returns_none() {
+        let local = lit(HirExprKind::Local(axle_hir::LocalId::new(0)), HirType::I32);
+        assert_eq!(try_extract_byte_from_hir(&local, &HirType::I32), None);
+    }
 }
