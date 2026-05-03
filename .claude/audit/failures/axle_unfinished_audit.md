@@ -80,13 +80,11 @@ Couvert par roadmap **Priority 1 — Real TryCatch with LLVM landing pads**. Voi
 - `List<T>` : `Vec<T>` sans mutex, alloué sur le heap Axle.
 - `ConcurrentList<T>` : version mutex-protected.
 
-### 1.8 Types Nullable
+### 1.8 Types Nullable — smart-narrowing restant
 
 **Fichier** : `axle_hir/src/ty.rs::HirType::Nullable(Box<HirType>)`
 
-Existe en HIR. `axle_codegen/src/hir_codegen/types.rs` mappe `Nullable(_)` vers le type interne (transparent), mais les opérateurs `?.` / `??` ne sont pas implémentés et le sema ne fait pas de smart-narrowing.
-
-**Cible** : opérateurs `?.` / `??` + smart-narrowing dans le sema (`if (x != null) { x.field }` → x non-null dans le bloc).
+Existe en HIR. `axle_codegen/src/hir_codegen/types.rs` mappe `Nullable(_)` vers le type interne (transparent). Les opérateurs `?.` (`SafeField`) et `??` (`NullCoalesce`) sont implémentés bout-en-bout (lexer / parser / sema / codegen + diagnostics + samples). Reste à shipper : smart-narrowing dans le sema (`if (x != null) { x.field }` → x non-null dans le bloc), qui demanderait de tracker un flag de nullité par binding dans `BoundsScope` ou un nouveau frame analogue.
 
 ### 1.9 Generics — monomorphisation
 
