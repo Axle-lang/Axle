@@ -39,9 +39,36 @@ impl HirVisit for MutationTracker {
             HirExprKind::IncDec(d) => Some(&d.target),
             _ => None,
         };
-        if let Some(HirLValue::Param(id)) = target {
-            self.mutated.insert(id.0);
+        if let Some(lv) = target {
+            if let Some(root) = root_param(lv) {
+                self.mutated.insert(root);
+            }
         }
         walk_hir_expr(self, expr);
+    }
+}
+
+/// Peel `Field` / `Index` / `Deref` chains down to a root
+/// `Param(id)` so that `p.x = …`, `arr[i] = …`, and `*p = …`
+/// register the parameter as mutated. Anything that bottoms out
+/// on a `Local` / `Error` returns `None` (the local case is not
+/// covered by E0281, which is parameter-only).
+fn root_param(lv: &HirLValue) -> Option<u32> {
+    match lv {
+        HirLValue::Param(id) => Some(id.0),
+        HirLValue::Local(_) | HirLValue::Error => None,
+        HirLValue::Field { receiver, .. } => root_param_in_expr(receiver),
+        HirLValue::Index { receiver, .. } => root_param_in_expr(receiver),
+        HirLValue::Deref(inner) => root_param_in_expr(inner),
+    }
+}
+
+fn root_param_in_expr(expr: &HirExpr) -> Option<u32> {
+    match &expr.kind {
+        HirExprKind::Param(id) => Some(id.0),
+        HirExprKind::Field(f) | HirExprKind::SafeField(f) => root_param_in_expr(&f.receiver),
+        HirExprKind::Index(i) => root_param_in_expr(&i.receiver),
+        HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => root_param_in_expr(inner),
+        _ => None,
     }
 }
