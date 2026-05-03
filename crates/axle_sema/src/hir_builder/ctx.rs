@@ -419,27 +419,16 @@ impl LowerCtx {
     }
 
     /// Reverse-lookup: read the declared name of a user type out of
-    /// `program.types`. `None` if the id hasn't been registered yet.
-    /// Used by [`LowerCtx::pretty_type`] to surface readable names in
-    /// diagnostics instead of `TypeId(3)`.
+    /// `program.types`. Thin wrapper over [`crate::pretty::type_name`]
+    /// — the canonical implementation lives there.
     pub fn type_name(&self, id: TypeId) -> Option<&str> {
-        let (_, def) = self.program.types.get(id.0 as usize)?;
-        Some(match def {
-            axle_hir::HirTypeDef::Struct { name, .. }
-            | axle_hir::HirTypeDef::Class { name, .. }
-            | axle_hir::HirTypeDef::Interface { name, .. }
-            | axle_hir::HirTypeDef::Enum { name, .. }
-            | axle_hir::HirTypeDef::Alias { name, .. } => name.as_str(),
-        })
+        crate::pretty::type_name(&self.program.types, id)
     }
 
-    /// Render a [`TypeId`] for user-facing diagnostics: declared name
-    /// if available, `TypeId(N)` fallback if the id hasn't been
-    /// registered yet.
+    /// Render a [`TypeId`] for user-facing diagnostics. Thin wrapper
+    /// over [`crate::pretty::pretty_type_id`].
     pub fn pretty_type_id(&self, id: TypeId) -> String {
-        self.type_name(id)
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("TypeId({})", id.0))
+        crate::pretty::pretty_type_id(&self.program.types, id)
     }
 
     /// Pretty-print a [`HirType`] for user-facing diagnostics.

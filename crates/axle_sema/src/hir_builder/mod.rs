@@ -279,9 +279,11 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
 pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
     for decl in &ast.declarations {
         if let DeclarationKind::Use(u) = &decl.kind {
-            walk_use_tree(&u.tree, decl.span, &mut |name, span| {
-                stdlib_class::synthesize(ctx, name, span);
-            });
+            let mut bindings = Vec::new();
+            passes::collect_use_bindings(&u.tree, &mut bindings);
+            for (_alias, original) in &bindings {
+                stdlib_class::synthesize(ctx, original, decl.span);
+            }
         }
     }
 }
@@ -327,31 +329,6 @@ pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
         .collect();
     for name in free_fns {
         stdlib_class::synthesize(ctx, &name, span);
-    }
-}
-
-/// Walk a [`axle_ast::UseTree`] and invoke `f(leaf_name, span)` for
-/// every leaf the user brought into scope. Module-only bindings
-/// (`use std::io;` — the `io` tail would map to a module at sema
-/// time but no symbol) invoke `f` with the segment name too; today
-/// the stdlib metadata lookup accepts either shape so a module name
-/// that isn't a known symbol is harmlessly a no-op.
-fn walk_use_tree(
-    tree: &axle_ast::declaration::UseTree,
-    span: axle_diagnostics::Span,
-    f: &mut dyn FnMut(&str, axle_diagnostics::Span),
-) {
-    use axle_ast::declaration::{UseItem, UseTree};
-    match tree {
-        UseTree::Leaf { name, .. } => f(name, span),
-        UseTree::Group(items) => {
-            for item in items {
-                match item {
-                    UseItem::Leaf { name, .. } => f(name, span),
-                    UseItem::Nested { tree, .. } => walk_use_tree(tree, span, f),
-                }
-            }
-        }
     }
 }
 

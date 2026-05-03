@@ -64,7 +64,7 @@ pub fn pretty_type_id(types: &[(TypeId, HirTypeDef)], id: TypeId) -> String {
 
 /// Reverse-lookup the declared name of a user type out of the program
 /// type table. `None` if the id hasn't been registered yet.
-fn type_name(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<&str> {
+pub fn type_name(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<&str> {
     let (_, def) = types.get(id.0 as usize)?;
     Some(match def {
         HirTypeDef::Struct { name, .. }
