@@ -22,7 +22,6 @@ pub mod int_eval;
 pub mod may_throw;
 pub mod ownership;
 mod passes;
-pub mod program;
 pub mod range_check;
 pub mod return_type;
 pub mod scope;
