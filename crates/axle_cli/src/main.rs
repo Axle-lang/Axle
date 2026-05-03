@@ -77,6 +77,17 @@ enum Commands {
         /// fixpoint lands).
         #[arg(long)]
         check_flow_ownership: bool,
+
+        /// Print per-phase timings to stderr (lex / parse / sema).
+        /// Same shape as `-v`; explicit flag for users who only want
+        /// the timings without the rest of the verbose output.
+        #[arg(long)]
+        timings: bool,
+
+        /// Verbosity level. `-v` prints per-phase timings (same as
+        /// `--timings`); higher counts reserved for future use.
+        #[arg(short = 'v', long, action = clap::ArgAction::Count)]
+        verbose: u8,
     },
 
     /// Compile and run an Axle source file
@@ -140,6 +151,8 @@ fn main() {
             opt_level,
             emit,
             check_flow_ownership,
+            timings,
+            verbose,
         }) => {
             let emit: EmitKind = emit.into();
             let output_name = output.unwrap_or_else(|| default_output_for(&input, emit));
@@ -170,6 +183,8 @@ fn main() {
             let opts = PipelineOptions {
                 check_flow_ownership,
                 opt_level: opt,
+                verbose,
+                timings,
             };
             if let Err(e) = build_command(&input, &output_name, emit, opts) {
                 if !e.is_empty() {
@@ -188,6 +203,8 @@ fn main() {
             let opts = PipelineOptions {
                 check_flow_ownership,
                 opt_level: OptLevel::from_u8(opt_level),
+                verbose: 0,
+                timings: false,
             };
             if let Err(e) = run_command(&input, opts) {
                 eprintln!("{}", format!("error: {}", e).red());

@@ -34,6 +34,13 @@ pub struct PipelineOptions {
     /// IR optimization level (`-O 0..3` from the CLI). Default
     /// `O0` keeps the legacy unoptimised pipeline.
     pub opt_level: OptLevel,
+    /// Verbosity level (`-v` count from the CLI). 0 = quiet
+    /// (default), 1+ = print pass-by-pass timings to stderr.
+    pub verbose: u8,
+    /// When `Some`, print per-phase timings to stderr regardless
+    /// of the `verbose` count. Mirrors `cargo --timings`-style
+    /// instrumentation; the CLI sets this from a `--timings` flag.
+    pub timings: bool,
 }
 
 /// Deserialize the embedded `stdlib_meta.bin` once per process.
@@ -74,7 +81,10 @@ fn run_analysis_pipeline(
     let mut source_map = SourceMap::new();
     let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
 
+    let timings_on = opts.timings || opts.verbose > 0;
+
     // Pass 1: Tokenize
+    let t_lex = std::time::Instant::now();
     let tokens = match tokenize_with_source(source, source_id) {
         Ok(t) => t,
         Err(lex_errors) => {
@@ -82,8 +92,12 @@ fn run_analysis_pipeline(
             return Err(());
         }
     };
+    if timings_on {
+        eprintln!("[axle] lex     {:>8.2?}", t_lex.elapsed());
+    }
 
     // Pass 2: Parse
+    let t_parse = std::time::Instant::now();
     let program = match axle_parser::parse(tokens) {
         Ok(p) => p,
         Err(parse_errors) => {
@@ -91,14 +105,21 @@ fn run_analysis_pipeline(
             return Err(());
         }
     };
+    if timings_on {
+        eprintln!("[axle] parse   {:>8.2?}", t_parse.elapsed());
+    }
 
     // Pass 3: Semantic analysis. Sema consumes the deserialised
     // stdlib metadata so user code sees real stdlib signatures;
     // `stdlib_metadata()` panics if the embedded blob is
     // unreadable rather than silently degrading to an inline shim.
+    let t_sema = std::time::Instant::now();
     let analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_flow_ownership(opts.check_flow_ownership);
     let sema_result = axle_sema::analyze_with_opts(&program, analyze_opts);
+    if timings_on {
+        eprintln!("[axle] sema    {:>8.2?}", t_sema.elapsed());
+    }
     let hir = match sema_result {
         Ok(hir) => hir,
         Err(sema_errors) => {
