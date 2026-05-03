@@ -73,23 +73,48 @@ pub fn module_to_binary_with_cpu(
 ) -> Result<(), CodegenError> {
     module.set_triple(&inkwell::targets::TargetTriple::create(target.triple()));
 
-    let temp_dir = create_temp_dir()?;
-    let obj_file = temp_dir.join(if target.is_windows() {
+    // Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.2.10 — wrap the scratch dir
+    // in a Drop guard so a `?` short-circuit out of `compile_module_to_object`
+    // or `link_to_executable` still cleans up.
+    let scratch = TempBuildDir::new()?;
+    let obj_file = scratch.path().join(if target.is_windows() {
         OBJ_FILE_WINDOWS
     } else {
         OBJ_FILE_UNIX
     });
 
     compile_module_to_object(module, &obj_file, cpu)?;
-    link_to_executable(target, &temp_dir, &obj_file, output)?;
-
-    if let Err(e) = fs::remove_dir_all(&temp_dir) {
-        eprintln!(
-            "Warning: Failed to clean up temporary directory {:?}: {}",
-            temp_dir, e
-        );
-    }
+    link_to_executable(target, scratch.path(), &obj_file, output)?;
     Ok(())
+}
+
+/// RAII guard for the per-build scratch directory: `Drop` removes the
+/// directory even when an outer `?` short-circuits past the explicit
+/// cleanup site.
+struct TempBuildDir {
+    path: PathBuf,
+}
+
+impl TempBuildDir {
+    fn new() -> Result<Self, CodegenError> {
+        let path = create_temp_dir()?;
+        Ok(Self { path })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempBuildDir {
+    fn drop(&mut self) {
+        if let Err(e) = fs::remove_dir_all(&self.path) {
+            eprintln!(
+                "Warning: Failed to clean up temporary directory {:?}: {}",
+                self.path, e
+            );
+        }
+    }
 }
 
 /// Parse a textual LLVM IR string and emit it as a native executable.
