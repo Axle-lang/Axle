@@ -26,10 +26,11 @@
 //! the call-graph depth — converging in 2-3 passes for typical
 //! stdlib-sized programs.
 
+use axle_hir::naming::ctor_of;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
-    TypeIndices,
+    HirTypeDef,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -37,13 +38,28 @@ use std::collections::{HashMap, HashSet};
 /// can possibly propagate an exception. Idempotent — call once
 /// after `slot_class::run`.
 pub fn compute(program: &mut HirProgram) {
-    // `TypeIndices::compute` walks `program.types` to resolve each
-    // class's ctor `FunctionId`, letting the call-graph scan treat
-    // `new Foo(args)` precisely (instead of the conservative "may
-    // always throw" fallback). Borrowing-friendly snapshot.
-    let ctor_lookup: HashMap<axle_hir::TypeId, FunctionId> = TypeIndices::compute(program)
-        .constructors
-        .into_iter()
+    // Resolve each class' ctor `FunctionId` so the call-graph scan
+    // can treat `new Foo(args)` precisely. Only the ctor map is
+    // needed here — avoid the full `TypeIndices::compute` (codegen
+    // recomputes it later anyway and we don't need `class_defs` /
+    // `class_bases` / `class_by_name`).
+    let ctor_lookup: HashMap<axle_hir::TypeId, FunctionId> = program
+        .types
+        .iter()
+        .filter_map(|(class_id, def)| match def {
+            HirTypeDef::Class { name, .. } => {
+                let qualified = ctor_of(name);
+                program
+                    .functions
+                    .iter()
+                    .find(|f| f.name == qualified)
+                    .map(|ctor_fn| (*class_id, ctor_fn.id))
+            }
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Interface { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => None,
+        })
         .collect();
 
     let mut set: HashSet<FunctionId> = HashSet::new();
