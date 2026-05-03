@@ -116,7 +116,7 @@ pub(super) fn lower<'ctx, 'hir>(
         }) => lower_switch(cg, value, cases, default.as_ref()),
 
         HirStmtKind::Throw(e) => super::exceptions::throw_stmt(cg, e),
-        HirStmtKind::Free(e) => super::misc::free_stmt(cg, e),
+        HirStmtKind::Free(e) => super::free_stmt::free_stmt(cg, e),
 
         // Statements whose runtime implementation is pending fail
         // loudly with `CodegenError::Unsupported` — silently walking
@@ -141,7 +141,7 @@ pub(super) fn lower<'ctx, 'hir>(
             Ok(())
         }
         HirStmtKind::SuperCall(axle_hir::HirSuperCall { args }) => {
-            super::misc::super_call(cg, args)
+            super::super_call::super_call(cg, args)
         }
         HirStmtKind::Unset(_) => Err(unsupported(msg::UNSUPPORTED_UNSET)),
         HirStmtKind::NestedItem(item) => match item {

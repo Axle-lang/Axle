@@ -96,8 +96,8 @@ pub(super) fn lower<'ctx, 'hir>(
         HirExprKind::SharedAlloc(a) => super::allocation::shared_alloc(cg, a.ty, &a.args),
         HirExprKind::MallocArray(m) => super::mem::malloc_array(cg, &m.elem, &m.count),
 
-        HirExprKind::RefcountInc(inner) => super::misc::refcount_inc(cg, inner),
-        HirExprKind::RefcountDec(inner) => super::misc::refcount_dec(cg, inner),
+        HirExprKind::RefcountInc(inner) => super::refcount::refcount_inc(cg, inner),
+        HirExprKind::RefcountDec(inner) => super::refcount::refcount_dec(cg, inner),
 
         HirExprKind::RangeBinary(r) => {
             // Lower as a `{ T, T, i1 }` struct value. The element
