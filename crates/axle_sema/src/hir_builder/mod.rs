@@ -7,7 +7,6 @@
 //! [`stmt`]; orchestration lives here and in [`passes`].
 
 pub mod bounds;
-pub mod builtins;
 pub mod const_fold;
 pub mod ctx;
 pub mod declaration_visitor;

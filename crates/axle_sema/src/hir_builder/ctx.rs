@@ -405,14 +405,14 @@ impl LowerCtx {
     ///   3. `use` alias — recurse on the original name.
     ///   4. Otherwise: `Unknown`.
     pub fn resolve_callable(&self, name: &str) -> CallableResolution {
-        if let Some(bid) = super::builtins::lookup(name) {
+        if let Some(bid) = axle_hir::builtins::id_for(name) {
             return CallableResolution::Builtin(bid);
         }
         if let Some(fid) = self.naming.ids.lookup_function(name) {
             return CallableResolution::Function(fid);
         }
         if let Some(orig) = self.naming.ids.lookup_import(name) {
-            if let Some(bid) = super::builtins::lookup(orig) {
+            if let Some(bid) = axle_hir::builtins::id_for(orig) {
                 return CallableResolution::Builtin(bid);
             }
             if let Some(fid) = self.naming.ids.lookup_function(orig) {
