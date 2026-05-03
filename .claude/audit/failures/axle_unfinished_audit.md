@@ -148,9 +148,17 @@ pour les commits.
 
 ## 3. Concerns techniques résiduels
 
-### 3.1 `bounds::check_index_access` ignore les receveurs `Dynamic`
+### 3.1 `bounds::check_index_access` ne checke pas l'upper bound sur `Dynamic`
 
-Aucune diag pour les array dynamiques out-of-range. Cible : étendre `check_index_access` pour produire un warning ou un check runtime quand le receveur est `Dynamic`.
+Couverture partielle : la branche `lo < 0` fire désormais quel
+que soit `static_len` (donc `arr[-1]` est rejeté même sur un
+array dynamique). Ce qui reste ouvert, c'est l'upper-bound
+runtime — un `arr[i]` avec `i ∈ [0, ???]` contre un array dont
+la longueur est portée par un descripteur ne peut pas se valider
+statiquement. Un check runtime nécessiterait d'émettre côté
+codegen une comparaison `i < arr.len` avant chaque indexation,
+plus la propagation de la longueur dans `HirType::Array { size:
+Dynamic }` (qui aujourd'hui n'a pas de slot len). Multi-jours.
 
 ### 3.2 ~~`MAX_LOOP_ITERS = 8` widen silencieux après cap~~ ✅ partial
 
