@@ -22,17 +22,24 @@
 //!   call paths that don't pass via `lower_llvm_call` today, so they
 //!   aren't relevant for the polling skip.
 //!
-//! The pass is `O(N · D)` where `N` is the function count and `D`
-//! the call-graph depth — converging in 2-3 passes for typical
-//! stdlib-sized programs.
+//! Algorithmic shape: `O(N + E)` where `N` is the function count and
+//! `E` the call-graph edge count. A single body walk per function
+//! collects (a) the seed predicate (native / `throws T` / direct
+//! throw / unresolved method or ctor) and (b) the set of statically
+//! known callees. The fixpoint is then propagated via a worklist on
+//! the *inverse* call graph (callers of a freshly-tainted function
+//! become candidates) — each function id enters the worklist at most
+//! once. The earlier implementation re-walked every body on every
+//! fixpoint pass, which was `O(N · D)` (D = call-graph depth) and
+//! quadratic on the stdlib once depth started biting.
 
 use axle_hir::naming::ctor_of;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
     HirTypeDef,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Populate `program.may_throw` with every function id whose body
 /// can possibly propagate an exception. Idempotent — call once
@@ -63,145 +70,109 @@ pub fn compute(program: &mut HirProgram) {
         .collect();
 
     let mut set: HashSet<FunctionId> = HashSet::new();
+    let mut worklist: VecDeque<FunctionId> = VecDeque::new();
+    // `callers[g]` = functions that statically call `g`. Built in the
+    // same single body walk that produces the seed predicate, then
+    // consumed by the propagation loop. A `FunctionId` whose callers
+    // we never need (no path tainted) costs O(1) to leave behind.
+    let mut callers: HashMap<FunctionId, Vec<FunctionId>> = HashMap::new();
 
-    // Pass 1 — seed.
+    // Single body walk per function: collect seed predicate and the
+    // set of statically-known callees in one pass.
     for f in &program.functions {
-        if f.is_native {
-            // Native bodies are FFI; assume the worst.
+        let mut scanner = BodyScanner {
+            ctor_lookup: &ctor_lookup,
+            direct_throw: false,
+            unresolvable: false,
+            callees: HashSet::new(),
+        };
+        walk_hir_block(&mut scanner, &f.body);
+
+        // Seed the set if any unconditional taint applies.
+        let seeded = f.is_native
+            || !f.throws.is_empty()
+            || scanner.direct_throw
+            || scanner.unresolvable;
+        if seeded {
             set.insert(f.id);
-            continue;
+            worklist.push_back(f.id);
         }
-        if !f.throws.is_empty() {
-            set.insert(f.id);
-            continue;
-        }
-        if contains_direct_throw(&f.body) {
-            set.insert(f.id);
+
+        // Wire the inverse edges (caller `f` → callee `g`).
+        for callee in scanner.callees {
+            callers.entry(callee).or_default().push(f.id);
         }
     }
 
-    // Pass 2..N — propagate via the call graph until fixpoint.
-    loop {
-        let mut changed = false;
-        for f in &program.functions {
-            if set.contains(&f.id) {
-                continue;
+    // Worklist propagation: each FunctionId is enqueued at most
+    // once (guarded by `set.insert` returning `true`). Total work is
+    // bounded by the inverse-edge count.
+    while let Some(g) = worklist.pop_front() {
+        if let Some(cs) = callers.get(&g) {
+            for &c in cs {
+                if set.insert(c) {
+                    worklist.push_back(c);
+                }
             }
-            if calls_any_in_set(&f.body, &set, &ctor_lookup) {
-                set.insert(f.id);
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
         }
     }
 
     program.may_throw = set;
 }
 
-/// `true` iff `block` (or any nested block) contains a
-/// `HirStmtKind::Throw`. Doesn't recurse into nested function
-/// bodies — those have their own may_throw entry computed separately
-/// by the same fixpoint.
-fn contains_direct_throw(block: &HirBlock) -> bool {
-    let mut v = ThrowFinder { found: false };
-    walk_hir_block(&mut v, block);
-    v.found
+/// Single-pass body scanner — collects the may_throw seed predicate
+/// (`direct_throw`, `unresolvable`) and the set of statically-known
+/// callees in one walk per function. Replaces the old pair of
+/// helpers (`contains_direct_throw` + `calls_any_in_set`) that each
+/// re-walked the body, on every fixpoint iteration, for every
+/// function.
+struct BodyScanner<'a> {
+    ctor_lookup: &'a HashMap<axle_hir::TypeId, FunctionId>,
+    /// `true` once a `HirStmtKind::Throw` is seen anywhere in the body.
+    direct_throw: bool,
+    /// `true` once a Method call or a Constructor whose class has no
+    /// registered ctor is seen — both cases were treated as
+    /// unconditional taints by the legacy `CallScanner`.
+    unresolvable: bool,
+    /// FunctionIds called statically (via `Function(id)` or
+    /// `Constructor(class with ctor)`). Used to wire inverse edges.
+    callees: HashSet<FunctionId>,
 }
 
-struct ThrowFinder {
-    found: bool,
-}
-impl HirVisit for ThrowFinder {
+impl<'a> HirVisit for BodyScanner<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        // Short-circuit: once a throw has been seen the answer is
-        // settled — every further descent is wasted work. Mirrors
-        // `CallScanner::visit_expr` below.
-        if self.found {
-            return;
-        }
         if matches!(stmt.kind, HirStmtKind::Throw(_)) {
-            self.found = true;
-            return;
+            self.direct_throw = true;
         }
         walk_hir_stmt(self, stmt);
     }
-}
 
-/// `true` iff `block` contains a Call / MethodCall / ConstructorCall
-/// whose static target is a member of `set`. Builtin / Lambda /
-/// Import targets are conservatively ignored — they go through
-/// non-polling lowering paths and aren't relevant for skip
-/// decisions.
-fn calls_any_in_set(
-    block: &HirBlock,
-    set: &HashSet<FunctionId>,
-    ctor_lookup: &HashMap<axle_hir::TypeId, FunctionId>,
-) -> bool {
-    let mut v = CallScanner {
-        set,
-        ctor_lookup,
-        hit: false,
-    };
-    walk_hir_block(&mut v, block);
-    v.hit
-}
-
-struct CallScanner<'a> {
-    set: &'a HashSet<FunctionId>,
-    ctor_lookup: &'a HashMap<axle_hir::TypeId, FunctionId>,
-    hit: bool,
-}
-impl<'a> HirVisit for CallScanner<'a> {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.hit {
-            return;
-        }
         if let HirExprKind::Call(call) = &expr.kind {
             match &call.target {
                 HirCallTarget::Function(id) => {
-                    if self.set.contains(id) {
-                        self.hit = true;
-                        return;
-                    }
+                    self.callees.insert(*id);
                 }
                 HirCallTarget::Method { .. } => {
                     // Method targets resolve to a per-class function
                     // id at codegen time but that id isn't on the
-                    // HirCallTarget today — be conservative and
-                    // assume the method may throw. Refining this
-                    // requires either a method → FunctionId index in
-                    // the HIR or a second pass after method
-                    // signatures are flattened. For now, keep the
-                    // post-call check on every method call.
-                    self.hit = true;
-                    return;
+                    // HirCallTarget today — be conservative.
+                    self.unresolvable = true;
                 }
-                HirCallTarget::Constructor(type_id) => {
-                    // Resolve the class's ctor FunctionId via the
-                    // pre-computed lookup. If the ctor is in the
-                    // throwing set, the caller is too. If the class
-                    // has no registered ctor (stdlib handle classes,
-                    // empty default ctor) we conservatively assume
-                    // it may throw — this is a false-positive that
-                    // costs a runtime check but never miscompiles.
-                    match self.ctor_lookup.get(type_id) {
-                        Some(ctor_id) if self.set.contains(ctor_id) => {
-                            self.hit = true;
-                            return;
-                        }
-                        Some(_) => {
-                            // Ctor exists and is proven non-throwing —
-                            // don't taint the caller.
-                        }
-                        None => {
-                            self.hit = true;
-                            return;
-                        }
+                HirCallTarget::Constructor(type_id) => match self.ctor_lookup.get(type_id) {
+                    Some(ctor_id) => {
+                        self.callees.insert(*ctor_id);
                     }
-                }
-                HirCallTarget::Builtin(_) | HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => {
+                    None => {
+                        // Class has no registered ctor (stdlib handle
+                        // class, empty default ctor) — same conservative
+                        // taint the legacy scanner applied.
+                        self.unresolvable = true;
+                    }
+                },
+                HirCallTarget::Builtin(_)
+                | HirCallTarget::Lambda(_)
+                | HirCallTarget::Import(_) => {
                     // Builtins are pure printf wrappers etc. — never
                     // throw. Lambdas / imports go through paths that
                     // aren't polling-instrumented today; treat them
