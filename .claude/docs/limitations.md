@@ -80,7 +80,7 @@ silencieuses").
 | ~~L06~~ | ✅ Closed — `try_resources` and `lower_catch` now push their bindings onto `current_locals` (commit `4abc246`). | — |
 | ~~L07~~ | ✅ Closed — `super(...)` outside a derived-class method/ctor now surfaces `super_call_outside_method` E0001 (commit `103f5da`). | — |
 | L08 | `Downcast` rejected by codegen but sema emits `Reinterpret` — tied to RTTI roadmap item | `casts.rs` |
-| L09 | `stubs::range_binary` not specialised for const operands — tied to stdlib `Range<T>` design | `stubs.rs` |
+| ~~L09~~ | ✅ Closed — `stubs::range_binary` now const-folds to a `const_named_struct` when `lo` / `hi` / `inclusive` are all LLVM constants (commit `13b0aa8`). | — |
 | L10 | Spawn methods on stdlib handle classes are rejected — tied to async/concurrency follow-ups | `concurrency/spawn.rs` |
 | L11 | `Lambda` / `Import` HirCallTarget → `Unsupported` in codegen — tied to Lambda lowering roadmap item | `calls.rs` |
 | L13 | `match_expr::Binding` alloca not cleaned up post-arm — codegen issue, follow-up | `match_expr.rs` |
@@ -91,8 +91,8 @@ silencieuses").
 (Numbering skips `L12` / `L14`; carried forward verbatim from the
 upstream audit.)
 
-5 of the 15 zones grises shipped as typed diagnostics or behaviour
-fixes. The 10 remaining items are gated on bigger features
-(Generics, RTTI, Lambdas, async, stdlib `Range<T>`) or are codegen
-follow-ups; they stay catalogued so the silent corner stays
-explicit until those features land.
+6 of the 15 zones grises shipped as typed diagnostics, behaviour
+fixes or codegen optimisations (L02, L06, L07, L09, L16, L17). The
+9 remaining items are gated on bigger features (Generics, RTTI,
+Lambdas, async) or are codegen follow-ups; they stay catalogued
+so the silent corner stays explicit until those features land.
