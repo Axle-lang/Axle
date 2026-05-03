@@ -47,7 +47,8 @@ pub mod visitor;
 // === Re-exports: new HIR ===
 pub use expr::{
     HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait, HirBitBinary,
-    HirCallExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional,
+    CompoundOp, HirCallExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirCompoundExpr,
+    HirConditional,
     HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue,
     HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirRangeBinary, HirStructInit,
     HirTypeCheck, HirUnaryExpr, IncDecOp,

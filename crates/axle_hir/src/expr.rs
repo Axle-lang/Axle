@@ -195,10 +195,11 @@ pub enum HirExprKind {
 
     // === Assignment (also expression position) ===
     Assign(HirAssignExpr),
-    /// Compound `x += 1`. The arithmetic family is fixed: `op` is
-    /// one of `ArithOp` but sema has classified the operand types to
-    /// guarantee the arithmetic interpretation (string compound
-    /// assignment doesn't exist in Axle).
+    /// Compound `x += 1` / `x |= 1`. Sema classifies `op` as either
+    /// the arithmetic family (`+=`, `-=`, …) or the bitwise family
+    /// (`|=`, `&=`, `^=`, `<<=`, `>>=`); both branches share the
+    /// read-modify-write codegen path so side-effecting subexpressions
+    /// in the target (e.g. `arr[f()] |= 1`) are evaluated exactly once.
     Compound(HirCompoundExpr),
     /// `x++`, `x--`, `++x`, `--x`.
     IncDec(HirIncDecExpr),
@@ -356,9 +357,23 @@ pub struct HirAssignExpr {
 /// Compound assignment payload — `target <op>= value`.
 #[derive(Debug, Clone)]
 pub struct HirCompoundExpr {
-    pub op: ArithOp,
+    pub op: CompoundOp,
     pub target: HirLValue,
     pub value: Box<HirExpr>,
+}
+
+/// Operator family carried by [`HirCompoundExpr`] — either an
+/// arithmetic op (`+=`, `-=`, `*=`, `/=`, `%=`) or a bitwise op
+/// (`|=`, `&=`, `^=`, `<<=`, `>>=`). Unifying both under one HIR
+/// variant lets codegen reuse the single read-modify-write path
+/// (one `lvalue_ptr` evaluation, one load, one store) for both
+/// families — previously the bitwise compound desugared to a full
+/// `Assign(BitBinary(target_read, rhs))` which re-evaluated any
+/// side effects in the target's index / field path twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompoundOp {
+    Arith(ArithOp),
+    Bit(BitOp),
 }
 
 /// Increment / decrement payload — `x++`, `x--`, `++x`, `--x`.

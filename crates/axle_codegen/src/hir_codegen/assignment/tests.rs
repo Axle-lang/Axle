@@ -6,8 +6,8 @@
 use super::super::compile_hir_to_module;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId,
-    HirProgram, HirStmt, HirStmtKind, HirType, IncDecOp, LocalId,
+    ArithOp, CompoundOp, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue,
+    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, IncDecOp, LocalId,
 };
 use inkwell::context::Context;
 
@@ -98,7 +98,7 @@ fn compound_add_assign_compiles() {
                 Span::dummy(),
                 HirType::I32,
                 HirExprKind::Compound(axle_hir::HirCompoundExpr {
-                    op: ArithOp::Add,
+                    op: CompoundOp::Arith(ArithOp::Add),
                     target: HirLValue::Local(local),
                     value: Box::new(int(2)),
                 }),

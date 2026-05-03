@@ -10,7 +10,7 @@ use super::super::{HeapPtrSlot, ProgramCodegen};
 use super::lvalue::lvalue_ptr;
 use crate::error::CodegenError;
 use crate::labels;
-use axle_hir::{ArithOp, HirExpr, HirLValue, HirType};
+use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
@@ -41,11 +41,13 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
 
 pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    op: ArithOp,
+    op: CompoundOp,
     target: &HirLValue,
     value: &HirExpr,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    // Single `lvalue_ptr` call: any side effects in the target's
+    // index / field path (e.g. `arr[f()] |= 1`) are evaluated once.
     let ptr = lvalue_ptr(cg, target)?;
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
     let current = cg
@@ -53,11 +55,40 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
         .builder
         .build_load(llvm_ty, ptr, labels::LL_CPD_LOAD)?;
     let rhs = cg.lower_expr(value)?;
-    let combined = apply_arith_op(cg, op, current, rhs, result_ty, labels::LL_CPD)?;
+    let combined = match op {
+        CompoundOp::Arith(a) => apply_arith_op(cg, a, current, rhs, result_ty, labels::LL_CPD)?,
+        CompoundOp::Bit(b) => apply_bit_op(cg, b, current, rhs, result_ty)?,
+    };
     cg.mcg.builder.build_store(ptr, combined)?;
     refresh_local_cache_after_store(cg, target, combined);
     record_gep_store_forwarding(cg, target, ptr, combined);
     Ok(combined)
+}
+
+/// Bit-family counterpart of [`apply_arith_op`]. Mirrors the dispatch
+/// in `super::super::ops::bit` so a `Compound { op: Bit(_) }` lowers
+/// to the same LLVM instruction as a stand-alone `BitBinary` —
+/// without re-walking the target.
+fn apply_bit_op<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: BitOp,
+    lhs: BasicValueEnum<'ctx>,
+    rhs: BasicValueEnum<'ctx>,
+    result_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let lhs = coerce_numeric(cg, lhs, result_ty)?;
+    let rhs = coerce_numeric(cg, rhs, result_ty)?;
+    let b = &cg.mcg.builder;
+    let l = lhs.into_int_value();
+    let r = rhs.into_int_value();
+    let out: IntValue<'ctx> = match op {
+        BitOp::And => b.build_and(l, r, labels::LL_AND)?,
+        BitOp::Or => b.build_or(l, r, labels::LL_OR)?,
+        BitOp::Xor => b.build_xor(l, r, labels::LL_XOR)?,
+        BitOp::Shl => b.build_left_shift(l, r, labels::LL_SHL)?,
+        BitOp::Shr => b.build_right_shift(l, r, true, labels::LL_ASHR)?,
+    };
+    Ok(out.into())
 }
 
 /// Feed the GEP store-forwarding cache after a write through

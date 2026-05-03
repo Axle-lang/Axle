@@ -1,12 +1,12 @@
-//! `x = v`, `x += v`, `x++`, `++x`, `x--`, `--x`.
+//! `x = v`, `x += v`, `x |= v`, `x++`, `++x`, `x--`, `--x`.
 //!
 //! Each builds on [`lvalue::convert`](super::lvalue::convert) to
 //! lower the target, then emits the matching HIR variant. Compound
-//! assignment only allows the arithmetic family — bitwise / shift
-//! compound forms (`|=`, `&=`, `<<=`, …) don't have a dedicated HIR
-//! variant, so for now they desugar into a full `Assign` whose
-//! right-hand side is the corresponding `BitBinary`. The AST value
-//! expression is walked once on each path.
+//! assignment supports both the arithmetic family (`+=`, `-=`, `*=`,
+//! `/=`, `%=`) and the bitwise family (`|=`, `&=`, `^=`, `<<=`,
+//! `>>=`); both share the [`HirCompoundExpr`] read-modify-write
+//! variant so codegen evaluates the target's index / field path
+//! exactly once. The AST value expression is walked once.
 
 use super::super::ctx::LowerCtx;
 use super::convert_expression;
@@ -17,7 +17,7 @@ use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, BitOp, HirAssignExpr, HirBitBinary, HirCompoundExpr, HirExpr, HirExprKind,
+    ArithOp, BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind,
     HirIncDecExpr, HirLValue, HirType, IncDecOp,
 };
 
@@ -73,7 +73,7 @@ pub fn compound(
             span,
             ty,
             HirExprKind::Compound(HirCompoundExpr {
-                op: arith,
+                op: CompoundOp::Arith(arith),
                 target: lv,
                 value: Box::new(rhs),
             }),
@@ -81,31 +81,25 @@ pub fn compound(
     }
 
     if let Some(bit) = classify_bit(op) {
-        // Desugar `x |= v` into `x = lhs BitBinary v` where `lhs` is
-        // the target read as an expression. We need an `HirExpr`
-        // version of the target; re-convert by hand.
-        let target_expr = convert_expression(ctx, target);
+        // Bitwise compound (`x |= v`, `x &= v`, …): emit a real
+        // `Compound` variant rather than desugaring to
+        // `Assign(BitBinary(read(target), rhs))`. The desugar form
+        // re-evaluated any side-effecting subexpression in the target
+        // (e.g. `arr[f()] |= 1` would call `f()` twice — once for the
+        // read, once for the write).
         let ty = lvalue_type(ctx, &lv);
         if !ctx.is_assignable_in(&rhs.ty, &ty, AssignContext::VariableInit) {
             let rhs_p = ctx.pretty_type(&rhs.ty);
             let lv_p = ctx.pretty_type(&ty);
             ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
         }
-        let bit_binop = ctx.make_expr(
-            span,
-            ty.clone(),
-            HirExprKind::BitBinary(HirBitBinary {
-                op: bit,
-                lhs: Box::new(target_expr),
-                rhs: Box::new(rhs),
-            }),
-        );
         return ctx.make_expr(
             span,
             ty,
-            HirExprKind::Assign(HirAssignExpr {
+            HirExprKind::Compound(HirCompoundExpr {
+                op: CompoundOp::Bit(bit),
                 target: lv,
-                value: Box::new(bit_binop),
+                value: Box::new(rhs),
             }),
         );
     }
@@ -238,21 +232,25 @@ mod tests {
         let HirExprKind::Compound(c) = e.kind else {
             panic!();
         };
-        assert_eq!(c.op, ArithOp::Add);
+        assert_eq!(c.op, CompoundOp::Arith(ArithOp::Add));
     }
 
     #[test]
-    fn bit_compound_desugars_to_assign_of_bit_binary() {
+    fn bit_compound_emits_compound_variant_no_double_eval() {
+        // `x |= 1` must lower to a single `Compound { op: Bit(Or) }`
+        // node — not to `Assign(target = BitBinary(read(target),
+        // rhs))` which would re-walk the target and (for shapes like
+        // `arr[f()] |= 1`) invoke side-effecting subexpressions
+        // twice. Codegen's `compound` path resolves the lvalue
+        // pointer once and emits load+op+store.
         let mut ctx = LowerCtx::new();
         declare(&mut ctx, "x", 1, HirType::I32);
         let e = compound(&mut ctx, &ident("x"), &AstBinaryOp::BitOr, &int(1), sp());
-        let HirExprKind::Assign(a) = e.kind else {
-            panic!("expected desugared Assign");
+        let HirExprKind::Compound(c) = e.kind else {
+            panic!("expected Compound, got {:?}", e.kind);
         };
-        assert!(matches!(
-            a.value.kind,
-            HirExprKind::BitBinary(HirBitBinary { op: BitOp::Or, .. })
-        ));
+        assert_eq!(c.op, CompoundOp::Bit(BitOp::Or));
+        assert!(matches!(c.target, HirLValue::Local(id) if id.0 == 1));
     }
 
     #[test]
