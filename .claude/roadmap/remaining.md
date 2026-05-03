@@ -224,11 +224,9 @@ Still open (priority order):
 - [ ] **RENAME-8** `hir_codegen/expr.rs` & `stmt.rs` → `dispatch_*.rs` (touche 7 sites d'import).
 - [ ] **SPLIT-4** `transforms/inline_trivial.rs` (366L) → `inline_trivial/{mod, substitute, tests}.rs` — sous le seuil god-file.
 
-**Bugs informationnels** (à documenter, pas à corriger) :
+**Bugs informationnels** ✅ DONE (commit `0b76ca9`, `.claude/docs/limitations.md`)
 
-- **BUG-8** propagation absente sur `else_if` de `if_stmt` → `docs/limitations.md`.
-- **BUG-9** `exception_check::is_covered` no polymorphism → `docs/04-SEMA.md` + `docs/05-EXCEPTIONS.md`.
-- **BUG-10** `function_builder` `OwnershipKind::Borrowed` hardcodé pour `self` — pas de bug pratique, à compléter avec `Destructor` dans `KindTemplate`.
+BUG-8 / BUG-9 / BUG-10 + L01..L17 catalogués dans `.claude/docs/limitations.md` avec stable IDs et rationale. Le doc sert de référence stable depuis tout autre doc / review.
 
 ---
 
@@ -237,9 +235,9 @@ Still open (priority order):
 Source : `axle_unfinished_audit.md` §3.
 
 - [ ] **`panic!()` en chemin de prod sema** — 79 occurrences / 29 fichiers. Auditer ligne-à-ligne, remplacer par `internal_err` typé quand c'est un invariant HIR. Split en ≥ 2 batches : (a) `escape.rs` + `expr/access.rs` + `expr/calls.rs` ; (b) le reste. ~2 j.
-- [ ] **`bounds::check_index_access` ignore les receveurs `Dynamic`** — étendre pour produire un warning ou un check runtime quand le receveur est `Dynamic`.
-- [ ] **`MAX_LOOP_ITERS = 8` widen silencieux** — émettre un warning user-facing ou log debug quand le widen kick in dans le fixpoint loop-body.
-- [ ] **`flow::check_function` gated par `--check-flow-ownership`** — décider : activer par défaut, intégrer dans `-O*`, ou retirer le flag. La logique flow-sensitive E05xx ne tourne pas en CI utilisateur.
+- [x] **`bounds::check_index_access` ignore les receveurs `Dynamic`** — `arr[-1]` reject désormais sur Dynamic arrays (commit `af7f53c`). Upper-bound check stays gated on static length.
+- [x] **`MAX_LOOP_ITERS = 8` widen silencieux** — `debug_assert` ajouté dans `walk_loop_body_fixpoint` (commit `af7f53c`). Surface cap-induced widening en dev ; release reste silencieux (sound).
+- [x] **`flow::check_function` gated par `--check-flow-ownership`** — décision documentée dans le doc-comment (commit `8845521`). Reste off par défaut pour policy reasons (rule maturity), pas pour perf — le fixpoint loop existe.
 - [ ] **`TypeIndices::compute` non mis en cache** — `OnceCell<TypeIndices<'static>>` créerait un cycle d'auto-référence. Bénéfice marginal (2 calls/compile). À reconsidérer si une 3e site apparaît ou si le profil pointe ce hot-spot.
 - [ ] **macOS triples potentiellement obsolètes** (`x86_64-apple-macosx10.7.0` / `aarch64-apple-macosx11.0.0` dans `target.rs:28-29`) — vérifier sur LLVM 18+. Cosmétique.
 
@@ -399,15 +397,15 @@ Source : `axle_simd_spec.md`. Phase 0 (CPU native) et Phase 1 (`@noalias`) DONE.
 
 Source : `AXLE_PERF_DEBUG_GUIDE.md` §1-2 + §13-15. Les APIs codegen existent (`compile_hir_to_ir_str`, `_bitcode`, `_binary`, `link_with_stdlib`) mais ne sont pas exposées au CLI utilisateur. C'est le **premier item à shipper avant tout benchmarking sérieux**.
 
-### Flags d'émission (haute priorité, ~1 j)
+### Flags d'émission ✅ DONE
 
-- [ ] `axle_cli` — enum `EmitKind { Binary, Llvm, Bitcode, Asm, Object, Hir, Ast }` + `#[arg(long, value_enum, default_value_t = Binary)]`.
-- [ ] `axle build --emit=llvm foo.axle` → `.ll` texte (via `compile_hir_to_ir_str`).
-- [ ] `axle build --emit=bitcode foo.axle` → `.bc` (via `compile_hir_to_bitcode`).
-- [ ] `axle build --emit=asm foo.axle` → `.s` (via `LLVMTargetMachine::write_to_file(FileType::Assembly)`).
-- [ ] `axle build --emit=object foo.axle` → `.o` (pré-link).
-- [ ] `axle check --emit=hir foo.axle` → HIR pretty-printed (via `axle_sema::pretty`).
-- [ ] `axle check --emit=ast foo.axle` → AST pretty-printed.
+- [x] `axle_cli` — enum `EmitKind { Binary, Llvm, Bitcode, Asm, Object, Hir, Ast }` (commit `68a04d5`).
+- [x] `axle build --emit=llvm foo.axle` → `.ll` texte.
+- [x] `axle build --emit=bitcode foo.axle` → `.bc`.
+- [x] `axle build --emit=asm foo.axle` → `.s` (commit `68a04d5`).
+- [x] `axle build --emit=object foo.axle` → `.o` / `.obj` (commit `68a04d5`).
+- [x] `axle build --emit=hir foo.axle` → HIR debug dump (provisional `{:#?}`).
+- [x] `axle build --emit=ast foo.axle` → AST debug dump (provisional `{:#?}`, commit `68a04d5`).
 
 ### Optimisation & debug info
 
