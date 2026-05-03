@@ -130,8 +130,13 @@ pub(super) fn match_expr<'ctx, 'hir>(
 /// variant match; each non-trivial branch delegates to a named
 /// helper so a future variant lands by adding one arm + one helper,
 /// not by growing this function.
+///
+/// Takes `&mut` because `IntRange` bounds are arbitrary HIR
+/// expressions that need `lower_expr` to materialise. Const-foldable
+/// bounds compile to the same IR as before — LLVM folds the int
+/// compare against an integer constant.
 fn pattern_matches<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     pat: &HirPattern,
     scrutinee: BasicValueEnum<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
@@ -141,7 +146,7 @@ fn pattern_matches<'ctx, 'hir>(
         HirPattern::BoolLiteral(b) => match_int_eq(cg, scrutinee, *b as u64, false),
         HirPattern::CharLiteral(c) => match_int_eq(cg, scrutinee, *c as u64, false),
         HirPattern::IntRange { lo, hi, inclusive } => {
-            match_int_range(cg, scrutinee, *lo, *hi, *inclusive)
+            match_int_range(cg, scrutinee, lo, hi, *inclusive)
         }
         HirPattern::Or(branches) => match_or(cg, branches, scrutinee),
         HirPattern::Unsupported(what) => Err(unsupported(
@@ -156,7 +161,7 @@ fn pattern_matches<'ctx, 'hir>(
 /// (it would always match nothing) — we fall back to `false` rather
 /// than panic so the test surface stays honest.
 fn match_or<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     branches: &[HirPattern],
     scrutinee: BasicValueEnum<'ctx>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
@@ -194,17 +199,23 @@ fn match_int_eq<'ctx, 'hir>(
 /// `(scrut >= lo) & (scrut < hi)` (or `<= hi` when inclusive). Both
 /// halves use signed comparisons so negative bounds work; the trailing
 /// `build_and` produces the single `i1` the dispatcher returns.
+///
+/// Lo / hi are arbitrary HIR expressions (constant or runtime) —
+/// `lower_expr` materialises them; LLVM folds the constant case at
+/// -O1+. Both are coerced to the scrutinee's integer type so a
+/// pattern bound declared as `i64` matches an `i32` scrutinee
+/// without an LLVM type mismatch.
 fn match_int_range<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     scrutinee: BasicValueEnum<'ctx>,
-    lo: i64,
-    hi: i64,
+    lo: &axle_hir::HirExpr,
+    hi: &axle_hir::HirExpr,
     inclusive: bool,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let sv = scrutinee.into_int_value();
     let int_ty = sv.get_type();
-    let lo_const = int_ty.const_int(lo as u64, true);
-    let hi_const = int_ty.const_int(hi as u64, true);
+    let lo_val = coerce_to_int_type(cg, lo, int_ty)?;
+    let hi_val = coerce_to_int_type(cg, hi, int_ty)?;
     let upper_pred = if inclusive {
         inkwell::IntPredicate::SLE
     } else {
@@ -213,15 +224,35 @@ fn match_int_range<'ctx, 'hir>(
     let ge_lo = cg.mcg.builder.build_int_compare(
         inkwell::IntPredicate::SGE,
         sv,
-        lo_const,
+        lo_val,
         labels::LL_MATCH_EQ,
     )?;
     let lt_hi = cg
         .mcg
         .builder
-        .build_int_compare(upper_pred, sv, hi_const, labels::LL_MATCH_EQ)?;
+        .build_int_compare(upper_pred, sv, hi_val, labels::LL_MATCH_EQ)?;
     cg.mcg
         .builder
         .build_and(ge_lo, lt_hi, labels::LL_MATCH_EQ)
+        .map_err(Into::into)
+}
+
+/// Lower `expr` and zext / sext / truncate it to `target_ty` so the
+/// `int_compare` operands share a width. The pattern bound is sema-
+/// checked numeric so `into_int_value` is safe; truncation discards
+/// the upper bits without diagnosis (sema would have rejected an
+/// out-of-range literal earlier).
+fn coerce_to_int_type<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    expr: &axle_hir::HirExpr,
+    target_ty: inkwell::types::IntType<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let v = cg.lower_expr(expr)?.into_int_value();
+    if v.get_type() == target_ty {
+        return Ok(v);
+    }
+    cg.mcg
+        .builder
+        .build_int_cast_sign_flag(v, target_ty, true, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }

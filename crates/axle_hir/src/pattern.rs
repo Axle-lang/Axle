@@ -8,10 +8,17 @@
 //! `CodegenError::Unsupported` instead of silently evaluating to
 //! `false`.
 
+use crate::expr::HirExpr;
 use crate::ids::LocalId;
 
 /// A pattern that appears as the left-hand side of a match arm.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// `PartialEq` is intentionally not derived: the `IntRange` variant
+/// carries `HirExpr` bounds and `HirExpr` does not have structural
+/// equality (calls / allocations carry effect-bearing payloads that
+/// don't compare meaningfully). Test sites that need to inspect a
+/// pattern use `matches!(...)` against the kind discriminator.
+#[derive(Debug, Clone)]
 pub enum HirPattern {
     /// `_` — matches anything, binds nothing.
     Wildcard,
@@ -27,11 +34,13 @@ pub enum HirPattern {
     CharLiteral(char),
     /// `lo..hi` (exclusive) or `lo..=hi` (inclusive) over integers.
     /// Lowered to a `(scrut >= lo) && (scrut <[=] hi)` chain. Both
-    /// bounds must be const-foldable integers — patterns over
-    /// arbitrary expressions still surface as `Unsupported`.
+    /// bounds are arbitrary HIR expressions — sema accepts integer
+    /// literals, named constants, locals, etc. Codegen evaluates
+    /// each bound at the match site; LLVM folds away the literal
+    /// case at -O1+.
     IntRange {
-        lo: i64,
-        hi: i64,
+        lo: Box<HirExpr>,
+        hi: Box<HirExpr>,
         inclusive: bool,
     },
     /// `pat1 | pat2 | …` — matches when any sub-pattern matches.

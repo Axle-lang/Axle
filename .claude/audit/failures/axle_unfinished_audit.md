@@ -59,13 +59,12 @@ Lambda lowering = closure conversion : générer fn anonyme + struct de capture 
 
 **Fichier** : `hir_codegen/match_expr.rs`
 
-Supportés : `Wildcard`, `Binding`, `IntLiteral`, `BoolLiteral`, `CharLiteral`, `IntRange { lo, hi, inclusive }` (lo/hi const-foldables seulement), `Or`, plus les guards `pat if expr =>`. Tout le reste émet `HirPattern::Unsupported`.
+Supportés : `Wildcard`, `Binding`, `IntLiteral`, `BoolLiteral`, `CharLiteral`, `IntRange { lo, hi, inclusive }` (lo/hi sont des `HirExpr` arbitraires — littéraux ou identifiers résolus comme locals/params au sema), `Or`, plus les guards `pat if expr =>`. Tout le reste émet `HirPattern::Unsupported`.
 
 À ajouter (ordre) :
 1. Struct pattern `Point { x: 0 }` → GEP + comparaisons par champ.
 2. Enum variant pattern (dépend de §1.2).
-3. Range pattern avec bornes non-littérales.
-4. Sema : vérification d'exhaustivité.
+3. Sema : vérification d'exhaustivité.
 
 ### 1.6 Exceptions — vraie stack unwinding
 

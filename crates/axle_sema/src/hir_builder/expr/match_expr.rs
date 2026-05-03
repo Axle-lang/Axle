@@ -71,7 +71,7 @@ fn convert_pattern(
             start,
             end,
             inclusive,
-        } => convert_range_pattern(start, end, *inclusive),
+        } => convert_range_pattern(ctx, start, end, *inclusive),
     }
 }
 
@@ -97,27 +97,39 @@ fn convert_or_pattern(
 }
 
 /// Lower an AST range pattern (`lo..hi` / `lo..=hi`) to its HIR form.
-/// Both bounds must be const-foldable integers; anything dynamic
-/// stays `Unsupported` so codegen surfaces a clear error rather than
-/// silently emitting a wrong comparison chain.
+/// Both bounds are arbitrary HIR expressions — codegen evaluates
+/// them at the match site, so const-foldable bounds compile to the
+/// same IR as before but named constants / locals also work. Sema
+/// emits `Unsupported` only when a bound has type `Error`
+/// (already-emitted upstream diagnostic) or non-numeric type.
 fn convert_range_pattern(
+    ctx: &mut LowerCtx,
     start: &AstExpression,
     end: &AstExpression,
     inclusive: bool,
 ) -> HirPattern {
-    let Some(lo) = const_int_from_ast(start) else {
-        return HirPattern::Unsupported("range pattern with non-literal lower bound");
-    };
-    let Some(hi) = const_int_from_ast(end) else {
-        return HirPattern::Unsupported("range pattern with non-literal upper bound");
-    };
-    HirPattern::IntRange { lo, hi, inclusive }
+    let lo = convert_expression(ctx, start);
+    let hi = convert_expression(ctx, end);
+    if !lo.ty.is_numeric() && !matches!(lo.ty, HirType::Error) {
+        return HirPattern::Unsupported("range pattern lower bound is not numeric");
+    }
+    if !hi.ty.is_numeric() && !matches!(hi.ty, HirType::Error) {
+        return HirPattern::Unsupported("range pattern upper bound is not numeric");
+    }
+    HirPattern::IntRange {
+        lo: Box::new(lo),
+        hi: Box::new(hi),
+        inclusive,
+    }
 }
 
 /// Read an `i64` value out of an AST bound expression — an integer
 /// literal directly, or `-N` (unary negation over a literal).
 /// Anything else returns `None` so the caller falls back to
-/// `Unsupported`.
+/// `Unsupported`. Currently unused (range patterns now lower
+/// through full HIR expressions) — kept for callers that want a
+/// quick literal extraction.
+#[allow(dead_code)]
 fn const_int_from_ast(expr: &AstExpression) -> Option<i64> {
     match &expr.kind {
         AstKind::IntLiteral(v) => Some(*v),
@@ -232,10 +244,8 @@ mod tests {
     #[test]
     fn converts_wildcard_and_binding() {
         let mut ctx = LowerCtx::new();
-        assert_eq!(
-            convert_pattern(&mut ctx, &AstPattern::Wildcard, &HirType::I32, sp()),
-            HirPattern::Wildcard
-        );
+        let p = convert_pattern(&mut ctx, &AstPattern::Wildcard, &HirType::I32, sp());
+        assert!(matches!(p, HirPattern::Wildcard));
         // Binding allocates a LocalId and registers a HirLocal.
         let before = ctx.current_locals.len();
         let pat = convert_pattern(
@@ -253,33 +263,27 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let sp0 = Span::new(0, 1);
         let e = |k| Expression::new(k, sp0, NodeId::new(0));
-        assert_eq!(
-            convert_pattern(
-                &mut ctx,
-                &AstPattern::Literal(e(ExpressionKind::IntLiteral(42))),
-                &HirType::I32,
-                sp0,
-            ),
-            HirPattern::IntLiteral(42)
+        let p = convert_pattern(
+            &mut ctx,
+            &AstPattern::Literal(e(ExpressionKind::IntLiteral(42))),
+            &HirType::I32,
+            sp0,
         );
-        assert_eq!(
-            convert_pattern(
-                &mut ctx,
-                &AstPattern::Literal(e(ExpressionKind::BoolLiteral(true))),
-                &HirType::Bool,
-                sp0,
-            ),
-            HirPattern::BoolLiteral(true)
+        assert!(matches!(p, HirPattern::IntLiteral(42)));
+        let p = convert_pattern(
+            &mut ctx,
+            &AstPattern::Literal(e(ExpressionKind::BoolLiteral(true))),
+            &HirType::Bool,
+            sp0,
         );
-        assert_eq!(
-            convert_pattern(
-                &mut ctx,
-                &AstPattern::Literal(e(ExpressionKind::CharLiteral('x'))),
-                &HirType::Char,
-                sp0,
-            ),
-            HirPattern::CharLiteral('x')
+        assert!(matches!(p, HirPattern::BoolLiteral(true)));
+        let p = convert_pattern(
+            &mut ctx,
+            &AstPattern::Literal(e(ExpressionKind::CharLiteral('x'))),
+            &HirType::Char,
+            sp0,
         );
+        assert!(matches!(p, HirPattern::CharLiteral('x')));
     }
 
     #[test]

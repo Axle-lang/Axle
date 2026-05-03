@@ -25,7 +25,8 @@ impl Parser {
                     name = format!("{}::{}", name, variant_name);
                 }
 
-                // Could be a binding or a variant
+                // Could be a binding, a variant, or a range pattern
+                // with a named lower bound.
                 if self.check(&Token::LParen) {
                     // Variant pattern: Some(x)
                     self.advance();
@@ -40,6 +41,18 @@ impl Parser {
                     }
                     self.expect(Token::RParen)?;
                     Ok(Pattern::Variant { name, bindings })
+                } else if self.check(&Token::DotDot) || self.check(&Token::DotDotEq) {
+                    let inclusive = self.match_token(&Token::DotDotEq);
+                    if !inclusive {
+                        self.expect(Token::DotDot)?;
+                    }
+                    let start_expr = self.make_expr(ExpressionKind::Identifier(name), start);
+                    let end_expr = self.parse_range_pattern_bound()?;
+                    Ok(Pattern::Range {
+                        start: start_expr,
+                        end: end_expr,
+                        inclusive,
+                    })
                 } else {
                     // Binding pattern: x
                     Ok(Pattern::Binding(name))
@@ -48,22 +61,21 @@ impl Parser {
             Token::IntLiteral(v) => {
                 self.advance();
                 let start_expr = self.make_expr(ExpressionKind::IntLiteral(v), start);
-                // Check for range pattern: 1..10 or 1..=10
+                // Check for range pattern: 1..10, 1..=10, or 1..MAX,
+                // 1..=MAX. The end bound now accepts identifiers as
+                // well as int literals — sema resolves the name and
+                // codegen reads the local/param at the match site.
                 if self.check(&Token::DotDot) || self.check(&Token::DotDotEq) {
                     let inclusive = self.match_token(&Token::DotDotEq);
                     if !inclusive {
                         self.expect(Token::DotDot)?;
                     }
-                    let end_start = self.current_span();
-                    if let Token::IntLiteral(end_v) = self.peek().clone() {
-                        self.advance();
-                        let end_expr = self.make_expr(ExpressionKind::IntLiteral(end_v), end_start);
-                        return Ok(Pattern::Range {
-                            start: start_expr,
-                            end: end_expr,
-                            inclusive,
-                        });
-                    }
+                    let end_expr = self.parse_range_pattern_bound()?;
+                    return Ok(Pattern::Range {
+                        start: start_expr,
+                        end: end_expr,
+                        inclusive,
+                    });
                 }
                 Ok(Pattern::Literal(start_expr))
             }
@@ -93,6 +105,36 @@ impl Parser {
                 Ok(Pattern::Wildcard)
             }
             _ => Err(self.error(&format!("{}, got {:?}", ERR_EXPECTED_PATTERN, self.peek()))),
+        }
+    }
+
+    /// Parse a range-pattern bound expression — accepts an integer
+    /// literal (with optional unary `-`) or a bare identifier. The
+    /// identifier resolves at sema time to whatever numeric binding
+    /// the match scope can see (local, param, named constant via
+    /// `Identifier`). Wrapping `parse_expression` would gobble
+    /// downstream `|` and `=>` tokens, hence the narrow grammar.
+    fn parse_range_pattern_bound(&mut self) -> Result<axle_ast::Expression, ParseError> {
+        let start = self.current_span();
+        match self.peek().clone() {
+            Token::IntLiteral(v) => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::IntLiteral(v), start))
+            }
+            Token::Minus => {
+                self.advance();
+                if let Token::IntLiteral(v) = self.peek().clone() {
+                    self.advance();
+                    Ok(self.make_expr(ExpressionKind::IntLiteral(-v), start))
+                } else {
+                    Err(self.error("expected integer literal after `-` in range pattern"))
+                }
+            }
+            Token::Identifier(name) => {
+                self.advance();
+                Ok(self.make_expr(ExpressionKind::Identifier(name), start))
+            }
+            _ => Err(self.error("expected integer or identifier as range pattern bound")),
         }
     }
 
