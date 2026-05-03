@@ -33,3 +33,9 @@ pub fn spawn_return_type_unsupported(fut_ty: impl std::fmt::Debug) -> String {
 pub fn await_cannot_produce(other: impl std::fmt::Debug) -> String {
     format!("await cannot yet produce {:?}", other)
 }
+
+/// `await(future, timeout)` — runtime has no
+/// `axle_await_with_timeout`; reject rather than silently dropping.
+pub fn await_timeout_unsupported() -> String {
+    "await with timeout (no runtime support)".to_string()
+}

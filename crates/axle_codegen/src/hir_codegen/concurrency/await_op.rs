@@ -17,9 +17,12 @@ use inkwell::AddressSpace;
 pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
-    _timeout: Option<&HirExpr>,
+    timeout: Option<&HirExpr>,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    if timeout.is_some() {
+        return Err(unsupported(msg::await_timeout_unsupported()));
+    }
     let handle = cg.lower_expr(fut)?;
     let handle_i64 = handle.into_int_value();
 
