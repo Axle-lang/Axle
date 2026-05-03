@@ -46,6 +46,17 @@ pub(super) fn range_binary<'ctx, 'hir>(
     let hi_v = super::numeric::coerce_numeric(cg, hi_v, elem_ty)?;
     let inc_v = cg.const_bool(inclusive);
 
+    // Const-fold path: when both bounds are LLVM constants (which is
+    // the case for `0..10`, `K..M` with `let K : i32 = …` already
+    // promoted to SSA, etc.), build the result as a `const_named_struct`
+    // directly. Skips the alloca + 3 stores + load round-trip — at -O0
+    // that's IR we don't have to emit, at -O1 mem2reg would dissolve
+    // it anyway. Falls through to the runtime path when either bound
+    // depends on a runtime value (function arg, loop var, …).
+    if let Some(folded) = try_const_range(cg, lo_v, hi_v, inc_v) {
+        return Ok(folded);
+    }
+
     // Spill into an entry-block alloca, GEP each field, store, load
     // the whole struct as the result value. Same shape as
     // `aggregates::tuple_init`.
@@ -74,6 +85,38 @@ pub(super) fn range_binary<'ctx, 'hir>(
             labels::LL_RANGE_LOAD,
         )
         .map_err(|_| internal_err("Range struct load failed"))
+}
+
+/// Returns a folded `Range<T>` const struct value when all three
+/// fields are LLVM constants. The struct type built here mirrors
+/// the runtime path bit-for-bit, so consumers (loop lowering,
+/// function args carrying a `Range<T>`) see the same shape either
+/// way. Returns `None` when any field is a non-const SSA value;
+/// the caller then runs the alloca/store/load fallback.
+fn try_const_range<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    lo: BasicValueEnum<'ctx>,
+    hi: BasicValueEnum<'ctx>,
+    inc: inkwell::values::IntValue<'ctx>,
+) -> Option<BasicValueEnum<'ctx>> {
+    let lo_const = is_basic_const(lo)?;
+    let hi_const = is_basic_const(hi)?;
+    if !inc.is_const() {
+        return None;
+    }
+    let struct_ty =
+        cg.context
+            .struct_type(&[lo.get_type(), hi.get_type(), inc.get_type().into()], false);
+    let s = struct_ty.const_named_struct(&[lo_const, hi_const, inc.into()]);
+    Some(s.into())
+}
+
+fn is_basic_const(v: BasicValueEnum<'_>) -> Option<BasicValueEnum<'_>> {
+    match v {
+        BasicValueEnum::IntValue(i) if i.is_const() => Some(v),
+        BasicValueEnum::FloatValue(f) if f.is_const() => Some(v),
+        _ => None,
+    }
 }
 
 /// `async { block }` — async blocks not yet lowered. The thread-based

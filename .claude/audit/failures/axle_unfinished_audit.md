@@ -123,20 +123,20 @@ Primitives TCP / HTTP existent en handle `i32` opaque. À wrapper dans des class
 | # | Symptôme | Fichier |
 |---|---|---|
 | L01 | `is_covered` (E0005) basé sur le nom seul, pas l'inheritance | `exception_check.rs` |
-| L02 | `type_name` ne peel pas `Nullable` pour exception types | `exception_check.rs` |
+| ~~L02~~ | ~~`type_name` ne peel pas `Nullable` pour exception types~~ ✅ shipped | `exception_check.rs` |
 | L03 | `lambda::check` ignore les hits sur generic params | `expr/lambda.rs` |
 | L04 | `async_block` toujours typé `AsyncFuture<Unit>` | `expr/async_block.rs` |
 | L05 | `Pointer(T)` AST → toujours `HeapOwned<T>` HIR | `types/mod.rs` |
-| L06 | `try_resources` ne push pas `current_locals` | `stmt/exceptions.rs` |
-| L07 | `super_call` aucune vérif d'être dans méthode/ctor classe enfant | `stmt/misc.rs` |
+| ~~L06~~ | ~~`try_resources` ne push pas `current_locals`~~ ✅ shipped | `stmt/exceptions.rs` |
+| ~~L07~~ | ~~`super_call` aucune vérif d'être dans méthode/ctor classe enfant~~ ✅ shipped | `stmt/misc.rs` |
 | L08 | `Downcast` rejeté codegen, mais sema émet `Reinterpret` | `casts.rs` |
-| L09 | `pending::range_binary` pas optimisé pour const | `pending.rs` |
+| ~~L09~~ | ~~`pending::range_binary` pas optimisé pour const~~ ✅ shipped | `stubs.rs` |
 | L10 | `stdlib_handle_classes` méthodes spawn rejetées | `concurrency/spawn.rs` |
 | L11 | `Lambda` / `Import` HirCallTarget → Unsupported | `calls.rs` |
 | L13 | `match_expr::Binding` alloca pas cleanup post-arm | `match_expr.rs` |
 | L15 | `assignability::pointer_wrapper_compatible` accepte `T ↔ HeapOwned<T>` | `assignability.rs` |
-| L16 | `free` (stmt/misc) — aucune vérif type pointer-like | `stmt/misc.rs` |
-| L17 | `inc_dec` accepte n'importe quel type (pas de check numérique) | `expr/assignment.rs` |
+| ~~L16~~ | ~~`free` (stmt/misc) — aucune vérif type pointer-like~~ ✅ shipped | `stmt/misc.rs` |
+| ~~L17~~ | ~~`inc_dec` accepte n'importe quel type (pas de check numérique)~~ ✅ shipped | `expr/assignment.rs` |
 
 ---
 
@@ -164,9 +164,9 @@ La logique flow-sensitive E05xx ne tourne pas en CI utilisateur. Décision à pr
 
 **Différé.** `TypeIndices<'hir>` borrows program data — un `OnceCell<TypeIndices<'static>>` créerait un cycle d'auto-référence non-trivial. Bénéfice marginal (2 calls/compile, pas hot-path). À reconsidérer si une 3e site de calcul apparaît.
 
-### 3.6 macOS triples potentiellement obsolètes
+### 3.6 ~~macOS triples potentiellement obsolètes~~ ✅ shipped (commit `a9a69f1`)
 
-`crates/axle_codegen/src/target.rs` — `x86_64-apple-macosx10.7.0` / `aarch64-apple-macosx11.0.0`. À vérifier sur LLVM 18+. **Cosmétique — différé** (pas de signal terrain, pas de blocage CI).
+Bumpé de `x86_64-apple-macosx10.7.0` / `aarch64-apple-macosx11.0.0` (Lion 2011 / Big Sur 2020) vers `x86_64-apple-darwin` / `aarch64-apple-darwin` — le linker pick le SDK default plutôt qu'un baseline incompatible avec libc++ LLVM 18.
 
 ---
 
