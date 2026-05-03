@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// E0001: match on i32 is not exhaustive — no wildcard / binding arm.
+// Sema's `is_match_exhaustive` flags integer matches that lack an
+// irrefutable arm; the codegen `unreachable` would otherwise trap
+// at runtime when a value falls through every arm.
+
+fn main() : i32 {
+    let n : i32 = 7;
+    return match n {
+        0 => 100,
+        1 => 200,
+    };
+}

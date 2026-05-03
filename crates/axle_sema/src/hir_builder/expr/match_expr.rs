@@ -243,6 +243,17 @@ pub fn check(ctx: &mut LowerCtx, value: &AstExpression, arms: &[MatchArm], span:
             ctx.err(SemanticError::match_arm_mismatch(&first, &this, arm.span));
         }
     }
+    // Exhaustiveness — every match must end on either an
+    // irrefutable arm (`_` / unguarded `Binding`) or, for `bool`,
+    // both literals covered. Without one of those the codegen
+    // `unreachable` block is reachable at runtime, which traps
+    // / yields undef. Skip when the scrutinee already carries an
+    // upstream `HirType::Error` so we don't pile diagnostics on
+    // top of an existing error.
+    if !matches!(scrutinee_ty, HirType::Error) && !is_match_exhaustive(&hir_arms, &scrutinee_ty) {
+        let pretty = ctx.pretty_type(&scrutinee_ty);
+        ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
+    }
     ctx.make_expr(
         span,
         ty,
@@ -251,6 +262,54 @@ pub fn check(ctx: &mut LowerCtx, value: &AstExpression, arms: &[MatchArm], span:
             arms: hir_arms,
         }),
     )
+}
+
+/// `true` when sema can prove the arm list covers every value of
+/// `scrutinee_ty`. Two cases pass:
+///
+/// 1. At least one arm is irrefutable — its pattern matches any
+///    value AND there's no guard suppressing it. Wildcard and a
+///    bare `Binding` qualify.
+/// 2. The scrutinee is `bool` and both literals (`true` / `false`)
+///    appear unguarded across the arm set. Or-pattern branches are
+///    flattened.
+///
+/// Anything else returns `false` and the caller emits a
+/// `match_not_exhaustive` diagnostic. We deliberately don't try to
+/// prove integer / class exhaustiveness — those would need
+/// range-coverage / closed-set analysis well beyond the MVP.
+fn is_match_exhaustive(arms: &[HirMatchArm], scrutinee_ty: &HirType) -> bool {
+    let irrefutable = |arm: &HirMatchArm| arm.guard.is_none() && arm.pattern.matches_any();
+    if arms.iter().any(irrefutable) {
+        return true;
+    }
+    if matches!(scrutinee_ty, HirType::Bool) {
+        let mut has_true = false;
+        let mut has_false = false;
+        for arm in arms {
+            if arm.guard.is_some() {
+                continue;
+            }
+            collect_bool_literals(&arm.pattern, &mut has_true, &mut has_false);
+        }
+        return has_true && has_false;
+    }
+    false
+}
+
+/// Walk a pattern looking for `BoolLiteral` leaves (including those
+/// inside an or-pattern). Used by [`is_match_exhaustive`].
+fn collect_bool_literals(pat: &HirPattern, has_true: &mut bool, has_false: &mut bool) {
+    match pat {
+        HirPattern::BoolLiteral(true) => *has_true = true,
+        HirPattern::BoolLiteral(false) => *has_false = true,
+        HirPattern::Or(branches) => {
+            for b in branches {
+                collect_bool_literals(b, has_true, has_false);
+            }
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 42
+// `bool` exhaustiveness — sema accepts a match without `_` when
+// both `true` and `false` literals appear unguarded across the
+// arm set. Confirms `is_match_exhaustive`'s special-case for
+// `HirType::Bool` works end-to-end.
+
+fn main() : i32 {
+    let flag : boolean = true;
+    return match flag {
+        true => 42,
+        false => 0,
+    };
+}

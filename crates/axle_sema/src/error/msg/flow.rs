@@ -106,6 +106,16 @@ impl SemanticError {
     );
 
     def_error!(
+        match_not_exhaustive(scrutinee_ty: &str) = E0001,
+        "match on `{scrutinee_ty}` is not exhaustive — at least one \
+         value can fall through every arm",
+        hint = "Add a wildcard arm `_ => …` or, for `bool`, list both \
+                `true` and `false`. Sema can only prove exhaustiveness \
+                for `bool`; other types always require an irrefutable \
+                arm."
+    );
+
+    def_error!(
         for_of_non_range_iterable(found: &str) = E0001,
         "`for … of <expr>` requires a `Range<T>` iterable, got `{found}`",
         hint = "Iterator-protocol lowering over arbitrary iterables \
