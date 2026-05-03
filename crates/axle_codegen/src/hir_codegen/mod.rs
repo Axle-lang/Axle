@@ -48,7 +48,6 @@ pub mod refcount;
 pub mod runtime_call;
 mod slot;
 mod spill;
-pub mod srem_abs_peephole;
 pub mod stmt;
 pub mod strings;
 pub mod stubs;

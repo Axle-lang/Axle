@@ -31,7 +31,7 @@
 //!     either changes the semantics (an `else` branch could write a
 //!     different value to `v`).
 
-use super::ProgramCodegen;
+use super::super::ProgramCodegen;
 use crate::error::{internal_err, CodegenError};
 use crate::labels;
 use axle_hir::{
@@ -43,7 +43,7 @@ use inkwell::values::{BasicValueEnum, IntValue};
 /// Try to lower a `[stmt_decl_or_assign, stmt_if_abs]` pair as a
 /// single `@llvm.abs.iN` call. Returns the number of statements
 /// consumed (0 = miss, 2 = match + lowered).
-pub(super) fn try_lower_pair<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn try_lower_pair<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     rest: &[HirStmt],
 ) -> Result<usize, CodegenError> {
@@ -268,8 +268,8 @@ fn compute_abs_of_mod<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lhs = cg.lower_expr(dividend)?;
     let rhs = cg.lower_expr(divisor)?;
-    let lhs = super::numeric::coerce_numeric(cg, lhs, result_ty)?;
-    let rhs = super::numeric::coerce_numeric(cg, rhs, result_ty)?;
+    let lhs = super::super::numeric::coerce_numeric(cg, lhs, result_ty)?;
+    let rhs = super::super::numeric::coerce_numeric(cg, rhs, result_ty)?;
     let srem = cg.mcg.builder.build_int_signed_rem(
         lhs.into_int_value(),
         rhs.into_int_value(),
@@ -332,11 +332,11 @@ fn bind_decl<'ctx, 'hir>(
         .get(&local.0)
         .copied()
         .unwrap_or(axle_hir::SlotClass::Alloca);
-    let value = super::numeric::coerce_numeric(cg, value, ty)?;
+    let value = super::super::numeric::coerce_numeric(cg, value, ty)?;
     if matches!(slot_class, axle_hir::SlotClass::Direct) {
         cg.state
             .locals
-            .insert(local.0, super::slot::LocalSlot::Direct(value));
+            .insert(local.0, super::super::slot::LocalSlot::Direct(value));
         return Ok(());
     }
     let llvm_ty = cg.mcg.type_mapper.map(ty)?;
@@ -344,7 +344,7 @@ fn bind_decl<'ctx, 'hir>(
     cg.mcg.builder.build_store(alloca, value)?;
     cg.state
         .locals
-        .insert(local.0, super::slot::LocalSlot::Alloca(alloca));
+        .insert(local.0, super::super::slot::LocalSlot::Alloca(alloca));
     cg.record_local_load(local.0, value);
     Ok(())
 }
@@ -364,14 +364,14 @@ fn store_assign<'ctx, 'hir>(
         .locals
         .get(&local.0)
         .ok_or_else(|| internal_err("srem-abs peephole: assign target local not bound"))?;
-    let value = super::numeric::coerce_numeric(cg, value, ty)?;
+    let value = super::super::numeric::coerce_numeric(cg, value, ty)?;
     match slot {
-        super::slot::LocalSlot::Alloca(ptr) => {
+        super::super::slot::LocalSlot::Alloca(ptr) => {
             cg.mcg.builder.build_store(ptr, value)?;
             cg.record_local_load(local.0, value);
             Ok(())
         }
-        super::slot::LocalSlot::Direct(_) => Err(internal_err(
+        super::super::slot::LocalSlot::Direct(_) => Err(internal_err(
             "srem-abs peephole: cannot assign through a Direct local — sema invariant violated",
         )),
     }

@@ -6,7 +6,7 @@
 
 use super::exit::ExitReason;
 use super::expr;
-use super::srem_abs_peephole;
+use super::ops::srem_abs_peephole;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;

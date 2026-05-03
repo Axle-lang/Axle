@@ -6,31 +6,28 @@
 //! submodules (literals, arith, assignment, …) under [`expr`] /
 //! [`stmt`]; orchestration lives here and in [`passes`].
 
+pub mod analysis;
 pub mod bounds;
-pub mod const_fold;
 pub mod ctx;
 pub mod declaration_visitor;
-pub mod escape;
 pub mod exception_check;
 pub mod expr;
 pub mod flow;
 pub mod function;
 pub mod function_builder;
-pub mod inline_trivial;
 pub mod int_eval;
-pub mod may_throw;
 pub mod ownership;
 mod passes;
-pub(crate) mod util;
 pub mod range_check;
 pub mod return_type;
 pub mod scope;
-pub mod slot_class;
 pub mod stdlib_class;
 pub mod stmt;
 pub mod tables;
+pub mod transforms;
 pub mod type_def;
 pub mod types;
+pub(crate) mod util;
 
 pub use ctx::LowerCtx;
 pub use scope::{ScopeEnv, Symbol, SymbolKind};
@@ -206,11 +203,11 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // tighter trees to reason about. Folding never invents
         // ownership edges (literal arithmetic only), so it's safe
         // before sécurité.
-        const_fold::fold_program(&mut ctx.program);
+        transforms::const_fold::fold_program(&mut ctx.program);
         // HIR-based escape analysis: rewrite non-escaping
         // HeapAlloc → StackAlloc so storage decisions live with the
         // HIR, not a separate AST walker.
-        escape::promote_stack_allocations(&mut ctx.program);
+        transforms::escape::promote_stack_allocations(&mut ctx.program);
         // Ownership diagnostics (E0280 / E0281).
         ownership::check(&ctx.program, &mut errors, ctx.check_flow_ownership);
         // Checked-exception propagation (E0005).
@@ -237,20 +234,20 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // `AnalyzeOptions::with_inline_trivial(false)` so `Call`
         // shapes survive for signature-help queries.
         if ctx.inline_trivial {
-            inline_trivial::run(&mut ctx.program);
+            transforms::inline_trivial::run(&mut ctx.program);
         }
         // Storage-class annotation runs LAST: it scans every body
         // for param mutation / `&param`, so it must observe the
         // final HIR shape (post-inline). Codegen's `bind_parameters`
         // reads the annotation directly instead of re-walking.
-        slot_class::run(&mut ctx.program);
+        transforms::slot_class::run(&mut ctx.program);
         // `may_throw` fixpoint: which user functions can propagate
         // an exception. Drives codegen's polling-skip optimisation
         // — calls to non-throwing callees skip the post-call
         // `axle_has_exception` check entirely. Runs after
         // inline_trivial / slot_class so the function bodies
         // observed are final.
-        may_throw::compute(&mut ctx.program);
+        analysis::may_throw::compute(&mut ctx.program);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();

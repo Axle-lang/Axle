@@ -13,7 +13,7 @@
 //! is a no-op on the optimiser's behalf — it just keeps the
 //! `--emit=hir` output readable.
 
-use super::int_eval;
+use super::super::int_eval;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType};
 use std::collections::HashMap;

@@ -107,7 +107,7 @@ struct MutationVisitor {
     locals_mutated: HashSet<u32>,
 }
 
-use super::util::root_binding::{root_binding_of_expr, root_binding_of_lvalue, RootBinding};
+use super::super::util::root_binding::{root_binding_of_expr, root_binding_of_lvalue, RootBinding};
 
 impl MutationVisitor {
     fn record_lvalue_mutation(&mut self, lv: &HirLValue) {

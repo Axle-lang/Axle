@@ -5,6 +5,8 @@
 //! Range produces a runtime value and is punted until the stdlib
 //! wrappers land.
 
+pub mod srem_abs_peephole;
+
 use super::numeric::{coerce_numeric, is_float, promote_pair};
 use super::ProgramCodegen;
 use crate::error::CodegenError;
