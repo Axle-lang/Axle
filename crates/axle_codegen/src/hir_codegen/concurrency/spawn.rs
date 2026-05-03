@@ -12,7 +12,7 @@ use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
-use inkwell::types::{BasicType, StructType};
+use inkwell::types::StructType;
 use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
 use inkwell::AddressSpace;
 
@@ -210,16 +210,15 @@ fn pack_args<'ctx, 'hir>(
         .size_of()
         .ok_or_else(|| internal_err("spawn args struct has no computable size"))?;
 
-    // Best-effort compile-time size for symmetric free on the thunk
-    // side. If the sum overflows i64, fall back to the raw LLVM size
-    // value — `axle_raw_free` accepts any non-negative `size`.
-    let size_guess: u64 = arg_llvm_tys
-        .iter()
-        .filter_map(|t| {
-            t.size_of()
-                .map(|c| c.get_zero_extended_constant().unwrap_or(0))
-        })
-        .sum();
+    // Compile-time size of the *whole* struct, padding included,
+    // so the thunk-side `axle_raw_free` releases the same number
+    // of bytes that `axle_raw_alloc` reserved. A naïve
+    // `arg_tys.iter().map(size_of).sum()` ignores inter-field
+    // padding — e.g. `(i8, i64)` would advertise 9 bytes for a
+    // 16-byte allocation, causing the freelist to corrupt.
+    // Fall back to `1` when LLVM cannot fold the size constant
+    // (variable-length types we don't expect for spawn args today).
+    let size_guess: u64 = size_const.get_zero_extended_constant().unwrap_or(0);
 
     let i64_ty = cg.context.i64_type();
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
