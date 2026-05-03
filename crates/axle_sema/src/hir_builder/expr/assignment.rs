@@ -62,6 +62,13 @@ pub fn compound(
         // Same target-type rule as plain `assign` — `x += y`
         // reports `x`'s type, not `y`'s.
         let ty = lvalue_type(ctx, &lv);
+        // Mirror `assign`'s assignability gate: `s += 42` where
+        // `s : String` was previously accepted silently.
+        if !ctx.is_assignable_in(&rhs.ty, &ty, AssignContext::VariableInit) {
+            let rhs_p = ctx.pretty_type(&rhs.ty);
+            let lv_p = ctx.pretty_type(&ty);
+            ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
+        }
         return ctx.make_expr(
             span,
             ty,
@@ -79,6 +86,11 @@ pub fn compound(
         // version of the target; re-convert by hand.
         let target_expr = convert_expression(ctx, target);
         let ty = lvalue_type(ctx, &lv);
+        if !ctx.is_assignable_in(&rhs.ty, &ty, AssignContext::VariableInit) {
+            let rhs_p = ctx.pretty_type(&rhs.ty);
+            let lv_p = ctx.pretty_type(&ty);
+            ctx.err(SemanticError::assignment_type_mismatch(&rhs_p, &lv_p, span));
+        }
         let bit_binop = ctx.make_expr(
             span,
             ty.clone(),
