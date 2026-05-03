@@ -56,24 +56,19 @@ pub fn try_resources(
     body: &AstBlock,
     span: Span,
 ) -> HirStmt {
-    ctx.scope.push();
-    // Push a fresh `bounds_scope` frame too, mirroring `block` /
-    // `if_stmt` / loops. Without this, any range bound inferred inside
-    // the resource body (e.g. via `bounds::propagate_from_condition`)
-    // would leak out into the enclosing scope.
-    ctx.bounds_scope.push();
-    let hir_resources: Vec<HirResourceDecl> =
-        resources.iter().map(|r| lower_resource(ctx, r)).collect();
-    // Lower the body without an extra scope push: the resource
-    // bindings must remain visible inside it.
-    let stmts = body
-        .statements
-        .iter()
-        .map(|s| super::convert_statement(ctx, s))
-        .collect();
-    let body_hir = axle_hir::HirBlock::new(stmts, body.span);
-    ctx.bounds_scope.pop();
-    ctx.scope.pop();
+    let (hir_resources, body_hir) = ctx.with_scope(|ctx| {
+        let hir_resources: Vec<HirResourceDecl> =
+            resources.iter().map(|r| lower_resource(ctx, r)).collect();
+        // Lower the body without an extra scope push: the resource
+        // bindings must remain visible inside it.
+        let stmts = body
+            .statements
+            .iter()
+            .map(|s| super::convert_statement(ctx, s))
+            .collect();
+        let body_hir = axle_hir::HirBlock::new(stmts, body.span);
+        (hir_resources, body_hir)
+    });
     HirStmt::new(
         HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt {
             resources: hir_resources,
@@ -86,17 +81,17 @@ pub fn try_resources(
 fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
     let exc_ty = resolve_type(ctx, &c.exception_type, c.span);
     let local = ctx.alloc_local_id();
-    ctx.scope.push();
-    ctx.scope.declare(
-        c.variable_name.clone(),
-        Symbol {
-            kind: SymbolKind::Local(local),
-            ty: exc_ty.clone(),
-            mutability: axle_ast::Mutability::Mutable,
-        },
-    );
-    let body = block::convert(ctx, &c.body);
-    ctx.scope.pop();
+    let body = ctx.with_scope(|ctx| {
+        ctx.scope.declare(
+            c.variable_name.clone(),
+            Symbol {
+                kind: SymbolKind::Local(local),
+                ty: exc_ty.clone(),
+                mutability: axle_ast::Mutability::Mutable,
+            },
+        );
+        block::convert(ctx, &c.body)
+    });
     HirCatchClause {
         exception_type: exc_ty,
         variable: local,

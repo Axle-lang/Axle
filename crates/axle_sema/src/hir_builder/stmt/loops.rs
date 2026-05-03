@@ -82,22 +82,21 @@ pub fn for_loop(
 ) -> HirStmt {
     // The C-style `for` body shares scope with its init: open one
     // frame, lower init + body inside it, then close.
-    ctx.scope.push();
-    ctx.bounds_scope.push();
-    let init_hir = init.map(|s| Box::new(convert_statement(ctx, s)));
-    let cond_hir = condition.map(|c| expr::convert_expression(ctx, c));
-    // Same as `while_stmt`: propagate the guard so the body's index
-    // accesses can prove against the tightened range. The init and
-    // update don't get the propagation (they run outside the
-    // guarded region by the time the body sees the bound), only the
-    // body does.
-    if let Some(c) = &cond_hir {
-        super::super::bounds::propagate::propagate_from_condition(c, &mut ctx.bounds_scope);
-    }
-    let update_hir = update.map(|u| expr::convert_expression(ctx, u));
-    let body_hir = lower_body_same_scope(ctx, body);
-    ctx.bounds_scope.pop();
-    ctx.scope.pop();
+    let (init_hir, cond_hir, update_hir, body_hir) = ctx.with_scope(|ctx| {
+        let init_hir = init.map(|s| Box::new(convert_statement(ctx, s)));
+        let cond_hir = condition.map(|c| expr::convert_expression(ctx, c));
+        // Same as `while_stmt`: propagate the guard so the body's index
+        // accesses can prove against the tightened range. The init and
+        // update don't get the propagation (they run outside the
+        // guarded region by the time the body sees the bound), only the
+        // body does.
+        if let Some(c) = &cond_hir {
+            super::super::bounds::propagate::propagate_from_condition(c, &mut ctx.bounds_scope);
+        }
+        let update_hir = update.map(|u| expr::convert_expression(ctx, u));
+        let body_hir = lower_body_same_scope(ctx, body);
+        (init_hir, cond_hir, update_hir, body_hir)
+    });
     HirStmt::new(
         HirStmtKind::ForLoop(HirForLoopStmt {
             init: init_hir,
@@ -200,13 +199,12 @@ fn for_iterator(
 ) -> HirStmt {
     let iter_hir = expr::convert_expression(ctx, iterable);
     let elem_ty = element_type_of(&iter_hir.ty);
-    ctx.scope.push();
-    ctx.bounds_scope.push();
-    let hir_pat = bind_pattern(ctx, pattern, &elem_ty);
-    extra_bind(ctx, &hir_pat, &iter_hir);
-    let body_hir = lower_body_same_scope(ctx, body);
-    ctx.bounds_scope.pop();
-    ctx.scope.pop();
+    let (hir_pat, body_hir) = ctx.with_scope(|ctx| {
+        let hir_pat = bind_pattern(ctx, pattern, &elem_ty);
+        extra_bind(ctx, &hir_pat, &iter_hir);
+        let body_hir = lower_body_same_scope(ctx, body);
+        (hir_pat, body_hir)
+    });
     HirStmt::new(mk_kind(hir_pat, iter_hir, body_hir), span)
 }
 

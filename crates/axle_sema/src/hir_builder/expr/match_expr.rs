@@ -145,10 +145,11 @@ pub fn check(ctx: &mut LowerCtx, value: &AstExpression, arms: &[MatchArm], span:
         .map(|arm| {
             // Each arm owns its scope so a `Binding` pattern from one
             // arm doesn't leak into the next.
-            ctx.scope.push();
-            let pattern = convert_pattern(ctx, &arm.pattern, &scrutinee_ty, arm.span);
-            let body = convert_expression(ctx, &arm.body);
-            ctx.scope.pop();
+            let (pattern, body) = ctx.with_scope(|ctx| {
+                let pattern = convert_pattern(ctx, &arm.pattern, &scrutinee_ty, arm.span);
+                let body = convert_expression(ctx, &arm.body);
+                (pattern, body)
+            });
             HirMatchArm {
                 pattern,
                 guard: None,

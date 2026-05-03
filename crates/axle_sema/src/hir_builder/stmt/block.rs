@@ -17,8 +17,6 @@ use axle_ast::statement::{Block as AstBlock, Statement as AstStatement, Statemen
 use axle_hir::{HirBlock, HirStmt};
 
 pub fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
-    ctx.scope.push();
-
     // Split the AST statements into "leading stmts" + optional
     // "trailing expression" if the last statement is an unpunctuated
     // expression. Today the AST doesn't carry a "had semicolon" flag,
@@ -28,10 +26,11 @@ pub fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
     // last one is just relocated to `result`).
     let (stmts_in, tail_in) = split_trailing_expr(block);
 
-    let stmts = lower_stmts_with_dead_code_check(ctx, stmts_in);
-    let result = tail_in.map(|e| convert_expression(ctx, e));
-
-    ctx.scope.pop();
+    let (stmts, result) = ctx.with_scope(|ctx| {
+        let stmts = lower_stmts_with_dead_code_check(ctx, stmts_in);
+        let result = tail_in.map(|e| convert_expression(ctx, e));
+        (stmts, result)
+    });
 
     match result {
         Some(r) => HirBlock::with_result(stmts, r, block.span),
