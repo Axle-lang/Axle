@@ -3,16 +3,16 @@
 //! route through the normal diagnostic channel so a tooling change
 //! that skips a pass shows up as a real error instead of a process
 //! abort.
+//!
+//! `wrong_argument_count` (E0006, user-facing) used to live here too;
+//! audit `AUDIT_MAINTENANCE_AXLE_v2.md` §3.6 / §6.3 moved it to
+//! `error/msg/access.rs` next to the other call-site diagnostics.
+//! `internal.rs` is now strictly compiler-bug territory.
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;
 
 impl SemanticError {
-    def_error!(
-        wrong_argument_count(expected: usize, found: usize) = E0006,
-        "Wrong number of arguments: expected {expected}, found {found}"
-    );
-
     def_error!(
         pre_pass_missing(what: &str) = E0001,
         "internal: pre-registration pass did not register {what}; \

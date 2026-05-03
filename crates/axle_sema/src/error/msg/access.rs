@@ -61,4 +61,13 @@ impl SemanticError {
         is_op_non_user_type(found: &str) = E0001,
         "`is` / `!is` can only test against a class or struct type, got {found}"
     );
+
+    // E0006 — user-facing call-site arity mismatch. Audit
+    // `AUDIT_MAINTENANCE_AXLE_v2.md` §3.6 moved this here from
+    // `internal.rs`, which had been hosting it alongside compiler-bug
+    // diagnostics.
+    def_error!(
+        wrong_argument_count(expected: usize, found: usize) = E0006,
+        "Wrong number of arguments: expected {expected}, found {found}"
+    );
 }
