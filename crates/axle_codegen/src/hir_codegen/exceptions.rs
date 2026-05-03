@@ -247,8 +247,12 @@ pub(super) fn emit_post_call_unwind_check<'ctx, 'hir>(
     .ok_or_else(|| internal_err("axle_has_exception returned no value"))?
     .into_int_value();
 
-    let unwind_bb = cg.context.append_basic_block(function, "post_call.unwind");
-    let normal_bb = cg.context.append_basic_block(function, "post_call.cont");
+    let unwind_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_POST_CALL_UNWIND);
+    let normal_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_POST_CALL_CONT);
     cg.mcg
         .builder
         .build_conditional_branch(has_exc, unwind_bb, normal_bb)?;

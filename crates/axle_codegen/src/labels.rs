@@ -119,6 +119,10 @@ pub const LL_ADDROF_TMP: &str = "addrof.tmp";
 pub const LL_FREE_CALL: &str = "free.call";
 pub const LL_THROW_CALL: &str = "throw.call";
 
+// ── post-call unwind probe (after a may-throw call returns) ─────────────────
+pub const LL_POST_CALL_UNWIND: &str = "post_call.unwind";
+pub const LL_POST_CALL_CONT: &str = "post_call.cont";
+
 // ── try / catch (audit W5.1 — compile-time class match MVP) ─────────────────
 pub const LL_TRY_VALUE: &str = "try.value";
 pub const LL_TRY_CLASS: &str = "try.class";
