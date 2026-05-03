@@ -145,7 +145,9 @@ Sur les boucles denses (sieve, matmul, hash, game of life) : **+20 à +40%** san
 
 ---
 
-## 3. Niveau 1 — `@noalias`
+## 3. Niveau 1 — `@noalias` — **DONE**
+
+> Implémenté : `HirParameter.noalias: bool` (`axle_hir/src/program.rs:42`), propagation depuis l'AST dans `function.rs:82`, attribut LLVM `noalias` posé par `param_attrs::apply_noalias_if_pointer` (`axle_codegen/src/hir_codegen/param_attrs.rs:42-53`). L'attribut est silencieusement ignoré sur les params non-pointer pour rester sound.
 
 ### Le problème d'aliasing
 
@@ -550,13 +552,12 @@ impl SimdCapabilities {
 - [x] `compiler.rs` — CPU native dans `run_ir_passes` quand `opt_level.enables_passes()` (compiler.rs:173-174)
 - [ ] **Valider** : compiler un dot product scalaire avec `-O2 --emit=llvm` et vérifier la présence de `vmulps` dans l'IR (à faire au prochain bench)
 
-### Phase 1 — `@noalias` (~2h)
+### Phase 1 — `@noalias` — **DONE**
 
-- [ ] `axle_ast/src/declaration/annotation.rs` — reconnaître `@noalias`
-- [ ] `axle_hir/src/lib.rs` — `HirParameter.noalias: bool`
-- [ ] `axle_sema/src/hir_builder/function.rs` — propager `noalias` depuis l'AST
-- [ ] `axle_codegen/src/hir_codegen/functions.rs` — émettre attribut LLVM `noalias`
-- [ ] **Test** : `fn copy(a: f32[] @noalias, b: f32[] @noalias, n: i32)` → `vmovups` dans l'IR
+- [x] `axle_ast` — `@noalias` reconnu sur les paramètres
+- [x] `axle_hir/src/program.rs:42` — `HirParameter.noalias: bool`
+- [x] `axle_sema/src/hir_builder/function.rs:82` — propagation depuis l'AST
+- [x] `axle_codegen/src/hir_codegen/param_attrs.rs:32-53` — émission de l'attribut LLVM `noalias`
 
 ### Phase 2 — `@vectorize` (~1 jour)
 

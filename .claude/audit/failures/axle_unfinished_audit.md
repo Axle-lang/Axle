@@ -1,6 +1,6 @@
 # Axle — Features non finies (résiduel)
 
-> Audit profond originel élagué. Items DONE retirés : `synchronized` cleanup sur return/throw (cleanup_stack `MutexUnlock` landed dans `synchronized.rs:29-31`), `switch` codegen (`stmt.rs::lower_switch` + `build_switch`), CPU native dans `run_ir_passes`. Le reste ci-dessous est à faire.
+> Audit profond originel élagué. Items DONE retirés : `synchronized` cleanup sur return/throw (cleanup_stack `MutexUnlock` landed dans `synchronized.rs:29-31`), `switch` codegen (`stmt.rs::lower_switch` + `build_switch`), CPU native dans `run_ir_passes`, constant folding sema (`hir_builder/const_fold.rs` + arith literal overflow check), `alwaysinline` automatique sur fonctions triviales (`hir_codegen/inline_hint.rs`). Le reste ci-dessous est à faire.
 
 ---
 
@@ -93,9 +93,9 @@ Couvert par roadmap **Priority 1 — Real TryCatch with LLVM landing pads**. Voi
 
 **Fichier** : `axle_hir/src/ty.rs::HirType::Nullable(Box<HirType>)`
 
-Existe en HIR, mais codegen ne le traite pas. `is_pointer_like` (`casts.rs`) ne le liste pas. Sema crée `Nullable` pour `null` (`literals.rs:86-91`) mais aucun walker ne le propage.
+Existe en HIR. `axle_codegen/src/hir_codegen/types.rs:88` mappe `Nullable(_)` vers le type interne (transparent), mais les opérateurs `?.` / `??` ne sont pas implémentés et le sema ne fait pas de smart-narrowing.
 
-**Cible** : codegen Nullable + opérateurs `?.` / `??` + smart-narrowing dans le sema (`if (x != null) { x.field }` → x non-null dans le bloc).
+**Cible** : opérateurs `?.` / `??` + smart-narrowing dans le sema (`if (x != null) { x.field }` → x non-null dans le bloc).
 
 ---
 
@@ -126,14 +126,6 @@ Parsé, pas lowered. Cible : extension de méthodes sur classes existantes ou ty
 ---
 
 ## 12. Optimisations HIR manquantes
-
-### Constant folding au sema
-
-`2 + 3` génère un `add` LLVM à O0. `eval_const_expr` dans le sema pour expressions purement littérales éliminerait du bruit IR.
-
-### `alwaysinline` sur fonctions triviales
-
-Sema connaît la taille des fonctions. Ajouter automatiquement l'attribut LLVM `alwaysinline` sur les fonctions à 1 statement (`function_is_trivial`).
 
 ### Dead store elimination au HIR
 
