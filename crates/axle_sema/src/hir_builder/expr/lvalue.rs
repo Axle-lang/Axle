@@ -14,7 +14,7 @@ use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::HirLValue;
+use axle_hir::{HirExpr, HirExprKind, HirLValue};
 
 pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
     match &expr.kind {
@@ -48,6 +48,17 @@ pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
         },
         ExpressionKind::FieldAccess { object, field } => {
             let receiver = convert_expression(ctx, object);
+            // Reject `<temporary>.field = …` where the receiver is a
+            // by-value expression with no backing storage (struct
+            // literal, call result, …). Codegen would spill the
+            // value into a fresh alloca and the write would be
+            // discarded at end of function — silent data loss.
+            // Pointer wrappers and rooted lvalues (Local / Param /
+            // This / Field / Index / Deref / Global) keep working.
+            if !receiver.ty.is_pointer_like() && !has_addressable_root(&receiver) {
+                ctx.err(SemanticError::cannot_mutate_temporary_field(expr.span));
+                return HirLValue::Error;
+            }
             let origin = super::access::receiver_type_id(&receiver.ty);
             // F-29: destructure `origin` first so the success arm holds
             // the id directly — no `unwrap` whose invariant is "origin
@@ -103,6 +114,25 @@ pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
             ctx.err(SemanticError::invalid_assignment_target(expr.span));
             HirLValue::Error
         }
+    }
+}
+
+/// `true` when `expr` ultimately refers to an addressable storage
+/// slot (a Local / Param / This / Global / Deref result, or a
+/// projection through Field / Index of one of those). False for
+/// by-value temporaries (literals, calls, arithmetic, casts, …)
+/// whose codegen path would spill into a throwaway alloca.
+fn has_addressable_root(expr: &HirExpr) -> bool {
+    match &expr.kind {
+        HirExprKind::Local(_)
+        | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
+        | HirExprKind::This
+        | HirExprKind::Deref(_)
+        | HirExprKind::ScopedPath { .. } => true,
+        HirExprKind::Field(f) | HirExprKind::SafeField(f) => has_addressable_root(&f.receiver),
+        HirExprKind::Index(i) => has_addressable_root(&i.receiver),
+        _ => false,
     }
 }
 

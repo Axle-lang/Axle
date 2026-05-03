@@ -49,4 +49,17 @@ impl SemanticError {
     pub fn invalid_assignment_target(span: Span) -> Self {
         Self::new(ErrorCode::E0001, "invalid assignment target", span)
     }
+
+    /// Field write whose receiver is a by-value temporary
+    /// (struct literal, call result, …) — codegen would spill the
+    /// value into a fresh alloca and discard the write at end of
+    /// function. Rejected so the user routes through a borrow.
+    pub fn cannot_mutate_temporary_field(span: Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            "cannot mutate a field of a temporary value",
+            span,
+            "Bind the value to a local first, or take a borrow (`&` / heap allocation) before writing.",
+        )
+    }
 }
