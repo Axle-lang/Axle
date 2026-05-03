@@ -16,7 +16,7 @@ use crate::error::SemanticError;
 use axle_ast::statement::{Block as AstBlock, CatchClause, ResourceDecl};
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirCatchClause, HirResourceDecl, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirCatchClause, HirLocal, HirResourceDecl, HirStmt, HirStmtKind, HirType};
 
 pub fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
     let v = expr::convert_expression(ctx, value);
@@ -81,6 +81,19 @@ pub fn try_resources(
 fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
     let exc_ty = resolve_type(ctx, &c.exception_type, c.span);
     let local = ctx.alloc_local_id();
+    // Push onto `current_locals` so the function's HirFunction.locals
+    // list carries the catch binding — codegen reads that list to
+    // emit the alloca slot the catch handler stores the unwound
+    // exception pointer into. Without this, the bound name would
+    // resolve in scope but would have no backing storage at codegen
+    // time. Catalogued as L06 in `.claude/docs/limitations.md`.
+    ctx.current_locals.push(HirLocal {
+        id: local,
+        name: c.variable_name.clone(),
+        ty: exc_ty.clone(),
+        span: c.span,
+        slot_class: axle_hir::SlotClass::default(),
+    });
     let body = ctx.with_scope(|ctx| {
         ctx.scope.declare(
             c.variable_name.clone(),
@@ -113,6 +126,17 @@ fn lower_resource(ctx: &mut LowerCtx, r: &ResourceDecl) -> HirResourceDecl {
             mutability: axle_ast::Mutability::Mutable,
         },
     );
+    // Mirror `var_decl`: push onto `current_locals` so codegen sees
+    // the resource binding when assembling the function. Same L06
+    // rationale as `lower_catch` — without this, the name resolves
+    // in scope but lacks an alloca slot.
+    ctx.current_locals.push(HirLocal {
+        id: local,
+        name: r.name.clone(),
+        ty: ty.clone(),
+        span: r.span,
+        slot_class: axle_hir::SlotClass::default(),
+    });
     HirResourceDecl {
         local,
         name: r.name.clone(),
