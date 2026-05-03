@@ -28,17 +28,15 @@ pub(super) fn lower_type_ref(ctx: &LowerCtx, r: &HirTypeRef) -> HirType {
         F64 => HirType::F64,
         Char => HirType::Char,
         String => HirType::String,
-        User(name) => match ctx.naming.ids.lookup_type(name) {
-            Some(id) if ctx.naming.sigs.class_type_ids.contains(&id) => {
-                HirType::HeapOwned(Box::new(HirType::User(id)))
-            }
-            Some(id) => HirType::User(id),
-            // Unresolved stdlib user type — a metadata-build problem,
-            // not user code. Surfaces as `HirType::Error` in the
-            // consumed signatures; user-facing `resolve_type` has its
-            // own `undefined_type` diagnostic.
-            None => HirType::Error,
-        },
+        // Unresolved stdlib user type → `HirType::Error`: a
+        // metadata-build problem, not user code. Surfaces in
+        // signatures and is absorbed by assignability /
+        // assert_well_formed. User-facing `resolve_type` has its
+        // own `undefined_type` diagnostic for source-level types.
+        User(name) => ctx
+            .naming
+            .resolve_user_type(name)
+            .unwrap_or(HirType::Error),
         HeapOwned(inner) => HirType::HeapOwned(Box::new(lower_type_ref(ctx, inner))),
         HeapShared(inner) => HirType::HeapShared(Box::new(lower_type_ref(ctx, inner))),
         ArenaRef(inner) => HirType::ArenaRef(

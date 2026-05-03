@@ -277,6 +277,34 @@ pub struct NamingCache {
     pub sigs: SignatureTable,
 }
 
+impl NamingCache {
+    /// Resolve a named user type to its `HirType`, auto-wrapping
+    /// classes (vs structs) in `HeapOwned` because Axle classes are
+    /// reference types. Returns `None` when the name is unregistered
+    /// — callers decide whether to emit `E0014` or fall back to
+    /// `HirType::Error`.
+    pub fn resolve_user_type(&self, name: &str) -> Option<HirType> {
+        resolve_user_type_in(&self.ids, &self.sigs, name)
+    }
+}
+
+/// Free-function version of [`NamingCache::resolve_user_type`] for
+/// call sites that hold the sub-tables borrowed separately
+/// (e.g. `types::ResolveCtx`).
+pub fn resolve_user_type_in(
+    ids: &IdTable,
+    sigs: &SignatureTable,
+    name: &str,
+) -> Option<HirType> {
+    ids.lookup_type(name).map(|id| {
+        if sigs.class_type_ids.contains(&id) {
+            HirType::HeapOwned(Box::new(HirType::User(id)))
+        } else {
+            HirType::User(id)
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

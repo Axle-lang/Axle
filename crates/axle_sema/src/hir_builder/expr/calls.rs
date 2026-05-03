@@ -229,12 +229,7 @@ pub fn method_call(
             return ctx.make_error(span, HirType::Unit);
         }
     };
-    let ty = ctx
-        .program
-        .functions
-        .get(fn_id.0 as usize)
-        .map(|f| f.return_type.clone())
-        .unwrap_or(HirType::Unit);
+    let ty = fn_return_type(ctx, fn_id);
     let mut hir_args = Vec::with_capacity(args.len() + 1);
     hir_args.push(receiver);
     for a in args {

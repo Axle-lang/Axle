@@ -207,11 +207,8 @@ impl<'a> ResolveCtx<'a> {
         if let Some(inner) = builtin_generic_wrapper(name, generic_args) {
             return self.resolve_builtin_generic(name, inner);
         }
-        match self.ids.lookup_type(name) {
-            Some(id) if self.sigs.class_type_ids.contains(&id) => {
-                HirType::HeapOwned(Box::new(HirType::User(id)))
-            }
-            Some(id) => HirType::User(id),
+        match super::tables::resolve_user_type_in(self.ids, self.sigs, name) {
+            Some(ty) => ty,
             None => self.resolve_unknown_named(name),
         }
     }
