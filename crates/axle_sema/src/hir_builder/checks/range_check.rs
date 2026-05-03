@@ -90,6 +90,7 @@ mod tests {
                         pattern: HirForPattern::Identifier(LocalId::new(0)),
                         iterable,
                         body: HirBlock::new(vec![], sp()),
+                        vectorize_hint: None,
                     }),
                     sp(),
                 )],

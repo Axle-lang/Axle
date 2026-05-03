@@ -87,14 +87,20 @@ pub(super) fn lower<'ctx, 'hir>(
             pattern,
             iterable,
             body,
+            vectorize_hint,
         }) => {
             // `for x of (lo..hi)` is the only currently-lowered shape.
             // Anything else fails loudly. Iterator-protocol lowering
             // is pending.
             match &iterable.ty {
-                axle_hir::HirType::Range(elem_ty) => {
-                    super::loops::for_of_range(cg, pattern, iterable, elem_ty, body)
-                }
+                axle_hir::HirType::Range(elem_ty) => super::loops::for_of_range(
+                    cg,
+                    pattern,
+                    iterable,
+                    elem_ty,
+                    body,
+                    *vectorize_hint,
+                ),
                 _ => Err(unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
             }
         }
@@ -102,10 +108,16 @@ pub(super) fn lower<'ctx, 'hir>(
             pattern,
             iterable,
             body,
+            vectorize_hint,
         }) => match &iterable.ty {
-            axle_hir::HirType::Range(elem_ty) => {
-                super::loops::for_of_range(cg, pattern, iterable, elem_ty, body)
-            }
+            axle_hir::HirType::Range(elem_ty) => super::loops::for_of_range(
+                cg,
+                pattern,
+                iterable,
+                elem_ty,
+                body,
+                *vectorize_hint,
+            ),
             _ => Err(unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
         },
 

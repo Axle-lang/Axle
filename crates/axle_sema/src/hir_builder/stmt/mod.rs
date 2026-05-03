@@ -54,35 +54,43 @@ pub fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirStmt {
             stmt.span,
         ),
 
-        StatementKind::While { condition, body } => {
-            loops::while_stmt(ctx, condition, body, stmt.span)
-        }
-        StatementKind::DoWhile { body, condition } => {
-            loops::do_while(ctx, body, condition, stmt.span)
-        }
+        StatementKind::While {
+            condition,
+            body,
+            vectorize_hint,
+        } => loops::while_stmt(ctx, condition, body, *vectorize_hint, stmt.span),
+        StatementKind::DoWhile {
+            body,
+            condition,
+            vectorize_hint,
+        } => loops::do_while(ctx, body, condition, *vectorize_hint, stmt.span),
         StatementKind::ForLoop {
             init,
             condition,
             update,
             body,
+            vectorize_hint,
         } => loops::for_loop(
             ctx,
             init.as_deref(),
             condition.as_ref(),
             update.as_ref(),
             body,
+            *vectorize_hint,
             stmt.span,
         ),
         StatementKind::ForOf {
             pattern,
             iterable,
             body,
-        } => loops::for_of(ctx, pattern, iterable, body, stmt.span),
+            vectorize_hint,
+        } => loops::for_of(ctx, pattern, iterable, body, *vectorize_hint, stmt.span),
         StatementKind::ForIn {
             pattern,
             iterable,
             body,
-        } => loops::for_in(ctx, pattern, iterable, body, stmt.span),
+            vectorize_hint,
+        } => loops::for_in(ctx, pattern, iterable, body, *vectorize_hint, stmt.span),
 
         StatementKind::Switch {
             value,

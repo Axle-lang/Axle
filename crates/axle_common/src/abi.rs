@@ -100,6 +100,27 @@ pub mod stdlib_symbol {
     }
 }
 
+/// LLVM `!llvm.loop` metadata property names + the kind id used to
+/// attach the metadata node to a loop's latch branch.
+///
+/// Kept here next to the rest of the ABI surface so the strings the
+/// codegen emits match the ones LLVM's loop transformation passes
+/// look for — a typo on either side would silently disable the
+/// hint. The `VectorizeHint` data type lives in
+/// [`crate::vectorize`] (the strings stay ABI-only).
+pub mod loop_hints {
+    /// LLVM kind id for loop metadata. Passed to
+    /// `Context::get_kind_id` so the resulting integer can be used
+    /// with `InstructionValue::set_metadata`.
+    pub const KIND_LLVM_LOOP: &str = "llvm.loop";
+
+    /// Loop vectorization toggle — paired with an `i1` operand:
+    /// `true` for `@vectorize`, `false` for `@vectorize(disable)`.
+    /// LLVM's `LoopVectorizePass` reads the same property name and
+    /// honours whichever boolean comes second.
+    pub const VECTORIZE_ENABLE: &str = "llvm.loop.vectorize.enable";
+}
+
 /// Standard stdlib module path strings — single source of truth for
 /// every `stdlib_symbol::mangle(module, ...)` call site.
 pub mod mod_path {

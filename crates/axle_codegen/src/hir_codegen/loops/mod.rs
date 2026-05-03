@@ -36,6 +36,7 @@ pub(super) struct HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
     init: Option<&'r HirStmt>,
     condition: Option<&'r HirExpr>,
     update: Option<&'r HirExpr>,
+    vectorize_hint: Option<axle_common::VectorizeHint>,
 }
 
 impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
@@ -46,6 +47,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             init: None,
             condition: None,
             update: None,
+            vectorize_hint: None,
         }
     }
 
@@ -64,6 +66,14 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         self
     }
 
+    pub(super) fn with_vectorize_hint(
+        mut self,
+        hint: Option<axle_common::VectorizeHint>,
+    ) -> Self {
+        self.vectorize_hint = hint;
+        self
+    }
+
     /// Emit the full loop — BBs, terminators, body, and the break /
     /// continue context — then leave the builder positioned on the
     /// exit block so subsequent statements drop in naturally.
@@ -74,6 +84,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             init,
             condition,
             update,
+            vectorize_hint,
         } = self;
 
         if let Some(i) = init {
@@ -142,8 +153,19 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         });
         lower_block(cg, body)?;
         cg.state.loop_stack.pop();
+        // The body's tail closes the back-edge — that branch (or the
+        // dedicated `update_bb` branch below) is the "loop latch"
+        // LLVM looks at for `!llvm.loop` metadata. Capture whichever
+        // branch ends up being the latch and stamp the metadata onto
+        // it once the loop has finished closing.
+        let mut latch_br: Option<inkwell::values::InstructionValue<'ctx>> = None;
         if !cg.current_block_is_terminated() {
-            cg.mcg.builder.build_unconditional_branch(continue_target)?;
+            let br = cg.mcg.builder.build_unconditional_branch(continue_target)?;
+            if update_bb.is_none() {
+                // No dedicated update block — the back-edge we just
+                // emitted IS the latch.
+                latch_br = Some(br);
+            }
         }
 
         // Update block (for-loop only).
@@ -152,7 +174,12 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
             if let Some(u) = update {
                 let _ = cg.lower_expr(u)?;
             }
-            cg.mcg.builder.build_unconditional_branch(header_bb)?;
+            let br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
+            latch_br = Some(br);
+        }
+
+        if let (Some(br), Some(hint)) = (latch_br, vectorize_hint) {
+            metadata::attach_loop_metadata(cg, br, hint)?;
         }
 
         cg.mcg.builder.position_at_end(exit_bb);
@@ -184,6 +211,7 @@ pub(super) fn while_stmt<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     HirLoopBuilder::new(cg, LoopShape::While)
         .with_condition(&w.condition)
+        .with_vectorize_hint(w.vectorize_hint)
         .build(&w.body)
 }
 
@@ -193,6 +221,7 @@ pub(super) fn do_while<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     HirLoopBuilder::new(cg, LoopShape::DoWhile)
         .with_condition(&dw.condition)
+        .with_vectorize_hint(dw.vectorize_hint)
         .build(&dw.body)
 }
 
@@ -200,7 +229,7 @@ pub(super) fn for_loop<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fl: &axle_hir::HirForLoopStmt,
 ) -> Result<(), CodegenError> {
-    let mut b = HirLoopBuilder::new(cg, LoopShape::For);
+    let mut b = HirLoopBuilder::new(cg, LoopShape::For).with_vectorize_hint(fl.vectorize_hint);
     if let Some(i) = fl.init.as_deref() {
         b = b.with_init(i);
     }
@@ -214,5 +243,6 @@ pub(super) fn for_loop<'ctx, 'hir>(
 }
 
 mod idiom;
+mod metadata;
 mod range;
 pub(super) use range::for_of_range;

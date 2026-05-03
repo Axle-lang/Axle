@@ -25,7 +25,7 @@ mod tests;
 
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{Block, Statement, StatementKind};
+use axle_ast::{Block, Statement, StatementKind, VectorizeHint};
 use axle_lexer::Token;
 
 impl Parser {
@@ -42,9 +42,10 @@ impl Parser {
                 ))
             }
             Token::If => self.parse_if(),
-            Token::For => self.parse_for_or_foreach(),
-            Token::While => self.parse_while(),
-            Token::Do => self.parse_do_while(),
+            Token::For => self.parse_for_or_foreach(None),
+            Token::While => self.parse_while(None),
+            Token::Do => self.parse_do_while(None),
+            Token::At => self.parse_annotated_loop_statement(),
             Token::Switch => self.parse_switch(),
             Token::Match => self.parse_match(),
             Token::Break => {
@@ -101,6 +102,61 @@ impl Parser {
                 ))
             }
         }
+    }
+
+    /// Parse a `@vectorize` / `@vectorize(disable)` annotation followed
+    /// by a `for` / `while` / `do-while` loop. Other annotation
+    /// targets aren't valid (statement-level decorators only apply to
+    /// loops in the MVP) — they surface as `ParseError::Generic`
+    /// rather than silently producing an un-annotated statement.
+    fn parse_annotated_loop_statement(&mut self) -> Result<Statement, ParseError> {
+        let hint = self.parse_vectorize_annotation()?;
+        match self.peek() {
+            Token::For => self.parse_for_or_foreach(Some(hint)),
+            Token::While => self.parse_while(Some(hint)),
+            Token::Do => self.parse_do_while(Some(hint)),
+            _ => Err(self
+                .error("`@vectorize` / `@vectorize(disable)` must precede a `for`, `while`, or `do` loop")),
+        }
+    }
+
+    /// Parse `@vectorize` or `@vectorize(disable)` and return the
+    /// resulting hint. Caller positions on the `@` token.
+    fn parse_vectorize_annotation(&mut self) -> Result<VectorizeHint, ParseError> {
+        self.expect(Token::At)?;
+        let name = match self.peek() {
+            Token::Identifier(s) => s.clone(),
+            _ => {
+                return Err(
+                    self.error("expected an annotation name (e.g. `vectorize`) after `@`")
+                );
+            }
+        };
+        self.advance(); // consume identifier
+        if name != "vectorize" {
+            return Err(self.error(
+                "unknown loop annotation; only `@vectorize` / `@vectorize(disable)` are supported",
+            ));
+        }
+        if !self.match_token(&Token::LParen) {
+            return Ok(VectorizeHint::Enable);
+        }
+        let arg = match self.peek() {
+            Token::Identifier(s) => s.clone(),
+            _ => {
+                return Err(
+                    self.error("expected `disable` inside `@vectorize(...)` argument list")
+                );
+            }
+        };
+        self.advance();
+        if arg != "disable" {
+            return Err(self.error(
+                "unknown `@vectorize` argument; only `disable` is supported in this MVP",
+            ));
+        }
+        self.expect(Token::RParen)?;
+        Ok(VectorizeHint::Disable)
     }
 
     /// Parse block `{ statements }`.

@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 45
+// SIMD Phase 2 — `@vectorize` annotation MVP.
+//
+// The annotation tells codegen to attach `!llvm.loop` metadata to
+// the loop's latch branch carrying `llvm.loop.vectorize.enable = i1 true`.
+// The runtime semantics of the loop are unchanged: this sample
+// computes `sum(0..10) == 45` either way. The point is that the
+// hint propagates through lex → parse → AST → sema → HIR → codegen
+// without breaking any other path.
+//
+// Pair this with `cargo run -p axle_cli -- build … --emit=llvm`
+// and `grep llvm.loop.vectorize.enable` to confirm the metadata
+// node lands on the back-edge.
+
+fn main() : i32 {
+    let sum : i32 = 0;
+    @vectorize
+    for (i of 0..10) {
+        sum = sum + i;
+    }
+    return sum;
+}

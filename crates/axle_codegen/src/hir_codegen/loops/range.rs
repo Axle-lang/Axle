@@ -47,6 +47,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     iterable: &HirExpr,
     elem_ty: &axle_hir::HirType,
     body: &HirBlock,
+    vectorize_hint: Option<axle_common::VectorizeHint>,
 ) -> Result<(), CodegenError> {
     let (local_id, range) = unpack_range_pattern(pattern, iterable)?;
     let ll_elem = cg.mcg.type_mapper.map(elem_ty)?;
@@ -130,8 +131,13 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     // increment was folded into the body tail, that block is the
     // body itself; otherwise it's the dedicated update block.
     let (next_value, increment_bb) = match update_bb {
-        Some(ub) => (emit_range_update(cg, ub, i_value, header_bb)?, ub),
-        None => emit_range_increment_in_body_tail(cg, body_bb, i_value, header_bb)?,
+        Some(ub) => (
+            emit_range_update(cg, ub, i_value, header_bb, vectorize_hint)?,
+            ub,
+        ),
+        None => {
+            emit_range_increment_in_body_tail(cg, body_bb, i_value, header_bb, vectorize_hint)?
+        }
     };
 
     // Phi can only be wired once both predecessors exist —
@@ -321,6 +327,7 @@ fn emit_range_update<'ctx, 'hir>(
     update_bb: inkwell::basic_block::BasicBlock<'ctx>,
     i_value: BasicValueEnum<'ctx>,
     header_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    vectorize_hint: Option<axle_common::VectorizeHint>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // Close the body's fall-through if it's still open — the body
     // lowering no longer emits its own trailing branch.
@@ -334,7 +341,10 @@ fn emit_range_update<'ctx, 'hir>(
         .mcg
         .builder
         .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
-    cg.mcg.builder.build_unconditional_branch(header_bb)?;
+    let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
+    if let Some(hint) = vectorize_hint {
+        super::metadata::attach_loop_metadata(cg, latch_br, hint)?;
+    }
     Ok(next.into())
 }
 
@@ -368,6 +378,7 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     body_bb: inkwell::basic_block::BasicBlock<'ctx>,
     i_value: BasicValueEnum<'ctx>,
     header_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    vectorize_hint: Option<axle_common::VectorizeHint>,
 ) -> Result<(BasicValueEnum<'ctx>, inkwell::basic_block::BasicBlock<'ctx>), CodegenError> {
     // Body lowering may have moved the builder to a downstream BB
     // (e.g. through an `if` merge). The increment must land on the
@@ -393,7 +404,10 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
             .mcg
             .builder
             .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
-        cg.mcg.builder.build_unconditional_branch(header_bb)?;
+        let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
+        if let Some(hint) = vectorize_hint {
+            super::metadata::attach_loop_metadata(cg, latch_br, hint)?;
+        }
         return Ok((next.into(), dead_bb));
     }
 
@@ -403,6 +417,9 @@ fn emit_range_increment_in_body_tail<'ctx, 'hir>(
         .mcg
         .builder
         .build_int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
-    cg.mcg.builder.build_unconditional_branch(header_bb)?;
+    let latch_br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
+    if let Some(hint) = vectorize_hint {
+        super::metadata::attach_loop_metadata(cg, latch_br, hint)?;
+    }
     Ok((next.into(), increment_bb))
 }

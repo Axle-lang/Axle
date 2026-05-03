@@ -361,14 +361,27 @@ Source : `axle_unfinished_audit.md` §1. Effort × impact dans le tableau récap
 
 Source : `axle_simd_spec.md`. Phase 0 (CPU native) et Phase 1 (`@noalias`) DONE.
 
-### Phase 2 — `@vectorize` metadata (~1 j)
+### Phase 2 — `@vectorize` metadata ✅ MVP shipped
 
-- [ ] `axle_common/src/abi.rs` — struct `VectorizeHint { enabled: bool, width: Option<u32>, unroll: Option<u32> }`.
-- [ ] `axle_hir/src/stmt.rs` — champ `vectorize: Option<VectorizeHint>` sur `HirForOfStmt` et `HirWhileStmt`.
-- [ ] `axle_sema/src/hir_builder/stmt/loops.rs` — parser `@vectorize` / `@vectorize(width: N)` / `@vectorize(disable)` / `@unroll(N)` et remplir `VectorizeHint`.
-- [ ] `axle_sema/src/error.rs` — codes E0291 (annotation sur boucle non-for), E0292 (largeur non supportée par target).
-- [ ] `axle_codegen/src/hir_codegen/loops.rs` — `attach_loop_metadata(branch, hint)` qui crée `!llvm.loop` MD nodes (`llvm.loop.vectorize.enable/.width`).
-- [ ] Test : `@vectorize(width: 8)` sur boucle f32 → metadata `llvm.loop.vectorize.width = 8` dans l'IR émis.
+- [x] `axle_common::VectorizeHint { Enable, Disable }` + `abi::loop_hints` constantes.
+- [x] Champ `vectorize_hint` sur les 5 variantes AST + 4 variantes Hir loops.
+- [x] Parser branche `Token::At` → `parse_vectorize_annotation` → loop parsers.
+- [x] Sema : propagation triviale du hint AST → HIR.
+- [x] Codegen : `loops::metadata::attach_loop_metadata` attache `!llvm.loop`
+      au branch de latch (`for-of` range + générique `while/for/do-while`).
+- [x] Sample `tests/samples/compile_pass/control_flow/vectorize_for_of.axle`
+      (EXPECTED_EXIT 45) + IR vérifiée (`llvm.loop.vectorize.enable, i1 true`).
+- [ ] **Follow-up** `@vectorize(width: N)` — extension de l'enum (probable
+      refactor en `struct VectorizeHint { mode, width, unroll }`).
+- [ ] **Follow-up** `@unroll(N)` — même mécanisme, autre property string
+      (`llvm.loop.unroll.count`).
+- [ ] **Follow-up** Sema E0291 (annotation sur stmt non-loop) — actuellement
+      surfacée comme `ParseError::Generic` côté parser ; un code sema
+      dédié serait plus propre.
+- [ ] **Follow-up** Self-référence dans `!llvm.loop` — inkwell 0.6 n'expose pas
+      `LLVMMDNodeInContext2` + `replace_all_uses_with` directement ;
+      LLVM honore la propriété sans la self-ref pour `LoopVectorize`,
+      mais certaines passes dépendent de l'identité de loop.
 
 ### Phase 3 — Types vectoriels (~1 semaine)
 

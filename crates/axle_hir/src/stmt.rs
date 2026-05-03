@@ -175,6 +175,10 @@ pub struct HirIfStmt {
 pub struct HirWhileStmt {
     pub condition: HirExpr,
     pub body: HirBlock,
+    /// `@vectorize` hint copied verbatim from the AST. Codegen
+    /// attaches an `!llvm.loop` metadata node carrying the matching
+    /// `llvm.loop.vectorize.enable` property when this is `Some`.
+    pub vectorize_hint: Option<axle_common::VectorizeHint>,
 }
 
 /// `do { body } while cond` payload.
@@ -182,6 +186,7 @@ pub struct HirWhileStmt {
 pub struct HirDoWhileStmt {
     pub body: HirBlock,
     pub condition: HirExpr,
+    pub vectorize_hint: Option<axle_common::VectorizeHint>,
 }
 
 /// C-style `for (init; cond; update) { body }` payload.
@@ -191,6 +196,7 @@ pub struct HirForLoopStmt {
     pub condition: Option<HirExpr>,
     pub update: Option<HirExpr>,
     pub body: HirBlock,
+    pub vectorize_hint: Option<axle_common::VectorizeHint>,
 }
 
 /// `for x of iterable { body }` payload.
@@ -199,6 +205,7 @@ pub struct HirForOfStmt {
     pub pattern: HirForPattern,
     pub iterable: HirExpr,
     pub body: HirBlock,
+    pub vectorize_hint: Option<axle_common::VectorizeHint>,
 }
 
 /// `for i in iterable { body }` payload.
@@ -207,6 +214,7 @@ pub struct HirForInStmt {
     pub pattern: HirForPattern,
     pub iterable: HirExpr,
     pub body: HirBlock,
+    pub vectorize_hint: Option<axle_common::VectorizeHint>,
 }
 
 /// `switch value { cases; default }` payload.

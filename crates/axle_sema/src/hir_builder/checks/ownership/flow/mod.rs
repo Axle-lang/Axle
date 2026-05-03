@@ -175,6 +175,7 @@ mod tests {
             HirStmtKind::While(HirWhileStmt {
                 condition: cond,
                 body,
+                vectorize_hint: None,
             }),
             sp(),
         )];

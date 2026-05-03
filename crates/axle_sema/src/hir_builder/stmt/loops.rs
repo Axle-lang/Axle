@@ -15,6 +15,7 @@ use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
+use axle_common::VectorizeHint;
 use axle_hir::{
     HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind, HirType,
     HirWhileStmt,
@@ -24,6 +25,7 @@ pub fn while_stmt(
     ctx: &mut LowerCtx,
     condition: &AstExpression,
     body: &AstBlock,
+    vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
     let cond = expr::convert_expression(ctx, condition);
@@ -41,6 +43,7 @@ pub fn while_stmt(
         HirStmtKind::While(HirWhileStmt {
             condition: cond,
             body: body_hir,
+            vectorize_hint,
         }),
         span,
     )
@@ -50,6 +53,7 @@ pub fn do_while(
     ctx: &mut LowerCtx,
     body: &AstBlock,
     condition: &AstExpression,
+    vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
     // do-while runs the body before evaluating the guard. The first
@@ -67,6 +71,7 @@ pub fn do_while(
         HirStmtKind::DoWhile(HirDoWhileStmt {
             body: body_hir,
             condition: cond,
+            vectorize_hint,
         }),
         span,
     )
@@ -78,6 +83,7 @@ pub fn for_loop(
     condition: Option<&AstExpression>,
     update: Option<&AstExpression>,
     body: &AstBlock,
+    vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
     // The C-style `for` body shares scope with its init: open one
@@ -103,6 +109,7 @@ pub fn for_loop(
             condition: cond_hir,
             update: update_hir,
             body: body_hir,
+            vectorize_hint,
         }),
         span,
     )
@@ -113,6 +120,7 @@ pub fn for_of(
     pattern: &ForPattern,
     iterable: &AstExpression,
     body: &AstBlock,
+    vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
     for_iterator(
@@ -127,6 +135,7 @@ pub fn for_of(
                 pattern: pat,
                 iterable: iter,
                 body,
+                vectorize_hint,
             })
         },
     )
@@ -165,6 +174,7 @@ pub fn for_in(
     pattern: &ForPattern,
     iterable: &AstExpression,
     body: &AstBlock,
+    vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
     for_iterator(
@@ -179,6 +189,7 @@ pub fn for_in(
                 pattern: pat,
                 iterable: iter,
                 body,
+                vectorize_hint,
             })
         },
     )
@@ -302,6 +313,7 @@ mod tests {
             &mut ctx,
             &Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0)),
             &AstBlock::empty(sp()),
+            None,
             sp(),
         );
         assert!(matches!(stmt.kind, HirStmtKind::While(_)));
@@ -312,7 +324,7 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let pat = ForPattern::Identifier("item".into());
         let it = int(0);
-        let stmt = for_of(&mut ctx, &pat, &it, &AstBlock::empty(sp()), sp());
+        let stmt = for_of(&mut ctx, &pat, &it, &AstBlock::empty(sp()), None, sp());
         let HirStmtKind::ForOf(axle_hir::HirForOfStmt { pattern, .. }) = stmt.kind else {
             panic!();
         };
@@ -326,7 +338,7 @@ mod tests {
     fn for_in_destructure_binds_every_name() {
         let mut ctx = LowerCtx::new();
         let pat = ForPattern::Destructure(vec!["k".into(), "v".into()]);
-        let stmt = for_in(&mut ctx, &pat, &int(0), &AstBlock::empty(sp()), sp());
+        let stmt = for_in(&mut ctx, &pat, &int(0), &AstBlock::empty(sp()), None, sp());
         let HirStmtKind::ForIn(axle_hir::HirForInStmt { pattern, .. }) = stmt.kind else {
             panic!();
         };

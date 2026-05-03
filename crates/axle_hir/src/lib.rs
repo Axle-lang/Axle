@@ -71,6 +71,8 @@ pub use stmt::{
     HirWhileStmt, NestedItemRef,
 };
 pub use ty::{ArraySize, FunctionSig, HirType};
+
+pub use axle_common::VectorizeHint;
 pub use visitor::{
     walk_hir_block, walk_hir_block_mut, walk_hir_catch_clause, walk_hir_catch_clause_mut,
     walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init, walk_hir_field_init_mut,

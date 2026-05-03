@@ -86,6 +86,7 @@ fn while_with_break_compiles() {
                     vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
                     Span::dummy(),
                 ),
+                vectorize_hint: None,
             }),
             Span::dummy(),
         ),
@@ -115,6 +116,7 @@ fn for_of_non_range_is_rejected_with_unsupported() {
             pattern: HirForPattern::Identifier(LocalId::new(0)),
             iterable,
             body: HirBlock::new(vec![], Span::dummy()),
+            vectorize_hint: None,
         }),
         Span::dummy(),
     )];
@@ -143,6 +145,7 @@ fn do_while_with_continue_compiles() {
                     Span::dummy(),
                 ),
                 condition: bool_lit(false),
+                vectorize_hint: None,
             }),
             Span::dummy(),
         ),

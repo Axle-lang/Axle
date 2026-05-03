@@ -141,7 +141,11 @@ fn test_statement_while() {
     );
     let body = Block::empty(Span::new(13, 15));
     let stmt = Statement::new(
-        StatementKind::While { condition, body },
+        StatementKind::While {
+            condition,
+            body,
+            vectorize_hint: None,
+        },
         Span::new(0, 15),
         NodeId::new(0),
     );
@@ -157,7 +161,11 @@ fn test_statement_do_while() {
         NodeId::new(0),
     );
     let stmt = Statement::new(
-        StatementKind::DoWhile { body, condition },
+        StatementKind::DoWhile {
+            body,
+            condition,
+            vectorize_hint: None,
+        },
         Span::new(0, 17),
         NodeId::new(0),
     );
@@ -188,6 +196,7 @@ fn test_statement_for_loop() {
             condition,
             update,
             body,
+            vectorize_hint: None,
         },
         Span::new(0, 22),
         NodeId::new(0),
@@ -208,6 +217,7 @@ fn test_statement_for_of() {
             pattern: ForPattern::Identifier("item".to_string()),
             iterable,
             body,
+            vectorize_hint: None,
         },
         Span::new(0, 22),
         NodeId::new(0),
@@ -228,6 +238,7 @@ fn test_statement_for_in() {
             pattern: ForPattern::Identifier("i".to_string()),
             iterable,
             body,
+            vectorize_hint: None,
         },
         Span::new(0, 21),
         NodeId::new(0),
@@ -248,6 +259,7 @@ fn test_statement_for_of_destructure() {
             pattern: ForPattern::Destructure(vec!["key".to_string(), "value".to_string()]),
             iterable,
             body,
+            vectorize_hint: None,
         },
         Span::new(0, 31),
         NodeId::new(0),

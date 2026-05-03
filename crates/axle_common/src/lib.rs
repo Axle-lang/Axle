@@ -18,7 +18,9 @@
 pub mod abi;
 pub mod lang;
 pub mod node_id;
+pub mod vectorize;
 
 pub use abi::resolve_symbol;
 pub use lang::{Mutability, OwnershipKind};
 pub use node_id::NodeId;
+pub use vectorize::VectorizeHint;
