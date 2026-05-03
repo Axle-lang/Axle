@@ -102,14 +102,15 @@ pub enum AssignContext {
 /// rules of `ctx`. The function never emits diagnostics — callers
 /// own that decision.
 ///
-/// This variant accepts *any* `User(a) ↔ User(b)` pair because it
-/// has no access to the class hierarchy. Prefer
+/// On `User(a) ↔ User(b)` this conservative variant only accepts
+/// identity (`a == b`). Production sema must call
 /// [`LowerCtx::is_assignable_in`](crate::hir_builder::ctx::LowerCtx::is_assignable_in)
-/// when you have a sema context on hand — it walks the `base` chain
-/// via [`is_assignable_with_class_base`] and enforces real subclass
-/// assignability.
+/// instead — it walks the class `base` chain via
+/// [`is_assignable_with_class_base`] and accepts real
+/// subclass relationships. Test fixtures with no class hierarchy in
+/// scope can still call this directly.
 pub fn is_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
-    is_assignable_with_class_base(from, to, ctx, |_, _| true)
+    is_assignable_with_class_base(from, to, ctx, |sub, sup| sub == sup)
 }
 
 /// Same shape as [`is_assignable`] but lets the caller plug in a
@@ -128,6 +129,21 @@ pub fn is_assignable_with_class_base<F>(
 where
     F: Fn(TypeId, TypeId) -> bool,
 {
+    // Funnel into the `&dyn Fn`-typed inner so recursive calls
+    // through pointer-wrapper / array helpers don't keep stacking
+    // `&` layers on the closure type — that path used to monomorphise
+    // `is_assignable_with_class_base::<&&&&…&F>` and hit the recursion
+    // limit. The dyn-trait shim erases the closure shape after one
+    // hop, so all inner calls re-enter through the same instantiation.
+    is_assignable_dyn(from, to, ctx, &class_base)
+}
+
+fn is_assignable_dyn(
+    from: &HirType,
+    to: &HirType,
+    ctx: AssignContext,
+    class_base: &dyn Fn(TypeId, TypeId) -> bool,
+) -> bool {
     if from == to {
         return true;
     }
@@ -173,10 +189,10 @@ where
         return false;
     }
 
-    if let Some(verdict) = pointer_wrapper_compatible(from, to, ctx) {
+    if let Some(verdict) = pointer_wrapper_compatible(from, to, ctx, class_base) {
         return verdict;
     }
-    if let Some(verdict) = array_compatible_for_init(from, to, ctx) {
+    if let Some(verdict) = array_compatible_for_init(from, to, ctx, class_base) {
         return verdict;
     }
 
@@ -196,15 +212,24 @@ where
 ///
 /// Returns `Some(true/false)` when the rule fires, `None` to fall
 /// through to subsequent checks.
-fn pointer_wrapper_compatible(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool> {
+fn pointer_wrapper_compatible(
+    from: &HirType,
+    to: &HirType,
+    ctx: AssignContext,
+    class_base: &dyn Fn(TypeId, TypeId) -> bool,
+) -> Option<bool> {
     match (from, to) {
         (HirType::HeapOwned(a), b) if a.as_ref() == b => Some(true),
         (a, HirType::HeapOwned(b)) if a == b.as_ref() => Some(true),
         (HirType::HeapShared(a), b) if a.as_ref() == b => Some(true),
         (a, HirType::HeapShared(b)) if a == b.as_ref() => Some(true),
-        (HirType::HeapOwned(a), HirType::HeapOwned(b)) => Some(is_assignable(a, b, ctx)),
-        (HirType::HeapShared(a), HirType::HeapShared(b)) => Some(is_assignable(a, b, ctx)),
-        (HirType::Borrow(a), HirType::Borrow(b)) => Some(is_assignable(a, b, ctx)),
+        (HirType::HeapOwned(a), HirType::HeapOwned(b)) => {
+            Some(is_assignable_dyn(a, b, ctx, class_base))
+        }
+        (HirType::HeapShared(a), HirType::HeapShared(b)) => {
+            Some(is_assignable_dyn(a, b, ctx, class_base))
+        }
+        (HirType::Borrow(a), HirType::Borrow(b)) => Some(is_assignable_dyn(a, b, ctx, class_base)),
         _ => None,
     }
 }
@@ -219,16 +244,21 @@ fn pointer_wrapper_compatible(from: &HirType, to: &HirType, ctx: AssignContext) 
 ///   constructor `T[count]` / `T[count](value)` whose result type
 ///   is `HeapOwned<T>`. Lets `let arr : T[N] = T[N]` promote the
 ///   local to the heap form.
-fn array_compatible_for_init(from: &HirType, to: &HirType, ctx: AssignContext) -> Option<bool> {
+fn array_compatible_for_init(
+    from: &HirType,
+    to: &HirType,
+    ctx: AssignContext,
+    class_base: &dyn Fn(TypeId, TypeId) -> bool,
+) -> Option<bool> {
     if !matches!(ctx, AssignContext::VariableInit) {
         return None;
     }
     match (from, to) {
         (HirType::Array { elem: a, .. }, HirType::Array { elem: b, .. }) => {
-            Some(is_assignable(a, b, ctx))
+            Some(is_assignable_dyn(a, b, ctx, class_base))
         }
         (HirType::HeapOwned(elem_from), HirType::Array { elem: elem_to, .. }) => {
-            Some(is_assignable(elem_from, elem_to, ctx))
+            Some(is_assignable_dyn(elem_from, elem_to, ctx, class_base))
         }
         _ => None,
     }
@@ -452,8 +482,11 @@ mod tests {
 
     // ── User ↔ User ───────────────────────────────────────────────────
 
+    /// Bare `is_assignable` (no class hierarchy in scope) only
+    /// accepts identical user types. Production sema must call
+    /// `LowerCtx::is_assignable_in` for real subclass checks.
     #[test]
-    fn user_types_always_cross_accept() {
+    fn user_types_only_identity_without_hierarchy() {
         let a = User(axle_hir::TypeId::new(1));
         let b = User(axle_hir::TypeId::new(2));
         for ctx in [
@@ -463,7 +496,8 @@ mod tests {
             AssignContext::TernaryBranch,
             AssignContext::MatchArm,
         ] {
-            assert!(is_assignable(&a, &b, ctx));
+            assert!(is_assignable(&a, &a, ctx));
+            assert!(!is_assignable(&a, &b, ctx));
         }
     }
 
@@ -496,10 +530,11 @@ mod tests {
         ));
     }
 
-    /// Unrelated user types are rejected under the hierarchy walker
-    /// even in contexts the bare [`is_assignable`] would accept.
+    /// Unrelated user types are rejected both under the hierarchy
+    /// walker (no edge between them) and under bare `is_assignable`
+    /// (identity-only fallback).
     #[test]
-    fn user_unrelated_rejected_with_hierarchy() {
+    fn user_unrelated_rejected_with_or_without_hierarchy() {
         let cat = User(axle_hir::TypeId::new(1));
         let plane = User(axle_hir::TypeId::new(2));
         let no_base = |_: axle_hir::TypeId, _: axle_hir::TypeId| false;
@@ -509,9 +544,38 @@ mod tests {
             AssignContext::Return,
             no_base,
         ));
-        // Bare is_assignable still accepts unrelated — the looser
-        // variant with no hierarchy walker.
-        assert!(is_assignable(&cat, &plane, AssignContext::Return));
+        assert!(!is_assignable(&cat, &plane, AssignContext::Return));
+    }
+
+    /// The class-base callback now fires through pointer wrappers as
+    /// well — `HeapOwned<Cat> → HeapOwned<Animal>` flows under the
+    /// hierarchy walker, but `HeapOwned<Cat> → HeapOwned<Plane>` is
+    /// rejected. Previously the recursive call dropped the callback
+    /// and silently accepted any inner User↔User pair.
+    #[test]
+    fn class_base_threaded_through_pointer_wrappers() {
+        let animal = User(axle_hir::TypeId::new(1));
+        let cat = User(axle_hir::TypeId::new(2));
+        let plane = User(axle_hir::TypeId::new(3));
+        let owned_cat = HirType::HeapOwned(Box::new(cat));
+        let owned_animal = HirType::HeapOwned(Box::new(animal));
+        let owned_plane = HirType::HeapOwned(Box::new(plane));
+        let sub_walk = |sub: axle_hir::TypeId, sup: axle_hir::TypeId| -> bool {
+            sub == sup
+                || (sub == axle_hir::TypeId::new(2) && sup == axle_hir::TypeId::new(1))
+        };
+        assert!(is_assignable_with_class_base(
+            &owned_cat,
+            &owned_animal,
+            AssignContext::VariableInit,
+            sub_walk,
+        ));
+        assert!(!is_assignable_with_class_base(
+            &owned_cat,
+            &owned_plane,
+            AssignContext::VariableInit,
+            sub_walk,
+        ));
     }
 
     // ── Numeric rank ──────────────────────────────────────────────────
