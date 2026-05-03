@@ -300,7 +300,7 @@ impl HirProgram {
     }
 
     /// Overwrite the function at `id` with `hf`, preserving the id.
-    /// Used by the `hir_builder::LowerVisitor` to fill in the body
+    /// Used by the `hir_builder::LowerDeclarationsVisitor` to fill in the body
     /// of a function whose slot was pre-reserved by
     /// `RegisterVisitor`. Panics on out-of-range indices — ids are
     /// always obtained from a prior `push_function`, so that's a

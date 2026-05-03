@@ -111,21 +111,21 @@ pub(super) fn lower<'ctx, 'hir>(
                     ));
                 }
             };
-            super::pending::range_binary(cg, &r.lo, &r.hi, r.inclusive, elem_ty)
+            super::stubs::range_binary(cg, &r.lo, &r.hi, r.inclusive, elem_ty)
         }
         HirExprKind::StringConcat { parts } => super::strings::string_concat(cg, parts),
 
         HirExprKind::Spawn(inner) => super::concurrency::spawn_expr(cg, inner),
-        HirExprKind::AsyncBlock(b) => super::pending::async_block(cg, b),
+        HirExprKind::AsyncBlock(b) => super::stubs::async_block(cg, b),
         HirExprKind::Await(a) => {
             super::concurrency::await_expr(cg, &a.future, a.timeout.as_deref(), &expr.ty)
         }
 
-        HirExprKind::TypeCheck(_) => super::pending::type_check(cg),
+        HirExprKind::TypeCheck(_) => super::stubs::type_check(cg),
 
         HirExprKind::Match(m) => super::match_expr::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty),
 
-        HirExprKind::Lambda(_) => super::pending::lambda(cg),
+        HirExprKind::Lambda(_) => super::stubs::lambda(cg),
 
         HirExprKind::Error => Err(internal_err(msg::HIR_ERROR_REACHED_CODEGEN)),
     }

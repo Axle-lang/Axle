@@ -4,7 +4,7 @@
 //! declaration so subsequent passes can reference forward-declared
 //! and mutually-recursive items by id rather than declaration
 //! order. Each function gets a placeholder `HirFunction` pushed
-//! onto `program.functions`; pass 3 (`LowerVisitor`) overwrites
+//! onto `program.functions`; pass 3 (`LowerDeclarationsVisitor`) overwrites
 //! the slot via `set_function`.
 
 use super::super::ctx::LowerCtx;
@@ -40,12 +40,12 @@ impl RegisterVisitor {
 
     /// Reserve a `FunctionId` by pushing a placeholder `HirFunction`
     /// onto `program.functions`. The slot is overwritten by
-    /// `LowerVisitor::on_function` (via `set_function`) once the
+    /// `LowerDeclarationsVisitor::on_function` (via `set_function`) once the
     /// real body is ready.
     ///
     /// This has to allocate a real slot up-front — if `take_fn`
     /// only bumped the counter and deferred the push to
-    /// `LowerVisitor`, a nested-fn push inside the outer body walk
+    /// `LowerDeclarationsVisitor`, a nested-fn push inside the outer body walk
     /// would land at the outer's reserved slot and swap the two.
     /// A sample that actually reached codegen surfaced the bug as
     /// `outer() + another()` returning 199 instead of 102 because

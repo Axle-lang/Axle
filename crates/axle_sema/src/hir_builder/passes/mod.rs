@@ -65,7 +65,7 @@ pub(super) fn preregister_signatures(ctx: &mut LowerCtx, ast: &Program) {
 /// the placeholder pushed in pass 1 via
 /// [`axle_hir::HirProgram::set_function`].
 pub(super) fn lower_declarations(ctx: &mut LowerCtx, ast: &Program) {
-    let mut v = lower_decls::LowerVisitor;
+    let mut v = lower_decls::LowerDeclarationsVisitor;
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
 }
 

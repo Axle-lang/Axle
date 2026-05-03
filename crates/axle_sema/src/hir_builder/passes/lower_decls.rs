@@ -1,4 +1,4 @@
-//! Pass 3 — `LowerVisitor`.
+//! Pass 3 — `LowerDeclarationsVisitor`.
 //!
 //! Walks each top-level declaration, lowers its body to HIR, and
 //! overwrites the placeholder pushed by Pass 1
@@ -21,9 +21,9 @@ use axle_ast::declaration::ClassMember;
 use axle_diagnostics::Span;
 use axle_hir::naming;
 
-pub(super) struct LowerVisitor;
+pub(super) struct LowerDeclarationsVisitor;
 
-impl declaration_visitor::DeclarationVisitor for LowerVisitor {
+impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor {
     fn on_function(
         &mut self,
         ctx: &mut LowerCtx,
