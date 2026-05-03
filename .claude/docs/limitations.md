@@ -11,21 +11,6 @@ shape as informational ("not a bug") rather than actionable.
 
 ## Bug-numbered (from `.claude/audit/failures/axle_unfinished_audit.md` §5)
 
-### BUG-8 — `if_stmt` `else_if` does not propagate the negated condition
-
-`stmt/if_stmt.rs::check` pushes a `bounds_scope` frame around the
-`then_block` and propagates the condition into it. The matching
-`else_if` arm is lowered via `convert_statement` after the frame
-has been popped, so a tightened bound derived from the negated
-outer condition (`if !cond1 && cond2`) is never visible inside the
-inner `then` body.
-
-This is a missing feature, not a bug — bound-tightening on
-negated conditions is intentionally out of scope until a fixpoint
-solver lands. Source-level workarounds: rewrite the `else if` as
-a nested `if` inside the outer `else`, or hoist the bound check
-to the top of the body.
-
 ### BUG-9 — `exception_check::is_covered` compares names, not the class hierarchy
 
 `checks/exception_check.rs::is_covered` decides whether a thrown
@@ -73,27 +58,16 @@ silencieuses").
 | ID | Symptom | File |
 |---|---|---|
 | L01 | `is_covered` (E0005) compares class names; no inheritance walk — see BUG-9 above (no RTTI in catch dispatch) | `checks/exception_check.rs` |
-| ~~L02~~ | ✅ Closed — `type_name` now peels Nullable / ArenaRef as well as HeapOwned / HeapShared / Borrow (commit `ab4eaae`). | — |
 | L03 | `lambda::check` ignores hits on generic params — tied to the Generics monomorphisation roadmap item | `expr/lambda.rs` |
 | L04 | `async_block` always typed `AsyncFuture<Unit>` — tied to the async-block lowering roadmap item | `expr/async_block.rs` |
 | L05 | AST `Pointer(T)` always lowers to `HeapOwned<T>` — Pointer semantics question, not a bug | `types/mod.rs` |
-| ~~L06~~ | ✅ Closed — `try_resources` and `lower_catch` now push their bindings onto `current_locals` (commit `4abc246`). | — |
-| ~~L07~~ | ✅ Closed — `super(...)` outside a derived-class method/ctor now surfaces `super_call_outside_method` E0001 (commit `103f5da`). | — |
 | L08 | `Downcast` rejected by codegen but sema emits `Reinterpret` — tied to RTTI roadmap item | `casts.rs` |
-| ~~L09~~ | ✅ Closed — `stubs::range_binary` now const-folds to a `const_named_struct` when `lo` / `hi` / `inclusive` are all LLVM constants (commit `13b0aa8`). | — |
 | L10 | Spawn methods on stdlib handle classes are rejected — tied to async/concurrency follow-ups | `concurrency/spawn.rs` |
 | L11 | `Lambda` / `Import` HirCallTarget → `Unsupported` in codegen — tied to Lambda lowering roadmap item | `calls.rs` |
-| ~~L13~~ | ✅ Closed — match arm now save/restore the prior `state.locals` entry around the arm body, so a `Binding(id)` scope ends with the arm. | `match_expr.rs` |
 | L15 | `pointer_wrapper_compatible` accepts `T ↔ HeapOwned<T>` — assignability design question | `assignability.rs` |
-| ~~L16~~ | ✅ Closed — `free(expr)` rejects non-pointer-like operands with `free_not_pointer` E0001 (commit `103f5da`). | — |
-| ~~L17~~ | ✅ Closed — `++` / `--` rejects non-numeric operands with `inc_dec_non_numeric` E0001 (commit `103f5da`). | — |
 
-(Numbering skips `L12` / `L14`; carried forward verbatim from the
-upstream audit.)
-
-7 of the 15 zones grises shipped as typed diagnostics, behaviour
-fixes, codegen optimisations or scope hygiene (L02, L06, L07, L09,
-L13, L16, L17). The 8 remaining items are gated on bigger features
-(Generics, RTTI, Lambdas, async) or are codegen follow-ups; they
-stay catalogued so the silent corner stays explicit until those
-features land.
+8 zones grises restantes, toutes gated sur features plus larges
+(Generics, RTTI, Lambdas, async) ou des décisions de design
+(Pointer / pointer-wrapper assignability). 7 entrées initiales
+(L02, L06, L07, L09, L13, L16, L17) ont été shipped et retirées
+— `git log --grep="(L0[0-9])"` pour les commits.

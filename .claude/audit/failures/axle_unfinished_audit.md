@@ -243,8 +243,6 @@ le seuil "god-file". À reporter si le fichier regrandit.
 
 ### Bugs informationnels (à documenter, pas à corriger)
 
-- **BUG-8** propagation absente sur `else_if` de `if_stmt` →
-  `docs/limitations.md`.
 - **BUG-9** `exception_check::is_covered` no polymorphism →
   `docs/04-SEMA.md` + `docs/05-EXCEPTIONS.md`.
 - **BUG-10** `function_builder::build` `OwnershipKind::Borrowed`
