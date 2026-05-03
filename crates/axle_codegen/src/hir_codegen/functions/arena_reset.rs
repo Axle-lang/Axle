@@ -48,8 +48,16 @@ pub(super) fn function_body_uses_arena(body: &axle_hir::HirBlock) -> bool {
 
     impl HirVisit for Detector {
         fn visit_expr(&mut self, expr: &HirExpr) {
+            // Short-circuit: once we've seen one ArenaAlloc the answer
+            // can't change — every additional walk is wasted work.
+            // The `HirVisit` trait has no built-in bail-out so we
+            // gate every recursion explicitly.
+            if self.found {
+                return;
+            }
             if matches!(expr.kind, HirExprKind::ArenaAlloc(_)) {
                 self.found = true;
+                return;
             }
             walk_hir_expr(self, expr);
         }

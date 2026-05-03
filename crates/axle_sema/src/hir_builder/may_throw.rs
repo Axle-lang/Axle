@@ -99,6 +99,12 @@ struct ThrowFinder {
 }
 impl HirVisit for ThrowFinder {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
+        // Short-circuit: once a throw has been seen the answer is
+        // settled — every further descent is wasted work. Mirrors
+        // `CallScanner::visit_expr` below.
+        if self.found {
+            return;
+        }
         if matches!(stmt.kind, HirStmtKind::Throw(_)) {
             self.found = true;
             return;
