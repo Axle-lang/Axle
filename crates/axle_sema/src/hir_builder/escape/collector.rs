@@ -9,7 +9,7 @@ use axle_common::OwnershipKind;
 use axle_hir::expr::HirCallTarget;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Run a read-only escape walk on `block` and return the set of
 /// `HirNodeId`s of `HeapAlloc` nodes that escape.
@@ -17,28 +17,83 @@ pub(super) fn collect_escaped_block(
     block: &HirBlock,
     callee_ownership: &CalleeOwnershipMap,
 ) -> HashSet<HirNodeId> {
+    let local_origins = build_local_origins(block);
     let mut collector = EscapeCollector {
         escaped: HashSet::new(),
         callee_ownership,
+        local_origins: &local_origins,
     };
     collector.visit_block(block);
     collector.escaped
 }
 
+/// Map every `LocalId.0` whose `let`-init ultimately resolves to a
+/// `HeapAlloc` (possibly through `Cast` peels or a chain of
+/// re-bindings `let p = q;`) to that `HeapAlloc`'s `HirNodeId`.
+/// `EscapeCollector::mark_if_heap` consults this map when it sees
+/// a `Local(id)` read in an escape position so the originating
+/// `HeapAlloc` is marked even though the read is one indirection
+/// removed (`let p = new T(); return p;`).
+fn build_local_origins(block: &HirBlock) -> HashMap<u32, HirNodeId> {
+    struct Builder {
+        origins: HashMap<u32, HirNodeId>,
+    }
+    impl HirVisit for Builder {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if let HirStmtKind::VariableDecl(v) = &stmt.kind {
+                if let Some(init) = &v.init {
+                    if let Some(origin) = origin_of_init(init, &self.origins) {
+                        self.origins.insert(v.local.0, origin);
+                    }
+                }
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+    let mut b = Builder {
+        origins: HashMap::new(),
+    };
+    b.visit_block(block);
+    b.origins
+}
+
+/// Resolve the `HeapAlloc` origin of an init expression — peeling
+/// `Cast` wrappers and following `Local(prev)` re-bindings via the
+/// origins map already populated by earlier `let`s in the block.
+fn origin_of_init(expr: &HirExpr, origins: &HashMap<u32, HirNodeId>) -> Option<HirNodeId> {
+    match &expr.kind {
+        HirExprKind::HeapAlloc(_) => Some(expr.id),
+        HirExprKind::Cast(c) => origin_of_init(&c.expr, origins),
+        HirExprKind::Local(id) => origins.get(&id.0).copied(),
+        _ => None,
+    }
+}
+
 struct EscapeCollector<'a> {
     escaped: HashSet<HirNodeId>,
     callee_ownership: &'a CalleeOwnershipMap,
+    local_origins: &'a HashMap<u32, HirNodeId>,
 }
 
 impl<'a> EscapeCollector<'a> {
     /// Peel through `Cast` wrappers and mark the underlying node if it
-    /// is a `HeapAlloc`.
+    /// is a `HeapAlloc`. A `Local` read whose binding was initialised
+    /// from a `HeapAlloc` (tracked in `local_origins`) marks that
+    /// origin too — without this, `let p = new T(); return p;`
+    /// would let `StackPromoter` rewrite the `HeapAlloc` even though
+    /// its pointer escapes the frame.
     fn mark_if_heap(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::HeapAlloc(_) => {
                 self.escaped.insert(expr.id);
             }
             HirExprKind::Cast(c) => self.mark_if_heap(&c.expr),
+            HirExprKind::Local(id) => {
+                if let Some(origin) = self.local_origins.get(&id.0) {
+                    self.escaped.insert(*origin);
+                }
+            }
+            HirExprKind::AddrOf(inner) => self.mark_if_heap(inner),
             _ => {}
         }
     }
