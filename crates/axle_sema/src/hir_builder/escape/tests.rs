@@ -240,3 +240,162 @@ fn call_arg_to_owned_param_stays_heap_alloc() {
         c.args[0].kind
     );
 }
+
+/// BUG-3 regression: assigning a `HeapAlloc` through an `Index`
+/// l-value (e.g. `obj.arr[i] = new T()`) must mark the alloc as
+/// escaped. Before the fix, `EscapeCollector::visit_expr` only matched
+/// `HirLValue::Field`, missing `Index`/`Deref` and silently
+/// stack-promoting allocations whose lifetime escapes the frame.
+#[test]
+fn assign_to_index_lvalue_keeps_alloc_on_heap() {
+    use axle_hir::{HirAssignExpr, HirLValue, LocalId};
+    let ty = TypeId::new(0);
+    let alloc = heap_node(7, ty);
+    let arr_local = HirExpr::new(
+        HirNodeId::new(8),
+        sp(),
+        HirType::HeapOwned(Box::new(HirType::User(ty))),
+        HirExprKind::Local(LocalId::new(0)),
+    );
+    let index_at_zero = HirExpr::new(
+        HirNodeId::new(9),
+        sp(),
+        HirType::I32,
+        HirExprKind::IntLiteral(0),
+    );
+    let assign = HirExpr::new(
+        HirNodeId::new(10),
+        sp(),
+        HirType::Unit,
+        HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Index {
+                receiver: Box::new(arr_local),
+                idx: Box::new(index_at_zero),
+            },
+            value: Box::new(alloc),
+        }),
+    );
+    let body = HirBlock::new(
+        vec![HirStmt::new(HirStmtKind::Expression(assign), sp())],
+        sp(),
+    );
+    let mut prog = make_program_with_body(body);
+    promote_stack_allocations(&mut prog);
+    let stmt = &prog.functions[0].body.stmts[0];
+    let HirStmtKind::Expression(e) = &stmt.kind else {
+        panic!("expected Expression stmt");
+    };
+    let HirExprKind::Assign(a) = &e.kind else {
+        panic!("expected Assign");
+    };
+    assert!(
+        matches!(a.value.kind, HirExprKind::HeapAlloc(_)),
+        "alloc assigned to Index target must remain HeapAlloc; got {:?}",
+        a.value.kind
+    );
+}
+
+/// BUG-3 regression: assigning a `HeapAlloc` through a `Deref`
+/// l-value (`*ptr = new T()`) must mark the alloc as escaped.
+#[test]
+fn assign_to_deref_lvalue_keeps_alloc_on_heap() {
+    use axle_hir::{HirAssignExpr, HirLValue, LocalId};
+    let ty = TypeId::new(0);
+    let alloc = heap_node(13, ty);
+    let ptr_local = HirExpr::new(
+        HirNodeId::new(14),
+        sp(),
+        HirType::HeapOwned(Box::new(HirType::User(ty))),
+        HirExprKind::Local(LocalId::new(0)),
+    );
+    let assign = HirExpr::new(
+        HirNodeId::new(15),
+        sp(),
+        HirType::Unit,
+        HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Deref(Box::new(ptr_local)),
+            value: Box::new(alloc),
+        }),
+    );
+    let body = HirBlock::new(
+        vec![HirStmt::new(HirStmtKind::Expression(assign), sp())],
+        sp(),
+    );
+    let mut prog = make_program_with_body(body);
+    promote_stack_allocations(&mut prog);
+    let stmt = &prog.functions[0].body.stmts[0];
+    let HirStmtKind::Expression(e) = &stmt.kind else {
+        panic!("expected Expression stmt");
+    };
+    let HirExprKind::Assign(a) = &e.kind else {
+        panic!("expected Assign");
+    };
+    assert!(
+        matches!(a.value.kind, HirExprKind::HeapAlloc(_)),
+        "alloc assigned to Deref target must remain HeapAlloc; got {:?}",
+        a.value.kind
+    );
+}
+
+/// Sanity guard: assigning a `HeapAlloc` to a `Local` l-value
+/// (`x = new T()`) is still tracked via `local_origins`, so the alloc
+/// can still stack-promote when the local doesn't escape — the
+/// non-Local guard in `visit_expr` is correct.
+#[test]
+fn assign_to_local_lvalue_does_not_force_heap() {
+    use axle_hir::{HirAssignExpr, HirLValue, HirVariableDecl, LocalId};
+    use axle_common::Mutability;
+    let ty = TypeId::new(0);
+    let alloc1 = heap_node(20, ty);
+    let alloc2 = heap_node(21, ty);
+    let decl = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(0),
+            name: "p".into(),
+            ty: HirType::HeapOwned(Box::new(HirType::User(ty))),
+            mutability: Mutability::Mutable,
+            init: Some(alloc1),
+        }),
+        sp(),
+    );
+    let assign = HirExpr::new(
+        HirNodeId::new(22),
+        sp(),
+        HirType::Unit,
+        HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            value: Box::new(alloc2),
+        }),
+    );
+    let body = HirBlock::new(
+        vec![
+            decl,
+            HirStmt::new(HirStmtKind::Expression(assign), sp()),
+        ],
+        sp(),
+    );
+    let mut prog = make_program_with_body(body);
+    promote_stack_allocations(&mut prog);
+    // The local doesn't escape, so both allocs should promote to stack.
+    let body = &prog.functions[0].body;
+    let HirStmtKind::VariableDecl(v) = &body.stmts[0].kind else {
+        panic!("expected VariableDecl");
+    };
+    let init = v.init.as_ref().expect("init");
+    assert!(
+        matches!(init.kind, HirExprKind::StackAlloc(_)),
+        "decl init must promote to StackAlloc; got {:?}",
+        init.kind
+    );
+    let HirStmtKind::Expression(e) = &body.stmts[1].kind else {
+        panic!("expected Expression");
+    };
+    let HirExprKind::Assign(a) = &e.kind else {
+        panic!("expected Assign");
+    };
+    assert!(
+        matches!(a.value.kind, HirExprKind::StackAlloc(_)),
+        "assign value to Local target must promote to StackAlloc; got {:?}",
+        a.value.kind
+    );
+}
