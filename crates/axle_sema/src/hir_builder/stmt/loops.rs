@@ -60,7 +60,12 @@ pub fn do_while(
     // iteration onwards, which the propagation engine doesn't model.
     // Pushing an empty frame still gives nested constructs (an
     // `if` inside the body) a fresh frame to push onto.
+    // Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.8 — the previous version
+    // forgot the bounds frame here, neutralising bounds checks
+    // inside `do { ... } while` bodies.
+    ctx.bounds_scope.push();
     let body_hir = block::convert(ctx, body);
+    ctx.bounds_scope.pop();
     let cond = expr::convert_expression(ctx, condition);
     HirStmt::new(
         HirStmtKind::DoWhile(HirDoWhileStmt {
@@ -176,8 +181,13 @@ pub fn for_in(
     let iter_hir = expr::convert_expression(ctx, iterable);
     let elem_ty = element_type_of(&iter_hir.ty);
     ctx.scope.push();
+    // Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.8 — match the bounds
+    // frame discipline of `for_of` so index accesses inside `for-in`
+    // bodies see a fresh scope rather than leaking into the parent.
+    ctx.bounds_scope.push();
     let hir_pat = bind_pattern(ctx, pattern, &elem_ty);
     let body_hir = lower_body_same_scope(ctx, body);
+    ctx.bounds_scope.pop();
     ctx.scope.pop();
     HirStmt::new(
         HirStmtKind::ForIn(axle_hir::HirForInStmt {
