@@ -44,22 +44,52 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     hint: VectorizeHint,
 ) -> Result<(), CodegenError> {
     let ctx = cg.context;
-    // Property `(name, i1)` pair. Both `Enable` and `Disable` use
-    // the same property name (`llvm.loop.vectorize.enable`); the
-    // boolean second operand decides which way the toggle goes.
-    let name_md = ctx.metadata_string(loop_hints::VECTORIZE_ENABLE);
-    let bool_val = match hint {
-        VectorizeHint::Enable => ctx.bool_type().const_int(1, false),
-        VectorizeHint::Disable => ctx.bool_type().const_int(0, false),
+    // Each variant maps to one or two property nodes. Width pins
+    // both `enable=true` and the explicit lane count so LLVM doesn't
+    // discard the width when its cost model would otherwise leave
+    // vectorization off.
+    let properties: Vec<inkwell::values::MetadataValue<'ctx>> = match hint {
+        VectorizeHint::Enable => vec![bool_property(cg, loop_hints::VECTORIZE_ENABLE, true)],
+        VectorizeHint::Disable => vec![bool_property(cg, loop_hints::VECTORIZE_ENABLE, false)],
+        VectorizeHint::Width(n) => vec![
+            bool_property(cg, loop_hints::VECTORIZE_ENABLE, true),
+            i32_property(cg, loop_hints::VECTORIZE_WIDTH, n),
+        ],
+        VectorizeHint::Unroll(n) => vec![i32_property(cg, loop_hints::UNROLL_COUNT, n)],
     };
-    let property_operands: [BasicMetadataValueEnum<'ctx>; 2] =
-        [name_md.into(), bool_val.into()];
-    let property = ctx.metadata_node(&property_operands);
-    let loop_operands: [BasicMetadataValueEnum<'ctx>; 1] = [property.into()];
+
+    let loop_operands: Vec<BasicMetadataValueEnum<'ctx>> =
+        properties.into_iter().map(|p| p.into()).collect();
     let loop_md = ctx.metadata_node(&loop_operands);
     let kind = ctx.get_kind_id(loop_hints::KIND_LLVM_LOOP);
     latch_br
         .set_metadata(loop_md, kind)
         .map_err(|e| internal_err(format!("set_metadata for !llvm.loop failed: {}", e)))?;
     Ok(())
+}
+
+/// Build a single `!{ !"<name>", i1 <value> }` property node.
+fn bool_property<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    name: &str,
+    value: bool,
+) -> inkwell::values::MetadataValue<'ctx> {
+    let ctx = cg.context;
+    let name_md = ctx.metadata_string(name);
+    let bool_val = ctx.bool_type().const_int(value as u64, false);
+    let operands: [BasicMetadataValueEnum<'ctx>; 2] = [name_md.into(), bool_val.into()];
+    ctx.metadata_node(&operands)
+}
+
+/// Build a single `!{ !"<name>", i32 <value> }` property node.
+fn i32_property<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    name: &str,
+    value: u32,
+) -> inkwell::values::MetadataValue<'ctx> {
+    let ctx = cg.context;
+    let name_md = ctx.metadata_string(name);
+    let int_val = ctx.i32_type().const_int(value as u64, false);
+    let operands: [BasicMetadataValueEnum<'ctx>; 2] = [name_md.into(), int_val.into()];
+    ctx.metadata_node(&operands)
 }

@@ -119,6 +119,17 @@ pub mod loop_hints {
     /// LLVM's `LoopVectorizePass` reads the same property name and
     /// honours whichever boolean comes second.
     pub const VECTORIZE_ENABLE: &str = "llvm.loop.vectorize.enable";
+
+    /// `@vectorize(width: N)` — paired with an `i32` operand giving
+    /// the desired SIMD width. LLVM ignores `vectorize.width`
+    /// entirely if `vectorize.enable` is false, so the codegen
+    /// emits both properties together.
+    pub const VECTORIZE_WIDTH: &str = "llvm.loop.vectorize.width";
+
+    /// `@unroll(N)` — paired with an `i32` operand giving the unroll
+    /// factor. LLVM's loop-unroll pass picks this up directly; no
+    /// implicit toggling property is needed.
+    pub const UNROLL_COUNT: &str = "llvm.loop.unroll.count";
 }
 
 /// Standard stdlib module path strings — single source of truth for

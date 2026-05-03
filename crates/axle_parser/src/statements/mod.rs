@@ -104,25 +104,33 @@ impl Parser {
         }
     }
 
-    /// Parse a `@vectorize` / `@vectorize(disable)` annotation followed
-    /// by a `for` / `while` / `do-while` loop. Other annotation
-    /// targets aren't valid (statement-level decorators only apply to
-    /// loops in the MVP) — they surface as `ParseError::Generic`
-    /// rather than silently producing an un-annotated statement.
+    /// Parse a `@vectorize` / `@vectorize(disable)` /
+    /// `@vectorize(width: N)` / `@unroll(N)` annotation followed by a
+    /// `for` / `while` / `do-while` loop. Other annotation targets
+    /// aren't valid (statement-level decorators only apply to loops
+    /// today) — they surface as `ParseError` rather than silently
+    /// producing an un-annotated statement.
     fn parse_annotated_loop_statement(&mut self) -> Result<Statement, ParseError> {
-        let hint = self.parse_vectorize_annotation()?;
+        let hint = self.parse_loop_annotation()?;
         match self.peek() {
             Token::For => self.parse_for_or_foreach(Some(hint)),
             Token::While => self.parse_while(Some(hint)),
             Token::Do => self.parse_do_while(Some(hint)),
-            _ => Err(self
-                .error("`@vectorize` / `@vectorize(disable)` must precede a `for`, `while`, or `do` loop")),
+            _ => Err(self.error(
+                "`@vectorize` / `@unroll` must precede a `for`, `while`, or `do` loop",
+            )),
         }
     }
 
-    /// Parse `@vectorize` or `@vectorize(disable)` and return the
-    /// resulting hint. Caller positions on the `@` token.
-    fn parse_vectorize_annotation(&mut self) -> Result<VectorizeHint, ParseError> {
+    /// Parse one of the recognised loop annotations and return the
+    /// matching hint. Caller positions on the `@` token.
+    ///
+    /// Recognises:
+    /// * `@vectorize`                 → [`VectorizeHint::Enable`]
+    /// * `@vectorize(disable)`        → [`VectorizeHint::Disable`]
+    /// * `@vectorize(width: <int>)`   → [`VectorizeHint::Width`]
+    /// * `@unroll(<int>)`             → [`VectorizeHint::Unroll`]
+    fn parse_loop_annotation(&mut self) -> Result<VectorizeHint, ParseError> {
         self.expect(Token::At)?;
         let name = match self.peek() {
             Token::Identifier(s) => s.clone(),
@@ -133,30 +141,78 @@ impl Parser {
             }
         };
         self.advance(); // consume identifier
-        if name != "vectorize" {
-            return Err(self.error(
-                "unknown loop annotation; only `@vectorize` / `@vectorize(disable)` are supported",
-            ));
+        match name.as_str() {
+            "vectorize" => self.parse_vectorize_args(),
+            "unroll" => self.parse_unroll_args(),
+            _ => Err(self.error(
+                "unknown loop annotation; supported: `@vectorize`, `@vectorize(disable)`, \
+                 `@vectorize(width: N)`, `@unroll(N)`",
+            )),
         }
+    }
+
+    /// `@vectorize` keyword already consumed — finish the optional
+    /// `(disable)` / `(width: N)` argument list. Bare `@vectorize`
+    /// resolves to [`VectorizeHint::Enable`].
+    fn parse_vectorize_args(&mut self) -> Result<VectorizeHint, ParseError> {
         if !self.match_token(&Token::LParen) {
             return Ok(VectorizeHint::Enable);
         }
-        let arg = match self.peek() {
+        // First identifier inside the parens decides the form.
+        let arg_name = match self.peek() {
             Token::Identifier(s) => s.clone(),
             _ => {
-                return Err(
-                    self.error("expected `disable` inside `@vectorize(...)` argument list")
-                );
+                return Err(self.error(
+                    "expected `disable` or `width:` inside `@vectorize(...)` argument list",
+                ));
             }
         };
         self.advance();
-        if arg != "disable" {
-            return Err(self.error(
-                "unknown `@vectorize` argument; only `disable` is supported in this MVP",
-            ));
-        }
+        let hint = match arg_name.as_str() {
+            "disable" => VectorizeHint::Disable,
+            "width" => {
+                self.expect(Token::Colon)?;
+                let n = self.expect_positive_int_literal(
+                    "expected a positive integer after `@vectorize(width:`",
+                )?;
+                VectorizeHint::Width(n)
+            }
+            _ => {
+                return Err(self.error(
+                    "unknown `@vectorize` argument; supported: `disable`, `width: N`",
+                ));
+            }
+        };
         self.expect(Token::RParen)?;
-        Ok(VectorizeHint::Disable)
+        Ok(hint)
+    }
+
+    /// `@unroll` keyword already consumed — parse `(N)`. `N == 0` is
+    /// rejected so the user doesn't accidentally request "fully
+    /// unroll" through a typo; LLVM accepts 0 as unbounded but the
+    /// MVP keeps the door narrowly open.
+    fn parse_unroll_args(&mut self) -> Result<VectorizeHint, ParseError> {
+        self.expect(Token::LParen)?;
+        let n = self.expect_positive_int_literal(
+            "expected a positive integer inside `@unroll(...)`",
+        )?;
+        self.expect(Token::RParen)?;
+        Ok(VectorizeHint::Unroll(n))
+    }
+
+    /// Helper — consume a single `Token::IntLiteral` and assert it
+    /// fits in `u32` and is non-zero. Used for the `width:` and
+    /// `@unroll(...)` arguments.
+    fn expect_positive_int_literal(&mut self, msg: &str) -> Result<u32, ParseError> {
+        let v = match self.peek() {
+            Token::IntLiteral(v) => v,
+            _ => return Err(self.error(msg)),
+        };
+        self.advance();
+        if v <= 0 || v > u32::MAX as i64 {
+            return Err(self.error(msg));
+        }
+        Ok(v as u32)
     }
 
     /// Parse block `{ statements }`.

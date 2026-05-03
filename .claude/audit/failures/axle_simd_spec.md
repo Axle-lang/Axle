@@ -11,7 +11,7 @@
 |---|---|
 | 0 — Auto-vectorisation gratuite (CPU native dans `run_ir_passes`) | ✅ DONE |
 | 1 — `@noalias` sur paramètres pointer | ✅ DONE |
-| 2 — `@vectorize` / `@vectorize(disable)` sur boucles | ✅ DONE (MVP) |
+| 2 — `@vectorize`, `@vectorize(disable)`, `@vectorize(width: N)`, `@unroll(N)` sur boucles | ✅ DONE |
 | 3 — Types vectoriels explicites (`f32x8`, etc.) | ⏳ À faire (~1s) |
 | 4 — Détection target (`SimdCapabilities::from_host`) | ⏳ À faire (~3h) |
 

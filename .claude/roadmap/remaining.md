@@ -371,10 +371,10 @@ Source : `axle_simd_spec.md`. Phase 0 (CPU native) et Phase 1 (`@noalias`) DONE.
       au branch de latch (`for-of` range + générique `while/for/do-while`).
 - [x] Sample `tests/samples/compile_pass/control_flow/vectorize_for_of.axle`
       (EXPECTED_EXIT 45) + IR vérifiée (`llvm.loop.vectorize.enable, i1 true`).
-- [ ] **Follow-up** `@vectorize(width: N)` — extension de l'enum (probable
-      refactor en `struct VectorizeHint { mode, width, unroll }`).
-- [ ] **Follow-up** `@unroll(N)` — même mécanisme, autre property string
-      (`llvm.loop.unroll.count`).
+- [x] **Follow-up** `@vectorize(width: N)` — `VectorizeHint::Width(u32)`,
+      émis comme `!llvm.loop.vectorize.enable=true` + `!llvm.loop.vectorize.width=i32 N`.
+- [x] **Follow-up** `@unroll(N)` — `VectorizeHint::Unroll(u32)`,
+      émis comme `!llvm.loop.unroll.count=i32 N`.
 - [ ] **Follow-up** Sema E0291 (annotation sur stmt non-loop) — actuellement
       surfacée comme `ParseError::Generic` côté parser ; un code sema
       dédié serait plus propre.
