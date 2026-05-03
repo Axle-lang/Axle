@@ -118,55 +118,46 @@ Primitives TCP / HTTP existent en handle `i32` opaque. À wrapper dans des class
 
 ## 2. Limitations silencieuses (zones grises)
 
-15 comportements documentés "TODO / MVP / limitation" mais sans diagnostic utilisateur — 7 fermés (L02, L06, L07, L09, L13, L16, L17), 8 restants gated sur des features plus larges (Generics, Lambdas, RTTI, async, design Pointer/assignability). À soit documenter dans `docs/limitations.md`, soit transformer en diagnostics.
+8 comportements documentés "TODO / MVP / limitation" mais sans
+diagnostic utilisateur, tous gated sur des features plus larges
+(Generics, Lambdas, RTTI, async, design Pointer/assignability).
+Les 7 entrées initialement listées comme L02/L06/L07/L09/L13/L16/L17
+sont fermées et retirées — voir `docs/limitations.md` pour le
+référentiel narratif des shipped et `git log --grep="(L0[0-9])"`
+pour les commits.
 
 | # | Symptôme | Fichier |
 |---|---|---|
 | L01 | `is_covered` (E0005) basé sur le nom seul, pas l'inheritance | `exception_check.rs` |
-| ~~L02~~ | ~~`type_name` ne peel pas `Nullable` pour exception types~~ ✅ shipped | `exception_check.rs` |
 | L03 | `lambda::check` ignore les hits sur generic params | `expr/lambda.rs` |
 | L04 | `async_block` toujours typé `AsyncFuture<Unit>` | `expr/async_block.rs` |
 | L05 | `Pointer(T)` AST → toujours `HeapOwned<T>` HIR | `types/mod.rs` |
-| ~~L06~~ | ~~`try_resources` ne push pas `current_locals`~~ ✅ shipped | `stmt/exceptions.rs` |
-| ~~L07~~ | ~~`super_call` aucune vérif d'être dans méthode/ctor classe enfant~~ ✅ shipped | `stmt/misc.rs` |
 | L08 | `Downcast` rejeté codegen, mais sema émet `Reinterpret` | `casts.rs` |
-| ~~L09~~ | ~~`pending::range_binary` pas optimisé pour const~~ ✅ shipped | `stubs.rs` |
 | L10 | `stdlib_handle_classes` méthodes spawn rejetées | `concurrency/spawn.rs` |
 | L11 | `Lambda` / `Import` HirCallTarget → Unsupported | `calls.rs` |
-| ~~L13~~ | ~~`match_expr::Binding` alloca pas cleanup post-arm~~ ✅ shipped | `match_expr.rs` |
 | L15 | `assignability::pointer_wrapper_compatible` accepte `T ↔ HeapOwned<T>` | `assignability.rs` |
-| ~~L16~~ | ~~`free` (stmt/misc) — aucune vérif type pointer-like~~ ✅ shipped | `stmt/misc.rs` |
-| ~~L17~~ | ~~`inc_dec` accepte n'importe quel type (pas de check numérique)~~ ✅ shipped | `expr/assignment.rs` |
 
 ---
 
 ## 3. Concerns techniques résiduels
 
-### 3.1 `panic!()` en chemin de prod sema (~79 occurrences / 29 fichiers)
-
-Les vrais invariants HIR doivent remonter comme `internal_err` typé. Les vrais bugs structurels restent en `panic!()` documenté. Audit ligne-à-ligne nécessaire — split en ≥ 2 batches (escape + expr/access + expr/calls d'abord).
-
-### 3.2 `bounds::check_index_access` ignore les receveurs `Dynamic`
+### 3.1 `bounds::check_index_access` ignore les receveurs `Dynamic`
 
 Aucune diag pour les array dynamiques out-of-range. Cible : étendre `check_index_access` pour produire un warning ou un check runtime quand le receveur est `Dynamic`.
 
-### 3.3 `MAX_LOOP_ITERS = 8` widen silencieux après cap
+### 3.2 `MAX_LOOP_ITERS = 8` widen silencieux après cap
 
 Sound mais aucune diag quand le fixpoint loop-body atteint la limite. Cible : émettre un warning user-facing ou au moins un log debug quand le widen kick in.
 
-### 3.4 `flow::check_function` (ownership tracker) gated par `--check-flow-ownership` (off par défaut)
+### 3.3 `flow::check_function` (ownership tracker) gated par `--check-flow-ownership` (off par défaut)
 
 La logique flow-sensitive E05xx ne tourne pas en CI utilisateur. Décision à prendre : activer par défaut, ou intégrer dans `-O*` flags, ou retirer le flag.
 
-### 3.5 `TypeIndices::compute` n'est pas mis en cache
+### 3.4 `TypeIndices::compute` n'est pas mis en cache
 
 `HirProgram` n'a pas de `type_indices: OnceCell<TypeIndices>`. Sema (`exception_check`) et codegen (`program_codegen::compile`) le recomputent.
 
 **Différé.** `TypeIndices<'hir>` borrows program data — un `OnceCell<TypeIndices<'static>>` créerait un cycle d'auto-référence non-trivial. Bénéfice marginal (2 calls/compile, pas hot-path). À reconsidérer si une 3e site de calcul apparaît.
-
-### 3.6 ~~macOS triples potentiellement obsolètes~~ ✅ shipped (commit `a9a69f1`)
-
-Bumpé de `x86_64-apple-macosx10.7.0` / `aarch64-apple-macosx11.0.0` (Lion 2011 / Big Sur 2020) vers `x86_64-apple-darwin` / `aarch64-apple-darwin` — le linker pick le SDK default plutôt qu'un baseline incompatible avec libc++ LLVM 18.
 
 ---
 
@@ -194,18 +185,16 @@ Bumpé de `x86_64-apple-macosx10.7.0` / `aarch64-apple-macosx11.0.0` (Lion 2011 
 
 | Feature | Effort | Impact |
 |---|---|---|
-| `panic!()` → `Result` (§3.1) | ~2 jours | Robustesse prod |
 | Match étendu (ranges, structs, enums) | ~1 semaine | Pattern matching complet |
 | ImplBlock lowering | ~1 semaine | Extension de types existants |
-| Limitations silencieuses (§2 L01-L17) → diagnostics | ~3 jours | UX correctness |
+| Limitations silencieuses §2 restantes → diagnostics | ~2 jours | UX correctness (gated sur les features parents) |
 
 ### Séquence optimale
 
 ```
 1. Collections sans mutex      (1j)
-2. panic!() → Result           (2j — robustesse avant nouvelles features)
-3. Generics monomorphisation   (2s — déblocage majeur)
-4. Lambdas + closures          (2s — dépend de 3)
-5. Enums + match complet       (2s — dépend de 4)
-6. Nullable                    (1s — dépend de 3)
+2. Generics monomorphisation   (2s — déblocage majeur)
+3. Lambdas + closures          (2s — dépend de 2)
+4. Enums + match complet       (2s — dépend de 3)
+5. Nullable                    (1s — dépend de 2)
 ```
