@@ -42,30 +42,55 @@ pub(super) fn match_expr<'ctx, 'hir>(
 
         let matches = pattern_matches(cg, &arm.pattern, scrutinee_val)?;
 
+        // Routing depends on whether the arm has a guard: a guarded
+        // arm needs to evaluate the guard *after* the binding is in
+        // scope but before the body runs, so we route the matched
+        // case through a dedicated guard-check BB.
+        let guard_bb = arm.guard.as_ref().map(|_| {
+            cg.context
+                .append_basic_block(current_fn, &labels::ll_match_guard(i))
+        });
+        let on_match_bb = guard_bb.unwrap_or(arm_body_bb);
         cg.mcg
             .builder
-            .build_conditional_branch(matches, arm_body_bb, next_bb)?;
+            .build_conditional_branch(matches, on_match_bb, next_bb)?;
+
+        // A `Binding(local_id)` pattern must materialise the
+        // scrutinee in that local's slot before the guard or body
+        // runs, or `y if y > 0 => y * 2` reads from an unbound id.
+        // Save the prior entry (almost always absent — sema mints a
+        // fresh LocalId per pattern binder) and restore it after the
+        // arm so the binding's scope ends with the arm. Catalogued
+        // as L13 in `.claude/docs/limitations.md`.
+        let prior_binding = if let HirPattern::Binding(local_id) = &arm.pattern {
+            // Position on the on_match block before allocating /
+            // initialising the binding so the scrutinee read sits
+            // inside the matched-case region.
+            cg.mcg.builder.position_at_end(on_match_bb);
+            let alloca =
+                cg.entry_alloca_init(scrutinee_ll_ty, scrutinee_val, labels::LL_MATCH_BIND)?;
+            let prev = cg
+                .state
+                .locals
+                .insert(local_id.0, super::slot::LocalSlot::Alloca(alloca));
+            Some((local_id.0, prev))
+        } else {
+            None
+        };
+
+        // If the arm has a guard, lower it inside `guard_bb` and
+        // route true → arm_body, false → next_arm. The binding (if
+        // any) is already in `cg.state.locals` so the guard
+        // expression resolves it correctly.
+        if let Some(guard) = &arm.guard {
+            cg.mcg.builder.position_at_end(on_match_bb);
+            let guard_val = cg.lower_expr(guard)?.into_int_value();
+            cg.mcg
+                .builder
+                .build_conditional_branch(guard_val, arm_body_bb, next_bb)?;
+        }
 
         cg.mcg.builder.position_at_end(arm_body_bb);
-        // A `Binding(local_id)` pattern must materialise the
-        // scrutinee in that local's slot before the arm body runs,
-        // or `y => y * 2` reads from an unbound id. Save the prior
-        // entry (almost always absent — sema mints a fresh LocalId
-        // per pattern binder) and restore it after the arm body so
-        // the binding's scope ends with the arm. Catalogued as L13
-        // in `.claude/docs/limitations.md`.
-        let prior_binding =
-            if let HirPattern::Binding(local_id) = &arm.pattern {
-                let alloca =
-                    cg.entry_alloca_init(scrutinee_ll_ty, scrutinee_val, labels::LL_MATCH_BIND)?;
-                let prev = cg
-                    .state
-                    .locals
-                    .insert(local_id.0, super::slot::LocalSlot::Alloca(alloca));
-                Some((local_id.0, prev))
-            } else {
-                None
-            };
         let body_val = cg.lower_expr(&arm.body)?;
         cg.mcg.builder.build_store(merge_alloca, body_val)?;
         cg.mcg.builder.build_unconditional_branch(merge_bb)?;

@@ -125,6 +125,15 @@ impl Parser {
         while !self.check(&Token::RBrace) && !self.is_at_end() {
             let arm_start = self.current_span();
             let pattern = self.parse_pattern()?;
+            // Optional guard: `pat if cond => body`. The guard is a
+            // boolean expression that runs after the pattern matches
+            // and before the body — if it returns false, the match
+            // falls through to the next arm.
+            let guard = if self.match_token(&Token::If) {
+                Some(self.parse_expression()?)
+            } else {
+                None
+            };
             self.expect(Token::FatArrow)?;
             // Match arm body: either a block `{ ... }` or a single expression.
             // Block bodies don't need a trailing comma/semicolon separator.
@@ -155,6 +164,7 @@ impl Parser {
 
             arms.push(MatchArm {
                 pattern,
+                guard,
                 body,
                 span: arm_start,
             });

@@ -134,25 +134,34 @@ fn const_int_from_ast(expr: &AstExpression) -> Option<i64> {
 
 pub fn check(ctx: &mut LowerCtx, value: &AstExpression, arms: &[MatchArm], span: Span) -> HirExpr {
     let scrutinee = convert_expression(ctx, value);
-    // `axle_ast::statement::MatchArm` has no `guard` field today, so
-    // the hardcoded `guard: None` below is the only shape the AST
-    // can produce. When the parser grows `match x { 0 if cond => … }`
-    // support, lift the AST `Option<Expression>` through here, lower
-    // it, and type-check as `HirType::Bool`.
     let scrutinee_ty = scrutinee.ty.clone();
     let hir_arms: Vec<HirMatchArm> = arms
         .iter()
         .map(|arm| {
             // Each arm owns its scope so a `Binding` pattern from one
-            // arm doesn't leak into the next.
-            let (pattern, body) = ctx.with_scope(|ctx| {
+            // arm doesn't leak into the next. Both guard and body are
+            // lowered inside that scope so `pat @ Binding(x) if x > 0`
+            // sees the bound `x`.
+            let (pattern, guard, body) = ctx.with_scope(|ctx| {
                 let pattern = convert_pattern(ctx, &arm.pattern, &scrutinee_ty, arm.span);
+                let guard = arm.guard.as_ref().map(|g| convert_expression(ctx, g));
                 let body = convert_expression(ctx, &arm.body);
-                (pattern, body)
+                (pattern, guard, body)
             });
+            // Guard must be Bool — surface a typed diagnostic instead
+            // of letting codegen choke on a non-i1 value. `Error` ty
+            // (already-emitted upstream diagnostic) flows through silently.
+            if let Some(g) = &guard {
+                if !matches!(g.ty, HirType::Bool | HirType::Error) {
+                    let found = ctx.pretty_type(&g.ty);
+                    ctx.err(crate::error::SemanticError::match_guard_not_bool(
+                        &found, g.span,
+                    ));
+                }
+            }
             HirMatchArm {
                 pattern,
-                guard: None,
+                guard,
                 body,
                 span: arm.span,
             }
@@ -201,6 +210,7 @@ mod tests {
         let scrut = int(1);
         let arm = MatchArm {
             pattern: AstPattern::Wildcard,
+            guard: None,
             body: int(42),
             span: sp(),
         };

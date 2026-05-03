@@ -84,6 +84,13 @@ impl SemanticError {
     );
 
     def_error!(
+        match_guard_not_bool(found: &str) = E0001,
+        "match-arm guard must evaluate to `bool`, got `{found}`",
+        hint = "Wrap the guard in an explicit comparison (`x > 0` etc.) \
+                so it produces a boolean."
+    );
+
+    def_error!(
         for_of_non_range_iterable(found: &str) = E0001,
         "`for … of <expr>` requires a `Range<T>` iterable, got `{found}`",
         hint = "Iterator-protocol lowering over arbitrary iterables \

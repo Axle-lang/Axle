@@ -186,6 +186,10 @@ pub fn ll_match_next(i: usize) -> String {
     format!("match.next{}", i)
 }
 
+pub fn ll_match_guard(i: usize) -> String {
+    format!("match.guard{}", i)
+}
+
 pub fn ll_switch_case(i: usize) -> String {
     format!("switch.case.{}", i)
 }

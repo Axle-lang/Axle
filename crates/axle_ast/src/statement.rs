@@ -161,6 +161,10 @@ pub struct SwitchCase {
 #[derive(Debug, Clone)]
 pub struct MatchArm {
     pub pattern: crate::pattern::Pattern,
+    /// Optional guard expression: `pat if cond => body`. The guard
+    /// runs after the pattern matches and before the body; if it
+    /// evaluates to `false`, the match continues with the next arm.
+    pub guard: Option<Expression>,
     pub body: Expression,
     pub span: Span,
 }
