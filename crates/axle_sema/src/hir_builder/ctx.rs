@@ -14,8 +14,8 @@ pub use super::tables::{FieldLayoutEntry, IdTable, MethodEntry, NamingCache, Sig
 use crate::SemanticError;
 use axle_hir::stdlib_metadata::{HirFunctionExport, InternalRole, StdlibMetadata};
 use axle_hir::{
-    BuiltinId, FunctionId, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirType, LocalId, ParamId, StringId, TypeId,
+    BuiltinId, FunctionId, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirType, LocalId,
+    ParamId, StringId, TypeId,
 };
 
 /// Result of [`LowerCtx::resolve_callable`]. Spelt as
@@ -338,11 +338,6 @@ impl LowerCtx {
     /// (undefined type, missing symbol, …).
     pub fn make_error(&mut self, span: axle_diagnostics::Span, ty: HirType) -> HirExpr {
         HirExpr::error(self.alloc_hir_node_id(), span, ty)
-    }
-
-    /// Wrap a `HirStmtKind` with a span into a `HirStmt`.
-    pub fn make_stmt(&self, span: axle_diagnostics::Span, kind: HirStmtKind) -> HirStmt {
-        HirStmt::new(kind, span)
     }
 
     /// Look up a type by name, emitting `E0014` on miss and returning
