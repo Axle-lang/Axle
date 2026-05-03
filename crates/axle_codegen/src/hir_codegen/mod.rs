@@ -61,7 +61,7 @@ pub mod types;
 // etc. paths used throughout the sub-modules keep resolving without
 // touching their `use` lists.
 pub(crate) use ctx::{
-    ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen, TryScope,
+    ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
 };
 
 use crate::error::CodegenError;

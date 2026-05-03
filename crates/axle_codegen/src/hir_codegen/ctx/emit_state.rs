@@ -84,6 +84,25 @@ pub(crate) struct TryScope<'ctx> {
     pub(crate) cleanup_depth: usize,
 }
 
+impl<'ctx> TryScope<'ctx> {
+    /// Persist `(value, class_id)` into this scope's allocas and
+    /// branch to its dispatch BB. The canonical "route this throw
+    /// into the matching catch" sequence — used by direct in-scope
+    /// `throw`, by the post-call polling unwind path, and by the
+    /// rethrow tail when an outer try-scope is on the stack.
+    pub(crate) fn store_and_branch<'hir>(
+        &self,
+        cg: &super::ProgramCodegen<'ctx, 'hir>,
+        value: PointerValue<'ctx>,
+        class_id: inkwell::values::IntValue<'ctx>,
+    ) -> Result<(), crate::error::CodegenError> {
+        cg.mcg.builder.build_store(self.value_slot, value)?;
+        cg.mcg.builder.build_store(self.class_slot, class_id)?;
+        cg.mcg.builder.build_unconditional_branch(self.dispatch_bb)?;
+        Ok(())
+    }
+}
+
 /// Per-function ephemeral codegen state.
 #[derive(Default)]
 pub(crate) struct EmitState<'ctx> {
