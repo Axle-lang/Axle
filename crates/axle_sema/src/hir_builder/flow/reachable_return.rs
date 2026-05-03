@@ -86,12 +86,7 @@ mod tests {
     }
 
     fn unit_call_expr() -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            HirType::Unit,
-            HirExprKind::Error,
-        )
+        HirExpr::new(HirNodeId::new(0), sp(), HirType::Unit, HirExprKind::Error)
     }
 
     fn fun(body: HirBlock) -> HirFunction {
@@ -125,7 +120,10 @@ mod tests {
     #[test]
     fn expression_stmt_alone_does_not_terminate_block() {
         let body = HirBlock::new(
-            vec![HirStmt::new(HirStmtKind::Expression(unit_call_expr()), sp())],
+            vec![HirStmt::new(
+                HirStmtKind::Expression(unit_call_expr()),
+                sp(),
+            )],
             sp(),
         );
         let errs = check(body);

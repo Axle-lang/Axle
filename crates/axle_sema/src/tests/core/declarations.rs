@@ -15,9 +15,7 @@ fn test_enum_duplicate_variant_errors() {
 
 #[test]
 fn test_enum_distinct_variants_ok() {
-    assert!(
-        analyze_code("enum Color { Red, Green, Blue } fn main() : void { }").is_ok()
-    );
+    assert!(analyze_code("enum Color { Red, Green, Blue } fn main() : void { }").is_ok());
 }
 
 #[test]

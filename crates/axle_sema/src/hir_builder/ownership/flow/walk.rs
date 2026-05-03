@@ -268,9 +268,7 @@ fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {
                 walk_expr(t, p, state);
             }
         }
-        HirExprKind::StackAlloc(a)
-        | HirExprKind::HeapAlloc(a)
-        | HirExprKind::SharedAlloc(a) => {
+        HirExprKind::StackAlloc(a) | HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) => {
             for arg in &a.args {
                 walk_expr(t, arg, state);
             }

@@ -21,7 +21,7 @@ use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, TypeIndices, TypeId,
+    HirTypeDef, TypeId, TypeIndices,
 };
 use std::collections::HashSet;
 
@@ -118,9 +118,7 @@ impl<'a> ExceptionVisitor<'a> {
                 }
             }
             HirCallTarget::Constructor(class) => self.indices.constructors.get(class).copied(),
-            HirCallTarget::Builtin(_)
-            | HirCallTarget::Lambda(_)
-            | HirCallTarget::Import(_) => None,
+            HirCallTarget::Builtin(_) | HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => None,
         }
     }
 }

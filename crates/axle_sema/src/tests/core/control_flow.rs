@@ -68,8 +68,7 @@ fn test_break_in_switch_ok() {
     // `break` inside a `switch` arm targets the switch, not an enclosing
     // loop — it's valid even with no surrounding loop.
     assert!(
-        analyze_code("fn main() : void { switch (1) { case 1: { break; } default: { } } }")
-            .is_ok()
+        analyze_code("fn main() : void { switch (1) { case 1: { break; } default: { } } }").is_ok()
     );
 }
 

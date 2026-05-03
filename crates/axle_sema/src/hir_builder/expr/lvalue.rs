@@ -299,7 +299,9 @@ mod tests {
         );
         let _ = convert(&mut ctx, &e);
         assert!(
-            ctx.errors.iter().any(|d| d.code == crate::error::ErrorCode::E0004),
+            ctx.errors
+                .iter()
+                .any(|d| d.code == crate::error::ErrorCode::E0004),
             "expected E0004 (immutable assignment) on arr[0] = … through const root, got {:?}",
             ctx.errors
         );
@@ -328,7 +330,9 @@ mod tests {
         );
         let _ = convert(&mut ctx, &e);
         assert!(
-            ctx.errors.iter().any(|d| d.code == crate::error::ErrorCode::E0004),
+            ctx.errors
+                .iter()
+                .any(|d| d.code == crate::error::ErrorCode::E0004),
             "expected E0004 on *p = … through const root, got {:?}",
             ctx.errors
         );

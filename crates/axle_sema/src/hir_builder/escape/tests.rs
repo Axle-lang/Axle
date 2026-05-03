@@ -343,8 +343,8 @@ fn assign_to_deref_lvalue_keeps_alloc_on_heap() {
 /// non-Local guard in `visit_expr` is correct.
 #[test]
 fn assign_to_local_lvalue_does_not_force_heap() {
-    use axle_hir::{HirAssignExpr, HirLValue, HirVariableDecl, LocalId};
     use axle_common::Mutability;
+    use axle_hir::{HirAssignExpr, HirLValue, HirVariableDecl, LocalId};
     let ty = TypeId::new(0);
     let alloc1 = heap_node(20, ty);
     let alloc2 = heap_node(21, ty);
@@ -368,10 +368,7 @@ fn assign_to_local_lvalue_does_not_force_heap() {
         }),
     );
     let body = HirBlock::new(
-        vec![
-            decl,
-            HirStmt::new(HirStmtKind::Expression(assign), sp()),
-        ],
+        vec![decl, HirStmt::new(HirStmtKind::Expression(assign), sp())],
         sp(),
     );
     let mut prog = make_program_with_body(body);

@@ -528,9 +528,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         target_depth: usize,
     ) -> Result<(), CodegenError> {
-        let mut to_emit = self
-            .current_cleanup_depth()
-            .saturating_sub(target_depth);
+        let mut to_emit = self.current_cleanup_depth().saturating_sub(target_depth);
         if to_emit == 0 {
             return Ok(());
         }

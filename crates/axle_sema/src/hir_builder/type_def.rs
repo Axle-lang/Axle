@@ -300,9 +300,7 @@ pub fn enum_def(ctx: &mut LowerCtx, decl: &EnumDecl, _span: Span) -> HirTypeDef 
     for v in &decl.variants {
         if !seen.insert(v.name.as_str()) {
             ctx.err(SemanticError::duplicate_enum_variant(
-                &decl.name,
-                &v.name,
-                v.span,
+                &decl.name, &v.name, v.span,
             ));
         }
     }

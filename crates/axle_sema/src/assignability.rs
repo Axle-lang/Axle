@@ -561,8 +561,7 @@ mod tests {
         let owned_animal = HirType::HeapOwned(Box::new(animal));
         let owned_plane = HirType::HeapOwned(Box::new(plane));
         let sub_walk = |sub: axle_hir::TypeId, sup: axle_hir::TypeId| -> bool {
-            sub == sup
-                || (sub == axle_hir::TypeId::new(2) && sup == axle_hir::TypeId::new(1))
+            sub == sup || (sub == axle_hir::TypeId::new(2) && sup == axle_hir::TypeId::new(1))
         };
         assert!(is_assignable_with_class_base(
             &owned_cat,

@@ -36,8 +36,7 @@
 use axle_hir::naming::ctor_of;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind,
-    HirTypeDef,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -89,10 +88,8 @@ pub fn compute(program: &mut HirProgram) {
         walk_hir_block(&mut scanner, &f.body);
 
         // Seed the set if any unconditional taint applies.
-        let seeded = f.is_native
-            || !f.throws.is_empty()
-            || scanner.direct_throw
-            || scanner.unresolvable;
+        let seeded =
+            f.is_native || !f.throws.is_empty() || scanner.direct_throw || scanner.unresolvable;
         if seeded {
             set.insert(f.id);
             worklist.push_back(f.id);
@@ -170,9 +167,7 @@ impl<'a> HirVisit for BodyScanner<'a> {
                         self.unresolvable = true;
                     }
                 },
-                HirCallTarget::Builtin(_)
-                | HirCallTarget::Lambda(_)
-                | HirCallTarget::Import(_) => {
+                HirCallTarget::Builtin(_) | HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => {
                     // Builtins are pure printf wrappers etc. — never
                     // throw. Lambdas / imports go through paths that
                     // aren't polling-instrumented today; treat them
