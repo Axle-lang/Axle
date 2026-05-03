@@ -86,7 +86,7 @@ fn apply_locals(locals: &mut [axle_hir::HirLocal], mutated: &HashSet<u32>) {
         // structs, classes embedded by value) need an alloca because
         // `arr[i]`, `obj.field` etc. lower to GEPs that require a
         // base pointer; the SSA-only shape can't satisfy them.
-        l.slot_class = if mutated.contains(&l.id.0) || !is_directly_storable(&l.ty) {
+        l.slot_class = if mutated.contains(&l.id.0) || !l.ty.fits_in_ssa_value() {
             SlotClass::Alloca
         } else {
             SlotClass::Direct
@@ -94,33 +94,8 @@ fn apply_locals(locals: &mut [axle_hir::HirLocal], mutated: &HashSet<u32>) {
     }
 }
 
-/// `true` for HIR types that hold a single SSA value at the LLVM
-/// level — integers, floats, bool, char, and pointer-like wrappers
-/// (`HeapOwned<T>`, `Borrow<T>`, etc.) whose value is just an `i8*`.
-/// Aggregate types (`Array<T, N>`, user `struct` / `class` by
-/// value) and the `Range` shape need an alloca for addressable
-/// storage and stay on the `Alloca` slot class.
-fn is_directly_storable(ty: &axle_hir::HirType) -> bool {
-    use axle_hir::HirType::*;
-    matches!(
-        ty,
-        I8 | I16
-            | I32
-            | I64
-            | F32
-            | F64
-            | Bool
-            | Char
-            | Unit
-            | Error
-            | String
-            | HeapOwned(_)
-            | HeapShared(_)
-            | Borrow(_)
-            | ArenaRef(..)
-            | Nullable(_)
-    )
-}
+// Predicate for "fits in a single SSA value" lives on `HirType` —
+// see `axle_hir::HirType::fits_in_ssa_value`.
 
 /// Collect every `ParamId.0` and `LocalId.0` that is the target of
 /// an assignment, compound assignment, increment / decrement, or

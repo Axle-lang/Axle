@@ -144,6 +144,38 @@ impl HirType {
         )
     }
 
+    /// `true` for HIR types whose runtime representation is a single
+    /// SSA value at the LLVM level — scalars (integers, floats, bool,
+    /// char, unit), `String`, the pointer-like wrappers
+    /// (`HeapOwned<T>`, `HeapShared<T>`, `Borrow<T>`, `ArenaRef<T>`),
+    /// and `Nullable<T>`. Aggregate shapes (`Array`, user `struct` /
+    /// `class` by value, `Tuple`, `Range`) require an alloca for
+    /// addressable storage and do not fit.
+    ///
+    /// Used by sema's `slot_class` analysis to decide between
+    /// `SlotClass::Direct` and `SlotClass::Alloca`.
+    pub fn fits_in_ssa_value(&self) -> bool {
+        matches!(
+            self,
+            HirType::I8
+                | HirType::I16
+                | HirType::I32
+                | HirType::I64
+                | HirType::F32
+                | HirType::F64
+                | HirType::Bool
+                | HirType::Char
+                | HirType::Unit
+                | HirType::Error
+                | HirType::String
+                | HirType::HeapOwned(_)
+                | HirType::HeapShared(_)
+                | HirType::Borrow(_)
+                | HirType::ArenaRef(..)
+                | HirType::Nullable(_)
+        )
+    }
+
     /// Strip exactly one pointer wrapper (`HeapOwned` / `HeapShared`
     /// / `Borrow` / `ArenaRef`). Returns `None` for non-pointer
     /// types — including `Nullable`, which is a value-level option
