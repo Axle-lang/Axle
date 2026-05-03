@@ -38,7 +38,7 @@ pub mod functions;
 mod inline_hint;
 pub mod logic;
 pub mod loops;
-mod lowering;
+mod args;
 pub mod match_expr;
 pub mod mem;
 pub mod numeric;
