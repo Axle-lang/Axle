@@ -63,6 +63,25 @@ fn test_continue_outside_loop() {
     assert!(result.is_err());
 }
 
+#[test]
+fn test_break_in_switch_ok() {
+    // `break` inside a `switch` arm targets the switch, not an enclosing
+    // loop — it's valid even with no surrounding loop.
+    assert!(
+        analyze_code("fn main() : void { switch (1) { case 1: { break; } default: { } } }")
+            .is_ok()
+    );
+}
+
+#[test]
+fn test_continue_in_switch_without_loop_errors() {
+    // Regression for AUDIT_MAINTENANCE_AXLE_v2 § 13.1.10 — `continue`
+    // inside a `switch` arm with no surrounding loop must raise E0013.
+    let result =
+        analyze_code("fn main() : void { switch (1) { case 1: { continue; } default: { } } }");
+    assert!(result.is_err());
+}
+
 // ============ VARIADIC FUNCTION TESTS ============
 
 #[test]

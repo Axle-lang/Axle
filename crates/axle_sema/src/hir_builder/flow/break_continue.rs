@@ -1,10 +1,18 @@
 //! **E0008 / E0013** `break` / `continue` outside a loop or `switch`.
 //!
-//! Walks the function body with a depth counter that increments on
-//! each loop / switch scope. A `break` or `continue` encountered at
-//! depth 0 fires the diagnostic. Switch bodies count as loop-like
-//! since `break` inside a case targets the switch, not an enclosing
-//! loop.
+//! Walks the function body with two depth counters:
+//!
+//! - `loop_depth` — bumped on `while` / `do-while` / `for` / `for-of` /
+//!   `for-in` bodies. Both `break` and `continue` resolve against
+//!   loops.
+//! - `switch_depth` — bumped on `switch` bodies. `break` resolves
+//!   against switches too, but `continue` does **not**: a `continue`
+//!   inside a `switch` arm with no enclosing loop is a
+//!   programming error and fires E0013.
+//!
+//! Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.10 — previously the two
+//! kinds shared a single `loop_depth`, so `continue` in a stray
+//! `switch` was silently accepted.
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
@@ -15,6 +23,7 @@ use axle_hir::{HirFunction, HirStmt, HirStmtKind};
 pub fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
     BreakContinueChecker {
         loop_depth: 0,
+        switch_depth: 0,
         errors,
     }
     .visit_block(&f.body);
@@ -22,13 +31,14 @@ pub fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
 
 struct BreakContinueChecker<'a> {
     loop_depth: u32,
+    switch_depth: u32,
     errors: &'a mut Vec<SemanticError>,
 }
 
 impl<'a> HirVisit for BreakContinueChecker<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
-            HirStmtKind::Break if self.loop_depth == 0 => {
+            HirStmtKind::Break if self.loop_depth == 0 && self.switch_depth == 0 => {
                 self.errors
                     .push(SemanticError::break_outside_loop(stmt.span));
             }
@@ -74,16 +84,16 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
                 return;
             }
             HirStmtKind::Switch(sw) => {
-                // `break` inside a switch case targets the switch, not an
-                // enclosing loop — treat switch bodies as loop-like scopes.
-                self.loop_depth += 1;
+                // `break` inside a switch case targets the switch, but
+                // `continue` does not — bump only `switch_depth`.
+                self.switch_depth += 1;
                 for c in &sw.cases {
                     walk_hir_block(self, &c.body);
                 }
                 if let Some(d) = &sw.default {
                     walk_hir_block(self, d);
                 }
-                self.loop_depth -= 1;
+                self.switch_depth -= 1;
                 return;
             }
             _ => {}
