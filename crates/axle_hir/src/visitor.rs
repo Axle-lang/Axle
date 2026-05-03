@@ -241,6 +241,10 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
             v.visit_expr(&r.lo);
             v.visit_expr(&r.hi);
         }
+        HirExprKind::NullCoalesce(nc) => {
+            v.visit_expr(&nc.lhs);
+            v.visit_expr(&nc.rhs);
+        }
         HirExprKind::StringConcat { parts } => {
             for p in parts {
                 v.visit_expr(p);
@@ -575,6 +579,10 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         HirExprKind::RangeBinary(r) => {
             v.visit_expr(&mut r.lo);
             v.visit_expr(&mut r.hi);
+        }
+        HirExprKind::NullCoalesce(nc) => {
+            v.visit_expr(&mut nc.lhs);
+            v.visit_expr(&mut nc.rhs);
         }
         HirExprKind::StringConcat { parts } => {
             for p in parts {

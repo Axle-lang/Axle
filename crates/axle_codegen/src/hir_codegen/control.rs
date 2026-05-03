@@ -29,6 +29,68 @@ pub(super) fn if_expr<'ctx, 'hir>(
     diamond(cg, cond, then_expr, else_expr, result_ty)
 }
 
+/// `lhs ?? rhs` — evaluate `lhs` once, branch on null, fall through
+/// to `rhs` when null. The phi at the merge picks the live value.
+/// `lhs` is evaluated *before* the branch so its potentially
+/// expensive sub-expression runs at most once; `rhs` only runs on
+/// the null path.
+pub(super) fn null_coalesce<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    lhs: &HirExpr,
+    rhs: &HirExpr,
+    result_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let function = cg
+        .mcg
+        .builder
+        .get_insert_block()
+        .and_then(|b| b.get_parent())
+        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
+    // Evaluate the (possibly nullable) lhs once. Sema enforces
+    // pointer-like, so the SSA value is always a `PointerValue`.
+    let lhs_val = cg.lower_expr(lhs)?;
+    let lhs_ptr = match lhs_val {
+        BasicValueEnum::PointerValue(p) => p,
+        _ => {
+            return Err(internal_err(
+                "?? lhs must lower to a pointer (sema must reject non-pointer lhs)",
+            ));
+        }
+    };
+    let lhs_block = cg
+        .mcg
+        .builder
+        .get_insert_block()
+        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
+    let coalesce_bb = cg.context.append_basic_block(function, labels::LL_IFX_ELSE);
+    let merge_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_IFX_MERGE);
+    let is_null = cg
+        .mcg
+        .builder
+        .build_is_null(lhs_ptr, labels::LL_COALESCE_IS_NULL)?;
+    cg.mcg
+        .builder
+        .build_conditional_branch(is_null, coalesce_bb, merge_bb)?;
+
+    // Coalesce branch — evaluate the fallback. Capture the actual
+    // exit block (sub-expressions may push their own diamonds)
+    // before jumping to merge.
+    cg.mcg.builder.position_at_end(coalesce_bb);
+    let rhs_val = cg.lower_expr(rhs)?;
+    let rhs_exit = cg.mcg.builder.get_insert_block().unwrap_or(coalesce_bb);
+    if !cg.current_block_is_terminated() {
+        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+    }
+
+    cg.mcg.builder.position_at_end(merge_bb);
+    let ty = cg.mcg.type_mapper.map(result_ty)?;
+    let phi = cg.mcg.builder.build_phi(ty, labels::LL_IFX_PHI)?;
+    phi.add_incoming(&[(&lhs_val, lhs_block), (&rhs_val, rhs_exit)]);
+    Ok(phi.as_basic_value())
+}
+
 fn diamond<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     cond: &HirExpr,

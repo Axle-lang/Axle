@@ -127,6 +127,10 @@ pub(super) fn lower<'ctx, 'hir>(
 
         HirExprKind::Lambda(_) => super::stubs::lambda(cg),
 
+        HirExprKind::NullCoalesce(nc) => {
+            super::control::null_coalesce(cg, &nc.lhs, &nc.rhs, &expr.ty)
+        }
+
         HirExprKind::Error => Err(internal_err(msg::HIR_ERROR_REACHED_CODEGEN)),
     }
 }

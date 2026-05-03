@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 42
+// `??` null-coalesce: when the left-hand pointer is null, evaluate
+// the right-hand fallback; otherwise return the left value as-is.
+// Sema accepts pointer-like lhs (HeapOwned, HeapShared, Borrow,
+// Nullable, raw class types); codegen emits a single null check
+// + phi so `lhs` is evaluated exactly once.
+
+class Box {
+    public value : i32;
+}
+
+fn main() : i32 {
+    let p : Box = new Box();
+    p.value = 42;
+    let q : Box = null;
+    // `q ?? p` → q is null, fall back to p; result.value == 42.
+    return (q ?? p).value;
+}

@@ -11,6 +11,11 @@ pub fn infix_binding_power(op: &Token) -> Option<(u8, u8)> {
         | Token::SlashAssign
         | Token::PercentAssign => Some((2, 1)),
         Token::Question => Some((4, 3)),
+        // Null coalesce sits just above ternary so `a ?? b ? c : d`
+        // parses as `(a ?? b) ? c : d`. Right-associative
+        // (`a ?? b ?? c` ⇒ `a ?? (b ?? c)`) since the right hand
+        // side is the fallback expression.
+        Token::QuestionQuestion => Some((4, 3)),
         Token::Or => Some((5, 6)),
         Token::And => Some((7, 8)),
         Token::Pipe => Some((9, 10)),

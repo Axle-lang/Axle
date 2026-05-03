@@ -74,6 +74,12 @@ pub const LL_IFX_THEN: &str = "ifx.then";
 pub const LL_IFX_ELSE: &str = "ifx.else";
 pub const LL_IFX_MERGE: &str = "ifx.merge";
 pub const LL_IFX_PHI: &str = "ifx.phi";
+
+/// Null-coalesce diamond — `lhs ?? rhs` builds a single
+/// `is_null lhs` check and routes through these labels for
+/// readability in the emitted IR (the value flows phi-style at
+/// `ifx.merge`).
+pub const LL_COALESCE_IS_NULL: &str = "coalesce.is_null";
 pub const LL_WHILE_HEADER: &str = "while.header";
 pub const LL_WHILE_BODY: &str = "while.body";
 pub const LL_WHILE_EXIT: &str = "while.exit";

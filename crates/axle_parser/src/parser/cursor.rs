@@ -34,6 +34,7 @@ impl Parser {
             Token::ShiftRight => Ok(BinaryOp::ShiftRight),
             Token::DotDot => Ok(BinaryOp::Range),
             Token::DotDotEq => Ok(BinaryOp::RangeInclusive),
+            Token::QuestionQuestion => Ok(BinaryOp::NullCoalesce),
             _ => Err(self.error(&format!("Not a binary operator: {:?}", token))),
         }
     }

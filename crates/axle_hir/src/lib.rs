@@ -49,8 +49,8 @@ pub use expr::{
     CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait,
     HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirCompoundExpr,
     HirConditional, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr,
-    HirLValue, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirRangeBinary,
-    HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp,
+    HirLValue, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirNullCoalesce,
+    HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp,
 };
 pub use ids::{
     ArenaId, BuiltinId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId, MethodId,

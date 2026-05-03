@@ -33,7 +33,7 @@ use super::ctx::LowerCtx;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, IncDecOp, LogicOp};
+use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirType, IncDecOp, LogicOp};
 
 /// Convert an AST expression to its HIR counterpart.
 pub fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
@@ -201,7 +201,49 @@ fn dispatch_binary(
 
         AstBinaryOp::Range => range_binary::check(ctx, false, lhs, rhs, span),
         AstBinaryOp::RangeInclusive => range_binary::check(ctx, true, lhs, rhs, span),
+
+        AstBinaryOp::NullCoalesce => check_null_coalesce(ctx, lhs, rhs, span),
     }
+}
+
+/// `lhs ?? rhs` — null coalesce. The result type peels one
+/// `Nullable<T>` wrapper from `lhs` (so `Nullable<T> ?? T` → `T`),
+/// or stays `lhs.ty` for non-Nullable pointer-like types
+/// (`HeapOwned<T> ?? HeapOwned<T>` → `HeapOwned<T>`). `rhs` must
+/// be assignable to the result type. Non-pointer-like `lhs`
+/// surfaces a typed diagnostic.
+fn check_null_coalesce(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
+    use crate::assignability::AssignContext;
+    if matches!(lhs.ty, HirType::Error) || matches!(rhs.ty, HirType::Error) {
+        return ctx.make_error(span, HirType::Error);
+    }
+    let result_ty = match &lhs.ty {
+        HirType::Nullable(inner) => (**inner).clone(),
+        ty if ty.is_pointer_like() => ty.clone(),
+        other => {
+            let found = ctx.pretty_type(other);
+            ctx.err(crate::error::SemanticError::null_coalesce_lhs_not_nullable(
+                &found, span,
+            ));
+            return ctx.make_error(span, HirType::Error);
+        }
+    };
+    if !ctx.is_assignable_in(&rhs.ty, &result_ty, AssignContext::TernaryBranch) {
+        let expected = ctx.pretty_type(&result_ty);
+        let actual = ctx.pretty_type(&rhs.ty);
+        ctx.err(crate::error::SemanticError::null_coalesce_rhs_mismatch(
+            &expected, &actual, span,
+        ));
+        return ctx.make_error(span, result_ty);
+    }
+    ctx.make_expr(
+        span,
+        result_ty,
+        HirExprKind::NullCoalesce(axle_hir::HirNullCoalesce {
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }),
+    )
 }
 
 /// Emit a `HirExpr::Error` placeholder for a not-yet-converted

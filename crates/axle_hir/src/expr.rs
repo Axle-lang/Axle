@@ -148,6 +148,7 @@ impl HirExpr {
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::NullCoalesce(_)
             | HirExprKind::Error => None,
         }
     }
@@ -207,6 +208,7 @@ impl HirExpr {
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::Lambda(_)
+            | HirExprKind::NullCoalesce(_)
             | HirExprKind::Error => None,
         }
     }
@@ -310,6 +312,13 @@ pub enum HirExprKind {
     If(HirConditional),
     Ternary(HirConditional),
     Match(HirMatch),
+    /// `lhs ?? rhs` — null coalesce. Evaluates `lhs` once; when it
+    /// is non-null, returns it as-is, otherwise evaluates and
+    /// returns `rhs`. Sema requires `lhs` to be pointer-like
+    /// (HeapOwned / HeapShared / Borrow / Nullable / class type).
+    /// Codegen lowers to a diamond with the null check and a phi
+    /// at the merge so `lhs` is evaluated exactly once.
+    NullCoalesce(HirNullCoalesce),
 
     // === Assignment (also expression position) ===
     Assign(HirAssignExpr),
@@ -432,6 +441,15 @@ pub struct HirFieldExpr {
 pub struct HirIndexExpr {
     pub receiver: Box<HirExpr>,
     pub idx: Box<HirExpr>,
+}
+
+/// `lhs ?? rhs` payload. Lowered by codegen with single evaluation
+/// of `lhs` (the result feeds both the null check and the
+/// non-null path).
+#[derive(Debug, Clone)]
+pub struct HirNullCoalesce {
+    pub lhs: Box<HirExpr>,
+    pub rhs: Box<HirExpr>,
 }
 
 /// Payload shared by `If` and `Ternary` expressions — a condition plus

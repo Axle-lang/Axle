@@ -124,6 +124,21 @@ impl SemanticError {
     );
 
     def_error!(
+        null_coalesce_lhs_not_nullable(found: &str) = E0001,
+        "`??` left-hand side must be a nullable / pointer-like type, got `{found}`",
+        hint = "`??` returns the right-hand expression when the left \
+                is null. Wrap the left in `Nullable<T>` or use a \
+                conditional if the value can never be null."
+    );
+
+    def_error!(
+        null_coalesce_rhs_mismatch(expected: &str, actual: &str) = E0001,
+        "`??` right-hand side must produce `{expected}`, got `{actual}`",
+        hint = "The fallback expression must be assignable to the \
+                non-null inner type of the left-hand side."
+    );
+
+    def_error!(
         for_of_non_range_iterable(found: &str) = E0001,
         "`for … of <expr>` requires a `Range<T>` iterable, got `{found}`",
         hint = "Iterator-protocol lowering over arbitrary iterables \
