@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 100
+// Match struct pattern — `Class { field: pat, … }`.
+//
+// Each listed field is GEP'd off the scrutinee pointer, loaded,
+// and matched against its sub-pattern. Missing fields are
+// implicit wildcards. The match arm chooses based on `x` being 0
+// (origin) or 5 (the test value), returning 100 in the matching
+// case.
+
+class Point {
+    public x : i32;
+    public y : i32;
+}
+
+fn main() : i32 {
+    let p : Point = new Point();
+    p.x = 5;
+    p.y = 7;
+    return match p {
+        Point { x: 0 } => 0,
+        Point { x: 5 } => 100,
+        _ => 1,
+    };
+}

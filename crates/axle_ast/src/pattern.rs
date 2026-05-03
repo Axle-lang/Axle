@@ -27,6 +27,16 @@ pub enum Pattern {
         end: Expression,
         inclusive: bool,
     },
+
+    /// Struct / class destructuring pattern: `Point { x: 0, y: _ }`.
+    /// Each field carries its name (resolved at sema time to a
+    /// layout index) and a sub-pattern. A subset of the fields may
+    /// be listed; missing fields don't constrain the match (implicit
+    /// wildcard). Bindings inside fields are not yet supported.
+    Struct {
+        name: String,
+        fields: Vec<(String, Pattern)>,
+    },
 }
 
 /// Patterns for for-in and for-of loops.

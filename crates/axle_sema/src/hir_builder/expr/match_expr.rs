@@ -72,6 +72,56 @@ fn convert_pattern(
             end,
             inclusive,
         } => convert_range_pattern(ctx, start, end, *inclusive),
+        AstPattern::Struct { name, fields } => {
+            convert_struct_pattern(ctx, name, fields, scrutinee_ty, span)
+        }
+    }
+}
+
+/// Lower a struct-destructuring pattern (`Point { x: 0 }`) to its
+/// HIR form. Resolves the type name through the IdTable, checks
+/// that the scrutinee's underlying class type matches, and lowers
+/// each listed field's sub-pattern.
+fn convert_struct_pattern(
+    ctx: &mut LowerCtx,
+    name: &str,
+    fields: &[(String, AstPattern)],
+    scrutinee_ty: &HirType,
+    span: Span,
+) -> HirPattern {
+    // Resolve the named type. Unknown names surface a typed
+    // diagnostic — same path as `field_access`'s field-not-found.
+    let Some(class_id) = ctx.naming.ids.lookup_type(name) else {
+        ctx.err(SemanticError::struct_pattern_unknown_type(name, span));
+        return HirPattern::Unsupported("struct pattern with unknown type");
+    };
+    // Scrutinee must peel down to the same class id; otherwise the
+    // pattern can never match. Without RTTI we can't check at
+    // runtime, so a static mismatch is a hard error.
+    let scrutinee_class = super::access::receiver_type_id(scrutinee_ty);
+    if scrutinee_class != Some(class_id) {
+        let actual = ctx.pretty_type(scrutinee_ty);
+        ctx.err(SemanticError::struct_pattern_type_mismatch(
+            name, &actual, span,
+        ));
+        return HirPattern::Unsupported("struct pattern type mismatch");
+    }
+    let mut hir_fields = Vec::with_capacity(fields.len());
+    for (field_name, sub) in fields {
+        let Some((idx, field_ty)) = super::access::lookup_field(ctx, class_id, field_name) else {
+            ctx.err(SemanticError::field_not_found(
+                &ctx.pretty_type_id(class_id),
+                field_name,
+                span,
+            ));
+            return HirPattern::Unsupported("struct pattern with unknown field");
+        };
+        let sub_hir = convert_pattern(ctx, sub, &field_ty, span);
+        hir_fields.push((idx, sub_hir));
+    }
+    HirPattern::Struct {
+        class_id,
+        fields: hir_fields,
     }
 }
 

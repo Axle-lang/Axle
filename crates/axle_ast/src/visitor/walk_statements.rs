@@ -239,6 +239,11 @@ pub fn walk_pattern(visitor: &mut dyn AstVisitor, pattern: &Pattern) {
             walk_expression(visitor, start);
             walk_expression(visitor, end);
         }
+        Pattern::Struct { fields, .. } => {
+            for (_, sub) in fields {
+                walk_pattern(visitor, sub);
+            }
+        }
     }
 }
 

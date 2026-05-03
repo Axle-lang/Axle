@@ -49,6 +49,18 @@ pub enum HirPattern {
     /// (each branch would need to bind the same names) — they
     /// surface as `Unsupported` from the sub-pattern.
     Or(Vec<HirPattern>),
+    /// `Point { x: 0, y: _ }` — destructure a class / struct
+    /// scrutinee. `class_id` identifies the type sema resolved (a
+    /// `HirTypeDef::Class` or `Struct` slot). Each entry pairs a
+    /// field's layout index with the sub-pattern that has to match
+    /// the loaded field value. Codegen GEPs each listed field,
+    /// recurses into the sub-pattern, and ANDs the booleans.
+    /// Missing fields are implicit `Wildcard` — they don't
+    /// constrain the match.
+    Struct {
+        class_id: crate::ids::TypeId,
+        fields: Vec<(u32, HirPattern)>,
+    },
     /// Any pattern shape that sema recognised structurally but codegen
     /// cannot yet match — variant destructuring, float / string
     /// literals, ranges with non-literal bounds, or bindings inside

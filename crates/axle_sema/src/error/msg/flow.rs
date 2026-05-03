@@ -91,6 +91,21 @@ impl SemanticError {
     );
 
     def_error!(
+        struct_pattern_unknown_type(name: &str) = E0014,
+        "unknown type `{name}` in struct pattern",
+        hint = "Struct patterns destructure a known class — declare the \
+                type or import it before matching on `Name {{ … }}`."
+    );
+
+    def_error!(
+        struct_pattern_type_mismatch(pattern_ty: &str, actual_ty: &str) = E0001,
+        "struct pattern `{pattern_ty} {{ … }}` cannot match a value of \
+         type `{actual_ty}`",
+        hint = "The scrutinee's static type must match the pattern's \
+                class — there is no runtime downcast."
+    );
+
+    def_error!(
         for_of_non_range_iterable(found: &str) = E0001,
         "`for … of <expr>` requires a `Range<T>` iterable, got `{found}`",
         hint = "Iterator-protocol lowering over arbitrary iterables \

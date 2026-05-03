@@ -25,8 +25,9 @@ impl Parser {
                     name = format!("{}::{}", name, variant_name);
                 }
 
-                // Could be a binding, a variant, or a range pattern
-                // with a named lower bound.
+                // Could be a binding, a variant, a struct
+                // destructuring pattern, or a range pattern with a
+                // named lower bound.
                 if self.check(&Token::LParen) {
                     // Variant pattern: Some(x)
                     self.advance();
@@ -41,6 +42,21 @@ impl Parser {
                     }
                     self.expect(Token::RParen)?;
                     Ok(Pattern::Variant { name, bindings })
+                } else if self.check(&Token::LBrace) {
+                    // Struct pattern: Point { x: 0, y: _ }
+                    self.advance();
+                    let mut fields = vec![];
+                    while !self.check(&Token::RBrace) {
+                        let field_name = self.expect_identifier()?;
+                        self.expect(Token::Colon)?;
+                        let sub_pat = self.parse_pattern()?;
+                        fields.push((field_name, sub_pat));
+                        if !self.match_token(&Token::Comma) {
+                            break;
+                        }
+                    }
+                    self.expect(Token::RBrace)?;
+                    Ok(Pattern::Struct { name, fields })
                 } else if self.check(&Token::DotDot) || self.check(&Token::DotDotEq) {
                     let inclusive = self.match_token(&Token::DotDotEq);
                     if !inclusive {

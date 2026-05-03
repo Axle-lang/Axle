@@ -149,10 +149,81 @@ fn pattern_matches<'ctx, 'hir>(
             match_int_range(cg, scrutinee, lo, hi, *inclusive)
         }
         HirPattern::Or(branches) => match_or(cg, branches, scrutinee),
+        HirPattern::Struct { class_id, fields } => {
+            match_struct(cg, scrutinee, *class_id, fields)
+        }
         HirPattern::Unsupported(what) => Err(unsupported(
             crate::error::msg::match_arm_pattern_unsupported(what),
         )),
     }
+}
+
+/// Lower a struct destructuring pattern. The scrutinee is a class
+/// pointer (sema rejected mismatched types) — for each listed
+/// field, GEP into the struct, load, and recurse `pattern_matches`
+/// against the sub-pattern. AND the booleans together. An empty
+/// field list (`Foo {}`) trivially matches.
+fn match_struct<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    scrutinee: BasicValueEnum<'ctx>,
+    class_id: axle_hir::TypeId,
+    fields: &[(u32, HirPattern)],
+) -> Result<IntValue<'ctx>, CodegenError> {
+    if fields.is_empty() {
+        return Ok(cg.const_bool(true));
+    }
+    let recv_ptr = match scrutinee {
+        BasicValueEnum::PointerValue(p) => p,
+        _ => {
+            return Err(crate::error::internal_err(
+                "struct pattern scrutinee is not a pointer (sema must \
+                 have rejected the mismatch)",
+            ));
+        }
+    };
+    let struct_ty = cg
+        .mcg
+        .type_mapper
+        .user_type(class_id.0)
+        .ok_or_else(|| {
+            crate::error::internal_err(crate::error::msg::struct_layout_missing(class_id))
+        })?;
+
+    let mut acc: Option<IntValue<'ctx>> = None;
+    for (field_idx, sub_pat) in fields {
+        let gep = super::mem::cached_struct_field_gep(
+            cg,
+            struct_ty,
+            recv_ptr,
+            *field_idx,
+            &labels::ll_field_gep(*field_idx),
+        )?;
+        // Load the field with its declared LLVM type. The struct
+        // layout already encoded the right elem type, so a
+        // `build_load` against the loaded BasicTypeEnum reads the
+        // exact width.
+        let field_llvm_ty = struct_ty
+            .get_field_type_at_index(*field_idx)
+            .ok_or_else(|| {
+                crate::error::internal_err(format!(
+                    "struct pattern: field index {} out of range",
+                    field_idx
+                ))
+            })?;
+        let field_val = cg
+            .mcg
+            .builder
+            .build_load(field_llvm_ty, gep, labels::LL_FIELD_LOAD)?;
+        let sub_match = pattern_matches(cg, sub_pat, field_val)?;
+        acc = Some(match acc {
+            None => sub_match,
+            Some(prev) => cg
+                .mcg
+                .builder
+                .build_and(prev, sub_match, labels::LL_MATCH_EQ)?,
+        });
+    }
+    Ok(acc.expect("non-empty fields handled above"))
 }
 
 /// Lower an or-pattern: `(scrut matches a) | (scrut matches b) | …`.
