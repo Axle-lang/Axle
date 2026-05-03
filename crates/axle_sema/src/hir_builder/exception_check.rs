@@ -8,9 +8,9 @@
 //!
 //! Reports [`ErrorCode::E0005`] otherwise.
 //!
-//! Works only for `HirCallTarget::Function(id)` — method calls,
-//! constructor invocations via `new`, and import calls are not yet
-//! covered.
+//! Covers `HirCallTarget::Function`, `Method`, and `Constructor`.
+//! `Builtin`, `Lambda`, and `Import` targets do not carry a
+//! checked-throws clause yet.
 //!
 //! Implemented as a `HirVisit`: recursion into sub-expressions /
 //! sub-blocks is delegated to `walk_hir_*`; only the two arms that
@@ -20,13 +20,14 @@
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    TypeId,
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType,
+    HirTypeDef, TypeIndices, TypeId,
 };
 use std::collections::HashSet;
 
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
+    let indices = TypeIndices::compute(program);
     for f in &program.functions {
         if f.is_native {
             continue;
@@ -38,6 +39,7 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             .collect();
         let mut visitor = ExceptionVisitor {
             program,
+            indices: &indices,
             own: &own,
             catch_stack: Vec::new(),
             errors,
@@ -48,6 +50,7 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 
 struct ExceptionVisitor<'a> {
     program: &'a HirProgram,
+    indices: &'a TypeIndices<'a>,
     own: &'a HashSet<String>,
     catch_stack: Vec<HashSet<String>>,
     errors: &'a mut Vec<SemanticError>,
@@ -77,7 +80,7 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Call(c) = &expr.kind {
-            if let HirCallTarget::Function(fid) = &c.target {
+            if let Some(fid) = self.callee_fid(&c.target) {
                 if let Some(callee) = self.program.functions.get(fid.0 as usize) {
                     for thrown in &callee.throws {
                         if let Some(name) = type_name(self.program, thrown) {
@@ -95,6 +98,30 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
             }
         }
         walk_hir_expr(self, expr);
+    }
+}
+
+impl<'a> ExceptionVisitor<'a> {
+    /// Map a [`HirCallTarget`] to the [`FunctionId`] backing it
+    /// when the callee carries a checked-throws clause we can
+    /// inspect. Returns `None` for `Builtin` / `Lambda` / `Import`
+    /// (no static signature) or when the requested method index
+    /// is out of range — those targets behave as throws-free.
+    fn callee_fid(&self, target: &HirCallTarget) -> Option<FunctionId> {
+        match target {
+            HirCallTarget::Function(fid) => Some(*fid),
+            HirCallTarget::Method { class, method } => {
+                if let HirTypeDef::Class { methods, .. } = self.program.type_def(*class) {
+                    methods.get(method.0 as usize).copied()
+                } else {
+                    None
+                }
+            }
+            HirCallTarget::Constructor(class) => self.indices.constructors.get(class).copied(),
+            HirCallTarget::Builtin(_)
+            | HirCallTarget::Lambda(_)
+            | HirCallTarget::Import(_) => None,
+        }
     }
 }
 
