@@ -39,7 +39,7 @@ pub(super) enum AllocKind {
 /// [`heap_alloc`] / [`stack_alloc`] / [`arena_alloc`] /
 /// [`shared_alloc`] all delegate here.
 ///
-/// Audit-optim §3: we skip the `memset 0` zero-init when the
+/// We skip the `memset 0` zero-init when the
 /// constructor is statically known to assign every field at the
 /// top level of its body (no branches, no early return). That
 /// elides up to `sizeof(T)` redundant writes per allocation in

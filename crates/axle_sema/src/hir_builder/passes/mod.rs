@@ -13,19 +13,13 @@
 //!    `HirFunction` / `HirTypeDef` body, overwriting the placeholders
 //!    at the ids reserved in pass 1.
 //!
-//! Vague 2.3 of the rearchitecture (cf. `AXLE_REARCHITECTURE.md` §3.3
-//! / F-02) narrowed the helpers to take only the slices of state they
-//! actually touch — `&mut IdTable` for the name maps, `&mut
-//! Vec<SemanticError>` for the diagnostic sink, `&mut HirProgram` for
-//! the type table — instead of the whole `&mut LowerCtx`. Moving them
-//! off the god object surfaces the real dependencies in their
-//! signatures and lets future phases compose against `IdTable` /
-//! `SignatureTable` without dragging the rest of `LowerCtx`.
-//!
-//! Maintenance ultime C.1 split the original 719-line
-//! `passes.rs` into per-pass sub-modules. Each visitor still
-//! implements `DeclarationVisitor` against `&mut LowerCtx`; only the
-//! file boundary changed.
+//! The helpers take only the slices of state they actually touch —
+//! `&mut IdTable` for the name maps, `&mut Vec<SemanticError>` for
+//! the diagnostic sink, `&mut HirProgram` for the type table —
+//! instead of the whole `&mut LowerCtx`. This surfaces the real
+//! dependencies in their signatures and lets future phases compose
+//! against `IdTable` / `SignatureTable` without dragging the rest of
+//! `LowerCtx`.
 
 mod lower_decls;
 mod preregister_ids;
@@ -135,10 +129,8 @@ pub(super) fn register_import_binding(
             .iter()
             .any(|m| m.hir.functions.iter().any(|f| f.name == orig));
     // Imports compete in the same namespace as functions, types,
-    // globals, and existing imports. Pre-fix this check only looked
-    // at functions + types — `let foo = 0; use std::io::foo;` would
-    // silently shadow the global. `is_name_taken` consolidates the
-    // collision rule across all four maps (audit S-10 / D-02).
+    // globals, and existing imports. `is_name_taken` consolidates
+    // the collision rule across all four maps.
     if !is_stdlib_synth {
         match ids.is_name_taken(alias) {
             // An existing import to the same original is the

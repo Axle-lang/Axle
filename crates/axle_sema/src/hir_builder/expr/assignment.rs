@@ -62,8 +62,8 @@ pub fn compound(
         // Same target-type rule as plain `assign` — `x += y`
         // reports `x`'s type, not `y`'s.
         let ty = lvalue_type(ctx, &lv);
-        // Mirror `assign`'s assignability gate: `s += 42` where
-        // `s : String` was previously accepted silently.
+        // Mirror `assign`'s assignability gate so e.g. `s += 42`
+        // where `s : String` is rejected.
         if !ctx.is_assignable_in(&rhs.ty, &ty, AssignContext::VariableInit) {
             let rhs_p = ctx.pretty_type(&rhs.ty);
             let lv_p = ctx.pretty_type(&ty);

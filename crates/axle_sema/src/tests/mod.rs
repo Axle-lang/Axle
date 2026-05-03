@@ -10,7 +10,7 @@
 //!   actively rejects.
 //! - [`invariants`] — structural invariants on the typed program
 //!   (every `Expression.resolved_type` is populated, span collisions
-//!   don't leak, …). Regression tests for BUG-S1.
+//!   don't leak, …).
 
 use crate::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult};
 use axle_lexer::tokenize;

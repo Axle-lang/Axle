@@ -1,8 +1,7 @@
 //! `ProgramCodegen` — the program-wide carrier struct.
 //!
-//! Audit-target shape (`AUDIT_SEMA_CODEGEN_DEEP.md` §8.2) splits
-//! the codegen state into three subtypes so the borrow checker can
-//! enforce phase separation:
+//! Codegen state is split into three subtypes so the borrow checker
+//! can enforce phase separation:
 //!
 //! * [`ModuleCg`]   — the LLVM resources mutated during emission
 //!                    (module / builder / type_mapper / function
@@ -69,7 +68,7 @@ pub(crate) struct ModuleCg<'ctx> {
     pub(crate) functions: Vec<inkwell::values::FunctionValue<'ctx>>,
     /// Set to `true` between pass 2 and pass 3 by
     /// [`Self::freeze_functions`]. Mirrors the `IdTable::frozen`
-    /// invariant in sema (audit DEEP §5.1): a pass-3 push to
+    /// invariant in sema: a pass-3 push to
     /// [`Self::functions`] would shift `FunctionId.0` indices
     /// observed by callers already lowered, producing silent IR
     /// corruption. Enforced at runtime in release builds — cost
@@ -86,8 +85,8 @@ pub(crate) struct ModuleCg<'ctx> {
     /// Module-scoped C-string interning: every distinct text body
     /// reuses the same `i8*` global. Without dedup, every
     /// `println(int)` site emitted its own `private unnamed_addr
-    /// constant [4 x i8] c"%d\0A\00"` global — eight identical
-    /// `@cstr.N` symbols in the audit sample. The dedup runs at
+    /// constant [4 x i8] c"%d\0A\00"` global — many identical
+    /// `@cstr.N` symbols. The dedup runs at
     /// codegen-time so even private globals collapse before the
     /// LLVM `mergefunc` / global-merging pass would catch them.
     pub(crate) cstring_cache: HashMap<String, inkwell::values::PointerValue<'ctx>>,
@@ -106,8 +105,8 @@ impl<'ctx> ModuleCg<'ctx> {
     }
 
     /// Lock the function table at the pass 2 / pass 3 boundary. Any
-    /// subsequent [`Self::declare_function`] call panics — the audit
-    /// invariant says body emission cannot register new functions.
+    /// subsequent [`Self::declare_function`] call panics — body
+    /// emission cannot register new functions.
     pub(crate) fn freeze_functions(&mut self) {
         self.functions_frozen = true;
     }
@@ -554,8 +553,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// may be the first of several terminators in a body). Returns
     /// early on the first error so partial emission stays consistent.
     pub(crate) fn flush_pending_defers(&mut self) -> Result<(), CodegenError> {
-        // ★ KEY FIX (P-32, AXLE_REARCHITECTURE.md §2.9 / F-32): if
-        // `stmt::lower` returns Err, the popped stmt would be lost.
+        // ★ KEY FIX: if `stmt::lower` returns Err, the popped stmt would be lost.
         // We restore it on the failure path so the defer stack stays
         // coherent — a later retry can resume from the same point
         // instead of silently dropping the deferred statement.
@@ -688,13 +686,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// error, so a single bad type declaration hid every other
     /// type / function-signature error from the same compilation
     /// unit. Symmetric accumulation across all three passes lets
-    /// the user see the full picture in one run (audit §4.3).
+    /// the user see the full picture in one run.
     ///
     /// On failure the partial LLVM module stays inside `self.mcg.module`
     /// — callers that observe `Err` should not feed `into_module()`
     /// downstream. A future PR (the full `ProgramCg`/`ModuleCg`
-    /// split, audit §8.2 / §11.10) will make that contract type-
-    /// system enforced.
+    /// split) will make that contract type-system enforced.
     pub(crate) fn compile(&mut self, hir: &'hir HirProgram) -> Result<(), Vec<CodegenError>> {
         let mut errors = Vec::new();
 
@@ -729,7 +726,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
         // Lock the LLVM function table — pass 3 must read indices
         // observed by callers, not push new ones. `declare_function`
-        // panics on any subsequent push (audit DEEP §5.1 mirror).
+        // panics on any subsequent push.
         self.mcg.freeze_functions();
 
         // Pass 3 — emit bodies.

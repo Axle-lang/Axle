@@ -135,9 +135,8 @@ fn single_incoming_phi<'ctx, 'hir>(
 
 /// Convert `Option<BasicBlock>` to `BasicBlock`, surfacing a typed
 /// Internal error when a branch claims to have produced a value
-/// without a live exit block. Vague 5 / F-29 turned the former
-/// `expect()` panics into Diagnostics so a sema bug doesn't crash
-/// the compiler — this preserves that contract.
+/// without a live exit block. Surfaces as a Diagnostic instead of
+/// an `expect()` panic so a sema bug doesn't crash the compiler.
 fn require_branch_exit<'ctx>(
     exit: Option<inkwell::basic_block::BasicBlock<'ctx>>,
     branch_name: &'static str,

@@ -175,7 +175,7 @@ fn dispatch_binary(
     match op {
         // `+` is overloaded: arith vs string concat. The decision lives in
         // a single helper so the dispatcher itself does *not* mix the two
-        // themes (cf. AXLE_REARCHITECTURE.md §2.7 P-25 / F-25).
+        // themes.
         AstBinaryOp::Add => route_add(ctx, lhs, rhs, span),
 
         AstBinaryOp::Sub => arith_binary::check(ctx, ArithOp::Sub, lhs, rhs, span),
@@ -216,7 +216,7 @@ pub(super) fn error_placeholder(ctx: &mut LowerCtx, expr: &AstExpression) -> Hir
 /// [`arith_binary::check`] for an arith-add. Centralising this here
 /// keeps thematic concerns out of the dispatcher's `match` arm —
 /// adding a new "+" overload (BigInt, Vector, …) only edits this
-/// single function (cf. F-25).
+/// single function.
 fn route_add(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
     if matches!(lhs.ty, HirType::String) || matches!(rhs.ty, HirType::String) {
         string_concat::concat_two(ctx, lhs, rhs, span)

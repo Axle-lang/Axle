@@ -63,9 +63,9 @@ fn annotate_lambda(l: &mut HirLambda) {
     v.visit_block(&l.body);
     apply_params(&mut l.params, &v.params_mutated);
     // `HirLambda` has no `locals` Vec today (closure conversion is
-    // pending — see `axle_unfinished_audit.md` §3); only params
-    // need annotation. When lambdas gain locals, mirror the
-    // function path and call `apply_locals` here too.
+    // pending); only params need annotation. When lambdas gain
+    // locals, mirror the function path and call `apply_locals` here
+    // too.
 }
 
 fn apply_params(params: &mut [axle_hir::HirParameter], mutated: &HashSet<u32>) {
@@ -319,7 +319,6 @@ mod tests {
     /// `let x = 5; x = 7;` — local mutated, stays `Alloca`.
     /// `&p[i]` (taking the address of an indexed receiver) marks the
     /// underlying `p` as addressed — the param must stay `Alloca`.
-    /// Regression test for AUDIT_MAINTENANCE_AXLE_v2 §2.3.
     #[test]
     fn addr_of_indexed_param_marks_root_alloca() {
         use axle_hir::{HirIndexExpr, TypeId};

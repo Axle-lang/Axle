@@ -1,24 +1,18 @@
 //! Lattice state for the flow-sensitive ownership tracker.
 //!
-//! Defines the binding key (a typed `Local(N)` / `Param(N)` enum
-//! that replaced the legacy `u64 = BIAS + id` encoding — see audit
-//! L.2 / P-OWN-04), the per-binding `BindingState`, the per-fn
-//! `State` map, the lattice `meet` for branch joins, and the
-//! `seed_params` helper that produces the entry state from a
-//! function's parameter list.
+//! Defines the binding key (a typed `Local(N)` / `Param(N)` enum),
+//! the per-binding `BindingState`, the per-fn `State` map, the
+//! lattice `meet` for branch joins, and the `seed_params` helper
+//! that produces the entry state from a function's parameter list.
 
 use crate::error::SemanticError;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use std::collections::{HashMap, HashSet};
 
-/// Audit L.2 (P-OWN-04): typed key for the binding state map.
-/// Replaces the prior `u64 = PARAM_BIAS + id` / `LOCAL_BIAS + id`
-/// trick — the bias arithmetic crashed silently if the id space
-/// ever exceeded the magic-number window, and the key's meaning
-/// was invisible at every call site (`state.get(0x1_0000_0007)`
-/// is unreadable). `BindingKey::{Local, Param}` carries the same
-/// information at a fraction of the cognitive cost.
+/// Typed key for the binding state map.
+/// `BindingKey::{Local, Param}` carries the binding's id and kind
+/// at every call site without bias arithmetic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum BindingKey {
     Local(u32),

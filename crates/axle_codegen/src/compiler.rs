@@ -144,8 +144,8 @@ impl Compiler {
     /// Pass Manager remains. We invoke it via
     /// `Module::run_passes("default<O…>", …)` which matches `opt
     /// -passes=default<O…>` exactly. The pipeline already covers
-    /// every transform the audit calls out (mem2reg, instcombine,
-    /// inlining, LICM, DSE, simplifycfg, GVN, loop-unroll, …) plus
+    /// every transform we want (mem2reg, instcombine, inlining,
+    /// LICM, DSE, simplifycfg, GVN, loop-unroll, …) plus
     /// vectorisation we'd otherwise miss.
     fn run_ir_passes(&self, module: &inkwell::module::Module<'_>) -> Result<(), Vec<CodegenError>> {
         if !self.opt_level.enables_passes() {
@@ -162,8 +162,8 @@ impl Compiler {
         let target = Target::from_triple(&triple).map_err(|e| {
             codegen_err_vec(crate::error::msg::pass_manager_target_resolution_failed(e))
         })?;
-        // Audit `axle_simd_spec.md` Phase 0: use the host CPU + features
-        // when running the optimisation pipeline. Without this, LLVM's
+        // Use the host CPU + features when running the optimisation
+        // pipeline. Without this, LLVM's
         // Loop / SLP vectorisers see vectorisation opportunities but
         // can't pick AVX2 / AVX-512 instructions because the target
         // machine declares "generic" capabilities. Reproducibility is
@@ -259,8 +259,8 @@ impl Compiler {
         let context = Context::create();
         let module = self.compile_module(hir, &context)?;
         self.run_ir_passes(&module)?;
-        // Audit-optim §4: ask LLVM for the host CPU + features
-        // when the user opted into optimisation. At O0 keep the
+        // Ask LLVM for the host CPU + features when the user opted
+        // into optimisation. At O0 keep the
         // generic CPU so unoptimised builds remain reproducible
         // across machines.
         let cpu = if self.opt_level.enables_passes() {
@@ -305,12 +305,8 @@ impl Compiler {
 
     /// Compile user HIR and link against the supplied stdlib bitcode.
     ///
-    /// Audit AUDIT_MAINTENANCE_AXLE_v2 §2.6 / §13.2.6 — the previous
-    /// shape compiled `user_hir` and linked it without ever invoking
-    /// the IR-pass pipeline, so `with_opt_level(O3) + link_with_stdlib`
-    /// silently emitted unoptimised bitcode. Run the passes on the
-    /// linked module so the user sees consistent optimisation across
-    /// every entry point.
+    /// Runs the IR-pass pipeline on the linked module so the user sees
+    /// consistent optimisation across every entry point.
     pub fn link_with_stdlib(
         &self,
         user_hir: &axle_hir::HirProgram,

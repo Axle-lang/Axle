@@ -94,11 +94,8 @@ fn while_with_break_compiles() {
     run(mk("f", HirType::I32, stmts));
 }
 
-/// Audit Wave 1.1: `for-of` over a non-Range iterable used to
-/// silently lower as a single-pass body with zero-initialised
-/// bindings (`bind_for_pattern` + `lower_degenerate_loop`). The
-/// fix rejects it with `CodegenError::Unsupported`. Iterator
-/// protocol lowering is Wave 5.
+/// `for-of` over a non-Range iterable is rejected with
+/// `CodegenError::Unsupported`. Iterator protocol lowering is pending.
 #[test]
 fn for_of_non_range_is_rejected_with_unsupported() {
     use crate::error::CodegenError;

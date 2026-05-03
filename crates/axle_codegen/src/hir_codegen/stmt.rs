@@ -89,12 +89,8 @@ pub(super) fn lower<'ctx, 'hir>(
             body,
         }) => {
             // `for x of (lo..hi)` is the only currently-lowered shape.
-            // Anything else fails loudly: the previous fallback
-            // silently ran the body **exactly once** with zero-
-            // initialised bindings (audit P-CG bind_for_pattern stub),
-            // producing binaries that "compiled" but didn't honour
-            // the source semantics. Iterator-protocol lowering is
-            // tracked as Wave 5 of the audit.
+            // Anything else fails loudly. Iterator-protocol lowering
+            // is pending.
             match &iterable.ty {
                 axle_hir::HirType::Range(elem_ty) => {
                     super::loops::for_of_range(cg, pattern, iterable, elem_ty, body)

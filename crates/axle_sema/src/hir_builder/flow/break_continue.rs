@@ -9,10 +9,6 @@
 //!   against switches too, but `continue` does **not**: a `continue`
 //!   inside a `switch` arm with no enclosing loop is a
 //!   programming error and fires E0013.
-//!
-//! Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.10 — previously the two
-//! kinds shared a single `loop_depth`, so `continue` in a stray
-//! `switch` was silently accepted.
 
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};

@@ -10,7 +10,7 @@
 //! for `Position::character`. For now we treat it as a byte offset
 //! within the line — correct for ASCII source, wrong for multi-byte
 //! content. Revisit when Axle accepts non-ASCII identifiers or when
-//! a test forces us to (see spec §16.4). Rolling out proper UTF-8
+//! a test forces us to. Rolling out proper UTF-8
 //! ↔ UTF-16 bookkeeping is a one-function change in this file.
 
 use axle_diagnostics::source::LspRange as AxleLspRange;

@@ -13,10 +13,9 @@
 //! makes step 2 impossible to forget. Before this consolidation, the
 //! tail-expression path in [`super::functions::emit_body`] skipped
 //! `emit_pending_cleanups`. The bug is unreachable today
-//! (`Synchronized` is always a stmt, never an expr — see
-//! `AUDIT_SEMA_CODEGEN_DEEP.md` §2.1) but the fragile branching
-//! invited a regression as soon as a future construct could push a
-//! cleanup frame in expression position.
+//! (`Synchronized` is always a stmt, never an expr) but the fragile
+//! branching invited a regression as soon as a future construct could
+//! push a cleanup frame in expression position.
 //!
 //! `Throw` is **not** routed through here. Its ordering is
 //! genuinely different — synchronized cleanups must fire even on

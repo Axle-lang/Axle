@@ -21,8 +21,7 @@ const FEATURE_IS_CHECK: &str = "is-check (RTTI) — vtable lowering not yet impl
 const FEATURE_LAMBDA: &str = "lambda — closure lowering not yet implemented";
 
 /// `a..b` / `a..=b` — emit a `{ T start, T end, i1 inclusive }`
-/// struct value. Audit W5.2 / W5.3 lifted Range<T> from "opaque
-/// pointer placeholder" to a real value-carrying struct so bare
+/// struct value. Range<T> is a real value-carrying struct so bare
 /// range expressions (`let r = 0..10;`, range as a function arg,
 /// etc.) compile.
 ///

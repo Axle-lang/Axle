@@ -155,9 +155,8 @@ impl Parser {
                 let param_start = self.current_span();
 
                 // Optional `@noalias` annotation precedes the param
-                // name. Audit `axle_simd_spec.md` Phase 1: promises
-                // LLVM the pointer doesn't alias other params, the
-                // same invariant C's `restrict` enables.
+                // name. Promises LLVM the pointer doesn't alias other
+                // params — the same invariant C's `restrict` enables.
                 let noalias = self.match_param_noalias_annotation();
 
                 // Official syntax: "name : type" or "name : ownership<type>"

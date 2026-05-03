@@ -27,13 +27,12 @@ pub fn while_stmt(
     span: Span,
 ) -> HirStmt {
     let cond = expr::convert_expression(ctx, condition);
-    // Audit S-12 / D-05: propagate the loop guard into a fresh
-    // bounds frame so the body's index accesses can prove against
-    // the tightened range — `while x < 10 { arr[x+5] }` should
-    // surface E0293 when `arr.len() == 12`. Pre-fix only `if` and
-    // `for_of` pushed bounds frames; while / do-while / for-loop
-    // silently dropped the propagation, missing diagnostics that
-    // sema otherwise emits on the same shape inside an `if`.
+    // Propagate the loop guard into a fresh bounds frame so the
+    // body's index accesses can prove against the
+    // tightened range — `while x < 10 { arr[x+5] }` should surface
+    // E0293 when `arr.len() == 12`. Without this, while / do-while /
+    // for-loop silently drop the propagation, missing diagnostics
+    // that sema otherwise emits on the same shape inside an `if`.
     ctx.bounds_scope.push();
     super::super::bounds::propagate::propagate_from_condition(&cond, &mut ctx.bounds_scope);
     let body_hir = block::convert(ctx, body);
@@ -60,9 +59,6 @@ pub fn do_while(
     // iteration onwards, which the propagation engine doesn't model.
     // Pushing an empty frame still gives nested constructs (an
     // `if` inside the body) a fresh frame to push onto.
-    // Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.8 — the previous version
-    // forgot the bounds frame here, neutralising bounds checks
-    // inside `do { ... } while` bodies.
     ctx.bounds_scope.push();
     let body_hir = block::convert(ctx, body);
     ctx.bounds_scope.pop();
@@ -127,8 +123,7 @@ pub fn for_of(
     let hir_pat = bind_pattern(ctx, pattern, &elem_ty);
     // Pin the induction variable's range when the iterable is a
     // literal `lo..hi` / `lo..=hi` — gives the body's index-access
-    // checks a tight bound to verify against (audit
-    // `axle_bounds_check_audit.md` cas 2).
+    // checks a tight bound to verify against.
     bind_induction_range(ctx, &hir_pat, &iter_hir);
     let body_hir = lower_body_same_scope(ctx, body);
     ctx.bounds_scope.pop();
@@ -181,9 +176,9 @@ pub fn for_in(
     let iter_hir = expr::convert_expression(ctx, iterable);
     let elem_ty = element_type_of(&iter_hir.ty);
     ctx.scope.push();
-    // Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.8 — match the bounds
-    // frame discipline of `for_of` so index accesses inside `for-in`
-    // bodies see a fresh scope rather than leaking into the parent.
+    // Match the bounds frame discipline of `for_of` so index
+    // accesses inside `for-in` bodies see a fresh scope rather than
+    // leaking into the parent.
     ctx.bounds_scope.push();
     let hir_pat = bind_pattern(ctx, pattern, &elem_ty);
     let body_hir = lower_body_same_scope(ctx, body);

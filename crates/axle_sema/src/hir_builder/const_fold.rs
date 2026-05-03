@@ -7,12 +7,11 @@
 //! also gate which expressions are folded — anything `try_eval`
 //! refuses to evaluate stays in the HIR untouched.
 //!
-//! Audit `axle_unfinished_audit.md` §13.1: at -O0 LLVM doesn't run
-//! the SimplifyCFG / InstCombine passes that would normally erase
-//! `add i32 2, 3` early, so the HIR-level fold visibly shrinks
-//! the emitted IR for debug builds. At -O1+ the pass is a no-op
-//! on the optimiser's behalf — it just keeps the `--emit=hir`
-//! output readable.
+//! At -O0 LLVM doesn't run the SimplifyCFG / InstCombine passes that
+//! would normally erase `add i32 2, 3` early, so the HIR-level fold
+//! visibly shrinks the emitted IR for debug builds. At -O1+ the pass
+//! is a no-op on the optimiser's behalf — it just keeps the
+//! `--emit=hir` output readable.
 
 use super::int_eval;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};

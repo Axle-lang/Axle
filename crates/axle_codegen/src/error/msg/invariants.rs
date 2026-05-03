@@ -104,7 +104,7 @@ pub const UNSUPPORTED_NESTED_TYPE: &str = "nested type declarations (class/struc
 /// lowered. The previous behaviour silently ran the body
 /// **exactly once** with the loop variable zero-initialised,
 /// producing binaries that "compiled" but didn't honour the
-/// source semantics. Wave 5 of the audit replaces this stub with
+/// source semantics. A future change will replace this stub with
 /// real iterator-protocol lowering.
 pub const UNSUPPORTED_FOR_OVER_NON_RANGE: &str =
     "for-of/for-in over a non-Range iterable — iterator protocol \

@@ -32,10 +32,10 @@ use std::collections::HashMap;
 /// reads) and `expr::lvalue::convert` (writes through `arr[i] = …`)
 /// so both surfaces enforce the same compile-time guarantees.
 ///
-/// Phase 1 emits hard errors only for *provably* bad accesses
-/// (literal out-of-range, for-of range overflow, provably-negative
-/// index). The "unprovable" arm (E0295) is intentionally silent for
-/// now — it would reject realistic loops that mutate the index.
+/// Emits hard errors only for *provably* bad accesses (literal
+/// out-of-range, for-of range overflow, provably-negative index). The
+/// "unprovable" arm (E0295) is intentionally silent for now — it would
+/// reject realistic loops that mutate the index.
 pub fn check_index_access(
     receiver_ty: &HirType,
     idx: &HirExpr,

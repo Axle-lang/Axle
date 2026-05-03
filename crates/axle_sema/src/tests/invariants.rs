@@ -108,13 +108,13 @@ fn collect_let_inits(hir: &HirProgram) -> Vec<&HirExpr> {
     out
 }
 
-// ============ RESOLVED_TYPE INVARIANT TESTS (BUG-S1 regression) ============
+// ============ RESOLVED_TYPE INVARIANT TESTS ============
 //
 // These tests verify the post-analyze invariant: every HirExpr has a
 // concrete `HirType` (not an `Option`). They also protect against the
-// span-collision class of bugs (BUG-S1): two expressions sharing
-// `span.start` must carry distinct types — an invariant trivially
-// upheld by the HIR because types live on each node by construction.
+// span-collision class of bugs: two expressions sharing `span.start`
+// must carry distinct types — an invariant trivially upheld by the
+// HIR because types live on each node by construction.
 
 #[test]
 fn test_resolved_type_populated_on_literals() {
@@ -147,9 +147,8 @@ fn test_resolved_type_on_unfoldable_binary() {
     assert_eq!(bin.ty, HirType::I32);
 }
 
-/// BUG-S1 regression, HIR-era variant: a Binary and its left operand
-/// share `span.start`, yet each `HirExpr` carries its own `ty`, so no
-/// collision is possible.
+/// A Binary and its left operand share `span.start`, yet each
+/// `HirExpr` carries its own `ty`, so no collision is possible.
 ///
 /// The const-folder collapses pure literal arithmetic before this
 /// invariant runs — using a parameter on the i32 side keeps the

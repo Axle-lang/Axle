@@ -34,7 +34,7 @@ mod return_policy;
 //     `emit_arena_reset_if_used`.
 //   * Inline-hint / param-attrs reference `effective_return_type`
 //     in their docs but don't import it; kept exported for
-//     symmetry with the audit's target module shape.
+//     symmetry with the target module shape.
 pub(super) use arena_reset::emit_arena_reset_if_used;
 pub(super) use declare::declare;
 pub(super) use emit_body::emit_body;
@@ -84,8 +84,8 @@ mod tests {
         assert!(module.get_function("answer").is_some());
     }
 
-    /// Audit P5 Tâche F: a function that uses `ArenaAlloc` must
-    /// emit `call void @axle_arena_reset()` immediately before
+    /// A function that uses `ArenaAlloc` must emit
+    /// `call void @axle_arena_reset()` immediately before
     /// `ret`. Without it the bump-pointer chunks leak across
     /// function calls.
     #[test]

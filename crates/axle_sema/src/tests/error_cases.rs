@@ -288,10 +288,10 @@ fn test_error_cannot_call_non_function() {
     assert!(result.is_err());
 }
 
-/// Audit S-10 / D-02: importing an alias that clashes with an
-/// existing top-level global must produce E0003. Pre-fix,
-/// `register_import_binding` only checked `functions_by_name` and
-/// `types_by_name`, leaving global collisions silently shadowed.
+/// Importing an alias that clashes with an existing top-level global
+/// must produce E0003. `register_import_binding` must check globals as
+/// well as `functions_by_name` and `types_by_name`, otherwise global
+/// collisions are silently shadowed.
 #[test]
 fn test_use_alias_clashes_with_global() {
     use crate::error::ErrorCode;
@@ -309,13 +309,11 @@ fn test_use_alias_clashes_with_global() {
     );
 }
 
-/// Audit S-02 / D-01: an unknown type in a function signature must
-/// surface **once per span**, not twice. Pre-fix, both pass 2
-/// (`preregister_signatures`) and pass 3 (`lower_declarations`)
-/// resolved the same `AxleType::Named { "Inconnu", ... }` and each
-/// pushed an `E0014` for it — the user saw four diagnostics for two
-/// occurrences. Post-fix, pass 2 swallows its diagnostics via
-/// `resolve_type_silent`; pass 3 stays the canonical source.
+/// An unknown type in a function signature must surface **once per
+/// span**, not twice. Pass 2
+/// (`preregister_signatures`) swallows its diagnostics via
+/// `resolve_type_silent`; pass 3 (`lower_declarations`) stays the
+/// canonical source.
 #[test]
 fn test_unknown_type_in_signature_emits_once() {
     use crate::error::ErrorCode;

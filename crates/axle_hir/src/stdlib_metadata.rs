@@ -60,12 +60,11 @@ pub struct StdlibMetadata {
     /// `InternalRole::SpawnTask` → `"std/concurrent::__spawn_task"`).
     pub internal_functions: HashMap<InternalRole, QualifiedName>,
     /// Lazy O(1) class lookup index, built on first call to
-    /// [`Self::find_class_any_module`]. Audit P5 Tâche I:
-    /// `find_class_any_module` was O(M × C) and called per `use`
-    /// declaration during sema. Cached as `(module_idx, class_idx)`
-    /// because returning `&HirClassExport` directly would borrow
-    /// from `self.modules` and conflict with the cell's interior
-    /// borrow on first init.
+    /// [`Self::find_class_any_module`]. The naive linear scan was
+    /// O(M × C) and called per `use` declaration during sema.
+    /// Cached as `(module_idx, class_idx)` because returning
+    /// `&HirClassExport` directly would borrow from `self.modules`
+    /// and conflict with the cell's interior borrow on first init.
     ///
     /// `serde(skip)` keeps the serialized blob unchanged — the
     /// index is derived state, not authoritative.
@@ -492,11 +491,10 @@ mod tests {
         assert!(matches!(t.kind, HirTypeExportKind::Opaque));
     }
 
-    /// Audit P5 Tâche I: `find_class_any_module` must agree with
-    /// the linear scan (which it now caches). Two modules, each
-    /// declaring a class — the lookup picks the first one
-    /// (shadowing semantics preserved) and returns `None` for
-    /// missing names.
+    /// `find_class_any_module` must agree with the linear scan
+    /// (which it now caches). Two modules, each declaring a class —
+    /// the lookup picks the first one (shadowing semantics
+    /// preserved) and returns `None` for missing names.
     #[test]
     fn find_class_any_module_uses_cached_index() {
         let mut m = StdlibMetadata::empty();

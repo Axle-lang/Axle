@@ -145,7 +145,7 @@ fn type_name(program: &HirProgram, ty: &HirType) -> Option<String> {
 }
 
 fn class_name(program: &HirProgram, id: TypeId) -> Option<String> {
-    // Audit perf-pass: O(1) `type_def` instead of linear `find`.
+    // O(1) `type_def` instead of linear `find`.
     if (id.0 as usize) >= program.types.len() {
         return None;
     }

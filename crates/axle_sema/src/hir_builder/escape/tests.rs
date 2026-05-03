@@ -116,11 +116,10 @@ fn call_arg_heap_alloc_stays_heap_alloc() {
     }
 }
 
-/// Audit P5 Tâche E: passing a `HeapAlloc` to a callee whose
-/// param is `Borrowed` / `Mutable` must NOT mark it as
-/// escaped — the callee can't outlive the call. Without this
-/// fix, `manhattan(p: Point)` would force every `new Point(…)`
-/// argument onto the heap.
+/// Passing a `HeapAlloc` to a callee whose param is `Borrowed` /
+/// `Mutable` must NOT mark it as escaped — the callee can't outlive
+/// the call. Without this, `manhattan(p: Point)` would force every
+/// `new Point(…)` argument onto the heap.
 #[test]
 fn call_arg_to_borrowed_param_promotes_to_stack() {
     use axle_common::OwnershipKind;

@@ -1,6 +1,6 @@
 //! `textDocument/completion` handler.
 //!
-//! L.3 baseline: merge three fixed sources into a single list,
+//! Baseline: merge three fixed sources into a single list,
 //! regardless of cursor context. Context-aware filtering (member
 //! access after `.`, scoped path after `::`, etc.) lives in a
 //! future phase once the HIR carries enough cursor-adjacent info.

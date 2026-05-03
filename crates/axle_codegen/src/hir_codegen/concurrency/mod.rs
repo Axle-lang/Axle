@@ -37,8 +37,8 @@
 //!
 //! ## Supported `spawn` shapes
 //!
-//! - `spawn fn(args)` — top-level free function (audit MVP).
-//! - `spawn obj.method(args)` — class method (audit W5.6). The
+//! - `spawn fn(args)` — top-level free function (MVP).
+//! - `spawn obj.method(args)` — class method. The
 //!   receiver is captured as `args[0]` per the method-call HIR
 //!   contract and unpacked alongside the user args inside the
 //!   thunk; no special receiver-capture path needed.

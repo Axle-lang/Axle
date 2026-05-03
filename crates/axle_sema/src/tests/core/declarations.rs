@@ -9,7 +9,6 @@ use super::super::analyze_code;
 
 #[test]
 fn test_enum_duplicate_variant_errors() {
-    // Regression for AUDIT_MAINTENANCE_AXLE_v2 § 13.1.13.
     let result = analyze_code("enum Color { Red, Red } fn main() : void { }");
     assert!(result.is_err());
 }
@@ -23,9 +22,8 @@ fn test_enum_distinct_variants_ok() {
 
 #[test]
 fn test_class_extends_tuple_errors() {
-    // Regression for AUDIT_MAINTENANCE_AXLE_v2 § 13.1.14 — a non-named
-    // base in `extends` position must produce a diagnostic instead of
-    // being silently dropped.
+    // A non-named base in `extends` position must produce a diagnostic
+    // instead of being silently dropped.
     let result = analyze_code("class A extends (i32, i32) { } fn main() : void { }");
     assert!(result.is_err());
 }
@@ -174,8 +172,7 @@ fn test_nested_scope_variable_shadowing() {
 
 #[test]
 fn test_nested_function_declaration_compiles() {
-    // Nested `fn` inside another `fn` body should lower without
-    // error — previously treated as an unsupported stub.
+    // Nested `fn` inside another `fn` body should lower without error.
     let src = "fn outer() : void { fn inner() : void { } }";
     assert!(analyze_code(src).is_ok(), "nested fn decl must compile");
 }

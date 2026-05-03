@@ -33,11 +33,10 @@ pub fn function_call(
     //      without generating corrupted call targets.
     let target = match &callee.kind {
         ExpressionKind::Identifier(name) => {
-            // Audit D-06: 4-arm cascade (builtin → user fn →
-            // import alias → unknown) consolidated into
-            // `LowerCtx::resolve_callable`. Single source of truth
-            // — adding a fifth resolution path (e.g. lambdas)
-            // touches one site instead of every caller.
+            // 4-arm cascade (builtin → user fn → import alias →
+            // unknown) consolidated into `LowerCtx::resolve_callable`.
+            // Single source of truth — adding a fifth resolution path
+            // (e.g. lambdas) touches one site instead of every caller.
             match ctx.resolve_callable(name) {
                 CallableResolution::Builtin(id) => HirCallTarget::Builtin(id),
                 CallableResolution::Function(id) => HirCallTarget::Function(id),
@@ -190,9 +189,7 @@ fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> HirType {
 /// `program.functions[fid].return_type` is the single source of
 /// truth: pre-pass 1 (`preregister_ids`) pushes a placeholder
 /// `HirFunction`; pre-pass 2 (`preregister_signatures`) overwrites
-/// the slot's `return_type` with the resolved type. Audit Wave 2.7
-/// retired the duplicate `SignatureTable::fn_return_types` cache
-/// that mirrored the slot's value.
+/// the slot's `return_type` with the resolved type.
 ///
 /// Falls back to `Unit` when the slot is missing — the caller is
 /// expected to have already diagnosed the situation.
@@ -282,10 +279,9 @@ fn resolve_method(
     }
     // No local entry — recurse into the base class if any.
     //
-    // Audit P-SEMA-11: previously used `ctx.program.types.iter().find_map`
-    // which is O(N) per hop; on a chain of depth D and N total
-    // types, repeated lookups cost O(N × D). `HirProgram::type_def`
-    // does a direct `types[id.0 as usize].1` so each hop is O(1).
+    // `HirProgram::type_def` does a direct `types[id.0 as usize].1`
+    // so each hop is O(1) (vs an O(N) per-hop linear `find_map`,
+    // which costs O(N × D) on a chain of depth D and N total types).
     let base = match ctx.program.type_def(class) {
         axle_hir::HirTypeDef::Class { base, .. } => *base,
         _ => None,

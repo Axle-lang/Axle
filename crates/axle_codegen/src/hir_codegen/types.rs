@@ -123,7 +123,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
             // LLVM level as a 64-bit task handle produced by
             // `axle_spawn_i64` and consumed by `axle_await_i64`.
             Future(_) | AsyncFuture(_) => self.context.i64_type().as_basic_type_enum(),
-            // Audit W5.2: `Range<T>` is a value-carrying struct
+            // `Range<T>` is a value-carrying struct
             // `{ T start, T end, i1 inclusive }`. Lets bare
             // `let r = 0..10;` materialise — see `pending::range_binary`.
             Range(elem) => {

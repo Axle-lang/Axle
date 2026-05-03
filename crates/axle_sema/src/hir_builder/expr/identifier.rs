@@ -7,7 +7,7 @@
 //! walks.
 //!
 //! Function / type / constant resolution will plug into this lookup
-//! chain when P.8 populates the corresponding tables on
+//! chain once a future pass populates the corresponding tables on
 //! `HirProgram`; for now any name that isn't a local or param is an
 //! "undefined variable".
 

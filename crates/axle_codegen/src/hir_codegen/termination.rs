@@ -1,5 +1,4 @@
-//! Block-termination + current-function helpers — extracted from
-//! `mod.rs` (audit W3.7).
+//! Block-termination + current-function helpers.
 //!
 //! LLVM rejects emission past a terminator (`ret`, `br`,
 //! `unreachable`). Several lowering paths (return, break, defer

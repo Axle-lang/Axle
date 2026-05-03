@@ -58,7 +58,7 @@ pub(super) fn lower_call<'ctx, 'hir>(
             // `new Foo(args)`: allocate, then let
             // `alloc_and_construct` invoke the ctor.
             //
-            // Audit P.3 (P-CG-08): this path always heap-allocates.
+            // This path always heap-allocates.
             // If sema's escape-analysis pass had promoted the
             // construction to stack, the HIR carries
             // `HirExprKind::StackAlloc`, NOT this `Call(Constructor)`
@@ -70,8 +70,8 @@ pub(super) fn lower_call<'ctx, 'hir>(
             // and escape analysis found no stack candidate".
             super::allocation::heap_alloc(cg, *ty, args)
         }
-        // Audit L.5 (P-CG-16): Lambda / Import call targets are
-        // *deliberately* not lowered yet — they're a missing
+        // Lambda / Import call targets are *deliberately* not
+        // lowered yet — they're a missing
         // feature, not a compiler bug. `Unsupported` carries that
         // intent through to the user-facing diagnostic; `Internal`
         // would have surfaced as "compiler bug, please report",

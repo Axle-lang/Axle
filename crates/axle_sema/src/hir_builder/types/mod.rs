@@ -73,10 +73,8 @@ pub fn resolve_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> HirType
 /// Resolve an `AxleType` into its `HirType` counterpart with explicit
 /// table references — the canonical implementation.
 ///
-/// Vague 2.4 of the rearchitecture (`AXLE_REARCHITECTURE.md` §3.4 / F-02)
-/// extracted this from the `&mut LowerCtx` shape so phases that only
-/// need name + class tables (e.g. signature collection) can resolve
-/// types without holding the whole context.
+/// Phases that only need name + class tables (e.g. signature
+/// collection) can resolve types without holding the whole context.
 ///
 /// * `ids` — the program-wide `IdTable` (read-only).
 /// * `sigs` — the program-wide `SignatureTable` (read-only — only

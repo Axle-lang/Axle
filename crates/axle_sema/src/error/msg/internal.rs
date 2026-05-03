@@ -4,10 +4,9 @@
 //! that skips a pass shows up as a real error instead of a process
 //! abort.
 //!
-//! `wrong_argument_count` (E0006, user-facing) used to live here too;
-//! audit `AUDIT_MAINTENANCE_AXLE_v2.md` §3.6 / §6.3 moved it to
-//! `error/msg/access.rs` next to the other call-site diagnostics.
-//! `internal.rs` is now strictly compiler-bug territory.
+//! `internal.rs` is strictly compiler-bug territory; the user-facing
+//! `wrong_argument_count` (E0006) lives in `error/msg/access.rs` next
+//! to the other call-site diagnostics.
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;

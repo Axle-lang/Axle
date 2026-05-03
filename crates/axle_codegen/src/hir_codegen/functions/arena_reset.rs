@@ -2,16 +2,15 @@
 //! a function needs it.
 //!
 //! Pre-scanning the body once at `emit_body` time so every return
-//! point can emit `axle_arena_reset` without re-walking the HIR is
-//! the audit P5 Tâche F policy.
+//! point can emit `axle_arena_reset` without re-walking the HIR.
 
 use super::super::ProgramCodegen;
 use crate::error::CodegenError;
 
-/// Audit P5 Tâche F: emit a single `call void
-/// @axle_arena_reset()` if the function being lowered touches the
-/// arena at all. No-op when `state.function_uses_arena` is false,
-/// so functions without arena allocations pay nothing.
+/// Emit a single `call void @axle_arena_reset()` if the function
+/// being lowered touches the arena at all. No-op when
+/// `state.function_uses_arena` is false, so functions without arena
+/// allocations pay nothing.
 ///
 /// Called immediately before each `build_return` (explicit return,
 /// implicit tail return, default return) and the runtime-throw
@@ -35,7 +34,7 @@ pub(in crate::hir_codegen) fn emit_arena_reset_if_used<'ctx, 'hir>(
 }
 
 /// Detect any `HirExprKind::ArenaAlloc` reachable from `body`. Used
-/// by `emit_body` (Tâche F) to decide whether to emit
+/// by `emit_body` to decide whether to emit
 /// `axle_arena_reset()` at every return.
 pub(super) fn function_body_uses_arena(body: &axle_hir::HirBlock) -> bool {
     use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};

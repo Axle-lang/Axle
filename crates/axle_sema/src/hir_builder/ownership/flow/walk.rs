@@ -17,7 +17,7 @@ pub(crate) fn walk_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut Stat
     }
 }
 
-/// Audit P5 Tâche H: walk a loop body to fixpoint.
+/// Walk a loop body to fixpoint.
 ///
 /// Walking once with the entry state misses any binding that gets
 /// consumed during iteration N and read on iteration N+1

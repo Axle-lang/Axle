@@ -6,10 +6,6 @@
 //! that could silently reach codegen.
 //! `SafeFieldAccess` (the `?.` operator) shares the same field
 //! lowering for now; a later pass will desugar the null check.
-//!
-//! Vague 3 of the rearchitecture (`AXLE_REARCHITECTURE.md` §2.7 / F-26)
-//! moved `spawn` and `await_expr` to `expr/concurrency.rs` — they're
-//! paired surface forms but didn't belong in a file named `access`.
 
 use super::super::ctx::LowerCtx;
 use super::convert_expression;
@@ -83,9 +79,6 @@ pub fn safe_field_access(
 /// On failure, emits `field_not_found` (E0016) and returns `None`.
 /// Both call sites then propagate the error by returning
 /// `ctx.make_error(span, HirType::Unit)`.
-///
-/// F-29: the destructured success tuple removes the `.unwrap()` on
-/// `origin` that was previously guarded by an inline match.
 fn resolve_field_or_error(
     ctx: &mut LowerCtx,
     receiver: &HirExpr,

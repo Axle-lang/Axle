@@ -51,9 +51,8 @@ impl TargetSpec {
         };
 
         // Unrecognised host architectures fall back to x86_64.
-        // Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.2.9 — emit a warning
-        // so the user notices rather than seeing silently incorrect
-        // codegen on exotic hosts (wasm32, riscv64, …).
+        // Emit a warning so the user notices rather than seeing silently
+        // incorrect codegen on exotic hosts (wasm32, riscv64, …).
         let arch = if cfg!(target_arch = "x86_64") {
             Arch::X86_64
         } else if cfg!(target_arch = "aarch64") {

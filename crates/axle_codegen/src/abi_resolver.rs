@@ -55,8 +55,7 @@ impl<'a> AbiResolver<'a> {
     /// `axle_common::abi::symbol` constants directly.
     ///
     /// Unknown keys return `Err(internal_err)` rather than passing
-    /// through silently (audit AUDIT_MAINTENANCE_AXLE_v2 § 13.2.11):
-    /// a typo in `axle_common::abi::fn_name::*` would otherwise
+    /// through silently: a typo in `axle_common::abi::fn_name::*` would otherwise
     /// produce an unresolved LLVM symbol at link time instead of a
     /// clean compile error.
     pub fn resolve_runtime(&self, key: &str) -> Result<String, CodegenError> {
@@ -165,7 +164,6 @@ mod tests {
 
     #[test]
     fn resolve_runtime_unknown_key_errors() {
-        // Regression for AUDIT_MAINTENANCE_AXLE_v2 § 13.2.11.
         let meta = StdlibMetadata::empty();
         let resolver = AbiResolver::new(&meta);
         assert!(resolver.resolve_runtime("not_a_real_key").is_err());

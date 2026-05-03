@@ -33,7 +33,7 @@ pub const LL_ARRAY_ALLOCA: &str = "arr";
 // ── Synchronized ─────────────────────────────────────────────────────────────
 pub const LL_SYNC_LOCK: &str = "sync.lock";
 
-// ── Loop prefixes (used by HirLoopBuilder, §16.3) ────────────────────────────
+// ── Loop prefixes (used by HirLoopBuilder) ──────────────────────────────────
 pub const LOOP_PREFIX_WHILE: &str = "while";
 pub const LOOP_PREFIX_DO: &str = "do";
 pub const LOOP_PREFIX_FOR: &str = "for";
@@ -123,7 +123,7 @@ pub const LL_THROW_CALL: &str = "throw.call";
 pub const LL_POST_CALL_UNWIND: &str = "post_call.unwind";
 pub const LL_POST_CALL_CONT: &str = "post_call.cont";
 
-// ── try / catch (audit W5.1 — compile-time class match MVP) ─────────────────
+// ── try / catch (compile-time class match MVP) ──────────────────────────────
 pub const LL_TRY_VALUE: &str = "try.value";
 pub const LL_TRY_CLASS: &str = "try.class";
 pub const LL_TRY_DISPATCH: &str = "try.dispatch";
@@ -148,7 +148,7 @@ pub const LL_REFCOUNT_DEC: &str = "rc.dec";
 pub const LL_TUPLE_LOAD: &str = "tuple.load";
 pub const LL_ARR_LOAD: &str = "arr.load";
 
-// ── Range<T> struct lowering (audit W5.2 / W5.3) ─────────────────────────────
+// ── Range<T> struct lowering ─────────────────────────────────────────────────
 pub const LL_RANGE_ALLOCA: &str = "range.tmp";
 pub const LL_RANGE_START: &str = "range.start";
 pub const LL_RANGE_END: &str = "range.end";

@@ -140,14 +140,13 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         b: &axle_ast::declaration::ImplBlockDecl,
         span: Span,
     ) {
-        // Audit AUDIT_MAINTENANCE_AXLE_v2 §2.4: previously the class
-        // lookup miss fell through to `function::convert` which
-        // lowered the impl methods as free fns — producing a
-        // misleading E0002 at every call site instead of telling the
-        // user that the impl target type doesn't exist. Diagnose the
-        // unknown type once, lower the bodies as free fns to keep
-        // collecting downstream errors, and skip the method-table
-        // extension below (no class to attach to).
+        // Diagnose an unknown impl target type once, then lower the
+        // bodies as free fns to keep collecting downstream errors,
+        // and skip the method-table extension below (no class to
+        // attach to). Without this, the lookup miss fell through to
+        // `function::convert` which lowered the impl methods as free
+        // fns — producing a misleading E0002 at every call site
+        // instead of naming the missing type.
         let class_type_id = ctx.naming.ids.lookup_type(&b.type_name);
         if class_type_id.is_none() {
             ctx.err(SemanticError::undefined_type(&b.type_name, span));

@@ -23,8 +23,8 @@ pub fn check(
     let cond = expr::convert_expression(ctx, condition);
     // Propagate the condition into a fresh bounds frame so the
     // then-block can prove `arr[i]` accesses against the tightened
-    // range (audit `axle_bounds_check_audit.md` cas 4). Negation /
-    // else-branch propagation is intentionally out of scope.
+    // range. Negation / else-branch propagation is intentionally
+    // out of scope.
     ctx.bounds_scope.push();
     super::super::bounds::propagate::propagate_from_condition(&cond, &mut ctx.bounds_scope);
     let then_hir = block::convert(ctx, then_block);

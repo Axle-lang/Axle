@@ -688,9 +688,6 @@ pub fn resolve_symbol(axle_name: &str) -> Option<&'static str> {
 /// `axle_runtime.lib` on Windows). Centralised here so codegen,
 /// build scripts, and tests share one source of truth instead of
 /// each carrying their own `"axle_stdlib"` literal.
-///
-/// Audit Wave 4.2 / 4.3 introduced this module to retire the
-/// inline string duplication called out as P-CG-STR-LIB.
 pub mod libraries {
     /// Stem name (no `lib` prefix, no extension) for the Axle
     /// stdlib staticlib. Combined with target-specific suffixes

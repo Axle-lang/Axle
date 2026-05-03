@@ -10,10 +10,9 @@ use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirRangeBinary, HirType};
 
 pub fn check(ctx: &mut LowerCtx, inclusive: bool, lo: HirExpr, hi: HirExpr, span: Span) -> HirExpr {
-    // Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.7 — both bounds must be
-    // numeric and share the same type. Without these checks codegen
-    // would later trip on `coerce_numeric` for non-numeric ops, with
-    // a span-less internal error.
+    // Both bounds must be numeric and share the same type. Without
+    // these checks codegen would later trip on `coerce_numeric` for
+    // non-numeric ops, with a span-less internal error.
     if !lo.ty.is_numeric() {
         ctx.err(SemanticError::type_mismatch(
             format!(

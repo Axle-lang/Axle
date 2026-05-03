@@ -2,9 +2,9 @@
 //!
 //! Surfaced through a `HirVisit` walk that fires `require_bool` on
 //! every condition expression. Technically a typing rule rather than
-//! a flow rule — the eventual home (vague 3 follow-up) is
-//! `check/types/cond.rs`. Lives under `flow/` for now to keep the
-//! existing `check::flow::run` orchestration intact.
+//! a flow rule — the eventual home is `check/types/cond.rs`. Lives
+//! under `flow/` for now to keep the existing `check::flow::run`
+//! orchestration intact.
 
 use crate::error::SemanticError;
 use crate::pretty::pretty_type;

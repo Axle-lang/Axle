@@ -22,14 +22,12 @@ const OBJ_FILE_WINDOWS: &str = "module.obj";
 const OBJ_FILE_UNIX: &str = "module.o";
 
 const BUILD_DIR_PREFIX: &str = "build_";
-// Audit W4.3: scratch dir name lives in `axle_common::abi::libraries`
-// so build scripts and codegen share one source of truth.
 
 const GENERIC_CPU: &str = "generic";
 
 /// Which CPU to target when emitting object code. `Generic` keeps
 /// the legacy reproducibility-first behaviour; `Native` switches to
-/// the host CPU + features (audit-optim §4) — which costs portability
+/// the host CPU + features — which costs portability
 /// but unlocks AVX/SSE in tight loops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TargetCpu {
@@ -73,9 +71,8 @@ pub fn module_to_binary_with_cpu(
 ) -> Result<(), CodegenError> {
     module.set_triple(&inkwell::targets::TargetTriple::create(target.triple()));
 
-    // Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.2.10 — wrap the scratch dir
-    // in a Drop guard so a `?` short-circuit out of `compile_module_to_object`
-    // or `link_to_executable` still cleans up.
+    // Wrap the scratch dir in a Drop guard so a `?` short-circuit out of
+    // `compile_module_to_object` or `link_to_executable` still cleans up.
     let scratch = TempBuildDir::new()?;
     let obj_file = scratch.path().join(if target.is_windows() {
         OBJ_FILE_WINDOWS
@@ -141,7 +138,7 @@ fn compile_module_to_object(
     let target = Target::from_triple(&target_triple)
         .map_err(|e| emit_err(crate::error::msg::target_lookup_failed(e)))?;
 
-    // Audit-optim §4: when the caller asks for the host CPU, surface
+    // When the caller asks for the host CPU, surface
     // its name + feature string to LLVM so tight loops light up
     // AVX2 / SSE4 / etc. `Generic` keeps the safe default for
     // reproducible outputs (CI, stdlib bitcode, …).
@@ -190,8 +187,8 @@ fn create_temp_dir() -> Result<PathBuf, CodegenError> {
 mod tests {
     use super::*;
 
-    /// Audit P5 Tâche C: `TargetCpu::Native` must hand LLVM a real
-    /// host CPU name, not the empty string. Some hosts return
+    /// `TargetCpu::Native` must hand LLVM a real host CPU name,
+    /// not the empty string. Some hosts return
     /// "generic" if features aren't initialised — but the name is
     /// still set, so this guards against the *empty* failure mode
     /// where `create_target_machine` silently falls back.

@@ -1,4 +1,4 @@
-//! Entry-block alloca helpers — extracted from `mod.rs` (audit W3.7).
+//! Entry-block alloca helpers.
 //!
 //! Every `alloca` in an Axle function MUST live in the function's
 //! entry basic block. LLVM's `mem2reg` pass only promotes allocas
@@ -15,10 +15,8 @@
 //! - [`ProgramCodegen::zero_of`] — typed zero / null constant for
 //!   default-initialisation paths.
 //!
-//! Once the W3.2 `EmitFnCtx` rework lands, these methods migrate
-//! to that per-function context. Until then they live here on
-//! `ProgramCodegen` so all other modules can keep calling
-//! `cg.build_entry_alloca(…)` unchanged.
+//! These methods live on `ProgramCodegen` so all other modules can
+//! call `cg.build_entry_alloca(…)` uniformly.
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -35,9 +33,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Dropping an alloca inside a loop body would re-allocate a
     /// new stack slot per iteration — after ~60k iterations the
     /// process overflows its stack. Every site must use this
-    /// helper rather than `self.mcg.builder.build_alloca` directly
-    /// (audit L.3 / P-CG-06 closed the last bypass in
-    /// `bind_parameters`).
+    /// helper rather than `self.mcg.builder.build_alloca` directly.
     pub(crate) fn build_entry_alloca(
         &self,
         ty: BasicTypeEnum<'ctx>,
@@ -91,8 +87,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         }
     }
 
-    /// Audit D-05: combined "alloca a slot in entry + store
-    /// `value` into it" — covers param binding, loop counters,
+    /// Combined "alloca a slot in entry + store `value` into it" —
+    /// covers param binding, loop counters,
     /// spill tmps, and other "give me a stack slot pre-loaded
     /// with this value" sites.
     pub(crate) fn entry_alloca_init(

@@ -1,20 +1,17 @@
 //! `SemaProgram` — the long-lived state container for the AST → HIR
 //! pipeline.
 //!
-//! Audit Wave 2.1 introduces this struct as the future home of the
-//! "phase-spanning" parts of [`super::LowerCtx`]: the in-construction
-//! [`HirProgram`], the accumulated diagnostics, the
-//! [`super::tables::IdTable`] / [`super::tables::SignatureTable`] sub-tables, and the
+//! This struct is the home of the "phase-spanning" parts of
+//! [`super::LowerCtx`]: the in-construction [`HirProgram`], the
+//! accumulated diagnostics, the [`super::tables::IdTable`] /
+//! [`super::tables::SignatureTable`] sub-tables, and the
 //! [`StdlibMetadata`] blob. Per-function lowering state (scope,
-//! locals, id counters, `current_class`, …) does **not** live here
-//! — that is what `LowerCtx<'p>` (W2.3) will own.
+//! locals, id counters, `current_class`, …) does **not** live here.
 //!
-//! For now `SemaProgram` is a stage-keeping façade: it constructs a
+//! `SemaProgram` is a stage-keeping façade: it constructs a
 //! `LowerCtx` internally and exposes the same `build_hir_with_opts`
 //! pipeline through typed phase methods (`run_pre_passes`,
-//! `run_lower_pass`, `run_hir_checks`). Once `LowerCtx<'p>` lands
-//! (W2.3) and the call-site migration (W2.4/W2.5) is done,
-//! `LowerCtx` retires and `SemaProgram` will own its fields directly.
+//! `run_lower_pass`, `run_hir_checks`).
 
 use super::ctx::LowerCtx;
 use super::tables::{IdTable, NamingCache, SignatureTable};
@@ -58,23 +55,21 @@ impl SemaProgram {
         sp
     }
 
-    /// Toggle the flow-sensitive ownership tracker. Off by default
-    /// (audit Wave 1.2).
+    /// Toggle the flow-sensitive ownership tracker. Off by default.
     pub fn set_check_flow_ownership(&mut self, enabled: bool) {
         self.ctx.check_flow_ownership = enabled;
     }
 
     // ── Pipeline phases ─────────────────────────────────────────
 
-    /// Phase 1+2: walk the AST to populate
+    /// Walk the AST to populate
     /// [`IdTable`] / [`SignatureTable`] (placeholder pushes for
     /// every top-level decl) and synthesise stdlib imports. Mutates
     /// `ids` and `sigs`; downstream phases treat them as frozen.
     ///
-    /// Audit W2.6: `IdTable` is `freeze()`-d at the end so any
-    /// later attempt to insert a new name → id binding via the
-    /// typed helpers (`insert_function` / `insert_type` / …)
-    /// trips a `debug_assert!`.
+    /// `IdTable` is `freeze()`-d at the end so any later attempt to
+    /// insert a new name → id binding via the typed helpers
+    /// (`insert_function` / `insert_type` / …) trips a `debug_assert!`.
     pub fn run_pre_passes(&mut self, ast: &axle_ast::Program) {
         super::synthesize_imports(&mut self.ctx, ast);
         super::passes::preregister_ids(&mut self.ctx, ast);
@@ -146,8 +141,8 @@ mod tests {
     use axle_ast::Program;
     use axle_diagnostics::Span;
 
-    /// W2.1 sanity: a fresh `SemaProgram` exposes empty sub-tables
-    /// and an empty `HirProgram`, matching `LowerCtx::new()`.
+    /// A fresh `SemaProgram` exposes empty sub-tables and an empty
+    /// `HirProgram`, matching `LowerCtx::new()`.
     #[test]
     fn fresh_program_state_is_empty() {
         let sp = SemaProgram::new();
@@ -160,7 +155,7 @@ mod tests {
         assert!(!sp.is_stdlib_module());
     }
 
-    /// W2.1 invariant: pre-passes on an empty AST never touch the
+    /// Pre-passes on an empty AST never touch the
     /// HIR program slot. Catches a regression where a future
     /// `synthesize_imports` would inject something unconditionally.
     #[test]
@@ -177,7 +172,7 @@ mod tests {
         assert!(sp.errors().is_empty());
     }
 
-    /// W2.1 — `for_stdlib_module` sets the suppression flag so
+    /// `for_stdlib_module` sets the suppression flag so
     /// stdlib `.axle` files don't fail E0014 on implicit
     /// exception types.
     #[test]
@@ -186,10 +181,10 @@ mod tests {
         assert!(sp.is_stdlib_module());
     }
 
-    /// W2.6: after `run_pre_passes`, the `IdTable` reports as
-    /// frozen. The legacy `build_hir` path that bypasses
-    /// `SemaProgram` keeps its old behaviour (no freeze) so
-    /// stdlib synthesis remains untouched.
+    /// After `run_pre_passes`, the `IdTable` reports as frozen. The
+    /// legacy `build_hir` path that bypasses `SemaProgram` keeps its
+    /// old behaviour (no freeze) so stdlib synthesis remains
+    /// untouched.
     #[test]
     fn pre_passes_freeze_id_table() {
         let mut sp = SemaProgram::new();
@@ -202,7 +197,7 @@ mod tests {
         );
     }
 
-    /// W2.6: post-freeze insertion through the typed helper trips
+    /// Post-freeze insertion through the typed helper trips
     /// the `debug_assert!`. Use the standalone `IdTable` API since
     /// `SemaProgram` doesn't expose mut access to the table.
     ///

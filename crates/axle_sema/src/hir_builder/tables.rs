@@ -1,12 +1,9 @@
 //! Naming and signature tables shared across the AST → HIR pipeline.
 //!
-//! Audit Wave 2.2 lifted these out of `ctx.rs` so a future caller
-//! can express its phase in its type signature: a pass that only
-//! reads names takes `&IdTable`, a pass that consumes layout info
-//! takes `&SignatureTable`, and the lowering pass that mutates
-//! both can keep using `&mut NamingCache`. Splitting the structs
-//! away from `LowerCtx` is the prerequisite for the upcoming
-//! `LowerCtx<'p>` rework (W2.3).
+//! Each pass can express its phase in its type signature: a pass
+//! that only reads names takes `&IdTable`, a pass that consumes
+//! layout info takes `&SignatureTable`, and the lowering pass that
+//! mutates both uses `&mut NamingCache`.
 //!
 //! - [`IdTable`] — phase 1 output: top-level name → id maps. Filled
 //!   by `passes::preregister_ids`, read-only afterwards.
@@ -15,9 +12,8 @@
 //!   Filled by `passes::preregister_signatures` /
 //!   `passes::lower_declarations`.
 //! - [`NamingCache`] — façade combining both, threaded through
-//!   `LowerCtx` while ~80 call sites still reach
-//!   `ctx.naming.<field>`. New code should consume the typed
-//!   sub-tables directly.
+//!   `LowerCtx`. New code should consume the typed sub-tables
+//!   directly.
 
 use axle_hir::{FunctionId, GlobalId, HirType, MethodId, TypeId};
 use std::collections::{HashMap, HashSet};
@@ -47,12 +43,12 @@ pub struct MethodEntry {
 /// exist, and what id does it resolve to?". They never grow once
 /// the pre-pass returns.
 ///
-/// Audit Wave 2.6 wires a `frozen` flag flipped by
-/// [`IdTable::freeze`] at the end of Phase 0 (pre-passes). Every
-/// post-freeze insertion trips an `assert!` (release **and** debug)
-/// so a regression that mutates name → id after lowering starts
-/// fails loudly. Fields are `pub(super)`-restricted to force
-/// callers through the typed setters / lookups.
+/// A `frozen` flag is flipped by [`IdTable::freeze`] at the end of
+/// the pre-passes. Every post-freeze insertion trips an
+/// `assert!` (release **and** debug) so a regression that mutates
+/// name → id after lowering starts fails loudly. Fields are
+/// `pub(super)`-restricted to force callers through the typed
+/// setters / lookups.
 #[derive(Default)]
 pub struct IdTable {
     /// Top-level type name → `TypeId`. Populated by the pre-pass in
@@ -79,9 +75,9 @@ pub struct IdTable {
     /// so [`Self::contains_type_id`] runs in O(1) instead of scanning
     /// every entry. Maintained in lockstep by [`Self::insert_type`] /
     /// [`Self::try_insert_type`] — the freeze guard ensures no other
-    /// path adds entries after Phase 0.
+    /// path adds entries after the pre-passes.
     pub(super) type_ids: HashSet<u32>,
-    /// Flipped by [`Self::freeze`] once Phase 0 has populated all
+    /// Flipped by [`Self::freeze`] once the pre-passes have populated all
     /// four maps. The lower pass must not insert new name → id
     /// mappings; the [`Self::insert_function`] / [`Self::insert_type`]
     /// / … helpers `assert!` this flag stays `false`.
@@ -103,8 +99,8 @@ impl IdTable {
 
     /// Guard fired by every typed inserter. `assert!` (not
     /// `debug_assert!`) so the freeze contract is enforced in
-    /// release builds — a tooling regression that bypasses Phase 0
-    /// gets caught instead of silently producing a corrupt HIR.
+    /// release builds — a tooling regression that bypasses the
+    /// pre-passes gets caught instead of silently producing a corrupt HIR.
     fn assert_unfrozen(&self, what: &str) {
         assert!(
             !self.frozen,
@@ -198,16 +194,13 @@ impl IdTable {
     /// Look up `name` across **every** top-level identifier map and
     /// return the kind of pre-existing binding, if any.
     ///
-    /// Audit S-10 / D-02: the four maps —
-    /// `functions_by_name`, `types_by_name`, `globals_by_name`,
-    /// `imports_by_name` — share a single namespace at the source
-    /// level (`fn foo` and `let foo = …` and `use std::io::foo`
-    /// can't all coexist). `register_import_binding` used to check
-    /// only two of them, letting `let foo = 0; use std::io::foo;`
-    /// silently shadow the global. Funnel every collision check
-    /// through this helper so the rule is one call site, not four
-    /// repeated `contains_key` chains scattered across the
-    /// pre-pass.
+    /// The four maps — `functions_by_name`,
+    /// `types_by_name`, `globals_by_name`, `imports_by_name` —
+    /// share a single namespace at the source level (`fn foo` and
+    /// `let foo = …` and `use std::io::foo` can't all coexist).
+    /// Funnel every collision check through this helper so the
+    /// rule lives in one call site, not four repeated `contains_key`
+    /// chains scattered across the pre-pass.
     pub fn is_name_taken(&self, name: &str) -> Option<ConflictKind> {
         if self.functions_by_name.contains_key(name) {
             Some(ConflictKind::Function)
@@ -275,9 +268,8 @@ impl SignatureTable {
 }
 
 /// Façade combining [`IdTable`] (phase 1) and [`SignatureTable`]
-/// (phase 2) — kept temporarily so the existing call sites that
-/// reach `ctx.naming.<field>` continue to compile while audit
-/// Wave 2 finishes splitting the contexts. New code should consume
+/// (phase 2) — kept so existing call sites that reach
+/// `ctx.naming.<field>` continue to compile. New code should consume
 /// `&IdTable` or `&SignatureTable` directly.
 #[derive(Default)]
 pub struct NamingCache {
@@ -289,9 +281,9 @@ pub struct NamingCache {
 mod tests {
     use super::*;
 
-    /// W2.2 invariant: an empty `NamingCache` exposes empty
-    /// sub-tables under both phases. Guards against silently
-    /// repopulating fields when the structs evolve.
+    /// An empty `NamingCache` exposes empty sub-tables under both
+    /// phases. Guards against silently repopulating fields when the
+    /// structs evolve.
     #[test]
     fn naming_cache_default_is_empty() {
         let nc = NamingCache::default();
@@ -306,7 +298,7 @@ mod tests {
 
     /// `IdTable` and `SignatureTable` must remain independently
     /// constructible — passes should be able to take one without
-    /// the other once the audit's W2.3 (`LowerCtx<'p>`) lands.
+    /// the other.
     #[test]
     fn id_table_and_signature_table_are_default_constructible() {
         let _ = IdTable::default();
@@ -314,8 +306,8 @@ mod tests {
     }
 
     /// Post-freeze mutation must trip `assert!` in **release** too —
-    /// the contract is that no name → id mapping is added after
-    /// Phase 0. Regressions that bypass `insert_*` would break this,
+    /// the contract is that no name → id mapping is added after the
+    /// pre-passes. Regressions that bypass `insert_*` would break this,
     /// but the helpers themselves must catch the case.
     #[test]
     #[should_panic(expected = "IdTable mutated after freeze")]

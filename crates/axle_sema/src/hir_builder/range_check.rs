@@ -1,16 +1,14 @@
 //! Reject `for-of` / `for-in` over non-`Range<T>` iterables.
 //!
-//! Audit W5.2 / W5.3: standalone `a..b` / `a..=b` expressions are
-//! now valid — they lower to a `{ T start, T end, i1 inclusive }`
-//! struct value via `axle_codegen::hir_codegen::pending::range_binary`.
-//! The earlier "range outside for-of" rejection is gone; the
-//! remaining sema-time check is the for-of iterable shape.
+//! Standalone `a..b` / `a..=b` expressions lower to a
+//! `{ T start, T end, i1 inclusive }` struct value via
+//! `axle_codegen::hir_codegen::pending::range_binary`. The remaining
+//! sema-time check here is the for-of iterable shape.
 //!
 //! `for x of items` where `items` is **not** a `Range<T>` still
-//! requires the iterator protocol (Wave 5). Until that ships, we
-//! reject at sema time so the user gets a pointed diagnostic with
-//! the iterable's span instead of a spanless
-//! `CodegenError::Unsupported`.
+//! requires the iterator protocol. Until that ships, we reject at
+//! sema time so the user gets a pointed diagnostic with the
+//! iterable's span instead of a spanless `CodegenError::Unsupported`.
 
 use crate::error::SemanticError;
 use crate::pretty::pretty_type;
@@ -52,9 +50,9 @@ impl<'a> HirVisit for RangeChecker<'a> {
 
 impl<'a> RangeChecker<'a> {
     /// Reject `for x of <expr>` when `<expr>`'s HIR type is not
-    /// `Range<T>`. Iterator-protocol lowering is Wave 5 of the
-    /// audit; until it ships, only `for x of (lo..hi)` and
-    /// `for x of <range-typed binding>` are supported.
+    /// `Range<T>`. Until iterator-protocol lowering ships, only
+    /// `for x of (lo..hi)` and `for x of <range-typed binding>` are
+    /// supported.
     fn check_for_of_iterable(&mut self, iter: &HirExpr) {
         if !matches!(&iter.ty, HirType::Range(_)) {
             self.errors.push(SemanticError::for_of_non_range_iterable(
@@ -108,7 +106,7 @@ mod tests {
         p
     }
 
-    /// W1.3: `for x of 42` (i.e. iterable is not `Range<T>`) fires
+    /// `for x of 42` (i.e. iterable is not `Range<T>`) fires
     /// `for_of_non_range_iterable` with the iterable's span.
     #[test]
     fn for_of_non_range_iterable_is_flagged() {
@@ -124,8 +122,8 @@ mod tests {
         );
     }
 
-    /// W1.3: a `for x of 0..10` iterable is `Range<I32>` — sema
-    /// must stay silent.
+    /// A `for x of 0..10` iterable is `Range<I32>` — sema must stay
+    /// silent.
     #[test]
     fn for_of_range_iterable_is_silent() {
         let p = for_of_with_iterable_ty(HirType::Range(Box::new(HirType::I32)));

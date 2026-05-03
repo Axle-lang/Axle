@@ -174,10 +174,6 @@ fn lower_class_inheritance(
 /// pushes E0001 and an unknown named base pushes E0014; both return
 /// `None` so the caller keeps walking the rest of the inheritance
 /// list without poisoning the HIR.
-///
-/// Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.14 — previously the
-/// non-named case fell through `as_named?` and was silently dropped
-/// (no diagnostic).
 fn resolve_inherited_type(
     ctx: &mut LowerCtx,
     ty: &axle_ast::AxleType,
@@ -297,9 +293,9 @@ pub fn interface_def(ctx: &mut LowerCtx, decl: &InterfaceDecl, _span: Span) -> H
 }
 
 pub fn enum_def(ctx: &mut LowerCtx, decl: &EnumDecl, _span: Span) -> HirTypeDef {
-    // Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.13 — diagnose duplicate
-    // variant names. Without this `scoped_path` would silently bind to
-    // the first occurrence and the others become unreachable.
+    // Diagnose duplicate variant names. Without this `scoped_path`
+    // would silently bind to the first occurrence and the others
+    // become unreachable.
     let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for v in &decl.variants {
         if !seen.insert(v.name.as_str()) {

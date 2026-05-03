@@ -1,18 +1,11 @@
-//! HIR-based ownership diagnostics.
-//!
-//! Vague 3 of the rearchitecture (cf. `AXLE_REARCHITECTURE.md` §2.7 / F-26)
-//! split the former monolithic `ownership_check.rs` into one file per
-//! rule:
+//! HIR-based ownership diagnostics. One file per rule:
 //!
 //! - [`consume`] — **E0280** `own<T>` parameter consumed more than once
 //!   (counter-based; refined by [`flow`] when ready).
 //! - [`mutate`] — **E0281** `mut<T>` parameter declared but never mutated.
 //! - [`flow`]   — **E0501-E0508** flow-sensitive ownership tracking
 //!   (consume / use-after-free / conditional consume / free balance /
-//!   refcount balance). Skeleton for vague 4 of the rearchitecture
-//!   (cf. AXLE_REARCHITECTURE.md §3.7) — not yet wired into [`check`]
-//!   to avoid false positives on the existing samples; lands behind a
-//!   feature flag once validated.
+//!   refcount balance). Lands behind a feature flag once validated.
 //!
 //! [`check`] is the entry point and runs every wired rule sequentially
 //! against each non-native function.
@@ -38,10 +31,6 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>, check_flow: 
         consume::check_function(f, errors);
         mutate::check_function(f, errors);
         if check_flow {
-            // Vague 4 (E0501/E0504/E0505/E0506/E0508 …): linear walk
-            // with `meet` at if/else joins, **no** loop fixpoint yet
-            // — gated until the CFG fixpoint lands so existing
-            // samples don't get false positives.
             flow::check_function(program, f, errors);
         }
     }
@@ -98,8 +87,8 @@ mod tests {
         p
     }
 
-    /// W1.2: with the flow tracker off, the `free(x); x;` shape
-    /// produces no diagnostic — the gated walker is silent.
+    /// With the flow tracker off, the `free(x); x;` shape produces
+    /// no diagnostic — the gated walker is silent.
     #[test]
     fn flow_off_produces_no_use_after_free_diagnostic() {
         let p = program_with_free_then_use();
@@ -114,8 +103,8 @@ mod tests {
         );
     }
 
-    /// W1.2: with the flow tracker on, the same HIR fires E0506 —
-    /// proves the toggle actually wires the walker.
+    /// With the flow tracker on, the same HIR fires E0506 — proves
+    /// the toggle actually wires the walker.
     #[test]
     fn flow_on_emits_use_after_free_diagnostic() {
         let p = program_with_free_then_use();

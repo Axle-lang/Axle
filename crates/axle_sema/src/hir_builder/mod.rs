@@ -206,7 +206,7 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // output readable at -O0 and gives the HirVisit walkers
         // tighter trees to reason about. Folding never invents
         // ownership edges (literal arithmetic only), so it's safe
-        // before sécurité. Audit `axle_unfinished_audit.md` §13.1.
+        // before sécurité.
         const_fold::fold_program(&mut ctx.program);
         // HIR-based escape analysis: rewrite non-escaping
         // HeapAlloc → StackAlloc so storage decisions live with the
@@ -234,9 +234,7 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
         // ownership / exception / flow checks risked false
         // positives or negatives: an inlined body may surface
         // consume / borrow patterns the original `Call` shape never
-        // exposed (S-08 / I-02 from
-        // `.claude/audit/failures/CONSOLIDATION_SEMA_CODEGEN.md`).
-        // LSP / hover paths opt out via
+        // exposed. LSP / hover paths opt out via
         // `AnalyzeOptions::with_inline_trivial(false)` so `Call`
         // shapes survive for signature-help queries.
         if ctx.inline_trivial {

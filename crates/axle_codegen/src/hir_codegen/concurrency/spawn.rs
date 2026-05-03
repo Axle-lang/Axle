@@ -80,7 +80,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
 /// Accepts three shapes:
 ///
 ///   1. `HirExprKind::Call` targeting a top-level function.
-///   2. `HirExprKind::Call` targeting a method (audit W5.6) — the
+///   2. `HirExprKind::Call` targeting a method — the
 ///      receiver is `args[0]` per the method-call HIR contract,
 ///      so it's packed into the thunk's args struct alongside
 ///      the user-supplied parameters with no special handling.
@@ -97,7 +97,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
             let target_fn = match call.target {
                 HirCallTarget::Function(fid) => cg.resolve_function(fid)?,
                 HirCallTarget::Method { class, method } => {
-                    // Audit W5.6: stdlib handle classes use a
+                    // Stdlib handle classes use a
                     // distinct i32-handle ABI; their methods take
                     // the handle as `i32` first arg, not a pointer.
                     // The thunk's GEP unpack assumes pointer-typed

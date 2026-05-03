@@ -28,15 +28,14 @@ pub enum ErrorCode {
     E0280, // own<T> parameter used more than once
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
-    // ── Bounds checking (audit `axle_bounds_check_audit.md`).
+    // ── Bounds checking.
     /// Index proven out of bounds (literal or static range overflows).
     E0293,
     /// Index proven negative.
     E0294,
     /// Index not statically provable; user must add an `if` guard.
     E0295,
-    // ── Vague-4 flow-sensitive ownership diagnostics
-    //    (`AXLE_REARCHITECTURE.md` §3.7).
+    // ── Flow-sensitive ownership diagnostics.
     /// `own<T>` consumed multiple times along a control-flow path.
     /// Refines E0280 with branch-awareness.
     E0501,

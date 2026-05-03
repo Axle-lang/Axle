@@ -21,8 +21,8 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
             .get_nth_param(i as u32)
             .ok_or_else(|| internal_err(crate::error::msg::param_index_missing(i)))?;
         let s = match p.slot_class {
-            // Audit L.3 (P-CG-06) + D-05: alloca lives in the entry
-            // BB so mem2reg can sink it at -O1+.
+            // The alloca lives in the entry BB so mem2reg can sink
+            // it at -O1+.
             SlotClass::Alloca => {
                 let llvm_ty = cg.mcg.type_mapper.map(&p.ty)?;
                 let alloca = cg.entry_alloca_init(llvm_ty, incoming, &p.name)?;

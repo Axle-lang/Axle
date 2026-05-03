@@ -51,9 +51,9 @@ pub fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) ->
 /// the static-size field of the resulting type so codegen can both
 /// size the malloc and emit a fill loop without re-deriving the bound.
 ///
-/// Audit P5 Tâche G: when `count` is a small literal AND the
-/// element is a primitive AND `value` is side-effect-free, we
-/// emit `HirExprKind::ArrayInit(vec![value; count])` instead.
+/// When `count` is a small literal AND the element is a primitive
+/// AND `value` is side-effect-free, we emit
+/// `HirExprKind::ArrayInit(vec![value; count])` instead.
 /// That routes through the existing literal-array path, which
 /// codegen lowers as an entry-block `alloca` — no `malloc`, no
 /// memset. The heap path stays the default for big / dynamic /
@@ -179,9 +179,9 @@ pub fn index_access(
         let idx_p = ctx.pretty_type(&idx.ty);
         ctx.err(SemanticError::array_index_not_integer(&idx_p, span));
     }
-    // Compile-time bounds check (audit `axle_bounds_check_audit.md`).
-    // The actual rule lives in `bounds::check_index_access` so the
-    // lvalue path (`arr[i] = …`) uses the same logic.
+    // Compile-time bounds check. The actual rule lives in
+    // `bounds::check_index_access` so the lvalue path (`arr[i] = …`)
+    // uses the same logic.
     super::super::bounds::check_index_access(
         &receiver.ty,
         &idx,
@@ -275,9 +275,9 @@ mod tests {
         assert_eq!(e.ty, HirType::I32);
     }
 
-    /// Audit P5 Tâche G: `i32[3]` with a literal value should
-    /// lower to `ArrayInit` (stack) rather than `ArrayRepeat`
-    /// (heap), so tight loops don't pay a malloc per iteration.
+    /// `i32[3]` with a literal value should lower to `ArrayInit`
+    /// (stack) rather than `ArrayRepeat` (heap), so tight loops
+    /// don't pay a malloc per iteration.
     #[test]
     fn array_repeat_with_small_count_promotes_to_stack_array_init() {
         use axle_ast::{Expression, ExpressionKind, NodeId};

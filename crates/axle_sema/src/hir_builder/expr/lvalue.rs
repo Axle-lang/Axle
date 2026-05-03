@@ -61,9 +61,9 @@ pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
             }
             check_const_root(ctx, &receiver, expr.span);
             let origin = super::access::receiver_type_id(&receiver.ty);
-            // F-29: destructure `origin` first so the success arm holds
-            // the id directly — no `unwrap` whose invariant is "origin
-            // was Some when lookup_field returned Some".
+            // Destructure `origin` first so the success arm holds the
+            // id directly — no `unwrap` whose invariant is "origin was
+            // Some when lookup_field returned Some".
             match origin {
                 Some(id) => match super::access::lookup_field(ctx, id, field) {
                     Some((index, _ty)) => HirLValue::Field {

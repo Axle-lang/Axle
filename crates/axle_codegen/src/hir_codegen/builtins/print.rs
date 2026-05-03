@@ -207,9 +207,9 @@ fn declare_axle_printf<'ctx, 'hir>(
 ///
 /// Module-scoped dedup: every distinct text body reuses the same
 /// `i8*` global. Without dedup, every `println(int)` emitted its
-/// own `c"%d\0A\00"` global (8 identical `@cstr.N` symbols in the
-/// audit sample); after dedup the second-and-onward calls hit the
-/// cache and return the previously-built pointer.
+/// own `c"%d\0A\00"` global (many identical `@cstr.N` symbols);
+/// after dedup the second-and-onward calls hit the cache and return
+/// the previously-built pointer.
 fn intern_cstring<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     text: &str,

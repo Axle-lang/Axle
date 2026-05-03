@@ -111,8 +111,8 @@ impl ScopeEnv {
         top.insert(name, sym);
     }
 
-    /// Audit L.1 (P-SEMA-15): the frame stack must always carry at
-    /// least one element (the root function frame). `pop` already
+    /// The frame stack must always carry at least one element (the
+    /// root function frame). `pop` already
     /// guards against draining below the root, but a future caller
     /// that mem::swap-d or `take()`-d the inner Vec would silently
     /// violate the invariant. The debug-assert surfaces such drift
@@ -266,7 +266,7 @@ mod tests {
         assert!(env.lookup("x").is_some());
     }
 
-    /// Audit L.1: a fresh `ScopeEnv` and one fully reset are both
+    /// A fresh `ScopeEnv` and one fully reset are both
     /// invariant-clean, so `assert_invariant` does not trip on the
     /// canonical lifecycle (new → declare → push → pop → reset).
     #[test]

@@ -77,7 +77,7 @@ impl SemanticError {
         // Render the primitive int type by name; sized ints have
         // no field that would need recursion, so a small match
         // suffices and keeps the message free of `{:?}` debug
-        // output (audit guard-script).
+        // output.
         let ty_name = match ty {
             HirType::I8 => "i8",
             HirType::I16 => "i16",

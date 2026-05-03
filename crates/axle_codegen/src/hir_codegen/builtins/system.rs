@@ -35,8 +35,8 @@ pub(super) fn emit_stdlib_system_call<'ctx, 'hir>(
         .mcg
         .builder
         .build_call(fn_val, &lowered, &labels::ll_system_call(short_name))?;
-    // Audit L.4 (P-CG-07): `exit` / `sleep` legitimately return
-    // void; `now` returns `i64`. Decide based on the system fn's
+    // `exit` / `sleep` legitimately return void; `now` returns
+    // `i64`. Decide based on the system fn's
     // declared return type rather than silently falling back to
     // `unit_placeholder()` — that fallback hid a real bug-class
     // where `now` would lower to `i8 0` if LLVM ever failed to

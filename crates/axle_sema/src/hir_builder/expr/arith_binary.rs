@@ -75,10 +75,6 @@ fn eval_const_arith(op: ArithOp, lhs: i64, rhs: i64) -> Option<i64> {
     }
 }
 
-// `sized_int_range` consolidated under
-// `axle_sema::hir_builder::int_eval::limits::signed_range_of`
-// (audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.15).
-
 /// Accept numeric types and known placeholders so we don't
 /// double-fire on earlier errors. `Unit` is treated as "this
 /// expression already produced a diagnostic" — skip.

@@ -66,12 +66,11 @@ pub struct HirLocal {
 
 /// What a `HirFunction` represents at the call/declaration site.
 ///
-/// Vague 5 of the rearchitecture (cf. `AXLE_REARCHITECTURE.md` §6.2 /
-/// F-37) added this enum so codegen no longer has to *parse* the
-/// function name (`Class::method` / `Class::__ctor`) to recover the
-/// containing class — and so `current_this` is no longer redundantly
-/// re-derived from the parameter list. The `self_param` for methods,
-/// constructors, and destructors lives directly on the kind.
+/// This enum lets codegen avoid *parsing* the function name
+/// (`Class::method` / `Class::__ctor`) to recover the containing class
+/// — and avoids re-deriving `current_this` from the parameter list.
+/// The `self_param` for methods, constructors, and destructors lives
+/// directly on the kind.
 ///
 /// `Free` is the dominant case (any top-level `fn` without an
 /// enclosing class).
@@ -138,8 +137,7 @@ pub struct HirFunction {
 impl HirFunction {
     /// Iterator over parameters declared `own<T>` — the
     /// linear-consume / flow-tracker passes filter on this exact
-    /// shape. Audit D-07 retired the inline
-    /// `params.iter().filter(|p| p.ownership == Owned)` repetition.
+    /// shape.
     pub fn owned_params(&self) -> impl Iterator<Item = &HirParameter> {
         self.params
             .iter()

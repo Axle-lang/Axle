@@ -13,11 +13,9 @@
 //!   diagnostic shape. Replaces the per-phase `XxxError` enums during
 //!   the rearchitecture migration.
 //!
-//! Vague 1 of the rearchitecture (see `.claude/audit/AXLE_REARCHITECTURE.md`
-//! §5.1 and `AXLE_PROTOTYPE_CODE.md`) extracts these primitives into their
-//! own L1 crate so every phase consumes the same `Diagnostic` and `Span`
-//! types. `axle_common` now re-exports them for back-compat with the
-//! ~370 existing call sites.
+//! These primitives live in their own L1 crate so every phase consumes the
+//! same `Diagnostic` and `Span` types. `axle_common` re-exports them for
+//! back-compat with existing call sites.
 
 pub mod code;
 pub mod diagnostic;

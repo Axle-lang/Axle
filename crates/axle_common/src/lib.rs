@@ -2,11 +2,10 @@
 //!
 //! Shared across all compiler phases with zero infrastructure coupling.
 //!
-//! Vague 1 of the rearchitecture moved [`Span`], [`SourceId`],
-//! [`SourceMap`] and the rest of the position machinery to
-//! `axle_diagnostics`. Each consumer crate now declares an explicit
-//! dependency on `axle_diagnostics` and imports those types directly;
-//! `axle_common` no longer re-exports them.
+//! [`Span`], [`SourceId`], [`SourceMap`] and the rest of the position
+//! machinery live in `axle_diagnostics`. Each consumer crate declares
+//! an explicit dependency on `axle_diagnostics` and imports those
+//! types directly; `axle_common` does not re-export them.
 //!
 //! What stays here:
 //! - [`abi`] — runtime symbol names and ABI constants.

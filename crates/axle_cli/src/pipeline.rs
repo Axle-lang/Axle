@@ -328,9 +328,9 @@ pub fn compile_emit_with_opts(
             })
         }
         EmitKind::Hir => {
-            // Provisional: a dedicated pretty-printer is queued
-            // (audit P11). `{:#?}` is verbose but readable enough
-            // to debug HIR shape end-to-end.
+            // Provisional: a dedicated pretty-printer is queued.
+            // `{:#?}` is verbose but readable enough to debug HIR
+            // shape end-to-end.
             let dump = format!("{:#?}\n", hir);
             std::fs::write(output, dump).map_err(|e| {
                 eprintln!("error: failed to write {}: {}", output, e);

@@ -267,8 +267,7 @@ pub(super) fn emit_post_call_unwind_check<'ctx, 'hir>(
         // englobing the try are left for the function-leaving
         // unwind path so we don't double-unlock when the catch
         // matches and control eventually exits the englobing
-        // scope normally. (Audit AUDIT_MAINTENANCE_AXLE_v2.md
-        // §13.2.1 / §2.2.)
+        // scope normally.
         cg.emit_cleanups_above_depth(scope.cleanup_depth)?;
         // Read class_id (non-clearing) BEFORE take_exception (which
         // clears both slots). Then store both into the try-scope's
@@ -359,10 +358,10 @@ struct TryCatchLayout<'ctx> {
 }
 
 impl<'ctx> TryCatchLayout<'ctx> {
-    /// Phase 1 — allocate the value/class slots in the entry block
-    /// (so they survive across the dispatch BBs even when nested
-    /// inside a loop) and append the dispatch / exit / handler
-    /// blocks at the function's tail.
+    /// Allocate the value/class slots in the entry block (so they
+    /// survive across the dispatch BBs even when nested inside a
+    /// loop) and append the dispatch / exit / handler blocks at the
+    /// function's tail.
     fn allocate<'hir>(
         cg: &mut ProgramCodegen<'ctx, 'hir>,
         function: inkwell::values::FunctionValue<'ctx>,

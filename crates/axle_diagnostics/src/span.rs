@@ -103,12 +103,10 @@ pub enum SyntheticReason {
 
 /// Span of a HIR (or AST) node. Three variants only.
 ///
-/// Vague 1 introduces this enum in place of the former
-/// `axle_common::span::Span` struct. Constructors mirror the old API
-/// (`Span::new(start, end)`, `Span::with_source(...)`, `Span::dummy()`)
-/// so existing call sites continue to compile; the structural
-/// improvement only manifests when consumers pattern-match on the
-/// variant or call the new accessor `synthetic_reason()`.
+/// Constructors (`Span::new(start, end)`, `Span::with_source(...)`,
+/// `Span::dummy()`) cover the common cases; the variant structure
+/// only manifests when consumers pattern-match or call the
+/// `synthetic_reason()` accessor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Span {
     /// Direct from source — the dominant case.

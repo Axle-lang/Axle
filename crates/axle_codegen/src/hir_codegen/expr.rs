@@ -100,9 +100,9 @@ pub(super) fn lower<'ctx, 'hir>(
         HirExprKind::RefcountDec(inner) => super::misc::refcount_dec(cg, inner),
 
         HirExprKind::RangeBinary(r) => {
-            // Audit W5.2 / W5.3: lower as a `{ T, T, i1 }` struct
-            // value. The element type comes from `expr.ty`'s
-            // `Range(elem)` payload set by sema.
+            // Lower as a `{ T, T, i1 }` struct value. The element
+            // type comes from `expr.ty`'s `Range(elem)` payload set
+            // by sema.
             let elem_ty = match &expr.ty {
                 HirType::Range(e) => e.as_ref(),
                 _ => {

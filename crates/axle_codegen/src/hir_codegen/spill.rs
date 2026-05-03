@@ -1,5 +1,4 @@
-//! Value → pointer spill helpers — extracted from `mod.rs` (audit
-//! W3.7).
+//! Value → pointer spill helpers.
 //!
 //! Some HIR expressions (`StructInit`, register-sized aggregates)
 //! lower to a `BasicValueEnum::StructValue` / `IntValue` / etc.,

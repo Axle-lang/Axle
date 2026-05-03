@@ -1,7 +1,6 @@
 //! Local / param binding storage classification.
 //!
-//! Audit C-02 / I-03 / B-06: codegen used to keep four maps for
-//! function-scoped bindings —
+//! Codegen used to keep four maps for function-scoped bindings —
 //!
 //! * `state.locals      : HashMap<u32, PointerValue>`   (alloca-backed)
 //! * `state.direct_locals: HashMap<u32, BasicValueEnum>` (SSA direct)

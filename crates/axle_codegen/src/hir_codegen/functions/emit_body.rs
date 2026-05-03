@@ -27,8 +27,8 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     let entry = cg.context.append_basic_block(llvm_fn, LL_ENTRY_BB);
     cg.mcg.builder.position_at_end(entry);
 
-    // Audit W3.2 / W3.4 / W3.5: the per-function lifetime is now
-    // a `EmitFnCtx<'cg, 'ctx, 'hir>` guard. `EmitFnCtx::new` resets
+    // The per-function lifetime is a `EmitFnCtx<'cg, 'ctx, 'hir>`
+    // guard. `EmitFnCtx::new` resets
     // the per-function state at construction; the `Drop` impl
     // resets it again on scope exit. No more explicit
     // `cg.reset_per_function_state()` book-keeping at body
@@ -41,8 +41,8 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // the fn-scope cache when its def site is `entry`.
     emit.state.entry_block = Some(entry);
 
-    // ★ Audit W3.6 (P-CG-03): the receiver-detection uses
-    // `f.kind.class().is_some()` rather than a name compare, so a
+    // The receiver-detection uses `f.kind.class().is_some()` rather
+    // than a name compare, so a
     // stdlib synthesis path that names the receiver differently
     // (e.g. `this`) still resolves correctly.
     emit.state.current_this = if f.kind.class().is_some() {
@@ -60,7 +60,7 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     for l in &f.locals {
         emit.state.local_slot_classes.insert(l.id.0, l.slot_class);
     }
-    // Audit P5 Tâche F: pre-scan the body so every return point can
+    // Pre-scan the body so every return point can
     // emit `axle_arena_reset` without re-walking the HIR. A simple
     // recursive HirVisit picks up `ArenaAlloc` anywhere in the body
     // (statements, nested expressions, branches).
@@ -146,9 +146,6 @@ fn lower_body<'ctx, 'hir>(
     )?;
     // Route the tail-expression terminator through the canonical
     // exit chain so synchronized cleanups fire before the mutex-
-    // holding return — covers the structural fragility documented
-    // in `AUDIT_SEMA_CODEGEN_DEEP.md` §2.1, which the previous
-    // hand-rolled flush_defers + arena_reset pair could only catch
-    // with vigilance. Symmetric with `lower_return` now.
+    // holding return. Symmetric with `lower_return` now.
     cg.emit_function_exit(ExitReason::TailExpr { value: v })
 }

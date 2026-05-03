@@ -5,8 +5,8 @@
 //!
 //! ## Argument shapes
 //!
-//! Audit P-CG-09: the typed shortcuts cover only the runtime ABI
-//! shapes that exist today —
+//! The typed shortcuts cover only the runtime ABI shapes that
+//! exist today —
 //!
 //! - [`Self::arg_ptr`] — pointer arg (the common case: refcount,
 //!   free, throw, etc.).

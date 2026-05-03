@@ -1,16 +1,13 @@
 //! Per-function ephemeral codegen state and the side-table types
 //! it carries.
 //!
-//! Vague 5 of the rearchitecture (`AXLE_REARCHITECTURE.md` §3.5 / F-03)
-//! extracted these fields out of [`super::program_codegen::ProgramCodegen`]
-//! (the god-object) so:
+//! These fields are kept on a dedicated struct (rather than directly on
+//! [`super::program_codegen::ProgramCodegen`]) so:
 //!
 //! 1. `emit_function` resets them through a single `Default::default()`
 //!    swap rather than reaching into half a dozen scattered fields.
 //! 2. The state shape is named, documented, and constructible in
 //!    isolation — useful for unit-testing helpers that depend on it.
-//! 3. P-35 ("`current_class` / `current_this` duplicated") is closed
-//!    by lifecycle: nothing per-function exists outside this struct.
 //!
 //! `EmitState` is held as a sub-field of `ProgramCodegen` (`cg.state`)
 //! so downstream call sites read `cg.state.locals` etc.
@@ -44,7 +41,7 @@ pub(crate) enum HeapPtrSlot {
     Param(u32),
 }
 
-/// Audit W5.1: per-`try {…}` scope state kept on `EmitState` while
+/// Per-`try {…}` scope state kept on `EmitState` while
 /// the try body is being lowered. The `throw` lowerer reads the
 /// stack to decide whether to short-circuit into a dispatch BB or
 /// fall back to the abort-via-runtime path. Cleared when the
@@ -85,7 +82,7 @@ pub(crate) struct TryScope<'ctx> {
 pub(crate) struct EmitState<'ctx> {
     /// `TypeId.0` of the class whose method/ctor/dtor body is being
     /// lowered, or `None` for a free function. Set from
-    /// `f.kind.class()` at the start of `emit_body` (vague 5 / F-37).
+    /// `f.kind.class()` at the start of `emit_body`.
     pub(crate) current_class: Option<u32>,
     /// `ParamId.0` of the implicit `self`, `None` outside methods.
     /// Consumed by `aggregates::this_expr` — keeps lowering free of
@@ -97,7 +94,6 @@ pub(crate) struct EmitState<'ctx> {
     /// `Direct` (immutable SSA) vs `Alloca` (mutable / address-taken)
     /// distinction lives in the type system rather than across two
     /// parallel HashMaps that readers had to cascade through.
-    /// Audit C-02 / I-03 / B-06.
     pub(crate) locals: HashMap<u32, slot::LocalSlot<'ctx>>,
     /// `ParamId.0` → its storage slot. See [`slot::ParamSlot`] for
     /// the `Direct` vs `Alloca` rules; `param_analysis::mutated_param_ids`
@@ -109,7 +105,7 @@ pub(crate) struct EmitState<'ctx> {
     /// `emit_body` pushes a fresh frame; `flush_pending_defers` pops
     /// the top before each terminator.
     pub(crate) defer_stack: Vec<Vec<axle_hir::HirStmt>>,
-    /// Audit W5.1: stack of `try { ... } catch { ... }` scopes the
+    /// Stack of `try { ... } catch { ... }` scopes the
     /// builder is currently lowering inside. A `throw` statement
     /// emitted while this stack is non-empty branches to the
     /// innermost scope's dispatch BB instead of the unconditional
@@ -117,7 +113,7 @@ pub(crate) struct EmitState<'ctx> {
     /// any try-scope). See [`TryScope`] for the scope payload —
     /// slot allocas + dispatch BB.
     pub(crate) try_catch_stack: Vec<TryScope<'ctx>>,
-    /// Audit P5 Tâche F: set when the function being lowered
+    /// Set when the function being lowered
     /// contains any `HirExprKind::ArenaAlloc`. `lower_return` and
     /// `emit_default_return` honour this by emitting a single
     /// `axle_arena_reset()` runtime call right before the
@@ -129,7 +125,7 @@ pub(crate) struct EmitState<'ctx> {
     /// terminator paths walk the stack top-to-bottom and emit a
     /// runtime call before the actual `ret` / `unreachable`.
     /// Without this, an early-return inside a `synchronized` block
-    /// would leak the mutex (audit `axle_unfinished_audit.md` §1).
+    /// would leak the mutex.
     pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
     /// Per-basic-block load cache: avoids re-emitting `load Local`
     /// when the same id is read more than once with no intervening

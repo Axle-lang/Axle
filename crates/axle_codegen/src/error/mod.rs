@@ -14,13 +14,9 @@ pub mod msg;
 
 /// Errors that can occur during LLVM code generation.
 ///
-/// Audit `AUDIT_MAINTENANCE_AXLE_v2.md` §7.1 retired eight legacy
-/// variants (`UnknownType`, `UndefinedVariable`, `UndefinedFunction`,
-/// `TypeMismatch`, `InvalidMemoryOperation`, `InvalidDereference`,
-/// `VoidValueExpected`, `TypeMappingError`) that the post-HIR
-/// pipeline never instantiates — sema catches every one of those
-/// shapes upstream. The five remaining variants cover what codegen
-/// actually emits today.
+/// The five variants cover what codegen actually emits today; sema
+/// catches earlier shapes (unknown type, undefined variable / function,
+/// type mismatch, invalid memory ops, void-value misuse) upstream.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum CodegenError {
     /// LLVM IR generation failed (builder error wrapped or message).

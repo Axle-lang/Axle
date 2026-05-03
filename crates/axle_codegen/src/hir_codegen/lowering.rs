@@ -1,5 +1,4 @@
-//! Argument-vector lowering helpers — extracted from inline
-//! repetition (audit W4.5 / D-02).
+//! Argument-vector lowering helpers.
 //!
 //! Five+ codegen sites carried the same 4-line incantation:
 //!
@@ -11,10 +10,9 @@
 //! }
 //! ```
 //!
-//! Centralise the loop here. Once W3.2's `EmitFnCtx<'ctx,'hir,'ef>`
-//! lands, these helpers move there; until then they live as
-//! methods on `ProgramCodegen` so every existing site can switch by
-//! deleting the inline loop and calling `cg.lower_args(args)?`.
+//! Centralise the loop here. These helpers live as methods on
+//! `ProgramCodegen` so every existing site can switch by deleting
+//! the inline loop and calling `cg.lower_args(args)?`.
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;

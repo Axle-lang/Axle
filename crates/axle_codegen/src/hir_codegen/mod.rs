@@ -14,10 +14,9 @@
 //! The carrier types (`ProgramCodegen`, `EmitState`, `EmitFnCtx`,
 //! and the side-table enums) live in [`ctx`]; this module re-exports
 //! them at the legacy `super::*` paths so sub-modules' `use` lists
-//! don't have to change. The full audit-target shape would split
-//! `ProgramCodegen` further into `ProgramCtx` / `ModuleCtx` /
-//! `EmitState` for stricter borrow-lifetime separation; that's
-//! queued.
+//! don't have to change. A future split would carve `ProgramCodegen`
+//! further into `ProgramCtx` / `ModuleCtx` / `EmitState` for stricter
+//! borrow-lifetime separation; that's queued.
 
 pub mod aggregates;
 mod alloca;

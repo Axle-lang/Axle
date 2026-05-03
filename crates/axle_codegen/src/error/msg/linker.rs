@@ -2,9 +2,9 @@
 //! diagnostics — every site that wraps an LLVM-side or filesystem
 //! IO error into a user-facing string.
 
-/// Audit P5 maintenance M4: PassManager error messages live
-/// here so the diagnostic-site grep stays clean and the user
-/// sees a stable phrasing across LLVM versions.
+/// PassManager error messages live here so the diagnostic-site
+/// grep stays clean and the user sees a stable phrasing across
+/// LLVM versions.
 pub fn pass_manager_target_resolution_failed(detail: impl std::fmt::Display) -> String {
     format!("PassManager: failed to resolve target: {}", detail)
 }

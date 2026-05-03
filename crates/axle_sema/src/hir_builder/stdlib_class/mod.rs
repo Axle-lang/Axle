@@ -95,8 +95,7 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, class_name: &str, span: Span) -> Op
     // i32` / `_method(handle, args)` native surface. The
     // `stdlib_handle_classes` set on `HirProgram` is the LLVM-level
     // marker that drives `hir_codegen::types` to lower `User(id)`
-    // as `i32`. Single source of truth — audit Wave 2.8 retired
-    // the duplicate copy that lived on `SignatureTable`.
+    // as `i32`. Single source of truth.
     ctx.program.stdlib_handle_classes.insert(type_id);
     ctx.naming.sigs.field_layouts.insert(type_id, layout);
 

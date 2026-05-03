@@ -1,7 +1,6 @@
 //! Control-flow validity + reachability checks.
 //!
-//! Vague 3 of the rearchitecture (cf. `AXLE_REARCHITECTURE.md` §2.7 / F-27)
-//! split the former monolithic `flow.rs` into one file per rule:
+//! Organized as one file per rule:
 //!
 //! - [`bool_condition`] — **E0001** non-bool condition on `if` /
 //!   `while` / `do-while` / `for` (technically a type rule; the

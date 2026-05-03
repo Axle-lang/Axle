@@ -75,8 +75,8 @@ fn test_break_in_switch_ok() {
 
 #[test]
 fn test_continue_in_switch_without_loop_errors() {
-    // Regression for AUDIT_MAINTENANCE_AXLE_v2 § 13.1.10 — `continue`
-    // inside a `switch` arm with no surrounding loop must raise E0013.
+    // `continue` inside a `switch` arm with no surrounding loop must
+    // raise E0013.
     let result =
         analyze_code("fn main() : void { switch (1) { case 1: { continue; } default: { } } }");
     assert!(result.is_err());
@@ -134,11 +134,11 @@ fn test_array_mixed_types_fails() {
     assert!(result.is_err());
 }
 
-/// Audit Wave 1.3: iterator-protocol lowering over arrays /
-/// collections is pending; sema rejects `for x in arr` so users
-/// see a real diagnostic instead of a silently-degenerate codegen
-/// pass. Once Wave 5 ships an `Iterable<T>` protocol, this test
-/// flips back to `is_ok()` and gains a runtime smoke check.
+/// Iterator-protocol lowering over arrays / collections is pending;
+/// sema rejects `for x in arr` so users see a real diagnostic instead
+/// of a silently-degenerate codegen pass. Once an `Iterable<T>`
+/// protocol ships, this test flips back to `is_ok()` and gains a
+/// runtime smoke check.
 #[test]
 fn test_array_for_loop_rejected_until_iterator_protocol() {
     let result = analyze_code(

@@ -33,7 +33,7 @@ mod tests {
     /// `compile_hir_to_ir` consumes an `HirProgram` through the
     /// codegen path and produces valid IR.
     ///
-    /// Audit W6.2: synthesises HIR directly so axle_codegen does not
+    /// Synthesises HIR directly so axle_codegen does not
     /// need to dev-depend on axle_ast / axle_parser / axle_sema.
     /// End-to-end coverage (AST → sema → codegen) lives in
     /// `crates/axle_cli/tests/integration.rs::compile_pass_*`.
@@ -193,8 +193,8 @@ mod tests {
     /// have that alloca promoted to a register at O2 (mem2reg /
     /// instcombine).
     ///
-    /// Audit P5 Tâche B — guards the New Pass Manager invocation
-    /// path (`Module::run_passes("default<O2>", …)`).
+    /// Guards the New Pass Manager invocation path
+    /// (`Module::run_passes("default<O2>", …)`).
     #[test]
     fn with_opt_level_o2_strips_redundant_alloca() {
         use axle_common::OwnershipKind;

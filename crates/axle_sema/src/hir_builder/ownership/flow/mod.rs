@@ -1,5 +1,4 @@
-//! Flow-sensitive ownership tracker — vague 4 of the rearchitecture
-//! (`AXLE_REARCHITECTURE.md` §3.7 / F-18).
+//! Flow-sensitive ownership tracker.
 //!
 //! ## Lattice
 //!
@@ -37,13 +36,12 @@
 //! ## Algorithm
 //!
 //! Linear walk with explicit `meet` at `if`/`if-else` joins. Loops
-//! iterate to fixpoint (audit P5 Tâche H, max 8 turns) so a binding
+//! iterate to fixpoint (max 8 turns) so a binding
 //! consumed in iteration N and read in iteration N+1 is caught.
 //!
 //! ## Module layout
 //!
-//! Maintenance ultime C.2 split the original 758-line `flow.rs`
-//! into a directory module:
+//! Organized as a directory module:
 //!
 //! - [`state`]       — `BindingKey`, `BindingState`, `State`, lattice
 //!   `meet`, `seed_params`, `dedupe_errors_from`.
@@ -149,11 +147,11 @@ mod tests {
         assert_eq!(errors[0].code, crate::error::ErrorCode::E0506);
     }
 
-    /// Audit P5 maintenance M1: `walk_loop_body_fixpoint` runs the
-    /// body up to 8 times. Without dedup, every iteration re-emits
-    /// the same `(code, span)` diagnostic — the user sees 8 copies
-    /// of one E0506. After `dedupe_errors_from`, exactly one
-    /// diagnostic must reach the caller.
+    /// `walk_loop_body_fixpoint` runs the body up to 8 times. Without
+    /// dedup, every iteration re-emits the same `(code, span)`
+    /// diagnostic — the user sees 8 copies of one E0506. After
+    /// `dedupe_errors_from`, exactly one diagnostic must reach the
+    /// caller.
     #[test]
     fn loop_fixpoint_emits_each_diagnostic_once() {
         use axle_hir::HirWhileStmt;

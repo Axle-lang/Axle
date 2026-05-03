@@ -51,17 +51,23 @@ blocked on inkwell exposing the funclet primitives — see
 
 Top open items in priority order:
 
-1. **LSP Phase 5 salsa** — Priority 2, 1-2 weeks. Debounced
+1. **AUDIT_AXLE cleanup sweep** — `.claude/audit/failures/AUDIT_AXLE.md`.
+   3 sev-high bugs (BUG-1 reachable_return, BUG-3 escape via Index/Deref,
+   BUG-4 break/continue cleanups in synchronized) + 6 IdTable bypass +
+   8 dups + 9 misplacements + 4 god-file splits. Estimate: 8-10
+   dev-days, splittable in independent PRs. **Start with sprint 1
+   (3 sev-high bugs) — 1-2 days.**
+2. **LSP Phase 5 salsa** — Priority 2, 1-2 weeks. Debounced
    full re-analysis is the current fallback.
-2. **stdlib `Range<T>`** — Priority 3, blocked on design
+3. **stdlib `Range<T>`** — Priority 3, blocked on design
    decision (inclusive flag? iterator trait?).
-3. **Async refactor** — Priority 4. TryCatch polling unblocks
+4. **Async refactor** — Priority 4. TryCatch polling unblocks
    panic propagation; remaining spawn / async-block items are
    independent.
-4. **Polling follow-ups** — `readonly` attr on
+5. **Polling follow-ups** — `readonly` attr on
    `axle_has_exception`, per-fn may_throw analysis, spawn-thunk
    coverage.
-5. **Real LLVM-EH** — re-open when inkwell exposes MSVC SEH
+6. **Real LLVM-EH** — re-open when inkwell exposes MSVC SEH
    funclets.
 
 ---
@@ -73,7 +79,9 @@ Top open items in priority order:
 | `.claude/audit/sema_codegen_map.md` | Architecture map for sema + codegen (module tree + invariants) |
 | `.claude/audit/refonte/stdlib_redesign.md` | Multi-phase stdlib redesign (Java-style classes, System/Process split) — Phase 1+2 landed |
 | `.claude/audit/maintenance/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, performance profiling, debugging |
-| `.claude/audit/failures/` | Open failure audits (bounds-check, sema-i64, SIMD spec, unfinished features) |
+| `.claude/audit/failures/AUDIT_AXLE.md` | Master cleanup audit (bugs, dups, splits, dead code, target architecture) |
+| `.claude/audit/failures/axle_unfinished_audit.md` | Features manquantes + zones grises L01-L17 + concerns techniques résiduels |
+| `.claude/audit/failures/axle_simd_spec.md` | Forward-looking SIMD spec (Phase 0/1 done, 2/3/4 à faire) |
 
 ---
 

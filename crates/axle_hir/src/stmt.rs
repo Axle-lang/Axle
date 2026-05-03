@@ -147,7 +147,7 @@ pub enum HirStmtKind {
     /// Sema emitted a diagnostic on this statement but kept the block
     /// walkable for further error collection. Codegen must not see this
     /// in a valid compilation — encountering it is an ICE analogous to
-    /// `HirExprKind::Error` (C-06 / V3.1 §33.2).
+    /// `HirExprKind::Error`.
     Error,
 }
 

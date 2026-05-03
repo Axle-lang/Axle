@@ -18,15 +18,7 @@ use axle_hir::{
     HirStmtKind, HirType, LocalId, ParamId, StringId, TypeId,
 };
 
-// Audit W2.3 closed by the rename: `LowerCtx` is now the actual
-// struct (formerly `SemaCtx`), no longer a `type LowerCtx = SemaCtx`
-// alias. The `<'p>` lifetime split that the audit's §5.2.2 sketch
-// envisages — `LowerCtx<'p>` borrowing `&'p IdTable` /
-// `&'p SignatureTable` from a separate `SemaProgram` — is W2.4/W2.5
-// territory; pre-existing call sites continue to take `&mut LowerCtx`
-// and the borrow shape is unchanged.
-
-/// Audit D-06: result of [`LowerCtx::resolve_callable`]. Spelt as
+/// Result of [`LowerCtx::resolve_callable`]. Spelt as
 /// a typed enum so the call-site `match` exhaustiveness check
 /// catches a regression that forgets a path (e.g. silently routing
 /// an `OpaqueImport` to the same arm as `Unknown`).
@@ -118,10 +110,9 @@ pub struct LowerCtx {
     /// so the `this` receiver is never hardcoded as `ParamId(0)`.
     pub current_self_param: Option<axle_hir::ParamId>,
 
-    /// Compile-time integer-range table for the current function
-    /// (audit `axle_bounds_check_audit.md`). Pushed on `if` /
-    /// `for-of` entry, popped on exit; index-access checks consult
-    /// it via `bounds::infer::infer_range`.
+    /// Compile-time integer-range table for the current function.
+    /// Pushed on `if` / `for-of` entry, popped on exit; index-access
+    /// checks consult it via `bounds::infer::infer_range`.
     pub bounds_scope: super::bounds::BoundsScope,
 
     next_hir_node_id: u32,
@@ -402,11 +393,9 @@ impl LowerCtx {
         }
     }
 
-    /// Audit D-06: resolve a bare callable name to one of four
-    /// outcomes — builtin / user fn / opaque (non-stdlib) import /
-    /// unknown. Centralises the lookup-cascade that
-    /// `expr/calls.rs::function_call` previously open-coded as a
-    /// 4-arm nested `match`.
+    /// Resolve a bare callable name to one of four outcomes —
+    /// builtin / user fn / opaque (non-stdlib) import / unknown.
+    /// Centralises the lookup-cascade.
     ///
     /// Order:
     ///   1. Compiler builtin (`println`, `exit`, …) — they bypass

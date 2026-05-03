@@ -1,11 +1,6 @@
 //! Synthesise a native HIR function for a stdlib free function
 //! imported by name.
 //!
-//! Vague 3 of the rearchitecture (`AXLE_REARCHITECTURE.md` §2.7 / F-28)
-//! split this out of the former `stdlib_class.rs` monolith — it
-//! handles the *imports rewriting* theme, separate from the *class
-//! synthesis* logic in [`super`].
-//!
 //! Unlike class methods, free functions don't take an implicit
 //! `self`; the stdlib's `HirFunctionExport.params` is used verbatim
 //! as the function's parameter list.

@@ -98,22 +98,17 @@ impl<'a> EscapeCollector<'a> {
         }
     }
 
-    /// Audit P5 Tâche E: a borrowed/mutable parameter cannot
-    /// outlive the call (the callee never gets to store it past
-    /// return), so a `HeapAlloc` passed in that slot doesn't
-    /// escape the caller's frame. Owned/Shared/unspecified stay
-    /// conservative — the callee may park them in a long-lived
-    /// container.
+    /// A borrowed/mutable parameter cannot outlive the call (the
+    /// callee never gets to store it past return), so a `HeapAlloc`
+    /// passed in that slot doesn't escape the caller's frame.
+    /// Owned/Shared/unspecified stay conservative — the callee may
+    /// park them in a long-lived container.
     ///
     /// `None` (unknown callee, out-of-bounds param index) falls
     /// back to the conservative "must escape" path.
     fn callee_keeps_arg(&self, callee_fid: u32, arg_index: usize) -> bool {
-        // Unknown callee → must-escape (conservative). The earlier
-        // `return false` here was the inverse: it claimed "ne garde
-        // pas" on missing metadata and let `StackPromoter` promote a
-        // `HeapAlloc` whose argument might genuinely outlive the
-        // caller's frame. Aligning the unknown-callee path with the
-        // documented "must escape" fallback fixes that.
+        // Unknown callee → must-escape (conservative): metadata-less
+        // callee may genuinely store the argument past return.
         let Some(params) = self.callee_ownership.get(callee_fid as usize) else {
             return true;
         };
@@ -156,12 +151,11 @@ impl<'a> HirVisit for EscapeCollector<'a> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
             HirExprKind::Call(c) => {
-                // Audit P5 Tâche E: only mark args that the callee
-                // could plausibly store. Borrowed / Mutable params
-                // can't outlive the call, so a `HeapAlloc` passed
-                // in those slots is free to live on the caller's
-                // stack. Other targets (Constructor, Method,
-                // Builtin, …) keep the legacy conservative path
+                // Only mark args that the callee could plausibly
+                // store. Borrowed / Mutable params can't outlive the
+                // call, so a `HeapAlloc` passed in those slots is
+                // free to live on the caller's stack. Other targets
+                // (Constructor, Method, Builtin, …) stay conservative
                 // because they have no `HirParameter` list.
                 if let HirCallTarget::Function(fid) = c.target {
                     for (i, arg) in c.args.iter().enumerate() {
