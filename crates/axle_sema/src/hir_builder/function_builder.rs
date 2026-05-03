@@ -32,16 +32,14 @@ use axle_hir::{naming, FunctionId, HirFunction, HirFunctionKind, HirParameter, H
 /// id is allocated. `build()` converts the template into a concrete
 /// [`HirFunctionKind`] once `self_param` is known.
 ///
-/// `Free` is the default; the explicit constructor exists for
-/// `convert_destructor` once it carries a class id (today it doesn't,
-/// so the variant lives behind `#[allow(dead_code)]`).
+/// `Free` is the default. A `Destructor` variant is intentionally
+/// absent: `convert_destructor` currently lowers via the `Free`
+/// template (see `function.rs::convert_destructor`).
 #[derive(Debug, Clone, Copy)]
-#[allow(dead_code)]
 pub(super) enum KindTemplate {
     Free,
     Method(TypeId),
     Constructor(TypeId),
-    Destructor(TypeId),
 }
 
 /// Builder for [`HirFunction`]. Construct one, chain setters for the
@@ -219,10 +217,7 @@ impl<'a> HirFunctionBuilder<'a> {
             (KindTemplate::Constructor(class), Some(self_param)) => {
                 HirFunctionKind::Constructor { class, self_param }
             }
-            (KindTemplate::Destructor(class), Some(self_param)) => {
-                HirFunctionKind::Destructor { class, self_param }
-            }
-            // Defensive: a Method/Ctor/Dtor template without a leading
+            // Defensive: a Method/Ctor template without a leading
             // self param means the caller forgot `with_self`. Fall
             // back to Free so the HIR stays consistent — sema will
             // surface its own diagnostic upstream.
