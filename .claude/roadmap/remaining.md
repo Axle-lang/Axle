@@ -603,10 +603,12 @@ sample `tests/complexe_axle.axle`.
   une nouvelle variante HIR (`StackArrayRepeat` ou flag) +
   un walker escape dédié. Gain : **20-30%** sur les samples
   qui font beaucoup d'array temporaires.
-- **String literal dedup** — `intern_cstring` est cached pour
-  les print-paths mais les autres call-sites
-  (`axle_codegen::hir_codegen::expr.rs` et autres) émettent
-  toujours un global frais. Étendre la cache à tous les sites.
+- [x] **String literal dedup** — `lower_string_literal` consulte
+  désormais le `cstring_cache` partagé : deux `HirStringId`
+  distincts portant le même corps réutilisent un unique global,
+  et l'intern texte se partage avec les format strings de
+  `println` (les `"hello\n"` user-source collapse avec le
+  `"%s\n"` auto-généré quand les bytes correspondent).
 
 ### 🔴 Restantes — gros gain, multi-jours
 

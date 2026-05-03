@@ -172,6 +172,16 @@ fn lower_string_literal<'ctx, 'hir>(
         .get(id as usize)
         .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?
         .clone();
+    // Content-level dedup: two distinct HIR string IDs holding the
+    // same body share a single module-scope global. Sema does not
+    // intern by content (each `let a = "hi"; let b = "hi";` allocates
+    // its own `HirStringId`), so without this check we'd emit a
+    // fresh `@.str.N` per occurrence. The text cache is shared with
+    // `intern_cstring` on the print path, so user `println("%d\n")`
+    // also collapses with the auto-generated `%d\n` format global.
+    if let Some(cached) = cg.mcg.cstring_cache.get(s.as_str()).copied() {
+        return Ok(cached.into());
+    }
     let bytes = std::ffi::CString::new(s.as_bytes())
         .map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
     let name = labels::ll_string_global(id);
@@ -180,6 +190,9 @@ fn lower_string_literal<'ctx, 'hir>(
         .builder
         .build_global_string_ptr(bytes.to_str().unwrap_or(""), &name)?;
     cg.mcg.string_globals.insert(id, global);
+    cg.mcg
+        .cstring_cache
+        .insert(s, global.as_pointer_value());
     Ok(global.as_pointer_value().into())
 }
 
