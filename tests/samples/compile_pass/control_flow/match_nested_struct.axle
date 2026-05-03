@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 42
+// Nested struct destructuring — `Outer { inner: Inner { value: v } }`.
+//
+// Confirms that `pattern_matches` recurses through nested struct
+// patterns: outer GEPs to the `inner` field (heap pointer), the
+// inner struct pattern walks into the `value` field, the binding
+// `v` captures the loaded i32. End-to-end exit code 42.
+
+class Inner {
+    public value : i32;
+}
+
+class Outer {
+    public inner : Inner;
+}
+
+fn main() : i32 {
+    let inner : Inner = new Inner();
+    inner.value = 42;
+    let outer : Outer = new Outer();
+    outer.inner = inner;
+    return match outer {
+        Outer { inner: Inner { value: v } } => v,
+        _ => 0,
+    };
+}
