@@ -170,15 +170,26 @@ fn lower_class_inheritance(
 }
 
 /// Resolve a base-class / interface reference to a registered
-/// `TypeId`. An unnamed (e.g. structural) type or an unknown name
-/// pushes E0014 and returns `None` so the caller can keep walking
-/// the rest of the inheritance list without poisoning the HIR.
+/// `TypeId`. An unnamed (e.g. structural / tuple / function) base
+/// pushes E0001 and an unknown named base pushes E0014; both return
+/// `None` so the caller keeps walking the rest of the inheritance
+/// list without poisoning the HIR.
+///
+/// Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.14 — previously the
+/// non-named case fell through `as_named?` and was silently dropped
+/// (no diagnostic).
 fn resolve_inherited_type(
     ctx: &mut LowerCtx,
     ty: &axle_ast::AxleType,
     span: Span,
 ) -> Option<TypeId> {
-    let name = as_named(ty)?;
+    let Some(name) = as_named(ty) else {
+        ctx.err(SemanticError::type_mismatch(
+            "class base must be a named type (interfaces or classes)",
+            span,
+        ));
+        return None;
+    };
     if let Some(id) = ctx.naming.ids.lookup_type(name) {
         return Some(id);
     }
