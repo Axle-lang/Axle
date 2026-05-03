@@ -1,15 +1,16 @@
 # Audit de maintenance — `axle_sema` & `axle_codegen` (v2 — résiduel)
 
-> Version mise à jour le 2026-05-03. Les ~50 items initiaux ont été
-> majoritairement appliqués (cf. historique git sur `dev`).
+> Version mise à jour le 2026-05-03 (passe de polish). Tous les items
+> 🔴 / 🟡 « actionnables » du résiduel v2 ont été shipped sur `dev` :
 >
-> Cette révision **ne liste plus que les items confirmés ouverts** par
-> vérification fichier-par-fichier (commits 68434fb, 64e3ee7, af6c390,
-> 7366cfa, e19122a, f7ac344, plus la rearchitecture sema/codegen
-> antérieure). Les items shipped ont été déplacés en bas dans
-> [§ 8 — Historique des items clos](#8-historique-des-items-clos).
+> - sema § 2.1, 2.2, 2.3, 2.4, 2.5, 2.6
+> - codegen § 3.1, 3.2, 3.3
+> - perf § 4.1
+> - doublons § 5.1
 >
-> Pour le contexte historique antérieur, voir l'historique git de ce fichier.
+> Ne restent ouverts que des items **différés** (cosmétique / chantiers
+> longs / chantier doc). Voir [§ 8 — Historique](#8-historique-des-items-clos)
+> pour le détail des commits.
 
 ---
 
@@ -30,43 +31,21 @@
 
 | Axe | Sévérité | Items ouverts |
 |---|---|---|
-| Bugs sema (validations manquantes) | 🟡 élevée | 3 |
-| Bugs codegen (cosmétique) | ⚪ différé | 1 |
-| Performance | 🟡 élevée | 2 |
+| Bugs sema | ✅ | 0 |
+| Bugs codegen | ⚪ différé | 1 |
+| Performance | ⚪ différé | 1 |
 | Doublons | 🟡 cosmétique | 1 |
 | Refactors structurels | 🟡 chantiers | 2 |
 | Zones grises (limitations doc) | 🟡 docs | 15 |
 
-> Aucun bug 🔴 critique ne reste ouvert.
+> Aucun bug 🔴 critique ni 🟡 actionnable ne reste ouvert sur sema /
+> codegen. Le résiduel est purement structurel ou cosmétique.
 
 ---
 
 ## 2. Bugs résiduels — sema
 
-### 2.2 § 13.1.2 — `compound` bit-desugar : double évaluation du target
-
-`crates/axle_sema/src/hir_builder/expr/assignment.rs`
-
-Pour `arr[expr_with_side_effect()] |= 1`, la lowering desugar vers
-`arr[expr_with_side_effect()] = arr[expr_with_side_effect()] | 1` ;
-`expr_with_side_effect` est évalué deux fois.
-
-**Correctif** : binder le target dans un local frais avant le desugar.
-
-### 2.3 § 13.1.3 — Mutability uniquement vérifiée pour `Identifier`
-
-`expr/lvalue.rs::convert` — `Mutability::Const` testé pour
-`Identifier(name)` seulement. `Field` / `Index` / `Deref` ne déclenchent
-pas la vérification. (Le bug majeur "écriture perdue" est déjà bloqué
-par `cannot_mutate_temporary_field`, mais le check `mut`/`const` n'est
-pas uniformément appliqué.)
-
-### 2.6 § 13.1.12 — `assignability::is_assignable` permissif User↔User
-
-`assignability.rs:111-113` — sans `class_base` callback, accepte
-`User(StructA) → User(StructB)` toujours. Documenté "legacy / tests"
-mais utilisé en production. Forcer vers `LowerCtx::is_assignable_in`
-quand un ctx est disponible, ou durcir le default à `false`.
+*(aucun — § 2.1 → 2.6 closed, voir § 8.)*
 
 ---
 
@@ -74,28 +53,30 @@ quand un ctx est disponible, ou durcir le default à `false`.
 
 ### 3.4 § 13.2.12 — macOS triples potentiellement obsolètes
 
-`target.rs:28-29` — `x86_64-apple-macosx10.7.0` /
+`crates/axle_codegen/src/target.rs:28-29` — `x86_64-apple-macosx10.7.0` /
 `aarch64-apple-macosx11.0.0`. À vérifier sur LLVM 18+.
-**Cosmétique — différé.**
+**Cosmétique — différé** (pas de signal terrain, pas de blocage observé
+en CI).
 
 ---
 
 ## 4. Performance résiduelle
 
-### 4.1 § 4.1 — `may_throw::compute` O(N·D) au lieu d'O(N+E)
-
-`hir_builder/may_throw.rs::compute` — fixpoint loop relit tous les
-bodies à chaque itération. Pour des programmes typiques `D = 3-5`,
-mais sur stdlib (centaines de fonctions) commence à se sentir.
-
-**Correctif** : worklist sur le graphe d'appels inversé.
-
 ### 4.2 § 13.5.4 — `TypeIndices::compute` n'est pas mis en cache
 
 `HirProgram` n'a pas de `type_indices: OnceCell<TypeIndices>`. Sema
-(via `may_throw`, etc.) et codegen (via `program_codegen::compile`)
-re-calculent à la demande. Pousser dans `HirProgram` réduirait le
-travail global.
+(`exception_check`) et codegen (`program_codegen::compile`) le
+recomputent une fois chacun.
+
+**Différé.** `TypeIndices<'hir>` borrows program data
+(`class_by_name: HashMap<&'hir str, TypeId>`, `class_defs: HashMap<TypeId,
+&'hir HirTypeDef>`) — un `OnceCell<TypeIndices<'static>>` sur
+`HirProgram` créerait un cycle d'auto-référence non-trivial à
+résoudre. Le bénéfice est marginal (2 calls/compile, pas par-call
+hot-path) — un refactor en données *owned* (clonage des noms,
+`HashMap<TypeId, usize>` au lieu de `&HirTypeDef`) coûte plus que ce
+qu'il économise. À reconsidérer si une 3e site de calcul apparaît ou
+si le profil pointe ce hot-spot.
 
 ---
 
@@ -108,7 +89,8 @@ Items 2-4 / 6-8 du tableau § 5 originale :
   (`exception_check::type_name`, etc.)
 - `HirExpr::root_binding(&self) -> Option<RootBinding>` —
   factoriser le pattern présent dans `slot_class`,
-  `flow::diagnostics::key_of`, `escape::mark_if_heap`
+  `flow::diagnostics::key_of`, `escape::mark_if_heap` (et désormais
+  `lvalue::const_root_name`)
 - `HirExprKind::is_allocation()` — petit helper booléen
 - "match on `HirCallTarget` cas par cas" — trait dispatch ou table
 - "build_alloca + store + load roundtrip pour params" — extraire en
@@ -177,26 +159,30 @@ Items shipped depuis la rédaction initiale :
 | Item | Description | Commit / fix |
 |---|---|---|
 | 2.1 | `compound_assign` validation assignability | f7ac344 — `assignment.rs:67-71, 89-93` |
+| 2.2 | bit-compound desugar : double évaluation du target | 97a0221 — `CompoundOp::{Arith,Bit}` partagent le RMW codegen |
+| 2.3 | mutability Field/Index/Deref non vérifiée | 42a2998 — `lvalue::const_root_name` + `ScopeEnv::mutability_of_*` |
 | 2.4 | `index_access` diagnostic explicite | `collections.rs:185-191` (bounds::check_index_access) |
 | 2.5 | `for_in` / `do_while` push `bounds_scope` | 68434fb |
+| 2.6 | `is_assignable` User↔User permissif | 20a411a — bare default identity-only + threading via `&dyn Fn` |
 | 3.1 | `target::host` warning x86_64 fallback | 64e3ee7 |
 | 3.2 | `binary/object` resource leak (RAII guard) | af6c390 |
 | 3.3 | `abi_resolver::resolve_runtime` rejette clés inconnues | 7366cfa |
+| 4.1 | `may_throw` worklist O(N+E) | 77cdb74 — single body walk + inverse callgraph |
 | 5.1 | 4 copies de `signed_range_of` consolidées | e19122a |
 
 ---
 
 ## Conclusion
 
-Le pipeline est **propre** sur les bugs critiques. Le résiduel
-constitue :
-- 3 validations sema manquantes (§ 2.x),
-- 1 item de robustesse cosmétique côté codegen (§ 3.4),
-- 2 optimisations perf bien identifiées (§ 4),
-- 1 doublon différé (§ 5.2),
-- des chantiers structurels longs (§ 6),
-- des zones grises à documenter (§ 7).
+Le pipeline est **propre** sur les bugs critiques **et** sur les
+items de polish 🟡. Le résiduel est intégralement structurel ou
+cosmétique :
+
+- 1 item codegen cosmétique (3.4 macOS triples),
+- 1 perf marginale différée (4.2 TypeIndices cache, blocked par self-ref),
+- 1 chantier doublons (5.2 helpers axle_hir),
+- 2 chantiers structurels longs (§ 6),
+- 15 zones grises à documenter / instrumenter (§ 7).
 
 Aucun de ces items ne bloque la production de code correct sur les
-chemins testés ; ils représentent l'épaisseur de polish nécessaire
-pour qualifier le pipeline comme "production-grade".
+chemins testés.
