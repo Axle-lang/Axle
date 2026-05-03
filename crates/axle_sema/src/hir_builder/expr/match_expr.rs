@@ -173,27 +173,6 @@ fn convert_range_pattern(
     }
 }
 
-/// Read an `i64` value out of an AST bound expression — an integer
-/// literal directly, or `-N` (unary negation over a literal).
-/// Anything else returns `None` so the caller falls back to
-/// `Unsupported`. Currently unused (range patterns now lower
-/// through full HIR expressions) — kept for callers that want a
-/// quick literal extraction.
-#[allow(dead_code)]
-fn const_int_from_ast(expr: &AstExpression) -> Option<i64> {
-    match &expr.kind {
-        AstKind::IntLiteral(v) => Some(*v),
-        AstKind::Unary {
-            op: axle_ast::UnaryOp::Negate,
-            operand,
-        } => match &operand.kind {
-            AstKind::IntLiteral(v) => v.checked_neg(),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
 pub fn check(ctx: &mut LowerCtx, value: &AstExpression, arms: &[MatchArm], span: Span) -> HirExpr {
     let scrutinee = convert_expression(ctx, value);
     let scrutinee_ty = scrutinee.ty.clone();
