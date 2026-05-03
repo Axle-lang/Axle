@@ -1,14 +1,15 @@
 # Audit de maintenance — `axle_sema` & `axle_codegen` (v2 — résiduel)
 
 > Version mise à jour le 2026-05-03. Les ~50 items initiaux ont été
-> majoritairement appliqués (cf. historique git sur `dev` :
-> commits `52b13dd`, `244693a`, `7874869`, `d1dfd94`, `3c0789e`,
-> `f676852`, `fcaf846`, `8dcf401`, `f6f05f9`, plus la rearchitecture
-> sema/codegen antérieure).
+> majoritairement appliqués (cf. historique git sur `dev`).
 >
-> Ce document **ne liste plus que les items confirmés ouverts** par
-> vérification fichier-par-fichier. Pour le contexte historique
-> complet, voir l'historique git de ce fichier.
+> Cette révision **ne liste plus que les items confirmés ouverts** par
+> vérification fichier-par-fichier (commits 68434fb, 64e3ee7, af6c390,
+> 7366cfa, e19122a, f7ac344, plus la rearchitecture sema/codegen
+> antérieure). Les items shipped ont été déplacés en bas dans
+> [§ 8 — Historique des items clos](#8-historique-des-items-clos).
+>
+> Pour le contexte historique antérieur, voir l'historique git de ce fichier.
 
 ---
 
@@ -21,6 +22,7 @@
 5. [Doublons résiduels](#5-doublons-résiduels)
 6. [Refactors structurels (chantiers longs)](#6-refactors-structurels-chantiers-longs)
 7. [Zones grises (limitations silencieuses)](#7-zones-grises-limitations-silencieuses)
+8. [Historique des items clos](#8-historique-des-items-clos)
 
 ---
 
@@ -28,33 +30,22 @@
 
 | Axe | Sévérité | Items ouverts |
 |---|---|---|
-| Bugs sema (validations manquantes) | 🟡 élevée | 6 |
-| Bugs codegen (resource / robustesse) | 🟢 cosmétique | 3 |
+| Bugs sema (validations manquantes) | 🟡 élevée | 3 |
+| Bugs codegen (cosmétique) | ⚪ différé | 1 |
 | Performance | 🟡 élevée | 2 |
-| Doublons | 🟠 moyenne | 2 |
+| Doublons | 🟡 cosmétique | 1 |
 | Refactors structurels | 🟡 chantiers | 2 |
 | Zones grises (limitations doc) | 🟡 docs | 15 |
 
-> Aucun bug 🔴 critique ne reste ouvert : tous les items "UB possible /
-> écriture perdue / leak runtime" ont été corrigés.
+> Aucun bug 🔴 critique ne reste ouvert.
 
 ---
 
 ## 2. Bugs résiduels — sema
 
-### 2.1 § 13.1.1 — `compound_assign` validation assignability
-
-`crates/axle_sema/src/hir_builder/expr/assignment.rs::compound_assign`
-
-`assign` (le `=` simple) appelle `is_assignable` ; `compound_assign` ne
-le fait pas systématiquement pour tous les opérateurs. Conséquence :
-`s += 42` sur une `String` peut être accepté alors que `s = 42` ne l'est
-pas.
-
-**Correctif** : factoriser un helper `assignable_or_diag(lvalue.ty,
-rhs.ty, ctx, span)` partagé.
-
 ### 2.2 § 13.1.2 — `compound` bit-desugar : double évaluation du target
+
+`crates/axle_sema/src/hir_builder/expr/assignment.rs`
 
 Pour `arr[expr_with_side_effect()] |= 1`, la lowering desugar vers
 `arr[expr_with_side_effect()] = arr[expr_with_side_effect()] | 1` ;
@@ -70,50 +61,22 @@ pas la vérification. (Le bug majeur "écriture perdue" est déjà bloqué
 par `cannot_mutate_temporary_field`, mais le check `mut`/`const` n'est
 pas uniformément appliqué.)
 
-### 2.4 § 13.1.6 — `index_access` pas de diagnostic explicite
-
-`expr/access.rs::index_access` (rvalue) accepte `5[0]` et tombe sur un
-`peel_indexable` qui retourne `None` → fallback silencieux côté codegen.
-Devrait émettre un E0001 span'd.
-
-### 2.5 § 13.1.8 — `for_in` / `do_while` ne pushent pas `bounds_scope`
-
-`stmt/loops.rs` — `while` et `for` pushent `bounds_scope` ; `for_in` et
-`do_while` ne le font pas → `bounds::infer` neutralisé dans ces bodies.
-
 ### 2.6 § 13.1.12 — `assignability::is_assignable` permissif User↔User
 
 `assignability.rs:111-113` — sans `class_base` callback, accepte
 `User(StructA) → User(StructB)` toujours. Documenté "legacy / tests"
 mais utilisé en production. Forcer vers `LowerCtx::is_assignable_in`
-quand un ctx est disponible.
+quand un ctx est disponible, ou durcir le default à `false`.
 
 ---
 
 ## 3. Bugs résiduels — codegen
 
-### 3.1 § 13.2.9 — `target::host` fallback x86_64 silencieux
-
-`crates/axle_codegen/src/target.rs:53-63` — archs non x86_64/aarch64
-basculent silencieusement sur x86_64. Devrait au minimum `eprintln!`
-un warning.
-
-### 3.2 § 13.2.10 — `binary/object` resource leak
-
-`crates/axle_codegen/src/binary/object.rs:67-93` — `temp_dir` n'est
-nettoyé qu'en bas de fonction ; un `?` en court-circuit de
-`compile_module_to_object` ou `link_to_executable` laisse le dossier.
-**Correctif** : guard RAII.
-
-### 3.3 § 13.2.11 — `abi_resolver::resolve_runtime` accepte clés inconnues
-
-`crates/axle_codegen/src/abi_resolver.rs:70` — `other => other.to_string()`
-laisse passer les typos. **Correctif** : `_ => return Err(internal_err(...))`.
-
 ### 3.4 § 13.2.12 — macOS triples potentiellement obsolètes
 
 `target.rs:28-29` — `x86_64-apple-macosx10.7.0` /
 `aarch64-apple-macosx11.0.0`. À vérifier sur LLVM 18+.
+**Cosmétique — différé.**
 
 ---
 
@@ -125,8 +88,7 @@ laisse passer les typos. **Correctif** : `_ => return Err(internal_err(...))`.
 bodies à chaque itération. Pour des programmes typiques `D = 3-5`,
 mais sur stdlib (centaines de fonctions) commence à se sentir.
 
-**Correctif** : worklist sur le graphe d'appels inversé. Cf. audit
-§ 4.1 originale (snippet pseudocode disponible dans l'historique git).
+**Correctif** : worklist sur le graphe d'appels inversé.
 
 ### 4.2 § 13.5.4 — `TypeIndices::compute` n'est pas mis en cache
 
@@ -138,15 +100,6 @@ travail global.
 ---
 
 ## 5. Doublons résiduels
-
-### 5.1 § 13.1.15 — 4 copies de `signed_range_of` / `sized_int_range`
-
-- `expr/literals.rs` (locale)
-- `expr/arith_binary.rs` (locale, admis dans commentaire)
-- `int_eval/mod.rs` (?)
-- `int_eval/limits.rs::signed_range_of` (publique, cible canonique)
-
-À router toutes vers `int_eval::limits`.
 
 ### 5.2 § 5 — Helpers communs dans `axle_hir`
 
@@ -160,6 +113,8 @@ Items 2-4 / 6-8 du tableau § 5 originale :
 - "match on `HirCallTarget` cas par cas" — trait dispatch ou table
 - "build_alloca + store + load roundtrip pour params" — extraire en
   méthode `slot::ParamSlot`
+
+**Cosmétique — différé pour passe dédiée.**
 
 ---
 
@@ -215,14 +170,30 @@ soit transformer en diagnostics.
 
 ---
 
+## 8. Historique des items clos
+
+Items shipped depuis la rédaction initiale :
+
+| Item | Description | Commit / fix |
+|---|---|---|
+| 2.1 | `compound_assign` validation assignability | f7ac344 — `assignment.rs:67-71, 89-93` |
+| 2.4 | `index_access` diagnostic explicite | `collections.rs:185-191` (bounds::check_index_access) |
+| 2.5 | `for_in` / `do_while` push `bounds_scope` | 68434fb |
+| 3.1 | `target::host` warning x86_64 fallback | 64e3ee7 |
+| 3.2 | `binary/object` resource leak (RAII guard) | af6c390 |
+| 3.3 | `abi_resolver::resolve_runtime` rejette clés inconnues | 7366cfa |
+| 5.1 | 4 copies de `signed_range_of` consolidées | e19122a |
+
+---
+
 ## Conclusion
 
 Le pipeline est **propre** sur les bugs critiques. Le résiduel
 constitue :
-- des validations sema manquantes faciles à ajouter (§ 2.x),
-- des items de robustesse cosmétiques côté codegen (§ 3.x),
-- deux optimisations perf bien identifiées (§ 4),
-- deux doublons à factoriser (§ 5),
+- 3 validations sema manquantes (§ 2.x),
+- 1 item de robustesse cosmétique côté codegen (§ 3.4),
+- 2 optimisations perf bien identifiées (§ 4),
+- 1 doublon différé (§ 5.2),
 - des chantiers structurels longs (§ 6),
 - des zones grises à documenter (§ 7).
 
