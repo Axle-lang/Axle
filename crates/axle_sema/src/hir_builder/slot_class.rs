@@ -317,6 +317,53 @@ mod tests {
     }
 
     /// `let x = 5; x = 7;` — local mutated, stays `Alloca`.
+    /// `&p[i]` (taking the address of an indexed receiver) marks the
+    /// underlying `p` as addressed — the param must stay `Alloca`.
+    /// Regression test for AUDIT_MAINTENANCE_AXLE_v2 §2.3.
+    #[test]
+    fn addr_of_indexed_param_marks_root_alloca() {
+        use axle_hir::{HirIndexExpr, TypeId};
+        let recv = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: axle_hir::ArraySize::Static(4),
+            },
+            HirExprKind::Param(ParamId::new(0)),
+        );
+        let idx = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(0),
+        );
+        let index_expr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Index(HirIndexExpr {
+                receiver: Box::new(recv),
+                idx: Box::new(idx),
+            }),
+        );
+        let addr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::AddrOf(Box::new(index_expr)),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(addr), Span::dummy())],
+            Span::dummy(),
+        );
+        let mut f = dummy_fn(body);
+        // Suppress unused-import lint when TypeId isn't otherwise needed.
+        let _ = TypeId::new(0);
+        annotate_function(&mut f);
+        assert_eq!(f.params[0].slot_class, SlotClass::Alloca);
+    }
+
     #[test]
     fn assigned_local_stays_alloca() {
         use axle_hir::{HirLocal, HirVariableDecl, LocalId};
