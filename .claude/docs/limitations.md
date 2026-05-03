@@ -9,7 +9,7 @@ shape as informational ("not a bug") rather than actionable.
 
 ---
 
-## Bug-numbered (from `.claude/audit/failures/AUDIT_AXLE.md`)
+## Bug-numbered (from `.claude/audit/failures/axle_unfinished_audit.md` §5)
 
 ### BUG-8 — `if_stmt` `else_if` does not propagate the negated condition
 

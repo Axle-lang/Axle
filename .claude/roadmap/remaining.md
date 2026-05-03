@@ -718,8 +718,9 @@ invariant green as new code lands.
          re-open when inkwell exposes MSVC SEH funclets.
 
       AUDIT_AXLE sprints 1-6 are all landed (25 commits on `dev`,
-      see `.claude/audit/failures/AUDIT_AXLE.md` for the residual
-      cosmetic-only items: RENAME-8, SPLIT-4 — both deferred).
+      see `.claude/audit/failures/axle_unfinished_audit.md` §5 for
+      the residual cosmetic-only items: RENAME-8, SPLIT-4 — both
+      deferred).
 
 ---
 

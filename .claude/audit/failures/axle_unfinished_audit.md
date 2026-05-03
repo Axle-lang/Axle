@@ -1,7 +1,13 @@
 # Axle — Features non finies & limitations résiduelles
 
-> Items non couverts par `AUDIT_AXLE.md` (qui traite bugs, dups, splits structurels).
-> Ce doc liste les **features manquantes** et les **limitations silencieuses** documentées mais sans diagnostic.
+> Doc de référence unique pour ce qui reste après l'AUDIT_AXLE
+> structurel (5 bugs sev-high, 3 dead code, 6 bypass IdTable, 8
+> dups, 5 renames, 7 misplacements, 4 splits god-files — 25 commits
+> landed sur `dev`, `git log --oneline e2605e3..HEAD`).
+>
+> Trois axes : features manquantes (§1), limitations silencieuses
+> (§2), concerns techniques (§3) plus le résiduel structurel
+> cosmétique de l'AUDIT_AXLE (§5). §4 récapitule les priorités.
 
 ---
 
@@ -11,6 +17,7 @@
 2. [Limitations silencieuses (zones grises)](#2-limitations-silencieuses-zones-grises)
 3. [Concerns techniques résiduels](#3-concerns-techniques-résiduels)
 4. [Priorités](#4-priorités)
+5. [Résiduel cosmétique AUDIT_AXLE](#5-résiduel-cosmétique-audit_axle)
 
 ---
 
@@ -198,3 +205,37 @@ La logique flow-sensitive E05xx ne tourne pas en CI utilisateur. Décision à pr
 4. Enums + match complet       (2s — dépend de 3)
 5. Nullable                    (1s — dépend de 2)
 ```
+
+---
+
+## 5. Résiduel cosmétique AUDIT_AXLE
+
+Tous les items structurels du plan AUDIT_AXLE original sont
+landed (1122 tests passing / 0 failed). Ne reste que ces points
+optionnels, au faible ROI — à reporter ou à shipper opportuniste-
+ment quand un fichier voisin est déjà touché.
+
+### RENAME-8 (cosmétique)
+
+`hir_codegen/expr.rs` (230L) et `hir_codegen/stmt.rs` (410L) sont
+clairement les dispatchers de `HirExprKind` / `HirStmtKind`.
+Renommer en `dispatch_expr.rs` / `dispatch_stmt.rs` clarifierait
+leur rôle vs les autres fichiers thématiques. Touche 7 sites
+d'import — optionnel, faible ROI.
+
+### SPLIT-4 (cosmétique)
+
+`transforms/inline_trivial.rs` (366L après BUG-6) tient dans un
+seul fichier. Le plan original le voulait splitter en
+`inline_trivial/{mod, substitute, tests}.rs` mais 366L reste sous
+le seuil "god-file". À reporter si le fichier regrandit.
+
+### Bugs informationnels (à documenter, pas à corriger)
+
+- **BUG-8** propagation absente sur `else_if` de `if_stmt` →
+  `docs/limitations.md`.
+- **BUG-9** `exception_check::is_covered` no polymorphism →
+  `docs/04-SEMA.md` + `docs/05-EXCEPTIONS.md`.
+- **BUG-10** `function_builder::build` `OwnershipKind::Borrowed`
+  hardcodé pour `self` — pas de bug pratique, à compléter avec
+  `Destructor` dans `KindTemplate`.

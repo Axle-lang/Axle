@@ -83,8 +83,7 @@ Top open items in priority order:
 | `.claude/audit/sema_codegen_map.md` | Architecture map for sema + codegen (module tree + invariants) |
 | `.claude/audit/refonte/stdlib_redesign.md` | Multi-phase stdlib redesign (Java-style classes, System/Process split) — Phase 1+2 landed |
 | `.claude/audit/maintenance/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, performance profiling, debugging |
-| `.claude/audit/failures/AUDIT_AXLE.md` | Master cleanup audit (bugs, dups, splits, dead code, target architecture) |
-| `.claude/audit/failures/axle_unfinished_audit.md` | Features manquantes + zones grises L01-L17 + concerns techniques résiduels |
+| `.claude/audit/failures/axle_unfinished_audit.md` | Features manquantes + zones grises L01-L17 + concerns techniques + résiduel cosmétique AUDIT_AXLE (RENAME-8, SPLIT-4, BUG-8/9/10) |
 | `.claude/audit/failures/axle_simd_spec.md` | Forward-looking SIMD spec (Phase 0/1 done, 2/3/4 à faire) |
 
 ---
