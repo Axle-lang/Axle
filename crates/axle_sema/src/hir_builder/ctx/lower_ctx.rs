@@ -33,12 +33,14 @@ pub struct LowerCtx {
     /// When `true`, run the flow-sensitive ownership tracker
     /// (`ownership::flow::check_function`) in addition to the
     /// counter-based [`ownership::consume`] / [`ownership::mutate`]
-    /// checks. The flow tracker is a vague-4 skeleton that doesn't
-    /// run a fixpoint over loops yet — it currently produces false
-    /// positives on samples that conditionally consume an `own<T>`
-    /// across both arms, so it ships behind a CLI flag
-    /// (`--check-flow-ownership`) until the fixpoint lands. Default
-    /// `false`.
+    /// checks. Loops walk their body to fixpoint via
+    /// `walk_loop_body_fixpoint` (capped at 8 iterations per
+    /// realistic lattice depth); a `debug_assert` fires if the cap
+    /// is hit so cap-induced widening is visible during dev. Ships
+    /// behind a CLI flag (`--check-flow-ownership`) until the rule
+    /// set has matured against more user code; the runtime cost is
+    /// already linear in body size with the fixpoint, so the gate
+    /// is policy-driven, not performance-driven. Default `false`.
     pub check_flow_ownership: bool,
     /// `true` when the trivial-function HIR-level inliner should
     /// run after lowering. LSP / IDE callers set this to `false`
