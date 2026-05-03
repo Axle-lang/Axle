@@ -180,104 +180,32 @@ fn rewrite_params_in_place(expr: &mut HirExpr, args: &[HirExpr]) {
             return;
         }
     }
-    // Recurse through arithmetic / comparison / bitwise / unary
-    // children so nested `Param(idx)` references are substituted.
-    match &mut expr.kind {
-        HirExprKind::Unary(u) => rewrite_params_in_place(&mut u.operand, args),
-        HirExprKind::ArithBinary(ab) => {
-            rewrite_params_in_place(&mut ab.lhs, args);
-            rewrite_params_in_place(&mut ab.rhs, args);
+    // The trivial-leaf whitelist + its child shape lives on
+    // `HirExpr::trivial_leaf_children_mut`. `try_inline_call` already
+    // rejected expressions outside the whitelist via
+    // `is_pure_arith_leaf`, so an `Option::None` here means the
+    // callee body included a non-whitelisted variant — defensive
+    // no-op keeps the inlining safe.
+    if let Some(children) = expr.trivial_leaf_children_mut() {
+        for child in children {
+            rewrite_params_in_place(child, args);
         }
-        HirExprKind::CmpBinary(cb) => {
-            rewrite_params_in_place(&mut cb.lhs, args);
-            rewrite_params_in_place(&mut cb.rhs, args);
-        }
-        HirExprKind::BitBinary(bb) => {
-            rewrite_params_in_place(&mut bb.lhs, args);
-            rewrite_params_in_place(&mut bb.rhs, args);
-        }
-        _ => {}
     }
 }
 
 /// Replace every `HirNodeId` in `expr` (and recursively, every
 /// trivial-leaf descendant) with a fresh id drawn from
-/// `next_node_id`. Match arms mirror `is_trivial_leaf` /
-/// `rewrite_params_in_place` — adding a new variant to the
-/// trivial-leaf whitelist requires updating all three sites.
+/// `next_node_id`. The whitelist + recursion shape is centralised
+/// on [`HirExpr::trivial_leaf_children_mut`] — a new variant joining
+/// the whitelist updates a single match arm there, not three
+/// scattered visitors.
 fn renumber_in_place(expr: &mut HirExpr, next_node_id: &mut u32) {
     expr.id = HirNodeId::new(*next_node_id);
     *next_node_id += 1;
-    match &mut expr.kind {
-        HirExprKind::Unary(u) => renumber_in_place(&mut u.operand, next_node_id),
-        HirExprKind::ArithBinary(ab) => {
-            renumber_in_place(&mut ab.lhs, next_node_id);
-            renumber_in_place(&mut ab.rhs, next_node_id);
+    if let Some(children) = expr.trivial_leaf_children_mut() {
+        for child in children {
+            renumber_in_place(child, next_node_id);
         }
-        HirExprKind::CmpBinary(cb) => {
-            renumber_in_place(&mut cb.lhs, next_node_id);
-            renumber_in_place(&mut cb.rhs, next_node_id);
-        }
-        HirExprKind::BitBinary(bb) => {
-            renumber_in_place(&mut bb.lhs, next_node_id);
-            renumber_in_place(&mut bb.rhs, next_node_id);
-        }
-        // Leaves in the trivial-leaf whitelist — no children to
-        // recurse into; the id reassignment above is enough.
-        HirExprKind::IntLiteral(_)
-        | HirExprKind::FloatLiteral(_)
-        | HirExprKind::BoolLiteral(_)
-        | HirExprKind::CharLiteral(_)
-        | HirExprKind::Local(_)
-        | HirExprKind::Param(_)
-        | HirExprKind::This => {}
-        // Variants outside the trivial-leaf whitelist — `is_trivial_leaf`
-        // rejects these upstream so `try_inline_call` never feeds them
-        // here. Listed explicitly (no `_ =>`) so adding a new
-        // `HirExprKind` variant forces a compile-time decision: if the
-        // new variant joins the trivial-leaf whitelist with children,
-        // it must move into one of the recursing arms above; otherwise
-        // it stays here. Without exhaustivity, a wildcard would
-        // silently skip recursion and reintroduce the duplicate-id bug
-        // PR2.2 fixed.
-        HirExprKind::StringLiteral(_)
-        | HirExprKind::NullLiteral
-        | HirExprKind::Global(_)
-        | HirExprKind::Field(_)
-        | HirExprKind::SafeField(_)
-        | HirExprKind::Index(_)
-        | HirExprKind::ScopedPath { .. }
-        | HirExprKind::LogicBinary(_)
-        | HirExprKind::RangeBinary(_)
-        | HirExprKind::StringConcat { .. }
-        | HirExprKind::Call(_)
-        | HirExprKind::StackAlloc(_)
-        | HirExprKind::ArenaAlloc(_)
-        | HirExprKind::HeapAlloc(_)
-        | HirExprKind::SharedAlloc(_)
-        | HirExprKind::MallocArray(_)
-        | HirExprKind::StructInit(_)
-        | HirExprKind::ArrayInit(_)
-        | HirExprKind::ArrayRepeat { .. }
-        | HirExprKind::TupleInit(_)
-        | HirExprKind::Block(_)
-        | HirExprKind::If(_)
-        | HirExprKind::Ternary(_)
-        | HirExprKind::Match(_)
-        | HirExprKind::Assign(_)
-        | HirExprKind::Compound(_)
-        | HirExprKind::IncDec(_)
-        | HirExprKind::Deref(_)
-        | HirExprKind::AddrOf(_)
-        | HirExprKind::RefcountInc(_)
-        | HirExprKind::RefcountDec(_)
-        | HirExprKind::Cast(_)
-        | HirExprKind::TypeCheck(_)
-        | HirExprKind::Spawn(_)
-        | HirExprKind::AsyncBlock(_)
-        | HirExprKind::Await(_)
-        | HirExprKind::Lambda(_)
-        | HirExprKind::Error => {}
     }
 }
 

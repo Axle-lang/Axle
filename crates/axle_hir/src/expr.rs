@@ -71,6 +71,28 @@ impl HirExpr {
     /// the previous duplicate copies were marked "must mirror" but
     /// nothing enforced it.
     pub fn is_pure_arith_leaf(&self) -> bool {
+        let Some(children) = self.trivial_leaf_children() else {
+            return false;
+        };
+        children.iter().all(|c| c.is_pure_arith_leaf())
+    }
+
+    /// Children of a trivial-leaf expression that downstream
+    /// transformations (`rewrite_params_in_place`,
+    /// `renumber_in_place`, …) must recurse into.
+    ///
+    /// Returns:
+    /// - `None` — `self` is **outside** the trivial-leaf whitelist;
+    ///   callers reject the whole expression.
+    /// - `Some(vec![])` — pure leaf (literal / `Local` / `Param` /
+    ///   `This`); no children to recurse into.
+    /// - `Some(...)` — recursive case (`Unary`, `ArithBinary`,
+    ///   `CmpBinary`, `BitBinary`); children to descend into.
+    ///
+    /// Single source of truth so a new variant joining the whitelist
+    /// only needs to update one match arm here. Mirror in
+    /// [`Self::trivial_leaf_children_mut`] keeps the same shape.
+    pub fn trivial_leaf_children(&self) -> Option<Vec<&HirExpr>> {
         match &self.kind {
             HirExprKind::IntLiteral(_)
             | HirExprKind::FloatLiteral(_)
@@ -78,18 +100,32 @@ impl HirExpr {
             | HirExprKind::CharLiteral(_)
             | HirExprKind::Local(_)
             | HirExprKind::Param(_)
-            | HirExprKind::This => true,
-            HirExprKind::Unary(u) => u.operand.is_pure_arith_leaf(),
-            HirExprKind::ArithBinary(ab) => {
-                ab.lhs.is_pure_arith_leaf() && ab.rhs.is_pure_arith_leaf()
-            }
-            HirExprKind::CmpBinary(cb) => {
-                cb.lhs.is_pure_arith_leaf() && cb.rhs.is_pure_arith_leaf()
-            }
-            HirExprKind::BitBinary(bb) => {
-                bb.lhs.is_pure_arith_leaf() && bb.rhs.is_pure_arith_leaf()
-            }
-            _ => false,
+            | HirExprKind::This => Some(Vec::new()),
+            HirExprKind::Unary(u) => Some(vec![&u.operand]),
+            HirExprKind::ArithBinary(ab) => Some(vec![&ab.lhs, &ab.rhs]),
+            HirExprKind::CmpBinary(cb) => Some(vec![&cb.lhs, &cb.rhs]),
+            HirExprKind::BitBinary(bb) => Some(vec![&bb.lhs, &bb.rhs]),
+            _ => None,
+        }
+    }
+
+    /// `&mut` mirror of [`Self::trivial_leaf_children`]. The returned
+    /// `Vec` borrows from `self`, so callers consume children
+    /// in-place without re-matching the variant.
+    pub fn trivial_leaf_children_mut(&mut self) -> Option<Vec<&mut HirExpr>> {
+        match &mut self.kind {
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::This => Some(Vec::new()),
+            HirExprKind::Unary(u) => Some(vec![&mut u.operand]),
+            HirExprKind::ArithBinary(ab) => Some(vec![&mut ab.lhs, &mut ab.rhs]),
+            HirExprKind::CmpBinary(cb) => Some(vec![&mut cb.lhs, &mut cb.rhs]),
+            HirExprKind::BitBinary(bb) => Some(vec![&mut bb.lhs, &mut bb.rhs]),
+            _ => None,
         }
     }
 }
