@@ -706,21 +706,20 @@ invariant green as new code lands.
       tests/samples/compile_pass/control_flow/try_catch_basic.axle`
       + run → prints `in try` then `after`, exit 0.
 - [ ] Next in priority order:
-      1. **AUDIT_AXLE sprint 1** — 3 sev-high bugs (BUG-1, BUG-3,
-         BUG-4) in 1-2 days. See `.claude/audit/failures/AUDIT_AXLE.md`
-         §11.
-      2. **LSP Phase 5 salsa** (Priority 2) — unblocked.
-      3. **stdlib `Range<T>`** (Priority 3).
-      4. **Async refactor** (Priority 4) — TryCatch polling
+      1. **LSP Phase 5 salsa** (Priority 2) — unblocked.
+      2. **stdlib `Range<T>`** (Priority 3).
+      3. **Async refactor** (Priority 4) — TryCatch polling
          unblocks panic propagation; the spawn item set is
          otherwise independent.
-      5. **Polling follow-ups** (`readonly` attr, may_throw
-         analysis, spawn-thunk coverage) — small wins to land
-         before LLVM-EH stricte.
-      6. **AUDIT_AXLE sprints 2-6** — code mort + freeze-first +
-         dups + renames + god-file splits. Independent PRs.
-      7. **Real LLVM-EH** (former Priority 1 strict path) —
+      4. **Polling follow-ups** (`readonly` attr blocked by
+         inkwell; spawn-thunk coverage open. `may_throw`
+         analysis already landed via Opt H).
+      5. **Real LLVM-EH** (former Priority 1 strict path) —
          re-open when inkwell exposes MSVC SEH funclets.
+
+      AUDIT_AXLE sprints 1-6 are all landed (25 commits on `dev`,
+      see `.claude/audit/failures/AUDIT_AXLE.md` for the residual
+      cosmetic-only items: RENAME-8, SPLIT-4 — both deferred).
 
 ---
 
