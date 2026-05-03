@@ -121,7 +121,7 @@ pub fn for_of(
         iterable,
         body,
         span,
-        |ctx, pat, iter| bind_induction_range(ctx, pat, iter),
+        bind_induction_range,
         |pat, iter, body| {
             HirStmtKind::ForOf(axle_hir::HirForOfStmt {
                 pattern: pat,

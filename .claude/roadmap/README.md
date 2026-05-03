@@ -64,13 +64,14 @@ Top open items in priority order:
    full re-analysis is the current fallback.
 2. **stdlib `Range<T>`** — Priority 3, blocked on design
    decision (inclusive flag? iterator trait?).
-4. **Async refactor** — Priority 4. TryCatch polling unblocks
+3. **Async refactor** — Priority 4. TryCatch polling unblocks
    panic propagation; remaining spawn / async-block items are
    independent.
-5. **Polling follow-ups** — `readonly` attr on
-   `axle_has_exception`, per-fn may_throw analysis, spawn-thunk
-   coverage.
-6. **Real LLVM-EH** — re-open when inkwell exposes MSVC SEH
+4. **Polling follow-ups** — `readonly` attr on
+   `axle_has_exception` (blocked by inkwell exposing the
+   typed `memory(read)` builder) + spawn-thunk coverage.
+   Per-fn `may_throw` analysis already shipped (Opt H).
+5. **Real LLVM-EH** — re-open when inkwell exposes MSVC SEH
    funclets.
 
 ---

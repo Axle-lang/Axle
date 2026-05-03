@@ -130,13 +130,13 @@ impl LowerCtx {
     }
 
     /// Run `f` between balanced `scope` + `bounds_scope` push/pop.
-    /// Replaces the manual `scope.push() + bounds_scope.push() + …
-    /// + bounds_scope.pop() + scope.pop()` pattern that was scattered
+    /// Replaces the manual push/pop pair (scope then bounds_scope on
+    /// the way in, the inverse on the way out) that was scattered
     /// across the lowering helpers (block, if_stmt, while/do_while,
     /// for_loop, for_of/for_in, try_resources, lambda, match arms,
     /// catch). Both frames pop in the right order even if `f`
-    /// short-circuits — though `f` returns by value here so panics
-    /// are the only abrupt path.
+    /// short-circuits; `f` returns by value here so panics are the
+    /// only abrupt path.
     pub fn with_scope<R>(&mut self, f: impl FnOnce(&mut LowerCtx) -> R) -> R {
         self.scope.push();
         self.bounds_scope.push();

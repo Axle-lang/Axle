@@ -1,15 +1,17 @@
 //! Unwind-path terminators and propagation.
 //!
-//! - [`emit_unwind_terminator`] — closes the current basic block
-//!   with the right shape for the function: `axle_unhandled_exception
-//!   + unreachable` for `main`, `return undef` otherwise so the
-//!   caller's polling check picks the exception up frame by frame.
-//! - [`emit_unwind_propagation`] — full cleanup chain followed by
-//!   `emit_unwind_terminator`. Used by post-call polling when no
-//!   try-scope is active.
-//! - [`rethrow_exception`] — "no catch matched" tail of a dispatch
-//!   chain. Routes to an outer try-scope if available, else runs
-//!   the standard cleanup chain and emits the runtime abort.
+//! `emit_unwind_terminator` closes the current basic block with the
+//! right shape for the function: `axle_unhandled_exception +
+//! unreachable` for `main`, `return undef` otherwise so the caller's
+//! polling check picks the exception up frame by frame.
+//!
+//! `emit_unwind_propagation` runs the full cleanup chain followed by
+//! `emit_unwind_terminator`. Used by post-call polling when no
+//! try-scope is active.
+//!
+//! `rethrow_exception` is the "no catch matched" tail of a dispatch
+//! chain. Routes to an outer try-scope if available, else runs the
+//! standard cleanup chain and emits the runtime abort.
 
 use super::super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::super::ProgramCodegen;
