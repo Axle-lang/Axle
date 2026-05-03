@@ -43,18 +43,27 @@ pub fn check_index_access(
     errors: &mut Vec<SemanticError>,
     span: Span,
 ) {
-    let HirType::Array {
-        size: axle_hir::ArraySize::Static(n),
-        ..
-    } = receiver_ty
-    else {
-        return;
+    // Receiver-shape gating: only `Array<T, ?>` participates. Static
+    // sizes get the full upper-bound check; dynamic sizes still get
+    // the negative-index check (`arr[-1]` is wrong regardless of the
+    // runtime length). Non-array receivers fall through to the
+    // codegen index lowering with no compile-time guarantee.
+    let static_len = match receiver_ty {
+        HirType::Array {
+            size: axle_hir::ArraySize::Static(n),
+            ..
+        } => Some(*n),
+        HirType::Array {
+            size: axle_hir::ArraySize::Dynamic,
+            ..
+        } => None,
+        _ => return,
     };
     let r = infer::infer_range(idx, scope);
-    match (r.lo, r.hi) {
-        (Some(lo), _) if lo < 0 => errors.push(SemanticError::index_negative(span)),
-        (Some(lo), Some(hi)) if hi > *n as i64 || lo >= *n as i64 => {
-            errors.push(SemanticError::index_out_of_bounds(lo, hi, *n, span))
+    match (r.lo, r.hi, static_len) {
+        (Some(lo), _, _) if lo < 0 => errors.push(SemanticError::index_negative(span)),
+        (Some(lo), Some(hi), Some(n)) if hi > n as i64 || lo >= n as i64 => {
+            errors.push(SemanticError::index_out_of_bounds(lo, hi, n, span))
         }
         _ => {}
     }

@@ -42,7 +42,10 @@ pub(crate) fn walk_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut Stat
 fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut State) {
     const MAX_LOOP_ITERS: u32 = 8;
     let errors_before = t.errors.len();
+    let mut iterations = 0;
+    let mut converged = false;
     for _ in 0..MAX_LOOP_ITERS {
+        iterations += 1;
         let prev = state.clone();
         walk_block(t, body, state);
         // Branch-join the post-body state with the entry state, so
@@ -50,8 +53,26 @@ fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut Sta
         // `MaybeConsumed` (or `Dropped` / etc., per `meet`).
         *state = state.meet(&prev);
         if *state == prev {
+            converged = true;
             break;
         }
+    }
+    // If we hit the cap without converging, the lattice silently
+    // widens to the last computed state — still sound, but might
+    // miss a diagnostic the next iteration would have surfaced.
+    // Surface the cap hit in debug builds so a regression that
+    // explodes lattice depth is visible during development. Release
+    // stays silent because soundness isn't affected and the cap
+    // hit is benign for realistic programs (lattice has 6 reachable
+    // states per binding).
+    if !converged && iterations == MAX_LOOP_ITERS {
+        debug_assert!(
+            converged,
+            "ownership flow lattice did not converge within {} iterations \
+             on a loop body at {:?} — widened state may miss a diagnostic; \
+             investigate if this fires on user code",
+            MAX_LOOP_ITERS, body.span
+        );
     }
     dedupe_errors_from(t.errors, errors_before);
 }
