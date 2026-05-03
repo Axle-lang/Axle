@@ -12,76 +12,33 @@
 //!    `var_decl::check`).
 //! 5. Drain `current_locals` onto the emitted `HirFunction`.
 //!
-//! The `FunctionId` is assigned by `HirProgram::push_function`; we
-//! place a placeholder id in the struct until that happens.
+//! Module layout:
+//!
+//! - [`builder`] — `HirFunctionBuilder` shared chain that the four
+//!   `convert_*` entry points construct then run.
+//! - [`lower_param`] — single-`Parameter` lowering helper.
+//!
+//! The `FunctionId` is assigned by `HirProgram::push_function`; the
+//! builder places a placeholder id in the struct until that happens.
+
+pub(super) mod builder;
+pub(super) mod lower_param;
 
 use super::ctx::LowerCtx;
-use super::function_builder::{resolve_throws, HirFunctionBuilder, KindTemplate};
-use super::scope::{Symbol, SymbolKind};
 use super::types::resolve_type;
-use axle_ast::declaration::{ConstructorDecl, FunctionDecl as AstFunctionDecl, Parameter};
+use axle_ast::declaration::{ConstructorDecl, FunctionDecl as AstFunctionDecl};
 use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
-use axle_hir::{naming, HirFunction, HirParameter, HirType, TypeId};
+use axle_hir::{naming, HirFunction, HirType, TypeId};
+use builder::{resolve_throws, HirFunctionBuilder, KindTemplate};
+
+pub(super) use lower_param::lower_param;
 
 /// Bundles the class-specific inputs to `convert_method` so the
 /// function stays under the 4-argument limit.
 pub struct MethodCtx<'a> {
     pub class_name: &'a str,
     pub class_type_id: TypeId,
-}
-
-/// Lower one AST `Parameter` into a `HirParameter` and register
-/// it in the current scope frame. Shared by `convert`,
-/// `convert_method`, and `convert_constructor`.
-pub(super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
-    let ty = resolve_type(ctx, &p.param_type, p.span);
-    let id = ctx.alloc_param_id();
-    // Duplicate parameter names in the same signature are rejected.
-    // Emits one diagnostic per collision; the first occurrence keeps
-    // the binding so references in the body resolve to a stable
-    // ParamId (see the `is_duplicate` skip on `scope.declare` below).
-    // Uses E0003 (duplicate declaration) so param collisions share a
-    // code with other "same name twice" errors.
-    let is_duplicate = ctx.scope.has_in_top_frame(&p.name);
-    if is_duplicate {
-        ctx.err(crate::error::SemanticError::duplicate_parameter(
-            &p.name, p.span,
-        ));
-    }
-    // Parameters bind like `let`: mutable by default. Axle has no
-    // by-reference parameter passing today — every callee receives a
-    // local copy of the argument, so reassigning the parameter inside
-    // the function does not leak back to the caller. Treating params
-    // as mutable matches the natural digit-extraction / accumulator
-    // patterns (`while (n > 0) { … n = n / 10; }`). `OwnershipKind`
-    // still carries the calling convention; only the writeability of
-    // the local copy is relaxed here.
-    let mutability = axle_ast::Mutability::Mutable;
-    // Skip the declaration on duplicate so the first occurrence
-    // remains the canonical binding for the rest of the body —
-    // otherwise the second param would silently overwrite it and
-    // every reference to the name would resolve to a `ParamId` that
-    // disagrees with the codegen ABI slot of the first occurrence.
-    if !is_duplicate {
-        ctx.scope.declare(
-            p.name.clone(),
-            Symbol {
-                kind: SymbolKind::Param(id),
-                ty: ty.clone(),
-                mutability,
-            },
-        );
-    }
-    HirParameter {
-        id,
-        name: p.name.clone(),
-        ty,
-        ownership: p.ownership,
-        span: p.span,
-        noalias: p.noalias,
-        slot_class: axle_hir::SlotClass::default(),
-    }
 }
 
 /// Build a `HirFunction` from an AST function declaration. The

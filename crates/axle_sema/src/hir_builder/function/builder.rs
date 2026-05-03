@@ -1,27 +1,27 @@
-//! Builder that collapses the four `convert_*` entry points in
-//! `function.rs` (top-level fn, method, constructor, destructor)
-//! onto one shared implementation.
+//! `HirFunctionBuilder` — shared implementation behind the four
+//! `convert_*` entry points (top-level fn, method, constructor,
+//! destructor).
 //!
 //! The common shape:
 //!   1. `ctx.begin_function()` — scope reset, id counters reset.
 //!   2. Optionally inject a leading `self` parameter bound to
 //!      `ctx.current_self_param`.
-//!   3. Lower user parameters (via `function::lower_param`) and
-//!      register them in scope.
+//!   3. Lower user parameters (via `lower_param`) and register
+//!      them in scope.
 //!   4. Resolve return type + `throws` list.
 //!   5. Optionally pin `ctx.current_class` / `ctx.current_self_param`
 //!      around the body walk so implicit-self field access resolves.
 //!   6. Lower the body, drain `ctx.current_locals`, emit the
 //!      `HirFunction` with the computed `name`.
 //!
-//! Each `convert_*` now boils down to constructing the builder with
+//! Each `convert_*` boils down to constructing the builder with
 //! the appropriate shape and calling `.build(body)`.
 
-use super::ctx::LowerCtx;
-use super::function::lower_param;
-use super::scope::{Symbol, SymbolKind};
-use super::stmt::block;
-use super::types::resolve_type;
+use super::super::ctx::LowerCtx;
+use super::super::scope::{Symbol, SymbolKind};
+use super::super::stmt::block;
+use super::super::types::resolve_type;
+use super::lower_param::lower_param;
 use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::OwnershipKind;
@@ -34,9 +34,9 @@ use axle_hir::{naming, FunctionId, HirFunction, HirFunctionKind, HirParameter, H
 ///
 /// `Free` is the default. A `Destructor` variant is intentionally
 /// absent: `convert_destructor` currently lowers via the `Free`
-/// template (see `function.rs::convert_destructor`).
+/// template (see `function::convert_destructor`).
 #[derive(Debug, Clone, Copy)]
-pub(super) enum KindTemplate {
+pub(in super::super) enum KindTemplate {
     Free,
     Method(TypeId),
     Constructor(TypeId),
@@ -45,7 +45,7 @@ pub(super) enum KindTemplate {
 /// Builder for [`HirFunction`]. Construct one, chain setters for the
 /// bits that apply (self param, params, return type, class pinning),
 /// then call [`HirFunctionBuilder::build`] with the body.
-pub(super) struct HirFunctionBuilder<'a> {
+pub(in super::super) struct HirFunctionBuilder<'a> {
     ctx: &'a mut LowerCtx,
     name: String,
     span: Span,
@@ -74,7 +74,11 @@ struct SelfBinding {
 }
 
 impl<'a> HirFunctionBuilder<'a> {
-    pub(super) fn new(ctx: &'a mut LowerCtx, name: impl Into<String>, span: Span) -> Self {
+    pub(in super::super) fn new(
+        ctx: &'a mut LowerCtx,
+        name: impl Into<String>,
+        span: Span,
+    ) -> Self {
         Self {
             ctx,
             name: name.into(),
@@ -93,7 +97,7 @@ impl<'a> HirFunctionBuilder<'a> {
     /// Tag the function with its role (Method / Constructor /
     /// Destructor) before `build()`. Free functions need no call —
     /// it's the default.
-    pub(super) fn with_kind(mut self, template: KindTemplate) -> Self {
+    pub(in super::super) fn with_kind(mut self, template: KindTemplate) -> Self {
         self.kind_template = template;
         self
     }
@@ -102,7 +106,11 @@ impl<'a> HirFunctionBuilder<'a> {
     /// `pin_self_param` controls whether `ctx.current_self_param` is
     /// updated for the body walk — methods need it, destructors (no
     /// user body references to `self`) can skip it.
-    pub(super) fn with_self(mut self, class_type_id: TypeId, pin_self_param: bool) -> Self {
+    pub(in super::super) fn with_self(
+        mut self,
+        class_type_id: TypeId,
+        pin_self_param: bool,
+    ) -> Self {
         self.self_class = Some(SelfBinding {
             class_type_id,
             pin_self_param,
@@ -110,27 +118,27 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
-    pub(super) fn with_params(mut self, params: &'a [Parameter]) -> Self {
+    pub(in super::super) fn with_params(mut self, params: &'a [Parameter]) -> Self {
         self.user_params = params;
         self
     }
 
-    pub(super) fn with_return_type(mut self, ty: HirType) -> Self {
+    pub(in super::super) fn with_return_type(mut self, ty: HirType) -> Self {
         self.return_type = ty;
         self
     }
 
-    pub(super) fn with_throws(mut self, throws: Vec<HirType>) -> Self {
+    pub(in super::super) fn with_throws(mut self, throws: Vec<HirType>) -> Self {
         self.throws = throws;
         self
     }
 
-    pub(super) fn async_flag(mut self, is_async: bool) -> Self {
+    pub(in super::super) fn async_flag(mut self, is_async: bool) -> Self {
         self.is_async = is_async;
         self
     }
 
-    pub(super) fn native_flag(mut self, is_native: bool) -> Self {
+    pub(in super::super) fn native_flag(mut self, is_native: bool) -> Self {
         self.is_native = is_native;
         self
     }
@@ -138,7 +146,7 @@ impl<'a> HirFunctionBuilder<'a> {
     /// Pin `ctx.current_class` to the given class `TypeId` during
     /// the body walk so bare-name references to class fields resolve
     /// as implicit `this.field`.
-    pub(super) fn pin_class(mut self, class_type_id: TypeId) -> Self {
+    pub(in super::super) fn pin_class(mut self, class_type_id: TypeId) -> Self {
         self.pin_class = Some(class_type_id);
         self
     }
@@ -146,7 +154,7 @@ impl<'a> HirFunctionBuilder<'a> {
     /// Emit the [`HirFunction`]. The caller is expected to install
     /// it on `ctx.program` via `push_function` to get a real id; the
     /// builder assigns a placeholder `FunctionId::new(0)`.
-    pub(super) fn build(self, body: &AstBlock) -> HirFunction {
+    pub(in super::super) fn build(self, body: &AstBlock) -> HirFunction {
         let Self {
             ctx,
             name,
@@ -206,8 +214,8 @@ impl<'a> HirFunctionBuilder<'a> {
 
         // Translate the template into a concrete `HirFunctionKind`
         // now that we know the `self_param`'s id (or that there's
-        // none for free functions). Closes P-37 — codegen no longer
-        // re-derives `current_class` by name-parsing.
+        // none for free functions). Codegen no longer re-derives
+        // `current_class` by name-parsing.
         let self_param_alloc_id = params.first().map(|p| p.id);
         let kind = match (kind_template, self_param_alloc_id) {
             (KindTemplate::Free, _) => HirFunctionKind::Free,
@@ -241,7 +249,7 @@ impl<'a> HirFunctionBuilder<'a> {
 }
 
 /// Resolve a `throws` clause list to `HirType`s.
-pub(super) fn resolve_throws(
+pub(in super::super) fn resolve_throws(
     ctx: &mut LowerCtx,
     throws: &[axle_ast::types::AxleType],
     span: Span,
