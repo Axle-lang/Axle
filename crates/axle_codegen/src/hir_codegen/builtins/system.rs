@@ -24,7 +24,7 @@ pub(super) fn emit_stdlib_system_call<'ctx, 'hir>(
     short_name: &str,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let mangled = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(short_name);
+    let mangled = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(short_name)?;
     // `declare_runtime_fn` is the canonical idempotent extern
     // declaration; same get-or-add behaviour as the inline match
     // it replaces.

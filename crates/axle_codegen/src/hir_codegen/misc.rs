@@ -19,7 +19,7 @@ pub(super) fn refcount_inc<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
-    let sym = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(fn_name::REFCOUNT_INCREMENT);
+    let sym = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(fn_name::REFCOUNT_INCREMENT)?;
     let ptr = val.into_pointer_value();
     RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
         .arg_ptr(ptr)
@@ -36,7 +36,7 @@ pub(super) fn refcount_dec<'ctx, 'hir>(
     inner: &HirExpr,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
-    let sym = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(fn_name::REFCOUNT_DECREMENT);
+    let sym = AbiResolver::new(&cg.stdlib_meta).resolve_runtime(fn_name::REFCOUNT_DECREMENT)?;
     let i32_ty = cg.context.i32_type().as_basic_type_enum();
     let ptr = val.into_pointer_value();
     RuntimeCall::new(cg, &sym, RuntimeReturn::Basic(i32_ty))

@@ -12,6 +12,19 @@ pub fn no_abi_binding(role: impl std::fmt::Debug) -> String {
     )
 }
 
+/// `AbiResolver::resolve_runtime` was called with a key the resolver
+/// doesn't know — typically a typo in `axle_common::abi::fn_name::*`.
+/// Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.2.11 — the previous
+/// passthrough produced an unresolved LLVM symbol at link time
+/// instead of a clean compile error.
+pub fn unknown_runtime_key(key: &str) -> String {
+    format!(
+        "unknown runtime key `{}` — every key must be registered in \
+         AbiResolver::resolve_runtime; check axle_common::abi::fn_name",
+        key
+    )
+}
+
 /// `spawn` argument's runtime size couldn't be statically
 /// determined for the heap-alloc thunk path.
 pub fn runtime_alloc_size_unknown(ty: impl std::fmt::Debug) -> String {
