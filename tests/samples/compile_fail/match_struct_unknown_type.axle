@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0014
+// E0014: Unknown type referenced in a struct destructuring
+// pattern. Sema's `convert_struct_pattern` resolves the name
+// through the IdTable; an undeclared name surfaces as
+// `struct_pattern_unknown_type`.
+
+class Point {
+    public x : i32;
+    public y : i32;
+}
+
+fn main() : i32 {
+    let p : Point = new Point();
+    p.x = 0;
+    p.y = 0;
+    return match p {
+        UnknownClass { x: 0 } => 1,
+        _ => 0,
+    };
+}
