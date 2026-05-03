@@ -133,7 +133,7 @@ Primitives TCP / HTTP existent en handle `i32` opaque. À wrapper dans des class
 | ~~L09~~ | ~~`pending::range_binary` pas optimisé pour const~~ ✅ shipped | `stubs.rs` |
 | L10 | `stdlib_handle_classes` méthodes spawn rejetées | `concurrency/spawn.rs` |
 | L11 | `Lambda` / `Import` HirCallTarget → Unsupported | `calls.rs` |
-| L13 | `match_expr::Binding` alloca pas cleanup post-arm | `match_expr.rs` |
+| ~~L13~~ | ~~`match_expr::Binding` alloca pas cleanup post-arm~~ ✅ shipped | `match_expr.rs` |
 | L15 | `assignability::pointer_wrapper_compatible` accepte `T ↔ HeapOwned<T>` | `assignability.rs` |
 | ~~L16~~ | ~~`free` (stmt/misc) — aucune vérif type pointer-like~~ ✅ shipped | `stmt/misc.rs` |
 | ~~L17~~ | ~~`inc_dec` accepte n'importe quel type (pas de check numérique)~~ ✅ shipped | `expr/assignment.rs` |

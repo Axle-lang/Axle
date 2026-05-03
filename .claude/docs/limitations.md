@@ -83,7 +83,7 @@ silencieuses").
 | ~~L09~~ | ✅ Closed — `stubs::range_binary` now const-folds to a `const_named_struct` when `lo` / `hi` / `inclusive` are all LLVM constants (commit `13b0aa8`). | — |
 | L10 | Spawn methods on stdlib handle classes are rejected — tied to async/concurrency follow-ups | `concurrency/spawn.rs` |
 | L11 | `Lambda` / `Import` HirCallTarget → `Unsupported` in codegen — tied to Lambda lowering roadmap item | `calls.rs` |
-| L13 | `match_expr::Binding` alloca not cleaned up post-arm — codegen issue, follow-up | `match_expr.rs` |
+| ~~L13~~ | ✅ Closed — match arm now save/restore the prior `state.locals` entry around the arm body, so a `Binding(id)` scope ends with the arm. | `match_expr.rs` |
 | L15 | `pointer_wrapper_compatible` accepts `T ↔ HeapOwned<T>` — assignability design question | `assignability.rs` |
 | ~~L16~~ | ✅ Closed — `free(expr)` rejects non-pointer-like operands with `free_not_pointer` E0001 (commit `103f5da`). | — |
 | ~~L17~~ | ✅ Closed — `++` / `--` rejects non-numeric operands with `inc_dec_non_numeric` E0001 (commit `103f5da`). | — |
@@ -91,8 +91,9 @@ silencieuses").
 (Numbering skips `L12` / `L14`; carried forward verbatim from the
 upstream audit.)
 
-6 of the 15 zones grises shipped as typed diagnostics, behaviour
-fixes or codegen optimisations (L02, L06, L07, L09, L16, L17). The
-9 remaining items are gated on bigger features (Generics, RTTI,
-Lambdas, async) or are codegen follow-ups; they stay catalogued
-so the silent corner stays explicit until those features land.
+7 of the 15 zones grises shipped as typed diagnostics, behaviour
+fixes, codegen optimisations or scope hygiene (L02, L06, L07, L09,
+L13, L16, L17). The 8 remaining items are gated on bigger features
+(Generics, RTTI, Lambdas, async) or are codegen follow-ups; they
+stay catalogued so the silent corner stays explicit until those
+features land.

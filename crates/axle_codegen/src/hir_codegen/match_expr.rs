@@ -49,17 +49,36 @@ pub(super) fn match_expr<'ctx, 'hir>(
         cg.mcg.builder.position_at_end(arm_body_bb);
         // A `Binding(local_id)` pattern must materialise the
         // scrutinee in that local's slot before the arm body runs,
-        // or `y => y * 2` reads from an unbound id.
-        if let HirPattern::Binding(local_id) = &arm.pattern {
-            let alloca =
-                cg.entry_alloca_init(scrutinee_ll_ty, scrutinee_val, labels::LL_MATCH_BIND)?;
-            cg.state
-                .locals
-                .insert(local_id.0, super::slot::LocalSlot::Alloca(alloca));
-        }
+        // or `y => y * 2` reads from an unbound id. Save the prior
+        // entry (almost always absent — sema mints a fresh LocalId
+        // per pattern binder) and restore it after the arm body so
+        // the binding's scope ends with the arm. Catalogued as L13
+        // in `.claude/docs/limitations.md`.
+        let prior_binding =
+            if let HirPattern::Binding(local_id) = &arm.pattern {
+                let alloca =
+                    cg.entry_alloca_init(scrutinee_ll_ty, scrutinee_val, labels::LL_MATCH_BIND)?;
+                let prev = cg
+                    .state
+                    .locals
+                    .insert(local_id.0, super::slot::LocalSlot::Alloca(alloca));
+                Some((local_id.0, prev))
+            } else {
+                None
+            };
         let body_val = cg.lower_expr(&arm.body)?;
         cg.mcg.builder.build_store(merge_alloca, body_val)?;
         cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+        if let Some((id, prev)) = prior_binding {
+            match prev {
+                Some(slot) => {
+                    cg.state.locals.insert(id, slot);
+                }
+                None => {
+                    cg.state.locals.remove(&id);
+                }
+            }
+        }
 
         cg.mcg.builder.position_at_end(next_bb);
     }
