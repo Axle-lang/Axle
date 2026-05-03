@@ -57,6 +57,11 @@ pub fn try_resources(
     span: Span,
 ) -> HirStmt {
     ctx.scope.push();
+    // Push a fresh `bounds_scope` frame too, mirroring `block` /
+    // `if_stmt` / loops. Without this, any range bound inferred inside
+    // the resource body (e.g. via `bounds::propagate_from_condition`)
+    // would leak out into the enclosing scope.
+    ctx.bounds_scope.push();
     let hir_resources: Vec<HirResourceDecl> =
         resources.iter().map(|r| lower_resource(ctx, r)).collect();
     // Lower the body without an extra scope push: the resource
@@ -67,6 +72,7 @@ pub fn try_resources(
         .map(|s| super::convert_statement(ctx, s))
         .collect();
     let body_hir = axle_hir::HirBlock::new(stmts, body.span);
+    ctx.bounds_scope.pop();
     ctx.scope.pop();
     HirStmt::new(
         HirStmtKind::TryResources(axle_hir::HirTryResourcesStmt {
@@ -198,5 +204,28 @@ mod tests {
         assert_eq!(resources[0].name, "f");
         // Out of the `try` scope now.
         assert!(ctx.scope.lookup("f").is_none());
+    }
+
+    /// BUG-7 regression: `try_resources` must push and pop a
+    /// `bounds_scope` frame around its body. Without it, range
+    /// constraints inferred inside the body would leak into the
+    /// enclosing scope (asymmetry vs `block` / `if` / `while` /
+    /// `for_loop` / `for_of` / `for_in`).
+    #[test]
+    fn try_resources_preserves_bounds_scope_depth() {
+        let mut ctx = LowerCtx::new();
+        let depth_before = ctx.bounds_scope.frame_count();
+        let r = ResourceDecl {
+            name: "f".into(),
+            resource_type: AxleType::I32,
+            initializer: Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0)),
+            span: sp(),
+        };
+        let _ = try_resources(&mut ctx, &[r], &AstBlock::empty(sp()), sp());
+        let depth_after = ctx.bounds_scope.frame_count();
+        assert_eq!(
+            depth_before, depth_after,
+            "bounds_scope frame count must be balanced across try_resources"
+        );
     }
 }

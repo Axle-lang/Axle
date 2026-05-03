@@ -126,6 +126,13 @@ impl BoundsScope {
         }
     }
 
+    /// Number of frames currently on the stack. For tests that need
+    /// to assert push / pop symmetry on lowering helpers.
+    #[cfg(test)]
+    pub(crate) fn frame_count(&self) -> usize {
+        self.frames.len()
+    }
+
     /// Record a range for `id` in the top frame. Overwrites any
     /// shadowed range from a parent frame within this scope.
     pub fn bind_local(&mut self, id: LocalId, range: IntRange) {
