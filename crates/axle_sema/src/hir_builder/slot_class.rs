@@ -107,36 +107,7 @@ struct MutationVisitor {
     locals_mutated: HashSet<u32>,
 }
 
-/// Root binding behind a chain of projections (Field / Index /
-/// Deref) — used to attribute mutations and address-takes to the
-/// underlying `Param` / `Local` slot.
-enum RootBinding {
-    Param(u32),
-    Local(u32),
-}
-
-fn root_binding_of_lvalue(lv: &HirLValue) -> Option<RootBinding> {
-    match lv {
-        HirLValue::Param(id) => Some(RootBinding::Param(id.0)),
-        HirLValue::Local(id) => Some(RootBinding::Local(id.0)),
-        HirLValue::Field { receiver, .. } | HirLValue::Index { receiver, .. } => {
-            root_binding_of_expr(receiver)
-        }
-        HirLValue::Deref(inner) => root_binding_of_expr(inner),
-        HirLValue::Error => None,
-    }
-}
-
-fn root_binding_of_expr(expr: &HirExpr) -> Option<RootBinding> {
-    match &expr.kind {
-        HirExprKind::Param(id) => Some(RootBinding::Param(id.0)),
-        HirExprKind::Local(id) => Some(RootBinding::Local(id.0)),
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => root_binding_of_expr(&f.receiver),
-        HirExprKind::Index(i) => root_binding_of_expr(&i.receiver),
-        HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => root_binding_of_expr(inner),
-        _ => None,
-    }
-}
+use super::util::root_binding::{root_binding_of_expr, root_binding_of_lvalue, RootBinding};
 
 impl MutationVisitor {
     fn record_lvalue_mutation(&mut self, lv: &HirLValue) {

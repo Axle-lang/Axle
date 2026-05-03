@@ -21,6 +21,7 @@ pub mod int_eval;
 pub mod may_throw;
 pub mod ownership;
 mod passes;
+pub(crate) mod util;
 pub mod range_check;
 pub mod return_type;
 pub mod scope;

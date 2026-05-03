@@ -4,9 +4,10 @@
 //! inc-dec whose target is a `HirLValue::Param(id)`. Any `mut<T>`
 //! parameter whose id never appears as such surfaces as E0281.
 
+use super::super::util::root_binding::{root_binding_of_lvalue, RootBinding};
 use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLValue};
+use axle_hir::{HirExpr, HirExprKind, HirFunction};
 use std::collections::HashSet;
 
 /// Walk one function body and emit E0281 for every `mut<T>`
@@ -40,35 +41,12 @@ impl HirVisit for MutationTracker {
             _ => None,
         };
         if let Some(lv) = target {
-            if let Some(root) = root_param(lv) {
+            // E0281 is parameter-only; ignore root bindings that
+            // bottom out on a `Local`.
+            if let Some(RootBinding::Param(root)) = root_binding_of_lvalue(lv) {
                 self.mutated.insert(root);
             }
         }
         walk_hir_expr(self, expr);
-    }
-}
-
-/// Peel `Field` / `Index` / `Deref` chains down to a root
-/// `Param(id)` so that `p.x = …`, `arr[i] = …`, and `*p = …`
-/// register the parameter as mutated. Anything that bottoms out
-/// on a `Local` / `Error` returns `None` (the local case is not
-/// covered by E0281, which is parameter-only).
-fn root_param(lv: &HirLValue) -> Option<u32> {
-    match lv {
-        HirLValue::Param(id) => Some(id.0),
-        HirLValue::Local(_) | HirLValue::Error => None,
-        HirLValue::Field { receiver, .. } => root_param_in_expr(receiver),
-        HirLValue::Index { receiver, .. } => root_param_in_expr(receiver),
-        HirLValue::Deref(inner) => root_param_in_expr(inner),
-    }
-}
-
-fn root_param_in_expr(expr: &HirExpr) -> Option<u32> {
-    match &expr.kind {
-        HirExprKind::Param(id) => Some(id.0),
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => root_param_in_expr(&f.receiver),
-        HirExprKind::Index(i) => root_param_in_expr(&i.receiver),
-        HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => root_param_in_expr(inner),
-        _ => None,
     }
 }
