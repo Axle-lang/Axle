@@ -66,10 +66,7 @@ impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
         self
     }
 
-    pub(super) fn with_vectorize_hint(
-        mut self,
-        hint: Option<axle_common::VectorizeHint>,
-    ) -> Self {
+    pub(super) fn with_vectorize_hint(mut self, hint: Option<axle_common::VectorizeHint>) -> Self {
         self.vectorize_hint = hint;
         self
     }

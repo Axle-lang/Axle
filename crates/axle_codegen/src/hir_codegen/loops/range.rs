@@ -135,9 +135,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
             emit_range_update(cg, ub, i_value, header_bb, vectorize_hint)?,
             ub,
         ),
-        None => {
-            emit_range_increment_in_body_tail(cg, body_bb, i_value, header_bb, vectorize_hint)?
-        }
+        None => emit_range_increment_in_body_tail(cg, body_bb, i_value, header_bb, vectorize_hint)?,
     };
 
     // Phi can only be wired once both predecessors exist —

@@ -202,7 +202,10 @@ mod tests {
 
     #[test]
     fn from_triple_str_unknown_returns_none() {
-        assert_eq!(TargetSpec::from_triple_str("riscv64-unknown-linux-gnu"), None);
+        assert_eq!(
+            TargetSpec::from_triple_str("riscv64-unknown-linux-gnu"),
+            None
+        );
         assert_eq!(TargetSpec::from_triple_str(""), None);
     }
 }

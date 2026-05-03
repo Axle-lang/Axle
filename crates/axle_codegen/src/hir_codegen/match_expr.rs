@@ -40,12 +40,20 @@ pub(super) fn match_expr<'ctx, 'hir>(
             .context
             .append_basic_block(current_fn, &labels::ll_match_next(i));
 
-        let matches = pattern_matches(cg, &arm.pattern, scrutinee_val)?;
+        // Pattern-matching emission also discovers the arm's
+        // bindings (top-level `Binding` plus any nested inside a
+        // struct pattern). Each entry records the LocalId and
+        // whatever slot was previously bound to that id so we can
+        // restore on arm exit, keeping every binding scoped to its
+        // arm. Catalogued as L13 in `.claude/docs/limitations.md`.
+        let mut bindings: Vec<(u32, Option<super::slot::LocalSlot<'ctx>>)> = Vec::new();
+        let _ = scrutinee_ll_ty; // kept in scope for diagnostics
+        let matches = pattern_matches(cg, &arm.pattern, scrutinee_val, &mut bindings)?;
 
         // Routing depends on whether the arm has a guard: a guarded
-        // arm needs to evaluate the guard *after* the binding is in
-        // scope but before the body runs, so we route the matched
-        // case through a dedicated guard-check BB.
+        // arm needs to evaluate the guard *after* the bindings are
+        // in scope but before the body runs, so we route the
+        // matched case through a dedicated guard-check BB.
         let guard_bb = arm.guard.as_ref().map(|_| {
             cg.context
                 .append_basic_block(current_fn, &labels::ll_match_guard(i))
@@ -55,33 +63,10 @@ pub(super) fn match_expr<'ctx, 'hir>(
             .builder
             .build_conditional_branch(matches, on_match_bb, next_bb)?;
 
-        // A `Binding(local_id)` pattern must materialise the
-        // scrutinee in that local's slot before the guard or body
-        // runs, or `y if y > 0 => y * 2` reads from an unbound id.
-        // Save the prior entry (almost always absent — sema mints a
-        // fresh LocalId per pattern binder) and restore it after the
-        // arm so the binding's scope ends with the arm. Catalogued
-        // as L13 in `.claude/docs/limitations.md`.
-        let prior_binding = if let HirPattern::Binding(local_id) = &arm.pattern {
-            // Position on the on_match block before allocating /
-            // initialising the binding so the scrutinee read sits
-            // inside the matched-case region.
-            cg.mcg.builder.position_at_end(on_match_bb);
-            let alloca =
-                cg.entry_alloca_init(scrutinee_ll_ty, scrutinee_val, labels::LL_MATCH_BIND)?;
-            let prev = cg
-                .state
-                .locals
-                .insert(local_id.0, super::slot::LocalSlot::Alloca(alloca));
-            Some((local_id.0, prev))
-        } else {
-            None
-        };
-
         // If the arm has a guard, lower it inside `guard_bb` and
-        // route true → arm_body, false → next_arm. The binding (if
-        // any) is already in `cg.state.locals` so the guard
-        // expression resolves it correctly.
+        // route true → arm_body, false → next_arm. The bindings (if
+        // any) are already in `cg.state.locals` so the guard
+        // expression resolves them correctly.
         if let Some(guard) = &arm.guard {
             cg.mcg.builder.position_at_end(on_match_bb);
             let guard_val = cg.lower_expr(guard)?.into_int_value();
@@ -94,7 +79,9 @@ pub(super) fn match_expr<'ctx, 'hir>(
         let body_val = cg.lower_expr(&arm.body)?;
         cg.mcg.builder.build_store(merge_alloca, body_val)?;
         cg.mcg.builder.build_unconditional_branch(merge_bb)?;
-        if let Some((id, prev)) = prior_binding {
+        // Restore each binding's prior slot (or remove if absent)
+        // in reverse order so nested bindings unwind correctly.
+        for (id, prev) in bindings.into_iter().rev() {
             match prev {
                 Some(slot) => {
                     cg.state.locals.insert(id, slot);
@@ -135,22 +122,44 @@ pub(super) fn match_expr<'ctx, 'hir>(
 /// expressions that need `lower_expr` to materialise. Const-foldable
 /// bounds compile to the same IR as before — LLVM folds the int
 /// compare against an integer constant.
+///
+/// `bindings` accumulates `(LocalId, prior_slot)` records as the
+/// walker encounters `HirPattern::Binding` nodes. The caller drains
+/// the vec after the arm body to restore prior slots — this keeps
+/// every binding (top-level or nested inside a struct pattern)
+/// scoped to a single arm.
 fn pattern_matches<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     pat: &HirPattern,
     scrutinee: BasicValueEnum<'ctx>,
+    bindings: &mut Vec<(u32, Option<super::slot::LocalSlot<'ctx>>)>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     match pat {
-        HirPattern::Wildcard | HirPattern::Binding(_) => Ok(cg.const_bool(true)),
+        HirPattern::Wildcard => Ok(cg.const_bool(true)),
+        HirPattern::Binding(local_id) => {
+            // Materialise the scrutinee in the local's slot so the
+            // arm body (and any guard) can read it. Sema mints a
+            // fresh LocalId per pattern binder so collisions with a
+            // previously bound name are vanishingly rare; the
+            // `prev` capture preserves them anyway.
+            let alloca =
+                cg.entry_alloca_init(scrutinee.get_type(), scrutinee, labels::LL_MATCH_BIND)?;
+            let prev = cg
+                .state
+                .locals
+                .insert(local_id.0, super::slot::LocalSlot::Alloca(alloca));
+            bindings.push((local_id.0, prev));
+            Ok(cg.const_bool(true))
+        }
         HirPattern::IntLiteral(n) => match_int_eq(cg, scrutinee, *n as u64, true),
         HirPattern::BoolLiteral(b) => match_int_eq(cg, scrutinee, *b as u64, false),
         HirPattern::CharLiteral(c) => match_int_eq(cg, scrutinee, *c as u64, false),
         HirPattern::IntRange { lo, hi, inclusive } => {
             match_int_range(cg, scrutinee, lo, hi, *inclusive)
         }
-        HirPattern::Or(branches) => match_or(cg, branches, scrutinee),
+        HirPattern::Or(branches) => match_or(cg, branches, scrutinee, bindings),
         HirPattern::Struct { class_id, fields } => {
-            match_struct(cg, scrutinee, *class_id, fields)
+            match_struct(cg, scrutinee, *class_id, fields, bindings)
         }
         HirPattern::Unsupported(what) => Err(unsupported(
             crate::error::msg::match_arm_pattern_unsupported(what),
@@ -168,6 +177,7 @@ fn match_struct<'ctx, 'hir>(
     scrutinee: BasicValueEnum<'ctx>,
     class_id: axle_hir::TypeId,
     fields: &[(u32, HirPattern)],
+    bindings: &mut Vec<(u32, Option<super::slot::LocalSlot<'ctx>>)>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     if fields.is_empty() {
         return Ok(cg.const_bool(true));
@@ -181,13 +191,9 @@ fn match_struct<'ctx, 'hir>(
             ));
         }
     };
-    let struct_ty = cg
-        .mcg
-        .type_mapper
-        .user_type(class_id.0)
-        .ok_or_else(|| {
-            crate::error::internal_err(crate::error::msg::struct_layout_missing(class_id))
-        })?;
+    let struct_ty = cg.mcg.type_mapper.user_type(class_id.0).ok_or_else(|| {
+        crate::error::internal_err(crate::error::msg::struct_layout_missing(class_id))
+    })?;
 
     let mut acc: Option<IntValue<'ctx>> = None;
     for (field_idx, sub_pat) in fields {
@@ -214,7 +220,7 @@ fn match_struct<'ctx, 'hir>(
             .mcg
             .builder
             .build_load(field_llvm_ty, gep, labels::LL_FIELD_LOAD)?;
-        let sub_match = pattern_matches(cg, sub_pat, field_val)?;
+        let sub_match = pattern_matches(cg, sub_pat, field_val, bindings)?;
         acc = Some(match acc {
             None => sub_match,
             Some(prev) => cg
@@ -235,14 +241,15 @@ fn match_or<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     branches: &[HirPattern],
     scrutinee: BasicValueEnum<'ctx>,
+    bindings: &mut Vec<(u32, Option<super::slot::LocalSlot<'ctx>>)>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let mut iter = branches.iter();
     let Some(first) = iter.next() else {
         return Ok(cg.const_bool(false));
     };
-    let mut acc = pattern_matches(cg, first, scrutinee)?;
+    let mut acc = pattern_matches(cg, first, scrutinee, bindings)?;
     for branch in iter {
-        let next = pattern_matches(cg, branch, scrutinee)?;
+        let next = pattern_matches(cg, branch, scrutinee, bindings)?;
         acc = cg.mcg.builder.build_or(acc, next, labels::LL_MATCH_EQ)?;
     }
     Ok(acc)

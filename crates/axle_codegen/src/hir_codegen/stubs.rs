@@ -104,9 +104,10 @@ fn try_const_range<'ctx, 'hir>(
     if !inc.is_const() {
         return None;
     }
-    let struct_ty =
-        cg.context
-            .struct_type(&[lo.get_type(), hi.get_type(), inc.get_type().into()], false);
+    let struct_ty = cg.context.struct_type(
+        &[lo.get_type(), hi.get_type(), inc.get_type().into()],
+        false,
+    );
     let s = struct_ty.const_named_struct(&[lo_const, hi_const, inc.into()]);
     Some(s.into())
 }

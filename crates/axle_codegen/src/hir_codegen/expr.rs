@@ -190,9 +190,7 @@ fn lower_string_literal<'ctx, 'hir>(
         .builder
         .build_global_string_ptr(bytes.to_str().unwrap_or(""), &name)?;
     cg.mcg.string_globals.insert(id, global);
-    cg.mcg
-        .cstring_cache
-        .insert(s, global.as_pointer_value());
+    cg.mcg.cstring_cache.insert(s, global.as_pointer_value());
     Ok(global.as_pointer_value().into())
 }
 

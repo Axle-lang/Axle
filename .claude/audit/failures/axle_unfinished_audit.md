@@ -55,16 +55,16 @@ Lambda lowering = closure conversion : générer fn anonyme + struct de capture 
 
 `x is Animal` et `x as Dog` (downcast) → `Unsupported`. Cible : tag `__type_id: i32` en premier champ de chaque struct LLVM, comparaison runtime, throw `ClassCastException` si miss.
 
-### 1.5 Match — patterns primitifs + range + or + guards + struct
+### 1.5 Match — patterns primitifs + range + or + guards + struct + nested bindings
 
 **Fichier** : `hir_codegen/match_expr.rs`
 
-Supportés : `Wildcard`, `Binding`, `IntLiteral`, `BoolLiteral`, `CharLiteral`, `IntRange { lo, hi, inclusive }` (lo/hi sont des `HirExpr` arbitraires — littéraux ou identifiers résolus comme locals/params au sema), `Or`, guards `pat if expr =>`, plus le struct pattern `Class { field: pat, … }` (sous-patterns récursifs, champs manquants traités comme wildcards). Tout le reste émet `HirPattern::Unsupported`.
+Supportés : `Wildcard`, `Binding`, `IntLiteral`, `BoolLiteral`, `CharLiteral`, `IntRange { lo, hi, inclusive }` (lo/hi sont des `HirExpr` arbitraires — littéraux ou identifiers résolus comme locals/params au sema), `Or` (sans binding interne — sema rejette), guards `pat if expr =>`, struct pattern `Class { field: pat, … }` (sous-patterns récursifs, bindings imbriqués `Class { f: name }` autorisés, champs manquants traités comme wildcards). Tout le reste émet `HirPattern::Unsupported`.
 
 À ajouter (ordre) :
-1. Bindings nested dans struct/or-patterns.
-2. Enum variant pattern (dépend de §1.2).
-3. Sema : vérification d'exhaustivité.
+1. Enum variant pattern (dépend de §1.2).
+2. Sema : vérification d'exhaustivité.
+3. Bindings inside or-patterns (chaque branche doit binder les mêmes noms avec les mêmes types).
 
 ### 1.6 Exceptions — vraie stack unwinding
 

@@ -21,8 +21,8 @@ impl Parser {
 
         // Try: for pattern of/in expression { body }  (no parens)
         if self.check_identifier() || self.check(&Token::LBracket) {
-            if let Ok(stmt) = self
-                .with_speculation(|p| p.try_parse_for_of_or_in_simple(start, vectorize_hint))
+            if let Ok(stmt) =
+                self.with_speculation(|p| p.try_parse_for_of_or_in_simple(start, vectorize_hint))
             {
                 return Ok(stmt);
             }
@@ -37,18 +37,18 @@ impl Parser {
             // Try pattern without type first (e.g., for ([x, y] of pairs) or for (n of nums))
             if self.check(&Token::LBracket) || self.check(&Token::LParen) || self.check_identifier()
             {
-                if let Ok(stmt) = self.with_speculation(|p| {
-                    p.try_parse_for_of_or_in_untyped(start, vectorize_hint)
-                }) {
+                if let Ok(stmt) = self
+                    .with_speculation(|p| p.try_parse_for_of_or_in_untyped(start, vectorize_hint))
+                {
                     return Ok(stmt);
                 }
             }
 
             // Try type + pattern (e.g., for (i64 x of nums))
             if self.is_variable_decl_start() {
-                if let Ok(stmt) = self.with_speculation(|p| {
-                    p.try_parse_for_of_or_in_typed(start, vectorize_hint)
-                }) {
+                if let Ok(stmt) =
+                    self.with_speculation(|p| p.try_parse_for_of_or_in_typed(start, vectorize_hint))
+                {
                     return Ok(stmt);
                 }
             }

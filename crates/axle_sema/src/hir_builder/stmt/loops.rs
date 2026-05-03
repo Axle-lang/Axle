@@ -14,8 +14,8 @@ use super::{block, convert_statement};
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
-use axle_diagnostics::Span;
 use axle_common::VectorizeHint;
+use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind, HirType,
     HirWhileStmt,

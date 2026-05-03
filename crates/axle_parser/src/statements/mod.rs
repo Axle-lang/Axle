@@ -116,9 +116,10 @@ impl Parser {
             Token::For => self.parse_for_or_foreach(Some(hint)),
             Token::While => self.parse_while(Some(hint)),
             Token::Do => self.parse_do_while(Some(hint)),
-            _ => Err(self.error(
-                "`@vectorize` / `@unroll` must precede a `for`, `while`, or `do` loop",
-            )),
+            _ => {
+                Err(self
+                    .error("`@vectorize` / `@unroll` must precede a `for`, `while`, or `do` loop"))
+            }
         }
     }
 
@@ -135,9 +136,7 @@ impl Parser {
         let name = match self.peek() {
             Token::Identifier(s) => s.clone(),
             _ => {
-                return Err(
-                    self.error("expected an annotation name (e.g. `vectorize`) after `@`")
-                );
+                return Err(self.error("expected an annotation name (e.g. `vectorize`) after `@`"));
             }
         };
         self.advance(); // consume identifier
@@ -178,9 +177,9 @@ impl Parser {
                 VectorizeHint::Width(n)
             }
             _ => {
-                return Err(self.error(
-                    "unknown `@vectorize` argument; supported: `disable`, `width: N`",
-                ));
+                return Err(
+                    self.error("unknown `@vectorize` argument; supported: `disable`, `width: N`")
+                );
             }
         };
         self.expect(Token::RParen)?;
@@ -193,9 +192,8 @@ impl Parser {
     /// MVP keeps the door narrowly open.
     fn parse_unroll_args(&mut self) -> Result<VectorizeHint, ParseError> {
         self.expect(Token::LParen)?;
-        let n = self.expect_positive_int_literal(
-            "expected a positive integer inside `@unroll(...)`",
-        )?;
+        let n =
+            self.expect_positive_int_literal("expected a positive integer inside `@unroll(...)`")?;
         self.expect(Token::RParen)?;
         Ok(VectorizeHint::Unroll(n))
     }
