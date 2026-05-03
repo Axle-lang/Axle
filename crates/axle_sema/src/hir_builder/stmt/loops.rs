@@ -116,25 +116,20 @@ pub fn for_of(
     body: &AstBlock,
     span: Span,
 ) -> HirStmt {
-    let iter_hir = expr::convert_expression(ctx, iterable);
-    let elem_ty = element_type_of(&iter_hir.ty);
-    ctx.scope.push();
-    ctx.bounds_scope.push();
-    let hir_pat = bind_pattern(ctx, pattern, &elem_ty);
-    // Pin the induction variable's range when the iterable is a
-    // literal `lo..hi` / `lo..=hi` — gives the body's index-access
-    // checks a tight bound to verify against.
-    bind_induction_range(ctx, &hir_pat, &iter_hir);
-    let body_hir = lower_body_same_scope(ctx, body);
-    ctx.bounds_scope.pop();
-    ctx.scope.pop();
-    HirStmt::new(
-        HirStmtKind::ForOf(axle_hir::HirForOfStmt {
-            pattern: hir_pat,
-            iterable: iter_hir,
-            body: body_hir,
-        }),
+    for_iterator(
+        ctx,
+        pattern,
+        iterable,
+        body,
         span,
+        |ctx, pat, iter| bind_induction_range(ctx, pat, iter),
+        |pat, iter, body| {
+            HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+                pattern: pat,
+                iterable: iter,
+                body,
+            })
+        },
     )
 }
 
@@ -173,25 +168,46 @@ pub fn for_in(
     body: &AstBlock,
     span: Span,
 ) -> HirStmt {
+    for_iterator(
+        ctx,
+        pattern,
+        iterable,
+        body,
+        span,
+        |_, _, _| {},
+        |pat, iter, body| {
+            HirStmtKind::ForIn(axle_hir::HirForInStmt {
+                pattern: pat,
+                iterable: iter,
+                body,
+            })
+        },
+    )
+}
+
+/// Shared lowering for `for-of` / `for-in`: build the iterable, peel
+/// its element type, push scope + bounds_scope, bind the iteration
+/// pattern, run an extra hook (only `for-of` uses it for induction
+/// range pinning), lower the body, pop the frames, wrap the kind.
+fn for_iterator(
+    ctx: &mut LowerCtx,
+    pattern: &ForPattern,
+    iterable: &AstExpression,
+    body: &AstBlock,
+    span: Span,
+    extra_bind: impl FnOnce(&mut LowerCtx, &axle_hir::HirForPattern, &axle_hir::HirExpr),
+    mk_kind: impl FnOnce(axle_hir::HirForPattern, axle_hir::HirExpr, HirBlock) -> HirStmtKind,
+) -> HirStmt {
     let iter_hir = expr::convert_expression(ctx, iterable);
     let elem_ty = element_type_of(&iter_hir.ty);
     ctx.scope.push();
-    // Match the bounds frame discipline of `for_of` so index
-    // accesses inside `for-in` bodies see a fresh scope rather than
-    // leaking into the parent.
     ctx.bounds_scope.push();
     let hir_pat = bind_pattern(ctx, pattern, &elem_ty);
+    extra_bind(ctx, &hir_pat, &iter_hir);
     let body_hir = lower_body_same_scope(ctx, body);
     ctx.bounds_scope.pop();
     ctx.scope.pop();
-    HirStmt::new(
-        HirStmtKind::ForIn(axle_hir::HirForInStmt {
-            pattern: hir_pat,
-            iterable: iter_hir,
-            body: body_hir,
-        }),
-        span,
-    )
+    HirStmt::new(mk_kind(hir_pat, iter_hir, body_hir), span)
 }
 
 /// Peel an iterable type (`Range<T>`, `Array<T>`, `HeapOwned<T>`,
