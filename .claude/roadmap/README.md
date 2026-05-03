@@ -36,6 +36,13 @@ ledger.
   BUG-CG-24/25/26/27/28 / cross-lib-suffix all closed with
   `EXPECTED_EXIT` regression samples under
   `tests/samples/compile_pass/`.
+- **AUDIT_AXLE Sprints 1-6 partial** — 18 commits on `dev`
+  closing 5 sev-high bugs (BUG-1, 3, 4, 5, 7), 3 dead-code
+  removals (DEAD-1, 2, 3), 6 IdTable freeze-first migrations,
+  6 duplications (DUP-1..6 + BUG-6), 3 renames (RENAME-2, 5, 7),
+  6 misplacement moves (MISP-1..6 → `transforms/` + `analysis/`
+  + `ops/`). Residual: SPLIT-1, 2, 3 + DUP-7, DUP-8 + RENAME-1,
+  6, 8 — see `remaining.md` for the per-item status.
 
 ### What is NOT yet done
 
@@ -51,12 +58,11 @@ blocked on inkwell exposing the funclet primitives — see
 
 Top open items in priority order:
 
-1. **AUDIT_AXLE cleanup sweep** — `.claude/audit/failures/AUDIT_AXLE.md`.
-   3 sev-high bugs (BUG-1 reachable_return, BUG-3 escape via Index/Deref,
-   BUG-4 break/continue cleanups in synchronized) + 6 IdTable bypass +
-   8 dups + 9 misplacements + 4 god-file splits. Estimate: 8-10
-   dev-days, splittable in independent PRs. **Start with sprint 1
-   (3 sev-high bugs) — 1-2 days.**
+1. **AUDIT_AXLE god-file splits (residual)** —
+   `.claude/audit/failures/AUDIT_AXLE.md`. Sprints 1-6 partial
+   (18 commits landed); residual is 3 splits at 500-800L each:
+   SPLIT-3 `ctx.rs` sema, SPLIT-1 `program_codegen.rs` codegen,
+   SPLIT-2 `exceptions.rs` codegen. Each warrants its own PR.
 2. **LSP Phase 5 salsa** — Priority 2, 1-2 weeks. Debounced
    full re-analysis is the current fallback.
 3. **stdlib `Range<T>`** — Priority 3, blocked on design

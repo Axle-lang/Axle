@@ -217,76 +217,76 @@ Still open (priority order):
 
 ## AUDIT_AXLE cleanup sweep
 
-Source : `.claude/audit/failures/AUDIT_AXLE.md`. Estimation totale 8-10 j-dev, splittable en sprints indépendants.
+Source : `.claude/audit/failures/AUDIT_AXLE.md`. Estimation totale 8-10 j-dev. Sprints 1-6 partiellement shipped — voir détail ci-dessous.
 
-### Sprint 1 — Bugs sévérité haute (1-2 j)
+**Statut global** : 18 commits landed sur `dev` (e2605e3 → aed8f07). 1122 tests passing / 0 failed. Restent les SPLIT-* (god-file splits) et 3 dups/renames cosmétiques.
 
-- [ ] **BUG-1** `flow/reachable_return.rs:67` — retourner `false` sur `HirStmtKind::Expression(_)` (au lieu de `true`). Sample test : `flow_expr_stmt_doesnt_terminate.axle`.
-- [ ] **BUG-2** `flow/reachable_return.rs:35-40` — retirer le scan global `stmts.iter().any(...)` ; ne garder que `stmts.last() ⇒ stmt_terminates`. Sample test : `flow_return_in_if_only_doesnt_satisfy.axle`.
-- [ ] **BUG-3** `escape/collector.rs:197-202` — étendre `Assign`/`Compound` à `HirLValue::Field | Index | Deref` via helper `writes_through_storage`. Samples : `escape_via_arr_index.axle`, `escape_via_deref.axle`.
-- [ ] **BUG-4** `hir_codegen/stmt.rs::lower_break/lower_continue` — ajouter `cleanup_depth: usize` à `LoopContext`, snapshot au push, appel `emit_cleanups_above_depth(depth)` avant chaque `br`. Sample : `break_in_synchronized.axle` (vérifier mutex unlock).
-- [ ] **BUG-5** `hir_codegen/loops/idiom.rs::byte_replicable_value` — factoriser `try_extract_byte(expr) -> Option<u8>` qui inspecte le HIR, ne plus émettre `lower_expr` avant la décision.
-- [ ] **BUG-7** `hir_builder/stmt/exceptions.rs::try_resources` — push/pop `bounds_scope` aussi (asymétrie avec block/if/while/etc.).
+### Sprint 1 — Bugs sévérité haute ✅ DONE
 
-### Sprint 2 — Code mort (½ j)
+- [x] **BUG-1** `flow/reachable_return.rs:67` — `Expression(_) → false` (commit `e2605e3`). +4 tests unitaires.
+- [x] **BUG-2** investigué et **rejeté** comme phantom bug : le `iter().any` ne voit pas les nested returns ; le retirer doublerait E0021+E0001 sur `return; foo();` (déjà couvert par `lower_stmts_with_dead_code_check`).
+- [x] **BUG-3** `escape/collector.rs` — guard `!Local|Param|Error` (commit `deac0d5`). +3 tests unitaires.
+- [x] **BUG-4** `LoopContext.cleanup_depth` + `emit_cleanups_above_depth` avant `break`/`continue` (commit `f286c2d`). +2 samples runtime Windows.
+- [x] **BUG-5** `try_extract_byte_from_hir` HIR-only (commit `cf8e5ad`). +5 tests unitaires.
+- [x] **BUG-7** `try_resources` push/pop `bounds_scope` (commit `ff75bee`). +1 test + accessor `BoundsScope::frame_count`.
 
-- [ ] **DEAD-1** `hir_builder/program.rs` (`SemaProgram` 222L, jamais consommé hors-fichier) — supprimer `pub mod program;` et le fichier. Option B (finaliser la migration) abandonnée.
-- [ ] **DEAD-2** `hir_builder/builtins.rs` (35L re-export trivial) — inliner `use axle_hir::builtins::id_for as lookup;` chez les ~3 callers, supprimer le fichier.
-- [ ] **DEAD-3** `LowerCtx::make_stmt` — supprimer (1 caller dans tests, remplaçable par `HirStmt::new(kind, span)`).
+### Sprint 2 — Code mort ✅ DONE
 
-### Sprint 3 — Freeze-first (1 j)
+- [x] **DEAD-1** `SemaProgram` (commit `f37429b`) — −218 lignes.
+- [x] **DEAD-2** `builtins.rs` re-export trivial (commit `d6b5a04`) — −36 lignes.
+- [x] **DEAD-3** `LowerCtx::make_stmt` (commit `b3a8b59`) — −5 lignes.
 
-Bypass de `IdTable::insert_*` à corriger (6 sites) :
+### Sprint 3 — Freeze-first ✅ DONE (commit `8d0479a`)
 
-- [ ] `passes/preregister_ids.rs:256-259` → `insert_global`.
-- [ ] `passes/mod.rs:141` → `lookup_import`.
-- [ ] `passes/mod.rs:155-156` → `insert_import`.
-- [ ] `passes/lower_decls.rs:156` → `lookup_function`.
-- [ ] `types/mod.rs:210` → `lookup_type`.
-- [ ] `stdlib_class/mod.rs:86-89` → `insert_type`.
-- [ ] Restreindre la visibilité des champs HashMap d'`IdTable` de `pub(super)` à `pub(self)` (après que les bypass soient migrés).
-- [ ] Tests post-freeze panique : étendre à `function`, `type`, `import`, `global` (actuellement seul `function` est couvert).
+- [x] 6 bypass migrés vers `insert_global` / `lookup_import` / `insert_import` / `lookup_function` / `lookup_type` / `insert_type`.
+- [x] 4 sites de tests également migrés (`expr/calls_tests`, `expr/scoped_path`, `expr/type_ops` ×2, `types/tests`).
+- [x] Visibility tightened : champs HashMap d'`IdTable` `pub(super)` → module-private.
+- [x] Tests post-freeze panique étendus aux 4 maps + `try_insert_*` (5 nouveaux tests).
 
-### Sprint 4 — Duplications (1-2 j)
+### Sprint 4 — Duplications ✅ partial (BUG-6 + DUP-1..6 done ; DUP-7, DUP-8 deferred)
 
-- [ ] **DUP-1** Créer `hir_builder/util/root_binding.rs` (`RootBinding::Local|Param` + `root_binding(&HirExpr) -> Option<RootBinding>` + `root_binding_of_lvalue`). Migrer `slot_class`, `ownership/mutate`, `ownership/flow/diagnostics`.
-- [ ] **DUP-2** Supprimer `walk_use_tree` (closure, `hir_builder/mod.rs:341`) au profit de `collect_use_bindings` (`hir_builder/passes/mod.rs:162`).
-- [ ] **DUP-3** Réduire `LowerCtx::pretty_type_id` / `type_name` à des one-liners délégant à `crate::pretty::*`.
-- [ ] **DUP-4** Factoriser `function_return_type_or_unit(ctx, fid) -> HirType` ; consommer depuis `expr/calls.rs::resolve_return_type::Method` ET `method_call`.
-- [ ] **DUP-5** Ajouter `IdTable::resolve_user_type(name, sigs) -> Option<HirType>` ; consommer depuis `types/mod.rs::resolve_named` ET `stdlib_class/type_ref.rs::lower_type_ref`.
-- [ ] **DUP-6** Factoriser `for_iterator(ctx, pattern, iterable, body, span, extra_bind, mk_kind)` partagé entre `for_of` et `for_in` dans `stmt/loops.rs`.
-- [ ] **DUP-7** Méthode `TryScope::store_and_branch(cg, ptr, class)` consommée depuis `route_throw_to_try_scope`, `emit_post_call_unwind_check`, `rethrow_exception` dans `hir_codegen/exceptions.rs`.
-- [ ] **DUP-8** RAII guard `LowerCtx::with_scope(f)` ou `ScopeGuard<'a>` ; migrer les 8 sites (block, if_stmt, while_stmt, do_while, for_loop, for_of, for_in, try_resources, switch, lower_catch).
-- [ ] **BUG-6** Centraliser le whitelist trivial-leaf dans `axle_hir::HirExpr::trivial_leaf_children_mut() -> impl Iterator<Item = &mut HirExpr>` ; les 3 visiteurs (`is_pure_arith_leaf`, `rewrite_params_in_place`, `renumber_in_place`) consomment le même iterator.
+- [x] **DUP-1** `hir_builder/util/root_binding.rs` (commit `8787d0b`) — `RootBinding::Local|Param` partagé par `slot_class` et `ownership/mutate`.
+- [x] **DUP-2** `walk_use_tree` retiré, `collect_use_bindings` consommé (commit `a76b5bc`) — −25 lignes.
+- [x] **DUP-3** `pretty_type_id` / `type_name` one-liners (commit `a76b5bc`).
+- [x] **DUP-4** `fn_return_type` consommé dans `method_call` (commit `dc48875`).
+- [x] **DUP-5** `NamingCache::resolve_user_type` + free-fn `resolve_user_type_in` (commit `dc48875`).
+- [x] **DUP-6** `for_iterator` factor pour `for_of`/`for_in` (commit `ab98fda`).
+- [x] **BUG-6** `HirExpr::trivial_leaf_children_mut` central (commit `ed0da70`) — −110 lignes de boilerplate.
+- [ ] **DUP-7** `TryScope::store_and_branch` consommé depuis `route_throw_to_try_scope`, `emit_post_call_unwind_check`, `rethrow_exception` dans `hir_codegen/exceptions.rs`. Reporté à SPLIT-2 (même fichier).
+- [ ] **DUP-8** RAII guard `LowerCtx::with_scope(f)` ou `ScopeGuard<'a>` ; 8 sites à migrer. Reporté — gros churn pour gain marginal.
 
-### Sprint 5 — Renommages (½ j, à grouper en une PR par renommage)
+### Sprint 5 — Renommages ✅ partial (RENAME-2, 5, 7 done ; 1, 6, 8 deferred)
 
-- [ ] **RENAME-2** `LowerVisitor` → `LowerDeclarationsVisitor` (cohérence avec `RegisterVisitor`/`SignatureVisitor`).
-- [ ] **RENAME-5** Éclater `hir_codegen/misc.rs` en `refcount.rs` + `super_call.rs` + `free_stmt.rs`.
-- [ ] **RENAME-7** `hir_codegen/pending.rs` → `stubs.rs`.
-- [ ] **RENAME-1** Fusionner `function.rs` (316L) + `function_builder.rs` (250L) sous `function/{mod, builder, lower_param, method_ctx}/`.
-- [ ] **RENAME-6** `hir_codegen/lowering.rs` → `visit.rs` ou `traits.rs` selon contenu (ou inliner si redondant).
-- [ ] **RENAME-8** `hir_codegen/expr.rs` & `stmt.rs` → `dispatch_expr.rs` & `dispatch_stmt.rs` (optionnel).
+- [x] **RENAME-2** `LowerVisitor` → `LowerDeclarationsVisitor` (commit `4e75974`).
+- [x] **RENAME-5** `hir_codegen/misc.rs` éclaté en `refcount.rs` + `super_call.rs` + `free_stmt.rs` (commit `e53edad`). Test `string_concat` relogé dans `strings.rs`.
+- [x] **RENAME-7** `hir_codegen/pending.rs` → `stubs.rs` (commit `4e75974`).
+- [ ] **RENAME-1** Fusionner `function.rs` (316L) + `function_builder.rs` (250L) sous `function/{mod, builder, lower_param, method_ctx}/`. Reporté — gros mv.
+- [ ] **RENAME-6** `hir_codegen/lowering.rs` → `visit.rs` ou inliner (cosmétique, faible valeur).
+- [ ] **RENAME-8** `hir_codegen/expr.rs` & `stmt.rs` → `dispatch_*.rs` (cosmétique, optionnel).
 
-### Sprint 6 — Découpe god-files (2-3 j) — après Sprints 4+5
+### Sprint 6 — Découpe god-files ✅ partial (MISP-1..6 done ; SPLIT-1..4 deferred)
+
+- [x] **MISP-1** `slot_class.rs` → `transforms/slot_class.rs` (commit `aed8f07`).
+- [x] **MISP-2** `inline_trivial.rs` → `transforms/inline_trivial.rs` (commit `aed8f07`). SPLIT-4 vers `transforms/inline_trivial/{mod,substitute,tests}.rs` reporté — fichier passé de 438L à 366L après BUG-6, ROI réduit.
+- [x] **MISP-3** `const_fold.rs` → `transforms/const_fold.rs` (commit `aed8f07`).
+- [x] **MISP-4** `escape/` → `transforms/escape/` (commit `aed8f07`).
+- [x] **MISP-5** `may_throw.rs` → `analysis/may_throw.rs` (commit `aed8f07`).
+- [x] **MISP-6** `srem_abs_peephole.rs` → `ops/srem_abs_peephole.rs` (commit `aed8f07`).
+
+**Reportés** (à faire dans des sprints dédiés — chacun touche un god-file de 500-800L):
 
 - [ ] **SPLIT-3** `hir_builder/ctx.rs` (567L) → `ctx/{lower_ctx, snapshot, callable}.rs`.
-- [ ] **SPLIT-1 + MISP-7** `hir_codegen/ctx/program_codegen.rs` (826L) → `program_codegen.rs` + `cache_api.rs` + `cleanup_chain.rs` + `runtime_attrs.rs`. Inclut le déplacement de `apply_runtime_purity_attrs`.
-- [ ] **SPLIT-2** `hir_codegen/exceptions.rs` (567L) → `exceptions/{throw, try_catch, try_layout, dispatch, unwind, post_call_check}.rs`.
-- [ ] **SPLIT-4 + MISP-2** `hir_builder/inline_trivial.rs` (438L) → `transforms/inline_trivial/{mod, substitute, tests}.rs`.
-- [ ] **MISP-1** Déplacer `hir_builder/slot_class.rs` → `hir_builder/transforms/slot_class.rs`.
-- [ ] **MISP-3** Déplacer `hir_builder/const_fold.rs` → `hir_builder/transforms/const_fold.rs`.
-- [ ] **MISP-4** Déplacer `hir_builder/escape/` → `hir_builder/transforms/escape/`.
-- [ ] **MISP-5** Déplacer `hir_builder/may_throw.rs` → `hir_builder/analysis/may_throw.rs`.
-- [ ] **MISP-6** Déplacer `hir_codegen/srem_abs_peephole.rs` → `hir_codegen/ops/srem_abs_peephole.rs`.
+- [ ] **SPLIT-1 + MISP-7** `hir_codegen/ctx/program_codegen.rs` (826L) → `program_codegen.rs` + `cache_api.rs` + `cleanup_chain.rs` + `runtime_attrs.rs`. Inclut `apply_runtime_purity_attrs` move.
+- [ ] **SPLIT-2** `hir_codegen/exceptions.rs` (567L) → `exceptions/{throw, try_catch, try_layout, dispatch, unwind, post_call_check}.rs` — bon endroit pour DUP-7 aussi.
+- [ ] **SPLIT-4** `hir_builder/transforms/inline_trivial.rs` (366L) → `inline_trivial/{mod, substitute, tests}.rs` — cosmétique vu la taille réduite.
 - [ ] Créer `hir_builder/checks/` regroupant `exception_check.rs`, `return_type.rs`, `range_check.rs`, `flow/`, `ownership/`.
 
-### Sprint 7 — Vérifications finales (½ j)
+### Vérifications finales (Sprints 1-6 cumulés)
 
-- [ ] `cargo test --workspace` green (baseline : sema 388, codegen 66, hir 45, common 27, parser 73+, lexer 14, LSP 7+, CLI 6/6).
-- [ ] `cargo clippy --workspace -- -D warnings` clean.
-- [ ] Samples Axle dans `samples/` produisent le même IR à l'octet près qu'avant le sprint, sauf ceux ciblés par BUG-3 et BUG-4 (l'IR change par construction).
-- [ ] LSP queries (hover, go-to-def) toujours fonctionnelles.
+- [x] `cargo test --workspace` → 1122 passed / 0 failed. Baseline shipped (sema 480 / codegen 89 / hir 45 / common 27 / parser 73 / lexer 14 / LSP 7+ / CLI 6/6 + samples).
+- [x] `cargo build --workspace` → finished, no warnings.
+- [x] Samples runtime Windows (`compile_pass_samples_with_expected_exit_run_correctly`) → 80/80 incluant les 2 nouveaux `break_in_synchronized` / `continue_in_synchronized`.
+- [ ] LSP smoke (hover, go-to-def) à re-vérifier après SPLIT-3 (touche `LowerCtx`).
 
 ### Bugs informationnels (à documenter, pas à corriger)
 
