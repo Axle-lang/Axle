@@ -253,9 +253,6 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor {
             ty: ty.clone(),
             span,
         });
-        ctx.naming
-            .ids
-            .globals_by_name
-            .insert(v.name.clone(), (id, ty));
+        ctx.naming.ids.insert_global(v.name.clone(), id, ty);
     }
 }

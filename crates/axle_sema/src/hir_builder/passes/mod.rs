@@ -138,7 +138,7 @@ pub(super) fn register_import_binding(
             // twice in two different `use` lists). Anything else is
             // a real conflict.
             Some(super::tables::ConflictKind::Import) => {
-                if let Some(existing) = ids.imports_by_name.get(alias) {
+                if let Some(existing) = ids.lookup_import(alias) {
                     if existing != orig {
                         errors.push(SemanticError::duplicate_declaration(alias, span));
                     }
@@ -152,8 +152,7 @@ pub(super) fn register_import_binding(
             None => {}
         }
     }
-    ids.imports_by_name
-        .insert(alias.to_string(), orig.to_string());
+    ids.insert_import(alias.to_string(), orig.to_string());
 }
 
 /// Flatten a `UseTree` into `(alias_in_scope, original_name)` pairs.

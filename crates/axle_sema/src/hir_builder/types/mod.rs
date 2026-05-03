@@ -207,7 +207,7 @@ impl<'a> ResolveCtx<'a> {
         if let Some(inner) = builtin_generic_wrapper(name, generic_args) {
             return self.resolve_builtin_generic(name, inner);
         }
-        match self.ids.types_by_name.get(name).copied() {
+        match self.ids.lookup_type(name) {
             Some(id) if self.sigs.class_type_ids.contains(&id) => {
                 HirType::HeapOwned(Box::new(HirType::User(id)))
             }

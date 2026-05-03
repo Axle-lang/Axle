@@ -152,8 +152,7 @@ fn named_known_resolves_from_table() {
     let mut c = ctx();
     c.naming
         .ids
-        .types_by_name
-        .insert("Point".into(), TypeId::new(7));
+        .insert_type("Point".into(), TypeId::new(7));
     let r = resolve_type(
         &mut c,
         &AxleType::Named {

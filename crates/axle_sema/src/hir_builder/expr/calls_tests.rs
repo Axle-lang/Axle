@@ -17,8 +17,7 @@ fn function_call_with_two_args_resolves_known_function() {
     // Pre-register "f" so the callee resolves.
     ctx.naming
         .ids
-        .functions_by_name
-        .insert("f".into(), axle_hir::FunctionId::new(0));
+        .insert_function("f".into(), axle_hir::FunctionId::new(0));
     let callee = Expression::new(ExpressionKind::Identifier("f".into()), sp(), NodeId::new(0));
     let e = function_call(&mut ctx, &callee, &[int(1), int(2)], sp());
     let HirExprKind::Call(c) = e.kind else {

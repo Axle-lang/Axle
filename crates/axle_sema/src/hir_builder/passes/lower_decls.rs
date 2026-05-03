@@ -153,7 +153,7 @@ impl declaration_visitor::DeclarationVisitor for LowerVisitor {
         }
         for m in &b.methods {
             let key = naming::qualify(&b.type_name, &m.name);
-            let Some(&reserved) = ctx.naming.ids.functions_by_name.get(&key) else {
+            let Some(reserved) = ctx.naming.ids.lookup_function(&key) else {
                 ctx.err(SemanticError::pre_pass_missing(
                     &format!("impl-block method `{}`", key),
                     span,

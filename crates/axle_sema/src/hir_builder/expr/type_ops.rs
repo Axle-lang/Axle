@@ -218,8 +218,7 @@ mod tests {
         // target; primitive / unresolved targets produce `HirExpr::Error`.
         ctx.naming
             .ids
-            .types_by_name
-            .insert("Animal".into(), axle_hir::TypeId::new(0));
+            .insert_type("Animal".into(), axle_hir::TypeId::new(0));
         let ty = AxleType::Named {
             name: "Animal".into(),
             generic_args: vec![],
@@ -237,8 +236,7 @@ mod tests {
         let mut ctx = LowerCtx::new();
         ctx.naming
             .ids
-            .types_by_name
-            .insert("Animal".into(), axle_hir::TypeId::new(0));
+            .insert_type("Animal".into(), axle_hir::TypeId::new(0));
         let ty = AxleType::Named {
             name: "Animal".into(),
             generic_args: vec![],

@@ -47,16 +47,16 @@ pub struct MethodEntry {
 /// the pre-passes. Every post-freeze insertion trips an
 /// `assert!` (release **and** debug) so a regression that mutates
 /// name → id after lowering starts fails loudly. Fields are
-/// `pub(super)`-restricted to force callers through the typed
-/// setters / lookups.
+/// module-private to force callers through the typed setters
+/// / lookups (`insert_*` / `lookup_*`).
 #[derive(Default)]
 pub struct IdTable {
     /// Top-level type name → `TypeId`. Populated by the pre-pass in
     /// `build_hir` so declaration order no longer matters.
-    pub(super) types_by_name: HashMap<String, TypeId>,
+    types_by_name: HashMap<String, TypeId>,
     /// Top-level function name → `FunctionId`. Same pre-pass as
     /// `types_by_name`.
-    pub(super) functions_by_name: HashMap<String, FunctionId>,
+    functions_by_name: HashMap<String, FunctionId>,
     /// Top-level `use`-bound name (either leaf or `as`-aliased) →
     /// original symbol name. `use std::io::println as log;`
     /// registers `"log" → "println"`; subsequent `log(…)` calls in
@@ -64,19 +64,19 @@ pub struct IdTable {
     /// surfacing an undefined-variable diagnostic. Non-stdlib `use`
     /// targets stay opaque — they resolve to a placeholder
     /// `HirCallTarget::Import` at link time.
-    pub(super) imports_by_name: HashMap<String, String>,
+    imports_by_name: HashMap<String, String>,
     /// Top-level `let x : T = …;` declarations — seeded as the
     /// `HirGlobal` entries get pushed to `HirProgram::globals`.
     /// Identifier resolution in nested scopes reads this map to
     /// emit `HirExprKind::Global(id)`. Value: `(GlobalId,
     /// declared_ty)`.
-    pub(super) globals_by_name: HashMap<String, (GlobalId, HirType)>,
+    globals_by_name: HashMap<String, (GlobalId, HirType)>,
     /// Mirror of `types_by_name`'s value set, indexed by `TypeId.0`,
     /// so [`Self::contains_type_id`] runs in O(1) instead of scanning
     /// every entry. Maintained in lockstep by [`Self::insert_type`] /
     /// [`Self::try_insert_type`] — the freeze guard ensures no other
     /// path adds entries after the pre-passes.
-    pub(super) type_ids: HashSet<u32>,
+    type_ids: HashSet<u32>,
     /// Flipped by [`Self::freeze`] once the pre-passes have populated all
     /// four maps. The lower pass must not insert new name → id
     /// mappings; the [`Self::insert_function`] / [`Self::insert_type`]
@@ -323,5 +323,37 @@ mod tests {
         let mut t = IdTable::default();
         t.freeze();
         t.insert_type("Late".into(), TypeId::new(0));
+    }
+
+    #[test]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn insert_import_after_freeze_panics() {
+        let mut t = IdTable::default();
+        t.freeze();
+        t.insert_import("late".into(), "println".into());
+    }
+
+    #[test]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn insert_global_after_freeze_panics() {
+        let mut t = IdTable::default();
+        t.freeze();
+        t.insert_global("LATE".into(), GlobalId::new(0), HirType::I32);
+    }
+
+    #[test]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn try_insert_function_after_freeze_panics() {
+        let mut t = IdTable::default();
+        t.freeze();
+        let _ = t.try_insert_function("late".into(), FunctionId::new(0));
+    }
+
+    #[test]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn try_insert_type_after_freeze_panics() {
+        let mut t = IdTable::default();
+        t.freeze();
+        let _ = t.try_insert_type("Late".into(), TypeId::new(0));
     }
 }

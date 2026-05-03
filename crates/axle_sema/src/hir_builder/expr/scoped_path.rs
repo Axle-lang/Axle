@@ -75,10 +75,7 @@ mod tests {
     fn resolves_known_namespace() {
         let mut ctx = LowerCtx::new();
         let color_id = axle_hir::TypeId::new(7);
-        ctx.naming
-            .ids
-            .types_by_name
-            .insert("Color".into(), color_id);
+        ctx.naming.ids.insert_type("Color".into(), color_id);
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),
             sp(),

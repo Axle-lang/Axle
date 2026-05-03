@@ -85,8 +85,7 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, class_name: &str, span: Span) -> Op
     });
     ctx.naming
         .ids
-        .types_by_name
-        .insert(class_name.to_string(), type_id);
+        .insert_type(class_name.to_string(), type_id);
     // Stdlib classes are represented at runtime as i32 handles that
     // the native FFI registry dereferences into real Rust objects.
     // Intentionally **not** added to `class_type_ids` — that would
