@@ -215,18 +215,14 @@ Still open (priority order):
 
 ---
 
-## AUDIT_AXLE cleanup sweep — résiduel
+## AUDIT_AXLE cleanup sweep — closed
 
-22 commits landed sur `dev` (`git log e2605e3..f3e3b4c`) couvrent les 6 sprints du plan original : 5 bugs sev-high, 3 dead code, 6 bypass IdTable, 7 dups + BUG-6, 3 renames, 7 misplacements, 3 splits god-files. 1122 tests passing / 0 failed. Détail dans `.claude/audit/failures/AUDIT_AXLE.md` ; le master audit complet vit désormais en `git log`.
+25 commits landed sur `dev` (`git log e2605e3..HEAD`) couvrent l'intégralité des sprints structurels : 5 bugs sev-high, 3 dead code, 6 bypass IdTable, 8 dups + BUG-6, 5 renames, 7 misplacements, 4 splits god-files (ctx, program_codegen, exceptions + DUP-7, function), regroupement `checks/`. 1122 tests passing / 0 failed.
 
-**Reste à shipper** (cosmétique / churn élevé) :
+**Reste cosmétique optionnel** (faible ROI, à reprendre si pertinent) :
 
-- [ ] **DUP-8** `LowerCtx::with_scope(f)` RAII guard sur 8 sites (`block`, `if_stmt`, `while`, `do_while`, `for_loop`, `for_of`, `for_in`, `try_resources`, `switch`, `lower_catch`).
-- [ ] **RENAME-1** `function.rs` + `function_builder.rs` → `function/{mod, builder, lower_param, method_ctx}.rs` (fusion + split).
-- [ ] **RENAME-6** `hir_codegen/lowering.rs` → `visit.rs` ou inliner.
-- [ ] **RENAME-8** `hir_codegen/expr.rs` & `stmt.rs` → `dispatch_*.rs`.
-- [ ] **SPLIT-4** `transforms/inline_trivial.rs` (366L après BUG-6) → `inline_trivial/{mod, substitute, tests}.rs`.
-- [ ] Créer `hir_builder/checks/` regroupant `exception_check.rs`, `return_type.rs`, `range_check.rs`, `flow/`, `ownership/`.
+- [ ] **RENAME-8** `hir_codegen/expr.rs` & `stmt.rs` → `dispatch_*.rs` (touche 7 sites d'import).
+- [ ] **SPLIT-4** `transforms/inline_trivial.rs` (366L) → `inline_trivial/{mod, substitute, tests}.rs` — sous le seuil god-file.
 
 **Bugs informationnels** (à documenter, pas à corriger) :
 

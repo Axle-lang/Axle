@@ -36,13 +36,15 @@ ledger.
   BUG-CG-24/25/26/27/28 / cross-lib-suffix all closed with
   `EXPECTED_EXIT` regression samples under
   `tests/samples/compile_pass/`.
-- **AUDIT_AXLE Sprints 1-6 partial** — 18 commits on `dev`
-  closing 5 sev-high bugs (BUG-1, 3, 4, 5, 7), 3 dead-code
-  removals (DEAD-1, 2, 3), 6 IdTable freeze-first migrations,
-  6 duplications (DUP-1..6 + BUG-6), 3 renames (RENAME-2, 5, 7),
-  6 misplacement moves (MISP-1..6 → `transforms/` + `analysis/`
-  + `ops/`). Residual: SPLIT-1, 2, 3 + DUP-7, DUP-8 + RENAME-1,
-  6, 8 — see `remaining.md` for the per-item status.
+- **AUDIT_AXLE cleanup sweep** — 25 commits on `dev` closing 5
+  sev-high bugs (BUG-1, 3, 4, 5, 7), 3 dead-code removals
+  (DEAD-1, 2, 3), 6 IdTable freeze-first migrations, 8
+  duplications (DUP-1..8 + BUG-6), 5 renames (RENAME-1, 2, 5, 6,
+  7), 7 misplacement moves (MISP-1..7 → `transforms/` +
+  `analysis/` + `ops/` + `runtime_attrs.rs`), 4 splits god-files
+  (SPLIT-1 `program_codegen` 824L, SPLIT-2 `exceptions` 567L,
+  SPLIT-3 `ctx` 551L, function/), and `hir_builder/checks/`
+  regroupement. Residual: RENAME-8 + SPLIT-4, both cosmetic.
 
 ### What is NOT yet done
 
@@ -58,14 +60,9 @@ blocked on inkwell exposing the funclet primitives — see
 
 Top open items in priority order:
 
-1. **AUDIT_AXLE god-file splits (residual)** —
-   `.claude/audit/failures/AUDIT_AXLE.md`. Sprints 1-6 partial
-   (18 commits landed); residual is 3 splits at 500-800L each:
-   SPLIT-3 `ctx.rs` sema, SPLIT-1 `program_codegen.rs` codegen,
-   SPLIT-2 `exceptions.rs` codegen. Each warrants its own PR.
-2. **LSP Phase 5 salsa** — Priority 2, 1-2 weeks. Debounced
+1. **LSP Phase 5 salsa** — Priority 2, 1-2 weeks. Debounced
    full re-analysis is the current fallback.
-3. **stdlib `Range<T>`** — Priority 3, blocked on design
+2. **stdlib `Range<T>`** — Priority 3, blocked on design
    decision (inclusive flag? iterator trait?).
 4. **Async refactor** — Priority 4. TryCatch polling unblocks
    panic propagation; remaining spawn / async-block items are
