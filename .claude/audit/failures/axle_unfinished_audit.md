@@ -152,9 +152,14 @@ pour les commits.
 
 Aucune diag pour les array dynamiques out-of-range. Cible : étendre `check_index_access` pour produire un warning ou un check runtime quand le receveur est `Dynamic`.
 
-### 3.2 `MAX_LOOP_ITERS = 8` widen silencieux après cap
+### 3.2 ~~`MAX_LOOP_ITERS = 8` widen silencieux après cap~~ ✅ partial
 
-Sound mais aucune diag quand le fixpoint loop-body atteint la limite. Cible : émettre un warning user-facing ou au moins un log debug quand le widen kick in.
+Le widen reste sound. Un opt-in `AXLE_DEBUG_OWNERSHIP_FIXPOINT=1`
+log désormais sur stderr quand le cap fire, en debug **et** en
+release — `debug_assert!` continue de paniquer en debug par
+défaut. Pas de warning user-facing systématique parce que le cap
+est bénin sur les programmes réalistes ; le switch sert aux
+diagnostics ciblés.
 
 ### 3.3 `flow::check_function` (ownership tracker) gated par `--check-flow-ownership` (off par défaut)
 

@@ -64,7 +64,11 @@ fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut Sta
     // explodes lattice depth is visible during development. Release
     // stays silent because soundness isn't affected and the cap
     // hit is benign for realistic programs (lattice has 6 reachable
-    // states per binding).
+    // states per binding) — but the
+    // `AXLE_DEBUG_OWNERSHIP_FIXPOINT=1` env var opts in to a
+    // release-time stderr log so a user investigating ownership
+    // diagnostics on their own code can confirm whether the cap
+    // ever fires.
     if !converged && iterations == MAX_LOOP_ITERS {
         debug_assert!(
             converged,
@@ -73,6 +77,13 @@ fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut Sta
              investigate if this fires on user code",
             MAX_LOOP_ITERS, body.span
         );
+        if std::env::var_os("AXLE_DEBUG_OWNERSHIP_FIXPOINT").is_some() {
+            eprintln!(
+                "axle: ownership flow lattice widened after {} iterations \
+                 on a loop body at {:?}; some E05xx diagnostics may be missed",
+                MAX_LOOP_ITERS, body.span
+            );
+        }
     }
     dedupe_errors_from(t.errors, errors_before);
 }
