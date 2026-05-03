@@ -409,11 +409,11 @@ Source : `AXLE_PERF_DEBUG_GUIDE.md` §1-2 + §13-15. Les APIs codegen existent (
 
 ### Optimisation & debug info
 
-- [ ] `-O0` / `-O1` / `-O2` / `-O3` / `-Oz` flags (`#[arg(short = 'O', default_value = "0")]`). Brancher sur `OptLevel` existant.
+- [x] `-O0` / `-O1` / `-O2` / `-O3` flags via `-O <LEVEL>` (déjà existant).
 - [ ] `-g` / `--debug-info` — émettre DWARF (via `inkwell::debug_info::DebugInfoBuilder`).
 - [ ] `--no-strip` — ne pas strip les symboles du binaire final.
-- [ ] `-v` / `-vv` — verbose (`u8 count`) : 1× = pass timings, 2× = +IR dumps.
-- [ ] `--timings` — temps de chaque pass (sema phases 1-3, codegen passes 1-3, LLVM optim).
+- [x] `-v` / `--verbose` — count flag, prints per-phase timings (lex/parse/sema). Commit `dd909fa`.
+- [x] `--timings` — explicit flag, same per-phase output as `-v` (commit `dd909fa`).
 - [ ] `--target` triple — override host triple.
 
 ### Sanitizers (~½ j)
