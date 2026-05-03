@@ -245,23 +245,23 @@ Source : `axle_unfinished_audit.md` §3.
 
 ## Limitations silencieuses (zones grises)
 
-15 comportements documentés "TODO / MVP / limitation" sans diagnostic utilisateur. Source : `axle_unfinished_audit.md` §2. À soit documenter dans `docs/limitations.md`, soit transformer en diagnostics.
+5 / 15 zones grises shipped as typed diagnostics. Source : `axle_unfinished_audit.md` §2 + `.claude/docs/limitations.md`. Les items restants sont gatés sur des features plus larges (Generics, RTTI, Lambdas, async, stdlib `Range<T>`) ou cosmétiques codegen.
 
-- [ ] **L01** `is_covered` (E0005) basé sur le nom seul, pas l'inheritance — `exception_check.rs`.
-- [ ] **L02** `type_name` ne peel pas `Nullable` pour exception types — `exception_check.rs`.
-- [ ] **L03** `lambda::check` ignore les hits sur generic params — `expr/lambda.rs`.
-- [ ] **L04** `async_block` toujours typé `AsyncFuture<Unit>` — `expr/async_block.rs`.
-- [ ] **L05** `Pointer(T)` AST → toujours `HeapOwned<T>` HIR — `types/mod.rs`.
-- [ ] **L06** `try_resources` ne push pas `current_locals` — `stmt/exceptions.rs`.
-- [ ] **L07** `super_call` aucune vérif d'être dans méthode/ctor classe enfant — `stmt/misc.rs`.
-- [ ] **L08** `Downcast` rejeté codegen, mais sema émet `Reinterpret` — `casts.rs`.
-- [ ] **L09** `pending::range_binary` pas optimisé pour const — `pending.rs`.
-- [ ] **L10** `stdlib_handle_classes` méthodes spawn rejetées — `concurrency/spawn.rs`.
-- [ ] **L11** `Lambda` / `Import` HirCallTarget → Unsupported — `calls.rs`.
-- [ ] **L13** `match_expr::Binding` alloca pas cleanup post-arm — `match_expr.rs`.
-- [ ] **L15** `assignability::pointer_wrapper_compatible` accepte `T ↔ HeapOwned<T>` — `assignability.rs`.
-- [ ] **L16** `free` (stmt/misc) — aucune vérif type pointer-like — `stmt/misc.rs`.
-- [ ] **L17** `inc_dec` accepte n'importe quel type (pas de check numérique) — `expr/assignment.rs`.
+- [ ] **L01** `is_covered` (E0005) basé sur le nom seul — décision archi (no RTTI), voir BUG-9 dans `limitations.md`.
+- [x] **L02** `type_name` peel maintenant `Nullable` / `ArenaRef` (commit `ab4eaae`).
+- [ ] **L03** `lambda::check` ignore les hits sur generic params — gated on Generics.
+- [ ] **L04** `async_block` toujours typé `AsyncFuture<Unit>` — gated on async-block lowering.
+- [ ] **L05** `Pointer(T)` → `HeapOwned<T>` — Pointer semantics question, pas un bug.
+- [x] **L06** `try_resources` / catch push désormais `current_locals` (commit `4abc246`).
+- [x] **L07** `super_call` outside method → E0001 typed (commit `103f5da`).
+- [ ] **L08** `Downcast` rejeté codegen — gated on RTTI.
+- [ ] **L09** `stubs::range_binary` pas optimisé const — gated on stdlib `Range<T>`.
+- [ ] **L10** spawn sur stdlib handle classes rejetées — gated on async follow-ups.
+- [ ] **L11** `Lambda` / `Import` HirCallTarget Unsupported — gated on Lambda lowering.
+- [ ] **L13** `match_expr::Binding` alloca cleanup — codegen follow-up.
+- [ ] **L15** `pointer_wrapper_compatible` `T ↔ HeapOwned<T>` — assignability design.
+- [x] **L16** `free` non-pointer → E0001 typed (commit `103f5da`).
+- [x] **L17** `inc_dec` non-numeric → E0001 typed (commit `103f5da`).
 
 ---
 

@@ -72,21 +72,27 @@ silencieuses").
 
 | ID | Symptom | File |
 |---|---|---|
-| L01 | `is_covered` (E0005) compares class names; no inheritance walk | `checks/exception_check.rs` |
-| L02 | `type_name` does not peel `Nullable` for exception types | `checks/exception_check.rs` |
-| L03 | `lambda::check` ignores hits on generic params | `expr/lambda.rs` |
-| L04 | `async_block` always typed `AsyncFuture<Unit>` | `expr/async_block.rs` |
-| L05 | AST `Pointer(T)` always lowers to `HeapOwned<T>` | `types/mod.rs` |
-| L06 | `try_resources` does not push `current_locals` | `stmt/exceptions.rs` |
-| L07 | `super_call` does not check it lives inside a child-class method/ctor | `stmt/misc.rs` |
-| L08 | `Downcast` rejected by codegen but sema emits `Reinterpret` | `casts.rs` |
-| L09 | `pending::range_binary` not specialised for const operands | `stubs.rs` |
-| L10 | Spawn methods on stdlib handle classes are rejected | `concurrency/spawn.rs` |
-| L11 | `Lambda` / `Import` HirCallTarget → `Unsupported` in codegen | `calls.rs` |
-| L13 | `match_expr::Binding` alloca not cleaned up post-arm | `match_expr.rs` |
-| L15 | `pointer_wrapper_compatible` accepts `T ↔ HeapOwned<T>` | `assignability.rs` |
-| L16 | `free` (stmt/misc) does not type-check for pointer-likeness | `stmt/misc.rs` |
-| L17 | `inc_dec` accepts non-numeric operands | `expr/assignment.rs` |
+| L01 | `is_covered` (E0005) compares class names; no inheritance walk — see BUG-9 above (no RTTI in catch dispatch) | `checks/exception_check.rs` |
+| ~~L02~~ | ✅ Closed — `type_name` now peels Nullable / ArenaRef as well as HeapOwned / HeapShared / Borrow (commit `ab4eaae`). | — |
+| L03 | `lambda::check` ignores hits on generic params — tied to the Generics monomorphisation roadmap item | `expr/lambda.rs` |
+| L04 | `async_block` always typed `AsyncFuture<Unit>` — tied to the async-block lowering roadmap item | `expr/async_block.rs` |
+| L05 | AST `Pointer(T)` always lowers to `HeapOwned<T>` — Pointer semantics question, not a bug | `types/mod.rs` |
+| ~~L06~~ | ✅ Closed — `try_resources` and `lower_catch` now push their bindings onto `current_locals` (commit `4abc246`). | — |
+| ~~L07~~ | ✅ Closed — `super(...)` outside a derived-class method/ctor now surfaces `super_call_outside_method` E0001 (commit `103f5da`). | — |
+| L08 | `Downcast` rejected by codegen but sema emits `Reinterpret` — tied to RTTI roadmap item | `casts.rs` |
+| L09 | `stubs::range_binary` not specialised for const operands — tied to stdlib `Range<T>` design | `stubs.rs` |
+| L10 | Spawn methods on stdlib handle classes are rejected — tied to async/concurrency follow-ups | `concurrency/spawn.rs` |
+| L11 | `Lambda` / `Import` HirCallTarget → `Unsupported` in codegen — tied to Lambda lowering roadmap item | `calls.rs` |
+| L13 | `match_expr::Binding` alloca not cleaned up post-arm — codegen issue, follow-up | `match_expr.rs` |
+| L15 | `pointer_wrapper_compatible` accepts `T ↔ HeapOwned<T>` — assignability design question | `assignability.rs` |
+| ~~L16~~ | ✅ Closed — `free(expr)` rejects non-pointer-like operands with `free_not_pointer` E0001 (commit `103f5da`). | — |
+| ~~L17~~ | ✅ Closed — `++` / `--` rejects non-numeric operands with `inc_dec_non_numeric` E0001 (commit `103f5da`). | — |
 
 (Numbering skips `L12` / `L14`; carried forward verbatim from the
 upstream audit.)
+
+5 of the 15 zones grises shipped as typed diagnostics or behaviour
+fixes. The 10 remaining items are gated on bigger features
+(Generics, RTTI, Lambdas, async, stdlib `Range<T>`) or are codegen
+follow-ups; they stay catalogued so the silent corner stays
+explicit until those features land.
