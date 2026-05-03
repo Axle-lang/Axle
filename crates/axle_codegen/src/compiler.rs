@@ -304,6 +304,13 @@ impl Compiler {
     }
 
     /// Compile user HIR and link against the supplied stdlib bitcode.
+    ///
+    /// Audit AUDIT_MAINTENANCE_AXLE_v2 §2.6 / §13.2.6 — the previous
+    /// shape compiled `user_hir` and linked it without ever invoking
+    /// the IR-pass pipeline, so `with_opt_level(O3) + link_with_stdlib`
+    /// silently emitted unoptimised bitcode. Run the passes on the
+    /// linked module so the user sees consistent optimisation across
+    /// every entry point.
     pub fn link_with_stdlib(
         &self,
         user_hir: &axle_hir::HirProgram,
@@ -325,10 +332,23 @@ impl Compiler {
             .link_in_module(stdlib_module)
             .map_err(|e| codegen_err_vec(crate::error::msg::llvm_link_failed(e)))?;
 
+        // Run the IR pass pipeline AFTER linking so cross-module
+        // inlining / inter-procedural opts can fire on the unified
+        // module. No-op at -O0 (`run_ir_passes` short-circuits when
+        // `opt_level.enables_passes()` is false).
+        self.run_ir_passes(&user_module)?;
+
         Ok(user_module.write_bitcode_to_memory().as_slice().to_vec())
     }
 
     /// Merge N precompiled bitcode blobs into one.
+    ///
+    /// Same opt-pipeline policy as [`Self::link_with_stdlib`]: each
+    /// input was already passed through `run_ir_passes` at the time
+    /// it was emitted, but inter-module simplifications can still
+    /// fire after linking. Running the pipeline once over the
+    /// accumulator makes the merge output consistent with the
+    /// single-module path.
     pub fn merge_bitcodes(&self, bitcodes: &[&[u8]]) -> Result<Vec<u8>, Vec<CodegenError>> {
         let context = Context::create();
         let accumulator = context.create_module(&self.module_name);
@@ -344,6 +364,9 @@ impl Compiler {
                 .link_in_module(module)
                 .map_err(|e| codegen_err_vec(crate::error::msg::llvm_link_of_failed(&name, e)))?;
         }
+
+        self.run_ir_passes(&accumulator)?;
+
         Ok(accumulator.write_bitcode_to_memory().as_slice().to_vec())
     }
 }
