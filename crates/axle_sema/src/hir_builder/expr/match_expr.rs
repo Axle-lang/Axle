@@ -233,6 +233,20 @@ pub fn check(ctx: &mut LowerCtx, value: &AstExpression, arms: &[MatchArm], span:
         let pretty = ctx.pretty_type(&scrutinee_ty);
         ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
     }
+    // Once an irrefutable unguarded arm has fired, every subsequent
+    // arm is dead code: the codegen builds the if/else chain in
+    // source order and the wildcard / bare binding consumes every
+    // remaining value. Surface a typed diagnostic so a typo like
+    // `match x { _ => 1, 2 => 3 }` doesn't compile silently.
+    let mut hit_irrefutable = false;
+    for arm in &hir_arms {
+        if hit_irrefutable {
+            ctx.err(SemanticError::unreachable_match_arm(arm.span));
+        }
+        if arm.guard.is_none() && arm.pattern.matches_any() {
+            hit_irrefutable = true;
+        }
+    }
     ctx.make_expr(
         span,
         ty,

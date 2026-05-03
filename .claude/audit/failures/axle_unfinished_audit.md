@@ -55,11 +55,11 @@ Lambda lowering = closure conversion : générer fn anonyme + struct de capture 
 
 `x is Animal` et `x as Dog` (downcast) → `Unsupported`. Cible : tag `__type_id: i32` en premier champ de chaque struct LLVM, comparaison runtime, throw `ClassCastException` si miss.
 
-### 1.5 Match — patterns primitifs + range + or + guards + struct + nested bindings + exhaustivité partielle
+### 1.5 Match — patterns primitifs + range + or + guards + struct + nested bindings + exhaustivité partielle + unreachable detection
 
 **Fichier** : `hir_codegen/match_expr.rs`
 
-Supportés : `Wildcard`, `Binding`, `IntLiteral`, `BoolLiteral`, `CharLiteral`, `IntRange { lo, hi, inclusive }` (lo/hi sont des `HirExpr` arbitraires — littéraux ou identifiers résolus comme locals/params au sema), `Or` (sans binding interne — sema rejette), guards `pat if expr =>`, struct pattern `Class { field: pat, … }` (sous-patterns récursifs, bindings imbriqués `Class { f: name }` autorisés, champs manquants traités comme wildcards). Sema rejette les matches non-exhaustifs avec `match_not_exhaustive` E0001 — irréfutable (`_` / unguarded `Binding`) requis pour tous les types sauf `bool`, où la couverture des deux littéraux suffit. Tout le reste émet `HirPattern::Unsupported`.
+Supportés : `Wildcard`, `Binding`, `IntLiteral`, `BoolLiteral`, `CharLiteral`, `IntRange { lo, hi, inclusive }` (lo/hi sont des `HirExpr` arbitraires — littéraux ou identifiers résolus comme locals/params au sema), `Or` (sans binding interne — sema rejette), guards `pat if expr =>`, struct pattern `Class { field: pat, … }` (sous-patterns récursifs, bindings imbriqués `Class { f: name }` autorisés, champs manquants traités comme wildcards). Sema rejette les matches non-exhaustifs avec `match_not_exhaustive` E0001 — irréfutable (`_` / unguarded `Binding`) requis pour tous les types sauf `bool`, où la couverture des deux littéraux suffit. Sema rejette aussi les arms morts après un irréfutable avec `unreachable_match_arm` E0001. Tout le reste émet `HirPattern::Unsupported`.
 
 À ajouter (ordre) :
 1. Enum variant pattern (dépend de §1.2).

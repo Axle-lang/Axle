@@ -116,6 +116,14 @@ impl SemanticError {
     );
 
     def_error!(
+        unreachable_match_arm() = E0001,
+        "match arm is unreachable — a previous unguarded irrefutable \
+         arm (`_` or bare binding) already covers every value",
+        hint = "Reorder so the catch-all arm is last, or drop this \
+                arm if the prior wildcard was intentional."
+    );
+
+    def_error!(
         for_of_non_range_iterable(found: &str) = E0001,
         "`for … of <expr>` requires a `Range<T>` iterable, got `{found}`",
         hint = "Iterator-protocol lowering over arbitrary iterables \
