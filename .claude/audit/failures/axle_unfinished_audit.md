@@ -118,7 +118,7 @@ Primitives TCP / HTTP existent en handle `i32` opaque. À wrapper dans des class
 
 ## 2. Limitations silencieuses (zones grises)
 
-15 comportements documentés "TODO / MVP / limitation" mais sans diagnostic utilisateur. À soit documenter dans `docs/limitations.md`, soit transformer en diagnostics.
+15 comportements documentés "TODO / MVP / limitation" mais sans diagnostic utilisateur — 7 fermés (L02, L06, L07, L09, L13, L16, L17), 8 restants gated sur des features plus larges (Generics, Lambdas, RTTI, async, design Pointer/assignability). À soit documenter dans `docs/limitations.md`, soit transformer en diagnostics.
 
 | # | Symptôme | Fichier |
 |---|---|---|
