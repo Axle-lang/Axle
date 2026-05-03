@@ -50,15 +50,19 @@ impl TargetSpec {
             Platform::Linux
         };
 
-        // Unrecognised host architectures fall back to x86_64
-        // silently — callers that need strict handling can inspect
-        // the returned `Arch::X86_64` and compare against the real
-        // triple they wanted.
+        // Unrecognised host architectures fall back to x86_64.
+        // Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.2.9 — emit a warning
+        // so the user notices rather than seeing silently incorrect
+        // codegen on exotic hosts (wasm32, riscv64, …).
         let arch = if cfg!(target_arch = "x86_64") {
             Arch::X86_64
         } else if cfg!(target_arch = "aarch64") {
             Arch::Aarch64
         } else {
+            eprintln!(
+                "warning: unrecognised host architecture; falling back to x86_64. \
+                 Pass an explicit --target if cross-compiling."
+            );
             Arch::X86_64
         };
 
