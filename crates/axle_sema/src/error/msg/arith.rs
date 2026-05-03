@@ -36,6 +36,11 @@ impl SemanticError {
         "Unary `{op}` cannot be applied to operand of type {found}"
     );
 
+    def_error!(
+        inc_dec_non_numeric(found: &str) = E0001,
+        "Increment / decrement (`++` / `--`) requires a numeric operand, got {found}"
+    );
+
     /// Right-hand side of `/` or `%` is a literal `0` / `0.0` —
     /// catch the SIGFPE before it reaches LLVM.
     pub fn division_by_zero(span: Span) -> Self {

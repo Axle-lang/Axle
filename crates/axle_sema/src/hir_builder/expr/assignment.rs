@@ -112,6 +112,16 @@ pub fn compound(
 pub fn inc_dec(ctx: &mut LowerCtx, target: &AstExpression, op: IncDecOp, span: Span) -> HirExpr {
     let lv = lvalue::convert(ctx, target);
     let ty = lvalue_type(ctx, &lv);
+    // Reject non-numeric operands. `Error` is the post-error
+    // placeholder — a diagnostic was already emitted upstream, so
+    // skip the redundant message. Anything else that isn't an
+    // integer or float surfaces a typed E0001.
+    if !matches!(ty, HirType::Error) && !ty.is_numeric() {
+        let found = ctx.pretty_type(&ty);
+        ctx.err(crate::error::SemanticError::inc_dec_non_numeric(
+            &found, span,
+        ));
+    }
     ctx.make_expr(
         span,
         ty,

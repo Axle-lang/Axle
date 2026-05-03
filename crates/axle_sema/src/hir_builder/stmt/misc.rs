@@ -46,10 +46,33 @@ pub fn defer(ctx: &mut LowerCtx, inner: &AstStatement, span: Span) -> HirStmt {
 
 pub fn free(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
     let v = expr::convert_expression(ctx, value);
+    // `free(expr)` must take a pointer-like operand. Codegen rejects
+    // non-pointer operands as `internal_err` — surfacing the mismatch
+    // here gives the user a typed E0001 with their span instead of a
+    // codegen-internal trace. `Error` is the post-error placeholder
+    // upstream; skip the redundant message.
+    if !matches!(v.ty, HirType::Error) && !v.ty.is_pointer_like() {
+        let found = ctx.pretty_type(&v.ty);
+        ctx.err(SemanticError::free_not_pointer(&found, span));
+    }
     HirStmt::new(HirStmtKind::Free(v), span)
 }
 
 pub fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> HirStmt {
+    // `super(...)` must live inside a method or constructor of a
+    // derived class (the body lowerer pins `current_class` for each
+    // such body, and `with_self` injects `current_self_param`). A
+    // free function / non-class context has neither pinned —
+    // surface a typed diagnostic before codegen reaches its own
+    // `unsupported(...)` path.
+    if ctx.current_class.is_none() || ctx.current_self_param.is_none() {
+        let found = if ctx.current_class.is_none() {
+            "free function (no enclosing class)"
+        } else {
+            "method without `self` binding"
+        };
+        ctx.err(SemanticError::super_call_outside_method(found, span));
+    }
     let hir_args = args
         .iter()
         .map(|a| expr::convert_expression(ctx, a))

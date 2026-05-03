@@ -1,19 +1,31 @@
 // EXPECT_ERROR: E0506
 // REQUIRES_FLOW_OWNERSHIP
-// Audit P5 Tâche H: regression for the loop-fixpoint extension
-// of the flow-sensitive ownership tracker. Without fixpoint
-// iteration, the body is walked once with the entry state — the
-// `free(x)` on iteration 1 leaves `x` Dropped, but the read on
-// iteration 2 is invisible because the analyser never re-walks
-// the body. With the fixpoint pass added in flow.rs, the
+// Regression for the loop-fixpoint extension of the
+// flow-sensitive ownership tracker. Without fixpoint iteration,
+// the body is walked once with the entry state — the `free(x)` on
+// iteration 1 leaves `x` Dropped, but the read on iteration 2 is
+// invisible because the analyser never re-walks the body. With
+// the fixpoint pass added in `walk_loop_body_fixpoint`, the
 // post-body state widens via `meet` and the second read raises
 // E0506 as expected.
+//
+// `free` requires a pointer-like operand (see L16); the test uses
+// a class instance so the type check passes and the ownership
+// tracker can fire.
+
+class Box {
+    value: i32,
+    constructor(v: i32) {
+        this.value = v
+    }
+}
+
 fn main() : void {
-    let x : i32 = 42;
+    let x : Box = new Box(42);
     let i : i32 = 0;
     while (i < 3) {
         free(x);
-        let y : i32 = x;
+        let y : Box = x;
         i = i + 1;
     }
 }

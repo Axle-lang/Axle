@@ -2,11 +2,24 @@
 // REQUIRES_FLOW_OWNERSHIP
 // E0506: Use of a binding after `free(...)` has dropped it.
 //
-// Vague 4 of the rearchitecture (AXLE_REARCHITECTURE.md §3.7 / F-18)
-// added a flow-sensitive ownership tracker; the linear pass currently
-// shipped catches `free(x); ...; use(x);` shapes and fires E0506.
+// Vague 4 of the rearchitecture added a flow-sensitive ownership
+// tracker; the linear pass currently shipped catches
+// `free(x); ...; use(x);` shapes and fires E0506.
+//
+// `free` requires a pointer-like operand (E0001 otherwise — see
+// `.claude/docs/limitations.md` L16), so the test uses a class
+// instance to exercise the ownership tracker rather than the
+// type check.
+
+class Box {
+    value: i32,
+    constructor(v: i32) {
+        this.value = v
+    }
+}
+
 fn main() : void {
-    let x : i32 = 42;
+    let x : Box = new Box(42);
     free(x);
-    let y : i32 = x;
+    let y : Box = x;
 }

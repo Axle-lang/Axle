@@ -69,6 +69,21 @@ impl SemanticError {
     );
 
     def_error!(
+        free_not_pointer(found: &str) = E0001,
+        "`free(...)` expects a pointer-like operand, got {found}",
+        hint = "free() releases a heap allocation — pass the value of \
+                a `new T()` / `malloc(…)` expression, not a primitive."
+    );
+
+    def_error!(
+        super_call_outside_method(found: &str) = E0001,
+        "`super(...)` is only valid inside a derived-class method or \
+         constructor; current scope: {found}",
+        hint = "Move the super-call into a class method body, or remove it \
+                from a free function / non-class context."
+    );
+
+    def_error!(
         for_of_non_range_iterable(found: &str) = E0001,
         "`for … of <expr>` requires a `Range<T>` iterable, got `{found}`",
         hint = "Iterator-protocol lowering over arbitrary iterables \
