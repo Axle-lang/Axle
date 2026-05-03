@@ -303,6 +303,55 @@ impl Compiler {
         })
     }
 
+    /// Compile HIR to a native assembly file (`.s`). Same target /
+    /// CPU policy as `compile_hir_to_binary` (host CPU at -O ≥ 1,
+    /// generic at -O0); the file_type is `Assembly` instead of
+    /// `Object`.
+    pub fn compile_hir_to_asm(
+        &self,
+        hir: &axle_hir::HirProgram,
+        output: &Path,
+    ) -> Result<(), Vec<CodegenError>> {
+        self.compile_hir_to_target_file(hir, output, inkwell::targets::FileType::Assembly)
+    }
+
+    /// Compile HIR to a native object file (`.o` / `.obj`) without
+    /// running the linker. Useful for `--emit=object` and as a
+    /// building block for incremental linking workflows.
+    pub fn compile_hir_to_object(
+        &self,
+        hir: &axle_hir::HirProgram,
+        output: &Path,
+    ) -> Result<(), Vec<CodegenError>> {
+        self.compile_hir_to_target_file(hir, output, inkwell::targets::FileType::Object)
+    }
+
+    fn compile_hir_to_target_file(
+        &self,
+        hir: &axle_hir::HirProgram,
+        output: &Path,
+        file_type: inkwell::targets::FileType,
+    ) -> Result<(), Vec<CodegenError>> {
+        let target = self.effective_target();
+        let context = Context::create();
+        let module = self.compile_module(hir, &context)?;
+        module.set_triple(&inkwell::targets::TargetTriple::create(target.triple()));
+        self.run_ir_passes(&module)?;
+        let cpu = if self.opt_level.enables_passes() {
+            crate::binary::TargetCpu::Native
+        } else {
+            crate::binary::TargetCpu::Generic
+        };
+        if let Some(parent) = output.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    codegen_err_vec(crate::error::msg::failed_to_create_dir(parent.display(), e))
+                })?;
+            }
+        }
+        crate::binary::write_module_to_file(&module, output, file_type, cpu).map_err(|e| vec![e])
+    }
+
     /// Compile user HIR and link against the supplied stdlib bitcode.
     ///
     /// Runs the IR-pass pipeline on the linked module so the user sees

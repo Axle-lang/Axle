@@ -132,6 +132,20 @@ fn compile_module_to_object(
     obj_file: &Path,
     cpu: TargetCpu,
 ) -> Result<(), CodegenError> {
+    write_module_to_file(module, obj_file, FileType::Object, cpu)
+}
+
+/// Lower `module` to either an object file (`.o` / `.obj`) or a
+/// native assembly file (`.s`), using the module's embedded triple
+/// and the requested CPU shape. Shared by `compile_module_to_object`
+/// (object files behind the linker) and the `--emit=asm` /
+/// `--emit=object` CLI paths.
+pub(crate) fn write_module_to_file(
+    module: &Module,
+    output: &Path,
+    file_type: FileType,
+    cpu: TargetCpu,
+) -> Result<(), CodegenError> {
     Target::initialize_all(&InitializationConfig::default());
 
     let target_triple = module.get_triple();
@@ -162,7 +176,7 @@ fn compile_module_to_object(
         .ok_or_else(|| emit_err("Failed to create target machine"))?;
 
     target_machine
-        .write_to_file(module, FileType::Object, obj_file)
+        .write_to_file(module, file_type, output)
         .map_err(|e| emit_err(crate::error::msg::emit_object_failed(e)))?;
 
     Ok(())

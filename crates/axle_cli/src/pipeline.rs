@@ -267,7 +267,13 @@ pub enum EmitKind {
     Binary,
     Llvm,
     Bitcode,
+    /// Native assembly text (`.s`).
+    Asm,
+    /// Native object file (`.o` / `.obj`), pre-link.
+    Object,
     Hir,
+    /// AST debug dump (provisional `{:#?}` — same shape as `Hir`).
+    Ast,
 }
 
 /// Run the pipeline up to codegen and write the chosen artefact to
@@ -336,7 +342,68 @@ pub fn compile_emit_with_opts(
                 eprintln!("error: failed to write {}: {}", output, e);
             })
         }
+        EmitKind::Asm => {
+            let output_path = std::path::PathBuf::from(output);
+            match axle_codegen::Compiler::new(path)
+                .with_opt_level(opts.opt_level)
+                .compile_hir_to_asm(&hir, &output_path)
+            {
+                Ok(()) => Ok(()),
+                Err(codegen_errors) => {
+                    errors::print_codegen_errors(path, source, &codegen_errors);
+                    Err(())
+                }
+            }
+        }
+        EmitKind::Object => {
+            let output_path = std::path::PathBuf::from(output);
+            match axle_codegen::Compiler::new(path)
+                .with_opt_level(opts.opt_level)
+                .compile_hir_to_object(&hir, &output_path)
+            {
+                Ok(()) => Ok(()),
+                Err(codegen_errors) => {
+                    errors::print_codegen_errors(path, source, &codegen_errors);
+                    Err(())
+                }
+            }
+        }
+        EmitKind::Ast => {
+            // `--emit=ast` runs only through lex+parse. Re-parse here
+            // so the ast pretty-print matches the analysis pipeline's
+            // input even when the analysis above filtered nothing.
+            let dump = match emit_ast(source, path) {
+                Ok(dump) => dump,
+                Err(()) => return Err(()),
+            };
+            std::fs::write(output, dump).map_err(|e| {
+                eprintln!("error: failed to write {}: {}", output, e);
+            })
+        }
     }
+}
+
+/// Run the lex + parse phases and return a pretty-printed AST as a
+/// debug dump. Errors are surfaced through the standard pipeline
+/// diagnostic path.
+fn emit_ast(source: &str, path: &str) -> Result<String, ()> {
+    let mut source_map = SourceMap::new();
+    let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
+    let tokens = match tokenize_with_source(source, source_id) {
+        Ok(tokens) => tokens,
+        Err(lex_errors) => {
+            errors::print_lex_errors(path, source, &lex_errors);
+            return Err(());
+        }
+    };
+    let program = match axle_parser::parse(tokens) {
+        Ok(program) => program,
+        Err(parse_errors) => {
+            errors::print_parse_errors(path, source, &parse_errors);
+            return Err(());
+        }
+    };
+    Ok(format!("{:#?}\n", program))
 }
 
 #[cfg(test)]

@@ -24,8 +24,14 @@ enum CliEmitKind {
     Llvm,
     /// LLVM bitcode (`.bc`).
     Bitcode,
+    /// Native assembly text (`.s`).
+    Asm,
+    /// Native object file (`.o` / `.obj`), pre-link.
+    Object,
     /// HIR debug dump (provisional `{:#?}` until a real pretty-printer lands).
     Hir,
+    /// AST debug dump (provisional `{:#?}` — same shape as `hir`).
+    Ast,
 }
 
 impl From<CliEmitKind> for EmitKind {
@@ -34,7 +40,10 @@ impl From<CliEmitKind> for EmitKind {
             CliEmitKind::Binary => EmitKind::Binary,
             CliEmitKind::Llvm => EmitKind::Llvm,
             CliEmitKind::Bitcode => EmitKind::Bitcode,
+            CliEmitKind::Asm => EmitKind::Asm,
+            CliEmitKind::Object => EmitKind::Object,
             CliEmitKind::Hir => EmitKind::Hir,
+            CliEmitKind::Ast => EmitKind::Ast,
         }
     }
 }
@@ -107,7 +116,16 @@ fn default_output_for(input: &Path, emit: EmitKind) -> String {
         }
         EmitKind::Llvm => format!("{}.ll", stem),
         EmitKind::Bitcode => format!("{}.bc", stem),
+        EmitKind::Asm => format!("{}.s", stem),
+        EmitKind::Object => {
+            if cfg!(windows) {
+                format!("{}.obj", stem)
+            } else {
+                format!("{}.o", stem)
+            }
+        }
         EmitKind::Hir => format!("{}.hir", stem),
+        EmitKind::Ast => format!("{}.ast", stem),
     }
 }
 
