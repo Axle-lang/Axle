@@ -80,30 +80,10 @@ fn trivial_return_expr(f: &HirFunction) -> Option<&HirExpr> {
     let HirStmtKind::Return(Some(expr)) = &f.body.stmts[0].kind else {
         return None;
     };
-    if !is_trivial_leaf(expr) {
+    if !expr.is_pure_arith_leaf() {
         return None;
     }
     Some(expr)
-}
-
-/// `true` when `e` is a pure leaf the inliner may duplicate without
-/// changing program behaviour. Side-effecting shapes (calls,
-/// allocations, branches) are excluded.
-fn is_trivial_leaf(e: &HirExpr) -> bool {
-    match &e.kind {
-        HirExprKind::IntLiteral(_)
-        | HirExprKind::FloatLiteral(_)
-        | HirExprKind::BoolLiteral(_)
-        | HirExprKind::CharLiteral(_)
-        | HirExprKind::Local(_)
-        | HirExprKind::Param(_)
-        | HirExprKind::This => true,
-        HirExprKind::Unary(u) => is_trivial_leaf(&u.operand),
-        HirExprKind::ArithBinary(ab) => is_trivial_leaf(&ab.lhs) && is_trivial_leaf(&ab.rhs),
-        HirExprKind::CmpBinary(cb) => is_trivial_leaf(&cb.lhs) && is_trivial_leaf(&cb.rhs),
-        HirExprKind::BitBinary(bb) => is_trivial_leaf(&bb.lhs) && is_trivial_leaf(&bb.rhs),
-        _ => false,
-    }
 }
 
 struct TrivialInliner<'a> {
@@ -166,12 +146,10 @@ fn try_inline_call(
 }
 
 /// `true` for arguments cheap to duplicate: no allocation, no
-/// call, no branch. Subset of `is_trivial_leaf` because we treat
-/// the *callee body* shape (which the inliner controls) and the
-/// *argument expressions* (user-supplied) under the same purity
-/// rules.
+/// call, no branch. The callee body and the call args share the
+/// same purity gate — both consult [`HirExpr::is_pure_arith_leaf`].
 fn is_pure_arg(e: &HirExpr) -> bool {
-    is_trivial_leaf(e)
+    e.is_pure_arith_leaf()
 }
 
 /// Clone `body` while replacing every `Param(idx)` with a clone of

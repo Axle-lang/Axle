@@ -56,6 +56,42 @@ impl HirExpr {
             kind: HirExprKind::Error,
         }
     }
+
+    /// `true` iff `self` is a side-effect-free arithmetic / read tree
+    /// over locals, params, literals, and `this`. The accepted shape
+    /// is recursive over `Unary` / `ArithBinary` / `CmpBinary` /
+    /// `BitBinary` operands; everything else (`Call`, allocations,
+    /// `Index` / `Field`, branches, …) returns `false`.
+    ///
+    /// Both `axle_sema::hir_builder::inline_trivial` (purity gate
+    /// for substituting a callee body) and
+    /// `axle_codegen::hir_codegen::inline_hint` (gate for tagging
+    /// `alwaysinline`) consume this single predicate so adding a new
+    /// `HirExprKind` variant forces the decision at one site —
+    /// the previous duplicate copies were marked "must mirror" but
+    /// nothing enforced it.
+    pub fn is_pure_arith_leaf(&self) -> bool {
+        match &self.kind {
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::This => true,
+            HirExprKind::Unary(u) => u.operand.is_pure_arith_leaf(),
+            HirExprKind::ArithBinary(ab) => {
+                ab.lhs.is_pure_arith_leaf() && ab.rhs.is_pure_arith_leaf()
+            }
+            HirExprKind::CmpBinary(cb) => {
+                cb.lhs.is_pure_arith_leaf() && cb.rhs.is_pure_arith_leaf()
+            }
+            HirExprKind::BitBinary(bb) => {
+                bb.lhs.is_pure_arith_leaf() && bb.rhs.is_pure_arith_leaf()
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Discriminant of the expression. `Box<HirExpr>` is used
