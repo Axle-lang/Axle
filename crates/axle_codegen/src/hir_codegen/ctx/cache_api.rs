@@ -1,0 +1,272 @@
+//! Block-scoped value caches kept on `ProgramCodegen.state` —
+//! short-circuit redundant local loads, heap-pointer reads, GEP
+//! addresses, GEP-stored values, and integer-arith results within a
+//! single basic block.
+//!
+//! Each cache is keyed on SSA-value identity (where applicable) and
+//! invalidated by:
+//! - **block change** (auto, via `rotate_caches_for_current_block`),
+//! - **alias-leaking call** (`clear_local_load_cache`),
+//! - **store** (per-cache invalidation rules).
+//!
+//! Methods on `impl ProgramCodegen` so call sites read
+//! `cg.cached_local_load(id)` rather than poking at `cg.state.*`.
+
+use super::emit_state::HeapPtrSlot;
+use super::ProgramCodegen;
+use inkwell::values::PointerValue;
+
+impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
+    /// Both per-block caches (`local_load_cache` + `heap_ptr_cache`)
+    /// share a single `load_cache_block` sentinel. Whenever any
+    /// cache lookup or insertion observes that the builder has moved
+    /// to a new basic block, **both** caches must be flushed in
+    /// lockstep — clearing only one and updating the sentinel would
+    /// leave stale entries in the other accessible from the next
+    /// query against the new block (correctness bug: an earlier
+    /// implementation cleared only `local_load_cache`, which let a
+    /// `heap.ptr.load` defined in `for.body` survive into a
+    /// dominator-disjoint `while.body`).
+    ///
+    /// Returns `true` if the block changed and a flush actually
+    /// happened — useful as a one-shot gate for "miss ⇒ return
+    /// `None`" lookup helpers below.
+    fn rotate_caches_for_current_block(&mut self) -> bool {
+        let current = self.mcg.builder.get_insert_block();
+        if self.state.load_cache_block != current {
+            self.state.local_load_cache.clear();
+            self.state.heap_ptr_cache.clear();
+            self.state.gep_cache.clear();
+            self.state.gep_value_cache.clear();
+            self.state.arith_cache.clear();
+            self.state.load_cache_block = current;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Look up a previously-cached `Local(id)` load for the current
+    /// basic block. Returns `None` if no cache entry exists or the
+    /// builder has moved to a different block since the cache was
+    /// populated.
+    pub(crate) fn cached_local_load(
+        &mut self,
+        id: u32,
+    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+        if self.rotate_caches_for_current_block() {
+            return None;
+        }
+        self.state.local_load_cache.get(&id).copied()
+    }
+
+    /// Record a freshly-emitted `Local(id)` load so the next read
+    /// in the same block can short-circuit. Mirrors
+    /// [`Self::cached_local_load`]'s block-change reset.
+    pub(crate) fn record_local_load(
+        &mut self,
+        id: u32,
+        value: inkwell::values::BasicValueEnum<'ctx>,
+    ) {
+        self.rotate_caches_for_current_block();
+        self.state.local_load_cache.insert(id, value);
+    }
+
+    /// Drop every cached load — used after function calls
+    /// (callee may write through aliased pointers) and on `&local`
+    /// (defensively pessimistic). Heap-pointer entries follow the
+    /// same fate: a callee that observed `&arr` could `realloc`
+    /// behind our back, so any cached buffer pointer is suspect —
+    /// including the function-scoped cache, since the callee can
+    /// observe whichever alias was passed to it.
+    pub(crate) fn clear_local_load_cache(&mut self) {
+        self.state.local_load_cache.clear();
+        self.state.heap_ptr_cache.clear();
+        self.state.heap_ptr_cache_fn.clear();
+        self.state.gep_cache.clear();
+        self.state.gep_value_cache.clear();
+        self.state.arith_cache.clear();
+    }
+
+    /// Look up an integer-arith result previously emitted in the
+    /// current basic block with the same `(op, lhs, rhs)` SSA
+    /// operands. Returns `Some(V)` on hit, `None` after a block
+    /// change or on first sight.
+    pub(crate) fn cached_arith(
+        &mut self,
+        key: super::emit_state::ArithCacheKey,
+    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+        if self.rotate_caches_for_current_block() {
+            return None;
+        }
+        self.state.arith_cache.get(&key).copied()
+    }
+
+    /// Record a freshly emitted integer-arith result so the next
+    /// occurrence of the same `(op, lhs, rhs)` in the same block
+    /// reuses it.
+    pub(crate) fn record_arith(
+        &mut self,
+        key: super::emit_state::ArithCacheKey,
+        value: inkwell::values::BasicValueEnum<'ctx>,
+    ) {
+        self.rotate_caches_for_current_block();
+        self.state.arith_cache.insert(key, value);
+    }
+
+    /// Look up a previously-stored value at the same SSA GEP
+    /// pointer for the current basic block. Returns `Some(V)` when
+    /// the most recent store to `gep` carried `V` and no aliasing
+    /// event has happened since (block change, call, store to a
+    /// different SSA GEP). The returned value is the **storage-typed**
+    /// payload — callers that work in HIR-typed values must run it
+    /// through [`super::super::array_storage::narrow_to_hir`].
+    pub(crate) fn cached_gep_value(
+        &mut self,
+        gep: inkwell::values::PointerValue<'ctx>,
+    ) -> Option<inkwell::values::BasicValueEnum<'ctx>> {
+        use inkwell::values::AsValueRef;
+        if self.rotate_caches_for_current_block() {
+            return None;
+        }
+        let key = gep.as_value_ref() as usize;
+        self.state.gep_value_cache.get(&key).copied()
+    }
+
+    /// Record the storage-typed value `value` as the most recent
+    /// content of `gep` after a **store** in the current basic
+    /// block, and conservatively invalidate every other GEP-value
+    /// entry. Same-SSA-pointer reads after this call hit the cache;
+    /// reads through any other SSA GEP must reload — they could
+    /// numerically alias `gep` and pre-store stale values would now
+    /// be wrong.
+    pub(crate) fn record_gep_value(
+        &mut self,
+        gep: inkwell::values::PointerValue<'ctx>,
+        value: inkwell::values::BasicValueEnum<'ctx>,
+    ) {
+        use inkwell::values::AsValueRef;
+        self.rotate_caches_for_current_block();
+        let key = gep.as_value_ref() as usize;
+        // Invalidate every entry that isn't `gep` — see the field's
+        // doc on `gep_value_cache` for why a store to a different
+        // SSA GEP must clear unrelated entries.
+        self.state
+            .gep_value_cache
+            .retain(|&existing, _| existing == key);
+        self.state.gep_value_cache.insert(key, value);
+    }
+
+    /// Seed the GEP store-forwarding cache from a freshly emitted
+    /// **load**, without invalidating the entries for other SSA
+    /// GEPs. Two reads of distinct SSA pointers don't conflict —
+    /// the load doesn't change memory, so existing cached values
+    /// for other GEPs remain valid.
+    pub(crate) fn seed_gep_value_from_load(
+        &mut self,
+        gep: inkwell::values::PointerValue<'ctx>,
+        value: inkwell::values::BasicValueEnum<'ctx>,
+    ) {
+        use inkwell::values::AsValueRef;
+        self.rotate_caches_for_current_block();
+        let key = gep.as_value_ref() as usize;
+        self.state.gep_value_cache.insert(key, value);
+    }
+
+    /// Drop every entry in the GEP store-forwarding cache. Called
+    /// after a write whose target's address could alias a previously
+    /// cached `arr[i]` address — `Field` / `Deref` writes, where we
+    /// don't have the alias analysis to prove disjointness. Other
+    /// caches (local-load, heap-ptr, GEP CSE, arith) stay live —
+    /// only memory contents may have changed, not the SSA value-
+    /// identities those caches track.
+    pub(crate) fn invalidate_all_gep_values(&mut self) {
+        self.rotate_caches_for_current_block();
+        self.state.gep_value_cache.clear();
+    }
+
+    /// Cache lookup for the heap-buffer pointer behind `slot`.
+    ///
+    /// First consults the function-scoped cache: entries there were
+    /// established at entry-block defs and dominate every BB in the
+    /// function, so they're valid regardless of the current block.
+    /// Falls back to the per-block cache for non-entry defs.
+    pub(crate) fn cached_heap_ptr(&mut self, slot: HeapPtrSlot) -> Option<PointerValue<'ctx>> {
+        if let Some(p) = self.state.heap_ptr_cache_fn.get(&slot).copied() {
+            return Some(p);
+        }
+        if self.rotate_caches_for_current_block() {
+            return None;
+        }
+        self.state.heap_ptr_cache.get(&slot).copied()
+    }
+
+    /// Per-block cache update only — used after a lazy
+    /// `load ptr, ptr %slot` that picked up the heap pointer at an
+    /// arbitrary access site. The def BB may be any control-flow
+    /// branch (if.then, loop body, etc.) that does not dominate
+    /// later uses, so the value is cached only for the current BB.
+    pub(crate) fn record_heap_ptr(&mut self, slot: HeapPtrSlot, value: PointerValue<'ctx>) {
+        self.rotate_caches_for_current_block();
+        self.state.heap_ptr_cache.insert(slot, value);
+    }
+
+    /// Cache update for **dominator-stable** heap pointers — the
+    /// value's def site is guaranteed to dominate every subsequent
+    /// use of `slot` in the function. The caller must hold this
+    /// invariant; `lower_variable_decl` is the canonical site (a
+    /// `let arr = malloc()` at any lexical scope dominates every
+    /// later use of `arr` in well-formed Axle, since sema's scoping
+    /// rejects use-before-decl outside the introducing scope).
+    ///
+    /// The value lands in BOTH the per-block cache and the
+    /// function-scoped cache, so subsequent accesses across BBs hit
+    /// the fn-scope entry directly without re-loading the alloca.
+    /// Re-assignments through `Assign(Local(_), _)` invalidate via
+    /// `invalidate_heap_ptr`; alias-leaking calls clear via
+    /// `clear_local_load_cache`. Both correctly tear down the
+    /// fn-scope cache when the dominance assumption no longer holds.
+    pub(crate) fn record_heap_ptr_dominator_stable(
+        &mut self,
+        slot: HeapPtrSlot,
+        value: PointerValue<'ctx>,
+    ) {
+        self.rotate_caches_for_current_block();
+        self.state.heap_ptr_cache.insert(slot, value);
+        self.state.heap_ptr_cache_fn.insert(slot, value);
+    }
+
+    /// Drop the cached heap-buffer pointer for `slot` after a write
+    /// through the same alloca. A `local = otherArr` style assignment
+    /// invalidates any prior buffer pointer for that local; the next
+    /// `arr[i]` access must reload to observe the new buffer.
+    pub(crate) fn invalidate_heap_ptr(&mut self, slot: HeapPtrSlot) {
+        self.state.heap_ptr_cache.remove(&slot);
+        self.state.heap_ptr_cache_fn.remove(&slot);
+    }
+
+    /// Look up a previously-emitted GEP whose `(base, index,
+    /// elem_ty, shape)` operands match. Returns the cached pointer
+    /// when the cache is fresh for the current block; `None` after
+    /// a block change.
+    pub(crate) fn cached_gep(
+        &mut self,
+        key: super::emit_state::GepCacheKey,
+    ) -> Option<PointerValue<'ctx>> {
+        if self.rotate_caches_for_current_block() {
+            return None;
+        }
+        self.state.gep_cache.get(&key).copied()
+    }
+
+    /// Record a freshly-emitted GEP so the next access with the
+    /// same operands in the same block reuses the SSA pointer.
+    pub(crate) fn record_gep(
+        &mut self,
+        key: super::emit_state::GepCacheKey,
+        value: PointerValue<'ctx>,
+    ) {
+        self.rotate_caches_for_current_block();
+        self.state.gep_cache.insert(key, value);
+    }
+}

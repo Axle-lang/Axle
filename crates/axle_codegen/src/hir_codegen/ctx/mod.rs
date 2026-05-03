@@ -22,9 +22,12 @@
 //! `hir_codegen::*` namespace keep working without churning their
 //! `use` lists.
 
+mod cache_api;
+mod cleanup_chain;
 mod emit_fn_ctx;
 mod emit_state;
 mod program_codegen;
+mod runtime_attrs;
 
 pub(crate) use emit_fn_ctx::EmitFnCtx;
 pub(crate) use emit_state::{
