@@ -8,6 +8,20 @@ use super::super::analyze_code;
 // ============ DECLARATION COLLECTION TESTS ============
 
 #[test]
+fn test_enum_duplicate_variant_errors() {
+    // Regression for AUDIT_MAINTENANCE_AXLE_v2 § 13.1.13.
+    let result = analyze_code("enum Color { Red, Red } fn main() : void { }");
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_enum_distinct_variants_ok() {
+    assert!(
+        analyze_code("enum Color { Red, Green, Blue } fn main() : void { }").is_ok()
+    );
+}
+
+#[test]
 fn test_multiple_function_declarations() {
     assert!(analyze_code(
         "fn foo() : i32 { return 1; } fn bar() : i32 { return 2; } fn main() : void { }"

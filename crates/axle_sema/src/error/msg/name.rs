@@ -14,6 +14,10 @@ impl SemanticError {
     );
     def_error!(duplicate_parameter(name: &str) = E0003, "Duplicate parameter name '{name}'");
     def_error!(
+        duplicate_enum_variant(enum_name: &str, variant: &str) = E0003,
+        "Duplicate variant `{variant}` in enum `{enum_name}`"
+    );
+    def_error!(
         immutable_assignment(name: &str) = E0004,
         "Cannot assign to immutable variable '{name}'"
     );

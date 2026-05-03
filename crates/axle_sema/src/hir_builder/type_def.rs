@@ -286,6 +286,19 @@ pub fn interface_def(ctx: &mut LowerCtx, decl: &InterfaceDecl, _span: Span) -> H
 }
 
 pub fn enum_def(ctx: &mut LowerCtx, decl: &EnumDecl, _span: Span) -> HirTypeDef {
+    // Audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.13 — diagnose duplicate
+    // variant names. Without this `scoped_path` would silently bind to
+    // the first occurrence and the others become unreachable.
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for v in &decl.variants {
+        if !seen.insert(v.name.as_str()) {
+            ctx.err(SemanticError::duplicate_enum_variant(
+                &decl.name,
+                &v.name,
+                v.span,
+            ));
+        }
+    }
     let variants = decl
         .variants
         .iter()
