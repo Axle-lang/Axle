@@ -414,7 +414,7 @@ Source : `AXLE_PERF_DEBUG_GUIDE.md` §1-2 + §13-15. Les APIs codegen existent (
 - [ ] `--no-strip` — ne pas strip les symboles du binaire final.
 - [x] `-v` / `--verbose` — count flag, prints per-phase timings (lex/parse/sema). Commit `dd909fa`.
 - [x] `--timings` — explicit flag, same per-phase output as `-v` (commit `dd909fa`).
-- [ ] `--target` triple — override host triple.
+- [x] `--target` triple — override host triple. Commit `a9a69f1`.
 
 ### Sanitizers (~½ j)
 
@@ -564,10 +564,14 @@ sample `tests/complexe_axle.axle`.
 
 ### 🟢 Restantes — simples + faibles gains (1h chacune)
 
-- **Opt E** — GEP CSE étendu aux `struct field` GEPs et aux
-  `tuple element` GEPs. La cache existe (`gep_cache` dans
-  `EmitState`) mais n'est consultée que par `compute_index_gep`.
-  Gain modeste : quelques GEPs dédupliqués par site.
+- [x] **Opt E** — GEP CSE étendu aux `struct field` GEPs (read +
+  lvalue write paths). La clé `GepCacheKey` gagne un bit
+  `struct_field` pour ne pas collider avec les array-index entries.
+  `mem/field.rs::field` / `safe_field` et `assignment/lvalue.rs::field_lvalue_ptr`
+  partagent désormais la cache, donc `obj.x = obj.x + 1` n'émet
+  plus qu'un seul `getelementptr`. Tuple init reste hors cache
+  (chaque champ est écrit une seule fois sur une alloca fraîche).
+  Gain modeste mais net sur les samples class-heavy.
 - **Opt F** — Barrett reduction pour `% const_int`. **Skip** —
   LLVM le fait déjà à -O2 et ajouter un sema pass dupliquerait
   le travail. Garder en mémoire pour le cas où on voudrait

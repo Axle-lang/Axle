@@ -107,6 +107,7 @@ pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
         index: idx_val.as_value_ref() as usize,
         elem_ty: elem_llvm_for_key.as_type_ref() as usize,
         two_index,
+        struct_field: false,
     };
     if let Some(cached) = cg.cached_gep(key) {
         return Ok(cached);

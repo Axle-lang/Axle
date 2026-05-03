@@ -297,6 +297,11 @@ pub(crate) struct ArithCacheKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct GepCacheKey {
     pub base: usize,
+    /// For array index GEPs this is the SSA value-ref of the index
+    /// expression. For struct/tuple field GEPs (`struct_field == true`)
+    /// it is the literal field index — those are u32 constants, so
+    /// reusing the same field name in the same block must hit the
+    /// cache regardless of how the index was first lowered.
     pub index: usize,
     pub elem_ty: usize,
     /// `true` for the two-index `[0, i]` shape used by
@@ -304,4 +309,11 @@ pub(crate) struct GepCacheKey {
     /// by every other pointer wrapper. Distinct shapes don't share
     /// cache entries even if `base`/`index`/`elem_ty` line up.
     pub two_index: bool,
+    /// Distinguishes struct-field GEPs (`build_struct_gep`) from
+    /// array index GEPs (`build_in_bounds_gep`). Without this flag a
+    /// struct field index `1` would alias with an array index whose
+    /// SSA value-ref happens to be `1` (vanishingly unlikely, but
+    /// the LLVM ops are different shapes — keep separate cache
+    /// slots).
+    pub struct_field: bool,
 }
