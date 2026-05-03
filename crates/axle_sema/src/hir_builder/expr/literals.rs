@@ -32,7 +32,7 @@ pub fn int_literal_with_target(
     // values that don't fit so users get a sema diagnostic with a
     // span. Without this, a `let x : i8 = 1000;` would silently
     // truncate at codegen time.
-    if let Some(range) = sized_int_range(&ty) {
+    if let Some(range) = crate::hir_builder::int_eval::limits::signed_range_of(&ty) {
         if value < range.0 || value > range.1 {
             ctx.err(crate::error::SemanticError::int_literal_out_of_range(
                 value, &ty, range, span,
@@ -53,18 +53,9 @@ fn is_sized_int(t: &HirType) -> bool {
     matches!(t, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
 }
 
-/// Inclusive `(min, max)` range for each sized integer type, in
-/// `i64`. Used by [`int_literal_with_target`] to validate that a
-/// literal fits the declared target before lowering.
-fn sized_int_range(t: &HirType) -> Option<(i64, i64)> {
-    Some(match t {
-        HirType::I8 => (i8::MIN as i64, i8::MAX as i64),
-        HirType::I16 => (i16::MIN as i64, i16::MAX as i64),
-        HirType::I32 => (i32::MIN as i64, i32::MAX as i64),
-        HirType::I64 => (i64::MIN, i64::MAX),
-        _ => return None,
-    })
-}
+// `sized_int_range` consolidated under
+// `axle_sema::hir_builder::int_eval::limits::signed_range_of`
+// (audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.15).
 
 pub fn float_literal(ctx: &mut LowerCtx, value: f64, span: Span) -> HirExpr {
     ctx.make_expr(span, HirType::F64, HirExprKind::FloatLiteral(value))

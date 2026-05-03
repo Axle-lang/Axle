@@ -41,7 +41,7 @@ pub fn check(ctx: &mut LowerCtx, op: ArithOp, lhs: HirExpr, rhs: HirExpr, span: 
     // tracking).
     if let (HirExprKind::IntLiteral(l), HirExprKind::IntLiteral(r)) = (&lhs.kind, &rhs.kind) {
         if let Some(result) = eval_const_arith(op, *l, *r) {
-            if let Some(range) = sized_int_range(&ty) {
+            if let Some(range) = crate::hir_builder::int_eval::limits::signed_range_of(&ty) {
                 if result < range.0 || result > range.1 {
                     ctx.err(SemanticError::int_literal_out_of_range(
                         result, &ty, range, span,
@@ -75,18 +75,9 @@ fn eval_const_arith(op: ArithOp, lhs: i64, rhs: i64) -> Option<i64> {
     }
 }
 
-/// Inclusive `(min, max)` range for each sized integer type.
-/// Mirrors the helper in `literals.rs` — kept here to avoid making
-/// that module's helper crate-public for one extra call site.
-fn sized_int_range(t: &HirType) -> Option<(i64, i64)> {
-    Some(match t {
-        HirType::I8 => (i8::MIN as i64, i8::MAX as i64),
-        HirType::I16 => (i16::MIN as i64, i16::MAX as i64),
-        HirType::I32 => (i32::MIN as i64, i32::MAX as i64),
-        HirType::I64 => (i64::MIN, i64::MAX),
-        _ => return None,
-    })
-}
+// `sized_int_range` consolidated under
+// `axle_sema::hir_builder::int_eval::limits::signed_range_of`
+// (audit AUDIT_MAINTENANCE_AXLE_v2 § 13.1.15).
 
 /// Accept numeric types and known placeholders so we don't
 /// double-fire on earlier errors. `Unit` is treated as "this
