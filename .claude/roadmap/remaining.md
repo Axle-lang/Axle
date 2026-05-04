@@ -234,7 +234,7 @@ BUG-8 / BUG-9 / BUG-10 + L01..L17 catalogués dans `.claude/docs/limitations.md`
 
 Source : `axle_unfinished_audit.md` §3.
 
-- [ ] **`panic!()` en chemin de prod sema** — 79 occurrences / 29 fichiers. Auditer ligne-à-ligne, remplacer par `internal_err` typé quand c'est un invariant HIR. Split en ≥ 2 batches : (a) `escape.rs` + `expr/access.rs` + `expr/calls.rs` ; (b) le reste. ~2 j.
+- [x] **`panic!()` en chemin de prod sema** — audit (mai 2026) : zéro `panic!()` en chemin prod sema/codegen. Toutes les occurrences `panic!()` restantes (~86) vivent dans `mod tests` ou des fonctions `#[test]`. Item closed.
 - [x] **`bounds::check_index_access` ignore les receveurs `Dynamic`** — `arr[-1]` reject désormais sur Dynamic arrays (commit `af7f53c`). Upper-bound check stays gated on static length.
 - [x] **`MAX_LOOP_ITERS = 8` widen silencieux** — `debug_assert` ajouté dans `walk_loop_body_fixpoint` (commit `af7f53c`). Surface cap-induced widening en dev ; release reste silencieux (sound).
 - [x] **`flow::check_function` gated par `--check-flow-ownership`** — décision documentée dans le doc-comment (commit `8845521`). Reste off par défaut pour policy reasons (rule maturity), pas pour perf — le fixpoint loop existe.

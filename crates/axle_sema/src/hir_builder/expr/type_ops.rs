@@ -24,10 +24,37 @@ use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeChec
 pub fn cast(ctx: &mut LowerCtx, inner: &AstExpression, target: &AxleType, span: Span) -> HirExpr {
     let source = convert_expression(ctx, inner);
     let to = resolve_type(ctx, target, span);
+    // User↔User goes through a hierarchy-aware classifier first so
+    // we can distinguish upcast (safe Reinterpret) from downcast
+    // (rejected — needs RTTI we don't have yet) and from unrelated
+    // pairs (statically impossible match — invalid cast). The
+    // structural classifier `classify_cast` handles every other
+    // shape (numeric widen / truncate, pointer-pointer, …).
+    let kind = match classify_user_cast(ctx, &source.ty, &to) {
+        Some(UserCastVerdict::Reject(reason)) => {
+            let from_p = ctx.pretty_type(&source.ty);
+            let to_p = ctx.pretty_type(&to);
+            match reason {
+                UserCastReject::Downcast => {
+                    ctx.err(crate::error::SemanticError::downcast_needs_rtti(
+                        &from_p, &to_p, span,
+                    ))
+                }
+                UserCastReject::Unrelated => {
+                    ctx.err(crate::error::SemanticError::cast_unrelated_classes(
+                        &from_p, &to_p, span,
+                    ))
+                }
+            }
+            return ctx.make_error(span, to);
+        }
+        Some(UserCastVerdict::Accept(k)) => Some(k),
+        None => classify_cast(&source.ty, &to),
+    };
     // Unclassifiable casts (`42 as bool`, `"x" as i32`) get a
     // diagnostic rather than a silent LLVM bitcast — return an
     // error-typed node so downstream passes don't cascade.
-    let Some(kind) = classify_cast(&source.ty, &to) else {
+    let Some(kind) = kind else {
         let from_p = ctx.pretty_type(&source.ty);
         let to_p = ctx.pretty_type(&to);
         ctx.err(crate::error::SemanticError::invalid_cast(
@@ -44,6 +71,66 @@ pub fn cast(ctx: &mut LowerCtx, inner: &AstExpression, target: &AxleType, span: 
             kind,
         }),
     )
+}
+
+enum UserCastVerdict {
+    Accept(CastKind),
+    Reject(UserCastReject),
+}
+
+enum UserCastReject {
+    /// `child as Parent` is fine; `Parent as Child` needs a runtime
+    /// type tag (RTTI) before we can prove the conversion is sound.
+    Downcast,
+    /// Neither class is in the other's ancestor chain — the cast
+    /// can never succeed at runtime, so reject statically.
+    Unrelated,
+}
+
+/// User↔User cast classification using the class `base` chain. Peels
+/// pointer / arena wrappers from both sides so `let a : Animal* =
+/// dog as Animal*` is accepted (HeapOwned<Dog> → HeapOwned<Animal>
+/// when Dog has Animal in its base chain). Returns:
+///
+/// * `Some(Accept(Reinterpret))` for identity / upcast.
+/// * `Some(Reject(Downcast))` when target is a subclass of source.
+/// * `Some(Reject(Unrelated))` when neither side is in the other's
+///   chain.
+/// * `None` if the pair isn't a User↔User shape — the structural
+///   classifier handles those.
+fn classify_user_cast(
+    ctx: &LowerCtx,
+    from: &HirType,
+    to: &HirType,
+) -> Option<UserCastVerdict> {
+    let from_id = peel_user_id(from)?;
+    let to_id = peel_user_id(to)?;
+    if from_id == to_id {
+        return Some(UserCastVerdict::Accept(CastKind::Reinterpret));
+    }
+    // Upcast: `to` is in `from`'s base chain — child as Parent.
+    if ctx.is_subclass_or_same(from_id, to_id) {
+        return Some(UserCastVerdict::Accept(CastKind::Reinterpret));
+    }
+    // Downcast: `from` is in `to`'s base chain — Parent as Child.
+    if ctx.is_subclass_or_same(to_id, from_id) {
+        return Some(UserCastVerdict::Reject(UserCastReject::Downcast));
+    }
+    Some(UserCastVerdict::Reject(UserCastReject::Unrelated))
+}
+
+/// Peel pointer / arena / nullable wrappers down to a `User(id)`,
+/// or return `None` if the type isn't class-shaped.
+fn peel_user_id(ty: &HirType) -> Option<axle_hir::TypeId> {
+    match ty {
+        HirType::User(id) => Some(*id),
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::Nullable(inner) => peel_user_id(inner),
+        HirType::ArenaRef(inner, _) => peel_user_id(inner),
+        _ => None,
+    }
 }
 
 pub fn type_check(
@@ -117,12 +204,9 @@ fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
         (F32, F64) => CastKind::FloatWidening,
         // Pointer ↔ pointer is still a Reinterpret — the user is
         // explicitly saying "treat this address as a different
-        // pointee type".
+        // pointee type". User↔User shapes have already been classified
+        // via the hierarchy-aware path in `cast()`.
         _ if is_pointer_like(from) && is_pointer_like(to) => CastKind::Reinterpret,
-        // User class cast — we can't tell upcast / downcast here
-        // without the base chain; leave it as Reinterpret and let a
-        // future pass refine once inheritance info lands.
-        (User(_), User(_)) => CastKind::Reinterpret,
         _ => return None,
     };
     Some(kind)

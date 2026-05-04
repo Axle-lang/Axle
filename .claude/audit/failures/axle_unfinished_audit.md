@@ -80,16 +80,18 @@ Couvert par roadmap **Priority 1 — Real TryCatch with LLVM landing pads**. Voi
 - `List<T>` : `Vec<T>` sans mutex, alloué sur le heap Axle.
 - `ConcurrentList<T>` : version mutex-protected.
 
-### 1.8 Types Nullable — smart-narrowing restant
+### 1.8 Types Nullable — ✅ shipped end-to-end
 
 **Fichier** : `axle_hir/src/ty.rs::HirType::Nullable(Box<HirType>)`
 
-Existe en HIR. `axle_codegen/src/hir_codegen/types.rs` mappe `Nullable(_)` vers le type interne (transparent). **Shipped** :
+Existe en HIR. `axle_codegen/src/hir_codegen/types.rs` mappe `Nullable(_)` vers le type interne (transparent). Tout shipped :
 - Opérateurs `?.` (`SafeField`) et `??` (`NullCoalesce`) bout-en-bout (lexer / parser / sema / codegen + diagnostics + samples).
-- **Strict null assignability** (`assignability::nullable_absorbs`) : `null` (`Nullable(Unit)`) flue uniquement dans un slot `Nullable<T>` ; `let p : Box = null;` rejeté E0001 — invariant non-null-by-default appliqué sans exception (stdlib comprise, le flag `permissive_null` a été retiré ; les stubs `collections.axle` ont migré vers `throw new UnsupportedOperationException(...)`).
+- **Strict null assignability** (`assignability::nullable_absorbs`) : `null` (`Nullable(Unit)`) flue uniquement dans un slot `Nullable<T>` ; `T → Nullable<T>` widening accepté en storage / call-arg / match-arm / return ; `let p : Box = null;` rejeté E0001 ; invariant non-null-by-default appliqué sans exception (stdlib comprise, flag `permissive_null` retiré ; stubs `collections.axle` migrés vers `throw new UnsupportedOperationException(...)`).
 - **`null` pattern dans `match`** : sema exige scrutinee `Nullable<T>` (sinon E0001 `null_pattern_on_non_nullable`), codegen lower en `is_null scrutinee`.
+- **Smart-narrowing** : `axle_sema::hir_builder::null_scope::NullScope` + `null_propagate` propagent `if (x != null) { x.field }` ⇒ `x` proven non-null dans le frame ; bare `x.field` sur `Nullable<T>` hors frame narrowed rejeté E0001 `field_on_nullable_receiver` (hint vers `?.`, `if (x != null)`, `(x ?? fallback).field`).
+- **Pointer↔null comparison** : codegen `ops::cmp` détecte `PointerValue` et émet `icmp eq/ne` via `ptrtoint i64`.
 
-Reste à shipper : **smart-narrowing** dans le sema (`if (x != null) { x.field }` → x non-null dans le bloc), qui demanderait de tracker un flag de nullité par binding dans `BoundsScope` ou un nouveau frame analogue. ~2-3 jours.
+Pas d'item ouvert. La séquence `T | null` couvre la null-safety end-to-end pour les bindings `Local` / `Param`. Field reads / call results ne sont pas narrowés (purity proof requise).
 
 ### 1.9 Generics — monomorphisation
 
@@ -199,7 +201,7 @@ La logique flow-sensitive E05xx ne tourne pas en CI utilisateur. Décision à pr
 | Generics monomorphisation | ~2 semaines | `List<T>`, `fn max<T>` |
 | Lambdas + closure conversion | ~2 semaines | Callbacks, `async {}`, collections fonctionnelles |
 | Enums avec données + match exhaustif | ~2 semaines | Algebraic data types |
-| Nullable smart-narrowing | ~2-3 jours | Null-safety (`?.` / `??` / strict assignability / `null` pattern shipped) |
+| ~~Nullable smart-narrowing~~ | ✅ done | Shipped (`null_scope` + `null_propagate` + `field_on_nullable_receiver` E0001) |
 | RTTI + downcast | ~1 semaine | `x is T`, `x as T` sûrs |
 
 ### Améliorations qualité
@@ -214,10 +216,9 @@ La logique flow-sensitive E05xx ne tourne pas en CI utilisateur. Décision à pr
 
 ```
 1. Collections sans mutex          (1j)
-2. Nullable smart-narrowing        (2-3j — indépendant)
-3. Generics monomorphisation       (2s — déblocage majeur)
-4. Lambdas + closures              (2s — dépend de 3)
-5. Enums + match complet           (2s — dépend de 4)
+2. Generics monomorphisation       (2s — déblocage majeur)
+3. Lambdas + closures              (2s — dépend de 2)
+4. Enums + match complet           (2s — dépend de 3)
 ```
 
 ---

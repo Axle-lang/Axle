@@ -50,6 +50,23 @@ impl SemanticError {
         "Argument type mismatch: expected {expected}, found {found}"
     );
     def_error!(invalid_cast(from: &str, to: &str) = E0001, "invalid cast: cannot cast {from} to {to}");
+
+    def_error!(
+        downcast_needs_rtti(from: &str, to: &str) = E0001,
+        "downcast `{from} as {to}` requires runtime type information (RTTI), \
+         which Axle does not yet emit",
+        hint = "Hold the value as the more specific type from the start, or wait \
+                for RTTI / `is` lowering before relying on this cast."
+    );
+
+    def_error!(
+        cast_unrelated_classes(from: &str, to: &str) = E0001,
+        "cast `{from} as {to}` is impossible — the two classes are not related \
+         by inheritance, so the conversion can never succeed at runtime",
+        hint = "Check the class hierarchy: only upcasts (subclass to ancestor) \
+                are permitted. If you actually need a sibling reinterpret, route \
+                through a common base class."
+    );
     def_error!(refcount_non_shared(found: &str) = E0001,
         "Refcount operations require a `shared<T>` (HeapShared) operand, got {found}");
 
