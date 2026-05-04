@@ -53,7 +53,7 @@ Lambda lowering = closure conversion : générer fn anonyme + struct de capture 
 
 **Fichiers** : `hir_codegen/casts.rs::CastKind::Downcast`, `hir_codegen/pending.rs::FEATURE_IS_CHECK`
 
-`x is Animal` et `x as Dog` (downcast) → `Unsupported`. Cible : tag `__type_id: i32` en premier champ de chaque struct LLVM, comparaison runtime, throw `ClassCastException` si miss.
+**Status partiel** : sema décide statiquement les casts `User as User` (commit `f2a0fe0`) — upcast (subclass→ancestor) accepté comme Reinterpret, downcast (ancestor→subclass) rejeté E0001 `downcast_needs_rtti`, classes non-apparentées rejetées E0001 `cast_unrelated_classes`. Reste : le runtime tag `__type_id: i32` + `x is Animal` qui demande la comparaison à l'exécution + `throw ClassCastException` sur miss. Bloqué uniquement sur le runtime tag — le sema-side hierarchy check est en place.
 
 ### 1.5 Match — patterns primitifs + range + or + guards + struct + null + nested bindings + exhaustivité partielle + unreachable detection
 
@@ -172,7 +172,11 @@ diagnostics ciblés.
 
 ### 3.3 `flow::check_function` (ownership tracker) gated par `--check-flow-ownership` (off par défaut)
 
-La logique flow-sensitive E05xx ne tourne pas en CI utilisateur. Décision à prendre : activer par défaut, ou intégrer dans `-O*` flags, ou retirer le flag.
+**Décision** : reste off par défaut (commit `8845521`). Le flag est
+policy-driven, pas perf-driven — le fixpoint loop est déjà linear
+in body size. La logique flow-sensitive E05xx demande encore plus
+de samples user avant un opt-in généralisé. Re-evaluer quand les
+faux-positifs documentés (loops mutant un consume) sont fixés.
 
 ### 3.4 `TypeIndices::compute` n'est pas mis en cache
 
@@ -200,7 +204,7 @@ La logique flow-sensitive E05xx ne tourne pas en CI utilisateur. Décision à pr
 | Lambdas + closure conversion | ~2 semaines | Callbacks, `async {}`, collections fonctionnelles |
 | Enums avec données + match exhaustif | ~2 semaines | Algebraic data types |
 | ~~Nullable smart-narrowing~~ | ✅ done | Shipped (`null_scope` + `null_propagate` + `field_on_nullable_receiver` E0001) |
-| RTTI + downcast | ~1 semaine | `x is T`, `x as T` sûrs |
+| RTTI + `is` runtime check | ~1 semaine | `x is T` ; cast hierarchy diagnostics shipped — manque runtime tag `__type_id` |
 
 ### Améliorations qualité
 
@@ -208,7 +212,6 @@ La logique flow-sensitive E05xx ne tourne pas en CI utilisateur. Décision à pr
 |---|---|---|
 | Match étendu (ranges, structs, enums) | ~1 semaine | Pattern matching complet |
 | ImplBlock lowering | ~1 semaine | Extension de types existants |
-| Limitations silencieuses §2 restantes → diagnostics | ~2 jours | UX correctness (gated sur les features parents) |
 
 ### Séquence optimale
 
@@ -235,10 +238,12 @@ seul fichier. Le plan original le voulait splitter en
 `inline_trivial/{mod, substitute, tests}.rs` mais 366L reste sous
 le seuil "god-file". À reporter si le fichier regrandit.
 
-### Bugs informationnels (à documenter, pas à corriger)
+### Bugs informationnels
 
-- **BUG-9** `exception_check::is_covered` no polymorphism →
-  `docs/04-SEMA.md` + `docs/05-EXCEPTIONS.md`.
+- ~~**BUG-9** `exception_check::is_covered` no polymorphism~~ — closed
+  in commit `cd2f3f0` : `thrown_name_chain` walks the class `base`
+  chain, `catch (Parent e)` couvre tout subclass. Voir
+  `docs/limitations.md` §BUG-9.
 - **BUG-10** `function_builder::build` `OwnershipKind::Borrowed`
   hardcodé pour `self` — pas de bug pratique, à compléter avec
   `Destructor` dans `KindTemplate`.
