@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 2
+// Field-less enum variants lower to their declaration index —
+// `Color::Red` → 0, `Color::Green` → 1, `Color::Blue` → 2. Codegen's
+// `aggregates::scoped_path` reads the variant's position in the
+// declaration list and emits the constant. The `match` arm body
+// returns the same constant, so the run-time exit code mirrors the
+// variant index.
+//
+// Variants with payload data (`Color::Mixed(r, g, b)` shape) are not
+// yet lowered and surface E0001 `enum_variant_ctor_unsupported` at
+// the call site — see `compile_fail/enum_variant_ctor_unsupported.axle`.
+
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+fn main() : i32 {
+    let c : Color = Color::Blue;
+    return match c {
+        _ => 2,
+    };
+}

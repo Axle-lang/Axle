@@ -110,6 +110,17 @@ impl SemanticError {
     );
 
     def_error!(
+        enum_variant_ctor_unsupported(enum_name: &str, variant: &str) = E0001,
+        "`{enum_name}::{variant}(…)` — enum-variant constructors with \
+         payload data are not yet lowered. Today only nullary variants \
+         (`{enum_name}::{variant}` without parentheses) reach codegen as \
+         tag indices.",
+        hint = "Drop the payload arguments to use the variant as a bare \
+                tag, or wait for the enum-with-data feature (audit §1.2) \
+                to ship the boxed-payload representation."
+    );
+
+    def_error!(
         struct_pattern_unknown_type(name: &str) = E0014,
         "unknown type `{name}` in struct pattern",
         hint = "Struct patterns destructure a known class — declare the \

@@ -50,6 +50,44 @@ pub fn function_call(
                 }
             }
         }
+        // `Color::Green(args)` — a scoped path applied to arguments.
+        // Today the only legitimate scoped-path kind is an enum variant,
+        // and variant *constructors* (the ones that carry payload data)
+        // aren't lowered yet — `aggregates::scoped_path` only emits the
+        // tag index for nullary variants. Surface a typed E0001 with a
+        // pointed hint instead of letting `callee_not_callable` make the
+        // user think the syntax is wrong; a separate roadmap item ships
+        // the actual `EnumVariantCtor` lowering.
+        ExpressionKind::ScopedPath { namespace, name } => {
+            let _ = convert_expression(ctx, callee);
+            ctx.walk_args_for_errors(args);
+            let ns_resolved = match &namespace.kind {
+                ExpressionKind::Identifier(n) => ctx.naming.ids.lookup_type(n),
+                _ => None,
+            };
+            if let Some(ns_id) = ns_resolved {
+                let def_match = ctx
+                    .program
+                    .types
+                    .iter()
+                    .find(|(id, _)| *id == ns_id)
+                    .map(|(_, d)| d.clone());
+                if let Some(axle_hir::HirTypeDef::Enum {
+                    name: enum_name,
+                    variants,
+                }) = def_match
+                {
+                    if variants.iter().any(|v| v.name == *name) {
+                        ctx.err(SemanticError::enum_variant_ctor_unsupported(
+                            &enum_name, name, span,
+                        ));
+                        return ctx.make_error(span, HirType::Unit);
+                    }
+                }
+            }
+            ctx.err(SemanticError::callee_not_callable(callee.span));
+            return ctx.make_error(span, HirType::Unit);
+        }
         _ => {
             let _ = convert_expression(ctx, callee);
             ctx.err(SemanticError::callee_not_callable(callee.span));
