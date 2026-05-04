@@ -43,7 +43,7 @@ crates/axle_stdlib/
 | **3** | Pas de `cwd` / `argv` / `env` du tout | Pas de moyen pour un programme Axle de connaître ses arguments, son répertoire de travail, ses variables d'environnement. Trou critique. |
 | **4** | Factory functions au lieu de constructeurs | `fileNew(path)`, `bufferedReaderNew(stream)`, `socketNew(h, p)`, `atomicIntegerNew(n)` — le sucre `new File("x")` existe pourtant. |
 | **5** | `BufferedReader.inner : i32` exposé public | Détail d'implémentation (handle registry id) qui devrait être privé/opaque. |
-| **6** | `collections.axle` plein de stubs (`return null`, `// Stub`) | Sema valide les signatures, mais à l'exécution la moitié des méthodes est cassée. Codegen n'a aucun moyen de raccorder à `native/collections.rs`. |
+| **6** | `collections.axle` stubs migrés ⚠️ partiel | Les `return null` ont été remplacés par `throw new UnsupportedOperationException(...)` (commit strict-null 43e65c1) — la signature reste honnête (non-nullable) et la méthode déclare `throws UnsupportedOperationException`. Reste : raccorder les vraies impls à `native/collections.rs` pour ne plus throw. |
 | **7** | Pas de Stream API | `BufferedReader.readLine()` boucle utilisateur — pas de `lines()` / `flatMap` / `filter` / `forEach` à la Java 8. |
 | **8** | Pas de classe `String` exposée | `string` est un type primitif sans méthodes (`.length`, `.split`, `.trim`, `.toLowerCase`, `.startsWith`, …). |
 | **9** | Pas de `Math` ni de `Random` | Pas de `Math.sqrt`, `Math.pow`, `Math.PI`, `Math.abs`, `Random.nextInt(n)`. |

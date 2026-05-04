@@ -307,10 +307,14 @@ Source : `axle_unfinished_audit.md` §1. Effort × impact dans le tableau récap
 
 - [ ] Splitter `axle_stdlib/native/collections.rs` : `List<T>` (`Vec<T>` sans mutex, heap Axle) vs `ConcurrentList<T>` (mutex-protected). Aujourd'hui : `ArrayList<T>` = `Arc<Mutex<Vec<T>>>` → ~10-20× plus lent qu'un tableau Axle pour single-thread.
 
-### Types Nullable (~1 semaine)
+### Types Nullable — ✅ shipped end-to-end
 
-- [ ] Opérateurs `?.` (safe nav) et `??` (default) dans parser + sema + codegen.
-- [ ] Smart-narrowing sema : `if (x != null) { x.field }` → x non-null dans le bloc.
+- [x] Opérateurs `?.` (safe nav) et `??` (default) dans parser + sema + codegen (commit `3edd3be`).
+- [x] Strict null assignability — `null` flue uniquement dans `Nullable<T>`, le flag `permissive_null` retiré (commit `43e65c1`).
+- [x] `null` pattern dans `match` — sema exige scrutinee `Nullable<T>` (commit `43e65c1`).
+- [x] Smart-narrowing sema : `if (x != null) { x.field }` / `while (x != null) { … }` / `for (…; x != null; …)` (commits `7e1267c`, `30dddb1`).
+- [x] Hierarchy-aware `User as User` cast — downcast → E0001 sans RTTI, unrelated → E0001 (commit `f2a0fe0`).
+- [x] Polymorphic exception coverage — `catch (Parent e)` couvre tout subclass (commit `cd2f3f0`).
 
 ### Generics monomorphisation (~2 semaines)
 
@@ -348,12 +352,12 @@ Source : `axle_unfinished_audit.md` §1. Effort × impact dans le tableau récap
 | Generics monomorphisation | 2s | `List<T>`, `fn max<T>` |
 | Lambdas + closures | 2s | Callbacks, async, collections fn |
 | Enums + match exhaustif | 2s | Algebraic data types |
-| Nullable + `?.` / `??` | 1s | Null-safety |
-| RTTI + downcast | 1s | `x is T`, `x as T` |
+| ~~Nullable + `?.` / `??`~~ | ✅ done | Null-safety end-to-end (assignability, pattern, smart-narrowing) |
+| RTTI + `is` (runtime check) | 1s | `x is T` — partial: cast hierarchy diagnostics shipped, runtime tag still TODO |
 | Match étendu | 1s | Pattern matching complet |
 | ImplBlock | 1s | Extension de types |
 
-**Séquence optimale** : Collections → `panic!()` audit → Generics → Lambdas → Enums → Nullable.
+**Séquence optimale** : Collections sans mutex → Generics → Lambdas → Enums.
 
 ---
 
@@ -482,7 +486,7 @@ Source : `.claude/audit/refonte/stdlib_redesign.md`. 9 phases, ~2-3 semaines.
 ### Phase 5 — Collections vraies impls (3-4 j)
 
 - [ ] Brancher `ArrayList` / `HashMap` / `HashSet` côté Axle aux impls Rust de `axle_stdlib/native/collections.rs` (existent mais pas linkées). Générer les `axle_native` symbols par méthode.
-- [ ] Supprimer les stubs `return null` et `// Stub` dans `collections.axle`.
+- [x] ~~Supprimer les stubs `return null` dans `collections.axle`~~ — migrés en `throw new UnsupportedOperationException(...)` dans le commit strict-null (43e65c1) ; les `// Stub` informels sur les booléens / int retours non-throwables (e.g. `return false; // Stub`) restent jusqu'aux vraies impls.
 - [ ] `Iterator` réel (les stubs `return null` doivent disparaître).
 - [ ] Implémenter `LinkedList`, `ArrayDeque`, `TreeMap`, `TreeSet`, `LinkedHashMap`, `LinkedHashSet` (bloqué par Generics monomorphisation).
 - [ ] `interface Deque<T> extends List<T>` avec `push/pop/peek/enqueue/dequeue/peekLast`.
