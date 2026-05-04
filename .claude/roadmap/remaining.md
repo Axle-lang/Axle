@@ -239,7 +239,7 @@ Source : `axle_unfinished_audit.md` §3.
 - [x] **`MAX_LOOP_ITERS = 8` widen silencieux** — `debug_assert` ajouté dans `walk_loop_body_fixpoint` (commit `af7f53c`). Surface cap-induced widening en dev ; release reste silencieux (sound).
 - [x] **`flow::check_function` gated par `--check-flow-ownership`** — décision documentée dans le doc-comment (commit `8845521`). Reste off par défaut pour policy reasons (rule maturity), pas pour perf — le fixpoint loop existe.
 - [ ] **`TypeIndices::compute` non mis en cache** — `OnceCell<TypeIndices<'static>>` créerait un cycle d'auto-référence. Bénéfice marginal (2 calls/compile). À reconsidérer si une 3e site apparaît ou si le profil pointe ce hot-spot.
-- [ ] **macOS triples potentiellement obsolètes** (`x86_64-apple-macosx10.7.0` / `aarch64-apple-macosx11.0.0` dans `target.rs:28-29`) — vérifier sur LLVM 18+. Cosmétique.
+- [x] **macOS triples obsolètes** — déjà migrés à `x86_64-apple-darwin` / `aarch64-apple-darwin` dans `target.rs:34-35`. Le commentaire `28-33` justifie l'abandon des minima Lion / Big Sur (LLVM 18 libc++ requiert 13+) ; le toolchain choisit un minimum sain par défaut.
 
 ---
 
