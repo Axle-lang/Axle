@@ -55,11 +55,11 @@ Lambda lowering = closure conversion : générer fn anonyme + struct de capture 
 
 `x is Animal` et `x as Dog` (downcast) → `Unsupported`. Cible : tag `__type_id: i32` en premier champ de chaque struct LLVM, comparaison runtime, throw `ClassCastException` si miss.
 
-### 1.5 Match — patterns primitifs + range + or + guards + struct + nested bindings + exhaustivité partielle + unreachable detection
+### 1.5 Match — patterns primitifs + range + or + guards + struct + null + nested bindings + exhaustivité partielle + unreachable detection
 
 **Fichier** : `hir_codegen/match_expr.rs`
 
-Supportés : `Wildcard`, `Binding`, `IntLiteral`, `BoolLiteral`, `CharLiteral`, `IntRange { lo, hi, inclusive }` (lo/hi sont des `HirExpr` arbitraires — littéraux ou identifiers résolus comme locals/params au sema), `Or` (sans binding interne — sema rejette), guards `pat if expr =>`, struct pattern `Class { field: pat, … }` (sous-patterns récursifs, bindings imbriqués `Class { f: name }` autorisés, champs manquants traités comme wildcards). Sema rejette les matches non-exhaustifs avec `match_not_exhaustive` E0001 — irréfutable (`_` / unguarded `Binding`) requis pour tous les types sauf `bool`, où la couverture des deux littéraux suffit. Sema rejette aussi les arms morts après un irréfutable avec `unreachable_match_arm` E0001. Tout le reste émet `HirPattern::Unsupported`.
+Supportés : `Wildcard`, `Binding`, `IntLiteral`, `BoolLiteral`, `CharLiteral`, `NullLiteral` (sema exige scrutinee `Nullable<T>` — sinon E0001 ; codegen lower en `is_null`), `IntRange { lo, hi, inclusive }` (lo/hi sont des `HirExpr` arbitraires — littéraux ou identifiers résolus comme locals/params au sema), `Or` (sans binding interne — sema rejette), guards `pat if expr =>`, struct pattern `Class { field: pat, … }` (sous-patterns récursifs, bindings imbriqués `Class { f: name }` autorisés, champs manquants traités comme wildcards). Sema rejette les matches non-exhaustifs avec `match_not_exhaustive` E0001 — irréfutable (`_` / unguarded `Binding`) requis pour tous les types sauf `bool`, où la couverture des deux littéraux suffit. Sema rejette aussi les arms morts après un irréfutable avec `unreachable_match_arm` E0001. Les tags `HirPattern::Unsupported` vivent dans `axle_sema::error::msg::pattern`. Tout le reste émet `HirPattern::Unsupported`.
 
 À ajouter (ordre) :
 1. Enum variant pattern (dépend de §1.2).
@@ -84,7 +84,12 @@ Couvert par roadmap **Priority 1 — Real TryCatch with LLVM landing pads**. Voi
 
 **Fichier** : `axle_hir/src/ty.rs::HirType::Nullable(Box<HirType>)`
 
-Existe en HIR. `axle_codegen/src/hir_codegen/types.rs` mappe `Nullable(_)` vers le type interne (transparent). Les opérateurs `?.` (`SafeField`) et `??` (`NullCoalesce`) sont implémentés bout-en-bout (lexer / parser / sema / codegen + diagnostics + samples). Reste à shipper : smart-narrowing dans le sema (`if (x != null) { x.field }` → x non-null dans le bloc), qui demanderait de tracker un flag de nullité par binding dans `BoundsScope` ou un nouveau frame analogue.
+Existe en HIR. `axle_codegen/src/hir_codegen/types.rs` mappe `Nullable(_)` vers le type interne (transparent). **Shipped** :
+- Opérateurs `?.` (`SafeField`) et `??` (`NullCoalesce`) bout-en-bout (lexer / parser / sema / codegen + diagnostics + samples).
+- **Strict null assignability** (`assignability::nullable_absorbs`) : `null` (`Nullable(Unit)`) flue uniquement dans un slot `Nullable<T>` ; `let p : Box = null;` rejeté E0001 — invariant non-null-by-default appliqué sans exception (stdlib comprise, le flag `permissive_null` a été retiré ; les stubs `collections.axle` ont migré vers `throw new UnsupportedOperationException(...)`).
+- **`null` pattern dans `match`** : sema exige scrutinee `Nullable<T>` (sinon E0001 `null_pattern_on_non_nullable`), codegen lower en `is_null scrutinee`.
+
+Reste à shipper : **smart-narrowing** dans le sema (`if (x != null) { x.field }` → x non-null dans le bloc), qui demanderait de tracker un flag de nullité par binding dans `BoundsScope` ou un nouveau frame analogue. ~2-3 jours.
 
 ### 1.9 Generics — monomorphisation
 
@@ -194,7 +199,7 @@ La logique flow-sensitive E05xx ne tourne pas en CI utilisateur. Décision à pr
 | Generics monomorphisation | ~2 semaines | `List<T>`, `fn max<T>` |
 | Lambdas + closure conversion | ~2 semaines | Callbacks, `async {}`, collections fonctionnelles |
 | Enums avec données + match exhaustif | ~2 semaines | Algebraic data types |
-| Nullable + `?.` / `??` | ~1 semaine | Null-safety |
+| Nullable smart-narrowing | ~2-3 jours | Null-safety (`?.` / `??` / strict assignability / `null` pattern shipped) |
 | RTTI + downcast | ~1 semaine | `x is T`, `x as T` sûrs |
 
 ### Améliorations qualité
@@ -208,11 +213,11 @@ La logique flow-sensitive E05xx ne tourne pas en CI utilisateur. Décision à pr
 ### Séquence optimale
 
 ```
-1. Collections sans mutex      (1j)
-2. Generics monomorphisation   (2s — déblocage majeur)
-3. Lambdas + closures          (2s — dépend de 2)
-4. Enums + match complet       (2s — dépend de 3)
-5. Nullable                    (1s — dépend de 2)
+1. Collections sans mutex          (1j)
+2. Nullable smart-narrowing        (2-3j — indépendant)
+3. Generics monomorphisation       (2s — déblocage majeur)
+4. Lambdas + closures              (2s — dépend de 3)
+5. Enums + match complet           (2s — dépend de 4)
 ```
 
 ---
