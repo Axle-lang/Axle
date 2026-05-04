@@ -14,12 +14,37 @@ use super::{block, convert_statement};
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
-use axle_common::VectorizeHint;
+use axle_common::{SimdCapabilities, VectorizeHint};
 use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind, HirType,
     HirWhileStmt,
 };
+
+/// Reject `@vectorize(width: N)` requests the compilation target
+/// can't satisfy. Falls back to `SimdCapabilities::baseline()` (SSE2
+/// / NEON 128-bit) when the CLI didn't supply a feature snapshot —
+/// matches the LLVM default codegen target. `Enable` / `Disable` /
+/// `Unroll` shapes have no width to validate; they pass through
+/// unchanged.
+fn validate_vectorize_hint(
+    ctx: &mut LowerCtx,
+    hint: &Option<VectorizeHint>,
+    span: Span,
+) {
+    let Some(VectorizeHint::Width(width)) = hint else {
+        return;
+    };
+    let caps = ctx
+        .simd_capabilities
+        .unwrap_or_else(SimdCapabilities::baseline);
+    let max = caps.max_f32_lanes();
+    if *width > max {
+        ctx.err(
+            crate::error::SemanticError::vectorize_width_unsupported(*width, max, span),
+        );
+    }
+}
 
 pub fn while_stmt(
     ctx: &mut LowerCtx,
@@ -28,6 +53,7 @@ pub fn while_stmt(
     vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
+    validate_vectorize_hint(ctx, &vectorize_hint, span);
     let cond = expr::convert_expression(ctx, condition);
     // Propagate the loop guard into a fresh bounds + null frame so
     // the body's index accesses can prove against the tightened
@@ -59,6 +85,7 @@ pub fn do_while(
     vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
+    validate_vectorize_hint(ctx, &vectorize_hint, span);
     // do-while runs the body before evaluating the guard. The first
     // iteration's body therefore can't rely on the guard, so we
     // open a bounds frame around the body but DON'T propagate the
@@ -89,6 +116,7 @@ pub fn for_loop(
     vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
+    validate_vectorize_hint(ctx, &vectorize_hint, span);
     // The C-style `for` body shares scope with its init: open one
     // frame, lower init + body inside it, then close.
     let (init_hir, cond_hir, update_hir, body_hir) = ctx.with_scope(|ctx| {
@@ -127,6 +155,7 @@ pub fn for_of(
     vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
+    validate_vectorize_hint(ctx, &vectorize_hint, span);
     for_iterator(
         ctx,
         pattern,
@@ -181,6 +210,7 @@ pub fn for_in(
     vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
+    validate_vectorize_hint(ctx, &vectorize_hint, span);
     for_iterator(
         ctx,
         pattern,

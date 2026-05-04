@@ -120,8 +120,14 @@ fn run_analysis_pipeline(
     // `stdlib_metadata()` panics if the embedded blob is
     // unreadable rather than silently degrading to an inline shim.
     let t_sema = std::time::Instant::now();
-    let analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
+    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_flow_ownership(opts.check_flow_ownership);
+    // Detect host SIMD capabilities so sema can reject
+    // `@vectorize(width: N)` requests the target can't satisfy
+    // (E0292). Cross-compilation via `--target` already routes
+    // through codegen's TargetMachine; the per-triple feature
+    // detection lands when the explicit-target path needs it.
+    analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     let sema_result = axle_sema::analyze_with_opts(&program, analyze_opts);
     if timings_on {
         eprintln!("[axle] sema    {:>8.2?}", t_sema.elapsed());
@@ -245,8 +251,14 @@ pub fn analyze_capturing_with_opts(
         Ok(p) => p,
         Err(es) => return AnalysisOutcome::Parser(es),
     };
-    let analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
+    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_flow_ownership(opts.check_flow_ownership);
+    // Detect host SIMD capabilities so sema can reject
+    // `@vectorize(width: N)` requests the target can't satisfy
+    // (E0292). Cross-compilation via `--target` already routes
+    // through codegen's TargetMachine; the per-triple feature
+    // detection lands when the explicit-target path needs it.
+    analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     match axle_sema::analyze_with_opts(&program, analyze_opts) {
         Ok(_) => AnalysisOutcome::Passed,
         Err(es) => AnalysisOutcome::Sema(es),

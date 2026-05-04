@@ -88,6 +88,13 @@ pub struct LowerCtx {
     /// rejected with E0001.
     pub null_scope: super::super::null_scope::NullScope,
 
+    /// SIMD capability snapshot of the compilation target. Sema's
+    /// `@vectorize(width: N)` validation reads this to reject
+    /// requests the host can't satisfy (E0292). `None` means no
+    /// capability info was supplied — fall back to the SSE2 / NEON
+    /// baseline through `SimdCapabilities::baseline()`.
+    pub simd_capabilities: Option<axle_common::SimdCapabilities>,
+
     pub(super) next_hir_node_id: u32,
     pub(super) next_local_id: u32,
     pub(super) next_param_id: u32,
@@ -109,6 +116,7 @@ impl LowerCtx {
             current_self_param: None,
             bounds_scope: super::super::bounds::BoundsScope::new(),
             null_scope: super::super::null_scope::NullScope::new(),
+            simd_capabilities: None,
             next_hir_node_id: 0,
             next_local_id: 0,
             next_param_id: 0,

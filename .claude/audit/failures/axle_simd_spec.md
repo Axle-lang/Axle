@@ -13,7 +13,7 @@
 | 1 — `@noalias` sur paramètres pointer | ✅ DONE |
 | 2 — `@vectorize`, `@vectorize(disable)`, `@vectorize(width: N)`, `@unroll(N)` sur boucles | ✅ DONE |
 | 3 — Types vectoriels explicites (`f32x8`, etc.) | ⏳ À faire (~1s) |
-| 4 — Détection target (`SimdCapabilities::from_host`) | ⏳ À faire (~3h) |
+| 4 — Détection target (`SimdCapabilities::from_feature_string`) | ✅ DONE |
 
 Les niveaux DONE sont tracés dans le code :
 - Niveau 0 : `axle_codegen/src/compiler.rs::run_ir_passes` (CPU native via `TargetMachine::get_host_cpu_name/_features`).
@@ -285,30 +285,37 @@ axle_codegen/src/hir_codegen/
 
 ### Nouvelles erreurs sema
 
-| Code | Déclencheur |
-|---|---|
-| E0290 | Type vectoriel utilisé hors contexte numérique |
-| E0291 | `@vectorize` sur une boucle non-for (while avec dépendances complexes) |
-| E0292 | Largeur de vecteur non supportée par la target (ex: AVX-512 sur CPU sans AVX-512) |
-| E0293 | `f32x8.load` sur un tableau de taille insuffisante (statiquement vérifiable) |
+| Code | Déclencheur | Statut |
+|---|---|---|
+| E0290 | Type vectoriel utilisé hors contexte numérique | ⏳ — gated on Phase 3 |
+| E0291 | `@vectorize` sur stmt non-loop | parser-side `ParseError::Generic` (intentionnel — contrainte syntaxique) |
+| E0292 | Largeur de vecteur non supportée par la target (ex: AVX-512 sur CPU sans AVX-512) | ✅ shipped (`vectorize_width_unsupported`, code E0001) |
+| E0293 | `f32x8.load` sur un tableau de taille insuffisante | ⏳ — gated on Phase 3 |
 
-### Détection target (Niveau 4)
+### Détection target (Niveau 4) — ✅ shipped
 
-```rust
-// axle_common/src/target_features.rs
-pub struct SimdCapabilities {
-    pub max_f32_lanes: u32,   // 4 (SSE), 8 (AVX2), 16 (AVX-512)
-    pub max_i32_lanes: u32,
-    pub has_fma: bool,
-}
+`axle_common::SimdCapabilities` (file `axle_common/src/target_features.rs`)
+porte les flags `has_sse2_or_neon`, `has_avx2`, `has_avx512f`, `has_fma`
+plus les helpers `max_f32_lanes()` / `max_i32_lanes()` /
+`supports_lane_width(N)`. La construction est faite via
+`from_feature_string("+avx2,+fma,…")` — pure data, zéro inkwell.
 
-impl SimdCapabilities {
-    pub fn from_host() -> Self {
-        // Interroger LLVM TargetMachine::get_host_cpu_features()
-        // et parser les feature strings (+avx2, +avx512f, +fma, ...)
-    }
-}
-```
+`axle_codegen::host_simd_capabilities()` interroge
+`inkwell::TargetMachine::get_host_cpu_features()` et délègue à
+`SimdCapabilities::from_feature_string`. L'inkwell dependency
+reste pinned à L3.
+
+`axle_sema::AnalyzeOptions::simd_capabilities: Option<SimdCapabilities>`
+porte le snapshot vers `LowerCtx`. Si `None` (tests / LSP), sema
+retombe sur `SimdCapabilities::baseline()` (SSE2 / NEON 128-bit).
+
+`axle_sema::hir_builder::stmt::loops::validate_vectorize_hint`
+vérifie chaque `VectorizeHint::Width(N)` à l'entrée des cinq
+helpers `while_stmt` / `do_while` / `for_loop` / `for_of` / `for_in`.
+`N > max_f32_lanes()` ⇒ E0001 `vectorize_width_unsupported(N, max)`.
+
+CLI : `axle_cli::pipeline` appelle `axle_codegen::host_simd_capabilities()`
+une fois par analyse et le passe à `analyze_opts`.
 
 ---
 

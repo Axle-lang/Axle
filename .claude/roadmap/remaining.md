@@ -379,9 +379,10 @@ Source : `axle_simd_spec.md`. Phase 0 (CPU native) et Phase 1 (`@noalias`) DONE.
       émis comme `!llvm.loop.vectorize.enable=true` + `!llvm.loop.vectorize.width=i32 N`.
 - [x] **Follow-up** `@unroll(N)` — `VectorizeHint::Unroll(u32)`,
       émis comme `!llvm.loop.unroll.count=i32 N`.
-- [ ] **Follow-up** Sema E0291 (annotation sur stmt non-loop) — actuellement
-      surfacée comme `ParseError::Generic` côté parser ; un code sema
-      dédié serait plus propre.
+- [x] ~~Follow-up Sema E0291~~ — décision : laissé côté parser. La
+      contrainte est syntaxique (l'annotation ne précède qu'un loop)
+      donc `ParseError::Generic` est le bon site ; déplacer en sema
+      multiplierait les hops sans gain UX.
 - [ ] **Follow-up** Self-référence dans `!llvm.loop` — inkwell 0.6 n'expose pas
       `LLVMMDNodeInContext2` + `replace_all_uses_with` directement ;
       LLVM honore la propriété sans la self-ref pour `LoopVectorize`,
@@ -397,10 +398,11 @@ Source : `axle_simd_spec.md`. Phase 0 (CPU native) et Phase 1 (`@noalias`) DONE.
 - [ ] `axle_codegen/src/hir_codegen/builtins.rs` — chaque builtin → intrinsic LLVM (`llvm.fma.v8f32`, etc.).
 - [ ] Test : dot product `f32x8` manuel → même résultat que scalaire, IR contient `fmuladd`/`llvm.fma.v8f32`.
 
-### Phase 4 — Détection target (~3h)
+### Phase 4 — Détection target — ✅ shipped
 
-- [ ] `axle_common/src/target_features.rs` — `SimdCapabilities { max_f32_lanes, max_i32_lanes, has_fma }` + `from_host()` qui interroge `TargetMachine::get_host_cpu_features()`.
-- [ ] Brancher dans le sema pour rejeter `@vectorize(width: 16)` sur CPU sans AVX-512 (E0292).
+- [x] `axle_common/src/target_features.rs` — `SimdCapabilities { has_sse2_or_neon, has_avx2, has_avx512f, has_fma }` + `from_feature_string` + `max_f32_lanes()` / `supports_lane_width(N)`.
+- [x] `axle_codegen::host_simd_capabilities()` interroge `TargetMachine::get_host_cpu_features()` ; CLI le pipe dans `AnalyzeOptions`.
+- [x] Sema rejette `@vectorize(width: N)` quand `N > max_f32_lanes()` via `validate_vectorize_hint` (typed E0001 `vectorize_width_unsupported`).
 
 ### Critères de validation
 

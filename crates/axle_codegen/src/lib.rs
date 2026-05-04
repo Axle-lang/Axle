@@ -26,6 +26,23 @@ pub use compiler::{Compiler, OptLevel};
 pub use error::CodegenError;
 pub use target::{Arch, Platform, TargetSpec};
 
+/// Snapshot the host CPU's SIMD capability flags so `axle_sema`
+/// can validate `@vectorize(width: N)` against the actual target.
+/// Pure pass-through to `inkwell::TargetMachine::get_host_cpu_features()`
+/// then `axle_common::SimdCapabilities::from_feature_string`. The
+/// helper lives in this crate (not in `axle_common`) so the inkwell
+/// dependency stays pinned to L3.
+///
+/// `axle_cli::pipeline` calls this once per analysis and pipes the
+/// result into `AnalyzeOptions::simd_capabilities`. LSP /
+/// non-codegen consumers can default to
+/// `SimdCapabilities::baseline()` instead of pulling in an LLVM
+/// initialisation just to populate the option.
+pub fn host_simd_capabilities() -> axle_common::SimdCapabilities {
+    let raw = inkwell::targets::TargetMachine::get_host_cpu_features();
+    axle_common::SimdCapabilities::from_feature_string(&raw.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

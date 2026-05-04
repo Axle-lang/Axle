@@ -100,6 +100,16 @@ impl SemanticError {
     );
 
     def_error!(
+        vectorize_width_unsupported(width: u32, max: u32) = E0001,
+        "`@vectorize(width: {width})` exceeds the target's maximum lane \
+         count (max {max})",
+        hint = "Drop the explicit width to let LLVM pick a supported \
+                lane count, lower the width to one the target executes, \
+                or pass `--target` for a triple whose feature set covers \
+                the requested width."
+    );
+
+    def_error!(
         struct_pattern_unknown_type(name: &str) = E0014,
         "unknown type `{name}` in struct pattern",
         hint = "Struct patterns destructure a known class — declare the \

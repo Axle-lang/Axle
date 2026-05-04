@@ -85,6 +85,15 @@ pub struct AnalyzeOptions<'a> {
     /// bodies, which would otherwise hide the callee from those
     /// queries.
     pub inline_trivial: bool,
+
+    /// SIMD capabilities of the target CPU (parsed from
+    /// `inkwell::TargetMachine::get_host_cpu_features()` or the
+    /// `--target` triple). Sema reads this when validating
+    /// `@vectorize(width: N)` so requests the target can't satisfy
+    /// surface as E0292 instead of producing IR the host can't
+    /// execute. `None` falls back to
+    /// `SimdCapabilities::baseline()` (SSE2 / NEON 128-bit).
+    pub simd_capabilities: Option<axle_common::SimdCapabilities>,
 }
 
 impl<'a> Default for AnalyzeOptions<'a> {
@@ -94,6 +103,7 @@ impl<'a> Default for AnalyzeOptions<'a> {
             is_stdlib_module: false,
             check_flow_ownership: false,
             inline_trivial: true,
+            simd_capabilities: None,
         }
     }
 }
@@ -115,6 +125,7 @@ impl<'a> AnalyzeOptions<'a> {
             is_stdlib_module: true,
             check_flow_ownership: false,
             inline_trivial: true,
+            simd_capabilities: None,
         }
     }
 
@@ -127,6 +138,7 @@ impl<'a> AnalyzeOptions<'a> {
             is_stdlib_module: false,
             check_flow_ownership: false,
             inline_trivial: true,
+            simd_capabilities: None,
         }
     }
 
@@ -157,6 +169,7 @@ pub(crate) fn build_hir_with_opts(
     ctx.is_stdlib_module = opts.is_stdlib_module;
     ctx.check_flow_ownership = opts.check_flow_ownership;
     ctx.inline_trivial = opts.inline_trivial;
+    ctx.simd_capabilities = opts.simd_capabilities;
     build_with_ctx(ast, ctx)
 }
 
