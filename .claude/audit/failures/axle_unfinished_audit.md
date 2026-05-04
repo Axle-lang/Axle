@@ -74,15 +74,17 @@ Supportés : `Wildcard`, `Binding`, `IntLiteral`, `BoolLiteral`, `CharLiteral`, 
 
 Couvert par roadmap **Priority 1 — Real TryCatch with LLVM landing pads**. Voir `.claude/roadmap/remaining.md` § "Priority 1".
 
-### 1.7 Collections stdlib — overhead mémoire massif
+### 1.7 Collections stdlib — split shipped côté native
 
 **Fichier** : `axle_stdlib/native/collections.rs`
 
-`ArrayList<T>` = `Arc<Mutex<Vec<T>>>`. Chaque op acquiert un mutex → ~10-20× plus lent qu'un tableau Axle pour usage single-thread.
+**Status** : split landed (commit suivant). Le module expose maintenant deux familles parallèles :
+- `List<T>` / `Map<K, V>` / `Set<T>` — single-threaded, zero locks. Backing store `Vec<T>` / `StdHashMap` / `StdHashSet` ; `&mut self` mutators ; le défaut quand la collection ne s'échappe pas du thread d'origine.
+- `ConcurrentList<T>` / `ConcurrentMap<K, V>` / `ConcurrentSet<T>` — `Arc<Mutex<…>>` shapes. `Clone` partage le storage ; chaque méthode acquiert le lock.
 
-**Cible** : deux types distincts.
-- `List<T>` : `Vec<T>` sans mutex, alloué sur le heap Axle.
-- `ConcurrentList<T>` : version mutex-protected.
+`ArrayList<T>` / `HashMap<T>` / `HashSet<T>` restent comme aliases vers les `Concurrent*` shapes pour préserver les call sites existants — la migration au .axle / FFI level (Phase 5 stdlib redesign) choisira par classe quel shape exposer côté user.
+
+**Reste à faire** : raccorder les `.axle` definitions à ces impls natives via `#[axle_native]`. Aujourd'hui les bodies user lèvent toujours `UnsupportedOperationException` (commit `43e65c1`). Couvert par `refonte/stdlib_redesign.md` Phase 5.
 
 ### 1.8 Types Nullable — ✅ shipped end-to-end
 
@@ -196,7 +198,7 @@ faux-positifs documentés (loops mutant un consume) sont fixés.
 
 | Feature | Effort | Impact |
 |---|---|---|
-| Collections sans mutex (`List<T>` rapide) | ~1 jour | Perf collections ×10-20 |
+| ~~Collections sans mutex (`List<T>` rapide)~~ | ✅ done côté native | Native split shipped — `.axle` wiring sur Phase 5 |
 | Spawn avec return type composite | ~2 jours | `spawn fn_retournant_objet()` |
 | Thread pool pour spawn | ~1 semaine | Concurrence scalable |
 
@@ -220,11 +222,13 @@ faux-positifs documentés (loops mutant un consume) sont fixés.
 ### Séquence optimale
 
 ```
-1. Collections sans mutex          (1j)
-2. Generics monomorphisation       (2s — déblocage majeur)
-3. Lambdas + closures              (2s — dépend de 2)
-4. Enums + match complet           (2s — dépend de 3)
+1. Generics monomorphisation       (2s — déblocage majeur)
+2. Lambdas + closures              (2s — dépend de 1)
+3. Enums + match complet           (2s — dépend de 2)
 ```
+
+(Collections sans mutex : split native landed ; le wiring `.axle`
+↔ FFI est dans la Phase 5 stdlib redesign.)
 
 ---
 

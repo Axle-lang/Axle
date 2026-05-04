@@ -303,9 +303,10 @@ Source : `axle_unfinished_audit.md` §1. Effort × impact dans le tableau récap
 - [ ] Guard pattern `n if n > 0`.
 - [ ] Sema : vérification d'exhaustivité (dépend Enums).
 
-### Collections sans mutex (~1 j)
+### Collections sans mutex — ✅ split native shipped
 
-- [ ] Splitter `axle_stdlib/native/collections.rs` : `List<T>` (`Vec<T>` sans mutex, heap Axle) vs `ConcurrentList<T>` (mutex-protected). Aujourd'hui : `ArrayList<T>` = `Arc<Mutex<Vec<T>>>` → ~10-20× plus lent qu'un tableau Axle pour single-thread.
+- [x] Splitter `axle_stdlib/native/collections.rs` — landed. `List<T>` / `Map<K,V>` / `Set<T>` (sans mutex, `&mut self`) cohabitent avec `ConcurrentList<T>` / `ConcurrentMap<K,V>` / `ConcurrentSet<T>` (`Arc<Mutex<…>>`, `&self`). `ArrayList<T>` / `HashMap<T>` / `HashSet<T>` restent en alias vers les `Concurrent*` shapes pour préserver les call sites Rust existants.
+- [ ] Wiring `.axle` ↔ FFI : remplacer les bodies `throws UnsupportedOperationException` dans `crates/axle_stdlib/axle/collections.axle` par des appels `#[axle_native]` aux impls natives. Couvert par `refonte/stdlib_redesign.md` Phase 5.
 
 ### Types Nullable — ✅ shipped end-to-end
 
@@ -346,7 +347,7 @@ Source : `axle_unfinished_audit.md` §1. Effort × impact dans le tableau récap
 
 | Feature | Effort | Impact |
 |---|---|---|
-| Collections sans mutex | 1j | Perf ×10-20 |
+| ~~Collections sans mutex~~ | ✅ native split | `List<T>` shape exposée côté Rust ; wiring `.axle` reste pour Phase 5 |
 | Spawn return composite | 2j | `spawn fn_retournant_objet()` |
 | Thread pool spawn | 1s | Concurrence scalable |
 | Generics monomorphisation | 2s | `List<T>`, `fn max<T>` |
@@ -357,7 +358,7 @@ Source : `axle_unfinished_audit.md` §1. Effort × impact dans le tableau récap
 | Match étendu | 1s | Pattern matching complet |
 | ImplBlock | 1s | Extension de types |
 
-**Séquence optimale** : Collections sans mutex → Generics → Lambdas → Enums.
+**Séquence optimale** : Generics → Lambdas → Enums (Collections natives shippées, wiring `.axle` ↔ FFI dépend de Phase 5).
 
 ---
 
