@@ -33,9 +33,13 @@
 
 ### 1.2 Enums avec données
 
-**État** : AST complet (`axle_ast/src/declaration/enum_decl.rs` avec `EnumVariant.fields`), aucun `HirTypeDef::Enum` dans `axle_hir`, aucun codegen. Les enums parsent sans erreur et disparaissent silencieusement.
+**État partiel** :
+- AST complet (`EnumVariant.fields` parse `Color::Mixed(i32, i32, i32)` shapes).
+- HIR: `HirTypeDef::Enum { name, variants: Vec<HirEnumVariant> }` shipped, sema lowers the declaration, `HirEnumVariant.fields: Vec<HirType>` is populated.
+- Codegen: field-less variants lower to their declaration index via `aggregates::scoped_path` (sample `compile_pass/control_flow/enum_tag_only.axle`).
+- **Gap** : variants with payload data. The constructor expression `Color::Mixed(r, g, b)` now surfaces a typed E0001 `enum_variant_ctor_unsupported` (commit `a8b2a72`) instead of cascading into "callee not callable". Pattern destructuring `match c { Color::Mixed(r, g, b) => … }` still surfaces `HirPattern::Unsupported(VARIANT)` because the codegen side has no payload extraction yet.
 
-**Cible** : `HirTypeDef::Enum { variants }` + tag `i32` discriminant + payload union, codegen via struct `{ tag, payload }`, sema vérification d'exhaustivité.
+**Cible (encore à shipper)** : tagged-struct repr `{ i32 tag, ptr payload }` (boxed payload — sidesteps the layout-size question), `HirExprKind::EnumVariantCtor { type_id, variant_idx, args }`, pattern destructuring with `HirPattern::EnumVariant { type_id, variant_idx, bindings: Vec<LocalId> }`, sema exhaustiveness for closed variant sets. Multi-jours.
 
 ### 1.3 Lambdas / Closures
 
