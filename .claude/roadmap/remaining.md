@@ -272,7 +272,7 @@ Source : `axle_unfinished_audit.md` §1. Effort × impact dans le tableau récap
 ### Concurrence (fragments restants)
 
 - [ ] **Thread pool + task queue** dans `axle_runtime` ; `axle_spawn_i64` soumet au pool au lieu de `pthread_create`. Bloque la concurrence fine-grained (`for (i of 0..10000) spawn ...`).
-- [ ] **Spawn avec return type composite** — boxer structs/tuples dans un struct résultat alloué. Aujourd'hui : `Unsupported` (i64 only).
+- [x] **Spawn avec return type composite** — shipped. Le thunk boxe `Tuple` / `User` struct / `Array<Static>` returns via `axle_raw_alloc(size_of(T))` puis ptrtoint vers i64 ; l'await inttoptr + load + `axle_raw_free`. Sample `compile_pass/concurrency/spawn_struct_return.axle`.
 - [ ] **Spawn sur stdlib handle classes** — `ArrayList`, `UnboundedChannel`, `AtomicInteger` méthodes : `concurrency.rs` retourne `unsupported(...)`.
 
 ### Enums avec données
@@ -348,7 +348,7 @@ Source : `axle_unfinished_audit.md` §1. Effort × impact dans le tableau récap
 | Feature | Effort | Impact |
 |---|---|---|
 | ~~Collections sans mutex~~ | ✅ native split | `List<T>` shape exposée côté Rust ; wiring `.axle` reste pour Phase 5 |
-| Spawn return composite | 2j | `spawn fn_retournant_objet()` |
+| ~~Spawn return composite~~ | ✅ done | Boxed via `axle_raw_alloc` + `axle_raw_free` ; sample `spawn_struct_return.axle` |
 | Thread pool spawn | 1s | Concurrence scalable |
 | Generics monomorphisation | 2s | `List<T>`, `fn max<T>` |
 | Lambdas + closures | 2s | Callbacks, async, collections fn |

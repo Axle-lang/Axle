@@ -28,7 +28,7 @@
 **Fichiers** : `hir_codegen/concurrency.rs`
 
 - **Un thread OS par `spawn`** : `spawn = pthread_create`. Pour la concurrence fine-grained (`for (i of 0..10000) spawn ...`) il faut un **thread pool + task queue**. Cible : `axle_spawn_i64` soumet au pool.
-- **Spawn avec return type composite** : structs / tuples ne tiennent pas dans `i64`. Boxer dans un struct résultat alloué.
+- ~~**Spawn avec return type composite**~~ ✅ **shipped** : `Tuple` / `User` struct / `Array<Static>` returns sont désormais boxés. Le thunk alloue via `axle_raw_alloc(size_of(T))`, store la valeur, ptrtoint vers i64. L'await fait l'inverse (inttoptr + load + `axle_raw_free`). Sample bout-en-bout : `compile_pass/concurrency/spawn_struct_return.axle` (exit 30 = `spawn make_pair(10, 20)` → `await` → `p.a + p.b`).
 - **Spawn sur stdlib handle classes** : `concurrency.rs` retourne `unsupported(...)` pour les méthodes de `ArrayList`, `UnboundedChannel`, `AtomicInteger`. Limitation pratique majeure.
 
 ### 1.2 Enums avec données
@@ -199,7 +199,7 @@ faux-positifs documentés (loops mutant un consume) sont fixés.
 | Feature | Effort | Impact |
 |---|---|---|
 | ~~Collections sans mutex (`List<T>` rapide)~~ | ✅ done côté native | Native split shipped — `.axle` wiring sur Phase 5 |
-| Spawn avec return type composite | ~2 jours | `spawn fn_retournant_objet()` |
+| ~~Spawn avec return type composite~~ | ✅ done | Boxed result via `axle_raw_alloc` + `axle_raw_free` ; sample `spawn_struct_return.axle` |
 | Thread pool pour spawn | ~1 semaine | Concurrence scalable |
 
 ### Fort potentiel

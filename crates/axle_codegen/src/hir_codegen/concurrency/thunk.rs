@@ -172,6 +172,14 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
 /// sequence) into an `i64` suitable for the runtime's uniform
 /// thread-handle ABI. `value == None` represents a `void`-returning
 /// target.
+///
+/// Composite returns (`Tuple` / `User` struct / `Array<Static>`)
+/// don't fit in an `i64`, so they get **boxed**: allocate a heap
+/// struct via `axle_raw_alloc(size_of(T))`, store the SSA value
+/// into it, and return the pointer widened to `i64`. The matching
+/// [`super::await_op::narrow_i64_to_hir_type`] does the inverse —
+/// inttoptr, load, free — so the user-visible memory model is "the
+/// box exists exactly long enough for the await to copy out".
 fn widen_value_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Option<BasicValueEnum<'ctx>>,
@@ -227,6 +235,45 @@ fn widen_value_to_i64<'ctx, 'hir>(
             .mcg
             .builder
             .build_ptr_to_int(v, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?),
+        // Composite returns (Tuple / User-struct / Array) — box on
+        // the heap, return the pointer widened to i64. The await
+        // side unboxes + frees.
+        (Some(v), HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. }) => {
+            box_composite_result(cg, v, t)
+        }
         _ => Err(unsupported(msg::spawn_return_type_unsupported(fut_ty))),
     }
+}
+
+/// Allocate a result box of `size_of(target_ty)` via
+/// `axle_raw_alloc`, store the composite SSA value into it, and
+/// return the pointer widened to `i64`. The await-side
+/// `narrow_i64_to_hir_type` pairs this with an `axle_raw_free`
+/// using the same size so the freelist stays balanced.
+fn box_composite_result<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    value: BasicValueEnum<'ctx>,
+    target_ty: &HirType,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let i64_ty = cg.context.i64_type();
+    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
+    let llvm_ty = cg.mcg.type_mapper.map(target_ty)?;
+    let size_const = llvm_ty.size_of().ok_or_else(|| {
+        internal_err("spawn return composite has no computable size_of")
+    })?;
+    let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
+    let alloc_fn = cg.declare_runtime_fn(symbol::RAW_ALLOC, alloc_fn_ty);
+    let alloc_site = cg.mcg.builder.build_call(
+        alloc_fn,
+        &[size_const.into()],
+        labels::LL_SPAWN_RET_BOX_ALLOC,
+    )?;
+    let box_ptr = cg
+        .call_basic_value(alloc_site, "axle_raw_alloc must return a pointer")?
+        .into_pointer_value();
+    cg.mcg.builder.build_store(box_ptr, value)?;
+    Ok(cg
+        .mcg
+        .builder
+        .build_ptr_to_int(box_ptr, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?)
 }

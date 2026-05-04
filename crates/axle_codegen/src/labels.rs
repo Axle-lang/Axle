@@ -308,6 +308,9 @@ pub const LL_AWAIT_TRUNC_I32: &str = "trunc_i32";
 pub const LL_AWAIT_F64_BITS: &str = "await_f64_bits";
 pub const LL_AWAIT_F64_TO_F32: &str = "await_f64_to_f32";
 pub const LL_AWAIT_I64_TO_PTR: &str = "await_i64_to_ptr";
+pub const LL_SPAWN_RET_BOX_ALLOC: &str = "spawn_ret_box_alloc";
+pub const LL_AWAIT_BOX_LOAD: &str = "await_box_load";
+pub const LL_AWAIT_BOX_FREE: &str = "await_box_free";
 
 // ── Factories (concurrency + misc) ───────────────────────────────────────────
 // `ll_spawn_thunk` lives in `axle_common::abi::symbol::spawn_thunk_name`
