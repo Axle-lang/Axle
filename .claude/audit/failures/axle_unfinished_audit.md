@@ -53,11 +53,20 @@ Lambda lowering = closure conversion : générer fn anonyme + struct de capture 
 
 **Sous-bug** : `EscapeCollector::visit_expr` traite `Lambda` comme leaf (`axle_hir/src/visitor.rs`). Quand le codegen lambda atterrira, ajouter `captures: Vec<LocalId>` à `HirLambda` et un walker dédié — sinon `escape::promote_stack_allocations` rate les captures (bombe à retardement).
 
-### 1.4 RTTI & Downcast
+### 1.4 RTTI & `is` runtime check — ✅ shipped
 
-**Fichiers** : `hir_codegen/casts.rs::CastKind::Downcast`, `hir_codegen/pending.rs::FEATURE_IS_CHECK`
+**Fichiers** : `hir_codegen/rtti.rs`, `hir_codegen/allocation.rs::stamp_type_id`, `hir_codegen/decl_types.rs`.
 
-**Status partiel** : sema décide statiquement les casts `User as User` (commit `f2a0fe0`) — upcast (subclass→ancestor) accepté comme Reinterpret, downcast (ancestor→subclass) rejeté E0001 `downcast_needs_rtti`, classes non-apparentées rejetées E0001 `cast_unrelated_classes`. Reste : le runtime tag `__type_id: i32` + `x is Animal` qui demande la comparaison à l'exécution + `throw ClassCastException` sur miss. Bloqué uniquement sur le runtime tag — le sema-side hierarchy check est en place.
+Tout shipped end-to-end :
+- **Runtime tag** : chaque `HirTypeDef::Class` voit un `__type_id : i32` slot appendé en dernier dans son struct LLVM (`decl_types::declare_all`). Les indices des fields user-visible (`HirFieldExpr.index`) restent inchangés — le slot RTTI est strictement post-pend.
+- **Stamping** : `allocation::stamp_type_id` écrit `TypeId.0` dans le slot après le ctor pour `new` (Heap / Stack / Arena / Shared). Le thunk de spawn (`emit_ctor_alloc_call`) fait pareil sur le worker.
+- **`x is T` lowering** : `rtti::type_check` charge le tag, calcule `{ T ∪ descendants(T) }` via `cg.indices.class_bases`, émet une chaîne `(tag == c1) || (tag == c2) || …`. LLVM-O1+ folde en switch / icmp+or. Pour `!is`, XOR avec `true`.
+- **Sema** : `type_ops::type_check` peel les wrappers (`HeapOwned` / `Nullable` / `Borrow` / `ArenaRef`) sur le `against` type — `x is Dog`, `x is Dog*`, `x is Dog?` résolvent tous le même TypeId.
+- **Casts** statiques (commit `f2a0fe0`) : upcast `child as Parent` Reinterpret, downcast → E0001 `downcast_needs_rtti`, unrelated → E0001 `cast_unrelated_classes`.
+
+Sample bout-en-bout : `compile_pass/oop/is_check_runtime.axle` (exit 7 = `dog is Dog` + `dog is Animal` + `!(cat is Animal)`).
+
+Reste hors scope §1.4 : `throw ClassCastException` sur downcast manqué — un downcast est aujourd'hui bloqué statiquement (E0001) plutôt que vérifié à l'exécution. Si la decision design évolue vers un downcast checked-at-runtime, il faudra émettre un `is` + `if (!is) throw`.
 
 ### 1.5 Match — patterns primitifs + range + or + guards + struct + null + nested bindings + exhaustivité partielle + unreachable detection
 
@@ -210,7 +219,7 @@ faux-positifs documentés (loops mutant un consume) sont fixés.
 | Lambdas + closure conversion | ~2 semaines | Callbacks, `async {}`, collections fonctionnelles |
 | Enums avec données + match exhaustif | ~2 semaines | Algebraic data types |
 | ~~Nullable smart-narrowing~~ | ✅ done | Shipped (`null_scope` + `null_propagate` + `field_on_nullable_receiver` E0001) |
-| RTTI + `is` runtime check | ~1 semaine | `x is T` ; cast hierarchy diagnostics shipped — manque runtime tag `__type_id` |
+| ~~RTTI + `is` runtime check~~ | ✅ done | `x is T` shipped — `__type_id` slot + `rtti::type_check` chaîne de compares (sample `is_check_runtime.axle`) |
 
 ### Améliorations qualité
 

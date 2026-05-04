@@ -46,10 +46,7 @@ pub fn check(
             &cond,
             &mut ctx.bounds_scope,
         );
-        super::super::null_propagate::propagate_from_negated_condition(
-            &cond,
-            &mut ctx.null_scope,
-        );
+        super::super::null_propagate::propagate_from_negated_condition(&cond, &mut ctx.null_scope);
         let eb = else_block.map(|b| block::convert(ctx, b));
         let ei = else_if.map(|s| Box::new(convert_statement(ctx, s)));
         ctx.null_scope.pop();

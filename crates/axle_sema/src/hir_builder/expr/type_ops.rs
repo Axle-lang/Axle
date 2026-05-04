@@ -35,16 +35,12 @@ pub fn cast(ctx: &mut LowerCtx, inner: &AstExpression, target: &AxleType, span: 
             let from_p = ctx.pretty_type(&source.ty);
             let to_p = ctx.pretty_type(&to);
             match reason {
-                UserCastReject::Downcast => {
-                    ctx.err(crate::error::SemanticError::downcast_needs_rtti(
-                        &from_p, &to_p, span,
-                    ))
-                }
-                UserCastReject::Unrelated => {
-                    ctx.err(crate::error::SemanticError::cast_unrelated_classes(
-                        &from_p, &to_p, span,
-                    ))
-                }
+                UserCastReject::Downcast => ctx.err(
+                    crate::error::SemanticError::downcast_needs_rtti(&from_p, &to_p, span),
+                ),
+                UserCastReject::Unrelated => ctx.err(
+                    crate::error::SemanticError::cast_unrelated_classes(&from_p, &to_p, span),
+                ),
             }
             return ctx.make_error(span, to);
         }
@@ -98,11 +94,7 @@ enum UserCastReject {
 ///   chain.
 /// * `None` if the pair isn't a User↔User shape — the structural
 ///   classifier handles those.
-fn classify_user_cast(
-    ctx: &LowerCtx,
-    from: &HirType,
-    to: &HirType,
-) -> Option<UserCastVerdict> {
+fn classify_user_cast(ctx: &LowerCtx, from: &HirType, to: &HirType) -> Option<UserCastVerdict> {
     let from_id = peel_user_id(from)?;
     let to_id = peel_user_id(to)?;
     if from_id == to_id {
@@ -146,10 +138,15 @@ pub fn type_check(
     // are rejected here rather than falling back to a sentinel id
     // that would silently reference whichever type occupies slot 0.
     let resolved = resolve_type(ctx, against, span);
-    let against_id = match resolved {
-        HirType::User(id) => id,
-        other => {
-            let found = ctx.pretty_type(&other);
+    // Peel pointer / nullable / arena wrappers — `x is Dog` / `x is
+    // Dog*` / `x is Dog?` should all resolve to the underlying class
+    // id. The hierarchy walker on the codegen side reads the runtime
+    // tag through the receiver pointer regardless of the static
+    // wrapper shape.
+    let against_id = match peel_user_id(&resolved) {
+        Some(id) => id,
+        None => {
+            let found = ctx.pretty_type(&resolved);
             ctx.err(crate::error::SemanticError::is_op_non_user_type(
                 &found, span,
             ));

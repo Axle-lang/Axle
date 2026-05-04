@@ -75,7 +75,44 @@ fn build_alloc<'ctx, 'hir>(
         AllocKind::Shared => runtime_alloc(cg, st, symbol::SHARED_ALLOC, labels::LL_SHARED_ALLOC)?,
     };
     invoke_ctor(cg, ty, ptr, args)?;
+    // Stamp the RTTI tag *after* the ctor — a user-written
+    // `this.__type_id = …` would have been rejected by sema (the
+    // field is hidden from the user surface), but a base-class ctor
+    // call (`super(...)`) has stamped its own id at this slot, so we
+    // overwrite with the most-derived id last. `TypeCheck` walks the
+    // hierarchy via the codegen-emitted compare chain, so the id
+    // stored here is only ever the concrete runtime class.
+    if matches!(
+        cg.hir.types.get(ty.0 as usize).map(|(_, d)| d),
+        Some(axle_hir::HirTypeDef::Class { .. })
+    ) {
+        stamp_type_id(cg, ty, ptr, st)?;
+    }
     Ok(ptr.into())
+}
+
+/// Store the class's `TypeId.0` at the trailing `__type_id` slot
+/// appended by `decl_types::declare_all`. Field index = number of
+/// user-visible fields (the slot is always last).
+fn stamp_type_id<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    ptr: PointerValue<'ctx>,
+    st: StructType<'ctx>,
+) -> Result<(), CodegenError> {
+    let field_count = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
+        Some(axle_hir::HirTypeDef::Class { fields, .. }) => fields.len(),
+        _ => return Ok(()),
+    };
+    let i32_ty = cg.context.i32_type();
+    let tag_ptr =
+        cg.mcg
+            .builder
+            .build_struct_gep(st, ptr, field_count as u32, labels::LL_RTTI_TAG_PTR)?;
+    cg.mcg
+        .builder
+        .build_store(tag_ptr, i32_ty.const_int(ty.0 as u64, false))?;
+    Ok(())
 }
 
 /// Conservative analysis: does the registered ctor for `ty`

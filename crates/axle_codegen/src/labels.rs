@@ -312,6 +312,11 @@ pub const LL_SPAWN_RET_BOX_ALLOC: &str = "spawn_ret_box_alloc";
 pub const LL_AWAIT_BOX_LOAD: &str = "await_box_load";
 pub const LL_AWAIT_BOX_FREE: &str = "await_box_free";
 
+// ── RTTI ─────────────────────────────────────────────────────────────────────
+pub const LL_RTTI_TAG_PTR: &str = "rtti_tag_ptr";
+pub const LL_RTTI_TAG_LOAD: &str = "rtti_tag_load";
+pub const LL_RTTI_IS_CHECK: &str = "rtti_is_check";
+
 // ── Factories (concurrency + misc) ───────────────────────────────────────────
 // `ll_spawn_thunk` lives in `axle_common::abi::symbol::spawn_thunk_name`
 // — it's a real ABI symbol, not just an LLVM label.

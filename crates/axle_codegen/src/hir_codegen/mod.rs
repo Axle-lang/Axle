@@ -46,6 +46,7 @@ pub mod numeric;
 pub mod ops;
 mod param_attrs;
 pub mod refcount;
+pub mod rtti;
 pub mod runtime_call;
 mod slot;
 mod spill;

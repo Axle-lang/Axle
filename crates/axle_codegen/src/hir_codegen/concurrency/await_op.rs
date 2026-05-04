@@ -130,14 +130,13 @@ fn unbox_composite_result<'ctx, 'hir>(
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let i64_ty = cg.context.i64_type();
     let llvm_ty = cg.mcg.type_mapper.map(target_ty)?;
-    let size_const = llvm_ty.size_of().ok_or_else(|| {
-        internal_err("await composite result has no computable size_of")
-    })?;
-    let box_ptr = cg.mcg.builder.build_int_to_ptr(
-        raw,
-        ptr_ty,
-        labels::LL_AWAIT_I64_TO_PTR,
-    )?;
+    let size_const = llvm_ty
+        .size_of()
+        .ok_or_else(|| internal_err("await composite result has no computable size_of"))?;
+    let box_ptr = cg
+        .mcg
+        .builder
+        .build_int_to_ptr(raw, ptr_ty, labels::LL_AWAIT_I64_TO_PTR)?;
     let value = cg
         .mcg
         .builder

@@ -236,16 +236,12 @@ fn cmp_pointers<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let b = &cg.mcg.builder;
     let li = match l_raw {
-        BasicValueEnum::PointerValue(p) => {
-            b.build_ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?
-        }
+        BasicValueEnum::PointerValue(p) => b.build_ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
         BasicValueEnum::IntValue(i) => i,
         other => other.into_int_value(),
     };
     let ri = match r_raw {
-        BasicValueEnum::PointerValue(p) => {
-            b.build_ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?
-        }
+        BasicValueEnum::PointerValue(p) => b.build_ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
         BasicValueEnum::IntValue(i) => i,
         other => other.into_int_value(),
     };

@@ -29,10 +29,13 @@ pub(super) enum SpawnKind<'ctx> {
     Function(FunctionValue<'ctx>),
     /// `spawn new Class(args)` — allocate the class struct inside
     /// the thunk via `@malloc`, zero it, call `Class::__ctor(self, args…)`,
-    /// then widen `self` (a pointer) to `i64` for the handle.
+    /// stamp the RTTI `__type_id` tag, then widen `self` (a pointer)
+    /// to `i64` for the handle. `class_id` carries the `TypeId` so the
+    /// thunk can stamp it without re-resolving from the ctor function.
     Constructor {
         ctor: FunctionValue<'ctx>,
         struct_ty: StructType<'ctx>,
+        class_id: axle_hir::TypeId,
     },
 }
 
@@ -142,7 +145,11 @@ fn resolve_target<'a, 'ctx, 'hir>(
             let ctor = cg.resolve_function(ctor_fid)?;
             let arg_llvm_tys = lower_arg_types(cg, &alloc.args)?;
             Ok((
-                SpawnKind::Constructor { ctor, struct_ty },
+                SpawnKind::Constructor {
+                    ctor,
+                    struct_ty,
+                    class_id: alloc.ty,
+                },
                 inner.ty.clone(),
                 SpawnArgsPlan {
                     arg_exprs: &alloc.args,

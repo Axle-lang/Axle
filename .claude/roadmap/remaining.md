@@ -289,11 +289,12 @@ Source : `axle_unfinished_audit.md` §1. Effort × impact dans le tableau récap
 - [ ] Walker `EscapeCollector::visit_expr` dédié pour `Lambda` (aujourd'hui leaf — bombe à retardement quand le codegen lambda atterrira).
 - [ ] Branche `hir_codegen/pending.rs::FEATURE_LAMBDA` → vraie impl.
 
-### RTTI & Downcast (~1 semaine)
+### RTTI & `is` runtime — ✅ shipped
 
-- [ ] Tag `__type_id: i32` en premier champ de chaque struct LLVM.
-- [ ] Comparaison runtime + throw `ClassCastException` si miss dans `casts.rs::CastKind::Downcast`.
-- [ ] Branche `hir_codegen/pending.rs::FEATURE_IS_CHECK` (`x is Animal`).
+- [x] Tag `__type_id: i32` appendé en dernier champ des struct LLVM des classes (préserve les field indices user-visible). Stamped après ctor par `allocation::stamp_type_id` et le thunk spawn ctor.
+- [x] `x is T` lowering : `rtti::type_check` charge le tag, émet une chaîne `(tag == c1) || (tag == c2) || …` sur `{ T ∪ descendants(T) }`. Sample `compile_pass/oop/is_check_runtime.axle`.
+- [x] Sema peel pointer/nullable wrappers sur le `against` type.
+- Downcast : reste bloqué statiquement (E0001 `downcast_needs_rtti`). Si la design évolue vers downcast checked-at-runtime, émettre `is` + `if (!is) throw`.
 
 ### Match étendu (~1 semaine)
 

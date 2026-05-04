@@ -117,7 +117,7 @@ pub(super) fn lower<'ctx, 'hir>(
             super::concurrency::await_expr(cg, &a.future, a.timeout.as_deref(), &expr.ty)
         }
 
-        HirExprKind::TypeCheck(_) => super::stubs::type_check(cg),
+        HirExprKind::TypeCheck(t) => super::rtti::type_check(cg, &t.expr, t.against, t.negated),
 
         HirExprKind::Match(m) => super::match_expr::match_expr(cg, &m.scrutinee, &m.arms, &expr.ty),
 

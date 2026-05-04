@@ -27,11 +27,7 @@ use axle_hir::{
 /// matches the LLVM default codegen target. `Enable` / `Disable` /
 /// `Unroll` shapes have no width to validate; they pass through
 /// unchanged.
-fn validate_vectorize_hint(
-    ctx: &mut LowerCtx,
-    hint: &Option<VectorizeHint>,
-    span: Span,
-) {
+fn validate_vectorize_hint(ctx: &mut LowerCtx, hint: &Option<VectorizeHint>, span: Span) {
     let Some(VectorizeHint::Width(width)) = hint else {
         return;
     };
@@ -40,9 +36,9 @@ fn validate_vectorize_hint(
         .unwrap_or_else(SimdCapabilities::baseline);
     let max = caps.max_f32_lanes();
     if *width > max {
-        ctx.err(
-            crate::error::SemanticError::vectorize_width_unsupported(*width, max, span),
-        );
+        ctx.err(crate::error::SemanticError::vectorize_width_unsupported(
+            *width, max, span,
+        ));
     }
 }
 

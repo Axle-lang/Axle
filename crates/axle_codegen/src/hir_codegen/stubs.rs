@@ -17,7 +17,6 @@ use inkwell::values::BasicValueEnum;
 
 const FEATURE_ASYNC_BLOCK: &str =
     "async block — closure conversion for async bodies not yet implemented";
-const FEATURE_IS_CHECK: &str = "is-check (RTTI) — vtable lowering not yet implemented";
 const FEATURE_LAMBDA: &str = "lambda — closure lowering not yet implemented";
 
 /// `a..b` / `a..=b` — emit a `{ T start, T end, i1 inclusive }`
@@ -130,14 +129,6 @@ pub(super) fn async_block<'ctx, 'hir>(
     _block: &axle_hir::HirBlock,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Err(unsupported(FEATURE_ASYNC_BLOCK))
-}
-
-/// `x is T` — RTTI not yet implemented. Returns `Unsupported` so
-/// callers cannot silently depend on a wrong `false` result.
-pub(super) fn type_check<'ctx, 'hir>(
-    _cg: &ProgramCodegen<'ctx, 'hir>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    Err(unsupported(FEATURE_IS_CHECK))
 }
 
 /// `LambdaId` — real lambda lowering walks `HirProgram.lambdas[id]`

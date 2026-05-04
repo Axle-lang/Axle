@@ -31,7 +31,7 @@ pub(super) fn declare_all<'ctx, 'hir>(
     // Phase 2 — fill bodies.
     for (id, def) in &hir.types {
         match def {
-            HirTypeDef::Struct { fields, .. } | HirTypeDef::Class { fields, .. } => {
+            HirTypeDef::Struct { fields, .. } => {
                 let st = cg
                     .mcg
                     .type_mapper
@@ -41,6 +41,26 @@ pub(super) fn declare_all<'ctx, 'hir>(
                 for f in fields {
                     field_tys.push(cg.mcg.type_mapper.map(&f.ty)?);
                 }
+                st.set_body(&field_tys, false);
+            }
+            HirTypeDef::Class { fields, .. } => {
+                // Class layout: user fields first (so `HirFieldExpr.index`
+                // stays a 0-based user-visible offset), then a hidden
+                // `__type_id : i32` slot appended at the end. RTTI sites
+                // (`TypeCheck`, `Downcast`) read the trailing slot via
+                // `class_type_id_field_index(field_count)`. Allocation
+                // sites (`build_alloc`, spawn ctor thunk) populate it
+                // immediately after the constructor returns.
+                let st = cg
+                    .mcg
+                    .type_mapper
+                    .user_type(id.0)
+                    .ok_or_else(|| internal_err(msg::opaque_struct_missing("class", *id)))?;
+                let mut field_tys = Vec::with_capacity(fields.len() + 1);
+                for f in fields {
+                    field_tys.push(cg.mcg.type_mapper.map(&f.ty)?);
+                }
+                field_tys.push(cg.context.i32_type().as_basic_type_enum());
                 st.set_body(&field_tys, false);
             }
             HirTypeDef::Interface { .. } => {

@@ -28,9 +28,7 @@ pub fn field_access(
     // else, surface E0001 and steer the user toward `?.` or an
     // explicit `if (x != null)` narrowing — codegen would otherwise
     // emit a load that null-derefs at runtime.
-    if matches!(receiver.ty, HirType::Nullable(_))
-        && !is_receiver_proven_non_null(&receiver, ctx)
-    {
+    if matches!(receiver.ty, HirType::Nullable(_)) && !is_receiver_proven_non_null(&receiver, ctx) {
         let pretty = ctx.pretty_type(&receiver.ty);
         ctx.err(SemanticError::field_on_nullable_receiver(
             field, &pretty, span,

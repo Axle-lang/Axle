@@ -184,9 +184,9 @@ fn is_covered_chain(
     own: &HashSet<String>,
     catch_stack: &[HashSet<String>],
 ) -> bool {
-    chain.iter().any(|n| {
-        own.contains(n) || catch_stack.iter().any(|frame| frame.contains(n))
-    })
+    chain
+        .iter()
+        .any(|n| own.contains(n) || catch_stack.iter().any(|frame| frame.contains(n)))
 }
 
 /// Map a `HirType` representing an exception type to the class name

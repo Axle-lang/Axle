@@ -82,9 +82,11 @@ pub(super) fn build_thunk<'ctx, 'hir>(
                 .build_call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
             site.try_as_basic_value().left()
         }
-        SpawnKind::Constructor { ctor, struct_ty } => {
-            Some(emit_ctor_alloc_call(cg, ctor, struct_ty, &unpacked)?.into())
-        }
+        SpawnKind::Constructor {
+            ctor,
+            struct_ty,
+            class_id,
+        } => Some(emit_ctor_alloc_call(cg, ctor, struct_ty, &unpacked, class_id)?.into()),
     };
 
     let widened = widen_value_to_i64(cg, result, &fut_ty)?;
@@ -148,6 +150,7 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     ctor: FunctionValue<'ctx>,
     struct_ty: StructType<'ctx>,
     unpacked_args: &[BasicValueEnum<'ctx>],
+    class_id: axle_hir::TypeId,
 ) -> Result<PointerValue<'ctx>, CodegenError> {
     let self_ptr = cg
         .mcg
@@ -165,6 +168,29 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     cg.mcg
         .builder
         .build_call(ctor, &call_args, labels::LL_CTOR_CALL)?;
+    // Stamp the RTTI tag at the trailing `__type_id` slot (same
+    // contract as `allocation::stamp_type_id` for non-spawn paths).
+    let field_count = match cg.hir.types.get(class_id.0 as usize).map(|(_, d)| d) {
+        Some(axle_hir::HirTypeDef::Class { fields, .. }) => fields.len(),
+        _ => 0,
+    };
+    if field_count > 0
+        || matches!(
+            cg.hir.types.get(class_id.0 as usize).map(|(_, d)| d),
+            Some(axle_hir::HirTypeDef::Class { .. })
+        )
+    {
+        let tag_ptr = cg.mcg.builder.build_struct_gep(
+            struct_ty,
+            self_ptr,
+            field_count as u32,
+            labels::LL_RTTI_TAG_PTR,
+        )?;
+        let i32_ty = cg.context.i32_type();
+        cg.mcg
+            .builder
+            .build_store(tag_ptr, i32_ty.const_int(class_id.0 as u64, false))?;
+    }
     Ok(self_ptr)
 }
 
@@ -258,9 +284,9 @@ fn box_composite_result<'ctx, 'hir>(
     let i64_ty = cg.context.i64_type();
     let ptr_ty = cg.context.ptr_type(AddressSpace::default());
     let llvm_ty = cg.mcg.type_mapper.map(target_ty)?;
-    let size_const = llvm_ty.size_of().ok_or_else(|| {
-        internal_err("spawn return composite has no computable size_of")
-    })?;
+    let size_const = llvm_ty
+        .size_of()
+        .ok_or_else(|| internal_err("spawn return composite has no computable size_of"))?;
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
     let alloc_fn = cg.declare_runtime_fn(symbol::RAW_ALLOC, alloc_fn_ty);
     let alloc_site = cg.mcg.builder.build_call(
