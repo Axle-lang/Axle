@@ -27,7 +27,7 @@
 
 **Fichiers** : `hir_codegen/concurrency.rs`
 
-- **Un thread OS par `spawn`** : `spawn = pthread_create`. Pour la concurrence fine-grained (`for (i of 0..10000) spawn ...`) il faut un **thread pool + task queue**. Cible : `axle_spawn_i64` soumet au pool.
+- **Un thread OS par `spawn`** : `spawn = thread::spawn`. Pour la concurrence fine-grained (`for (i of 0..10000) spawn ...`) il faut un **thread pool + task queue**. Cible : `axle_spawn_i64` soumet au pool. **Tentative pool faite + revertée** : workers persistants dans un `OnceLock<Arc<Pool>>` + sample binaires courts → race au teardown sur Windows (le static drop n'attend pas les workers, `main` ne return pas cleanly, le .exe reste alive et bloque le linker au prochain build via "permission denied"). Le ship propre demande un `axle_runtime_shutdown()` codegen-injecté avant `main` return — pas un simple swap runtime.
 - ~~**Spawn avec return type composite**~~ ✅ **shipped** : `Tuple` / `User` struct / `Array<Static>` returns sont désormais boxés. Le thunk alloue via `axle_raw_alloc(size_of(T))`, store la valeur, ptrtoint vers i64. L'await fait l'inverse (inttoptr + load + `axle_raw_free`). Sample bout-en-bout : `compile_pass/concurrency/spawn_struct_return.axle` (exit 30 = `spawn make_pair(10, 20)` → `await` → `p.a + p.b`).
 - **Spawn sur stdlib handle classes** : `concurrency.rs` retourne `unsupported(...)` pour les méthodes de `ArrayList`, `UnboundedChannel`, `AtomicInteger`. Limitation pratique majeure.
 
