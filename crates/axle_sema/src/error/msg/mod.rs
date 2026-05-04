@@ -13,4 +13,5 @@ mod flow;
 mod internal;
 mod name;
 mod ownership;
+pub mod pattern;
 mod types;

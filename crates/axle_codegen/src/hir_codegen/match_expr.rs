@@ -154,6 +154,7 @@ fn pattern_matches<'ctx, 'hir>(
         HirPattern::IntLiteral(n) => match_int_eq(cg, scrutinee, *n as u64, true),
         HirPattern::BoolLiteral(b) => match_int_eq(cg, scrutinee, *b as u64, false),
         HirPattern::CharLiteral(c) => match_int_eq(cg, scrutinee, *c as u64, false),
+        HirPattern::NullLiteral => match_null_literal(cg, scrutinee),
         HirPattern::IntRange { lo, hi, inclusive } => {
             match_int_range(cg, scrutinee, lo, hi, *inclusive)
         }
@@ -253,6 +254,27 @@ fn match_or<'ctx, 'hir>(
         acc = cg.mcg.builder.build_or(acc, next, labels::LL_MATCH_EQ)?;
     }
     Ok(acc)
+}
+
+/// `null` pattern — matches when the scrutinee pointer is null.
+/// Sema already required a pointer-shaped scrutinee on this path,
+/// so a non-pointer value is a sema bug surfaced as `Internal`.
+fn match_null_literal<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    scrutinee: BasicValueEnum<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let p = match scrutinee {
+        BasicValueEnum::PointerValue(p) => p,
+        _ => {
+            return Err(crate::error::internal_err(
+                "null pattern scrutinee is not a pointer (sema must have rejected the non-pointer scrutinee)",
+            ));
+        }
+    };
+    cg.mcg
+        .builder
+        .build_is_null(p, labels::LL_MATCH_EQ)
+        .map_err(Into::into)
 }
 
 /// Emit `icmp eq scrutinee, <const>` for a single literal arm

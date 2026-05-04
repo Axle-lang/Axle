@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 99
+// `null` literal in pattern position. Sema converts
+// `AstKind::NullLiteral` → `HirPattern::NullLiteral`; codegen
+// lowers as `is_null scrutinee`. The scrutinee must be of a
+// `Nullable<T>` (`T | null`) type — non-null bindings can't
+// possibly equal null so sema rejects the pattern earlier.
+
+class Box {
+    public value : i32;
+}
+
+fn main() : i32 {
+    let p : Box | null = null;
+    return match p {
+        null => 99,
+        _ => 0,
+    };
+}

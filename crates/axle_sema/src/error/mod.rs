@@ -16,7 +16,7 @@
 
 pub mod code;
 pub mod diag;
-mod msg;
+pub mod msg;
 
 pub use code::ErrorCode;
 pub use diag::SemanticError;

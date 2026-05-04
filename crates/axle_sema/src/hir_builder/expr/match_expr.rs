@@ -11,6 +11,7 @@ use super::super::ctx::LowerCtx;
 use super::super::scope::{Symbol, SymbolKind};
 use super::convert_expression;
 use crate::assignability::AssignContext;
+use crate::error::msg::pattern as pat_msg;
 use crate::error::SemanticError;
 use axle_ast::expression::ExpressionKind as AstKind;
 use axle_ast::pattern::Pattern as AstPattern;
@@ -61,11 +62,26 @@ fn convert_pattern(
             AstKind::IntLiteral(n) => HirPattern::IntLiteral(*n),
             AstKind::BoolLiteral(b) => HirPattern::BoolLiteral(*b),
             AstKind::CharLiteral(c) => HirPattern::CharLiteral(*c),
-            AstKind::FloatLiteral(_) => HirPattern::Unsupported("float literal pattern"),
-            AstKind::StringLiteral(_) => HirPattern::Unsupported("string literal pattern"),
-            _ => HirPattern::Unsupported("non-literal expression in pattern position"),
+            AstKind::NullLiteral => {
+                // `null` only makes sense against a `Nullable<T>`
+                // scrutinee — a non-null binding can never equal
+                // null, so an arm that pattern-matches `null` is
+                // dead code. Reject statically (E0001) instead of
+                // letting codegen emit an `is_null` check that
+                // can't fire.
+                if !matches!(scrutinee_ty, HirType::Nullable(_) | HirType::Error) {
+                    let pretty = ctx.pretty_type(scrutinee_ty);
+                    ctx.err(SemanticError::null_pattern_on_non_nullable(&pretty, span));
+                    HirPattern::Unsupported(pat_msg::NULL_ON_NON_NULLABLE)
+                } else {
+                    HirPattern::NullLiteral
+                }
+            }
+            AstKind::FloatLiteral(_) => HirPattern::Unsupported(pat_msg::FLOAT_LITERAL),
+            AstKind::StringLiteral(_) => HirPattern::Unsupported(pat_msg::STRING_LITERAL),
+            _ => HirPattern::Unsupported(pat_msg::NON_LITERAL_EXPR),
         },
-        AstPattern::Variant { .. } => HirPattern::Unsupported("variant destructuring pattern"),
+        AstPattern::Variant { .. } => HirPattern::Unsupported(pat_msg::VARIANT),
         AstPattern::Or(alternatives) => convert_or_pattern(ctx, alternatives, scrutinee_ty, span),
         AstPattern::Range {
             start,
@@ -93,7 +109,7 @@ fn convert_struct_pattern(
     // diagnostic — same path as `field_access`'s field-not-found.
     let Some(class_id) = ctx.naming.ids.lookup_type(name) else {
         ctx.err(SemanticError::struct_pattern_unknown_type(name, span));
-        return HirPattern::Unsupported("struct pattern with unknown type");
+        return HirPattern::Unsupported(pat_msg::STRUCT_UNKNOWN_TYPE);
     };
     // Scrutinee must peel down to the same class id; otherwise the
     // pattern can never match. Without RTTI we can't check at
@@ -104,7 +120,7 @@ fn convert_struct_pattern(
         ctx.err(SemanticError::struct_pattern_type_mismatch(
             name, &actual, span,
         ));
-        return HirPattern::Unsupported("struct pattern type mismatch");
+        return HirPattern::Unsupported(pat_msg::STRUCT_TYPE_MISMATCH);
     }
     let mut hir_fields = Vec::with_capacity(fields.len());
     for (field_name, sub) in fields {
@@ -114,7 +130,7 @@ fn convert_struct_pattern(
                 field_name,
                 span,
             ));
-            return HirPattern::Unsupported("struct pattern with unknown field");
+            return HirPattern::Unsupported(pat_msg::STRUCT_UNKNOWN_FIELD);
         };
         let sub_hir = convert_pattern(ctx, sub, &field_ty, span);
         hir_fields.push((idx, sub_hir));
@@ -139,7 +155,7 @@ fn convert_or_pattern(
     for alt in alternatives {
         let sub = convert_pattern(ctx, alt, scrutinee_ty, span);
         if matches!(sub, HirPattern::Binding(_)) {
-            return HirPattern::Unsupported("binding inside or-pattern");
+            return HirPattern::Unsupported(pat_msg::OR_BINDING);
         }
         hir_branches.push(sub);
     }
@@ -161,10 +177,10 @@ fn convert_range_pattern(
     let lo = convert_expression(ctx, start);
     let hi = convert_expression(ctx, end);
     if !lo.ty.is_numeric() && !matches!(lo.ty, HirType::Error) {
-        return HirPattern::Unsupported("range pattern lower bound is not numeric");
+        return HirPattern::Unsupported(pat_msg::RANGE_LO_NOT_NUMERIC);
     }
     if !hi.ty.is_numeric() && !matches!(hi.ty, HirType::Error) {
-        return HirPattern::Unsupported("range pattern upper bound is not numeric");
+        return HirPattern::Unsupported(pat_msg::RANGE_HI_NOT_NUMERIC);
     }
     HirPattern::IntRange {
         lo: Box::new(lo),

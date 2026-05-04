@@ -40,11 +40,7 @@ pub(super) fn lower<'ctx, 'hir>(
                 .get(id.0 as usize)
                 .map(|g| g.name.clone())
                 .unwrap_or_else(|| format!("<GlobalId({})>", id.0));
-            Err(unsupported(format!(
-                "top-level globals are not yet emitted as LLVM module globals \
-                 (referenced: `{}`)",
-                name
-            )))
+            Err(unsupported(msg::top_level_global_unsupported(&name)))
         }
 
         HirExprKind::ArithBinary(b) => super::ops::arith(cg, b.op, &b.lhs, &b.rhs, &expr.ty),

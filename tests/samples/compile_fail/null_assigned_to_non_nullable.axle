@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0001
+// E0001: A `null` literal can't be assigned to a non-nullable
+// class binding. Axle is non-null by default — the slot must be
+// declared `Class | null` (the explicit `Nullable<Class>` form)
+// before `null` is allowed. Without this rule, codegen would
+// have to defensively null-check every class-typed access.
+
+class Box {
+    public value : i32;
+}
+
+fn main() : i32 {
+    let p : Box = null;
+    return p.value;
+}

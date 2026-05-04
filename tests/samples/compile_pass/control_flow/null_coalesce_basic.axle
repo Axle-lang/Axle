@@ -1,9 +1,11 @@
 // EXPECTED_EXIT: 42
 // `??` null-coalesce: when the left-hand pointer is null, evaluate
 // the right-hand fallback; otherwise return the left value as-is.
-// Sema accepts pointer-like lhs (HeapOwned, HeapShared, Borrow,
-// Nullable, raw class types); codegen emits a single null check
-// + phi so `lhs` is evaluated exactly once.
+// Sema requires the lhs to be `Nullable<T>` (`T | null`) so the
+// language keeps its "non-null by default" invariant — a raw
+// class binding is provably non-null and `??` would be dead code.
+// Codegen emits a single null check + phi so `lhs` is evaluated
+// exactly once.
 
 class Box {
     public value : i32;
@@ -12,7 +14,10 @@ class Box {
 fn main() : i32 {
     let p : Box = new Box();
     p.value = 42;
-    let q : Box = null;
+    // `Box | null` is the explicit nullable form. Without `| null`
+    // the binding is non-null and assigning `null` would be a
+    // sema error.
+    let q : Box | null = null;
     // `q ?? p` → q is null, fall back to p; result.value == 42.
     return (q ?? p).value;
 }

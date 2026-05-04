@@ -15,13 +15,11 @@ pub(super) fn super_call<'ctx, 'hir>(
     args: &[HirExpr],
 ) -> Result<(), CodegenError> {
     let Some(class_id_raw) = cg.state.current_class else {
-        return Err(unsupported(
-            "super(...) outside of a class method (no enclosing class)",
-        ));
+        return Err(unsupported(msg::SUPER_OUTSIDE_CLASS));
     };
     let class_id = axle_hir::TypeId::new(class_id_raw);
     let Some(&Some(base_id)) = cg.indices.class_bases.get(&class_id) else {
-        return Err(unsupported("super(...) in a class with no base"));
+        return Err(unsupported(msg::SUPER_BASE_MISSING));
     };
     let Some(&ctor_fid) = cg.indices.constructors.get(&base_id) else {
         return Err(unsupported(msg::super_base_no_ctor(base_id.0)));

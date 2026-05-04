@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0001
+// E0001: A `null` pattern can't match a non-nullable scrutinee.
+// `p : Box` is non-null by default, so the `null => …` arm is
+// dead code — sema rejects statically rather than letting codegen
+// emit an `is_null` check that can never fire.
+
+class Box {
+    public value : i32;
+}
+
+fn main() : i32 {
+    let p : Box = new Box();
+    p.value = 1;
+    return match p {
+        null => 99,
+        _ => p.value,
+    };
+}

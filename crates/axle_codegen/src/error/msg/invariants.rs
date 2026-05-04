@@ -98,6 +98,37 @@ pub const UNSUPPORTED_TRY_RESOURCES: &str =
 pub const UNSUPPORTED_UNSET: &str = "unset statement (no defined runtime semantics)";
 pub const UNSUPPORTED_NESTED_TYPE: &str = "nested type declarations (class/struct in fn)";
 
+// ── `super(...)` lowering — see `hir_codegen::super_call`.
+
+pub const SUPER_OUTSIDE_CLASS: &str = "super(...) outside of a class method (no enclosing class)";
+pub const SUPER_BASE_MISSING: &str = "super(...) in a class with no base";
+
+// ── `spawn` lowering — see `hir_codegen::concurrency::spawn`.
+
+pub const SPAWN_HANDLE_CLASS_METHOD: &str =
+    "spawn on a stdlib handle-class method is not supported — \
+     call the method outside the spawn and pass the result";
+pub const SPAWN_TARGET_NOT_DIRECT: &str = "spawn supports top-level functions, methods, and \
+     `spawn new Class(args)` — this call shape is not handled";
+pub const SPAWN_HANDLE_CLASS_CTOR: &str = "spawn on a stdlib handle class is not supported — \
+     construct it outside the spawn and pass the handle";
+pub const SPAWN_CLASS_NO_CTOR: &str = "spawn on a class with no constructor is not supported — \
+     default-init isn't defined for concurrent construction";
+pub const SPAWN_NOT_DIRECT_CALL: &str =
+    "spawn expression must be a direct function call or constructor — \
+     closure capture not yet implemented";
+
+/// `HirExprKind::Global(id)` — top-level globals don't yet emit as
+/// LLVM module globals. The diagnostic interpolates the referenced
+/// symbol name to make the failure greppable.
+pub fn top_level_global_unsupported(name: &str) -> String {
+    format!(
+        "top-level globals are not yet emitted as LLVM module globals \
+         (referenced: `{}`)",
+        name
+    )
+}
+
 /// `for (x of expr)` / `for (x in expr)` where `expr` is not a
 /// `Range<T>` requires the iterator protocol (`expr.iter()`,
 /// `Iterator::next`, `Iterator::done`), which has not yet been

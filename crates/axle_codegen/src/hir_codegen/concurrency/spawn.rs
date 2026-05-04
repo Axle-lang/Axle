@@ -104,10 +104,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                     // receivers, so reject the handle classes
                     // explicitly with a pointed diagnostic.
                     if cg.hir.stdlib_handle_classes.contains(&class) {
-                        return Err(unsupported(
-                            "spawn on a stdlib handle-class method is not supported — \
-                             call the method outside the spawn and pass the result",
-                        ));
+                        return Err(unsupported(msg::SPAWN_HANDLE_CLASS_METHOD));
                     }
                     cg.resolve_method(class, method)?
                 }
@@ -115,10 +112,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                 | HirCallTarget::Builtin(_)
                 | HirCallTarget::Lambda(_)
                 | HirCallTarget::Import(_) => {
-                    return Err(unsupported(
-                        "spawn supports top-level functions, methods, and \
-                         `spawn new Class(args)` — this call shape is not handled",
-                    ));
+                    return Err(unsupported(msg::SPAWN_TARGET_NOT_DIRECT));
                 }
             };
             let arg_llvm_tys = lower_arg_types(cg, &call.args)?;
@@ -133,22 +127,18 @@ fn resolve_target<'a, 'ctx, 'hir>(
         }
         HirExprKind::HeapAlloc(alloc) => {
             if cg.hir.stdlib_handle_classes.contains(&alloc.ty) {
-                return Err(unsupported(
-                    "spawn on a stdlib handle class is not supported — \
-                     construct it outside the spawn and pass the handle",
-                ));
+                return Err(unsupported(msg::SPAWN_HANDLE_CLASS_CTOR));
             }
             let struct_ty = cg
                 .mcg
                 .type_mapper
                 .user_type(alloc.ty.0)
                 .ok_or_else(|| internal_err(msg::struct_layout_missing(alloc.ty)))?;
-            let &ctor_fid = cg.indices.constructors.get(&alloc.ty).ok_or_else(|| {
-                unsupported(
-                    "spawn on a class with no constructor is not supported — \
-                     default-init isn't defined for concurrent construction",
-                )
-            })?;
+            let &ctor_fid = cg
+                .indices
+                .constructors
+                .get(&alloc.ty)
+                .ok_or_else(|| unsupported(msg::SPAWN_CLASS_NO_CTOR))?;
             let ctor = cg.resolve_function(ctor_fid)?;
             let arg_llvm_tys = lower_arg_types(cg, &alloc.args)?;
             Ok((
@@ -160,10 +150,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                 },
             ))
         }
-        _ => Err(unsupported(
-            "spawn expression must be a direct function call or constructor — \
-             closure capture not yet implemented",
-        )),
+        _ => Err(unsupported(msg::SPAWN_NOT_DIRECT_CALL)),
     }
 }
 

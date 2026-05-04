@@ -154,9 +154,11 @@ fn is_assignable_dyn(
         return true;
     }
 
-    // Nullable absorption runs BEFORE Unit rejection so that
-    // `return null;` from a `void` function is accepted (the `null`
-    // literal types as `Nullable(Unit)` in the HIR).
+    // Nullable absorption: `null` (typed `Nullable(Unit)` in HIR) only
+    // flows into a `Nullable<T>` slot, and a `Nullable<T>` value only
+    // flows back into another `Nullable<T>`. No more loose
+    // `null → non-nullable` coercion — that contradicted the
+    // language's non-null-by-default invariant.
     if nullable_absorbs(from, to, ctx) {
         return true;
     }
@@ -264,20 +266,25 @@ fn array_compatible_for_init(
     }
 }
 
+/// Nullable-source absorption — the strict, only policy. `null`
+/// (typed `Nullable(Unit)` in HIR) flows into another `Nullable<T>`
+/// slot in either `VariableInit` or `Return` context, and nowhere
+/// else. A `let p : Box = null` or a `return null;` from a
+/// non-nullable signature is rejected with E0001 — `null` is a
+/// distinct type that only matches `T | null` slots.
 fn nullable_absorbs(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
-    match (ctx, from, to) {
-        // VariableInit: `null` literal (Nullable(Unit)) flows into any
-        // nullable / user / pointer slot, including into `Unit` when
-        // the source is Nullable.
-        (AssignContext::VariableInit, HirType::Nullable(_), _) => true,
-        // Return: Nullable both directions (mirrors the original
-        // `return_compatible` rule). Covers `return null;` from a
-        // `void` function as well as `return someValue;` into a
-        // declared `T?` slot.
-        (AssignContext::Return, HirType::Nullable(_), _)
-        | (AssignContext::Return, _, HirType::Nullable(_)) => true,
-        _ => false,
-    }
+    matches!(
+        (ctx, from, to),
+        (
+            AssignContext::VariableInit,
+            HirType::Nullable(_),
+            HirType::Nullable(_)
+        ) | (
+            AssignContext::Return,
+            HirType::Nullable(_),
+            HirType::Nullable(_)
+        )
+    )
 }
 
 /// Dedicated per-context Unit policy. Returns `Some(true)` to accept,

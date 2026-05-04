@@ -91,6 +91,15 @@ impl SemanticError {
     );
 
     def_error!(
+        null_pattern_on_non_nullable(scrutinee_ty: &str) = E0001,
+        "`null` pattern cannot match a value of type `{scrutinee_ty}` — \
+         the scrutinee is non-null by default",
+        hint = "Declare the scrutinee as `T | null` (the explicit \
+                `Nullable<T>` form) so a `null` arm is reachable, or \
+                drop the arm if the binding can never be null."
+    );
+
+    def_error!(
         struct_pattern_unknown_type(name: &str) = E0014,
         "unknown type `{name}` in struct pattern",
         hint = "Struct patterns destructure a known class — declare the \

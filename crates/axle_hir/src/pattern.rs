@@ -32,6 +32,9 @@ pub enum HirPattern {
     IntLiteral(i64),
     BoolLiteral(bool),
     CharLiteral(char),
+    /// `null` — matches a null pointer scrutinee. Lowered as
+    /// `is_null scrutinee` so any pointer-shaped value works.
+    NullLiteral,
     /// `lo..hi` (exclusive) or `lo..=hi` (inclusive) over integers.
     /// Lowered to a `(scrut >= lo) && (scrut <[=] hi)` chain. Both
     /// bounds are arbitrary HIR expressions — sema accepts integer
