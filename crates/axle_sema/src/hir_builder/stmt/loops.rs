@@ -29,15 +29,18 @@ pub fn while_stmt(
     span: Span,
 ) -> HirStmt {
     let cond = expr::convert_expression(ctx, condition);
-    // Propagate the loop guard into a fresh bounds frame so the
-    // body's index accesses can prove against the
-    // tightened range — `while x < 10 { arr[x+5] }` should surface
-    // E0293 when `arr.len() == 12`. Without this, while / do-while /
-    // for-loop silently drop the propagation, missing diagnostics
-    // that sema otherwise emits on the same shape inside an `if`.
+    // Propagate the loop guard into a fresh bounds + null frame so
+    // the body's index accesses can prove against the tightened
+    // range AND can dereference a `Nullable<T>` binding the guard
+    // proved non-null. Without this, while / for-loop silently drop
+    // the propagation, missing diagnostics + narrowings that sema
+    // otherwise emits on the same shape inside an `if`.
     ctx.bounds_scope.push();
+    ctx.null_scope.push();
     super::super::bounds::propagate::propagate_from_condition(&cond, &mut ctx.bounds_scope);
+    super::super::null_propagate::propagate_from_condition(&cond, &mut ctx.null_scope);
     let body_hir = block::convert(ctx, body);
+    ctx.null_scope.pop();
     ctx.bounds_scope.pop();
     HirStmt::new(
         HirStmtKind::While(HirWhileStmt {
@@ -98,6 +101,7 @@ pub fn for_loop(
         // body does.
         if let Some(c) = &cond_hir {
             super::super::bounds::propagate::propagate_from_condition(c, &mut ctx.bounds_scope);
+            super::super::null_propagate::propagate_from_condition(c, &mut ctx.null_scope);
         }
         let update_hir = update.map(|u| expr::convert_expression(ctx, u));
         let body_hir = lower_body_same_scope(ctx, body);

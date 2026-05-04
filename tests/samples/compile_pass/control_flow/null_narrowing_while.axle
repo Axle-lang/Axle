@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 7
+// While-loop narrowing: the guard `q != null` proves `q` non-null
+// inside the body, so `q.value` typechecks without `?.`. The same
+// machinery as `if`-narrowing — `null_propagate::propagate_from_condition`
+// is called on the loop's guard before the body lowers.
+
+class Box {
+    public value : i32;
+}
+
+fn main() : i32 {
+    let p : Box = new Box();
+    p.value = 7;
+    let q : Box | null = p;
+    let result : i32 = 0;
+    while (q != null) {
+        // Narrowed by the loop guard: q proven non-null here.
+        result = q.value;
+        // Break by reassigning to null on the first iteration so
+        // the loop terminates without needing iteration counters.
+        q = null;
+    }
+    return result;
+}
