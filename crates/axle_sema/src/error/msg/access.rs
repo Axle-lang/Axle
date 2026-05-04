@@ -18,6 +18,16 @@ impl SemanticError {
     );
 
     def_error!(
+        field_on_nullable_receiver(field: &str, ty: &str) = E0001,
+        "cannot access field `{field}` on possibly-null receiver of \
+         type `{ty}` — the binding is not proven non-null in this scope",
+        hint = "Use the safe-navigation operator `?.field` to short-\
+                circuit on null, narrow first with `if (x != null) \
+                {{ x.{field} }}`, or coalesce a fallback with \
+                `(x ?? fallback).{field}`."
+    );
+
+    def_error!(
         undefined_namespace(ns: &str) = E0017,
         "Undefined namespace or type: `{ns}`"
     );

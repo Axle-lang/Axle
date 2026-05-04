@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 7
+// Else-branch narrowing: after `if (x == null) { … } else { … }`,
+// the else-branch sees `x` proven non-null because the negation of
+// `x == null` is `x != null`. Sema lets `x.value` through without
+// `?.`.
+
+class Counter {
+    public value : i32;
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter();
+    c.value = 7;
+    let maybe : Counter | null = c;
+    if (maybe == null) {
+        return -1;
+    } else {
+        // Narrowed via negation: maybe is non-null here.
+        return maybe.value;
+    }
+}

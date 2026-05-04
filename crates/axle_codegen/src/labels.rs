@@ -245,6 +245,7 @@ pub const LL_FREM: &str = "frem";
 // ── Compare ──────────────────────────────────────────────────────────────────
 pub const LL_ICMP: &str = "icmp";
 pub const LL_FCMP: &str = "fcmp";
+pub const LL_PTR_TO_INT: &str = "ptrtoint";
 
 // ── Bitwise ──────────────────────────────────────────────────────────────────
 pub const LL_AND: &str = "and";

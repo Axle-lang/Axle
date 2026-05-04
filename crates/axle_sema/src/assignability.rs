@@ -266,25 +266,62 @@ fn array_compatible_for_init(
     }
 }
 
-/// Nullable-source absorption — the strict, only policy. `null`
-/// (typed `Nullable(Unit)` in HIR) flows into another `Nullable<T>`
-/// slot in either `VariableInit` or `Return` context, and nowhere
-/// else. A `let p : Box = null` or a `return null;` from a
-/// non-nullable signature is rejected with E0001 — `null` is a
-/// distinct type that only matches `T | null` slots.
+/// Nullable-flow rules — the strict policy. Three shapes are
+/// accepted; everything else falls through to the rest of the
+/// assignability cascade and is most likely rejected.
+///
+/// 1. **Identity** — `Nullable<T>` ↔ `Nullable<T>` flows in any
+///    storage / comparison context. The early `from == to` guard
+///    already covers exact identity; this rule additionally accepts
+///    inner-type subtyping (handled by recursing through
+///    `is_assignable_dyn` on the inner types in storage contexts —
+///    callers go through `pointer_wrapper_compatible` for the
+///    pointer case).
+///
+/// 2. **Null literal** — `Nullable<Unit>` (the AST `null` literal)
+///    flows into any `Nullable<T>` slot in storage / comparison /
+///    match-arm / call-arg contexts. This is what makes `let p :
+///    Box | null = null;`, `return null;` from `T | null`, and
+///    `q == null` typecheck. Flowing into a non-`Nullable<_>`
+///    slot is still rejected — `null` is a distinct type.
+///
+/// 3. **Source widening** — non-null `T` flows into `Nullable<T>`
+///    in any storage / call-arg / match-arm / return context. Lets
+///    `let q : Box | null = new Box();` and `q == nonNullValue`
+///    typecheck without a manual `as Box?`. The reverse direction
+///    (`Nullable<T>` → `T`) is intentionally **not** accepted —
+///    that would silently strip the null guard.
 fn nullable_absorbs(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
-    matches!(
-        (ctx, from, to),
-        (
-            AssignContext::VariableInit,
-            HirType::Nullable(_),
-            HirType::Nullable(_)
-        ) | (
-            AssignContext::Return,
-            HirType::Nullable(_),
-            HirType::Nullable(_)
-        )
-    )
+    let storage = matches!(
+        ctx,
+        AssignContext::VariableInit
+            | AssignContext::Return
+            | AssignContext::CallArgument
+            | AssignContext::MatchArm
+    );
+    if !storage {
+        return false;
+    }
+    match (from, to) {
+        // Null literal flows into any nullable slot — same shape
+        // whether the slot's inner type is a class, a primitive, or
+        // a pointer wrapper.
+        (HirType::Nullable(inner_from), HirType::Nullable(_))
+            if matches!(inner_from.as_ref(), HirType::Unit) =>
+        {
+            true
+        }
+        // Same-shape Nullable on both sides.
+        (HirType::Nullable(a), HirType::Nullable(b)) if a == b => true,
+        // T → Nullable<T> widening. Do NOT widen the reverse
+        // direction (would lose the null guard).
+        (other, HirType::Nullable(inner_to))
+            if !matches!(other, HirType::Nullable(_)) && other == inner_to.as_ref() =>
+        {
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Dedicated per-context Unit policy. Returns `Some(true)` to accept,

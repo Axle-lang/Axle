@@ -1,0 +1,127 @@
+//! Smart-narrowing for `Nullable<T>` bindings.
+//!
+//! Tracks which `Local` / `Param` bindings are statically proven
+//! non-null in the current lexical frame. The walker pushes a frame
+//! on every `if` / `while` / `match`-arm body entry and pops it on
+//! exit, so a narrowing established by a then-branch never leaks
+//! into siblings or the enclosing scope.
+//!
+//! The narrowing is consumed by `expr::access::field_access` to
+//! decide whether to peel a `Nullable<T>` receiver: if the receiver
+//! is a tracked binding proven non-null, the field lookup runs
+//! against the inner type; otherwise sema rejects the access with
+//! [`crate::error::SemanticError::field_on_nullable_receiver`] and
+//! suggests `?.` or a `if (x != null) { … }` narrowing.
+//!
+//! Symmetric in spirit to [`crate::hir_builder::bounds::BoundsScope`]
+//! — same frame stack discipline, different payload (a flat set of
+//! "known non-null" keys instead of per-id `IntRange` entries).
+
+use axle_hir::{LocalId, ParamId};
+use std::collections::HashSet;
+
+/// Stable identity for a binding the narrowing can mention. Locals
+/// and params are the only shapes today; field reads / call results
+/// have no stable identity across two reads, so we deliberately
+/// don't track them — narrowing on `obj.f != null` would need a
+/// purity proof on `f` to be sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NullKey {
+    Local(LocalId),
+    Param(ParamId),
+}
+
+/// Per-binding "proven non-null" set, stacked like
+/// [`crate::hir_builder::bounds::BoundsScope`]. A binding mentioned
+/// in any frame on the stack is considered non-null in the current
+/// expression position.
+#[derive(Debug, Default)]
+pub struct NullScope {
+    frames: Vec<HashSet<NullKey>>,
+}
+
+impl NullScope {
+    pub fn new() -> Self {
+        Self {
+            frames: vec![HashSet::new()],
+        }
+    }
+
+    pub fn push(&mut self) {
+        self.frames.push(HashSet::new());
+    }
+
+    pub fn pop(&mut self) {
+        // Keep the root frame so a stray pop doesn't desync the
+        // stack — mirrors `BoundsScope::pop`.
+        if self.frames.len() > 1 {
+            self.frames.pop();
+        }
+    }
+
+    /// Mark `key` as proven non-null in the top frame.
+    pub fn mark_non_null(&mut self, key: NullKey) {
+        if let Some(frame) = self.frames.last_mut() {
+            frame.insert(key);
+        }
+    }
+
+    /// `true` if any frame on the stack proves `key` non-null.
+    pub fn is_non_null(&self, key: NullKey) -> bool {
+        self.frames.iter().any(|f| f.contains(&key))
+    }
+
+    /// Number of frames currently on the stack — for tests that
+    /// want to assert push / pop symmetry.
+    #[cfg(test)]
+    pub(crate) fn frame_count(&self) -> usize {
+        self.frames.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn root_scope_proves_nothing() {
+        let s = NullScope::new();
+        assert!(!s.is_non_null(NullKey::Local(LocalId::new(0))));
+    }
+
+    #[test]
+    fn marked_in_top_frame_is_visible() {
+        let mut s = NullScope::new();
+        s.mark_non_null(NullKey::Local(LocalId::new(7)));
+        assert!(s.is_non_null(NullKey::Local(LocalId::new(7))));
+    }
+
+    #[test]
+    fn pop_drops_inner_frame_marks() {
+        let mut s = NullScope::new();
+        s.push();
+        s.mark_non_null(NullKey::Local(LocalId::new(3)));
+        assert!(s.is_non_null(NullKey::Local(LocalId::new(3))));
+        s.pop();
+        assert!(!s.is_non_null(NullKey::Local(LocalId::new(3))));
+    }
+
+    #[test]
+    fn outer_frame_marks_visible_inside_pushed_frame() {
+        let mut s = NullScope::new();
+        s.mark_non_null(NullKey::Param(ParamId::new(1)));
+        s.push();
+        assert!(s.is_non_null(NullKey::Param(ParamId::new(1))));
+        s.pop();
+    }
+
+    #[test]
+    fn pop_keeps_root_frame() {
+        let mut s = NullScope::new();
+        // Root + zero pushes: frame_count == 1. Popping must not
+        // desync past the root.
+        assert_eq!(s.frame_count(), 1);
+        s.pop();
+        assert_eq!(s.frame_count(), 1);
+    }
+}

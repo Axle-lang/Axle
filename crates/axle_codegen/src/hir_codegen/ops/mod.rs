@@ -157,6 +157,16 @@ pub(super) fn cmp<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let l_raw = cg.lower_expr(lhs)?;
     let r_raw = cg.lower_expr(rhs)?;
+    // Pointer↔pointer / pointer↔null comparison: skip the numeric
+    // coercion path entirely (it assumes both operands are int /
+    // float) and emit `icmp eq/ne` directly on the pointer pair via
+    // `ptrtoint`. Triggered by `q == null` and `q1 == q2` once the
+    // strict null discipline let the comparison through sema.
+    if matches!(l_raw, BasicValueEnum::PointerValue(_))
+        || matches!(r_raw, BasicValueEnum::PointerValue(_))
+    {
+        return cmp_pointers(cg, op, l_raw, r_raw);
+    }
     let common_ty = promote_pair(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
     let l = coerce_numeric(cg, l_raw, &common_ty)?;
     let r = coerce_numeric(cg, r_raw, &common_ty)?;
@@ -199,6 +209,47 @@ pub(super) fn cmp<'ctx, 'hir>(
             )?
             .into())
     }
+}
+
+/// Pointer comparison helper. `q == null`, `null != q`, and
+/// `ptr_a == ptr_b` all route through here. We `ptrtoint i64` both
+/// sides (well-defined under LLVM's pointer↔int rules for opaque
+/// pointers) and emit a regular `icmp eq/ne`. Ordering ops are
+/// rejected upstream — sema's `is_ordered` only accepts numeric /
+/// char / unit, so a `<` between pointers can't reach this site.
+fn cmp_pointers<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: CmpOp,
+    l_raw: BasicValueEnum<'ctx>,
+    r_raw: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let pred = match op {
+        CmpOp::Eq => IntPredicate::EQ,
+        CmpOp::NotEq => IntPredicate::NE,
+        // Ordering on pointers isn't accepted by sema (`is_ordered`),
+        // so this arm is effectively unreachable. Keep it as `EQ`
+        // so the codegen stays a total function — a sema bug would
+        // surface as a wrong-but-not-crashing comparison rather
+        // than a panic.
+        _ => IntPredicate::EQ,
+    };
+    let i64_ty = cg.context.i64_type();
+    let b = &cg.mcg.builder;
+    let li = match l_raw {
+        BasicValueEnum::PointerValue(p) => {
+            b.build_ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?
+        }
+        BasicValueEnum::IntValue(i) => i,
+        other => other.into_int_value(),
+    };
+    let ri = match r_raw {
+        BasicValueEnum::PointerValue(p) => {
+            b.build_ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?
+        }
+        BasicValueEnum::IntValue(i) => i,
+        other => other.into_int_value(),
+    };
+    Ok(b.build_int_compare(pred, li, ri, labels::LL_ICMP)?.into())
 }
 
 /// Lower a bitwise op. Shifts use arithmetic (signed) right.

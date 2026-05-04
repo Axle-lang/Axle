@@ -37,7 +37,14 @@ fn build(
             let r = ctx.pretty_type(&rhs.ty);
             ctx.err(SemanticError::comparison_unordered(&l, &r, span));
         }
-    } else if !ctx.is_assignable_in(&lhs.ty, &rhs.ty, AssignContext::MatchArm) {
+    } else if !ctx.is_assignable_in(&lhs.ty, &rhs.ty, AssignContext::MatchArm)
+        && !ctx.is_assignable_in(&rhs.ty, &lhs.ty, AssignContext::MatchArm)
+    {
+        // Equality is symmetric — accept the pair if either flow
+        // direction would. Lets `q == null` (where `q : Box | null`
+        // and `null : Nullable<Unit>`) typecheck via the null-
+        // literal-into-nullable rule, regardless of whether the user
+        // wrote `q == null` or `null == q`.
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::equality_incompatible(&l, &r, span));

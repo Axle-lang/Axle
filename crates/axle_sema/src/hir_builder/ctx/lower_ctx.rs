@@ -78,6 +78,16 @@ pub struct LowerCtx {
     /// checks consult it via `bounds::infer::infer_range`.
     pub bounds_scope: super::super::bounds::BoundsScope,
 
+    /// Null-narrowing table for the current function. Tracks which
+    /// `Local` / `Param` bindings have been proven non-null inside
+    /// the current frame. Pushed/popped in lockstep with
+    /// [`Self::bounds_scope`] (same `if` / loop / match-arm
+    /// boundaries); consumed by `expr::access::field_access` so
+    /// `if (x != null) { x.field }` works without `?.` while a bare
+    /// `x.field` on a `Nullable<T>` outside a narrowed scope is
+    /// rejected with E0001.
+    pub null_scope: super::super::null_scope::NullScope,
+
     pub(super) next_hir_node_id: u32,
     pub(super) next_local_id: u32,
     pub(super) next_param_id: u32,
@@ -98,6 +108,7 @@ impl LowerCtx {
             current_class: None,
             current_self_param: None,
             bounds_scope: super::super::bounds::BoundsScope::new(),
+            null_scope: super::super::null_scope::NullScope::new(),
             next_hir_node_id: 0,
             next_local_id: 0,
             next_param_id: 0,
@@ -140,7 +151,9 @@ impl LowerCtx {
     pub fn with_scope<R>(&mut self, f: impl FnOnce(&mut LowerCtx) -> R) -> R {
         self.scope.push();
         self.bounds_scope.push();
+        self.null_scope.push();
         let r = f(self);
+        self.null_scope.pop();
         self.bounds_scope.pop();
         self.scope.pop();
         r

@@ -14,6 +14,8 @@ pub mod declaration_visitor;
 pub mod expr;
 pub mod function;
 pub mod int_eval;
+pub mod null_propagate;
+pub mod null_scope;
 mod passes;
 pub mod scope;
 pub mod stdlib_class;

@@ -8,6 +8,7 @@
 //! lowering for now; a later pass will desugar the null check.
 
 use super::super::ctx::LowerCtx;
+use super::super::null_scope::NullKey;
 use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::Expression as AstExpression;
@@ -21,6 +22,21 @@ pub fn field_access(
     span: Span,
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
+    // Strict null discipline: a `Nullable<T>` receiver can only be
+    // dereferenced when sema has proven the binding non-null in the
+    // current narrowing frame (`if (x != null) { x.field }`). Anywhere
+    // else, surface E0001 and steer the user toward `?.` or an
+    // explicit `if (x != null)` narrowing — codegen would otherwise
+    // emit a load that null-derefs at runtime.
+    if matches!(receiver.ty, HirType::Nullable(_))
+        && !is_receiver_proven_non_null(&receiver, ctx)
+    {
+        let pretty = ctx.pretty_type(&receiver.ty);
+        ctx.err(SemanticError::field_on_nullable_receiver(
+            field, &pretty, span,
+        ));
+        return ctx.make_error(span, HirType::Unit);
+    }
     let Some((index, ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span) else {
         return ctx.make_error(span, HirType::Unit);
     };
@@ -34,6 +50,20 @@ pub fn field_access(
             origin: class_id,
         }),
     )
+}
+
+/// `true` when the receiver is a `Local` / `Param` binding that the
+/// current null-narrowing scope has proven non-null. Field access
+/// chains (`a.b.c`) and call results don't have a stable identity
+/// to track, so they always read as "unproven" — the caller must
+/// fall back to `?.` for those.
+fn is_receiver_proven_non_null(receiver: &HirExpr, ctx: &LowerCtx) -> bool {
+    let key = match &receiver.kind {
+        HirExprKind::Local(id) => NullKey::Local(*id),
+        HirExprKind::Param(id) => NullKey::Param(*id),
+        _ => return false,
+    };
+    ctx.null_scope.is_non_null(key)
 }
 
 /// `obj?.field` — null-guarded read. Shares the same field-lookup
