@@ -11,6 +11,26 @@ use crate::ty::HirType;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
+/// Storage class for a parameter — picked by sema's
+/// `slot_class_annotate` pass and consumed by codegen's
+/// `bind_parameters`. `Direct` keeps the LLVM SSA value on the
+/// register/argument; `Alloca` materialises an entry-block alloca
+/// so the binding survives mutation or has its address taken.
+///
+/// Default is `Alloca` (conservative): a HIR built without the
+/// annotate pass — ad-hoc test code, hand-rolled fixtures —
+/// produces correct (if unoptimised) LLVM. Sema downgrades to
+/// `Direct` only after proving the param is read-only and not
+/// `&param`-taken.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum SlotClass {
+    /// Read-only, non-address-taken — keep on the register.
+    Direct,
+    /// Mutated or `&`-taken — needs a real entry-block alloca.
+    #[default]
+    Alloca,
+}
+
 /// One parameter of a function — resolved name, type, ownership, id.
 #[derive(Debug, Clone)]
 pub struct HirParameter {
@@ -20,6 +40,9 @@ pub struct HirParameter {
     pub ownership: OwnershipKind,
     pub span: Span,
     pub noalias: bool,
+    /// Storage class decided by sema's `slot_class_annotate` pass.
+    /// See [`SlotClass`].
+    pub slot_class: SlotClass,
 }
 
 /// One local binding introduced inside a function body.
@@ -29,16 +52,25 @@ pub struct HirLocal {
     pub name: String,
     pub ty: HirType,
     pub span: Span,
+    /// Storage class decided by sema's `slot_class::run` pass. The
+    /// pass downgrades locals from the default `Alloca` to `Direct`
+    /// when their body has no `Assign` / `Compound` / `IncDec`
+    /// targeting them and no `&local` operator anywhere in the
+    /// function body. A `Direct` local holds the init's SSA value
+    /// straight in `EmitState::locals` — codegen skips the
+    /// `alloca`/`store`/`load` chain that mem2reg would have
+    /// collapsed at `-O1+`, mirroring the existing
+    /// `HirParameter::slot_class` behaviour for read-only params.
+    pub slot_class: SlotClass,
 }
 
 /// What a `HirFunction` represents at the call/declaration site.
 ///
-/// Vague 5 of the rearchitecture (cf. `AXLE_REARCHITECTURE.md` §6.2 /
-/// F-37) added this enum so codegen no longer has to *parse* the
-/// function name (`Class::method` / `Class::__ctor`) to recover the
-/// containing class — and so `current_this` is no longer redundantly
-/// re-derived from the parameter list. The `self_param` for methods,
-/// constructors, and destructors lives directly on the kind.
+/// This enum lets codegen avoid *parsing* the function name
+/// (`Class::method` / `Class::__ctor`) to recover the containing class
+/// — and avoids re-deriving `current_this` from the parameter list.
+/// The `self_param` for methods, constructors, and destructors lives
+/// directly on the kind.
 ///
 /// `Free` is the dominant case (any top-level `fn` without an
 /// enclosing class).
@@ -105,8 +137,7 @@ pub struct HirFunction {
 impl HirFunction {
     /// Iterator over parameters declared `own<T>` — the
     /// linear-consume / flow-tracker passes filter on this exact
-    /// shape. Audit D-07 retired the inline
-    /// `params.iter().filter(|p| p.ownership == Owned)` repetition.
+    /// shape.
     pub fn owned_params(&self) -> impl Iterator<Item = &HirParameter> {
         self.params
             .iter()
@@ -230,6 +261,29 @@ pub struct HirProgram {
     /// (`__axle_stdlib_xxx_Foo_new` returns one, `_get/_set/...`
     /// consume one), so the Axle side follows suit.
     pub stdlib_handle_classes: std::collections::HashSet<TypeId>,
+    /// Next available `HirNodeId` value. Sema's `LowerCtx` mints ids
+    /// during AST→HIR conversion; this field is the high-water mark
+    /// after lowering finishes, available to Phase 2 passes that
+    /// need to mint additional nodes (e.g. `inline_trivial` cloning
+    /// trivial-fn bodies into call sites — see `alloc_node_id`).
+    pub next_node_id: u32,
+    /// Functions whose body **may** propagate an exception to the
+    /// caller — either through a direct `throw` statement, a `throws T`
+    /// declaration, or a transitive call to another function in this
+    /// set. Populated by `axle_sema::hir_builder::may_throw::compute`
+    /// after the structural passes run.
+    ///
+    /// Codegen's polling-model post-call check
+    /// (`emit_post_call_unwind_check`) consults this set to skip the
+    /// `axle_has_exception` check on calls whose callee is proven
+    /// non-throwing. Functions absent from the set never throw under
+    /// any reachable execution.
+    ///
+    /// Conservatism: native / extern / unresolved targets are treated
+    /// as members of this set (they may throw arbitrarily), so an
+    /// empty set just means "no analysis ran" — the codegen still
+    /// instruments every call.
+    pub may_throw: std::collections::HashSet<FunctionId>,
 }
 
 impl HirProgram {
@@ -246,7 +300,7 @@ impl HirProgram {
     }
 
     /// Overwrite the function at `id` with `hf`, preserving the id.
-    /// Used by the `hir_builder::LowerVisitor` to fill in the body
+    /// Used by the `hir_builder::LowerDeclarationsVisitor` to fill in the body
     /// of a function whose slot was pre-reserved by
     /// `RegisterVisitor`. Panics on out-of-range indices — ids are
     /// always obtained from a prior `push_function`, so that's a
@@ -303,6 +357,17 @@ impl HirProgram {
     /// Look up an interned string by id.
     pub fn string(&self, id: StringId) -> &str {
         &self.strings[id.0 as usize]
+    }
+
+    /// Mint a fresh [`HirNodeId`] using the program's high-water
+    /// mark. Used by Phase 2 passes that introduce new nodes after
+    /// AST→HIR lowering — most notably `inline_trivial`, which
+    /// re-allocates ids for cloned trivial-fn subtrees so the
+    /// "globally unique node id" invariant holds across inlining.
+    pub fn alloc_node_id(&mut self) -> crate::HirNodeId {
+        let id = crate::HirNodeId::new(self.next_node_id);
+        self.next_node_id += 1;
+        id
     }
 
     /// Verify structural invariants in debug builds.

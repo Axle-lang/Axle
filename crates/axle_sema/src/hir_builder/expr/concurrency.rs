@@ -1,12 +1,5 @@
 //! Concurrency expressions: `spawn f(...)`, `future.await(timeout)`,
 //! and async blocks.
-//!
-//! Vague 3 of the rearchitecture (`AXLE_REARCHITECTURE.md` §2.7 / F-26)
-//! split these out of `expr/access.rs` — they were piggybacking there
-//! because `spawn` and `await` are paired surface forms, but the
-//! file's name (`access`) only describes member access. Keeping them
-//! together in their own module makes the responsibility boundary
-//! explicit.
 
 use super::super::ctx::LowerCtx;
 use super::convert_expression;

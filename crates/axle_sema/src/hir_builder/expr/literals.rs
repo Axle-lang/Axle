@@ -28,11 +28,10 @@ pub fn int_literal_with_target(
         _ if value > i32::MAX as i64 || value < i32::MIN as i64 => HirType::I64,
         _ => HirType::I32,
     };
-    // Audit P.4 (P-CG-12): when the target is a sized int, reject
-    // values that don't fit so users get a sema diagnostic with a
-    // span. Without this, a `let x : i8 = 1000;` would silently
-    // truncate at codegen time.
-    if let Some(range) = sized_int_range(&ty) {
+    // When the target is a sized int, reject values that don't fit
+    // so users get a sema diagnostic with a span. Without this, a
+    // `let x : i8 = 1000;` would silently truncate at codegen time.
+    if let Some(range) = crate::hir_builder::int_eval::limits::signed_range_of(&ty) {
         if value < range.0 || value > range.1 {
             ctx.err(crate::error::SemanticError::int_literal_out_of_range(
                 value, &ty, range, span,
@@ -51,19 +50,6 @@ pub fn int_literal(ctx: &mut LowerCtx, value: i64, span: Span) -> HirExpr {
 
 fn is_sized_int(t: &HirType) -> bool {
     matches!(t, HirType::I8 | HirType::I16 | HirType::I32 | HirType::I64)
-}
-
-/// Inclusive `(min, max)` range for each sized integer type, in
-/// `i64`. Used by [`int_literal_with_target`] to validate that a
-/// literal fits the declared target before lowering.
-fn sized_int_range(t: &HirType) -> Option<(i64, i64)> {
-    Some(match t {
-        HirType::I8 => (i8::MIN as i64, i8::MAX as i64),
-        HirType::I16 => (i16::MIN as i64, i16::MAX as i64),
-        HirType::I32 => (i32::MIN as i64, i32::MAX as i64),
-        HirType::I64 => (i64::MIN, i64::MAX),
-        _ => return None,
-    })
 }
 
 pub fn float_literal(ctx: &mut LowerCtx, value: f64, span: Span) -> HirExpr {
@@ -120,11 +106,10 @@ mod tests {
         assert!(matches!(e.kind, HirExprKind::IntLiteral(600_851_475_143)));
     }
 
-    /// Audit P.4: a literal exceeding the declared sized int's
-    /// range emits an E0001 diagnostic at the literal's span.
-    /// The HIR still carries the literal (so downstream type-
-    /// checking has something to work with) but a real compile
-    /// fails the build.
+    /// A literal exceeding the declared sized int's range
+    /// emits an E0001 diagnostic at the literal's span. The HIR
+    /// still carries the literal (so downstream type-checking has
+    /// something to work with) but a real compile fails the build.
     #[test]
     fn int_literal_out_of_range_emits_e0001() {
         let mut ctx = LowerCtx::new();
@@ -137,7 +122,7 @@ mod tests {
         );
     }
 
-    /// Audit P.4: in-range value produces no diagnostic.
+    /// In-range value produces no diagnostic.
     #[test]
     fn int_literal_in_range_is_silent() {
         let mut ctx = LowerCtx::new();

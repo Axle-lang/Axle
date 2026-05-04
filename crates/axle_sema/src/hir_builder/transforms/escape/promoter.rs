@@ -1,0 +1,59 @@
+//! `StackPromoter` — `HirVisitMut` that rewrites every non-escaped
+//! `HeapAlloc` to `StackAlloc`. Driven by
+//! [`super::promote_stack_allocations`]; consumes the escape set
+//! produced by [`super::collector::collect_escaped_block`].
+
+use axle_hir::visitor::walk_hir_expr_mut;
+use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirVisitMut, TypeId};
+use std::collections::HashSet;
+
+pub(super) struct StackPromoter<'h> {
+    escaped: HashSet<HirNodeId>,
+    stdlib_handle_classes: &'h HashSet<TypeId>,
+}
+
+impl<'h> StackPromoter<'h> {
+    pub(super) fn new(
+        escaped: HashSet<HirNodeId>,
+        stdlib_handle_classes: &'h HashSet<TypeId>,
+    ) -> Self {
+        Self {
+            escaped,
+            stdlib_handle_classes,
+        }
+    }
+}
+
+impl<'h> HirVisitMut for StackPromoter<'h> {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        // Walk children first so inner HeapAlloc nodes are also considered.
+        walk_hir_expr_mut(self, expr);
+
+        // Stdlib handle classes never allocate a real struct — the
+        // LLVM value is a registry `i32` handed back by
+        // `__axle_stdlib_..._new(args)`. Promoting them to
+        // `StackAlloc` would make codegen's stack path materialise a
+        // struct instead of emitting the direct FFI call, so skip.
+        let alloc_ty = match &expr.kind {
+            HirExprKind::HeapAlloc(a) => Some(a.ty),
+            _ => None,
+        };
+        let is_stdlib_handle = alloc_ty
+            .map(|t| self.stdlib_handle_classes.contains(&t))
+            .unwrap_or(false);
+        let is_promotable = matches!(&expr.kind, HirExprKind::HeapAlloc(_))
+            && !self.escaped.contains(&expr.id)
+            && !is_stdlib_handle;
+
+        if is_promotable {
+            // Swap out the kind in-place, carrying the shared alloc payload.
+            let old = std::mem::replace(&mut expr.kind, HirExprKind::Error);
+            if let HirExprKind::HeapAlloc(alloc) = old {
+                expr.kind = HirExprKind::StackAlloc(alloc);
+                // Type annotation is intentionally kept as HeapOwned: codegen
+                // dispatches on kind (not ty), and stack-allocated class
+                // instances are semantically still "owned" values.
+            }
+        }
+    }
+}

@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 100
+// Or-pattern combined with struct patterns:
+// `Point { x: 0 } | Point { x: 5 } => 100`. Both sub-patterns
+// match the same scrutinee shape, the codegen `match_or` ORs
+// their booleans. The arm fires when either alternative hits.
+
+class Point {
+    public x : i32;
+    public y : i32;
+}
+
+fn main() : i32 {
+    let p : Point = new Point();
+    p.x = 5;
+    p.y = 7;
+    return match p {
+        Point { x: 0 } | Point { x: 5 } => 100,
+        _ => 0,
+    };
+}

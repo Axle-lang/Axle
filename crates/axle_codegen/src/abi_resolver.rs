@@ -53,8 +53,13 @@ impl<'a> AbiResolver<'a> {
     /// constants) to its LLVM symbol name. Stdlib system functions go
     /// through `stdlib_symbol::mangle`; core runtime primitives use the
     /// `axle_common::abi::symbol` constants directly.
-    pub fn resolve_runtime(&self, key: &str) -> String {
-        match key {
+    ///
+    /// Unknown keys return `Err(internal_err)` rather than passing
+    /// through silently: a typo in `axle_common::abi::fn_name::*` would otherwise
+    /// produce an unresolved LLVM symbol at link time instead of a
+    /// clean compile error.
+    pub fn resolve_runtime(&self, key: &str) -> Result<String, CodegenError> {
+        let resolved = match key {
             fn_name::THROW | fn_name::AXLE_THROW => symbol::THROW.to_string(),
             fn_name::FREE => symbol::FREE.to_string(),
             fn_name::MALLOC => symbol::MALLOC.to_string(),
@@ -67,8 +72,13 @@ impl<'a> AbiResolver<'a> {
             fn_name::EXIT => stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::EXIT),
             fn_name::SLEEP => stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::SLEEP),
             fn_name::NOW => stdlib_symbol::mangle(mod_path::SYSTEM, fn_name::NOW),
-            other => other.to_string(),
-        }
+            other => {
+                return Err(crate::error::internal_err(
+                    crate::error::msg::unknown_runtime_key(other),
+                ));
+            }
+        };
+        Ok(resolved)
     }
 }
 
@@ -132,9 +142,12 @@ mod tests {
     fn resolve_runtime_throw_returns_axle_symbol() {
         let meta = StdlibMetadata::empty();
         let resolver = AbiResolver::new(&meta);
-        assert_eq!(resolver.resolve_runtime(fn_name::THROW), "__axle_throw");
         assert_eq!(
-            resolver.resolve_runtime(fn_name::AXLE_THROW),
+            resolver.resolve_runtime(fn_name::THROW).unwrap(),
+            "__axle_throw"
+        );
+        assert_eq!(
+            resolver.resolve_runtime(fn_name::AXLE_THROW).unwrap(),
             "__axle_throw"
         );
     }
@@ -144,9 +157,16 @@ mod tests {
         let meta = StdlibMetadata::empty();
         let resolver = AbiResolver::new(&meta);
         assert_eq!(
-            resolver.resolve_runtime(fn_name::EXIT),
+            resolver.resolve_runtime(fn_name::EXIT).unwrap(),
             "__axle_stdlib_system_exit"
         );
+    }
+
+    #[test]
+    fn resolve_runtime_unknown_key_errors() {
+        let meta = StdlibMetadata::empty();
+        let resolver = AbiResolver::new(&meta);
+        assert!(resolver.resolve_runtime("not_a_real_key").is_err());
     }
 
     #[test]

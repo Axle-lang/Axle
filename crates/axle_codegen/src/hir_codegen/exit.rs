@@ -1,0 +1,78 @@
+//! Canonical function-exit emission.
+//!
+//! Every clean function-exit path — explicit `return`, implicit
+//! tail expression, and the fallback terminator inserted when a
+//! body falls off the end — runs the same ordered chain:
+//!
+//!   1. [`ProgramCodegen::flush_pending_defers`]   (LIFO over defer_stack)
+//!   2. [`ProgramCodegen::emit_pending_cleanups`]   (synchronized unlocks, …)
+//!   3. [`super::functions::emit_arena_reset_if_used`]
+//!   4. terminator (`ret <value>` / `ret void`)
+//!
+//! Routing every site through [`ProgramCodegen::emit_function_exit`]
+//! makes step 2 impossible to forget. Before this consolidation, the
+//! tail-expression path in [`super::functions::emit_body`] skipped
+//! `emit_pending_cleanups`. The bug is unreachable today
+//! (`Synchronized` is always a stmt, never an expr) but the fragile
+//! branching invited a regression as soon as a future construct could
+//! push a cleanup frame in expression position.
+//!
+//! `Throw` is **not** routed through here. Its ordering is
+//! genuinely different — synchronized cleanups must fire even on
+//! the try-scope dispatch path, so [`super::exceptions::throw_stmt`]
+//! emits cleanups first, then branches based on whether a try scope
+//! is active. Folding `Throw` into [`ExitReason`] would require a
+//! second ordering branch and obscure the canonical clean-exit
+//! invariant — kept separate on purpose.
+//!
+//! `unreachable` (used for sema-bug fall-through paths where no
+//! clean exit is possible) is also not in [`ExitReason`] — those
+//! call sites emit `cg.mcg.builder.build_unreachable()` directly. None
+//! of the clean-exit chain runs in that case (defers / cleanups /
+//! arena_reset would themselves be unreachable), so funnelling them
+//! through this dispatcher would only add a no-op branch.
+
+use super::ProgramCodegen;
+use crate::error::CodegenError;
+use inkwell::values::BasicValueEnum;
+
+/// Discriminator for the two clean-exit shapes
+/// [`ProgramCodegen::emit_function_exit`] knows how to terminate.
+pub(in crate::hir_codegen) enum ExitReason<'ctx> {
+    /// Explicit `return` / `return expr`.
+    Return { value: Option<BasicValueEnum<'ctx>> },
+    /// Implicit tail expression in a non-Unit function — same
+    /// terminator as `Return { Some(value) }` semantically; kept
+    /// distinct so reading the call site says exactly which source
+    /// shape produced the exit.
+    TailExpr { value: BasicValueEnum<'ctx> },
+}
+
+impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
+    /// Emit the function-exit sequence for `reason`. See module-level
+    /// docs for the order of operations.
+    pub(in crate::hir_codegen) fn emit_function_exit(
+        &mut self,
+        reason: ExitReason<'ctx>,
+    ) -> Result<(), CodegenError> {
+        // Canonical clean-exit chain — defers first (they may read
+        // bindings the cleanup chain is about to invalidate), then
+        // synchronized unlocks, then the per-function arena reset.
+        self.flush_pending_defers()?;
+        self.emit_pending_cleanups()?;
+        super::functions::emit_arena_reset_if_used(self)?;
+
+        match reason {
+            ExitReason::Return { value: Some(v) } => {
+                self.mcg.builder.build_return(Some(&v))?;
+            }
+            ExitReason::Return { value: None } => {
+                self.mcg.builder.build_return(None)?;
+            }
+            ExitReason::TailExpr { value } => {
+                self.mcg.builder.build_return(Some(&value))?;
+            }
+        }
+        Ok(())
+    }
+}

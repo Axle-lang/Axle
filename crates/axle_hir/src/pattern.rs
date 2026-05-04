@@ -8,10 +8,17 @@
 //! `CodegenError::Unsupported` instead of silently evaluating to
 //! `false`.
 
+use crate::expr::HirExpr;
 use crate::ids::LocalId;
 
 /// A pattern that appears as the left-hand side of a match arm.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// `PartialEq` is intentionally not derived: the `IntRange` variant
+/// carries `HirExpr` bounds and `HirExpr` does not have structural
+/// equality (calls / allocations carry effect-bearing payloads that
+/// don't compare meaningfully). Test sites that need to inspect a
+/// pattern use `matches!(...)` against the kind discriminator.
+#[derive(Debug, Clone)]
 pub enum HirPattern {
     /// `_` — matches anything, binds nothing.
     Wildcard,
@@ -25,13 +32,18 @@ pub enum HirPattern {
     IntLiteral(i64),
     BoolLiteral(bool),
     CharLiteral(char),
+    /// `null` — matches a null pointer scrutinee. Lowered as
+    /// `is_null scrutinee` so any pointer-shaped value works.
+    NullLiteral,
     /// `lo..hi` (exclusive) or `lo..=hi` (inclusive) over integers.
     /// Lowered to a `(scrut >= lo) && (scrut <[=] hi)` chain. Both
-    /// bounds must be const-foldable integers — patterns over
-    /// arbitrary expressions still surface as `Unsupported`.
+    /// bounds are arbitrary HIR expressions — sema accepts integer
+    /// literals, named constants, locals, etc. Codegen evaluates
+    /// each bound at the match site; LLVM folds away the literal
+    /// case at -O1+.
     IntRange {
-        lo: i64,
-        hi: i64,
+        lo: Box<HirExpr>,
+        hi: Box<HirExpr>,
         inclusive: bool,
     },
     /// `pat1 | pat2 | …` — matches when any sub-pattern matches.
@@ -40,6 +52,18 @@ pub enum HirPattern {
     /// (each branch would need to bind the same names) — they
     /// surface as `Unsupported` from the sub-pattern.
     Or(Vec<HirPattern>),
+    /// `Point { x: 0, y: _ }` — destructure a class / struct
+    /// scrutinee. `class_id` identifies the type sema resolved (a
+    /// `HirTypeDef::Class` or `Struct` slot). Each entry pairs a
+    /// field's layout index with the sub-pattern that has to match
+    /// the loaded field value. Codegen GEPs each listed field,
+    /// recurses into the sub-pattern, and ANDs the booleans.
+    /// Missing fields are implicit `Wildcard` — they don't
+    /// constrain the match.
+    Struct {
+        class_id: crate::ids::TypeId,
+        fields: Vec<(u32, HirPattern)>,
+    },
     /// Any pattern shape that sema recognised structurally but codegen
     /// cannot yet match — variant destructuring, float / string
     /// literals, ranges with non-literal bounds, or bindings inside

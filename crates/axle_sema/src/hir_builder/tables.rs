@@ -1,12 +1,9 @@
 //! Naming and signature tables shared across the AST → HIR pipeline.
 //!
-//! Audit Wave 2.2 lifted these out of `ctx.rs` so a future caller
-//! can express its phase in its type signature: a pass that only
-//! reads names takes `&IdTable`, a pass that consumes layout info
-//! takes `&SignatureTable`, and the lowering pass that mutates
-//! both can keep using `&mut NamingCache`. Splitting the structs
-//! away from `LowerCtx` is the prerequisite for the upcoming
-//! `LowerCtx<'p>` rework (W2.3).
+//! Each pass can express its phase in its type signature: a pass
+//! that only reads names takes `&IdTable`, a pass that consumes
+//! layout info takes `&SignatureTable`, and the lowering pass that
+//! mutates both uses `&mut NamingCache`.
 //!
 //! - [`IdTable`] — phase 1 output: top-level name → id maps. Filled
 //!   by `passes::preregister_ids`, read-only afterwards.
@@ -15,9 +12,8 @@
 //!   Filled by `passes::preregister_signatures` /
 //!   `passes::lower_declarations`.
 //! - [`NamingCache`] — façade combining both, threaded through
-//!   `LowerCtx` while ~80 call sites still reach
-//!   `ctx.naming.<field>`. New code should consume the typed
-//!   sub-tables directly.
+//!   `LowerCtx`. New code should consume the typed sub-tables
+//!   directly.
 
 use axle_hir::{FunctionId, GlobalId, HirType, MethodId, TypeId};
 use std::collections::{HashMap, HashSet};
@@ -47,21 +43,20 @@ pub struct MethodEntry {
 /// exist, and what id does it resolve to?". They never grow once
 /// the pre-pass returns.
 ///
-/// Audit Wave 2.6 introduces a `frozen` flag flipped by
-/// [`IdTable::freeze`] at the end of the pre-pass. Insertion
-/// helpers (`insert_function`, `insert_type`, …) `debug_assert!`
-/// the table is unfrozen so a regression that mutates name → id
-/// after the lower pass starts panics in dev / test builds. The
-/// raw fields stay `pub` for now — full migration to the helpers
-/// is W2.4/W2.5 territory.
+/// A `frozen` flag is flipped by [`IdTable::freeze`] at the end of
+/// the pre-passes. Every post-freeze insertion trips an
+/// `assert!` (release **and** debug) so a regression that mutates
+/// name → id after lowering starts fails loudly. Fields are
+/// module-private to force callers through the typed setters
+/// / lookups (`insert_*` / `lookup_*`).
 #[derive(Default)]
 pub struct IdTable {
     /// Top-level type name → `TypeId`. Populated by the pre-pass in
     /// `build_hir` so declaration order no longer matters.
-    pub types_by_name: HashMap<String, TypeId>,
+    types_by_name: HashMap<String, TypeId>,
     /// Top-level function name → `FunctionId`. Same pre-pass as
     /// `types_by_name`.
-    pub functions_by_name: HashMap<String, FunctionId>,
+    functions_by_name: HashMap<String, FunctionId>,
     /// Top-level `use`-bound name (either leaf or `as`-aliased) →
     /// original symbol name. `use std::io::println as log;`
     /// registers `"log" → "println"`; subsequent `log(…)` calls in
@@ -69,25 +64,30 @@ pub struct IdTable {
     /// surfacing an undefined-variable diagnostic. Non-stdlib `use`
     /// targets stay opaque — they resolve to a placeholder
     /// `HirCallTarget::Import` at link time.
-    pub imports_by_name: HashMap<String, String>,
+    imports_by_name: HashMap<String, String>,
     /// Top-level `let x : T = …;` declarations — seeded as the
     /// `HirGlobal` entries get pushed to `HirProgram::globals`.
     /// Identifier resolution in nested scopes reads this map to
     /// emit `HirExprKind::Global(id)`. Value: `(GlobalId,
     /// declared_ty)`.
-    pub globals_by_name: HashMap<String, (GlobalId, HirType)>,
-    /// Audit W2.6: flipped by [`Self::freeze`] once the pre-pass
-    /// has populated all four maps. The lower pass must not insert
-    /// new name → id mappings; the [`Self::insert_function`] /
-    /// [`Self::insert_type`] / … helpers `debug_assert!` this
-    /// flag stays `false`.
+    globals_by_name: HashMap<String, (GlobalId, HirType)>,
+    /// Mirror of `types_by_name`'s value set, indexed by `TypeId.0`,
+    /// so [`Self::contains_type_id`] runs in O(1) instead of scanning
+    /// every entry. Maintained in lockstep by [`Self::insert_type`] /
+    /// [`Self::try_insert_type`] — the freeze guard ensures no other
+    /// path adds entries after the pre-passes.
+    type_ids: HashSet<u32>,
+    /// Flipped by [`Self::freeze`] once the pre-passes have populated all
+    /// four maps. The lower pass must not insert new name → id
+    /// mappings; the [`Self::insert_function`] / [`Self::insert_type`]
+    /// / … helpers `assert!` this flag stays `false`.
     frozen: bool,
 }
 
 impl IdTable {
     /// Freeze the table at the end of the pre-pass. Subsequent
-    /// `insert_*` calls trip a `debug_assert!`, surfacing any
-    /// post-freeze drift in test / dev builds.
+    /// `insert_*` calls trip an `assert!` (release + debug),
+    /// surfacing any post-freeze drift loudly.
     pub fn freeze(&mut self) {
         self.frozen = true;
     }
@@ -97,13 +97,14 @@ impl IdTable {
         self.frozen
     }
 
-    /// Internal helper used by every typed inserter. Bare
-    /// `pub` fields can still be mutated directly — the migration
-    /// to typed helpers is tracked as W2.4/W2.5.
+    /// Guard fired by every typed inserter. `assert!` (not
+    /// `debug_assert!`) so the freeze contract is enforced in
+    /// release builds — a tooling regression that bypasses the
+    /// pre-passes gets caught instead of silently producing a corrupt HIR.
     fn assert_unfrozen(&self, what: &str) {
-        debug_assert!(
+        assert!(
             !self.frozen,
-            "IdTable mutated after freeze: {} (audit W2.6 — \
+            "IdTable mutated after freeze: {} (W2.6 — \
              pre-pass must register every name before lowering)",
             what
         );
@@ -116,11 +117,29 @@ impl IdTable {
         self.functions_by_name.insert(name, id);
     }
 
+    /// Insert `name → id` and return `true` when the name was
+    /// already taken (so the caller can emit `E0003` without
+    /// peeking at the underlying HashMap). Like
+    /// [`Self::insert_function`], asserts the table is unfrozen.
+    pub fn try_insert_function(&mut self, name: String, id: FunctionId) -> bool {
+        self.assert_unfrozen(&format!("try_insert_function({:?})", name));
+        self.functions_by_name.insert(name, id).is_some()
+    }
+
     /// Insert `name → id` into `types_by_name`, asserting the
     /// table is still unfrozen.
     pub fn insert_type(&mut self, name: String, id: TypeId) {
         self.assert_unfrozen(&format!("insert_type({:?})", name));
         self.types_by_name.insert(name, id);
+        self.type_ids.insert(id.0);
+    }
+
+    /// Insert `name → id` and return `true` when the name was
+    /// already taken. Symmetric with [`Self::try_insert_function`].
+    pub fn try_insert_type(&mut self, name: String, id: TypeId) -> bool {
+        self.assert_unfrozen(&format!("try_insert_type({:?})", name));
+        self.type_ids.insert(id.0);
+        self.types_by_name.insert(name, id).is_some()
     }
 
     /// Insert `alias → original` into `imports_by_name`, asserting
@@ -136,6 +155,79 @@ impl IdTable {
         self.assert_unfrozen(&format!("insert_global({:?})", name));
         self.globals_by_name.insert(name, (id, ty));
     }
+
+    /// Look up a top-level function by name. Replaces the
+    /// `ctx.naming.ids.functions_by_name.get(name).copied()` pattern
+    /// scattered across the lowering passes.
+    pub fn lookup_function(&self, name: &str) -> Option<FunctionId> {
+        self.functions_by_name.get(name).copied()
+    }
+
+    /// Look up a top-level type (struct / class / interface / enum /
+    /// alias) by name.
+    pub fn lookup_type(&self, name: &str) -> Option<TypeId> {
+        self.types_by_name.get(name).copied()
+    }
+
+    /// Look up a `use`-bound name and return the original symbol it
+    /// aliases (e.g. `use std::io::println as log;` →
+    /// `lookup_import("log") == Some("println")`).
+    pub fn lookup_import(&self, alias: &str) -> Option<&str> {
+        self.imports_by_name.get(alias).map(String::as_str)
+    }
+
+    /// Look up a top-level global declaration. Returns its id and
+    /// declared type without cloning.
+    pub fn lookup_global(&self, name: &str) -> Option<(GlobalId, &HirType)> {
+        self.globals_by_name.get(name).map(|(id, ty)| (*id, ty))
+    }
+
+    /// `true` if `id` is the type-id of any registered named type
+    /// (struct / class / interface / enum / alias). Used by the
+    /// field-visibility check (`access::is_field_visible_here`) to
+    /// decide whether the owning class was declared in the same
+    /// compilation unit.
+    pub fn contains_type_id(&self, id: TypeId) -> bool {
+        self.type_ids.contains(&id.0)
+    }
+
+    /// Look up `name` across **every** top-level identifier map and
+    /// return the kind of pre-existing binding, if any.
+    ///
+    /// The four maps — `functions_by_name`,
+    /// `types_by_name`, `globals_by_name`, `imports_by_name` —
+    /// share a single namespace at the source level (`fn foo` and
+    /// `let foo = …` and `use std::io::foo` can't all coexist).
+    /// Funnel every collision check through this helper so the
+    /// rule lives in one call site, not four repeated `contains_key`
+    /// chains scattered across the pre-pass.
+    pub fn is_name_taken(&self, name: &str) -> Option<ConflictKind> {
+        if self.functions_by_name.contains_key(name) {
+            Some(ConflictKind::Function)
+        } else if self.types_by_name.contains_key(name) {
+            Some(ConflictKind::Type)
+        } else if self.globals_by_name.contains_key(name) {
+            Some(ConflictKind::Global)
+        } else if self.imports_by_name.contains_key(name) {
+            Some(ConflictKind::Import)
+        } else {
+            None
+        }
+    }
+}
+
+/// Categorises an existing binding that conflicts with a new top-level
+/// declaration. Returned by [`IdTable::is_name_taken`] so the caller
+/// can decide whether to emit `E0003` (duplicate declaration) or
+/// `E0004` (use-alias clash) — today both surface as a single
+/// `SemanticError::duplicate_declaration`, but the categorisation
+/// gives the future diagnostic split a typed handle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictKind {
+    Function,
+    Type,
+    Global,
+    Import,
 }
 
 /// Phase-2 output: shape information for every type and function
@@ -161,10 +253,23 @@ pub struct SignatureTable {
     pub class_type_ids: HashSet<TypeId>,
 }
 
+impl SignatureTable {
+    /// Read-only access to a type's field layout. Returns the slice
+    /// directly so callers don't need to clone the `Vec` for the
+    /// common "iterate fields" use case.
+    pub fn layout_of(&self, id: TypeId) -> Option<&[FieldLayoutEntry]> {
+        self.field_layouts.get(&id).map(Vec::as_slice)
+    }
+
+    /// `true` when `id` was registered as a `class` (vs `struct`).
+    pub fn is_class(&self, id: TypeId) -> bool {
+        self.class_type_ids.contains(&id)
+    }
+}
+
 /// Façade combining [`IdTable`] (phase 1) and [`SignatureTable`]
-/// (phase 2) — kept temporarily so the existing call sites that
-/// reach `ctx.naming.<field>` continue to compile while audit
-/// Wave 2 finishes splitting the contexts. New code should consume
+/// (phase 2) — kept so existing call sites that reach
+/// `ctx.naming.<field>` continue to compile. New code should consume
 /// `&IdTable` or `&SignatureTable` directly.
 #[derive(Default)]
 pub struct NamingCache {
@@ -172,13 +277,37 @@ pub struct NamingCache {
     pub sigs: SignatureTable,
 }
 
+impl NamingCache {
+    /// Resolve a named user type to its `HirType`, auto-wrapping
+    /// classes (vs structs) in `HeapOwned` because Axle classes are
+    /// reference types. Returns `None` when the name is unregistered
+    /// — callers decide whether to emit `E0014` or fall back to
+    /// `HirType::Error`.
+    pub fn resolve_user_type(&self, name: &str) -> Option<HirType> {
+        resolve_user_type_in(&self.ids, &self.sigs, name)
+    }
+}
+
+/// Free-function version of [`NamingCache::resolve_user_type`] for
+/// call sites that hold the sub-tables borrowed separately
+/// (e.g. `types::ResolveCtx`).
+pub fn resolve_user_type_in(ids: &IdTable, sigs: &SignatureTable, name: &str) -> Option<HirType> {
+    ids.lookup_type(name).map(|id| {
+        if sigs.class_type_ids.contains(&id) {
+            HirType::HeapOwned(Box::new(HirType::User(id)))
+        } else {
+            HirType::User(id)
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// W2.2 invariant: an empty `NamingCache` exposes empty
-    /// sub-tables under both phases. Guards against silently
-    /// repopulating fields when the structs evolve.
+    /// An empty `NamingCache` exposes empty sub-tables under both
+    /// phases. Guards against silently repopulating fields when the
+    /// structs evolve.
     #[test]
     fn naming_cache_default_is_empty() {
         let nc = NamingCache::default();
@@ -193,10 +322,62 @@ mod tests {
 
     /// `IdTable` and `SignatureTable` must remain independently
     /// constructible — passes should be able to take one without
-    /// the other once the audit's W2.3 (`LowerCtx<'p>`) lands.
+    /// the other.
     #[test]
     fn id_table_and_signature_table_are_default_constructible() {
         let _ = IdTable::default();
         let _ = SignatureTable::default();
+    }
+
+    /// Post-freeze mutation must trip `assert!` in **release** too —
+    /// the contract is that no name → id mapping is added after the
+    /// pre-passes. Regressions that bypass `insert_*` would break this,
+    /// but the helpers themselves must catch the case.
+    #[test]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn insert_function_after_freeze_panics() {
+        let mut t = IdTable::default();
+        t.freeze();
+        t.insert_function("late".into(), FunctionId::new(0));
+    }
+
+    #[test]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn insert_type_after_freeze_panics() {
+        let mut t = IdTable::default();
+        t.freeze();
+        t.insert_type("Late".into(), TypeId::new(0));
+    }
+
+    #[test]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn insert_import_after_freeze_panics() {
+        let mut t = IdTable::default();
+        t.freeze();
+        t.insert_import("late".into(), "println".into());
+    }
+
+    #[test]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn insert_global_after_freeze_panics() {
+        let mut t = IdTable::default();
+        t.freeze();
+        t.insert_global("LATE".into(), GlobalId::new(0), HirType::I32);
+    }
+
+    #[test]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn try_insert_function_after_freeze_panics() {
+        let mut t = IdTable::default();
+        t.freeze();
+        let _ = t.try_insert_function("late".into(), FunctionId::new(0));
+    }
+
+    #[test]
+    #[should_panic(expected = "IdTable mutated after freeze")]
+    fn try_insert_type_after_freeze_panics() {
+        let mut t = IdTable::default();
+        t.freeze();
+        let _ = t.try_insert_type("Late".into(), TypeId::new(0));
     }
 }

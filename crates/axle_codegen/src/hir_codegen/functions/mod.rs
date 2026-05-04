@@ -1,0 +1,275 @@
+//! HIR function declaration and body emission.
+//!
+//! Pass layout:
+//!   - [`declare`] registers the LLVM function (signature only),
+//!     once per `HirFunction` in `HirProgram.functions`.
+//!   - [`emit_body`] positions the builder at the function's entry
+//!     block, binds parameters, and delegates to the statement
+//!     dispatcher. Falls back to [`return_policy::emit_default_return`]
+//!     when the body leaves the entry block unterminated.
+//!
+//! Sub-modules split the workload:
+//!
+//! * [`declare`]       — pass 1 LLVM signature registration.
+//! * [`emit_body`]     — pass 2 body lowering driver.
+//! * [`bind_params`]   — `Direct` vs `Alloca` slot dispatch from
+//!                       `param_analysis::mutated_param_ids`.
+//! * [`return_policy`] — `effective_return_type` (main promotion)
+//!                       + `emit_default_return` fallback
+//!                       terminator.
+//! * [`arena_reset`]   — `emit_arena_reset_if_used` runtime call
+//!                       + `function_body_uses_arena` pre-scan.
+
+mod arena_reset;
+mod bind_params;
+mod declare;
+mod emit_body;
+mod return_policy;
+
+// Re-exports keep the historic `super::functions::*` paths working.
+// External callers of this module:
+//
+//   * `mod.rs::compile` calls `declare` + `emit_body`.
+//   * `stmt.rs::lower_return` and `exceptions.rs::throw_stmt` call
+//     `emit_arena_reset_if_used`.
+//   * Inline-hint / param-attrs reference `effective_return_type`
+//     in their docs but don't import it; kept exported for
+//     symmetry with the target module shape.
+pub(super) use arena_reset::emit_arena_reset_if_used;
+pub(super) use declare::declare;
+pub(super) use emit_body::emit_body;
+
+#[cfg(test)]
+mod tests {
+    use super::super::compile_hir_to_module;
+    use axle_diagnostics::Span;
+    use axle_hir::{HirBlock, HirFunction, HirProgram, HirType};
+    use inkwell::context::Context;
+
+    fn bare_fn(name: &str, ret: HirType) -> HirFunction {
+        HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: axle_hir::FunctionId::new(0),
+            name: name.to_string(),
+            params: vec![],
+            return_type: ret,
+            body: HirBlock::empty(Span::dummy()),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        }
+    }
+
+    #[test]
+    fn empty_main_compiles_and_verifies() {
+        let ctx = Context::create();
+        let mut hir = HirProgram::new();
+        hir.push_function(bare_fn("main", HirType::Unit));
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+        let main = module.get_function("main").expect("main defined");
+        // main was promoted to i32 at the LLVM type level.
+        assert!(main.get_type().get_return_type().is_some());
+    }
+
+    #[test]
+    fn i32_returning_function_emits_ret_zero() {
+        let ctx = Context::create();
+        let mut hir = HirProgram::new();
+        hir.push_function(bare_fn("answer", HirType::I32));
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+        assert!(module.get_function("answer").is_some());
+    }
+
+    /// A function that uses `ArenaAlloc` must emit
+    /// `call void @axle_arena_reset()` immediately before
+    /// `ret`. Without it the bump-pointer chunks leak across
+    /// function calls.
+    #[test]
+    fn arena_using_function_emits_axle_arena_reset_before_return() {
+        use axle_hir::HirArenaAllocation;
+        let ctx = Context::create();
+        // Use a Struct so codegen has fields to work with for the alloc.
+        let mut hir = HirProgram::new();
+        let ty = hir.push_type(axle_hir::HirTypeDef::Struct {
+            name: "Point".into(),
+            fields: vec![axle_hir::HirField {
+                name: "x".into(),
+                ty: HirType::I32,
+                span: Span::dummy(),
+            }],
+            implements: vec![],
+        });
+        let arena_id = axle_hir::ArenaId::new(0);
+        let arena_alloc = HirExpr::new(
+            HirNodeId::new(1),
+            Span::dummy(),
+            HirType::ArenaRef(Box::new(HirType::User(ty)), arena_id),
+            HirExprKind::ArenaAlloc(HirArenaAllocation {
+                ty,
+                arena: arena_id,
+                args: vec![],
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(arena_alloc),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        hir.push_function(fn_with_body("uses_arena", HirType::Unit, body));
+
+        let module = compile_hir_to_module(&hir, &ctx, "arena_test").expect("must compile");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("@axle_arena_reset"),
+            "function with ArenaAlloc must emit axle_arena_reset; IR was:\n{}",
+            ir
+        );
+    }
+
+    /// Regression guard: a function with NO arena allocations must
+    /// not emit the runtime call (otherwise every leaf function
+    /// would pay an unnecessary call on return).
+    #[test]
+    fn arena_free_function_does_not_emit_arena_reset() {
+        let ctx = Context::create();
+        let mut hir = HirProgram::new();
+        hir.push_function(bare_fn("plain", HirType::Unit));
+        let module = compile_hir_to_module(&hir, &ctx, "no_arena").expect("must compile");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            !ir.contains("@axle_arena_reset"),
+            "arena-free function must not emit reset; IR was:\n{}",
+            ir
+        );
+    }
+
+    #[test]
+    fn void_function_returns_void() {
+        let ctx = Context::create();
+        let mut hir = HirProgram::new();
+        hir.push_function(bare_fn("noop", HirType::Unit));
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+        let noop = module.get_function("noop").expect("noop defined");
+        // Non-main + Unit return stays void.
+        assert!(noop.get_type().get_return_type().is_none());
+    }
+
+    // -- C.HIR.1 — exercising expression + statement lowering. --
+
+    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind};
+
+    fn fn_with_body(name: &str, ret: HirType, body: HirBlock) -> HirFunction {
+        HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: axle_hir::FunctionId::new(0),
+            name: name.to_string(),
+            params: vec![],
+            return_type: ret,
+            body,
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        }
+    }
+
+    fn int_literal(v: i64) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(v),
+        )
+    }
+
+    #[test]
+    fn main_returning_42_produces_valid_ir() {
+        let ctx = Context::create();
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(int_literal(42))),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_with_body("main", HirType::I32, body));
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+    }
+
+    #[test]
+    fn let_and_load_roundtrip_compiles() {
+        // fn f() : i32 { let x : i32 = 7; return x; }
+        let ctx = Context::create();
+        let local = axle_hir::LocalId::new(0);
+        let stmts = vec![
+            HirStmt::new(
+                HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                    local,
+                    name: "x".into(),
+                    ty: HirType::I32,
+                    init: Some(int_literal(7)),
+                    mutability: axle_common::Mutability::Mutable,
+                }),
+                Span::dummy(),
+            ),
+            HirStmt::new(
+                HirStmtKind::Return(Some(HirExpr::new(
+                    HirNodeId::new(1),
+                    Span::dummy(),
+                    HirType::I32,
+                    HirExprKind::Local(local),
+                ))),
+                Span::dummy(),
+            ),
+        ];
+        let body = HirBlock::new(stmts, Span::dummy());
+        let mut hir = HirProgram::new();
+        hir.push_function(fn_with_body("f", HirType::I32, body));
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+    }
+
+    #[test]
+    fn param_passthrough_compiles() {
+        // fn id(x: i32) : i32 { return x; }
+        let ctx = Context::create();
+        let param_id = axle_hir::ParamId::new(0);
+        let param = axle_hir::HirParameter {
+            id: param_id,
+            name: "x".into(),
+            ty: HirType::I32,
+            ownership: axle_common::OwnershipKind::default(),
+            span: Span::dummy(),
+            noalias: false,
+            slot_class: axle_hir::SlotClass::default(),
+        };
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(HirExpr::new(
+                    HirNodeId::new(0),
+                    Span::dummy(),
+                    HirType::I32,
+                    HirExprKind::Param(param_id),
+                ))),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        let mut f = fn_with_body("id", HirType::I32, body);
+        f.params = vec![param];
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
+        module.verify().expect("valid IR");
+    }
+}

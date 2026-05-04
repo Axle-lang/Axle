@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0001
+// E0001: `Animal as Dog` is a downcast — sema rejects because Axle
+// doesn't yet emit runtime type information. Without an RTTI tag
+// the codegen would produce a silent reinterpret that can read
+// random memory once the receiver isn't actually a `Dog`.
+
+class Animal {
+    public legs : i32;
+}
+
+class Dog extends Animal {
+    public bark : i32;
+}
+
+fn main() : i32 {
+    let a : Animal = new Animal();
+    a.legs = 4;
+    // Downcast Animal → Dog requires RTTI we don't have.
+    let d : Dog = a as Dog;
+    return d.bark;
+}

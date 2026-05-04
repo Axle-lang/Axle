@@ -49,7 +49,7 @@ fn test_sema_all_samples() {
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_lexer::tokenize;
     use axle_parser::Parser;
-    use axle_sema::analyze_with_stdlib;
+    use axle_sema::{analyze_with_opts, AnalyzeOptions};
 
     let samples = collect_samples();
     // Load the real stdlib metadata once so samples that `import` a
@@ -90,7 +90,10 @@ fn test_sema_all_samples() {
                 Ok(tokens) => {
                     let mut parser = Parser::new(tokens);
                     match parser.parse_program() {
-                        Ok(program) => match analyze_with_stdlib(&program, stdlib_meta.clone()) {
+                        Ok(program) => match analyze_with_opts(
+                            &program,
+                            AnalyzeOptions::with_stdlib(&stdlib_meta),
+                        ) {
                             Ok(_) => {
                                 println!("✓ {}", name);
                                 passed += 1;

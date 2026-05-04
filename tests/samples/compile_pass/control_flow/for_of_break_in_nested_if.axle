@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 0
+// `break` inside a doubly-nested if. Body has no `continue`, so
+// update_bb is folded into the body tail. The fold path must
+// detect that the if.merge block is still alive (not terminated)
+// and emit the increment there.
+//
+// Trace for clarity:
+//   i=0: count=0, count>0 false → fall through, count=1.
+//   i=1..4: same, count grows to 5.
+//   i=5: i==5 true, count=5>0 → break.
+fn main() : i32 {
+    let count : i32 = 0;
+    let last_i : i32 = -1;
+    for (i of 0..10) {
+        if (i == 5) {
+            if (count > 0) { break; }
+        }
+        count = count + 1;
+        last_i = i;
+    }
+    if (count != 5)  { return 1; }
+    if (last_i != 4) { return 2; }
+    return 0;
+}

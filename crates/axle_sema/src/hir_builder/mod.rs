@@ -6,30 +6,25 @@
 //! submodules (literals, arith, assignment, …) under [`expr`] /
 //! [`stmt`]; orchestration lives here and in [`passes`].
 
+pub mod analysis;
 pub mod bounds;
-pub mod builtins;
-pub mod const_fold;
+pub mod checks;
 pub mod ctx;
 pub mod declaration_visitor;
-pub mod escape;
-pub mod exception_check;
 pub mod expr;
-pub mod flow;
 pub mod function;
-pub mod function_builder;
-pub mod inline_trivial;
 pub mod int_eval;
-pub mod ownership;
+pub mod null_propagate;
+pub mod null_scope;
 mod passes;
-pub mod program;
-pub mod range_check;
-pub mod return_type;
 pub mod scope;
 pub mod stdlib_class;
 pub mod stmt;
 pub mod tables;
+pub mod transforms;
 pub mod type_def;
 pub mod types;
+pub(crate) mod util;
 
 pub use ctx::LowerCtx;
 pub use scope::{ScopeEnv, Symbol, SymbolKind};
@@ -58,10 +53,10 @@ use axle_hir::HirProgram;
 ///    into the IDs allocated in pre-pass.
 ///
 /// Errors accumulated in `ctx` become the `Err` variant; otherwise
-/// Options controlling the HIR builder run. Collapses the four
-/// previous `build_hir*` entry points (whose signatures only
-/// differed by two orthogonal flags) into [`build_hir`] +
-/// `AnalyzeOptions`.
+/// Options controlling the HIR builder run. Single source of truth
+/// for sema configuration; every entry point routes through
+/// [`build_hir_with_opts`] (re-exported as
+/// [`crate::analyze_with_opts`]).
 #[derive(Clone)]
 pub struct AnalyzeOptions<'a> {
     /// Real stdlib metadata emitted by `axle_stdlib`'s build
@@ -90,6 +85,15 @@ pub struct AnalyzeOptions<'a> {
     /// bodies, which would otherwise hide the callee from those
     /// queries.
     pub inline_trivial: bool,
+
+    /// SIMD capabilities of the target CPU (parsed from
+    /// `inkwell::TargetMachine::get_host_cpu_features()` or the
+    /// `--target` triple). Sema reads this when validating
+    /// `@vectorize(width: N)` so requests the target can't satisfy
+    /// surface as E0292 instead of producing IR the host can't
+    /// execute. `None` falls back to
+    /// `SimdCapabilities::baseline()` (SSE2 / NEON 128-bit).
+    pub simd_capabilities: Option<axle_common::SimdCapabilities>,
 }
 
 impl<'a> Default for AnalyzeOptions<'a> {
@@ -99,26 +103,42 @@ impl<'a> Default for AnalyzeOptions<'a> {
             is_stdlib_module: false,
             check_flow_ownership: false,
             inline_trivial: true,
+            simd_capabilities: None,
         }
     }
 }
 
 impl<'a> AnalyzeOptions<'a> {
+    /// Standard CLI / codegen path: no stdlib metadata, all checks
+    /// at their default permissivity, inliner on. Equivalent to
+    /// [`AnalyzeOptions::default`] but easier to read at call sites.
+    pub fn for_user() -> Self {
+        Self::default()
+    }
+
+    /// Compile a stdlib `.axle` source file. Suppresses `E0014` for
+    /// implicit exception types (`IOException`, …) referenced in
+    /// `throws` clauses but not declared in the same file.
+    pub fn for_stdlib() -> Self {
+        Self {
+            stdlib_meta: None,
+            is_stdlib_module: true,
+            check_flow_ownership: false,
+            inline_trivial: true,
+            simd_capabilities: None,
+        }
+    }
+
+    /// User program compiled against the deserialised
+    /// `stdlib_meta.bin`. Production entry point for `axle_cli`
+    /// once the real metadata is loaded.
     pub fn with_stdlib(meta: &'a axle_hir::stdlib_metadata::StdlibMetadata) -> Self {
         Self {
             stdlib_meta: Some(meta),
             is_stdlib_module: false,
             check_flow_ownership: false,
             inline_trivial: true,
-        }
-    }
-
-    pub fn for_stdlib_module() -> Self {
-        Self {
-            stdlib_meta: None,
-            is_stdlib_module: true,
-            check_flow_ownership: false,
-            inline_trivial: true,
+            simd_capabilities: None,
         }
     }
 
@@ -137,28 +157,8 @@ impl<'a> AnalyzeOptions<'a> {
     }
 }
 
-pub fn build_hir(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
-    build_hir_with_opts(ast, AnalyzeOptions::default())
-}
-
-/// Variant of [`build_hir`] that feeds a real
-/// `axle_hir::stdlib_metadata::StdlibMetadata` into `LowerCtx`. Used
-/// by the CLI once it loads the real `stdlib_meta.bin`.
-pub fn build_hir_with_stdlib(
-    ast: &Program,
-    metadata: &axle_hir::stdlib_metadata::StdlibMetadata,
-) -> Result<HirProgram, Vec<SemanticError>> {
-    build_hir_with_opts(ast, AnalyzeOptions::with_stdlib(metadata))
-}
-
-/// Variant of [`build_hir`] used when compiling a stdlib `.axle`
-/// source. Sets `is_stdlib_module = true` in the `LowerCtx`.
-pub fn build_hir_for_stdlib(ast: &Program) -> Result<HirProgram, Vec<SemanticError>> {
-    build_hir_with_opts(ast, AnalyzeOptions::for_stdlib_module())
-}
-
-/// Unified entry point — every prior `build_hir*` funnels here.
-pub fn build_hir_with_opts(
+/// Unified entry point — wired through `crate::analyze_with_opts`.
+pub(crate) fn build_hir_with_opts(
     ast: &Program,
     opts: AnalyzeOptions<'_>,
 ) -> Result<HirProgram, Vec<SemanticError>> {
@@ -169,6 +169,7 @@ pub fn build_hir_with_opts(
     ctx.is_stdlib_module = opts.is_stdlib_module;
     ctx.check_flow_ownership = opts.check_flow_ownership;
     ctx.inline_trivial = opts.inline_trivial;
+    ctx.simd_capabilities = opts.simd_capabilities;
     build_with_ctx(ast, ctx)
 }
 
@@ -190,42 +191,73 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
     passes::preregister_signatures(&mut ctx, ast);
     passes::lower_declarations(&mut ctx, ast);
 
+    // End of name-registration phases. `lower_declarations` walks
+    // function bodies and may register nested-function names
+    // discovered there, so freeze runs only after that pass — Phase 2
+    // (const_fold, escape, ownership, …) must not mutate name → id
+    // mappings; the assert in `IdTable::assert_unfrozen` guards
+    // every typed setter against post-freeze drift.
+    ctx.naming.ids.freeze();
+
+    // Hand the next-id high-water mark to the program so Phase 2
+    // passes (e.g. `inline_trivial`) can mint additional ids on top
+    // of the same counter. Without this, an inliner that clones a
+    // body would duplicate every `HirNodeId` in the cloned subtree.
+    ctx.program.next_node_id = ctx.next_hir_node_id();
+
     let mut errors = ctx.take_errors();
     if errors.is_empty() {
         // Pure literal folding (`2 + 3` → `5`) before the
         // structural / flow walkers run. Keeps the `--emit=hir`
         // output readable at -O0 and gives the HirVisit walkers
-        // tighter trees to reason about. Audit
-        // `axle_unfinished_audit.md` §13.1.
-        const_fold::fold_program(&mut ctx.program);
-        // Inline trivial helpers (`fn lcg(s) { s * c1 + c2 }` etc.)
-        // before downstream walkers run. `alwaysinline` only fires
-        // at -O1+ in LLVM, so without this pass every -O0 call site
-        // pays the function-call overhead. LSP / hover paths opt
-        // out via `AnalyzeOptions::with_inline_trivial(false)` so
-        // `Call` shapes survive for signature-help queries.
-        if ctx.inline_trivial {
-            inline_trivial::run(&mut ctx.program);
-        }
+        // tighter trees to reason about. Folding never invents
+        // ownership edges (literal arithmetic only), so it's safe
+        // before sécurité.
+        transforms::const_fold::fold_program(&mut ctx.program);
         // HIR-based escape analysis: rewrite non-escaping
         // HeapAlloc → StackAlloc so storage decisions live with the
         // HIR, not a separate AST walker.
-        escape::promote_stack_allocations(&mut ctx.program);
+        transforms::escape::promote_stack_allocations(&mut ctx.program);
         // Ownership diagnostics (E0280 / E0281).
-        ownership::check(&ctx.program, &mut errors, ctx.check_flow_ownership);
+        checks::ownership::check(&ctx.program, &mut errors, ctx.check_flow_ownership);
         // Checked-exception propagation (E0005).
-        exception_check::check(&ctx.program, &mut errors);
+        checks::exception_check::check(&ctx.program, &mut errors);
         // Control-flow validity + reachability (E0008 / E0013
         // break/continue outside loop, E0001 non-bool condition,
         // E0009 missing return value, E0001 missing return).
-        flow::check(&ctx.program, &mut errors);
+        checks::flow::check(&ctx.program, &mut errors);
         // Return-expression type compatibility (E0001) — separate
         // from `flow::check` because it's a type rule, not a
         // control-flow one.
-        return_type::check(&ctx.program, &mut errors);
+        checks::return_type::check(&ctx.program, &mut errors);
         // Reject standalone `a..b` — range only has a codegen
         // lowering as the iterable of a for-of / for-in.
-        range_check::check(&ctx.program, &mut errors);
+        checks::range_check::check(&ctx.program, &mut errors);
+        // Inline trivial helpers (`fn lcg(s) { s * c1 + c2 }` etc.)
+        // **after** every safety check has run. `alwaysinline` only
+        // fires at -O1+ in LLVM, so without this pass every -O0 call
+        // site pays the function-call overhead. Running BEFORE
+        // ownership / exception / flow checks risked false
+        // positives or negatives: an inlined body may surface
+        // consume / borrow patterns the original `Call` shape never
+        // exposed. LSP / hover paths opt out via
+        // `AnalyzeOptions::with_inline_trivial(false)` so `Call`
+        // shapes survive for signature-help queries.
+        if ctx.inline_trivial {
+            transforms::inline_trivial::run(&mut ctx.program);
+        }
+        // Storage-class annotation runs LAST: it scans every body
+        // for param mutation / `&param`, so it must observe the
+        // final HIR shape (post-inline). Codegen's `bind_parameters`
+        // reads the annotation directly instead of re-walking.
+        transforms::slot_class::run(&mut ctx.program);
+        // `may_throw` fixpoint: which user functions can propagate
+        // an exception. Drives codegen's polling-skip optimisation
+        // — calls to non-throwing callees skip the post-call
+        // `axle_has_exception` check entirely. Runs after
+        // inline_trivial / slot_class so the function bodies
+        // observed are final.
+        analysis::may_throw::compute(&mut ctx.program);
         #[cfg(debug_assertions)]
         {
             ctx.program.assert_well_formed();
@@ -255,9 +287,11 @@ fn build_with_ctx(ast: &Program, mut ctx: LowerCtx) -> Result<HirProgram, Vec<Se
 pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
     for decl in &ast.declarations {
         if let DeclarationKind::Use(u) = &decl.kind {
-            walk_use_tree(&u.tree, decl.span, &mut |name, span| {
-                stdlib_class::synthesize(ctx, name, span);
-            });
+            let mut bindings = Vec::new();
+            passes::collect_use_bindings(&u.tree, &mut bindings);
+            for (_alias, original) in &bindings {
+                stdlib_class::synthesize(ctx, original, decl.span);
+            }
         }
     }
 }
@@ -306,31 +340,6 @@ pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
     }
 }
 
-/// Walk a [`axle_ast::UseTree`] and invoke `f(leaf_name, span)` for
-/// every leaf the user brought into scope. Module-only bindings
-/// (`use std::io;` — the `io` tail would map to a module at sema
-/// time but no symbol) invoke `f` with the segment name too; today
-/// the stdlib metadata lookup accepts either shape so a module name
-/// that isn't a known symbol is harmlessly a no-op.
-fn walk_use_tree(
-    tree: &axle_ast::declaration::UseTree,
-    span: axle_diagnostics::Span,
-    f: &mut dyn FnMut(&str, axle_diagnostics::Span),
-) {
-    use axle_ast::declaration::{UseItem, UseTree};
-    match tree {
-        UseTree::Leaf { name, .. } => f(name, span),
-        UseTree::Group(items) => {
-            for item in items {
-                match item {
-                    UseItem::Leaf { name, .. } => f(name, span),
-                    UseItem::Nested { tree, .. } => walk_use_tree(tree, span, f),
-                }
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -339,7 +348,8 @@ mod tests {
     #[test]
     fn build_hir_returns_empty_program_for_empty_ast() {
         let ast = Program::empty(Span::dummy());
-        let hir = build_hir(&ast).expect("empty program should not error");
+        let hir = build_hir_with_opts(&ast, AnalyzeOptions::default())
+            .expect("empty program should not error");
         assert!(hir.functions.is_empty());
         assert!(hir.types.is_empty());
         assert!(hir.lambdas.is_empty());

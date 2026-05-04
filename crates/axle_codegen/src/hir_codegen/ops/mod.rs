@@ -1,0 +1,293 @@
+//! HIR operator lowering — arith, cmp, bit, unary.
+//!
+//! Logic (`&&` / `||`) lives in a separate module because it
+//! needs basic-block branching for short-circuit semantics.
+//! Range produces a runtime value and is punted until the stdlib
+//! wrappers land.
+
+pub mod srem_abs_peephole;
+
+use super::numeric::{coerce_numeric, is_float, promote_pair};
+use super::ProgramCodegen;
+use crate::error::CodegenError;
+use crate::labels;
+use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirType, UnaryOp};
+use inkwell::values::{BasicValueEnum, FloatValue, IntValue};
+use inkwell::{FloatPredicate, IntPredicate};
+
+/// Lower an arithmetic binary op. Dispatches on whether both
+/// operands are floats; integer ops use signed semantics.
+///
+/// Each operand is coerced to `result_ty` before the op so mixed-
+/// width pairs like `1_i32 + 2_i64` (where sema widens the HIR node
+/// to `I64` but the LHS lowers as `i32`) don't feed mismatched
+/// widths to `build_int_add`.
+///
+/// Integer ops consult a per-block CSE cache keyed on
+/// `(op, lhs_id, rhs_id)`: identical SSA operands and the same
+/// operator produce identical SSA results, so reuse the previously
+/// emitted instruction. Drops e.g. the three identical `(row-1)*50`
+/// re-computations the AST shape produces in one Game-of-Life
+/// neighbour walk. Float ops are intentionally skipped — see the
+/// note on `arith_cache` in `EmitState`.
+pub(super) fn arith<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: ArithOp,
+    lhs: &HirExpr,
+    rhs: &HirExpr,
+    result_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let l = cg.lower_expr(lhs)?;
+    let r = cg.lower_expr(rhs)?;
+    let l = coerce_numeric(cg, l, result_ty)?;
+    let r = coerce_numeric(cg, r, result_ty)?;
+    if is_float(result_ty) {
+        let lf = l.into_float_value();
+        let rf = r.into_float_value();
+        Ok(arith_float(cg, op, lf, rf)?.into())
+    } else {
+        let li = l.into_int_value();
+        let ri = r.into_int_value();
+        if let Some(hit) = lookup_int_arith_cache(cg, op, li, ri) {
+            return Ok(hit);
+        }
+        let out = arith_int(cg, op, li, ri)?;
+        record_int_arith_cache(cg, op, li, ri, out.into());
+        Ok(out.into())
+    }
+}
+
+/// Try the per-block integer-arith cache for a `(op, lhs, rhs)`
+/// triple. Returns `Some(V)` when the same triple was emitted
+/// earlier in this basic block; `None` otherwise.
+fn lookup_int_arith_cache<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: ArithOp,
+    lhs: IntValue<'ctx>,
+    rhs: IntValue<'ctx>,
+) -> Option<BasicValueEnum<'ctx>> {
+    cg.cached_arith(arith_cache_key(op, lhs, rhs))
+}
+
+/// Insert `result` into the per-block integer-arith cache under
+/// the `(op, lhs, rhs)` key, so a subsequent identical triple in
+/// the same block reuses the SSA value.
+fn record_int_arith_cache<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: ArithOp,
+    lhs: IntValue<'ctx>,
+    rhs: IntValue<'ctx>,
+    result: BasicValueEnum<'ctx>,
+) {
+    cg.record_arith(arith_cache_key(op, lhs, rhs), result);
+}
+
+/// Build the cache key from `(op, lhs, rhs)`. The op tag is the
+/// enum's discriminant byte; the operand keys are SSA pointer-
+/// identity (`LLVMValueRef as usize`).
+fn arith_cache_key<'ctx>(
+    op: ArithOp,
+    lhs: IntValue<'ctx>,
+    rhs: IntValue<'ctx>,
+) -> super::ArithCacheKey {
+    use inkwell::values::AsValueRef;
+    super::ArithCacheKey {
+        op_tag: arith_op_tag(op),
+        lhs_id: lhs.as_value_ref() as usize,
+        rhs_id: rhs.as_value_ref() as usize,
+    }
+}
+
+/// Stable u8 tag for an [`ArithOp`] — used in the per-block cache
+/// key. Centralised so adding a new variant fails to compile here
+/// rather than silently producing collisions.
+fn arith_op_tag(op: ArithOp) -> u8 {
+    match op {
+        ArithOp::Add => 0,
+        ArithOp::Sub => 1,
+        ArithOp::Mul => 2,
+        ArithOp::Div => 3,
+        ArithOp::Mod => 4,
+    }
+}
+
+fn arith_int<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    op: ArithOp,
+    l: IntValue<'ctx>,
+    r: IntValue<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let b = &cg.mcg.builder;
+    Ok(match op {
+        ArithOp::Add => b.build_int_add(l, r, labels::LL_ADD)?,
+        ArithOp::Sub => b.build_int_sub(l, r, labels::LL_SUB)?,
+        ArithOp::Mul => b.build_int_mul(l, r, labels::LL_MUL)?,
+        ArithOp::Div => b.build_int_signed_div(l, r, labels::LL_SDIV)?,
+        ArithOp::Mod => b.build_int_signed_rem(l, r, labels::LL_SREM)?,
+    })
+}
+
+fn arith_float<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    op: ArithOp,
+    l: FloatValue<'ctx>,
+    r: FloatValue<'ctx>,
+) -> Result<FloatValue<'ctx>, CodegenError> {
+    let b = &cg.mcg.builder;
+    Ok(match op {
+        ArithOp::Add => b.build_float_add(l, r, labels::LL_FADD)?,
+        ArithOp::Sub => b.build_float_sub(l, r, labels::LL_FSUB)?,
+        ArithOp::Mul => b.build_float_mul(l, r, labels::LL_FMUL)?,
+        ArithOp::Div => b.build_float_div(l, r, labels::LL_FDIV)?,
+        ArithOp::Mod => b.build_float_rem(l, r, labels::LL_FREM)?,
+    })
+}
+
+/// Lower a comparison. Always yields an `i1` (bool).
+///
+/// Both operands are promoted to a common numeric type through
+/// `numeric::coerce_numeric` before dispatch, mirroring `arith` —
+/// mixed pairs like `x == 1.5` (where `x: i32`) would otherwise
+/// feed mismatched value kinds to inkwell.
+pub(super) fn cmp<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: CmpOp,
+    lhs: &HirExpr,
+    rhs: &HirExpr,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let l_raw = cg.lower_expr(lhs)?;
+    let r_raw = cg.lower_expr(rhs)?;
+    // Pointer↔pointer / pointer↔null comparison: skip the numeric
+    // coercion path entirely (it assumes both operands are int /
+    // float) and emit `icmp eq/ne` directly on the pointer pair via
+    // `ptrtoint`. Triggered by `q == null` and `q1 == q2` once the
+    // strict null discipline let the comparison through sema.
+    if matches!(l_raw, BasicValueEnum::PointerValue(_))
+        || matches!(r_raw, BasicValueEnum::PointerValue(_))
+    {
+        return cmp_pointers(cg, op, l_raw, r_raw);
+    }
+    let common_ty = promote_pair(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
+    let l = coerce_numeric(cg, l_raw, &common_ty)?;
+    let r = coerce_numeric(cg, r_raw, &common_ty)?;
+    if is_float(&common_ty) {
+        let pred = match op {
+            CmpOp::Eq => FloatPredicate::OEQ,
+            CmpOp::NotEq => FloatPredicate::ONE,
+            CmpOp::Less => FloatPredicate::OLT,
+            CmpOp::LessEq => FloatPredicate::OLE,
+            CmpOp::Greater => FloatPredicate::OGT,
+            CmpOp::GreaterEq => FloatPredicate::OGE,
+        };
+        Ok(cg
+            .mcg
+            .builder
+            .build_float_compare(
+                pred,
+                l.into_float_value(),
+                r.into_float_value(),
+                labels::LL_FCMP,
+            )?
+            .into())
+    } else {
+        let pred = match op {
+            CmpOp::Eq => IntPredicate::EQ,
+            CmpOp::NotEq => IntPredicate::NE,
+            CmpOp::Less => IntPredicate::SLT,
+            CmpOp::LessEq => IntPredicate::SLE,
+            CmpOp::Greater => IntPredicate::SGT,
+            CmpOp::GreaterEq => IntPredicate::SGE,
+        };
+        Ok(cg
+            .mcg
+            .builder
+            .build_int_compare(
+                pred,
+                l.into_int_value(),
+                r.into_int_value(),
+                labels::LL_ICMP,
+            )?
+            .into())
+    }
+}
+
+/// Pointer comparison helper. `q == null`, `null != q`, and
+/// `ptr_a == ptr_b` all route through here. We `ptrtoint i64` both
+/// sides (well-defined under LLVM's pointer↔int rules for opaque
+/// pointers) and emit a regular `icmp eq/ne`. Ordering ops are
+/// rejected upstream — sema's `is_ordered` only accepts numeric /
+/// char / unit, so a `<` between pointers can't reach this site.
+fn cmp_pointers<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: CmpOp,
+    l_raw: BasicValueEnum<'ctx>,
+    r_raw: BasicValueEnum<'ctx>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let pred = match op {
+        CmpOp::Eq => IntPredicate::EQ,
+        CmpOp::NotEq => IntPredicate::NE,
+        // Ordering on pointers isn't accepted by sema (`is_ordered`),
+        // so this arm is effectively unreachable. Keep it as `EQ`
+        // so the codegen stays a total function — a sema bug would
+        // surface as a wrong-but-not-crashing comparison rather
+        // than a panic.
+        _ => IntPredicate::EQ,
+    };
+    let i64_ty = cg.context.i64_type();
+    let b = &cg.mcg.builder;
+    let li = match l_raw {
+        BasicValueEnum::PointerValue(p) => b.build_ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
+        BasicValueEnum::IntValue(i) => i,
+        other => other.into_int_value(),
+    };
+    let ri = match r_raw {
+        BasicValueEnum::PointerValue(p) => b.build_ptr_to_int(p, i64_ty, labels::LL_PTR_TO_INT)?,
+        BasicValueEnum::IntValue(i) => i,
+        other => other.into_int_value(),
+    };
+    Ok(b.build_int_compare(pred, li, ri, labels::LL_ICMP)?.into())
+}
+
+/// Lower a bitwise op. Shifts use arithmetic (signed) right.
+pub(super) fn bit<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: BitOp,
+    lhs: &HirExpr,
+    rhs: &HirExpr,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let l = cg.lower_expr(lhs)?.into_int_value();
+    let r = cg.lower_expr(rhs)?.into_int_value();
+    let b = &cg.mcg.builder;
+    Ok(match op {
+        BitOp::And => b.build_and(l, r, labels::LL_AND)?.into(),
+        BitOp::Or => b.build_or(l, r, labels::LL_OR)?.into(),
+        BitOp::Xor => b.build_xor(l, r, labels::LL_XOR)?.into(),
+        BitOp::Shl => b.build_left_shift(l, r, labels::LL_SHL)?.into(),
+        BitOp::Shr => b.build_right_shift(l, r, true, labels::LL_ASHR)?.into(),
+    })
+}
+
+pub(super) fn unary<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: UnaryOp,
+    operand: &HirExpr,
+    result_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let v = cg.lower_expr(operand)?;
+    let b = &cg.mcg.builder;
+    Ok(match op {
+        UnaryOp::Neg => {
+            if is_float(result_ty) {
+                b.build_float_neg(v.into_float_value(), labels::LL_FNEG)?
+                    .into()
+            } else {
+                b.build_int_neg(v.into_int_value(), labels::LL_NEG)?.into()
+            }
+        }
+        UnaryOp::LogicalNot => b.build_not(v.into_int_value(), labels::LL_LNOT)?.into(),
+        UnaryOp::BitNot => b.build_not(v.into_int_value(), labels::LL_BNOT)?.into(),
+    })
+}
+
+#[cfg(test)]
+mod tests;

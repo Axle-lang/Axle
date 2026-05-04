@@ -5,8 +5,7 @@
 //! as a `Cleanup::MutexUnlock` on the per-function cleanup stack so
 //! it runs both on normal block exit AND on early `return` / `throw`
 //! that escape the synchronized body — without that, an early-exit
-//! path would leak the mutex permanently (audit
-//! `axle_unfinished_audit.md` §1).
+//! path would leak the mutex permanently.
 
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::{Cleanup, ProgramCodegen};
@@ -29,7 +28,7 @@ pub(super) fn synchronized_stmt<'ctx, 'hir>(
     cg.state
         .cleanup_stack
         .push(vec![Cleanup::MutexUnlock(lock_ptr)]);
-    super::stmt::lower_block(cg, body)?;
+    super::dispatch_stmt::lower_block(cg, body)?;
     // Pop the frame we pushed. If the body terminated (return /
     // throw / unconditional break), `emit_pending_cleanups` already
     // released this lock as part of the walk; the popped frame is

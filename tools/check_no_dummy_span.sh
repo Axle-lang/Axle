@@ -32,13 +32,26 @@ found_any=0
 for dir in "${TARGETS[@]}"; do
     if [[ ! -d "$dir" ]]; then continue; fi
     while IFS= read -r file; do
+        # Files named `tests.rs` / `*_tests.rs` are pulled in
+        # under `#[cfg(test)] #[path = "tests.rs"] mod tests;` from
+        # a sibling module — the gate is on the `mod` line, not
+        # inside the file itself, so heuristics that scan for
+        # `#[cfg(test)]` in the file miss them. Treat the whole
+        # file as test code.
+        base=$(basename "$file")
+        if [[ "$base" == "tests.rs" || "$base" == *"_tests.rs" ]]; then
+            continue
+        fi
         # Find lines with Span::dummy()
         line_hits=$(grep -n 'Span::dummy()' "$file" || true)
         if [[ -z "$line_hits" ]]; then continue; fi
 
-        # Find the start of the test module, if any.
-        test_start=$(grep -nE '^[[:space:]]*#\[cfg\(test\)\]|^[[:space:]]*mod tests\b' "$file" | head -1 | cut -d: -f1)
-        if [[ -z "$test_start" ]]; then test_start=999999; fi
+        # Find the start of the test module, if any. If absent,
+        # use a sentinel (every line counts as production).
+        test_start=$(grep -nE '^[[:space:]]*#\[cfg\(test\)\]|^[[:space:]]*mod tests\b' "$file" | head -1 | cut -d: -f1 || true)
+        if [[ -z "$test_start" ]]; then
+            test_start=999999
+        fi
 
         while IFS= read -r hit; do
             line_no=$(echo "$hit" | cut -d: -f1)

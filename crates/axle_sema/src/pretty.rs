@@ -1,16 +1,13 @@
-//! User-facing rendering of HIR types — extracted from
-//! [`crate::hir_builder::ctx::LowerCtx::pretty_type`] so the late-pass
-//! checkers (`flow`, `return_type`, …) can format diagnostics without
-//! holding a `&LowerCtx`. The function takes only the program-level
-//! type table.
+//! User-facing rendering of HIR types. The late-pass checkers
+//! (`flow`, `return_type`, …) can format diagnostics without holding a
+//! `&LowerCtx`. The function takes only the program-level type table.
 //!
-//! ★ KEY INVARIANT (vague 1, AXLE_REARCHITECTURE.md §2.6/F-15):
-//!   diagnostics never embed `format!("{:?}", ty)` output. Use this
-//!   helper or `LowerCtx::pretty_type` (which now wraps it).
+//! ★ KEY INVARIANT: diagnostics never embed `format!("{:?}", ty)`
+//!   output. Use this helper or `LowerCtx::pretty_type` (which wraps
+//!   it).
 //!
 //! Recurses through pointer / collection wrappers so a
-//! `HeapOwned(User(TypeId(3)))` shows as `Point*` — exactly like the
-//! original `LowerCtx::pretty_type` body.
+//! `HeapOwned(User(TypeId(3)))` shows as `Point*`.
 //!
 //! `tools/check_no_debug_format_in_diag.sh` enforces zero `{:?}` on
 //! types in user-facing strings.
@@ -67,7 +64,7 @@ pub fn pretty_type_id(types: &[(TypeId, HirTypeDef)], id: TypeId) -> String {
 
 /// Reverse-lookup the declared name of a user type out of the program
 /// type table. `None` if the id hasn't been registered yet.
-fn type_name(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<&str> {
+pub fn type_name(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<&str> {
     let (_, def) = types.get(id.0 as usize)?;
     Some(match def {
         HirTypeDef::Struct { name, .. }

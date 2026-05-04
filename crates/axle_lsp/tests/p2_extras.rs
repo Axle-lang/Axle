@@ -23,9 +23,8 @@ fn uri(path: &str) -> Url {
 
 #[test]
 fn code_action_on_e0002_suggests_closest_match() {
-    // Sema bails on files with errors (no partial HIR yet — see
-    // .claude/docs/specs/12-TOOLING-LSP.md §2.2). So we drive the
-    // handler with a *clean* HIR plus a synthetic E0002 diagnostic
+    // Sema bails on files with errors (no partial HIR yet). So we
+    // drive the handler with a *clean* HIR plus a synthetic E0002 diagnostic
     // from the context. This reflects how real editors send code
     // actions: the client holds onto diagnostics for longer than
     // the server holds onto the failed HIR.

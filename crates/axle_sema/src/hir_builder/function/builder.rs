@@ -1,0 +1,258 @@
+//! `HirFunctionBuilder` — shared implementation behind the four
+//! `convert_*` entry points (top-level fn, method, constructor,
+//! destructor).
+//!
+//! The common shape:
+//!   1. `ctx.begin_function()` — scope reset, id counters reset.
+//!   2. Optionally inject a leading `self` parameter bound to
+//!      `ctx.current_self_param`.
+//!   3. Lower user parameters (via `lower_param`) and register
+//!      them in scope.
+//!   4. Resolve return type + `throws` list.
+//!   5. Optionally pin `ctx.current_class` / `ctx.current_self_param`
+//!      around the body walk so implicit-self field access resolves.
+//!   6. Lower the body, drain `ctx.current_locals`, emit the
+//!      `HirFunction` with the computed `name`.
+//!
+//! Each `convert_*` boils down to constructing the builder with
+//! the appropriate shape and calling `.build(body)`.
+
+use super::super::ctx::LowerCtx;
+use super::super::scope::{Symbol, SymbolKind};
+use super::super::stmt::block;
+use super::super::types::resolve_type;
+use super::lower_param::lower_param;
+use axle_ast::declaration::Parameter;
+use axle_ast::statement::Block as AstBlock;
+use axle_ast::OwnershipKind;
+use axle_diagnostics::Span;
+use axle_hir::{naming, FunctionId, HirFunction, HirFunctionKind, HirParameter, HirType, TypeId};
+
+/// "Phase-1" kind tag used by the builder before the `self_param`
+/// id is allocated. `build()` converts the template into a concrete
+/// [`HirFunctionKind`] once `self_param` is known.
+///
+/// `Free` is the default. A `Destructor` variant is intentionally
+/// absent: `convert_destructor` currently lowers via the `Free`
+/// template (see `function::convert_destructor`).
+#[derive(Debug, Clone, Copy)]
+pub(in super::super) enum KindTemplate {
+    Free,
+    Method(TypeId),
+    Constructor(TypeId),
+}
+
+/// Builder for [`HirFunction`]. Construct one, chain setters for the
+/// bits that apply (self param, params, return type, class pinning),
+/// then call [`HirFunctionBuilder::build`] with the body.
+pub(in super::super) struct HirFunctionBuilder<'a> {
+    ctx: &'a mut LowerCtx,
+    name: String,
+    span: Span,
+    /// If set, a leading `self : HeapOwned<User(class)>` is injected
+    /// before user params. Stored `(class_id, pin_self_param)`: when
+    /// `pin_self_param=true`, `ctx.current_self_param` is updated
+    /// around the body walk so bare-name field access resolves.
+    self_class: Option<SelfBinding>,
+    user_params: &'a [Parameter],
+    return_type: HirType,
+    throws: Vec<HirType>,
+    is_async: bool,
+    is_native: bool,
+    /// Class `TypeId` to pin into `ctx.current_class` around the body
+    /// walk. Set for methods, constructors, and destructors.
+    pin_class: Option<TypeId>,
+    /// What this function represents (Free / Method / Ctor / Dtor)
+    /// — finalised in [`HirFunctionBuilder::build`] once the
+    /// implicit `self_param` id is allocated.
+    kind_template: KindTemplate,
+}
+
+struct SelfBinding {
+    class_type_id: TypeId,
+    pin_self_param: bool,
+}
+
+impl<'a> HirFunctionBuilder<'a> {
+    pub(in super::super) fn new(
+        ctx: &'a mut LowerCtx,
+        name: impl Into<String>,
+        span: Span,
+    ) -> Self {
+        Self {
+            ctx,
+            name: name.into(),
+            span,
+            self_class: None,
+            user_params: &[],
+            return_type: HirType::Unit,
+            throws: Vec::new(),
+            is_async: false,
+            is_native: false,
+            pin_class: None,
+            kind_template: KindTemplate::Free,
+        }
+    }
+
+    /// Tag the function with its role (Method / Constructor /
+    /// Destructor) before `build()`. Free functions need no call —
+    /// it's the default.
+    pub(in super::super) fn with_kind(mut self, template: KindTemplate) -> Self {
+        self.kind_template = template;
+        self
+    }
+
+    /// Inject a leading `self : HeapOwned<User(class)>` parameter.
+    /// `pin_self_param` controls whether `ctx.current_self_param` is
+    /// updated for the body walk — methods need it, destructors (no
+    /// user body references to `self`) can skip it.
+    pub(in super::super) fn with_self(
+        mut self,
+        class_type_id: TypeId,
+        pin_self_param: bool,
+    ) -> Self {
+        self.self_class = Some(SelfBinding {
+            class_type_id,
+            pin_self_param,
+        });
+        self
+    }
+
+    pub(in super::super) fn with_params(mut self, params: &'a [Parameter]) -> Self {
+        self.user_params = params;
+        self
+    }
+
+    pub(in super::super) fn with_return_type(mut self, ty: HirType) -> Self {
+        self.return_type = ty;
+        self
+    }
+
+    pub(in super::super) fn with_throws(mut self, throws: Vec<HirType>) -> Self {
+        self.throws = throws;
+        self
+    }
+
+    pub(in super::super) fn async_flag(mut self, is_async: bool) -> Self {
+        self.is_async = is_async;
+        self
+    }
+
+    pub(in super::super) fn native_flag(mut self, is_native: bool) -> Self {
+        self.is_native = is_native;
+        self
+    }
+
+    /// Pin `ctx.current_class` to the given class `TypeId` during
+    /// the body walk so bare-name references to class fields resolve
+    /// as implicit `this.field`.
+    pub(in super::super) fn pin_class(mut self, class_type_id: TypeId) -> Self {
+        self.pin_class = Some(class_type_id);
+        self
+    }
+
+    /// Emit the [`HirFunction`]. The caller is expected to install
+    /// it on `ctx.program` via `push_function` to get a real id; the
+    /// builder assigns a placeholder `FunctionId::new(0)`.
+    pub(in super::super) fn build(self, body: &AstBlock) -> HirFunction {
+        let Self {
+            ctx,
+            name,
+            span,
+            self_class,
+            user_params,
+            return_type,
+            throws,
+            is_async,
+            is_native,
+            pin_class,
+            kind_template,
+        } = self;
+
+        ctx.begin_function();
+
+        let (self_param, self_param_id) = match self_class {
+            Some(binding) => {
+                let id = ctx.alloc_param_id();
+                let ty = HirType::HeapOwned(Box::new(HirType::User(binding.class_type_id)));
+                ctx.scope.declare(
+                    naming::SELF_PARAM_NAME.to_string(),
+                    Symbol {
+                        kind: SymbolKind::Param(id),
+                        ty: ty.clone(),
+                        mutability: axle_ast::Mutability::Mutable,
+                    },
+                );
+                let pinned = binding.pin_self_param.then_some(id);
+                let p = HirParameter {
+                    id,
+                    name: naming::SELF_PARAM_NAME.to_string(),
+                    ty,
+                    ownership: OwnershipKind::Borrowed,
+                    span,
+                    noalias: false,
+                    slot_class: axle_hir::SlotClass::default(),
+                };
+                (Some(p), pinned)
+            }
+            None => (None, None),
+        };
+
+        let mut params: Vec<HirParameter> = self_param.into_iter().collect();
+        params.extend(user_params.iter().map(|p| lower_param(ctx, p)));
+
+        let prev_class = pin_class.map(|c| ctx.current_class.replace(c));
+        let prev_self = self_param_id.map(|id| ctx.current_self_param.replace(id));
+        let hir_body = block::convert(ctx, body);
+        if let Some(p) = prev_class {
+            ctx.current_class = p;
+        }
+        if let Some(p) = prev_self {
+            ctx.current_self_param = p;
+        }
+        let locals = ctx.take_current_locals();
+
+        // Translate the template into a concrete `HirFunctionKind`
+        // now that we know the `self_param`'s id (or that there's
+        // none for free functions). Codegen no longer re-derives
+        // `current_class` by name-parsing.
+        let self_param_alloc_id = params.first().map(|p| p.id);
+        let kind = match (kind_template, self_param_alloc_id) {
+            (KindTemplate::Free, _) => HirFunctionKind::Free,
+            (KindTemplate::Method(class), Some(self_param)) => {
+                HirFunctionKind::Method { class, self_param }
+            }
+            (KindTemplate::Constructor(class), Some(self_param)) => {
+                HirFunctionKind::Constructor { class, self_param }
+            }
+            // Defensive: a Method/Ctor template without a leading
+            // self param means the caller forgot `with_self`. Fall
+            // back to Free so the HIR stays consistent — sema will
+            // surface its own diagnostic upstream.
+            _ => HirFunctionKind::Free,
+        };
+
+        HirFunction {
+            id: FunctionId::new(0),
+            name,
+            kind,
+            params,
+            return_type,
+            body: hir_body,
+            throws,
+            is_async,
+            is_native,
+            locals,
+            span,
+        }
+    }
+}
+
+/// Resolve a `throws` clause list to `HirType`s.
+pub(in super::super) fn resolve_throws(
+    ctx: &mut LowerCtx,
+    throws: &[axle_ast::types::AxleType],
+    span: Span,
+) -> Vec<HirType> {
+    throws.iter().map(|t| resolve_type(ctx, t, span)).collect()
+}

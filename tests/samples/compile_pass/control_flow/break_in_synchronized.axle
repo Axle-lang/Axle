@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 7
+// BUG-4 regression: `break` inside `synchronized (lock) { ... }` must
+// release the lock before branching out of the loop. Otherwise the
+// second `synchronized (lock) { ... }` below would re-lock an already
+// held mutex and deadlock the program (axle_mutex_lock is
+// non-reentrant).
+//
+// The test counts iterations up to the break, then re-acquires the
+// same lock to prove the unlock fired on the break path.
+
+class Guard {
+    tag: i32,
+    constructor(t: i32) {
+        this.tag = t
+    }
+}
+
+fn main() : i32 {
+    let g : Guard = new Guard(0);
+    let count : i32 = 0;
+
+    for (i of 0..100) {
+        synchronized (g) {
+            if (i == 3) {
+                break;
+            }
+        }
+        count = count + 1;
+    }
+
+    // If the break-path unlock leaked, this would deadlock forever.
+    synchronized (g) {
+        count = count + 4;
+    }
+
+    return count;
+}

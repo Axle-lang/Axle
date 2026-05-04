@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 0
+// Index uses `i + 1` instead of bare `i` → idiom must NOT fire.
+// Without this guard we'd memset starting at arr+0 for the wrong
+// byte count, corrupting memory.
+fn main() : i32 {
+    let arr : i32[8] = i32[8];
+    for (i of 0..7) { arr[i + 1] = 99; }       // arr[1..7] = 99
+    if (arr[0] != 0) { return 1; }              // index 0 not written
+    for (i of 1..8) {
+        if (arr[i] != 99) { return 2; }
+    }
+    return 0;
+}

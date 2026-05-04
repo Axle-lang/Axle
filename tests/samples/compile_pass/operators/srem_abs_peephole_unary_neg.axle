@@ -1,0 +1,11 @@
+// EXPECTED_EXIT: 0
+// Unary negation form: `if (v < 0) v = -v;` (vs `0 - v`). Sema may
+// emit either shape — the peephole accepts both.
+fn main() : i32 {
+    // 12345 = 7 * 1763 + 4, so -12345 % 7 = -4 (sign of dividend),
+    // abs = 4.
+    let v : i32 = (-12345) % 7;
+    if (v < 0) { v = -v; }
+    if (v != 4) { return 1; }
+    return 0;
+}

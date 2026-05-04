@@ -49,7 +49,7 @@ fn test_codegen_compile_pass_samples() {
     use axle_codegen::Compiler;
     use axle_lexer::tokenize;
     use axle_parser::Parser;
-    use axle_sema::analyze;
+    use axle_sema::{analyze_with_opts, AnalyzeOptions};
 
     let samples = collect_samples();
     let mut passed = 0;
@@ -70,7 +70,7 @@ fn test_codegen_compile_pass_samples() {
                         let mut parser = Parser::new(tokens);
                         match parser.parse_program() {
                             Ok(program) => {
-                                match analyze(&program) {
+                                match analyze_with_opts(&program, AnalyzeOptions::for_user()) {
                                     Ok(hir) => {
                                         match Compiler::new("sample").compile_hir_to_ir_str(&hir) {
                                             Ok(_) => {

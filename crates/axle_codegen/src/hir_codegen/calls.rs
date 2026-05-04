@@ -20,24 +20,45 @@ pub(super) fn lower_call<'ctx, 'hir>(
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     // The callee is opaque to the cache — it might write through any
     // alias we previously gave out via `addr_of`, or read a global
-    // whose value depends on a write we cached. Drop everything.
-    cg.clear_local_load_cache();
+    // whose value depends on a write we cached. Conservatively drop
+    // everything, UNLESS the call is provably alias-free:
+    //
+    //   1. all args are by-value scalars (no pointer / borrow could
+    //      reach a caller local through an alias), AND
+    //   2. callee is in sema's non-`may_throw` set (i.e. the body
+    //      can be reasoned about — no throw means no path to
+    //      runtime helpers that allocate / free / mutate globals
+    //      we'd care about).
+    //
+    // `lcg(state) : i32 → i32`, `hashStep(h, v)`, etc. are typical
+    // hits; keeping the cache across them in tight loops avoids
+    // re-loading every spilled local immediately after each call.
+    if !call_is_pure(cg, target, args) {
+        cg.clear_local_load_cache();
+    }
     match target {
         HirCallTarget::Function(id) => {
             let fn_val = cg.resolve_function(*id)?;
-            lower_llvm_call(cg, fn_val, args, result_ty)
+            // Sema's `may_throw` analysis decides whether the
+            // post-call exception poll can be skipped — pass the
+            // callee id through so `lower_llvm_call` consults it.
+            lower_llvm_call(cg, fn_val, args, result_ty, Some(*id))
         }
         HirCallTarget::Builtin(id) => super::builtins::lower_builtin_call(cg, *id, args),
         HirCallTarget::Method { class, method } => {
             let fn_val = cg.resolve_method(*class, *method)?;
-            lower_llvm_call(cg, fn_val, args, result_ty)
+            // Method targets aren't keyed by a top-level
+            // FunctionId in `program.functions`, so the may_throw
+            // analysis can't statically rule them out — pass `None`
+            // and the unconditional check stays.
+            lower_llvm_call(cg, fn_val, args, result_ty, None)
         }
         HirCallTarget::Constructor(ty) => {
             // `Foo(args)` as a call expression — treat as
             // `new Foo(args)`: allocate, then let
             // `alloc_and_construct` invoke the ctor.
             //
-            // Audit P.3 (P-CG-08): this path always heap-allocates.
+            // This path always heap-allocates.
             // If sema's escape-analysis pass had promoted the
             // construction to stack, the HIR carries
             // `HirExprKind::StackAlloc`, NOT this `Call(Constructor)`
@@ -49,8 +70,8 @@ pub(super) fn lower_call<'ctx, 'hir>(
             // and escape analysis found no stack candidate".
             super::allocation::heap_alloc(cg, *ty, args)
         }
-        // Audit L.5 (P-CG-16): Lambda / Import call targets are
-        // *deliberately* not lowered yet — they're a missing
+        // Lambda / Import call targets are *deliberately* not
+        // lowered yet — they're a missing
         // feature, not a compiler bug. `Unsupported` carries that
         // intent through to the user-facing diagnostic; `Internal`
         // would have surfaced as "compiler bug, please report",
@@ -62,25 +83,92 @@ pub(super) fn lower_call<'ctx, 'hir>(
     }
 }
 
+/// `true` when the call cannot mutate any caller-visible state we
+/// cache (locals tracked via `local_load_cache`, heap pointers via
+/// `heap_ptr_cache`). Keeping the caches across such calls is a
+/// pure compile-time win at -O0 — eliminates the immediate-reload
+/// pattern after `lcg(state)` style helper calls in tight loops.
+///
+/// Conservative rule:
+///
+///   - Only `HirCallTarget::Function(id)` participates. Methods,
+///     constructors and builtins use the alias-free path elsewhere
+///     or are too divergent to classify cheaply (we keep the
+///     pre-existing always-clear behaviour for them).
+///   - The callee must be absent from `may_throw` (sema's static
+///     non-throwing set — see `axle_sema::hir_builder::may_throw`).
+///   - Every argument's HIR type must be a by-value scalar. A
+///     pointer / heap-owned / shared / borrow / array / class
+///     argument could carry an alias to a caller local and the
+///     callee could write through it.
+fn call_is_pure<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    target: &HirCallTarget,
+    args: &[HirExpr],
+) -> bool {
+    let id = match target {
+        HirCallTarget::Function(id) => *id,
+        _ => return false,
+    };
+    if cg.hir.may_throw.contains(&id) {
+        return false;
+    }
+    args.iter().all(|a| is_by_value_scalar(&a.ty))
+}
+
+/// Scalar types that can't carry an alias: integers, floats,
+/// chars, booleans, and `Unit`. Everything else is pointer-shaped
+/// or heap-backed and might let the callee reach a caller local.
+fn is_by_value_scalar(ty: &HirType) -> bool {
+    use axle_hir::HirType::*;
+    matches!(
+        ty,
+        I8 | I16 | I32 | I64 | F32 | F64 | Bool | Char | Unit | Error
+    )
+}
+
 fn lower_llvm_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fn_val: inkwell::values::FunctionValue<'ctx>,
     args: &[HirExpr],
     result_ty: &HirType,
+    callee_id: Option<axle_hir::FunctionId>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let lowered = cg.lower_args(args)?;
-    let site = cg.builder.build_call(fn_val, &lowered, LL_CALL)?;
-    match (site.try_as_basic_value().left(), result_ty) {
-        (Some(v), _) => Ok(v),
+    let site = cg.mcg.builder.build_call(fn_val, &lowered, LL_CALL)?;
+    let result = match (site.try_as_basic_value().left(), result_ty) {
+        (Some(v), _) => v,
         // Callee returned void and HIR agrees: produce the canonical
         // Unit placeholder (`i8 0`) so the surrounding expression
         // still has a value.
-        (None, HirType::Unit) => Ok(cg.unit_placeholder()),
+        (None, HirType::Unit) => cg.unit_placeholder(),
         // Callee is void but HIR expected a non-Unit return. That's
         // a sema bug — fail loudly instead of silently synthesising
         // a zero that LLVM's verifier may or may not catch downstream.
-        (None, _) => Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
+        (None, _) => return Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
+    };
+    // Polling-model exception propagation: the callee may have
+    // stashed an exception via `__axle_throw` and returned
+    // `undef`. Insert the post-call check so a try-scope can
+    // dispatch immediately and an outer-frame catch eventually
+    // picks it up frame by frame. Builtins and runtime calls go
+    // through other lowering paths and don't throw — only
+    // user-function and method calls land here.
+    //
+    // Skip-the-check optimisation: when sema's `may_throw` analysis
+    // proved the callee never propagates an exception, the post-
+    // call check is dead code. Method targets pass `None` since
+    // they aren't keyed by a top-level FunctionId in
+    // `program.functions` — the analysis can't statically rule
+    // them out, so the check stays.
+    let skip_check = match callee_id {
+        Some(id) => !cg.hir.may_throw.contains(&id),
+        None => false,
+    };
+    if !skip_check {
+        super::exceptions::emit_post_call_unwind_check(cg)?;
     }
+    Ok(result)
 }
 
 #[cfg(test)]

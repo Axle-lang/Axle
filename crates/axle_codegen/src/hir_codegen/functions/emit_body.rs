@@ -1,0 +1,150 @@
+//! Pass 2: lower a `HirFunction`'s body into LLVM IR.
+//!
+//! Builds the entry block, drives the `EmitFnCtx` lifetime guard,
+//! delegates statement lowering to [`super::super::dispatch_stmt`], and
+//! installs a fallback terminator when the body leaves its block
+//! unterminated.
+
+use super::super::dispatch_stmt as stmt;
+use super::super::exit::ExitReason;
+use super::super::{EmitFnCtx, ProgramCodegen};
+use super::arena_reset::function_body_uses_arena;
+use super::bind_params::bind_parameters;
+use super::return_policy::{effective_return_type, emit_default_return};
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels::LL_ENTRY_BB;
+use axle_hir::{HirFunction, HirType};
+
+/// Emit the body of the `index`-th function. Walks `f.body.stmts`,
+/// handles the trailing `result` expression (invariant I11), and
+/// inserts a fallback terminator when the body doesn't explicitly
+/// return.
+pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    index: usize,
+    f: &HirFunction,
+) -> Result<(), CodegenError> {
+    let llvm_fn = cg.mcg.functions[index];
+    let entry = cg.context.append_basic_block(llvm_fn, LL_ENTRY_BB);
+    cg.mcg.builder.position_at_end(entry);
+
+    // The per-function lifetime is a `EmitFnCtx<'cg, 'ctx, 'hir>`
+    // guard. `EmitFnCtx::new` resets
+    // the per-function state at construction; the `Drop` impl
+    // resets it again on scope exit. No more explicit
+    // `cg.reset_per_function_state()` book-keeping at body
+    // boundaries.
+    let mut emit = EmitFnCtx::new(cg);
+    // Function-scoped heap-pointer cache uses entry-block defs as
+    // its dominance reference: SSA values produced in entry
+    // dominate every other BB in the function. Stash the entry BB
+    // here so `record_heap_ptr` can promote a per-block entry to
+    // the fn-scope cache when its def site is `entry`.
+    emit.state.entry_block = Some(entry);
+
+    // The receiver-detection uses `f.kind.class().is_some()` rather
+    // than a name compare, so a
+    // stdlib synthesis path that names the receiver differently
+    // (e.g. `this`) still resolves correctly.
+    emit.state.current_this = if f.kind.class().is_some() {
+        f.params.first().map(|p| p.id.0)
+    } else {
+        None
+    };
+    emit.state.current_class = f.kind.class().map(|tid| tid.0);
+    // Snapshot each local's sema-decided storage class so
+    // `lower_variable_decl` can short-circuit alloca emission for
+    // `Direct` locals (write-once, never address-taken). The pass
+    // that fills `HirLocal.slot_class` is `axle_sema::hir_builder::
+    // slot_class::run`; locals absent from the map (match
+    // pattern binders, etc.) default to Alloca.
+    for l in &f.locals {
+        emit.state.local_slot_classes.insert(l.id.0, l.slot_class);
+    }
+    // Pre-scan the body so every return point can
+    // emit `axle_arena_reset` without re-walking the HIR. A simple
+    // recursive HirVisit picks up `ArenaAlloc` anywhere in the body
+    // (statements, nested expressions, branches).
+    emit.state.function_uses_arena = function_body_uses_arena(&f.body);
+
+    bind_parameters(&mut emit, llvm_fn, f)?;
+
+    // Push a fresh defer frame for this function. `HirStmtKind::Defer`
+    // appends onto `.last_mut()` and both `lower_return` and the
+    // fallback below flush the frame in LIFO before the terminator.
+    emit.state.defer_stack.push(Vec::new());
+
+    // Lower the body. When the source used an implicit tail
+    // expression for a non-Unit return (`fn f() : i32 { 1 + 1 }` —
+    // D4 lifted the tail into `block.result`), route the tail into
+    // a real `ret`. Everything else — explicit `return`, void fns,
+    // early terminators — stays on the standard `lower_block` path.
+    let body_result = lower_body(&mut emit, f);
+
+    // Insert a fallback terminator if the body didn't branch/return.
+    // `emit_default_return` routes Unit / main-promoted exits through
+    // `emit_function_exit`, which now owns the canonical
+    // defer → cleanup → arena_reset → ret chain.
+    if body_result.is_ok() && !emit.current_block_is_terminated() {
+        let effective_return = effective_return_type(f);
+        emit_default_return(&mut emit, f, &effective_return)?;
+    }
+
+    emit.state.defer_stack.pop();
+    // Catch leaks at the leak site (this function's success tail),
+    // not at the next `EmitFnCtx::new`'s pre-check. Only fires on
+    // the success path — a panic in Drop would abort the process
+    // during unwind. Skipped on Err so a sema-bug-triggered
+    // codegen error surfaces with its own diagnostic intact.
+    if body_result.is_ok() {
+        emit.assert_per_function_state_clean();
+    }
+    // `emit` drops here → Drop impl runs reset_per_function_state
+    // (no asserts; safe to drop while unwinding).
+    body_result
+}
+
+/// Lower a function body, turning an implicit tail expression into
+/// an explicit `return` when the function's effective return type is
+/// non-Unit. Covers the `fn f() : i32 { 1 + 1 }` shape that D4
+/// introduced at the HIR level — `lower_block` alone would discard
+/// the tail and the E16 default-return policy would then emit
+/// `unreachable`.
+///
+/// **`f.return_type == Unit` always wins over `effective_return_type`**.
+/// `fn main() : void { println(...) }` is promoted to `i32 main()` at
+/// the LLVM signature level so the C runtime sees a well-formed
+/// entry point, but the user-declared return type is still `Unit`.
+/// The body's last expression (here `println(...)` returning the
+/// `unit_placeholder` `i8 0`) is **not** a return value — it's a
+/// statement evaluated for its side effects. Routing it through
+/// `ExitReason::TailExpr` would emit `ret i8 0` from a function
+/// declared `i32`, which is malformed IR (LLVM accepts it on the
+/// linker side because the OS reads the exit code from a register
+/// that happens to hold zero, but it's a latent bug). Instead, fall
+/// through to `lower_block` so the trailing expression is lowered
+/// for its effect and `emit_default_return` fires the canonical
+/// `ret i32 0` for the main-promoted exit.
+fn lower_body<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    f: &HirFunction,
+) -> Result<(), CodegenError> {
+    let tail = f.body.result.as_ref();
+    let tail_returns = tail.is_some()
+        && !matches!(f.return_type, HirType::Unit)
+        && !matches!(effective_return_type(f), HirType::Unit);
+    if !tail_returns {
+        return stmt::lower_block(cg, &f.body);
+    }
+    for s in &f.body.stmts {
+        stmt::lower(cg, s)?;
+        if cg.current_block_is_terminated() {
+            return Ok(());
+        }
+    }
+    let v = cg.lower_expr(tail.ok_or_else(|| internal_err(msg::TAIL_RETURNS_NO_RESULT))?)?;
+    // Route the tail-expression terminator through the canonical
+    // exit chain so synchronized cleanups fire before the mutex-
+    // holding return. Symmetric with `lower_return` now.
+    cg.emit_function_exit(ExitReason::TailExpr { value: v })
+}

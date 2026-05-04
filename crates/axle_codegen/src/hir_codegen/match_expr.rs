@@ -5,7 +5,7 @@
 //! compile as "never match".
 
 use super::ProgramCodegen;
-use crate::error::{unsupported, CodegenError};
+use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirPattern, HirType};
 use inkwell::values::{BasicValueEnum, IntValue};
@@ -17,17 +17,20 @@ pub(super) fn match_expr<'ctx, 'hir>(
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let scrutinee_val = cg.lower_expr(scrutinee)?;
-    let scrutinee_ll_ty = cg.type_mapper.map(&scrutinee.ty)?;
-    let llvm_result_ty = cg.type_mapper.map(result_ty)?;
+    let scrutinee_ll_ty = cg.mcg.type_mapper.map(&scrutinee.ty)?;
+    let llvm_result_ty = cg.mcg.type_mapper.map(result_ty)?;
 
     let current_fn = cg.current_function()?;
 
     let merge_bb = cg
         .context
         .append_basic_block(current_fn, labels::LL_MATCH_MERGE);
+    // No initial `zero_of` store: a non-exhaustive fall-through is
+    // routed to `unreachable` below, so the alloca is only ever
+    // observed via an arm body's store. A pre-store would silently
+    // materialise `""` / `0` / `false` for unmatched scrutinees,
+    // making the match look like it had succeeded.
     let merge_alloca = cg.build_entry_alloca(llvm_result_ty, labels::LL_MATCH_SLOT)?;
-    cg.builder
-        .build_store(merge_alloca, cg.zero_of(llvm_result_ty))?;
 
     for (i, arm) in arms.iter().enumerate() {
         let arm_body_bb = cg
@@ -37,31 +40,74 @@ pub(super) fn match_expr<'ctx, 'hir>(
             .context
             .append_basic_block(current_fn, &labels::ll_match_next(i));
 
-        let matches = pattern_matches(cg, &arm.pattern, scrutinee_val)?;
+        // Pattern-matching emission also discovers the arm's
+        // bindings (top-level `Binding` plus any nested inside a
+        // struct pattern). Each entry records the LocalId and
+        // whatever slot was previously bound to that id so we can
+        // restore on arm exit, keeping every binding scoped to its
+        // arm. Catalogued as L13 in `.claude/docs/limitations.md`.
+        let mut bindings: Vec<(u32, Option<super::slot::LocalSlot<'ctx>>)> = Vec::new();
+        let _ = scrutinee_ll_ty; // kept in scope for diagnostics
+        let matches = pattern_matches(cg, &arm.pattern, scrutinee_val, &mut bindings)?;
 
-        cg.builder
-            .build_conditional_branch(matches, arm_body_bb, next_bb)?;
+        // Routing depends on whether the arm has a guard: a guarded
+        // arm needs to evaluate the guard *after* the bindings are
+        // in scope but before the body runs, so we route the
+        // matched case through a dedicated guard-check BB.
+        let guard_bb = arm.guard.as_ref().map(|_| {
+            cg.context
+                .append_basic_block(current_fn, &labels::ll_match_guard(i))
+        });
+        let on_match_bb = guard_bb.unwrap_or(arm_body_bb);
+        cg.mcg
+            .builder
+            .build_conditional_branch(matches, on_match_bb, next_bb)?;
 
-        cg.builder.position_at_end(arm_body_bb);
-        // A `Binding(local_id)` pattern must materialise the
-        // scrutinee in that local's slot before the arm body runs,
-        // or `y => y * 2` reads from an unbound id.
-        if let HirPattern::Binding(local_id) = &arm.pattern {
-            let slot =
-                cg.entry_alloca_init(scrutinee_ll_ty, scrutinee_val, labels::LL_MATCH_BIND)?;
-            cg.state.locals.insert(local_id.0, slot);
+        // If the arm has a guard, lower it inside `guard_bb` and
+        // route true → arm_body, false → next_arm. The bindings (if
+        // any) are already in `cg.state.locals` so the guard
+        // expression resolves them correctly.
+        if let Some(guard) = &arm.guard {
+            cg.mcg.builder.position_at_end(on_match_bb);
+            let guard_val = cg.lower_expr(guard)?.into_int_value();
+            cg.mcg
+                .builder
+                .build_conditional_branch(guard_val, arm_body_bb, next_bb)?;
         }
-        let body_val = cg.lower_expr(&arm.body)?;
-        cg.builder.build_store(merge_alloca, body_val)?;
-        cg.builder.build_unconditional_branch(merge_bb)?;
 
-        cg.builder.position_at_end(next_bb);
+        cg.mcg.builder.position_at_end(arm_body_bb);
+        let body_val = cg.lower_expr(&arm.body)?;
+        cg.mcg.builder.build_store(merge_alloca, body_val)?;
+        cg.mcg.builder.build_unconditional_branch(merge_bb)?;
+        // Restore each binding's prior slot (or remove if absent)
+        // in reverse order so nested bindings unwind correctly.
+        for (id, prev) in bindings.into_iter().rev() {
+            match prev {
+                Some(slot) => {
+                    cg.state.locals.insert(id, slot);
+                }
+                None => {
+                    cg.state.locals.remove(&id);
+                }
+            }
+        }
+
+        cg.mcg.builder.position_at_end(next_bb);
     }
 
-    cg.builder.build_unconditional_branch(merge_bb)?;
+    // After every arm has been tested, no pattern matched. The HIR
+    // doesn't enforce exhaustiveness today (sema check is queued),
+    // so falling through to `merge_bb` would silently load whatever the alloca's
+    // uninitialised slot held. Emit `unreachable` instead — LLVM's
+    // backend turns this into a trap at -O0 and an `undef` value at
+    // -O1+, which at least surfaces the bug instead of returning a
+    // bogus zero / null. A future sema exhaustiveness check would
+    // make this branch dead code.
+    cg.mcg.builder.build_unreachable()?;
 
-    cg.builder.position_at_end(merge_bb);
-    cg.builder
+    cg.mcg.builder.position_at_end(merge_bb);
+    cg.mcg
+        .builder
         .build_load(llvm_result_ty, merge_alloca, labels::LL_MATCH_VAL)
         .map_err(Into::into)
 }
@@ -71,24 +117,114 @@ pub(super) fn match_expr<'ctx, 'hir>(
 /// variant match; each non-trivial branch delegates to a named
 /// helper so a future variant lands by adding one arm + one helper,
 /// not by growing this function.
+///
+/// Takes `&mut` because `IntRange` bounds are arbitrary HIR
+/// expressions that need `lower_expr` to materialise. Const-foldable
+/// bounds compile to the same IR as before — LLVM folds the int
+/// compare against an integer constant.
+///
+/// `bindings` accumulates `(LocalId, prior_slot)` records as the
+/// walker encounters `HirPattern::Binding` nodes. The caller drains
+/// the vec after the arm body to restore prior slots — this keeps
+/// every binding (top-level or nested inside a struct pattern)
+/// scoped to a single arm.
 fn pattern_matches<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     pat: &HirPattern,
     scrutinee: BasicValueEnum<'ctx>,
+    bindings: &mut Vec<(u32, Option<super::slot::LocalSlot<'ctx>>)>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     match pat {
-        HirPattern::Wildcard | HirPattern::Binding(_) => Ok(cg.const_bool(true)),
+        HirPattern::Wildcard => Ok(cg.const_bool(true)),
+        HirPattern::Binding(local_id) => {
+            // Materialise the scrutinee in the local's slot so the
+            // arm body (and any guard) can read it. Sema mints a
+            // fresh LocalId per pattern binder so collisions with a
+            // previously bound name are vanishingly rare; the
+            // `prev` capture preserves them anyway.
+            let alloca =
+                cg.entry_alloca_init(scrutinee.get_type(), scrutinee, labels::LL_MATCH_BIND)?;
+            let prev = cg
+                .state
+                .locals
+                .insert(local_id.0, super::slot::LocalSlot::Alloca(alloca));
+            bindings.push((local_id.0, prev));
+            Ok(cg.const_bool(true))
+        }
         HirPattern::IntLiteral(n) => match_int_eq(cg, scrutinee, *n as u64, true),
         HirPattern::BoolLiteral(b) => match_int_eq(cg, scrutinee, *b as u64, false),
         HirPattern::CharLiteral(c) => match_int_eq(cg, scrutinee, *c as u64, false),
+        HirPattern::NullLiteral => match_null_literal(cg, scrutinee),
         HirPattern::IntRange { lo, hi, inclusive } => {
-            match_int_range(cg, scrutinee, *lo, *hi, *inclusive)
+            match_int_range(cg, scrutinee, lo, hi, *inclusive)
         }
-        HirPattern::Or(branches) => match_or(cg, branches, scrutinee),
+        HirPattern::Or(branches) => match_or(cg, branches, scrutinee, bindings),
+        HirPattern::Struct { class_id, fields } => {
+            match_struct(cg, scrutinee, *class_id, fields, bindings)
+        }
         HirPattern::Unsupported(what) => Err(unsupported(
             crate::error::msg::match_arm_pattern_unsupported(what),
         )),
     }
+}
+
+/// Lower a struct destructuring pattern. The scrutinee is a class
+/// pointer (sema rejected mismatched types) — for each listed
+/// field, GEP into the struct, load, and recurse `pattern_matches`
+/// against the sub-pattern. AND the booleans together. An empty
+/// field list (`Foo {}`) trivially matches.
+fn match_struct<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    scrutinee: BasicValueEnum<'ctx>,
+    class_id: axle_hir::TypeId,
+    fields: &[(u32, HirPattern)],
+    bindings: &mut Vec<(u32, Option<super::slot::LocalSlot<'ctx>>)>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    if fields.is_empty() {
+        return Ok(cg.const_bool(true));
+    }
+    let recv_ptr = match scrutinee {
+        BasicValueEnum::PointerValue(p) => p,
+        _ => {
+            return Err(internal_err(msg::STRUCT_PATTERN_SCRUTINEE_NOT_PTR));
+        }
+    };
+    let struct_ty = cg
+        .mcg
+        .type_mapper
+        .user_type(class_id.0)
+        .ok_or_else(|| internal_err(msg::struct_layout_missing(class_id)))?;
+
+    let mut acc: Option<IntValue<'ctx>> = None;
+    for (field_idx, sub_pat) in fields {
+        let gep = super::mem::cached_struct_field_gep(
+            cg,
+            struct_ty,
+            recv_ptr,
+            *field_idx,
+            &labels::ll_field_gep(*field_idx),
+        )?;
+        // Load the field with its declared LLVM type. The struct
+        // layout already encoded the right elem type, so a
+        // `build_load` against the loaded BasicTypeEnum reads the
+        // exact width.
+        let field_llvm_ty = struct_ty
+            .get_field_type_at_index(*field_idx)
+            .ok_or_else(|| internal_err(msg::struct_pattern_field_idx_oor(*field_idx)))?;
+        let field_val = cg
+            .mcg
+            .builder
+            .build_load(field_llvm_ty, gep, labels::LL_FIELD_LOAD)?;
+        let sub_match = pattern_matches(cg, sub_pat, field_val, bindings)?;
+        acc = Some(match acc {
+            None => sub_match,
+            Some(prev) => cg
+                .mcg
+                .builder
+                .build_and(prev, sub_match, labels::LL_MATCH_EQ)?,
+        });
+    }
+    Ok(acc.expect("non-empty fields handled above"))
 }
 
 /// Lower an or-pattern: `(scrut matches a) | (scrut matches b) | …`.
@@ -97,20 +233,40 @@ fn pattern_matches<'ctx, 'hir>(
 /// (it would always match nothing) — we fall back to `false` rather
 /// than panic so the test surface stays honest.
 fn match_or<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     branches: &[HirPattern],
     scrutinee: BasicValueEnum<'ctx>,
+    bindings: &mut Vec<(u32, Option<super::slot::LocalSlot<'ctx>>)>,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let mut iter = branches.iter();
     let Some(first) = iter.next() else {
         return Ok(cg.const_bool(false));
     };
-    let mut acc = pattern_matches(cg, first, scrutinee)?;
+    let mut acc = pattern_matches(cg, first, scrutinee, bindings)?;
     for branch in iter {
-        let next = pattern_matches(cg, branch, scrutinee)?;
-        acc = cg.builder.build_or(acc, next, labels::LL_MATCH_EQ)?;
+        let next = pattern_matches(cg, branch, scrutinee, bindings)?;
+        acc = cg.mcg.builder.build_or(acc, next, labels::LL_MATCH_EQ)?;
     }
     Ok(acc)
+}
+
+/// `null` pattern — matches when the scrutinee pointer is null.
+/// Sema already required a pointer-shaped scrutinee on this path,
+/// so a non-pointer value is a sema bug surfaced as `Internal`.
+fn match_null_literal<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    scrutinee: BasicValueEnum<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let p = match scrutinee {
+        BasicValueEnum::PointerValue(p) => p,
+        _ => {
+            return Err(internal_err(msg::NULL_PATTERN_SCRUTINEE_NOT_PTR));
+        }
+    };
+    cg.mcg
+        .builder
+        .build_is_null(p, labels::LL_MATCH_EQ)
+        .map_err(Into::into)
 }
 
 /// Emit `icmp eq scrutinee, <const>` for a single literal arm
@@ -125,7 +281,8 @@ fn match_int_eq<'ctx, 'hir>(
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let sv = scrutinee.into_int_value();
     let lit = sv.get_type().const_int(value, signed);
-    cg.builder
+    cg.mcg
+        .builder
         .build_int_compare(inkwell::IntPredicate::EQ, sv, lit, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }
@@ -134,32 +291,60 @@ fn match_int_eq<'ctx, 'hir>(
 /// `(scrut >= lo) & (scrut < hi)` (or `<= hi` when inclusive). Both
 /// halves use signed comparisons so negative bounds work; the trailing
 /// `build_and` produces the single `i1` the dispatcher returns.
+///
+/// Lo / hi are arbitrary HIR expressions (constant or runtime) —
+/// `lower_expr` materialises them; LLVM folds the constant case at
+/// -O1+. Both are coerced to the scrutinee's integer type so a
+/// pattern bound declared as `i64` matches an `i32` scrutinee
+/// without an LLVM type mismatch.
 fn match_int_range<'ctx, 'hir>(
-    cg: &ProgramCodegen<'ctx, 'hir>,
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
     scrutinee: BasicValueEnum<'ctx>,
-    lo: i64,
-    hi: i64,
+    lo: &axle_hir::HirExpr,
+    hi: &axle_hir::HirExpr,
     inclusive: bool,
 ) -> Result<IntValue<'ctx>, CodegenError> {
     let sv = scrutinee.into_int_value();
     let int_ty = sv.get_type();
-    let lo_const = int_ty.const_int(lo as u64, true);
-    let hi_const = int_ty.const_int(hi as u64, true);
+    let lo_val = coerce_to_int_type(cg, lo, int_ty)?;
+    let hi_val = coerce_to_int_type(cg, hi, int_ty)?;
     let upper_pred = if inclusive {
         inkwell::IntPredicate::SLE
     } else {
         inkwell::IntPredicate::SLT
     };
-    let ge_lo = cg.builder.build_int_compare(
+    let ge_lo = cg.mcg.builder.build_int_compare(
         inkwell::IntPredicate::SGE,
         sv,
-        lo_const,
+        lo_val,
         labels::LL_MATCH_EQ,
     )?;
     let lt_hi = cg
+        .mcg
         .builder
-        .build_int_compare(upper_pred, sv, hi_const, labels::LL_MATCH_EQ)?;
-    cg.builder
+        .build_int_compare(upper_pred, sv, hi_val, labels::LL_MATCH_EQ)?;
+    cg.mcg
+        .builder
         .build_and(ge_lo, lt_hi, labels::LL_MATCH_EQ)
+        .map_err(Into::into)
+}
+
+/// Lower `expr` and zext / sext / truncate it to `target_ty` so the
+/// `int_compare` operands share a width. The pattern bound is sema-
+/// checked numeric so `into_int_value` is safe; truncation discards
+/// the upper bits without diagnosis (sema would have rejected an
+/// out-of-range literal earlier).
+fn coerce_to_int_type<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    expr: &axle_hir::HirExpr,
+    target_ty: inkwell::types::IntType<'ctx>,
+) -> Result<IntValue<'ctx>, CodegenError> {
+    let v = cg.lower_expr(expr)?.into_int_value();
+    if v.get_type() == target_ty {
+        return Ok(v);
+    }
+    cg.mcg
+        .builder
+        .build_int_cast_sign_flag(v, target_ty, true, labels::LL_MATCH_EQ)
         .map_err(Into::into)
 }

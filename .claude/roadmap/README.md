@@ -36,20 +36,43 @@ ledger.
   BUG-CG-24/25/26/27/28 / cross-lib-suffix all closed with
   `EXPECTED_EXIT` regression samples under
   `tests/samples/compile_pass/`.
+- **AUDIT_AXLE cleanup sweep** — 25 commits on `dev` closing 5
+  sev-high bugs (BUG-1, 3, 4, 5, 7), 3 dead-code removals
+  (DEAD-1, 2, 3), 6 IdTable freeze-first migrations, 8
+  duplications (DUP-1..8 + BUG-6), 5 renames (RENAME-1, 2, 5, 6,
+  7), 7 misplacement moves (MISP-1..7 → `transforms/` +
+  `analysis/` + `ops/` + `runtime_attrs.rs`), 4 splits god-files
+  (SPLIT-1 `program_codegen` 824L, SPLIT-2 `exceptions` 567L,
+  SPLIT-3 `ctx` 551L, function/), and `hir_builder/checks/`
+  regroupement. Residual: RENAME-8 + SPLIT-4, both cosmetic.
 
 ### What is NOT yet done
 
-See [`remaining.md`](remaining.md) for the full breakdown. Top
-open items in priority order:
+See [`remaining.md`](remaining.md) for the full breakdown.
 
-1. **Real TryCatch** with LLVM landing pads — Priority 1, 1-2
-   weeks. `try_catch_basic.axle` compiles but `catch` clauses
-   are dropped at codegen time.
-2. **LSP Phase 5 salsa** — Priority 2, 1-2 weeks. Debounced
+**Recently shipped (Priority 1 polling MVP)**: function-call
+throws inside `try { … }` are now caught via post-call
+`axle_has_exception` polling (commits `ebe662e` + `2305c8b`).
+Verified end-to-end on Windows MSVC. LLVM-EH stricte (invoke /
+landingpad / resume + MSVC SEH funclets) remains a follow-up
+blocked on inkwell exposing the funclet primitives — see
+`remaining.md` "Priority 1".
+
+Top open items in priority order:
+
+1. **LSP Phase 5 salsa** — Priority 2, 1-2 weeks. Debounced
    full re-analysis is the current fallback.
-3. **stdlib `Range<T>`** — Priority 3, blocked on design
+2. **stdlib `Range<T>`** — Priority 3, blocked on design
    decision (inclusive flag? iterator trait?).
-4. **Async refactor** — Priority 4, blocked on TryCatch.
+3. **Async refactor** — Priority 4. TryCatch polling unblocks
+   panic propagation; remaining spawn / async-block items are
+   independent.
+4. **Polling follow-ups** — `readonly` attr on
+   `axle_has_exception` (blocked by inkwell exposing the
+   typed `memory(read)` builder) + spawn-thunk coverage.
+   Per-fn `may_throw` analysis already shipped (Opt H).
+5. **Real LLVM-EH** — re-open when inkwell exposes MSVC SEH
+   funclets.
 
 ---
 
@@ -60,7 +83,8 @@ open items in priority order:
 | `.claude/audit/sema_codegen_map.md` | Architecture map for sema + codegen (module tree + invariants) |
 | `.claude/audit/refonte/stdlib_redesign.md` | Multi-phase stdlib redesign (Java-style classes, System/Process split) — Phase 1+2 landed |
 | `.claude/audit/maintenance/AXLE_PERF_DEBUG_GUIDE.md` | Reference manual: LLVM inspection, performance profiling, debugging |
-| `.claude/audit/failures/` | Open failure audits (bounds-check, sema-i64, SIMD spec, unfinished features) |
+| `.claude/audit/failures/axle_unfinished_audit.md` | Features manquantes + zones grises L01-L17 + concerns techniques + résiduel cosmétique AUDIT_AXLE (RENAME-8, SPLIT-4, BUG-8/9/10) |
+| `.claude/audit/failures/axle_simd_spec.md` | Forward-looking SIMD spec (Phase 0/1 done, 2/3/4 à faire) |
 
 ---
 
@@ -104,9 +128,11 @@ open items in priority order:
   TypedProgram-style wrapper.
 - **Commit cadence.** One logical phase = one commit. Keep each
   testable on its own.
-- **`try_catch_basic.axle` compiles + runs end-to-end.** Any
-  rewrite of Priority 1 must preserve at least the happy-path
-  sample.
+- **`try_catch_basic.axle` + `try_catch_caught.axle` +
+  `try_catch_function_throw.axle` compile + run end-to-end.**
+  Any rewrite of the exception lowering must preserve all three:
+  no-throw, direct in-scope throw, and cross-call throw via
+  polling.
 - **Stdlib metadata is load-bearing.** `stdlib_metadata()` panics
   on bad deserialisation. The `prelude.toml` → `stdlib_meta.bin`
   path is authoritative for `analyze_with_stdlib`.

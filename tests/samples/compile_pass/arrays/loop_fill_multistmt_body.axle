@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// Body has two statements → idiom must NOT fire. The for-of must
+// lower as the canonical scalar loop and both side effects observed.
+fn main() : i32 {
+    let arr : i32[8] = i32[8];
+    let touched : i32 = 0;
+    for (i of 0..8) {
+        arr[i] = 0;
+        touched = touched + 1;          // proves loop body ran 8 times
+    }
+    if (touched != 8) { return 1; }
+    for (i of 0..8) {
+        if (arr[i] != 0) { return 2; }
+    }
+    return 0;
+}

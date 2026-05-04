@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// Upcast (subclass → ancestor) compiles as a safe Reinterpret —
+// sema lets it through because Dog is in Animal's transitive base
+// set. The exit code asserts the cast is *accepted*; reading the
+// inherited field after a downcast-free upcast is just enough to
+// confirm the codegen lowered the cast as a pointer pass-through
+// rather than rejecting it.
+
+class Animal {
+    legs: i32,
+
+    constructor(legs: i32) {
+        this.legs = legs;
+    }
+}
+
+class Dog extends Animal {
+    barks: i32,
+
+    constructor(barks: i32) {
+        this.barks = barks;
+    }
+}
+
+fn main() : i32 {
+    let d : Dog = new Dog(1);
+    let a : Animal = d as Animal;
+    // Just observe that the cast typechecks and the result has the
+    // ancestor type. Touching `a.legs` exercises the field load
+    // path through the upcast pointer.
+    let _ = a.legs;
+    return 0;
+}

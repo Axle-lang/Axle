@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 7
+// Runtime `is` check — `dog is Animal` reads the trailing
+// `__type_id` slot (appended to every class struct by
+// `decl_types::declare_all`) and compares against the static
+// descendant set `{ Animal, Dog }` collected by
+// `rtti::collect_descendants`. Allocation stamps the slot via
+// `allocation::stamp_type_id` immediately after the constructor.
+//
+// Hierarchy: Dog extends Animal. So:
+// - `dog is Dog`     → tag == Dog          → true
+// - `dog is Animal`  → tag == Dog || Animal→ true (Dog is in Animal's descendant set)
+// - `cat is Animal`  → tag == Cat          → false (Cat ≠ Dog ≠ Animal in this hierarchy)
+//
+// Exit code = 1 (dog is Dog) + 2 (dog is Animal) + 4 (!cat is Animal).
+
+class Animal {
+    legs: i32,
+
+    constructor(l: i32) {
+        this.legs = l;
+    }
+}
+
+class Dog extends Animal {
+    barks: i32,
+
+    constructor(b: i32) {
+        this.barks = b;
+    }
+}
+
+class Cat {
+    meows: i32,
+
+    constructor(m: i32) {
+        this.meows = m;
+    }
+}
+
+fn main() : i32 {
+    let dog : Dog = new Dog(3);
+    let cat : Cat = new Cat(1);
+    let exit : i32 = 0;
+    if (dog is Dog)        { exit = exit + 1; }
+    if (dog is Animal)     { exit = exit + 2; }
+    if (!(cat is Animal))  { exit = exit + 4; }
+    return exit;
+}

@@ -10,7 +10,7 @@
 use crate::errors;
 use axle_ast::Program;
 use axle_codegen;
-use axle_codegen::OptLevel;
+use axle_codegen::{OptLevel, TargetSpec};
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
@@ -23,7 +23,7 @@ use std::sync::OnceLock;
 
 /// Per-invocation pipeline knobs. Defaults match production
 /// behaviour; opt-in flags surface from the CLI.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct PipelineOptions {
     /// Run the flow-sensitive ownership tracker
     /// (`ownership::flow::check_function`). Off by default — the
@@ -34,6 +34,19 @@ pub struct PipelineOptions {
     /// IR optimization level (`-O 0..3` from the CLI). Default
     /// `O0` keeps the legacy unoptimised pipeline.
     pub opt_level: OptLevel,
+    /// Verbosity level (`-v` count from the CLI). 0 = quiet
+    /// (default), 1+ = print pass-by-pass timings to stderr.
+    pub verbose: u8,
+    /// When `Some`, print per-phase timings to stderr regardless
+    /// of the `verbose` count. Mirrors `cargo --timings`-style
+    /// instrumentation; the CLI sets this from a `--timings` flag.
+    pub timings: bool,
+    /// Cross-compilation override. When `Some`, codegen targets the
+    /// supplied triple instead of the host. The CLI parses
+    /// `--target <triple>` through [`TargetSpec::from_triple_str`]
+    /// before populating this; an unknown triple is rejected at the
+    /// CLI layer rather than reaching codegen.
+    pub target: Option<TargetSpec>,
 }
 
 /// Deserialize the embedded `stdlib_meta.bin` once per process.
@@ -74,7 +87,10 @@ fn run_analysis_pipeline(
     let mut source_map = SourceMap::new();
     let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
 
+    let timings_on = opts.timings || opts.verbose > 0;
+
     // Pass 1: Tokenize
+    let t_lex = std::time::Instant::now();
     let tokens = match tokenize_with_source(source, source_id) {
         Ok(t) => t,
         Err(lex_errors) => {
@@ -82,8 +98,12 @@ fn run_analysis_pipeline(
             return Err(());
         }
     };
+    if timings_on {
+        eprintln!("[axle] lex     {:>8.2?}", t_lex.elapsed());
+    }
 
     // Pass 2: Parse
+    let t_parse = std::time::Instant::now();
     let program = match axle_parser::parse(tokens) {
         Ok(p) => p,
         Err(parse_errors) => {
@@ -91,14 +111,27 @@ fn run_analysis_pipeline(
             return Err(());
         }
     };
+    if timings_on {
+        eprintln!("[axle] parse   {:>8.2?}", t_parse.elapsed());
+    }
 
     // Pass 3: Semantic analysis. Sema consumes the deserialised
     // stdlib metadata so user code sees real stdlib signatures;
     // `stdlib_metadata()` panics if the embedded blob is
     // unreadable rather than silently degrading to an inline shim.
-    let analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
+    let t_sema = std::time::Instant::now();
+    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_flow_ownership(opts.check_flow_ownership);
+    // Detect host SIMD capabilities so sema can reject
+    // `@vectorize(width: N)` requests the target can't satisfy
+    // (E0292). Cross-compilation via `--target` already routes
+    // through codegen's TargetMachine; the per-triple feature
+    // detection lands when the explicit-target path needs it.
+    analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     let sema_result = axle_sema::analyze_with_opts(&program, analyze_opts);
+    if timings_on {
+        eprintln!("[axle] sema    {:>8.2?}", t_sema.elapsed());
+    }
     let hir = match sema_result {
         Ok(hir) => hir,
         Err(sema_errors) => {
@@ -122,6 +155,18 @@ fn run_analysis_pipeline(
 /// # Returns
 /// `Ok(ir)` if compilation succeeds (LLVM IR as string)
 /// `Err(())` if any pass fails (errors already printed to stderr)
+/// Build a `Compiler` configured with the per-invocation pipeline
+/// options (opt level + optional cross-compilation target).
+/// Centralised so every emit path applies the same configuration —
+/// adding a new knob only requires editing this one helper.
+fn make_compiler(path: &str, opts: &PipelineOptions) -> axle_codegen::Compiler {
+    let mut compiler = axle_codegen::Compiler::new(path).with_opt_level(opts.opt_level);
+    if let Some(target) = opts.target.clone() {
+        compiler = compiler.with_target(target);
+    }
+    compiler
+}
+
 #[allow(clippy::result_unit_err)]
 pub fn run_pipeline(source: &str, path: &str) -> Result<String, ()> {
     run_pipeline_with_opts(source, path, PipelineOptions::default())
@@ -134,13 +179,10 @@ pub fn run_pipeline_with_opts(
     path: &str,
     opts: PipelineOptions,
 ) -> Result<String, ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, opts)?;
+    let (_program, hir) = run_analysis_pipeline(source, path, opts.clone())?;
 
     // Pass 5: Code generation — HIR in, LLVM IR out.
-    let ir = match axle_codegen::Compiler::new(path)
-        .with_opt_level(opts.opt_level)
-        .compile_hir_to_ir_str(&hir)
-    {
+    let ir = match make_compiler(path, &opts).compile_hir_to_ir_str(&hir) {
         Ok(llvm_ir) => llvm_ir,
         Err(codegen_errors) => {
             errors::print_codegen_errors(path, source, &codegen_errors);
@@ -209,8 +251,14 @@ pub fn analyze_capturing_with_opts(
         Ok(p) => p,
         Err(es) => return AnalysisOutcome::Parser(es),
     };
-    let analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
+    let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_flow_ownership(opts.check_flow_ownership);
+    // Detect host SIMD capabilities so sema can reject
+    // `@vectorize(width: N)` requests the target can't satisfy
+    // (E0292). Cross-compilation via `--target` already routes
+    // through codegen's TargetMachine; the per-triple feature
+    // detection lands when the explicit-target path needs it.
+    analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     match axle_sema::analyze_with_opts(&program, analyze_opts) {
         Ok(_) => AnalysisOutcome::Passed,
         Err(es) => AnalysisOutcome::Sema(es),
@@ -243,14 +291,11 @@ pub fn compile_to_binary_with_opts(
     output: &str,
     opts: PipelineOptions,
 ) -> Result<(), ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, opts)?;
+    let (_program, hir) = run_analysis_pipeline(source, path, opts.clone())?;
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = std::path::PathBuf::from(output);
-    match axle_codegen::Compiler::new(path)
-        .with_opt_level(opts.opt_level)
-        .compile_hir_to_binary(&hir, &output_path)
-    {
+    match make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path) {
         Ok(()) => Ok(()),
         Err(codegen_errors) => {
             errors::print_codegen_errors(path, source, &codegen_errors);
@@ -267,7 +312,13 @@ pub enum EmitKind {
     Binary,
     Llvm,
     Bitcode,
+    /// Native assembly text (`.s`).
+    Asm,
+    /// Native object file (`.o` / `.obj`), pre-link.
+    Object,
     Hir,
+    /// AST debug dump (provisional `{:#?}` — same shape as `Hir`).
+    Ast,
 }
 
 /// Run the pipeline up to codegen and write the chosen artefact to
@@ -281,15 +332,12 @@ pub fn compile_emit_with_opts(
     emit: EmitKind,
     opts: PipelineOptions,
 ) -> Result<(), ()> {
-    let (_program, hir) = run_analysis_pipeline(source, path, opts)?;
+    let (_program, hir) = run_analysis_pipeline(source, path, opts.clone())?;
 
     match emit {
         EmitKind::Binary => {
             let output_path = std::path::PathBuf::from(output);
-            match axle_codegen::Compiler::new(path)
-                .with_opt_level(opts.opt_level)
-                .compile_hir_to_binary(&hir, &output_path)
-            {
+            match make_compiler(path, &opts).compile_hir_to_binary(&hir, &output_path) {
                 Ok(()) => Ok(()),
                 Err(codegen_errors) => {
                     errors::print_codegen_errors(path, source, &codegen_errors);
@@ -298,10 +346,7 @@ pub fn compile_emit_with_opts(
             }
         }
         EmitKind::Llvm => {
-            let ir = match axle_codegen::Compiler::new(path)
-                .with_opt_level(opts.opt_level)
-                .compile_hir_to_ir_str(&hir)
-            {
+            let ir = match make_compiler(path, &opts).compile_hir_to_ir_str(&hir) {
                 Ok(ir) => ir,
                 Err(codegen_errors) => {
                     errors::print_codegen_errors(path, source, &codegen_errors);
@@ -313,10 +358,7 @@ pub fn compile_emit_with_opts(
             })
         }
         EmitKind::Bitcode => {
-            let bytes = match axle_codegen::Compiler::new(path)
-                .with_opt_level(opts.opt_level)
-                .compile_hir_to_bitcode(&hir)
-            {
+            let bytes = match make_compiler(path, &opts).compile_hir_to_bitcode(&hir) {
                 Ok(bytes) => bytes,
                 Err(codegen_errors) => {
                     errors::print_codegen_errors(path, source, &codegen_errors);
@@ -328,15 +370,70 @@ pub fn compile_emit_with_opts(
             })
         }
         EmitKind::Hir => {
-            // Provisional: a dedicated pretty-printer is queued
-            // (audit P11). `{:#?}` is verbose but readable enough
-            // to debug HIR shape end-to-end.
+            // Provisional: a dedicated pretty-printer is queued.
+            // `{:#?}` is verbose but readable enough to debug HIR
+            // shape end-to-end.
             let dump = format!("{:#?}\n", hir);
             std::fs::write(output, dump).map_err(|e| {
                 eprintln!("error: failed to write {}: {}", output, e);
             })
         }
+        EmitKind::Asm => {
+            let output_path = std::path::PathBuf::from(output);
+            match make_compiler(path, &opts).compile_hir_to_asm(&hir, &output_path) {
+                Ok(()) => Ok(()),
+                Err(codegen_errors) => {
+                    errors::print_codegen_errors(path, source, &codegen_errors);
+                    Err(())
+                }
+            }
+        }
+        EmitKind::Object => {
+            let output_path = std::path::PathBuf::from(output);
+            match make_compiler(path, &opts).compile_hir_to_object(&hir, &output_path) {
+                Ok(()) => Ok(()),
+                Err(codegen_errors) => {
+                    errors::print_codegen_errors(path, source, &codegen_errors);
+                    Err(())
+                }
+            }
+        }
+        EmitKind::Ast => {
+            // `--emit=ast` runs only through lex+parse. Re-parse here
+            // so the ast pretty-print matches the analysis pipeline's
+            // input even when the analysis above filtered nothing.
+            let dump = match emit_ast(source, path) {
+                Ok(dump) => dump,
+                Err(()) => return Err(()),
+            };
+            std::fs::write(output, dump).map_err(|e| {
+                eprintln!("error: failed to write {}: {}", output, e);
+            })
+        }
     }
+}
+
+/// Run the lex + parse phases and return a pretty-printed AST as a
+/// debug dump. Errors are surfaced through the standard pipeline
+/// diagnostic path.
+fn emit_ast(source: &str, path: &str) -> Result<String, ()> {
+    let mut source_map = SourceMap::new();
+    let source_id = source_map.add_file(PathBuf::from(path), source.to_string());
+    let tokens = match tokenize_with_source(source, source_id) {
+        Ok(tokens) => tokens,
+        Err(lex_errors) => {
+            errors::print_lex_errors(path, source, &lex_errors);
+            return Err(());
+        }
+    };
+    let program = match axle_parser::parse(tokens) {
+        Ok(program) => program,
+        Err(parse_errors) => {
+            errors::print_parse_errors(path, source, &parse_errors);
+            return Err(());
+        }
+    };
+    Ok(format!("{:#?}\n", program))
 }
 
 #[cfg(test)]

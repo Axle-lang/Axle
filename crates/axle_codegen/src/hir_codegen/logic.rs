@@ -20,6 +20,7 @@ pub(super) fn logic<'ctx, 'hir>(
     let l = cg.lower_expr(lhs)?.into_int_value();
 
     let function = cg
+        .mcg
         .builder
         .get_insert_block()
         .and_then(|b| b.get_parent())
@@ -43,32 +44,37 @@ pub(super) fn logic<'ctx, 'hir>(
     };
 
     let lhs_block = cg
+        .mcg
         .builder
         .get_insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
     match op {
         LogicOp::And => {
-            cg.builder
+            cg.mcg
+                .builder
                 .build_conditional_branch(l, rhs_block, merge_block)?;
         }
         LogicOp::Or => {
-            cg.builder
+            cg.mcg
+                .builder
                 .build_conditional_branch(l, merge_block, rhs_block)?;
         }
     }
 
     // Emit rhs evaluation.
-    cg.builder.position_at_end(rhs_block);
+    cg.mcg.builder.position_at_end(rhs_block);
     let r = cg.lower_expr(rhs)?.into_int_value();
     let rhs_exit = cg
+        .mcg
         .builder
         .get_insert_block()
         .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    cg.builder.build_unconditional_branch(merge_block)?;
+    cg.mcg.builder.build_unconditional_branch(merge_block)?;
 
     // Merge with phi.
-    cg.builder.position_at_end(merge_block);
+    cg.mcg.builder.position_at_end(merge_block);
     let phi: PhiValue<'ctx> = cg
+        .mcg
         .builder
         .build_phi(cg.context.bool_type(), labels::LL_LOGIC_PHI)?;
     phi.add_incoming(&[

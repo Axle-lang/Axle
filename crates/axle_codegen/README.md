@@ -162,20 +162,20 @@ cargo test -p axle_codegen runtime::tests
 **Ubuntu/Debian**:
 ```bash
 sudo apt-get install llvm-18 llvm-18-dev
-export LLVM_SYS_180_PREFIX=/usr/lib/llvm-18
+export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
 ```
 
 **macOS**:
 ```bash
 brew install llvm@18
-export LLVM_SYS_180_PREFIX=$(brew --prefix llvm@18)
+export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
 ```
 
 **Windows**:
 ```powershell
 choco install llvm --version=18.1.8
 # Or: https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.8/LLVM-18.1.8-win64.exe
-$env:LLVM_SYS_180_PREFIX = "C:\Program Files\LLVM"
+$env:LLVM_SYS_181_PREFIX = "C:\Program Files\LLVM"
 ```
 
 ## Implementation Status

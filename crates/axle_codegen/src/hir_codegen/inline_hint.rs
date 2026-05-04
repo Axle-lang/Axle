@@ -13,7 +13,7 @@
 //! `fn f(...) : T { return <leaf-or-arith-tree>; }` — see
 //! [`is_trivial`].
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
+use axle_hir::{HirBlock, HirExpr, HirFunction, HirStmt, HirStmtKind};
 use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 use inkwell::values::FunctionValue;
@@ -41,7 +41,7 @@ pub(super) fn apply_if_trivial<'ctx>(
 fn is_trivial(f: &HirFunction) -> bool {
     let body = &f.body;
     match single_return_expr(body) {
-        Some(expr) => is_trivial_leaf(expr),
+        Some(expr) => expr.is_pure_arith_leaf(),
         None => false,
     }
 }
@@ -60,29 +60,6 @@ fn single_return_expr(body: &HirBlock) -> Option<&HirExpr> {
             ..
         } => Some(expr),
         _ => None,
-    }
-}
-
-/// `true` iff `expr` is a side-effect-free arithmetic / read tree
-/// over locals, params, literals, and `this`. Function calls,
-/// allocations, branches, and complex builder shapes all return
-/// `false`. The set here mirrors what `apply_arith_op` lowers to a
-/// short instruction sequence — anything else is big enough that
-/// LLVM's inliner heuristic should handle it.
-fn is_trivial_leaf(expr: &HirExpr) -> bool {
-    match &expr.kind {
-        HirExprKind::IntLiteral(_)
-        | HirExprKind::FloatLiteral(_)
-        | HirExprKind::BoolLiteral(_)
-        | HirExprKind::CharLiteral(_)
-        | HirExprKind::Local(_)
-        | HirExprKind::Param(_)
-        | HirExprKind::This => true,
-        HirExprKind::Unary(u) => is_trivial_leaf(&u.operand),
-        HirExprKind::ArithBinary(ab) => is_trivial_leaf(&ab.lhs) && is_trivial_leaf(&ab.rhs),
-        HirExprKind::CmpBinary(cb) => is_trivial_leaf(&cb.lhs) && is_trivial_leaf(&cb.rhs),
-        HirExprKind::BitBinary(bb) => is_trivial_leaf(&bb.lhs) && is_trivial_leaf(&bb.rhs),
-        _ => false,
     }
 }
 

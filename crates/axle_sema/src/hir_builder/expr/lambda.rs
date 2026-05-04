@@ -28,10 +28,11 @@ pub fn check(
     is_async: bool,
     span: Span,
 ) -> HirExpr {
-    ctx.scope.push();
-    let hir_params = lower_params(ctx, params, span);
-    let (hir_body, return_type) = lower_body(ctx, body);
-    ctx.scope.pop();
+    let (hir_params, hir_body, return_type) = ctx.with_scope(|ctx| {
+        let hir_params = lower_params(ctx, params, span);
+        let (hir_body, return_type) = lower_body(ctx, body);
+        (hir_params, hir_body, return_type)
+    });
 
     let param_types: Vec<HirType> = hir_params.iter().map(|p| p.ty.clone()).collect();
     let lambda = HirLambda {
@@ -86,6 +87,7 @@ fn lower_params(ctx: &mut LowerCtx, params: &[LambdaParam], span: Span) -> Vec<H
                 ownership: Default::default(),
                 span,
                 noalias: false,
+                slot_class: axle_hir::SlotClass::default(),
             }
         })
         .collect()

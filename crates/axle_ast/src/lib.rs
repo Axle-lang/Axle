@@ -12,13 +12,12 @@ pub mod types;
 pub mod visitor;
 
 // Re-export commonly used types
-pub use axle_common::NodeId;
+pub use axle_common::{NodeId, VectorizeHint};
 pub use axle_diagnostics::Span;
-// Tokens used to be re-exported from `axle_lexer` here, which made
-// `axle_ast` (L1) depend on `axle_lexer` (L2) — a layer violation
-// flagged by `tools/check_layers.sh`. Vague 6 of the rearchitecture
-// removed the re-export; downstream callers now import directly
-// from `axle_lexer`.
+// Tokens are NOT re-exported here: making `axle_ast` (L1) depend on
+// `axle_lexer` (L2) would be a layer violation flagged by
+// `tools/check_layers.sh`. Downstream callers must import tokens
+// directly from `axle_lexer`.
 pub use declaration::{
     Annotation, AnnotationArg, ClassDecl, ClassMember, ConstructorDecl, Declaration,
     DeclarationKind, EnumDecl, EnumVariant, FunctionDecl, GenericParam, ImplBlockDecl,

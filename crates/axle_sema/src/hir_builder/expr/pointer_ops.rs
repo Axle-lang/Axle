@@ -28,8 +28,8 @@ pub fn dereference(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> H
     // A non-pointer operand must diagnose rather than silently
     // re-using the operand type. Skip when the operand has already
     // errored upstream.
-    let ty = match peel_pointer_strict(&inner.ty) {
-        Some(inner_ty) => inner_ty,
+    let ty = match inner.ty.peel_pointer() {
+        Some(inner_ty) => inner_ty.clone(),
         None => {
             if !matches!(inner.ty, HirType::Unit | HirType::Error) {
                 let inner_p = ctx.pretty_type(&inner.ty);
@@ -65,18 +65,6 @@ fn check_heap_shared(ctx: &mut LowerCtx, ty: &HirType, span: Span) {
     ctx.err(SemanticError::refcount_non_shared(&ty_p, span));
 }
 
-/// Peel one level of pointer wrapping. `None` when the operand isn't
-/// a known pointer shape — the caller decides whether to diagnose.
-fn peel_pointer_strict(ty: &HirType) -> Option<HirType> {
-    match ty {
-        HirType::HeapOwned(inner)
-        | HirType::HeapShared(inner)
-        | HirType::ArenaRef(inner, _)
-        | HirType::Borrow(inner) => Some((**inner).clone()),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,7 +89,7 @@ mod tests {
     fn dereference_peels_one_level() {
         let mut ctx = LowerCtx::new();
         let addr = address_of(&mut ctx, &int(1), sp());
-        let peeled = peel_pointer_strict(&addr.ty).unwrap();
+        let peeled = addr.ty.peel_pointer().cloned().unwrap();
         let e = ctx.make_expr(sp(), peeled, HirExprKind::Deref(Box::new(addr)));
         assert_eq!(e.ty, HirType::I32);
     }

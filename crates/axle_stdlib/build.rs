@@ -592,15 +592,16 @@ fn parse_axle_file(path: &Path) -> Result<Option<axle_hir::HirProgram>, String> 
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let tokens = axle_lexer::tokenize(&text).map_err(|errs| format!("lex errors: {:?}", errs))?;
     let program = axle_parser::parse(tokens).map_err(|errs| format!("parse errors: {:?}", errs))?;
-    let hir = axle_sema::analyze_stdlib_module(&program).map_err(|errs| {
-        let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
-        format!(
-            "sema errors ({} total, first {}):\n    {}",
-            errs.len(),
-            preview.len(),
-            preview.join("\n    "),
-        )
-    })?;
+    let hir = axle_sema::analyze_with_opts(&program, axle_sema::AnalyzeOptions::for_stdlib())
+        .map_err(|errs| {
+            let preview: Vec<String> = errs.iter().take(5).map(|e| format!("{}", e)).collect();
+            format!(
+                "sema errors ({} total, first {}):\n    {}",
+                errs.len(),
+                preview.len(),
+                preview.join("\n    "),
+            )
+        })?;
     Ok(Some(hir))
 }
 

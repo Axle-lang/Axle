@@ -14,7 +14,7 @@ use super::convert_expression;
 use crate::error::SemanticError;
 use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::HirLValue;
+use axle_hir::{HirExpr, HirExprKind, HirLValue};
 
 pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
     match &expr.kind {
@@ -48,10 +48,22 @@ pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
         },
         ExpressionKind::FieldAccess { object, field } => {
             let receiver = convert_expression(ctx, object);
+            // Reject `<temporary>.field = …` where the receiver is a
+            // by-value expression with no backing storage (struct
+            // literal, call result, …). Codegen would spill the
+            // value into a fresh alloca and the write would be
+            // discarded at end of function — silent data loss.
+            // Pointer wrappers and rooted lvalues (Local / Param /
+            // This / Field / Index / Deref / Global) keep working.
+            if !receiver.ty.is_pointer_like() && !has_addressable_root(&receiver) {
+                ctx.err(SemanticError::cannot_mutate_temporary_field(expr.span));
+                return HirLValue::Error;
+            }
+            check_const_root(ctx, &receiver, expr.span);
             let origin = super::access::receiver_type_id(&receiver.ty);
-            // F-29: destructure `origin` first so the success arm holds
-            // the id directly — no `unwrap` whose invariant is "origin
-            // was Some when lookup_field returned Some".
+            // Destructure `origin` first so the success arm holds the
+            // id directly — no `unwrap` whose invariant is "origin was
+            // Some when lookup_field returned Some".
             match origin {
                 Some(id) => match super::access::lookup_field(ctx, id, field) {
                     Some((index, _ty)) => HirLValue::Field {
@@ -90,6 +102,7 @@ pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
                 &mut ctx.errors,
                 expr.span,
             );
+            check_const_root(ctx, &receiver, expr.span);
             HirLValue::Index {
                 receiver: Box::new(receiver),
                 idx: Box::new(idx),
@@ -97,6 +110,7 @@ pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
         }
         ExpressionKind::Dereference(inner) => {
             let inner_hir = convert_expression(ctx, inner);
+            check_const_root(ctx, &inner_hir, expr.span);
             HirLValue::Deref(Box::new(inner_hir))
         }
         _ => {
@@ -104,6 +118,75 @@ pub fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
             HirLValue::Error
         }
     }
+}
+
+/// `true` when `expr` ultimately refers to an addressable storage
+/// slot (a Local / Param / This / Global / Deref result, or a
+/// projection through Field / Index of one of those). False for
+/// by-value temporaries (literals, calls, arithmetic, casts, …)
+/// whose codegen path would spill into a throwaway alloca.
+fn has_addressable_root(expr: &HirExpr) -> bool {
+    match &expr.kind {
+        HirExprKind::Local(_)
+        | HirExprKind::Param(_)
+        | HirExprKind::Global(_)
+        | HirExprKind::This
+        | HirExprKind::Deref(_)
+        | HirExprKind::ScopedPath { .. } => true,
+        HirExprKind::Field(f) | HirExprKind::SafeField(f) => has_addressable_root(&f.receiver),
+        HirExprKind::Index(i) => has_addressable_root(&i.receiver),
+        _ => false,
+    }
+}
+
+/// Walk projections (Field / SafeField / Index / Deref) to the root
+/// binding and emit `immutable_assignment` if that root is `Const`.
+/// Mirrors the check the bare `Identifier` path applies — without
+/// it, `MY_CONST.field = …`, `MY_CONST[0] = …`, and `*MY_CONST = …`
+/// were silently accepted while `MY_CONST = …` was rejected.
+///
+/// `Mutable` and `Final` roots are accepted: `final` only forbids
+/// re-binding the local, not mutation through it (matches the
+/// language semantics in `02-AST.md::Mutability`).
+fn check_const_root(ctx: &mut LowerCtx, expr: &HirExpr, span: Span) {
+    let const_name = const_root_name(ctx, expr);
+    if let Some(name) = const_name {
+        ctx.err(SemanticError::immutable_assignment(&name, span));
+    }
+}
+
+/// If `expr` projects through Field / SafeField / Index / Deref to a
+/// `Const` Local / Param root, return that binding's name (for the
+/// diagnostic). `None` means either no const root, or no root at all
+/// (temporary / call result — those are filtered earlier by
+/// `has_addressable_root` for Field, and meaningless to const-check
+/// for Index / Deref since codegen already errors).
+fn const_root_name(ctx: &LowerCtx, expr: &HirExpr) -> Option<String> {
+    match &expr.kind {
+        HirExprKind::Local(id) => match ctx.scope.mutability_of_local(*id)? {
+            Mutability::Const => Some(name_of_local(ctx, *id).unwrap_or_else(|| "<local>".into())),
+            _ => None,
+        },
+        HirExprKind::Param(id) => match ctx.scope.mutability_of_param(*id)? {
+            Mutability::Const => Some(name_of_param(ctx, *id).unwrap_or_else(|| "<param>".into())),
+            _ => None,
+        },
+        HirExprKind::Field(f) | HirExprKind::SafeField(f) => const_root_name(ctx, &f.receiver),
+        HirExprKind::Index(i) => const_root_name(ctx, &i.receiver),
+        HirExprKind::Deref(inner) => const_root_name(ctx, inner),
+        _ => None,
+    }
+}
+
+/// Reverse-lookup a local's source name by walking the scope frames.
+/// Linear in the number of in-scope bindings — only called on the
+/// error path, so the cost doesn't matter.
+fn name_of_local(ctx: &LowerCtx, id: axle_hir::LocalId) -> Option<String> {
+    ctx.scope.find_local_name(id)
+}
+
+fn name_of_param(ctx: &LowerCtx, id: axle_hir::ParamId) -> Option<String> {
+    ctx.scope.find_param_name(id)
 }
 
 fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirLValue> {
@@ -179,5 +262,79 @@ mod tests {
         let e = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
         let _ = convert(&mut ctx, &e);
         assert_eq!(ctx.errors.len(), 1);
+    }
+
+    #[test]
+    fn index_through_const_root_emits_immutable_assignment() {
+        // `let const arr : i32[] = …; arr[0] = 9;` — the bare
+        // identifier path already rejects `arr = …`; the projection
+        // path must reject `arr[0] = …` for the same reason.
+        let mut ctx = LowerCtx::new();
+        ctx.scope.declare(
+            "arr".into(),
+            Symbol {
+                kind: SymbolKind::Local(LocalId::new(7)),
+                ty: HirType::Array {
+                    elem: Box::new(HirType::I32),
+                    size: axle_hir::ArraySize::Static(3),
+                },
+                mutability: axle_ast::Mutability::Const,
+            },
+        );
+        let e = Expression::new(
+            ExpressionKind::IndexAccess {
+                object: Box::new(Expression::new(
+                    ExpressionKind::Identifier("arr".into()),
+                    sp(),
+                    NodeId::new(0),
+                )),
+                index: Box::new(Expression::new(
+                    ExpressionKind::IntLiteral(0),
+                    sp(),
+                    NodeId::new(0),
+                )),
+            },
+            sp(),
+            NodeId::new(0),
+        );
+        let _ = convert(&mut ctx, &e);
+        assert!(
+            ctx.errors
+                .iter()
+                .any(|d| d.code == crate::error::ErrorCode::E0004),
+            "expected E0004 (immutable assignment) on arr[0] = … through const root, got {:?}",
+            ctx.errors
+        );
+    }
+
+    #[test]
+    fn deref_through_const_root_emits_immutable_assignment() {
+        // `let const p : *i32 = …; *p = 1;` — same logic as above.
+        let mut ctx = LowerCtx::new();
+        ctx.scope.declare(
+            "p".into(),
+            Symbol {
+                kind: SymbolKind::Local(LocalId::new(3)),
+                ty: HirType::HeapOwned(Box::new(HirType::I32)),
+                mutability: axle_ast::Mutability::Const,
+            },
+        );
+        let e = Expression::new(
+            ExpressionKind::Dereference(Box::new(Expression::new(
+                ExpressionKind::Identifier("p".into()),
+                sp(),
+                NodeId::new(0),
+            ))),
+            sp(),
+            NodeId::new(0),
+        );
+        let _ = convert(&mut ctx, &e);
+        assert!(
+            ctx.errors
+                .iter()
+                .any(|d| d.code == crate::error::ErrorCode::E0004),
+            "expected E0004 on *p = … through const root, got {:?}",
+            ctx.errors
+        );
     }
 }

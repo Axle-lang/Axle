@@ -14,24 +14,61 @@ use super::{block, convert_statement};
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
+use axle_common::{SimdCapabilities, VectorizeHint};
 use axle_diagnostics::Span;
 use axle_hir::{
     HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind, HirType,
     HirWhileStmt,
 };
 
+/// Reject `@vectorize(width: N)` requests the compilation target
+/// can't satisfy. Falls back to `SimdCapabilities::baseline()` (SSE2
+/// / NEON 128-bit) when the CLI didn't supply a feature snapshot —
+/// matches the LLVM default codegen target. `Enable` / `Disable` /
+/// `Unroll` shapes have no width to validate; they pass through
+/// unchanged.
+fn validate_vectorize_hint(ctx: &mut LowerCtx, hint: &Option<VectorizeHint>, span: Span) {
+    let Some(VectorizeHint::Width(width)) = hint else {
+        return;
+    };
+    let caps = ctx
+        .simd_capabilities
+        .unwrap_or_else(SimdCapabilities::baseline);
+    let max = caps.max_f32_lanes();
+    if *width > max {
+        ctx.err(crate::error::SemanticError::vectorize_width_unsupported(
+            *width, max, span,
+        ));
+    }
+}
+
 pub fn while_stmt(
     ctx: &mut LowerCtx,
     condition: &AstExpression,
     body: &AstBlock,
+    vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
+    validate_vectorize_hint(ctx, &vectorize_hint, span);
     let cond = expr::convert_expression(ctx, condition);
+    // Propagate the loop guard into a fresh bounds + null frame so
+    // the body's index accesses can prove against the tightened
+    // range AND can dereference a `Nullable<T>` binding the guard
+    // proved non-null. Without this, while / for-loop silently drop
+    // the propagation, missing diagnostics + narrowings that sema
+    // otherwise emits on the same shape inside an `if`.
+    ctx.bounds_scope.push();
+    ctx.null_scope.push();
+    super::super::bounds::propagate::propagate_from_condition(&cond, &mut ctx.bounds_scope);
+    super::super::null_propagate::propagate_from_condition(&cond, &mut ctx.null_scope);
     let body_hir = block::convert(ctx, body);
+    ctx.null_scope.pop();
+    ctx.bounds_scope.pop();
     HirStmt::new(
         HirStmtKind::While(HirWhileStmt {
             condition: cond,
             body: body_hir,
+            vectorize_hint,
         }),
         span,
     )
@@ -41,14 +78,26 @@ pub fn do_while(
     ctx: &mut LowerCtx,
     body: &AstBlock,
     condition: &AstExpression,
+    vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
+    validate_vectorize_hint(ctx, &vectorize_hint, span);
+    // do-while runs the body before evaluating the guard. The first
+    // iteration's body therefore can't rely on the guard, so we
+    // open a bounds frame around the body but DON'T propagate the
+    // condition into it — the bound only holds from the second
+    // iteration onwards, which the propagation engine doesn't model.
+    // Pushing an empty frame still gives nested constructs (an
+    // `if` inside the body) a fresh frame to push onto.
+    ctx.bounds_scope.push();
     let body_hir = block::convert(ctx, body);
+    ctx.bounds_scope.pop();
     let cond = expr::convert_expression(ctx, condition);
     HirStmt::new(
         HirStmtKind::DoWhile(HirDoWhileStmt {
             body: body_hir,
             condition: cond,
+            vectorize_hint,
         }),
         span,
     )
@@ -60,22 +109,35 @@ pub fn for_loop(
     condition: Option<&AstExpression>,
     update: Option<&AstExpression>,
     body: &AstBlock,
+    vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
+    validate_vectorize_hint(ctx, &vectorize_hint, span);
     // The C-style `for` body shares scope with its init: open one
     // frame, lower init + body inside it, then close.
-    ctx.scope.push();
-    let init_hir = init.map(|s| Box::new(convert_statement(ctx, s)));
-    let cond_hir = condition.map(|c| expr::convert_expression(ctx, c));
-    let update_hir = update.map(|u| expr::convert_expression(ctx, u));
-    let body_hir = lower_body_same_scope(ctx, body);
-    ctx.scope.pop();
+    let (init_hir, cond_hir, update_hir, body_hir) = ctx.with_scope(|ctx| {
+        let init_hir = init.map(|s| Box::new(convert_statement(ctx, s)));
+        let cond_hir = condition.map(|c| expr::convert_expression(ctx, c));
+        // Same as `while_stmt`: propagate the guard so the body's index
+        // accesses can prove against the tightened range. The init and
+        // update don't get the propagation (they run outside the
+        // guarded region by the time the body sees the bound), only the
+        // body does.
+        if let Some(c) = &cond_hir {
+            super::super::bounds::propagate::propagate_from_condition(c, &mut ctx.bounds_scope);
+            super::super::null_propagate::propagate_from_condition(c, &mut ctx.null_scope);
+        }
+        let update_hir = update.map(|u| expr::convert_expression(ctx, u));
+        let body_hir = lower_body_same_scope(ctx, body);
+        (init_hir, cond_hir, update_hir, body_hir)
+    });
     HirStmt::new(
         HirStmtKind::ForLoop(HirForLoopStmt {
             init: init_hir,
             condition: cond_hir,
             update: update_hir,
             body: body_hir,
+            vectorize_hint,
         }),
         span,
     )
@@ -86,28 +148,25 @@ pub fn for_of(
     pattern: &ForPattern,
     iterable: &AstExpression,
     body: &AstBlock,
+    vectorize_hint: Option<VectorizeHint>,
     span: Span,
 ) -> HirStmt {
-    let iter_hir = expr::convert_expression(ctx, iterable);
-    let elem_ty = element_type_of(&iter_hir.ty);
-    ctx.scope.push();
-    ctx.bounds_scope.push();
-    let hir_pat = bind_pattern(ctx, pattern, &elem_ty);
-    // Pin the induction variable's range when the iterable is a
-    // literal `lo..hi` / `lo..=hi` — gives the body's index-access
-    // checks a tight bound to verify against (audit
-    // `axle_bounds_check_audit.md` cas 2).
-    bind_induction_range(ctx, &hir_pat, &iter_hir);
-    let body_hir = lower_body_same_scope(ctx, body);
-    ctx.bounds_scope.pop();
-    ctx.scope.pop();
-    HirStmt::new(
-        HirStmtKind::ForOf(axle_hir::HirForOfStmt {
-            pattern: hir_pat,
-            iterable: iter_hir,
-            body: body_hir,
-        }),
+    validate_vectorize_hint(ctx, &vectorize_hint, span);
+    for_iterator(
+        ctx,
+        pattern,
+        iterable,
+        body,
         span,
+        bind_induction_range,
+        |pat, iter, body| {
+            HirStmtKind::ForOf(axle_hir::HirForOfStmt {
+                pattern: pat,
+                iterable: iter,
+                body,
+                vectorize_hint,
+            })
+        },
     )
 }
 
@@ -144,22 +203,50 @@ pub fn for_in(
     pattern: &ForPattern,
     iterable: &AstExpression,
     body: &AstBlock,
+    vectorize_hint: Option<VectorizeHint>,
     span: Span,
+) -> HirStmt {
+    validate_vectorize_hint(ctx, &vectorize_hint, span);
+    for_iterator(
+        ctx,
+        pattern,
+        iterable,
+        body,
+        span,
+        |_, _, _| {},
+        |pat, iter, body| {
+            HirStmtKind::ForIn(axle_hir::HirForInStmt {
+                pattern: pat,
+                iterable: iter,
+                body,
+                vectorize_hint,
+            })
+        },
+    )
+}
+
+/// Shared lowering for `for-of` / `for-in`: build the iterable, peel
+/// its element type, push scope + bounds_scope, bind the iteration
+/// pattern, run an extra hook (only `for-of` uses it for induction
+/// range pinning), lower the body, pop the frames, wrap the kind.
+fn for_iterator(
+    ctx: &mut LowerCtx,
+    pattern: &ForPattern,
+    iterable: &AstExpression,
+    body: &AstBlock,
+    span: Span,
+    extra_bind: impl FnOnce(&mut LowerCtx, &axle_hir::HirForPattern, &axle_hir::HirExpr),
+    mk_kind: impl FnOnce(axle_hir::HirForPattern, axle_hir::HirExpr, HirBlock) -> HirStmtKind,
 ) -> HirStmt {
     let iter_hir = expr::convert_expression(ctx, iterable);
     let elem_ty = element_type_of(&iter_hir.ty);
-    ctx.scope.push();
-    let hir_pat = bind_pattern(ctx, pattern, &elem_ty);
-    let body_hir = lower_body_same_scope(ctx, body);
-    ctx.scope.pop();
-    HirStmt::new(
-        HirStmtKind::ForIn(axle_hir::HirForInStmt {
-            pattern: hir_pat,
-            iterable: iter_hir,
-            body: body_hir,
-        }),
-        span,
-    )
+    let (hir_pat, body_hir) = ctx.with_scope(|ctx| {
+        let hir_pat = bind_pattern(ctx, pattern, &elem_ty);
+        extra_bind(ctx, &hir_pat, &iter_hir);
+        let body_hir = lower_body_same_scope(ctx, body);
+        (hir_pat, body_hir)
+    });
+    HirStmt::new(mk_kind(hir_pat, iter_hir, body_hir), span)
 }
 
 /// Peel an iterable type (`Range<T>`, `Array<T>`, `HeapOwned<T>`,
@@ -256,6 +343,7 @@ mod tests {
             &mut ctx,
             &Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0)),
             &AstBlock::empty(sp()),
+            None,
             sp(),
         );
         assert!(matches!(stmt.kind, HirStmtKind::While(_)));
@@ -266,7 +354,7 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let pat = ForPattern::Identifier("item".into());
         let it = int(0);
-        let stmt = for_of(&mut ctx, &pat, &it, &AstBlock::empty(sp()), sp());
+        let stmt = for_of(&mut ctx, &pat, &it, &AstBlock::empty(sp()), None, sp());
         let HirStmtKind::ForOf(axle_hir::HirForOfStmt { pattern, .. }) = stmt.kind else {
             panic!();
         };
@@ -280,7 +368,7 @@ mod tests {
     fn for_in_destructure_binds_every_name() {
         let mut ctx = LowerCtx::new();
         let pat = ForPattern::Destructure(vec!["k".into(), "v".into()]);
-        let stmt = for_in(&mut ctx, &pat, &int(0), &AstBlock::empty(sp()), sp());
+        let stmt = for_in(&mut ctx, &pat, &int(0), &AstBlock::empty(sp()), None, sp());
         let HirStmtKind::ForIn(axle_hir::HirForInStmt { pattern, .. }) = stmt.kind else {
             panic!();
         };

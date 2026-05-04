@@ -3,7 +3,7 @@
 ## Prerequisites
 Ensure LLVM 18 is installed and `llc` is in PATH, or set:
 ```bash
-export LLVM_SYS_180_PREFIX=/path/to/llvm-18
+export LLVM_SYS_181_PREFIX=/path/to/llvm-18
 ```
 
 ## Build the program

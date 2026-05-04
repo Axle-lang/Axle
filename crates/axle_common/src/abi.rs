@@ -100,6 +100,38 @@ pub mod stdlib_symbol {
     }
 }
 
+/// LLVM `!llvm.loop` metadata property names + the kind id used to
+/// attach the metadata node to a loop's latch branch.
+///
+/// Kept here next to the rest of the ABI surface so the strings the
+/// codegen emits match the ones LLVM's loop transformation passes
+/// look for — a typo on either side would silently disable the
+/// hint. The `VectorizeHint` data type lives in
+/// [`crate::vectorize`] (the strings stay ABI-only).
+pub mod loop_hints {
+    /// LLVM kind id for loop metadata. Passed to
+    /// `Context::get_kind_id` so the resulting integer can be used
+    /// with `InstructionValue::set_metadata`.
+    pub const KIND_LLVM_LOOP: &str = "llvm.loop";
+
+    /// Loop vectorization toggle — paired with an `i1` operand:
+    /// `true` for `@vectorize`, `false` for `@vectorize(disable)`.
+    /// LLVM's `LoopVectorizePass` reads the same property name and
+    /// honours whichever boolean comes second.
+    pub const VECTORIZE_ENABLE: &str = "llvm.loop.vectorize.enable";
+
+    /// `@vectorize(width: N)` — paired with an `i32` operand giving
+    /// the desired SIMD width. LLVM ignores `vectorize.width`
+    /// entirely if `vectorize.enable` is false, so the codegen
+    /// emits both properties together.
+    pub const VECTORIZE_WIDTH: &str = "llvm.loop.vectorize.width";
+
+    /// `@unroll(N)` — paired with an `i32` operand giving the unroll
+    /// factor. LLVM's loop-unroll pass picks this up directly; no
+    /// implicit toggling property is needed.
+    pub const UNROLL_COUNT: &str = "llvm.loop.unroll.count";
+}
+
 /// Standard stdlib module path strings — single source of truth for
 /// every `stdlib_symbol::mangle(module, ...)` call site.
 pub mod mod_path {
@@ -273,6 +305,12 @@ pub mod fn_name {
     /// Distinct from the user-level `THROW = "throw"` and from
     /// the Rust internal `__axle_throw` in axle_runtime.
     pub const AXLE_THROW: &str = "axle_throw";
+    /// Polling-model exception runtime — fast `has` check + `take`
+    /// + non-clearing class id read + terminal unhandled abort.
+    pub const HAS_EXCEPTION: &str = "has_exception";
+    pub const TAKE_EXCEPTION: &str = "take_exception";
+    pub const CURRENT_EXCEPTION_CLASS_ID: &str = "current_exception_class_id";
+    pub const UNHANDLED_EXCEPTION: &str = "unhandled_exception";
 
     // String functions
     pub const STRING_CONCAT: &str = "axle_string_concat";
@@ -317,6 +355,7 @@ pub mod fn_name {
 pub mod symbol {
     // Standard C library symbols (use standard names)
     pub const MALLOC: &str = "malloc";
+    pub const CALLOC: &str = "calloc";
     pub const FREE: &str = "free";
     pub const MEMCPY: &str = "memcpy";
     pub const MEMSET: &str = "memset";
@@ -359,10 +398,19 @@ pub mod symbol {
     pub const MUTEX_LOCK: &str = "axle_mutex_lock";
     pub const MUTEX_UNLOCK: &str = "axle_mutex_unlock";
 
-    // Exception runtime. Real unwinding pending LLVM
-    // invoke/landingpad wiring.
+    // Exception runtime. Post-call polling model — `__axle_throw`
+    // stashes (ptr, class_id) into thread-locals and returns
+    // normally; codegen emits a `axle_has_exception` check after
+    // every call inside a may-throw function. `axle_take_exception`
+    // /`axle_current_exception_class_id` feed the dispatch chain;
+    // `axle_unhandled_exception` is the terminal abort path called
+    // by the codegen epilogue when an exception escapes `main`.
     pub const CURRENT_EXCEPTION: &str = "axle_current_exception";
     pub const CLEAR_EXCEPTION: &str = "axle_clear_exception";
+    pub const HAS_EXCEPTION: &str = "axle_has_exception";
+    pub const TAKE_EXCEPTION: &str = "axle_take_exception";
+    pub const CURRENT_EXCEPTION_CLASS_ID: &str = "axle_current_exception_class_id";
+    pub const UNHANDLED_EXCEPTION: &str = "axle_unhandled_exception";
 
     // Thread-based spawn/await ABI. Uniform `i64` handle +
     // `i64`-widened return so every target fits the same
@@ -412,6 +460,7 @@ pub enum ReturnTy {
     Ptr,
     I32,
     I64,
+    Bool,         // i1 — used by polling primitives like axle_has_exception
     StringStruct, // { ptr<i8>, i64 } — used by string conversion functions
 }
 
@@ -525,11 +574,47 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr],
         ret: ReturnTy::Ptr,
     },
-    // --- Exception Handling (1) ---
+    // --- Exception Handling (5) ---
+    // `__axle_throw(ptr, class_id) -> void` — non-terminal: stashes
+    // (ptr, class_id) into thread-locals; the codegen epilogue
+    // routes propagation via the polling primitives below.
     RuntimeFnDef {
         axle_name: fn_name::THROW,
         llvm_symbol: symbol::THROW,
-        params: &[ParamTy::Ptr],
+        params: &[ParamTy::Ptr, ParamTy::I32],
+        ret: ReturnTy::Void,
+    },
+    // `axle_has_exception() -> bool` — fast post-call check.
+    RuntimeFnDef {
+        axle_name: fn_name::HAS_EXCEPTION,
+        llvm_symbol: symbol::HAS_EXCEPTION,
+        params: &[],
+        ret: ReturnTy::Bool,
+    },
+    // `axle_take_exception() -> ptr` — load + clear. Used by catch
+    // dispatchers committing to handle the exception.
+    RuntimeFnDef {
+        axle_name: fn_name::TAKE_EXCEPTION,
+        llvm_symbol: symbol::TAKE_EXCEPTION,
+        params: &[],
+        ret: ReturnTy::Ptr,
+    },
+    // `axle_current_exception_class_id() -> i32` — non-clearing
+    // read used by the dispatch chain before binding.
+    RuntimeFnDef {
+        axle_name: fn_name::CURRENT_EXCEPTION_CLASS_ID,
+        llvm_symbol: symbol::CURRENT_EXCEPTION_CLASS_ID,
+        params: &[],
+        ret: ReturnTy::I32,
+    },
+    // `axle_unhandled_exception() -> !` — terminal abort emitted
+    // by the codegen epilogue of `main` when the slot is set on
+    // exit. Replaces the old `process::exit` that lived inside
+    // `__axle_throw`.
+    RuntimeFnDef {
+        axle_name: fn_name::UNHANDLED_EXCEPTION,
+        llvm_symbol: symbol::UNHANDLED_EXCEPTION,
+        params: &[],
         ret: ReturnTy::Void,
     },
     // --- String Conversions (5) ---
@@ -635,9 +720,6 @@ pub fn resolve_symbol(axle_name: &str) -> Option<&'static str> {
 /// `axle_runtime.lib` on Windows). Centralised here so codegen,
 /// build scripts, and tests share one source of truth instead of
 /// each carrying their own `"axle_stdlib"` literal.
-///
-/// Audit Wave 4.2 / 4.3 introduced this module to retire the
-/// inline string duplication called out as P-CG-STR-LIB.
 pub mod libraries {
     /// Stem name (no `lib` prefix, no extension) for the Axle
     /// stdlib staticlib. Combined with target-specific suffixes
@@ -677,8 +759,10 @@ mod tests {
 
     #[test]
     fn test_runtime_functions_count() {
-        // 24 original + 2 shared alloc/free = 26 total.
-        assert_eq!(RUNTIME_FUNCTIONS.len(), 26);
+        // 24 original + 2 shared alloc/free + 4 polling-model
+        // exception primitives (axle_has_exception, _take_exception,
+        // _current_exception_class_id, _unhandled_exception) = 30.
+        assert_eq!(RUNTIME_FUNCTIONS.len(), 30);
     }
 
     #[test]

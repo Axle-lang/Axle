@@ -1,0 +1,245 @@
+//! Unified loop lowering for `while` / `do-while` / `for`.
+//!
+//! [`HirLoopBuilder`] captures the variation as [`LoopShape`] and
+//! runs the shared plumbing in one place: allocate basic blocks,
+//! seed the pre-header branch, position on the condition block,
+//! push a [`LoopContext`], lower the body, conditionally branch
+//! back, land on the exit block.
+
+use super::dispatch_stmt::lower_block;
+use super::LoopContext;
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
+use axle_hir::{HirBlock, HirExpr, HirStmt};
+
+/// Which kind of loop is being lowered. Determines where the
+/// condition lives and where `continue` branches.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum LoopShape {
+    /// `while (cond) { body }` — condition in the header block;
+    /// `continue` branches to the header.
+    While,
+    /// `do { body } while (cond)` — body first, condition after;
+    /// `continue` branches to the condition block.
+    DoWhile,
+    /// `for (init; cond; update) { body }` — init before the
+    /// header, condition in the header, optional update block;
+    /// `continue` branches to the update block (or header if
+    /// there is no update).
+    For,
+}
+
+pub(super) struct HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
+    cg: &'cg mut ProgramCodegen<'ctx, 'hir>,
+    shape: LoopShape,
+    init: Option<&'r HirStmt>,
+    condition: Option<&'r HirExpr>,
+    update: Option<&'r HirExpr>,
+    vectorize_hint: Option<axle_common::VectorizeHint>,
+}
+
+impl<'cg, 'ctx, 'hir, 'r> HirLoopBuilder<'cg, 'ctx, 'hir, 'r> {
+    pub(super) fn new(cg: &'cg mut ProgramCodegen<'ctx, 'hir>, shape: LoopShape) -> Self {
+        Self {
+            cg,
+            shape,
+            init: None,
+            condition: None,
+            update: None,
+            vectorize_hint: None,
+        }
+    }
+
+    pub(super) fn with_init(mut self, init: &'r HirStmt) -> Self {
+        self.init = Some(init);
+        self
+    }
+
+    pub(super) fn with_condition(mut self, condition: &'r HirExpr) -> Self {
+        self.condition = Some(condition);
+        self
+    }
+
+    pub(super) fn with_update(mut self, update: &'r HirExpr) -> Self {
+        self.update = Some(update);
+        self
+    }
+
+    pub(super) fn with_vectorize_hint(mut self, hint: Option<axle_common::VectorizeHint>) -> Self {
+        self.vectorize_hint = hint;
+        self
+    }
+
+    /// Emit the full loop — BBs, terminators, body, and the break /
+    /// continue context — then leave the builder positioned on the
+    /// exit block so subsequent statements drop in naturally.
+    pub(super) fn build(self, body: &HirBlock) -> Result<(), CodegenError> {
+        let Self {
+            cg,
+            shape,
+            init,
+            condition,
+            update,
+            vectorize_hint,
+        } = self;
+
+        if let Some(i) = init {
+            super::dispatch_stmt::lower(cg, i)?;
+        }
+
+        let function = cg.current_function()?;
+        let (header_label, body_label, exit_label) = labels_for(shape);
+        let header_bb = cg.context.append_basic_block(function, header_label);
+        let body_bb = cg.context.append_basic_block(function, body_label);
+        let update_bb = if matches!(shape, LoopShape::For) && update.is_some() {
+            Some(
+                cg.context
+                    .append_basic_block(function, labels::LL_FOR_UPDATE),
+            )
+        } else {
+            None
+        };
+        let exit_bb = cg.context.append_basic_block(function, exit_label);
+
+        // Pre-header: jump into whichever block evaluates first.
+        let first = match shape {
+            LoopShape::While | LoopShape::For => header_bb,
+            LoopShape::DoWhile => body_bb,
+        };
+        cg.mcg.builder.build_unconditional_branch(first)?;
+
+        // Header / condition block.
+        cg.mcg.builder.position_at_end(header_bb);
+        match shape {
+            LoopShape::While | LoopShape::For => {
+                let cond = match condition {
+                    Some(c) => cg.lower_expr(c)?.into_int_value(),
+                    // Infinite loop — fall through to the body.
+                    None => cg.const_bool(true),
+                };
+                cg.mcg
+                    .builder
+                    .build_conditional_branch(cond, body_bb, exit_bb)?;
+            }
+            LoopShape::DoWhile => {
+                // The header block is the post-body condition. We
+                // emit the cond + back-edge here so the body can
+                // `continue` to it.
+                let cond_expr =
+                    condition.ok_or_else(|| internal_err(msg::DO_WHILE_NO_CONDITION))?;
+                let cond = cg.lower_expr(cond_expr)?.into_int_value();
+                cg.mcg
+                    .builder
+                    .build_conditional_branch(cond, body_bb, exit_bb)?;
+            }
+        }
+
+        // Body — push the loop context so break / continue resolve.
+        cg.mcg.builder.position_at_end(body_bb);
+        let continue_target = match shape {
+            LoopShape::While => header_bb,
+            LoopShape::DoWhile => header_bb, // header is the cond block here
+            LoopShape::For => update_bb.unwrap_or(header_bb),
+        };
+        let cleanup_depth = cg.current_cleanup_depth();
+        cg.state.loop_stack.push(LoopContext {
+            continue_block: continue_target,
+            break_block: exit_bb,
+            cleanup_depth,
+        });
+        lower_block(cg, body)?;
+        cg.state.loop_stack.pop();
+        // The body's tail closes the back-edge — that branch (or the
+        // dedicated `update_bb` branch below) is the "loop latch"
+        // LLVM looks at for `!llvm.loop` metadata. Capture whichever
+        // branch ends up being the latch and stamp the metadata onto
+        // it once the loop has finished closing.
+        let mut latch_br: Option<inkwell::values::InstructionValue<'ctx>> = None;
+        if !cg.current_block_is_terminated() {
+            let br = cg.mcg.builder.build_unconditional_branch(continue_target)?;
+            if update_bb.is_none() {
+                // No dedicated update block — the back-edge we just
+                // emitted IS the latch.
+                latch_br = Some(br);
+            }
+        }
+
+        // Update block (for-loop only).
+        if let Some(ub) = update_bb {
+            cg.mcg.builder.position_at_end(ub);
+            if let Some(u) = update {
+                let _ = cg.lower_expr(u)?;
+            }
+            let br = cg.mcg.builder.build_unconditional_branch(header_bb)?;
+            latch_br = Some(br);
+        }
+
+        if let (Some(br), Some(hint)) = (latch_br, vectorize_hint) {
+            metadata::attach_loop_metadata(cg, br, hint)?;
+        }
+
+        cg.mcg.builder.position_at_end(exit_bb);
+        Ok(())
+    }
+}
+
+fn labels_for(shape: LoopShape) -> (&'static str, &'static str, &'static str) {
+    match shape {
+        LoopShape::While => (
+            labels::LL_WHILE_HEADER,
+            labels::LL_WHILE_BODY,
+            labels::LL_WHILE_EXIT,
+        ),
+        LoopShape::DoWhile => (labels::LL_DO_COND, labels::LL_DO_BODY, labels::LL_DO_EXIT),
+        LoopShape::For => (
+            labels::LL_FOR_HEADER,
+            labels::LL_FOR_BODY,
+            labels::LL_FOR_EXIT,
+        ),
+    }
+}
+
+// ── Public entry points ────────────────────────────────────────────
+
+pub(super) fn while_stmt<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    w: &axle_hir::HirWhileStmt,
+) -> Result<(), CodegenError> {
+    HirLoopBuilder::new(cg, LoopShape::While)
+        .with_condition(&w.condition)
+        .with_vectorize_hint(w.vectorize_hint)
+        .build(&w.body)
+}
+
+pub(super) fn do_while<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    dw: &axle_hir::HirDoWhileStmt,
+) -> Result<(), CodegenError> {
+    HirLoopBuilder::new(cg, LoopShape::DoWhile)
+        .with_condition(&dw.condition)
+        .with_vectorize_hint(dw.vectorize_hint)
+        .build(&dw.body)
+}
+
+pub(super) fn for_loop<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    fl: &axle_hir::HirForLoopStmt,
+) -> Result<(), CodegenError> {
+    let mut b = HirLoopBuilder::new(cg, LoopShape::For).with_vectorize_hint(fl.vectorize_hint);
+    if let Some(i) = fl.init.as_deref() {
+        b = b.with_init(i);
+    }
+    if let Some(c) = fl.condition.as_ref() {
+        b = b.with_condition(c);
+    }
+    if let Some(u) = fl.update.as_ref() {
+        b = b.with_update(u);
+    }
+    b.build(&fl.body)
+}
+
+mod idiom;
+mod metadata;
+mod range;
+pub(super) use range::for_of_range;

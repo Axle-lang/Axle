@@ -13,11 +13,10 @@
 //       }
 //   }
 //
-// Codegen's compile-time dispatch (audit W5.1 MVP) compares class
-// ids exactly, so a `catch (Exception e)` only catches values
-// whose static type IS `Exception` — subclass dispatch is queued
-// behind RTTI / landing-pad work (Priority 1 in
-// `.claude/roadmap/remaining.md`).
+// Codegen's compile-time dispatch compares class ids exactly, so a
+// `catch (Exception e)` only catches values whose static type IS
+// `Exception` — subclass dispatch is queued behind RTTI /
+// landing-pad work (Priority 1 in `.claude/roadmap/remaining.md`).
 //
 // **Limitation** (cf. tests/samples/compile_pass/oop/inherited_method.axle):
 // today's class layout does not embed base-class fields, so a

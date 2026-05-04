@@ -13,19 +13,13 @@
 //!    `HirFunction` / `HirTypeDef` body, overwriting the placeholders
 //!    at the ids reserved in pass 1.
 //!
-//! Vague 2.3 of the rearchitecture (cf. `AXLE_REARCHITECTURE.md` §3.3
-//! / F-02) narrowed the helpers to take only the slices of state they
-//! actually touch — `&mut IdTable` for the name maps, `&mut
-//! Vec<SemanticError>` for the diagnostic sink, `&mut HirProgram` for
-//! the type table — instead of the whole `&mut LowerCtx`. Moving them
-//! off the god object surfaces the real dependencies in their
-//! signatures and lets future phases compose against `IdTable` /
-//! `SignatureTable` without dragging the rest of `LowerCtx`.
-//!
-//! Maintenance ultime C.1 split the original 719-line
-//! `passes.rs` into per-pass sub-modules. Each visitor still
-//! implements `DeclarationVisitor` against `&mut LowerCtx`; only the
-//! file boundary changed.
+//! The helpers take only the slices of state they actually touch —
+//! `&mut IdTable` for the name maps, `&mut Vec<SemanticError>` for
+//! the diagnostic sink, `&mut HirProgram` for the type table —
+//! instead of the whole `&mut LowerCtx`. This surfaces the real
+//! dependencies in their signatures and lets future phases compose
+//! against `IdTable` / `SignatureTable` without dragging the rest of
+//! `LowerCtx`.
 
 mod lower_decls;
 mod preregister_ids;
@@ -71,7 +65,7 @@ pub(super) fn preregister_signatures(ctx: &mut LowerCtx, ast: &Program) {
 /// the placeholder pushed in pass 1 via
 /// [`axle_hir::HirProgram::set_function`].
 pub(super) fn lower_declarations(ctx: &mut LowerCtx, ast: &Program) {
-    let mut v = lower_decls::LowerVisitor;
+    let mut v = lower_decls::LowerDeclarationsVisitor;
     declaration_visitor::walk_declarations(ctx, ast, &mut v);
 }
 
@@ -86,7 +80,7 @@ pub(super) fn reg_fn(
     id: FunctionId,
     span: Span,
 ) {
-    if ids.functions_by_name.insert(key.clone(), id).is_some() {
+    if ids.try_insert_function(key.clone(), id) {
         errors.push(SemanticError::duplicate_declaration(&key, span));
     }
 }
@@ -100,7 +94,7 @@ pub(super) fn reg_type(
     id: TypeId,
     span: Span,
 ) {
-    if ids.types_by_name.insert(name.clone(), id).is_some() {
+    if ids.try_insert_type(name.clone(), id) {
         errors.push(SemanticError::duplicate_declaration(&name, span));
     }
 }
@@ -134,20 +128,31 @@ pub(super) fn register_import_binding(
             .modules
             .iter()
             .any(|m| m.hir.functions.iter().any(|f| f.name == orig));
-    if !is_stdlib_synth
-        && (ids.functions_by_name.contains_key(alias) || ids.types_by_name.contains_key(alias))
-    {
-        errors.push(SemanticError::duplicate_declaration(alias, span));
-        return;
-    }
-    if let Some(existing) = ids.imports_by_name.get(alias) {
-        if existing != orig {
-            errors.push(SemanticError::duplicate_declaration(alias, span));
+    // Imports compete in the same namespace as functions, types,
+    // globals, and existing imports. `is_name_taken` consolidates
+    // the collision rule across all four maps.
+    if !is_stdlib_synth {
+        match ids.is_name_taken(alias) {
+            // An existing import to the same original is the
+            // idempotent path (e.g. `use std::io::println` listed
+            // twice in two different `use` lists). Anything else is
+            // a real conflict.
+            Some(super::tables::ConflictKind::Import) => {
+                if let Some(existing) = ids.lookup_import(alias) {
+                    if existing != orig {
+                        errors.push(SemanticError::duplicate_declaration(alias, span));
+                    }
+                    return;
+                }
+            }
+            Some(_) => {
+                errors.push(SemanticError::duplicate_declaration(alias, span));
+                return;
+            }
+            None => {}
         }
-        return;
     }
-    ids.imports_by_name
-        .insert(alias.to_string(), orig.to_string());
+    ids.insert_import(alias.to_string(), orig.to_string());
 }
 
 /// Flatten a `UseTree` into `(alias_in_scope, original_name)` pairs.

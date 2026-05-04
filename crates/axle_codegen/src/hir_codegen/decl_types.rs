@@ -26,20 +26,41 @@ pub(super) fn declare_all<'ctx, 'hir>(
     for (id, def) in &hir.types {
         let name = type_name(def);
         let st = cg.context.opaque_struct_type(&format!("T.{}", name));
-        cg.type_mapper.register_user_type(id.0, st);
+        cg.mcg.type_mapper.register_user_type(id.0, st);
     }
     // Phase 2 — fill bodies.
     for (id, def) in &hir.types {
         match def {
-            HirTypeDef::Struct { fields, .. } | HirTypeDef::Class { fields, .. } => {
+            HirTypeDef::Struct { fields, .. } => {
                 let st = cg
+                    .mcg
                     .type_mapper
                     .user_type(id.0)
                     .ok_or_else(|| internal_err(msg::opaque_struct_missing("record", *id)))?;
                 let mut field_tys = Vec::with_capacity(fields.len());
                 for f in fields {
-                    field_tys.push(cg.type_mapper.map(&f.ty)?);
+                    field_tys.push(cg.mcg.type_mapper.map(&f.ty)?);
                 }
+                st.set_body(&field_tys, false);
+            }
+            HirTypeDef::Class { fields, .. } => {
+                // Class layout: user fields first (so `HirFieldExpr.index`
+                // stays a 0-based user-visible offset), then a hidden
+                // `__type_id : i32` slot appended at the end. RTTI sites
+                // (`TypeCheck`, `Downcast`) read the trailing slot via
+                // `class_type_id_field_index(field_count)`. Allocation
+                // sites (`build_alloc`, spawn ctor thunk) populate it
+                // immediately after the constructor returns.
+                let st = cg
+                    .mcg
+                    .type_mapper
+                    .user_type(id.0)
+                    .ok_or_else(|| internal_err(msg::opaque_struct_missing("class", *id)))?;
+                let mut field_tys = Vec::with_capacity(fields.len() + 1);
+                for f in fields {
+                    field_tys.push(cg.mcg.type_mapper.map(&f.ty)?);
+                }
+                field_tys.push(cg.context.i32_type().as_basic_type_enum());
                 st.set_body(&field_tys, false);
             }
             HirTypeDef::Interface { .. } => {
@@ -51,6 +72,7 @@ pub(super) fn declare_all<'ctx, 'hir>(
                 // `aggregates::scoped_path`). The opaque struct is
                 // kept but unused.
                 let st = cg
+                    .mcg
                     .type_mapper
                     .user_type(id.0)
                     .ok_or_else(|| internal_err(msg::opaque_struct_missing("enum", *id)))?;
@@ -61,10 +83,11 @@ pub(super) fn declare_all<'ctx, 'hir>(
                 // stays unused but populated with a single-field
                 // wrapper so LLVM has something concrete.
                 let st = cg
+                    .mcg
                     .type_mapper
                     .user_type(id.0)
                     .ok_or_else(|| internal_err(msg::opaque_struct_missing("alias", *id)))?;
-                let inner = cg.type_mapper.map(target)?;
+                let inner = cg.mcg.type_mapper.map(target)?;
                 st.set_body(&[inner], false);
             }
         }

@@ -243,10 +243,10 @@ rustup default stable
 
 ```bash
 # Linux
-export LLVM_SYS_180_PREFIX=/usr/lib/llvm-18
+export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
 
 # macOS
-export LLVM_SYS_180_PREFIX=$(brew --prefix llvm@18)
+export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
 ```
 
 ---
@@ -555,11 +555,11 @@ rustup default stable
 # 2. Installer LLVM 18
 # Ubuntu
 sudo apt-get install -y llvm-18 llvm-18-dev lld-18 clang-18 build-essential pkg-config
-export LLVM_SYS_180_PREFIX=/usr/lib/llvm-18
+export LLVM_SYS_181_PREFIX=/usr/lib/llvm-18
 
 # macOS
 brew install llvm@18
-export LLVM_SYS_180_PREFIX=$(brew --prefix llvm@18)
+export LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)
 
 # 3. Clone et setup
 git clone https://github.com/user/axle.git
@@ -591,7 +591,7 @@ jobs:
       - name: Install LLVM 18
         run: |
           sudo apt-get install -y llvm-18 llvm-18-dev lld-18 clang-18
-          echo "LLVM_SYS_180_PREFIX=/usr/lib/llvm-18" >> $GITHUB_ENV
+          echo "LLVM_SYS_181_PREFIX=/usr/lib/llvm-18" >> $GITHUB_ENV
       - run: cargo build --workspace
       - run: cargo test --workspace
       - run: cargo clippy --workspace -- -D warnings

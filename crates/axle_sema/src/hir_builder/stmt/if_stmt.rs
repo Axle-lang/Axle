@@ -21,16 +21,40 @@ pub fn check(
     span: Span,
 ) -> HirStmt {
     let cond = expr::convert_expression(ctx, condition);
-    // Propagate the condition into a fresh bounds frame so the
-    // then-block can prove `arr[i]` accesses against the tightened
-    // range (audit `axle_bounds_check_audit.md` cas 4). Negation /
-    // else-branch propagation is intentionally out of scope.
+    // Propagate the condition into fresh bounds + null-narrowing
+    // frames so the then-block can prove `arr[i]` accesses against
+    // the tightened range AND can dereference `x` proven non-null.
+    // The else side gets its own frames with the *negated* condition
+    // propagated, so a tail like `else if (i < 20) { … }` sees `i
+    // >= 10` from the outer `if (i < 10)`, and an else after `if
+    // (x == null)` sees `x` non-null.
     ctx.bounds_scope.push();
+    ctx.null_scope.push();
     super::super::bounds::propagate::propagate_from_condition(&cond, &mut ctx.bounds_scope);
+    super::super::null_propagate::propagate_from_condition(&cond, &mut ctx.null_scope);
     let then_hir = block::convert(ctx, then_block);
+    ctx.null_scope.pop();
     ctx.bounds_scope.pop();
-    let else_hir = else_block.map(|b| block::convert(ctx, b));
-    let else_if_hir = else_if.map(|s| Box::new(convert_statement(ctx, s)));
+    // Else / else-if branch — opens sibling frames with the
+    // negation in scope, then lowers the block / chained statement
+    // inside it. Closing the frames after both leaves the parent
+    // scope untouched.
+    let (else_hir, else_if_hir) = if else_block.is_some() || else_if.is_some() {
+        ctx.bounds_scope.push();
+        ctx.null_scope.push();
+        super::super::bounds::propagate::propagate_from_negated_condition(
+            &cond,
+            &mut ctx.bounds_scope,
+        );
+        super::super::null_propagate::propagate_from_negated_condition(&cond, &mut ctx.null_scope);
+        let eb = else_block.map(|b| block::convert(ctx, b));
+        let ei = else_if.map(|s| Box::new(convert_statement(ctx, s)));
+        ctx.null_scope.pop();
+        ctx.bounds_scope.pop();
+        (eb, ei)
+    } else {
+        (None, None)
+    };
     HirStmt::new(
         HirStmtKind::If(HirIfStmt {
             condition: cond,

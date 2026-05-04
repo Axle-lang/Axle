@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 35
+// Match struct pattern with a nested binding — `Class { field: name }`
+// binds the loaded field value to `name` in the arm body.
+//
+// `p.x = 5`, `p.y = 7`. The match arm `Point { x: x_val }` matches
+// any `Point` and binds `x_val` to the loaded field. The body uses
+// `x_val * 7` = 35.
+
+class Point {
+    public x : i32;
+    public y : i32;
+}
+
+fn main() : i32 {
+    let p : Point = new Point();
+    p.x = 5;
+    p.y = 7;
+    return match p {
+        Point { x: x_val } => x_val * 7,
+        _ => 0,
+    };
+}

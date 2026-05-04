@@ -47,6 +47,14 @@ pub struct ScopeEnv {
     /// `ParamId.0 → HirType` reverse index. Same design as
     /// `local_types`.
     param_types: HashMap<u32, HirType>,
+    /// `LocalId.0 → Mutability` reverse index. Lets the lvalue path
+    /// reject writes through a `Const` root (`my_const.field = …`,
+    /// `my_const[0] = …`, `*my_const = …`) without re-walking the
+    /// frame stack — the HIR Field/Index/Deref node only carries the
+    /// `LocalId`, not the original name.
+    local_mut: HashMap<u32, Mutability>,
+    /// `ParamId.0 → Mutability`. Same design as `local_mut`.
+    param_mut: HashMap<u32, Mutability>,
 }
 
 impl ScopeEnv {
@@ -55,6 +63,8 @@ impl ScopeEnv {
             frames: vec![HashMap::new()],
             local_types: HashMap::new(),
             param_types: HashMap::new(),
+            local_mut: HashMap::new(),
+            param_mut: HashMap::new(),
         }
     }
 
@@ -87,9 +97,11 @@ impl ScopeEnv {
         match &sym.kind {
             SymbolKind::Local(id) => {
                 self.local_types.insert(id.0, sym.ty.clone());
+                self.local_mut.insert(id.0, sym.mutability.clone());
             }
             SymbolKind::Param(id) => {
                 self.param_types.insert(id.0, sym.ty.clone());
+                self.param_mut.insert(id.0, sym.mutability.clone());
             }
         }
         let top = self
@@ -99,8 +111,8 @@ impl ScopeEnv {
         top.insert(name, sym);
     }
 
-    /// Audit L.1 (P-SEMA-15): the frame stack must always carry at
-    /// least one element (the root function frame). `pop` already
+    /// The frame stack must always carry at least one element (the
+    /// root function frame). `pop` already
     /// guards against draining below the root, but a future caller
     /// that mem::swap-d or `take()`-d the inner Vec would silently
     /// violate the invariant. The debug-assert surfaces such drift
@@ -139,6 +151,8 @@ impl ScopeEnv {
         self.frames.push(HashMap::new());
         self.local_types.clear();
         self.param_types.clear();
+        self.local_mut.clear();
+        self.param_mut.clear();
     }
 
     /// Find the type of a local variable by its [`LocalId`] in O(1).
@@ -153,6 +167,53 @@ impl ScopeEnv {
     /// Find the type of a parameter by its [`ParamId`] in O(1).
     pub fn type_of_param(&self, id: ParamId) -> Option<HirType> {
         self.param_types.get(&id.0).cloned()
+    }
+
+    /// Mutability of a local by its [`LocalId`] in O(1). Used by the
+    /// lvalue path to flag writes through a `Const` root for
+    /// projections (`my_const.field = …`, `my_const[0] = …`,
+    /// `*my_const = …`). Returns `None` if the id was minted outside
+    /// the current function frame (already-errored bindings,
+    /// builtins).
+    pub fn mutability_of_local(&self, id: LocalId) -> Option<Mutability> {
+        self.local_mut.get(&id.0).cloned()
+    }
+
+    /// Mutability of a parameter by its [`ParamId`]. Same design
+    /// as [`mutability_of_local`](Self::mutability_of_local).
+    pub fn mutability_of_param(&self, id: ParamId) -> Option<Mutability> {
+        self.param_mut.get(&id.0).cloned()
+    }
+
+    /// Reverse-lookup a local's source name by walking the frames.
+    /// Linear in the number of in-scope bindings — used only on the
+    /// `Const`-root diagnostic path, so the cost is irrelevant.
+    pub fn find_local_name(&self, id: LocalId) -> Option<String> {
+        for frame in self.frames.iter().rev() {
+            for (name, sym) in frame.iter() {
+                if let SymbolKind::Local(lid) = &sym.kind {
+                    if lid.0 == id.0 {
+                        return Some(name.clone());
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Reverse-lookup a parameter's source name. Same design as
+    /// [`find_local_name`](Self::find_local_name).
+    pub fn find_param_name(&self, id: ParamId) -> Option<String> {
+        for frame in self.frames.iter().rev() {
+            for (name, sym) in frame.iter() {
+                if let SymbolKind::Param(pid) = &sym.kind {
+                    if pid.0 == id.0 {
+                        return Some(name.clone());
+                    }
+                }
+            }
+        }
+        None
     }
 }
 
@@ -205,7 +266,7 @@ mod tests {
         assert!(env.lookup("x").is_some());
     }
 
-    /// Audit L.1: a fresh `ScopeEnv` and one fully reset are both
+    /// A fresh `ScopeEnv` and one fully reset are both
     /// invariant-clean, so `assert_invariant` does not trip on the
     /// canonical lifecycle (new → declare → push → pop → reset).
     #[test]

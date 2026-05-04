@@ -1,0 +1,22 @@
+// EXPECT_ERROR: E0001
+// E0001: Struct pattern with a class name that doesn't match the
+// scrutinee's static type. Without runtime RTTI sema rejects the
+// mismatch instead of emitting a compare-impossible runtime
+// branch — `struct_pattern_type_mismatch`.
+
+class Point {
+    public x : i32;
+}
+
+class Other {
+    public z : i32;
+}
+
+fn main() : i32 {
+    let p : Point = new Point();
+    p.x = 0;
+    return match p {
+        Other { z: 0 } => 1,
+        _ => 0,
+    };
+}

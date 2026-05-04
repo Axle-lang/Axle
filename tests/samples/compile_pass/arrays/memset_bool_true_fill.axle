@@ -1,0 +1,10 @@
+// EXPECTED_EXIT: 0
+// Memset of byte 0x01 for boolean true.
+fn main() : i32 {
+    let arr : boolean[100] = boolean[100];     // calloc → all false
+    for (i of 0..100) { arr[i] = true; }       // memset 0x01
+    for (i of 0..100) {
+        if (!arr[i]) { return 1; }
+    }
+    return 0;
+}

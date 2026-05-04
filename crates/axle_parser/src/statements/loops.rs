@@ -5,19 +5,25 @@ use crate::messages::{
     ERR_EXPECTED_FOR_PATTERN, ERR_EXPECTED_OF_OR_IN, ERR_FOR_PATTERN_EXPECTED_CLOSE,
 };
 use crate::parser::Parser;
-use axle_ast::{ForPattern, Span, Statement, StatementKind};
+use axle_ast::{ForPattern, Span, Statement, StatementKind, VectorizeHint};
 use axle_lexer::Token;
 
 impl Parser {
-    /// Parse for or foreach loop
+    /// Parse for or foreach loop, optionally carrying a `@vectorize`
+    /// hint to attach onto whichever shape the body resolves to.
     /// Tries three variants: simple for-of/in (no parens), typed for-of/in (parens + type), classic for loop
-    pub(super) fn parse_for_or_foreach(&mut self) -> Result<Statement, ParseError> {
+    pub(super) fn parse_for_or_foreach(
+        &mut self,
+        vectorize_hint: Option<VectorizeHint>,
+    ) -> Result<Statement, ParseError> {
         let start = self.current_span();
         self.expect(Token::For)?;
 
         // Try: for pattern of/in expression { body }  (no parens)
         if self.check_identifier() || self.check(&Token::LBracket) {
-            if let Ok(stmt) = self.with_speculation(|p| p.try_parse_for_of_or_in_simple(start)) {
+            if let Ok(stmt) =
+                self.with_speculation(|p| p.try_parse_for_of_or_in_simple(start, vectorize_hint))
+            {
                 return Ok(stmt);
             }
         }
@@ -31,7 +37,8 @@ impl Parser {
             // Try pattern without type first (e.g., for ([x, y] of pairs) or for (n of nums))
             if self.check(&Token::LBracket) || self.check(&Token::LParen) || self.check_identifier()
             {
-                if let Ok(stmt) = self.with_speculation(|p| p.try_parse_for_of_or_in_untyped(start))
+                if let Ok(stmt) = self
+                    .with_speculation(|p| p.try_parse_for_of_or_in_untyped(start, vectorize_hint))
                 {
                     return Ok(stmt);
                 }
@@ -39,14 +46,16 @@ impl Parser {
 
             // Try type + pattern (e.g., for (i64 x of nums))
             if self.is_variable_decl_start() {
-                if let Ok(stmt) = self.with_speculation(|p| p.try_parse_for_of_or_in_typed(start)) {
+                if let Ok(stmt) =
+                    self.with_speculation(|p| p.try_parse_for_of_or_in_typed(start, vectorize_hint))
+                {
                     return Ok(stmt);
                 }
             }
         }
 
         // Classic for loop: init; cond; update (paren already consumed if present)
-        self.parse_for_classic(start, has_paren)
+        self.parse_for_classic(start, has_paren, vectorize_hint)
     }
 
     /// Parse: for pattern of/in expression { body }
@@ -54,9 +63,10 @@ impl Parser {
     pub(super) fn try_parse_for_of_or_in_simple(
         &mut self,
         start: Span,
+        vectorize_hint: Option<VectorizeHint>,
     ) -> Result<Statement, ParseError> {
         let pattern = self.try_parse_for_pattern()?;
-        self.finish_for_of_or_in(start, pattern, false)
+        self.finish_for_of_or_in(start, pattern, false, vectorize_hint)
     }
 
     /// Parse: for (pattern of/in expression) { body }
@@ -65,9 +75,10 @@ impl Parser {
     pub(super) fn try_parse_for_of_or_in_untyped(
         &mut self,
         start: Span,
+        vectorize_hint: Option<VectorizeHint>,
     ) -> Result<Statement, ParseError> {
         let pattern = self.try_parse_for_pattern()?;
-        self.finish_for_of_or_in(start, pattern, true)
+        self.finish_for_of_or_in(start, pattern, true, vectorize_hint)
     }
 
     /// Parse: for (type pattern of/in expression) { body }
@@ -75,10 +86,11 @@ impl Parser {
     pub(super) fn try_parse_for_of_or_in_typed(
         &mut self,
         start: Span,
+        vectorize_hint: Option<VectorizeHint>,
     ) -> Result<Statement, ParseError> {
         self.parse_type()?; // Parse and discard type (used for lookahead only)
         let pattern = self.try_parse_for_pattern()?;
-        self.finish_for_of_or_in(start, pattern, true)
+        self.finish_for_of_or_in(start, pattern, true, vectorize_hint)
     }
 
     /// Shared finisher for for-of/in parsing after pattern is available.
@@ -89,6 +101,7 @@ impl Parser {
         start: Span,
         pattern: ForPattern,
         consume_rparen: bool,
+        vectorize_hint: Option<VectorizeHint>,
     ) -> Result<Statement, ParseError> {
         if !self.check(&Token::Of) && !self.check(&Token::In) {
             return Err(self.error(ERR_EXPECTED_OF_OR_IN));
@@ -108,12 +121,14 @@ impl Parser {
                 pattern,
                 iterable,
                 body,
+                vectorize_hint,
             }
         } else {
             StatementKind::ForIn {
                 pattern,
                 iterable,
                 body,
+                vectorize_hint,
             }
         };
         Ok(self.make_stmt(kind, start.merge(self.previous_span())))
@@ -125,6 +140,7 @@ impl Parser {
         &mut self,
         start: Span,
         has_paren: bool,
+        vectorize_hint: Option<VectorizeHint>,
     ) -> Result<Statement, ParseError> {
         let init = if self.check(&Token::Semicolon) {
             None
@@ -163,6 +179,7 @@ impl Parser {
                 condition,
                 update,
                 body,
+                vectorize_hint,
             },
             start,
         ))
@@ -232,7 +249,10 @@ impl Parser {
     }
 
     /// Parse while loop
-    pub(super) fn parse_while(&mut self) -> Result<Statement, ParseError> {
+    pub(super) fn parse_while(
+        &mut self,
+        vectorize_hint: Option<VectorizeHint>,
+    ) -> Result<Statement, ParseError> {
         let start = self.current_span();
         self.expect(Token::While)?;
         // Parentheses around condition are optional.
@@ -243,11 +263,21 @@ impl Parser {
         }
         let body = self.parse_block()?;
 
-        Ok(self.make_stmt(StatementKind::While { condition, body }, start))
+        Ok(self.make_stmt(
+            StatementKind::While {
+                condition,
+                body,
+                vectorize_hint,
+            },
+            start,
+        ))
     }
 
     /// Parse do-while loop
-    pub(super) fn parse_do_while(&mut self) -> Result<Statement, ParseError> {
+    pub(super) fn parse_do_while(
+        &mut self,
+        vectorize_hint: Option<VectorizeHint>,
+    ) -> Result<Statement, ParseError> {
         let start = self.current_span();
         self.expect(Token::Do)?;
         let body = self.parse_block()?;
@@ -260,6 +290,13 @@ impl Parser {
         }
         self.expect(Token::Semicolon)?;
 
-        Ok(self.make_stmt(StatementKind::DoWhile { body, condition }, start))
+        Ok(self.make_stmt(
+            StatementKind::DoWhile {
+                body,
+                condition,
+                vectorize_hint,
+            },
+            start,
+        ))
     }
 }

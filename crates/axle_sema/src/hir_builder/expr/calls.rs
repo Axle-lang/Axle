@@ -33,11 +33,10 @@ pub fn function_call(
     //      without generating corrupted call targets.
     let target = match &callee.kind {
         ExpressionKind::Identifier(name) => {
-            // Audit D-06: 4-arm cascade (builtin → user fn →
-            // import alias → unknown) consolidated into
-            // `LowerCtx::resolve_callable`. Single source of truth
-            // — adding a fifth resolution path (e.g. lambdas)
-            // touches one site instead of every caller.
+            // 4-arm cascade (builtin → user fn → import alias →
+            // unknown) consolidated into `LowerCtx::resolve_callable`.
+            // Single source of truth — adding a fifth resolution path
+            // (e.g. lambdas) touches one site instead of every caller.
             match ctx.resolve_callable(name) {
                 CallableResolution::Builtin(id) => HirCallTarget::Builtin(id),
                 CallableResolution::Function(id) => HirCallTarget::Function(id),
@@ -50,6 +49,44 @@ pub fn function_call(
                     return ctx.make_error(span, HirType::Unit);
                 }
             }
+        }
+        // `Color::Green(args)` — a scoped path applied to arguments.
+        // Today the only legitimate scoped-path kind is an enum variant,
+        // and variant *constructors* (the ones that carry payload data)
+        // aren't lowered yet — `aggregates::scoped_path` only emits the
+        // tag index for nullary variants. Surface a typed E0001 with a
+        // pointed hint instead of letting `callee_not_callable` make the
+        // user think the syntax is wrong; a separate roadmap item ships
+        // the actual `EnumVariantCtor` lowering.
+        ExpressionKind::ScopedPath { namespace, name } => {
+            let _ = convert_expression(ctx, callee);
+            ctx.walk_args_for_errors(args);
+            let ns_resolved = match &namespace.kind {
+                ExpressionKind::Identifier(n) => ctx.naming.ids.lookup_type(n),
+                _ => None,
+            };
+            if let Some(ns_id) = ns_resolved {
+                let def_match = ctx
+                    .program
+                    .types
+                    .iter()
+                    .find(|(id, _)| *id == ns_id)
+                    .map(|(_, d)| d.clone());
+                if let Some(axle_hir::HirTypeDef::Enum {
+                    name: enum_name,
+                    variants,
+                }) = def_match
+                {
+                    if variants.iter().any(|v| v.name == *name) {
+                        ctx.err(SemanticError::enum_variant_ctor_unsupported(
+                            &enum_name, name, span,
+                        ));
+                        return ctx.make_error(span, HirType::Unit);
+                    }
+                }
+            }
+            ctx.err(SemanticError::callee_not_callable(callee.span));
+            return ctx.make_error(span, HirType::Unit);
         }
         _ => {
             let _ = convert_expression(ctx, callee);
@@ -167,16 +204,17 @@ fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> HirType {
         // the pre-pass didn't see. Lets forward references resolve to
         // their real return type instead of the `Unit` placeholder.
         HirCallTarget::Function(id) => fn_return_type(ctx, *id),
-        // Walk the class's method table to find the backing
-        // `FunctionId`, then reuse `fn_return_type`.
-        HirCallTarget::Method { class, method } => ctx
-            .naming
-            .sigs
-            .method_tables
-            .get(class)
-            .and_then(|table| table.values().find(|entry| entry.method == *method))
-            .map(|entry| fn_return_type(ctx, entry.function))
-            .unwrap_or(HirType::Unit),
+        // `HirTypeDef::Class.methods` is a `Vec<FunctionId>` indexed
+        // by `MethodId.0` — one O(1) lookup beats the previous
+        // `method_tables.get(class).values().find(...)` scan, which
+        // walked every method on the class for each call site.
+        HirCallTarget::Method { class, method } => match ctx.program.type_def(*class) {
+            axle_hir::HirTypeDef::Class { methods, .. } => methods
+                .get(method.0 as usize)
+                .map(|fid| fn_return_type(ctx, *fid))
+                .unwrap_or(HirType::Unit),
+            _ => HirType::Unit,
+        },
         HirCallTarget::Builtin(_) => HirType::Unit,
         HirCallTarget::Constructor(ty_id) => HirType::User(*ty_id),
         HirCallTarget::Lambda(_) => HirType::Unit,
@@ -189,9 +227,7 @@ fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> HirType {
 /// `program.functions[fid].return_type` is the single source of
 /// truth: pre-pass 1 (`preregister_ids`) pushes a placeholder
 /// `HirFunction`; pre-pass 2 (`preregister_signatures`) overwrites
-/// the slot's `return_type` with the resolved type. Audit Wave 2.7
-/// retired the duplicate `SignatureTable::fn_return_types` cache
-/// that mirrored the slot's value.
+/// the slot's `return_type` with the resolved type.
 ///
 /// Falls back to `Unit` when the slot is missing — the caller is
 /// expected to have already diagnosed the situation.
@@ -231,12 +267,7 @@ pub fn method_call(
             return ctx.make_error(span, HirType::Unit);
         }
     };
-    let ty = ctx
-        .program
-        .functions
-        .get(fn_id.0 as usize)
-        .map(|f| f.return_type.clone())
-        .unwrap_or(HirType::Unit);
+    let ty = fn_return_type(ctx, fn_id);
     let mut hir_args = Vec::with_capacity(args.len() + 1);
     hir_args.push(receiver);
     for a in args {
@@ -281,10 +312,9 @@ fn resolve_method(
     }
     // No local entry — recurse into the base class if any.
     //
-    // Audit P-SEMA-11: previously used `ctx.program.types.iter().find_map`
-    // which is O(N) per hop; on a chain of depth D and N total
-    // types, repeated lookups cost O(N × D). `HirProgram::type_def`
-    // does a direct `types[id.0 as usize].1` so each hop is O(1).
+    // `HirProgram::type_def` does a direct `types[id.0 as usize].1`
+    // so each hop is O(1) (vs an O(N) per-hop linear `find_map`,
+    // which costs O(N × D) on a chain of depth D and N total types).
     let base = match ctx.program.type_def(class) {
         axle_hir::HirTypeDef::Class { base, .. } => *base,
         _ => None,
@@ -293,104 +323,5 @@ fn resolve_method(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use axle_ast::{Expression, ExpressionKind, NodeId};
-
-    fn sp() -> Span {
-        Span::new(0, 1)
-    }
-
-    fn int(v: i64) -> Expression {
-        Expression::new(ExpressionKind::IntLiteral(v), sp(), NodeId::new(0))
-    }
-
-    #[test]
-    fn function_call_with_two_args_resolves_known_function() {
-        let mut ctx = LowerCtx::new();
-        // Pre-register "f" so the callee resolves.
-        ctx.naming
-            .ids
-            .functions_by_name
-            .insert("f".into(), axle_hir::FunctionId::new(0));
-        let callee = Expression::new(ExpressionKind::Identifier("f".into()), sp(), NodeId::new(0));
-        let e = function_call(&mut ctx, &callee, &[int(1), int(2)], sp());
-        let HirExprKind::Call(c) = e.kind else {
-            panic!("expected Call node");
-        };
-        assert!(matches!(c.target, HirCallTarget::Function(id) if id.0 == 0));
-        assert_eq!(c.args.len(), 2);
-        assert!(ctx.errors.is_empty(), "no errors for a known function");
-    }
-
-    #[test]
-    fn function_call_emits_error_for_unknown_function() {
-        let mut ctx = LowerCtx::new();
-        let callee = Expression::new(
-            ExpressionKind::Identifier("ghost".into()),
-            sp(),
-            NodeId::new(0),
-        );
-        let e = function_call(&mut ctx, &callee, &[int(1)], sp());
-        assert!(
-            matches!(e.kind, HirExprKind::Error),
-            "must return error node"
-        );
-        assert_eq!(ctx.errors.len(), 1, "one error emitted");
-    }
-
-    #[test]
-    fn function_call_emits_error_for_non_identifier_callee() {
-        let mut ctx = LowerCtx::new();
-        // An integer literal is not a callable expression.
-        let e = function_call(&mut ctx, &int(1), &[], sp());
-        assert!(matches!(e.kind, HirExprKind::Error));
-        assert_eq!(ctx.errors.len(), 1);
-    }
-
-    #[test]
-    fn method_call_emits_error_when_receiver_has_no_method() {
-        let mut ctx = LowerCtx::new();
-        // Receiver is i32 — no method table → error.
-        let e = method_call(&mut ctx, &int(1), "inc", &[int(2)], sp());
-        assert!(matches!(e.kind, HirExprKind::Error));
-        assert_eq!(ctx.errors.len(), 1);
-    }
-
-    #[test]
-    fn method_call_resolves_class_and_method_from_tables() {
-        use super::super::super::ctx::MethodEntry;
-        use super::super::super::scope::{Symbol, SymbolKind};
-        use axle_hir::{HirType, LocalId};
-        let mut ctx = LowerCtx::new();
-        let counter_id = TypeId::new(5);
-        let mut table = std::collections::HashMap::new();
-        table.insert(
-            "inc".to_string(),
-            MethodEntry {
-                method: MethodId::new(1),
-                function: FunctionId::new(9),
-            },
-        );
-        ctx.naming.sigs.method_tables.insert(counter_id, table);
-        // Receiver `c: Counter`.
-        ctx.scope.declare(
-            "c".into(),
-            Symbol {
-                kind: SymbolKind::Local(LocalId::new(0)),
-                ty: HirType::User(counter_id),
-                mutability: axle_ast::Mutability::Mutable,
-            },
-        );
-        let recv = Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0));
-        let e = method_call(&mut ctx, &recv, "inc", &[], sp());
-        let HirExprKind::Call(c) = e.kind else {
-            panic!();
-        };
-        let HirCallTarget::Method { class, method } = c.target else {
-            panic!("expected Method target");
-        };
-        assert_eq!(class, counter_id);
-        assert_eq!(method, MethodId::new(1));
-    }
-}
+#[path = "calls_tests.rs"]
+mod tests;

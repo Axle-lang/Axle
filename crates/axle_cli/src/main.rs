@@ -24,8 +24,14 @@ enum CliEmitKind {
     Llvm,
     /// LLVM bitcode (`.bc`).
     Bitcode,
+    /// Native assembly text (`.s`).
+    Asm,
+    /// Native object file (`.o` / `.obj`), pre-link.
+    Object,
     /// HIR debug dump (provisional `{:#?}` until a real pretty-printer lands).
     Hir,
+    /// AST debug dump (provisional `{:#?}` — same shape as `hir`).
+    Ast,
 }
 
 impl From<CliEmitKind> for EmitKind {
@@ -34,7 +40,10 @@ impl From<CliEmitKind> for EmitKind {
             CliEmitKind::Binary => EmitKind::Binary,
             CliEmitKind::Llvm => EmitKind::Llvm,
             CliEmitKind::Bitcode => EmitKind::Bitcode,
+            CliEmitKind::Asm => EmitKind::Asm,
+            CliEmitKind::Object => EmitKind::Object,
             CliEmitKind::Hir => EmitKind::Hir,
+            CliEmitKind::Ast => EmitKind::Ast,
         }
     }
 }
@@ -68,6 +77,24 @@ enum Commands {
         /// fixpoint lands).
         #[arg(long)]
         check_flow_ownership: bool,
+
+        /// Print per-phase timings to stderr (lex / parse / sema).
+        /// Same shape as `-v`; explicit flag for users who only want
+        /// the timings without the rest of the verbose output.
+        #[arg(long)]
+        timings: bool,
+
+        /// Verbosity level. `-v` prints per-phase timings (same as
+        /// `--timings`); higher counts reserved for future use.
+        #[arg(short = 'v', long, action = clap::ArgAction::Count)]
+        verbose: u8,
+
+        /// Cross-compilation target triple (e.g.
+        /// `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin`).
+        /// Defaults to the host. Unrecognised triples are rejected
+        /// before codegen runs.
+        #[arg(long, value_name = "TRIPLE")]
+        target: Option<String>,
     },
 
     /// Compile and run an Axle source file
@@ -107,7 +134,16 @@ fn default_output_for(input: &Path, emit: EmitKind) -> String {
         }
         EmitKind::Llvm => format!("{}.ll", stem),
         EmitKind::Bitcode => format!("{}.bc", stem),
+        EmitKind::Asm => format!("{}.s", stem),
+        EmitKind::Object => {
+            if cfg!(windows) {
+                format!("{}.obj", stem)
+            } else {
+                format!("{}.o", stem)
+            }
+        }
         EmitKind::Hir => format!("{}.hir", stem),
+        EmitKind::Ast => format!("{}.ast", stem),
     }
 }
 
@@ -122,6 +158,9 @@ fn main() {
             opt_level,
             emit,
             check_flow_ownership,
+            timings,
+            verbose,
+            target,
         }) => {
             let emit: EmitKind = emit.into();
             let output_name = output.unwrap_or_else(|| default_output_for(&input, emit));
@@ -149,9 +188,33 @@ fn main() {
                 .cyan()
             );
 
+            let target_spec = match target.as_deref() {
+                None => None,
+                Some(triple) => match axle_codegen::TargetSpec::from_triple_str(triple) {
+                    Some(spec) => Some(spec),
+                    None => {
+                        eprintln!(
+                            "{}",
+                            format!(
+                                "error: unknown target triple `{}` — supported: \
+                                 x86_64-pc-windows-msvc, aarch64-pc-windows-msvc, \
+                                 x86_64-apple-darwin, aarch64-apple-darwin, \
+                                 x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu",
+                                triple
+                            )
+                            .red()
+                        );
+                        std::process::exit(1);
+                    }
+                },
+            };
+
             let opts = PipelineOptions {
                 check_flow_ownership,
                 opt_level: opt,
+                verbose,
+                timings,
+                target: target_spec,
             };
             if let Err(e) = build_command(&input, &output_name, emit, opts) {
                 if !e.is_empty() {
@@ -170,6 +233,9 @@ fn main() {
             let opts = PipelineOptions {
                 check_flow_ownership,
                 opt_level: OptLevel::from_u8(opt_level),
+                verbose: 0,
+                timings: false,
+                target: None,
             };
             if let Err(e) = run_command(&input, opts) {
                 eprintln!("{}", format!("error: {}", e).red());

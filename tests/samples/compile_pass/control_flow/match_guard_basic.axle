@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 21
+// Match guard pattern — `n if cond => body`.
+//
+// Two binding arms with guards (`n if n > 5`) and a wildcard
+// fallback. The first arm matches but its guard fails (3 <= 5),
+// so the match continues to the second arm whose guard fires
+// (3 <= 5 — true), giving 7 * 3 = 21.
+
+fn main() : i32 {
+    let n : i32 = 3;
+    return match n {
+        x if x > 5 => x * 2,
+        x if x <= 5 => x * 7,
+        _ => 0,
+    };
+}

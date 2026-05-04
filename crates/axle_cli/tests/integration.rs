@@ -68,10 +68,10 @@ fn expected_exit_code(source: &str) -> Option<i32> {
 /// `fmt::Display`); the synthetic codes `LEX` / `PARSE` match a
 /// lexer / parser failure regardless of message.
 ///
-/// W1.5 of the audit: tightens the `compile_fail` harness so a
-/// regression that flips a sample from one error to another
-/// (e.g. a sema-rejection becoming a parse error) breaks the
-/// build instead of silently passing the `is_err()` check.
+/// Tightens the `compile_fail` harness so a regression that flips a
+/// sample from one error to another (e.g. a sema-rejection becoming a
+/// parse error) breaks the build instead of silently passing the
+/// `is_err()` check.
 fn expected_error_code(source: &str) -> Option<String> {
     for line in source.lines() {
         let trimmed = line.trim_start();
@@ -86,7 +86,7 @@ fn expected_error_code(source: &str) -> Option<String> {
 }
 
 /// `// REQUIRES_FLOW_OWNERSHIP` opts a sample into the
-/// flow-sensitive ownership tracker (off by default per W1.2).
+/// flow-sensitive ownership tracker (off by default).
 /// Used by samples that exercise E0501/E0504/E0505/E0506/E0508
 /// — they only fail with the tracker enabled.
 fn requires_flow_ownership(source: &str) -> bool {
@@ -440,7 +440,7 @@ void main() {
     );
 }
 
-// =================== Audit P5 — `--emit` flag tests (Tâche A) ===================
+// =================== `--emit` flag tests ===================
 
 const TRIVIAL_SOURCE: &str = r#"
 fn main() : i32 {
@@ -496,10 +496,10 @@ fn emit_bitcode_writes_bitcode_magic() {
     let _ = fs::remove_file(&out);
 }
 
-/// Audit P5 Tâche D: a class whose constructor assigns every
-/// field at the top level should not emit a `memset 0` before
-/// the ctor invocation. The redundant zero-init was costing
-/// `sizeof(T)` writes per `new T(...)` and polluting L1.
+/// A class whose constructor assigns every field at the top level
+/// should not emit a `memset 0` before the ctor invocation. The
+/// redundant zero-init was costing `sizeof(T)` writes per
+/// `new T(...)` and polluting L1.
 ///
 /// Verified at the IR layer because the optimisation runs in
 /// codegen — running the binary wouldn't observe the difference.

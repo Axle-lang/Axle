@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// `continue` in an outer for-of body targets the OUTER. The matcher
+// must walk through nested if/blocks but NOT into nested loops, and
+// detect the outer continue → keep update_bb so the outer increment
+// runs after the continue jump.
+fn main() : i32 {
+    let touched : i32 = 0;
+    let outer : i32 = 0;
+    for (r of 0..4) {
+        outer = outer + 1;
+        if (r == 1) { continue; }               // outer continue
+        for (c of 0..3) {
+            touched = touched + 1;
+        }
+    }
+    // outer iterates 4 times; 3 of them run inner 3 times = 9
+    if (outer != 4)   { return 1; }
+    if (touched != 9) { return 2; }
+    return 0;
+}

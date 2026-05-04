@@ -287,3 +287,42 @@ fn test_error_cannot_call_non_function() {
     );
     assert!(result.is_err());
 }
+
+/// Importing an alias that clashes with an existing top-level global
+/// must produce E0003. `register_import_binding` must check globals as
+/// well as `functions_by_name` and `types_by_name`, otherwise global
+/// collisions are silently shadowed.
+#[test]
+fn test_use_alias_clashes_with_global() {
+    use crate::error::ErrorCode;
+    let result = analyze_code(
+        "let foo : i32 = 0;\n\
+         use std::io::foo;\n\
+         fn main() : void {}\n",
+    );
+    let errs = result.expect_err("clash between global and use-alias must surface E0003");
+    let conflict = errs.iter().any(|e| e.code == ErrorCode::E0003);
+    assert!(
+        conflict,
+        "expected at least one E0003 (duplicate declaration); got {:#?}",
+        errs
+    );
+}
+
+/// An unknown type in a function signature must surface **once per
+/// span**, not twice. Pass 2
+/// (`preregister_signatures`) swallows its diagnostics via
+/// `resolve_type_silent`; pass 3 (`lower_declarations`) stays the
+/// canonical source.
+#[test]
+fn test_unknown_type_in_signature_emits_once() {
+    use crate::error::ErrorCode;
+    let result = analyze_code("fn f(x : Inconnu) : Inconnu { return x; }");
+    let errs = result.expect_err("two unknown types in signature must produce errors");
+    let e0014_count = errs.iter().filter(|e| e.code == ErrorCode::E0014).count();
+    assert_eq!(
+        e0014_count, 2,
+        "expected exactly 2 E0014 (one per Inconnu span), got {} — diagnostics: {:#?}",
+        e0014_count, errs,
+    );
+}

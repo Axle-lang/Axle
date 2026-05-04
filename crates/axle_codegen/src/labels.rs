@@ -33,7 +33,7 @@ pub const LL_ARRAY_ALLOCA: &str = "arr";
 // ── Synchronized ─────────────────────────────────────────────────────────────
 pub const LL_SYNC_LOCK: &str = "sync.lock";
 
-// ── Loop prefixes (used by HirLoopBuilder, §16.3) ────────────────────────────
+// ── Loop prefixes (used by HirLoopBuilder) ──────────────────────────────────
 pub const LOOP_PREFIX_WHILE: &str = "while";
 pub const LOOP_PREFIX_DO: &str = "do";
 pub const LOOP_PREFIX_FOR: &str = "for";
@@ -74,12 +74,24 @@ pub const LL_IFX_THEN: &str = "ifx.then";
 pub const LL_IFX_ELSE: &str = "ifx.else";
 pub const LL_IFX_MERGE: &str = "ifx.merge";
 pub const LL_IFX_PHI: &str = "ifx.phi";
+
+/// Null-coalesce diamond — `lhs ?? rhs` builds a single
+/// `is_null lhs` check and routes through these labels for
+/// readability in the emitted IR (the value flows phi-style at
+/// `ifx.merge`).
+pub const LL_COALESCE_IS_NULL: &str = "coalesce.is_null";
 pub const LL_WHILE_HEADER: &str = "while.header";
 pub const LL_WHILE_BODY: &str = "while.body";
 pub const LL_WHILE_EXIT: &str = "while.exit";
 pub const LL_FOR_HEADER: &str = "for.header";
 pub const LL_FOR_BODY: &str = "for.body";
 pub const LL_FOR_UPDATE: &str = "for.update";
+/// Synthetic block emitted when a `for-of` body self-terminates on
+/// every path (no fall-through to wire the increment to). Holds the
+/// induction `i + 1` and a back-edge to the header so the header phi
+/// stays well-formed; the block itself is unreachable from the
+/// function entry and gets DCE'd at -O1+.
+pub const LL_FOR_UPDATE_DEAD: &str = "for.update.dead";
 pub const LL_FOR_EXIT: &str = "for.exit";
 pub const LL_FOR_BIND: &str = "for.bind";
 pub const LL_LOOP_IND_LOAD: &str = "loop.i.load";
@@ -113,7 +125,11 @@ pub const LL_ADDROF_TMP: &str = "addrof.tmp";
 pub const LL_FREE_CALL: &str = "free.call";
 pub const LL_THROW_CALL: &str = "throw.call";
 
-// ── try / catch (audit W5.1 — compile-time class match MVP) ─────────────────
+// ── post-call unwind probe (after a may-throw call returns) ─────────────────
+pub const LL_POST_CALL_UNWIND: &str = "post_call.unwind";
+pub const LL_POST_CALL_CONT: &str = "post_call.cont";
+
+// ── try / catch (compile-time class match MVP) ──────────────────────────────
 pub const LL_TRY_VALUE: &str = "try.value";
 pub const LL_TRY_CLASS: &str = "try.class";
 pub const LL_TRY_DISPATCH: &str = "try.dispatch";
@@ -138,7 +154,7 @@ pub const LL_REFCOUNT_DEC: &str = "rc.dec";
 pub const LL_TUPLE_LOAD: &str = "tuple.load";
 pub const LL_ARR_LOAD: &str = "arr.load";
 
-// ── Range<T> struct lowering (audit W5.2 / W5.3) ─────────────────────────────
+// ── Range<T> struct lowering ─────────────────────────────────────────────────
 pub const LL_RANGE_ALLOCA: &str = "range.tmp";
 pub const LL_RANGE_START: &str = "range.start";
 pub const LL_RANGE_END: &str = "range.end";
@@ -154,6 +170,12 @@ pub const LL_ARR_FILL_CUR: &str = "arr.fill.cur";
 pub const LL_ARR_FILL_CMP: &str = "arr.fill.cmp";
 pub const LL_ARR_FILL_GEP: &str = "arr.fill.gep";
 pub const LL_ARR_FILL_NEXT: &str = "arr.fill.next";
+// Memset fast path (`fill_heap_buffer` → `emit_memset_fill`): the
+// element count widened to `i64` and the resulting byte count fed
+// to `llvm.memset`. Distinct from `LL_ARR_FILL_*` so the two
+// emission paths produce non-clashing IR names.
+pub const LL_ARR_FILL_COUNT_I64: &str = "arr.fill.count.i64";
+pub const LL_ARR_FILL_BYTES: &str = "arr.fill.bytes";
 
 // ── Heap-pointer dereference (loaded payload of a `HeapOwned<T>` local) ──────
 pub const LL_HEAP_PTR_LOAD: &str = "heap.ptr.load";
@@ -168,6 +190,10 @@ pub fn ll_match_arm(i: usize) -> String {
 
 pub fn ll_match_next(i: usize) -> String {
     format!("match.next{}", i)
+}
+
+pub fn ll_match_guard(i: usize) -> String {
+    format!("match.guard{}", i)
 }
 
 pub fn ll_switch_case(i: usize) -> String {
@@ -219,6 +245,7 @@ pub const LL_FREM: &str = "frem";
 // ── Compare ──────────────────────────────────────────────────────────────────
 pub const LL_ICMP: &str = "icmp";
 pub const LL_FCMP: &str = "fcmp";
+pub const LL_PTR_TO_INT: &str = "ptrtoint";
 
 // ── Bitwise ──────────────────────────────────────────────────────────────────
 pub const LL_AND: &str = "and";
@@ -281,6 +308,14 @@ pub const LL_AWAIT_TRUNC_I32: &str = "trunc_i32";
 pub const LL_AWAIT_F64_BITS: &str = "await_f64_bits";
 pub const LL_AWAIT_F64_TO_F32: &str = "await_f64_to_f32";
 pub const LL_AWAIT_I64_TO_PTR: &str = "await_i64_to_ptr";
+pub const LL_SPAWN_RET_BOX_ALLOC: &str = "spawn_ret_box_alloc";
+pub const LL_AWAIT_BOX_LOAD: &str = "await_box_load";
+pub const LL_AWAIT_BOX_FREE: &str = "await_box_free";
+
+// ── RTTI ─────────────────────────────────────────────────────────────────────
+pub const LL_RTTI_TAG_PTR: &str = "rtti_tag_ptr";
+pub const LL_RTTI_TAG_LOAD: &str = "rtti_tag_load";
+pub const LL_RTTI_IS_CHECK: &str = "rtti_is_check";
 
 // ── Factories (concurrency + misc) ───────────────────────────────────────────
 // `ll_spawn_thunk` lives in `axle_common::abi::symbol::spawn_thunk_name`

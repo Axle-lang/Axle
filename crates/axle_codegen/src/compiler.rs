@@ -144,8 +144,8 @@ impl Compiler {
     /// Pass Manager remains. We invoke it via
     /// `Module::run_passes("default<O…>", …)` which matches `opt
     /// -passes=default<O…>` exactly. The pipeline already covers
-    /// every transform the audit calls out (mem2reg, instcombine,
-    /// inlining, LICM, DSE, simplifycfg, GVN, loop-unroll, …) plus
+    /// every transform we want (mem2reg, instcombine, inlining,
+    /// LICM, DSE, simplifycfg, GVN, loop-unroll, …) plus
     /// vectorisation we'd otherwise miss.
     fn run_ir_passes(&self, module: &inkwell::module::Module<'_>) -> Result<(), Vec<CodegenError>> {
         if !self.opt_level.enables_passes() {
@@ -162,8 +162,8 @@ impl Compiler {
         let target = Target::from_triple(&triple).map_err(|e| {
             codegen_err_vec(crate::error::msg::pass_manager_target_resolution_failed(e))
         })?;
-        // Audit `axle_simd_spec.md` Phase 0: use the host CPU + features
-        // when running the optimisation pipeline. Without this, LLVM's
+        // Use the host CPU + features when running the optimisation
+        // pipeline. Without this, LLVM's
         // Loop / SLP vectorisers see vectorisation opportunities but
         // can't pick AVX2 / AVX-512 instructions because the target
         // machine declares "generic" capabilities. Reproducibility is
@@ -259,8 +259,8 @@ impl Compiler {
         let context = Context::create();
         let module = self.compile_module(hir, &context)?;
         self.run_ir_passes(&module)?;
-        // Audit-optim §4: ask LLVM for the host CPU + features
-        // when the user opted into optimisation. At O0 keep the
+        // Ask LLVM for the host CPU + features when the user opted
+        // into optimisation. At O0 keep the
         // generic CPU so unoptimised builds remain reproducible
         // across machines.
         let cpu = if self.opt_level.enables_passes() {
@@ -303,7 +303,59 @@ impl Compiler {
         })
     }
 
+    /// Compile HIR to a native assembly file (`.s`). Same target /
+    /// CPU policy as `compile_hir_to_binary` (host CPU at -O ≥ 1,
+    /// generic at -O0); the file_type is `Assembly` instead of
+    /// `Object`.
+    pub fn compile_hir_to_asm(
+        &self,
+        hir: &axle_hir::HirProgram,
+        output: &Path,
+    ) -> Result<(), Vec<CodegenError>> {
+        self.compile_hir_to_target_file(hir, output, inkwell::targets::FileType::Assembly)
+    }
+
+    /// Compile HIR to a native object file (`.o` / `.obj`) without
+    /// running the linker. Useful for `--emit=object` and as a
+    /// building block for incremental linking workflows.
+    pub fn compile_hir_to_object(
+        &self,
+        hir: &axle_hir::HirProgram,
+        output: &Path,
+    ) -> Result<(), Vec<CodegenError>> {
+        self.compile_hir_to_target_file(hir, output, inkwell::targets::FileType::Object)
+    }
+
+    fn compile_hir_to_target_file(
+        &self,
+        hir: &axle_hir::HirProgram,
+        output: &Path,
+        file_type: inkwell::targets::FileType,
+    ) -> Result<(), Vec<CodegenError>> {
+        let target = self.effective_target();
+        let context = Context::create();
+        let module = self.compile_module(hir, &context)?;
+        module.set_triple(&inkwell::targets::TargetTriple::create(target.triple()));
+        self.run_ir_passes(&module)?;
+        let cpu = if self.opt_level.enables_passes() {
+            crate::binary::TargetCpu::Native
+        } else {
+            crate::binary::TargetCpu::Generic
+        };
+        if let Some(parent) = output.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    codegen_err_vec(crate::error::msg::failed_to_create_dir(parent.display(), e))
+                })?;
+            }
+        }
+        crate::binary::write_module_to_file(&module, output, file_type, cpu).map_err(|e| vec![e])
+    }
+
     /// Compile user HIR and link against the supplied stdlib bitcode.
+    ///
+    /// Runs the IR-pass pipeline on the linked module so the user sees
+    /// consistent optimisation across every entry point.
     pub fn link_with_stdlib(
         &self,
         user_hir: &axle_hir::HirProgram,
@@ -325,10 +377,23 @@ impl Compiler {
             .link_in_module(stdlib_module)
             .map_err(|e| codegen_err_vec(crate::error::msg::llvm_link_failed(e)))?;
 
+        // Run the IR pass pipeline AFTER linking so cross-module
+        // inlining / inter-procedural opts can fire on the unified
+        // module. No-op at -O0 (`run_ir_passes` short-circuits when
+        // `opt_level.enables_passes()` is false).
+        self.run_ir_passes(&user_module)?;
+
         Ok(user_module.write_bitcode_to_memory().as_slice().to_vec())
     }
 
     /// Merge N precompiled bitcode blobs into one.
+    ///
+    /// Same opt-pipeline policy as [`Self::link_with_stdlib`]: each
+    /// input was already passed through `run_ir_passes` at the time
+    /// it was emitted, but inter-module simplifications can still
+    /// fire after linking. Running the pipeline once over the
+    /// accumulator makes the merge output consistent with the
+    /// single-module path.
     pub fn merge_bitcodes(&self, bitcodes: &[&[u8]]) -> Result<Vec<u8>, Vec<CodegenError>> {
         let context = Context::create();
         let accumulator = context.create_module(&self.module_name);
@@ -344,6 +409,9 @@ impl Compiler {
                 .link_in_module(module)
                 .map_err(|e| codegen_err_vec(crate::error::msg::llvm_link_of_failed(&name, e)))?;
         }
+
+        self.run_ir_passes(&accumulator)?;
+
         Ok(accumulator.write_bitcode_to_memory().as_slice().to_vec())
     }
 }

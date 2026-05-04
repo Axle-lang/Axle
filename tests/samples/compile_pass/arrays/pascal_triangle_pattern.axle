@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// Pascal triangle pattern from `complexe_axle.axle`: write `arr[i]`,
+// immediately read it for a bound check, conditionally rewrite. The
+// store-forwarding cache must hand back the just-stored value to
+// the bound check (no spurious reload), AND the conditional rewrite
+// must propagate.
+fn main() : i32 {
+    let pascal : i32[10] = i32[10];
+    pascal[0] = 1;
+    for (row of 0..6) {
+        let col : i32 = row;
+        while (col > 0) {
+            pascal[col] = pascal[col] + pascal[col - 1];
+            if (pascal[col] > 100) {
+                pascal[col] = pascal[col] - 100;
+            }
+            col = col - 1;
+        }
+    }
+    // Row 5 of Pascal's triangle: [1, 5, 10, 10, 5, 1]
+    if (pascal[0] != 1)  { return 1; }
+    if (pascal[1] != 5)  { return 2; }
+    if (pascal[2] != 10) { return 3; }
+    if (pascal[3] != 10) { return 4; }
+    if (pascal[4] != 5)  { return 5; }
+    if (pascal[5] != 1)  { return 6; }
+    return 0;
+}

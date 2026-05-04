@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// Same arith expression in two if-branches sits in different basic
+// blocks → per-block CSE must NOT collapse them; each arm's value
+// is computed independently. Runtime values must still be correct.
+fn main() : i32 {
+    let n : i32 = 7;
+    let result : i32 = 0;
+    if (n > 0) {
+        result = n * 11 + 5;
+    } else {
+        result = n * 11 - 5;
+    }
+    if (result != 82) { return 1; }             // 7*11+5
+    return 0;
+}

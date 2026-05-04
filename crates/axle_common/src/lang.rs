@@ -4,11 +4,10 @@
 //! (parser, AST, HIR, sema, codegen) consumes. Living in `axle_common`
 //! (L1) avoids the layer violation where `axle_codegen` would have to
 //! reach into `axle_ast` to read a `Mutability` flag stamped on a
-//! `HirGlobal` (cf. `AXLE_REARCHITECTURE.md` §2.1 / vague 6).
+//! `HirGlobal`.
 //!
-//! Vague 6 of the rearchitecture moved them here from
-//! `axle_ast::declaration::variable`. `axle_ast` re-exports them so
-//! existing call sites continue to compile.
+//! They were moved here from `axle_ast::declaration::variable`;
+//! `axle_ast` re-exports them so existing call sites continue to compile.
 
 /// Mutability qualifier on variable / parameter bindings.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

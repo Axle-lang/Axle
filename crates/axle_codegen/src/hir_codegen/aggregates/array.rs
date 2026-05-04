@@ -1,0 +1,427 @@
+//! `[a, b, c]` literals + `T[count]` / `T[count](value)` constructors.
+//!
+//! Two emission shapes:
+//!
+//! * `[a, b, c]` (HIR `ArrayInit`) — alloca on the stack, populate
+//!   slot by slot, load as a basic value.
+//! * `T[count](value)` (HIR `ArrayRepeat`) — heap-allocate via
+//!   `build_array_malloc` and keep the buffer pointer as the SSA
+//!   result. The fill phase then dispatches between a single
+//!   `llvm.memset` intrinsic (when `value` is a byte-replicable
+//!   constant) and an open-coded element loop (everything else).
+
+use super::super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
+use axle_hir::{HirExpr, HirType};
+use inkwell::types::BasicType;
+use inkwell::values::BasicValueEnum;
+use inkwell::IntPredicate;
+
+pub(in crate::hir_codegen) fn array_init<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elements: &[HirExpr],
+    array_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let llvm_ty = cg.mcg.type_mapper.map(array_ty)?;
+    let alloca = cg.build_entry_alloca(llvm_ty, labels::LL_ARRAY_ALLOCA)?;
+
+    let arr_ty = llvm_ty.into_array_type();
+    let elem_hir = array_element_hir(array_ty);
+    let i32_ty = cg.context.i32_type();
+    for (i, e) in elements.iter().enumerate() {
+        let v_raw = cg.lower_expr(e)?;
+        let v = match elem_hir {
+            Some(et) => super::super::array_storage::widen_to_storage(cg, v_raw, et)?,
+            None => v_raw,
+        };
+        let idx0 = i32_ty.const_int(0, false);
+        let idx_i = i32_ty.const_int(i as u64, false);
+        let gep = unsafe {
+            cg.mcg.builder.build_in_bounds_gep(
+                arr_ty.as_basic_type_enum(),
+                alloca,
+                &[idx0, idx_i],
+                &labels::ll_array_elem(i),
+            )?
+        };
+        cg.mcg.builder.build_store(gep, v)?;
+    }
+    cg.mcg
+        .builder
+        .build_load(llvm_ty, alloca, labels::LL_ARR_LOAD)
+        .map_err(Into::into)
+}
+
+/// Pull the HIR element type out of an `Array` so callers can ask
+/// the storage helpers whether it needs widening. Non-array types
+/// (the caller hit `array_init` through an unusual path) return
+/// `None` and the caller stores the value as-is.
+fn array_element_hir(ty: &HirType) -> Option<&HirType> {
+    match ty {
+        HirType::Array { elem, .. } => Some(elem),
+        _ => None,
+    }
+}
+
+/// `T[count]` / `T[count](value)` lowering. The parser normalised the
+/// surface form so we always have a concrete `value` expression
+/// alongside the count. The result is `HeapOwned<T>` so large arrays
+/// (`boolean[2_000_000]`) live on the heap rather than burning the
+/// caller's stack frame; sema already enforced the count is a
+/// non-negative integer literal, so the runtime just has to malloc,
+/// fill, and hand back the heap pointer.
+pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    value: &HirExpr,
+    count: &HirExpr,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let elem_storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&value.ty)?;
+    let count_v = cg.lower_expr(count)?.into_int_value();
+    // Lower the fill value once and decide between three emission
+    // paths depending on its bit pattern:
+    //
+    //   - all-zero bytes  → `calloc(count, sizeof(elem))` when
+    //     `count` and `sizeof(elem)` are statically known. One
+    //     libc call replaces malloc + memset and skips zero-fill
+    //     entirely on calloc-from-mmap pages.
+    //   - byte-replicable → `malloc(N) + memset(buf, byte, N)`,
+    //     same as the previous fast path.
+    //   - non-replicable  → `malloc(N) + open-coded loop store`.
+    let v_raw = cg.lower_expr(value)?;
+    let v = super::super::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
+    let fill_byte = byte_replicable_fill_byte(cg, v);
+    if let Some(byte) = fill_byte {
+        if byte
+            .get_zero_extended_constant()
+            .map(|b| b == 0)
+            .unwrap_or(false)
+        {
+            if let Some(buffer) = try_calloc_buffer(cg, elem_storage_ty, count_v)? {
+                return Ok(buffer.into());
+            }
+        }
+    }
+    let buffer = malloc_array_buffer(cg, elem_storage_ty, count_v)?;
+    fill_heap_buffer_with(cg, buffer, elem_storage_ty, count_v, v, fill_byte)?;
+    Ok(buffer.into())
+}
+
+/// Try the `calloc` fast path: when both `count_v` and
+/// `sizeof(elem_ty)` are constants, allocate via
+/// `calloc(count, size)` instead of `malloc(N) + memset(0)`.
+/// Returns `None` if either is dynamic (caller falls back to the
+/// generic malloc path).
+fn try_calloc_buffer<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    count_v: inkwell::values::IntValue<'ctx>,
+) -> Result<Option<inkwell::values::PointerValue<'ctx>>, CodegenError> {
+    let count_const = match count_v.get_zero_extended_constant() {
+        Some(c) => c,
+        None => return Ok(None),
+    };
+    let elem_size = match static_size_bytes(elem_ty) {
+        Some(s) => s,
+        None => return Ok(None),
+    };
+    // `calloc` on x86_64-pc-windows-msvc takes two `size_t` (i64)
+    // arguments. Use i64 to match libc's signature exactly.
+    let i64_ty = cg.context.i64_type();
+    let nmemb = i64_ty.const_int(count_const, false);
+    let size = i64_ty.const_int(elem_size, false);
+    let calloc_ty = cg
+        .opaque_ptr_type()
+        .fn_type(&[i64_ty.into(), i64_ty.into()], false);
+    let calloc_fn = cg.declare_runtime_fn(axle_common::abi::symbol::CALLOC, calloc_ty);
+    let site = cg.mcg.builder.build_call(
+        calloc_fn,
+        &[nmemb.into(), size.into()],
+        labels::LL_MALLOC_ARR,
+    )?;
+    let ptr = site
+        .try_as_basic_value()
+        .left()
+        .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?
+        .into_pointer_value();
+    Ok(Some(ptr))
+}
+
+/// Allocate a heap buffer big enough for `count * sizeof(elem_ty)`.
+///
+/// Inkwell's `build_array_malloc` always emits the
+/// `getelementptr null` size-of trick:
+///
+/// ```text
+/// malloc(i32 mul (i32 ptrtoint (ptr getelementptr (T, ptr null, i32 1) to i32),
+///                  i32 <count>))
+/// ```
+///
+/// LLVM-O2 const-folds it but at -O0 the constant-expression survives
+/// in the binary. When both `count_v` and `sizeof(elem_ty)` are
+/// already constants (the common case — `i32[1024]`,
+/// `boolean[2500]`, …), compute the byte count on the Rust side and
+/// call `malloc(i32 N)` directly. Falls back to inkwell's helper for
+/// dynamic counts.
+fn malloc_array_buffer<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    count_v: inkwell::values::IntValue<'ctx>,
+) -> Result<inkwell::values::PointerValue<'ctx>, CodegenError> {
+    if let (Some(count_const), Some(elem_size_const)) = (
+        count_v.get_zero_extended_constant(),
+        static_size_bytes(elem_ty),
+    ) {
+        // `u64::checked_mul` guards against `count * sizeof` exceeding
+        // `u64::MAX`. Sema rejects negative / non-literal counts; on
+        // overflow fall through to the dynamic emission path and let
+        // LLVM materialise the size expression.
+        if let Some(total) = elem_size_const.checked_mul(count_const) {
+            if total <= u32::MAX as u64 {
+                // The runtime `malloc` extern takes an `i32` size
+                // argument (see `axle_codegen::runtime`).
+                let i32_ty = cg.context.i32_type();
+                let size_const = i32_ty.const_int(total, false);
+                let malloc_ty = cg.opaque_ptr_type().fn_type(&[i32_ty.into()], false);
+                let malloc = cg.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty);
+                let site = cg.mcg.builder.build_call(
+                    malloc,
+                    &[size_const.into()],
+                    labels::LL_MALLOC_ARR,
+                )?;
+                let ptr = site
+                    .try_as_basic_value()
+                    .left()
+                    .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
+                    .into_pointer_value();
+                return Ok(ptr);
+            }
+        }
+    }
+    // Dynamic-count fallback: keep the original inkwell shape (the
+    // GEP-null sizeof trick) — LLVM-O2 const-folds it.
+    Ok(cg
+        .mcg
+        .builder
+        .build_array_malloc(elem_ty, count_v, labels::LL_MALLOC_ARR)?)
+}
+
+/// Static `sizeof(elem_ty)` in bytes for primitive element types.
+/// Structs / arrays / vectors aren't covered (their layout depends
+/// on the data layout's alignment rules) — the dynamic fallback
+/// path handles them.
+///
+/// Target is `x86_64-pc-windows-msvc` (64-bit), so pointer → 8 bytes.
+/// Adding new targets later means refining this table.
+fn static_size_bytes(elem_ty: inkwell::types::BasicTypeEnum<'_>) -> Option<u64> {
+    use inkwell::types::BasicTypeEnum::*;
+    match elem_ty {
+        IntType(t) => {
+            // Round up to whole bytes — `i1` storage is 1 byte, not
+            // a fraction. Mirrors LLVM's storage-size convention.
+            let bits = t.get_bit_width();
+            Some(bits.div_ceil(8) as u64)
+        }
+        FloatType(t) => {
+            // FloatType has no `get_bit_width`; classify by the type
+            // kind. inkwell exposes `print_to_string` only via
+            // Display, but the four backing widths cover every
+            // float Axle uses today.
+            let s = t.print_to_string().to_string();
+            match s.as_str() {
+                "half" => Some(2),
+                "float" => Some(4),
+                "double" => Some(8),
+                "fp128" | "x86_fp80" | "ppc_fp128" => None,
+                _ => None,
+            }
+        }
+        PointerType(_) => Some(8), // 64-bit target
+        ArrayType(_) | StructType(_) | VectorType(_) | ScalableVectorType(_) => None,
+    }
+}
+
+/// Walk a freshly-malloc'd `count`-element heap buffer and store
+/// `value` into every slot. The fast path emits a single
+/// `llvm.memset.p0.i*` intrinsic when `value` is a byte-replicable
+/// constant — covers `i32[N] = i32[N]` (zeros), `boolean[N] = boolean[N]`
+/// (false bytes), `boolean[N](true)` (0x01 bytes), pointer arrays
+/// initialised to `null`, etc. LLVM's backend lowers `memset` to
+/// `rep stosb` / SIMD stores, which is orders of magnitude faster
+/// than an open-coded element loop at -O0 and what the
+/// `loop-idiom-recognize` pass would do at -O3 anyway.
+///
+/// The fallback path (non-replicable fill values, e.g.
+/// `i32[N](read_random())`) keeps the original loop emission. The
+/// loop counter takes its width from `count` so a 64-bit count
+/// drives a 64-bit induction variable.
+/// Fill `buffer` with the already-lowered (and storage-widened)
+/// `value`. The caller has computed the byte-replicable byte (if
+/// any) so we don't classify twice.
+fn fill_heap_buffer_with<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    buffer: inkwell::values::PointerValue<'ctx>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    count: inkwell::values::IntValue<'ctx>,
+    v: BasicValueEnum<'ctx>,
+    fill_byte: Option<inkwell::values::IntValue<'ctx>>,
+) -> Result<(), CodegenError> {
+    if let Some(byte) = fill_byte {
+        return emit_memset_fill(cg, buffer, elem_ty, count, byte);
+    }
+    emit_loop_fill(cg, buffer, elem_ty, count, v)
+}
+
+/// Lower the fast path — a single `llvm.memset` intrinsic call that
+/// stamps `byte` across `count * sizeof(elem_ty)` bytes starting at
+/// `buffer`. Returns the same shape as the loop fallback: the
+/// builder is positioned at a fresh continuation block once the
+/// fill is done, so the caller can keep emitting downstream IR
+/// against `buffer`.
+fn emit_memset_fill<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    buffer: inkwell::values::PointerValue<'ctx>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    count: inkwell::values::IntValue<'ctx>,
+    byte: inkwell::values::IntValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let elem_size = elem_ty
+        .size_of()
+        .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_UNSIZED_ELEMENT))?;
+    // `elem_ty.size_of()` returns an `i64` constant. Bring `count`
+    // up to that width so `build_int_mul` doesn't trip on
+    // mismatched widths. `build_int_z_extend_or_bit_cast` is the
+    // no-op when the widths already match.
+    let count_i64 = cg.mcg.builder.build_int_z_extend_or_bit_cast(
+        count,
+        elem_size.get_type(),
+        labels::LL_ARR_FILL_COUNT_I64,
+    )?;
+    let total_bytes =
+        cg.mcg
+            .builder
+            .build_int_mul(count_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
+    // `build_memset(dest, align, val, size)` lowers to
+    // `@llvm.memset.p0.iN(ptr, i8 val, iN size, i1 isvolatile)`.
+    // Alignment 1 is conservative; LLVM widens the access to the
+    // natural alignment when it can prove `buffer` was malloc'd.
+    cg.mcg.builder.build_memset(buffer, 1, byte, total_bytes)?;
+    Ok(())
+}
+
+/// Fallback: open-coded fill loop for values that aren't a single
+/// byte pattern (e.g. an `i32` literal whose top bytes differ from
+/// its low byte). Same shape as the original implementation.
+fn emit_loop_fill<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    buffer: inkwell::values::PointerValue<'ctx>,
+    elem_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    count: inkwell::values::IntValue<'ctx>,
+    v: BasicValueEnum<'ctx>,
+) -> Result<(), CodegenError> {
+    let counter_ty = count.get_type();
+    let zero = counter_ty.const_int(0, false);
+    let one = counter_ty.const_int(1, false);
+
+    let function = cg
+        .mcg
+        .builder
+        .get_insert_block()
+        .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_NO_INSERT_BLOCK))?
+        .get_parent()
+        .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_DETACHED_BLOCK))?;
+    let cond_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_ARR_FILL_COND);
+    let body_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_ARR_FILL_BODY);
+    let exit_bb = cg
+        .context
+        .append_basic_block(function, labels::LL_ARR_FILL_EXIT);
+
+    let counter = cg.build_entry_alloca(counter_ty.into(), labels::LL_ARR_FILL_I)?;
+    cg.mcg.builder.build_store(counter, zero)?;
+    cg.mcg.builder.build_unconditional_branch(cond_bb)?;
+
+    cg.mcg.builder.position_at_end(cond_bb);
+    let cur = cg
+        .mcg
+        .builder
+        .build_load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?
+        .into_int_value();
+    let cmp =
+        cg.mcg
+            .builder
+            .build_int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
+    cg.mcg
+        .builder
+        .build_conditional_branch(cmp, body_bb, exit_bb)?;
+
+    cg.mcg.builder.position_at_end(body_bb);
+    let gep = unsafe {
+        cg.mcg
+            .builder
+            .build_in_bounds_gep(elem_ty, buffer, &[cur], labels::LL_ARR_FILL_GEP)?
+    };
+    cg.mcg.builder.build_store(gep, v)?;
+    let next = cg
+        .mcg
+        .builder
+        .build_int_add(cur, one, labels::LL_ARR_FILL_NEXT)?;
+    cg.mcg.builder.build_store(counter, next)?;
+    cg.mcg.builder.build_unconditional_branch(cond_bb)?;
+
+    cg.mcg.builder.position_at_end(exit_bb);
+    Ok(())
+}
+
+/// If `value` is a constant integer / pointer whose bit pattern is
+/// the same byte repeated across its full width, return that byte
+/// as an `i8` constant ready for `build_memset`. Returns `None` for
+/// non-constants, floats, or constants whose bytes differ.
+///
+/// Exhaustive test cases: all-zeros (any width), all-ones (i8 0xFF,
+/// i32 0xFFFFFFFF, …), `i8 0x42`. Excluded: `i32 0x12345678`
+/// (bytes differ), float zero (we don't bit-cast through float
+/// representation here — `build_memset` requires an i8 argument
+/// and the fast path falls back to the loop, which is harmless).
+fn byte_replicable_fill_byte<'ctx, 'hir>(
+    cg: &ProgramCodegen<'ctx, 'hir>,
+    value: BasicValueEnum<'ctx>,
+) -> Option<inkwell::values::IntValue<'ctx>> {
+    let int_val = match value {
+        BasicValueEnum::IntValue(iv) => iv,
+        BasicValueEnum::PointerValue(pv) if pv.is_null() => {
+            return Some(cg.context.i8_type().const_zero());
+        }
+        _ => return None,
+    };
+    if !int_val.is_const() {
+        return None;
+    }
+    let raw = int_val.get_zero_extended_constant()?;
+    let width = int_val.get_type().get_bit_width();
+    if width == 0 || width > 64 {
+        return None;
+    }
+    let lowest_byte = raw & 0xFF;
+    let bytes = (width / 8).max(1);
+    // Reconstruct the value from the lowest byte tiled `bytes`
+    // times — if that matches `raw` (masked to `width` bits), the
+    // bit pattern is byte-replicable.
+    let mut tiled: u64 = 0;
+    for i in 0..bytes {
+        tiled |= lowest_byte << (i * 8);
+    }
+    let mask: u64 = if width >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << width) - 1
+    };
+    if (raw & mask) == (tiled & mask) {
+        Some(cg.context.i8_type().const_int(lowest_byte, false))
+    } else {
+        None
+    }
+}

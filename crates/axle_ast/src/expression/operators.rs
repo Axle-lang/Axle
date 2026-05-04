@@ -28,6 +28,8 @@ pub enum BinaryOp {
     // Range
     Range,
     RangeInclusive,
+    // Null coalesce — `a ?? b` returns `a` when non-null, `b` otherwise.
+    NullCoalesce,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

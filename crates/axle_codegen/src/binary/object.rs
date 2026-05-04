@@ -22,14 +22,12 @@ const OBJ_FILE_WINDOWS: &str = "module.obj";
 const OBJ_FILE_UNIX: &str = "module.o";
 
 const BUILD_DIR_PREFIX: &str = "build_";
-// Audit W4.3: scratch dir name lives in `axle_common::abi::libraries`
-// so build scripts and codegen share one source of truth.
 
 const GENERIC_CPU: &str = "generic";
 
 /// Which CPU to target when emitting object code. `Generic` keeps
 /// the legacy reproducibility-first behaviour; `Native` switches to
-/// the host CPU + features (audit-optim §4) — which costs portability
+/// the host CPU + features — which costs portability
 /// but unlocks AVX/SSE in tight loops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TargetCpu {
@@ -73,23 +71,47 @@ pub fn module_to_binary_with_cpu(
 ) -> Result<(), CodegenError> {
     module.set_triple(&inkwell::targets::TargetTriple::create(target.triple()));
 
-    let temp_dir = create_temp_dir()?;
-    let obj_file = temp_dir.join(if target.is_windows() {
+    // Wrap the scratch dir in a Drop guard so a `?` short-circuit out of
+    // `compile_module_to_object` or `link_to_executable` still cleans up.
+    let scratch = TempBuildDir::new()?;
+    let obj_file = scratch.path().join(if target.is_windows() {
         OBJ_FILE_WINDOWS
     } else {
         OBJ_FILE_UNIX
     });
 
     compile_module_to_object(module, &obj_file, cpu)?;
-    link_to_executable(target, &temp_dir, &obj_file, output)?;
-
-    if let Err(e) = fs::remove_dir_all(&temp_dir) {
-        eprintln!(
-            "Warning: Failed to clean up temporary directory {:?}: {}",
-            temp_dir, e
-        );
-    }
+    link_to_executable(target, scratch.path(), &obj_file, output)?;
     Ok(())
+}
+
+/// RAII guard for the per-build scratch directory: `Drop` removes the
+/// directory even when an outer `?` short-circuits past the explicit
+/// cleanup site.
+struct TempBuildDir {
+    path: PathBuf,
+}
+
+impl TempBuildDir {
+    fn new() -> Result<Self, CodegenError> {
+        let path = create_temp_dir()?;
+        Ok(Self { path })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempBuildDir {
+    fn drop(&mut self) {
+        if let Err(e) = fs::remove_dir_all(&self.path) {
+            eprintln!(
+                "Warning: Failed to clean up temporary directory {:?}: {}",
+                self.path, e
+            );
+        }
+    }
 }
 
 /// Parse a textual LLVM IR string and emit it as a native executable.
@@ -110,13 +132,27 @@ fn compile_module_to_object(
     obj_file: &Path,
     cpu: TargetCpu,
 ) -> Result<(), CodegenError> {
+    write_module_to_file(module, obj_file, FileType::Object, cpu)
+}
+
+/// Lower `module` to either an object file (`.o` / `.obj`) or a
+/// native assembly file (`.s`), using the module's embedded triple
+/// and the requested CPU shape. Shared by `compile_module_to_object`
+/// (object files behind the linker) and the `--emit=asm` /
+/// `--emit=object` CLI paths.
+pub(crate) fn write_module_to_file(
+    module: &Module,
+    output: &Path,
+    file_type: FileType,
+    cpu: TargetCpu,
+) -> Result<(), CodegenError> {
     Target::initialize_all(&InitializationConfig::default());
 
     let target_triple = module.get_triple();
     let target = Target::from_triple(&target_triple)
         .map_err(|e| emit_err(crate::error::msg::target_lookup_failed(e)))?;
 
-    // Audit-optim §4: when the caller asks for the host CPU, surface
+    // When the caller asks for the host CPU, surface
     // its name + feature string to LLVM so tight loops light up
     // AVX2 / SSE4 / etc. `Generic` keeps the safe default for
     // reproducible outputs (CI, stdlib bitcode, …).
@@ -140,7 +176,7 @@ fn compile_module_to_object(
         .ok_or_else(|| emit_err("Failed to create target machine"))?;
 
     target_machine
-        .write_to_file(module, FileType::Object, obj_file)
+        .write_to_file(module, file_type, output)
         .map_err(|e| emit_err(crate::error::msg::emit_object_failed(e)))?;
 
     Ok(())
@@ -165,8 +201,8 @@ fn create_temp_dir() -> Result<PathBuf, CodegenError> {
 mod tests {
     use super::*;
 
-    /// Audit P5 Tâche C: `TargetCpu::Native` must hand LLVM a real
-    /// host CPU name, not the empty string. Some hosts return
+    /// `TargetCpu::Native` must hand LLVM a real host CPU name,
+    /// not the empty string. Some hosts return
     /// "generic" if features aren't initialised — but the name is
     /// still set, so this guards against the *empty* failure mode
     /// where `create_target_machine` silently falls back.

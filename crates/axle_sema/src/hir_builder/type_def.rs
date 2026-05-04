@@ -43,15 +43,13 @@ pub fn struct_def(ctx: &mut LowerCtx, id: TypeId, decl: &StructDecl, span: Span)
     let implements = decl
         .implements
         .iter()
-        .filter_map(
-            |name| match ctx.naming.ids.types_by_name.get(name).copied() {
-                Some(id) => Some(id),
-                None => {
-                    ctx.err(SemanticError::undefined_type(name, span));
-                    None
-                }
-            },
-        )
+        .filter_map(|name| match ctx.naming.ids.lookup_type(name) {
+            Some(id) => Some(id),
+            None => {
+                ctx.err(SemanticError::undefined_type(name, span));
+                None
+            }
+        })
         .collect();
     HirTypeDef::Struct {
         name: decl.name.clone(),
@@ -172,16 +170,23 @@ fn lower_class_inheritance(
 }
 
 /// Resolve a base-class / interface reference to a registered
-/// `TypeId`. An unnamed (e.g. structural) type or an unknown name
-/// pushes E0014 and returns `None` so the caller can keep walking
-/// the rest of the inheritance list without poisoning the HIR.
+/// `TypeId`. An unnamed (e.g. structural / tuple / function) base
+/// pushes E0001 and an unknown named base pushes E0014; both return
+/// `None` so the caller keeps walking the rest of the inheritance
+/// list without poisoning the HIR.
 fn resolve_inherited_type(
     ctx: &mut LowerCtx,
     ty: &axle_ast::AxleType,
     span: Span,
 ) -> Option<TypeId> {
-    let name = as_named(ty)?;
-    if let Some(id) = ctx.naming.ids.types_by_name.get(name).copied() {
+    let Some(name) = as_named(ty) else {
+        ctx.err(SemanticError::type_mismatch(
+            "class base must be a named type (interfaces or classes)",
+            span,
+        ));
+        return None;
+    };
+    if let Some(id) = ctx.naming.ids.lookup_type(name) {
         return Some(id);
     }
     ctx.err(SemanticError::undefined_type(name, span));
@@ -202,7 +207,7 @@ fn register_class_member_fn(
     method_ids: &mut Vec<FunctionId>,
     method_table: &mut std::collections::HashMap<String, MethodEntry>,
 ) {
-    let Some(fn_id) = ctx.naming.ids.functions_by_name.get(lookup_key).copied() else {
+    let Some(fn_id) = ctx.naming.ids.lookup_function(lookup_key) else {
         ctx.err(SemanticError::pre_pass_missing(display_key, span));
         return;
     };
@@ -263,6 +268,7 @@ pub fn interface_def(ctx: &mut LowerCtx, decl: &InterfaceDecl, _span: Span) -> H
                     ownership: p.ownership,
                     span: p.span,
                     noalias: false,
+                    slot_class: axle_hir::SlotClass::default(),
                 })
                 .collect();
             let return_type = resolve_type(ctx, &m.return_type, m.span);
@@ -287,6 +293,17 @@ pub fn interface_def(ctx: &mut LowerCtx, decl: &InterfaceDecl, _span: Span) -> H
 }
 
 pub fn enum_def(ctx: &mut LowerCtx, decl: &EnumDecl, _span: Span) -> HirTypeDef {
+    // Diagnose duplicate variant names. Without this `scoped_path`
+    // would silently bind to the first occurrence and the others
+    // become unreachable.
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for v in &decl.variants {
+        if !seen.insert(v.name.as_str()) {
+            ctx.err(SemanticError::duplicate_enum_variant(
+                &decl.name, &v.name, v.span,
+            ));
+        }
+    }
     let variants = decl
         .variants
         .iter()

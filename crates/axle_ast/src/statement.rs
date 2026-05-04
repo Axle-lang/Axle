@@ -2,7 +2,7 @@ use crate::declaration::{Declaration, VariableDecl};
 use crate::expression::Expression;
 use crate::pattern::ForPattern;
 use crate::types::AxleType;
-use axle_common::NodeId;
+use axle_common::{NodeId, VectorizeHint};
 use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
@@ -63,6 +63,9 @@ pub enum StatementKind {
         condition: Option<Expression>,
         update: Option<Expression>,
         body: Block,
+        /// `@vectorize` / `@vectorize(disable)` decorator — `None`
+        /// when the source has no annotation.
+        vectorize_hint: Option<VectorizeHint>,
     },
 
     /// for item of collection { body }  — iterate over values
@@ -70,6 +73,7 @@ pub enum StatementKind {
         pattern: ForPattern,
         iterable: Expression,
         body: Block,
+        vectorize_hint: Option<VectorizeHint>,
     },
 
     /// for index in collection { body }  — iterate over indices
@@ -77,13 +81,22 @@ pub enum StatementKind {
         pattern: ForPattern,
         iterable: Expression,
         body: Block,
+        vectorize_hint: Option<VectorizeHint>,
     },
 
     /// while (cond) { body }
-    While { condition: Expression, body: Block },
+    While {
+        condition: Expression,
+        body: Block,
+        vectorize_hint: Option<VectorizeHint>,
+    },
 
     /// do { body } while (cond);
-    DoWhile { body: Block, condition: Expression },
+    DoWhile {
+        body: Block,
+        condition: Expression,
+        vectorize_hint: Option<VectorizeHint>,
+    },
 
     /// switch (expr) { case X: ... default: ... }
     Switch {
@@ -148,6 +161,10 @@ pub struct SwitchCase {
 #[derive(Debug, Clone)]
 pub struct MatchArm {
     pub pattern: crate::pattern::Pattern,
+    /// Optional guard expression: `pat if cond => body`. The guard
+    /// runs after the pattern matches and before the body; if it
+    /// evaluates to `false`, the match continues with the next arm.
+    pub guard: Option<Expression>,
     pub body: Expression,
     pub span: Span,
 }
@@ -215,7 +232,11 @@ mod tests {
         );
         let body = Block::empty(Span::new(13, 15));
         let stmt = Statement::new(
-            StatementKind::While { condition, body },
+            StatementKind::While {
+                condition,
+                body,
+                vectorize_hint: None,
+            },
             Span::new(0, 15),
             NodeId::new(0),
         );
@@ -235,6 +256,7 @@ mod tests {
                 pattern: ForPattern::Identifier("item".to_string()),
                 iterable,
                 body,
+                vectorize_hint: None,
             },
             Span::new(0, 22),
             NodeId::new(0),
@@ -255,6 +277,7 @@ mod tests {
                 pattern: ForPattern::Identifier("i".to_string()),
                 iterable,
                 body,
+                vectorize_hint: None,
             },
             Span::new(0, 21),
             NodeId::new(0),
@@ -275,6 +298,7 @@ mod tests {
                 pattern: ForPattern::Destructure(vec!["key".to_string(), "value".to_string()]),
                 iterable,
                 body,
+                vectorize_hint: None,
             },
             Span::new(0, 31),
             NodeId::new(0),

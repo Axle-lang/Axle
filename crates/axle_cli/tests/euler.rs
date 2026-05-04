@@ -92,6 +92,24 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
     }
 }
 
+/// Per-problem run watchdog. A buggy compiled binary that loops
+/// forever (sema fold dropping a counter increment, codegen emitting
+/// `ret i8 0` from a non-Unit fn the OS then misreads, …) used to
+/// hang the entire test job. Anything correct in this suite finishes
+/// in well under a second; 10s is a generous buffer.
+const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Best-effort kill of any leftover process holding `exe` open from
+/// a previous test run that was killed mid-execution (Ctrl-C, IDE
+/// stop, …). Without this, lld-link refuses to overwrite the file
+/// during the next compile and the test fails with a misleading
+/// "permission denied" error. Windows-only path via `taskkill /F /IM`.
+fn kill_stale_proc(exe: &Path) {
+    if let Some(name) = exe.file_name().and_then(|n| n.to_str()) {
+        let _ = Command::new("taskkill").args(["/F", "/IM", name]).output(); // ignore failure: typical case is "process not found"
+    }
+}
+
 /// Compile + run a single problem. Returns `(stdout_trimmed, build_ms,
 /// run_ms)`; on compile error the Result is Err(error_summary).
 fn build_and_run(key: &str) -> Result<(String, u128, u128), String> {
@@ -106,15 +124,50 @@ fn build_and_run(key: &str) -> Result<(String, u128, u128), String> {
     let _ = fs::create_dir_all(&out_dir);
     let exe = out_dir.join(format!("{}.exe", stem));
 
+    // Pre-compile cleanup: if an earlier run was killed mid-execution
+    // the exe may still be running and lock the file against overwrite.
+    kill_stale_proc(&exe);
+
     let build_started = std::time::Instant::now();
     compile_to_binary(&source, &src_path.to_string_lossy(), &exe.to_string_lossy())
         .map_err(|()| format!("compile_to_binary failed for {}", key))?;
     let build_ms = build_started.elapsed().as_millis();
 
     let run_started = std::time::Instant::now();
-    let output = Command::new(&exe)
-        .output()
+    let mut child = Command::new(&exe)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .map_err(|e| format!("spawn {}: {}", exe.display(), e))?;
+
+    // Watchdog: poll exit status every 50 ms up to RUN_TIMEOUT. Kill
+    // the child on overrun so the test job doesn't hang forever on a
+    // miscompiled infinite-loop binary.
+    let deadline = run_started + RUN_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = fs::remove_file(&exe);
+                    return Err(format!(
+                        "run timeout after {} s — likely infinite loop in compiled binary",
+                        RUN_TIMEOUT.as_secs()
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e) => {
+                let _ = fs::remove_file(&exe);
+                return Err(format!("wait {}: {}", exe.display(), e));
+            }
+        }
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("wait_with_output {}: {}", exe.display(), e))?;
     let run_ms = run_started.elapsed().as_millis();
 
     let stdout = String::from_utf8_lossy(&output.stdout)

@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 17
+// Range pattern with non-literal bounds — formerly required const-
+// foldable integers; now accepts any numeric HIR expression at
+// either bound. Sema lowers the bound through `convert_expression`,
+// codegen reads it back at the match site via `lower_expr` (LLVM
+// folds the constant case at -O1+).
+//
+// `value` is 7. The `lo..=hi` arm covers [5, 10] inclusive — 7 is
+// in range, so the body returns 17.
+
+fn main() : i32 {
+    let lo : i32 = 5;
+    let hi : i32 = 10;
+    let value : i32 = 7;
+    return match value {
+        lo..=hi => 17,
+        _ => 0,
+    };
+}

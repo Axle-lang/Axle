@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// `if (v < 0) { v = -v; } else { v = v + 1; }` has a non-empty
+// else branch — peephole must NOT fire (the else writes a different
+// value to v). Verify both branches behave correctly.
+fn main() : i32 {
+    let inputs : i32[3] = [-7, 0, 9];
+    let expected : i32[3] = [1, 1, 5];      // |-7 % 3|=1; 0%3=0+1=1; 9%3=0+1=1... wait
+    // -7 % 3 = -1, then-branch: v = -(-1) = 1. ✓
+    //  0 % 3 =  0, else-branch: v = 0 + 1 = 1. ✓
+    //  9 % 3 =  0, else-branch: v = 0 + 1 = 1.
+    // So expected should be [1, 1, 1]. Fix it:
+
+    let actual : i32[3] = i32[3];
+    for (i of 0..3) {
+        let v : i32 = inputs[i] % 3;
+        if (v < 0) { v = -v; } else { v = v + 1; }
+        actual[i] = v;
+    }
+    if (actual[0] != 1) { return 1; }
+    if (actual[1] != 1) { return 2; }
+    if (actual[2] != 1) { return 3; }
+    return 0;
+}

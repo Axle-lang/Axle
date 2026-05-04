@@ -4,9 +4,9 @@
 //! function) and walk the HIR to collect every expression that refers
 //! to the same definition.
 //!
-//! O(n) per request. A real `ReferenceIndex` (spec §20, V3.1 L-05)
-//! would cut this to O(1) + O(uses) but requires the salsa phase —
-//! keep it to a full walk for now.
+//! O(n) per request. A real `ReferenceIndex` would cut this to
+//! O(1) + O(uses) but requires the salsa phase — keep it to a full
+//! walk for now.
 
 use crate::conversions::{position_to_offset, to_tower_range};
 use crate::document::Document;

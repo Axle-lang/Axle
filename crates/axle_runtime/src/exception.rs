@@ -1,29 +1,47 @@
-//! Exception runtime — `throw` + thread-local exception slot.
+//! Exception runtime — thread-local exception slot + propagation primitives.
 //!
 //! `setjmp`/`longjmp`-based `try_enter`/`try_leave` were tried
 //! previously but are incompatible with LLVM-generated code on
 //! Windows MSVC (setjmp needs SEH unwind metadata LLVM doesn't
 //! emit automatically) and with Rust stack frames on any platform
 //! (setjmp must be in the caller's frame — wrapping it is UB once
-//! the wrapper returns). The cross-platform fix is LLVM's native
-//! `invoke`/`landingpad`/`resume`, which is pending. For now this
-//! module keeps:
+//! the wrapper returns). LLVM's native invoke/landingpad/resume is
+//! also blocked: inkwell 0.6 (and every subsequent release) does
+//! not expose the MSVC SEH funclet primitives that LLVM IR needs
+//! to emit `catchpad`/`catchswitch`/`cleanuppad`, and Itanium-style
+//! EH on a MSVC linker has no personality-function support.
 //!
-//! - `CURRENT_EXCEPTION` — thread-local slot populated by
-//!   `__axle_throw`, read by catch dispatchers once landing pads
-//!   exist.
-//! - `__axle_throw(exc)` — sets the slot, prints + exit(1). No
-//!   unwinding happens today, so a `throw` that isn't caught by a
-//!   proper landing pad terminates the program.
+//! The current model is **post-call polling**:
+//!
+//! - `__axle_throw(ptr, class_id)` stashes both into thread-local
+//!   slots and **returns normally**. No `process::exit`, no
+//!   eprintln.
+//! - `axle_has_exception()` is a cheap "is there a pending throw?"
+//!   read, called by codegen after every function call inside a
+//!   function that may need to propagate.
+//! - `axle_take_exception()` / `axle_take_exception_class_id()`
+//!   return the current values and clear the slots — used by catch
+//!   dispatchers when they decide to handle the exception.
+//! - `axle_unhandled_exception()` is the terminal abort path,
+//!   called by the codegen epilogue of `main` (or any other
+//!   top-level function) when the slot is still set. This replaces
+//!   the old `eprintln!` + `process::exit(1)` that lived inside
+//!   `__axle_throw`.
 
 use std::cell::Cell;
 use std::ptr::null_mut;
 
 thread_local! {
     /// The exception object most recently passed to `__axle_throw`.
-    /// Cleared by `axle_clear_exception` after the catch binds it
-    /// (once real landing pads are wired up).
+    /// Cleared by `axle_take_exception` once a handler binds it,
+    /// or by `axle_clear_exception` from user code.
     static CURRENT_EXCEPTION: Cell<*mut u8> = const { Cell::new(null_mut()) };
+
+    /// The compile-time class id of the value most recently passed
+    /// to `__axle_throw`. Mirrors `static_class_id` in the codegen
+    /// throw lowering. `u32::MAX` means "no class id" (for non-class
+    /// throws — today only used as a sentinel).
+    static CURRENT_EXCEPTION_CLASS_ID: Cell<u32> = const { Cell::new(u32::MAX) };
 }
 
 /// Retrieve the exception currently being propagated.
@@ -43,20 +61,88 @@ pub unsafe extern "C" fn axle_current_exception() -> *mut u8 {
 #[no_mangle]
 pub unsafe extern "C" fn axle_clear_exception() {
     CURRENT_EXCEPTION.with(|c| c.set(null_mut()));
+    CURRENT_EXCEPTION_CLASS_ID.with(|c| c.set(u32::MAX));
 }
 
-/// Propagate `exception`. Until LLVM landing pads are wired up,
-/// this is terminal — parks the pointer in the thread-local slot,
-/// prints an unhandled-exception diagnostic, and exit(1).
+/// Cheap "is there a pending throw?" check. Called by codegen
+/// after every function call inside a function that may need to
+/// propagate. Returning `false` is the fast path (no exception);
+/// `true` triggers either a try-scope dispatch or a propagation
+/// epilogue depending on the caller's context.
 ///
 /// # Safety
-/// `exception` becomes the `CURRENT_EXCEPTION`. Callers must keep
-/// the target object live for at least that duration (today the
-/// slot is only ever observed from this same call before exit).
+/// Reads a thread-local — always safe.
 #[no_mangle]
-pub unsafe extern "C" fn __axle_throw(exception: *mut u8) -> ! {
+pub unsafe extern "C" fn axle_has_exception() -> bool {
+    CURRENT_EXCEPTION.with(|c| !c.get().is_null())
+}
+
+/// Retrieve the current exception pointer **and clear the slot**.
+/// Used by catch dispatchers when they bind the exception variable
+/// and commit to handling it. After this call,
+/// `axle_has_exception()` returns false until the next throw.
+///
+/// # Safety
+/// Caller takes ownership of the pointer; the runtime no longer
+/// keeps it alive. `null` is returned when no exception is active.
+#[no_mangle]
+pub unsafe extern "C" fn axle_take_exception() -> *mut u8 {
+    let ptr = CURRENT_EXCEPTION.with(|c| {
+        let v = c.get();
+        c.set(null_mut());
+        v
+    });
+    CURRENT_EXCEPTION_CLASS_ID.with(|c| c.set(u32::MAX));
+    ptr
+}
+
+/// Retrieve the current exception's class id **without clearing**.
+/// Catch dispatchers read this before deciding whether to handle:
+/// the dispatch chain compares it against each catch's static
+/// class id, then calls `axle_take_exception` on a match.
+///
+/// # Safety
+/// Reads a thread-local — always safe. Returns `u32::MAX` when no
+/// exception is active.
+#[no_mangle]
+pub unsafe extern "C" fn axle_current_exception_class_id() -> u32 {
+    CURRENT_EXCEPTION_CLASS_ID.with(|c| c.get())
+}
+
+/// Propagate `exception`. Stashes the pointer + its compile-time
+/// class id into the thread-local slots and **returns normally**.
+/// The codegen-emitted post-call check (`axle_has_exception`) is
+/// what surfaces the throw to a catch handler; this function never
+/// terminates the program on its own.
+///
+/// # Safety
+/// `exception` becomes the current exception pointer. Callers must
+/// keep the target object live for as long as a handler can reach
+/// it (in practice, until the first `axle_take_exception` after
+/// the throw).
+#[no_mangle]
+pub unsafe extern "C" fn __axle_throw(exception: *mut u8, class_id: u32) {
     CURRENT_EXCEPTION.with(|c| c.set(exception));
-    eprintln!("Axle runtime: unhandled exception at {:p}", exception);
+    CURRENT_EXCEPTION_CLASS_ID.with(|c| c.set(class_id));
+}
+
+/// Terminal abort path. Called by the codegen epilogue when an
+/// exception reaches a function with no enclosing try-scope and no
+/// outer caller (i.e. `main` returns with the slot still set).
+/// This replaces the old `eprintln!` + `process::exit(1)` that
+/// `__axle_throw` used to do unconditionally.
+///
+/// # Safety
+/// Reads the current exception pointer for the diagnostic. The
+/// pointer is not dereferenced.
+#[no_mangle]
+pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
+    let ptr = CURRENT_EXCEPTION.with(|c| c.get());
+    let class_id = CURRENT_EXCEPTION_CLASS_ID.with(|c| c.get());
+    eprintln!(
+        "Axle runtime: unhandled exception at {:p} (class_id={})",
+        ptr, class_id
+    );
     std::process::exit(1)
 }
 
@@ -69,6 +155,7 @@ mod tests {
         unsafe {
             axle_clear_exception();
             assert!(axle_current_exception().is_null());
+            assert!(!axle_has_exception());
         }
     }
 
@@ -77,8 +164,39 @@ mod tests {
         unsafe {
             CURRENT_EXCEPTION.with(|c| c.set(0x1234 as *mut u8));
             assert!(!axle_current_exception().is_null());
+            assert!(axle_has_exception());
             axle_clear_exception();
             assert!(axle_current_exception().is_null());
+            assert!(!axle_has_exception());
+        }
+    }
+
+    /// `__axle_throw` is now non-terminal: it stashes the pointer
+    /// and class id, and returns normally so the caller can do its
+    /// own propagation via `axle_has_exception` polling.
+    #[test]
+    fn throw_stashes_pointer_and_class_id() {
+        unsafe {
+            axle_clear_exception();
+            __axle_throw(0xdead_beef as *mut u8, 42);
+            assert_eq!(axle_current_exception() as usize, 0xdead_beef);
+            assert_eq!(axle_current_exception_class_id(), 42);
+            assert!(axle_has_exception());
+        }
+    }
+
+    /// `axle_take_exception` returns the value AND clears both
+    /// slots — that's the contract for catch dispatchers binding
+    /// the exception variable.
+    #[test]
+    fn take_exception_returns_and_clears() {
+        unsafe {
+            axle_clear_exception();
+            __axle_throw(0xcafe as *mut u8, 7);
+            let taken = axle_take_exception();
+            assert_eq!(taken as usize, 0xcafe);
+            assert!(!axle_has_exception());
+            assert_eq!(axle_current_exception_class_id(), u32::MAX);
         }
     }
 }

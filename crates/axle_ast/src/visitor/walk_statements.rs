@@ -125,6 +125,7 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
             condition,
             update,
             body,
+            vectorize_hint: _,
         } => {
             if let Some(init_stmt) = init {
                 walk_statement(visitor, init_stmt);
@@ -145,11 +146,19 @@ pub fn walk_statement(visitor: &mut dyn AstVisitor, stmt: &Statement) {
             walk_expression(visitor, iterable);
             walk_block(visitor, body);
         }
-        StatementKind::While { condition, body } => {
+        StatementKind::While {
+            condition,
+            body,
+            vectorize_hint: _,
+        } => {
             walk_expression(visitor, condition);
             walk_block(visitor, body);
         }
-        StatementKind::DoWhile { body, condition } => {
+        StatementKind::DoWhile {
+            body,
+            condition,
+            vectorize_hint: _,
+        } => {
             walk_block(visitor, body);
             walk_expression(visitor, condition);
         }
@@ -229,6 +238,11 @@ pub fn walk_pattern(visitor: &mut dyn AstVisitor, pattern: &Pattern) {
         Pattern::Range { start, end, .. } => {
             walk_expression(visitor, start);
             walk_expression(visitor, end);
+        }
+        Pattern::Struct { fields, .. } => {
+            for (_, sub) in fields {
+                walk_pattern(visitor, sub);
+            }
         }
     }
 }
@@ -359,6 +373,7 @@ pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
             condition,
             update,
             body,
+            vectorize_hint: _,
         } => {
             visitor.visit_for_loop(init, condition, update, body);
         }
@@ -366,6 +381,7 @@ pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
             pattern,
             iterable,
             body,
+            vectorize_hint: _,
         } => {
             visitor.visit_for_of(pattern, iterable, body);
         }
@@ -373,13 +389,22 @@ pub fn walk_stmt_tree(visitor: &mut dyn StatementVisitor, stmt: &Statement) {
             pattern,
             iterable,
             body,
+            vectorize_hint: _,
         } => {
             visitor.visit_for_in(pattern, iterable, body);
         }
-        StatementKind::While { condition, body } => {
+        StatementKind::While {
+            condition,
+            body,
+            vectorize_hint: _,
+        } => {
             visitor.visit_while(condition, body);
         }
-        StatementKind::DoWhile { body, condition } => {
+        StatementKind::DoWhile {
+            body,
+            condition,
+            vectorize_hint: _,
+        } => {
             visitor.visit_do_while(body, condition);
         }
         StatementKind::Switch {

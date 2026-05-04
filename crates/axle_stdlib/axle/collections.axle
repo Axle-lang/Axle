@@ -1,5 +1,12 @@
 /// Collections framework (List, Map, Set, etc)
 /// Similar to Java's java.util package
+///
+/// **Stub status.** The bodies below are placeholders until Phase 5
+/// of the stdlib redesign wires real impls. Stubs that cannot
+/// produce a real value `throw new UnsupportedOperationException(...)`
+/// — they never silently return `null`, because the language's
+/// non-null-by-default rule treats `null` as a distinct type that
+/// only flows into `T | null` slots.
 
 // ============ ITERATOR ============
 
@@ -36,7 +43,7 @@ interface Collection<T> {
     isEmpty() : boolean;
 
     /// Get iterator
-    iterator() : Iterator<T>;
+    iterator() : Iterator<T> throws UnsupportedOperationException;
 }
 
 // ============ LIST ============
@@ -61,25 +68,25 @@ interface List<T> {
     isEmpty() : boolean;
 
     /// Get iterator
-    iterator() : Iterator<T>;
+    iterator() : Iterator<T> throws UnsupportedOperationException;
 
     /// Get element at index
-    get(index : i32) : T throws IndexOutOfBoundsException;
+    get(index : i32) : T throws IndexOutOfBoundsException, UnsupportedOperationException;
 
     /// Set element at index
-    set(index : i32, element : T) : T throws IndexOutOfBoundsException;
+    set(index : i32, element : T) : T throws IndexOutOfBoundsException, UnsupportedOperationException;
 
     /// Add at index
     addAt(index : i32, element : T) : void throws IndexOutOfBoundsException;
 
     /// Remove at index
-    removeAt(index : i32) : T throws IndexOutOfBoundsException;
+    removeAt(index : i32) : T throws IndexOutOfBoundsException, UnsupportedOperationException;
 
     /// Find index of element
     indexOf(element : T) : i32;
 
     /// Get sublist
-    subList(start : i32, end : i32) : List<T> throws IndexOutOfBoundsException;
+    subList(start : i32, end : i32) : List<T> throws IndexOutOfBoundsException, UnsupportedOperationException;
 }
 
 // ============ ARRAYLIST ============
@@ -132,24 +139,24 @@ class ArrayList<T> implements List<T> {
         return size == 0;
     }
 
-    fn iterator() : Iterator<T> {
-        return null;  // Stub
+    fn iterator() : Iterator<T> throws UnsupportedOperationException {
+        throw new UnsupportedOperationException("ArrayList.iterator: stub (Phase 5 stdlib)");
     }
 
-    fn get(index : i32) : T throws IndexOutOfBoundsException {
+    fn get(index : i32) : T throws IndexOutOfBoundsException, UnsupportedOperationException {
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException(
                 "Index " + index + " out of bounds for size " + size
             );
         }
-        return null;  // Stub - would access elements[index]
+        throw new UnsupportedOperationException("ArrayList.get: stub (Phase 5 stdlib)");
     }
 
-    fn set(index : i32, element : T) : T throws IndexOutOfBoundsException {
+    fn set(index : i32, element : T) : T throws IndexOutOfBoundsException, UnsupportedOperationException {
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException("");
         }
-        return null;  // Stub - would return old value
+        throw new UnsupportedOperationException("ArrayList.set: stub (Phase 5 stdlib)");
     }
 
     fn addAt(index : i32, element : T) : void throws IndexOutOfBoundsException {
@@ -159,32 +166,34 @@ class ArrayList<T> implements List<T> {
         size = size + 1;
     }
 
-    fn removeAt(index : i32) : T throws IndexOutOfBoundsException {
+    fn removeAt(index : i32) : T throws IndexOutOfBoundsException, UnsupportedOperationException {
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException("");
         }
         size = size - 1;
-        return null;  // Stub
+        throw new UnsupportedOperationException("ArrayList.removeAt: stub (Phase 5 stdlib)");
     }
 
     fn indexOf(element : T) : i32 {
         return -1;  // Stub
     }
 
-    fn subList(start : i32, end : i32) : List<T> throws IndexOutOfBoundsException {
-        return null;  // Stub
+    fn subList(start : i32, end : i32) : List<T> throws IndexOutOfBoundsException, UnsupportedOperationException {
+        throw new UnsupportedOperationException("ArrayList.subList: stub (Phase 5 stdlib)");
     }
 }
 
 // ============ LINKEDLIST ============
 
 class LinkedList<T> implements List<T> {
-    head : i32,  // Node pointer
+    // Node pointer; 0 is the conventional empty-list sentinel for
+    // the i32-handle node chain (the real chain ships in Phase 5).
+    head : i32,
     size : i32,
 
     fn new() : LinkedList<T> {
         let list : LinkedList<T> = new LinkedList<T>();
-        list.head = null;
+        list.head = 0;
         list.size = 0;
         return list;
     }
@@ -199,7 +208,7 @@ class LinkedList<T> implements List<T> {
     }
 
     fn clear() : void {
-        head = null;
+        head = 0;
         size = 0;
     }
 
@@ -215,68 +224,74 @@ class LinkedList<T> implements List<T> {
         return size == 0;
     }
 
-    fn iterator() : Iterator<T> {
-        return null;  // Stub
+    fn iterator() : Iterator<T> throws UnsupportedOperationException {
+        throw new UnsupportedOperationException("LinkedList.iterator: stub (Phase 5 stdlib)");
     }
 
-    fn get(index : i32) : T throws IndexOutOfBoundsException {
+    fn get(index : i32) : T throws IndexOutOfBoundsException, UnsupportedOperationException {
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException("");
         }
-        return null;  // Stub
+        throw new UnsupportedOperationException("LinkedList.get: stub (Phase 5 stdlib)");
     }
 
-    fn set(index : i32, element : T) : T throws IndexOutOfBoundsException {
+    fn set(index : i32, element : T) : T throws IndexOutOfBoundsException, UnsupportedOperationException {
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException("");
         }
-        return null;  // Stub
+        throw new UnsupportedOperationException("LinkedList.set: stub (Phase 5 stdlib)");
     }
 
     fn addAt(index : i32, element : T) : void throws IndexOutOfBoundsException {
         size = size + 1;
     }
 
-    fn removeAt(index : i32) : T throws IndexOutOfBoundsException {
+    fn removeAt(index : i32) : T throws IndexOutOfBoundsException, UnsupportedOperationException {
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException("");
         }
         size = size - 1;
-        return null;  // Stub
+        throw new UnsupportedOperationException("LinkedList.removeAt: stub (Phase 5 stdlib)");
     }
 
     fn indexOf(element : T) : i32 {
         return -1;  // Stub
     }
 
-    fn subList(start : i32, end : i32) : List<T> throws IndexOutOfBoundsException {
-        return null;  // Stub
+    fn subList(start : i32, end : i32) : List<T> throws IndexOutOfBoundsException, UnsupportedOperationException {
+        throw new UnsupportedOperationException("LinkedList.subList: stub (Phase 5 stdlib)");
     }
 }
 
 // ============ MAP ============
+//
+// `put` / `get` / `remove` legitimately return `null` in Java to
+// signal "no previous mapping" / "absent key". Once the real impl
+// lands, those three should switch to `V | null` — but the stubs
+// today produce no value at all, so they throw rather than fake a
+// `null` against the non-nullable `V` slot the interface declares.
 
 interface Map<K, V> {
     /// Add key-value pair
-    put(key : K, value : V) : V;
+    put(key : K, value : V) : V throws UnsupportedOperationException;
 
     /// Get value by key
-    get(key : K) : V;
+    get(key : K) : V throws UnsupportedOperationException;
 
     /// Remove by key
-    remove(key : K) : V;
+    remove(key : K) : V throws UnsupportedOperationException;
 
     /// Check if key exists
     containsKey(key : K) : boolean;
 
     /// Get all keys
-    keySet() : Set<K>;
+    keySet() : Set<K> throws UnsupportedOperationException;
 
     /// Get all values
-    values() : Collection<V>;
+    values() : Collection<V> throws UnsupportedOperationException;
 
     /// Get entries
-    entrySet() : Set<i32>;
+    entrySet() : Set<i32> throws UnsupportedOperationException;
 
     /// Clear map
     clear() : void;
@@ -302,34 +317,34 @@ class HashMap<K, V> implements Map<K, V> {
         return map;
     }
 
-    fn put(key : K, value : V) : V {
+    fn put(key : K, value : V) : V throws UnsupportedOperationException {
         size = size + 1;
-        return null;  // Stub - would return old value or null
+        throw new UnsupportedOperationException("HashMap.put: stub (Phase 5 stdlib)");
     }
 
-    fn get(key : K) : V {
-        return null;  // Stub
+    fn get(key : K) : V throws UnsupportedOperationException {
+        throw new UnsupportedOperationException("HashMap.get: stub (Phase 5 stdlib)");
     }
 
-    fn remove(key : K) : V {
+    fn remove(key : K) : V throws UnsupportedOperationException {
         size = size - 1;
-        return null;  // Stub
+        throw new UnsupportedOperationException("HashMap.remove: stub (Phase 5 stdlib)");
     }
 
     fn containsKey(key : K) : boolean {
         return false;  // Stub
     }
 
-    fn keySet() : Set<K> {
-        return null;  // Stub
+    fn keySet() : Set<K> throws UnsupportedOperationException {
+        throw new UnsupportedOperationException("HashMap.keySet: stub (Phase 5 stdlib)");
     }
 
-    fn values() : Collection<V> {
-        return null;  // Stub
+    fn values() : Collection<V> throws UnsupportedOperationException {
+        throw new UnsupportedOperationException("HashMap.values: stub (Phase 5 stdlib)");
     }
 
-    fn entrySet() : Set<i32> {
-        return null;  // Stub
+    fn entrySet() : Set<i32> throws UnsupportedOperationException {
+        throw new UnsupportedOperationException("HashMap.entrySet: stub (Phase 5 stdlib)");
     }
 
     fn clear() : void {
@@ -367,7 +382,7 @@ interface Set<T> {
     isEmpty() : boolean;
 
     /// Get iterator
-    iterator() : Iterator<T>;
+    iterator() : Iterator<T> throws UnsupportedOperationException;
 }
 
 // ============ HASHSET ============
@@ -404,8 +419,8 @@ class HashSet<T> implements Set<T> {
         return true;  // Stub
     }
 
-    fn iterator() : Iterator<T> {
-        return null;  // Stub
+    fn iterator() : Iterator<T> throws UnsupportedOperationException {
+        throw new UnsupportedOperationException("HashSet.iterator: stub (Phase 5 stdlib)");
     }
 }
 

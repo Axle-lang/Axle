@@ -17,7 +17,7 @@ pub(super) fn lower<'ctx, 'hir>(
     kind: CastKind,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let v = cg.lower_expr(expr)?;
-    let target_ty = cg.type_mapper.map(to)?;
+    let target_ty = cg.mcg.type_mapper.map(to)?;
     match kind {
         CastKind::IntWidening => sext(cg, v, target_ty),
         CastKind::IntTruncation => trunc(cg, v, target_ty),
@@ -44,6 +44,7 @@ fn sext<'ctx, 'hir>(
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Ok(cg
+        .mcg
         .builder
         .build_int_s_extend(
             v.into_int_value(),
@@ -60,6 +61,7 @@ fn trunc<'ctx, 'hir>(
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Ok(cg
+        .mcg
         .builder
         .build_int_truncate(
             v.into_int_value(),
@@ -76,6 +78,7 @@ fn sitofp<'ctx, 'hir>(
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Ok(cg
+        .mcg
         .builder
         .build_signed_int_to_float(
             v.into_int_value(),
@@ -93,6 +96,7 @@ fn fptosi<'ctx, 'hir>(
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Ok(cg
+        .mcg
         .builder
         .build_float_to_signed_int(
             v.into_float_value(),
@@ -109,6 +113,7 @@ fn fpext<'ctx, 'hir>(
     target_ty: inkwell::types::BasicTypeEnum<'ctx>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     Ok(cg
+        .mcg
         .builder
         .build_float_ext(
             v.into_float_value(),
@@ -130,6 +135,7 @@ fn reinterpret<'ctx, 'hir>(
     match (v, target_ty) {
         (BasicValueEnum::IntValue(_), inkwell::types::BasicTypeEnum::IntType(_))
         | (BasicValueEnum::FloatValue(_), inkwell::types::BasicTypeEnum::FloatType(_)) => Ok(cg
+            .mcg
             .builder
             .build_bit_cast(v, target_ty, labels::LL_BITCAST)?),
         (BasicValueEnum::PointerValue(_), inkwell::types::BasicTypeEnum::PointerType(_)) => Ok(v),

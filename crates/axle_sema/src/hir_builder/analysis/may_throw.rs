@@ -1,0 +1,290 @@
+//! `may_throw` set computation — populates
+//! [`HirProgram::may_throw`] after structural passes finish.
+//!
+//! The set is the fixpoint over the call graph of:
+//!
+//! - functions declaring at least one `throws T` clause,
+//! - functions whose body contains a `HirStmtKind::Throw`,
+//! - functions whose body contains a call (or expression call) to a
+//!   target already in the set.
+//!
+//! Any `FunctionId` **not** in the resulting set is proven to never
+//! propagate an exception — codegen's
+//! `emit_post_call_unwind_check` skips the `axle_has_exception`
+//! check for such callees, eliminating the per-call overhead in the
+//! common case (arithmetic helpers, accessors, pure utilities).
+//!
+//! Conservative members (always added):
+//!
+//! - `is_native` functions — body is unknown FFI; assume the worst.
+//! - Methods of stdlib handle classes — same reasoning.
+//! - Builtins, runtime calls, lambdas, imports — these go through
+//!   call paths that don't pass via `lower_llvm_call` today, so they
+//!   aren't relevant for the polling skip.
+//!
+//! Algorithmic shape: `O(N + E)` where `N` is the function count and
+//! `E` the call-graph edge count. A single body walk per function
+//! collects (a) the seed predicate (native / `throws T` / direct
+//! throw / unresolved method or ctor) and (b) the set of statically
+//! known callees. The fixpoint is then propagated via a worklist on
+//! the *inverse* call graph (callers of a freshly-tainted function
+//! become candidates) — each function id enters the worklist at most
+//! once. The earlier implementation re-walked every body on every
+//! fixpoint pass, which was `O(N · D)` (D = call-graph depth) and
+//! quadratic on the stdlib once depth started biting.
+
+use axle_hir::naming::ctor_of;
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirTypeDef,
+};
+use std::collections::{HashMap, HashSet, VecDeque};
+
+/// Populate `program.may_throw` with every function id whose body
+/// can possibly propagate an exception. Idempotent — call once
+/// after `slot_class::run`.
+pub fn compute(program: &mut HirProgram) {
+    // Resolve each class' ctor `FunctionId` so the call-graph scan
+    // can treat `new Foo(args)` precisely. Only the ctor map is
+    // needed here — avoid the full `TypeIndices::compute` (codegen
+    // recomputes it later anyway and we don't need `class_defs` /
+    // `class_bases` / `class_by_name`).
+    let ctor_lookup: HashMap<axle_hir::TypeId, FunctionId> = program
+        .types
+        .iter()
+        .filter_map(|(class_id, def)| match def {
+            HirTypeDef::Class { name, .. } => {
+                let qualified = ctor_of(name);
+                program
+                    .functions
+                    .iter()
+                    .find(|f| f.name == qualified)
+                    .map(|ctor_fn| (*class_id, ctor_fn.id))
+            }
+            HirTypeDef::Struct { .. }
+            | HirTypeDef::Interface { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => None,
+        })
+        .collect();
+
+    let mut set: HashSet<FunctionId> = HashSet::new();
+    let mut worklist: VecDeque<FunctionId> = VecDeque::new();
+    // `callers[g]` = functions that statically call `g`. Built in the
+    // same single body walk that produces the seed predicate, then
+    // consumed by the propagation loop. A `FunctionId` whose callers
+    // we never need (no path tainted) costs O(1) to leave behind.
+    let mut callers: HashMap<FunctionId, Vec<FunctionId>> = HashMap::new();
+
+    // Single body walk per function: collect seed predicate and the
+    // set of statically-known callees in one pass.
+    for f in &program.functions {
+        let mut scanner = BodyScanner {
+            ctor_lookup: &ctor_lookup,
+            direct_throw: false,
+            unresolvable: false,
+            callees: HashSet::new(),
+        };
+        walk_hir_block(&mut scanner, &f.body);
+
+        // Seed the set if any unconditional taint applies.
+        let seeded =
+            f.is_native || !f.throws.is_empty() || scanner.direct_throw || scanner.unresolvable;
+        if seeded {
+            set.insert(f.id);
+            worklist.push_back(f.id);
+        }
+
+        // Wire the inverse edges (caller `f` → callee `g`).
+        for callee in scanner.callees {
+            callers.entry(callee).or_default().push(f.id);
+        }
+    }
+
+    // Worklist propagation: each FunctionId is enqueued at most
+    // once (guarded by `set.insert` returning `true`). Total work is
+    // bounded by the inverse-edge count.
+    while let Some(g) = worklist.pop_front() {
+        if let Some(cs) = callers.get(&g) {
+            for &c in cs {
+                if set.insert(c) {
+                    worklist.push_back(c);
+                }
+            }
+        }
+    }
+
+    program.may_throw = set;
+}
+
+/// Single-pass body scanner — collects the may_throw seed predicate
+/// (`direct_throw`, `unresolvable`) and the set of statically-known
+/// callees in one walk per function. Replaces the old pair of
+/// helpers (`contains_direct_throw` + `calls_any_in_set`) that each
+/// re-walked the body, on every fixpoint iteration, for every
+/// function.
+struct BodyScanner<'a> {
+    ctor_lookup: &'a HashMap<axle_hir::TypeId, FunctionId>,
+    /// `true` once a `HirStmtKind::Throw` is seen anywhere in the body.
+    direct_throw: bool,
+    /// `true` once a Method call or a Constructor whose class has no
+    /// registered ctor is seen — both cases were treated as
+    /// unconditional taints by the legacy `CallScanner`.
+    unresolvable: bool,
+    /// FunctionIds called statically (via `Function(id)` or
+    /// `Constructor(class with ctor)`). Used to wire inverse edges.
+    callees: HashSet<FunctionId>,
+}
+
+impl<'a> HirVisit for BodyScanner<'a> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if matches!(stmt.kind, HirStmtKind::Throw(_)) {
+            self.direct_throw = true;
+        }
+        walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Call(call) = &expr.kind {
+            match &call.target {
+                HirCallTarget::Function(id) => {
+                    self.callees.insert(*id);
+                }
+                HirCallTarget::Method { .. } => {
+                    // Method targets resolve to a per-class function
+                    // id at codegen time but that id isn't on the
+                    // HirCallTarget today — be conservative.
+                    self.unresolvable = true;
+                }
+                HirCallTarget::Constructor(type_id) => match self.ctor_lookup.get(type_id) {
+                    Some(ctor_id) => {
+                        self.callees.insert(*ctor_id);
+                    }
+                    None => {
+                        // Class has no registered ctor (stdlib handle
+                        // class, empty default ctor) — same conservative
+                        // taint the legacy scanner applied.
+                        self.unresolvable = true;
+                    }
+                },
+                HirCallTarget::Builtin(_) | HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => {
+                    // Builtins are pure printf wrappers etc. — never
+                    // throw. Lambdas / imports go through paths that
+                    // aren't polling-instrumented today; treat them
+                    // as not-throwing for the may_throw analysis.
+                }
+            }
+        }
+        walk_hir_expr(self, expr);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirProgram, HirStmt, HirStmtKind, HirType,
+    };
+
+    fn dummy_fn(name: &str, body: HirBlock, throws: Vec<HirType>) -> HirFunction {
+        HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: name.into(),
+            params: vec![],
+            return_type: HirType::Unit,
+            body,
+            throws,
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        }
+    }
+
+    fn empty_block() -> HirBlock {
+        HirBlock::new(vec![], Span::dummy())
+    }
+
+    #[test]
+    fn pure_function_is_not_in_set() {
+        let mut p = HirProgram::new();
+        p.push_function(dummy_fn("pure", empty_block(), vec![]));
+        compute(&mut p);
+        assert!(p.may_throw.is_empty());
+    }
+
+    #[test]
+    fn function_declaring_throws_is_in_set() {
+        let mut p = HirProgram::new();
+        p.push_function(dummy_fn(
+            "throwy",
+            empty_block(),
+            vec![HirType::User(axle_hir::TypeId::new(1))],
+        ));
+        compute(&mut p);
+        assert_eq!(p.may_throw.len(), 1);
+    }
+
+    #[test]
+    fn function_with_direct_throw_is_in_set() {
+        let mut p = HirProgram::new();
+        let throw_expr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::IntLiteral(0),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Throw(throw_expr), Span::dummy())],
+            Span::dummy(),
+        );
+        p.push_function(dummy_fn("direct_throw", body, vec![]));
+        compute(&mut p);
+        assert_eq!(p.may_throw.len(), 1);
+    }
+
+    #[test]
+    fn function_calling_throwing_target_is_in_set() {
+        let mut p = HirProgram::new();
+        // f0 throws (declared)
+        let f0_id = p.push_function(dummy_fn(
+            "throwy",
+            empty_block(),
+            vec![HirType::User(axle_hir::TypeId::new(1))],
+        ));
+        // f1 calls f0
+        let call_expr = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(f0_id),
+                args: vec![],
+            }),
+        );
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(call_expr),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        p.push_function(dummy_fn("caller", body, vec![]));
+
+        compute(&mut p);
+        assert_eq!(p.may_throw.len(), 2, "caller should also be in set");
+    }
+
+    #[test]
+    fn native_function_is_in_set_conservatively() {
+        let mut p = HirProgram::new();
+        let mut f = dummy_fn("ffi", empty_block(), vec![]);
+        f.is_native = true;
+        p.push_function(f);
+        compute(&mut p);
+        assert_eq!(p.may_throw.len(), 1);
+    }
+}

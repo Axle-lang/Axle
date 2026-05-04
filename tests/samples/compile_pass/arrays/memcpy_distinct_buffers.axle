@@ -1,0 +1,14 @@
+// EXPECTED_EXIT: 0
+// `dst[i] = src[i]` over distinct heap buffers → llvm.memcpy.
+// Verify every element transferred and src untouched.
+fn main() : i32 {
+    let src : i32[128] = i32[128];
+    let dst : i32[128] = i32[128];
+    for (i of 0..128) { src[i] = i * 7 + 3; }
+    for (i of 0..128) { dst[i] = src[i]; }      // memcpy
+    for (i of 0..128) {
+        if (dst[i] != i * 7 + 3) { return 1; }
+        if (src[i] != i * 7 + 3) { return 2; }
+    }
+    return 0;
+}

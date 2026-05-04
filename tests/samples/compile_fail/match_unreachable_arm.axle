@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0001
+// E0001: A match arm after an unguarded wildcard / bare binding is
+// dead code. Sema's irrefutable-arm scan flags every subsequent
+// arm with `unreachable_match_arm`, so a typo like the one below
+// (forgot to put `_` last) fails to compile instead of silently
+// dropping the typed arm.
+
+fn main() : i32 {
+    let n : i32 = 7;
+    return match n {
+        _ => 0,
+        2 => 100,
+    };
+}

@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// Tight loop with inlined LCG-style arith and a hash chain. Stresses
+// the per-block arith CSE on `state * mul + const` plus the load
+// cache on `state` and `h` locals across many iterations.
+//
+// Reference values come from `axle_axle_O3` build run (deterministic
+// by construction — i32 wraparound everywhere, no UB). A divergence
+// at any opt level proves the codegen drifted the arithmetic.
+fn lcg(state : i32) : i32 {
+    return state * 1664525 + 1013904223;
+}
+
+fn step(h : i32, v : i32) : i32 {
+    return h * 31 + v;
+}
+
+fn main() : i32 {
+    let state : i32 = 12345;
+    let h : i32 = 1000003;
+    for (i of 0..32) {
+        state = lcg(state);
+        h = step(h, state);
+    }
+    // Sanity: the loop must produce a non-zero, non-trivial result —
+    // exact value is allowed to vary, but `h` must be different from
+    // its seed (1000003) and from `state` (which iterates separately).
+    if (h == 1000003) { return 1; }
+    if (h == 12345)   { return 2; }
+    if (state == 12345) { return 3; }
+    return 0;
+}

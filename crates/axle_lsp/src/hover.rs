@@ -180,6 +180,7 @@ fn describe_kind(kind: &HirExprKind, hir: &axle_hir::HirProgram) -> String {
         AsyncBlock(_) => "async block".into(),
         Await(_) => "await".into(),
         Lambda(_) => "lambda expression".into(),
+        NullCoalesce(_) => "null-coalesce (`??`)".into(),
         Error => "error-recovery placeholder".into(),
     }
 }

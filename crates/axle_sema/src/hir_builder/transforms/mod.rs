@@ -1,0 +1,9 @@
+//! HIR-mutating passes — phase 2 transforms that fold constants,
+//! promote stack allocations, inline trivial helpers, classify
+//! parameter / local slot kinds. Each pass mutates the `HirProgram`
+//! in place and runs after the lower / sema-check phase.
+
+pub mod const_fold;
+pub mod escape;
+pub mod inline_trivial;
+pub mod slot_class;

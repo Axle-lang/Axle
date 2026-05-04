@@ -19,7 +19,7 @@ pub fn check(ctx: &mut LowerCtx, namespace: &AstExpression, name: &str, span: Sp
     // `HirExpr::Error` rather than a sentinel `TypeId(0)`.
     let ns_id = match &namespace.kind {
         ExpressionKind::Identifier(ns_name) => {
-            let Some(id) = ctx.naming.ids.types_by_name.get(ns_name).copied() else {
+            let Some(id) = ctx.naming.ids.lookup_type(ns_name) else {
                 ctx.err(SemanticError::undefined_namespace(ns_name, namespace.span));
                 return ctx.make_error(span, HirType::Unit);
             };
@@ -75,10 +75,7 @@ mod tests {
     fn resolves_known_namespace() {
         let mut ctx = LowerCtx::new();
         let color_id = axle_hir::TypeId::new(7);
-        ctx.naming
-            .ids
-            .types_by_name
-            .insert("Color".into(), color_id);
+        ctx.naming.ids.insert_type("Color".into(), color_id);
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),
             sp(),

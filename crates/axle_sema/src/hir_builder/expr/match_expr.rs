@@ -11,6 +11,7 @@ use super::super::ctx::LowerCtx;
 use super::super::scope::{Symbol, SymbolKind};
 use super::convert_expression;
 use crate::assignability::AssignContext;
+use crate::error::msg::pattern as pat_msg;
 use crate::error::SemanticError;
 use axle_ast::expression::ExpressionKind as AstKind;
 use axle_ast::pattern::Pattern as AstPattern;
@@ -53,6 +54,7 @@ fn convert_pattern(
                 name: name.clone(),
                 ty: scrutinee_ty.clone(),
                 span,
+                slot_class: axle_hir::SlotClass::default(),
             });
             HirPattern::Binding(local)
         }
@@ -60,17 +62,82 @@ fn convert_pattern(
             AstKind::IntLiteral(n) => HirPattern::IntLiteral(*n),
             AstKind::BoolLiteral(b) => HirPattern::BoolLiteral(*b),
             AstKind::CharLiteral(c) => HirPattern::CharLiteral(*c),
-            AstKind::FloatLiteral(_) => HirPattern::Unsupported("float literal pattern"),
-            AstKind::StringLiteral(_) => HirPattern::Unsupported("string literal pattern"),
-            _ => HirPattern::Unsupported("non-literal expression in pattern position"),
+            AstKind::NullLiteral => {
+                // `null` only makes sense against a `Nullable<T>`
+                // scrutinee — a non-null binding can never equal
+                // null, so an arm that pattern-matches `null` is
+                // dead code. Reject statically (E0001) instead of
+                // letting codegen emit an `is_null` check that
+                // can't fire.
+                if !matches!(scrutinee_ty, HirType::Nullable(_) | HirType::Error) {
+                    let pretty = ctx.pretty_type(scrutinee_ty);
+                    ctx.err(SemanticError::null_pattern_on_non_nullable(&pretty, span));
+                    HirPattern::Unsupported(pat_msg::NULL_ON_NON_NULLABLE)
+                } else {
+                    HirPattern::NullLiteral
+                }
+            }
+            AstKind::FloatLiteral(_) => HirPattern::Unsupported(pat_msg::FLOAT_LITERAL),
+            AstKind::StringLiteral(_) => HirPattern::Unsupported(pat_msg::STRING_LITERAL),
+            _ => HirPattern::Unsupported(pat_msg::NON_LITERAL_EXPR),
         },
-        AstPattern::Variant { .. } => HirPattern::Unsupported("variant destructuring pattern"),
+        AstPattern::Variant { .. } => HirPattern::Unsupported(pat_msg::VARIANT),
         AstPattern::Or(alternatives) => convert_or_pattern(ctx, alternatives, scrutinee_ty, span),
         AstPattern::Range {
             start,
             end,
             inclusive,
-        } => convert_range_pattern(start, end, *inclusive),
+        } => convert_range_pattern(ctx, start, end, *inclusive),
+        AstPattern::Struct { name, fields } => {
+            convert_struct_pattern(ctx, name, fields, scrutinee_ty, span)
+        }
+    }
+}
+
+/// Lower a struct-destructuring pattern (`Point { x: 0 }`) to its
+/// HIR form. Resolves the type name through the IdTable, checks
+/// that the scrutinee's underlying class type matches, and lowers
+/// each listed field's sub-pattern.
+fn convert_struct_pattern(
+    ctx: &mut LowerCtx,
+    name: &str,
+    fields: &[(String, AstPattern)],
+    scrutinee_ty: &HirType,
+    span: Span,
+) -> HirPattern {
+    // Resolve the named type. Unknown names surface a typed
+    // diagnostic — same path as `field_access`'s field-not-found.
+    let Some(class_id) = ctx.naming.ids.lookup_type(name) else {
+        ctx.err(SemanticError::struct_pattern_unknown_type(name, span));
+        return HirPattern::Unsupported(pat_msg::STRUCT_UNKNOWN_TYPE);
+    };
+    // Scrutinee must peel down to the same class id; otherwise the
+    // pattern can never match. Without RTTI we can't check at
+    // runtime, so a static mismatch is a hard error.
+    let scrutinee_class = super::access::receiver_type_id(scrutinee_ty);
+    if scrutinee_class != Some(class_id) {
+        let actual = ctx.pretty_type(scrutinee_ty);
+        ctx.err(SemanticError::struct_pattern_type_mismatch(
+            name, &actual, span,
+        ));
+        return HirPattern::Unsupported(pat_msg::STRUCT_TYPE_MISMATCH);
+    }
+    let mut hir_fields = Vec::with_capacity(fields.len());
+    for (field_name, sub) in fields {
+        let Some((idx, field_ty)) = super::access::lookup_field(ctx, class_id, field_name) else {
+            ctx.err(SemanticError::field_not_found(
+                &ctx.pretty_type_id(class_id),
+                field_name,
+                span,
+            ));
+            return HirPattern::Unsupported(pat_msg::STRUCT_UNKNOWN_FIELD);
+        };
+        let sub_hir = convert_pattern(ctx, sub, &field_ty, span);
+        hir_fields.push((idx, sub_hir));
+    }
+    HirPattern::Struct {
+        class_id,
+        fields: hir_fields,
     }
 }
 
@@ -88,7 +155,7 @@ fn convert_or_pattern(
     for alt in alternatives {
         let sub = convert_pattern(ctx, alt, scrutinee_ty, span);
         if matches!(sub, HirPattern::Binding(_)) {
-            return HirPattern::Unsupported("binding inside or-pattern");
+            return HirPattern::Unsupported(pat_msg::OR_BINDING);
         }
         hir_branches.push(sub);
     }
@@ -96,61 +163,62 @@ fn convert_or_pattern(
 }
 
 /// Lower an AST range pattern (`lo..hi` / `lo..=hi`) to its HIR form.
-/// Both bounds must be const-foldable integers; anything dynamic
-/// stays `Unsupported` so codegen surfaces a clear error rather than
-/// silently emitting a wrong comparison chain.
+/// Both bounds are arbitrary HIR expressions — codegen evaluates
+/// them at the match site, so const-foldable bounds compile to the
+/// same IR as before but named constants / locals also work. Sema
+/// emits `Unsupported` only when a bound has type `Error`
+/// (already-emitted upstream diagnostic) or non-numeric type.
 fn convert_range_pattern(
+    ctx: &mut LowerCtx,
     start: &AstExpression,
     end: &AstExpression,
     inclusive: bool,
 ) -> HirPattern {
-    let Some(lo) = const_int_from_ast(start) else {
-        return HirPattern::Unsupported("range pattern with non-literal lower bound");
-    };
-    let Some(hi) = const_int_from_ast(end) else {
-        return HirPattern::Unsupported("range pattern with non-literal upper bound");
-    };
-    HirPattern::IntRange { lo, hi, inclusive }
-}
-
-/// Read an `i64` value out of an AST bound expression — an integer
-/// literal directly, or `-N` (unary negation over a literal).
-/// Anything else returns `None` so the caller falls back to
-/// `Unsupported`.
-fn const_int_from_ast(expr: &AstExpression) -> Option<i64> {
-    match &expr.kind {
-        AstKind::IntLiteral(v) => Some(*v),
-        AstKind::Unary {
-            op: axle_ast::UnaryOp::Negate,
-            operand,
-        } => match &operand.kind {
-            AstKind::IntLiteral(v) => v.checked_neg(),
-            _ => None,
-        },
-        _ => None,
+    let lo = convert_expression(ctx, start);
+    let hi = convert_expression(ctx, end);
+    if !lo.ty.is_numeric() && !matches!(lo.ty, HirType::Error) {
+        return HirPattern::Unsupported(pat_msg::RANGE_LO_NOT_NUMERIC);
+    }
+    if !hi.ty.is_numeric() && !matches!(hi.ty, HirType::Error) {
+        return HirPattern::Unsupported(pat_msg::RANGE_HI_NOT_NUMERIC);
+    }
+    HirPattern::IntRange {
+        lo: Box::new(lo),
+        hi: Box::new(hi),
+        inclusive,
     }
 }
 
 pub fn check(ctx: &mut LowerCtx, value: &AstExpression, arms: &[MatchArm], span: Span) -> HirExpr {
     let scrutinee = convert_expression(ctx, value);
-    // `axle_ast::statement::MatchArm` has no `guard` field today, so
-    // the hardcoded `guard: None` below is the only shape the AST
-    // can produce. When the parser grows `match x { 0 if cond => … }`
-    // support, lift the AST `Option<Expression>` through here, lower
-    // it, and type-check as `HirType::Bool`.
     let scrutinee_ty = scrutinee.ty.clone();
     let hir_arms: Vec<HirMatchArm> = arms
         .iter()
         .map(|arm| {
             // Each arm owns its scope so a `Binding` pattern from one
-            // arm doesn't leak into the next.
-            ctx.scope.push();
-            let pattern = convert_pattern(ctx, &arm.pattern, &scrutinee_ty, arm.span);
-            let body = convert_expression(ctx, &arm.body);
-            ctx.scope.pop();
+            // arm doesn't leak into the next. Both guard and body are
+            // lowered inside that scope so `pat @ Binding(x) if x > 0`
+            // sees the bound `x`.
+            let (pattern, guard, body) = ctx.with_scope(|ctx| {
+                let pattern = convert_pattern(ctx, &arm.pattern, &scrutinee_ty, arm.span);
+                let guard = arm.guard.as_ref().map(|g| convert_expression(ctx, g));
+                let body = convert_expression(ctx, &arm.body);
+                (pattern, guard, body)
+            });
+            // Guard must be Bool — surface a typed diagnostic instead
+            // of letting codegen choke on a non-i1 value. `Error` ty
+            // (already-emitted upstream diagnostic) flows through silently.
+            if let Some(g) = &guard {
+                if !matches!(g.ty, HirType::Bool | HirType::Error) {
+                    let found = ctx.pretty_type(&g.ty);
+                    ctx.err(crate::error::SemanticError::match_guard_not_bool(
+                        &found, g.span,
+                    ));
+                }
+            }
             HirMatchArm {
                 pattern,
-                guard: None,
+                guard,
                 body,
                 span: arm.span,
             }
@@ -170,6 +238,31 @@ pub fn check(ctx: &mut LowerCtx, value: &AstExpression, arms: &[MatchArm], span:
             ctx.err(SemanticError::match_arm_mismatch(&first, &this, arm.span));
         }
     }
+    // Exhaustiveness — every match must end on either an
+    // irrefutable arm (`_` / unguarded `Binding`) or, for `bool`,
+    // both literals covered. Without one of those the codegen
+    // `unreachable` block is reachable at runtime, which traps
+    // / yields undef. Skip when the scrutinee already carries an
+    // upstream `HirType::Error` so we don't pile diagnostics on
+    // top of an existing error.
+    if !matches!(scrutinee_ty, HirType::Error) && !is_match_exhaustive(&hir_arms, &scrutinee_ty) {
+        let pretty = ctx.pretty_type(&scrutinee_ty);
+        ctx.err(SemanticError::match_not_exhaustive(&pretty, span));
+    }
+    // Once an irrefutable unguarded arm has fired, every subsequent
+    // arm is dead code: the codegen builds the if/else chain in
+    // source order and the wildcard / bare binding consumes every
+    // remaining value. Surface a typed diagnostic so a typo like
+    // `match x { _ => 1, 2 => 3 }` doesn't compile silently.
+    let mut hit_irrefutable = false;
+    for arm in &hir_arms {
+        if hit_irrefutable {
+            ctx.err(SemanticError::unreachable_match_arm(arm.span));
+        }
+        if arm.guard.is_none() && arm.pattern.matches_any() {
+            hit_irrefutable = true;
+        }
+    }
     ctx.make_expr(
         span,
         ty,
@@ -178,6 +271,54 @@ pub fn check(ctx: &mut LowerCtx, value: &AstExpression, arms: &[MatchArm], span:
             arms: hir_arms,
         }),
     )
+}
+
+/// `true` when sema can prove the arm list covers every value of
+/// `scrutinee_ty`. Two cases pass:
+///
+/// 1. At least one arm is irrefutable — its pattern matches any
+///    value AND there's no guard suppressing it. Wildcard and a
+///    bare `Binding` qualify.
+/// 2. The scrutinee is `bool` and both literals (`true` / `false`)
+///    appear unguarded across the arm set. Or-pattern branches are
+///    flattened.
+///
+/// Anything else returns `false` and the caller emits a
+/// `match_not_exhaustive` diagnostic. We deliberately don't try to
+/// prove integer / class exhaustiveness — those would need
+/// range-coverage / closed-set analysis well beyond the MVP.
+fn is_match_exhaustive(arms: &[HirMatchArm], scrutinee_ty: &HirType) -> bool {
+    let irrefutable = |arm: &HirMatchArm| arm.guard.is_none() && arm.pattern.matches_any();
+    if arms.iter().any(irrefutable) {
+        return true;
+    }
+    if matches!(scrutinee_ty, HirType::Bool) {
+        let mut has_true = false;
+        let mut has_false = false;
+        for arm in arms {
+            if arm.guard.is_some() {
+                continue;
+            }
+            collect_bool_literals(&arm.pattern, &mut has_true, &mut has_false);
+        }
+        return has_true && has_false;
+    }
+    false
+}
+
+/// Walk a pattern looking for `BoolLiteral` leaves (including those
+/// inside an or-pattern). Used by [`is_match_exhaustive`].
+fn collect_bool_literals(pat: &HirPattern, has_true: &mut bool, has_false: &mut bool) {
+    match pat {
+        HirPattern::BoolLiteral(true) => *has_true = true,
+        HirPattern::BoolLiteral(false) => *has_false = true,
+        HirPattern::Or(branches) => {
+            for b in branches {
+                collect_bool_literals(b, has_true, has_false);
+            }
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -199,6 +340,7 @@ mod tests {
         let scrut = int(1);
         let arm = MatchArm {
             pattern: AstPattern::Wildcard,
+            guard: None,
             body: int(42),
             span: sp(),
         };
@@ -220,10 +362,8 @@ mod tests {
     #[test]
     fn converts_wildcard_and_binding() {
         let mut ctx = LowerCtx::new();
-        assert_eq!(
-            convert_pattern(&mut ctx, &AstPattern::Wildcard, &HirType::I32, sp()),
-            HirPattern::Wildcard
-        );
+        let p = convert_pattern(&mut ctx, &AstPattern::Wildcard, &HirType::I32, sp());
+        assert!(matches!(p, HirPattern::Wildcard));
         // Binding allocates a LocalId and registers a HirLocal.
         let before = ctx.current_locals.len();
         let pat = convert_pattern(
@@ -241,33 +381,27 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let sp0 = Span::new(0, 1);
         let e = |k| Expression::new(k, sp0, NodeId::new(0));
-        assert_eq!(
-            convert_pattern(
-                &mut ctx,
-                &AstPattern::Literal(e(ExpressionKind::IntLiteral(42))),
-                &HirType::I32,
-                sp0,
-            ),
-            HirPattern::IntLiteral(42)
+        let p = convert_pattern(
+            &mut ctx,
+            &AstPattern::Literal(e(ExpressionKind::IntLiteral(42))),
+            &HirType::I32,
+            sp0,
         );
-        assert_eq!(
-            convert_pattern(
-                &mut ctx,
-                &AstPattern::Literal(e(ExpressionKind::BoolLiteral(true))),
-                &HirType::Bool,
-                sp0,
-            ),
-            HirPattern::BoolLiteral(true)
+        assert!(matches!(p, HirPattern::IntLiteral(42)));
+        let p = convert_pattern(
+            &mut ctx,
+            &AstPattern::Literal(e(ExpressionKind::BoolLiteral(true))),
+            &HirType::Bool,
+            sp0,
         );
-        assert_eq!(
-            convert_pattern(
-                &mut ctx,
-                &AstPattern::Literal(e(ExpressionKind::CharLiteral('x'))),
-                &HirType::Char,
-                sp0,
-            ),
-            HirPattern::CharLiteral('x')
+        assert!(matches!(p, HirPattern::BoolLiteral(true)));
+        let p = convert_pattern(
+            &mut ctx,
+            &AstPattern::Literal(e(ExpressionKind::CharLiteral('x'))),
+            &HirType::Char,
+            sp0,
         );
+        assert!(matches!(p, HirPattern::CharLiteral('x')));
     }
 
     #[test]

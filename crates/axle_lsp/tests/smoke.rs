@@ -1,4 +1,4 @@
-//! L.0 / L.1 smoke tests — verify the analysis pipeline reaches sema,
+//! Smoke tests — verify the analysis pipeline reaches sema,
 //! and that the embedded stdlib metadata deserialises.
 
 use axle_lsp::analysis::analyze_once;

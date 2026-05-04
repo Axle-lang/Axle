@@ -1,0 +1,13 @@
+// EXPECTED_EXIT: 0
+// Init/value is NOT a modulo — peephole must NOT fire and the
+// canonical lowering handles the `if (v < 0) v = -v;` normally.
+fn main() : i32 {
+    let v : i32 = -42;                      // simple negative literal
+    if (v < 0) { v = 0 - v; }
+    if (v != 42) { return 1; }
+
+    let w : i32 = 3 + (-10);                // arith, not mod
+    if (w < 0) { w = -w; }
+    if (w != 7) { return 2; }
+    return 0;
+}

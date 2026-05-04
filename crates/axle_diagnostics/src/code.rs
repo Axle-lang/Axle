@@ -9,7 +9,7 @@ use std::fmt;
 
 /// Every error / warning code Axle emits. Renumbered by family
 /// (1xx types, 2xx declarations, 3xx flow, 4xx exceptions, 5xx
-/// ownership, W0xxx warnings) — see `AXLE_REARCHITECTURE.md` §5.4.
+/// ownership, W0xxx warnings).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ErrorCode {

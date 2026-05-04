@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// The if-condition compares a DIFFERENT local than the one declared
+// — peephole must NOT fire. The `if (other < 0) v = -v;` pattern
+// has different semantics: it negates v based on the sign of other,
+// not v itself.
+fn main() : i32 {
+    let other : i32 = -1;
+    let v : i32 = 17 % 5;             // 17 % 5 = 2
+    if (other < 0) { v = 0 - v; }     // condition on `other`, NOT `v`
+    // Peephole would wrongly fire if it didn't check the local id —
+    // it would replace `v` with `abs(17 % 5) = 2`, which happens to
+    // be correct only by accident here. The actual semantics: since
+    // other=-1 < 0, then-branch fires, v = -2.
+    if (v != -2) { return 1; }
+    return 0;
+}

@@ -54,35 +54,43 @@ pub fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirStmt {
             stmt.span,
         ),
 
-        StatementKind::While { condition, body } => {
-            loops::while_stmt(ctx, condition, body, stmt.span)
-        }
-        StatementKind::DoWhile { body, condition } => {
-            loops::do_while(ctx, body, condition, stmt.span)
-        }
+        StatementKind::While {
+            condition,
+            body,
+            vectorize_hint,
+        } => loops::while_stmt(ctx, condition, body, *vectorize_hint, stmt.span),
+        StatementKind::DoWhile {
+            body,
+            condition,
+            vectorize_hint,
+        } => loops::do_while(ctx, body, condition, *vectorize_hint, stmt.span),
         StatementKind::ForLoop {
             init,
             condition,
             update,
             body,
+            vectorize_hint,
         } => loops::for_loop(
             ctx,
             init.as_deref(),
             condition.as_ref(),
             update.as_ref(),
             body,
+            *vectorize_hint,
             stmt.span,
         ),
         StatementKind::ForOf {
             pattern,
             iterable,
             body,
-        } => loops::for_of(ctx, pattern, iterable, body, stmt.span),
+            vectorize_hint,
+        } => loops::for_of(ctx, pattern, iterable, body, *vectorize_hint, stmt.span),
         StatementKind::ForIn {
             pattern,
             iterable,
             body,
-        } => loops::for_in(ctx, pattern, iterable, body, stmt.span),
+            vectorize_hint,
+        } => loops::for_in(ctx, pattern, iterable, body, *vectorize_hint, stmt.span),
 
         StatementKind::Switch {
             value,
@@ -127,11 +135,12 @@ pub fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirStmt {
 }
 
 /// Lower a nested `fn` declaration. The parent's scope + locals +
-/// per-function id counters are snapshotted, the nested function is
+/// per-function id counters are snapshotted via the
+/// [`super::ctx::LowerFnCtx`] RAII guard, the nested function is
 /// built in a fresh context (via [`super::function::convert`] which
 /// calls [`LowerCtx::begin_function`] internally), pushed onto
-/// `program.functions`, then the parent's state is restored so the
-/// enclosing body continues with the bindings it had before.
+/// `program.functions`, then the parent's state is auto-restored
+/// when the guard goes out of scope.
 ///
 /// Limitation: the nested body has no access to the parent's
 /// locals / parameters (no closure captures yet). A bare identifier
@@ -142,20 +151,19 @@ fn lower_nested_function(
     fdecl: &axle_ast::FunctionDecl,
     span: axle_diagnostics::Span,
 ) -> HirStmt {
-    let snapshot = ctx.save_function_state();
-    let hf = super::function::convert(ctx, fdecl, span);
-    let fid = ctx.program.push_function(hf);
+    let mut nested = super::ctx::LowerFnCtx::new(ctx);
+    let hf = super::function::convert(&mut nested, fdecl, span);
+    let fid = nested.program.push_function(hf);
     // Later-declared nested name wins over any earlier registration
     // in `functions_by_name` — acceptable for an MVP where the rare
     // case of same-name nested + top-level fn isn't expected to
     // collide. Full lexical scoping of function symbols is a
     // follow-up tracked under "Nested function proper support" in
     // .claude/roadmap/remaining.md.
-    ctx.naming
-        .ids
-        .functions_by_name
-        .insert(fdecl.name.clone(), fid);
-    ctx.restore_function_state(snapshot);
+    nested.naming.ids.insert_function(fdecl.name.clone(), fid);
+    // Drop runs here → `restore_function_state` is invoked even if
+    // a panic in `convert` unwinds past this point.
+    drop(nested);
 
     HirStmt::new(
         HirStmtKind::NestedItem(axle_hir::NestedItemRef::Function(fid)),

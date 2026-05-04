@@ -1,6 +1,6 @@
 //! Probe: which stdlib `.axle` modules successfully lower through
-//! the HIR codegen today? Same gate the `build.rs` §5.6 emission
-//! phase will use once it's wired. Ignored by default — run with
+//! the HIR codegen today? Same gate the `build.rs` emission phase
+//! will use once it's wired. Ignored by default — run with
 //!
 //!     cargo test -p axle_stdlib --test codegen_probe -- --ignored --nocapture
 
@@ -37,13 +37,14 @@ fn probe_hir_codegen_on_every_stdlib_axle_file() {
                 continue;
             }
         };
-        let hir = match axle_sema::analyze(&program) {
-            Ok(hir) => hir,
-            Err(errs) => {
-                println!("SEMA: {} error(s)", errs.len());
-                continue;
-            }
-        };
+        let hir =
+            match axle_sema::analyze_with_opts(&program, axle_sema::AnalyzeOptions::for_user()) {
+                Ok(hir) => hir,
+                Err(errs) => {
+                    println!("SEMA: {} error(s)", errs.len());
+                    continue;
+                }
+            };
         println!(
             "  fns: {:?}",
             hir.functions

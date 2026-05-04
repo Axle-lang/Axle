@@ -33,6 +33,7 @@ pub(crate) fn narrow_to_hir<'ctx, 'hir>(
     }
     let i1_ty = cg.context.bool_type();
     Ok(cg
+        .mcg
         .builder
         .build_int_truncate(i, i1_ty, labels::LL_TRUNC)?
         .into())
@@ -41,6 +42,14 @@ pub(crate) fn narrow_to_hir<'ctx, 'hir>(
 /// Reverse of [`narrow_to_hir`]: widen an SSA value to the array's
 /// storage shape before a `store`. `Bool` widens i1 → i8 via `zext`;
 /// other types pass through.
+///
+/// Peephole: when the input is itself the result of a
+/// `trunc i8 → i1` (i.e. a value freshly narrowed by
+/// [`narrow_to_hir`] from another i8 storage slot — typical for
+/// `arr_a[i] = arr_b[j]` boolean copies), return the trunc's
+/// operand directly. Skips an emitted `zext i1 → i8` instruction
+/// that LLVM-O0 would otherwise carry through to the binary, and
+/// drops the dead trunc once nothing else uses it.
 pub(crate) fn widen_to_storage<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,
@@ -54,8 +63,36 @@ pub(crate) fn widen_to_storage<'ctx, 'hir>(
     if i.get_type() == i8_ty {
         return Ok(v);
     }
+    if let Some(src) = trunc_from_i8_source(v) {
+        return Ok(src);
+    }
     Ok(cg
+        .mcg
         .builder
         .build_int_z_extend(i, i8_ty, labels::LL_ZEXT)?
         .into())
+}
+
+/// If `v` is the result of a `trunc i8 → i1` instruction, return
+/// the i8 operand of that trunc. `None` otherwise (constant, phi,
+/// other compute, or wider source). Used to short-circuit
+/// `zext i1 (trunc i8 X) → i8` back to `X`.
+fn trunc_from_i8_source<'ctx>(v: BasicValueEnum<'ctx>) -> Option<BasicValueEnum<'ctx>> {
+    let int_v = match v {
+        BasicValueEnum::IntValue(iv) => iv,
+        _ => return None,
+    };
+    if int_v.get_type().get_bit_width() != 1 {
+        return None;
+    }
+    let instr = int_v.as_instruction()?;
+    if instr.get_opcode() != inkwell::values::InstructionOpcode::Trunc {
+        return None;
+    }
+    let operand = instr.get_operand(0)?.left()?;
+    let src_int = match operand {
+        BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() == 8 => iv,
+        _ => return None,
+    };
+    Some(src_int.into())
 }

@@ -26,7 +26,7 @@ build:linux-x64:
       - target/
     policy: pull-push
   variables:
-    LLVM_SYS_180_PREFIX: /usr/lib/llvm-18
+    LLVM_SYS_181_PREFIX: /usr/lib/llvm-18
   script:
     - rustup target add x86_64-unknown-linux-gnu
     - cargo build --release --target x86_64-unknown-linux-gnu --workspace
@@ -56,7 +56,7 @@ build:windows-x64-cross:
   # llvm-sys's build script gets reused with stale output. Building
   # from scratch every time is ~5-10 min slower but reliable.
   variables:
-    LLVM_SYS_180_PREFIX: /opt/llvm-windows
+    LLVM_SYS_181_PREFIX: /opt/llvm-windows
     XWIN_CACHE_DIR: /opt/xwin-cache
     CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: lld-link
   before_script:

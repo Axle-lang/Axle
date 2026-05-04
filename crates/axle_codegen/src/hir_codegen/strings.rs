@@ -7,7 +7,7 @@
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
 use crate::abi_resolver::AbiResolver;
-use crate::error::{internal_err, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::stdlib_metadata::InternalRole;
 use axle_hir::HirExpr;
@@ -54,5 +54,70 @@ fn emit_pair<'ctx, 'hir>(
             inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty),
         )
         .build(labels::LL_STR_CONCAT)?
-        .ok_or_else(|| internal_err("string_concat runtime call returned void — expected ptr"))
+        .ok_or_else(|| internal_err(msg::STRING_CONCAT_RUNTIME_VOID))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::compile_hir_to_module;
+    use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType,
+    };
+    use inkwell::context::Context;
+
+    fn str_literal(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::StringLiteral(axle_hir::StringId::new(id)),
+        )
+    }
+
+    #[test]
+    fn string_concat_declares_runtime_ffi_symbol() {
+        let ctx = Context::create();
+        let concat = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::StringConcat {
+                parts: vec![str_literal(0), str_literal(1)],
+            },
+        );
+        let f = HirFunction {
+            kind: axle_hir::HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "f".into(),
+            params: vec![],
+            return_type: HirType::String,
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(concat)),
+                    Span::dummy(),
+                )],
+                Span::dummy(),
+            ),
+            throws: vec![],
+            is_async: false,
+            is_native: false,
+            locals: vec![],
+            span: Span::dummy(),
+        };
+        let mut hir = HirProgram::new();
+        hir.strings = vec!["a".into(), "b".into()];
+        hir.push_function(f);
+
+        let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+        let expected = stdlib_symbol::mangle(mod_path::IO, fn_name::STRING_CONCAT_INTERNAL);
+        assert!(
+            module.get_function(&expected).is_some(),
+            "string_concat lowering must declare `{}`",
+            expected
+        );
+        module.verify().unwrap();
+    }
 }

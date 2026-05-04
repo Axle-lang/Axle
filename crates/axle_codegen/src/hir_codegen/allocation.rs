@@ -39,7 +39,7 @@ pub(super) enum AllocKind {
 /// [`heap_alloc`] / [`stack_alloc`] / [`arena_alloc`] /
 /// [`shared_alloc`] all delegate here.
 ///
-/// Audit-optim §3: we skip the `memset 0` zero-init when the
+/// We skip the `memset 0` zero-init when the
 /// constructor is statically known to assign every field at the
 /// top level of its body (no branches, no early return). That
 /// elides up to `sizeof(T)` redundant writes per allocation in
@@ -56,6 +56,7 @@ fn build_alloc<'ctx, 'hir>(
     let ptr = match kind {
         AllocKind::Heap => {
             let p = cg
+                .mcg
                 .builder
                 .build_malloc(st.as_basic_type_enum(), labels::LL_HEAP_ALLOC)?;
             if needs_zero {
@@ -74,7 +75,44 @@ fn build_alloc<'ctx, 'hir>(
         AllocKind::Shared => runtime_alloc(cg, st, symbol::SHARED_ALLOC, labels::LL_SHARED_ALLOC)?,
     };
     invoke_ctor(cg, ty, ptr, args)?;
+    // Stamp the RTTI tag *after* the ctor — a user-written
+    // `this.__type_id = …` would have been rejected by sema (the
+    // field is hidden from the user surface), but a base-class ctor
+    // call (`super(...)`) has stamped its own id at this slot, so we
+    // overwrite with the most-derived id last. `TypeCheck` walks the
+    // hierarchy via the codegen-emitted compare chain, so the id
+    // stored here is only ever the concrete runtime class.
+    if matches!(
+        cg.hir.types.get(ty.0 as usize).map(|(_, d)| d),
+        Some(axle_hir::HirTypeDef::Class { .. })
+    ) {
+        stamp_type_id(cg, ty, ptr, st)?;
+    }
     Ok(ptr.into())
+}
+
+/// Store the class's `TypeId.0` at the trailing `__type_id` slot
+/// appended by `decl_types::declare_all`. Field index = number of
+/// user-visible fields (the slot is always last).
+fn stamp_type_id<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ty: TypeId,
+    ptr: PointerValue<'ctx>,
+    st: StructType<'ctx>,
+) -> Result<(), CodegenError> {
+    let field_count = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
+        Some(axle_hir::HirTypeDef::Class { fields, .. }) => fields.len(),
+        _ => return Ok(()),
+    };
+    let i32_ty = cg.context.i32_type();
+    let tag_ptr =
+        cg.mcg
+            .builder
+            .build_struct_gep(st, ptr, field_count as u32, labels::LL_RTTI_TAG_PTR)?;
+    cg.mcg
+        .builder
+        .build_store(tag_ptr, i32_ty.const_int(ty.0 as u64, false))?;
+    Ok(())
 }
 
 /// Conservative analysis: does the registered ctor for `ty`
@@ -194,6 +232,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
 
     let lowered = cg.lower_args(args)?;
     let site = cg
+        .mcg
         .builder
         .build_call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
     cg.call_basic_value(site, "stdlib handle `_new` must return an i32")
@@ -232,7 +271,8 @@ fn resolve_struct_type<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
 ) -> Result<StructType<'ctx>, CodegenError> {
-    cg.type_mapper
+    cg.mcg
+        .type_mapper
         .user_type(ty.0)
         .ok_or_else(|| internal_err(msg::struct_layout_missing(ty)))
 }
@@ -250,7 +290,8 @@ fn runtime_alloc<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
     let i64_ty = cg.context.i64_type();
     let size_i64 =
-        cg.builder
+        cg.mcg
+            .builder
             .build_int_z_extend_or_bit_cast(size, i64_ty, labels::LL_ALLOC_SIZE)?;
     let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
     let ret = RuntimeCall::new(cg, runtime_sym, RuntimeReturn::Basic(ptr_ret))
@@ -264,6 +305,12 @@ fn runtime_alloc<'ctx, 'hir>(
 }
 
 /// Invoke `T::__ctor(ptr, args…)` if the type has a registered constructor.
+///
+/// Constructors are user-written code and may throw — emit the
+/// polling-model post-call exception check so a `try { new Foo(...) }
+/// catch (X)` clause routes correctly when the ctor stashes an
+/// exception. Skipped automatically by `emit_post_call_unwind_check`
+/// for ctors whose `FunctionId` is absent from `program.may_throw`.
 fn invoke_ctor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
@@ -271,10 +318,18 @@ fn invoke_ctor<'ctx, 'hir>(
     args: &[HirExpr],
 ) -> Result<(), CodegenError> {
     if let Some(&ctor_fid) = cg.indices.constructors.get(&ty) {
-        let ctor = cg.functions[ctor_fid.0 as usize];
+        let ctor = cg.mcg.functions[ctor_fid.0 as usize];
         let lowered = cg.lower_args_prepended(ptr.into(), args)?;
-        cg.builder
+        cg.mcg
+            .builder
             .build_call(ctor, &lowered, labels::LL_CTOR_CALL)?;
+        // Constructors live in `program.functions` like any other
+        // user fn — consult `may_throw` to decide whether the
+        // post-call check is needed. Pure ctors (e.g. `constructor(x:
+        // i32) { this.x = x }`) get no instrumentation.
+        if cg.hir.may_throw.contains(&ctor_fid) {
+            super::exceptions::emit_post_call_unwind_check(cg)?;
+        }
     }
     Ok(())
 }

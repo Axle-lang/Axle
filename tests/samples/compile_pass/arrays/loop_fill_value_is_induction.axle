@@ -1,0 +1,12 @@
+// EXPECTED_EXIT: 0
+// Value is `i` (the induction var) — not a constant literal, not a
+// matching `src[i]` load → idiom must NOT fire and the loop must
+// scalarise.
+fn main() : i32 {
+    let arr : i32[16] = i32[16];
+    for (i of 0..16) { arr[i] = i; }
+    for (i of 0..16) {
+        if (arr[i] != i) { return 1; }
+    }
+    return 0;
+}

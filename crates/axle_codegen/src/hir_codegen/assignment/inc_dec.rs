@@ -1,0 +1,50 @@
+//! `x++`, `x--`, `++x`, `--x` lowering.
+//!
+//! Reuses `super::assign::apply_arith_op` and
+//! `super::assign::refresh_local_cache_after_store` so the +/- step
+//! and the post-store cache update share their implementations
+//! with the compound-assignment path.
+
+use super::super::ProgramCodegen;
+use super::assign::{apply_arith_op, record_gep_store_forwarding, refresh_local_cache_after_store};
+use super::lvalue::lvalue_ptr;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
+use axle_hir::{ArithOp, HirLValue, HirType, IncDecOp};
+use inkwell::values::BasicValueEnum;
+
+pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    target: &HirLValue,
+    op: IncDecOp,
+    result_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let ptr = lvalue_ptr(cg, target)?;
+    let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
+    let current = cg
+        .mcg
+        .builder
+        .build_load(llvm_ty, ptr, labels::LL_ID_LOAD)?;
+    let one: BasicValueEnum<'ctx> = match llvm_ty {
+        inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
+        inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),
+        _ => return Err(internal_err(msg::INC_DEC_NON_NUMERIC)),
+    };
+    let arith_op = match op {
+        IncDecOp::PreInc | IncDecOp::PostInc => ArithOp::Add,
+        IncDecOp::PreDec | IncDecOp::PostDec => ArithOp::Sub,
+    };
+    let new_val = apply_arith_op(cg, arith_op, current, one, result_ty, labels::LL_ID)?;
+    cg.mcg.builder.build_store(ptr, new_val)?;
+    refresh_local_cache_after_store(cg, target, new_val);
+    // `arr[i]++` writes through `ptr` and must invalidate / refresh
+    // the GEP store-forwarding cache for the same SSA pointer, or a
+    // subsequent `arr[i]` read in the same block would observe the
+    // pre-increment value cached by an earlier load.
+    record_gep_store_forwarding(cg, target, ptr, new_val);
+    // Post-fix returns the old value, pre-fix the new one.
+    Ok(match op {
+        IncDecOp::PostInc | IncDecOp::PostDec => current,
+        IncDecOp::PreInc | IncDecOp::PreDec => new_val,
+    })
+}

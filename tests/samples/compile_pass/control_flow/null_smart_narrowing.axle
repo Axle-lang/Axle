@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 42
+// Smart-narrowing: inside the then-branch of `if (x != null)` sema
+// proves `x` non-null, so `x.value` is allowed without `?.` and
+// without an explicit `??` fallback. Outside that frame the binding
+// is back to `Box | null` and `x.value` would be an E0001.
+
+class Box {
+    public value : i32;
+}
+
+fn main() : i32 {
+    let p : Box = new Box();
+    p.value = 42;
+    let q : Box | null = p;
+    if (q != null) {
+        // Narrowed: q is proven non-null in this frame.
+        return q.value;
+    }
+    return 0;
+}

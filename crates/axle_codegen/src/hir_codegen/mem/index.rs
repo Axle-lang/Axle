@@ -1,0 +1,272 @@
+//! `arr[i]` lowering — read path + shared GEP computation reused
+//! by `assignment::index_lvalue_ptr` so the write side can't drift.
+//!
+//! The interesting bits:
+//!
+//! * [`compute_index_gep`] dispatches on receiver type — `Array<T, N>`
+//!   takes the `[0, i]` two-index GEP shape, every other pointer
+//!   wrapper takes a flat `[i]` GEP on the element type.
+//! * [`receiver_base_ptr`] resolves the GEP base pointer; for
+//!   `Local` / `Param` receivers of heap-pointer type it routes
+//!   through [`cached_heap_pointer_payload`] so the per-block
+//!   `heap_ptr_cache` collapses repeated indexes into the same
+//!   array within a block.
+//! * [`HirType::peel_array`] / [`HirType::peel_indexable`] are the
+//!   canonical type peelers the dispatch uses to pick the right
+//!   GEP shape; [`HirType::is_pointer_like`] gates the cached-load
+//!   shortcut in [`cached_heap_pointer_payload`].
+
+use super::super::{slot, HeapPtrSlot, ProgramCodegen};
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
+use axle_hir::{HirExpr, HirType};
+use inkwell::values::{BasicValueEnum, PointerValue};
+
+/// `arr[i]` — pick the GEP shape from `receiver.ty`.
+///
+/// Thin wrapper over [`compute_index_gep`] that loads the element.
+/// Read and write paths share the same dispatcher.
+///
+/// Before falling through to a real `load`, consults the per-block
+/// GEP store-forwarding cache: when the same SSA GEP was just
+/// written in this block and no aliasing event has happened since,
+/// reuse the storage-typed value already in flight. The cached
+/// value is storage-shaped (it was post-`widen_to_storage` at the
+/// store site), so it's run through `narrow_to_hir` in lockstep
+/// with the real-load path.
+pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    idx: &HirExpr,
+    result_ty: &HirType,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let gep = compute_index_gep(cg, receiver, idx, labels::LL_ARR_TMP, labels::LL_INDEX_GEP)?;
+    if let Some(forwarded) = cg.cached_gep_value(gep) {
+        return super::super::array_storage::narrow_to_hir(cg, forwarded, result_ty);
+    }
+    let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(result_ty)?;
+    let raw = cg
+        .mcg
+        .builder
+        .build_load(storage_ty, gep, labels::LL_IDX_LOAD)?;
+    // Seed the forwarding cache so a second read of the same SSA
+    // GEP in the same block hits without going through the load.
+    // Use the load-side seeder which doesn't invalidate the entries
+    // for unrelated GEPs — reads don't change memory.
+    cg.seed_gep_value_from_load(gep, raw);
+    super::super::array_storage::narrow_to_hir(cg, raw, result_ty)
+}
+
+/// Shared GEP computation for `arr[i]` — used by both the read
+/// path ([`index`]) and the write path
+/// ([`crate::hir_codegen::assignment::lvalue_ptr`] for
+/// `HirLValue::Index`).
+///
+/// Dispatches on the HIR receiver type:
+///
+/// * Receiver peels to `Array<T, N>` → GEP `[0, i]` on source
+///   type `[N x T]`.
+/// * Receiver is any other pointer wrapper (`HeapOwned<T>`,
+///   `HeapShared<T>`, `Borrow<T>`, `Nullable<T>`, `ArenaRef<T>`)
+///   → GEP `[i]` on source type `T`.
+///
+/// Read and write share this dispatcher so the write path can't
+/// diverge and emit a mismatched `[0, i]` GEP on a pointer-to-
+/// scalar.
+pub(in crate::hir_codegen) fn compute_index_gep<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    idx: &HirExpr,
+    tmp_label: &str,
+    gep_label: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    use inkwell::types::AsTypeRef;
+    use inkwell::values::AsValueRef;
+    let idx_val = cg.lower_expr(idx)?.into_int_value();
+    let ptr = receiver_base_ptr(cg, receiver, tmp_label)?;
+    // Per-block GEP CSE — `arr[col] = arr[col] + arr[col-1]; if
+    // arr[col] > …` would otherwise emit three identical
+    // `getelementptr inbounds i32, ptr %buf, i32 %col`. Reuse the
+    // first one across the same block when the operands match by
+    // SSA identity. The cache key uses raw value-ref / type-ref
+    // pointers; keeping any of those alive is the IR builder's
+    // responsibility.
+    let two_index = receiver.ty.peel_array().is_some();
+    let elem_llvm_for_key: inkwell::types::BasicTypeEnum<'ctx> =
+        if let Some(arr_hir) = receiver.ty.peel_array() {
+            cg.mcg.type_mapper.map(arr_hir)?
+        } else {
+            let elem_hir = receiver
+                .ty
+                .peel_indexable()
+                .ok_or_else(|| internal_err(msg::index_receiver_not_indexable(&receiver.ty)))?;
+            cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?
+        };
+    let key = super::super::ctx::GepCacheKey {
+        base: ptr.as_value_ref() as usize,
+        index: idx_val.as_value_ref() as usize,
+        elem_ty: elem_llvm_for_key.as_type_ref() as usize,
+        two_index,
+        struct_field: false,
+    };
+    if let Some(cached) = cg.cached_gep(key) {
+        return Ok(cached);
+    }
+    let gep = unsafe {
+        if two_index {
+            let zero = cg.const_i32_zero();
+            cg.mcg.builder.build_in_bounds_gep(
+                elem_llvm_for_key,
+                ptr,
+                &[zero, idx_val],
+                gep_label,
+            )?
+        } else {
+            cg.mcg
+                .builder
+                .build_in_bounds_gep(elem_llvm_for_key, ptr, &[idx_val], gep_label)?
+        }
+    };
+    cg.record_gep(key, gep);
+    Ok(gep)
+}
+
+/// Build (or reuse) the struct-field GEP for `(recv_ptr, struct_ty, index)`.
+/// Routes through the per-block GEP CSE cache so repeated
+/// `obj.field` reads — and matched read+write pairs like
+/// `obj.x = obj.x + 1` — collapse to a single `getelementptr`.
+///
+/// The cache key is `(recv_ptr SSA identity, field index, struct
+/// LLVM type)`; the cosmetic IR label is contributed by the caller
+/// since read sites use `field.gep` and the lvalue write sites use
+/// `lv.field`. Cache hits ignore the label entirely (LLVM doesn't
+/// preserve it across SSA reuse anyway).
+pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    struct_ty: inkwell::types::StructType<'ctx>,
+    recv_ptr: PointerValue<'ctx>,
+    index: u32,
+    label: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    use inkwell::types::AsTypeRef;
+    use inkwell::values::AsValueRef;
+    let key = super::super::ctx::GepCacheKey {
+        base: recv_ptr.as_value_ref() as usize,
+        index: index as usize,
+        elem_ty: struct_ty.as_type_ref() as usize,
+        two_index: false,
+        struct_field: true,
+    };
+    if let Some(cached) = cg.cached_gep(key) {
+        return Ok(cached);
+    }
+    let gep = cg
+        .mcg
+        .builder
+        .build_struct_gep(struct_ty, recv_ptr, index, label)?;
+    cg.record_gep(key, gep);
+    Ok(gep)
+}
+
+/// Obtain the LLVM pointer that addresses `receiver`'s backing
+/// storage. For `HirExprKind::Local` / `Param` we read the alloca
+/// directly from `cg.state.locals` / `cg.state.params` so writes through an
+/// `arr[i] = ...` land on the original slot instead of a fresh
+/// rvalue spill (which would silently discard the write).
+///
+/// For every other receiver shape we fall back to `lower_expr` +
+/// pointer-or-spill, which is correct for reads and best-effort
+/// for writes.
+fn receiver_base_ptr<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver: &HirExpr,
+    tmp_label: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    use axle_hir::HirExprKind;
+    match &receiver.kind {
+        // Local of a heap-pointer type stores **the pointer** in its
+        // alloca, not the buffer. GEPing into the alloca directly would
+        // index into the stack-resident pointer slot. Load the pointer
+        // first so the subsequent GEP walks the heap buffer instead.
+        // A `LocalSlot::Direct` of pointer type already IS the buffer
+        // pointer — no load to elide.
+        HirExprKind::Local(id) => {
+            let s = *cg
+                .state
+                .locals
+                .get(&id.0)
+                .ok_or_else(|| internal_err(msg::local_not_bound("index receiver", id.0)))?;
+            match s {
+                slot::LocalSlot::Alloca(alloca) => {
+                    cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Local(id.0))
+                }
+                slot::LocalSlot::Direct(v) => Ok(v.into_pointer_value()),
+            }
+        }
+        HirExprKind::Param(id) => {
+            let s = *cg
+                .state
+                .params
+                .get(&id.0)
+                .ok_or_else(|| internal_err(msg::param_not_bound("index receiver", id.0)))?;
+            match s {
+                slot::ParamSlot::Alloca(alloca) => {
+                    cached_heap_pointer_payload(cg, &receiver.ty, alloca, HeapPtrSlot::Param(id.0))
+                }
+                slot::ParamSlot::Direct(v) => Ok(v.into_pointer_value()),
+            }
+        }
+        _ => {
+            let recv_val = cg.lower_expr(receiver)?;
+            match recv_val {
+                BasicValueEnum::PointerValue(p) => Ok(p),
+                BasicValueEnum::ArrayValue(_) => {
+                    cg.entry_alloca_init(recv_val.get_type(), recv_val, tmp_label)
+                }
+                _ => Err(internal_err(msg::index_receiver_not_indexable(
+                    &receiver.ty,
+                ))),
+            }
+        }
+    }
+}
+
+/// Resolve the heap-buffer pointer that the index path will GEP
+/// into, with a per-block cache for `Local` / `Param` receivers.
+///
+/// For heap-pointer wrappers (`HeapOwned<T>`, `HeapShared<T>`,
+/// `Borrow<T>`, `ArenaRef<T>`) the alloca at `slot` holds the
+/// pointer to the heap buffer, not the buffer itself — GEPing into
+/// the alloca directly would index into the stack-resident pointer
+/// slot. This function emits the `load ptr, ptr %slot` once per
+/// basic block (no aliased stores can reach the alloca without
+/// going through `addr_of` or a call, both of which trip
+/// [`ProgramCodegen::clear_local_load_cache`]), so subsequent reads
+/// of `arr[i]`, `arr[j]`, … reuse a single SSA pointer.
+///
+/// Inline arrays and scalar receivers short-circuit at the type
+/// check below: there's no load to elide, so they keep the alloca
+/// pointer unchanged and skip the cache machinery entirely.
+fn cached_heap_pointer_payload<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    receiver_ty: &HirType,
+    slot_ptr: PointerValue<'ctx>,
+    cache_key: HeapPtrSlot,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    if !receiver_ty.is_pointer_like() {
+        // Inline arrays / scalars: no load to elide, no cache entry
+        // to maintain. Skip the cache machinery.
+        return Ok(slot_ptr);
+    }
+    if let Some(cached) = cg.cached_heap_ptr(cache_key) {
+        return Ok(cached);
+    }
+    let ptr_ty = cg.opaque_ptr_type();
+    let loaded = cg
+        .mcg
+        .builder
+        .build_load(ptr_ty, slot_ptr, labels::LL_HEAP_PTR_LOAD)?
+        .into_pointer_value();
+    cg.record_heap_ptr(cache_key, loaded);
+    Ok(loaded)
+}

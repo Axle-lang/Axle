@@ -277,6 +277,8 @@ pub enum Token {
     Tilde,
     #[token("?")]
     Question,
+    #[token("??")]
+    QuestionQuestion,
 
     // === LITERALS ===
     #[regex(r"0[xX][0-9a-fA-F][0-9a-fA-F_]*", crate::literals::parse_int_hex)]

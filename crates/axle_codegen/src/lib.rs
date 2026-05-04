@@ -3,6 +3,15 @@
 //! Converts HIR (produced by `axle_sema::analyze`) into LLVM IR, then to
 //! native machine code. The public entry point is the [`Compiler`] builder.
 
+// Module-level docstrings in this crate use a hanging-indent style
+// for list items where continuation lines align with the
+// description column past the bullet — visually clearer for
+// table-style modules listings (e.g. `functions/mod.rs`,
+// `concurrency/mod.rs`). clippy's `doc_overindented_list_items`
+// lint flags the alignment as excessive; suppress at crate level
+// rather than reflowing the docs.
+#![allow(clippy::doc_overindented_list_items)]
+
 pub mod abi_resolver;
 pub mod binary;
 mod compiler;
@@ -17,6 +26,23 @@ pub use compiler::{Compiler, OptLevel};
 pub use error::CodegenError;
 pub use target::{Arch, Platform, TargetSpec};
 
+/// Snapshot the host CPU's SIMD capability flags so `axle_sema`
+/// can validate `@vectorize(width: N)` against the actual target.
+/// Pure pass-through to `inkwell::TargetMachine::get_host_cpu_features()`
+/// then `axle_common::SimdCapabilities::from_feature_string`. The
+/// helper lives in this crate (not in `axle_common`) so the inkwell
+/// dependency stays pinned to L3.
+///
+/// `axle_cli::pipeline` calls this once per analysis and pipes the
+/// result into `AnalyzeOptions::simd_capabilities`. LSP /
+/// non-codegen consumers can default to
+/// `SimdCapabilities::baseline()` instead of pulling in an LLVM
+/// initialisation just to populate the option.
+pub fn host_simd_capabilities() -> axle_common::SimdCapabilities {
+    let raw = inkwell::targets::TargetMachine::get_host_cpu_features();
+    axle_common::SimdCapabilities::from_feature_string(&raw.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -24,7 +50,7 @@ mod tests {
     /// `compile_hir_to_ir` consumes an `HirProgram` through the
     /// codegen path and produces valid IR.
     ///
-    /// Audit W6.2: synthesises HIR directly so axle_codegen does not
+    /// Synthesises HIR directly so axle_codegen does not
     /// need to dev-depend on axle_ast / axle_parser / axle_sema.
     /// End-to-end coverage (AST → sema → codegen) lives in
     /// `crates/axle_cli/tests/integration.rs::compile_pass_*`.
@@ -184,8 +210,8 @@ mod tests {
     /// have that alloca promoted to a register at O2 (mem2reg /
     /// instcombine).
     ///
-    /// Audit P5 Tâche B — guards the New Pass Manager invocation
-    /// path (`Module::run_passes("default<O2>", …)`).
+    /// Guards the New Pass Manager invocation path
+    /// (`Module::run_passes("default<O2>", …)`).
     #[test]
     fn with_opt_level_o2_strips_redundant_alloca() {
         use axle_common::OwnershipKind;
@@ -207,6 +233,11 @@ mod tests {
                 ownership: OwnershipKind::Borrowed,
                 span: sp,
                 noalias: false,
+                // `echo(x)` is read-only — sema's
+                // `slot_class_annotate` would set Direct here, and
+                // codegen must honor it. Hand-rolled fixture sets
+                // it explicitly because we bypass sema.
+                slot_class: axle_hir::SlotClass::Direct,
             }],
             return_type: HirType::I32,
             body: HirBlock::new(

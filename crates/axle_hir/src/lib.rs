@@ -46,11 +46,11 @@ pub mod visitor;
 
 // === Re-exports: new HIR ===
 pub use expr::{
-    HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait, HirBitBinary,
-    HirCallExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirCompoundExpr, HirConditional,
-    HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr, HirLValue,
-    HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirRangeBinary, HirStructInit,
-    HirTypeCheck, HirUnaryExpr, IncDecOp,
+    CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirAssignExpr, HirAwait,
+    HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirCmpBinary, HirCompoundExpr,
+    HirConditional, HirExpr, HirExprKind, HirFieldExpr, HirFieldInit, HirIncDecExpr, HirIndexExpr,
+    HirLValue, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm, HirNullCoalesce,
+    HirRangeBinary, HirStructInit, HirTypeCheck, HirUnaryExpr, IncDecOp,
 };
 pub use ids::{
     ArenaId, BuiltinId, FunctionId, GlobalId, HirNodeId, ImportId, LambdaId, LocalId, MethodId,
@@ -62,7 +62,7 @@ pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
     HirEnumVariant, HirField, HirFunction, HirFunctionKind, HirGlobal, HirInterfaceMethod,
-    HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef,
+    HirLambda, HirLocal, HirParameter, HirProgram, HirTypeDef, SlotClass,
 };
 pub use stmt::{
     HirBlock, HirCatchClause, HirDoWhileStmt, HirForInStmt, HirForLoopStmt, HirForOfStmt,
@@ -71,6 +71,8 @@ pub use stmt::{
     HirWhileStmt, NestedItemRef,
 };
 pub use ty::{ArraySize, FunctionSig, HirType};
+
+pub use axle_common::VectorizeHint;
 pub use visitor::{
     walk_hir_block, walk_hir_block_mut, walk_hir_catch_clause, walk_hir_catch_clause_mut,
     walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init, walk_hir_field_init_mut,

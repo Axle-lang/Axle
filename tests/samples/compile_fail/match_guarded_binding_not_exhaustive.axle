@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0001
+// E0001: A guarded `Binding` arm is not exhaustive — the guard
+// can fail, so the match still has a fall-through. Sema's
+// `is_match_exhaustive` requires `guard.is_none()` for the
+// irrefutable check; this sample exercises that branch.
+
+fn main() : i32 {
+    let n : i32 = 7;
+    return match n {
+        x if x > 0 => x * 2,
+    };
+}

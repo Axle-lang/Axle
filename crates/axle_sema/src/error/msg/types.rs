@@ -1,0 +1,115 @@
+//! Type-mismatch family — the bulk of E0001 diagnostics.
+
+use crate::error::diag::def_error;
+use crate::error::SemanticError;
+use axle_ast::Span;
+use axle_hir::HirType;
+
+impl SemanticError {
+    /// Generic "expected X, got Y" used by callers that compose
+    /// their own message; prefer one of the named factories below
+    /// when it fits.
+    pub fn type_mismatch(message: impl Into<String>, span: Span) -> Self {
+        Self::new(crate::error::ErrorCode::E0001, message, span)
+    }
+
+    def_error!(undefined_type(type_name: &str) = E0014, "Undefined type: {type_name}");
+    def_error!(deref_non_pointer(found: &str) = E0001, "Cannot dereference non-pointer type {found}");
+    def_error!(
+        var_decl_type_mismatch(declared: &str, initializer: &str) = E0001,
+        "Type mismatch: declared {declared}, initializer is {initializer}"
+    );
+    def_error!(
+        return_expr_type_mismatch(expected: &str, found: &str) = E0001,
+        "Return type mismatch: expected {expected}, found {found}"
+    );
+    def_error!(
+        assignment_type_mismatch(rhs: &str, lv_ty: &str) = E0001,
+        "Cannot assign {rhs} to a slot of type {lv_ty}"
+    );
+    def_error!(
+        ternary_branch_mismatch(then_ty: &str, else_ty: &str) = E0001,
+        "Ternary branches have incompatible types: {then_ty} vs {else_ty}"
+    );
+    def_error!(
+        match_arm_mismatch(first: &str, this: &str) = E0001,
+        "Match arms must share a type: first is {first}, this arm is {this}"
+    );
+    def_error!(malloc_count_not_integer(found: &str) = E0001, "malloc count must be an integer, got {found}");
+    def_error!(array_index_not_integer(found: &str) = E0001, "Array index must be an integer, got {found}");
+    def_error!(
+        array_heterogeneous(first: &str, found: &str) = E0001,
+        "Array elements must be homogeneous: first is {first}, found {found}"
+    );
+    def_error!(
+        builtin_arg_type_mismatch(name: &str, expected: &str, found: &str) = E0001,
+        "Builtin '{name}' argument type mismatch: expected {expected}, found {found}"
+    );
+    def_error!(
+        argument_type_mismatch(expected: &str, found: &str) = E0001,
+        "Argument type mismatch: expected {expected}, found {found}"
+    );
+    def_error!(invalid_cast(from: &str, to: &str) = E0001, "invalid cast: cannot cast {from} to {to}");
+
+    def_error!(
+        downcast_needs_rtti(from: &str, to: &str) = E0001,
+        "downcast `{from} as {to}` requires runtime type information (RTTI), \
+         which Axle does not yet emit",
+        hint = "Hold the value as the more specific type from the start, or wait \
+                for RTTI / `is` lowering before relying on this cast."
+    );
+
+    def_error!(
+        cast_unrelated_classes(from: &str, to: &str) = E0001,
+        "cast `{from} as {to}` is impossible — the two classes are not related \
+         by inheritance, so the conversion can never succeed at runtime",
+        hint = "Check the class hierarchy: only upcasts (subclass to ancestor) \
+                are permitted. If you actually need a sibling reinterpret, route \
+                through a common base class."
+    );
+    def_error!(refcount_non_shared(found: &str) = E0001,
+        "Refcount operations require a `shared<T>` (HeapShared) operand, got {found}");
+
+    /// `T[count]` requires a non-negative integer literal count —
+    /// emitted at sema rather than letting it through to a codegen
+    /// loop that would never terminate.
+    pub fn array_repeat_non_const(span: Span) -> Self {
+        Self::new(
+            crate::error::ErrorCode::E0001,
+            "Array repeat count must be a non-negative integer literal",
+            span,
+        )
+    }
+
+    /// Integer literal value doesn't fit the declared sized
+    /// integer type (e.g. `let x : i8 = 1000;`). Sema rejects so
+    /// the user sees a span'd diagnostic instead of a silent
+    /// codegen-time truncation.
+    pub fn int_literal_out_of_range(
+        value: i64,
+        ty: &HirType,
+        range: (i64, i64),
+        span: Span,
+    ) -> Self {
+        // Render the primitive int type by name; sized ints have
+        // no field that would need recursion, so a small match
+        // suffices and keeps the message free of `{:?}` debug
+        // output.
+        let ty_name = match ty {
+            HirType::I8 => "i8",
+            HirType::I16 => "i16",
+            HirType::I32 => "i32",
+            HirType::I64 => "i64",
+            _ => "<sized int>",
+        };
+        Self::with_hint(
+            crate::error::ErrorCode::E0001,
+            format!(
+                "Integer literal `{}` is out of range for `{}` (valid: {}..={})",
+                value, ty_name, range.0, range.1
+            ),
+            span,
+            "Use a wider integer type or pick a value within range.",
+        )
+    }
+}

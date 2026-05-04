@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 5
+// BUG-4 regression: `continue` inside `synchronized (lock) { ... }`
+// must release the lock before branching back to the loop header.
+// Without the cleanup the second iteration would deadlock when it
+// hits the same `synchronized (lock)` again.
+
+class Guard {
+    tag: i32,
+    constructor(t: i32) {
+        this.tag = t
+    }
+}
+
+fn main() : i32 {
+    let g : Guard = new Guard(0);
+    let count : i32 = 0;
+
+    for (i of 0..5) {
+        synchronized (g) {
+            if (i == 2) {
+                continue;
+            }
+            count = count + 1;
+        }
+    }
+
+    return count + 1;
+}

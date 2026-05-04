@@ -1,7 +1,6 @@
 //! Per-parameter LLVM attributes derived from HIR-level metadata.
 //!
-//! Today this lives entirely around `@noalias` (audit
-//! `axle_simd_spec.md` Phase 1): when the user declares
+//! Today this lives entirely around `@noalias`: when the user declares
 //! `fn copy(@noalias src : i32[], @noalias dst : i32[])` they
 //! promise the two pointers don't overlap, the same invariant C's
 //! `restrict` enables. LLVM's vectoriser then emits proper SIMD
