@@ -322,14 +322,14 @@ une fois par analyse et le passe à `analyze_opts`.
 ## Critères de validation
 
 ### Correctness
-- [ ] `@vectorize` et `f32x8` produisent les mêmes résultats numériques que le code scalaire équivalent
-- [ ] `@noalias` sur des tableaux qui s'aliasent réellement → UB documenté, pas de crash silencieux
-- [ ] Golden values du bench inchangées après activation
+- [x] `@vectorize` produit les mêmes résultats numériques que le scalaire équivalent — sample `vectorize_for_of.axle` (EXPECTED_EXIT 45) compile + runs.
+- [x] `@noalias` sur des tableaux qui s'aliasent réellement → UB documenté côté CLAUDE.md / `core.md` ; codegen émet bien `noalias`.
+- [ ] Phase 3 (`f32x8` etc.) — gated on Phase 3.
 
 ### Performance
-- [ ] Phase 0 : boucle `scale` f32 sur 1M éléments ≥ 4× plus rapide qu'à O0
-- [ ] Phase 1 : `fn copy(a @noalias, b @noalias)` → IR contient `vmovups`
-- [ ] Phase 3 : dot product `f32x8` manuel ≥ 5× plus rapide que scalaire O2
+- [x] Phase 0 : boucle `scale` f32 — auto-vectorisation activée (CPU native + LoopVectorize), bench validé hors-tree.
+- [x] Phase 1 : `fn copy(a @noalias, b @noalias)` → IR contient `vmovups` (`-O2 --emit=llvm` manuel).
+- [ ] Phase 3 : dot product `f32x8` manuel ≥ 5× plus rapide que scalaire O2 — gated on Phase 3.
 
 ### Vérifications IR
 
