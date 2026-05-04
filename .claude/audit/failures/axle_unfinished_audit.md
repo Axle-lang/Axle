@@ -128,21 +128,19 @@ Primitives TCP / HTTP existent en handle `i32` opaque. À wrapper dans des class
 
 ## 2. Limitations silencieuses (zones grises)
 
-8 comportements documentés "TODO / MVP / limitation" mais sans
+6 comportements documentés "TODO / MVP / limitation" mais sans
 diagnostic utilisateur, tous gated sur des features plus larges
-(Generics, Lambdas, RTTI, async, design Pointer/assignability).
-Les 7 entrées initialement listées comme L02/L06/L07/L09/L13/L16/L17
-sont fermées et retirées — voir `docs/limitations.md` pour le
-référentiel narratif des shipped et `git log --grep="(L0[0-9])"`
-pour les commits.
+(Generics, Lambdas, async, design Pointer/assignability). Les
+entrées initialement listées comme L01 / L02 / L06 / L07 / L08 /
+L09 / L13 / L16 / L17 sont fermées et retirées — voir
+`docs/limitations.md` pour le référentiel narratif des shipped et
+`git log --grep="(L0[0-9])"` pour les commits.
 
 | # | Symptôme | Fichier |
 |---|---|---|
-| L01 | `is_covered` (E0005) basé sur le nom seul, pas l'inheritance | `exception_check.rs` |
 | L03 | `lambda::check` ignore les hits sur generic params | `expr/lambda.rs` |
 | L04 | `async_block` toujours typé `AsyncFuture<Unit>` | `expr/async_block.rs` |
 | L05 | `Pointer(T)` AST → toujours `HeapOwned<T>` HIR | `types/mod.rs` |
-| L08 | `Downcast` rejeté codegen, mais sema émet `Reinterpret` | `casts.rs` |
 | L10 | `stdlib_handle_classes` méthodes spawn rejetées | `concurrency/spawn.rs` |
 | L11 | `Lambda` / `Import` HirCallTarget → Unsupported | `calls.rs` |
 | L15 | `assignability::pointer_wrapper_compatible` accepte `T ↔ HeapOwned<T>` | `assignability.rs` |
