@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// Polymorphic exception coverage: a `throws` clause naming a child
+// class is satisfied by a `catch (Parent e)` clause higher up the
+// hierarchy. Sema's exception checker walks the thrown class's
+// `base` chain so the unhandled-exception E0005 doesn't fire when
+// the catch covers any ancestor.
+//
+// Codegen for the actual throw happens elsewhere (the polling MVP
+// covers direct in-scope throws); this sample exercises the SEMA
+// coverage rule end-to-end via the `throws` declaration on the
+// callee — `mayThrow` declares it throws `BadInput`, `main` only
+// catches `AppError`, but `BadInput extends AppError`, so the
+// E0005 path stays silent.
+
+class AppError {
+    code: i32,
+
+    constructor(c: i32) {
+        this.code = c;
+    }
+}
+
+class BadInput extends AppError {
+    detail: i32,
+
+    constructor(d: i32) {
+        this.detail = d;
+    }
+}
+
+fn mayThrow() : i32 throws BadInput {
+    return 0;
+}
+
+fn main() : i32 {
+    let r : i32 = 0;
+    try {
+        r = mayThrow();
+    } catch (AppError e) {
+        r = -1;
+    }
+    return r;
+}

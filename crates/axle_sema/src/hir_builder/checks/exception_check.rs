@@ -84,7 +84,16 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                 if let Some(callee) = self.program.functions.get(fid.0 as usize) {
                     for thrown in &callee.throws {
                         if let Some(name) = type_name(self.program, thrown) {
-                            if !is_covered(&name, self.own, &self.catch_stack) {
+                            // Match the thrown class against the catch
+                            // / throws set polymorphically — `catch
+                            // (Exception e)` covers any subclass of
+                            // `Exception`, mirroring Java semantics.
+                            // Walks `thrown`'s class `base` chain via
+                            // `type_id_of_thrown` so a deep hierarchy
+                            // (`IOException → Exception → Throwable`)
+                            // is matched at any level.
+                            let chain = self.thrown_name_chain(thrown);
+                            if !is_covered_chain(&chain, self.own, &self.catch_stack) {
                                 self.errors
                                     .push(SemanticError::unhandled_exception_from_call(
                                         &callee.name,
@@ -121,10 +130,63 @@ impl<'a> ExceptionVisitor<'a> {
             HirCallTarget::Builtin(_) | HirCallTarget::Lambda(_) | HirCallTarget::Import(_) => None,
         }
     }
+
+    /// Walk the `thrown` exception's class `base` chain and collect
+    /// every ancestor's class name (most-derived first). Used by
+    /// `is_covered_chain` so `throw IOException` is matched by a
+    /// `catch (Exception e)` clause higher up the hierarchy.
+    fn thrown_name_chain(&self, thrown: &HirType) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut cur = peel_class_id(thrown);
+        let mut depth = 0;
+        while let Some(id) = cur {
+            // Same depth cap as `assignability::walk_class_base`
+            // to keep a malformed HIR from spinning forever.
+            if depth > crate::assignability::MAX_INHERITANCE_DEPTH {
+                break;
+            }
+            depth += 1;
+            if let Some(name) = class_name(self.program, id) {
+                out.push(name);
+            }
+            cur = match self.program.type_def(id) {
+                HirTypeDef::Class { base: Some(b), .. } => Some(*b),
+                _ => None,
+            };
+        }
+        out
+    }
 }
 
-fn is_covered(thrown: &str, own: &HashSet<String>, catch_stack: &[HashSet<String>]) -> bool {
-    own.contains(thrown) || catch_stack.iter().any(|frame| frame.contains(thrown))
+/// Peel pointer / arena / nullable wrappers down to the underlying
+/// `User(id)` for a thrown / caught exception. Mirrors
+/// `expr::access::receiver_type_id` but local to this module so the
+/// chain walker stays self-contained.
+fn peel_class_id(ty: &HirType) -> Option<TypeId> {
+    match ty {
+        HirType::User(id) => Some(*id),
+        HirType::HeapOwned(inner)
+        | HirType::HeapShared(inner)
+        | HirType::Borrow(inner)
+        | HirType::Nullable(inner)
+        | HirType::ArenaRef(inner, _) => peel_class_id(inner),
+        _ => None,
+    }
+}
+
+/// `true` iff any name in `chain` (the thrown class plus every
+/// ancestor) appears in the function's own `throws` set or in any
+/// active `catch` frame. Polymorphic in the same direction as Java:
+/// catching the parent covers every descendant, but catching the
+/// child does NOT cover the parent.
+fn is_covered_chain(
+    chain: &[String],
+    own: &HashSet<String>,
+    catch_stack: &[HashSet<String>],
+) -> bool {
+    chain.iter().any(|n| {
+        own.contains(n) || catch_stack.iter().any(|frame| frame.contains(n))
+    })
 }
 
 /// Map a `HirType` representing an exception type to the class name
