@@ -202,7 +202,7 @@ fn pack_args<'ctx, 'hir>(
     let struct_ty = cg.context.struct_type(arg_llvm_tys, false);
     let size_const = struct_ty
         .size_of()
-        .ok_or_else(|| internal_err("spawn args struct has no computable size"))?;
+        .ok_or_else(|| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
 
     // Compile-time size of the *whole* struct, padding included,
     // so the thunk-side `axle_raw_free` releases the same number

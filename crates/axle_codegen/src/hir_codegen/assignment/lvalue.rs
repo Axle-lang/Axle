@@ -46,9 +46,7 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
             origin,
         } => field_lvalue_ptr(cg, receiver, *index, origin.0),
         HirLValue::Index { receiver, idx } => index_lvalue_ptr(cg, receiver, idx),
-        HirLValue::Error => Err(internal_err(
-            "HirLValue::Error reached codegen — sema should have stopped compilation",
-        )),
+        HirLValue::Error => Err(internal_err(msg::HIR_LVALUE_ERROR_REACHED_CODEGEN)),
     }
 }
 

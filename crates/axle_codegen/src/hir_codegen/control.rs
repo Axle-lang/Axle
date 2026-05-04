@@ -52,9 +52,7 @@ pub(super) fn null_coalesce<'ctx, 'hir>(
     let lhs_ptr = match lhs_val {
         BasicValueEnum::PointerValue(p) => p,
         _ => {
-            return Err(internal_err(
-                "?? lhs must lower to a pointer (sema must reject non-pointer lhs)",
-            ));
+            return Err(internal_err(msg::NULL_COALESCE_LHS_NOT_PTR));
         }
     };
     let lhs_block = cg

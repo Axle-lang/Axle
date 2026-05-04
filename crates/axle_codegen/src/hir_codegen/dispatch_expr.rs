@@ -102,9 +102,7 @@ pub(super) fn lower<'ctx, 'hir>(
             let elem_ty = match &expr.ty {
                 HirType::Range(e) => e.as_ref(),
                 _ => {
-                    return Err(internal_err(
-                        "RangeBinary expression typed as non-Range — sema/codegen invariant broken",
-                    ));
+                    return Err(internal_err(msg::RANGE_BINARY_NON_RANGE_TYPE));
                 }
             };
             super::stubs::range_binary(cg, &r.lo, &r.hi, r.inclusive, elem_ty)

@@ -7,7 +7,7 @@
 use super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::ProgramCodegen;
 use crate::abi_resolver::AbiResolver;
-use crate::error::{internal_err, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::stdlib_metadata::InternalRole;
 use axle_hir::HirExpr;
@@ -54,7 +54,7 @@ fn emit_pair<'ctx, 'hir>(
             inkwell::types::BasicMetadataTypeEnum::PointerType(ptr_ty),
         )
         .build(labels::LL_STR_CONCAT)?
-        .ok_or_else(|| internal_err("string_concat runtime call returned void — expected ptr"))
+        .ok_or_else(|| internal_err(msg::STRING_CONCAT_RUNTIME_VOID))
 }
 
 #[cfg(test)]

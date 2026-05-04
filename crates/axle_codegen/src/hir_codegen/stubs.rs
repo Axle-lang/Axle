@@ -5,7 +5,7 @@
 //! known TODO, not a silent placeholder.
 
 use super::ProgramCodegen;
-use crate::error::{internal_err, unsupported, CodegenError};
+use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirType};
 use inkwell::types::BasicType;
@@ -83,7 +83,7 @@ pub(super) fn range_binary<'ctx, 'hir>(
             alloca,
             labels::LL_RANGE_LOAD,
         )
-        .map_err(|_| internal_err("Range struct load failed"))
+        .map_err(|_| internal_err(msg::RANGE_STRUCT_LOAD_FAILED))
 }
 
 /// Returns a folded `Range<T>` const struct value when all three

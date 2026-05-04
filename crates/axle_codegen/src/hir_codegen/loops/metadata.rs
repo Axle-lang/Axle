@@ -29,7 +29,7 @@
 //! primitives once they're available in inkwell.
 
 use super::super::ProgramCodegen;
-use crate::error::{internal_err, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use axle_common::abi::loop_hints;
 use axle_common::VectorizeHint;
 use inkwell::values::{BasicMetadataValueEnum, InstructionValue};
@@ -64,7 +64,7 @@ pub(in crate::hir_codegen) fn attach_loop_metadata<'ctx, 'hir>(
     let kind = ctx.get_kind_id(loop_hints::KIND_LLVM_LOOP);
     latch_br
         .set_metadata(loop_md, kind)
-        .map_err(|e| internal_err(format!("set_metadata for !llvm.loop failed: {}", e)))?;
+        .map_err(|e| internal_err(msg::set_metadata_loop_failed(e)))?;
     Ok(())
 }
 

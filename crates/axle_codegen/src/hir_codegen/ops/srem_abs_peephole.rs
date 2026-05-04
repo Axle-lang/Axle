@@ -32,7 +32,7 @@
 //!     different value to `v`).
 
 use super::super::ProgramCodegen;
-use crate::error::{internal_err, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{
     ArithOp, CmpOp, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
@@ -295,7 +295,7 @@ fn call_llvm_abs<'ctx, 'hir>(
         HirType::I16 => "llvm.abs.i16",
         HirType::I32 => "llvm.abs.i32",
         HirType::I64 => "llvm.abs.i64",
-        _ => return Err(internal_err("srem-abs peephole: unsupported integer type")),
+        _ => return Err(internal_err(msg::SREM_ABS_UNSUPPORTED_TY)),
     };
     let bool_ty = cg.context.bool_type();
     let fn_ty = int_ty.fn_type(&[int_ty.into(), bool_ty.into()], false);
@@ -309,7 +309,7 @@ fn call_llvm_abs<'ctx, 'hir>(
     let v = site
         .try_as_basic_value()
         .left()
-        .ok_or_else(|| internal_err("@llvm.abs returned no value"))?;
+        .ok_or_else(|| internal_err(msg::LLVM_ABS_NO_VALUE))?;
     Ok(v.into_int_value())
 }
 
@@ -363,7 +363,7 @@ fn store_assign<'ctx, 'hir>(
         .state
         .locals
         .get(&local.0)
-        .ok_or_else(|| internal_err("srem-abs peephole: assign target local not bound"))?;
+        .ok_or_else(|| internal_err(msg::SREM_ABS_LOCAL_UNBOUND))?;
     let value = super::super::numeric::coerce_numeric(cg, value, ty)?;
     match slot {
         super::super::slot::LocalSlot::Alloca(ptr) => {
@@ -371,8 +371,6 @@ fn store_assign<'ctx, 'hir>(
             cg.record_local_load(local.0, value);
             Ok(())
         }
-        super::super::slot::LocalSlot::Direct(_) => Err(internal_err(
-            "srem-abs peephole: cannot assign through a Direct local — sema invariant violated",
-        )),
+        super::super::slot::LocalSlot::Direct(_) => Err(internal_err(msg::SREM_ABS_DIRECT_LOCAL)),
     }
 }

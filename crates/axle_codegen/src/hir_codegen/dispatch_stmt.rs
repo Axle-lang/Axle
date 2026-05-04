@@ -254,12 +254,7 @@ fn lower_variable_decl<'ctx, 'hir>(
         .copied()
         .unwrap_or(axle_hir::SlotClass::Alloca);
     if matches!(slot_class, axle_hir::SlotClass::Direct) {
-        let init_expr = init.ok_or_else(|| {
-            internal_err(format!(
-                "Direct local `{}` must have an initialiser — sema invariant violated",
-                name
-            ))
-        })?;
+        let init_expr = init.ok_or_else(|| internal_err(msg::direct_local_no_initialiser(name)))?;
         let v = expr::lower(cg, init_expr)?;
         let v = super::numeric::coerce_numeric(cg, v, ty)?;
         cg.state
@@ -386,7 +381,7 @@ fn lower_break(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
         .loop_stack
         .last()
         .copied()
-        .ok_or_else(|| internal_err("break outside loop"))?;
+        .ok_or_else(|| internal_err(msg::BREAK_OUTSIDE_LOOP))?;
     // Emit any cleanup pushed inside the loop body (e.g. a
     // `synchronized` mutex unlock) before the unconditional branch.
     // Without this, `synchronized { ... break; ... }` would leak the
@@ -404,7 +399,7 @@ fn lower_continue<'ctx, 'hir>(cg: &mut ProgramCodegen<'ctx, 'hir>) -> Result<(),
         .loop_stack
         .last()
         .copied()
-        .ok_or_else(|| internal_err("continue outside loop"))?;
+        .ok_or_else(|| internal_err(msg::CONTINUE_OUTSIDE_LOOP))?;
     cg.emit_cleanups_above_depth(target.cleanup_depth)?;
     cg.mcg
         .builder

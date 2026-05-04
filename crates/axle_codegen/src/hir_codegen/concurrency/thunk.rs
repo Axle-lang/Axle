@@ -286,7 +286,7 @@ fn box_composite_result<'ctx, 'hir>(
     let llvm_ty = cg.mcg.type_mapper.map(target_ty)?;
     let size_const = llvm_ty
         .size_of()
-        .ok_or_else(|| internal_err("spawn return composite has no computable size_of"))?;
+        .ok_or_else(|| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
     let alloc_fn_ty = ptr_ty.fn_type(&[i64_ty.into()], false);
     let alloc_fn = cg.declare_runtime_fn(symbol::RAW_ALLOC, alloc_fn_ty);
     let alloc_site = cg.mcg.builder.build_call(

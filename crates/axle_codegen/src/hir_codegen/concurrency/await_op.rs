@@ -132,7 +132,7 @@ fn unbox_composite_result<'ctx, 'hir>(
     let llvm_ty = cg.mcg.type_mapper.map(target_ty)?;
     let size_const = llvm_ty
         .size_of()
-        .ok_or_else(|| internal_err("await composite result has no computable size_of"))?;
+        .ok_or_else(|| internal_err(msg::AWAIT_COMPOSITE_NO_SIZEOF))?;
     let box_ptr = cg
         .mcg
         .builder

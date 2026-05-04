@@ -30,12 +30,8 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     against: TypeId,
     negated: bool,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let recv_class = peel_class_id(&expr.ty).ok_or_else(|| {
-        internal_err(format!(
-            "is-check receiver isn't a class type: {:?}",
-            expr.ty
-        ))
-    })?;
+    let recv_class = peel_class_id(&expr.ty)
+        .ok_or_else(|| internal_err(msg::is_check_receiver_not_class(&expr.ty)))?;
     let receiver_st = cg
         .mcg
         .type_mapper
@@ -43,11 +39,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::struct_layout_missing(recv_class)))?;
     let recv_field_count = match cg.hir.types.get(recv_class.0 as usize).map(|(_, d)| d) {
         Some(HirTypeDef::Class { fields, .. }) => fields.len(),
-        _ => {
-            return Err(internal_err(
-                "is-check receiver type id resolves to a non-class HirTypeDef",
-            ))
-        }
+        _ => return Err(internal_err(msg::IS_CHECK_NON_CLASS_TYPEDEF)),
     };
 
     let recv_val = cg.lower_expr(expr)?;

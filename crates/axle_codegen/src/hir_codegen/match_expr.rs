@@ -5,7 +5,7 @@
 //! compile as "never match".
 
 use super::ProgramCodegen;
-use crate::error::{unsupported, CodegenError};
+use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::labels;
 use axle_hir::{HirExpr, HirPattern, HirType};
 use inkwell::values::{BasicValueEnum, IntValue};
@@ -186,15 +186,14 @@ fn match_struct<'ctx, 'hir>(
     let recv_ptr = match scrutinee {
         BasicValueEnum::PointerValue(p) => p,
         _ => {
-            return Err(crate::error::internal_err(
-                "struct pattern scrutinee is not a pointer (sema must \
-                 have rejected the mismatch)",
-            ));
+            return Err(internal_err(msg::STRUCT_PATTERN_SCRUTINEE_NOT_PTR));
         }
     };
-    let struct_ty = cg.mcg.type_mapper.user_type(class_id.0).ok_or_else(|| {
-        crate::error::internal_err(crate::error::msg::struct_layout_missing(class_id))
-    })?;
+    let struct_ty = cg
+        .mcg
+        .type_mapper
+        .user_type(class_id.0)
+        .ok_or_else(|| internal_err(msg::struct_layout_missing(class_id)))?;
 
     let mut acc: Option<IntValue<'ctx>> = None;
     for (field_idx, sub_pat) in fields {
@@ -211,12 +210,7 @@ fn match_struct<'ctx, 'hir>(
         // exact width.
         let field_llvm_ty = struct_ty
             .get_field_type_at_index(*field_idx)
-            .ok_or_else(|| {
-                crate::error::internal_err(format!(
-                    "struct pattern: field index {} out of range",
-                    field_idx
-                ))
-            })?;
+            .ok_or_else(|| internal_err(msg::struct_pattern_field_idx_oor(*field_idx)))?;
         let field_val = cg
             .mcg
             .builder
@@ -266,9 +260,7 @@ fn match_null_literal<'ctx, 'hir>(
     let p = match scrutinee {
         BasicValueEnum::PointerValue(p) => p,
         _ => {
-            return Err(crate::error::internal_err(
-                "null pattern scrutinee is not a pointer (sema must have rejected the non-pointer scrutinee)",
-            ));
+            return Err(internal_err(msg::NULL_PATTERN_SCRUTINEE_NOT_PTR));
         }
     };
     cg.mcg

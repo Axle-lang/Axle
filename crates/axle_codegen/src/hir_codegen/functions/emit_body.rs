@@ -11,7 +11,7 @@ use super::super::{EmitFnCtx, ProgramCodegen};
 use super::arena_reset::function_body_uses_arena;
 use super::bind_params::bind_parameters;
 use super::return_policy::{effective_return_type, emit_default_return};
-use crate::error::{internal_err, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels::LL_ENTRY_BB;
 use axle_hir::{HirFunction, HirType};
 
@@ -142,9 +142,7 @@ fn lower_body<'ctx, 'hir>(
             return Ok(());
         }
     }
-    let v = cg.lower_expr(
-        tail.ok_or_else(|| internal_err("tail_returns set but body has no result expression"))?,
-    )?;
+    let v = cg.lower_expr(tail.ok_or_else(|| internal_err(msg::TAIL_RETURNS_NO_RESULT))?)?;
     // Route the tail-expression terminator through the canonical
     // exit chain so synchronized cleanups fire before the mutex-
     // holding return. Symmetric with `lower_return` now.

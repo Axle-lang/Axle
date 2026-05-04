@@ -16,9 +16,10 @@ pub(in crate::hir_codegen) fn this_expr<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     result_ty: &HirType,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let self_id = cg.state.current_this.ok_or_else(|| {
-        internal_err("`this` used outside a method (no self parameter in current function)")
-    })?;
+    let self_id = cg
+        .state
+        .current_this
+        .ok_or_else(|| internal_err(msg::THIS_OUTSIDE_METHOD))?;
     // `self` is read-only in const methods (`ParamSlot::Direct`)
     // and mutated in ctors (`ParamSlot::Alloca`). Both shapes
     // resolve to the same `BasicValueEnum` — a direct value or a

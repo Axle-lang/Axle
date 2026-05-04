@@ -4,7 +4,7 @@
 use super::super::runtime_call::{RuntimeCall, RuntimeReturn};
 use super::super::ProgramCodegen;
 use super::unwind::emit_unwind_propagation;
-use crate::error::{internal_err, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_common::abi::symbol;
 
@@ -40,7 +40,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
         RuntimeReturn::Basic(bool_ty.into()),
     )
     .build(labels::LL_THROW_CALL)?
-    .ok_or_else(|| internal_err("axle_has_exception returned no value"))?
+    .ok_or_else(|| internal_err(msg::AXLE_HAS_EXCEPTION_NO_VALUE))?
     .into_int_value();
 
     let unwind_bb = cg
@@ -75,7 +75,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
             RuntimeReturn::Basic(i32_ty.into()),
         )
         .build(labels::LL_THROW_CALL)?
-        .ok_or_else(|| internal_err("axle_current_exception_class_id returned no value"))?
+        .ok_or_else(|| internal_err(msg::AXLE_CURRENT_EXC_CLASS_ID_NO_VALUE))?
         .into_int_value();
         let ptr_val = RuntimeCall::new(
             cg,
@@ -83,7 +83,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check<'ctx, 'hir>(
             RuntimeReturn::Basic(ptr_ty.into()),
         )
         .build(labels::LL_THROW_CALL)?
-        .ok_or_else(|| internal_err("axle_take_exception returned no value"))?
+        .ok_or_else(|| internal_err(msg::AXLE_TAKE_EXCEPTION_NO_VALUE))?
         .into_pointer_value();
         scope.store_and_branch(cg, ptr_val, class_val)?;
     } else {

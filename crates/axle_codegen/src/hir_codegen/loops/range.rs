@@ -8,7 +8,7 @@
 
 use super::super::dispatch_stmt::lower_block;
 use super::super::{LoopContext, ProgramCodegen};
-use crate::error::{internal_err, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{HirBlock, HirExpr, HirStmt, HirStmtKind};
 use inkwell::values::BasicValueEnum;
@@ -74,7 +74,7 @@ pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
         .mcg
         .builder
         .get_insert_block()
-        .ok_or_else(|| internal_err("for_of_range: no insert block"))?;
+        .ok_or_else(|| internal_err(msg::FOR_OF_RANGE_NO_INSERT_BLOCK))?;
 
     let function = cg.current_function()?;
     let header_bb = cg
@@ -224,15 +224,13 @@ fn unpack_range_pattern<'a>(
     let local_id = match pattern {
         HirForPattern::Identifier(id) => *id,
         HirForPattern::Destructure(_) => {
-            return Err(internal_err(
-                "destructuring for-of over Range is not supported",
-            ));
+            return Err(internal_err(msg::FOR_OF_RANGE_DESTRUCTURE_UNSUPPORTED));
         }
     };
     let range = match &iterable.kind {
         HirExprKind::RangeBinary(r) => r,
         _ => {
-            return Err(internal_err("for_of_range iterable is not a RangeBinary"));
+            return Err(internal_err(msg::FOR_OF_RANGE_NOT_RANGEBINARY));
         }
     };
     Ok((local_id, range))

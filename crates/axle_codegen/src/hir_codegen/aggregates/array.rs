@@ -142,7 +142,7 @@ fn try_calloc_buffer<'ctx, 'hir>(
     let ptr = site
         .try_as_basic_value()
         .left()
-        .ok_or_else(|| internal_err("calloc returned no value"))?
+        .ok_or_else(|| internal_err(msg::CALLOC_RETURNED_NO_VALUE))?
         .into_pointer_value();
     Ok(Some(ptr))
 }
@@ -192,7 +192,7 @@ fn malloc_array_buffer<'ctx, 'hir>(
                 let ptr = site
                     .try_as_basic_value()
                     .left()
-                    .ok_or_else(|| internal_err("malloc returned no value"))?
+                    .ok_or_else(|| internal_err(msg::MALLOC_RETURNED_NO_VALUE))?
                     .into_pointer_value();
                 return Ok(ptr);
             }

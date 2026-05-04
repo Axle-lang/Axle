@@ -31,7 +31,7 @@
 //! `llvm.memcpy` (which is documented as undefined under overlap).
 
 use super::super::ProgramCodegen;
-use crate::error::{internal_err, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirRangeBinary,
@@ -251,7 +251,7 @@ fn emit_memset_for_range<'ctx, 'hir>(
     let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
     let elem_size = storage_ty
         .size_of()
-        .ok_or_else(|| internal_err("memset idiom: element type has no static size"))?;
+        .ok_or_else(|| internal_err(msg::MEMSET_IDIOM_UNSIZED))?;
     let buffer = resolve_array_buffer_ptr(cg, receiver)?;
 
     let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size)?;
@@ -289,7 +289,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
     let elem_size = storage_ty
         .size_of()
-        .ok_or_else(|| internal_err("memcpy idiom: element type has no static size"))?;
+        .ok_or_else(|| internal_err(msg::MEMCPY_IDIOM_UNSIZED))?;
     let dst_buffer = resolve_array_buffer_ptr(cg, dst_recv)?;
     let src_buffer = resolve_array_buffer_ptr(cg, src_recv)?;
     if is_same_buffer(dst_buffer, src_buffer) {
@@ -358,9 +358,7 @@ fn resolve_array_buffer_ptr<'ctx, 'hir>(
     let v = cg.lower_expr(receiver)?;
     match v {
         BasicValueEnum::PointerValue(p) => Ok(p),
-        _ => Err(internal_err(
-            "memset/memcpy idiom: receiver did not lower to a pointer",
-        )),
+        _ => Err(internal_err(msg::MEMSET_MEMCPY_RECV_NOT_PTR)),
     }
 }
 

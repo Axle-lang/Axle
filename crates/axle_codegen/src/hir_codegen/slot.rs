@@ -27,7 +27,7 @@
 //! alloca of a `Direct` slot is a sema bug and surfaces as
 //! [`CodegenError::Internal`].
 
-use crate::error::{internal_err, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use inkwell::builder::Builder;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, PointerValue};
@@ -77,11 +77,7 @@ impl<'ctx> LocalSlot<'ctx> {
     pub(crate) fn as_alloca(&self) -> Result<PointerValue<'ctx>, CodegenError> {
         match self {
             LocalSlot::Alloca(p) => Ok(*p),
-            LocalSlot::Direct(_) => Err(internal_err(
-                "attempted to take the address of (or write through) a Direct local — \
-                 sema marked this binding immutable; param_analysis / for_of_range \
-                 should never have routed a mutable-or-address-taken local here",
-            )),
+            LocalSlot::Direct(_) => Err(internal_err(msg::DIRECT_LOCAL_ADDR_OF)),
         }
     }
 }
@@ -116,11 +112,7 @@ impl<'ctx> ParamSlot<'ctx> {
     pub(crate) fn as_alloca(&self) -> Result<PointerValue<'ctx>, CodegenError> {
         match self {
             ParamSlot::Alloca(p) => Ok(*p),
-            ParamSlot::Direct(_) => Err(internal_err(
-                "attempted to take the address of (or write through) a Direct param — \
-                 sema marked this parameter read-only; param_analysis should never \
-                 have routed a mutable-or-address-taken param here",
-            )),
+            ParamSlot::Direct(_) => Err(internal_err(msg::DIRECT_PARAM_ADDR_OF)),
         }
     }
 }

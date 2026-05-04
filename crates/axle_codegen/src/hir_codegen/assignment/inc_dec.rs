@@ -8,7 +8,7 @@
 use super::super::ProgramCodegen;
 use super::assign::{apply_arith_op, record_gep_store_forwarding, refresh_local_cache_after_store};
 use super::lvalue::lvalue_ptr;
-use crate::error::{internal_err, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use axle_hir::{ArithOp, HirLValue, HirType, IncDecOp};
 use inkwell::values::BasicValueEnum;
@@ -28,7 +28,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     let one: BasicValueEnum<'ctx> = match llvm_ty {
         inkwell::types::BasicTypeEnum::IntType(it) => it.const_int(1, true).into(),
         inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_float(1.0).into(),
-        _ => return Err(internal_err("inc/dec on non-numeric lvalue")),
+        _ => return Err(internal_err(msg::INC_DEC_NON_NUMERIC)),
     };
     let arith_op = match op {
         IncDecOp::PreInc | IncDecOp::PostInc => ArithOp::Add,
