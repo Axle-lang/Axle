@@ -79,12 +79,12 @@ scepticisme actif).
   fn suivante avec message non-pertinent. Fix : snapshot/restore
   transactionnel. `exit.rs::flush_pending_defers`.
 - [x] **B-CG-05** — ✅ `loops/range.rs::for_of_range` utilise désormais `.expect("…must be bound")` ; un futur LocalId-recycling se manifestera immédiatement.
-- **B-CG-06** — `lower_if` `unreachable` sur `merge_bb` non vérifié si shared.
+- [x] **B-CG-06** — ✅ Documented invariant : `merge_bb` is freshly allocated per `lower_if` call, never shared with siblings. Future merge_bb sharing for IR-size needs an `is_owned_merge_bb` flag — comment added at the allocation site.
 - **B-CG-07** — `decl_types` alias wrapper inutile `{ inner_ty }`, pas de cycle detect.
 - **B-CG-09** — `loops/idiom.rs::is_same_buffer` aliasing analysis trop strict ET trop laxe → memcpy sur buffers chevauchants théorique.
 - **B-CG-15** — `malloc_array` ne checke pas `count <= 0` runtime.
 - **B-CG-16** — `inc_dec` ne propage pas `nsw`/saturation, spec overflow non décidée.
-- **B-CG-17** — `create_temp_dir` PID-based, `create_dir_all` idempotent, contamination possible. Fix : `tempfile::TempDir`.
+- [x] **B-CG-17** — ✅ `create_temp_dir` ajoute désormais un suffix nanosecond timestamp au PID — PID reuse après crash ne peut plus contaminer un nouveau build. Pas de dépendance ajoutée (`SystemTime::now`).
 - [x] **B-CG-18** — ✅ `LD_LLD_CANDIDATES` étendue à `ld.lld-14..25` (couvre LLVM 21-25 attendus) + message d'erreur ajusté. Switch dynamique vers `glob` reporté.
 - **B-CG-19** — pas de timeout sur le linker shellout. Fix : `wait-timeout`.
 - [x] **B-CG-20** ✅ `OptLevel::to_inkwell()` maps `O0/O1/O2/O3` → `None/Less/Default/Aggressive` ; threaded through `module_to_binary_with_cpu` / `compile_module_to_object` / `write_module_to_file`. CLI `-O3` now drives both IR passes and the LLVM code-gen scheduler aggressively. Legacy `module_to_binary` keeps `Default` for backwards compat.
@@ -102,16 +102,17 @@ scepticisme actif).
 - [x] **B-SEMA-11** — ❌ Skipped : la "fix" proposée (skip loops avec iterable `Error`) causerait un faux-positif E0008 sur un body qui EST dans une loop. La vraie alternative (`flow::check` gaté sur `errors.is_empty()`) est trop invasive pour un sprint A3.
 
 **Sécurité numérique (UB LLVM)** — note 45/100 :
-- **N-01** `srem(INT_MIN, -1)` → poison value. Peephole `srem_abs_peephole` ne checke pas `c > 0` à compile time.
+- [x] **N-01** ✅ `srem_abs_peephole` désormais gated sur `is_positive_int_literal(divisor)` — divisor non-littéral / zéro / négatif tombe sur le lowering canonique. Le UB `srem(INT_MIN, -1)` reste ouvert (sema check pour entier littéral non-zéro).
 - **N-02** `sdiv(INT_MIN, -1)` → idem, non protégé.
 - **N-03** Shifts `>= width` (ex `1 << 32` sur i32) → poison value.
 - **N-04** `fdiv` par 0.0 → ±Inf/NaN, non documenté côté Axle spec.
 - **N-05** Integer overflow sur expressions runtime — décision spec needed (`-fno-wrap-int` flag).
 
 **Thread-safety** — note 45/100 :
-- **T-01** `spawn fn(&local, ...)` capture borrow → use-after-free si caller return avant le worker. Sema ne diagnostique pas. Fix : E0001 ou auto-clone-on-heap.
-- **T-03** Pas de `fence acq_rel` avant `axle_spawn_i64`. Soundness non garantie par le contrat IR.
-- **T-04** Double `await` sur la même future non rejeté par sema → double-free / double-join. Fix : analyse linéaire.
+- **T-01** `spawn fn(&local, ...)` capture borrow → use-after-free si caller return avant le worker. Sema ne diagnostique pas. Fix : E0001 ou auto-clone-on-heap. (multi-jour)
+- [x] **T-02** ✅ Shipped en A1 — `is_native` rejected with `SPAWN_NATIVE_FN`.
+- [x] **T-03** ✅ `fence acq_rel` émis avant chaque `axle_spawn_i64` ; soundness garantie au niveau IR.
+- **T-04** Double `await` sur la même future non rejeté par sema → double-free / double-join. Fix : analyse linéaire. (multi-jour)
 
 **Portabilité** — note 55/100 :
 - **P-01** Cross-compile Linux→Windows requiert `lld-link.exe`. Doc manquante. Fix : accepter `clang -fuse-ld=lld-link` ou `lld -flavor link`.
@@ -137,16 +138,18 @@ scepticisme actif).
 - **V-01..05** : `EmitState` / `ProgramCodegen::state` / `IdTable::functions_by_name` / `HirProgram::types` / `stdlib_handle_classes` exposés en `pub(crate)` direct, modifiables sans encapsulation.
 
 **Performance latente** :
-- **Perf-02** Clones `name` et `methods` gratuits dans `stdlib_handle_new` (allocation.rs:173-174).
+- [x] **Perf-02** ✅ `stdlib_handle_new` utilise désormais des borrows — name/methods clones supprimés.
 - **Perf-03** `string_concat` O(N²) — runtime variadic `__axle_stdlib_io___string_concat_n` à ajouter.
 - **Perf-04** `EmitState::locals/params` HashMap au lieu de `Vec<Option<T>>` (LocalId monotone, dense).
 - **Perf-05** `runtime_purity_cache` keying par String au lieu de FunctionId.
 
 **Drift documentation/code** :
-- **Doc-01** `casts.rs::fptosi` claim de saturation FAUX (LLVM produit poison, pas saturation).
-- **Doc-02** `calls.rs:161-163` commentaire « Method targets aren't keyed by FunctionId » FAUX (cf. B-CG-04).
-- **Doc-03** `exit.rs` ne documente pas la sémantique métier de l'asymétrie cleanup.
-- **Doc-04..08** Drifts mineurs.
+- [x] **Doc-01** ✅ Commentaire `fptosi` corrigé : LLVM produit poison (pas saturation) ; `@llvm.fptosi.sat` mentionné comme alternative future.
+- [x] **Doc-02** ✅ Commentaire `lower_llvm_call` Method may_throw corrigé : Method DOES carry FunctionId (B-CG-04).
+- [x] **Doc-05** ✅ Auto-résolu par B-CG-08 : `parts.is_empty()` retourne désormais Err, alignant code et commentaire.
+- [x] **Doc-06** ✅ Audit était outdated : `is_internal` n'a pas de mention "stdlib sources only" — le doc-comment est correct (`starts with __`).
+- **Doc-03** `exit.rs` ne documente pas la sémantique métier de l'asymétrie cleanup. Resté ouvert.
+- **Doc-04, 07, 08** Drifts mineurs ouverts.
 
 **HIR — détails non explorés** :
 - **H-01** `HirPattern::Unsupported(&'static str)` — pas de doc-comment listant les patterns non-mappés.

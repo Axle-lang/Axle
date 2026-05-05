@@ -194,14 +194,30 @@ pub(crate) fn write_module_to_file(
 }
 
 /// Allocate a per-process scratch directory for object + linker
-/// artefacts. PID-based so concurrent `axle` invocations don't fight
-/// over the same path.
+/// artefacts. PID + nanosecond timestamp so:
+///   1. Concurrent `axle` invocations don't fight over the same
+///      path (PID disambiguates).
+///   2. PID reuse after a crashed earlier build (the Drop-based
+///      cleanup didn't run) can't inherit stale object files —
+///      the timestamp picks a fresh suffix every time.
+/// `create_dir_all` is idempotent on the parent base directory but
+/// the per-build leaf dir is unique, so a collision would only
+/// happen on identical PID + identical-ns clock — vanishing.
 fn create_temp_dir() -> Result<PathBuf, CodegenError> {
     let temp_base = std::env::temp_dir().join(libraries::BUILD_SCRATCH_BASE);
     fs::create_dir_all(&temp_base)
         .map_err(|e| emit_err(crate::error::msg::temp_dir_create_failed(e)))?;
 
-    let unique_dir = temp_base.join(format!("{}{}", BUILD_DIR_PREFIX, std::process::id()));
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let unique_dir = temp_base.join(format!(
+        "{}{}_{}",
+        BUILD_DIR_PREFIX,
+        std::process::id(),
+        nonce
+    ));
     fs::create_dir_all(&unique_dir)
         .map_err(|e| emit_err(crate::error::msg::unique_temp_dir_create_failed(e)))?;
 

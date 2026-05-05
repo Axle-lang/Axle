@@ -335,6 +335,13 @@ fn lower_if<'ctx, 'hir>(
     } else {
         None
     };
+    // `merge_bb` is freshly allocated and never shared with a sibling
+    // `if` site — every call to `lower_if` appends a new block. The
+    // `unreachable` insertion at the bottom of this function relies on
+    // that ownership: a shared merge_bb would let one `if`'s
+    // termination decision invalidate a sibling's branch target. If a
+    // future refactor wants merge_bb sharing for IR-size reasons, the
+    // unreachable insert needs a `is_owned_merge_bb` flag.
     let merge_bb = cg.context.append_basic_block(function, labels::LL_IF_MERGE);
 
     cg.mcg

@@ -59,6 +59,19 @@ pub(in crate::hir_codegen) fn try_lower_pair<'ctx, 'hir>(
     if !is_supported_signed_int(intro.ty) {
         return Ok(0);
     }
+    // Soundness gate: only apply when the divisor is a *positive*
+    // integer literal. The doc-comment's bound argument
+    // (`srem(x, c)` ∈ `[-(|c|-1), |c|-1]`, never INT_MIN) only holds
+    // when c > 0; for c == 0 srem is UB (sema rejects the literal
+    // case but a non-literal divisor can still be 0 at runtime), and
+    // for c == INT_MIN the bound's magnitude reaches INT_MIN+1 which
+    // is fine but the source's sign-flip on `-INT_MAX` then wraps —
+    // still soundness-bounded but the peephole stops being a clear
+    // perf win. Restrict to literal positive c, which is the only
+    // pattern realistic source code emits anyway (LCG modulus).
+    if !is_positive_int_literal(intro.divisor) {
+        return Ok(0);
+    }
     lower_abs_intro(cg, &intro)?;
     Ok(2)
 }
@@ -233,6 +246,14 @@ fn is_local_with_id(expr: &HirExpr, target: LocalId) -> bool {
 /// — they don't share the integer-comparison shape.
 fn is_int_literal_zero(expr: &HirExpr) -> bool {
     matches!(&expr.kind, HirExprKind::IntLiteral(0))
+}
+
+/// `true` iff `expr` is `IntLiteral(n)` with `n > 0`. Used as the
+/// peephole's soundness gate (see `try_lower_pair`). Non-literal
+/// divisors and zero / negative literals fall through to the
+/// canonical lowering instead of the abs trick.
+fn is_positive_int_literal(expr: &HirExpr) -> bool {
+    matches!(&expr.kind, HirExprKind::IntLiteral(n) if *n > 0)
 }
 
 /// Whitelist of HIR types that the `@llvm.abs.iN` intrinsic accepts

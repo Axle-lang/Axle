@@ -68,6 +68,17 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     let spawn_fn_ty = i64_ty.fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
     let spawn_fn = cg.declare_runtime_fn(symbol::SPAWN_I64, spawn_fn_ty);
 
+    // Acquire/release fence before the runtime call. The Rust-side
+    // `axle_spawn_i64` creates an OS thread (which has its own
+    // implicit barrier), but the contract isn't promised by the IR —
+    // LLVM is free to reorder writes the caller made before the
+    // spawn around the call. The fence pins those writes to be
+    // visible to the spawned thread before it starts.
+    cg.mcg.builder.build_fence(
+        inkwell::AtomicOrdering::AcquireRelease,
+        0,
+        labels::LL_SPAWN_CALL,
+    )?;
     let thunk_ptr = thunk.as_global_value().as_pointer_value();
     let site = cg.mcg.builder.build_call(
         spawn_fn,

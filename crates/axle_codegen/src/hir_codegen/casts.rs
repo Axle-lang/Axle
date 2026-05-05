@@ -88,8 +88,13 @@ fn sitofp<'ctx, 'hir>(
         .into())
 }
 
-/// Float → signed int. LLVM saturates on overflow per the
-/// inkwell wrapper.
+/// Float → signed int via LLVM `fptosi`. Out-of-range / NaN /
+/// ±Inf values are **poison** (not saturated) per the LLVM
+/// language reference — `@llvm.fptosi.sat.iN.fM` would saturate
+/// but isn't called here. A future Axle spec decision can
+/// switch to the saturating intrinsic if defined-on-overflow
+/// semantics are wanted; today the runtime behaviour matches C
+/// (UB-on-out-of-range).
 fn fptosi<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     v: BasicValueEnum<'ctx>,

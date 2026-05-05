@@ -157,10 +157,10 @@ fn lower_llvm_call<'ctx, 'hir>(
     //
     // Skip-the-check optimisation: when sema's `may_throw` analysis
     // proved the callee never propagates an exception, the post-
-    // call check is dead code. Method targets pass `None` since
-    // they aren't keyed by a top-level FunctionId in
-    // `program.functions` — the analysis can't statically rule
-    // them out, so the check stays.
+    // call check is dead code. Both `Function` and `Method` carry a
+    // `FunctionId` (`Method` via `resolve_method_with_id` — methods
+    // ARE indexed in `program.functions`), so both participate in
+    // the skip; only the rare `None`-keyed path keeps the check.
     let skip_check = match callee_id {
         Some(id) => !cg.hir.may_throw.contains(&id),
         None => false,

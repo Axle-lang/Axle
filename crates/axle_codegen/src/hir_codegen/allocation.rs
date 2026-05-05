@@ -219,10 +219,16 @@ fn stdlib_handle_new<'ctx, 'hir>(
     ty: TypeId,
     args: &[HirExpr],
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let (class_name, methods) = match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
-        Some(axle_hir::HirTypeDef::Class { name, methods, .. }) => (name.clone(), methods.clone()),
-        _ => return Err(internal_err(msg::stdlib_handle_not_class(ty))),
-    };
+    // Borrow rather than clone — the closure below and the
+    // `internal_err` call only need read access to `name` and
+    // `methods`, and `cg.hir` is not mutated until `lower_args` /
+    // `build_call` later (which take `&mut cg.mcg.builder`, a
+    // disjoint field).
+    let (class_name, methods): (&str, &[axle_hir::FunctionId]) =
+        match cg.hir.types.get(ty.0 as usize).map(|(_, d)| d) {
+            Some(axle_hir::HirTypeDef::Class { name, methods, .. }) => (name.as_str(), methods),
+            _ => return Err(internal_err(msg::stdlib_handle_not_class(ty))),
+        };
     // `stdlib_class::register_synthetic_ctor` appends the ctor
     // FunctionId last in the class's `methods` vec and names the
     // LLVM function with the mangled suffix from
@@ -239,7 +245,7 @@ fn stdlib_handle_new<'ctx, 'hir>(
                 .map(|f| f.name.ends_with(ctor_suffix))
                 .unwrap_or(false)
         })
-        .ok_or_else(|| internal_err(msg::stdlib_class_no_new_ctor(&class_name)))?;
+        .ok_or_else(|| internal_err(msg::stdlib_class_no_new_ctor(class_name)))?;
     let fn_val = cg.resolve_function(new_fid)?;
 
     let lowered = cg.lower_args(args)?;
